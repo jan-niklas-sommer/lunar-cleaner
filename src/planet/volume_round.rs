@@ -79,7 +79,7 @@ impl VolumeRound {
     }
     /// The transport gets independent queues; rendering cannot steal replication.
     pub fn mark_received(&mut self,keys:impl IntoIterator<Item=PatchKey>,fields:impl IntoIterator<Item=HexId>){
-        self.render_dirty.extend(keys);for h in fields{self.render_dirty_fields.insert(h);self.regrowth_dirty_fields.insert(h);}
+        for key in keys{self.render_dirty.insert(key);self.regrowth_dirty_fields.insert(key.hex);}for h in fields{self.render_dirty_fields.insert(h);self.regrowth_dirty_fields.insert(h);}
     }
     pub fn process(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,hits:&[VolumeHit])
         ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
