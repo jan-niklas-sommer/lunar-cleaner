@@ -514,6 +514,14 @@ pub struct StoreStats {
     pub owned_payload_bytes: usize,
 }
 
+/// Opaque COW checkpoint for a single touched patch, restoring its actual
+/// prior state and dirty bit on a failed enclosing authoritative tick.
+pub struct PatchCheckpoint {
+    key: PatchKey,
+    root: Option<Node>,
+    dirty: bool,
+}
+
 #[derive(Default)]
 pub struct DepthStore {
     patches: BTreeMap<PatchKey, Node>,
@@ -600,9 +608,51 @@ impl DepthStore {
         }
     }
 
+    pub fn checkpoint_patch(&self, key: PatchKey) -> PatchCheckpoint {
+        PatchCheckpoint {
+            key,
+            root: self.patches.get(&key).cloned(),
+            dirty: self.dirty.contains(&key),
+        }
+    }
+
+    pub fn restore_patch(&mut self, checkpoint: PatchCheckpoint) {
+        let PatchCheckpoint { key, root, dirty } = checkpoint;
+        match root {
+            Some(root) => {
+                self.patches.insert(key, root);
+            }
+            None => {
+                self.patches.remove(&key);
+            }
+        }
+        if dirty {
+            self.dirty.insert(key);
+        } else {
+            self.dirty.remove(&key);
+        }
+    }
+
     /// Keine Allokation pro Weltkachel, nur Iterator über veränderte Kacheln.
     pub fn changed_keys(&self) -> impl Iterator<Item = PatchKey> + '_ {
         self.patches.keys().copied()
+    }
+
+    pub fn changed_keys_in_hex(
+        &self,
+        hex: crate::session::types::HexId,
+    ) -> impl Iterator<Item = PatchKey> + '_ {
+        let lo = PatchKey {
+            hex,
+            x: i16::MIN,
+            y: i16::MIN,
+        };
+        let hi = PatchKey {
+            hex,
+            x: i16::MAX,
+            y: i16::MAX,
+        };
+        self.patches.range(lo..=hi).map(|(key, _)| *key)
     }
 
     /// Exakte veränderte Teilquadrate für E98 (kein Baseline-Scan).
@@ -1050,6 +1100,25 @@ mod tests {
         });
         assert!(err.is_err());
         assert_eq!(host.snapshot_patch(KEY), snap);
+        let checkpoint = host.checkpoint_patch(KEY);
+        host.edit_mask(KEY, &selection, &Flat, |_, _, _| set(7, 45))
+            .unwrap();
+        host.restore_patch(checkpoint);
+        assert_eq!(host.snapshot_patch(KEY), snap);
+        assert!(host.take_dirty().is_empty());
+        let absent = PatchKey {
+            y: KEY.y + 1,
+            ..KEY
+        };
+        let checkpoint = host.checkpoint_patch(absent);
+        host.edit_mask(absent, &FULL, &Flat, |_, _, _| set(1, 2))
+            .unwrap();
+        host.restore_patch(checkpoint);
+        assert_eq!(
+            host.changed_keys_in_hex(KEY.hex).collect::<Vec<_>>(),
+            vec![KEY]
+        );
+        assert!(host.take_dirty().is_empty());
         assert!(host.take_dirty().is_empty());
         guest.install_patch(KEY, &[PATCH_FORMAT, 0]).unwrap();
         assert_eq!(guest.stats().patches, 0);
