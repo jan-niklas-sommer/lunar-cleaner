@@ -7,7 +7,7 @@ use crate::{
     session::{GameState, LocalPlayer, Outbox, Players, Role, SnapshotEpoch, types::*},
     vehicles::fleet::Fleet,
 };
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseMotion};
 use bevy::{
     app::AppExit,
     input::{
@@ -63,6 +63,16 @@ struct ToolReview {
     saw_active: bool,
     saw_hit: bool,
     saw_thaw: bool,
+}
+#[derive(Resource, Default)]
+struct FirstMinuteReview {
+    started: Option<Instant>,
+    walking: bool,
+    breathing: bool,
+    affordable: Option<Instant>,
+    shop_open: bool,
+    clicked: Option<Instant>,
+    bought: Option<Instant>,
 }
 fn tool_timeline() -> bool {
     std::env::var("EISPLANET_REVIEW_TOOL_PHASE").is_ok_and(|s| s == "all")
@@ -147,7 +157,7 @@ pub fn install(app: &mut App) {
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(100)
-            .clamp(100, 1800);
+            .clamp(100, 6000);
         let sequence = std::env::var_os("EISPLANET_REVIEW_SEQUENCE")
             .map(PathBuf::from)
             .filter(|dir| dir.is_dir());
@@ -163,6 +173,7 @@ pub fn install(app: &mut App) {
         })
         .init_resource::<JetpackReview>()
         .init_resource::<ToolReview>()
+        .init_resource::<FirstMinuteReview>()
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, (capture, local_pair_review))
         .add_systems(PostUpdate, fixture_actions);
@@ -177,6 +188,13 @@ fn scripted_input(
     window: Query<Entity, With<PrimaryWindow>>,
     mut keys: MessageWriter<KeyboardInput>,
     mut mouse: MessageWriter<MouseButtonInput>,
+    mut motion: MessageWriter<MouseMotion>,
+    mut first: ResMut<FirstMinuteReview>,
+    game: Res<State<GameState>>,
+    ledger: Res<Ledger>,
+    stock: Res<crate::shop::Inventory>,
+    mode: Res<crate::input::InputMode>,
+    values: Res<Balancing>,
     mut jet: ResMut<JetpackReview>,
     mut tools: ResMut<ToolReview>,
     packs: Option<Res<crate::player::jetpack::Jetpacks>>,
@@ -193,6 +211,107 @@ fn scripted_input(
         });
     };
     match c.case.as_str() {
+        "first-minute" => {
+            if c.frames == 30 {
+                if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:Solo") {
+                    focus.set(entity, FocusCause::Navigated);
+                    key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
+                    info!("REVIEW: normal fresh round via native Solo action");
+                }
+            }
+            if c.frames == 31 {
+                key(KeyCode::Enter, Key::Enter, ButtonState::Released);
+            }
+            if *game.get() == GameState::Playing {
+                let elapsed = first
+                    .started
+                    .get_or_insert_with(Instant::now)
+                    .elapsed()
+                    .as_secs_f64();
+                if elapsed >= 0.5 && !first.walking && first.affordable.is_none() {
+                    key(
+                        KeyCode::KeyW,
+                        Key::Character("w".into()),
+                        ButtonState::Pressed,
+                    );
+                    first.walking = true;
+                    info!("REVIEW: normal first walk down station ramp");
+                }
+                if elapsed >= 6.8 && first.affordable.is_none() && !first.breathing {
+                    motion.write(MouseMotion {
+                        delta: Vec2::new(0.0, 800.0),
+                    });
+                    mouse.write(MouseButtonInput {
+                        button: MouseButton::Left,
+                        state: ButtonState::Pressed,
+                        window,
+                    });
+                    first.breathing = true;
+                    info!("REVIEW: native first breath on open ice");
+                }
+                if ledger.money + 1e-8 >= values.werkzeuge["feuerstock"].preis
+                    && first.affordable.is_none()
+                {
+                    first.affordable = Some(Instant::now());
+                    key(
+                        KeyCode::KeyW,
+                        Key::Character("w".into()),
+                        ButtonState::Released,
+                    );
+                    mouse.write(MouseButtonInput {
+                        button: MouseButton::Left,
+                        state: ButtonState::Released,
+                        window,
+                    });
+                    first.walking = false;
+                    first.breathing = false;
+                    info!(
+                        "REVIEW: normal first upgrade affordable at {:.3}s ledger={:.5}",
+                        elapsed, ledger.money
+                    );
+                }
+                if let Some(ready) = first.affordable {
+                    if ready.elapsed().as_secs_f64() > 0.3 && !first.shop_open {
+                        key(
+                            KeyCode::KeyB,
+                            Key::Character("b".into()),
+                            ButtonState::Pressed,
+                        );
+                        first.shop_open = true;
+                    }
+                    if first.shop_open
+                        && *mode == crate::input::InputMode::Shop
+                        && first.clicked.is_none()
+                    {
+                        key(
+                            KeyCode::KeyB,
+                            Key::Character("b".into()),
+                            ButtonState::Released,
+                        );
+                        if let Some((entity, _)) =
+                            widgets.iter().find(|(_, k)| k.0 == "shop:tool:feuerstock")
+                        {
+                            focus.set(entity, FocusCause::Navigated);
+                            key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
+                            first.clicked = Some(Instant::now());
+                        }
+                    }
+                    if first
+                        .clicked
+                        .is_some_and(|t| t.elapsed().as_secs_f64() > 0.1)
+                    {
+                        key(KeyCode::Enter, Key::Enter, ButtonState::Released);
+                    }
+                }
+                if stock.tools.contains("feuerstock") && first.bought.is_none() {
+                    first.bought = Some(Instant::now());
+                    info!(
+                        "REVIEW: first tool purchase confirmed from normal income {:.3}s ledger={:.5}",
+                        elapsed, ledger.money
+                    );
+                }
+            }
+        }
         "join-invalid" => {
             if c.frames == 30 {
                 if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "field:Address") {
@@ -900,6 +1019,7 @@ fn capture(
     widgets: Query<&WidgetKey>,
     jet: Res<JetpackReview>,
     tools: Res<ToolReview>,
+    first: Res<FirstMinuteReview>,
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
@@ -909,9 +1029,19 @@ fn capture(
     let jetcase = c.case.starts_with("jetpack:");
     let toolcase = toolcase(&c.case);
     let sequence = toolcase && tool_timeline();
-    let final_due = c.frames >= c.target_frames
+    let normalcase = c.case == "first-minute";
+    let final_due = (c.frames >= c.target_frames
+        || (normalcase
+            && first
+                .bought
+                .is_some_and(|t| t.elapsed().as_secs_f64() > 0.75)))
         && !c.requested
         && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
+        && (!normalcase
+            || first
+                .bought
+                .is_some_and(|t| t.elapsed().as_secs_f64() > 0.75)
+            || c.start.elapsed().as_secs() > 65)
         && (!sequence
             || (tools.released
                 && tools
@@ -922,7 +1052,7 @@ fn capture(
     if !final_due
         && !c.requested
         && c.frames >= 40
-        && c.frames % 8 == 0
+        && c.frames % if normalcase { 24 } else { 8 } == 0
         && let Some(dir) = &c.sequence
     {
         let path = dir.join(format!("frame-{:05}.png", c.frames));
@@ -933,6 +1063,13 @@ fn capture(
         }
     }
     if final_due {
+        if normalcase {
+            info!(
+                "REVIEW: normal sequence affordable={} bought={}",
+                first.affordable.is_some(),
+                first.bought.is_some()
+            );
+        }
         if jetcase {
             info!(
                 "REVIEW: jetpack result ignition={} coast={} landing={} fuel_start={:?} min_fuel={:.3}s max_height={:.3}m",
@@ -974,8 +1111,9 @@ fn capture(
     }
     if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
         exit.write(AppExit::Success);
-    } else if (!jetcase && !sequence && c.frames > c.target_frames + 900)
+    } else if (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
         || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
+        || (normalcase && c.start.elapsed().as_secs() > 95)
     {
         eprintln!("UI review timed out");
         exit.write(AppExit::error());
