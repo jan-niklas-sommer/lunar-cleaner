@@ -55,6 +55,7 @@ pub enum Category {
     Fahrzeug,
     Roboter,
     Helfer,
+    Ausruestung,
 }
 
 /// Artikel im Katalog. `key` ist der TOML-Schlüssel.
@@ -212,13 +213,19 @@ pub enum ActionKind {
     Ping {
         direction: DVec3,
     },
+    /// Neuester Haltewunsch der Sprungtaste; die Sprungflanke bleibt separat.
+    JetpackHeld(bool),
 }
 
 impl ActionKind {
     pub fn is_continuous(&self) -> bool {
         matches!(
             self,
-            Self::Pose(_) | Self::UseTool { .. } | Self::Drive(_) | Self::Walk(_)
+            Self::Pose(_)
+                | Self::UseTool { .. }
+                | Self::Drive(_)
+                | Self::Walk(_)
+                | Self::JetpackHeld(_)
         )
     }
 }

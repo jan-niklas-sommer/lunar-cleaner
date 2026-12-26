@@ -1,9 +1,14 @@
 //! Autoritative 30-Hz-Fußbewegung mit tangentialer Trägheit, Luftkontrolle und
 //! Sprungpuffer. Nur Wünsche werden angenommen, niemals Client-Positionen.
 use crate::{
-    balancing::{Balancing, MovementSettings},
+    balancing::{Balancing, JetpackSettings, MovementSettings},
+    game::home_base::HomeBase,
     planet::grid::PlanetGrid,
-    player::{controller::View, jump},
+    player::{
+        controller::View,
+        jetpack::{JetpackState, Jetpacks},
+        jump,
+    },
     session::{PlayerState, Players, TickActions, types::*},
 };
 use bevy::{
@@ -21,6 +26,9 @@ struct Held {
     lease: f64,
     jump_buffer: f64,
     stride_m: f64,
+    jetpack_held: bool,
+    jetpack_lease: f64,
+    airborne_hold_s: f64,
 }
 
 #[derive(Resource, Default)]
@@ -61,6 +69,18 @@ fn advance(
     radius: f64,
     dt: f64,
 ) {
+    advance_with_support(player, held, values, radius, dt, None, None);
+}
+
+fn advance_with_support(
+    player: &mut PlayerState,
+    held: &mut Held,
+    values: &MovementSettings,
+    radius: f64,
+    dt: f64,
+    mut pack: Option<(&JetpackSettings, &mut JetpackState)>,
+    base: Option<&HomeBase>,
+) {
     let intent = held.intent;
     let mut view = View::new(
         player.pose.pos,
@@ -71,7 +91,28 @@ fn advance(
         },
         DVec3::ZERO,
     );
+    let old_up = view.up;
+    let old_height = (player.pose.pos.length() - radius).max(0.0);
     let was_grounded = player.motion.grounded;
+
+    if !was_grounded && intent.enabled && held.jetpack_held && held.jetpack_lease > 0.0 {
+        held.airborne_hold_s += dt;
+    } else {
+        held.airborne_hold_s = 0.0;
+    }
+    let boost = if let Some((settings, state)) = &mut pack {
+        state.advance(
+            settings,
+            was_grounded,
+            held.airborne_hold_s >= settings.zuendverzoegerung_s,
+            player.motion.vertical_m_s,
+            values.schwerkraft_m_pro_s2,
+            dt,
+        )
+    } else {
+        0.0
+    };
+
     let mut wish =
         view.heading * f64::from(intent.forward) + view.right() * f64::from(intent.strafe);
     if !intent.enabled {
@@ -80,10 +121,17 @@ fn advance(
     if wish.length_squared() > 1.0 {
         wish = wish.normalize();
     }
-    let speed = if intent.sprint {
+    let boosting = boost > 0.0;
+    let grounded_speed = if intent.sprint {
         values.sprinttempo_m_pro_s
     } else {
         values.gehtempo_m_pro_s
+    };
+    let speed = if boosting {
+        pack.as_ref()
+            .map_or(grounded_speed, |(j, _)| j.lufttempo_m_pro_s)
+    } else {
+        grounded_speed
     };
     let old_velocity = player.motion.velocity.reject_from_normalized(view.up);
     let target = wish * speed;
@@ -97,6 +145,14 @@ fn advance(
                 values.boden_beschleunigung_m_pro_s2
             },
         )
+    } else if boosting {
+        let acceleration = pack
+            .as_ref()
+            .map_or(values.luft_beschleunigung_m_pro_s2, |(j, _)| {
+                j.luft_beschleunigung_m_pro_s2
+            });
+        // Mit gehaltenem Schub ist auch das Abbremsen in der Luft steuerbar.
+        approach(old_velocity, target, dt * acceleration)
     } else if wish.length_squared() > 1e-9 {
         approach(
             old_velocity,
@@ -106,27 +162,61 @@ fn advance(
     } else {
         old_velocity // Absprungimpuls bleibt ohne neue Steuerung erhalten.
     };
+
     let travel = (old_velocity + velocity) * (0.5 * dt);
-    let distance = travel.length();
-    let mut height = if player.motion.grounded {
-        0.0
+    let mut distance = travel.length();
+    if let Some(dir) = travel.try_normalize() {
+        let turn = DQuat::from_axis_angle(view.up.cross(dir).normalize(), distance / radius);
+        let mut candidate = view;
+        candidate.travel(dir, distance / radius);
+        if base.is_some_and(|b| {
+            b.blocks_horizontal(old_up, candidate.up, old_height, values.augenhoehe_m + 0.15)
+        }) {
+            player.motion.velocity = DVec3::ZERO;
+            distance = 0.0;
+        } else {
+            view = candidate;
+            player.motion.velocity = (turn * velocity).reject_from_normalized(view.up);
+        }
     } else {
-        (player.pose.pos.length() - radius).max(0.0)
-    };
-    height = jump::step(
+        player.motion.velocity = velocity;
+    }
+
+    // Absolute Fußhöhe bleibt beim Verlassen einer Plattform erhalten. Eine
+    // kleine, zur tatsächlichen Schrittstrecke passende Rampenneigung wird
+    // begangen statt jeden Tick einen Scheinsprung auszulösen.
+    let support = base.map_or(0.0, |b| b.support_floor(old_up, view.up, old_height));
+    let mut height = (old_height - support).max(0.0);
+    if was_grounded && old_height - support > distance.max(0.05) {
+        player.motion.grounded = false;
+    }
+    height = jump::step_with_boost(
         height,
         &mut player.motion,
         &mut held.jump_buffer,
         dt,
         values,
+        boost,
     );
-    if let Some(dir) = travel.try_normalize() {
-        let turn = DQuat::from_axis_angle(view.up.cross(dir).normalize(), distance / radius);
-        view.travel(dir, distance / radius);
-        player.motion.velocity = (turn * velocity).reject_from_normalized(view.up);
-    } else {
-        player.motion.velocity = velocity;
+    let mut absolute_height = height + support;
+
+    // Die Oberseite dient als Boden, die Unterseite als echte Decke.
+    if let Some(limit) =
+        base.and_then(|b| b.headroom_limit(view.up, old_height, values.augenhoehe_m + 0.15))
+        && absolute_height > limit
+        && absolute_height > old_height
+    {
+        absolute_height = limit.max(support);
+        player.motion.vertical_m_s = player.motion.vertical_m_s.min(0.0);
+        player.motion.grounded = absolute_height <= support + 1e-8;
     }
+    if player.motion.grounded {
+        held.airborne_hold_s = 0.0;
+        if let Some((_, state)) = &mut pack {
+            state.thrust = 0.0;
+        }
+    }
+
     player.motion.sprinting = player.motion.grounded
         && intent.enabled
         && intent.sprint
@@ -146,7 +236,7 @@ fn advance(
     } else {
         held.stride_m = 0.0;
     }
-    let pos = view.up * (radius + height);
+    let pos = view.up * (radius + absolute_height);
     let look = view.look();
     // Rein numerisches Renormierungsrauschen im Stillstand nicht replizieren.
     if player.pose.pos.distance_squared(pos) > 1e-18 {
@@ -166,6 +256,8 @@ pub fn host_step(
     actions: Res<TickActions>,
     mut players: ResMut<Players>,
     mut held: ResMut<WalkInputs>,
+    mut packs: ResMut<Jetpacks>,
+    base: Option<Res<HomeBase>>,
 ) {
     let dt = time.delta_secs_f64().clamp(0.0, 0.1);
     if dt <= 0.0 {
@@ -197,45 +289,86 @@ pub fn host_step(
         input.lease = INPUT_LEASE_S;
         if !intent.enabled {
             input.jump_buffer = 0.0;
+            input.jetpack_held = false;
+            input.jetpack_lease = 0.0;
+            input.airborne_hold_s = 0.0;
         }
     }
     for action in &actions.0 {
-        if action.kind == ActionKind::Jump {
-            if let Some(input) = held.0.get_mut(&action.player).filter(|i| i.intent.enabled) {
+        let Some(input) = held.0.get_mut(&action.player) else {
+            continue;
+        };
+        match action.kind {
+            ActionKind::Jump if input.intent.enabled => {
                 input.jump_buffer = values.bewegung.sprung_puffer_s;
             }
+            ActionKind::JetpackHeld(active) if input.intent.enabled || !active => {
+                input.jetpack_held = active;
+                input.jetpack_lease = if active { INPUT_LEASE_S } else { 0.0 };
+                if !active {
+                    input.airborne_hold_s = 0.0;
+                }
+            }
+            _ => {}
         }
     }
     let mut changed = false;
+    let mut packs_changed = false;
+    let packs_state = packs.bypass_change_detection();
     for player in &mut players.bypass_change_detection().0 {
         let previous = player.clone();
+        let prior_pack = packs_state.players.get(&player.id).copied();
         if !player.connected || player.vehicle.is_some() {
-            player.reset_motion(grid.radius());
+            if let Some(pack) = packs_state.players.get_mut(&player.id) {
+                pack.thrust = 0.0;
+            }
+            // Sitze behalten ihre Fahrzeugpose. Abgemeldete Fußspieler bleiben
+            // an der sicheren Unterstützung statt durch ein Deck zu fallen.
+            if let Some(base) = base.as_deref() {
+                base.reset_player(player);
+            } else {
+                player.reset_motion(grid.radius());
+            }
         } else {
             let input = held.0.entry(player.id).or_default();
             if input.lease <= 0.0 {
                 input.intent.enabled = false;
                 input.jump_buffer = 0.0;
+                input.jetpack_held = false;
+                input.airborne_hold_s = 0.0;
             } else {
                 input.lease -= dt;
             }
-            if input.intent.enabled
-                || !player.motion.grounded
-                || player.motion.velocity.length_squared() > 1e-16
-                || input.jump_buffer > 0.0
-            {
-                advance(player, input, &values.bewegung, grid.radius(), dt);
-            } else if player.motion.sprinting
-                || player.motion.vertical_m_s != 0.0
-                || (player.pose.pos.length() - grid.radius()).abs() > 1e-8
-            {
-                player.reset_motion(grid.radius());
+            if input.jetpack_lease <= 0.0 {
+                input.jetpack_held = false;
+                input.airborne_hold_s = 0.0;
+            } else {
+                input.jetpack_lease -= dt;
             }
+
+            // Auch ohne Eingaben muss ein Boden-/Rampenstand erhalten bleiben,
+            // und die freigeschaltete Reserve langsam nachladen.
+            let pack = packs_state
+                .player_mut(player.id, &values.jetpack)
+                .map(|p| (&values.jetpack, p));
+            advance_with_support(
+                player,
+                input,
+                &values.bewegung,
+                grid.radius(),
+                dt,
+                pack,
+                base.as_deref(),
+            );
         }
         changed |= *player != previous;
+        packs_changed |= packs_state.players.get(&player.id).copied() != prior_pack;
     }
     if changed {
         players.set_changed();
+    }
+    if packs_changed {
+        packs.set_changed();
     }
 }
 

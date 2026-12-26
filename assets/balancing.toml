@@ -31,6 +31,18 @@ schrittweite_m = 1.55
 sprint_schrittweite_m = 2.2
 interaktion_m = 6.0               # Höchster Abstand zum Einsteigen, Tanken und Laden.
 
+# Fiktive Spielmechanik: Teamkauf nach erster Werkzeugfreischaltung,
+# kurze Ortswechsel, keine Auftauwirkung. Pro Spieler eigene Reserve.
+[jetpack]
+preis = 5.0
+reserve_s = 5.0
+regeneration_s_pro_s = 0.55
+zuendverzoegerung_s = 0.18
+schub_m_pro_s2 = 17.5
+max_steigrate_m_pro_s = 7.0
+lufttempo_m_pro_s = 11.0
+luft_beschleunigung_m_pro_s2 = 11.0
+
 # Handwerkzeuge brauchen keine Energie. Bei Dauerwerkzeugen begrenzt
 # m2_pro_s die Leistung. Breite und Reichweite bestimmen, wo sie ankommt.
 # Beim Atem entspricht ein Impuls der Fläche m2_pro_s × intervall_s.

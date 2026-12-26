@@ -45,6 +45,7 @@ pub struct Balancing {
     pub fahrzeuge: BTreeMap<String, VehicleSettings>,
     pub versorgung: SupplySettings,
     pub automatisierung: AutomationSettings,
+    pub jetpack: JetpackSettings,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -82,6 +83,21 @@ pub struct MovementSettings {
     pub sprint_schrittweite_m: f64,
     /// Höchster Abstand zum Einsteigen, Tanken und Laden
     pub interaktion_m: f64,
+}
+
+/// Rein fiktive Spielwerte für kurze Ortswechsel, keine realen Flugdaten.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JetpackSettings {
+    pub preis: f64,
+    pub reserve_s: f64,
+    /// Sekunden verfügbare Schubreserve je Sekunde Kontakt zum Boden.
+    pub regeneration_s_pro_s: f64,
+    pub zuendverzoegerung_s: f64,
+    pub schub_m_pro_s2: f64,
+    pub max_steigrate_m_pro_s: f64,
+    pub lufttempo_m_pro_s: f64,
+    pub luft_beschleunigung_m_pro_s2: f64,
 }
 
 /// Dauerwerkzeug (`m2_pro_s`) oder Projektilwerfer (`projektil`).
@@ -209,10 +225,51 @@ impl Balancing {
         self.check_vehicles(&mut check);
         self.check_supply(&mut check);
         self.check_automation(&mut check);
+        self.check_jetpack(&mut check);
         if check.0.is_empty() {
             Ok(())
         } else {
             Err(check.0.join("\n"))
+        }
+    }
+
+    fn check_jetpack(&self, check: &mut Check) {
+        let j = &self.jetpack;
+        for (key, value) in [
+            ("preis", j.preis),
+            ("reserve_s", j.reserve_s),
+            ("regeneration_s_pro_s", j.regeneration_s_pro_s),
+            ("zuendverzoegerung_s", j.zuendverzoegerung_s),
+            ("schub_m_pro_s2", j.schub_m_pro_s2),
+            ("max_steigrate_m_pro_s", j.max_steigrate_m_pro_s),
+            ("lufttempo_m_pro_s", j.lufttempo_m_pro_s),
+            (
+                "luft_beschleunigung_m_pro_s2",
+                j.luft_beschleunigung_m_pro_s2,
+            ),
+        ] {
+            check.positive(format!("jetpack.{key}"), value);
+        }
+        if j.schub_m_pro_s2 <= self.bewegung.schwerkraft_m_pro_s2 {
+            check.fail(
+                "jetpack.schub_m_pro_s2",
+                "muss die Spielschwerkraft übersteigen",
+            );
+        }
+        if j.zuendverzoegerung_s
+            >= 2.0
+                * (2.0 * self.bewegung.sprung_hoehe_m / self.bewegung.schwerkraft_m_pro_s2).sqrt()
+        {
+            check.fail(
+                "jetpack.zuendverzoegerung_s",
+                "muss innerhalb eines normalen Sprungs liegen",
+            );
+        }
+        if j.lufttempo_m_pro_s < self.bewegung.gehtempo_m_pro_s {
+            check.fail(
+                "jetpack.lufttempo_m_pro_s",
+                "mindestens gewöhnliches Gehtempo",
+            );
         }
     }
 

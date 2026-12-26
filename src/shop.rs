@@ -29,6 +29,7 @@ use crate::{
     },
     palette,
     planet::grid::PlanetGrid,
+    player::jetpack::{self, Jetpacks},
     session::{
         GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
         types::*,
@@ -388,6 +389,7 @@ struct Stock<'w> {
     values: Res<'w, Balancing>,
     ledger: Res<'w, Ledger>,
     inventory: Res<'w, Inventory>,
+    jetpacks: Res<'w, Jetpacks>,
     players: Res<'w, Players>,
     local: Res<'w, LocalPlayer>,
     fleet: Res<'w, Fleet>,
@@ -428,6 +430,9 @@ impl Stock<'_> {
                     .filter(|v| v.key == item.key)
                     .count(),
                 Category::Helfer => self.helpers.owned as usize,
+                Category::Ausruestung => {
+                    usize::from(item.key == jetpack::KEY && self.jetpacks.unlocked)
+                }
             }),
             Click::Upgrade(id, path) => self.fleet.all.get(id).map(|v| match path {
                 UpgradePath::Breite => v.breite_stufe as usize,
@@ -445,6 +450,22 @@ impl Stock<'_> {
         let mut rows = vec![Row::heading(
             "Einmal kaufen, beide dürfen es benutzen. Wechseln mit Mausrad oder 1–9.",
         )];
+        let jetpack = &self.values.jetpack;
+        rows.push(Row {
+            title: "Jetpack · Teamausrüstung".into(),
+            detail: format!(
+                "{} s eigene Schubreserve je Spieler · regeneriert am Boden · nach erster Werkzeugfreischaltung · Leertaste halten",
+                number(jetpack.reserve_s),
+            ),
+            entries: vec![Entry {
+                label: if self.jetpacks.unlocked { "Team freigeschaltet".into() } else { format!("Kaufen · {}", money(jetpack.preis)) },
+                blocked: if self.jetpacks.unlocked { Some("Bereits für beide freigeschaltet.") }
+                    else if !jetpack::can_unlock(&self.inventory) { Some("Erst ein anderes Werkzeug als Atem freischalten.") }
+                    else { self.unaffordable(jetpack.preis) },
+                click: Click::Buy(ItemKey {category:Category::Ausruestung,key:jetpack::KEY.into()}),
+            }],
+        });
+        rows.push(Row::heading("Handwerkzeuge"));
         for item in catalog::items(&self.values, Category::Werkzeug) {
             let Some(settings) = self.values.werkzeuge.get(&item.key) else {
                 continue;
