@@ -89,7 +89,9 @@ fn breathe(
             || actions.0.iter().any(|a| {
                 a.player == player.id && matches!(a.kind, ActionKind::UseTool { active: true, .. })
             });
-        let Some(tool) = held_tool(player, &values).filter(|t| wants && is_pulse(t)) else {
+        let Some(tool) =
+            held_tool(player, &values).filter(|t| player.tool == "atem" && wants && is_pulse(t))
+        else {
             *left = left.max(0.0);
             continue;
         };
@@ -181,6 +183,7 @@ fn start_puffs(
         };
         let pulse = players
             .get(id)
+            .filter(|p| p.tool == "atem")
             .and_then(|p| values.werkzeuge.get(&p.tool))
             .is_some_and(is_pulse);
         if !pulse {

@@ -16,6 +16,17 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, btree_map::Entry};
 type Coord = (i16, i16);
 type MaskMap = BTreeMap<PatchKey, Box<PatchBits>>;
 
+/// Nur unmittelbar neu freigelegte Zellen, ein repräsentativer Mittelpunkt pro Kachel.
+/// Lokale Darstellungsdaten, ausdrücklich nicht Teil eines Spielstands/Snapshots.
+#[derive(Clone, Copy, Debug)]
+pub struct FreshThaw {
+    pub hex: HexId,
+    pub cause: Cause,
+    pub dir: DVec3,
+    pub area_m2: f64,
+}
+const MAX_FRESH_SAMPLES: usize = 160;
+
 struct Field {
     rows: Rows,
     valid_count: u64,
@@ -47,6 +58,7 @@ pub struct IceWorld {
     dirty_patches: BTreeSet<PatchKey>,
     dirty_hexes: BTreeSet<HexId>,
     redraw: bool,
+    fresh: Vec<FreshThaw>,
 }
 
 #[derive(Default)]
@@ -83,6 +95,7 @@ impl IceWorld {
             dirty_patches: BTreeSet::new(),
             dirty_hexes: BTreeSet::new(),
             redraw: true,
+            fresh: Vec::new(),
         }
     }
 
@@ -150,6 +163,31 @@ impl IceWorld {
                 let added = count(&bits);
                 if added == 0 {
                     continue;
+                }
+                // Vor dem OR mit alten Bits: ausschließlich wirklich neue Zellen.
+                if hit.cause != Cause::Dev
+                    && let Some((x, y)) = nearest_bit(&bits, 0, 0, PATCH_CELLS as i32)
+                {
+                    let p = cell_center(
+                        key.x as i32 * PATCH_CELLS as i32 + x,
+                        key.y as i32 * PATCH_CELLS as i32 + y,
+                    );
+                    let sample = FreshThaw {
+                        hex: key.hex,
+                        cause: hit.cause,
+                        dir: grid.from_local(key.hex, p),
+                        area_m2: added as f64 / CELLS_PER_M2,
+                    };
+                    if self.fresh.len() < MAX_FRESH_SAMPLES {
+                        self.fresh.push(sample);
+                    } else if matches!(sample.cause, Cause::Player(_))
+                        && let Some(index) = self
+                            .fresh
+                            .iter()
+                            .position(|old| !matches!(old.cause, Cause::Player(_)))
+                    {
+                        self.fresh[index] = sample;
+                    }
                 }
                 let f = self
                     .partial
@@ -378,6 +416,11 @@ impl IceWorld {
             .map(|(_, p)| grid.from_local(hex, p))
             .collect()
     }
+    /// Abholen genau einmal nach dem bestätigten Tick, auch beim Gast-Replay.
+    pub fn take_fresh_thaw(&mut self) -> Vec<FreshThaw> {
+        std::mem::take(&mut self.fresh)
+    }
+
     pub fn take_dirty(&mut self) -> DirtyIce {
         DirtyIce {
             patches: std::mem::take(&mut self.dirty_patches)

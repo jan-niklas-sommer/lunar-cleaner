@@ -72,6 +72,7 @@ fn demo_aim(grid: &PlanetGrid, values: &Balancing) -> DVec3 {
         aim_from: pose.pos.normalize() * (grid.radius() + values.bewegung.augenhoehe_m),
         aim: pose.look,
         vehicle: None,
+        motion: MotionState::default(),
     };
     crate::tools::use_tool::ground_target(&sample, values, grid.radius())
         .map_or(pose.pos.normalize(), |target| target.point)
