@@ -28,8 +28,6 @@ const MIN_PIPE_M: f64 = 1.0;
 const SEGMENT_M: f64 = 10.0;
 const PIPE_HEIGHT_M: f64 = 0.4;
 const PIPE_RADIUS_M: f32 = 0.2;
-const CABLE_HEIGHT_M: f64 = 0.1;
-const CABLE_RADIUS_M: f32 = 0.05;
 
 const HUD_KEYS: [&str; 3] = ["bau_1", "bau_2", "bau_3"];
 
@@ -507,7 +505,6 @@ struct BuildingArt {
     storage: Handle<StandardMaterial>,
     accent: Handle<StandardMaterial>,
     panel: Handle<StandardMaterial>,
-    cable: Handle<StandardMaterial>,
     ghost_ok: Handle<StandardMaterial>,
     ghost_bad: Handle<StandardMaterial>,
 }
@@ -544,7 +541,6 @@ fn load_art(
     let storage = solid(Color::srgb(0.2, 0.24, 0.32));
     let accent = solid(palette::ACCENT_TEAL);
     let panel = solid(Color::srgb(0.08, 0.16, 0.55));
-    let cable = solid(Color::srgb(0.06, 0.06, 0.07));
     let mut ghost = |color: Color| {
         materials.add(StandardMaterial {
             base_color: color,
@@ -563,7 +559,6 @@ fn load_art(
         storage,
         accent,
         panel,
-        cable,
         ghost_ok: ghost(GHOST_OK),
         ghost_bad: ghost(GHOST_BAD),
     });
@@ -584,7 +579,7 @@ fn segment_count(length_m: f64) -> usize {
     (length_m / SEGMENT_M).ceil().max(1.0) as usize
 }
 
-/// Baukörper ohne Leitung oder Kabel. `ghost` ersetzt alle Farben.
+/// Baukörper ohne Leitung. Kabel und Füllstand zeichnet `solar`. `ghost` ersetzt alle Farben.
 fn spawn_body(
     commands: &mut Commands,
     art: &BuildingArt,
@@ -677,18 +672,16 @@ fn spawn_body(
         .id()
 }
 
-/// Rohr oder Kabel entlang der Oberfläche, je Stück mit eigener absoluter Position.
-fn spawn_line(
+/// Rohr entlang der Oberfläche, je Stück mit eigener absoluter Position.
+fn spawn_pipe(
     commands: &mut Commands,
     art: &BuildingArt,
-    material: &Handle<StandardMaterial>,
     (from, to): (DVec3, DVec3),
-    height_m: f64,
-    thickness_m: f32,
 ) -> Vec<Entity> {
     let radius = to.length();
     let steps = segment_count(surface_distance(from, to, radius));
-    let point = |i: usize| great_circle(from, to, i as f64 / steps as f64) * (radius + height_m);
+    let point =
+        |i: usize| great_circle(from, to, i as f64 / steps as f64) * (radius + PIPE_HEIGHT_M);
     (0..steps)
         .map(|i| {
             let (a, b) = (point(i), point(i + 1));
@@ -701,11 +694,11 @@ fn spawn_line(
                             Vec3::Y,
                             along.normalize_or(DVec3::Y).as_vec3().normalize(),
                         ),
-                        scale: Vec3::new(thickness_m, along.length() as f32, thickness_m),
+                        scale: Vec3::new(PIPE_RADIUS_M, along.length() as f32, PIPE_RADIUS_M),
                         ..default()
                     },
                     Mesh3d(art.cylinder.clone()),
-                    MeshMaterial3d(material.clone()),
+                    MeshMaterial3d(art.pipe.clone()),
                     DespawnOnExit(GameState::Playing),
                 ))
                 .id()
@@ -755,20 +748,8 @@ fn draw_buildings(
         let rotation = surface_rotation(pos, building.heading);
         let mut entities = vec![spawn_body(&mut commands, &art, mode, pos, rotation, None)];
         let anchor = anchor_pos(building);
-        if let Some(from) = anchor {
-            let (material, height, thickness) = if mode == BuildMode::Pipeline {
-                (&art.pipe, PIPE_HEIGHT_M, PIPE_RADIUS_M)
-            } else {
-                (&art.cable, CABLE_HEIGHT_M, CABLE_RADIUS_M)
-            };
-            entities.extend(spawn_line(
-                &mut commands,
-                &art,
-                material,
-                (from, pos),
-                height,
-                thickness,
-            ));
+        if let (BuildMode::Pipeline, Some(from)) = (mode, anchor) {
+            entities.extend(spawn_pipe(&mut commands, &art, (from, pos)));
         }
         let visual = Visual {
             building: building.clone(),
