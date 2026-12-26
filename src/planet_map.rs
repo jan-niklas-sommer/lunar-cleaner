@@ -1,8 +1,58 @@
-//! Drehbare Planetenkarte.
-//! STUB – Umsetzung in E17, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
+//! Drehbare Planetenkarte (M).
+//!
+//! Der Globus ist ein eigenes Einheitskugel-Mesh auf eigener Ebene mit eigener
+//! Kamera. Er steht fest im Ursprung in Planetenkoordinaten, gedreht wird die
+//! Kamera. Kamera, Globus, Marken und Panel gibt es nur bei offener Karte.
+//! Alle Texte bleiben ASCII: Bevys eingebaute Schrift kennt keine Umlaute.
 
-use crate::session::types::*;
-use bevy::prelude::*;
+use crate::{
+    automation::robots::Robots,
+    input::InputMode,
+    palette,
+    planet::{grid::PlanetGrid, ice::IceWorld},
+    session::{GameState, LocalPlayer, Players, RoundSetup, types::*},
+    supply::{gas::GasNetwork, placement::Buildings},
+    vehicles::fleet::Fleet,
+    world_origin::MainCamera,
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::visibility::RenderLayers,
+    core_pipeline::tonemapping::Tonemapping,
+    input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
+    light::Skybox,
+    math::DVec3,
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
+    prelude::*,
+    window::PrimaryWindow,
+};
+
+/// Eigene Darstellungsebene, die Spielkamera sieht nur Ebene 0.
+const MAP_LAYER: usize = 7;
+const CAMERA_ORDER: isize = 10;
+const FOV: f32 = 45.0 * std::f32::consts::PI / 180.0;
+/// Kamerahöhe über der Oberfläche in Planetenradien.
+const START_ALTITUDE: f32 = 1.9;
+const MIN_ALTITUDE: f32 = 0.15;
+const MAX_ALTITUDE: f32 = 3.5;
+const ZOOM_STEP: f32 = 0.85;
+const PIXELS_PER_TICK: f32 = 40.0;
+/// Ab dieser Mausbewegung ist es Ziehen statt Klicken.
+const DRAG_PIXELS: f32 = 5.0;
+/// Drehtempo von `focus` (1/s) und Winkel, ab dem das Ziel erreicht ist.
+const FOCUS_RATE: f32 = 6.0;
+const FOCUS_DONE: f32 = 0.003;
+/// Fortschritt so oft mit der Anzeige vergleichen.
+const REFRESH_S: f32 = 0.25;
+/// Anteil des Feldes, den sein Rand einnimmt.
+const BORDER: f64 = 0.1;
+
+const UNTOUCHED: Color = palette::ICE;
+const PARTIAL_LOW: Color = Color::srgb_u8(0xF5, 0xC2, 0x5C);
+const PARTIAL_HIGH: Color = Color::srgb_u8(0xA8, 0x43, 0x12);
+const DONE: Color = Color::srgb_u8(0x1C, 0x94, 0x7E);
+const SELECTED: Color = Color::srgb_u8(0xFF, 0xF0, 0x00);
+const PANEL: Color = Color::srgba(0.05, 0.07, 0.14, 0.95);
 
 /// Lokaler Kartenzustand (nicht repliziert).
 #[derive(Resource, Clone, Debug, Default)]
@@ -11,7 +61,7 @@ pub struct PlanetMap {
     /// Feld, das in die Mitte gedreht werden soll
     pub focus: Option<HexId>,
     /// Zusätzlich hervorgehobene Stellen, etwa Restflächen aus E18
-    pub markers: Vec<bevy::math::DVec3>,
+    pub markers: Vec<DVec3>,
 }
 
 impl PlanetMap {
@@ -25,6 +75,825 @@ pub struct PlanetMapPlugin;
 
 impl Plugin for PlanetMapPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PlanetMap>();
+        app.init_resource::<PlanetMap>()
+            .init_resource::<MapView>()
+            .add_systems(Startup, create_icon_assets)
+            .add_systems(RoundSetup, reset)
+            .add_systems(OnExit(GameState::Playing), leave)
+            .add_systems(
+                Update,
+                (
+                    sync_open,
+                    (steer, paint_globe, place_icons, write_panel)
+                        .chain()
+                        .run_if(resource_equals(InputMode::Map)),
+                )
+                    .chain()
+                    .run_if(in_state(GameState::Playing)),
+            )
+            // Nach allen Update-Systemen: Dasselbe Escape, das die Karte
+            // schließt, darf nicht auch noch das Pausenmenü öffnen.
+            .add_systems(PostUpdate, toggle.run_if(in_state(GameState::Playing)));
+    }
+}
+
+/// Ansicht und zwischengespeicherter Globus.
+#[derive(Resource)]
+struct MapView {
+    /// Drehung der Kartenkamera, sie blickt immer zum Mittelpunkt
+    rotation: Quat,
+    altitude: f32,
+    /// Gedrückte Maustaste auf der Karte
+    press: Option<Press>,
+    /// Einmal je Runde gebaut, danach ändern sich nur die Farben
+    globe: Option<Globe>,
+    refresh: Timer,
+}
+
+struct Press {
+    start: Vec2,
+    last: Vec2,
+    dragged: bool,
+}
+
+struct Globe {
+    mesh: Handle<Mesh>,
+    /// Erster Vertex je Feld
+    starts: Vec<usize>,
+    /// Zuletzt gezeigte Farbstufe je Feld
+    shades: Vec<u8>,
+    selected: Option<HexId>,
+}
+
+impl Default for MapView {
+    fn default() -> Self {
+        Self {
+            rotation: Quat::IDENTITY,
+            altitude: START_ALTITUDE,
+            press: None,
+            globe: None,
+            refresh: Timer::from_seconds(REFRESH_S, TimerMode::Repeating),
+        }
+    }
+}
+
+impl MapView {
+    fn camera_transform(&self) -> Transform {
+        Transform {
+            translation: self.rotation * Vec3::Z * (1.0 + self.altitude),
+            rotation: self.rotation,
+            ..default()
+        }
+    }
+
+    fn look_at(&mut self, dir: Vec3) {
+        let up = if dir.y.abs() < 0.95 { Vec3::Y } else { Vec3::X };
+        self.rotation = Transform::from_translation(dir)
+            .looking_at(Vec3::ZERO, up)
+            .rotation;
+    }
+
+    /// Dreht um `share` des Weges auf `dir` zu und liefert den Restwinkel.
+    fn turn_towards(&mut self, dir: Vec3, share: f32) -> f32 {
+        let current = self.rotation * Vec3::Z;
+        let arc = Quat::from_rotation_arc(current, dir);
+        self.rotation = (Quat::IDENTITY.slerp(arc, share) * self.rotation).normalize();
+        current.angle_between(dir) * (1.0 - share)
+    }
+}
+
+/// Alles, was mit der Karte erscheint und verschwindet.
+#[derive(Component)]
+struct MapEntity;
+
+#[derive(Component)]
+struct MapCamera;
+
+#[derive(Component)]
+struct MapText;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum IconKind {
+    Host,
+    Guest,
+    Vehicle,
+    Robot,
+    Storage,
+    Gas,
+    Marker,
+}
+
+impl IconKind {
+    const ALL: [Self; 7] = [
+        Self::Host,
+        Self::Guest,
+        Self::Vehicle,
+        Self::Robot,
+        Self::Storage,
+        Self::Gas,
+        Self::Marker,
+    ];
+
+    fn player(id: PlayerId) -> Self {
+        if id == PlayerId::HOST {
+            Self::Host
+        } else {
+            Self::Guest
+        }
+    }
+
+    fn color(self) -> Color {
+        match self {
+            Self::Host => Color::srgb_u8(0x1F, 0x4F, 0xFF),
+            Self::Guest => Color::srgb_u8(0xE6, 0x14, 0x8C),
+            Self::Vehicle => Color::srgb_u8(0x16, 0x19, 0x26),
+            Self::Robot => Color::srgb_u8(0x7B, 0x2F, 0xD0),
+            Self::Storage => Color::srgb_u8(0x7D, 0xF0, 0x3A),
+            Self::Gas => Color::srgb_u8(0xD8, 0x20, 0x20),
+            Self::Marker => Color::srgb_u8(0x00, 0xD0, 0xFF),
+        }
+    }
+
+    /// Größe bei Kamerahöhe 1; Marken bleiben am Bildschirm gleich groß.
+    fn size(self) -> f32 {
+        match self {
+            Self::Host | Self::Guest => 0.045,
+            Self::Vehicle => 0.026,
+            Self::Robot | Self::Storage | Self::Gas => 0.022,
+            Self::Marker => 0.014,
+        }
+    }
+
+    /// Einheitsgroße Form, -Z ist vorn und +Y zeigt vom Planeten weg.
+    fn mesh(self) -> Mesh {
+        match self {
+            // Pfeilspitze in Blickrichtung
+            Self::Host | Self::Guest => Mesh::from(Cone::new(0.38, 1.0))
+                .rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+            Self::Vehicle => Cuboid::new(0.7, 0.5, 1.1).into(),
+            Self::Robot => Cuboid::new(0.8, 0.8, 0.8).into(),
+            Self::Storage => Cylinder::new(0.5, 0.8).into(),
+            Self::Gas => Torus::new(0.25, 0.55).into(),
+            Self::Marker => Sphere::new(0.5).into(),
+        }
+    }
+}
+
+struct Icon {
+    kind: IconKind,
+    dir: Vec3,
+    heading: Vec3,
+}
+
+/// Form und Material je [`IconKind`], in der Reihenfolge von `ALL`.
+#[derive(Resource)]
+struct IconAssets {
+    icons: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    globe: Handle<StandardMaterial>,
+}
+
+fn unlit(color: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: color,
+        unlit: true,
+        ..default()
+    }
+}
+
+fn create_icon_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(IconAssets {
+        icons: IconKind::ALL
+            .iter()
+            .map(|kind| (meshes.add(kind.mesh()), materials.add(unlit(kind.color()))))
+            .collect(),
+        // Die Feldfarben stecken in den Vertices.
+        globe: materials.add(unlit(Color::WHITE)),
+    });
+}
+
+fn reset(
+    mut commands: Commands,
+    mut map: ResMut<PlanetMap>,
+    mut view: ResMut<MapView>,
+    old: Query<Entity, With<MapEntity>>,
+) {
+    *map = PlanetMap::default();
+    *view = MapView::default();
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+}
+
+fn leave(mut mode: ResMut<InputMode>) {
+    if *mode == InputMode::Map {
+        *mode = InputMode::Play;
+    }
+}
+
+fn toggle(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<InputMode>) {
+    let next = match *mode {
+        InputMode::Play if keys.just_pressed(KeyCode::KeyM) => InputMode::Map,
+        InputMode::Map
+            if keys.just_pressed(KeyCode::KeyM) || keys.just_pressed(KeyCode::Escape) =>
+        {
+            InputMode::Play
+        }
+        _ => return,
+    };
+    *mode = next;
+}
+
+/// Baut die Karte beim Öffnen auf und räumt sie beim Schließen weg.
+fn sync_open(
+    mut commands: Commands,
+    mode: Res<InputMode>,
+    grid: Res<PlanetGrid>,
+    players: Res<Players>,
+    local: Res<LocalPlayer>,
+    assets: Res<IconAssets>,
+    main_camera: Query<&Camera, With<MainCamera>>,
+    existing: Query<Entity, With<MapEntity>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut view: ResMut<MapView>,
+) {
+    let open = *mode == InputMode::Map;
+    if open != existing.is_empty() {
+        return;
+    }
+    if !open {
+        for entity in &existing {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+
+    if let Some(player) = players.get(local.0) {
+        view.look_at(player.pose.pos.normalize_or(DVec3::Z).as_vec3());
+    }
+    view.press = None;
+    // Der erste Vergleich soll sofort laufen.
+    let period = view.refresh.duration();
+    view.refresh.set_elapsed(period);
+
+    if view.globe.is_none() {
+        let (mesh, starts) = globe_mesh(&grid);
+        view.globe = Some(Globe {
+            mesh: meshes.add(mesh),
+            starts,
+            shades: vec![0; grid.len()],
+            selected: None,
+        });
+    }
+    let globe = view.globe.as_ref().unwrap().mesh.clone();
+    let layer = RenderLayers::layer(MAP_LAYER);
+    let order = main_camera.iter().map(|c| c.order).max().unwrap_or(0) + CAMERA_ORDER;
+    let camera = commands
+        .spawn((
+            Name::new("Kartenkamera"),
+            MapEntity,
+            MapCamera,
+            DespawnOnExit(GameState::Playing),
+            Camera3d::default(),
+            Camera {
+                order,
+                clear_color: ClearColorConfig::Custom(palette::SPACE),
+                ..default()
+            },
+            Projection::Perspective(PerspectiveProjection {
+                fov: FOV,
+                near: 0.01,
+                far: 20.0,
+                ..default()
+            }),
+            // Farben unverfälscht, kein Sternenhimmel hinter den Marken.
+            Tonemapping::None,
+            Skybox::default(),
+            layer.clone(),
+            view.camera_transform(),
+        ))
+        .id();
+    commands.spawn((
+        Name::new("Kartenglobus"),
+        MapEntity,
+        DespawnOnExit(GameState::Playing),
+        Mesh3d(globe),
+        MeshMaterial3d(assets.globe.clone()),
+        layer,
+    ));
+    spawn_panel(&mut commands, camera, local.0);
+}
+
+/// Je Feld: Mitte, Innenecken, Außenecken, Innenecken noch einmal für den Rand.
+/// Kein Vertex wird zwischen Feldern oder mit dem Rand geteilt, das hält die
+/// Farben flach.
+fn globe_mesh(grid: &PlanetGrid) -> (Mesh, Vec<usize>) {
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut indices = Vec::new();
+    let mut starts = Vec::with_capacity(grid.len());
+    for hex in grid.ids() {
+        let start = positions.len();
+        starts.push(start);
+        let center = grid.center(hex);
+        let corners = grid.corners(hex);
+        let sides = corners.len();
+        let inner: Vec<[f32; 3]> = corners
+            .iter()
+            .map(|c| c.lerp(center, BORDER).normalize().as_vec3().to_array())
+            .collect();
+        positions.push(center.as_vec3().to_array());
+        positions.extend(&inner);
+        positions.extend(corners.iter().map(|c| c.as_vec3().to_array()));
+        positions.extend(&inner);
+        for i in 0..sides {
+            let next = (i + 1) % sides;
+            let fill = start + 1;
+            let outer = fill + sides;
+            let ring = outer + sides;
+            indices.extend(
+                [
+                    start,
+                    fill + i,
+                    fill + next,
+                    outer + i,
+                    outer + next,
+                    ring + next,
+                    outer + i,
+                    ring + next,
+                    ring + i,
+                ]
+                .map(|v| v as u32),
+            );
+        }
+    }
+    let mut colors = vec![[0.0; 4]; positions.len()];
+    for (hex, &start) in grid.ids().zip(&starts) {
+        paint_hex(&mut colors[start..], grid.corners(hex).len(), 0, false);
+    }
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, positions.clone())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices));
+    (mesh, starts)
+}
+
+/// 0 unberührt, 1 bis 254 teilweise, 255 fertig. Jede freie Fläche ergibt mindestens 1.
+fn shade(ice: &IceWorld, hex: HexId) -> u8 {
+    if ice.is_complete(hex) {
+        255
+    } else if ice.thawed_m2(hex) > 0.0 {
+        1 + (ice.progress(hex).clamp(0.0, 1.0) * 253.0) as u8
+    } else {
+        0
+    }
+}
+
+fn paint_hex(colors: &mut [[f32; 4]], sides: usize, shade: u8, selected: bool) {
+    let fill = match shade {
+        0 => UNTOUCHED,
+        255 => DONE,
+        step => PARTIAL_LOW.mix(&PARTIAL_HIGH, (step - 1) as f32 / 253.0),
+    };
+    let border = if selected {
+        SELECTED
+    } else {
+        fill.mix(&Color::BLACK, 0.45)
+    };
+    let (inside, ring) = colors[..1 + 3 * sides].split_at_mut(1 + sides);
+    inside.fill(fill.to_linear().to_f32_array());
+    ring.fill(border.to_linear().to_f32_array());
+}
+
+/// Einmal kurz nach dem Öffnen und dann einige Male pro Sekunde: nur
+/// tatsächlich veränderte Felder neu färben.
+fn paint_globe(
+    time: Res<Time>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    map: Res<PlanetMap>,
+    mut view: ResMut<MapView>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let due = view.refresh.tick(time.delta()).just_finished();
+    let Some(globe) = &mut view.globe else {
+        return;
+    };
+    let mut changed: Vec<HexId> = Vec::new();
+    if globe.selected != map.selected {
+        changed.extend(globe.selected);
+        changed.extend(map.selected);
+        globe.selected = map.selected;
+    }
+    if due {
+        for hex in grid.ids() {
+            let new = shade(&ice, hex);
+            let old = &mut globe.shades[hex.0 as usize];
+            if *old != new {
+                *old = new;
+                changed.push(hex);
+            }
+        }
+    }
+    if changed.is_empty() {
+        return;
+    }
+    let Some(mut mesh) = meshes.get_mut(&globe.mesh) else {
+        return;
+    };
+    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
+    else {
+        return;
+    };
+    for hex in changed {
+        let index = hex.0 as usize;
+        // `selected` ist öffentlich und könnte aus einer alten Runde stammen.
+        let Some(&start) = globe.starts.get(index) else {
+            continue;
+        };
+        paint_hex(
+            &mut colors[start..],
+            grid.corners(hex).len(),
+            globe.shades[index],
+            globe.selected == Some(hex),
+        );
+    }
+}
+
+/// Ziehen dreht, das Rad zoomt, ein Klick wählt, `focus` dreht von selbst.
+fn steer(
+    time: Res<Time>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    scroll: Res<AccumulatedMouseScroll>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    grid: Res<PlanetGrid>,
+    camera: Single<(&Camera, &GlobalTransform, &mut Transform), With<MapCamera>>,
+    panels: Query<(
+        &ComputedNode,
+        &UiGlobalTransform,
+        &BackgroundColor,
+        &InheritedVisibility,
+    )>,
+    mut map: ResMut<PlanetMap>,
+    mut view: ResMut<MapView>,
+) {
+    let (camera, global, mut transform) = camera.into_inner();
+    // Sichtbar hinterlegte Flächen (eigenes Panel, E18, Knöpfe) fangen die Maus ab.
+    let over_ui = window.physical_cursor_position().is_some_and(|cursor| {
+        panels.iter().any(|(node, place, color, visible)| {
+            visible.get() && color.0.alpha() > 0.1 && node.contains_point(*place, cursor)
+        })
+    });
+
+    if !over_ui && scroll.delta.y != 0.0 {
+        let ticks = match scroll.unit {
+            MouseScrollUnit::Line => scroll.delta.y,
+            MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_TICK,
+        };
+        view.altitude = (view.altitude * ZOOM_STEP.powf(ticks)).clamp(MIN_ALTITUDE, MAX_ALTITUDE);
+    }
+
+    if let Some(cursor) = window.cursor_position() {
+        if mouse.just_pressed(MouseButton::Left) && !over_ui {
+            view.press = Some(Press {
+                start: cursor,
+                last: cursor,
+                dragged: false,
+            });
+        }
+        // Winkel je Pixel so, dass der Boden in der Bildmitte am Zeiger klebt.
+        let per_pixel = 2.0 * (FOV / 2.0).tan() * view.altitude / window.height().max(1.0);
+        let mut turn = None;
+        if let Some(press) = &mut view.press {
+            press.dragged |= press.start.distance(cursor) > DRAG_PIXELS;
+            if press.dragged && cursor != press.last {
+                turn = Some((cursor - press.last) * per_pixel);
+                press.last = cursor;
+            }
+        }
+        if let Some(turn) = turn {
+            view.rotation =
+                (view.rotation * Quat::from_rotation_y(-turn.x) * Quat::from_rotation_x(-turn.y))
+                    .normalize();
+            if map.focus.is_some() {
+                map.focus = None;
+            }
+        }
+    }
+    if !mouse.pressed(MouseButton::Left)
+        && let Some(press) = view.press.take()
+        && !press.dragged
+        && let Ok(ray) = camera.viewport_to_world(global, press.start)
+        && let Some(dir) = sphere_hit(ray.origin.as_dvec3(), ray.direction.as_dvec3())
+    {
+        map.selected = Some(grid.hex_at(dir));
+    }
+
+    if let Some(hex) = map.focus {
+        let done = (hex.0 as usize) >= grid.len() || {
+            let share = 1.0 - (-FOCUS_RATE * time.delta_secs()).exp();
+            view.turn_towards(grid.center(hex).as_vec3(), share) < FOCUS_DONE
+        };
+        if done {
+            map.focus = None;
+        }
+    }
+
+    transform.set_if_neq(view.camera_transform());
+}
+
+/// Vorderer Schnittpunkt eines Strahls mit der Einheitskugel im Ursprung.
+fn sphere_hit(origin: DVec3, direction: DVec3) -> Option<DVec3> {
+    let b = origin.dot(direction);
+    let root = b * b - (origin.length_squared() - 1.0);
+    let distance = -b - root.max(0.0).sqrt();
+    (root >= 0.0 && distance > 0.0).then(|| origin + direction * distance)
+}
+
+fn place_icons(
+    mut commands: Commands,
+    view: Res<MapView>,
+    map: Res<PlanetMap>,
+    assets: Res<IconAssets>,
+    players: Res<Players>,
+    fleet: Res<Fleet>,
+    robots: Res<Robots>,
+    buildings: Res<Buildings>,
+    gas: Res<GasNetwork>,
+    mut existing: Query<(
+        Entity,
+        &mut IconKind,
+        &mut Transform,
+        &mut Mesh3d,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    let icon = |kind, pos: DVec3, heading: DVec3| Icon {
+        kind,
+        dir: pos.normalize_or(DVec3::Z).as_vec3(),
+        heading: heading.as_vec3(),
+    };
+    let mut icons: Vec<Icon> = players
+        .0
+        .iter()
+        .filter(|p| p.connected)
+        .map(|p| icon(IconKind::player(p.id), p.pose.pos, p.pose.look))
+        .collect();
+    // Nebeneinander stehende Spieler blieben sonst ein einziges Symbol.
+    if let [a, b] = icons.as_mut_slice() {
+        let room = IconKind::Host.size() * view.altitude;
+        let missing = room - a.dir.distance(b.dir);
+        if missing > 0.0 {
+            let mut side = view.rotation * Vec3::X;
+            if (b.dir - a.dir).dot(side) < 0.0 {
+                side = -side;
+            }
+            a.dir = (a.dir - side * missing / 2.0).normalize();
+            b.dir = (b.dir + side * missing / 2.0).normalize();
+        }
+    }
+    icons.extend(
+        fleet
+            .all
+            .values()
+            .map(|v| icon(IconKind::Vehicle, v.pos, v.forward)),
+    );
+    icons.extend(
+        robots
+            .all
+            .values()
+            .map(|r| icon(IconKind::Robot, r.pos, r.forward)),
+    );
+    icons.extend(
+        buildings
+            .all
+            .values()
+            .filter(|b| b.kind == BuildKind::Speicher)
+            .map(|b| icon(IconKind::Storage, b.pos, b.heading)),
+    );
+    icons.extend(
+        gas.fields
+            .iter()
+            .filter(|f| f.revealed)
+            .map(|f| icon(IconKind::Gas, f.pos, DVec3::ZERO)),
+    );
+    icons.extend(
+        map.markers
+            .iter()
+            .map(|&pos| icon(IconKind::Marker, pos, DVec3::ZERO)),
+    );
+
+    let transform = |icon: &Icon| {
+        let size = icon.kind.size() * view.altitude;
+        // Spieler schweben über ihrem Fahrzeug und bleiben so sichtbar.
+        let lift = match icon.kind {
+            IconKind::Host | IconKind::Guest => 1.0,
+            _ => 0.4,
+        };
+        let forward = icon
+            .heading
+            .reject_from_normalized(icon.dir)
+            .try_normalize()
+            .unwrap_or_else(|| icon.dir.any_orthonormal_vector());
+        Transform::from_translation(icon.dir * (1.0 + size * lift))
+            .looking_to(forward, icon.dir)
+            .with_scale(Vec3::splat(size))
+    };
+    let mut wanted = icons.iter();
+    for (entity, mut kind, mut place, mut mesh, mut material) in &mut existing {
+        let Some(icon) = wanted.next() else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        if *kind != icon.kind {
+            *kind = icon.kind;
+            let (new_mesh, new_material) = &assets.icons[icon.kind as usize];
+            mesh.0 = new_mesh.clone();
+            material.0 = new_material.clone();
+        }
+        place.set_if_neq(transform(icon));
+    }
+    for icon in wanted {
+        let (mesh, material) = &assets.icons[icon.kind as usize];
+        commands.spawn((
+            MapEntity,
+            DespawnOnExit(GameState::Playing),
+            icon.kind,
+            transform(icon),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            RenderLayers::layer(MAP_LAYER),
+        ));
+    }
+}
+
+fn label(text: impl Into<String>, size: f32) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont {
+            font_size: FontSize::Px(size),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+    )
+}
+
+/// Panel am linken Rand, rechts ist Platz für E18.
+fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
+    let you = |id| if id == local { " (du)" } else { "" };
+    let legend = [
+        (UNTOUCHED, "Vereist".to_string()),
+        (PARTIAL_LOW, "Kaum begonnen".into()),
+        (PARTIAL_HIGH, "Fast frei".into()),
+        (DONE, "Fertig".into()),
+        (SELECTED, "Auswahl".into()),
+        (
+            IconKind::Host.color(),
+            format!("Spieler 1{}", you(PlayerId::HOST)),
+        ),
+        (
+            IconKind::Guest.color(),
+            format!("Spieler 2{}", you(PlayerId::GUEST)),
+        ),
+        (IconKind::Vehicle.color(), "Fahrzeug".into()),
+        (IconKind::Robot.color(), "Roboter".into()),
+        (IconKind::Storage.color(), "Speicher".into()),
+        (IconKind::Gas.color(), "Gasfeld".into()),
+        (IconKind::Marker.color(), "Markierte Stelle".into()),
+    ];
+    commands
+        .spawn((
+            Name::new("Kartenpanel"),
+            MapEntity,
+            DespawnOnExit(GameState::Playing),
+            UiTargetCamera(camera),
+            // Liegt über dem HUD, das dieselbe Ecke nutzt.
+            GlobalZIndex(20),
+            BackgroundColor(PANEL),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(0),
+                bottom: px(0),
+                width: px(310),
+                padding: UiRect::all(px(18)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .with_children(|panel| {
+            panel.spawn(label("Planetenkarte", 24.0));
+            panel.spawn((label("", 16.0), MapText));
+            panel.spawn((
+                label("Legende", 18.0),
+                Node {
+                    margin: UiRect::top(px(14)),
+                    ..default()
+                },
+            ));
+            for (color, text) in legend {
+                panel
+                    .spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(10),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            Node {
+                                width: px(16),
+                                height: px(16),
+                                border: UiRect::all(px(1)),
+                                ..default()
+                            },
+                            BackgroundColor(color),
+                            BorderColor::all(Color::WHITE),
+                        ));
+                        row.spawn(label(text, 15.0));
+                    });
+            }
+            panel.spawn((
+                label(
+                    "Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen\nM oder Esc: Karte verlassen",
+                    14.0,
+                ),
+                Node {
+                    margin: UiRect::top(px(14)),
+                    ..default()
+                },
+            ));
+        });
+}
+
+/// Schneidet auf zwei Nachkommastellen ab, damit Offenes nie fertig aussieht.
+fn cut(value: f64) -> String {
+    format!("{:.2}", (value * 100.0).floor() / 100.0).replace('.', ",")
+}
+
+fn percent(progress: f64, complete: bool) -> String {
+    if complete {
+        "100,00 %".into()
+    } else if progress > 0.0 && progress < 0.0001 {
+        "unter 0,01 %".into()
+    } else {
+        format!("{} %", cut((progress * 100.0).clamp(0.0, 99.99)))
+    }
+}
+
+fn write_panel(
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    map: Res<PlanetMap>,
+    players: Res<Players>,
+    local: Res<LocalPlayer>,
+    text: Single<&mut Text, With<MapText>>,
+) {
+    let mut lines = format!(
+        "Gesamt frei: {}\nFertige Felder: {} von {}\n\n",
+        percent(ice.total_progress(), ice.all_complete()),
+        ice.completed_count(),
+        grid.len(),
+    );
+    match map.selected.filter(|hex| (hex.0 as usize) < grid.len()) {
+        None => lines.push_str("Kein Feld angeklickt"),
+        Some(hex) => {
+            let complete = ice.is_complete(hex);
+            let thawed = ice.thawed_m2(hex);
+            let state = if complete {
+                "fertig"
+            } else if thawed > 0.0 {
+                "teilweise frei"
+            } else {
+                "vereist"
+            };
+            lines.push_str(&format!(
+                "Feld {}: {state}\nFortschritt: {}\nFrei: {} m2\nGesamt: {} m2",
+                hex.0 + 1,
+                percent(ice.progress(hex), complete),
+                cut(thawed),
+                cut(grid.area_m2(hex)),
+            ));
+            if let Some(player) = players.get(local.0) {
+                let dir = player.pose.pos.normalize_or(DVec3::Z);
+                if grid.hex_at(dir) == hex {
+                    lines.push_str("\nEntfernung: du bist hier");
+                } else {
+                    let distance = dir.angle_between(grid.center(hex)) * grid.radius();
+                    lines.push_str(&format!("\nEntfernung: {distance:.0} m"));
+                }
+            }
+        }
+    }
+    let mut text = text.into_inner();
+    if text.0 != lines {
+        text.0 = lines;
     }
 }
