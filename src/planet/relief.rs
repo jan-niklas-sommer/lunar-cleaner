@@ -96,6 +96,7 @@ impl ReliefWorld {
     pub fn radius_m(&self) -> f64 { self.radius_m }
     pub fn starter_depth_mm(&self) -> u64 { self.starter_depth_mm }
     pub fn start_direction(&self) -> DVec3 { self.start_dir }
+    pub fn start_radius_m(&self) -> f64 { self.start_radius_m }
 
     fn blend(&self, dir: DVec3) -> f64 {
         // Chord length gives monotone smooth cap and avoids azimuth seams.
