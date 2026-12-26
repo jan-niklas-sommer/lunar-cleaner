@@ -70,7 +70,7 @@ tempo_preisanteil = [0.15, 0.30, 0.60]
 
 [fahrzeuge.g_klasse]
 preis = 300.0
-tempo_m_pro_s = [12.0, 15.0, 18.0, 22.0]
+tempo_m_pro_s = [18.0, 23.0, 27.0, 32.0]
 breite_m = [0.0, 0.0, 0.0, 0.0]
 
 [fahrzeuge.cessna]
@@ -81,7 +81,7 @@ flughoehe_m = 120.0                   # Höchste Flughöhe.
 
 [fahrzeuge.unimog]
 preis = 2_000.0
-tempo_m_pro_s = [8.0, 9.0, 10.0, 12.0]
+tempo_m_pro_s = [13.0, 16.0, 18.0, 21.0]
 breite_m = [5.0, 6.0, 7.0, 8.0]
 tank_l = 120.0
 gas_l_pro_s = 0.5
@@ -101,6 +101,59 @@ flugtempo_m_pro_s = 80.0              # Im Flugmodus immer 0 m²/s.
 flughoehe_m = 60.0
 akku_kwh = 100.0
 verbrauch_kw = 1_200.0
+
+# Spielgetriebe: Drehmomentkurve (Nm über RPM), Fahrzeugmasse, Verluste und
+# echte Schaltpause. Keine Hersteller-Spezifikationen; kurze, auf Eisplanet
+# abgesprochene Übersetzungen. Tempo-Upgrades verlängern die Achsübersetzung.
+[strassenantrieb.g_klasse]
+masse_kg = 2300.0
+rad_radius_m = 0.43
+gaenge = [7.6, 5.25, 3.8, 2.85, 2.2, 1.75]
+achse = 5.2
+referenztempo_m_pro_s = 18.0
+rueckwaerts = 4.8
+wirkungsgrad = 0.88
+drehmoment_rpm = [750.0, 1800.0, 4100.0, 5800.0]
+drehmoment_nm = [280.0, 560.0, 520.0, 340.0]
+rollkoeffizient = 0.024
+luftwiderstand_n_pro_mps2 = 0.72
+zugkraft_limit_m_pro_s2 = 5.2
+brems_m_pro_s2 = 8.5
+motorbremse_m_pro_s2 = 1.35
+leerlauf_rpm = 750.0
+max_rpm = 5800.0
+hochschalten_rpm = 4300.0
+runterschalten_rpm = 2000.0
+schaltpause_s = 0.20
+gang_halten_s = 0.30
+kickdown_last = 0.72
+rpm_reaktion_s = 0.10
+rueckwaerts_max_m_pro_s = 7.0
+
+[strassenantrieb.unimog]
+masse_kg = 6800.0
+rad_radius_m = 0.62
+gaenge = [8.8, 6.1, 4.4, 3.35, 2.6, 2.0]
+achse = 5.2
+referenztempo_m_pro_s = 13.0
+rueckwaerts = 5.2
+wirkungsgrad = 0.86
+drehmoment_rpm = [650.0, 1150.0, 1900.0, 2600.0]
+drehmoment_nm = [700.0, 1200.0, 1100.0, 650.0]
+rollkoeffizient = 0.035
+luftwiderstand_n_pro_mps2 = 2.3
+zugkraft_limit_m_pro_s2 = 3.4
+brems_m_pro_s2 = 6.0
+motorbremse_m_pro_s2 = 0.8
+leerlauf_rpm = 650.0
+max_rpm = 2600.0
+hochschalten_rpm = 2100.0
+runterschalten_rpm = 1050.0
+schaltpause_s = 0.33
+gang_halten_s = 0.45
+kickdown_last = 0.76
+rpm_reaktion_s = 0.18
+rueckwaerts_max_m_pro_s = 5.5
 
 [versorgung]
 gasanschluss_preis = 200.0

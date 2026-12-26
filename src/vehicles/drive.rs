@@ -7,7 +7,10 @@
 //! [`place_visuals`].
 
 pub use super::fleet::begin_vehicle_tick;
-use super::fleet::{Driver, Fleet, Vehicle, VehicleKind, tangent};
+use super::{
+    fleet::{Driver, Fleet, Vehicle, VehicleKind, tangent},
+    gearbox::RoadGearboxes,
+};
 use crate::{
     balancing::{Balancing, catalog},
     input::{CameraMode, HudLines, InputMode},
@@ -58,7 +61,34 @@ pub fn drive_surface(
         speed = 0.0;
     }
 
-    let fast = speed.abs();
+    advance_surface(vehicle, radius_m, altitude_m, speed, speed * dt, dt);
+}
+
+/// Straßenfahrzeuge verwenden das echte Radmoment und die bereits integrierte
+/// Strecke des Getriebes. Die Kugelkinematik bleibt exakt dieselbe, damit
+/// Fahrer, Helfer und Auftauspur keine unterschiedlichen Wege erhalten.
+pub fn drive_road(
+    vehicle: &mut Vehicle,
+    radius_m: f64,
+    values: &Balancing,
+    gearboxes: &mut RoadGearboxes,
+    dt: f64,
+) -> bool {
+    let (speed, distance, changed) = gearboxes.step(vehicle, values, dt);
+    advance_surface(vehicle, radius_m, 0.0, speed, distance, dt);
+    changed
+}
+
+fn advance_surface(
+    vehicle: &mut Vehicle,
+    radius_m: f64,
+    altitude_m: f64,
+    speed: f64,
+    distance_m: f64,
+    dt: f64,
+) {
+    let effective_speed = if dt > 0.0 { distance_m / dt } else { 0.0 };
+    let fast = effective_speed.abs();
     let mut yaw = (fast / TURN_RADIUS_M)
         .min(MAX_YAW_PER_S)
         .min(MAX_LATERAL_M_PER_S2 / fast.max(1e-6));
@@ -69,7 +99,7 @@ pub fn drive_surface(
         if fast < MAX_LATERAL_M_PER_S2 / HOVER_YAW_PER_S {
             yaw = yaw.max(HOVER_YAW_PER_S);
         }
-    } else if speed < 0.0 {
+    } else if effective_speed < 0.0 {
         // Räder: rückwärts schwenkt das Heck zur Lenkseite.
         yaw = -yaw;
     }
@@ -77,7 +107,7 @@ pub fn drive_surface(
 
     let height = radius_m + altitude_m;
     vehicle.speed = speed;
-    if speed == 0.0 && turn == 0.0 && (vehicle.pos.length() - height).abs() < 1e-6 {
+    if distance_m == 0.0 && turn == 0.0 && (vehicle.pos.length() - height).abs() < 1e-6 {
         return;
     }
 
@@ -86,7 +116,7 @@ pub fn drive_surface(
     let (sin, cos) = turn.sin_cos();
     let forward = forward * cos + forward.cross(up) * sin;
     // Exakt auf dem Großkreis weiter, die Richtung wird parallel transportiert.
-    let (sin, cos) = (speed * dt / height).sin_cos();
+    let (sin, cos) = (distance_m / height).sin_cos();
     let new_up = (up * cos + forward * sin).normalize();
     vehicle.pos = new_up * height;
     vehicle.forward = tangent(forward * cos - up * sin, new_up);
