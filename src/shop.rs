@@ -112,6 +112,7 @@ impl Plugin for ShopPlugin {
                     sync_panel,
                     purchase_status,
                     placement_feedback,
+                    scroll_catalog,
                     refresh_panel,
                     style_buttons,
                 )
@@ -353,13 +354,15 @@ fn leave_round(mut mode: ResMut<InputMode>, mut ui: ResMut<ShopUi>) {
 enum Tab {
     #[default]
     Werkzeuge,
+    Ausruestung,
     Fahrzeuge,
     Versorgung,
     Automatisierung,
 }
 
-const TABS: [(Tab, &str); 4] = [
+const TABS: [(Tab, &str); 5] = [
     (Tab::Werkzeuge, "Werkzeuge"),
+    (Tab::Ausruestung, "Ausrüstung"),
     (Tab::Fahrzeuge, "Fahrzeuge"),
     (Tab::Versorgung, "Versorgung"),
     (Tab::Automatisierung, "Automatisierung"),
@@ -494,6 +497,7 @@ impl Stock<'_> {
     fn rows(&self, tab: Tab) -> Vec<Row> {
         match tab {
             Tab::Werkzeuge => self.tools(),
+            Tab::Ausruestung => self.equipment(),
             Tab::Fahrzeuge => self.vehicles(),
             Tab::Versorgung => self.supply(),
             Tab::Automatisierung => self.automation(),
@@ -537,22 +541,6 @@ impl Stock<'_> {
         let mut rows = vec![Row::heading(
             "Einmal kaufen, beide dürfen es benutzen. Wechseln mit Mausrad oder 1–9.",
         )];
-        let jetpack = &self.values.jetpack;
-        rows.push(Row {
-            title: "Jetpack · Teamausrüstung".into(),
-            detail: format!(
-                "{} → {} s Schubreserve je Spieler · Lufttempo bis {} m/s · keine Auftauwirkung · am Boden aufladen",
-                if self.jetpacks.unlocked {number(jetpack.reserve_s)} else {"0".into()}, number(jetpack.reserve_s),number(jetpack.lufttempo_m_pro_s),
-            ),
-            entries: vec![Entry {
-                label: if self.jetpacks.unlocked { "Team freigeschaltet".into() } else { format!("Kaufen · {}", money(jetpack.preis)) },
-                blocked: if self.jetpacks.unlocked { Some("Bereits für beide freigeschaltet.") }
-                    else if !jetpack::can_unlock(&self.inventory) { Some("Erst ein anderes Werkzeug als Atem freischalten.") }
-                    else { self.unaffordable(jetpack.preis) },
-                click: Click::Buy(ItemKey {category:Category::Ausruestung,key:jetpack::KEY.into()}),
-            }],
-        });
-        rows.push(Row::heading("Handwerkzeuge"));
         for item in catalog::items(&self.values, Category::Werkzeug) {
             let Some(settings) = self.values.werkzeuge.get(&item.key) else {
                 continue;
@@ -583,10 +571,10 @@ impl Stock<'_> {
             let rate = tool_rate(&self.values, settings);
             let comparison = if current_rate > 0. {
                 format!(
-                    "{} → {} m²/s Nennleistung ({:.1}×)",
+                    "{} → {} m²/s Nennleistung ({}×)",
                     number(current_rate),
                     number(rate),
-                    rate / current_rate
+                    format!("{:.1}", rate / current_rate).replace('.', ",")
                 )
             } else {
                 format!("{} m²/s Nennleistung", number(rate))
@@ -605,6 +593,28 @@ impl Stock<'_> {
                 entries: vec![entry],
             });
         }
+        rows
+    }
+
+    fn equipment(&self) -> Vec<Row> {
+        let mut rows = vec![Row::heading(
+            "Einmalige Teamausrüstung · kein auswählbares Handwerkzeug",
+        )];
+        let jetpack = &self.values.jetpack;
+        rows.push(Row {
+            title: "Jetpack · Teamausrüstung".into(),
+            detail: format!(
+                "{} → {} s Schubreserve je Spieler · Lufttempo bis {} m/s · keine Auftauwirkung · am Boden aufladen",
+                if self.jetpacks.unlocked {number(jetpack.reserve_s)} else {"0".into()}, number(jetpack.reserve_s),number(jetpack.lufttempo_m_pro_s),
+            ),
+            entries: vec![Entry {
+                label: if self.jetpacks.unlocked { "Team freigeschaltet".into() } else { format!("Kaufen · {}", money(jetpack.preis)) },
+                blocked: if self.jetpacks.unlocked { Some("Bereits für beide freigeschaltet.") }
+                    else if !jetpack::can_unlock(&self.inventory) { Some("Erst ein anderes Werkzeug als Atem freischalten.") }
+                    else { self.unaffordable(jetpack.preis) },
+                click: Click::Buy(ItemKey {category:Category::Ausruestung,key:jetpack::KEY.into()}),
+            }],
+        });
         rows
     }
 
@@ -1002,7 +1012,16 @@ fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
                 let missing = format!("Fehlen {}", exact_money(q.missing));
                 let area = q
                     .area_m2
-                    .map(|area| format!(" · {:.4} m² frisches Eis", area).replace('.', ","))
+                    .map(|area| {
+                        format!(
+                            " · {} m² frisches Eis",
+                            if area > 0. && area < 0.01 {
+                                exact_money(area)
+                            } else {
+                                number(area)
+                            }
+                        )
+                    })
                     .unwrap_or_default();
                 format!("{price}  |  {missing}{area}")
             } else {
@@ -1133,9 +1152,9 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
         .spawn((
             text_bundle("", TypeRole::Body),
             Node {
-                min_height: px(46.),
+                min_height: px(32.),
                 flex_shrink: 0.,
-                padding: px(9.).all(),
+                padding: px(6.).all(),
                 border: UiRect {
                     left: px(3.),
                     ..default()
@@ -1187,7 +1206,7 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
         .id();
     let (close, _) = spawn_button(
         commands,
-        "<  Schließen  [B / Esc]",
+        "Schließen [B / Esc]",
         ShopButton::Close,
         ButtonStyle::Quiet,
     );
@@ -1270,10 +1289,8 @@ fn spawn_button(
         .spawn((
             text_bundle(text, TypeRole::Body),
             ButtonCaption,
-            Node {
-                min_width: px(0.),
-                ..default()
-            },
+            theme::button_caption_layout(text),
+            theme::button_caption_node(),
         ))
         .id();
     let entity = commands
@@ -1519,6 +1536,45 @@ fn placement_feedback(
     }
 }
 
+/// A disabled purchase is intentionally not a keyboard tab stop, but its
+/// explanation and price must still be readable. Scroll independently of
+/// focus with native paging keys (without artificially allowing purchases).
+fn scroll_catalog(
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<InputMode>,
+    ui: Res<ShopUi>,
+    mut areas: Query<(&ComputedNode, &mut ScrollPosition)>,
+) {
+    if *mode != InputMode::Shop {
+        return;
+    }
+    let Some(panel) = ui.panel else {
+        return;
+    };
+    let Ok((node, mut scroll)) = areas.get_mut(panel.list) else {
+        return;
+    };
+    let visible = node.size().y * node.inverse_scale_factor;
+    let max = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.);
+    let delta = if keys.just_pressed(KeyCode::PageDown) {
+        visible * 0.82
+    } else if keys.just_pressed(KeyCode::PageUp) {
+        -visible * 0.82
+    } else if keys.just_pressed(KeyCode::ArrowDown) {
+        58.
+    } else if keys.just_pressed(KeyCode::ArrowUp) {
+        -58.
+    } else {
+        0.
+    };
+    if keys.just_pressed(KeyCode::Home) {
+        scroll.y = 0.;
+    } else if keys.just_pressed(KeyCode::End) {
+        scroll.y = max;
+    } else if delta != 0. {
+        scroll.y = (scroll.y + delta).clamp(0., max);
+    }
+}
 fn refresh_panel(
     mut commands: Commands,
     time: Res<Time>,
@@ -1552,7 +1608,7 @@ fn refresh_panel(
     let balance = (live * precision + 1e-8).floor() / precision;
     set(panel.money, &exact_money(balance));
     let notice = if ui.message.is_empty() {
-        "Kauf und Ausbau werden vom Host bestätigt."
+        "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern"
     } else {
         ui.message.as_str()
     };
@@ -1938,9 +1994,7 @@ mod catalog_ui_tests {
         };
         let text = quote_text(Some(Quote::new(0.30, 0.12, 2., false)), &buy, false);
         assert!(
-            text.contains("Preis 0,30")
-                && text.contains("Fehlen 0,18")
-                && text.contains("0,0900 m²")
+            text.contains("Preis 0,30") && text.contains("Fehlen 0,18") && text.contains("0,09 m²")
         );
         let line = Entry {
             label: "Bauen".into(),

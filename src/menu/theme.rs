@@ -193,6 +193,24 @@ pub fn button_node(
         Hovered::default(),
     )
 }
+/// Short native action labels stay on one line. The final screenshots exposed
+/// Taffy's min-content sizing in a flex row even when the button itself was
+/// almost 500px wide. Long German labels retain wrapping instead of clipping.
+pub fn button_caption_layout(text: &str) -> TextLayout {
+    if text.chars().count() <= 27 {
+        TextLayout::no_wrap()
+    } else {
+        TextLayout::default()
+    }
+}
+pub fn button_caption_node() -> Node {
+    Node {
+        min_width: px(0.),
+        flex_grow: 1.,
+        flex_basis: Val::Auto,
+        ..default()
+    }
+}
 pub fn button_content(
     parent: &mut ChildSpawnerCommands,
     text: impl Into<String>,
@@ -200,26 +218,31 @@ pub fn button_content(
     style: ButtonStyle,
 ) {
     let p = paint(style, false, false, false, false);
+    let text = text.into();
+    let layout = button_caption_layout(&text);
     parent.spawn((
         Text::new(text),
+        layout,
         TextFont::from_font_size(17.),
         TextColor(p.ink),
         TypeRole::Body,
         ButtonCaption,
         Pickable::IGNORE,
-        Node {
-            min_width: px(0.),
-            ..default()
-        },
+        button_caption_node(),
     ));
     if let Some(glyph) = glyph {
         parent.spawn((
             Text::new(glyph),
+            TextLayout::no_wrap(),
             TextFont::from_font_size(18.),
             TextColor(p.ink),
             TypeRole::Overline,
             ButtonCaption,
             Pickable::IGNORE,
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
         ));
     }
 }
@@ -459,6 +482,27 @@ mod tests {
         assert_eq!(disabled.fill, idle_disabled.fill);
         assert_eq!(disabled.ink, idle_disabled.ink);
         assert_eq!(disabled.border, WARM);
+    }
+    #[test]
+    fn kurze_aktionsbeschriftungen_nutzen_die_breite() {
+        for name in [
+            "Solo spielen",
+            "Runde hosten",
+            "Einladung einlösen",
+            "Einstellungen",
+            "Beitreten",
+        ] {
+            assert_eq!(
+                button_caption_layout(name).linebreak,
+                TextLayout::no_wrap().linebreak
+            );
+        }
+        assert_eq!(
+            button_caption_layout("Eine sehr lange deutsche Aktionsbeschriftung zum Testen")
+                .linebreak,
+            TextLayout::default().linebreak
+        );
+        assert_eq!(button_caption_node().flex_grow, 1.);
     }
     #[test]
     fn bewegungsreduktion_und_staffelung() {
