@@ -232,7 +232,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
         SavedWorld::SurfaceLegacy { ice: bytes } => {
             ice.decode(&grid, &bytes)
                 .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
-            validate_states(&states, &values, &grid, ice.completed_count(), |h| {
+            validate_states(&states, &values, &grid, ice.completed_count(), false, |h| {
                 ice.is_complete(h)
             })?;
             None
@@ -253,6 +253,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
                 &values,
                 &grid,
                 volume.excavation.completed_count() as u32,
+                true,
                 |h| volume.excavation.is_complete(h),
             )?;
             volume.accounting = saved.accounting;
@@ -323,6 +324,7 @@ pub(crate) fn validate_states(
     values: &Balancing,
     grid: &PlanetGrid,
     completed_count: u32,
+    volume_mode: bool,
     is_complete: impl Fn(HexId) -> bool,
 ) -> Result<(), String> {
     let ledger = states.resource::<Ledger>();
@@ -343,7 +345,8 @@ pub(crate) fn validate_states(
         || !inventory
             .tools
             .iter()
-            .all(|tool| values.werkzeuge.contains_key(tool))
+            .all(|tool| values.werkzeuge.contains_key(tool) || (volume_mode && crate::ui::ice_scanner::key_level(tool).is_some()))
+        || (volume_mode && !crate::ui::ice_scanner::valid_keys(&inventory.tools))
     {
         return Err("Werkzeugbestand im Spielstand ist ungültig.".into());
     }
@@ -359,7 +362,7 @@ pub(crate) fn validate_states(
             || !player.motion.velocity.is_finite()
             || !player.motion.vertical_m_s.is_finite()
             || !player.motion.land_speed_m_s.is_finite()
-            || !inventory.tools.contains(&player.tool)
+            || !inventory.tools.contains(&player.tool) || !values.werkzeuge.contains_key(&player.tool)
             || player.vehicle.is_some_and(|id| {
                 fleet
                     .all
