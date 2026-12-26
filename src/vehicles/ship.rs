@@ -188,6 +188,7 @@ fn charge_ships(
     buildings: Res<Buildings>,
     mut power: ResMut<PowerNetwork>,
     mut fleet: ResMut<Fleet>,
+    mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
 ) {
     let dt = time.delta_secs_f64();
     for id in ship_ids(&fleet) {
@@ -207,6 +208,9 @@ fn charge_ships(
         if got > 0.0 {
             let ship = fleet.all.get_mut(&id).unwrap();
             ship.energy = (ship.energy + got).min(capacity);
+            if let Some(tick) = transfers.as_mut() {
+                tick.record(id, got);
+            }
         }
     }
 }
