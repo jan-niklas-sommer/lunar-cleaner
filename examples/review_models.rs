@@ -1,5 +1,8 @@
 //! Headless GPU review of an actual imported GLB. No game state, no UI, no audio.
 //! cargo run --example review_models -- models/family/key.glb output-prefix [anchor]
+#[path = "../src/models/early/trim_mips.rs"]
+mod trim_mips;
+
 use bevy::{
     app::{AppExit, ScheduleRunnerPlugin},
     asset::AssetPlugin,
@@ -26,6 +29,7 @@ struct Review {
     fitted: Option<u32>,
     requested: bool,
     images: Vec<Handle<Image>>,
+    trim_azimuth: Option<f32>,
 }
 #[derive(Component)]
 struct ReviewCamera(usize);
@@ -40,8 +44,23 @@ fn main() -> AppExit {
         return AppExit::error();
     };
     let anchor = args.next();
+    // Opt-in comparison. 1/front also works for the simple documented invocation;
+    // turns use an explicit angle token, e.g. angle:145 (degrees).
+    let trim_azimuth = std::env::var("EISPLANET_REVIEW_TRIM")
+        .ok()
+        .and_then(|v| match v.as_str() {
+            "1" | "front" => Some(-118.0_f32),
+            "rear" => Some(54.0),
+            "side" => Some(0.0),
+            _ => v
+                .strip_prefix("angle:")
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite()),
+        })
+        .map(f32::to_radians);
     let r = Review {
         asset,
+        trim_azimuth,
         prefix,
         anchor,
         ready: false,
@@ -64,7 +83,7 @@ fn main() -> AppExit {
         .insert_resource(ClearColor(Color::srgb(0.055, 0.07, 0.11)))
         .insert_resource(GlobalAmbientLight {
             color: Color::WHITE,
-            brightness: 450.0,
+            brightness: if trim_azimuth.is_some() { 215.0 } else { 450.0 },
             ..default()
         })
         .add_plugins(
@@ -85,14 +104,17 @@ fn main() -> AppExit {
             1.0 / 60.0,
         )))
         .add_systems(Startup, setup)
+        .add_systems(Update, trim_mips::prepare)
         .add_systems(Update, review)
         .run()
 }
 fn paths(r: &Review) -> [PathBuf; 2] {
-    [
-        PathBuf::from(format!("{}-overview.png", r.prefix.display())),
-        PathBuf::from(format!("{}-detail.png", r.prefix.display())),
-    ]
+    let names = if r.trim_azimuth.is_some() {
+        ["grazing", "far"]
+    } else {
+        ["overview", "detail"]
+    };
+    names.map(|suffix| PathBuf::from(format!("{}-{suffix}.png", r.prefix.display())))
 }
 fn setup(
     mut commands: Commands,
@@ -119,11 +141,20 @@ fn setup(
         ));
         state.images.push(handle);
     }
-    for (pos, intensity) in [
-        (Vec3::new(4., 8., 5.), 15000.),
-        (Vec3::new(-8., 3., 1.), 6500.),
-        (Vec3::new(2., 2., -7.), 9000.),
-    ] {
+    let rig = if state.trim_azimuth.is_some() {
+        [
+            (Vec3::new(0.8, 0.3, -6.0), 14500.),
+            (Vec3::new(-2., 4., 1.), 2800.),
+            (Vec3::new(3., 1., 5.), 3600.),
+        ]
+    } else {
+        [
+            (Vec3::new(4., 8., 5.), 15000.),
+            (Vec3::new(-8., 3., 1.), 6500.),
+            (Vec3::new(2., 2., -7.), 9000.),
+        ]
+    };
+    for (pos, intensity) in rig {
         commands.spawn((
             DirectionalLight {
                 illuminance: intensity,
@@ -183,7 +214,14 @@ fn review(
                 .map(|(_, t)| t.translation())
         });
         for (id, mut t) in &mut cameras {
-            let (at, dist, dir) = if id.0 == 0 {
+            let (at, dist, dir) = if let Some(a) = s.trim_azimuth {
+                let locked_direction = Vec3::new(a.cos(), 0.42, a.sin());
+                if id.0 == 0 {
+                    (focus.unwrap_or(center), radius * 2.85, locked_direction)
+                } else {
+                    (center, radius * 14.25, locked_direction)
+                }
+            } else if id.0 == 0 {
                 (center, radius * 3.1, Vec3::new(1.3, 0.8, 1.8))
             } else if let Some(focus) = focus {
                 (focus, (radius * 2.25).max(0.08), Vec3::new(-1., 0.6, -1.3))

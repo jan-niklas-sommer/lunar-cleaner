@@ -1,0 +1,13 @@
+[
+  {
+    "id": "before-settled-1280x720-player",
+    "size": [
+      1280,
+      720
+    ],
+    "launch_to_auto_exit_s": 4.3524,
+    "log": [
+      "2026-12-26T20:17:08.042991Z  INFO eisplanet::review_ui: REVIEW: case=menu-e145 frames=520 p50_ms=4.105 p95_ms=6.317 elapsed_s=3.185 focus=Some(\"menu:Solo\")"
+    ]
+  }
+]

@@ -1,5 +1,57 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+<a id="expedition"></a>
+## E192–E224 · Expedition, Logistik und Wettbewerbe
+
+Die bestehenden Ziele der [beiden Teams](../docs/teamarbeit.md) bleiben unverändert. Neue Tickets nur nach ausdrücklicher Zuteilung übernehmen. Der Hauptagent koordiniert zentrale Änderungen. Der Dateipfad nennt den eigenen Arbeitsbereich.
+
+- **Frühstart** mit `python tools/tickets.py --ziel E193`. E192 und E193 sind unabhängig vom Spielausbau. Der Simulator liest die vorhandenen Werte und arbeitet in tools/simulation/. E194 ergänzt echte Volumendaten nach E111.
+- **Erste gemeinsame Expedition** mit `python tools/tickets.py --ziel E223`. Fundstücke, Reaktionen, Koop-Fahrzeuge und Satellitenansicht zusammen prüfen. Bereits laufende Voraussetzungen beim zuständigen Team belassen.
+- **Gesamtabnahme** mit `python tools/tickets.py --ziel E224`. Die übrigen Stränge für Logistik, Technik, Atmosphäre und Challenges können nach ihren eigenen Voraussetzungen parallel starten.
+
+### Gemeinsame Vorgaben
+
+- Einstellbare Spielwerte in assets/balancing.toml pflegen. Die Rechenhilfe darf abgeleitete Werte ausweisen. Simulationsergebnisse sind Schätzungen und müssen als solche erkennbar sein.
+- Bestehende Hostlogik für Schichtabtrag, Geld und Feldabschluss nutzen. Natürliche Quellen und Maschinen als eigene Ursachen buchen. Bei 98 % schließt nur das betroffene Feld. Alle neuen Systeme solo, mit Gast und nach Wiedereinstieg prüfen.
+- Karte, Statistik, Menü und Steuerung erweitern. Deutsch, Englisch, Maus, Tastatur, Controller und reduzierte Bewegung berücksichtigen. Neue Modelle nach [Modellqualität](../docs/modellqualitaet.md) prüfen.
+- Testprofile, Replays und Freeplay bleiben von offiziellen Wertungen getrennt. Nur ausdrücklich freigegebene Ergebnisse teilen. Keine externen Dienste für den normalen Spielstart voraussetzen.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E192 · Balance-Simulator für die ersten Spielstunden](E192.md) | - |
+| [E193 · Tausende Spielverläufe und Engpässe vergleichen](E193.md) | E192 |
+| [E194 · Volumenwirtschaft mit Playtests kalibrieren](E194.md) | E193 E111 |
+| [E195 · Replays zur Fehlersuche](E195.md) | E112 |
+| [E196 · Automatisierter Koop-Dauertest](E196.md) | E195 |
+| [E197 · Live-Balancing für Entwicklungsrunden](E197.md) | E115 E157 |
+| [E198 · Playtest-Feedback direkt am Fundort](E198.md) | E191 |
+| [E199 · Eingefrorene Fundstücke und Entdeckung](E199.md) | E104 E106 |
+| [E200 · Fundstücke modellieren und bergen](E200.md) | E199 |
+| [E201 · Gemeinsames Museum in der Homebase](E201.md) | E200 E130 |
+| [E202 · Kettenreaktionen mit begrenzter Rechenlast](E202.md) | E112 |
+| [E203 · Gletscherbruch und abfließendes Schmelzwasser](E203.md) | E202 E108 |
+| [E204 · Gasfelder für gezielte Schmelzimpulse nutzen](E204.md) | E202 E109 |
+| [E205 · Beifahrersitze und gemeinsame Fahrt](E205.md) | E134 |
+| [E206 · Bedienbarer Plasma-Geschützturm](E206.md) | E205 E133 |
+| [E207 · Strahlen zu zweit kombinieren](E207.md) | E100 E103 |
+| [E208 · High Five, Emotes und Aufgabenmarker](E208.md) | E112 |
+| [E209 · Gemeinsame Großbauprojekte](E209.md) | E208 E131 |
+| [E210 · Stufenlos von der Egoansicht in den Orbit](E210.md) | E106 E116 |
+| [E211 · Robotergruppen und Arbeitsgebiete steuern](E211.md) | E210 E208 E109 |
+| [E212 · Ressourcenkarten, Engpässe und Leitungsplanung](E212.md) | E210 E124 E140 |
+| [E213 · Unterirdische Pipelines und mobile Raffinerie](E213.md) | E212 E136 |
+| [E214 · Automatische Tankwagen und Transportdrohnen](E214.md) | E211 E213 E139 |
+| [E215 · Schnellreisestationen und Magnetbahn](E215.md) | E210 E130 |
+| [E216 · Modularer industrieller Schmelzzug](E216.md) | E215 E209 E214 E138 |
+| [E217 · Fahrzeugdetails bei Schnee und Nacht](E217.md) | E134 E154 E127 |
+| [E218 · Spiegelndes Eis, Handschuhe und Startsequenzen](E218.md) | E155 E119 |
+| [E219 · Feuerwerk und Erkundung nach dem Sieg](E219.md) | E142 E201 |
+| [E220 · Gemeinsamer Tagesseed und Wochenplanet](E220.md) | E143 E161 |
+| [E221 · Speedrun, Atem-, Fahrzeug- und Energiesparwettbewerb](E221.md) | E220 E160 |
+| [E222 · Freundesranglisten für Challenges](E222.md) | E221 E122 E163 |
+| [E223 · Koop-Probe von der Fundstelle zur Orbitalsteuerung](E223.md) | E203 E204 E206 E207 E211 E212 E201 |
+| [E224 · Gesamtabnahme von Logistik und Wettbewerben](E224.md) | E194 E196 E197 E198 E216 E217 E218 E219 E222 E223 |
+
 ## Parallel nach E155 · Grafikteam und Kernteam
 
 [Zuständigkeiten, Dateigrenzen und beide Startprompts](../docs/teamarbeit.md). Dot arbeitet unmittelbar nach E155 mit `python tools/tickets.py --ziel E190` weiter. Die ersten sechs Plätze gehen an E167–E172. E191 gehört ausschließlich dem Kernteam. Dessen bisherige Ziele bleiben unabhängig erreichbar.

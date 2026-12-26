@@ -1,6 +1,7 @@
 //! Gemeinsame Menüschicht: Lunex übernimmt die responsive Bildschirmgeometrie;
 //! native Bevy-Widgets liefern Text-/Tastatureingabe und barrierearmen Fokus.
 pub mod first_steps;
+pub mod illustration;
 pub mod home;
 pub mod markers;
 pub mod options;
@@ -20,6 +21,7 @@ impl Plugin for MenuPlugin {
             UiLunexPlugins,
             PreferencesPlugin,
             widgets::WidgetsPlugin,
+            illustration::IllustrationPlugin,
             theme::ThemePlugin,
             home::HomeMenuPlugin,
             first_steps::FirstStepsPlugin,
