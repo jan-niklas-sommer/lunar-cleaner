@@ -1240,12 +1240,15 @@ pub(super) fn pair(world: &mut World, frame: u32, case: &str) -> bool {
             Ok(hit) => {
                 let grid = world.resource::<PlanetGrid>();
                 let v = world.resource::<IceWorld>().volume().unwrap();
-                let floor = support_radius(
+                let Ok(floor) = support_radius(
                     &DepthSurface::new(grid, v),
                     pose.pos.normalize(),
                     world.resource::<Balancing>().homebase.collision_radius_m,
-                )
-                .unwrap_or(pose.pos.length());
+                ) else {
+                    error!("REVIEW E98 PAIR guest actual support query failed");
+                    world.resource_mut::<PairReview>().failed = true;
+                    return true;
+                };
                 info!(
                     "REVIEW E98 PAIR guest actual replicated signed_feet={:.6}m support_gap={:.6}m",
                     pose.pos.length() - grid.radius(),
