@@ -178,8 +178,14 @@ fn reset(cache: &mut Cache, tints: &mut NatureTints, commands: &mut Commands) {
     *cache = Cache::default();
     tints.fields.clear();
 }
-fn reset_on_exit(mut cache: ResMut<Cache>, mut tints: ResMut<NatureTints>, mut commands: Commands) {
+fn reset_on_exit(
+    mut cache: ResMut<Cache>,
+    mut tints: ResMut<NatureTints>,
+    mut commands: Commands,
+    mut stats: ResMut<NatureViewStats>,
+) {
     reset(&mut cache, &mut tints, &mut commands);
+    *stats = NatureViewStats::default();
 }
 
 /// Local BFS, no planet-wide raster or nearest-field global sort. The
@@ -276,6 +282,7 @@ fn note_field(cache: &mut Cache, volume: &VolumeRound, grid: &PlanetGrid, h: Hex
 }
 fn view_candidate(
     volume: &VolumeRound,
+    grid: &PlanetGrid,
     biome: &BiomeSampler,
     manifest: &NatureManifest,
     evaluator: &mut RegrowthEvaluator<'_>,
@@ -299,6 +306,21 @@ fn view_candidate(
     let Some(growth) = evaluator.evaluate(c, info, zones)? else {
         return Ok(None);
     };
+    if growth.stage == GrowthStage::Released {
+        // E108 is the only water eligibility authority. Terrestrial variants
+        // never appear submerged; shore models still occupy actual dry bed.
+        let surface = volume.sample(grid, c.direction)?;
+        if super::coast::water_sample(
+            &volume.profile,
+            volume.relief.start_direction(),
+            c.direction,
+            &surface,
+        )
+        .is_some()
+        {
+            return Ok(None);
+        }
+    }
     let key = model(growth.kind.index()).key.clone();
     Ok(Some(CandidateView {
         growth,
@@ -496,6 +518,7 @@ fn refresh_fields(
     for &candidate in &job.candidates[job.cursor..end] {
         match view_candidate(
             volume,
+            &grid,
             cache.biome.as_ref().unwrap(),
             &manifest,
             &mut evaluator,
