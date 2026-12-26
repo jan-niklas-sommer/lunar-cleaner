@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const TICK_HZ: f64 = 30.0;
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GameState {
@@ -45,6 +45,10 @@ pub enum Role {
 /// Eigene Spielerkennung.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct LocalPlayer(pub PlayerId);
+
+/// Lokale Generation: Darstellung und Ton wiederholen nach Snapshot/Laden keine alten Events.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct SnapshotEpoch(pub u64);
 
 /// Reihenfolge eines Ticks.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -134,6 +138,17 @@ pub struct PlayerState {
     pub aim_from: DVec3,
     pub aim: DVec3,
     pub vehicle: Option<VehicleId>,
+    pub motion: MotionState,
+}
+
+impl PlayerState {
+    /// Verbindungen, Sitzwechsel und Spielstand-Neustart löschen alle Flugimpulse.
+    pub fn reset_motion(&mut self, radius: f64) {
+        self.motion.reset();
+        if self.vehicle.is_none() {
+            self.pose.pos = self.pose.pos.normalize_or(DVec3::Y) * radius;
+        }
+    }
 }
 
 use bevy::math::DVec3;
@@ -165,6 +180,7 @@ impl Players {
             aim_from: spawn.pos,
             aim: spawn.look,
             vehicle: None,
+            motion: MotionState::default(),
         });
     }
 }
@@ -320,6 +336,12 @@ pub fn begin_session_with_geometry(
     world.insert_resource(role);
     world.insert_resource(LocalPlayer(player));
     world.insert_resource(Outbox::default());
+    world.insert_resource(crate::player::locomotion::WalkInputs::default());
+    if let Some(mut epoch) = world.get_resource_mut::<SnapshotEpoch>() {
+        epoch.0 = epoch.0.wrapping_add(1);
+    } else {
+        world.insert_resource(SnapshotEpoch(1));
+    }
     world.insert_resource(Inbox::default());
     world.insert_resource(ToHost::default());
     world.insert_resource(NextSeq::default());
@@ -346,6 +368,8 @@ impl Plugin for SessionPlugin {
             .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
             .init_resource::<Role>()
             .init_resource::<LocalPlayer>()
+            .init_resource::<SnapshotEpoch>()
+            .init_resource::<crate::player::locomotion::WalkInputs>()
             .init_resource::<Outbox>()
             .init_resource::<Inbox>()
             .init_resource::<ToHost>()
@@ -375,7 +399,12 @@ impl Plugin for SessionPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
-            .add_systems(FixedUpdate, apply_player_actions.in_set(SimSet::Movement));
+            .add_systems(
+                FixedUpdate,
+                (apply_player_actions, crate::player::locomotion::host_step)
+                    .chain()
+                    .in_set(SimSet::Movement),
+            );
     }
 }
 
@@ -420,7 +449,10 @@ fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>)
         };
         let mut new = old.clone();
         match action.kind {
-            ActionKind::Pose(pose) if pose.pos.is_finite() && pose.look.is_finite() => {
+            // Alte Teleport-Fixtures sind ausschließlich in den lokalen Test-Binaries erlaubt.
+            ActionKind::Pose(pose)
+                if cfg!(test) && pose.pos.is_finite() && pose.look.is_finite() =>
+            {
                 if new.vehicle.is_none() {
                     new.pose.pos = pose.pos;
                 }

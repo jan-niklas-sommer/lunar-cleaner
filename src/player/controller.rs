@@ -1,7 +1,7 @@
 //! Lokale Laufsteuerung auf der Kugel, Bodenkamera, Mausfang und F9.
 //!
-//! Der eigene Standort lebt hier in f64 und wird nur beim Rundenbeginn und
-//! beim Aussteigen aus `Players` übernommen, nie aus dem laufenden Echo.
+//! Der Host simuliert den Standort und die Sprunghöhe mit 30 Hz. Lokal werden
+//! bestätigte Posen geglättet, der Mausblick bleibt sofort responsiv.
 //! Der Blick wird als Tangente plus Neigung geführt und beim Gehen mitgedreht.
 //! Dadurch gibt es weder Pole noch ein ausgezeichnetes Welt-Oben.
 
@@ -17,7 +17,7 @@ use crate::{
     balancing::Balancing,
     input::{CameraMode, InputMode},
     planet::grid::PlanetGrid,
-    session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, types::*},
+    session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, SnapshotEpoch, types::*},
     world_origin::{MainCamera, WorldOrigin, render_translation},
 };
 
@@ -38,6 +38,7 @@ pub struct ControllerPlugin;
 impl Plugin for ControllerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LocalBody>()
+            .init_resource::<super::camera_motion::CameraMotion>()
             .add_systems(RoundSetup, reset)
             .add_systems(
                 PreUpdate,
@@ -45,7 +46,13 @@ impl Plugin for ControllerPlugin {
             )
             .add_systems(
                 Update,
-                (follow_players, toggle_fly, walk, place_camera)
+                (
+                    follow_players,
+                    toggle_fly,
+                    walk,
+                    super::camera_motion::update,
+                    place_camera,
+                )
                     .chain()
                     .in_set(ControllerSet)
                     .run_if(in_state(GameState::Playing)),
@@ -152,20 +159,30 @@ impl View {
 #[derive(Resource, Default)]
 pub struct LocalBody {
     view: Option<View>,
+    render_pos: DVec3,
     vehicle: Option<VehicleId>,
+    epoch: u64,
+    space_held: bool,
 }
 
 impl LocalBody {
-    pub fn pose(&self, radius_m: f64) -> Option<PlayerPose> {
+    pub fn pose(&self, _radius_m: f64) -> Option<PlayerPose> {
         self.view.map(|view| PlayerPose {
-            pos: view.up * radius_m,
+            pos: self.render_pos,
             look: view.look(),
         })
     }
 }
 
-fn reset(mut body: ResMut<LocalBody>, mut camera: ResMut<CameraMode>) {
-    *body = LocalBody::default();
+fn reset(
+    mut body: ResMut<LocalBody>,
+    mut camera: ResMut<CameraMode>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+) {
+    *body = LocalBody {
+        space_held: keys.is_some_and(|k| k.pressed(KeyCode::Space)),
+        ..default()
+    };
     *camera = CameraMode::Walk;
 }
 
@@ -173,6 +190,9 @@ fn reset(mut body: ResMut<LocalBody>, mut camera: ResMut<CameraMode>) {
 fn follow_players(
     players: Res<Players>,
     local: Res<LocalPlayer>,
+    time: Res<Time>,
+    grid: Res<PlanetGrid>,
+    epoch: Res<SnapshotEpoch>,
     mut body: ResMut<LocalBody>,
     mut camera: ResMut<CameraMode>,
 ) {
@@ -180,8 +200,32 @@ fn follow_players(
         return;
     };
     let left_vehicle = body.vehicle.is_some() && me.vehicle.is_none();
-    if body.view.is_none() || left_vehicle {
+    let snap = body.view.is_none()
+        || left_vehicle
+        || body.epoch != epoch.0
+        || body.render_pos.distance(me.pose.pos) > 20.0;
+    if snap {
         body.view = Some(View::new(me.pose.pos, me.pose.look, DVec3::ZERO));
+        body.render_pos = me.pose.pos;
+        body.epoch = epoch.0;
+    } else if let Some(mut view) = body.view {
+        let blend = 1.0 - (-28.0 * time.delta_secs_f64()).exp();
+        let goal = me.pose.pos.normalize_or(view.up);
+        let up = view.up.lerp(goal, blend).normalize_or(goal);
+        let q = DQuat::from_rotation_arc(view.up, up);
+        view.heading = (q * view.heading)
+            .reject_from_normalized(up)
+            .normalize_or(up.any_orthonormal_vector());
+        view.up = up;
+        let r =
+            body.render_pos.length() + (me.pose.pos.length() - body.render_pos.length()) * blend;
+        let radial = if me.vehicle.is_none() {
+            r.max(grid.radius())
+        } else {
+            r
+        };
+        body.render_pos = up * radial;
+        body.view = Some(view);
     }
     if body.vehicle != me.vehicle {
         body.vehicle = me.vehicle;
@@ -212,43 +256,43 @@ fn toggle_fly(
 }
 
 fn walk(
-    time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
     mode: Res<InputMode>,
     camera: Res<CameraMode>,
-    values: Res<Balancing>,
-    grid: Res<PlanetGrid>,
+    prefs: Option<Res<crate::preferences::Preferences>>,
     mut body: ResMut<LocalBody>,
     mut outbox: ResMut<Outbox>,
 ) {
-    if body.vehicle.is_some() {
-        return;
+    let held = keys.pressed(KeyCode::Space);
+    let pressed = held && !body.space_held;
+    body.space_held = held;
+    let active = body.vehicle.is_none()
+        && *mode == InputMode::Play
+        && *camera == CameraMode::Walk
+        && cursor.grab_mode != CursorGrabMode::None;
+    let Some(view) = &mut body.view else { return };
+    if active && motion.delta != Vec2::ZERO {
+        view.turn(motion.delta * prefs.as_ref().map_or(1.0, |p| p.mouse_sensitivity) as f32);
     }
-    let Some(view) = &mut body.view else {
-        return;
+    let axis = |plus, minus| {
+        if active {
+            keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32
+        } else {
+            0.0
+        }
     };
-    if *mode == InputMode::Play && *camera == CameraMode::Walk {
-        if cursor.grab_mode != CursorGrabMode::None && motion.delta != Vec2::ZERO {
-            view.turn(motion.delta);
-        }
-        let axis = |plus, minus| keys.pressed(plus) as i8 as f64 - keys.pressed(minus) as i8 as f64;
-        let wish = view.heading * axis(KeyCode::KeyW, KeyCode::KeyS)
-            + view.right() * axis(KeyCode::KeyD, KeyCode::KeyA);
-        if let Some(dir) = wish.try_normalize() {
-            let speed = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
-                values.bewegung.sprinttempo_m_pro_s
-            } else {
-                values.bewegung.gehtempo_m_pro_s
-            };
-            view.travel(dir, speed * time.delta_secs_f64() / grid.radius());
-        }
-    }
-    outbox.push(ActionKind::Pose(PlayerPose {
-        pos: view.up * grid.radius(),
+    outbox.push(ActionKind::Walk(WalkIntent {
+        forward: axis(KeyCode::KeyW, KeyCode::KeyS),
+        strafe: axis(KeyCode::KeyD, KeyCode::KeyA),
+        sprint: active && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
         look: view.look(),
+        enabled: active,
     }));
+    if active && pressed {
+        outbox.push(ActionKind::Jump);
+    }
 }
 
 fn place_camera(
@@ -257,6 +301,7 @@ fn place_camera(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     origin: Res<WorldOrigin>,
+    effects: Res<super::camera_motion::CameraMotion>,
     mut camera: Single<&mut Transform, With<MainCamera>>,
 ) {
     if *mode != CameraMode::Walk || body.vehicle.is_some() {
@@ -265,7 +310,7 @@ fn place_camera(
     let (Some(view), Some(pose)) = (&body.view, body.pose(grid.radius())) else {
         return;
     };
-    let eye = eye_position(&pose, values.bewegung.augenhoehe_m);
+    let eye = eye_position(&pose, values.bewegung.augenhoehe_m) + view.up * effects.offset_m;
     camera.translation = render_translation(eye, origin.0);
     camera.rotation = view.rotation();
 }
