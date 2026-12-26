@@ -13,7 +13,7 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 | [Erster Koop-Test](docs/koop-test.md) | Umfang, Prüffälle, Cloudflare Tunnel und Umgang mit dem alten Projekt |
 | [Arbeitsweise für die Entwicklung](AGENTS.md) | Blockouts, freie Assets, Open Source und minimale Tests bis kurz vor Feature Complete |
 
-**Ausbau** · [E32–E68](tickets/README.md) planen Modelle, Lunex-Menüs, Bewegung, Sound und Effekte. Stufe zwei wird Feuerstein und Stahl. Im aktuellen Build heißt sie noch Feuerstock.
+**Ausbau** · [E32–E68](tickets/README.md) planen Modelle, Lunex-Menüs, Bewegung, Sound und Effekte. Stufe zwei wird Feuerstein und Stahl. Im aktuellen Build heißt sie noch Feuerstein und Stahl.
 
 **Blockout** - Alle 31 ursprünglichen Entwicklungstickets sind implementiert und fachlich geprüft. Der Blockout umfasst Spielsteuerung, Schmelzflächen, Teamkonto, Shop, 14 Werkzeuge, fünf Fahrzeuge, Gas- und Stromversorgung, Roboter und Helfer, Karte, Sieg, Solo-/Koop-Menü und optionalen lokalen Spielstand. Die reguläre vollständige manuelle Spielrunde, das Balancing im langen Spiel und der Test auf zwei physischen Rechnern sind weiterhin separat abzunehmen. Siehe [Spielablauf und Abnahme](docs/spielablauf.md) sowie [Playtest-Bericht](docs/playtest.md).
 
@@ -23,7 +23,7 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 2. Im Projektordner `python tools/balancing.py` ausführen. Die [Rechenhilfe](tools/balancing.py) zeigt ohne Spielstart die grobe Feldzahl, die Zeit bis zum nächsten Werkzeug solo und zu zweit sowie die Fahrzeugleistung je Stufe. Sie braucht Python ab 3.11 und keine zusätzlichen Pakete.
 3. Die Werte für den nächsten Durchgang zusammen in Git festhalten. Spielwerte in den Designtabellen sind Rechenbeispiele. Für die aktuellen Zahlen gilt die TOML-Datei.
 
-**Beispiel** · Ist der Feuerstock zu spät erreichbar, unter `[werkzeuge]` seinen Preis von `0.30` auf `0.20` setzen. Bei den übrigen Startwerten sinkt die Wartezeit von 30 auf 20 Sekunden solo und von 15 auf 10 Sekunden zu zweit. Der Atem bleibt genauso schwach.
+**Beispiel** · Ist der Feuerstein und Stahl zu spät erreichbar, unter `[werkzeuge]` seinen Preis von `0.30` auf `0.20` setzen. Bei den übrigen Startwerten sinkt die Wartezeit von 30 auf 20 Sekunden solo und von 15 auf 10 Sekunden zu zweit. Der Atem bleibt genauso schwach.
 
 Die Spielwerte werden beim Start aus `assets/balancing.toml` geladen und typisiert geprüft. Im Koop übernimmt der Gast den Balancing-Stand des Hosts. Für einen ersten Einzelstart im Projektordner `cargo run -- --solo` verwenden; weitere CLI- und Koop-Schritte stehen in [der Testanleitung](docs/koop-test.md).
 
