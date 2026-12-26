@@ -261,6 +261,12 @@ impl HostDepth {
     pub fn timed_out(&self) -> bool {
         self.pending.as_ref().is_some_and(Pending::timed_out)
     }
+    #[cfg(test)]
+    pub(crate) fn staging_confirmed_for_test(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|p| p.staging_since.is_some())
+    }
     pub fn needs_catchup(&self) -> bool {
         self.phase == Phase::Catchup
     }

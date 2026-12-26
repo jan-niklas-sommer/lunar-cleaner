@@ -654,6 +654,27 @@ fn pump(h: &mut App, g: &mut App) {
     h.world_mut().increment_change_tick();
     host_receive(h.world_mut());
     host_send(h.world_mut());
+    if g.world().resource::<NetLink>().guest.depth.has_staging() {
+        // Both App worlds share this test thread. Ensure the real socket
+        // Staging ACK was observed by the host *before* a potentially long
+        // synchronous guest validation monopolizes this test thread. In
+        // separate real processes the host keeps polling concurrently.
+        let started = Instant::now();
+        while !h
+            .world()
+            .resource::<NetLink>()
+            .host
+            .depth
+            .staging_confirmed_for_test()
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(8),
+                "host did not receive actual staging credit"
+            );
+            host_receive(h.world_mut());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
     let menu = !is_playing(g.world());
     guest_receive(g.world_mut(), menu);
     g.world_mut().run_schedule(StateTransition);
