@@ -1165,6 +1165,7 @@ mod tests {
             surface: SurfaceHit {
                 cause: Cause::Player(who),
                 shape: HitShape::Disc { center, radius_m },
+                thermal: None,
                 max_area_m2: None,
             },
             thermal: ThermalHit {
@@ -1208,6 +1209,7 @@ mod tests {
                     to: mid.lerp(neighbor, 0.2).normalize(),
                     width_m: 0.18,
                 },
+                thermal: None,
                 max_area_m2: None,
             },
             thermal: ThermalHit {

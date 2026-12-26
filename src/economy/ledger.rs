@@ -200,7 +200,8 @@ fn setup_ledger(mut ledger: ResMut<Ledger>, values: Res<Balancing>) {
 }
 
 /// `TickThaw` wird zu Beginn jedes Ticks geleert, jede Änderung zählt also einmal.
-fn pay_thaw(mut ledger: ResMut<Ledger>, thaw: Res<TickThaw>, values: Res<Balancing>) {
+fn pay_thaw(mut ledger: ResMut<Ledger>, thaw: Res<TickThaw>, values: Res<Balancing>, ice: Option<Res<crate::planet::ice::IceWorld>>) {
+    if ice.as_ref().is_some_and(|ice|ice.volume().is_some()) { return; }
     if thaw
         .0
         .iter()

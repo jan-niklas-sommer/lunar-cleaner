@@ -309,6 +309,7 @@ fn burn(
             hits.0.push(SurfaceHit {
                 cause: Cause::Vehicle(vehicle.id),
                 shape: HitShape::Lane { from, to, width_m },
+                thermal: None,
                 max_area_m2: None,
             });
         }

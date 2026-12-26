@@ -561,6 +561,7 @@ fn letzter_abschluss_eine_auszahlung_ein_sieg_in_beiden_welten() {
                 center,
                 radius_m: 5.0,
             },
+            thermal: None,
             max_area_m2: None,
         });
         host.tick();
@@ -592,6 +593,7 @@ fn letzter_abschluss_eine_auszahlung_ein_sieg_in_beiden_welten() {
             center: centers[0],
             radius_m: 5.0,
         },
+        thermal: None,
         max_area_m2: None,
     });
     host.tick();

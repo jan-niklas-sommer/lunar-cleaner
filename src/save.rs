@@ -428,6 +428,7 @@ mod tests {
                         center: patch,
                         radius_m: 0.1,
                     },
+                    thermal: None,
                     max_area_m2: None,
                 }],
             );

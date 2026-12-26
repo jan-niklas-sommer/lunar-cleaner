@@ -217,6 +217,7 @@ fn move_robots(
                     to: end,
                     width_m: s.breite_m,
                 },
+                thermal: None,
                 max_area_m2: None,
             });
         }

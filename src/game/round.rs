@@ -127,6 +127,7 @@ fn demo_hits(grid: &PlanetGrid, ice: &IceWorld, values: &Balancing) -> Vec<Surfa
             center: p,
             radius_m,
         },
+        thermal: None,
         max_area_m2: Some(area_m2),
     };
     if ice.thawed_m2(hex) == 0.0 {
@@ -289,6 +290,7 @@ mod tests {
                     radius_m: crate::tools::breath::pulse_radius_m(breath)
                         + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
                 },
+                thermal: None,
                 max_area_m2: Some(budget),
             }],
         );

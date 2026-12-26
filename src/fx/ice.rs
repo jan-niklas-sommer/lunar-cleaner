@@ -257,6 +257,7 @@ mod tests {
                 center: target,
                 radius_m: 0.1,
             },
+            thermal: None,
             max_area_m2: None,
         };
         let deltas = host.apply(&grid, &[hit, hit]);

@@ -730,7 +730,7 @@ fn run_commands(
                 let seed = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |time| time.as_nanos() as u64);
-                begin_session(world, Role::Solo, PlayerId::HOST, Balancing::load(), seed);
+                if let Err(e)=crate::session::begin_new_solo(world,seed){error!("Runde kann nicht gestartet werden: {e}"); if let Some(mut toasts)=world.get_resource_mut::<crate::input::Toasts>(){toasts.0.push(e);}}
             }),
             MenuAction::Save => {
                 if crate::save::default_path().is_ok_and(|p| p.exists()) {

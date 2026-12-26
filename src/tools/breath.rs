@@ -124,6 +124,7 @@ fn breathe(
                 // Die Flaechenobergrenze waehlt nur die naechsten Zellen bis zum Budget.
                 radius_m: pulse_radius_m(tool) + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
             },
+            thermal: None,
             max_area_m2: Some(pulse_area_m2(tool)),
         });
     }

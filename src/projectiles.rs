@@ -323,6 +323,7 @@ fn simulate(
                     center,
                     radius_m: flight::hit_radius(settings.flaeche_m2),
                 },
+                thermal: None,
                 max_area_m2: None,
             });
         }

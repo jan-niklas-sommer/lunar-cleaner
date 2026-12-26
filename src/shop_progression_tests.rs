@@ -122,6 +122,7 @@ fn breath_hit(center: DVec3, settings: &ToolSettings, player: PlayerId) -> Surfa
             center,
             radius_m: breath::pulse_radius_m(settings) + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
         },
+        thermal: None,
         max_area_m2: Some(breath::pulse_area_m2(settings)),
     }
 }

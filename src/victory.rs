@@ -791,6 +791,7 @@ mod e90_tests {
                 center: grid.center(last),
                 radius_m: radius,
             },
+            thermal: None,
             max_area_m2: None,
         };
         let deltas = world.resource_mut::<IceWorld>().apply(&grid, &[hit]);

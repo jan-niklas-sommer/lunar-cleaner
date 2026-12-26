@@ -281,6 +281,7 @@ fn thaw_with_ships(
                     to,
                     width_m,
                 },
+                thermal: None,
                 max_area_m2: None,
             });
             *track = Track { at: to, heading };

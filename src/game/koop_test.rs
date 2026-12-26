@@ -311,6 +311,7 @@ fn erster_koop_feldabschluss_und_wiedereinstieg() {
                 center: p,
                 radius_m: CELL_M * 0.2,
             },
+            thermal: None,
             max_area_m2: Some(1.0 / CELLS_PER_M2),
         })
         .collect();

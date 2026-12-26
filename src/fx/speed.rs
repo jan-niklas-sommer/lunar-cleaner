@@ -511,6 +511,7 @@ mod tests {
                 center: v.pos.normalize(),
                 radius_m: 6.,
             },
+            thermal: None,
             max_area_m2: None,
         };
         let delta = ice.apply(&grid, &[thaw]);

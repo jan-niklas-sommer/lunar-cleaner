@@ -889,6 +889,7 @@ mod tests {
                     center: old.pos.normalize(),
                     radius_m: 0.2,
                 },
+                thermal: None,
                 max_area_m2: None,
             }],
         );

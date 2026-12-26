@@ -273,6 +273,7 @@ fn strike(
                 center: target.point,
                 radius_m,
             },
+            thermal: None,
             max_area_m2: Some(power * interval),
         });
     }
@@ -394,6 +395,7 @@ fn heat(
             hits.0.push(SurfaceHit {
                 cause: Cause::Player(player.id),
                 shape,
+                thermal: None,
                 max_area_m2: Some(budget),
             });
         }

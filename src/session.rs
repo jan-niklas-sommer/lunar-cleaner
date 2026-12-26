@@ -116,6 +116,9 @@ pub struct TickHits(pub Vec<SurfaceHit>);
 #[derive(Resource, Default)]
 pub struct TickThaw(pub Vec<ThawDelta>);
 
+#[derive(Resource,Default)]
+pub struct TickVolume { pub deltas:Vec<crate::planet::excavation::VolumeDelta>, pub receipt:Option<crate::economy::volume::VolumeReceipt> }
+
 #[derive(Resource, Default)]
 pub struct NextSeq(u32);
 
@@ -419,6 +422,7 @@ pub fn begin_session_with_geometry(
     world.insert_resource(TickActions::default());
     world.insert_resource(TickHits::default());
     world.insert_resource(TickThaw::default());
+    world.insert_resource(TickVolume::default());
     for state in world.resource::<Replication>().0.clone() {
         (state.reset)(world);
     }
@@ -428,6 +432,45 @@ pub fn begin_session_with_geometry(
     world
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Playing);
+}
+
+
+/// Explicit experimental well-formed volume start; legacy callers and all old
+/// save/test entry points continue through begin_session unchanged.
+pub fn begin_volume_session(
+    world:&mut World, role:Role, player:PlayerId, balancing:Balancing,
+    profile:crate::balancing::strata::WorldProfile,
+)->Result<(),String> {
+    let grid=PlanetGrid::new(balancing.welt.radius_m as f64,balancing.welt.hex_ziel_m2);
+    let home=crate::game::home_base::HomeBase::preview(&grid,&balancing.homebase);
+    // Stage before mutating existing resources. For a fresh round the canonical
+    // HomeBase anchor is verified again after RoundSetup.
+    let mut volume=crate::planet::volume_round::VolumeRound::new(profile.clone(),&grid,&home)?;
+    let _=volume.strata.baseline(&grid,&volume.relief)
+        .initial_field(grid.hex_at(home.anchor));
+    begin_session_with_geometry(world,role,player,balancing,profile.seed.0,grid);
+    let actual=world.resource::<crate::game::home_base::HomeBase>();
+    if actual.anchor!=home.anchor {
+        volume=crate::planet::volume_round::VolumeRound::new(profile,world.resource::<PlanetGrid>(),actual)?;
+    }
+    install_prepared_volume(world,volume);
+    Ok(())
+}
+pub fn install_prepared_volume(world:&mut World, volume:crate::planet::volume_round::VolumeRound) {
+    world.resource_mut::<IceWorld>().install_volume(volume);
+}
+pub fn volume_requested()->bool {
+    std::env::args().any(|a|a=="--volume") || std::env::var("EISPLANET_VOLUME").is_ok_and(|v|v=="1")
+}
+pub fn begin_new_solo(world:&mut World,seed:u64)->Result<(),String>{
+    let (b,s)=Balancing::load_bundle(crate::balancing::PATH)?;
+    if volume_requested(){
+        let s=s.ok_or("Volumenmodus benötigt [eisschichten] in balancing.toml")?;
+        let p=s.freeze(crate::balancing::strata::WorldSeed(seed),&b.welt)?;
+        begin_volume_session(world,Role::Solo,PlayerId::HOST,b,p)
+    }else{
+        begin_session(world,Role::Solo,PlayerId::HOST,b,seed);Ok(())
+    }
 }
 
 pub struct SessionPlugin;
@@ -448,6 +491,7 @@ impl Plugin for SessionPlugin {
             .init_resource::<TickActions>()
             .init_resource::<TickHits>()
             .init_resource::<TickThaw>()
+            .init_resource::<TickVolume>()
             .replicate::<RoundInfo>("runde")
             .replicate::<Players>("spieler")
             .replicate::<crate::player::jetpack::Jetpacks>("jetpacks")
@@ -494,10 +538,12 @@ pub fn begin_tick(
     mut actions: ResMut<TickActions>,
     mut hits: ResMut<TickHits>,
     mut thaw: ResMut<TickThaw>,
+    mut volume: Option<ResMut<TickVolume>>,
 ) {
     actions.0.clear();
     hits.0.clear();
     thaw.0.clear();
+    if let Some(mut volume)=volume { volume.deltas.clear(); volume.receipt=None; }
     let own = outbox.0.drain(..).map(|kind| {
         seq.0 += 1;
         Action {

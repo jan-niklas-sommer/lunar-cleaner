@@ -187,6 +187,7 @@ fn route(world: &mut World) {
                         center: grid.center(f.hex),
                         radius_m: extent,
                     },
+                    thermal: None,
                     max_area_m2: None,
                 }
             })
