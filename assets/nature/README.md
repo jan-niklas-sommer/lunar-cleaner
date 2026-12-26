@@ -52,10 +52,11 @@ mit Python 3.14+; Originalnamen und SHA256 im Manifest. Der Import ist
 offline reproduzierbar und schlägt bei nicht exakt passenden Originalen fehl.
 Er backt Maßstab und Rotation jedes Quellknotens in die Meshkoordinaten,
 entfernt die Anordnungstranslation, transformiert Normalen invers und
-berechnet bei den Bark-Normalmaps orthogonale Tangenten. Matte, nichtmetallische
-Materialien und dezent kühlere Farben passen zur vorliegenden Bildsprache.
+berechnet bei den Bark-Normalmaps orthogonale Tangenten. Matte, nichtmetallische Materialien passen zur Bildsprache. Die gemessenen
+CC0-Farbatlanten für Kiefer, Birke und Busch sind bewusst in kühles,
+entsättigtes Grün umgefärbt (Luminanzstruktur und Alpha erhalten).
 Blätter/Blüten: beidseitige Alpha-Masken (Cutoff 0,45) statt transparenter
-Sortierflächen. Grass-Small wird für die Moos-Variante aus fünf
+Sortierflächen. Grass-Small wird für die Moos-Variante aus sechzehn
 flacheren, ungleich verteilten Büscheln zusammengesetzt.
 
 Produktionspipeline: sRGB-Farbmaps, lineare Normal-/Roughnessmaps,
@@ -67,7 +68,7 @@ portables Standard-glTF. Für Standardviewer gibt der gleiche Importer
 mit `--portable --output <anderer Ordner>` dieselbe Geometrie und PNGs
 aus, ohne zweite Texturbibliothek in den Spielassets. Bevy-GLTF-Loader
 liest die externe URI per Dateiendung und verwendet die passenden
-linear/sRGB-Einstellungen. Tatsächlicher GPU-Nachweis folgt in der Review.
+linear/sRGB-Einstellungen. Tatsächlicher Bevy-Import/GPU-Render bestanden: [E92-Abnahme](../../docs/review/e92/README.md).
 
 10 geteilte Naturtexturen + 3 Ice002-Maps (keine Textur dupliziert zwischen
 Varianten). Texture-memory theoretisch 34.952.516 RGBA8 Bytes inkl.

@@ -65,7 +65,7 @@ fn main() -> AppExit {
     let manifest: Manifest =
         toml::from_str(&std::fs::read_to_string(root.join("nature/manifest.toml")).unwrap())
             .unwrap();
-    let review = Review {
+    let state = Review {
         manifest,
         prefix,
         frames: 0,
@@ -79,17 +79,17 @@ fn main() -> AppExit {
     };
     if [false, true]
         .into_iter()
-        .any(|shade| paths(&review, shade).iter().any(|p| p.exists()))
+        .any(|shade| paths(&state, shade).iter().any(|p| p.exists()))
     {
         eprintln!("Refusing to overwrite review images");
         return AppExit::error();
     }
     App::new()
-        .insert_resource(review)
+        .insert_resource(state)
         .insert_resource(ClearColor(Color::srgb(0.10, 0.145, 0.20)))
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.83, 0.90, 1.0),
-            brightness: 1200.,
+            color: Color::srgb_u8(0x90, 0xA9, 0xD0),
+            brightness: 650.,
             ..default()
         })
         .add_plugins(
@@ -166,8 +166,9 @@ fn setup(
             WorldAssetRoot(
                 server.load(GltfAssetLabel::Scene(0).from_asset("models/player/hand_r.glb")),
             ),
-            Transform::from_xyz(0.25, 0.09, 4.65)
-                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+            Transform::from_xyz(0.25, 0.09, 4.65).with_rotation(
+                Quat::from_rotation_y(0.8) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            ),
         ))
         .observe(|_: On<WorldInstanceReady>, mut s: ResMut<Review>| s.ready += 1);
     // Flat neutral review floor. Ice detail strip uses actual three maps and
@@ -242,8 +243,8 @@ fn setup(
     ));
     commands.spawn((
         DirectionalLight {
-            illuminance: 34000.,
-            color: Color::srgb(1., 0.95, 0.87),
+            illuminance: 7500.,
+            color: Color::srgb_u8(0xD6, 0xE6, 0xFF),
             shadow_maps_enabled: true,
             ..default()
         },
@@ -356,7 +357,7 @@ fn review(
         r.audit = true;
         r.lit_at = Some(r.frames);
     }
-    if !r.sun_requested && r.frames > r.lit_at.unwrap() + 60 {
+    if !r.sun_requested && r.frames > r.lit_at.unwrap() + 240 {
         for (i, p) in paths(&r, false).into_iter().enumerate() {
             commands
                 .spawn(Screenshot::image(r.targets[i].clone()))
@@ -375,7 +376,7 @@ fn review(
         }
         r.shaded_at = Some(r.frames);
     }
-    if !r.shade_requested && r.shaded_at.is_some_and(|f| r.frames > f + 60) {
+    if !r.shade_requested && r.shaded_at.is_some_and(|f| r.frames > f + 120) {
         for (i, p) in paths(&r, true).into_iter().enumerate() {
             commands
                 .spawn(Screenshot::image(r.targets[i].clone()))

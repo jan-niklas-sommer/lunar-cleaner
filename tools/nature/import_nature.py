@@ -186,6 +186,23 @@ def ktx2(levels,srgb_flag):
 
 def texture(out, name, original, source, member, mode, size, portable, ice_kind=None):
     w,h,data = png_decode(original)
+    # The published CC0 pine/birch/bush atlas uses yellow/neon-green
+    # foliage (almost no blue). Preserve its authored luminance pattern and
+    # alpha, but bring the chroma into the project's muted cool nature palette.
+    foliage_palette = {
+        "pinetree_leaves": ((171,173,66),(91,125,107)),
+        "birchtree_leaves": ((231,198,0),(119,151,108)),
+        "bush_leaves": ((124,205,0),(105,141,96)),
+    }
+    if name in foliage_palette:
+        mean, target = foliage_palette[name]
+        ref = (54*mean[0]+183*mean[1]+19*mean[2])/256
+        d=bytearray(data)
+        for k in range(0,len(d),4):
+            light=(54*d[k]+183*d[k+1]+19*d[k+2])/256-ref
+            for c in range(3):
+                d[k+c]=round(max(0,min(255,target[c]+.68*light+.10*(d[k+c]-mean[c]))))
+        data=bytes(d)
     if ice_kind == "color":
         # Cool, pale ice palette retains scanned luminance/texture, suppresses
         # the source lake's green cast. This is a material test, not climate.
@@ -292,10 +309,17 @@ def build_model(j,b,key,node_name,textures):
     material_indices={}
     positions=[]
     tri_count=0
-    # Low, uneven patch made by flattening five original CC0 blade clumps, not
+    # Low, uneven patch made by flattening sixteen original CC0 blade clumps, not
     # a species claim. Skip all source object arrangement translations.
     moss = key.startswith("moss")
-    replicas=[(.0,.0,.68,.19,0.),(.19,.13,.61,.16,.9),(-.21,.09,.75,.22,1.9),(-.07,-.19,.67,.18,2.8),(.20,-.16,.65,.16,4.2)] if moss else [(0,0,1,1,0)]
+    replicas=[
+        (-.24,-.08,.42,.12,.1),(-.17,-.18,.34,.10,1.2),(-.03,-.21,.35,.10,2.8),
+        (.13,-.17,.41,.13,3.8),(.23,-.09,.34,.12,4.7),(-.26,.06,.37,.11,5.6),
+        (-.15,-.02,.45,.16,2.1),(-.03,-.06,.48,.15,.8),(.10,-.04,.47,.14,4.3),
+        (.24,.04,.39,.11,1.5),(-.20,.14,.42,.10,2.6),(-.07,.08,.51,.17,3.1),
+        (.06,.10,.46,.15,.5),(.18,.15,.40,.12,5.1),(-.07,.21,.29,.09,1.1),
+        (.06,.23,.30,.09,3.4),
+    ] if moss else [(0,0,1,1,0)]
     for primitive in j["meshes"][src["mesh"]]["primitives"]:
         attributes=primitive["attributes"]
         p0=[rotate(tuple(x*s for x,s in zip(v,scale)),q) for v in accessor(j,b,attributes["POSITION"])]
@@ -394,7 +418,7 @@ def main():
             path.write_bytes(model)
             row=relative(dict(key=key,kind=kind,family=family,path=path.as_posix(),ground_anchor="Ground",height_m=round(hi[1],4),footprint_radius_m=round(r,4),min_y_m=round(lo[1],4),
                 bounds_min_m=[round(x,4) for x in lo],bounds_max_m=[round(x,4) for x in hi],triangles=tri,source_id=s,source_node=n,sha256=sha(model)))
-            if key.startswith("moss"): row["adaptation"]="Five flattened and rotated source Grass_Small clumps; stylized moss-like groundcover."
+            if key.startswith("moss"): row["adaptation"]="Sixteen flattened and rotated source Grass_Small clumps; stylized moss-like groundcover."
             models.append(row)
             print(row["key"],tri,row["height_m"],row["footprint_radius_m"],flush=True)
     # Stable manifest independent of staging path and source directory.
