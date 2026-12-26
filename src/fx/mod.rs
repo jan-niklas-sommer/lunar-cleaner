@@ -1,3 +1,4 @@
+pub mod ice_layers;
 pub mod ice;
 pub mod jetpack;
 pub mod machines;
