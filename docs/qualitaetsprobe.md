@@ -62,17 +62,25 @@ Normalrunde. E70 ist technisch abgenommen.
 **Werkzeuge:** [E72](abnahme/E72.md) enthält 28/28 erfolgreiche echte
 Laufpfade (14 Werkzeugstufen × Ego und synthetischer Partner). Aktive
 Treffer, neue reale Fläche, Wechsel und Loslassen nachgewiesen; Kritik an
-Nahgriff, flacher Strahlform, Kontrast, verzögert geladenem Terrain beim
-Fixture-Teleport und finale Detailkontrollen bleibt bestehen. Synthetischer
-Partner ist nicht mit einem menschlichen zweiten Rechner gleichzusetzen.
+Nahgriff, flacher Strahlform und verzögert geladenem Terrain beim Fixture-
+Teleport bleibt bestehen. Finale Nachprüfung Bunsen Ego/Partner und Doppel-
+brenner Ego: **3/3 echte Läufe** mit erneut bestätigten Treffern, tatsächlicher
+neuer Fläche und Wechsel. [Finaler Vergleich](review/e72/final-tool-refinement.jpg)
+zeigt helleren Bunsen-Kern und engeren linken Doppelgriff. Kugelige
+Partikel und Extremkontakt bleiben offen. Synthetischer Partner ist nicht
+mit einem menschlichen zweiten Rechner gleichzusetzen.
 
 **Jetpack:** [E84-Bildfolge](review/e84/README.md) und E83-Regressionsprüfungen:
 tatsächlicher Ego-/Partnerflug, Zündung, Ende des Schubs, Landung und
 Bodenregeneration; Anfang 5,000 s Reserve, tiefste Ego-Reserve 4,133 s,
 maximal 7,733 m Flughöhe. Synthetischer Partner 4,333 s und 6,333 m.
-Kein normaler Spielfortschritt durch Testbudget, keine Aussage zum gehörten
-Ton. Der zweite physische Rechner, menschliches Erkennen der Reserve und
-die abschließende optische/körperliche Wirkung bleiben offen.
+Getrennte Entwicklungsfälle mit Testbudget, keine normale
+Progressionszeit. Beide tatsächlichen Flugfälle im vorhandenen Finalbuild
+erneut erfolgreich (2/2), [Phasenvergleich](review/e84/flight-final-refine.jpg).
+Restmangel: Partner-Frames 104/112 ohne sichtbare Plume trotz protokolliertem
+Schubanteil 1,000, in 120/128 sichtbar. Kein durchgehend flackerfreier Schub
+behauptet, keine Aussage zum gehörten Ton. Der zweite physische Rechner,
+menschliches Erkennen der Reserve und Körper-/Tonwirkung bleiben offen.
 
 **G-Klasse/Unimog:** [E85 reproduzierbare Kernmessungen](antrieb-abnahme.md)
 zeigen alle vier Ausbaustufen je Typ, N–6-Gangfolge, Zieltempo, Bremsweg,
@@ -82,8 +90,14 @@ Rückwärtsfahrt, Teillast und Helfertempo. E70 in-game Unimog
 den echten Schaltzustand mit dem Klang; [E87](abnahme/E87.md) dokumentiert
 weiteren Klang-/Tempo-Ausbau. Diese Daten und Bilder ersetzen weder eine
 vollständige G-Klasse-Fahrt mit synchron aufgenommener Hörspur noch ein
-subjektives Erkennen der Gangwechsel ohne visuelle Hilfe. Die
-abschließende Perspektiv-/Klangprüfung im selben finalen Spielstand bleibt offen.
+subjektives Erkennen der Gangwechsel ohne visuelle Hilfe. [E73](abnahme/E73.md)
+belegt sechs tatsächliche 1600×900-Solo-Fahrzeugaufnahmen aller fünf Typen
+inkl. nativer Cockpitumschaltung; [G-Klasse außen](review/e73/game/g_klasse-outside.jpg)
+42 km/h, Gang 6, 2541 rpm; [Cockpit](review/e73/game/g_klasse-cockpit.jpg)
+16 km/h, 3→2, 2433 rpm. Die tatsächliche Instrumentenreaktion ist sichtbar;
+zu dunkle Zifferblätter, lückenhafte Cessna-/Schiff-Innenlofts und
+Schiff-Vorderholm verbleiben offen. Die abschließende Perspektiv-/Klangprüfung
+im selben finalen Spielstand bleibt offen.
 
 ## Konkrete Kritik und Nacharbeit
 
@@ -98,15 +112,20 @@ abschließende Perspektiv-/Klangprüfung im selben finalen Spielstand bleibt off
   Erstnutzer wurde nicht beobachtet.
 - E81: tatsächliches Ausgangsbild aus vorherigem Build führte zu
   Nacharbeit an Deckenkassetten und Arbeitsleuchten. Das neuere Menu-
-  und Hangarbild zeigt leuchtende Station, Rampenausgang und freie Sicht.
+  und Hangarbild zeigt leuchtende Station, Rampenausgang und freie Sicht
+([Vorher/Nachher](review/e81/menu-before.jpg), [finale Station](review/e81/menu-after.jpg)).
   Eine vollständige dynamische Unterdeck-/Kontakt-/Clipping-Prüfung aller
   Betriebsfälle ist noch nicht erfolgt.
 - E71: Fuß-/Flugroute mit sichtbarem Bodenkontakt und freien Korridoren,
   [Bewegungsclip](review/e71/route.mp4). Weitere echte Formationen und
   gezielter LOD-Fade aus der Ferne bleiben offen.
-- E72/E84: konkrete Material-/Flammen-/Schubkritik sowie Korrektur-Commits
-  siehe Einzelberichte; fehlende erneute Detail- und Hörbelege nicht
-  als bestanden werten.
+- E72/E84: konkrete Material-/Flammen-/Schubkritik und gezielte finale
+  3/3 bzw. 2/2 Nachprobe siehe oben/Einzelberichte. Verbleibende
+  Partikel-/Plumelücken und Hörbelege nicht als bestanden werten.
+- E73/E74: reale Fahrzeuge und Maschinen im Finalbuild, Außen-/Cockpit-
+  Sichtkritik sowie tatsächlich laufender Gas-/Energiefluss siehe
+  [Qualitätsrunde](qualitaetsrunde.md); dunkle Instrumente, Innenverkleidung,
+  vollständige Roboterarbeit und Partner-Freigängigkeit bleiben offen.
 
 ## Restabnahme mit Mensch
 

@@ -47,9 +47,14 @@ führen genaue reale und technische Teilnachweise:
   Restflächen-/Siegpfad. Alte Weltmaße und Spielstände bewahrt.
 - Aktuelle echte E70-/E71-Atem-, Unimogspur-/Fuß-/Flugclips,
   E72/Darstellung aller 14 Werkzeugstufen in jeweils zwei echten
-  Laufpfaden (Partner-Repräsentation teilweise synthetisch) und E84
-  getrennte echte Jetpack-Bildfolgen. E73-/E74-Modell-/Mechaniknachweise,
-  aber nicht alle Kombinationen gemeinsam dynamisch abgenommen.
+  Laufpfaden (Partner-Repräsentation teilweise synthetisch), 3/3 finale
+  Werkzeug-Nachprobe; E84 2/2 finale echte Jetpack-Bildfolgen, allerdings
+  fehlende sichtbare Partner-Plume in Frames 104/112 trotz Schub.
+  E73 sechs tatsächliche Fahrzeug-/Cockpit-Läufe mit fünf Typen; E74 drei
+  echte Netzläufe mit Gas-/Solarfluss, 0→0,411111 kWh verbundenem Akku,
+  isoliert 0, und echtem Hovercraft-Helfer. Dunkle Instrumente,
+  Innenlofts, aktive Roboterarbeit und nicht alle dynamischen Kombinationen
+  geprüft. Genaue aktuelle Sichtkritik und Beleglinks in E89.
 - E85 Kernmessung und integrierte Regressionen, E86 echte
   Getriebetelemetrie und E87 Audiomix-Weiterentwicklung; 108 technisch
   validierte Motor-/Schalt-WAVs. Keine behauptete menschliche

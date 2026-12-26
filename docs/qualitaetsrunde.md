@@ -51,13 +51,25 @@ gespeicherte Geometrie nicht. Die tatsächliche große Karte:
 | Erste Anschaffung | tatsächliche normale Solo-Runde, 36,211 s bis Kauf, kein Testbudget; E13/E90/E61 technische gemeinsame Ökonomie | gemeinsam regulär kaufen und Werkzeugswechsel erkennen; keine zeitliche oder subjektive Gleichsetzung mit Solo |
 | Eis E70/E90, Restflächen und Sieg | echte Atem-/5-m-Fahrspur-/Überflug-Clips, 98-%-Abschluss gezielt genau eines Feldes, Endspiel-Fixture 4841/4842 offen→letztes reales Feld→Sieg, einmaliger Bonus | reale späte Session mit Maschinen und allerletzter Stelle unter der Basis |
 | Gelände E71 | drei eigene Formationen/LOD; echte 48,53-m-Fußroute und Cessna-Nachweis bis 27 m/108 km/h | gezielter LOD-Übergang in tatsächlicher Bewegung, die übrigen Motive, beide Perspektiven |
-| Hände/Werkzeuge E72 | 28/28 echte isolierte Laufpfade, Crew-Ansichten teils synthetischer Partner; Wechsel/Hits | einzelne Nahkontakt- und FX-Korrekturen nochmal sichtbar prüfen, Menschen/zweite echte Perspektive |
-| Fahrzeuge E73/E85 | fünf Modelle, Fahrer-/Cockpit-/Helfer-Assets, technische Antriebs- und Festticktests, tatsächliche Unimog-Arbeit und Cessna-Flug aus E70/E71 | komplette Flotte gemeinsam im finalen Spielstand, alle Kamera-/Fahrer-/Helferwechsel, Fugen und Lastwechsel |
-| Roboter und Versorgung E74/E54 | acht echte Bevy-Modellimporte, technische Fluss-/Arbeits- und Kontaktprüfungen | zusammenhängende Maschinenrunde mit sichtbarem Durchfluss, LOD und realer Breite |
-| Jetpack E83/E84 | tatsächlicher Ego-/Partner-Review Zündung, Schubende, Landung, Verbrauch und Bodenerholung; Host-/Save-/Rejoin-Regressionsprüfungen | reale zwei Spieler gleichzeitig, körperliche/visuelle Rückmeldung, hörbare Schubübergänge |
+| Hände/Werkzeuge E72 | 28/28 echte isolierte Laufpfade; finale Nachprobe Bunsen Ego/Partner und Doppelbrenner Ego 3/3 erneut grün, [Bildvergleich](review/e72/final-tool-refinement.jpg) | Extremkontakt, Kugelpartikel, Atemhauch und echte zweite Perspektive/Ton |
+| Fahrzeuge E73/E85 | sechs echte [Solo-Aufnahmen aller fünf Fahrzeuge](abnahme/E73.md), 1600×900, native Cockpitumschaltung, tatsächliche Telemetrie/Arbeit; zusätzlich Antriebs-/Festticktests und E70/E71 | dunkle Instrumente, Cessna-/Schiff-Innenlofts, Holm und Wunsch-/Ist-Anzeige, komplette gemeinsame Flotte, Fahrerwechsel/LOD |
+| Roboter und Versorgung E74/E54 | drei echte 601-Frame-Solo-Netzläufe; GasFlow {1,4,7}, SolarFlow {5,6}; verbundener Speicher 0→0,411111 kWh vs isoliert 0; echter Hovercraft-Helfer, [Netz](abnahme/E74-live-network.jpg), [Helfer](abnahme/E74-live-helper.jpg), [Speicher](abnahme/E74-live-battery.jpg) | beide Roboter gekauft, aber noch nicht arbeitend; Akkuabgabe, Freigängigkeit, gemeinsame Maschinenrunde/LOD |
+| Jetpack E83/E84 | Ego/Partner nach visueller Korrektur 2/2 im finalen Build erneut erfolgreich, Zündung/Schubende/Landung/Reserve [sichtbar/protokolliert](review/e84/flight-final-refine.jpg); technische Host-/Save-/Rejoin-Regressionsprüfung | Partner-Plume Frames 104/112 fehlt trotz Schub 1,000; reale zwei Spieler, reduzierter Kameramodus, Sitzwechsel, hörbarer Schub |
 | Audio E79/E86/E87 | 108 validierte WAV-Quellen, echte Getriebetelemetrie statt Parallelgetriebe, Loop-/Cue-/Mixerregressionen | freiwilliger Hörer, synchron beide Perspektiven mit Ton, gleichlaut A/B, fehlende hörbare Aussetzer nicht aus PCM-Daten ableiten |
 | Save/E80/E90 | alte v1-/v2-Saves nach v3 von Hauptagent tatsächlich geladen/neu gespeichert; bestehende Weltmaße und Fortschritt über Migrationstests; reale Schmelzmasken alt/neu und E90-Rejoin geprüft | regulärer externer Host-Save, Spielabbruch und echter Wiederbeitritt aus beiden Perspektiven |
 | Last/Performance E90/E30 | identische CPU-Lastprobe 90 Ticks/28 Spuren, reale Start-/RAM-Baseline sowie aktuelle Solo-/Koop-Framezeitmesspunkte | gleicher fortgeschrittener Spielstand, dieselbe volle Flotte, GPU-Framezeit und Audioaussetzer im externen Koop direkt vorher/nachher |
+
+Fahrzeug-Sichtkritik: [G-Klasse außen](review/e73/game/g_klasse-outside.jpg)
+42 km/h/Gang 6 und [G-Cockpit](review/e73/game/g_klasse-cockpit.jpg)
+16 km/h/Schaltwechsel 3→2; [Cessna](review/e73/game/cessna-cockpit.jpg),
+[Unimog](review/e73/game/unimog-cockpit.jpg),
+[Hovercraft](review/e73/game/hovercraft-cockpit.jpg),
+[Raumschiff](review/e73/game/raumschiff-cockpit.jpg) tatsächlich gefahren.
+Echte Aufarbeitung der dunklen Instrumentenziffern, lückenhaften Innenlofts
+und des vorderen Schiffholms samt erneuter dynamischer GPU-Prüfung bleibt offen.
+E74 zeigt in denselben realen Netzläufen tatsächliche Leitungen, Helfersitz,
+Solar- und Gasfluss. Beide Roboter gekauft, jedoch im beobachteten Zeitraum
+noch nicht arbeitend; keine vollständige aktive Roboterabnahme behaupten.
 
 Ein Sieg-Fixture mit realem letztem Treffer und reproduzierbarer Auszahlung
 ist kein gespielt erreichter Langzeit-Sieg. Ein technischer Mixer-/PCM-
