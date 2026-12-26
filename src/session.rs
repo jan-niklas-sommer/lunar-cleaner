@@ -451,6 +451,8 @@ impl Plugin for SessionPlugin {
             .replicate::<RoundInfo>("runde")
             .replicate::<Players>("spieler")
             .replicate::<crate::player::jetpack::Jetpacks>("jetpacks")
+            .replicate::<crate::game::home_base::HomeBase>(crate::game::home_base::REPLICA_KEY)
+            .add_systems(RoundSetup, crate::game::home_base::setup_base)
             .configure_sets(
                 FixedUpdate,
                 (
