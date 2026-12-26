@@ -28,8 +28,15 @@ MAT = {
  "ship":mat("8397A3",.49,.44),"shipdark":mat("344552",.48,.5),
  "seat":mat("35434B",.02,.8),"panel":mat("232C33",.25,.52),
  "seal":mat("152129",.02,.81),"trim":mat("C2CDD1",.23,.53),
- "amber":mat("FFAF39",.04,.42),"screen":mat("172D38",.05,.44)
+ "amber":mat("FFAF39",.04,.42),"screen":mat("172D38",.05,.44),
+ # Local instrument backlight and physical interior insulation. No light
+ # emitters/camera lamps: only the dial artwork itself remains visible in shade.
+ "dial_face":mat("29424C",.04,.58),"dial_tick":mat("BED8D5",.03,.55),
+ "dial_label":mat("A7CBCB",.03,.58),"dial_warn":mat("FFC281",.03,.52),
+ "liner":mat("657985",.06,.72),"liner_floor":mat("435660",.06,.82),
 }
+EMIT={"warm":.32,"teal":.32,"amber":.32,
+      "dial_face":.30,"dial_tick":.46,"dial_label":.43,"dial_warn":.48}
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
 def sub(a,b): return tuple(x-y for x,y in zip(a,b))
 def mul(a,x): return tuple(t*x for t in a)
@@ -46,6 +53,7 @@ class Model:
         self.key=key; self.family=family; self.lod=lod
         self.nodes=[{"name":"Ground","translation":[0,0,0],"children":[]}]
         self.groups=defaultdict(list);self.current=0
+        self.cockpit_audit=[]
         self.steps=12 if lod else 24
     def node(self,name,at=(0,0,0),parent=None):
         if parent is None:parent=self.current
@@ -94,6 +102,57 @@ class Model:
             return (1 if t>=0 else -1)*abs(t)**square
         rings=[[(cx+sx*pot(cos(i*2*pi/n)),cy+sy*pot(sin(i*2*pi/n)),z) for i in range(n)] for z,cx,cy,sx,sy in sections]
         self.shells(rings,mat,node,patch,caps)
+    def cockpit_shell(self,sections,patch,n,square,wall):
+        """Finite-thickness insulated loft with recessed, single-surface glazing.
+        Exterior and interior share section edges; opaque patches have a real
+        inward-facing lining. Glazing is inset into the reveal, not a second
+        coincident face or a double-sided opaque hull cheat.
+        """
+        def pot(t):
+            return (1 if t>=0 else -1)*abs(t)**square
+        def rings(inset):
+            out=[]
+            for z,cx,cy,sx,sy in sections:
+                d=min(inset,sx*.30,sy*.30)
+                out.append([(cx+(sx-d)*pot(cos(i*2*pi/n)),cy+(sy-d)*pot(sin(i*2*pi/n)),z) for i in range(n)])
+            return out
+        outer=rings(0.0); glass=rings(wall*.40); inner=rings(wall)
+        count=len(sections)-1
+        modes=[[patch(k,i) for i in range(n)] for k in range(count)]
+        def material(k,i):return modes[k][i%n] if 0<=k<count else None
+        lined=windows=reveals=0
+        for k in range(count):
+            for i in range(n):
+                j=(i+1)%n
+                corners=[(k,i),(k,j),(k+1,j),(k+1,i)]
+                def face(grid):return [grid[a][b] for a,b in corners]
+                kind=material(k,i)
+                if kind=="glass":
+                    self.face(face(glass),"glass");windows+=1
+                    # At the boundary, a machined reveal connects exterior
+                    # shell -> glazing -> insulation. At internal glass seams
+                    # both panels share their exact same inset edge.
+                    neighbors=[(k-1,i),(k,j),(k+1,i),(k,i-1)]
+                    for edge,(nk,ni) in enumerate(neighbors):
+                        if material(nk,ni)=="glass":continue
+                        a,b=corners[edge],corners[(edge+1)%4]
+                        def at(grid,p):return grid[p[0]][p[1]]
+                        self.face([at(outer,a),at(outer,b),at(glass,b),at(glass,a)],"frame")
+                        self.face([at(glass,a),at(glass,b),at(inner,b),at(inner,a)],"seal")
+                        reveals+=1
+                elif kind:
+                    self.face(face(outer),kind)
+                    # Inward-facing solid skin makes nose/deck/side walls
+                    # visible from the actual driver eye. Liner and outer
+                    # panel have a physical nonzero separation.
+                    self.face(face(inner),"liner" if sin((i+.5)*2*pi/n)>.02 else "liner_floor",reverse=True)
+                    lined+=1
+        self.face(outer[0],patch(0,0),reverse=True)
+        self.face(outer[-1],patch(count-1,0))
+        cap_front=[(x,y,z+wall*.65) for x,y,z in inner[0]]
+        cap_back=[(x,y,z-wall*.65) for x,y,z in inner[-1]]
+        self.face(cap_front,"liner_floor"); self.face(cap_back,"liner",reverse=True)
+        self.cockpit_audit.append((lined,windows,reveals,wall))
     def torus(self,c,major,minor,mat,node=None,n=None,m=None): # axis z
         n=n or (16 if self.lod else 40);m=m or (5 if self.lod else 10)
         rings=[]
@@ -173,18 +232,18 @@ class Model:
         x,y,z=c
         # instrument faces look toward the driver (+Z); needle is a local joint.
         self.cyl((x,y,z-.025),(x,y,z),r*1.12,r*1.12,"frame",steps=24 if not self.lod else 12)
-        self.cyl((x,y,z+.001),(x,y,z+.005),r*.97,r*.97,"screen",steps=24 if not self.lod else 12)
+        self.cyl((x,y,z+.001),(x,y,z+.005),r*.97,r*.97,"dial_face",steps=24 if not self.lod else 12)
         n=9 if not self.lod else 5
         for i in range(n):
             angle=(-.75+i*1.5/(n-1))*pi+pi*.5
             v=(cos(angle),sin(angle))
             a=(x+v[0]*r*.77,y+v[1]*r*.77,z+.008)
             b=(x+v[0]*r*.92,y+v[1]*r*.92,z+.008)
-            self.tube([a,b],r*.026,"trim")
+            self.tube([a,b],r*(.035 if i in (0,n-1,n//2) else .027),"dial_tick")
         j=self.node("Joint_Gauge_"+name,(x,y,z+.013))
         self.plate([(-r*.035,0,0),(r*.035,0,0),(0,r*.78,0)],.006,"amber" if warm else "teal",j)
         self.cyl((0,0,0),(0,0,.009),r*.12,r*.12,"steel",j,steps=12)
-    def placard(self,text,c,scale=.012,material="trim"):
+    def placard(self,text,c,scale=.012,material="dial_label"):
         # Original simple block-stroke lettering; deliberately short instrument markings.
         seg={
             "S":["111","100","111","001","111"],"P":["110","101","110","100","100"],
@@ -202,7 +261,7 @@ class Model:
                 for col,on in enumerate(pattern):
                     if on=="1":
                         p=(x+offset+(i*4+col)*scale,y+(2-row)*scale,z)
-                        self.box(p,(scale*.78,scale*.78,.002),material,bevel=.0005)
+                        self.box(p,(scale*.96,scale*.96,.002),material,bevel=.0003)
     def controls(self,x,y,z,kind="road",wide=.72):
         # Low instrument binnacle, angled column, driver wheel at the actual turning pivot.
         if kind=="air":
@@ -213,16 +272,20 @@ class Model:
             self.box((x,y,z-.11),(wide,.27,.25),"navy",bevel=.055)
         else:
             self.box((x,y,z-.11),(wide,.27,.25),"panel",bevel=.055)
+        # Small mounted label brow above the wheel rim; its physical face
+        # houses the luminous lettering rather than floating text.
+        if not self.lod:
+            self.box((x,y+.143,z-.022),(wide*.86,.062,.10),"panel",bevel=.008)
         for name,xx,rad in [("Speed",x-.13,.094),("Load",x+.13,.094)]:
             if kind=="air":name="Height" if name=="Load" else name
             if kind=="hover" or kind=="ship":name="Energy" if name=="Load" else name
             self.gauge(name,(xx,y+.019,z+.024),rad,name=="Load")
             if not self.lod:
                 label={"Speed":"KM/H","Load":"RPM","Height":"ALT","Energy":"POWER"}[name]
-                self.placard(label,(xx,y-.105,z+.025),.006)
+                self.placard(label,(xx,y+.155,z+.031),.0058)
         if kind in ("hover","ship"):
             self.gauge("Work",(x+wide*.38,y-.075,z+.025),.045,True)
-            if not self.lod:self.placard("WORK",(x+wide*.38,y+.028,z+.03),.005,"amber")
+            if not self.lod:self.placard("WORK",(x+wide*.38,y+.028,z+.03),.005,"dial_warn")
         if kind=="road" or kind=="hover":
             self.tube([(x,y-.19,z-.07),(x,y-.015,z+.27)],.036,"steel")
             j=self.node("Joint_Control",(x,y+.025,z+.27))
@@ -319,7 +382,7 @@ class Model:
         for key,(rgb,metal,rough,alpha) in MAT.items():
             m={"name":key,"pbrMetallicRoughness":{"baseColorFactor":[*rgb,alpha],"metallicFactor":metal,"roughnessFactor":rough}}
             if alpha<1:m.update(alphaMode="BLEND",doubleSided=True)
-            if key in ("warm","teal","amber"):m["emissiveFactor"]=[x*.32 for x in rgb]
+            if key in EMIT:m["emissiveFactor"]=[x*EMIT[key] for x in rgb]
             materials.append(m)
         nodes=[{k:v for k,v in x.items() if k!="children" or v} for x in self.nodes]
         doc={"asset":{"version":"2.0","generator":"Eisplanet original vehicle generator"},"scene":0,"scenes":[{"nodes":[0]}],
@@ -435,7 +498,7 @@ def airplane(lod):
         if k==2 and sin(a)>.28: return "glass"
         if k==3 and .12<sin(a)<.87:return "glass"
         return "navy" if sin(a)<-.45 else ("ivory" if k not in (0,1) else "red")
-    m.loft(sections,"ivory",n=n,patch=pane,square=.72)
+    m.cockpit_shell(sections,pane,n,.72,.035)
     m.box((0,.89,-.25),(.92,.10,2.35),"panel")
     m.seat((-.12,1.55,-.65),.56,.42)
     m.box((-.12,1.37,-1.47),(.47,.68,.19),"panel",bevel=.045)
@@ -447,10 +510,8 @@ def airplane(lod):
     m.box((.37,1.68,-1.19),(.20,.08,.04),"screen",bevel=.01)
     m.tube([(0,1.17,-.87),(0,1.40,-1.08)],.030,"steel")
     m.box((0,1.42,-1.08),(.10,.10,.086),"rubber",bevel=.027)
-    # Cabin hoop follows actual loft section, independent side window pillars.
-    for z,cy,sx,sy in [(-1.72,1.50,.64,.65),(-1.26,1.65,.73,.96),(.65,1.65,.73,.96)]:
-        pts=[(sx*(1 if cos(i*pi/12)>=0 else -1)*abs(cos(i*pi/12))**.72,cy+sy*sin(i*pi/12)**.72,z) for i in range(13)]
-        m.tube(pts,.021,"frame")
+    # Cabin hoop is the integral reveal and liner border of cockpit_shell;
+    # no isolated tube spanning the glass or hovering over the nose.
     for side in (-1,1):
         m.box((side*.581,1.43,-.02),(.032,.068,.20),"frame",bevel=.01)
         m.tube([(side*.54,1.30,-1.20),(side*.60,1.35,.61)],.022,"steel")
@@ -608,9 +669,11 @@ def spaceship(lod):
           (-3.65,0,1.9,4.35,1.54),(2.4,0,1.75,5.0,1.42),(7.7,0,1.52,4.8,1.25),(9.05,0,1.27,3.8,.85)]
     def surface(k,i):
         a=(i+.5)*2*pi/n
-        if k in (1,2) and sin(a)>.58:return "glass"
+        # Forward panoramic upper nose glazing leaves the normal -18 degree
+        # seat sightline open; the low tip cap and lateral structure remain solid.
+        if (k==0 and sin(a)>.70) or (k in (1,2) and sin(a)>.58):return "glass"
         return "ship" if sin(a)>-.05 else "shipdark"
-    m.loft(sect,"ship",n=n,patch=surface,square=.58)
+    m.cockpit_shell(sect,surface,n,.58,.055)
     m.box((0,1.55,-5.2),(3.5,.14,2.8),"panel",bevel=.065)
     for x in (-.65,.65):m.seat((x,2.25,-5.2),.62,.61)
     m.box((0,2.05,-6.2),(2.9,.26,.44),"panel",bevel=.10)
@@ -624,8 +687,9 @@ def spaceship(lod):
         m.box((side*1.38,2.34,-5.15),(.18,.06,.93),"seat",bevel=.025)
     m.box((0,2.18,-5.21),(.25,.32,.94),"panel",bevel=.04)
     m.box((0,2.356,-5.33),(.20,.036,.42),"screen",bevel=.01)
-    for z,width in [(-7.3,2.95),(-4.80,3.75),(-3.65,4.35)]:
-        m.tube([(-width*.73,2.58,z),(-width*.35,3.10,z),(0,3.18,z),(width*.35,3.10,z),(width*.73,2.58,z)],.055,"frame")
+    # The front/rear canopy edges are now finite wall reveals following
+    # actual sections, bonded to continuous side/roof lining. Deliberately
+    # no artificial free-standing bow across the driver's sightline.
     # Load-bearing wing roots and pods intersect the continuous body at the shoulders.
     for side in (-1,1):
         points=[(side*4.0,1.25,-4.5),(side*7.7,1.25,-1.2),(side*9.0,1.25,6.8),(side*5.5,1.25,8.0),(side*4.0,1.25,2.0)]
@@ -693,7 +757,7 @@ def triangles(m,pose=None):
             a,b,c=(transform(p,nid) for p in (a,b,c)); n=norm(cross(sub(b,a),sub(c,a)))
             yield (a,b,c,n,mat)
 def srgb(c):return int(255*(max(0,min(c,1))**(1/2.2)))
-def cockpit_preview(m,width=540,height=320,pose=None):
+def cockpit_preview(m,width=540,height=320,pose=None,shadowed=False):
     """Perspective geometry check from exported Camera anchor; near-plane clipped.
     This is NOT a Bevy/game screenshot. Actual capture is a separate acceptance step."""
     eye=tuple(next(n["translation"] for n in m.nodes if n["name"]=="Camera"))
@@ -720,7 +784,8 @@ def cockpit_preview(m,width=540,height=320,pose=None):
             if alpha==1 and dot(n,sub(eye,a))<0:continue
             pts=clip([cam(a),cam(b),cam(c)])
             if len(pts)<3:continue
-            color=[srgb(v*(.38+.62*abs(dot(n,norm((-.4,.65,-.5)))))) for v in rgb]
+            diff=(.035+.08*abs(dot(n,norm((-.4,.65,-.5))))) if shadowed else (.38+.62*abs(dot(n,norm((-.4,.65,-.5)))))
+            color=[srgb(v*(diff+EMIT.get(mat,0.0))) for v in rgb]
             for i in range(1,len(pts)-1):
                 a,b,c=[project(p) for p in (pts[0],pts[i],pts[i+1])]
                 den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])
@@ -759,7 +824,7 @@ def preview(m,eye,width=400,height=280,pose=None):
         rgb,metal,rough,_=MAT[mat]
         diff=.33+.67*abs(dot(n,light))
         reflected=max(0,dot(n,norm(add(light,fwd))))**max(3,12*(1-rough))
-        col=[srgb(v*diff+(.12 if metal>.3 else .018)*reflected) for v in rgb]
+        col=[srgb(v*(diff+EMIT.get(mat,0.0))+(.12 if metal>.3 else .018)*reflected) for v in rgb]
         for y in range(y0,y1+1):
             for x in range(x0,x1+1):
                 px=x+.5;py=y+.5
@@ -798,6 +863,7 @@ def build(only=None):
                 sheet[a:a+w*3]=pix[row*w*3:(row+1)*w*3]
         png(contact/(high.key+".png"),w*2,h*2,sheet)
         png(contact/(high.key+"_cockpit.png"),540,320,cockpit_preview(high))
+        png(contact/(high.key+"_cockpit_shade.png"),540,320,cockpit_preview(high,shadowed=True))
         # Motion sheet: two rows front/underside; each column one actual stage.
         stages={
             "g_klasse":[{"steer":-.42,"roll":0,"lean":.013,"pitch":.012},{"steer":0,"roll":1.1},{"steer":.42,"roll":2.2,"lean":-.013,"pitch":-.012}],
