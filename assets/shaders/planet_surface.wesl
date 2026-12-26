@@ -190,7 +190,10 @@ fn free_fraction(hex: u32, uv: vec2<f32>, w: f32) -> f32 {
 }
 
 fn hash(p: vec2<i32>, seed: u32) -> f32 {
-    var h = bitcast<u32>(p.x) * 0x9E3779B1u ^ bitcast<u32>(p.y) * 0x85EBCA77u ^ seed * 0xC2B2AE3Du;
+    let hx = bitcast<u32>(p.x) * 0x9E3779B1u;
+    let hy = bitcast<u32>(p.y) * 0x85EBCA77u;
+    let hs = seed * 0xC2B2AE3Du;
+    var h = (hx ^ hy) ^ hs;
     h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
     h = (h ^ (h >> 12u)) * 0x297A2D39u;
     h = h ^ (h >> 15u);
