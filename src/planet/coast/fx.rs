@@ -9,10 +9,7 @@ use crate::{
         volume_round::{VolumeRound, VolumeSurfaceSample},
     },
     preferences::Preferences,
-    session::{
-        GameState, SnapshotEpoch, TickHits, TickVolume,
-        types::{Cause, HitShape},
-    },
+    session::{GameState, SnapshotEpoch, TickHits, TickVolume, types::Cause},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{
@@ -117,15 +114,6 @@ pub(super) fn assets(
     });
 }
 
-fn hit_center(shape: HitShape) -> Option<DVec3> {
-    let d = match shape {
-        HitShape::Disc { center, .. } => center,
-        HitShape::Lane { from, to, .. } => (from + to) * 0.5,
-        HitShape::Cone { apex, to, .. } => (apex + to) * 0.5,
-    };
-    d.try_normalize().filter(|v| v.is_finite())
-}
-
 fn clear(s: &VolumeSurfaceSample) -> bool {
     s.material.is_none() && s.remaining_m == 0.0
 }
@@ -155,7 +143,8 @@ fn runoff_segment(
         for x in [-width, 0.0, width] {
             let test = (d + side * (x / grid.radius())).normalize_or(d);
             let col = v.sample(grid, test).ok()?;
-            if !clear(&col)
+            if spec.protected(test)
+                || !clear(&col)
                 || water_sample(&v.profile, v.relief.start_direction(), test, &col).is_some()
             {
                 return None;
@@ -225,36 +214,34 @@ pub(super) fn spawn(
         return;
     };
     let mut emitted = std::collections::BTreeSet::new();
-    for h in &hits.0 {
+    // E110 retains the exact representative directly removed cells for each
+    // source/material. No field-centre or guessed aim-point particle when a
+    // guest/replay lacks that accepted contact metadata.
+    for contact in &tick.contacts {
         if remaining == 0 {
             break;
         }
-        if h.cause == Cause::Dev
-            || emitted.contains(&h.cause)
-            || h.thermal.is_some_and(|t| t.family == ToolFamily::Breath)
+        if contact.cause == Cause::Dev
+            || emitted.contains(&contact.cause)
+            || !contact.patch_direct_m3.is_finite()
+            || contact.patch_direct_m3 <= 0.0008
+            || hits.0.iter().any(|h| {
+                h.cause == contact.cause
+                    && h.thermal.is_some_and(|t| t.family == ToolFamily::Breath)
+            })
         {
             continue;
         }
-        let Some(dir) = hit_center(h.shape) else {
+        let Some(dir) = contact.direction.try_normalize() else {
             continue;
         };
-        if spec.protected(dir) {
+        if spec.protected(dir) || grid.hex_at(dir) != contact.key.hex {
             continue;
         }
-        let hex = grid.hex_at(dir);
-        // No steam from rejected offers or automatic remainder payout. A
-        // small positive volume threshold also covers guest packets that do
-        // not serialize the local thermal family metadata.
         let confirmed = tick.deltas.iter().any(|d| {
-            d.hex == hex
-                && d.cause == h.cause
-                && d.direct_mm_cells
-                    .iter()
-                    .copied()
-                    .fold(0_u128, u128::saturating_add) as f64
-                    * d.reference_cell_area_m2
-                    / 1000.0
-                    > 0.0008
+            d.hex == contact.key.hex
+                && d.cause == contact.cause
+                && d.direct_m3(contact.material) > 0.0
         });
         if !confirmed {
             continue;
@@ -271,7 +258,7 @@ pub(super) fn spawn(
         if at.distance(eye) > COAST_FX_RANGE_M {
             continue;
         }
-        emitted.insert(h.cause);
+        emitted.insert(contact.cause);
         let scale = Vec3::splat(0.12);
         commands.spawn((
             Name::new("Bestätigter Küstendampf"),
