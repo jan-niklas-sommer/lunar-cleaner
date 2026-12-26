@@ -1,0 +1,46 @@
+E74 Candidate B native solo review: build 9c12133
+SHA256 DFAA5BC2B164BB5C7E4F03D63159B95A48A4016A75E80D42CB60BB369CB15724
+1280x720, explicit fresh --solo and isolated LOCALAPPDATA, both exit 0.
+Initial robot images lack rendered planet surface; only the real action/working/thaw logs are accepted.
+No external connections, no audio recording. The battery snapshots are accepted visual evidence.
+
+[robots]
+2026-12-26T19:55:28.687492Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE fresh isolated budget case=Robots (ordinary purchases)
+2026-12-26T19:55:28.814181Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots assigned small=RobotId(0) field=Some(HexId(34)) working=false direct_m2=0.000000; large=RobotId(1) field=Some(HexId(643)) working=false direct_m2=0.000000
+2026-12-26T19:55:29.473983Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots small screenshot small=RobotId(0) field=Some(HexId(34)) working=true direct_m2=0.810000; large=RobotId(1) field=Some(HexId(643)) working=true direct_m2=0.405000
+2026-12-26T19:55:29.581787Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots large screenshot small=RobotId(0) field=Some(HexId(34)) working=true direct_m2=1.011875; large=RobotId(1) field=Some(HexId(643)) working=true direct_m2=1.606250
+2026-12-26T19:55:29.645471Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE PASSED Robots: verified native capture(s), wall_s=1.939
+
+[battery]
+2026-12-26T19:55:31.886366Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE fresh isolated budget case=Battery (ordinary purchases)
+2026-12-26T19:55:31.941528Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery real placements: stored_kwh=0.000000/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=0 cells=10 fixed_ticks=16 charge_ticks=0 time_speed=1 ship=None
+2026-12-26T19:55:31.941785Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE virtual speed=32x (fixed 30 Hz unchanged)
+2026-12-26T19:55:35.728126Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=19.722222/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=2146 charge_ticks=2130 time_speed=32 ship=None
+2026-12-26T19:55:39.728502Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=40.555555/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=4396 charge_ticks=4380 time_speed=32 ship=None
+2026-12-26T19:55:43.729255Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=61.388888/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=6646 charge_ticks=6630 time_speed=32 ship=None
+2026-12-26T19:55:47.731221Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=82.222221/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=8896 charge_ticks=8880 time_speed=32 ship=None
+2026-12-26T19:55:51.729854Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=103.055555/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=11146 charge_ticks=11130 time_speed=32 ship=None
+2026-12-26T19:55:55.731167Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=123.888888/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=13396 charge_ticks=13380 time_speed=32 ship=None
+2026-12-26T19:55:59.729983Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=144.722221/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=15646 charge_ticks=15630 time_speed=32 ship=None
+2026-12-26T19:56:00.755256Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE virtual speed=1x (fixed 30 Hz unchanged)
+2026-12-26T19:56:00.847799Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery medium screenshot: stored_kwh=150.092591/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=16226 charge_ticks=16210 time_speed=1 ship=None
+2026-12-26T19:56:00.914364Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE virtual speed=32x (fixed 30 Hz unchanged)
+2026-12-26T19:56:03.729871Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=164.833332/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=17818 charge_ticks=17802 time_speed=32 ship=None
+2026-12-26T19:56:07.731267Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=185.666665/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=20068 charge_ticks=20052 time_speed=32 ship=None
+2026-12-26T19:56:11.731469Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=206.499998/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=22318 charge_ticks=22302 time_speed=32 ship=None
+2026-12-26T19:56:15.730704Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=227.333331/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=24568 charge_ticks=24552 time_speed=32 ship=None
+2026-12-26T19:56:19.735374Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=248.166664/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=26818 charge_ticks=26802 time_speed=32 ship=None
+2026-12-26T19:56:23.733233Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=268.999997/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=29068 charge_ticks=29052 time_speed=32 ship=None
+2026-12-26T19:56:27.729733Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery solar fixed-tick precharge: stored_kwh=289.833330/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=10 cells=10 fixed_ticks=31318 charge_ticks=31302 time_speed=32 ship=None
+2026-12-26T19:56:29.689472Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE virtual speed=1x (fixed 30 Hz unchanged)
+2026-12-26T19:56:29.781290Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery full screenshot: stored_kwh=300.000000/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=0 cells=10 fixed_ticks=32423 charge_ticks=32401 time_speed=1 ship=None
+2026-12-26T19:56:32.636514Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery discharge screenshot: stored_kwh=299.970370/300.000 delivered_tick=0.011111 delivered_total=0.122222 active_solar=10 cells=10 fixed_ticks=32509 charge_ticks=32411 time_speed=1 ship=Some((VehicleId(0), 99.988888889, true, 0.0, false))
+2026-12-26T19:56:32.699824Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE PASSED Battery: verified native capture(s), wall_s=61.743
+
+[Candidate D robot-only background partial review]
+Build 66831af SHA256 A3DE9C539B0C3C0738F326C7A1C2D7B80847FBFE9453A660D862B551D85BCA85
+Isolated hidden solo process, own profile muted, user game left untouched. Strict 12s cap; own review process stopped, exit -1. Only small PNG produced; no full PASS, no performance claim.
+2026-12-26T20:02:33.526639Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE fresh isolated budget case=Robots (ordinary purchases)
+2026-12-26T20:02:33.665291Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots assigned small=RobotId(0) field=Some(HexId(75)) working=false direct_m2=0.000000; large=RobotId(1) field=Some(HexId(1062)) working=false direct_m2=0.000000
+2026-12-26T20:02:36.673461Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robot near terrain ready hex=HexId(75) camera_hex=HexId(0), camera dwell=3.008s
+2026-12-26T20:02:36.673836Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots small screenshot small=RobotId(0) field=Some(HexId(75)) working=true direct_m2=4.830000; large=RobotId(1) field=Some(HexId(1062)) working=false direct_m2=24.748125

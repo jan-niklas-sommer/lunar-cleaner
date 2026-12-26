@@ -1,0 +1,6 @@
+ REVIEW: isolated fixture buy vehicle:raumschiff
+ REVIEW: frame=315 speed_m_s=10.000 flying=false working=true
+ REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2005.000m money=999850456.02
+ REVIEW: vehicle=raumschiff speed_m_s=10.000, pos=DVec3(88.9366279803892, 1031.191927273652, 1717.194946803981)
+ REVIEW: case=vehicle:raumschiff frames=330 p50_ms=13.291 p95_ms=14.306 elapsed_s=5.162 focus=None
+ REVIEW: frame=330 speed_m_s=9.762 flying=false working=false

@@ -1,0 +1,27 @@
+2026-12-26T19:53:31.308445Z  INFO eisplanet::review_ui: REVIEW: normal fresh round via native Solo action
+2026-12-26T19:53:31.921789Z  INFO eisplanet::review_ui: REVIEW: normal first walk down station ramp
+2026-12-26T19:53:33.028794Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=1.61s balance=0.00000 open_ice=false walking=true active=false grounded=true speed=4.000 target_m=None
+2026-12-26T19:53:35.028491Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=3.61s balance=0.00000 open_ice=false walking=true active=false grounded=true speed=4.000 target_m=None
+2026-12-26T19:53:37.001687Z  INFO eisplanet::review_ui: REVIEW: native route reached actual open ice; stop on ground
+2026-12-26T19:53:37.029610Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=5.61s balance=0.00000 open_ice=true walking=false active=false grounded=true speed=2.667 target_m=None
+2026-12-26T19:53:37.095898Z  INFO eisplanet::review_ui: REVIEW: native downward aim for short-reach breath
+2026-12-26T19:53:37.348661Z  INFO eisplanet::review_ui: REVIEW: native first breath on open ice
+2026-12-26T19:53:39.029149Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=7.61s balance=0.02000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863101876607532)
+2026-12-26T19:53:41.028692Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=9.61s balance=0.04000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863949343335572)
+2026-12-26T19:53:43.029649Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=11.61s balance=0.06000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863997232883458)
+2026-12-26T19:53:45.029130Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=13.61s balance=0.08000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863676618627047)
+2026-12-26T19:53:47.028832Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=15.61s balance=0.10000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14862803946988978)
+2026-12-26T19:53:49.029078Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=17.61s balance=0.12000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14861846152048686)
+2026-12-26T19:53:51.029351Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=19.61s balance=0.14000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.148614201786704)
+2026-12-26T19:53:53.029149Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=21.61s balance=0.16000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.1486157563412524)
+2026-12-26T19:53:55.030329Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=23.61s balance=0.18000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14862441312628152)
+2026-12-26T19:53:57.029454Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=25.61s balance=0.20000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.1486317315317468)
+2026-12-26T19:53:59.030377Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=27.61s balance=0.22000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863793661857908)
+2026-12-26T19:54:01.030272Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=29.61s balance=0.24000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863944628718817)
+2026-12-26T19:54:03.030407Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=31.61s balance=0.26000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14863518049657667)
+2026-12-26T19:54:05.029574Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=33.61s balance=0.28000 open_ice=true walking=false active=true grounded=true speed=0.000 target_m=Some(0.14862633608286738)
+2026-12-26T19:54:06.429727Z  INFO eisplanet::review_ui: REVIEW: normal first upgrade affordable at 35.009s ledger=0.30000
+2026-12-26T19:54:06.785695Z  INFO eisplanet::review_ui: REVIEW: first tool purchase confirmed from normal income 35.364s ledger=0.00000
+2026-12-26T19:54:07.030199Z  INFO eisplanet::review_ui: REVIEW: normal elapsed=35.61s balance=0.00000 open_ice=true walking=false active=false grounded=true speed=0.000 target_m=Some(0.14867501231522395)
+2026-12-26T19:54:07.537241Z  INFO eisplanet::review_ui: REVIEW: normal sequence affordable=true bought=true
+2026-12-26T19:54:07.537667Z  INFO eisplanet::review_ui: REVIEW: case=first-minute frames=2739 p50_ms=13.322 p95_ms=14.027 elapsed_s=37.661 focus=Some("shop:tool:feuerstock")

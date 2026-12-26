@@ -113,3 +113,81 @@ bevor der Mangel geschlossen wird. Bei fehlender Bestätigung
 Render-Extraktion und ViewVisibility getrennt instrumentieren;
 keine Änderung an Spielphysik oder Netzzustand. Kein Code,
 kein Build und keine zusätzliche GPU-Probe in dieser Diagnose.
+
+## Erstzündung korrigiert: reproduzierbare Render-A/B-Spielprobe
+
+Die oben notierte Hypothese wurde am 26.12.2026 mit der neuen
+tatsächlichen Bevy-Version **0.20.1**, Vulkan / RTX 2070 SUPER,
+1600×900, integrierter Buildstand `b44d086` (Candidate A,
+EXE-SHA256 `9801AD8DCF1DFE46E2B3520651DBBEDBC5E9A3A4847EFB5E41DF777DC1AEB5F5`)
+getestet. Vier getrennte isolierte Prozesse nutzten dieselbe EXE,
+dieselben Assets und die normale Kauf-/Simulationsstrecke mit
+synthetischem Gast über die Host-Inbox. Je Lauf 34–35 echte
+Fensterbilder; alle vier Exitcode 0. Die Option
+`EISPLANET_JETPACK_FX_TRACE=cold` schaltet ausschließlich die
+unsichtbare Vorwärm-Instanz ab; `warm` benutzt die normale
+Vorwärmung. Beide Optionen protokollieren die tatsächlichen
+Transparent3d-Einträge der Hauptkamera und deren
+PipelineCache-Zustand nach dem Rendern. Ohne Option keine
+zusätzlichen Renderprotokolle.
+
+| Lauf | Aktiv ab Frame | Alle vier Pipelines ready ab | Aktive Frames | Davon vollständig ready | Fehlende Anfangsframes |
+|---|---:|---:|---:|---:|---:|
+| Kalt 1 | 91 | 114 | 50 | 27 | 23 |
+| Warm 1 | 92 | 92 | 49 | 49 | 0 |
+| Kalt 2 | 93 | 114 | 47 | 26 | 21 |
+| Warm 2 | 93 | 93 | 47 | 47 | 0 |
+
+In beiden Kaltläufen war jede der vier Schubflächen ab erster
+bestätigter Leistung explizit sichtbar, erblich sichtbar und
+im Sichtbereich; die Render-Pipeline war jedoch für ca. 286
+bzw. 273 ms noch **creating**. Damit ist der zuvor beobachtete
+Darstellungsausfall tatsächlich durch die verzögerte
+Pipeline-Kompilierung belegt, nicht durch Kameraculling. Im
+Warmzustand wurde die identische Pipeline-ID im jeweiligen
+Prozess bereits ab Frame 2 angefordert, war ab Frame 26 ready,
+und die letzte Vorwärmprobe war Frame 46. Alle 96 aktiven
+Partnerframes der beiden warmen Läufe waren vollständig ready,
+einschließlich der allerersten bestätigten Anzeige. Kein realer
+Schubphaseneintrag bei Leistung 0 in einem der vier Läufe.
+
+[GPU-A/B-Kontaktbogen](pipeline-ab.jpg): bei Paar 2, Frame 96
+(Schub 1,000 / gleiche Hosthöhe 0,811 m), sowie Paar 1, Frame
+104 (Schub 1,000 / gleiche Hosthöhe 1,246 m) sind beide
+cyanfarbenen Leuchten am Rucksack mit Vorwärmung sichtbar,
+ohne Vorwärmung fehlen beide. Bei Frame 160 (Gleiten,
+Leistung 0) in beiden Fällen keine alte Leuchte. Bei Paar 2
+sind die kompletten unbearbeiteten 1600×900-PNGs von Frame 40
+bitgenau identisch (SHA256
+`158BA54ED20DD24588B70D1CF4F54213EB42ACCA2B0D055B8326853869B16EBC`),
+obwohl die unsichtbare Instanz im warmen Lauf bereits mit
+ready-Pipeline in der tatsächlichen Renderphase steht. Kein
+sichtbarer Eingriff in Belichtung, Bildmitte oder übrige
+Szene; die Warmup-Mesh ist nach 45 sichtbaren Frames entfernt.
+Der Kontaktbogen enthält nur entsprechend markierte originale
+Bildausschnitte. [Messwerte aus den vier vollständigen Logs](pipeline-ab.csv),
+[ausgewählte Original-Logzeilen](pipeline-ab.log.txt).
+
+Hostresultate je A/B-Paar gleich: Zündung, Gleitphase und
+Landung true; Anfangsreserve 5,0 s; Paar 1 Minimum 4,333 s,
+Maximalhöhe 6,333 m; Paar 2 Minimum 4,367 s, Maximalhöhe 6,100 m.
+Die leicht unterschiedlichen Werte zwischen Paaren folgen
+dem zeitgesteuerten Review-Eingabepfad, nicht der
+Render-Änderung. Das Spielverhalten wird nicht künstlich durch
+den Rendervergleich verändert.
+
+**Dieser konkrete Erstzündungsmangel ist behoben und in der
+synthetischen Partner-Spielansicht tatsächlich geprüft.** Die
+Nacharbeit besteht aus einem einzelnen additiv transparenten
+Mesh mit demselben Material-/Mesh-Pipeline-Schlüssel, Nullfarbe
+und Nullalpha, ohne Tiefenschreibzugriff oder Schatten;
+Lebensdauer rein visuell, keine neue persistente oder
+replizierte Ressource. Der nach Candidate A hinzugefügte
+einzeilige Pickable::IGNORE-Schutz betrifft nur die
+Vorwärm-Instanz; die Bildprobe stammt noch aus Candidate A.
+Kein Audio aufgezeichnet, keine FPS-Benchmark-Aussage aus
+den Aufnahmen mit Diagnose/Screenshots. Die externe
+Zwei-Rechner-Spielprobe, gleichzeitiges Hören sowie die
+restlichen oben genannten E84-Sichtfälle sind weiterhin
+offene Ticketabnahmen und werden hier nicht als erledigt
+ausgegeben.

@@ -1,0 +1,17 @@
+Build=DFAA5BC2B164BB5C7E4F03D63159B95A48A4016A75E80D42CB60BB369CB15724 case=race size=1280x720 pid=35420
+F outside reach left Play unchanged
+Actual shop opened origin=Mobile budget=2.4 focus=shop:Tab(Werkzeuge)
+Image 01-open.png <= frame-00120.png
+Mouse key=shop:tool:feuerstock xy=954,391 disabled=False frame=110
+Confirmed race: guest Feuerzeug true, local rejected, remaining=0, seq=123
+Image 05-host-rejection.png <= frame-00168.png
+Mouse key=shop:Close xy=1094,77 disabled=False frame=160
+Image 06-closed.png <= frame-00216.png
+Mouse Close and B reopened same stock / receipt=123
+PASS: Actual game + targeted native HWND input; race is synthetic authority ordering, not physical Koop.
+
+Gefilterte Laufzeitzeilen:
+2026-12-26T19:54:55.560069Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP fixture-ready case=shop-review:race budget=2.40000
+2026-12-26T19:54:57.192708Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP synthetic competing action inserted before real local purchase
+2026-12-26T19:54:58.844917Z  INFO eisplanet::review_ui: REVIEW: case=shop-review:race frames=277 p50_ms=13.310 p95_ms=14.194 elapsed_s=4.495 focus=Some("shop:tool:feuerstock")
+2026-12-26T19:54:57.287908Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=123 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=Some("Nicht genug Teamgeld.")

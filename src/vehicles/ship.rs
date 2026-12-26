@@ -398,7 +398,8 @@ fn show_hud(
     let mode = match (ship.intent.fly, ship.flying) {
         (true, _) => "Flugmodus",
         (false, true) => "Landeanflug",
-        (false, false) if ship.working => "Schwebemodus, Plasma an",
+        // Den tatsächlichen Arbeitszustand zeigt allein die rechte Telemetrie
+        // direkt aus Fleet; eine doppelte HudLines-Anzeige kann veraltet sein.
         (false, false) => "Schwebemodus",
     };
     let level = charge_level(ship, &values);

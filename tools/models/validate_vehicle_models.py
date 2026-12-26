@@ -3,7 +3,7 @@ Not a physics/real-world construction test. Uses the same original renderer geom
 """
 import json, struct, math, sys
 from pathlib import Path
-from vehicle_models import offroad, airplane, implement_truck, hovercraft, spaceship, rotate, add, sub, mul, norm, dot
+from vehicle_models import offroad, airplane, implement_truck, hovercraft, spaceship, rotate, add, sub, mul, norm, dot, cross, triangles, MAT, EMIT
 
 ROOT=Path(__file__).resolve().parents[2]
 def all_points(m,node):
@@ -22,6 +22,41 @@ def validate_glb(m):
     for name in ("Ground","Seat_Driver","Seat_Helper","Camera","Nozzle","Effect","NozzlePivot"):
         assert name in names
     for v in doc["bufferViews"]:assert v["byteOffset"]+v["byteLength"]<=bin_len
+    # Compare emitted primitive counts and material choices to the authored
+    # geometry, rather than only testing the Python model left in memory.
+    exported={}
+    for mesh in doc["meshes"]:
+        for primitive in mesh["primitives"]:
+            name=doc["materials"][primitive["material"]]["name"]
+            count=doc["accessors"][primitive["indices"]]["count"]
+            assert count%3==0
+            exported[name]=exported.get(name,0)+count//3
+    authored={}
+    for (_,name),tris in m.groups.items():
+        authored[name]=authored.get(name,0)+len(tris)
+    assert authored==exported,(m.key,"emitted geometry/material mismatch")
+    materials={mat["name"]:mat for mat in doc["materials"]}
+    for name in ("dial_face","dial_tick","dial_label","dial_warn"):
+        expected=[v*EMIT[name] for v in MAT[name][0]]
+        actual=materials[name]["emissiveFactor"]
+        assert all(abs(a-b)<1e-8 for a,b in zip(actual,expected)),name
+    assert "dial_tick" in exported and "dial_face" in exported
+    assert m.lod or "dial_label" in exported
+    for name in ("liner","liner_floor","panel","frame"):
+        assert not materials[name].get("emissiveFactor") and not materials[name].get("doubleSided",False)
+    def luminance(rgb):return sum(a*b for a,b in zip(rgb,(.2126,.7152,.0722)))
+    face=luminance(materials["dial_face"]["emissiveFactor"])
+    tick=luminance(materials["dial_tick"]["emissiveFactor"])
+    label=luminance(materials["dial_label"]["emissiveFactor"])
+    assert (tick+.05)/(face+.05)>4.5 and (label+.05)/(face+.05)>4.0
+    if not m.lod:
+        print(f"  emitted dial artwork emissive-only relative luminance ratios: ticks {(tick+.05)/(face+.05):.2f}:1, labels {(label+.05)/(face+.05):.2f}:1 (not rendered contrast)")
+    if m.cockpit_audit:
+        assert len(m.cockpit_audit)==1
+        lined,glass,reveal,wall=m.cockpit_audit[0]
+        assert glass>0 and lined>0 and reveal>0 and wall>0
+        assert exported["glass"]==2*glass, "overlapping/missing glaze faces"
+        assert exported["liner"]+exported["liner_floor"]>=2*lined
     for (nid,material),triangles in m.groups.items():
         assert nid<len(m.nodes)
         for t in triangles:
@@ -93,10 +128,10 @@ def pilot_clearance(m,pilot,pick,eye):
     # conservative underside of roof/wing, and side sill at shoulder height.
     floor,roof,halfwidth={
         "g_klasse":(.66,2.28,.758),
-        "cessna":(.94,2.56,.64),
+        "cessna":(.94,2.56,.605),
         "unimog":(1.23,2.85,.94),
         "hovercraft":(.862,4.0,1.10),
-        "raumschiff":(1.62,3.32,1.29),
+        "raumschiff":(1.62,3.265,1.235),
     }[m.key]
     sole=min(p[1] for p in pick["Boot"]+pick["Tread"])
     top=max(p[1] for p in pilot)
@@ -119,6 +154,42 @@ def pilot_clearance(m,pilot,pick,eye):
     assert worst<.579,(m.key,worst)
     print(f"  seated rig/suit envelope: footwell {footgap:.3f}m, head {headgap:.3f}m, pack backplate {packgap:.3f}m, side {sidegap:.3f}m; peak wrist reach {worst:.3f}/0.579m; actual eye anchor match")
 
+def cockpit_rays(m):
+    """From the real exported eye, confirm one recessed windshield, a free
+    horizontal line, and positive inward-facing cover at the previously
+    open nose/cabin. This is a face-culling geometry check, not a game render.
+    """
+    if not m.cockpit_audit:return
+    eye=next(node["translation"] for node in m.nodes if node["name"]=="Camera")
+    geometry=list(triangles(m))
+    def ray(yaw,pitch,opaque_only):
+        direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+        hits=[]
+        for a,b,c,n,kind in geometry:
+            if (opaque_only and MAT[kind][3]<1) or (MAT[kind][3]==1 and dot(n,direction)>=-1e-8):
+                continue
+            e1=sub(b,a); e2=sub(c,a); p=cross(direction,e2); det=dot(e1,p)
+            if abs(det)<1e-9:continue
+            inv=1/det; s=sub(eye,a); u=dot(s,p)*inv
+            if u<0 or u>1:continue
+            q=cross(s,e1); v=dot(direction,q)*inv
+            if v<0 or u+v>1:continue
+            dist=dot(e2,q)*inv
+            if dist>.05:hits.append((dist,kind))
+        return sorted(hits)
+    horizon=ray(0,0,False)
+    assert len(horizon)==1 and horizon[0][1]=="glass",(m.key,m.lod,horizon)
+    assert not ray(0,0,True), "opaque face blocks forward horizon"
+    # Cessna: overhead cabin liner now truly visible from below. Ship: real
+    # side/floor lining and a panoramic upper nose at the normal -18° sightline.
+    cover=ray(0,.65,True) if m.key=="cessna" else ray(-.9,-.7,True)
+    if m.key=="raumschiff":
+        work_sight=ray(0,-.32,False)
+        assert len(work_sight)==1 and work_sight[0][1]=="glass" and not ray(0,-.32,True),work_sight
+    assert cover and cover[0][1] in ("liner","liner_floor"),(m.key,m.lod,cover[:1])
+    lined,window,reveal,wall=m.cockpit_audit[0]
+    print(f"  recessed shell: {lined} lined / {window} glazed cells, {reveal} reveals, wall {wall:.3f}m; forward glass at {horizon[0][0]:.3f}m, opaque horizon clear; inward {cover[0][1]} at {cover[0][0]:.3f}m")
+
 def fan_radius(m):
     i=next(i for i,node in enumerate(m.nodes) if node["name"]=="Joint_Propeller")
     return max(math.hypot(p[0],p[1]) for p in all_points(m,i))
@@ -135,6 +206,8 @@ def main():
         print(f"{hi.key}: {na:,} / {nb:,} triangles; {ba:,} / {bb:,} bytes; matching {len(a)} named nodes")
         pilot_clearance(hi,driver,pick,eye)
         pilot_clearance(lo,driver,pick,eye)
+        cockpit_rays(hi)
+        cockpit_rays(lo)
         if hi.key in ("g_klasse","unimog"):
             gap,arch,contact=wheel_clearance(hi, .525 if hi.key=="g_klasse" else .64, .56 if hi.key=="g_klasse" else .76, .43 if hi.key=="g_klasse" else .62)
             print(f"  sampled steering/rotation: chassis lateral clearance {gap:.3f}m, fender profile clearance {arch:.3f}m, tire contact offset {contact:.3f}m")

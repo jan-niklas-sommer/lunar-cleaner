@@ -901,6 +901,20 @@ fn update_detail(surface: &mut Surface, grid: &PlanetGrid, ice: &IceWorld, eye: 
     }
 }
 
+/// Opt-in review readiness only: observe the existing fine mesh and actual
+/// visibility after its ordinary upload preparation. Never creates, exposes
+/// or modifies a mesh. A short render dwell still follows for pipeline and
+/// screenshot readiness; final visual inspection remains essential.
+pub(crate) fn review_near_surface_ready(world: &World, hex: HexId) -> bool {
+    world
+        .get_resource::<Surface>()
+        .and_then(|surface| surface.near.get(&hex))
+        .is_some_and(|near| {
+            near.frames >= PREPARE_FRAMES
+                && world.get::<Visibility>(near.entity) == Some(&Visibility::Inherited)
+                && world.get::<Mesh3d>(near.entity).is_some()
+        })
+}
 /// Tauscht nahe der Kamera grobe gegen feine Meshes.
 fn update_meshes(
     mut commands: Commands,

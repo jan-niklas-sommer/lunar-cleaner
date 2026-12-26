@@ -1,0 +1,29 @@
+Build=DFAA5BC2B164BB5C7E4F03D63159B95A48A4016A75E80D42CB60BB369CB15724 case=mobile size=1280x720 pid=20924
+F outside reach left Play unchanged
+Actual shop opened origin=Mobile budget=0.3 focus=shop:Tab(Werkzeuge)
+Image 01-open.png <= frame-00120.png
+Keyboard Tab moved focus shop:Tab(Werkzeuge) -> shop:Tab(Ausruestung)
+Mouse key=shop:tool:atem xy=954,244 disabled=True frame=140
+Disabled equipped Atem click left the ledger and receipt unchanged
+Mouse key=shop:tool:feuerzeug xy=954,429 disabled=True frame=210
+Image 02-blocked-scroll.png <= frame-00240.png
+Mouse key=shop:Tab(Ausruestung) xy=282,131 disabled=False frame=250
+Image 03-equipment.png <= frame-00312.png
+Mouse key=shop:Tab(Werkzeuge) xy=154,131 disabled=False frame=310
+Wheel and tab restore scroll=100->100
+Image 04-restored.png <= frame-00360.png
+Mouse key=shop:Close xy=1094,77 disabled=False frame=360
+Close and reopen preserved scroll=100->100
+Image 04b-reopened-scroll.png <= frame-00432.png
+Mouse key=shop:tool:feuerstock xy=954,291 disabled=False frame=430
+Confirmed purchase from native click, budget=0 tool=feuerstock seq=375
+Image 05-purchase.png <= frame-00480.png
+Mouse key=shop:Close xy=1094,77 disabled=False frame=480
+Image 06-closed.png <= frame-00528.png
+Mouse Close and B reopened same stock / receipt=375
+PASS: Actual game + targeted native HWND input; race is synthetic authority ordering, not physical Koop.
+
+Gefilterte Laufzeitzeilen:
+2026-12-26T19:54:19.314062Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP fixture-ready case=shop-review:mobile budget=0.30000
+2026-12-26T19:54:26.724131Z  INFO eisplanet::review_ui: REVIEW: case=shop-review:mobile frames=586 p50_ms=13.318 p95_ms=14.233 elapsed_s=8.589 focus=Some("shop:tool:feuerstock")
+2026-12-26T19:54:25.180258Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=375 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None

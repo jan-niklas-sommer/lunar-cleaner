@@ -1,0 +1,22 @@
+[0201-first-attempt]
+2026-12-26T19:43:21.007650Z  INFO eisplanet::review_ui: REVIEW: normal fresh round via native Solo action
+2026-12-26T19:43:21.633836Z  INFO eisplanet::review_ui: REVIEW: normal first walk down station ramp
+2026-12-26T19:43:27.940546Z  INFO eisplanet::review_ui: REVIEW: native first breath on open ice
+2026-12-26T19:44:25.905034Z  INFO eisplanet::review_ui: REVIEW: normal sequence affordable=false bought=false
+2026-12-26T19:44:25.905601Z  INFO eisplanet::review_ui: REVIEW: case=first-minute frames=4336 p50_ms=14.576 p95_ms=17.753 elapsed_s=66.005 focus=None
+[0200-purchase]
+2026-12-26T19:45:17.998705Z  INFO eisplanet::review_ui: REVIEW: normal fresh round via native Solo action
+2026-12-26T19:45:18.654175Z  INFO eisplanet::review_ui: REVIEW: normal first walk down station ramp
+2026-12-26T19:45:24.957665Z  INFO eisplanet::review_ui: REVIEW: native first breath on open ice
+2026-12-26T19:45:54.039620Z  INFO eisplanet::review_ui: REVIEW: normal first upgrade affordable at 35.894s ledger=0.30000
+2026-12-26T19:45:54.379438Z  INFO eisplanet::review_ui: REVIEW: first tool purchase confirmed from normal income 36.233s ledger=0.00000
+2026-12-26T19:45:55.134311Z  INFO eisplanet::review_ui: REVIEW: normal sequence affordable=true bought=true
+2026-12-26T19:45:55.134858Z  INFO eisplanet::review_ui: REVIEW: case=first-minute frames=2803 p50_ms=13.314 p95_ms=14.061 elapsed_s=38.310 focus=Some("shop:tool:feuerstock")
+[0201-purchase]
+2026-12-26T19:46:19.680849Z  INFO eisplanet::review_ui: REVIEW: normal fresh round via native Solo action
+2026-12-26T19:46:20.306419Z  INFO eisplanet::review_ui: REVIEW: normal first walk down station ramp
+2026-12-26T19:46:26.613163Z  INFO eisplanet::review_ui: REVIEW: native first breath on open ice
+2026-12-26T19:46:55.668777Z  INFO eisplanet::review_ui: REVIEW: normal first upgrade affordable at 35.863s ledger=0.30000
+2026-12-26T19:46:56.008781Z  INFO eisplanet::review_ui: REVIEW: first tool purchase confirmed from normal income 36.203s ledger=0.00000
+2026-12-26T19:46:56.762045Z  INFO eisplanet::review_ui: REVIEW: normal sequence affordable=true bought=true
+2026-12-26T19:46:56.762443Z  INFO eisplanet::review_ui: REVIEW: case=first-minute frames=2802 p50_ms=13.330 p95_ms=13.977 elapsed_s=38.146 focus=Some("shop:tool:feuerstock")
