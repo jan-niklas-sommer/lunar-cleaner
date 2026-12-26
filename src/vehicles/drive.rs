@@ -14,6 +14,10 @@ use super::{
 use crate::{
     balancing::{Balancing, catalog},
     input::{CameraMode, HudLines, InputMode},
+    models::{
+        registry::{ModelReady, anchor},
+        transport::{VehicleArtSet, VehicleModel},
+    },
     planet::grid::PlanetGrid,
     session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, TICK_HZ, types::*},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
@@ -255,6 +259,16 @@ fn camera_size(vehicle: &Vehicle, values: &Balancing) -> (f64, f64) {
     (distance + 0.4 * vehicle.width_m(values), height)
 }
 
+/// Local cockpit request and presentation state. No network/save or movement state.
+#[derive(Resource, Default)]
+pub struct CockpitView {
+    requested: bool,
+    pub active: bool,
+    vehicle: Option<VehicleId>,
+    yaw: f64,
+    pitch: f64,
+}
+
 /// Bedienung des eigenen Fahrzeugs.
 #[derive(Resource, Default)]
 struct LocalDrive {
@@ -273,24 +287,30 @@ const LINE_STATE: &str = "fahrzeug_2_zustand";
 const LINE_DEVICE: &str = "fahrzeug_3_geraet";
 const LINE_KEYS: &str = "fahrzeug_4_tasten";
 
+/// After this set, local cockpit visibility reflects the actual camera.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DriveCameraSet;
+
 pub struct DrivePlugin;
 
 impl Plugin for DrivePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LocalDrive>()
             .init_resource::<SmoothFleet>()
+            .init_resource::<CockpitView>()
             .add_systems(RoundSetup, reset_local)
             .add_systems(OnExit(GameState::Playing), reset_local)
             .add_systems(
                 Update,
                 (
                     follow_seat,
+                    toggle_cockpit,
                     enter_or_exit,
                     send_drive,
                     show_state,
                     smooth_fleet,
                     place_visuals,
-                    chase_camera,
+                    chase_camera.after(VehicleArtSet).in_set(DriveCameraSet),
                 )
                     .chain()
                     .run_if(in_state(GameState::Playing)),
@@ -300,11 +320,13 @@ impl Plugin for DrivePlugin {
 
 fn reset_local(
     mut drive: ResMut<LocalDrive>,
+    mut cockpit: ResMut<CockpitView>,
     mut smooth: ResMut<SmoothFleet>,
     mut camera: ResMut<CameraMode>,
     mut lines: ResMut<HudLines>,
 ) {
     *drive = LocalDrive::default();
+    *cockpit = CockpitView::default();
     smooth.0.clear();
     if matches!(*camera, CameraMode::Vehicle(_)) {
         *camera = CameraMode::Walk;
@@ -350,6 +372,31 @@ fn follow_seat(
     };
     if *camera != wanted {
         *camera = wanted;
+    }
+}
+
+fn toggle_cockpit(
+    keys: Res<ButtonInput<KeyCode>>,
+    input: Res<InputMode>,
+    mode: Res<CameraMode>,
+    drive: Res<LocalDrive>,
+    mut cockpit: ResMut<CockpitView>,
+) {
+    if cockpit.vehicle != drive.vehicle {
+        *cockpit = CockpitView {
+            vehicle: drive.vehicle,
+            pitch: -0.32,
+            ..default()
+        };
+    }
+    if !matches!(*mode, CameraMode::Vehicle(_)) {
+        cockpit.active = false;
+        return;
+    }
+    if *input == InputMode::Play && keys.just_pressed(KeyCode::KeyC) {
+        cockpit.requested = !cockpit.requested;
+        cockpit.yaw = 0.0;
+        cockpit.pitch = -0.32;
     }
 }
 
@@ -509,7 +556,37 @@ fn show_state(
             "WASD · Steuern   Leertaste · Auftaugerät   Q · Flug-/Schwebemodus"
         }
     };
-    set_line(&mut lines, LINE_KEYS, Some(hint.into()));
+    set_line(&mut lines, LINE_KEYS, Some(format!("{hint}   C · Kamera")));
+}
+
+/// The visible GLB anchor may be inside the moving road cab or Cessna tilt
+/// group. Compose its local transforms up to and including the visual slot,
+/// not stale world-space GlobalTransform from the previous render frame.
+fn cockpit_anchor(
+    id: VehicleId,
+    models: &Query<(Entity, &VehicleModel), With<ModelReady>>,
+    children: &Query<&Children>,
+    names: &Query<(&Name, &InheritedVisibility)>,
+    transforms: &Query<(&Transform, Option<&ChildOf>), Without<MainCamera>>,
+) -> Option<(Vec3, Quat)> {
+    let (slot, _) = models.iter().find(|(_, model)| model.0 == id)?;
+    let mut node = children.iter_descendants(slot).find(|node| {
+        names
+            .get(*node)
+            .is_ok_and(|(name, visible)| visible.get() && name.as_str() == anchor::CAMERA)
+    })?;
+    let mut point = Vec3::ZERO;
+    let mut orientation = Quat::IDENTITY;
+    for _ in 0..24 {
+        let (transform, parent) = transforms.get(node).ok()?;
+        point = transform.transform_point(point);
+        orientation = transform.rotation * orientation;
+        if node == slot {
+            return Some((point, orientation));
+        }
+        node = parent?.parent();
+    }
+    None
 }
 
 fn chase_camera(
@@ -523,6 +600,11 @@ fn chase_camera(
     origin: Res<WorldOrigin>,
     smooth: Res<SmoothFleet>,
     mut drive: ResMut<LocalDrive>,
+    mut cockpit: ResMut<CockpitView>,
+    models: Query<(Entity, &VehicleModel), With<ModelReady>>,
+    children: Query<&Children>,
+    names: Query<(&Name, &InheritedVisibility)>,
+    transforms: Query<(&Transform, Option<&ChildOf>), Without<MainCamera>>,
     mut camera: Single<&mut Transform, With<MainCamera>>,
 ) {
     let CameraMode::Vehicle(id) = *mode else {
@@ -535,6 +617,26 @@ fn chase_camera(
     let blend = |rate: f64| 1.0 - (-rate * dt).exp();
 
     let delta = motion.delta.as_dvec2();
+    if cockpit.requested
+        && let Some((point, orientation)) =
+            cockpit_anchor(id, &models, &children, &names, &transforms)
+    {
+        if *input == InputMode::Play && delta != bevy::math::DVec2::ZERO {
+            cockpit.yaw = (cockpit.yaw + delta.x * LOOK_SENSITIVITY).clamp(-1.45, 1.45);
+            cockpit.pitch = (cockpit.pitch - delta.y * LOOK_SENSITIVITY).clamp(-1.0, 0.65);
+        }
+        let rotation = shown.rotation() * orientation;
+        let look = rotation
+            * Quat::from_rotation_y(-cockpit.yaw as f32)
+            * Quat::from_rotation_x(cockpit.pitch as f32);
+        camera.translation = (shown.pos - origin.0).as_vec3() + shown.rotation() * point;
+        camera.rotation = look;
+        cockpit.active = true;
+        return;
+    }
+    cockpit.active = false;
+    // Until the real scene is ready the chase camera remains usable (no inside
+    // opaque blockout, no camera jump when the asset fails to load).
     if *input == InputMode::Play && delta != bevy::math::DVec2::ZERO {
         drive.yaw = (drive.yaw + delta.x * LOOK_SENSITIVITY + std::f64::consts::PI)
             .rem_euclid(std::f64::consts::TAU)

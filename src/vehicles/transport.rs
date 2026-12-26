@@ -51,7 +51,12 @@ impl Plugin for TransportPlugin {
             )
             .add_systems(
                 Update,
-                (spawn_models, animate_cessna, show_hint).run_if(in_state(GameState::Playing)),
+                (
+                    spawn_models,
+                    animate_cessna.in_set(crate::models::transport::VehicleArtSet),
+                    show_hint,
+                )
+                    .run_if(in_state(GameState::Playing)),
             )
             .add_systems(OnExit(GameState::Playing), clear_hint);
     }
