@@ -18,3 +18,10 @@
 ## Sichtnachweis
 
 [Geländewagen, vier Ansichten](../vehicle_previews/g_klasse.png) · [Hochdecker, vier Ansichten](../vehicle_previews/cessna.png). Kontaktbögen: oben links Front-3/4, oben rechts Heck-3/4, unten links Unteransicht, unten rechts LOD. Software-Rasterung derselben exportierten Dreiecke (kein Ersatz für Bevy-Lauf/Bewegungsabnahme). Gesichtet; zunächst flimmernde überlappende Flügelspitze durch Materialnaht in einer zusammenhängenden Fläche ersetzt. In Bevy verbleiben Sichtabnahme aller Lenkwinkel, Landung fern vom Start, Cockpit/Partnerwechsel und bewegte LOD-Übergänge bis zum Integrationslauf.
+
+
+### GPU-Import und Gelenkprüfung
+
+- [Bevy-GPU-Kontaktbogen](../vehicle_previews/bevy_ec4e2c3.png): Original/LOD, jeweils Übersicht und Nahansicht, Modellrevision `ec4e2c3`, tatsächlich durch Bevy importiert und vom Integrationsagenten gerendert; von mir betrachtet. Beide Transportmodelle blieben im nachfolgenden Geometrieexport byteidentisch. Die Revision des Kontaktbogens ist im Bild gekennzeichnet.
+- [Gelenkstellungen Geländewagen](../vehicle_previews/g_klasse_motion.png): links bis rechts −0,42 / 0 / +0,42 rad Lenkwinkel und abweichende Radstellungen; [Gelenkstellungen Hochdecker](../vehicle_previews/cessna_motion.png): 0 / 90 / 180 Grad Propellerwinkel; jeweils oben Front, unten Unterseite; Offline-Darstellung derselben exportierten Gelenke. Alle sechs Stellungen visuell betrachtet.
+- `python -B tools/models/validate_vehicle_models.py`: Stichproben an mehreren Lenkwinkeln/Radrotationen ergeben mindestens 0,175 m Abstand des Reifens zum zentralen Fahrgestell und 0,102 m Radlaufprofilreserve des Geländewagens. Propellerkreis am ebenen Referenzpunkt mindestens 0,277 m über Boden. Die Modellprüfung arbeitet ausschließlich mit den Modellflächen, nicht mit einer realen Fahrzeugphysik. Exportaufbau, Puffer, Normalen und identische Gelenk-/Ankernamen beider LODs bestanden. G-Klasse 14.008/5.756 Dreiecke, Hochdecker 6.060/2.732.

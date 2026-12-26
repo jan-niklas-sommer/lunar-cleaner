@@ -96,7 +96,15 @@ fn animate(
         };
         let span = width * (1.0 - retract) + 3.3 * retract;
         if name.starts_with("Joint_Beam_") {
-            transform.scale.x = span / base;
+            if ship {
+                transform.scale.x = span / base;
+            } else {
+                transform.translation.x = if name.ends_with("_R") {
+                    (span - base) * 0.5
+                } else {
+                    (base - span) * 0.5
+                };
+            }
         } else if let Some(i) = name
             .strip_prefix("Joint_Nozzle_")
             .and_then(|s| s.parse::<f32>().ok())

@@ -305,14 +305,14 @@ def airplane(lod):
         m.plate(pts,.046,"frame",prop)
         m.plate([(s*.84,-.04,-.225),(s*.96,.035,-.225),(s*.84,.09,-.225),(s*.77,.09,-.225)],.012,"warm",prop)
     return m
-def workbeam(m,base,front,y,n=9):
+def workbeam(m,base,front,y,n=9,retractable=False):
     # Visible rail anchored to the fixed chassis mount; sliding segments are visual only.
-    m.box((0,y,front+.18),(2.0,.27,.42),"frame")
+    m.box((0,y+.045,front+.18),(2.0 if retractable else base*.72,.30,.42),"frame")
     for sign,label in [(-1,"L"),(1,"R")]:
         j=m.node("Joint_Beam_"+label,(0,y,front))
-        m.box((sign*base/4,0,0),(base/2,.22,.30),"steel",j)
-        m.box((sign*base/4,.14,.11),(base/2,.102,.12),"aluminium",j)
-        if not m.lod:m.box((sign*base/4,.21,.11),(base/2,.045,.065),"frame",j)
+        m.box((sign*base/4,0,0),(base/2,.22,.25),"steel",j)
+        m.box((sign*base/4,.14,-.045),(base/2,.102,.12),"aluminium",j)
+        if not m.lod:m.box((sign*base/4,.21,-.045),(base/2,.045,.065),"frame",j)
     for i in range(n):
         xx=((i+.5)/n-.5)*base
         j=m.node("Joint_Nozzle_"+str(i),(xx,y-.22,front))
@@ -422,11 +422,16 @@ def spaceship(lod):
         m.box((side*5.8,2.0,2.4),(1.18,.27,5.3),"frame",bevel=.11)
         m.box((side*5.8,2.17,2.4),(.85,.055,4.9),"teal")
         for z in (-1.1,6.0):
-            x=side*8.0
-            # Fork and trunnion axis; visual pod swings around X at its centre, outside wing skin.
+            x=side*(8.85 if z<0 else 9.95)
+            # Forked cradle on a shoulder bracket, with pod swept volume entirely outboard
+            # of the wing. A raised U-shaped frame supports the outer trunnion block.
+            attach=side*(7.45 if z<0 else 8.6)
+            m.box(((attach+x-side*.70)*.5,1.38,z),(abs(attach-x+side*.70)+.25,.39,.85),"shipdark")
+            m.box((x,2.52,z),(1.72,.22,.62),"steel")
             for s in (-1,1):
-                m.box((x+s*.70,1.37,z),(.25,.68,.90),"frame")
-                m.cyl((x+s*.56,1.38,z),(x+s*.87,1.38,z),.30,.30,"aluminium")
+                m.box((x+s*.76,1.91,z),(.19,1.25,.54),"frame")
+                m.box((x+s*.76,1.37,z),(.25,.68,.90),"frame")
+                m.cyl((x+s*.57,1.38,z),(x+s*.87,1.38,z),.30,.30,"aluminium")
             j=m.node("Joint_Engine_"+("L" if side<0 else "R")+("_F" if z<0 else "_R"),(x,1.38,z))
             m.cyl((0,.48,0),(0,-.74,0),.55,.60,"shipdark",j)
             m.cyl((0,-.74,0),(0,-.86,0),.60,.50,"steel",j)
@@ -436,23 +441,43 @@ def spaceship(lod):
     # Belly recessed implement rail; extends only as visual thaw span.
     m.box((0,.13,0),(4.6,.33,1.18),"frame",bevel=.12)
     for x in (-2.0,2.0):m.box((x,.11,0),(.34,.58,1.12),"steel")
-    workbeam(m,20.0,0,-.17,11)
+    workbeam(m,20.0,0,-.17,11,retractable=True)
     return m
 
 # Preview the same triangles that are serialized, with real node offsets and optionally low LOD.
-def triangles(m):
-    parents={}
+def rotate(p,axis,angle):
+    if not angle:return p
+    x,y,z=p;c=cos(angle);s=sin(angle)
+    return (x,c*y-s*z,s*y+c*z) if axis=="x" else ((c*x+s*z,y,-s*x+c*z) if axis=="y" else (c*x-s*y,s*x+c*y,z))
+def triangles(m,pose=None):
+    pose=pose or {};parents={}
     for i,node in enumerate(m.nodes):
         for j in node["children"]:parents[j]=i
-    def offset(i):
-        p=tuple(m.nodes[i]["translation"])
-        return add(p,offset(parents[i])) if i in parents else p
+    def transform(p,i):
+        node=m.nodes[i];name=node["name"];t=list(node["translation"])
+        base={"unimog":5.0,"hovercraft":10.0,"raumschiff":20.0}.get(m.key,1)
+        width=pose.get("width",base);stow=pose.get("stow",0)
+        span=width*(1-stow)+3.3*stow if m.key=="raumschiff" else width
+        if name.startswith("Joint_Beam_"):
+            if m.key=="raumschiff":p=(p[0]*span/base,p[1],p[2])
+            else:t[0]+=(1 if name.endswith("_R") else -1)*(span-base)*.5
+        elif name.startswith("Joint_Nozzle_"):
+            k=int(name.split("_")[-1]);count=11 if m.key=="raumschiff" else 9
+            t[0]=((k+.5)/count-.5)*span
+            p=rotate(p,"x",stow*pi/2)
+        elif name.startswith("Joint_Steer_"):p=rotate(p,"y",pose.get("steer",0))
+        elif name.startswith("Joint_Wheel_"):p=rotate(p,"x",pose.get("roll",0))
+        elif name=="Joint_Propeller":p=rotate(p,"z",pose.get("spin",0))
+        elif name.startswith("Joint_Engine_"):p=rotate(p,"x",-stow*pi/2)
+        p=add(p,t)
+        return transform(p,parents[i]) if i in parents else p
     for (nid,mat),tris in m.groups.items():
-        p=offset(nid)
-        for a,b,c,n in tris:yield (add(a,p),add(b,p),add(c,p),n,mat)
+        for a,b,c,n in tris:
+            a,b,c=(transform(p,nid) for p in (a,b,c)); n=norm(cross(sub(b,a),sub(c,a)))
+            yield (a,b,c,n,mat)
 def srgb(c):return int(255*(max(0,min(c,1))**(1/2.2)))
-def preview(m,eye,width=400,height=280):
-    tris=list(triangles(m));fwd=norm(eye);right=norm(cross((0,1,0),fwd));up=cross(fwd,right)
+def preview(m,eye,width=400,height=280,pose=None):
+    tris=list(triangles(m,pose));fwd=norm(eye);right=norm(cross((0,1,0),fwd));up=cross(fwd,right)
     def cam(p):return (dot(p,right),dot(p,up),dot(p,fwd))
     transformed=[(cam(a),cam(b),cam(c),n,mat) for a,b,c,n,mat in tris]
     xs=[p[0] for t in transformed for p in t[:3]];ys=[p[1] for t in transformed for p in t[:3]]
@@ -511,5 +536,21 @@ def build(only=None):
                 a=(i//2*h+row)*w*2*3+(i%2*w)*3
                 sheet[a:a+w*3]=pix[row*w*3:(row+1)*w*3]
         png(contact/(high.key+".png"),w*2,h*2,sheet)
+        # Motion sheet: two rows front/underside; each column one actual stage.
+        stages={
+            "g_klasse":[{"steer":-.42,"roll":0},{"steer":0,"roll":1.1},{"steer":.42,"roll":2.2}],
+            "cessna":[{"spin":0,"steer":.42},{"spin":pi/2,"steer":0},{"spin":pi,"steer":-.42}],
+            "unimog":[{"width":v,"steer":.42,"roll":1.0} for v in [5,6,7,8]],
+            "hovercraft":[{"width":v,"spin":i*pi/3} for i,v in enumerate([10,12,14,16])],
+            "raumschiff":[{"width":v} for v in [20,30,40,50]]+[{"width":50,"stow":.5},{"width":50,"stow":1}],
+        }[high.key]
+        w,h=330,230;cols=len(stages);sheet=bytearray(w*h*3*cols*2)
+        for i,pose in enumerate(stages):
+            for row,eye in enumerate([(2.5,1.4,-7),(3,-4,-7)]):
+                pix=preview(high,eye,w,h,pose)
+                for yy in range(h):
+                    a=((row*h+yy)*(w*cols)+i*w)*3
+                    sheet[a:a+w*3]=pix[yy*w*3:(yy+1)*w*3]
+        png(contact/(high.key+"_motion.png"),w*cols,h*2,sheet)
 if __name__=="__main__":
     parser=argparse.ArgumentParser();parser.add_argument("--model");args=parser.parse_args();build(args.model)
