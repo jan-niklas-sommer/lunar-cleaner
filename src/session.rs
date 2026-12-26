@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const TICK_HZ: f64 = 30.0;
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GameState {
@@ -214,7 +214,47 @@ pub struct ReplicatedState {
 #[derive(Resource, Default, Clone)]
 pub struct Replication(pub Vec<ReplicatedState>);
 
+/// A partially updated resource set, decoded without modifying the live round.
+pub(crate) struct PreparedChanges {
+    keys: Vec<&'static str>,
+    pub(crate) states: World,
+}
+impl PreparedChanges {
+    /// A resource omitted by the delta retains its current value.
+    pub(crate) fn get<'a, T: Resource>(&'a self, current: &'a World) -> &'a T {
+        self.states.get_resource::<T>().unwrap_or_else(|| current.resource::<T>())
+    }
+}
+
 impl Replication {
+    pub(crate) fn prepare_changes(world: &World, blobs: &[StateBlob]) -> Result<PreparedChanges, String> {
+        let registered = &world.resource::<Self>().0;
+        if blobs.len() > registered.len() {
+            return Err("Zu viele Zustände im Delta.".into());
+        }
+        let mut keys = Vec::new();
+        let mut states = World::new();
+        for blob in blobs {
+            let state = registered.iter().find(|state| state.key == blob.key)
+                .ok_or_else(|| format!("Unbekannter Zustand {}", blob.key))?;
+            if keys.contains(&state.key) { return Err(format!("Doppelter Zustand {}", blob.key)); }
+            (state.apply)(&mut states, &blob.data)
+                .map_err(|error| format!("Ungültiger Zustand {}: {error}", blob.key))?;
+            keys.push(state.key);
+        }
+        Ok(PreparedChanges { keys, states })
+    }
+
+    /// The caller has already checked cross-resource and terrain invariants.
+    pub(crate) fn install_changes(world: &mut World, mut prepared: PreparedChanges) {
+        let registered = world.resource::<Self>().0.clone();
+        for state in registered {
+            if prepared.keys.contains(&state.key) {
+                (state.transfer)(&mut prepared.states, world);
+            }
+        }
+    }
+
     pub fn encode_all(world: &World) -> Vec<StateBlob> {
         world
             .resource::<Self>()
@@ -299,14 +339,8 @@ impl Replication {
     }
 
     pub fn apply(world: &mut World, blobs: &[StateBlob]) -> Result<(), String> {
-        let registered = world.resource::<Self>().0.clone();
-        for blob in blobs {
-            let state = registered
-                .iter()
-                .find(|s| s.key == blob.key)
-                .ok_or_else(|| format!("Unbekannter Zustand {}", blob.key))?;
-            (state.apply)(world, &blob.data)?;
-        }
+        let prepared = Self::prepare_changes(world, blobs)?;
+        Self::install_changes(world, prepared);
         Ok(())
     }
 }

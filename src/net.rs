@@ -1,3 +1,4 @@
+mod depth_sync;
 pub mod sync;
 pub mod systems;
 pub mod transport;

@@ -7,6 +7,7 @@
 //! bis zu einem frischen Snapshot.
 
 use super::{
+    depth_sync::{self, GuestDepth, GuestFrame, HostDepth, HostFrame},
     systems::StateSender,
     transport::{Transport, TransportEvent},
 };
@@ -88,12 +89,14 @@ pub struct HostInfo {
 enum HostMessage {
     Snapshot(Box<GameSnapshot>),
     Delta(WorldDelta),
+    Volume(HostFrame),
 }
 
 #[derive(Serialize, Deserialize)]
 enum GuestMessage {
     Actions(Vec<Action>),
     Resync,
+    Volume(GuestFrame),
 }
 
 /// Die Protokollnummer steht unkodiert vorn, damit auch eine Gegenseite mit
@@ -221,6 +224,7 @@ struct HostLink {
     guest_seq: u32,
     idle_ticks: u32,
     states: StateSender,
+    depth: HostDepth,
 }
 
 #[derive(Default)]
@@ -229,6 +233,7 @@ struct GuestLink {
     /// Mindestens ein Snapshot dieser Verbindung ist eingespielt
     ready: bool,
     order: SeqTracker,
+    depth: GuestDepth,
 }
 
 impl NetLink {
@@ -259,6 +264,14 @@ impl NetLink {
     fn send<T: Serialize>(&self, message: &T) {
         if let Some(transport) = &self.transport {
             transport.send(encode(message));
+        }
+    }
+
+    fn send_depth(&mut self, frame: HostFrame) {
+        let bytes = encode(&HostMessage::Volume(frame));
+        self.host.depth.bytes = self.host.depth.bytes.saturating_add(bytes.len());
+        if let Some(transport) = &self.transport {
+            transport.send(bytes);
         }
     }
 
@@ -309,16 +322,29 @@ fn handle_requests(world: &mut World) {
         for request in requests {
             match request {
                 NetRequest::Host { port } => {
-                    // Erst schließen, sonst blockiert der eigene alte Port.
-                    link.replace(None);
-                    match start_host(port) {
-                        Ok((transport, values)) => {
-                            link.replace(Some(transport));
-                            let seed = RandomState::new().build_hasher().finish();
-                            begin_session(world, Role::Host, PlayerId::HOST, values, seed);
-                            set_status(world, NetStatus::Waiting);
-                        }
-                        Err(reason) => set_status(world, NetStatus::Lost(reason)),
+                    // Validate the frozen profile before replacing any round.
+                    // A host port already owned by this connection is released
+                    // before bind, exactly as with the old area mode.
+                    let seed = RandomState::new().build_hasher().finish();
+                    let prepared = Balancing::load_bundle(balancing::PATH).and_then(|(values, strata)| {
+                        let profile = if volume_requested() {
+                            Some(strata.ok_or("Volumenmodus benötigt [eisschichten] in balancing.toml")?
+                                .freeze(crate::balancing::strata::WorldSeed(seed), &values.welt)?)
+                        } else { None };
+                        Ok((values,profile))
+                    });
+                    let result = prepared.and_then(|(values,profile)| {
+                        link.replace(None);
+                        let transport=Transport::host(port)?;
+                        if let Some(profile)=profile {
+                            begin_volume_session(world,Role::Host,PlayerId::HOST,values,profile)?;
+                        } else { begin_session(world,Role::Host,PlayerId::HOST,values,seed); }
+                        link.replace(Some(transport));
+                        Ok(())
+                    });
+                    match result {
+                        Ok(()) => set_status(world,NetStatus::Waiting),
+                        Err(reason) => set_status(world,NetStatus::Lost(reason)),
                     }
                 }
                 NetRequest::Join { address, code } => {
@@ -416,15 +442,6 @@ fn load_saved_round(
     Ok(text)
 }
 
-fn start_host(port: u16) -> Result<(Transport, Balancing), String> {
-    // Wie `Balancing::load`, aber ein Tippfehler in der Datei beendet das Spiel nicht.
-    let text = std::fs::read_to_string(balancing::PATH)
-        .map_err(|e| format!("{} konnte nicht gelesen werden: {e}", balancing::PATH))?;
-    let values =
-        Balancing::parse(&text).map_err(|e| format!("Fehler in {}: {e}", balancing::PATH))?;
-    Ok((Transport::host(port)?, values))
-}
-
 // -------------------------------------------------------------------- Host
 
 fn host_receive(world: &mut World) {
@@ -444,7 +461,7 @@ fn host_receive(world: &mut World) {
                 TransportEvent::Message(data) => {
                     messages += 1;
                     if messages <= MAX_GUEST_MESSAGES && data.len() <= MAX_GUEST_MESSAGE {
-                        guest_message(world, &mut link.host, &data);
+                        guest_message(world, &mut link, &data);
                     }
                 }
             }
@@ -454,11 +471,58 @@ fn host_receive(world: &mut World) {
     });
 }
 
+fn reset_guest_pose(world: &mut World) {
+    // SurfaceLegacy keeps its exact old reset law; volume rejoin grounds
+    // feet on the currently excavated radial surface, not reference radius.
+    let radius = world
+        .resource::<Players>()
+        .get(PlayerId::GUEST)
+        .and_then(|p| {
+            world.resource::<IceWorld>().volume()?.outer_radius(
+                world.resource::<PlanetGrid>(),
+                p.pose.pos.normalize_or(bevy::math::DVec3::Y),
+            )
+        });
+    if let Some(radius) = radius {
+        let base = world.resource::<crate::game::home_base::HomeBase>().clone();
+        if let Some(mut players) = world.get_resource_mut::<Players>()
+            && let Some(p) = players.get_mut(PlayerId::GUEST)
+        {
+            base.reset_player_on_terrain(p, radius);
+        }
+    } else {
+        home_base::reset_player(world, PlayerId::GUEST);
+    }
+}
+
+fn stop_guest_input(world: &mut World) {
+    world
+        .resource_mut::<Inbox>()
+        .0
+        .retain(|a| a.player != PlayerId::GUEST || a.seq == 0);
+    if let Some(p) = world.resource_mut::<Players>().get_mut(PlayerId::GUEST) {
+        p.using_tool = false;
+    }
+    world
+        .resource_mut::<crate::player::locomotion::WalkInputs>()
+        .remove(PlayerId::GUEST);
+    world
+        .resource_mut::<crate::player::jetpack::Jetpacks>()
+        .stop_player(PlayerId::GUEST);
+    world.resource_mut::<Inbox>().0.push(Action {
+        player: PlayerId::GUEST,
+        seq: 0,
+        kind: ActionKind::Drive(DriveIntent::default()),
+    });
+}
+
 fn guest_joined(world: &mut World, host: &mut HostLink) {
     let spawn = home_base::spawn_for(world, PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
-    home_base::reset_player(world, PlayerId::GUEST);
-    world.resource_mut::<crate::player::jetpack::Jetpacks>().stop_player(PlayerId::GUEST);
+    reset_guest_pose(world);
+    world
+        .resource_mut::<crate::player::jetpack::Jetpacks>()
+        .stop_player(PlayerId::GUEST);
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
@@ -476,6 +540,7 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
         .forget_orders(PlayerId::GUEST);
     // (die Eingabenummern des Gasts beginnen wieder bei 1)
     host.guest_seq = 0;
+    host.depth.reset();
     host.guest_present = true;
     host.wants_snapshot = true;
     host.snapshot_pause = 0;
@@ -486,13 +551,17 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
 fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     host.guest_present = false;
     host.wants_snapshot = false;
+    host.depth.reset();
+    depth_sync::clear_dirty(world);
     release_guest(&mut world.resource_mut::<Inbox>().0);
     if let Some(guest) = world.resource_mut::<Players>().get_mut(PlayerId::GUEST) {
         guest.connected = false;
         guest.using_tool = false;
     }
-    home_base::reset_player(world, PlayerId::GUEST);
-    world.resource_mut::<crate::player::jetpack::Jetpacks>().stop_player(PlayerId::GUEST);
+    reset_guest_pose(world);
+    world
+        .resource_mut::<crate::player::jetpack::Jetpacks>()
+        .stop_player(PlayerId::GUEST);
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
@@ -506,29 +575,119 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     toast(world, format!("Mitspieler getrennt: {reason}"));
 }
 
-fn guest_message(world: &mut World, host: &mut HostLink, data: &[u8]) {
-    // Unverständliches verwerfen. Bei falscher Version meldet sich der Gast
-    // selbst ab, sobald er den Snapshot sieht.
+fn guest_message(world: &mut World, link: &mut NetLink, data: &[u8]) {
+    let volume = world.resource::<IceWorld>().volume().is_some();
     match decode(data) {
-        Ok(GuestMessage::Resync) => host.wants_snapshot = true,
-        Ok(GuestMessage::Actions(actions)) => {
-            let inbox = &mut world.resource_mut::<Inbox>().0;
-            for action in actions {
-                accept_action(inbox, &mut host.guest_seq, action);
+        Ok(GuestMessage::Resync) => {
+            link.host.wants_snapshot = true;
+            if volume {
+                link.host.depth.reset();
+                stop_guest_input(world);
             }
         }
+        Ok(GuestMessage::Actions(actions))
+            if link.host.guest_present && (!volume || link.host.depth.ready) =>
+        {
+            let inbox = &mut world.resource_mut::<Inbox>().0;
+            for action in actions {
+                accept_action(inbox, &mut link.host.guest_seq, action);
+            }
+        }
+        Ok(GuestMessage::Volume(frame)) if volume && link.host.guest_present => {
+            match link.host.depth.answer(frame) {
+                Ok(Some(frame)) => link.send_depth(frame),
+                Ok(None) => {}
+                Err(reason) => debug!("Volumen-Nachforderung verworfen: {reason}"),
+            }
+        }
+        Ok(_) => {}
         Err(reason) => debug!("Nachricht des Gasts verworfen: {reason}"),
+    }
+}
+
+fn host_send_volume(world: &mut World, link: &mut NetLink) {
+    if link.host.depth.timed_out() {
+        link.host.wants_snapshot = true;
+        link.host.depth.reset();
+        stop_guest_input(world);
+    }
+    let host = &mut link.host;
+    if host.wants_snapshot {
+        if host.snapshot_pause > 0 {
+            return;
+        }
+        host.snapshot_pause = SNAPSHOT_PAUSE_TICKS;
+        host.wants_snapshot = false;
+        host.idle_ticks = 0;
+        let states = host.states.snapshot(world);
+        match host.depth.start_snapshot(world, states, host.seq) {
+            Ok(frame) => link.send_depth(frame),
+            Err(error) => {
+                warn!("Volumen-Snapshot nicht sendbar: {error}");
+                link.send_depth(HostFrame::Error(error));
+                guest_left(
+                    world,
+                    &mut link.host,
+                    "Volumen-Snapshot überschreitet das Limit oder ist ungültig",
+                );
+            }
+        }
+        return;
+    }
+    if host.depth.pending() {
+        return;
+    }
+    let dirty = world
+        .resource::<IceWorld>()
+        .volume()
+        .is_some_and(|v| !v.net_dirty.is_empty() || !v.net_dirty_fields.is_empty());
+    let catchup = host.depth.needs_catchup();
+    let states = if catchup {
+        host.states.snapshot(world)
+    } else {
+        host.states.changes(world)
+    };
+    host.idle_ticks += 1;
+    if !dirty && states.is_empty() && !catchup && host.idle_ticks < HEARTBEAT_TICKS {
+        return;
+    }
+    host.idle_ticks = 0;
+    let Some(seq) = host.seq.checked_add(1) else {
+        link.send_depth(HostFrame::Error("Delta-Sequenz überläuft.".into()));
+        guest_left(world, &mut link.host, "Delta-Sequenz überläuft");
+        return;
+    };
+    match host.depth.start_delta(world, states, seq) {
+        Ok(frame) => {
+            host.seq = seq;
+            link.send_depth(frame);
+        }
+        Err(error) => {
+            // A backlog can grow while a page is in flight. Its absolute
+            // latest state is folded into one new baseline, never discarded.
+            warn!("Volumendelta wird durch neuen Snapshot ersetzt: {error}");
+            host.wants_snapshot = true;
+            host.depth.reset();
+            stop_guest_input(world);
+        }
     }
 }
 
 /// Ende des Ticks: Snapshot und Delta enthalten damit immer ganze Ticks.
 fn host_send(world: &mut World) {
     if !world.resource::<NetLink>().host.guest_present {
+        if *world.resource::<Role>() != Role::Guest {
+            depth_sync::clear_dirty(world);
+        }
         return;
     }
     world.resource_scope(|world, mut link: Mut<NetLink>| {
         let host = &mut link.host;
         host.snapshot_pause = host.snapshot_pause.saturating_sub(1);
+        if world.resource::<IceWorld>().volume().is_some() {
+            host_send_volume(world, &mut link);
+            return;
+        }
         if host.wants_snapshot {
             // Bis zum Snapshot würde der Gast Deltas ohnehin verwerfen.
             if host.snapshot_pause > 0 {
@@ -601,6 +760,17 @@ fn guest_receive(world: &mut World, in_menu: bool) {
                 return;
             }
             let Some(event) = link.events.pop_front() else {
+                match link.guest.depth.retry() {
+                    Ok(Some(frame)) => link.send(&GuestMessage::Volume(frame)),
+                    Ok(None) => {}
+                    Err(reason) => {
+                        warn!("{reason}");
+                        link.guest.ready = false;
+                        link.guest.depth.reset();
+                        set_status(world, NetStatus::Connecting);
+                        link.send(&GuestMessage::Resync);
+                    }
+                }
                 return;
             };
             let result = match event {
@@ -644,6 +814,9 @@ fn host_lost(world: &mut World, reason: String) {
 fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<(), String> {
     match decode(data)? {
         HostMessage::Snapshot(snapshot) => {
+            if link.guest.depth.active() {
+                return Err("Moduswechsel innerhalb derselben Verbindung.".into());
+            }
             let seq = snapshot.seq;
             apply_snapshot(world, *snapshot)?;
             link.guest.order.snapshot(seq);
@@ -652,6 +825,9 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
             set_status(world, NetStatus::Connected);
         }
         HostMessage::Delta(delta) => {
+            if link.guest.depth.active() {
+                return Err("Flächendelta in Volumenverbindung.".into());
+            }
             let complete = match link.guest.order.delta(delta.seq) {
                 Verdict::Ignore => return Ok(()),
                 Verdict::Gap => false,
@@ -661,7 +837,44 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
             };
             if !complete {
                 link.guest.order = SeqTracker::default();
+                link.guest.ready = false;
                 link.send(&GuestMessage::Resync);
+            }
+        }
+        HostMessage::Volume(frame) => {
+            if link.guest.order.0.is_some() {
+                return Err("Moduswechsel innerhalb derselben Verbindung.".into());
+            }
+            let baseline = matches!(&frame, HostFrame::Snapshot(_));
+            let fatal = matches!(&frame, HostFrame::Error(_));
+            match link.guest.depth.receive(world, frame, data.len()) {
+                Ok(rx) => {
+                    if baseline && !link.guest.depth.ready {
+                        link.guest.ready = false;
+                        set_status(world, NetStatus::Connecting);
+                    }
+                    if rx.baseline {
+                        info!("Koop-Volumen-Snapshot vollständig und atomar übernommen");
+                    }
+                    if let Some(request) = rx.request {
+                        link.send(&GuestMessage::Volume(request));
+                    }
+                    if rx.resumed {
+                        link.guest.ready = true;
+                        set_status(world, NetStatus::Connected);
+                    }
+                }
+                Err(reason) if fatal => return Err(reason),
+                Err(reason) => {
+                    // A broken logical update is never partly installed.
+                    // Bad known pages/tiles are repaired inside GuestDepth;
+                    // a semantic mismatch or sequence gap needs a new epoch.
+                    warn!("Volumen-Synchronisation: {reason}");
+                    link.guest.ready = false;
+                    link.guest.depth.reset();
+                    set_status(world, NetStatus::Connecting);
+                    link.send(&GuestMessage::Resync);
+                }
             }
         }
     }
@@ -669,6 +882,48 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
 }
 
 fn apply_delta(world: &mut World, delta: WorldDelta) -> Result<(), String> {
+    let prepared = Replication::prepare_changes(world, &delta.states)?;
+    let ice = world.resource::<IceWorld>();
+    let grid = world.resource::<PlanetGrid>();
+    let direction = |v: bevy::math::DVec3| v.is_finite() && v.length_squared() > 0.0;
+    let width = |v: f64| v.is_finite() && v >= 0.0 && v <= grid.radius() * std::f64::consts::TAU;
+    for hit in &delta.hits {
+        let valid = match hit.shape {
+            HitShape::Disc { center, radius_m } => direction(center) && width(radius_m),
+            HitShape::Lane { from, to, width_m } => {
+                direction(from) && direction(to) && width(width_m)
+            }
+            HitShape::Cone {
+                apex,
+                to,
+                end_width_m,
+            } => direction(apex) && direction(to) && width(end_width_m),
+        };
+        if !valid || hit.max_area_m2.is_some_and(|x| !x.is_finite() || x < 0.0) {
+            return Err("Ungültige Flächen-Trefferform.".into());
+        }
+    }
+    let mut closures = std::collections::BTreeSet::new();
+    for d in &delta.thaw {
+        if d.hex.0 as usize >= grid.len()
+            || ![d.hex_thawed_m2, d.direct_m2, d.auto_m2]
+                .into_iter()
+                .all(|n| n.is_finite() && n >= 0.0)
+            || d.hex_thawed_m2 > grid.area_m2(d.hex) + 1e-8
+        {
+            return Err("Ungültige Flächenbilanz.".into());
+        }
+        if d.completed && !ice.is_complete(d.hex) {
+            closures.insert(d.hex);
+        }
+    }
+    let count = ice
+        .completed_count()
+        .checked_add(closures.len() as u32)
+        .ok_or("Feldzähler überläuft.")?;
+    depth_sync::validate_core_changes(world, &prepared, count, |h| {
+        ice.is_complete(h) || closures.contains(&h)
+    })?;
     world.resource_scope(|world, mut ice: Mut<IceWorld>| {
         if !delta.hits.is_empty() || !delta.thaw.is_empty() {
             ice.replay(world.resource::<PlanetGrid>(), &delta.hits, &delta.thaw);
@@ -676,7 +931,8 @@ fn apply_delta(world: &mut World, delta: WorldDelta) -> Result<(), String> {
     });
     world.resource_mut::<TickHits>().0.extend(delta.hits);
     world.resource_mut::<TickThaw>().0.extend(delta.thaw);
-    Replication::apply(world, &delta.states)
+    Replication::install_changes(world, prepared);
+    Ok(())
 }
 
 fn apply_snapshot(world: &mut World, snapshot: GameSnapshot) -> Result<(), String> {
@@ -685,33 +941,41 @@ fn apply_snapshot(world: &mut World, snapshot: GameSnapshot) -> Result<(), Strin
         .balancing
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte des Hosts: {e}"))?;
-    let info: RoundInfo = snapshot
-        .states
-        .iter()
-        .find(|state| state.key == "runde")
-        .and_then(|state| postcard::from_bytes(&state.data).ok())
-        .ok_or("Dem Spielstand des Hosts fehlen die Rundendaten")?;
-
+    if snapshot.you != PlayerId::GUEST {
+        return Err("Unerwartete Rollenzuweisung vom Host.".into());
+    }
+    let mut states = Replication::prepare_all(world, &snapshot.states)?;
+    let info = states.resource::<RoundInfo>().clone();
+    let values = &snapshot.balancing;
+    let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+    let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+    ice.decode(&grid, &snapshot.ice)?;
+    states
+        .resource::<crate::game::home_base::HomeBase>()
+        .validate(&grid, &values.homebase)?;
+    states
+        .resource::<crate::player::jetpack::Jetpacks>()
+        .validate(&values.jetpack)?;
+    save::validate_states(&states, values, &grid, ice.completed_count(), |h| {
+        ice.is_complete(h)
+    })?;
     let resumed = same_round(world, &snapshot, &info);
     if !resumed {
-        let values = snapshot.balancing;
-        begin_session(world, Role::Guest, snapshot.you, values, info.seed);
+        begin_session_with_geometry(
+            world,
+            Role::Guest,
+            snapshot.you,
+            snapshot.balancing,
+            info.seed,
+            grid,
+        );
     }
-    let applied = world
-        .resource_scope(|world, mut ice: Mut<IceWorld>| {
-            ice.decode(world.resource::<PlanetGrid>(), &snapshot.ice)
-        })
-        .and_then(|()| Replication::apply(world, &snapshot.states))
-        .map_err(|e| format!("Der Spielstand des Hosts ist nicht lesbar: {e}"));
-    if applied.is_err() && !resumed {
-        to_menu(world);
-    }
-    if applied.is_ok()
-        && let Some(mut epoch) = world.get_resource_mut::<SnapshotEpoch>()
-    {
+    world.insert_resource(ice);
+    Replication::install_prepared(world, &mut states);
+    if let Some(mut epoch) = world.get_resource_mut::<SnapshotEpoch>() {
         epoch.0 = epoch.0.wrapping_add(1);
     }
-    applied
+    Ok(())
 }
 
 /// Läuft hier schon genau diese Runde? Dann bleiben Kamera und Pose stehen.
@@ -720,6 +984,7 @@ fn same_round(world: &World, snapshot: &GameSnapshot, info: &RoundInfo) -> bool 
         && *world.resource::<Role>() == Role::Guest
         && world.resource::<LocalPlayer>().0 == snapshot.you
         && world.resource::<RoundInfo>().seed == info.seed
+        && world.resource::<IceWorld>().volume().is_none()
         && postcard::to_stdvec(world.resource::<Balancing>()).ok()
             == postcard::to_stdvec(&snapshot.balancing).ok()
 }

@@ -318,7 +318,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
     })
 }
 
-fn validate_states(
+pub(crate) fn validate_states(
     states: &World,
     values: &Balancing,
     grid: &PlanetGrid,
