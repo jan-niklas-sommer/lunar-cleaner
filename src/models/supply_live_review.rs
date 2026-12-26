@@ -127,6 +127,7 @@ struct Live {
     frame: u32,
     since: u32,
     start: Instant,
+    step_started: Instant,
     path: PathBuf,
     pending: Option<(PathBuf, Step)>,
     layout: Option<Layout>,
@@ -138,6 +139,7 @@ impl Live {
     fn next(&mut self, step: Step) {
         self.step = step;
         self.since = self.frame;
+        self.step_started = Instant::now();
     }
     fn age(&self) -> u32 {
         self.frame.saturating_sub(self.since)
@@ -181,6 +183,7 @@ pub(super) fn install(app: &mut App, case: &str) {
         frame: 0,
         since: 0,
         start: Instant::now(),
+        step_started: Instant::now(),
         path: path.unwrap(),
         pending: None,
         layout: None,
@@ -433,13 +436,38 @@ fn robots(world: &mut World, s: &mut Live, l: Layout) {
                 let big_view = s.step == Step::CaptureLarge;
                 let viewed = if big_view { &b } else { &a };
                 robot_camera(world, viewed);
+                let grid = world.resource::<PlanetGrid>();
+                let hex = grid.hex_at(viewed.pos);
+                let up = viewed.pos.normalize();
+                let right = viewed
+                    .forward
+                    .cross(up)
+                    .normalize_or(up.any_orthonormal_vector());
+                let scale = if viewed.key == "grosser_roboter" {
+                    2.1
+                } else {
+                    0.72
+                };
+                let camera_hex = grid.hex_at(
+                    viewed.pos
+                        + viewed.forward * (4. * scale)
+                        + right * (3.1 * scale)
+                        + up * (2.45 * scale),
+                );
+                let ground_ready = crate::planet::view::review_near_surface_ready(world, hex)
+                    && crate::planet::view::review_near_surface_ready(world, camera_hex);
                 if aa > 0.1
                     && bb > 0.1
                     && viewed.working
                     && robot_ready(world, a.id)
                     && robot_ready(world, b.id)
-                    && s.age() > 4
+                    && ground_ready
+                    && s.step_started.elapsed().as_secs_f64() >= 3.0
                 {
+                    info!(
+                        "REVIEW E74 LIVE robot near terrain ready hex={hex:?} camera_hex={camera_hex:?}, camera dwell={:.3}s",
+                        s.step_started.elapsed().as_secs_f64()
+                    );
                     log_bots(
                         world,
                         if big_view {
