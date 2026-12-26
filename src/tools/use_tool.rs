@@ -399,7 +399,7 @@ mod surface_tests {
         };
         let r = f64::from(values.welt.radius_m);
         let grid = PlanetGrid::new(r, values.welt.hex_ziel_m2);
-        let home = HomeBase::find(&grid, &values.homebase, &[]).unwrap();
+        let home = HomeBase::preview(&grid, &values.homebase);
         let profile = strata.freeze(WorldSeed(23), &values.welt).unwrap();
         let volume = VolumeRound::new(profile, &grid, &home).unwrap();
         let player = actor(home.anchor * r, -home.anchor, &values);
