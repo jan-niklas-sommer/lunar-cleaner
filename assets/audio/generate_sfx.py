@@ -108,8 +108,11 @@ def impacts():
     v.save(x, .78)
 
     v = Voice("tools/impact_plasma", .26)
-    x = v.band(4800, .66)*v.env(.023) + .55*v.band(1100, .5)*v.env(.046)
-    x += v.mode(3600, 620, .033, glide=.012) + .6*v.mode(1700, 330, .043)
+    # A hot surface tears, then a short brittle fracture travels through ice.
+    x = .9*v.band(3250, .66)*v.env(.014) + v.band(750, .73)*v.env(.035)
+    x += .8*v.mode(2350, 480, .023, glide=.009) + .89*v.mode(390, 105, .036)
+    x += .53*v.band(5100, .5)*v.env(.044, .022, .006)
+    x += v.grains(29, .003, 1500, 5700)*v.env(.086, .013)
     v.save(x, .78)
 
     v = Voice("tools/impact_plasmaball", .6)
@@ -122,13 +125,17 @@ def impacts():
 
 def weapons():
     v = Voice("tools/atem", .52)
-    x = v.band(680, .63) + .32*v.band(1750, .39) + .16*v.band(3200, .78)
-    v.save(x*v.env(.165, attack=.068)*(1 + .1*v.cycle(4)), .70)
+    # Breath starts behind the lips, then opens and dissolves into air.
+    flow = v.env(.133, attack=.054)*(1 + .095*v.band(13, .59))
+    x = .86*v.band(460, .41) + .53*v.band(1180, .29) + .16*v.band(3200, .64)
+    x += .42*v.band(215, .32)*np.exp(-v.t/.076)
+    v.save(x*flow + .12*v.band(2540, .58)*v.env(.087, .13, .032), .70)
 
     v = Voice("tools/feuerstock", .19)
-    x = v.band(2700, .85)*v.env(.018) + v.mode(930, 630, .028)
-    x += .62*v.mode(1900, 1640, .013, .047) + .3*v.band(5900, .4)*v.env(.035, .043)
-    v.save(x, .77)
+    x = v.band(1170, .61)*v.env(.021) + .72*v.mode(570, 370, .019)
+    x += .59*v.band(3650, .58)*v.env(.027, .011, .008)
+    x += .66*v.mode(740, 530, .012, .051) + .43*v.band(980, .78)*v.env(.016, .052)
+    v.save(x + .35*v.grains(24, .002, 1600, 5400)*v.env(.11), .77)
 
     v = Voice("tools/lavawerfer", .35)
     x = v.mode(100, 46, .11) + 1.4*v.mode(320, 86, .054)
@@ -140,8 +147,10 @@ def weapons():
     v.save(x + v.band(2700, .73)*v.env(.008), .73)
 
     v = Voice("tools/plasmagewehr", .17)
-    x = v.band(5200, .5)*v.env(.006) + v.mode(2200, 970, .013)
-    x += 1.4*v.mode(1140, 170, .045, .016, .014) + v.band(630, .84)*v.env(.028, .016)
+    x = .59*v.band(3720, .61)*v.env(.005) + .52*v.mode(1640, 920, .008)
+    x += 1.25*v.mode(675, 93, .042, .012, .009) + v.band(450, .86)*v.env(.032, .012)
+    x += .65*v.band(2380, .66)*v.env(.019, .013)
+    x += .28*v.mode(2370, 1030, .029, .015, .034) + .28*v.band(1250, .43)*v.env(.017, .068)
     v.save(x, .73)
 
     v = Voice("tools/plasmawerfer", .54)
@@ -173,22 +182,27 @@ def jets():
         elif name == "bunsenbrenner":
             x += .38*v.cycle(421, .17*v.cycle(6))
         elif name == "feuerzeug":
-            x += .65*v.grains(26, .002, 1500, 4600, True)
+            # A small, irregular wick with no audible mechanical flutter.
+            x = (.68*v.band(640, .68) + .28*v.band(2150, .55))*(1 + .18*v.band(5, .76))
+            x += .42*v.grains(14, .0014, 1950, 4900, True)
         elif "flammenwerfer" in name:
             x += .39*v.band(820, .8)*(.5 + .5*v.cycle(cycles+3))**3
         v.save(x, .70, True)
 
     v = Voice("tools/ice_hiss", .85)
-    x = v.band(6300, .46)*(.63 + .12*v.band(13, .8))
-    x += .27*v.band(2040, .7) + 1.2*v.grains(69, .004, 1100, 3800, True)
+    steam = .72 + .16*v.band(7, .74) + .08*v.band(29, .64)
+    x = steam*(.58*v.band(4650, .61) + .31*v.band(1570, .68))
+    x += .83*v.grains(35, .005, 580, 2450, True) + .43*v.grains(63, .002, 2150, 6700, True)
     v.save(x, .47, True)
 
 
 def footsteps():
     v = Voice("world/step_ice", .18)
-    x = v.mode(235, 88, .041) + v.band(760, .81)*v.env(.021)
-    x += .7*v.grains(56, .003, 1750, 6200) + .57*v.band(4200, .56)*v.env(.044, .027)
-    v.save(x + .24*v.mode(2850, 2580, .039, .017), .64)
+    x = 1.3*v.mode(198, 83, .044) + .72*v.band(430, .85)*v.env(.029)
+    x += .61*v.band(3180, .78)*v.env(.028, .009)
+    x += .64*v.band(1270, .75)*v.env(.031, .057, .005)
+    x += .81*v.grains(43, .002, 1480, 5120)*v.env(.085)
+    v.save(x + .28*v.mode(2130, 1960, .022, .043), .64)
 
     v = Voice("world/step_ground", .20)
     x = v.mode(170, 61, .052) + v.band(167, .78)*v.env(.043)
@@ -224,16 +238,20 @@ def world():
         v.save(x, peak, True)
 
     v = Voice("world/gas", 1.2)
-    x = v.band(2440, .72)*(.81 + .1*v.band(6, .54)) + .61*v.band(530, .6)
-    v.save(x + .3*v.band(880, .09)*v.cycle(3), .57, True)
+    pressure = .82 + .13*v.band(3, .64) + .06*v.band(18, .5)
+    x = pressure*(.52*v.band(1730, .52) + .84*v.band(355, .75))
+    x += .15*v.band(4800, .75) + .28*v.band(825, .073)*(.6 + .4*v.cycle(2))
+    v.save(x + .35*v.grains(19, .013, 175, 390, True), .57, True)
 
     v = Voice("world/charge", 1.5)
     x = .28*v.cycle(150) + .12*v.cycle(300) + .29*v.band(980, .7)
     v.save(x + .18*v.cycle(887, .82*v.cycle(5))*(.6 + .4*v.cycle(3)), .45, True)
 
     v = Voice("world/burner", 1.6)
-    x = v.band(137, .93)*(1 + .21*v.band(6, .6)) + .52*v.band(580, .8)
-    v.save(x + .26*v.band(2400, .83)*(1 + .25*v.cycle(9)), .65, True)
+    feed = .87 + .17*v.band(4, .58) + .09*v.cycle(19, .78*v.cycle(3))
+    x = feed*(v.band(104, .71) + .62*v.band(346, .48))
+    x += (.41 + .13*v.band(9, .92))*v.band(1250, .75) + .12*v.band(3900, .68)
+    v.save(x + .27*v.grains(57, .004, 610, 1630, True), .65, True)
 
     v = Voice("world/plasmabeam", 1.6)
     x = .62*v.cycle(292, .3*v.cycle(38)) + .47*v.cycle(295)
@@ -248,24 +266,33 @@ def world():
 
 
 def rewards():
-    # Inharmonic glass, latch and expanding ice fracture, no musical sequence.
-    for name, duration, base, tail, peak in [
-        ("field", .52, 1240, .089, .60),
-        ("multiple", .58, 950, .122, .66),
-        ("victory", .92, 465, .205, .70)
+    # A seal snaps open and the released ice sheet responds. Wider sheets
+    # scatter the fracture over more edges, with a slower pressure release.
+    for name, duration, peak, width in [
+        ("field", .52, .60, 1), ("multiple", .58, .66, 2), ("victory", .92, .70, 3)
     ]:
         v = Voice("rewards/" + name, duration)
-        x = v.band(3100, .82)*v.env(.009) + .54*v.mode(370, 127, .029)
-        for ratio, gain in [(1, .61), (1.013, .26), (2.31, .29), (3.74, .15)]:
-            x += gain*v.mode(base*ratio, base*ratio, tail/ratio**.45)
+        x = .58*v.band(1840, .77)*v.env(.009) + .68*v.mode(395, 161, .027)
+        x += .39*v.band(550, .64)*v.env(.027, .014)
+        # Nonharmonic resonances of glass excited by successive fractures.
+        for j in range(width):
+            onset = (.029, .171, .275)[j] if width < 3 else (.042, .091, .164)[j]
+            x += .31*v.band(3250, .6)*v.env(.014, onset)
+            for hz, gain, decay in [(1062, .31, .092), (1098, .14, .068),
+                                    (1890, .13, .052), (3041, .07, .033)]:
+                f = hz*(1 + j*.123) * (.72 if width == 3 else 1)
+                x += gain*v.mode(f*1.012, f, decay*(1.55 if width == 3 else .85), onset, .014)
+        x += .29*v.grains(46*width, .002, 2150, 6700)*v.env(.10*width, .021, .034)
+        x += .21*v.band(4100, .69)*v.env(.063*width, .032, .052)
         if name == "multiple":
-            x += .68*v.band(2300, .72)*v.env(.015, .062)
-            x += .45*v.mode(2560, 2510, .091, .065)
+            x += .62*v.mode(288, 120, .043, .163) + .36*v.band(920, .84)*v.env(.019, .155)
         if name == "victory":
-            x += .57*v.band(136, .71)*v.env(.12)
-            x += .38*v.band(4400, .63)*v.env(.15, .043, .092)
-            x += .22*v.grains(93, .013, 1750, 5900)*v.env(.33, attack=.046)
+            x += .59*v.band(110, .74)*v.env(.135, .037, .025)
+            x += .29*v.mode(257, 74, .17, .044, .055)
+            x += .25*v.band(885, .21)*v.env(.22, .15, .12)
+            x += .23*v.band(3090, .42)*v.env(.12, .29, .062)
         v.save(x, peak)
+
 
 
 if __name__ == "__main__":
