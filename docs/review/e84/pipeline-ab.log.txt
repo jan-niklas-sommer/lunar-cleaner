@@ -1,0 +1,27 @@
+[cold1]
+2026-12-26T19:48:30.175371Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=91 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(61)) state=creating
+2026-12-26T19:48:30.461310Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=114 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(61)) state=ready
+2026-12-26T19:48:31.115741Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=160 player=Some(PlayerId(1)) power=0.000 shown=false inherited=false in_view=false pipeline=None state=not_queued
+2026-12-26T19:48:33.113063Z  INFO eisplanet::review_ui: REVIEW: jetpack result ignition=true coast=true landing=true fuel_start=Some(5.0) min_fuel=4.333s max_height=6.333m
+
+[warm1]
+2026-12-26T19:48:35.977946Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=26 player=None power=0.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(55)) state=ready
+2026-12-26T19:48:36.256498Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=46 player=None power=0.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(55)) state=ready
+2026-12-26T19:48:36.874027Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=92 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(55)) state=ready
+2026-12-26T19:48:36.874027Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=92 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(55)) state=ready
+2026-12-26T19:48:37.765863Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=160 player=Some(PlayerId(1)) power=0.000 shown=false inherited=false in_view=false pipeline=None state=not_queued
+2026-12-26T19:48:39.780344Z  INFO eisplanet::review_ui: REVIEW: jetpack result ignition=true coast=true landing=true fuel_start=Some(5.0) min_fuel=4.333s max_height=6.333m
+
+[cold2]
+2026-12-26T19:48:43.438959Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=93 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(60)) state=creating
+2026-12-26T19:48:43.712018Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=114 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(60)) state=ready
+2026-12-26T19:48:44.326362Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=160 player=Some(PlayerId(1)) power=0.000 shown=false inherited=false in_view=false pipeline=None state=not_queued
+2026-12-26T19:48:46.327508Z  INFO eisplanet::review_ui: REVIEW: jetpack result ignition=true coast=true landing=true fuel_start=Some(5.0) min_fuel=4.367s max_height=6.100m
+
+[warm2]
+2026-12-26T19:48:48.964704Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=26 player=None power=0.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(56)) state=ready
+2026-12-26T19:48:49.232218Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=46 player=None power=0.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(56)) state=ready
+2026-12-26T19:48:49.865337Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=93 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(56)) state=ready
+2026-12-26T19:48:49.865337Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=93 player=Some(PlayerId(1)) power=1.000 shown=true inherited=true in_view=true pipeline=Some(CachedRenderPipelineId(56)) state=ready
+2026-12-26T19:48:50.754132Z  INFO eisplanet::fx::jetpack: E84_DRAW frame=160 player=Some(PlayerId(1)) power=0.000 shown=false inherited=false in_view=false pipeline=None state=not_queued
+2026-12-26T19:48:52.753146Z  INFO eisplanet::review_ui: REVIEW: jetpack result ignition=true coast=true landing=true fuel_start=Some(5.0) min_fuel=4.367s max_height=6.100m
