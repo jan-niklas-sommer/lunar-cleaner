@@ -133,18 +133,31 @@ fn move_ships(
     time: Res<Time>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
 ) {
+    use super::terrain_contact::{VolumeContact, constrain_flight, constrain_ground, flight_floor};
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     let ids: Vec<_> = ship_ids(&fleet);
     for id in ids {
         let mut ship = fleet.all[&id].clone();
         let fly = ship.intent.fly;
-        let current = altitude(&ship, radius);
-        let target = if fly {
-            flight_altitude(&ship, &values)
+        let before = ship.clone();
+        let (floor, hover) = if let Some(contact) = &terrain {
+            let spec = contact.profile().strata.fahrwerk.vehicle(ship.kind);
+            let Some(floor) = flight_floor(contact, spec, ship.pos, ship.forward) else {
+                continue;
+            };
+            (floor, spec.abstand_m)
         } else {
-            HOVER_M
+            (radius, HOVER_M)
+        };
+        let current = altitude(&ship, floor);
+        let target = if fly {
+            flight_altitude(&ship, &values).max(hover)
+        } else {
+            hover
         };
         let parked = ship.speed.abs() < STANDSTILL
             && ship.intent.throttle == 0.0
@@ -163,9 +176,22 @@ fn move_ships(
                 ship.max_speed(&values)
             };
             let height = approach_altitude(current, target, dt);
-            drive::drive_surface(&mut ship, radius, max_speed, height, dt);
-            ship.pos = ship.pos.normalize() * (radius + height);
-            ship.flying = fly || height > HOVER_M + HOVER_TOLERANCE_M;
+            drive::drive_surface(&mut ship, radius, max_speed, floor + height - radius, dt);
+            ship.pos = ship.pos.normalize() * (floor + height);
+            if let Some(contact) = &terrain {
+                if fly || before.flying || height > hover + HOVER_TOLERANCE_M {
+                    constrain_flight(contact, &before, &mut ship, false);
+                } else {
+                    constrain_ground(contact, &before, &mut ship, dt);
+                }
+                let spec = contact.profile().strata.fahrwerk.vehicle(ship.kind);
+                ship.flying = fly
+                    || flight_floor(contact, spec, ship.pos, ship.forward).is_none_or(|ground| {
+                        ship.pos.length() > ground + hover + HOVER_TOLERANCE_M
+                    });
+            } else {
+                ship.flying = fly || height > HOVER_M + HOVER_TOLERANCE_M;
+            }
         }
         if fleet.all[&id] != ship {
             fleet.all.insert(id, ship);
@@ -227,6 +253,7 @@ fn thaw_with_ships(
 ) {
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
     let volume = ice.as_deref().and_then(IceWorld::volume);
+    let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
     tracks.0.retain(|id, _| fleet.all.contains_key(id));
     for id in ship_ids(&fleet) {
         let ship = &fleet.all[&id];
@@ -236,6 +263,7 @@ fn thaw_with_ships(
             && !ship.flying
             && ship.driver.is_some()
             && ship.energy > 0.0
+            && contact.as_ref().is_none_or(|c|super::terrain_contact::work_ready(c,ship))
             // Nach der Landung erst auf Schwebetempo abbremsen.
             && ship.speed.abs() <= max_speed * 1.05;
         if !working {

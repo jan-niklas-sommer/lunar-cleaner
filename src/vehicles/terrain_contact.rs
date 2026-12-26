@@ -559,6 +559,16 @@ pub fn constrain_ground(
     result
 }
 
+/// Actual valid resting support; work/supply must not treat a settling or
+/// embedded body as a fully supported machine.
+pub fn work_ready(contact: &VolumeContact<'_>, vehicle: &Vehicle) -> bool {
+    let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
+    support_frame(contact, spec, vehicle.pos, vehicle.forward).is_some_and(|frame| {
+        frame.obstruction(spec).is_none()
+            && (vehicle.pos.length() - (frame.radius_m + spec.abstand_m)).abs() <= 1e-4
+    })
+}
+
 /// Maximum actual terrain or sea level under the aircraft/hover footprint,
 /// suitable for comparing absolute airborne altitude without claiming a safe landing.
 pub fn flight_floor(
@@ -623,6 +633,16 @@ pub fn constrain_flight(
         if i == count {
             vehicle.pos = last_pos;
             vehicle.forward = last_heading;
+            if vehicle.kind == VehicleKind::Cessna {
+                // A former sphere-relative landing request over a lower valley
+                // must not label a still-airborne plane landed.
+                let landed = landing
+                    && support_frame(contact, spec, dir, heading).is_some_and(|frame| {
+                        frame.obstruction(spec).is_none()
+                            && (altitude - (frame.radius_m + spec.abstand_m)).abs() <= 1e-4
+                    });
+                vehicle.flying = !landed;
+            }
             return true;
         }
     }

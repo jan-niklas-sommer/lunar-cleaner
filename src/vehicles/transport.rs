@@ -12,7 +12,7 @@ use super::{
 use crate::{
     balancing::Balancing,
     input::HudLines,
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, Players, SimSet, types::*},
     world_origin::AbsolutePosition,
 };
@@ -68,10 +68,15 @@ fn move_transports(
     time: Res<Time>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
     mut gearboxes: ResMut<RoadGearboxes>,
 ) {
+    use super::terrain_contact::{
+        VolumeContact, constrain_flight, constrain_ground, flight_floor, support_frame,
+    };
     let dt = time.delta_secs_f64();
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     let mut changed = Vec::new();
     let mut gearbox_changed = false;
     for old in fleet.all.values() {
@@ -86,10 +91,37 @@ fn move_transports(
                     gearboxes.bypass_change_detection(),
                     dt,
                 );
+                if let Some(contact) = &terrain {
+                    constrain_ground(contact, old, &mut new, dt);
+                    gearbox_changed |= gearboxes
+                        .bypass_change_detection()
+                        .contact_speed(&new, &values);
+                }
             }
             VehicleKind::Cessna => {
                 let ceiling = old.settings(&values).flughoehe_m.unwrap_or(0.0);
-                drive_cessna(&mut new, grid.radius(), max_speed, ceiling, dt);
+                if let Some(contact) = &terrain {
+                    let spec = contact.profile().strata.fahrwerk.vehicle(old.kind);
+                    let floor = if old.flying {
+                        flight_floor(contact, spec, old.pos, old.forward)
+                    } else {
+                        support_frame(contact, spec, old.pos, old.forward).map(|p| p.radius_m)
+                    };
+                    if let Some(floor) = floor {
+                        drive_cessna(&mut new, floor, max_speed, ceiling, dt);
+                        if old.flying || new.flying {
+                            let landing = old.flying
+                                && (new.intent.climb < 0.0 || !new.flying || old.driver.is_none());
+                            constrain_flight(contact, old, &mut new, landing);
+                        } else {
+                            constrain_ground(contact, old, &mut new, dt);
+                        }
+                    } else {
+                        new.speed = 0.;
+                    }
+                } else {
+                    drive_cessna(&mut new, grid.radius(), max_speed, ceiling, dt);
+                }
             }
             _ => continue,
         }

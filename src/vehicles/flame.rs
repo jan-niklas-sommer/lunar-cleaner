@@ -100,8 +100,11 @@ fn drive(
     mut fleet: ResMut<Fleet>,
     mut drift: ResMut<Drift>,
     mut gearboxes: ResMut<RoadGearboxes>,
+    ice: Option<Res<IceWorld>>,
 ) {
+    use super::terrain_contact::{VolumeContact, constrain_ground};
     let dt = time.delta_secs_f64();
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     if dt <= 0.0 {
         return;
     }
@@ -118,7 +121,7 @@ fn drive(
             && vehicle.intent.steer == 0.0
             && slide == DVec3::ZERO
             && (vehicle.pos.length() - grid.radius() - altitude).abs() < 1e-3;
-        if parked && vehicle.kind != VehicleKind::Unimog {
+        if parked && vehicle.kind != VehicleKind::Unimog && terrain.is_none() {
             continue;
         }
         let before = vehicle.clone();
@@ -140,6 +143,17 @@ fn drive(
                 drift.0.remove(&vehicle.id);
             } else {
                 drift.0.insert(vehicle.id, slide);
+            }
+        }
+        if let Some(contact) = &terrain {
+            let result = constrain_ground(contact, &before, vehicle, dt);
+            if result.blocked.is_some() || !result.supported {
+                drift.0.remove(&vehicle.id);
+            }
+            if vehicle.kind == VehicleKind::Unimog {
+                gearbox_changed |= gearboxes
+                    .bypass_change_detection()
+                    .contact_speed(vehicle, &values);
             }
         }
         changed |= *vehicle != before;
@@ -277,12 +291,18 @@ fn burn(
 ) {
     let dt = time.delta_secs_f64();
     let volume = ice.as_deref().and_then(IceWorld::volume);
+    let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
     let mut changed = false;
     for vehicle in fleet.bypass_change_detection().all.values_mut() {
         let Some(front) = front_m(vehicle.kind) else {
             continue;
         };
-        let on = vehicle.intent.work && vehicle.driver.is_some() && vehicle.energy > 0.0;
+        let on = vehicle.intent.work
+            && vehicle.driver.is_some()
+            && vehicle.energy > 0.0
+            && contact
+                .as_ref()
+                .is_none_or(|c| super::terrain_contact::work_ready(c, vehicle));
         if on != vehicle.working {
             vehicle.working = on;
             changed = true;
