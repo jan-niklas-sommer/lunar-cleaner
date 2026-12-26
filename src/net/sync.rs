@@ -759,6 +759,23 @@ fn guest_receive_in_tick(world: &mut World) {
 fn guest_receive(world: &mut World, in_menu: bool) {
     world.resource_scope(|world, mut link: Mut<NetLink>| {
         link.poll();
+        // Full snapshot bytes were acknowledged on the previous receive
+        // frame. The transport can deliver Staging while this detached
+        // semantic check blocks; Complete only after actual atomic install.
+        if link.guest.depth.has_staging() {
+            match link.guest.depth.stage_snapshot(world) {
+                Ok(Some(id)) => link.send(&GuestMessage::Volume(GuestFrame::Complete(id))),
+                Ok(None) => {}
+                Err(reason) => {
+                    warn!("Volumen-Snapshot: {reason}");
+                    if let Err(reason) = request_volume_resync(world, &mut link, reason) {
+                        link.replace(None);
+                        host_lost(world, reason);
+                    }
+                    return;
+                }
+            }
+        }
         loop {
             // Runde beginnt mit dem nächsten Bild
             if in_menu
@@ -800,6 +817,11 @@ fn guest_receive(world: &mut World, in_menu: bool) {
             if let Err(reason) = result {
                 link.replace(None);
                 host_lost(world, reason);
+                return;
+            }
+            // Let the independent transport deliver Staging before the
+            // next guest frame runs potentially expensive semantic validation.
+            if link.guest.depth.has_staging() {
                 return;
             }
         }
@@ -862,9 +884,6 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
                     if baseline && !link.guest.depth.ready {
                         link.guest.ready = false;
                         set_status(world, NetStatus::Connecting);
-                    }
-                    if rx.baseline {
-                        info!("Koop-Volumen-Snapshot vollständig und atomar übernommen");
                     }
                     if let Some(request) = rx.request {
                         link.send(&GuestMessage::Volume(request));

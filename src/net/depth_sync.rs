@@ -1,4 +1,4 @@
-//! Protocol 4 volume transfer. Full baselines and absolute sparse updates are
+//! Protocol 5 volume transfer. Full baselines and absolute sparse updates are
 //! distinct generations. At most one immutable logical transfer is in flight;
 //! newer host changes coalesce in VolumeRound's independent network dirty sets.
 //! The guest requests bounded pages/precise missing tile keys and never
@@ -38,6 +38,12 @@ const MAX_FIELDS: usize = 8192;
 const TILE_CREDIT: usize = 64;
 const RETRY_AFTER: Duration = Duration::from_secs(2);
 const HOST_TIMEOUT: Duration = Duration::from_secs(12);
+// E90 full endgame can require thousands of independent exact generated
+// field denominator validations after the final byte has arrived. Separate
+// transfer idle timeout from an immutable, hard staging deadline. 600s is
+// a conservative engineering bound, not a measured full-scale join time.
+const TRANSFER_HARD_TIMEOUT: Duration = Duration::from_secs(600);
+const STAGING_HARD_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct TransferId {
@@ -148,9 +154,18 @@ pub(crate) enum HostFrame {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) enum GuestFrame {
-    Page { id: TransferId, index: u32 },
-    Tiles { id: TransferId, keys: Vec<Key> },
+    Page {
+        id: TransferId,
+        index: u32,
+    },
+    Tiles {
+        id: TransferId,
+        keys: Vec<Key>,
+    },
     Complete(TransferId),
+    /// All snapshot bytes and the total checksum have arrived. This is not
+    /// permission to control, and cannot extend the hard staging deadline.
+    Staging(TransferId),
 }
 
 fn encode_tiles(
@@ -191,13 +206,30 @@ fn page(id: TransferId, bytes: &[u8], index: u32) -> Result<Page, String> {
     })
 }
 enum Outgoing {
-    Snapshot(Vec<u8>),
+    Snapshot {
+        bytes: Option<Vec<u8>>,
+        next_page: u32,
+        total_pages: u32,
+    },
     Delta(BTreeMap<Key, Vec<u8>>),
 }
 struct Pending {
     id: TransferId,
     body: Outgoing,
     touched: Instant,
+    began: Instant,
+    staging_since: Option<Instant>,
+}
+impl Pending {
+    fn timed_out(&self) -> bool {
+        match self.staging_since {
+            Some(t) => t.elapsed() > STAGING_HARD_TIMEOUT,
+            None => {
+                self.touched.elapsed() > HOST_TIMEOUT
+                    || self.began.elapsed() > TRANSFER_HARD_TIMEOUT
+            }
+        }
+    }
 }
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -227,9 +259,7 @@ impl HostDepth {
         self.pending.is_some()
     }
     pub fn timed_out(&self) -> bool {
-        self.pending
-            .as_ref()
-            .is_some_and(|p| p.touched.elapsed() > HOST_TIMEOUT)
+        self.pending.as_ref().is_some_and(Pending::timed_out)
     }
     pub fn needs_catchup(&self) -> bool {
         self.phase == Phase::Catchup
@@ -271,10 +301,18 @@ impl HostDepth {
             digest: checksum(&bytes),
             first: page(id, &bytes, 0)?,
         };
+        let total_pages = bytes.len().div_ceil(PAGE_BYTES) as u32;
+        let now = Instant::now();
         self.pending = Some(Pending {
             id,
-            body: Outgoing::Snapshot(bytes),
-            touched: Instant::now(),
+            body: Outgoing::Snapshot {
+                bytes: Some(bytes),
+                next_page: 1,
+                total_pages,
+            },
+            touched: now,
+            began: now,
+            staging_since: None,
         });
         clear_dirty(world);
         Ok(HostFrame::Snapshot(offer))
@@ -348,10 +386,13 @@ impl HostDepth {
         let digest = checksum(&meta_bytes);
         let keys: Vec<_> = tiles.keys().take(TILE_CREDIT).copied().collect();
         let first = encode_tiles(id, &tiles, &keys)?;
+        let now = Instant::now();
         self.pending = Some(Pending {
             id,
             body: Outgoing::Delta(tiles),
-            touched: Instant::now(),
+            touched: now,
+            began: now,
+            staging_since: None,
         });
         clear_dirty(world);
         Ok(HostFrame::Delta(DeltaOffer {
@@ -366,18 +407,34 @@ impl HostDepth {
             return Ok(None);
         };
         let request_id = match &request {
-            GuestFrame::Complete(id) => *id,
+            GuestFrame::Complete(id) | GuestFrame::Staging(id) => *id,
             GuestFrame::Page { id, .. } | GuestFrame::Tiles { id, .. } => *id,
         };
         if pending.id != request_id {
             return Ok(None);
         }
+        if pending.timed_out() {
+            return Err("Netztransfer-Frist abgelaufen.".into());
+        }
         match request {
             GuestFrame::Page { id, index } => {
-                let Outgoing::Snapshot(bytes) = &pending.body else {
+                let Outgoing::Snapshot {
+                    bytes: Some(bytes),
+                    next_page,
+                    total_pages,
+                } = &mut pending.body
+                else {
                     return Ok(None);
                 };
+                // Allow retries of offered pages, never skipping a credit
+                // to fake having received the complete transfer.
+                if index > *next_page || index >= *total_pages {
+                    return Err("Unbekannte oder übersprungene Snapshot-Seite.".into());
+                }
                 let p = page(id, bytes, index)?;
+                if index == *next_page {
+                    *next_page += 1;
+                }
                 pending.touched = Instant::now();
                 Ok(Some(HostFrame::Page(p)))
             }
@@ -392,10 +449,38 @@ impl HostDepth {
                 pending.touched = Instant::now();
                 Ok(Some(HostFrame::Tiles { id, block }))
             }
+            GuestFrame::Staging(id) => {
+                let Outgoing::Snapshot {
+                    bytes,
+                    next_page,
+                    total_pages,
+                } = &mut pending.body
+                else {
+                    return Err("Staging-Bestätigung gehört nur zu vollständigem Snapshot.".into());
+                };
+                if *next_page != *total_pages {
+                    return Err("Staging vor vollständigen Snapshot-Seiten.".into());
+                }
+                if pending.staging_since.is_none() {
+                    pending.staging_since = Some(Instant::now());
+                    *bytes = None; // guest verified whole immutable payload; release host copy
+                    info!(
+                        "Koop-Volumen Generation {} wird vollständig validiert",
+                        id.epoch
+                    );
+                }
+                // Duplicate claims must NOT reset the fixed deadline.
+                Ok(None)
+            }
             GuestFrame::Complete(id) => {
+                if matches!(&pending.body, Outgoing::Snapshot { .. })
+                    && pending.staging_since.is_none()
+                {
+                    return Err("Snapshot-Übernahme ohne Staging-Bestätigung.".into());
+                }
                 let pending = self.pending.take().unwrap();
                 match pending.body {
-                    Outgoing::Snapshot(_) => {
+                    Outgoing::Snapshot { .. } => {
                         self.phase = Phase::Catchup;
                         Ok(None)
                     }
@@ -599,6 +684,7 @@ pub(crate) struct GuestDepth {
     epoch: Option<u64>,
     last: Option<TransferId>,
     incoming: Option<Incoming>,
+    staging: Option<IncomingSnapshot>,
     requested: Option<Instant>,
     retries: u8,
     bad_chunks: u8,
@@ -610,12 +696,12 @@ pub(crate) struct GuestDepth {
 pub(crate) struct Reception {
     pub request: Option<GuestFrame>,
     pub resumed: bool,
-    pub baseline: bool,
 }
 impl GuestDepth {
     pub fn reset(&mut self) {
         self.last = None;
         self.incoming = None;
+        self.staging = None;
         self.requested = None;
         self.retries = 0;
         self.bad_chunks = 0;
@@ -623,6 +709,26 @@ impl GuestDepth {
     }
     pub fn active(&self) -> bool {
         self.epoch.is_some()
+    }
+    pub fn has_staging(&self) -> bool {
+        self.staging.is_some()
+    }
+    /// Run on the next receive invocation, after the Staging credit was
+    /// queued to the independent transport. No guest control or partial
+    /// gameplay until this semantic validation actually completes.
+    pub fn stage_snapshot(&mut self, world: &mut World) -> Result<Option<TransferId>, String> {
+        let Some(s) = self.staging.take() else {
+            return Ok(None);
+        };
+        let id = s.id;
+        let started = Instant::now();
+        apply_snapshot(world, format_v4::decode_payload(&s.bytes)?)?;
+        self.last = Some(id);
+        info!(
+            "Koop-Volumen-Snapshot vollständig und atomar übernommen ({:.3}s Validierung)",
+            started.elapsed().as_secs_f64()
+        );
+        Ok(Some(id))
     }
     pub fn retry(&mut self) -> Result<Option<GuestFrame>, String> {
         if self.requested.is_none_or(|t| t.elapsed() < RETRY_AFTER) {
@@ -753,9 +859,15 @@ impl GuestDepth {
                     if checksum(&s.bytes) != s.digest {
                         return Err("Volumen-Snapshot-Prüfsumme falsch.".into());
                     }
-                    apply_snapshot(world, format_v4::decode_payload(&s.bytes)?)?;
-                    out.baseline = true;
-                    s.id
+                    let id = s.id;
+                    // The initial/multi-page transfer is checksum-complete.
+                    // Give the host the explicit staging ACK BEFORE blocking
+                    // on potentially thousands of exact field validations.
+                    self.staging = Some(s);
+                    self.requested = None;
+                    self.retries = 0;
+                    out.request = Some(GuestFrame::Staging(id));
+                    return Ok(out);
                 }
                 Incoming::Delta(d) => {
                     let id = d.meta.id;
@@ -976,6 +1088,47 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn staging_credit_requires_all_pages_and_hard_deadline_never_extends() {
+        let id = TransferId { epoch: 1, seq: 4 };
+        let now = Instant::now();
+        let mut host = HostDepth::default();
+        host.pending = Some(Pending {
+            id,
+            body: Outgoing::Snapshot {
+                bytes: Some(vec![7; PAGE_BYTES + 1]),
+                next_page: 1,
+                total_pages: 2,
+            },
+            touched: now,
+            began: now,
+            staging_since: None,
+        });
+        assert!(host.answer(GuestFrame::Staging(id)).is_err());
+        assert!(host.answer(GuestFrame::Complete(id)).is_err());
+        assert!(host.answer(GuestFrame::Page { id, index: 2 }).is_err());
+        assert!(matches!(
+            host.answer(GuestFrame::Page { id, index: 1 }).unwrap(),
+            Some(HostFrame::Page(_))
+        ));
+        host.answer(GuestFrame::Staging(id)).unwrap();
+        let when = host.pending.as_ref().unwrap().staging_since.unwrap();
+        host.answer(GuestFrame::Staging(id)).unwrap();
+        assert_eq!(host.pending.as_ref().unwrap().staging_since, Some(when));
+        assert!(matches!(
+            &host.pending.as_ref().unwrap().body,
+            Outgoing::Snapshot { bytes: None, .. }
+        ));
+        // Fixed staging deadline, independent of last page's idle timeout.
+        host.pending.as_mut().unwrap().touched = now - HOST_TIMEOUT - Duration::from_secs(1);
+        assert!(!host.timed_out());
+        host.pending.as_mut().unwrap().staging_since =
+            Some(now - STAGING_HARD_TIMEOUT - Duration::from_secs(1));
+        assert!(host.timed_out());
+        assert!(host.answer(GuestFrame::Staging(id)).is_err());
+        assert!(host.answer(GuestFrame::Complete(id)).is_err());
+        assert!(!host.ready);
+    }
     #[test]
     fn bounded_snapshot_pages_and_exact_repair() {
         let id = TransferId { epoch: 3, seq: 7 };
