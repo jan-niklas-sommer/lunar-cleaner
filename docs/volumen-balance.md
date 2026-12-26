@@ -43,3 +43,13 @@ Die E111-Tests verwenden echte zentral konfigurierte Werte und Produktionsschnit
 ## Abnahme / Grenzen
 
 Python-Rechenhilfe geprüft. Rust-Prüfmodul implementiert, zentrale Cargo-Integration und E90-Mehrseed-Messwerte noch ausstehend. Die kontrollierten Zielpunkte prüfen Wärme, geometrisches Raster, Konto und Datenkonsistenz, nicht Zeit zum tatsächlichen Erreichen dieser Punkte mit Steuerung, Fahrzeugbewegung, Energieversorgung oder menschliche Ausnutzung. Vollständige E109/E107-Integration sowie E105/E112-Langzeitspielprobe bleiben Voraussetzung für endgültige Balanceabnahme. Keine erfundenen Zeiten, globalen Materialanteile oder externe Spielabnahme.
+
+## Integrierte reale E90-CPU-Messung, 26.12.2026 (0cd134c)
+`cargo test --locked --offline --bin eisplanet e90_multiseed_balance_probe -- --ignored --nocapture`: 1/1 bestanden, 2.21s Gesamtlauf. Alle drei Seeds 42/43/44, jeweils 4842 Felder:
+
+| Arbeitsweise | Erster Kauf | Einkunft/Volumen | Weiter bis Feuerzeug | Einkunft |
+| --- | ---: | --- | ---: | ---: |
+| Solo | 30.033s | 0.30224978 aus 0.006044996 m³ | 31.533s | 2.40559217 |
+| Duo | 15.033s | 0.31199977 aus 0.006239995 m³ | 15.800s | 2.42490467 |
+
+Alle sechs Host-/Gast-Simulationen exakt gleich; 5 geänderte Kacheln zum ersten Kauf, laufende CPU-Arbeit 84.6–100.0 ms gesamt. Echte einzelne Starterfelder 4191.59–5932.33 m³, Polfelder 65763.76–87001.10 m³. Später Bonus im Starterfeld 34.47–39.98% bei voller direkter Zahlung, bis 53.27% konservative obere Schranke bei seltenstem Auto-Rest; Polfelder 3.96–5.24%. Keine globale vollständige Ökonomie-Simulation behauptet. Der erste native Solo-Reviewpfad im E90-Renderer erzielte 0.11700, stagnierte jedoch bei 34m vom Hangar und verfehlte den Kauf (Routen-Nacharbeit E105). E111 bleibt wegen E109/E107 und tatsächlicher Spielprogression offen; kein persönliches Feedback als Abschlussblocker.
