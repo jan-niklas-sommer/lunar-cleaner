@@ -377,7 +377,15 @@ fn host_receive(world: &mut World) {
 fn guest_joined(world: &mut World, host: &mut HostLink) {
     let spawn = spawn_pose(world.resource::<PlanetGrid>(), PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
-    // INTEGRATION: ledger.forget_orders(PlayerId::GUEST)
+    // Alte Gast-Aufträge dürfen nicht nach dem Neustart erneut abgerechnet werden.
+    // Die synthetische Sitzfreigabe (seq 0) bleibt für den nächsten Tick erhalten.
+    world
+        .resource_mut::<Inbox>()
+        .0
+        .retain(|a| a.player != PlayerId::GUEST || a.seq == 0);
+    world
+        .resource_mut::<crate::economy::ledger::Ledger>()
+        .forget_orders(PlayerId::GUEST);
     // (die Eingabenummern des Gasts beginnen wieder bei 1)
     host.guest_seq = 0;
     host.guest_present = true;

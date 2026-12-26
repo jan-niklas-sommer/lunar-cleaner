@@ -29,7 +29,7 @@ pub fn spawn_pose(grid: &PlanetGrid, player: PlayerId) -> PlayerPose {
     let ahead = (-inward + up * inward.dot(up)).normalize();
     PlayerPose {
         pos: up * grid.radius(),
-        look: (ahead - up * 1.5).normalize(),
+        look: (ahead - up * 5.0).normalize(),
     }
 }
 
