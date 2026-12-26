@@ -82,6 +82,18 @@ fn app() -> App {
         BreathPlugin,
         SyncPlugin,
     ));
+    // E103 validates cross-resource snapshot/delta consistency even in
+    // this minimal area-only fixture. Keep actual shared core invariants:
+    // one unlocked starting tool and empty registered fleet. The omitted
+    // shop UI and vehicle simulation do not need to be attached.
+    app.replicate::<crate::shop::Inventory>("bestand")
+        .replicate::<crate::vehicles::fleet::Fleet>("flotte")
+        .add_systems(
+            RoundSetup,
+            |mut inventory: ResMut<crate::shop::Inventory>| {
+                inventory.tools.insert("atem".into());
+            },
+        );
     // BreathPlugin nutzt diese Assets beim Eintritt in Playing; kein Renderer.
     app.init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
