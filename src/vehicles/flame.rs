@@ -1090,4 +1090,177 @@ mod volume_producer_tests {
             assert!(world.resource::<TickHits>().0.is_empty());
         }
     }
+
+    #[test]
+    fn full_load_unimog_paid_lane_crosses_two_layers_and_partner_trench() {
+        use crate::{
+            balancing::strata::MaterialId,
+            economy::ledger::Ledger,
+            planet::{excavation::VolumeHit, volume_round::VolumeRound},
+            session::{Players, TickActions},
+        };
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        let mut ice = thermal::fixture_volume_ice(&b, &grid);
+        // Controlled wider flat starter for the driving test, normal material,
+        // fuel and drivetrain settings otherwise unchanged.
+        let mut profile = ice.volume().unwrap().profile.clone();
+        profile.strata.relief.start_korridor_radius_m = 100.0;
+        let home = crate::game::home_base::HomeBase::preview(&grid, &b.homebase);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let heading = up.any_orthonormal_vector();
+        let trench = crate::tools::use_tool::travel(up, heading, 9.0, r);
+        let mut ledger = Ledger::default();
+        let volume = ice.volume_mut().unwrap();
+        let thermal = thermal::vehicle_hit(
+            &volume.profile,
+            "raumschiff",
+            std::f64::consts::PI * 3.2 * 3.2,
+        )
+        .unwrap();
+        let partner = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::GUEST),
+                shape: HitShape::Disc {
+                    center: trench,
+                    radius_m: 3.2,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        volume.process(&grid, &b, &mut ledger, &[partner]).unwrap();
+        let before = volume.sample(&grid, trench).unwrap();
+        assert_eq!(before.remaining_m, 0.0);
+        let initial_money = ledger.money;
+        let mut car = vehicle(VehicleKind::Unimog, up * r);
+        car.forward = heading;
+        car.energy = car.capacity(&b);
+        car.intent.throttle = 1.0;
+        car.intent.work = true;
+        let full_tank = car.energy;
+        let consumption = b.fahrzeuge["unimog"].gas_l_pro_s.unwrap();
+        let id = car.id;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, car);
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: up * r,
+                look: heading,
+            },
+        );
+        players.get_mut(PlayerId::HOST).unwrap().vehicle = Some(id);
+        let dt = 1. / 30.;
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f64(dt));
+        let mut world = World::new();
+        world.insert_resource(b);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(fleet);
+        world.insert_resource(players);
+        world.insert_resource(time);
+        world.insert_resource(ledger);
+        world.init_resource::<TickActions>();
+        world.init_resource::<TickHits>();
+        world.init_resource::<Drift>();
+        world.init_resource::<Trails>();
+        world.init_resource::<RoadGearboxes>();
+        let mut removed = [0.0f64; 2];
+        let mut expected_income = 0.0;
+        let mut ground_heat = 0u128;
+        let mut ticks = 0;
+        for _ in 0..180 {
+            ticks += 1;
+            world.run_system_once(begin_vehicle_tick).unwrap();
+            world.run_system_once(drive).unwrap();
+            world.run_system_once(burn).unwrap();
+            let hits = std::mem::take(&mut world.resource_mut::<TickHits>().0)
+                .into_iter()
+                .map(|surface| {
+                    let thermal = surface.thermal.expect("confirmed lane heat");
+                    VolumeHit { surface, thermal }
+                })
+                .collect::<Vec<_>>();
+            let v = &world.resource::<Fleet>().all[&id];
+            let distance = arc_m(up, v.pos, r);
+            let report = world.resource_scope(|w, mut i: Mut<IceWorld>| {
+                w.resource_scope(|w, mut l: Mut<Ledger>| {
+                    i.volume_mut()
+                        .unwrap()
+                        .process(
+                            w.resource::<PlanetGrid>(),
+                            w.resource::<Balancing>(),
+                            &mut l,
+                            &hits,
+                        )
+                        .unwrap()
+                        .0
+                })
+            });
+            for d in &report.deltas {
+                assert_eq!(d.cause, Cause::Vehicle(id));
+                assert!(!d.completed);
+                for (i, mat) in [MaterialId::Snow, MaterialId::Ice].into_iter().enumerate() {
+                    let m3 = d.direct_m3(mat);
+                    removed[i] += m3;
+                    expected_income += m3
+                        * world
+                            .resource::<IceWorld>()
+                            .volume()
+                            .unwrap()
+                            .profile
+                            .material(mat)
+                            .erloes_pro_m3;
+                }
+            }
+            ground_heat += report.heat.values().map(|h| h.ground_uj).sum::<u128>();
+            if distance > 15.0 {
+                break;
+            }
+        }
+        let v = &world.resource::<Fleet>().all[&id];
+        assert!(
+            arc_m(up, v.pos, r) > 15.0,
+            "full load should cross partner trench"
+        );
+        assert!(
+            removed[0] > 0.0 && removed[1] > 0.0,
+            "both snow and ice need actual paid excavation"
+        );
+        assert!(
+            ground_heat > 0,
+            "heat over exposed ground must not pay again"
+        );
+        let paid = world.resource::<Ledger>().money - initial_money;
+        assert!(
+            (paid - expected_income).abs() < 0.00001,
+            "only direct newly removed material is paid: {paid} vs {expected_income}"
+        );
+        assert!(
+            full_tank - v.energy > 0.0
+                && full_tank - v.energy <= consumption * dt * f64::from(ticks) + 1e-8
+        );
+        let after = world
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .sample(world.resource::<PlanetGrid>(), trench)
+            .unwrap();
+        assert_eq!(
+            before, after,
+            "partner-cleared ground cannot pay or deepen again"
+        );
+        println!(
+            "E109 actual full-load ticks={ticks}, snow={:.4}m3 ice={:.4}m3 paid={paid:.4} fuel={:.5}L ground-heat={ground_heat}",
+            removed[0],
+            removed[1],
+            full_tank - v.energy
+        );
+    }
 }
