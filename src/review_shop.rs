@@ -191,8 +191,10 @@ fn observe(
     let receipt = feedback.0.get(&local.0);
     let partner = feedback.0.get(&PlayerId::GUEST);
     info!(
-        "REVIEW SHOP state frame={} mode={mode:?} origin={origin:?} budget={:.5} firestock={} firezeug={} equipped={tool} near={near} focus={focused} local_seq={} local_ok={} guest_ok={}",
+        "REVIEW SHOP state frame={} mode={:?} origin={:?} budget={:.5} firestock={} firezeug={} equipped={tool} near={near} focus={focused} local_seq={} local_ok={} guest_ok={}",
         c.frames,
+        *mode,
+        *origin,
         ledger.money,
         inventory.tools.contains("feuerstock"),
         inventory.tools.contains("feuerzeug"),

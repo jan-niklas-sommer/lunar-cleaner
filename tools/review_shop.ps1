@@ -43,10 +43,10 @@ function Get-Frame {
     $states=@($lines | Where-Object {$_ -match 'REVIEW SHOP state frame='})
     if($states.Count -lt 2){return $null}
     $line=$states[-2]
-    if($line -notmatch 'frame=(\d+) mode=(\w+) origin=(\w+) budget=([\d.]+) firestock=(true|false) firezeug=(true|false) equipped=([^ ]+) near=(true|false) focus=([^ ]+) local_seq=(\d+) local_ok=(true|false) guest_ok=(true|false)'){return $null}
+    if($line -notmatch 'frame=(\d+) mode=(\w+) origin=(\w+) budget=([\d.]+) firestock=(true|false) firezeug=(true|false) equipped=([^ ]+) near=(true|false) focus=(.*?) local_seq=(\d+) local_ok=(true|false) guest_ok=(true|false)'){return $null}
     $f=[pscustomobject]@{Frame=[int]$Matches[1];Mode=$Matches[2];Origin=$Matches[3];Budget=[double]$Matches[4];Firestock=($Matches[5] -eq 'true');Firezeug=($Matches[6] -eq 'true');Equipped=$Matches[7];Near=($Matches[8] -eq 'true');Focus=$Matches[9];Seq=[int]$Matches[10];Ok=($Matches[11] -eq 'true');GuestOk=($Matches[12] -eq 'true');Hits=@{};Area=$null}
     foreach($line in $lines){
-        if($line -match "REVIEW SHOP hit frame=$($f.Frame) key=([^ ]+) x=(\d+) y=(\d+) disabled=(true|false)"){$f.Hits[$Matches[1]]=[pscustomobject]@{X=[int]$Matches[2];Y=[int]$Matches[3];Disabled=($Matches[4] -eq 'true')}}
+        if($line -match "REVIEW SHOP hit frame=$($f.Frame) key=(.*?) x=(\d+) y=(\d+) disabled=(true|false)"){$f.Hits[$Matches[1]]=[pscustomobject]@{X=[int]$Matches[2];Y=[int]$Matches[3];Disabled=($Matches[4] -eq 'true')}}
         if($line -match "REVIEW SHOP area frame=$($f.Frame) x=(\d+) y=(\d+) scroll=([\d.]+) height=(\d+)"){$f.Area=[pscustomobject]@{X=[int]$Matches[1];Y=[int]$Matches[2];Scroll=[double]$Matches[3];Height=[int]$Matches[4]}}
     }
     return $f

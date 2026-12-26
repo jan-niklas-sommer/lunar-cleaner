@@ -91,6 +91,8 @@ struct FirstMinuteScene<'w> {
     base: Res<'w, crate::game::home_base::HomeBase>,
     grid: Option<Res<'w, PlanetGrid>>,
     prefs: Res<'w, crate::preferences::Preferences>,
+    ledger: Res<'w, Ledger>,
+    stock: Res<'w, crate::shop::Inventory>,
 }
 fn tool_timeline() -> bool {
     std::env::var("EISPLANET_REVIEW_TOOL_PHASE").is_ok_and(|s| s == "all")
@@ -211,8 +213,6 @@ fn scripted_input(
     mut first: ResMut<FirstMinuteReview>,
     scene: FirstMinuteScene,
     game: Res<State<GameState>>,
-    ledger: Res<Ledger>,
-    stock: Res<crate::shop::Inventory>,
     mode: Res<crate::input::InputMode>,
     values: Res<Balancing>,
     mut jet: ResMut<JetpackReview>,
@@ -323,9 +323,9 @@ fn scripted_input(
                 // existing cooldown (no extra speed/earnings). A stalled pulse
                 // also moves to a fresh patch. All movement remains native W.
                 if first.breathing && first.affordable.is_none() {
-                    let earned = ledger.money > first.last_income + 1e-8;
+                    let earned = scene.ledger.money > first.last_income + 1e-8;
                     if earned {
-                        first.last_income = ledger.money;
+                        first.last_income = scene.ledger.money;
                         first.last_pulse = Some(Instant::now());
                     }
                     if first.walking
@@ -377,7 +377,7 @@ fn scripted_input(
                             .map(|t| t.distance_m);
                         info!(
                             "REVIEW: normal elapsed={elapsed:.2}s balance={:.5} open_ice={} walking={} active={} grounded={} speed={:.3} target_m={target:?}",
-                            ledger.money,
+                            scene.ledger.money,
                             first.on_ice,
                             first.walking,
                             p.using_tool,
@@ -386,7 +386,7 @@ fn scripted_input(
                         );
                     }
                 }
-                if ledger.money + 1e-8 >= values.werkzeuge["feuerstock"].preis
+                if scene.ledger.money + 1e-8 >= values.werkzeuge["feuerstock"].preis
                     && first.affordable.is_none()
                 {
                     first.affordable = Some(Instant::now());
@@ -404,7 +404,7 @@ fn scripted_input(
                     first.breathing = false;
                     info!(
                         "REVIEW: normal first upgrade affordable at {:.3}s ledger={:.5}",
-                        elapsed, ledger.money
+                        elapsed, scene.ledger.money
                     );
                 }
                 if let Some(ready) = first.affordable {
@@ -440,11 +440,11 @@ fn scripted_input(
                         key(KeyCode::Enter, Key::Enter, ButtonState::Released);
                     }
                 }
-                if stock.tools.contains("feuerstock") && first.bought.is_none() {
+                if scene.stock.tools.contains("feuerstock") && first.bought.is_none() {
                     first.bought = Some(Instant::now());
                     info!(
                         "REVIEW: first tool purchase confirmed from normal income {:.3}s ledger={:.5}",
-                        elapsed, ledger.money
+                        elapsed, scene.ledger.money
                     );
                 }
             }
