@@ -26,6 +26,10 @@ impl Plugin for WorldOriginPlugin {
     }
 }
 
+/// Die eine Spielkamera. Weitere `Camera3d` (Karte) tragen sie nicht.
+#[derive(Component)]
+pub struct MainCamera;
+
 /// Absolute Position des Render-Ursprungs.
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct WorldOrigin(pub DVec3);
@@ -50,8 +54,8 @@ pub fn render_translation(absolute: DVec3, origin: DVec3) -> Vec3 {
 
 fn recenter_on_camera(
     mut origin: ResMut<WorldOrigin>,
-    mut camera: Single<&mut Transform, With<Camera3d>>,
-    mut placed: Query<(&AbsolutePosition, &mut Transform), Without<Camera3d>>,
+    mut camera: Single<&mut Transform, With<MainCamera>>,
+    mut placed: Query<(&AbsolutePosition, &mut Transform), Without<MainCamera>>,
 ) {
     if camera.translation.length() > RECENTER_DISTANCE {
         origin.0 += camera.translation.as_dvec3();
@@ -84,7 +88,7 @@ mod tests {
             .id();
         let camera = app
             .world_mut()
-            .spawn((Camera3d::default(), Transform::default()))
+            .spawn((MainCamera, Transform::default()))
             .id();
 
         let step = Vec3::new(31.0, 0.5, -177.0);

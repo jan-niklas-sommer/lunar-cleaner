@@ -29,6 +29,7 @@ pub fn spawn_camera(commands: &mut Commands, position: Vec3, looking_at: Vec3) {
     commands.spawn((
         Name::new("Freiflug-Kamera"),
         Camera3d::default(),
+        crate::world_origin::MainCamera,
         Hdr,
         Bloom {
             intensity: 0.35,
@@ -77,7 +78,7 @@ fn set_grab(window: &mut Window, cursor: &mut CursorOptions, grab: bool) {
 fn look(
     motion: Res<AccumulatedMouseMotion>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
-    camera: Single<(&mut Transform, &FlyCam), With<Camera3d>>,
+    camera: Single<(&mut Transform, &FlyCam), With<crate::world_origin::MainCamera>>,
 ) {
     if cursor.grab_mode == CursorGrabMode::None {
         return;
@@ -93,7 +94,7 @@ fn fly(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     scroll: Res<AccumulatedMouseScroll>,
-    camera: Single<(&mut Transform, &mut FlyCam), With<Camera3d>>,
+    camera: Single<(&mut Transform, &mut FlyCam), With<crate::world_origin::MainCamera>>,
 ) {
     let (mut transform, mut cam) = camera.into_inner();
     let ticks = match scroll.unit {

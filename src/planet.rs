@@ -1,0 +1,19 @@
+pub mod grid;
+pub mod ice;
+pub mod overlay;
+pub mod patch;
+pub mod view;
+
+use bevy::prelude::*;
+
+pub struct PlanetPlugins;
+
+impl Plugin for PlanetPlugins {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            ice::IcePlugin,
+            view::PlanetViewPlugin,
+            overlay::OverlayPlugin,
+        ));
+    }
+}

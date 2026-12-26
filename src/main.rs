@@ -1,10 +1,30 @@
-//! Technischer Blockout ohne Spiellogik.
+//! Eisplanet: Fenster, Module und Start. Spielregeln liegen in den Modulen.
 
+// Schnittstellen werden vor ihren Nutzern angelegt; nach E29 entfernen.
+#![allow(dead_code, clippy::type_complexity, clippy::too_many_arguments)]
+
+mod automation;
 mod balancing;
+mod economy;
 mod fly_camera;
+mod game;
+mod heat_tools;
+mod input;
+mod net;
 mod noise;
 mod palette;
+mod planet;
+mod planet_map;
+mod player;
+mod projectiles;
+mod session;
+mod shop;
 mod starfield;
+mod supply;
+mod tools;
+mod ui;
+mod vehicles;
+mod victory;
 mod world_origin;
 
 use balancing::Balancing;
@@ -34,24 +54,32 @@ fn main() {
             world_origin::WorldOriginPlugin,
             starfield::StarfieldPlugin,
             fly_camera::FlyCameraPlugin,
+            input::InputPlugin,
+            session::SessionPlugin,
+        ))
+        .add_plugins((
+            planet::PlanetPlugins,
+            economy::EconomyPlugins,
+            player::PlayerPlugins,
+            tools::ToolPlugins,
+            heat_tools::HeatToolsPlugin,
+            projectiles::ProjectilesPlugin,
+            net::NetPlugins,
+            ui::UiPlugins,
+            shop::ShopPlugin,
+            planet_map::PlanetMapPlugin,
+            victory::VictoryPlugin,
+            supply::SupplyPlugins,
+            vehicles::VehiclePlugins,
+            automation::AutomationPlugins,
+            game::GamePlugins,
         ))
         .add_systems(Startup, setup)
         .run();
 }
 
-fn setup(
-    mut commands: Commands,
-    values: Res<Balancing>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+fn setup(mut commands: Commands, values: Res<Balancing>) {
     let radius = values.welt.radius_m;
-    commands.spawn((
-        Name::new("Eisplanet"),
-        world_origin::AbsolutePosition(DVec3::ZERO),
-        Mesh3d(meshes.add(Sphere::new(radius).mesh().uv(96, 48))),
-        MeshMaterial3d(materials.add(palette::ICE)),
-    ));
     commands.spawn((
         DirectionalLight {
             illuminance: 10_000.0,

@@ -1,0 +1,388 @@
+//! Rundenablauf: Rollen, Warteschlangen, Tick-Reihenfolge und Replikation.
+//!
+//! So hängt sich ein System ein:
+//! - Bedienung und Darstellung in `Update` (dort `Outbox::push`).
+//! - Spiellogik in `FixedUpdate` (30 Hz) im passenden [`SimSet`]. Movement bis
+//!   AfterThaw laufen nur bei Solo/Host, Input und Output auch beim Gast.
+//! - Gemeinsamer Zustand ist eine Ressource mit `app.replicate::<T>("name")`.
+//!   Beim Gast wird sie überschrieben, `is_changed()` meldet das überall gleich.
+//!   Nur bei echter Änderung mutabel zugreifen, sonst wird unnötig gesendet.
+//! - Vor jeder Runde setzt `begin_session` alle replizierten Ressourcen auf
+//!   Default und führt [`RoundSetup`] aus (alle Rollen).
+
+pub mod types;
+
+use bevy::{
+    ecs::{change_detection::Tick, schedule::ScheduleLabel},
+    prelude::*,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use types::*;
+
+use crate::{
+    balancing::Balancing,
+    planet::{grid::PlanetGrid, ice::IceWorld},
+};
+
+pub const TICK_HZ: f64 = 30.0;
+pub const PROTOCOL: u32 = 1;
+
+#[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GameState {
+    #[default]
+    Menu,
+    Playing,
+}
+
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    #[default]
+    Solo,
+    Host,
+    Guest,
+}
+
+/// Eigene Spielerkennung.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct LocalPlayer(pub PlayerId);
+
+/// Reihenfolge eines Ticks.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SimSet {
+    /// Eingaben sammeln; Gast empfängt Deltas (alle Rollen)
+    Input,
+    /// Spieler und Fahrzeuge bewegen
+    Movement,
+    /// Käufe, Bauten, Versorgung, Automatisierung
+    Systems,
+    /// Werkzeuge und Maschinen legen `SurfaceHit` in [`TickHits`]
+    Tools,
+    /// Eisfläche verarbeitet alle Treffer gemeinsam zu [`TickThaw`]
+    Thaw,
+    /// Vergütung
+    Ledger,
+    /// Folgen des Auftauens: Gasfunde, Sieg
+    AfterThaw,
+    /// Senden, Meldungen sammeln (alle Rollen)
+    Output,
+}
+
+/// Läuft in `begin_session`, nachdem Raster, Eis und Zustände neu angelegt sind.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoundSetup;
+
+/// Eingaben des lokalen Spielers bis zum nächsten Tick.
+#[derive(Resource, Default)]
+pub struct Outbox(Vec<ActionKind>);
+
+impl Outbox {
+    /// Dauerzustände ersetzen ihren Vorgänger, Aufträge werden angehängt.
+    pub fn push(&mut self, kind: ActionKind) {
+        if kind.is_continuous()
+            && let Some(old) = self
+                .0
+                .iter_mut()
+                .find(|old| std::mem::discriminant(*old) == std::mem::discriminant(&kind))
+        {
+            *old = kind;
+        } else {
+            self.0.push(kind);
+        }
+    }
+}
+
+/// Vom Netz beim Host eingegangene Actions. Der Absender ist bereits geprüft.
+#[derive(Resource, Default)]
+pub struct Inbox(pub Vec<Action>);
+
+/// Nummerierte Actions des lokalen Spielers, die der Gast noch senden muss.
+#[derive(Resource, Default)]
+pub struct ToHost(pub Vec<Action>);
+
+/// Actions dieses Ticks (Host/Solo).
+#[derive(Resource, Default)]
+pub struct TickActions(pub Vec<Action>);
+
+/// Treffer dieses Ticks. Beim Gast: die empfangenen Treffer.
+#[derive(Resource, Default)]
+pub struct TickHits(pub Vec<SurfaceHit>);
+
+/// Tatsächliche Änderungen dieses Ticks. Beim Gast: die empfangenen.
+/// Nur im selben Tick gültig, daher in `FixedUpdate`/`SimSet::Output` lesen.
+#[derive(Resource, Default)]
+pub struct TickThaw(pub Vec<ThawDelta>);
+
+#[derive(Resource, Default)]
+struct NextSeq(u32);
+
+/// Kennwerte der Runde.
+#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RoundInfo {
+    /// Zufallsstart der Welterzeugung
+    pub seed: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlayerState {
+    pub id: PlayerId,
+    pub connected: bool,
+    pub pose: PlayerPose,
+    /// TOML-Schlüssel des gewählten Werkzeugs
+    pub tool: String,
+    pub using_tool: bool,
+    /// Auge und Zielrichtung des letzten Werkzeugeinsatzes
+    pub aim_from: DVec3,
+    pub aim: DVec3,
+    pub vehicle: Option<VehicleId>,
+}
+
+use bevy::math::DVec3;
+
+/// Beide Spieler. Repliziert.
+#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Players(pub Vec<PlayerState>);
+
+impl Players {
+    pub fn get(&self, id: PlayerId) -> Option<&PlayerState> {
+        self.0.iter().find(|p| p.id == id)
+    }
+    pub fn get_mut(&mut self, id: PlayerId) -> Option<&mut PlayerState> {
+        self.0.iter_mut().find(|p| p.id == id)
+    }
+    /// Legt den Spieler am Startplatz an oder verbindet ihn wieder.
+    pub fn join(&mut self, id: PlayerId, spawn: PlayerPose) {
+        if let Some(player) = self.get_mut(id) {
+            player.connected = true;
+            player.using_tool = false;
+            return;
+        }
+        self.0.push(PlayerState {
+            id,
+            connected: true,
+            pose: spawn,
+            tool: "atem".into(),
+            using_tool: false,
+            aim_from: spawn.pos,
+            aim: spawn.look,
+            vehicle: None,
+        });
+    }
+}
+
+pub fn is_authority(role: Res<Role>) -> bool {
+    *role != Role::Guest
+}
+
+/// Eine bei [`ReplicateAppExt::replicate`] angemeldete Ressource.
+#[derive(Clone, Copy)]
+pub struct ReplicatedState {
+    pub key: &'static str,
+    pub changed_at: fn(&World) -> Tick,
+    pub encode: fn(&World) -> Vec<u8>,
+    pub apply: fn(&mut World, &[u8]) -> Result<(), String>,
+    reset: fn(&mut World),
+}
+
+#[derive(Resource, Default, Clone)]
+pub struct Replication(pub Vec<ReplicatedState>);
+
+impl Replication {
+    pub fn encode_all(world: &World) -> Vec<StateBlob> {
+        world
+            .resource::<Self>()
+            .0
+            .iter()
+            .map(|s| StateBlob {
+                key: s.key.into(),
+                data: (s.encode)(world),
+            })
+            .collect()
+    }
+
+    pub fn apply(world: &mut World, blobs: &[StateBlob]) -> Result<(), String> {
+        let registered = world.resource::<Self>().0.clone();
+        for blob in blobs {
+            let state = registered
+                .iter()
+                .find(|s| s.key == blob.key)
+                .ok_or_else(|| format!("Unbekannter Zustand {}", blob.key))?;
+            (state.apply)(world, &blob.data)?;
+        }
+        Ok(())
+    }
+}
+
+pub trait ReplicateAppExt {
+    /// Meldet einen gemeinsamen Zustand für Snapshot und Delta an.
+    fn replicate<T>(&mut self, key: &'static str) -> &mut Self
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + Serialize
+            + DeserializeOwned;
+}
+
+impl ReplicateAppExt for App {
+    fn replicate<T>(&mut self, key: &'static str) -> &mut Self
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + Serialize
+            + DeserializeOwned,
+    {
+        self.init_resource::<T>().init_resource::<Replication>();
+        let mut replication = self.world_mut().resource_mut::<Replication>();
+        assert!(
+            replication.0.iter().all(|s| s.key != key),
+            "{key} doppelt angemeldet"
+        );
+        replication.0.push(ReplicatedState {
+            key,
+            changed_at: |world| world.resource_ref::<T>().last_changed(),
+            encode: |world| {
+                postcard::to_stdvec(world.resource::<T>()).expect("Zustand nicht serialisierbar")
+            },
+            apply: |world, data| {
+                let value = postcard::from_bytes::<T>(data).map_err(|e| e.to_string())?;
+                *world.resource_mut::<T>() = value;
+                Ok(())
+            },
+            reset: |world| *world.resource_mut::<T>() = T::default(),
+        });
+        self
+    }
+}
+
+/// Beginnt eine neue Runde. Der Gast übergibt die Werte aus dem Snapshot und
+/// spielt danach Eis und Zustände darüber.
+pub fn begin_session(
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    seed: u64,
+) {
+    let grid = PlanetGrid::new(balancing.welt.radius_m as f64, balancing.welt.hex_ziel_m2);
+    world.insert_resource(IceWorld::new(&grid, balancing.welt.abschluss_prozent));
+    world.insert_resource(grid);
+    world.insert_resource(balancing);
+    world.insert_resource(role);
+    world.insert_resource(LocalPlayer(player));
+    world.insert_resource(Outbox::default());
+    world.insert_resource(Inbox::default());
+    world.insert_resource(ToHost::default());
+    world.insert_resource(NextSeq::default());
+    world.insert_resource(TickActions::default());
+    world.insert_resource(TickHits::default());
+    world.insert_resource(TickThaw::default());
+    for state in world.resource::<Replication>().0.clone() {
+        (state.reset)(world);
+    }
+    world.insert_resource(RoundInfo { seed });
+    world.run_schedule(RoundSetup);
+    world
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Playing);
+}
+
+pub struct SessionPlugin;
+
+impl Plugin for SessionPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_state::<GameState>()
+            .init_schedule(RoundSetup)
+            .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+            .init_resource::<Role>()
+            .init_resource::<LocalPlayer>()
+            .init_resource::<Outbox>()
+            .init_resource::<Inbox>()
+            .init_resource::<ToHost>()
+            .init_resource::<NextSeq>()
+            .init_resource::<TickActions>()
+            .init_resource::<TickHits>()
+            .init_resource::<TickThaw>()
+            .replicate::<RoundInfo>("runde")
+            .replicate::<Players>("spieler")
+            .configure_sets(
+                FixedUpdate,
+                (
+                    SimSet::Input,
+                    (
+                        SimSet::Movement,
+                        SimSet::Systems,
+                        SimSet::Tools,
+                        SimSet::Thaw,
+                        SimSet::Ledger,
+                        SimSet::AfterThaw,
+                    )
+                        .chain()
+                        .run_if(is_authority),
+                    SimSet::Output,
+                )
+                    .chain()
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
+            .add_systems(FixedUpdate, apply_player_actions.in_set(SimSet::Movement));
+    }
+}
+
+/// Erster Schritt in `SimSet::Input`. Netzempfang läuft `.after(begin_tick)`
+/// beim Gast und `.before(begin_tick)` beim Host.
+pub fn begin_tick(
+    role: Res<Role>,
+    local: Res<LocalPlayer>,
+    mut seq: ResMut<NextSeq>,
+    mut outbox: ResMut<Outbox>,
+    mut inbox: ResMut<Inbox>,
+    mut to_host: ResMut<ToHost>,
+    mut actions: ResMut<TickActions>,
+    mut hits: ResMut<TickHits>,
+    mut thaw: ResMut<TickThaw>,
+) {
+    actions.0.clear();
+    hits.0.clear();
+    thaw.0.clear();
+    let own = outbox.0.drain(..).map(|kind| {
+        seq.0 += 1;
+        Action {
+            player: local.0,
+            seq: seq.0,
+            kind,
+        }
+    });
+    if *role == Role::Guest {
+        to_host.0.extend(own);
+    } else {
+        actions.0.extend(own);
+        actions.0.append(&mut inbox.0);
+    }
+}
+
+/// Übernimmt Position und Werkzeugeinsatz. Mitfahrer folgen ihrem Fahrzeug
+/// (vehicles::fleet), Werkzeugwahl prüft der Shop.
+fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>) {
+    for action in &actions.0 {
+        let Some(old) = players.get(action.player) else {
+            continue;
+        };
+        let mut new = old.clone();
+        match action.kind {
+            ActionKind::Pose(pose) if pose.pos.is_finite() && pose.look.is_finite() => {
+                if new.vehicle.is_none() {
+                    new.pose.pos = pose.pos;
+                }
+                new.pose.look = pose.look;
+            }
+            ActionKind::UseTool { active, from, aim } if from.is_finite() && aim.is_finite() => {
+                new.using_tool = active && new.vehicle.is_none();
+                new.aim_from = from;
+                new.aim = aim;
+            }
+            _ => continue,
+        }
+        if *old != new {
+            *players.get_mut(action.player).unwrap() = new;
+        }
+    }
+}
