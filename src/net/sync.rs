@@ -1465,3 +1465,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "sync/e112_test.rs"]
+mod e112_test;
