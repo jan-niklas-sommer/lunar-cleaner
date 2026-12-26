@@ -59,3 +59,9 @@ Die alte Mondvorschau wurde zu einem einfachen Blockout für den Eisplaneten zur
 | Erzhandel, Sauerstofflimit, Frachtverlust und 90-Tage-Frist | Für den ersten Entwurf weglassen | Der erste Test konzentriert sich auf das gemeinsame Freischmelzen und die Feldabschlüsse. |
 
 **Hinweis zur Kugelform** · Auf einem üblichen [ikosaedrischen Hexagonraster](https://h3geo.org/docs/core-library/overview/) gibt es zwölf fünfeckige Sonderflächen. Für einen ersten Test können die Spieler auf einem zusammenhängenden Bereich aus regulären Sechsecken starten. Für die vollständige Kugel ist noch zu entscheiden, wie diese Stellen dargestellt werden. Sie ändern die 98-%-Regel nicht.
+
+## Ergebnis des lokalen Integrationslaufs (26.12.2026)
+
+- Vollständiger Build unter Windows mit Bevy 0.20 erfolgreich; 42 Unit-Tests bestanden, zwei bewusst übersprungen (externer Zertifikatstest und Zeitmessung).
+- Solo-Start und GPU-Pipeline ohne Fehler im Protokoll. Host und Gast über localhost: Der Gast hat den Snapshot erfolgreich übernommen; nach Beenden und erneutem Start des Gasts mit demselben Einladungscode wurde erneut ein Snapshot übernommen. Beide Prozesse blieben aktiv, keine Fehler im Laufzeitprotokoll.
+- Kein öffentlicher Tunnel gestartet. Das gleichzeitige manuelle Auftauen eines Feldes, der vollständige Ausbaupfad aus regulären Einnahmen und der Test auf zwei physischen Rechnern stehen noch aus; E13/E29/E30 bleiben zur Abnahme offen.
