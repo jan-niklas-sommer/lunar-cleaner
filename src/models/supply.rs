@@ -378,9 +378,13 @@ fn update(
     }
 }
 
+#[path = "supply_review.rs"]
+mod supply_review;
+
 pub struct SupplyModelsPlugin;
 impl Plugin for SupplyModelsPlugin {
     fn build(&self, app: &mut App) {
+        supply_review::install(app);
         app.add_systems(Startup, setup).add_systems(
             Update,
             (attach, update)
