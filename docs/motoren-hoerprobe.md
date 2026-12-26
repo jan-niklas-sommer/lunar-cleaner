@@ -90,3 +90,15 @@ kein Beweis für subjektiv nahtlose Loops oder gewünschte Klangfarbe.
    gesondert halten. Tatsächlicher Spielmitschnitt derselben Szenen,
    Audiogeräte-Latenz und ein physischer Zwei-Rechner-Tonvergleich bleiben
    eigene offene Abnahmen.
+
+## Vorliegende Profil-Prüfung
+
+Der separate gepinnte C++17-Prüfstand hat auf Windows tatsächlich alle 56
+Fahrzeugclips und eine Motorraum-Referenz gerendert. Seine
+[technische Prüfung](../tools/firing_order/README.md) ergibt maximalen
+Absolutpeak 0,9300, maximalen Fugen-Samplesprung 0,0471
+(im lokalen Signalgradienten), keine übersteuerten PCM-Samples und
+vergleichbaren RMS 0,16 der fünf Außen-Lastprofile.
+Rendertime einer 2,7-s-Schleife: etwa 0,30–0,73 s inklusive Kalibrierung.
+Diese Prüfstandswerte sind von unserer Offline-Mischhörprobe und der
+Bevy-Laufzeitmessung getrennt zu interpretieren.
