@@ -4,6 +4,7 @@
 //! clipped coarse water only when the matching cleared background is visible.
 use super::{CoastSpec, WaterTraversal, fx, water_sample, water_traversal};
 use crate::{
+    audio::ice_layers::LayerSet,
     balancing::Balancing,
     input::HudLines,
     planet::{
@@ -16,7 +17,7 @@ use crate::{
         volume_view::{VolumeFieldVisible, VolumeFineVisible},
     },
     preferences::Preferences,
-    session::{GameState, LocalPlayer, Players, RoundSetup, SimSet, SnapshotEpoch, types::HexId},
+    session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::HexId},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{
@@ -674,7 +675,7 @@ impl Plugin for CoastPlugin {
             .add_systems(
                 FixedUpdate,
                 fx::spawn
-                    .in_set(SimSet::Output)
+                    .in_set(LayerSet::Feedback)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(RoundSetup, clear_water)

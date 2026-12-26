@@ -1,7 +1,8 @@
 //! Small, bounded cosmetic coast mist and runoff from confirmed new volume.
 //! No additional ice removal, hydrology state, sound, payout or collider.
-use super::{CoastSpec, water_sample};
+use super::{CoastSpec, coastal_steam_eligible, water_sample};
 use crate::{
+    audio::ice_layers::ConfirmedLayerEvents,
     balancing::strata::ToolFamily,
     planet::{
         grid::PlanetGrid,
@@ -9,8 +10,8 @@ use crate::{
         volume_round::{VolumeRound, VolumeSurfaceSample},
     },
     preferences::Preferences,
-    session::{GameState, SnapshotEpoch, TickHits, TickVolume, types::Cause},
-    world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
+    session::{GameState, SnapshotEpoch, TickHits, types::Cause},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -24,7 +25,6 @@ const MAX_FX: usize = 28;
 const MAX_PER_BURST: usize = 2;
 const COAST_FX_RANGE_M: f64 = 120.0;
 const BURST_GAP_S: f64 = 0.12;
-const SHORE_BAND_M: f64 = 0.55;
 
 #[derive(Resource)]
 pub(super) struct CoastFxArt {
@@ -140,7 +140,7 @@ fn runoff_segment(
     let steps = (length / (crate::planet::patch::CELL_M * 0.49)).ceil() as usize;
     for i in 0..=steps {
         let d = (dir + down * (length * i as f64 / steps as f64 / grid.radius())).normalize_or(dir);
-        for x in [-width, 0.0, width] {
+        for x in [-width, -width * 0.5, 0.0, width * 0.5, width] {
             let test = (d + side * (x / grid.radius())).normalize_or(d);
             let col = v.sample(grid, test).ok()?;
             if spec.protected(test)
@@ -170,7 +170,7 @@ pub(super) fn spawn(
     mut commands: Commands,
     grid: Res<PlanetGrid>,
     ice: Res<IceWorld>,
-    tick: Option<Res<TickVolume>>,
+    events: Option<Res<ConfirmedLayerEvents>>,
     hits: Option<Res<TickHits>>,
     time: Res<Time>,
     epoch: Res<SnapshotEpoch>,
@@ -182,7 +182,7 @@ pub(super) fn spawn(
     mut seen: Local<Seen>,
 ) {
     let Some(v) = ice.volume() else { return };
-    let (Some(tick), Some(hits)) = (tick, hits) else {
+    let Some(events) = events else {
         return;
     };
     if seen.epoch != Some(epoch.0) {
@@ -191,16 +191,16 @@ pub(super) fn spawn(
         }
         *seen = Seen {
             epoch: Some(epoch.0),
-            seq: tick.receipt.as_ref().map_or(0, |r| r.seq),
+            seq: events.seq.unwrap_or(0),
             next_s: 0.0,
         };
         return; // suppress replay when snapshot/round changes
     }
-    let Some(receipt) = &tick.receipt else { return };
-    if receipt.seq <= seen.seq {
+    let Some(seq) = events.seq else { return };
+    if seq <= seen.seq {
         return;
     }
-    seen.seq = receipt.seq;
+    seen.seq = seq;
     if time.elapsed_secs_f64() < seen.next_s || prefs.as_ref().is_some_and(|p| p.reduced_motion) {
         return;
     }
@@ -209,47 +209,37 @@ pub(super) fn spawn(
     let mut remaining = MAX_FX
         .saturating_sub(existing.iter().count())
         .min(MAX_PER_BURST);
-    let sea = v.profile.radius_m + v.profile.strata.relief.kueste_hoehe_m;
-    let Some(spec) = CoastSpec::from_profile(&v.profile, v.relief.start_direction()) else {
-        return;
-    };
     let mut emitted = std::collections::BTreeSet::new();
-    // E110 retains the exact representative directly removed cells for each
-    // source/material. No field-centre or guessed aim-point particle when a
-    // guest/replay lacks that accepted contact metadata.
-    for contact in &tick.contacts {
+    // E110 validated the exact direct material receipt and contact height,
+    // including the transient guest frame. No guessed contact positions.
+    for contact in &events.contacts {
         if remaining == 0 {
             break;
         }
         if contact.cause == Cause::Dev
             || emitted.contains(&contact.cause)
-            || !contact.patch_direct_m3.is_finite()
-            || contact.patch_direct_m3 <= 0.0008
-            || hits.0.iter().any(|h| {
-                h.cause == contact.cause
-                    && h.thermal.is_some_and(|t| t.family == ToolFamily::Breath)
+            || hits.as_ref().is_some_and(|hits| {
+                hits.0.iter().any(|h| {
+                    h.cause == contact.cause
+                        && h.thermal.is_some_and(|t| t.family == ToolFamily::Breath)
+                })
             })
         {
             continue;
         }
-        let Some(dir) = contact.direction.try_normalize() else {
+        let Some(dir) = contact.position.try_normalize() else {
             continue;
         };
-        if spec.protected(dir) || grid.hex_at(dir) != contact.key.hex {
-            continue;
-        }
-        let confirmed = tick.deltas.iter().any(|d| {
-            d.hex == contact.key.hex
-                && d.cause == contact.cause
-                && d.direct_m3(contact.material) > 0.0
-        });
-        if !confirmed {
-            continue;
-        }
         let Ok(col) = v.sample(&grid, dir) else {
             continue;
         };
-        if col.removed_m <= 0.0 || col.ground_radius_m > sea + SHORE_BAND_M {
+        if !coastal_steam_eligible(
+            &v.profile,
+            v.relief.start_direction(),
+            dir,
+            &col,
+            contact.patch_m3,
+        ) {
             continue;
         }
         let radius = water_sample(&v.profile, v.relief.start_direction(), dir, &col)
@@ -272,7 +262,7 @@ pub(super) fn spawn(
             Mesh3d(art.steam.clone()),
             MeshMaterial3d(art.steam_material[0].clone()),
             AbsolutePosition(at),
-            Transform::from_scale(scale),
+            Transform::from_translation(render_translation(at, origin.0)).with_scale(scale),
             NotShadowCaster,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
@@ -302,7 +292,9 @@ pub(super) fn spawn(
                 Mesh3d(art.runoff.clone()),
                 MeshMaterial3d(art.runoff_material[0].clone()),
                 AbsolutePosition((a + b) * 0.5),
-                Transform::from_rotation(rotation).with_scale(scale),
+                Transform::from_translation(render_translation((a + b) * 0.5, origin.0))
+                    .with_rotation(rotation)
+                    .with_scale(scale),
                 NotShadowCaster,
                 Pickable::IGNORE,
                 DespawnOnExit(GameState::Playing),
