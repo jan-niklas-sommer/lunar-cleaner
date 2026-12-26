@@ -1,0 +1,40 @@
+2026-12-26T21:11:06.876922Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=0.069
+2026-12-26T21:11:07.442632Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP fixture-ready case=shop-review:motion-reduced budget=0.30000
+2026-12-26T21:11:09.853938Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=3.035
+2026-12-26T21:11:10.907196Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=4.086
+2026-12-26T21:11:11.209866Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=4.345
+2026-12-26T21:11:11.482559Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=4.620
+2026-12-26T21:11:11.720458Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=4.859
+2026-12-26T21:11:12.505076Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=5.668
+2026-12-26T21:11:13.829482Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=6.976
+2026-12-26T21:11:13.887828Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=7.050
+2026-12-26T21:11:15.559128Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=8.709
+2026-12-26T21:11:15.626294Z  INFO eisplanet::review_ui::shop_review: REVIEW MOTION fixture spent budget before actual host validation
+2026-12-26T21:11:15.633806Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=8.775
+2026-12-26T21:11:15.706278Z  INFO eisplanet::audio::menu: menu-audio cue=reject frame-time=8.851
+2026-12-26T21:11:16.053936Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=349 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=Some("Nicht genug Teamgeld.")
+2026-12-26T21:11:16.703189Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=349 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=Some("Nicht genug Teamgeld.")
+2026-12-26T21:11:17.387358Z  INFO eisplanet::review_ui::shop_review: REVIEW MOTION fixture restored test budget after real rejection
+2026-12-26T21:11:17.387985Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=349 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=Some("Nicht genug Teamgeld.")
+2026-12-26T21:11:18.136462Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=349 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=Some("Nicht genug Teamgeld.")
+2026-12-26T21:11:18.820423Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=349 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=Some("Nicht genug Teamgeld.")
+2026-12-26T21:11:19.036403Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=12.185
+2026-12-26T21:11:19.100574Z  INFO eisplanet::audio::menu: menu-audio cue=purchase frame-time=12.267
+2026-12-26T21:11:19.468043Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:20.085841Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:20.641470Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:21.225208Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:21.568327Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=14.730
+2026-12-26T21:11:21.682160Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=14.854
+2026-12-26T21:11:21.782592Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:22.339249Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:22.661161Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=15.804
+2026-12-26T21:11:22.718485Z  INFO eisplanet::audio::menu: menu-audio cue=activate frame-time=15.878
+2026-12-26T21:11:22.839930Z  INFO eisplanet::audio::menu: menu-audio cue=focus frame-time=16.002
+2026-12-26T21:11:22.956602Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:23.518419Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:24.066855Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:24.616256Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:25.167331Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None
+2026-12-26T21:11:25.556877Z  INFO eisplanet::review_ui: REVIEW: case=shop-review:motion-reduced frames=878 p50_ms=4.498 p95_ms=75.770 elapsed_s=19.192 focus=Some("shop:tool:feuerstock")
+2026-12-26T21:11:25.710924Z  INFO eisplanet::review_ui::shop_review: REVIEW SHOP receipt seq=448 kind=Buy(ItemKey { category: Werkzeug, key: "feuerstock" }) reason=None

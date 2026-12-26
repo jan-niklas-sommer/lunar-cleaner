@@ -25,6 +25,7 @@ use crate::{
     input::{CameraMode, InputMode, Toasts},
     menu::{
         illustration::icon_node,
+        icon_motion::{self, CueKind, IconMotionAnchor, IconMotionCues},
         shop::{CatalogPreview, Quote, catalog_preview},
         theme::{self, ButtonCaption, ButtonStyle, StyledButton, TypeRole},
         widgets::{ShellPanel, UiSignal, UiSignals, WidgetKey},
@@ -322,6 +323,10 @@ fn choose_tool(
 /// Meldet beiden Spielern ein neu freigeschaltetes Werkzeug.
 fn announce_unlocks(
     inventory: Res<Inventory>,
+    mode: Res<InputMode>,
+    time: Res<Time<Real>>,
+    mut ui: ResMut<ShopUi>,
+    mut cues: ResMut<IconMotionCues>,
     mut known: Local<BTreeSet<String>>,
     mut toasts: ResMut<Toasts>,
 ) {
@@ -333,10 +338,20 @@ fn announce_unlocks(
     if let [key] = &new[..]
         && key != START_TOOL
     {
-        toasts.0.push(format!(
-            "Neu für euch beide: {}",
-            catalog::display_name(key)
-        ));
+        let notice = format!("Neu für euch beide: {}", catalog::display_name(key));
+        let logical = format!("shop:tool:{key}");
+        // The local authoritative receipt supplies its own confirmation below.
+        // Receipts outside the shop and peer unlocks still receive their notice.
+        let own_pending = ui.pending.as_ref().is_some_and(|p| entry_key(&p.click) == logical);
+        if !own_pending {
+            cues.transient(logical, CueKind::Unlock, time.elapsed_secs_f64());
+            if *mode == InputMode::Shop {
+                ui.unlock_notice = Some(notice);
+                ui.next_refresh = 0.;
+            } else {
+                toasts.0.push(notice);
+            }
+        }
     }
     *known = inventory.tools.clone();
 }
@@ -1079,6 +1094,7 @@ struct ShopUi {
     rebuild: bool,
     message: String,
     message_kind: ShopNotice,
+    unlock_notice: Option<String>,
     next_refresh: f32,
     pending: Option<PendingPurchase>,
     scroll_by_tab: BTreeMap<Tab, Vec2>,
@@ -1365,11 +1381,12 @@ fn spawn_row(
     node.padding = px(11.).all();
     let card = commands.spawn((node, fill, border)).id();
     if let Some(preview) = &preview {
+        let anchor = IconMotionAnchor(row.entries.iter().map(|entry| entry_key(&entry.click)).collect());
         let image = match preview {
             // Fixed square icon in normal layout; the foundation selects the raster tier
             // from actual device pixels. No 156:113 stretch or painted thumbnail backdrop.
             CatalogPreview::Illustration(key) => {
-                commands.spawn(icon_node("equipment", key, 64.)).id()
+                commands.spawn((icon_node("equipment", key, 64.), anchor)).id()
             }
             CatalogPreview::Model(path) => commands
                 .spawn((
@@ -1382,6 +1399,8 @@ fn spawn_row(
                         ..default()
                     },
                     Pickable::IGNORE,
+                    anchor,
+                    icon_motion::backing(),
                 ))
                 .id(),
         };
@@ -1461,6 +1480,8 @@ fn spawn_row(
 /// Maustaste unten ist. So geht kein Klick verloren.
 fn purchase_status(
     time: Res<Time>,
+    real: Res<Time<Real>>,
+    mut cues: ResMut<IconMotionCues>,
     stock: Stock,
     mut ui: ResMut<ShopUi>,
     mut signals: ResMut<UiSignals>,
@@ -1481,6 +1502,8 @@ fn purchase_status(
     if let Some(receipt) = receipt {
         let title = pending.title.clone();
         let success = receipt.reason.is_none();
+        let kind = if !success { CueKind::Reject } else if matches!(&pending.click, Click::Buy(item) if item.category == Category::Werkzeug) { CueKind::Unlock } else { CueKind::Purchase };
+        cues.receipt(entry_key(&pending.click), receipt.seq, kind, real.elapsed_secs_f64());
         ui.message_kind = if success {
             ShopNotice::Confirmed
         } else {
@@ -1504,6 +1527,7 @@ fn purchase_status(
     }
     if time.elapsed_secs() - pending.since > 4. {
         let title = pending.title.clone();
+        cues.transient(entry_key(&pending.click), CueKind::Reject, real.elapsed_secs_f64());
         ui.message_kind = ShopNotice::Error;
         ui.message = format!(
             "Keine eigene Hostquittung für {} erhalten. Gemeinsamen Bestand prüfen.",
@@ -1615,6 +1639,10 @@ fn refresh_panel(
     let precision = if live < 0.01 { 10000. } else { 100. };
     let balance = (live * precision + 1e-8).floor() / precision;
     set(panel.money, &exact_money(balance));
+    if ui.pending.is_none() && let Some(unlock) = ui.unlock_notice.take() {
+        ui.message = unlock;
+        ui.message_kind = ShopNotice::Confirmed;
+    }
     let notice = if ui.message.is_empty() {
         "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern"
     } else {

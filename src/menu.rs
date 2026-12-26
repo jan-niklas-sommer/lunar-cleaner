@@ -3,6 +3,7 @@
 pub mod first_steps;
 pub mod heater;
 pub mod illustration;
+pub mod icon_motion;
 pub mod home;
 pub mod markers;
 pub mod options;
@@ -23,6 +24,7 @@ impl Plugin for MenuPlugin {
             PreferencesPlugin,
             widgets::WidgetsPlugin,
             illustration::IllustrationPlugin,
+            icon_motion::IconMotionPlugin,
             theme::ThemePlugin,
             home::HomeMenuPlugin,
             first_steps::FirstStepsPlugin,
