@@ -535,68 +535,78 @@ fn spawn_ships(
                 DespawnOnExit(GameState::Playing),
             ))
             .with_children(|root| {
-                for (x, y, z, size) in [
-                    (0.0, 1.2, 0.5, Vec3::new(10.0, 1.8, 19.0)),
-                    (0.0, 1.1, 2.5, Vec3::new(18.0, 0.8, 9.0)),
-                    (0.0, 2.6, 2.0, Vec3::new(6.0, 1.0, 9.0)),
-                ] {
-                    root.spawn((cube(), material(&assets.hull), placed(x, y, z, size)));
-                }
-                // Kanzel vorne
-                root.spawn((
-                    cube(),
-                    material(&assets.dark),
-                    placed(0.0, 2.5, -5.0, Vec3::new(4.0, 1.2, 4.0)),
-                ));
-                // Betriebsart als Streifen an beiden Seiten
-                for x in [-5.1, 5.1] {
-                    root.spawn((
-                        part(PartKind::ModeLight),
-                        cube(),
-                        material(&assets.hover),
-                        placed(x, 1.5, -5.5, Vec3::new(0.2, 0.4, 6.0)),
-                    ));
-                }
-                for (x, z) in [(-8.5, -1.0), (8.5, -1.0), (-8.5, 6.5), (8.5, 6.5)] {
-                    root.spawn((
-                        part(PartKind::Engine),
-                        Transform::from_xyz(x, 1.4, z),
-                        Visibility::default(),
-                    ))
-                    .with_children(|engine| {
-                        engine.spawn((
-                            cylinder(),
-                            material(&assets.dark),
-                            placed(0.0, 0.0, 0.0, Vec3::new(2.4, 2.4, 2.4)),
-                        ));
-                        engine.spawn((
-                            part(PartKind::ModeLight),
-                            cylinder(),
-                            material(&assets.hover),
-                            NotShadowCaster,
-                            placed(0.0, -1.3, 0.0, Vec3::new(1.8, 0.4, 1.8)),
-                        ));
+                root.spawn(crate::models::work::slot(ship))
+                    .with_children(|slot| {
+                        slot.spawn((
+                            crate::models::registry::ModelFallback,
+                            Transform::default(),
+                            Visibility::Inherited,
+                        ))
+                        .with_children(|root| {
+                            for (x, y, z, size) in [
+                                (0.0, 1.2, 0.5, Vec3::new(10.0, 1.8, 19.0)),
+                                (0.0, 1.1, 2.5, Vec3::new(18.0, 0.8, 9.0)),
+                                (0.0, 2.6, 2.0, Vec3::new(6.0, 1.0, 9.0)),
+                            ] {
+                                root.spawn((cube(), material(&assets.hull), placed(x, y, z, size)));
+                            }
+                            // Kanzel vorne
+                            root.spawn((
+                                cube(),
+                                material(&assets.dark),
+                                placed(0.0, 2.5, -5.0, Vec3::new(4.0, 1.2, 4.0)),
+                            ));
+                            // Betriebsart als Streifen an beiden Seiten
+                            for x in [-5.1, 5.1] {
+                                root.spawn((
+                                    part(PartKind::ModeLight),
+                                    cube(),
+                                    material(&assets.hover),
+                                    placed(x, 1.5, -5.5, Vec3::new(0.2, 0.4, 6.0)),
+                                ));
+                            }
+                            for (x, z) in [(-8.5, -1.0), (8.5, -1.0), (-8.5, 6.5), (8.5, 6.5)] {
+                                root.spawn((
+                                    part(PartKind::Engine),
+                                    Transform::from_xyz(x, 1.4, z),
+                                    Visibility::default(),
+                                ))
+                                .with_children(|engine| {
+                                    engine.spawn((
+                                        cylinder(),
+                                        material(&assets.dark),
+                                        placed(0.0, 0.0, 0.0, Vec3::new(2.4, 2.4, 2.4)),
+                                    ));
+                                    engine.spawn((
+                                        part(PartKind::ModeLight),
+                                        cylinder(),
+                                        material(&assets.hover),
+                                        NotShadowCaster,
+                                        placed(0.0, -1.3, 0.0, Vec3::new(1.8, 0.4, 1.8)),
+                                    ));
+                                });
+                            }
+                            // Akku auf dem Dach, auch von hinten lesbar
+                            root.spawn((
+                                cube(),
+                                material(&assets.dark),
+                                placed(0.0, 3.3, 6.0, Vec3::new(BATTERY_M + 0.6, 0.5, 1.6)),
+                            ));
+                            root.spawn((
+                                part(PartKind::Battery),
+                                cube(),
+                                material(&assets.hover),
+                                NotShadowCaster,
+                                placed(0.0, 3.5, 6.1, Vec3::new(BATTERY_M, 0.6, 1.6)),
+                            ));
+                            root.spawn((
+                                part(PartKind::Boom),
+                                cube(),
+                                material(&assets.dark),
+                                placed(0.0, 0.15, 0.0, Vec3::new(1.0, 0.3, 1.0)),
+                            ));
+                        });
                     });
-                }
-                // Akku auf dem Dach, auch von hinten lesbar
-                root.spawn((
-                    cube(),
-                    material(&assets.dark),
-                    placed(0.0, 3.3, 6.0, Vec3::new(BATTERY_M + 0.6, 0.5, 1.6)),
-                ));
-                root.spawn((
-                    part(PartKind::Battery),
-                    cube(),
-                    material(&assets.hover),
-                    NotShadowCaster,
-                    placed(0.0, 3.5, 6.1, Vec3::new(BATTERY_M, 0.6, 1.6)),
-                ));
-                root.spawn((
-                    part(PartKind::Boom),
-                    cube(),
-                    material(&assets.dark),
-                    placed(0.0, 0.15, 0.0, Vec3::new(1.0, 0.3, 1.0)),
-                ));
                 root.spawn((
                     part(PartKind::Curtain),
                     cube(),

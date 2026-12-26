@@ -253,16 +253,28 @@ fn spawn_models(
             Visibility::default(),
             DespawnOnExit(GameState::Playing),
         ));
-        if vehicle.kind == VehicleKind::GKlasse {
-            root.with_children(|parent| spawn_g_klasse(parent, &assets));
-        } else {
-            let id = vehicle.id;
-            root.with_children(|parent| {
+        let id = vehicle.id;
+        root.with_children(|parent| {
+            let mut slot = parent.spawn(crate::models::transport::slot(vehicle));
+            if vehicle.kind == VehicleKind::Cessna {
+                slot.insert(CessnaBody(id));
+            }
+            slot.with_children(|parent| {
                 parent
-                    .spawn((CessnaBody(id), Transform::default(), Visibility::default()))
-                    .with_children(|body| spawn_cessna(body, &assets, id));
+                    .spawn((
+                        crate::models::registry::ModelFallback,
+                        Transform::default(),
+                        Visibility::Inherited,
+                    ))
+                    .with_children(|body| {
+                        if vehicle.kind == VehicleKind::GKlasse {
+                            spawn_g_klasse(body, &assets);
+                        } else {
+                            spawn_cessna(body, &assets, id);
+                        }
+                    });
             });
-        }
+        });
     }
 }
 
