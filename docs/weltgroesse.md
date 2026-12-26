@@ -153,9 +153,26 @@ schmilzt das letzte Feld durch eine reale geometrische Trefferform.
 Erst danach meldet der produktive Siegescheck den Sieg. Der Fenstername
 zeigt beim Start/Laden die tatsächliche Radius- und Feldzahl der Runde.
 
-## Noch abzunehmen auf dem integrierten Stand
+## Zum Zeitpunkt der ersten Messreihe noch abzunehmen
 
 Karte (M) visuell auf 4842 Feldern, Spielstart/Spielstand mit neuem
 E69/E75/E90 integrierten Build, gezieltes Laden eines alten Saves mit
 bereits ausgezahltem Bonus (Koop-Rejoin mit Bonus ist getestet).
 Separate Langzeitbalance sowie der 2-PC-Koop-Plan bleiben offen.
+
+
+## Integrierter E90-Nachweis
+
+Integrierter Nachweis ergänzt: [4.842-Feld-Planetenkarte](../docs/review/e88/final/map-1280x720.png)
+mit Homebase-Marke und Restflächensuche; tatsächliche zwei lokale
+Spielprozesse Host/Gast/Rejoin sehen 4.842 Felder. Vier geometrische
+Varianten, Messwerte, Ladeaufnahmen alt/neu mit fortgeschrittener
+Schmelzmaske, 98-%-Feldabschluss, bitgleiche Netzmaske und einmaliger
+Bonus einschließlich Rejoin dokumentiert. Hauptagent bestätigt echte
+isolierte v1/v2→v3-Spielstandmigration; die integrierten Save-Tests
+prüfen alter Radius/Zielfläche, Tempo, Kontostand und Eisbitmaske,
+der E90-Netztest die übernommene bereits bezahlte Auszahlung.
+Integrierte Regression 149/149 aktiv, 4 ignoriert; E90 separater
+28-Spuren-CPU-Lasttest bestanden. [Qualitätsrunde](../docs/qualitaetsrunde.md)
+hält tatsächliche externe 2-PC-/Langzeitbalance und humanen Sieg
+ausdrücklich offen.
