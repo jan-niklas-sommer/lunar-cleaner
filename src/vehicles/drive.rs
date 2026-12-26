@@ -616,6 +616,12 @@ fn chase_camera(
     let dt = time.delta_secs_f64();
     let blend = |rate: f64| 1.0 - (-rate * dt).exp();
 
+    let up = shown.up();
+    let (distance, height) = camera_size(vehicle, &values);
+    // Keep the outside camera ready during cockpit travel. Returning to chase
+    // uses this frame's vehicle direction, not the heading from before entering.
+    drive.distance += (distance - drive.distance) * blend(HEADING_PER_S);
+    drive.heading = turn_towards(drive.heading, shown.forward, up, blend(HEADING_PER_S));
     let delta = motion.delta.as_dvec2();
     if cockpit.requested
         && let Some((point, orientation)) =
@@ -650,11 +656,6 @@ fn chase_camera(
             drive.yaw *= 1.0 - blend(RECENTER_PER_S);
         }
     }
-
-    let up = shown.up();
-    let (distance, height) = camera_size(vehicle, &values);
-    drive.distance += (distance - drive.distance) * blend(HEADING_PER_S);
-    drive.heading = turn_towards(drive.heading, shown.forward, up, blend(HEADING_PER_S));
 
     let (sin, cos) = drive.yaw.sin_cos();
     let heading = drive.heading * cos + drive.heading.cross(up) * sin;

@@ -25,3 +25,8 @@
 - [Bevy-GPU-Kontaktbogen](../vehicle_previews/bevy_ec4e2c3.png): Original/LOD, jeweils Übersicht und Nahansicht, Modellrevision `ec4e2c3`, tatsächlich durch Bevy importiert und vom Integrationsagenten gerendert; von mir betrachtet. Beide Transportmodelle blieben im nachfolgenden Geometrieexport byteidentisch. Die Revision des Kontaktbogens ist im Bild gekennzeichnet.
 - [Gelenkstellungen Geländewagen](../vehicle_previews/g_klasse_motion.png): links bis rechts −0,42 / 0 / +0,42 rad Lenkwinkel und abweichende Radstellungen; [Gelenkstellungen Hochdecker](../vehicle_previews/cessna_motion.png): 0 / 90 / 180 Grad Propellerwinkel; jeweils oben Front, unten Unterseite; Offline-Darstellung derselben exportierten Gelenke. Alle sechs Stellungen visuell betrachtet.
 - `python -B tools/models/validate_vehicle_models.py`: Stichproben an mehreren Lenkwinkeln/Radrotationen ergeben mindestens 0,175 m Abstand des Reifens zum zentralen Fahrgestell und 0,102 m Radlaufprofilreserve des Geländewagens. Propellerkreis am ebenen Referenzpunkt mindestens 0,277 m über Boden. Die Modellprüfung arbeitet ausschließlich mit den Modellflächen, nicht mit einer realen Fahrzeugphysik. Exportaufbau, Puffer, Normalen und identische Gelenk-/Ankernamen beider LODs bestanden. G-Klasse 14.008/5.756 Dreiecke, Hochdecker 6.060/2.732.
+
+
+## E73 Überarbeitung
+
+Die oben genannte ältere GPU- und Grenzwertprüfung bezieht sich auf den vorherigen Modellstand. Der aktuelle Stand umfasst neu konstruierte Winterkabinen, echte Fahreraugen, bewegte Steuergelenke, zweigelenkige Armführung, gepolsterte Pack-/Fußfreiräume und die sitzenden Originalanzüge des Host/Gasts/Helfers. Aktuelle Anker, Maße, Prüfanweisung und Beleggrenzen: [E73](../../../docs/abnahme/E73.md).

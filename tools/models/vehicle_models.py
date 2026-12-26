@@ -8,19 +8,27 @@ import json, struct, zlib, argparse
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / "assets" / "models"
-# linear RGB base factors: color, metal, rough, alpha
+# E69 palette: construction/insulation/gloves/indicators in linear glTF factors.
+def lin(hexcode):
+    def channel(x):
+        x=x/255
+        return x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4
+    return tuple(channel(int(hexcode[i:i+2],16)) for i in (0,2,4))
+def mat(rgb,metal,rough,alpha=1):return (lin(rgb),metal,rough,alpha)
 MAT = {
- "sage": ((.23,.32,.22),.28,.47,1), "olive":((.13,.19,.12),.20,.56,1),
- "orange":((.95,.31,.06),.20,.38,1), "ochre":((.63,.19,.03),.30,.52,1),
- "blue":((.08,.29,.49),.22,.39,1), "navy":((.04,.105,.17),.3,.50,1),
- "ivory":((.78,.81,.78),.12,.42,1), "red":((.68,.06,.035),.25,.36,1),
- "rubber":((.035,.04,.045),.02,.92,1), "tread":((.065,.07,.07),.01,.92,1),
- "steel":((.28,.32,.34),.75,.38,1),"aluminium":((.62,.65,.66),.82,.33,1),
- "frame":((.055,.065,.075),.42,.49,1),"black":((.018,.024,.03),.1,.60,1),
- "glass":((.075,.23,.31),.10,.17,.27),"warm":((1.,.72,.24),.03,.28,1),
- "teal":((.08,.68,.61),.3,.34,1),"violet":((.30,.16,.50),.45,.32,1),
- "ship":((.28,.34,.45),.60,.40,1),"shipdark":((.10,.13,.20),.55,.47,1),
- "seat":((.15,.18,.20),.02,.80,1),"panel":((.06,.08,.105),.4,.51,1),
+ "sage":mat("697E7C",.28,.47),"olive":mat("405957",.2,.56),
+ "orange":mat("D38C4A",.26,.42),"ochre":mat("866744",.28,.55),
+ "blue":mat("567B8D",.25,.44),"navy":mat("253745",.32,.52),
+ "ivory":mat("C2CDD1",.16,.47),"red":mat("A54C41",.25,.38),
+ "rubber":mat("232C33",.02,.92),"tread":mat("35434A",.01,.92),
+ "steel":mat("647A86",.64,.42),"aluminium":mat("BCC7CB",.65,.37),
+ "frame":mat("253745",.35,.49),"black":mat("141D23",.1,.60),
+ "glass":mat("8EBDC9",.08,.16,.12),"warm":mat("FFC281",.03,.29),
+ "teal":mat("5FE3C8",.27,.35),"violet":mat("A282DC",.45,.38),
+ "ship":mat("8397A3",.49,.44),"shipdark":mat("344552",.48,.5),
+ "seat":mat("35434B",.02,.8),"panel":mat("232C33",.25,.52),
+ "seal":mat("152129",.02,.81),"trim":mat("C2CDD1",.23,.53),
+ "amber":mat("FFAF39",.04,.42),"screen":mat("172D38",.05,.44)
 }
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
 def sub(a,b): return tuple(x-y for x,y in zip(a,b))
@@ -39,10 +47,11 @@ class Model:
         self.nodes=[{"name":"Ground","translation":[0,0,0],"children":[]}]
         self.groups=defaultdict(list);self.current=0
         self.steps=12 if lod else 24
-    def node(self,name,at=(0,0,0),parent=0):
+    def node(self,name,at=(0,0,0),parent=None):
+        if parent is None:parent=self.current
         idx=len(self.nodes); self.nodes.append({"name":name,"translation":list(at),"children":[]})
         self.nodes[parent]["children"].append(idx); return idx
-    def anchor(self,name,at,parent=0): return self.node(name,at,parent)
+    def anchor(self,name,at,parent=None): return self.node(name,at,parent)
     def face(self,points,material,node=None,reverse=False):
         if reverse: points=points[::-1]
         node=self.current if node is None else node
@@ -96,7 +105,19 @@ class Model:
     def frame(self,points,r,mat="frame",node=None):
         self.tube(points+[points[0]],r,mat,node)
     def pane(self,points,frame=.035,node=None):
-        self.plate(points,.012,"glass",node); self.frame(points,frame,"frame",node)
+        # A continuous weatherseal and a recessed single optical surface.
+        # The outline is a closed extruded ring; no extra transparent overlapping plates.
+        c=center(points);normal=norm(cross(sub(points[1],points[0]),sub(points[2],points[0])))
+        def ring(expand,depth):
+            return [add(add(p,mul(norm(sub(p,c)),expand)),mul(normal,depth)) for p in points]
+        outer0=ring(frame,.018);outer1=ring(frame,-.018)
+        inner0=ring(-frame*.65,.006);inner1=ring(-frame*.65,-.006)
+        for rings,mat in [([outer1,outer0],"frame"),([outer0,inner0],"frame"),([inner0,inner1],"seal"),([inner1,outer1],"frame")]:
+            for i in range(len(points)):
+                j=(i+1)%len(points)
+                q=[rings[0][i],rings[0][j],rings[1][j],rings[1][i]]
+                self.face(q,mat,node)
+        self.face(ring(-frame*.67,0),"glass",node)
     def anchors(self,seat,camera,effect):
         self.anchor("Seat_Driver",seat);self.anchor("Seat_Helper",seat);self.anchor("Camera",camera)
         self.anchor("Nozzle",effect);self.anchor("Effect",effect);self.anchor("NozzlePivot",effect)
@@ -106,7 +127,12 @@ class Model:
         # free rounded tire shoulder, separate hub and tire, axis X
         for a,b,ra,rb in [(-w/2,-w*.35,r*.90,r),(-w*.35,w*.35,r,r),(w*.35,w/2,r,r*.90)]:
             self.cyl((a,0,0),(b,0,0),ra,rb,"rubber",n,caps=False)
-        self.cyl((-w/2,0,0),(w/2,0,0),r*.90,r*.90,"rubber",n,caps=True) # cap rim face
+        # Separate annular tire sidewalls; no hidden cylinder or coplanar caps.
+        for sign in (-1,1):
+            wall=[]
+            for rad in (r*.57,r*.90):
+                wall.append([(sign*w*.5,rad*cos(2*pi*i/self.steps),rad*sin(2*pi*i/self.steps)) for i in range(self.steps)])
+            self.shells(wall if sign<0 else wall[::-1],"rubber",n,caps=False)
         self.cyl((-w/2-.012,0,0),(w/2+.012,0,0),r*.56,r*.56,"steel",n)
         self.cyl((-w/2-.028,0,0),(w/2+.028,0,0),r*.32,r*.32,"aluminium",n)
         if not self.lod:
@@ -127,33 +153,143 @@ class Model:
     def seat(self,anchor,w=.48,d=.48):
         x,y,z=anchor
         self.box((x,y-.16,z),(w,.14,d),"seat",bevel=.07)
-        self.box((x,y+.20,z+d*.46),(w,.76,.14),"seat",bevel=.07)
-        self.box((x,y+.58,z+d*.46),(w*.55,.18,.15),"seat",bevel=.055)
+        # Upright winter suit backpack has a real recess in the backrest.
+        # Centre backplate behind backpack, narrow perimeter supports, no solid
+        # cushion through the equipment shell.
+        self.box((x,y+.18,z+.46),(w*.91,.61,.087),"frame",bevel=.035)
+        for side in (-1,1):
+            self.box((x+side*w*.48,y+.17,z+.33),(w*.14,.55,.18),"seat",bevel=.03)
+            self.tube([(x+side*w*.40,y-.26,z+.16),(x+side*w*.40,y+.43,z+.40)],.035,"steel")
+        self.box((x,y+.52,z+.44),(w*.55,.18,.12),"seat",bevel=.035)
         self.box((x,y-.29,z),(w*.72,.12,d*.73),"frame")
+        for a in (-1,1):
+            self.box((x+a*w*.43,y-.105,z),(w*.13,.13,d*.92),"seat",bevel=.04)
+
+            self.box((x+a*w*.30,y-.35,z),(w*.15,.12,d*1.14),"steel")
+        if not self.lod:
+            self.tube([(x-w*.60,y+.27,z+.42),(x-w*.60,y-.15,z+.22)],.018,"seal")
+            self.box((x+w*.40,y-.135,z+d*.04),(.042,.065,.060),"amber",bevel=.01)
+    def gauge(self,name,c,r,warm=False):
+        x,y,z=c
+        # instrument faces look toward the driver (+Z); needle is a local joint.
+        self.cyl((x,y,z-.025),(x,y,z),r*1.12,r*1.12,"frame",steps=24 if not self.lod else 12)
+        self.cyl((x,y,z+.001),(x,y,z+.005),r*.97,r*.97,"screen",steps=24 if not self.lod else 12)
+        n=9 if not self.lod else 5
+        for i in range(n):
+            angle=(-.75+i*1.5/(n-1))*pi+pi*.5
+            v=(cos(angle),sin(angle))
+            a=(x+v[0]*r*.77,y+v[1]*r*.77,z+.008)
+            b=(x+v[0]*r*.92,y+v[1]*r*.92,z+.008)
+            self.tube([a,b],r*.026,"trim")
+        j=self.node("Joint_Gauge_"+name,(x,y,z+.013))
+        self.plate([(-r*.035,0,0),(r*.035,0,0),(0,r*.78,0)],.006,"amber" if warm else "teal",j)
+        self.cyl((0,0,0),(0,0,.009),r*.12,r*.12,"steel",j,steps=12)
+    def placard(self,text,c,scale=.012,material="trim"):
+        # Original simple block-stroke lettering; deliberately short instrument markings.
+        seg={
+            "S":["111","100","111","001","111"],"P":["110","101","110","100","100"],
+            "D":["110","101","101","101","110"],"R":["110","101","110","101","101"],
+            "M":["101","111","111","101","101"],"K":["101","110","100","110","101"],
+            "H":["101","101","111","101","101"],"A":["010","101","111","101","101"],
+            "L":["100","100","100","100","111"],"T":["111","010","010","010","010"],
+            "E":["111","100","110","100","111"],"N":["101","111","111","111","101"],
+            "W":["101","101","111","111","101"],"O":["111","101","101","101","111"],
+            "/":["001","001","010","100","100"]," ":["000"]*5}
+        x,y,z=c
+        offset=-(len(text)*4-1)*scale/2
+        for i,char in enumerate(text):
+            for row,pattern in enumerate(seg.get(char,seg[" "])):
+                for col,on in enumerate(pattern):
+                    if on=="1":
+                        p=(x+offset+(i*4+col)*scale,y+(2-row)*scale,z)
+                        self.box(p,(scale*.78,scale*.78,.002),material,bevel=.0005)
+    def controls(self,x,y,z,kind="road",wide=.72):
+        # Low instrument binnacle, angled column, driver wheel at the actual turning pivot.
+        if kind=="air":
+            self.box((x,y,z-.11),(wide,.26,.25),"panel",bevel=.035)
+        elif kind=="ship":
+            self.box((x,y,z-.11),(wide,.28,.25),"shipdark",bevel=.075)
+        elif kind=="hover":
+            self.box((x,y,z-.11),(wide,.27,.25),"navy",bevel=.055)
+        else:
+            self.box((x,y,z-.11),(wide,.27,.25),"panel",bevel=.055)
+        for name,xx,rad in [("Speed",x-.13,.094),("Load",x+.13,.094)]:
+            if kind=="air":name="Height" if name=="Load" else name
+            if kind=="hover" or kind=="ship":name="Energy" if name=="Load" else name
+            self.gauge(name,(xx,y+.019,z+.024),rad,name=="Load")
+            if not self.lod:
+                label={"Speed":"KM/H","Load":"RPM","Height":"ALT","Energy":"POWER"}[name]
+                self.placard(label,(xx,y-.105,z+.025),.006)
+        if kind in ("hover","ship"):
+            self.gauge("Work",(x+wide*.38,y-.075,z+.025),.045,True)
+            if not self.lod:self.placard("WORK",(x+wide*.38,y+.028,z+.03),.005,"amber")
+        if kind=="road" or kind=="hover":
+            self.tube([(x,y-.19,z-.07),(x,y-.015,z+.27)],.036,"steel")
+            j=self.node("Joint_Control",(x,y+.025,z+.27))
+            self.torus((0,0,0),.165,.025,"rubber",j,n=28 if not self.lod else 16,m=8 if not self.lod else 5)
+            self.anchor("ControlGrip_L",(-.165,0,.035),j);self.anchor("ControlGrip_R",(.165,0,.035),j)
+            for a in (-1,1):
+                self.tube([(0,0,0),(a*.145,.03,0)],.026,"steel",j)
+            self.tube([(0,0,0),(0,-.145,0)],.025,"steel",j)
+            self.cyl((0,0,-.028),(0,0,.035),.067,.06,"panel",j,steps=14)
+        else:
+            self.tube([(x,y-.21,z-.06),(x,y-.085,z+.30)],.028,"steel")
+            j=self.node("Joint_Control",(x,y-.04,z+.30))
+            self.tube([(-.18,.075,0),(-.13,-.055,0),(.13,-.055,0),(.18,.075,0)],.032,"rubber",j)
+            self.anchor("ControlGrip_L",(-.175,.04,.035),j);self.anchor("ControlGrip_R",(.175,.04,.035),j)
+            self.box((0,-.055,0),(.10,.09,.10),"frame",j)
     def cabin(self,xw,zfront,zback,y_sill,y_roof,mat,seats,frontslant=.12):
-        # roof and floor panels + no solid window backing; individual framed openings
+        # Raised floor, longitudinal frame, discrete structural pillars, fitted windows
+        # and a separate rear cargo panel. All visible body panels have thickness.
         roof_front=zfront+frontslant;roof_back=zback-.07
-        self.box((0,y_roof+.06,(roof_front+roof_back)/2),(2*xw+.04,.14,roof_back-roof_front+.14),mat,bevel=.07)
-        self.box((0,y_sill-.09,(zfront+zback)/2),(2*xw,.18,zback-zfront+.07),mat)
-        ymid=y_sill+.11;top=y_roof-.055;xb=xw-.05
-        front=[(-xb,ymid,zfront),(xb,ymid,zfront),(xb-.035,top,roof_front),(-xb+.035,top,roof_front)]
+        self.box((0,y_roof+.06,(roof_front+roof_back)/2),(2*xw+.04,.14,roof_back-roof_front+.14),mat,bevel=.065)
+        floor=y_sill-(.40 if y_sill>1.5 else .46)
+        self.box((0,floor-.06,(zfront+zback)/2),(2*xw-.11,.12,zback-zfront+.055),"panel",bevel=.035)
+        ymid=y_sill+.105;top=y_roof-.055;xb=xw-.055
+        front=[(-xb+.065,ymid,zfront+.008),(xb-.065,ymid,zfront+.008),(xb-.105,top-.015,roof_front),( -xb+.105,top-.015,roof_front)]
         self.pane(front,.045)
-        self.tube([(0,ymid,zfront),(0,top,roof_front)],.034,"frame")
-        back=[(xb,ymid,zback),(-xb,ymid,zback),(-xb+.035,top,roof_back),(xb-.035,top,roof_back)]
-        self.pane(back,.045)
+        back=[(xb-.06,ymid+.09,zback-.005),(-xb+.06,ymid+.09,zback-.005),(-xb+.10,top-.02,roof_back),(xb-.10,top-.02,roof_back)]
+        self.pane(back,.047)
+        mid=zfront+(zback-zfront)*.43
         for side in (-1,1):
             xx=side*xb
-            mid=(zfront+zback)*.5
-            for z0,z1 in [(zfront,mid-.045),(mid+.045,zback)]:
-                q=[(xx,ymid,z0),(xx,ymid,z1),(side*(xb-.035),top,z1-.035),(side*(xb-.035),top,z0+.05)]
-                self.pane(q,.042)
-            self.tube([(xx,ymid,mid),(side*(xb-.035),top,mid)],.045,mat)
-            self.box((side*(xw-.02),ymid-.10,(zfront+zback)*.5),(.045,.15,zback-zfront),mat)
+            # A/B/C posts share a frame roof/floor junction; glass inset ~35 mm.
+            self.tube([(xx,ymid,zfront),(side*(xb-.04),top,roof_front)],.058,"frame")
+            self.tube([(xx,ymid,mid),(side*(xb-.04),top,mid)],.066,"frame")
+            self.tube([(xx,ymid,zback),(side*(xb-.04),top,roof_back)],.058,"frame")
+            cargo=zback-.52 if y_sill<1.5 else zback-.085
+            for z0,z1 in [(zfront+.075,mid-.08),(mid+.08,cargo)]:
+                q=[(xx-side*.027,ymid+.025,z0),(xx-side*.027,ymid+.025,z1),(side*(xb-.066),top-.027,z1-.035),(side*(xb-.066),top-.027,z0+.05)]
+                self.pane(q,.035)
+                # separated pressed door skins and dark seal edge below glass
+                self.box((side*(xw-.044),(floor+ymid)*.5,(z0+z1)*.5),(.083,ymid-floor-.035,z1-z0),mat,bevel=.018)
+                self.box((side*(xw-.092),ymid-.10,(z0+z1)*.5),(.034,.12,z1-z0-.07),"panel",bevel=.012)
+                self.box((side*(xw-.09),ymid-.11,z1-.16),(.055,.067,.18),"rubber",bevel=.02)
+                self.box((side*(xw+.028),ymid-.145,z1-.17),(.043,.056,.22),"frame",bevel=.015)
+                self.tube([(side*(xw+.055),ymid-.145,z1-.24),(side*(xw+.055),ymid-.145,z1-.10)],.020,"steel")
+            if y_sill<1.5:
+                # Rear pillar and insulated cargo-quarter panel close the upper
+                # door end with proper continuous material and real seam.
+                self.plate([(xx,ymid+.025,cargo+.012),(xx,ymid+.025,zback-.017),(side*(xb-.04),top,zback-.065),(side*(xb-.04),top,cargo+.012)],.052,mat)
+                self.box((side*(xw-.044),(floor+ymid)*.5,(cargo+zback)*.5),(.083,ymid-floor-.035,zback-cargo-.035),mat,bevel=.018)
+            self.box((side*(xw-.04),ymid-.035,(zfront+zback)*.5),(.078,.08,zback-zfront),"frame",bevel=.014)
+        # rear lower bulkhead and front cowl below windscreen
+        self.box((0,(floor+ymid)*.5,zback-.055),(2*xb,.9*(ymid-floor),.10),mat,bevel=.035)
+        self.box((0,y_sill-.05,zfront+.14),(2*xb,.22,.33),"frame",bevel=.035)
         for seat in seats:self.seat(seat)
-        self.box((0,y_sill+.005,zfront+.22),(xw*1.78,.19,.36),"panel",bevel=.06)
-        for x,y,z in seats[:1]:
-            self.tube([(x,y-.02,z-.30),(x,y+.13,z-.43)],.045,"steel")
-            self.torus((x,y+.13,z-.44),.15,.025,"frame",n=18,m=6)
+        # Driver dashboard directly under the sight line; cabin controls within reach.
+        x,yy,zz=seats[0]
+        wide=min(.70,xb*1.03)
+        dash_low=y_sill+.05;bin_low=yy+.275-.135
+        self.box((0,y_sill+.015,zfront+.105),(2*xb-.08,.15,.25),"panel",bevel=.028)
+        self.box((x,(dash_low+bin_low)*.5,zfront+.075),(wide*.90,bin_low-dash_low+.035,.24),"panel",bevel=.035)
+        self.controls(x,yy+.275,zfront+(.18 if y_sill>1.5 else .10),"road",wide=wide)
+        self.box((0,y_sill-.12,(zfront+zz)*.5),(.21,.22,.50),"panel",bevel=.035)
+        self.box((0,y_sill+.015,zz-.20),(.115,.05,.16),"screen",bevel=.01)
+        self.tube([(0,y_sill-.02,zz+.05),(0,y_sill+.12,zz-.035)],.025,"steel")
+        self.box((0,y_sill+.13,zz-.035),(.088,.063,.078),"rubber",bevel=.017)
+        for s in (-1,1):
+            self.box((x+s*.115,floor+.12,zfront+.20),(.095,.12,.04),"tread",bevel=.012)
     def export(self,path):
         data=bytearray();views=[];access=[]; meshes=[];material_keys=list(MAT)
         def pack(vals,fmt,typ,count,mn=None,mx=None,target=34962):
@@ -183,7 +319,7 @@ class Model:
         for key,(rgb,metal,rough,alpha) in MAT.items():
             m={"name":key,"pbrMetallicRoughness":{"baseColorFactor":[*rgb,alpha],"metallicFactor":metal,"roughnessFactor":rough}}
             if alpha<1:m.update(alphaMode="BLEND",doubleSided=True)
-            if key in ("warm","teal"):m["emissiveFactor"]=[x*.32 for x in rgb]
+            if key in ("warm","teal","amber"):m["emissiveFactor"]=[x*.32 for x in rgb]
             materials.append(m)
         nodes=[{k:v for k,v in x.items() if k!="children" or v} for x in self.nodes]
         doc={"asset":{"version":"2.0","generator":"Eisplanet original vehicle generator"},"scene":0,"scenes":[{"nodes":[0]}],
@@ -219,16 +355,32 @@ def axles(m,centers,wheelx,r,w,steer=True):
         m.cyl((-wheelx,r,z),(wheelx,r,z),r*.18,r*.18,"steel")
         for s,label in [(-1,"L"),(1,"R")]:
             m.wheel(("F" if i==0 else "R")+label,(s*wheelx,r,z),r,w,steer and i==0)
+            # Art-only load path from ladder frame to axle, articulated shock sleeve.
             m.tube([(s*.43,r+.30,z-.12),(s*.73,r+.04,z)],r*.08,"steel")
+            a=(s*(wheelx-.28),r+.04,z+.13);b=(s*(wheelx-.45),r+.40,z+.13)
+            m.cyl(a,mean(a,b),r*.085,r*.085,"aluminium",steps=12)
+            m.cyl(mean(a,b),b,r*.13,r*.13,"frame",steps=12)
+            axis=norm(sub(b,a));u=norm(cross(axis,(0,0,1)));v=cross(axis,u)
+            if not m.lod:
+                coil=[add(add(a,mul(sub(b,a),i/48)),add(mul(u,r*.13*cos(i*pi/6)),mul(v,r*.13*sin(i*pi/6)))) for i in range(49)]
+                m.tube(coil,r*.025,"steel")
 def offroad(lod):
-    m=Model("g_klasse","transport",lod);m.anchors((-.44,1.26,-.45),(0,1.69,-.55),(0,.66,2.38))
-    m.box((0,.60,0),(1.05,.29,4.35),"frame",bevel=.08)
+    m=Model("g_klasse","transport",lod)
+    m.box((0,.54,0),(.36,.22,4.35),"frame",bevel=.08)
     for x in (-.41,.41):m.box((x,.45,0),(.14,.16,4.45),"steel")
     axles(m,[-1.42,1.42],.99,.43,.28)
+    m.current=m.node("Joint_Chassis",(0,0,0),0)
+    m.anchors((-.34,1.26,-.25),(-.34,2.04,-.41),(0,.66,2.38))
     car_fenders(m,.91,1.12,-2.14,2.15,[-1.42,1.42],.56,.43,"sage")
-    m.box((0,.97,-1.47),(1.75,.30,1.30),"sage",bevel=.065)
+    # Raised insulated bonnet with real perimeter and inset intake/cowl.
+    m.box((0,.96,-1.60),(1.75,.29,1.05),"sage",bevel=.065)
+    m.box((0,1.119,-1.60),(1.55,.036,1.00),"olive",bevel=.014)
+    m.box((0,1.149,-1.60),(1.49,.033,.94),"sage",bevel=.012)
+    for x in (-.57,.57):
+        m.box((x,1.17,-1.86),(.26,.021,.43),"frame",bevel=.009)
+        for z in (-2.0,-1.91,-1.82,-1.73):m.box((x,1.182,z),(.23,.015,.035),"steel",bevel=.004)
     m.box((0,.92,1.77),(1.68,.32,.72),"sage")
-    m.cabin(.87,-.91,2.03,1.12,1.99,"sage",[(-.44,1.26,-.45),(.44,1.26,-.45)],.13)
+    m.cabin(.87,-1.07,2.03,1.12,2.29,"sage",[(-.34,1.26,-.25),(.44,1.26,-.25)],.15)
     # pelvis anchors match seat cushion plane by intentional seat height offset
     for side in (-1,1):
         for z in (-.68,.64):
@@ -244,9 +396,22 @@ def offroad(lod):
     for z in (-2.28,2.29):
         m.box((0,.55,z),(1.92,.22,.27),"frame",bevel=.075)
         for x in (-.55,.55):m.box((x,.5,z*.96),(.15,.16,.38),"steel")
-    m.box((0,2.09,.45),(1.58,.075,1.65),"frame")
+    # Exhaust cosmetic outlet, mechanically connected to rear frame.
+    m.cyl((-.52,.46,1.95),(-.52,.48,2.37),.055,.052,"steel")
+    m.cyl((-.52,.48,2.37),(-.52,.48,2.383),.043,.043,"black")
+    m.box((0,2.385,.45),(1.58,.065,1.65),"frame")
+    m.box((0,2.426,.47),(1.40,.035,1.43),"olive",bevel=.012)
+    # Back door is a separate metal closure and carry rack, not an all-glass box.
+    m.box((0,1.19,2.12),(1.50,.34,.075),"frame",bevel=.018)
+    m.box((0,1.19,2.168),(1.42,.27,.040),"sage",bevel=.012)
+    m.box((-.36,1.20,2.195),(.24,.062,.024),"steel",bevel=.008)
+    for side in (-1,1):
+        m.box((side*.91,.42,1.95),(.28,.39,.045),"rubber",bevel=.015)
+        m.box((side*.91,.63,1.92),(.34,.075,.15),"steel",bevel=.018)
+        for z in (-1.0,.48,1.92):
+            m.box((side*.87,1.07,z),(.047,.16,.12),"frame",bevel=.008)
     if not lod:
-        for x in (-.7,.7):m.tube([(x,2.09,-.25),(x,2.16,-.25),(x,2.16,1.45),(x,2.09,1.45)],.026,"steel")
+        for x in (-.7,.7):m.tube([(x,2.39,-.25),(x,2.46,-.25),(x,2.46,1.45),(x,2.39,1.45)],.026,"steel")
         for y in (.70,.95,1.12):
             m.box((.92,y,.31),(.037,.045,.58),"olive")
     return m
@@ -260,37 +425,52 @@ def wing(m,x0,x1,y,z,chord,thick,mat,tip=False):
     m.shells(rings,mat,patch=(lambda k,i: "red" if k==(0 if x1<x0 else 1) else mat) if tip else None,caps=False)
     m.face(rings[0] if x1<x0 else rings[-1],"red" if tip else mat,reverse=x1<x0)
 def airplane(lod):
-    m=Model("cessna","transport",lod);m.anchors((-.30,1.55,-.65),(0,2.02,-.75),(0,1.14,2.2))
+    m=Model("cessna","transport",lod);m.anchors((-.12,1.55,-.65),(-.12,2.33,-.81),(0,1.14,2.2))
     n=12 if lod else 24
-    sections=[(-3.23,0,1.25,.31,.33),(-2.87,0,1.33,.52,.45),(-1.72,0,1.45,.59,.56),(-1.26,0,1.57,.60,.69),
-              (.65,0,1.57,.61,.69),(1.15,0,1.44,.50,.53),(3.1,0,1.43,.30,.31),(4.8,0,1.57,.15,.18)]
+    sections=[(-3.23,0,1.25,.31,.33),(-2.87,0,1.33,.52,.45),(-1.72,0,1.50,.64,.65),(-1.26,0,1.65,.73,.96),
+              (.65,0,1.65,.73,.96),(1.15,0,1.52,.60,.66),(3.1,0,1.43,.30,.31),(4.8,0,1.57,.15,.18)]
     def pane(k,i):
         # Actual shell sectors in the cabin become transparent glazing, not overlays.
         a=(i+.5)*2*pi/n
-        if k in (2,3) and .23<sin(a)<.89: return "glass"
-        return "ivory" if k not in (0,1) else "red"
+        if k==2 and sin(a)>.28: return "glass"
+        if k==3 and .12<sin(a)<.87:return "glass"
+        return "navy" if sin(a)<-.45 else ("ivory" if k not in (0,1) else "red")
     m.loft(sections,"ivory",n=n,patch=pane,square=.72)
-    m.box((0,1.12,-.25),(1.0,.13,2.35),"panel")
-    for x in (-.30,.30):m.seat((x,1.55,-.65),.42,.42)
-    m.box((0,1.42,-1.28),(.97,.21,.23),"panel")
-    for x in (-.31,-.13,.09):m.cyl((x,1.53,-1.20),(x,1.53,-1.18),.055,.055,"steel",steps=12)
-    for x in (-.30,.30):m.tube([(x,1.52,-1.1),(x,1.58,-.92)],.045,"frame")
-    # Metallic frames at front/rear window ring; plate posts on both sides.
-    for z in (-1.72,-1.26,.65):
-        for side in (-1,1):
-            m.tube([(side*.58,1.55,z),(side*.46,2.04,z),(side*.2,2.21,z)],.027,"frame")
+    m.box((0,.89,-.25),(.92,.10,2.35),"panel")
+    m.seat((-.12,1.55,-.65),.56,.42)
+    m.box((-.12,1.37,-1.47),(.47,.68,.19),"panel",bevel=.045)
+    m.controls(-.12,1.84,-1.40,"air",.52)
+    m.cyl((-.20,1.02,-2.16),(-.20,.93,-1.90),.043,.04,"steel")
+    m.cyl((-.20,.93,-1.90),(-.20,.93,-1.888),.032,.032,"black")
+    # Right instrument side is warm/neutral and does not obstruct the windscreens.
+    m.box((.37,1.59,-1.39),(.26,.19,.30),"panel",bevel=.04)
+    m.box((.37,1.68,-1.19),(.20,.08,.04),"screen",bevel=.01)
+    m.tube([(0,1.17,-.87),(0,1.40,-1.08)],.030,"steel")
+    m.box((0,1.42,-1.08),(.10,.10,.086),"rubber",bevel=.027)
+    # Cabin hoop follows actual loft section, independent side window pillars.
+    for z,cy,sx,sy in [(-1.72,1.50,.64,.65),(-1.26,1.65,.73,.96),(.65,1.65,.73,.96)]:
+        pts=[(sx*(1 if cos(i*pi/12)>=0 else -1)*abs(cos(i*pi/12))**.72,cy+sy*sin(i*pi/12)**.72,z) for i in range(13)]
+        m.tube(pts,.021,"frame")
     for side in (-1,1):
-        wing(m,0.0,side*5.45,2.28,-1.24,2.00,.24,"ivory",tip=True)
+        m.box((side*.581,1.43,-.02),(.032,.068,.20),"frame",bevel=.01)
+        m.tube([(side*.54,1.30,-1.20),(side*.60,1.35,.61)],.022,"steel")
+    for side in (-1,1):
+        wing(m,0.0,side*5.45,2.63,-1.24,2.00,.24,"ivory",tip=True)
         # Lift strut mounts within lower ribs and wing spar.
-        b=(side*.57,1.03,-.35);e=(side*3.1,2.22,-.57)
+        b=(side*.57,1.03,-.35);e=(side*3.1,2.57,-.57)
         m.tube([b,e],.067,"steel")
         m.box((side*.58,1.10,-.34),(.13,.21,.39),"steel")
-        m.box((side*3.1,2.23,-.57),(.36,.10,.27),"steel")
+        m.box((side*3.1,2.58,-.57),(.36,.10,.27),"steel")
         wheelpos=(side*1.22,.26,.23)
         m.tube([(side*.47,.99,.1),(side*.92,.29,.18),wheelpos],.07,"steel")
         m.wheel(("ML" if side<0 else "MR"),wheelpos,.26,.18)
         wing(m,side*.12,side*1.73,1.65,3.98,.93,.12,"ivory")
     m.tube([(0,.96,-2.34),(0,.48,-2.44),(0,.23,-2.44)],.059,"steel")
+    m.cyl((0,.93,-2.34),(0,.65,-2.40),.10,.10,"frame")
+    m.cyl((0,.66,-2.40),(0,.33,-2.44),.060,.060,"aluminium")
+    for side in (-1,1):
+        m.box((side*.49,1.33,-2.65),(.065,.17,.39),"frame",bevel=.022)
+        for z in (-2.80,-2.69,-2.58):m.box((side*.531,1.33,z),(.020,.13,.048),"steel",bevel=.008)
     m.wheel("N",(0,.23,-2.44),.23,.15,True)
     # Vertical tail fin, extruded across span with proper airfoil-shaped plate.
     tail=[(-.058,1.65,3.72),(-.058,2.95,4.21),(-.058,2.93,4.64),(-.058,1.68,4.93)]
@@ -320,12 +500,16 @@ def workbeam(m,base,front,y,n=9,retractable=False):
         m.cyl((0,.05,0),(0,-.20,0),.105,.075,"aluminium",j)
         m.cyl((0,-.20,0),(0,-.245,0),.075,.075,"black",j)
 def implement_truck(lod):
-    m=Model("unimog","work",lod);m.anchors((-.52,1.85,-1.50),(0,2.53,-1.8),(0,.3,-3.4))
+    m=Model("unimog","work",lod)
     m.box((0,1.00,0),(1.28,.31,5.75),"frame",bevel=.08)
     for x in (-.48,.48):m.box((x,.74,0),(.19,.25,5.65),"steel")
     axles(m,[-1.55,1.55],1.29,.62,.40)
+    m.current=m.node("Joint_Chassis",(0,0,0),0)
+    m.anchors((-.52,1.85,-1.50),(-.52,2.63,-1.66),(0,.3,-3.4))
     car_fenders(m,1.17,1.48,-2.55,2.65,[-1.55,1.55],.76,.62,"ochre")
-    m.box((0,1.42,-1.59),(2.26,.38,2.14),"orange")
+    m.box((0,1.42,-2.36),(2.26,.38,.32),"orange")
+    m.box((0,1.36,-.63),(2.16,.27,.25),"orange")
+    for x in (-1.10,1.10):m.box((x,1.38,-1.49),(.13,.25,1.79),"orange")
     m.cabin(1.05,-2.43,-.53,1.63,2.86,"orange",[(-.52,1.85,-1.50),(.52,1.85,-1.50)],.23)
     m.box((0,1.39,1.18),(2.27,.20,3.32),"steel")
     # Rounded cargo/energy canister support saddles; distinct straps.
@@ -334,6 +518,8 @@ def implement_truck(lod):
         m.loft([(z-.04,0,1.90,.916,.716),(z+.04,0,1.90,.916,.716)],"frame",n=20 if not lod else 10,caps=False)
         for s in (-1,1):m.tube([(s*.7,1.47,z),(s*.81,1.59,z),(s*.88,1.87,z)],.065,"steel")
     m.box((0,1.41,-2.56),(1.30,.30,.10),"frame")
+    # Roof-mounted state signal housing, not a detached UI element.
+    m.box((0,3.055,-1.45),(.95,.15,.28),"frame",bevel=.035)
     for s in (-1,1):
         m.box((s*.78,1.45,-2.63),(.36,.18,.08),"warm")
         m.box((s*1.18,1.28,-1.3),(.22,.13,.64),"steel")
@@ -342,6 +528,7 @@ def implement_truck(lod):
         m.tube([(s*.85,1.37,-2.50),(s*.57,.76,-3.38)],.085,"frame")
         m.tube([(s*.66,1.48,-2.40),(s*.65,1.10,-2.75),(s*.57,.95,-3.38)],.045,"black")
     m.box((0,.94,-2.67),(2.34,.26,.27),"frame",bevel=.09)
+    m.current=0
     workbeam(m,5.0,-3.4,.68)
     return m
 def hull_perim(w,l,n=28):
@@ -352,7 +539,7 @@ def hull_perim(w,l,n=28):
         arr.append((w*(1 if c>=0 else -1)*abs(c)**.63,l*(1 if s>=0 else -1)*abs(s)**.63))
     return arr
 def hovercraft(lod):
-    m=Model("hovercraft","work",lod);m.anchors((-.60,1.35,-1.80),(0,2.0,-1.95),(0,-.38,-5.0))
+    m=Model("hovercraft","work",lod);m.anchors((-.60,1.46,-1.80),(-.60,2.24,-1.96),(0,-.38,-5.0))
     n=24 if lod else 44; per=hull_perim(2.63,3.93,n)
     # Two connected shell levels (bottom relative to hover height -0.5 m).
     rings=[[(x*s,y,z*s) for x,z in per] for y,s in [(-.39,.90),(-.12,1.00),(.39,1.0),(.61,.96),(.83,.82)]]
@@ -366,11 +553,27 @@ def hovercraft(lod):
         if not lod:
             m.tube([(x*1.003,-.06,z*1.003),(x*.95,-.35,z*.95)],.02,"frame")
             m.cyl((x,.42,z),(x*.98,.47,z*.98),.04,.04,"steel",steps=8)
-    m.box((0,.90,-1.8),(2.65,.24,2.58),"navy",bevel=.13)
+    # Continuous hull top is deck; side rails and separate seat plinths leave
+    # a real recessed driver's footwell facing the work edge.
+    for side in (-1,1):
+        m.box((side*1.22,.91,-1.8),(.20,.20,2.58),"navy",bevel=.055)
+        m.box((side*.60,1.02,-1.54),(.65,.39,.61),"navy",bevel=.051)
+    m.box((0,.846,-2.38),(1.96,.032,.85),"tread",bevel=.025)
     # Open cockpit with low side rail, dashboard and angled windscreen.
-    for x in (-.60,.60):m.seat((x,1.35,-1.8),.54,.48)
-    m.box((0,1.18,-2.65),(2.1,.33,.52),"blue",bevel=.17)
-    m.pane([(-1.12,1.34,-2.9),(1.12,1.34,-2.9),(.94,2.04,-2.36),(-.94,2.04,-2.36)],.055)
+    for x in (-.60,.60):m.seat((x,1.46,-1.8),.54,.48)
+    m.box((0,1.18,-2.65),(2.1,.33,.52),"blue",bevel=.12)
+    m.box((-.60,1.47,-2.65),(.67,.27,.25),"panel",bevel=.04)
+    m.controls(-.60,1.73,-2.55,"hover",.82)
+    # Work status display on a physical insulated central bracket.
+    m.box((0,1.47,-1.12),(.23,1.15,.22),"navy",bevel=.035)
+    m.box((0,2.07,-1.10),(.89,.12,.27),"frame",bevel=.022)
+    m.box((.48,1.41,-2.62),(.80,.17,.32),"panel",bevel=.04)
+    m.box((.50,1.495,-2.45),(.43,.025,.13),"screen",bevel=.009)
+    for s in (-1,1):
+        m.box((s*1.10,1.14,-1.77),(.20,.29,1.27),"navy",bevel=.06)
+        m.box((s*1.10,1.31,-1.77),(.18,.065,1.1),"rubber",bevel=.025)
+        m.tube([(s*.87,.93,-1.21),(s*.87,1.20,-1.21)],.025,"steel")
+    m.pane([(-1.12,1.34,-2.9),(1.12,1.34,-2.9),(.94,2.28,-2.36),(-.94,2.28,-2.36)],.055)
     for s in (-1,1):
         m.tube([(s*1.06,1.34,-2.89),(s*1.19,1.35,-1.18),(s*.8,1.82,-.63)],.067,"aluminium")
         m.box((s*1.42,1.03,1.04),(.78,.28,2.19),"steel")
@@ -398,7 +601,7 @@ def hovercraft(lod):
     workbeam(m,10.0,-5.0,.28)
     return m
 def spaceship(lod):
-    m=Model("raumschiff","work",lod);m.anchors((-.65,2.25,-5.20),(0,3.18,-5.85),(0,-.6,0))
+    m=Model("raumschiff","work",lod);m.anchors((-.65,2.25,-5.20),(-.65,3.03,-5.36),(0,-.6,0))
     n=12 if lod else 20
     # Continuous faceted lifting body. Separate forward canopy replaces shell faces.
     sect=[(-9.0,0,1.25,1.3,.52),(-7.3,0,1.62,2.95,1.36),(-5.4,0,1.88,3.75,1.58),
@@ -408,11 +611,20 @@ def spaceship(lod):
         if k in (1,2) and sin(a)>.58:return "glass"
         return "ship" if sin(a)>-.05 else "shipdark"
     m.loft(sect,"ship",n=n,patch=surface,square=.58)
-    m.box((0,1.70,-5.2),(3.5,.20,2.8),"panel",bevel=.12)
+    m.box((0,1.55,-5.2),(3.5,.14,2.8),"panel",bevel=.065)
     for x in (-.65,.65):m.seat((x,2.25,-5.2),.62,.61)
     m.box((0,2.05,-6.2),(2.9,.26,.44),"panel",bevel=.10)
-    for x in (-.85,0,.85):m.box((x,2.24,-6.20),(.49,.04,.25),"teal")
-    for z,width in [(-7.3,2.95),(-5.4,3.75),(-3.65,4.35)]:
+    m.box((-.65,2.275,-6.11),(.89,.23,.26),"shipdark",bevel=.04)
+    m.controls(-.65,2.52,-5.95,"ship",1.01)
+    m.box((.58,2.31,-6.24),(1.12,.28,.40),"panel",bevel=.065)
+    m.box((.56,2.38,-6.0),(.62,.17,.04),"screen",bevel=.014)
+    m.gauge("Height",(0,2.41,-5.97),.075)
+    for side in (-1,1):
+        m.box((side*1.39,2.13,-5.15),(.20,.37,1.13),"shipdark",bevel=.05)
+        m.box((side*1.38,2.34,-5.15),(.18,.06,.93),"seat",bevel=.025)
+    m.box((0,2.18,-5.21),(.25,.32,.94),"panel",bevel=.04)
+    m.box((0,2.356,-5.33),(.20,.036,.42),"screen",bevel=.01)
+    for z,width in [(-7.3,2.95),(-4.80,3.75),(-3.65,4.35)]:
         m.tube([(-width*.73,2.58,z),(-width*.35,3.10,z),(0,3.18,z),(width*.35,3.10,z),(width*.73,2.58,z)],.055,"frame")
     # Load-bearing wing roots and pods intersect the continuous body at the shoulders.
     for side in (-1,1):
@@ -437,6 +649,7 @@ def spaceship(lod):
             m.cyl((0,-.74,0),(0,-.86,0),.60,.50,"steel",j)
             m.cyl((0,-.86,0),(0,-.9,0),.45,.45,"teal",j)
     m.box((0,2.88,4.25),(5.0,.43,4.55),"shipdark",bevel=.25)
+    m.box((0,3.225,4.0),(2.3,.27,.48),"shipdark",bevel=.065)
     for x in (-1.3,0,1.3):m.box((x,3.11,4.25),(1.05,.11,3.75),"aluminium",bevel=.09)
     # Belly recessed implement rail; extends only as visual thaw span.
     m.box((0,.13,0),(4.6,.33,1.18),"frame",bevel=.12)
@@ -465,6 +678,10 @@ def triangles(m,pose=None):
             k=int(name.split("_")[-1]);count=11 if m.key=="raumschiff" else 9
             t[0]=((k+.5)/count-.5)*span
             p=rotate(p,"x",stow*pi/2)
+        elif name=="Joint_Chassis":
+            p=rotate(rotate(p,"x",pose.get("pitch",0)),"z",pose.get("lean",0))
+        elif name=="Joint_Control":p=rotate(p,"z",pose.get("steer",0)*2)
+        elif name.startswith("Joint_Gauge_"):p=rotate(p,"z",pose.get("needle",0))
         elif name.startswith("Joint_Steer_"):p=rotate(p,"y",pose.get("steer",0))
         elif name.startswith("Joint_Wheel_"):p=rotate(p,"x",pose.get("roll",0))
         elif name=="Joint_Propeller":p=rotate(p,"z",pose.get("spin",0))
@@ -476,6 +693,50 @@ def triangles(m,pose=None):
             a,b,c=(transform(p,nid) for p in (a,b,c)); n=norm(cross(sub(b,a),sub(c,a)))
             yield (a,b,c,n,mat)
 def srgb(c):return int(255*(max(0,min(c,1))**(1/2.2)))
+def cockpit_preview(m,width=540,height=320,pose=None):
+    """Perspective geometry check from exported Camera anchor; near-plane clipped.
+    This is NOT a Bevy/game screenshot. Actual capture is a separate acceptance step."""
+    eye=tuple(next(n["translation"] for n in m.nodes if n["name"]=="Camera"))
+    pitch=-.32
+    fwd=(0,sin(pitch),-cos(pitch));up=(0,cos(pitch),sin(pitch))
+    def cam(p):
+        q=sub(p,eye);return (q[0],dot(q,up),dot(q,fwd))
+    def clip(pts):
+        out=[]
+        for a,b in zip(pts,pts[1:]+pts[:1]):
+            if a[2]>=.05:out.append(a)
+            if (a[2]>=.05)!=(b[2]>=.05):
+                t=(.05-a[2])/(b[2]-a[2]);out.append(add(a,mul(sub(b,a),t)))
+        return out
+    # Perspective projection, perspective-correct depth, simple diffuse material lighting.
+    pix=bytearray(bytes((100,142,170))*width*height);zbuf=[0.]*(width*height)
+    lens=height*.5/(sin(pi/6)/cos(pi/6))
+    def project(p):return (width*.5+p[0]*lens/p[2],height*.5-p[1]*lens/p[2],1/p[2])
+    world=list(triangles(m,pose))
+    for transparent in (False,True):
+        for a,b,c,n,mat in world:
+            rgb,metal,rough,alpha=MAT[mat]
+            if (alpha<1)!=transparent:continue
+            if alpha==1 and dot(n,sub(eye,a))<0:continue
+            pts=clip([cam(a),cam(b),cam(c)])
+            if len(pts)<3:continue
+            color=[srgb(v*(.38+.62*abs(dot(n,norm((-.4,.65,-.5)))))) for v in rgb]
+            for i in range(1,len(pts)-1):
+                a,b,c=[project(p) for p in (pts[0],pts[i],pts[i+1])]
+                den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])
+                if abs(den)<1e-8:continue
+                for yy in range(max(0,int(min(p[1] for p in (a,b,c)))),min(height,int(max(p[1] for p in (a,b,c)))+1)):
+                    for xx in range(max(0,int(min(p[0] for p in (a,b,c)))),min(width,int(max(p[0] for p in (a,b,c)))+1)):
+                        u=((b[1]-c[1])*(xx+.5-c[0])+(c[0]-b[0])*(yy+.5-c[1]))/den
+                        v=((c[1]-a[1])*(xx+.5-c[0])+(a[0]-c[0])*(yy+.5-c[1]))/den;w=1-u-v
+                        if min(u,v,w)<0:continue
+                        depth=u*a[2]+v*b[2]+w*c[2];q=yy*width+xx
+                        if depth<=zbuf[q]:continue
+                        if not transparent:zbuf[q]=depth
+                        idx=q*3
+                        pix[idx:idx+3]=bytes(round(pix[idx+k]*(1-alpha)+color[k]*alpha) for k in range(3))
+    return pix
+
 def preview(m,eye,width=400,height=280,pose=None):
     tris=list(triangles(m,pose));fwd=norm(eye);right=norm(cross((0,1,0),fwd));up=cross(fwd,right)
     def cam(p):return (dot(p,right),dot(p,up),dot(p,fwd))
@@ -536,9 +797,10 @@ def build(only=None):
                 a=(i//2*h+row)*w*2*3+(i%2*w)*3
                 sheet[a:a+w*3]=pix[row*w*3:(row+1)*w*3]
         png(contact/(high.key+".png"),w*2,h*2,sheet)
+        png(contact/(high.key+"_cockpit.png"),540,320,cockpit_preview(high))
         # Motion sheet: two rows front/underside; each column one actual stage.
         stages={
-            "g_klasse":[{"steer":-.42,"roll":0},{"steer":0,"roll":1.1},{"steer":.42,"roll":2.2}],
+            "g_klasse":[{"steer":-.42,"roll":0,"lean":.013,"pitch":.012},{"steer":0,"roll":1.1},{"steer":.42,"roll":2.2,"lean":-.013,"pitch":-.012}],
             "cessna":[{"spin":0,"steer":.42},{"spin":pi/2,"steer":0},{"spin":pi,"steer":-.42}],
             "unimog":[{"width":v,"steer":.42,"roll":1.0} for v in [5,6,7,8]],
             "hovercraft":[{"width":v,"spin":i*pi/3} for i,v in enumerate([10,12,14,16])],

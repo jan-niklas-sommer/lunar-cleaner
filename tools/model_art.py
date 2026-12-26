@@ -389,7 +389,7 @@ def helmet(m,parent,accent):
     m.box("Helmet rear identification stripe",(0,.27,.213),(.12,.075,.025),accent,parent,b=.012)
     m.tube("Neck ring",(0,-.024,0),(0,.045,0),.144,"rubber",parent,inner=.085)
     for x in [-.20,.20]:m.box("Side clasp",(x,.13,.01),(.052,.09,.10),"steel",parent,b=.017)
-def astronaut(stem,accent,seated=False):
+def astronaut(stem,accent,seated=False,folder=None,driver=False):
     m=Model(stem)
     # Seated helper origin is the pelvis; free-standing player origin is ground.
     shift=-.92 if seated else 0
@@ -405,12 +405,13 @@ def astronaut(stem,accent,seated=False):
         m.box("Harness",p(side*.185,1.16,-.16),(.055,.37,.075),"rubber",b=.02)
     head=m.node("Joint_Head",p(0,1.47))
     helmet(m,head,accent)
-    m.node("Camera",(0,.23,-.16),head)
+    m.node("PilotCamera" if driver else "Camera",(0,.23,-.16),head)
     for side,tag in [(-1,"L"),(1,"R")]:
-        shoulder=m.node("Joint_Shoulder_"+tag,p(side*.28,1.37),rot=quat((0,0,1),side*.16))
+        shoulder_rot=compose(quat((0,0,1),-side*.16),quat((1,0,0),.89)) if driver else quat((0,0,1),side*.16)
+        shoulder=m.node("Joint_Shoulder_"+tag,p(side*.28,1.37),rot=shoulder_rot)
         m.ell("Shoulder pad",(0,-.03,0),(.135,.145,.145),accent,shoulder,n=16,m=8)
         m.ell("Padded upper sleeve",(0,-.18,.0),(.11,.20,.115),"ivory",shoulder,n=16,m=8)
-        elbow=m.node("Joint_Elbow_"+tag,(0,-.31,0),shoulder,quat((1,0,0),.85 if seated else .23))
+        elbow=m.node("Joint_Elbow_"+tag,(0,-.31,0),shoulder,quat((1,0,0),.69 if driver else (.85 if seated else .23)))
         m.flex_joint("Flexible elbow sleeve",shoulder,elbow,(0,-1,0),.104,.075,"rubber",segments=16,rings=7)
         m.ell("Forearm sleeve",(0,-.14,-.024),(.095,.165,.102),"ivory",elbow,n=14,m=7)
         hand=m.node("Joint_Hand_"+tag,(0,-.27,-.015),elbow,quat((1,0,0),-PI/2))
@@ -423,7 +424,7 @@ def astronaut(stem,accent,seated=False):
         m.box("Boot",(0,-.37,-.075),(.22,.18,.33),"rubber",knee,b=.05)
         m.box("Non-slip sole",(0,-.445,-.084),(.235,.055,.34),"slate",knee,b=.022)
         for z in (-.20,-.11,-.02):m.box("Tread",(0,-.472,z),(.20,.022,.038),"black",knee,b=.006)
-    folder="bots" if seated else "player"
+    folder=folder or ("bots" if seated else "player")
     m.export(folder,stem)
     # Software deformation inspection at a deep elbow bend.
     for node in m.nodes:
@@ -601,6 +602,8 @@ if __name__=="__main__":
     reference();seat()
     astronaut("host","orange");astronaut("guest","violet")
     hand("hand_r",1);hand("hand_l",-1)
-    astronaut("helper","teal",True)
+    astronaut("host_seated","orange",True,folder="player",driver=True)
+    astronaut("guest_seated","violet",True,folder="player",driver=True)
+    astronaut("helper","teal",True,folder="bots",driver=True)
     robot("kleiner_roboter",False);robot("grosser_roboter",True)
     gas_tap();junction();pipe("pipe");pipe("coupling",True);pipe_support();solar();battery();revealed_field()
