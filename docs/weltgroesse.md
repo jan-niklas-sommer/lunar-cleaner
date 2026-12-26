@@ -2,17 +2,17 @@
 
 ## Konfiguration und unabhängige Varianten
 
-Nur die TOML-Schlüssel \`welt.radius_m\` (m) und \`welt.hex_ziel_m2\` (m²) ändern;
+Nur die TOML-Schlüssel `welt.radius_m` (m) und `welt.hex_ziel_m2` (m²) ändern;
 die Werte sind unabhängig. Beim nächsten Erstellen einer neuen Runde liest das
 Spiel die Datei neu ein. Hostwerte gehören zum Snapshot, die gespeicherte
 Geometrie zum Spielstand. Eine vorhandene Runde wird nicht vergrößert.
 Die Oberfläche ist 4 π r², die Feldzahl 10 n² + 2; n ist die nächste ganzzahlige
 Rasterfrequenz zur ungefähren Zielfläche. Zwölf Felder sind Fünfecke.
 
-\`\`\`powershell
+```powershell
 python tools/balancing.py --weltvergleich
 python tools/balancing.py --radius-m 2000 --hex-ziel-m2 20000
-\`\`\`
+```
 
 | Variante | Radius m | Ziel m² | Fläche km² | Felder | Tatsächlicher Mittelwert m² |
 |---|---:|---:|---:|---:|---:|
@@ -52,8 +52,8 @@ separat abstimmen; keine versteckten Größe- oder Preismultiplikatoren.
 ## Gemessene Spielstarts (vor E69/E70)
 
 Gleiche unveränderte veröffentlichte v3 EXE, gleiche 1600×900 Startkamera,
-jeweils eigene TOML, Aufruf \`--solo\`, \`EISPLANET_PERF=1\`,
-\`EISPLANET_REVIEW_PNG\` (Screenshot nach 100 Frames, regulärer AppExit).
+jeweils eigene TOML, Aufruf `--solo`, `EISPLANET_PERF=1`,
+`EISPLANET_REVIEW_PNG` (Screenshot nach 100 Frames, regulärer AppExit).
 Windows 11 Pro, Ryzen 9 3900X (12 Kerne), RTX 2070 SUPER Vulkan,
 Treiber 610.88, 31,9 GiB RAM. Samples alle 50 ms; Start bis Exit enthält
 Initialisierung, Screenshot und Beenden, ist keine reine Rasteraufbauzeit.
@@ -76,7 +76,7 @@ Geometriebelege, nicht belastbare Leistungs-Vergleiche.
 
 ## Speichern, Laden und Wiederbeitritt
 
-Mit derselben EXE isolierte Saves durch \`--solo --demo --save-and-exit\`
+Mit derselben EXE isolierte Saves durch `--solo --demo --save-and-exit`
 erstellt. Alte TOML: 46.229 Bytes; neue TOML: 40.299 Bytes. Jeweils
 anschließend bei der **neuen TOML** geladen. Alt bleibt 642 Felder,
 18.077 m² frei, Geld 18.076,95; neu bleibt 4842 Felder, 9.459,0 m² frei,
@@ -93,7 +93,7 @@ Geld 9.459,03. Beide reale Schmelzmasken bei 97,99 %, nächster Bonus
 Die HUD-Ausschnitte lassen den lokalen Dateipfad des Lade-Toasts weg;
 keine Farbkorrektur.
 
-\`e90_gast_uebernimmt_hostgeometrie_abschluss_und_rejoin\`: echte WebSocket-
+`e90_gast_uebernimmt_hostgeometrie_abschluss_und_rejoin`: echte WebSocket-
 Verbindung localhost, separate Bevy-Host-/Gast-Welten. Gast hat zunächst
 1000/20000 lokal; Host beginnt 2000/10000. 4842 Zentren und Flächen stimmen
 bitgleich. Echter erster Join 18,196 ms, vorbereitetes Feld 19 Ticks/119,846 ms
@@ -106,10 +106,10 @@ physisch getrennten Rechnern.
 
 ## Identischer CPU-Lastpfad
 
-\`\`\`powershell
+```powershell
 cargo test --offline e90_ -- --nocapture
 cargo test --offline e90_world_load_compare -- --ignored --nocapture
-\`\`\`
+```
 
 Vier normale Regressionstests bestanden (0,50 s), zusätzlicher Opt-in
 Lasttest bestanden (0,32 s), optimiertes Dev-Testprofil, kein GPU-Rendering
