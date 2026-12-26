@@ -1,7 +1,10 @@
 //! Eine einzige Eisfläche für Spieler, Werkzeuge, Fahrzeuge und Roboter.
 //! Erst berührte Felder erhalten Detaildaten. Abgeschlossene Felder benötigen keine Kacheln.
 
-use super::{grid::PlanetGrid, patch::*};
+use super::{
+    grid::PlanetGrid,
+    patch::{self, *},
+};
 use crate::session::{SimSet, TickHits, TickThaw, types::*};
 use bevy::{
     math::{DVec2, DVec3},
@@ -102,15 +105,15 @@ impl IceWorld {
             }
             let r = grid.radius();
             let shape = match hit.shape {
-                HitShape::Disc { center, radius_m } => Outline::disc(center, radius_m, r),
+                HitShape::Disc { center, radius_m } => patch::Outline::disc(center, radius_m, r),
                 HitShape::Lane { from, to, width_m } => {
-                    Outline::band(from, to, width_m, width_m, r)
+                    patch::Outline::band(from, to, width_m, width_m, r)
                 }
                 HitShape::Cone {
                     apex,
                     to,
                     end_width_m,
-                } => Outline::band(apex, to, 0.0, end_width_m, r),
+                } => patch::Outline::band(apex, to, 0.0, end_width_m, r),
             };
             let Some(shape) = shape else { continue };
             let mut candidates = MaskMap::new();
