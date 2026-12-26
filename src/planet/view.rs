@@ -5,7 +5,7 @@
 //! Material. Es liest das Eis aus drei GPU-Puffern, in die nur Geändertes
 //! geschrieben wird:
 //!
-//! - `fields`: Kopf (Kacheln je Seitenkante, anvisiertes Feld, 0, 0), danach je
+//! - `fields`: Kopf (Kacheln je Seitenkante, anvisiertes Feld, Radius als f32, 0), danach je
 //!   Feld (Bit 31 = fertig, sonst Seite + 1; Fortschritt als f32).
 //! - `pages`: je angetautem Feld eine Seite. Pro Kachel ein Eintrag (Bit 0–19
 //!   Platz + 1, Bit 20–27 freier Anteil, Bit 31 außerhalb), danach je 4×4
@@ -612,7 +612,7 @@ fn rebuild(
     uploads.writes = vec![Write {
         buffer: fields,
         offset: 0,
-        data: vec![size as u32, u32::MAX, 0, 0],
+        data: vec![size as u32, u32::MAX, (radius as f32).to_bits(), 0],
     }];
     commands.insert_resource(Surface {
         material,
