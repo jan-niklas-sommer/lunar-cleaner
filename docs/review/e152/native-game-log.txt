@@ -1,0 +1,314 @@
+=== GAME before-g_klasse-full ===
+2026-12-26T20:46:31.517489Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:46:35.352679Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999700.00
+2026-12-26T20:46:35.352844Z  INFO eisplanet::review_ui: REVIEW: vehicle=g_klasse speed_m_s=2.615, pos=DVec3(86.9932607683514, 1050.082709905482, 1699.9289617329455)
+2026-12-26T20:46:35.360804Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:g_klasse frames=320 p50_ms=4.095 p95_ms=22.128 elapsed_s=3.528 focus=None
+
+=== GAME before-g_klasse-exterior ===
+2026-12-26T20:48:27.014730Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:48:58.113011Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999700.00
+2026-12-26T20:48:58.113181Z  INFO eisplanet::review_ui: REVIEW: vehicle=g_klasse speed_m_s=5.993, pos=DVec3(-67.11377406395856, 960.7252647960278, 1752.8555864398795)
+2026-12-26T20:48:58.262147Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:g_klasse frames=320 p50_ms=56.282 p95_ms=183.734 elapsed_s=28.045 focus=None
+
+=== NATIVE before-g_klasse-full ===
+2026-12-26T20:50:18.052006Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+models/transport/g_klasse.glb anchor Vec3(-0.34, 2.04, -0.41), 48 tagged primitives, same LOD nominal distance 100m
+models/transport/g_klasse.glb day material ready, 128 consecutive warm-up frames
+models/transport/g_klasse.glb day four native views saved; 0 pass samples
+models/transport/g_klasse.glb night material ready, 45 consecutive warm-up frames
+models/transport/g_klasse.glb night four native views saved; 0 pass samples
+
+=== GAME after-g_klasse-full ===
+2026-12-26T20:46:37.123643Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:46:38.880330Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:46:38.882311Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:46:38.887401Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:46:41.179283Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999700.00
+2026-12-26T20:46:41.179504Z  INFO eisplanet::review_ui: REVIEW: vehicle=g_klasse speed_m_s=2.308, pos=DVec3(87.0745002990898, 1049.7418543703857, 1700.1353094917736)
+2026-12-26T20:46:41.199027Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:g_klasse frames=320 p50_ms=5.749 p95_ms=22.861 elapsed_s=3.924 focus=None
+
+=== GAME after-g_klasse-exterior ===
+2026-12-26T20:49:39.718738Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:40.998411Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:49:41.003936Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:49:41.006360Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:49:42.288432Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999700.00
+2026-12-26T20:49:42.288646Z  INFO eisplanet::review_ui: REVIEW: vehicle=g_klasse speed_m_s=1.687, pos=DVec3(86.41597659466134, 1052.0957395144128, 1698.7132877224492)
+2026-12-26T20:49:42.299947Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:g_klasse frames=320 p50_ms=4.199 p95_ms=8.313 elapsed_s=2.431 focus=None
+
+=== NATIVE after-g_klasse-full ===
+2026-12-26T20:50:25.252361Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:50:25.713019Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:50:25.720368Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:50:25.726741Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/transport/g_klasse.glb anchor Vec3(-0.34, 2.04, -0.41), 54 tagged primitives, same LOD nominal distance 100m
+models/transport/g_klasse.glb day material ready, 128 consecutive warm-up frames
+models/transport/g_klasse.glb day four native views saved; 5 pass samples
+models/transport/g_klasse.glb night material ready, 45 consecutive warm-up frames
+models/transport/g_klasse.glb night four native views saved; 5 pass samples
+Paint-only native recolor: 2 IDs changed; 24 protected IDs untouched
+models/transport/g_klasse.glb paint material ready, 45 consecutive warm-up frames
+models/transport/g_klasse.glb paint four native views saved; 0 pass samples
+
+=== NATIVE after-g_klasse-lod ===
+2026-12-26T20:50:36.538894Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:50:36.818943Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:50:36.820943Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:50:36.824748Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+models/transport/g_klasse_lod.glb anchor Vec3(-0.34, 2.04, -0.41), 43 tagged primitives, same LOD nominal distance 100m
+models/transport/g_klasse_lod.glb day material ready, 128 consecutive warm-up frames
+models/transport/g_klasse_lod.glb day four native views saved; 0 pass samples
+models/transport/g_klasse_lod.glb night material ready, 45 consecutive warm-up frames
+models/transport/g_klasse_lod.glb night four native views saved; 0 pass samples
+
+=== GAME before-cessna-full ===
+2026-12-26T20:47:22.074267Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:25.171687Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999000.00
+2026-12-26T20:47:25.171925Z  INFO eisplanet::review_ui: REVIEW: vehicle=cessna speed_m_s=6.200, pos=DVec3(87.71708765419895, 1048.4838931005652, 1700.8783726187328)
+2026-12-26T20:47:25.184299Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:cessna frames=320 p50_ms=4.076 p95_ms=8.266 elapsed_s=2.665 focus=None
+
+=== GAME before-cessna-exterior ===
+2026-12-26T20:49:01.752656Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:11.018484Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999000.00
+2026-12-26T20:49:11.018848Z  INFO eisplanet::review_ui: REVIEW: vehicle=cessna speed_m_s=30.000, pos=DVec3(65.05971815334756, 929.8945205050483, 1769.4811142842116)
+2026-12-26T20:49:11.135053Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:cessna frames=320 p50_ms=16.908 p95_ms=84.183 elapsed_s=9.136 focus=None
+
+=== NATIVE before-cessna-full ===
+2026-12-26T20:51:07.206569Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+models/transport/cessna.glb anchor Vec3(-0.12, 2.33, -0.81), 43 tagged primitives, same LOD nominal distance 100m
+models/transport/cessna.glb day material ready, 128 consecutive warm-up frames
+models/transport/cessna.glb day four native views saved; 0 pass samples
+models/transport/cessna.glb night material ready, 45 consecutive warm-up frames
+models/transport/cessna.glb night four native views saved; 0 pass samples
+
+=== GAME after-cessna-full ===
+2026-12-26T20:47:45.421955Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:46.952864Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:47:46.959080Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:47:46.962628Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:47:50.010401Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999000.00
+2026-12-26T20:47:50.010662Z  INFO eisplanet::review_ui: REVIEW: vehicle=cessna speed_m_s=13.400, pos=DVec3(89.84964171113882, 1038.4755902463423, 1706.8964498020644)
+2026-12-26T20:47:50.032581Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:cessna frames=320 p50_ms=10.180 p95_ms=21.609 elapsed_s=4.440 focus=None
+
+=== GAME after-cessna-exterior ===
+2026-12-26T20:49:43.460649Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:45.308993Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:49:45.314125Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:49:45.316014Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:49:47.722036Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999000.00
+2026-12-26T20:49:47.722228Z  INFO eisplanet::review_ui: REVIEW: vehicle=cessna speed_m_s=8.000, pos=DVec3(88.22739286741007, 1046.685057961862, 1701.9595519832997)
+2026-12-26T20:49:47.735826Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:cessna frames=320 p50_ms=5.577 p95_ms=27.070 elapsed_s=4.131 focus=None
+
+=== NATIVE after-cessna-full ===
+2026-12-26T20:51:45.800577Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:51:46.014632Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:51:46.019941Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:51:46.021567Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/transport/cessna.glb anchor Vec3(-0.12, 2.33, -0.81), 48 tagged primitives, same LOD nominal distance 100m
+models/transport/cessna.glb day material ready, 128 consecutive warm-up frames
+models/transport/cessna.glb day four native views saved; 5 pass samples
+models/transport/cessna.glb night material ready, 45 consecutive warm-up frames
+models/transport/cessna.glb night four native views saved; 5 pass samples
+Paint-only native recolor: 3 IDs changed; 24 protected IDs untouched
+models/transport/cessna.glb paint material ready, 45 consecutive warm-up frames
+models/transport/cessna.glb paint four native views saved; 0 pass samples
+
+=== NATIVE after-cessna-lod ===
+2026-12-26T20:51:53.518637Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:51:53.728447Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:51:53.734369Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:51:53.736069Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/transport/cessna_lod.glb anchor Vec3(-0.12, 2.33, -0.81), 39 tagged primitives, same LOD nominal distance 100m
+models/transport/cessna_lod.glb day material ready, 128 consecutive warm-up frames
+models/transport/cessna_lod.glb day four native views saved; 0 pass samples
+models/transport/cessna_lod.glb night material ready, 45 consecutive warm-up frames
+models/transport/cessna_lod.glb night four native views saved; 0 pass samples
+
+=== GAME before-unimog-full ===
+2026-12-26T20:47:26.270509Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:28.874212Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999998000.00
+2026-12-26T20:47:28.874482Z  INFO eisplanet::review_ui: REVIEW: vehicle=unimog speed_m_s=2.343, pos=DVec3(86.58737411613252, 1051.6919483781376, 1698.9545821946713)
+2026-12-26T20:47:28.884137Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:unimog frames=320 p50_ms=4.652 p95_ms=10.413 elapsed_s=2.464 focus=None
+
+=== GAME before-unimog-exterior ===
+2026-12-26T20:49:13.490524Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:22.679119Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999998000.00
+2026-12-26T20:49:22.679503Z  INFO eisplanet::review_ui: REVIEW: vehicle=unimog speed_m_s=12.872, pos=DVec3(76.03624523164578, 1014.9275998312821, 1721.667928641231)
+2026-12-26T20:49:22.739570Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:unimog frames=320 p50_ms=19.501 p95_ms=73.124 elapsed_s=9.014 focus=None
+
+=== NATIVE before-unimog-full ===
+2026-12-26T20:51:20.972424Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+models/work/unimog.glb anchor Vec3(-0.52, 2.63, -1.66), 80 tagged primitives, same LOD nominal distance 140m
+models/work/unimog.glb day material ready, 128 consecutive warm-up frames
+models/work/unimog.glb day four native views saved; 0 pass samples
+models/work/unimog.glb night material ready, 45 consecutive warm-up frames
+models/work/unimog.glb night four native views saved; 0 pass samples
+
+=== GAME after-unimog-full ===
+2026-12-26T20:47:52.272735Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:53.532556Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:47:53.538518Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:47:53.541279Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:47:55.124071Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999998000.00
+2026-12-26T20:47:55.124277Z  INFO eisplanet::review_ui: REVIEW: vehicle=unimog speed_m_s=2.343, pos=DVec3(86.58737411613252, 1051.6919483781376, 1698.9545821946713)
+2026-12-26T20:47:55.136221Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:unimog frames=320 p50_ms=5.338 p95_ms=11.271 elapsed_s=2.716 focus=None
+
+=== GAME after-unimog-exterior ===
+2026-12-26T20:49:48.695491Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:49.791889Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:49:49.797087Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:49:49.799036Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:49:51.139060Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999998000.00
+2026-12-26T20:49:51.139372Z  INFO eisplanet::review_ui: REVIEW: vehicle=unimog speed_m_s=1.936, pos=DVec3(86.50481308675151, 1051.9259529196108, 1698.8139117887501)
+2026-12-26T20:49:51.151689Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:unimog frames=320 p50_ms=4.235 p95_ms=8.650 elapsed_s=2.323 focus=None
+
+=== NATIVE after-unimog-full ===
+2026-12-26T20:51:57.789051Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:51:58.008490Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:51:58.012056Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:51:58.015293Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/work/unimog.glb anchor Vec3(-0.52, 2.63, -1.66), 86 tagged primitives, same LOD nominal distance 140m
+models/work/unimog.glb day material ready, 128 consecutive warm-up frames
+models/work/unimog.glb day four native views saved; 5 pass samples
+models/work/unimog.glb night material ready, 45 consecutive warm-up frames
+models/work/unimog.glb night four native views saved; 5 pass samples
+Paint-only native recolor: 2 IDs changed; 23 protected IDs untouched
+models/work/unimog.glb paint material ready, 45 consecutive warm-up frames
+models/work/unimog.glb paint four native views saved; 0 pass samples
+
+=== NATIVE after-unimog-lod ===
+2026-12-26T20:52:05.638297Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:52:05.854795Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:52:05.860793Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:52:05.862876Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/work/unimog_lod.glb anchor Vec3(-0.52, 2.63, -1.66), 73 tagged primitives, same LOD nominal distance 140m
+models/work/unimog_lod.glb day material ready, 128 consecutive warm-up frames
+models/work/unimog_lod.glb day four native views saved; 0 pass samples
+models/work/unimog_lod.glb night material ready, 45 consecutive warm-up frames
+models/work/unimog_lod.glb night four native views saved; 0 pass samples
+
+=== GAME before-hovercraft-full ===
+2026-12-26T20:47:30.093202Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:34.354458Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.500m money=999990000.00
+2026-12-26T20:47:34.354783Z  INFO eisplanet::review_ui: REVIEW: vehicle=hovercraft speed_m_s=16.000, pos=DVec3(89.94486442900107, 1035.9491121953924, 1709.0112955461782)
+2026-12-26T20:47:34.366986Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:hovercraft frames=320 p50_ms=8.398 p95_ms=19.922 elapsed_s=4.124 focus=None
+
+=== GAME before-hovercraft-exterior ===
+2026-12-26T20:49:24.324235Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:31.850838Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.500m money=999990000.00
+2026-12-26T20:49:31.851093Z  INFO eisplanet::review_ui: REVIEW: vehicle=hovercraft speed_m_s=16.000, pos=DVec3(88.02628922937146, 1010.9440678608805, 1724.019638537045)
+2026-12-26T20:49:31.899072Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:hovercraft frames=320 p50_ms=16.894 p95_ms=41.573 elapsed_s=7.399 focus=None
+
+=== NATIVE before-hovercraft-full ===
+2026-12-26T20:51:31.650513Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+models/work/hovercraft.glb anchor Vec3(-0.6, 2.24, -1.96), 60 tagged primitives, same LOD nominal distance 140m
+models/work/hovercraft.glb day material ready, 128 consecutive warm-up frames
+models/work/hovercraft.glb day four native views saved; 0 pass samples
+models/work/hovercraft.glb night material ready, 45 consecutive warm-up frames
+models/work/hovercraft.glb night four native views saved; 0 pass samples
+
+=== GAME after-hovercraft-full ===
+2026-12-26T20:47:56.410148Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:57.750372Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:47:57.755592Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:47:57.757446Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:47:59.351059Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.500m money=999990000.00
+2026-12-26T20:47:59.351293Z  INFO eisplanet::review_ui: REVIEW: vehicle=hovercraft speed_m_s=10.667, pos=DVec3(88.39945746077385, 1045.9961230600481, 1702.961507628399)
+2026-12-26T20:47:59.364418Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:hovercraft frames=320 p50_ms=4.954 p95_ms=11.237 elapsed_s=2.804 focus=None
+
+=== GAME after-hovercraft-exterior ===
+2026-12-26T20:49:52.017072Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:53.055729Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:49:53.061061Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:49:53.062908Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:49:54.305145Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.500m money=999990000.00
+2026-12-26T20:49:54.305350Z  INFO eisplanet::review_ui: REVIEW: vehicle=hovercraft speed_m_s=8.296, pos=DVec3(87.85716712247851, 1048.149082378136, 1701.6653223519265)
+2026-12-26T20:49:54.317239Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:hovercraft frames=320 p50_ms=4.193 p95_ms=7.340 elapsed_s=2.170 focus=None
+
+=== NATIVE after-hovercraft-full ===
+2026-12-26T20:52:09.897695Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:52:10.092557Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:52:10.098617Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:52:10.100274Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/work/hovercraft.glb anchor Vec3(-0.6, 2.24, -1.96), 67 tagged primitives, same LOD nominal distance 140m
+models/work/hovercraft.glb day material ready, 128 consecutive warm-up frames
+models/work/hovercraft.glb day four native views saved; 5 pass samples
+models/work/hovercraft.glb night material ready, 45 consecutive warm-up frames
+models/work/hovercraft.glb night four native views saved; 5 pass samples
+Paint-only native recolor: 2 IDs changed; 24 protected IDs untouched
+models/work/hovercraft.glb paint material ready, 45 consecutive warm-up frames
+models/work/hovercraft.glb paint four native views saved; 0 pass samples
+
+=== NATIVE after-hovercraft-lod ===
+2026-12-26T20:52:18.202975Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:52:18.440719Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:52:18.449717Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:52:18.451673Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/work/hovercraft_lod.glb anchor Vec3(-0.6, 2.24, -1.96), 61 tagged primitives, same LOD nominal distance 140m
+models/work/hovercraft_lod.glb day material ready, 128 consecutive warm-up frames
+models/work/hovercraft_lod.glb day four native views saved; 0 pass samples
+models/work/hovercraft_lod.glb night material ready, 45 consecutive warm-up frames
+models/work/hovercraft_lod.glb night four native views saved; 0 pass samples
+
+=== GAME before-raumschiff-full ===
+2026-12-26T20:47:36.899546Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:47:40.958026Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2005.000m money=999850000.00
+2026-12-26T20:47:40.958174Z  INFO eisplanet::review_ui: REVIEW: vehicle=raumschiff speed_m_s=10.000, pos=DVec3(89.72037870967193, 1042.2546318741288, 1710.4620825908764)
+2026-12-26T20:47:40.983906Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:raumschiff frames=320 p50_ms=8.346 p95_ms=18.901 elapsed_s=3.891 focus=None
+
+=== GAME before-raumschiff-exterior ===
+2026-12-26T20:49:35.525055Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:38.730962Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2004.687m money=999850000.00
+2026-12-26T20:49:38.731184Z  INFO eisplanet::review_ui: REVIEW: vehicle=raumschiff speed_m_s=7.407, pos=DVec3(89.27170287671623, 1046.154311254559, 1707.7356174163165)
+2026-12-26T20:49:38.745808Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:raumschiff frames=320 p50_ms=5.776 p95_ms=11.395 elapsed_s=3.008 focus=None
+
+=== NATIVE before-raumschiff-full ===
+2026-12-26T20:51:39.435332Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+models/work/raumschiff.glb anchor Vec3(-0.65, 3.03, -5.36), 79 tagged primitives, same LOD nominal distance 140m
+models/work/raumschiff.glb day material ready, 128 consecutive warm-up frames
+models/work/raumschiff.glb day four native views saved; 0 pass samples
+models/work/raumschiff.glb night material ready, 45 consecutive warm-up frames
+models/work/raumschiff.glb night four native views saved; 0 pass samples
+
+=== GAME after-raumschiff-full ===
+2026-12-26T20:48:01.174655Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:48:03.482932Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:48:03.485837Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:48:03.488342Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:48:08.640022Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2005.000m money=999850000.00
+2026-12-26T20:48:08.640216Z  INFO eisplanet::review_ui: REVIEW: vehicle=raumschiff speed_m_s=10.000, pos=DVec3(86.64685861601757, 1023.4854785659319, 1721.916024972368)
+2026-12-26T20:48:08.730177Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:raumschiff frames=320 p50_ms=17.358 p95_ms=36.424 elapsed_s=7.198 focus=None
+
+=== GAME after-raumschiff-exterior ===
+2026-12-26T20:49:55.154633Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:49:56.168587Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:49:56.171432Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:49:56.173223Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:49:57.569435Z  INFO eisplanet::review_ui: REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2004.420m money=999850000.00
+2026-12-26T20:49:57.569653Z  INFO eisplanet::review_ui: REVIEW: vehicle=raumschiff speed_m_s=6.296, pos=DVec3(89.04588701235745, 1047.189364651441, 1706.7996828203152)
+2026-12-26T20:49:57.606148Z  INFO eisplanet::review_ui: REVIEW: case=vehicle:raumschiff frames=320 p50_ms=4.209 p95_ms=11.313 elapsed_s=2.322 focus=None
+
+=== NATIVE after-raumschiff-full ===
+2026-12-26T20:52:22.542964Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:52:22.752023Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:52:22.753804Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:52:22.758967Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+models/work/raumschiff.glb anchor Vec3(-0.65, 3.03, -5.36), 85 tagged primitives, same LOD nominal distance 140m
+models/work/raumschiff.glb day material ready, 128 consecutive warm-up frames
+models/work/raumschiff.glb day four native views saved; 5 pass samples
+models/work/raumschiff.glb night material ready, 45 consecutive warm-up frames
+models/work/raumschiff.glb night four native views saved; 5 pass samples
+Paint-only native recolor: 2 IDs changed; 24 protected IDs untouched
+models/work/raumschiff.glb paint material ready, 45 consecutive warm-up frames
+models/work/raumschiff.glb paint four native views saved; 0 pass samples
+
+=== NATIVE after-raumschiff-lod ===
+2026-12-26T20:52:29.904743Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:52:30.111287Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:52:30.116368Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:52:30.118092Z  INFO review_vehicle_trim::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+models/work/raumschiff_lod.glb anchor Vec3(-0.65, 3.03, -5.36), 79 tagged primitives, same LOD nominal distance 140m
+models/work/raumschiff_lod.glb day material ready, 128 consecutive warm-up frames
+models/work/raumschiff_lod.glb day four native views saved; 0 pass samples
+models/work/raumschiff_lod.glb night material ready, 45 consecutive warm-up frames
+models/work/raumschiff_lod.glb night four native views saved; 0 pass samples
