@@ -139,7 +139,7 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     fields.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let base = v.strata.baseline(grid, &v.relief);
     let mut chosen: Option<(f64, DVec3, Biome)> = None;
-    for (field_rank, h) in fields.into_iter().take(36).enumerate() {
+    for (field_rank, (_,h)) in fields.into_iter().take(36).enumerate() {
         for c in growth.candidates(grid, h)? {
             let d = c.direction;
             let distance = home.anchor.distance(d) * r;
