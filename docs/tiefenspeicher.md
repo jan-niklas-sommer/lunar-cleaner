@@ -31,9 +31,23 @@ Sechs gezielte Rust-Kerntests:
 
 **Vorläufige Teilprüfung:** Alle sechs reinen Tiefenspeichertests am Arbeitsstand E94 per Rust 1.99.1, x86_64 Windows, separatem Rust-Testprogramm mit den unveränderten PatchKey/PatchBits-Signaturen ausgeführt: 6/6 bestanden. Dieses Programm ersetzte ausschließlich die nicht verwendete PlanetGrid-Schnittstelle; der E90-Messpfad wurde bewusst nicht ausgeführt. Es ist keine integrierte Bevy- oder Cargo-Prüfung.
 
-**Integrierte Messung / Abnahme ausstehend:** Hauptagent führt aus:
+**Reproduzierbare integrierte Messung:** Hauptagent führte aus:
 ~~~
 cargo test --offline planet::depth_store::tests
 cargo test --offline planet::depth_store::tests::e90_workloads -- --ignored --nocapture
 ~~~
-Der zweite Test verwendet wirklich PlanetGrid R=2.000 m/Zielfläche 10.000 m² (4.842 Felder) und protokolliert Nullzustand, 1.000 Atemimpulse auf 16 Zellen, 5×12m breite Spur über 32 Kacheln, fertige Spur, je eine verstreute Restzelle im Zentrum jedes vierten Feldes und Wiederinstallation aller veränderten Kacheln. Angegeben werden tatsächliche Laufzeit, Knoten/Änderungen, kanonische Datenbytes und Nutzdatenuntergrenze inklusive Map-Schlüssel/Werte und Arc-Knoten (keine RSS-Messung, keine erfundenen Allocator-Kosten). Die Baseline- und Maskenaufbereitung liegt außerhalb der Speicherzeitmessung. Das Rechteck und die Testwärme sind feste Messgrößen, keine Spielbalancingwerte. E96/E97 messen später mit echter Baseline/Toolenergie, E102/E103 im echten Save/Netzlauf. E94 bleibt bis zur integrierten Messung und Bewertung offen.
+Der zweite Test verwendet wirklich PlanetGrid R=2.000 m/Zielfläche 10.000 m² (4.842 Felder) und protokolliert Nullzustand, 1.000 Atemimpulse auf 16 Zellen, 5×12m breite Spur über 32 Kacheln, fertige Spur, je eine verstreute Restzelle im Zentrum jedes vierten Feldes und Wiederinstallation aller veränderten Kacheln. Angegeben werden tatsächliche Laufzeit, Knoten/Änderungen, kanonische Datenbytes und Nutzdatenuntergrenze inklusive Map-Schlüssel/Werte und Arc-Knoten (keine RSS-Messung, keine erfundenen Allocator-Kosten). Die Baseline- und Maskenaufbereitung liegt außerhalb der Speicherzeitmessung. Das Rechteck und die Testwärme sind feste Messgrößen, keine Spielbalancingwerte. E96/E97 messen später mit echter Baseline/Toolenergie, E102/E103 im echten Save/Netzlauf. Messergebnisse siehe unten.
+
+## Integrierte E90-Messung
+
+Im integrierten Cargo-Lauf des Hauptagenten am 26.12.2026 bestanden 174 aktive Regressionen einschließlich aller sechs E94-Tests. Der opt-in E90-Lasttest bestand mit dem tatsächlichen PlanetGrid (4.842 Felder, 80.424.771.932 nominelle Zellen):
+
+| Speicherpfad | Gemessene Zeit | Ergebnis |
+|---|---:|---|
+| Unberührter Speicher | — | 48 Byte Nutzdaten, keine Kachel |
+| 1.000 Atemimpulse auf 16 Zellen | 4,7771 ms | 258 Byte kanonische Nutzlast |
+| 5 × 12 m breite Spur (96.000 Zellen) | 0,0449 ms | 1.332 Byte kanonische Nutzlast |
+| Verstreute Restzellen, zusammen 1.244 veränderte Kacheln | — | 862.720 Byte Nutzdatenuntergrenze, 46.564 Byte gesamte kodierte Kacheln |
+| Wiederinstallation dieser Kacheln | 0,9289 ms | kanonische Nutzlast unverändert |
+
+Die Zeiten sind CPU-Speicheroperationen am Testrechner mit kontrollierter Baseline, nicht Spiel-Frametime, Netztransfer oder E96-Generierung. Die große Welt bleibt ohne globale Zellmatrix; E94-Kriterien technisch nachgewiesen. Vollständige Spielintegration und neues Speichern/Koop folgen E97/E102/E103.
