@@ -141,7 +141,7 @@ fn sync_pilots(
         let seat = children.iter_descendants(entity).find(|&node| {
             names
                 .get(node)
-                .is_ok_and(|n| n.as_str() == anchor::SEAT_HELPER)
+                .is_ok_and(|(n, visible)| visible.get() && n.as_str() == anchor::SEAT_HELPER)
         });
         let (parent, transform) = seat.map_or(
             (entity, Transform::from_translation(loading_seat(v.kind))),
