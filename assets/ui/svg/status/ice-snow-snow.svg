@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Schnee</title>
+  <desc>Original Eisplanet E147 · ice-snow-snow · snow</desc>
+  <defs>
+  <mask id="ink" x="0" y="0" width="48" height="48" maskUnits="userSpaceOnUse">
+    <rect width="48" height="48" fill="black"/>
+    <g transform="translate(24 24) scale(0.90) translate(-24 -24)">
+    <path d="M5 33Q5 29 11 28Q10 19 20 17Q26 10 34 19Q41 20 41 28Q45 30 43 35Q42 39 37 39H11Q5 39 5 33Z" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11 28Q18 24 24 28Q29 31 34 29" fill="none" stroke="white" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M29 5V15M25 7L33 13M25 13L33 7" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </mask>
+  </defs>
+  <rect width="48" height="48" fill="#EAF7FA" mask="url(#ink)"/>
+</svg>

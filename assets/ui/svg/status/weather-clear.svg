@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Klar</title>
+  <desc>Original Eisplanet E147 · weather-clear · color</desc>
+  <g>
+    <circle cx="24" cy="24" r="10.5" fill="#FFB45F" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20 15Q29 15 33 23Q33 32 24 33Q19 30 20 26Q25 23 20 15Z" fill="#F9D29A" stroke="none"/>
+    <path d="M24 5V9M24 39V43M5 24H9M39 24H43M11 11L14 14M34 34L37 37M11 37L14 34M34 14L37 11" fill="none" stroke="#FFB45F" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

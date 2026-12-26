@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Uraltes Eis</title>
+  <desc>Original Eisplanet E147 · ice-ancient-snow · snow</desc>
+  <defs>
+  <mask id="ink" x="0" y="0" width="48" height="48" maskUnits="userSpaceOnUse">
+    <rect width="48" height="48" fill="black"/>
+    <path d="M7 16Q7 12 11 12L17 7L36 10L41 18L40 34L33 41L11 39Q7 38 7 34Z" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8 16L17 8L35 10L40 18L30 21L20 18Z" fill="black" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8 24L18 21L28 27L40 24M8 32L18 29L29 34L39 31" fill="none" stroke="white" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="34" cy="15" r="2" fill="white" stroke="none"/>
+  </mask>
+  </defs>
+  <rect width="48" height="48" fill="#EAF7FA" mask="url(#ink)"/>
+</svg>

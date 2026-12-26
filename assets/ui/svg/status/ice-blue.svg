@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Blaueis</title>
+  <desc>Original Eisplanet E147 · ice-blue · color</desc>
+  <g>
+    <path d="M7 28L15 10Q17 7 21 7L33 11L42 25L35 39Q33 42 29 41L13 36Z" fill="#388EBD" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16 11L21 9L32 12L40 25L33 26L26 17Z" fill="#A6DDE8" stroke="none"/>
+    <path d="M11 27Q17 16 24 19Q31 23 37 22" fill="none" stroke="#EAF7FA" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16 33Q23 24 32 29L37 27" fill="none" stroke="#76D8EB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

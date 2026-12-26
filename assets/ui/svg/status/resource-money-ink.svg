@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Teamgeld</title>
+  <desc>Original Eisplanet E147 · resource-money-ink · ink</desc>
+  <defs>
+  <mask id="ink" x="0" y="0" width="48" height="48" maskUnits="userSpaceOnUse">
+    <rect width="48" height="48" fill="black"/>
+    <path d="M11 18Q8 18 8 21V28Q8 34 20 37Q32 34 32 28V21" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="20" cy="21" rx="12" ry="6" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 28Q20 32 28 28" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 6L34 7L41 17L36 29L24 31L16 22L17 13Z" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M27 12L34 16L32 23L25 25L22 18Z" fill="black" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M27 12L25 25" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  </defs>
+  <rect width="48" height="48" fill="#102737" mask="url(#ink)"/>
+</svg>

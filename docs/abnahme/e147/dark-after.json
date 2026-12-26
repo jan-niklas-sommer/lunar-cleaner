@@ -1,0 +1,16 @@
+{
+  "case": "dark-after",
+  "dimensions": [
+    1280,
+    720
+  ],
+  "frames": 1600,
+  "wall_s": 8.8696,
+  "exe_sha256": "6063abf6a31fce464e836194d93765ca2e6f08f15d5f0bedc9a9c3b0eac48954",
+  "fixture_sha256": "f06069d6e6e6b6dbde3793d80112e4309a691c89142f9d8e1641788a7ca5471c",
+  "logs": [
+    "2026-12-26T20:56:40.124498Z  INFO eisplanet::ui::status_icons: E147: isolated review with directional illumination disabled, no weather/lighting history changed",
+    "2026-12-26T20:56:40.542836Z  INFO eisplanet::ui::status_icons: E147_STATUS_READY visible=4 expected=4 mode=Play sizes={\"nav-map\": (Vec2(27.0, 27.0), 48), \"nav-shop\": (Vec2(27.0, 27.0), 48), \"nav-statistics\": (Vec2(27.0, 27.0), 48), \"resource-money\": (Vec2(27.0, 27.0), 48)}",
+    "2026-12-26T20:56:47.191569Z  INFO eisplanet::review_ui: REVIEW: case=status-hud frames=1600 p50_ms=4.143 p95_ms=4.942 elapsed_s=7.493 focus=None"
+  ]
+}

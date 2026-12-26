@@ -1,0 +1,14 @@
+{
+  "case": "map-before",
+  "dimensions": [
+    1280,
+    720
+  ],
+  "frames": 1600,
+  "wall_s": 12.4975,
+  "exe_sha256": "29b71236a4717c8fa45f7e2f54c3b3068c438f5a33498d663def2f90dd215b33",
+  "fixture_sha256": "f06069d6e6e6b6dbde3793d80112e4309a691c89142f9d8e1641788a7ca5471c",
+  "logs": [
+    "2026-12-26T20:37:11.006954Z  INFO eisplanet::review_ui: REVIEW: case=map frames=1600 p50_ms=4.022 p95_ms=13.428 elapsed_s=9.201 focus=None"
+  ]
+}

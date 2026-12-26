@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Plasma</title>
+  <desc>Original Eisplanet E147 · resource-plasma-light · light</desc>
+  <g>
+    <path d="M16 7H32V12L36 18V30L32 36V41H16V36L12 30V18L16 12Z" fill="#396478" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="16" y="16" width="16" height="16" rx="4" fill="#5BBFD4" stroke="#102737" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M25 14Q16 24 22 25Q16 30 25 34Q33 28 27 23Q31 20 25 14Z" fill="#F59D3C" stroke="#102737" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M17 11H31M17 37H31" fill="none" stroke="#D9EDF0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7 20V28M41 20V28" fill="none" stroke="#5BBFD4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

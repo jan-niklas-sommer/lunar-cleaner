@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Nebel</title>
+  <desc>Original Eisplanet E147 · weather-fog · color</desc>
+  <g>
+    <path d="M8 25Q4 23 5 18Q6 13 13 13Q15 6 23 6Q31 6 33 13Q42 11 43 20Q43 26 36 26H12Q9 26 8 25Z" fill="#EAF7FA" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7 20Q12 23 19 19Q31 24 40 18V22Q40 24 35 24H12Q8 24 7 20Z" fill="#A6DDE8" stroke="none"/>
+    <path d="M7 32Q14 29 21 32Q30 35 41 31M7 39Q15 36 22 39Q30 42 41 38" fill="none" stroke="#76D8EB" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

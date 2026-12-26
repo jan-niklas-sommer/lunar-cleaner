@@ -1,0 +1,15 @@
+{
+  "case": "dark-before",
+  "dimensions": [
+    1280,
+    720
+  ],
+  "frames": 1600,
+  "wall_s": 17.6287,
+  "exe_sha256": "a4562b3b5b723bfb15046b43539dbab0edb36bd9766566c6f18728b3c88ee5a2",
+  "fixture_sha256": "f06069d6e6e6b6dbde3793d80112e4309a691c89142f9d8e1641788a7ca5471c",
+  "logs": [
+    "2026-12-26T20:38:20.647664Z  INFO eisplanet::ui::status_icons: E147: isolated review with directional illumination disabled, no weather/lighting history changed",
+    "2026-12-26T20:38:36.087555Z  INFO eisplanet::review_ui: REVIEW: case=status-hud frames=1600 p50_ms=4.841 p95_ms=32.400 elapsed_s=15.978 focus=None"
+  ]
+}

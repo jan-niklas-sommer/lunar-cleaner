@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Homebase</title>
+  <desc>Original Eisplanet E147 · nav-homebase-light · light</desc>
+  <g>
+    <path d="M6 38V21Q6 16 11 13L20 7Q24 4 28 7L37 13Q42 16 42 21V38Q42 41 39 41H9Q6 41 6 38Z" fill="#97C9D7" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M29 9L37 14Q41 17 41 22V39H34V18Z" fill="#396478" stroke="none"/>
+    <path d="M14 39V26Q14 21 19 21H29Q34 21 34 26V39Z" fill="#102737" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19 38V27H29V38Z" fill="#F59D3C" stroke="#102737" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 7V14M11 20H15M33 20H37" fill="none" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5 41H43" fill="none" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
