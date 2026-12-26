@@ -37,3 +37,24 @@ finanzierbar ist, wird einmalig ausdrücklich **isoliertes Testgeld** für den
 Kauf gebucht, nicht zusätzliches Material oder Ertrag. Keine
 Balancing-Aussage aus dem Szenen-Kauf. Die Produktionslogik bleibt unverändert.
 
+
+## Tatsächlicher lokaler Host/Gast-Wandvergleich
+
+Zusätzlicher ausdrücklich opt-in Fall auf beiden echten lokalen
+Spielprozessen der bestehenden `koop-host`/`koop-guest`-Prüfung:
+`EISPLANET_E98_PAIR_RAY_FILE` muss auf eine neue isolierte Prüfdatei
+zeigen. Der Host wartet auf den tatsächlich verbundenen Gast, führt
+den geprüften Volumenabtrag aus und setzt die **anfänglichen** beiden
+Prüfpositionen auf reale neu freigelegte Bodenauflage. Der Host
+berechnet seinen endlichen ersten Wandtreffer selbst. Die Prüfdatei
+enthält ausschließlich Seed, Beleg-Sequenz und Eingabewerte des einen
+kanonischen Rays (Mitte, Ursprung, Richtung), **keine Trefferausgabe
+und keinen Einladungscode**. Der Gast muss erst den echten atomaren
+Protokoll-5-Volumendelta samt Beleg und freigelegter Mitte empfangen,
+sowie die autoritative Prüfposition erhalten; anschließend berechnet er
+seine eigene endliche Wandposition. Der Gast richtet nur die Kamera
+auf die tatsächlich replizierte Pose, setzt keinen lokalen fiktiven
+Spielerstand. Die echten Logwerte `REVIEW E98 PAIR role=Host/Guest`
+sind separat zu vergleichen. Kein zweiter Netzwerkpfad/Spielzustand,
+kein externer Rechner behauptet. Laufnachweis noch offen.
+

@@ -1243,3 +1243,25 @@ pub(super) fn pair(world: &mut World, frame: u32, case: &str) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod pair_input_tests {
+    use super::*;
+    #[test]
+    fn pair_only_transfers_round_trip_exact_ray_inputs() {
+        let ray = PairRay {
+            seed: 42,
+            seq: 7,
+            center: DVec3::Y,
+            from: DVec3::new(0.125, 1999.734567890123, 0.),
+            aim: DVec3::new(0.99, 0.12, 0.04).normalize(),
+        };
+        let encoded = ray.encode();
+        let same = PairRay::decode(&encoded).unwrap();
+        assert_eq!(
+            (ray.seed, ray.seq, ray.center, ray.from, ray.aim),
+            (same.seed, same.seq, same.center, same.from, same.aim)
+        );
+        assert!(PairRay::decode(&(encoded + "unexpected output")).is_none());
+    }
+}
