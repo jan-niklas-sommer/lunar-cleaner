@@ -1,6 +1,6 @@
 // E99: opaque depth-aware physical ice layer material. The mesh contains
 // actual radial height and material interfaces; no alpha hole or second shell.
-// UV0.x = hex id * 16 + material ID (0..7, 8 bed), UV0.y = wet edge [0,1].
+// UV0.x = hex id * 16 + material ID (0..7, 8 bed), UV0.y = total remaining mm + wet edge * 0.45.
 // UV1.x = exposed layer thickness (metres), UV1.y = depth below layer top.
 // Color.xyz carries absolute body metres, Color.w distance to hex boundary.
 import bevy_pbr::render::{
@@ -9,6 +9,8 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<storage, read> tint_fields: array<u32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var<storage, read> tint_data: array<vec4<f32>>;
 
 fn h(p: vec3<i32>, seed: u32) -> f32 {
     let a = bitcast<u32>(p.x) * 0x9E3779B1u;
@@ -57,12 +59,41 @@ fn pigment(id: u32) -> vec3<f32> {
         default: { return vec3<f32>(0.145,0.105,0.085); } // basalt bed
     }
 }
+fn nature_tint(p:vec3<f32>,hex:u32,total_m:f32,wall:f32)->vec4<f32> {
+    let limit=max(params.z,0.0);
+    // Exact packed total remaining thickness, NOT just the exposed layer:
+    // transparent-looking snow over a thick glacier cannot show vegetation.
+    if total_m>limit || wall>0.38 { return vec4<f32>(0.0); }
+    let field_offset=hex*2u;
+    if field_offset+1u>=arrayLength(&tint_fields) {return vec4<f32>(0.0);}
+    let start=tint_fields[field_offset];
+    let count=min(tint_fields[field_offset+1u],32u);
+    var result=vec4<f32>(0.0);
+    for (var j=0u;j<count;j=j+1u) {
+        let i=(start+j)*2u;
+        let marker=tint_data[i];
+        let tint=tint_data[i+1u];
+        let direction=normalize(marker.xyz);
+        let delta=p-marker.xyz;
+        let radial=dot(delta,direction);
+        let horizontal=length(delta-direction*radial);
+        let radius=max(marker.w,0.0001);
+        let local=(1.0-smoothstep(radius*0.22,radius,horizontal))
+            *(1.0-smoothstep(radius*0.35+limit,radius*0.85+limit,abs(radial)));
+        let cover=1.0-smoothstep(0.0,max(limit,0.001),total_m);
+        let strength=local*cover*(1.0-wall)*tint.a;
+        if strength>result.a {result=vec4<f32>(tint.rgb,strength);}
+    }
+    return result;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let packed = u32(round(max(in.uv.x,0.0)));
     let id = packed & 15u;
     let hex = packed >> 4u;
-    let wet = clamp(in.uv.y,0.0,1.0);
+    let total_m = floor(max(in.uv.y,0.0)) / 1000.0;
+    let wet = clamp(fract(in.uv.y)/0.45,0.0,1.0);
     let thickness = max(in.uv_b.x,0.0);
     let depth = max(in.uv_b.y,0.0);
     let p = in.color.xyz;
@@ -127,6 +158,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color = mix(color,base*1.22,grazing*0.20);
     }
     color += base*rim*0.18;
+    let tint=nature_tint(p,hex,total_m,wall);
+    color=mix(color,tint.rgb,tint.a);
+    roughness=mix(roughness,max(roughness,0.78),tint.a);
     roughness = mix(clamp(roughness,0.17,0.96),0.12,wet*0.74);
     pbr_input.N = fine_normal(n,dx,dy,dpdx(relief),dpdy(relief));
     pbr_input.clearcoat_N = pbr_input.N;

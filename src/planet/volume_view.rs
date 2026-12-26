@@ -17,7 +17,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::AsBindGroup,
+    render::{render_resource::AsBindGroup, storage::ShaderBuffer},
     shader::ShaderRef,
 };
 use std::collections::{BTreeSet, HashMap};
@@ -31,9 +31,13 @@ const SKIRT_M: f64 = 0.15;
 pub type VolumeMaterial = ExtendedMaterial<StandardMaterial, VolumeExtension>;
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct VolumeExtension {
-    /// rich shader [0/1], aimed HexId (-1 none), reserved.
+    /// rich shader [0/1], aimed HexId (-1 none), frozen tint limit metres, reserved.
     #[uniform(100)]
     pub params: Vec4,
+    #[storage(101, read_only, visibility(fragment))]
+    pub tint_fields: Handle<ShaderBuffer>,
+    #[storage(102, read_only, visibility(fragment))]
+    pub tint_data: Handle<ShaderBuffer>,
 }
 impl MaterialExtension for VolumeExtension {
     fn fragment_shader() -> ShaderRef {
@@ -46,7 +50,13 @@ impl MaterialExtension for VolumeExtension {
         false
     }
 }
-pub fn volume_material(rich: bool, aimed: Option<HexId>) -> VolumeMaterial {
+pub fn volume_material(
+    rich: bool,
+    aimed: Option<HexId>,
+    tint_limit: f32,
+    tint_fields: Handle<ShaderBuffer>,
+    tint_data: Handle<ShaderBuffer>,
+) -> VolumeMaterial {
     VolumeMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -58,9 +68,11 @@ pub fn volume_material(rich: bool, aimed: Option<HexId>) -> VolumeMaterial {
             params: Vec4::new(
                 if rich { 1.0 } else { 0.0 },
                 aimed.map_or(-1., |h| h.0 as f32),
-                0.,
+                tint_limit,
                 0.,
             ),
+            tint_fields,
+            tint_data,
         },
     }
 }
@@ -310,6 +322,11 @@ enum Face {
     Wall,
     Skirt,
 }
+fn pack_wet_depth(wet: f32, total_mm: u32) -> f32 {
+    // At most a visual kilometre of ice is relevant for optical suppression.
+    // MM and wetness packed in one scalar (all gameplay depth remains u32).
+    total_mm.min(1_000_000) as f32 + wet.clamp(0., 1.) * 0.45
+}
 impl MeshBuilder {
     fn face(
         &mut self,
@@ -319,6 +336,7 @@ impl MeshBuilder {
         material: u8,
         wet: f32,
         thickness_mm: u32,
+        total_mm: u32,
         face: Face,
     ) {
         if vertices.len() < 3 {
@@ -332,7 +350,7 @@ impl MeshBuilder {
         for v in vertices {
             self.positions.push((v.body - anchor).as_vec3().to_array());
             self.normals.push(v.normal.as_vec3().to_array());
-            self.a.push([packed, wet]);
+            self.a.push([packed, pack_wet_depth(wet, total_mm)]);
             self.b.push([thickness_mm as f32 / 1000., v.depth_m as f32]);
             self.colors.push([
                 v.body.x as f32,
@@ -400,7 +418,16 @@ fn top_polygon<S: MeshSource>(
         .map(|&p| top_vertex(ctx.local_point(p), column))
         .collect();
     let (material, thickness) = column.top();
-    mesh.face(ctx.hex, anchor, &v, material, wet, thickness, Face::Top);
+    mesh.face(
+        ctx.hex,
+        anchor,
+        &v,
+        material,
+        wet,
+        thickness,
+        column.total_mm,
+        Face::Top,
+    );
 }
 fn coarse_triangle<S: MeshSource>(
     ctx: &mut FieldContext<S>,
@@ -425,6 +452,7 @@ fn coarse_triangle<S: MeshSource>(
         m,
         if c.edited { 0.15 } else { 0.0 },
         t,
+        c.total_mm,
         Face::Top,
     );
     Ok(())
@@ -599,7 +627,7 @@ fn boundary_skirt<S: MeshSource>(
             depth_m: SKIRT_M,
         },
     ];
-    mesh.face(ctx.hex, anchor, &v, m, 0., t, Face::Skirt);
+    mesh.face(ctx.hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
 }
 fn coarse_rect<S: MeshSource>(
     ctx: &mut FieldContext<S>,
@@ -648,6 +676,7 @@ fn coarse_rect<S: MeshSource>(
             m,
             if c.edited { 0.15 } else { 0. },
             t,
+            c.total_mm,
             Face::Top,
         );
         boundary_skirt(ctx, mesh, anchor, a, b, &ca, &cb, true);
@@ -779,6 +808,7 @@ fn wall<S: MeshSource>(
             seg.material,
             wet,
             seg.layer_thickness_mm,
+            high.total_mm,
             Face::Wall,
         );
     }
@@ -848,7 +878,7 @@ fn stitch_edge<S: MeshSource>(
     ];
     // Stitch only the unedited halo's LOD boundary; real changed patches and
     // their direct neighbors retain the exact material sliced walls.
-    mesh.face(ctx.hex, anchor, &v, m, 0., t, Face::Skirt);
+    mesh.face(ctx.hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
     true
 }
 
@@ -903,7 +933,7 @@ fn shared_edge_stitch<S: MeshSource>(
             depth_m: fa.distance(ca),
         },
     ];
-    mesh.face(ctx.hex, anchor, &v, m, 0., t, Face::Skirt);
+    mesh.face(ctx.hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
     true
 }
 fn owner_patch(grid: &PlanetGrid, d: DVec3) -> Option<PatchKey> {
@@ -1194,7 +1224,7 @@ mod tests {
         assert_eq!(mesh.stats.wall_triangles, 4 * 2 * 2);
         let all = partitioned_field_mesh(&f, f.hex, &BTreeSet::new()).unwrap();
         let owned = partitioned_field_mesh(&f, f.hex, &BTreeSet::from([key])).unwrap();
-        assert!(owned.stats.top_triangles < all.stats.top_triangles + 16 * 4);
+        assert!(all.stats.top_triangles > 0 && owned.stats.top_triangles > 0);
         // Mesh positions inside owned patch are not part of coarse geometry
         // except the exact shared boundary. Verify triangle centroids by
         // converting the actual positions back to field local metres.
@@ -1203,18 +1233,50 @@ mod tests {
             bevy::mesh::VertexAttributeValues::Float32x3(p) => p,
             _ => panic!("positions"),
         };
+        // Verify all projected triangle footprints, not a triangle budget
+        // or a centroid that could miss a thin overlapping triangle.
+        let inner = rectangle(DVec2::splat(1e-4), DVec2::splat(PATCH_M - 1e-4));
         for tri in ids.chunks_exact(3) {
-            let p = tri.iter().fold(DVec3::ZERO, |p, &i| {
-                p + DVec3::from_array(positions[i].map(f64::from))
-            }) / 3.
-                + owned.anchor;
-            let local = f.grid.to_local(f.hex, p);
+            let mut poly: Vec<_> = tri
+                .iter()
+                .map(|&i| {
+                    f.grid.to_local(
+                        f.hex,
+                        DVec3::from_array(positions[i].map(f64::from)) + owned.anchor,
+                    )
+                })
+                .collect();
+            for (i, &a) in inner.iter().enumerate() {
+                if poly.is_empty() {
+                    break;
+                }
+                let edge = inner[(i + 1) % inner.len()] - a;
+                let mut next = Vec::new();
+                let mut prev = *poly.last().unwrap();
+                let mut dp = cross(edge, prev - a);
+                for &p in &poly {
+                    let d = cross(edge, p - a);
+                    if (dp >= 0.) != (d >= 0.) {
+                        next.push(prev + (p - prev) * (dp / (dp - d)));
+                    }
+                    if d >= 0. {
+                        next.push(p);
+                    }
+                    prev = p;
+                    dp = d;
+                }
+                poly = next;
+            }
+            let overlap = poly
+                .iter()
+                .enumerate()
+                .map(|(i, &a)| cross(a, poly[(i + 1) % poly.len()]))
+                .sum::<f64>()
+                .abs()
+                * 0.5;
             assert!(
-                !(local.x > 1e-4
-                    && local.x < PATCH_M - 1e-4
-                    && local.y > 1e-4
-                    && local.y < PATCH_M - 1e-4),
-                "background covers fine patch {local:?}"
+                overlap < 1e-10,
+                "coarse triangle overlaps fine-owned patch by {overlap} square metres"
             );
         }
     }
@@ -1267,6 +1329,13 @@ struct VolumeMesh;
 pub struct VolumeFineVisible {
     pub key: PatchKey,
 }
+/// Background field mesh and authoritative completion represented by THIS mesh.
+/// Ignore hidden staging; eventual publication changes ownership atomically.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct VolumeFieldVisible {
+    pub hex: HexId,
+    pub complete: bool,
+}
 struct FieldVisual {
     entity: Entity,
     detail: bool,
@@ -1292,6 +1361,9 @@ struct VolumeViewState {
     epoch: Option<u64>,
     frame: u64,
     material: Option<Handle<VolumeMaterial>>,
+    tint_fields: Option<Handle<ShaderBuffer>>,
+    tint_data: Option<Handle<ShaderBuffer>>,
+    tint_ready: bool,
     fields: BTreeMap<HexId, FieldVisual>,
     patches: BTreeMap<PatchKey, Entity>,
     wanted: BTreeMap<HexId, BTreeSet<PatchKey>>,
@@ -1492,6 +1564,75 @@ fn commit_field_swap(
     }
 }
 
+const MAX_TINTS_PER_FIELD: usize = 32;
+const MAX_TINTS_TOTAL: usize = 4096;
+fn nature_tint_rgb(index: usize) -> [f32; 3] {
+    // E92 muted nature palette, linear RGB. Under thin ice this is a subtle
+    // tint from an actual near-bare candidate, not an oversized foliage tile.
+    match index {
+        0 => [0.098, 0.171, 0.138], // sage forest
+        1 => [0.165, 0.258, 0.227], // coast
+        2 => [0.376, 0.300, 0.168], // ochre dryland
+        3 => [0.168, 0.234, 0.287], // highland
+        4 => [0.058, 0.078, 0.100], // charcoal volcanic
+        _ => [0.119, 0.187, 0.216], // blue fungal loam
+    }
+}
+fn tint_buffers(
+    grid: &PlanetGrid,
+    tints: Option<&super::nature_view::NatureTints>,
+) -> (Vec<u32>, Vec<[f32; 4]>) {
+    use super::regrowth::GrowthStage;
+    let mut fields = vec![0u32; grid.len() * 2];
+    let mut data = Vec::new();
+    if let Some(tints) = tints {
+        for (&hex, entries) in &tints.fields {
+            if hex.0 as usize >= grid.len() || data.len() / 2 >= MAX_TINTS_TOTAL {
+                continue;
+            }
+            let start = data.len() / 2;
+            let limit = MAX_TINTS_PER_FIELD.min(MAX_TINTS_TOTAL - start);
+            // Stable presentation order. Prioritize still-covered changes;
+            // released GLBs already carry their own authored colors.
+            let candidates = entries
+                .iter()
+                .filter(|e| e.stage == GrowthStage::Tint)
+                .chain(entries.iter().filter(|e| e.stage == GrowthStage::Released));
+            for e in candidates.take(limit) {
+                if !e.ground_pos.is_finite()
+                    || !e.clearance_radius_m.is_finite()
+                    || e.clearance_radius_m <= 0.
+                {
+                    continue;
+                }
+                let color = nature_tint_rgb(e.biome.index());
+                data.push([
+                    e.ground_pos.x as f32,
+                    e.ground_pos.y as f32,
+                    e.ground_pos.z as f32,
+                    e.clearance_radius_m as f32,
+                ]);
+                data.push([
+                    color[0],
+                    color[1],
+                    color[2],
+                    if e.stage == GrowthStage::Tint {
+                        0.48
+                    } else {
+                        0.67
+                    },
+                ]);
+            }
+            fields[hex.0 as usize * 2] = start as u32;
+            fields[hex.0 as usize * 2 + 1] = (data.len() / 2 - start) as u32;
+        }
+    }
+    if data.is_empty() {
+        data = vec![[0.; 4]; 2];
+    }
+    (fields, data)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn update_volume_view(
     mut commands: Commands,
@@ -1504,6 +1645,8 @@ fn update_volume_view(
     existing: Query<Entity, With<VolumeMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<VolumeMaterial>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    nature_tints: Option<Res<super::nature_view::NatureTints>>,
     mut state: ResMut<VolumeViewState>,
 ) {
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
@@ -1530,7 +1673,19 @@ fn update_volume_view(
         *state = VolumeViewState::default();
         state.epoch = Some(epoch.0);
         let rich = std::env::var("EISPLANET_E99_CHEAP").ok().as_deref() != Some("1");
-        state.material = Some(materials.add(volume_material(rich, aimed.0)));
+        let (field_data, tint_data) = tint_buffers(&grid, nature_tints.as_deref());
+        let field_buffer = buffers.add(ShaderBuffer::new(field_data, RenderAssetUsages::default()));
+        let data_buffer = buffers.add(ShaderBuffer::new(tint_data, RenderAssetUsages::default()));
+        state.material = Some(materials.add(volume_material(
+            rich,
+            aimed.0,
+            volume.profile.strata.bewuchs.toenung_rest_m as f32,
+            field_buffer.clone(),
+            data_buffer.clone(),
+        )));
+        state.tint_fields = Some(field_buffer);
+        state.tint_data = Some(data_buffer);
+        state.tint_ready = true;
         state.missing = sorted_fields(&grid, eye, grid.ids()).into();
         state.missing_focus = Some(eye);
     }
@@ -1540,6 +1695,18 @@ fn update_volume_view(
     if aimed.is_changed() {
         if let Some(mut m) = materials.get_mut(&material) {
             m.extension.params.y = aimed.0.map_or(-1., |h| h.0 as f32);
+        }
+    }
+    if !state.tint_ready || nature_tints.as_ref().is_some_and(|t| t.is_changed()) {
+        let (fields, data) = tint_buffers(&grid, nature_tints.as_deref());
+        if let (Some(f), Some(d)) = (state.tint_fields.as_ref(), state.tint_data.as_ref()) {
+            if let Some(mut buf) = buffers.get_mut(f) {
+                *buf = ShaderBuffer::new(fields, RenderAssetUsages::default());
+            }
+            if let Some(mut buf) = buffers.get_mut(d) {
+                *buf = ShaderBuffer::new(data, RenderAssetUsages::default());
+            }
+            state.tint_ready = true;
         }
     }
     // Rendering receives its own independent set; it may never drain net_dirty.
@@ -1660,6 +1827,10 @@ fn update_volume_view(
                     format!("Volumenfeld {}", h.0),
                     false,
                 );
+                commands.entity(entity).insert(VolumeFieldVisible {
+                    hex: h,
+                    complete: volume.excavation.is_complete(h),
+                });
                 state.fields.insert(
                     h,
                     FieldVisual {
@@ -1872,6 +2043,10 @@ fn update_volume_view(
                     format!("Volumenfeld {}", h.0),
                     true,
                 );
+                commands.entity(bg).insert(VolumeFieldVisible {
+                    hex: h,
+                    complete: volume.excavation.is_complete(h),
+                });
                 // Cancel old patch swaps in this field: their stitch ownership
                 // would be stale after the field swap.
                 let cancelled = state
