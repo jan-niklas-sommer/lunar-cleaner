@@ -346,3 +346,167 @@ impl Plugin for DriversPlugin {
             .add_systems(Update, shortcut.run_if(in_state(GameState::Playing)));
     }
 }
+
+#[cfg(test)]
+mod volume_helper_recovery {
+    use super::*;
+    use crate::{
+        planet::{excavation::VolumeHit, volume_round::VolumeRound},
+        tools::thermal,
+        vehicles::{
+            drive::drive_road,
+            fleet::vehicle_supply_tests::vehicle,
+            gearbox::RoadGearboxes,
+            terrain_contact::{constrain_ground, traverse_ground},
+        },
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn stuck_helper_replans_actual_partner_trench_and_drives_without_free_thaw() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let radius = grid.radius();
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        // Controlled profile only for this regression: reproduce a depth
+        // greater than the actual Unimog's step limit inside flat terrain.
+        let mut profile = ice.volume().unwrap().profile.clone();
+        profile.strata.relief.start_korridor_radius_m = 250.0;
+        profile.strata.start[1].dicke_m = 1.2;
+        let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let start = thermal::fixture_work_direction(&ice, &grid, 50.0);
+        let forward = start.any_orthonormal_vector();
+        let travel = |d: f64| crate::tools::use_tool::travel(start, forward, d, radius);
+        let trench = travel(8.0);
+        let goal = travel(16.0);
+        let mut ledger = Ledger::default();
+        let volume = ice.volume_mut().unwrap();
+        // Aggregate equivalent ordinary pulses for rapid setup; real guest
+        // E97 excavation/receipts, never a hand-written collision hole.
+        let thermal = thermal::vehicle_hit(
+            &volume.profile,
+            "raumschiff",
+            std::f64::consts::PI * 16.0 * 20.0,
+        )
+        .unwrap();
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::GUEST),
+                shape: HitShape::Disc {
+                    center: trench,
+                    radius_m: 4.0,
+                },
+                thermal: Some(thermal),
+                max_area_m2: None,
+            },
+            thermal,
+        };
+        let (report, _) = volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+        assert!(!report.deltas.is_empty());
+        assert!(volume.sample(&grid, trench).unwrap().remaining_m < 0.001);
+        let terrain = VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let spec = terrain
+            .profile()
+            .strata
+            .fahrwerk
+            .vehicle(VehicleKind::Unimog);
+        let blocked = traverse_ground(
+            &terrain,
+            spec,
+            start * radius,
+            forward,
+            goal * radius,
+            forward,
+            1.0,
+            2.0,
+        );
+        assert!(blocked.blocked.is_some() && blocked.fraction < 1.0);
+        let mut helper = vehicle(VehicleKind::Unimog, blocked.pos);
+        helper.forward = blocked.forward;
+        helper.last_pos = helper.pos;
+        helper.driver = Some(Driver::Helper);
+        helper.energy = helper.capacity(&values);
+        helper.speed = 0.;
+        helper.intent.throttle = 1.0;
+        let id = helper.id;
+        let hex = grid.hex_at(start);
+        let width = helper.width_m(&values);
+        let speed = helper.max_speed(&values);
+        let turn = (speed / 1.2).max(5.0).max(speed * speed / 20.0);
+        let mut plan = WorkPlan::new(hex, width, speed, turn);
+        // An existing relocation leg has just hit the newly excavated trench.
+        // Resume its pending destination and confirmed standstill, then let
+        // the production driver choose the detour and the real gearbox move.
+        plan.route.set_detour(goal);
+        plan.since = 10.0;
+        let mut plans = Plans::default();
+        plans.0.insert(id, plan);
+        let mut helpers = Helpers::default();
+        helpers.owned = 1;
+        helpers.assigned.insert(id, hex);
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, helper);
+        let initial_money = ledger.money;
+        let mut time = Time::<()>::default();
+        let dt = 1. / 30.;
+        time.advance_by(std::time::Duration::from_secs_f64(dt));
+        let mut w = World::new();
+        w.insert_resource(grid);
+        w.insert_resource(values);
+        w.insert_resource(ice);
+        w.insert_resource(time);
+        w.insert_resource(fleet);
+        w.insert_resource(helpers);
+        w.insert_resource(plans);
+        w.insert_resource(ledger);
+        w.init_resource::<RoadGearboxes>();
+        w.run_system_once(drive).unwrap();
+        let pos = w.resource::<Fleet>().all[&id].pos;
+        let chosen = w.resource_scope(|w, mut p: Mut<Plans>| {
+            p.0.get_mut(&id)
+                .unwrap()
+                .route
+                .target(w.resource::<PlanetGrid>(), w.resource::<IceWorld>(), pos)
+                .unwrap()
+        });
+        assert!(!chosen.1, "relocation must disable burner");
+        assert!(
+            chosen.0.distance(goal) > 0.0001,
+            "driver must replace the blocked leg"
+        );
+        assert!(w.resource::<Helpers>().assigned.contains_key(&id));
+        let mut moved = 0.0f64;
+        for _ in 0..120 {
+            w.resource_scope(|w, mut f: Mut<Fleet>| {
+                w.resource_scope(|w, mut gears: Mut<RoadGearboxes>| {
+                    let g = w.resource::<PlanetGrid>();
+                    let b = w.resource::<Balancing>();
+                    let i = w.resource::<IceWorld>();
+                    let contact = VolumeContact::new(g, Some(i)).unwrap();
+                    let v = f.all.get_mut(&id).unwrap();
+                    v.last_pos = v.pos;
+                    let before = v.clone();
+                    drive_road(v, radius, b, &mut gears, dt);
+                    constrain_ground(&contact, &before, v, dt);
+                    gears.contact_speed(v, b);
+                    moved = moved.max(v.pos.distance(pos));
+                });
+            });
+            w.run_system_once(drive).unwrap();
+            if moved > 0.15 {
+                break;
+            }
+        }
+        assert!(
+            moved > 0.15,
+            "stuck helper must actually leave the stopped pose"
+        );
+        assert_eq!(
+            w.resource::<Ledger>().money,
+            initial_money,
+            "movement/route planning is not excavation"
+        );
+        assert!(w.resource::<Helpers>().assigned.contains_key(&id));
+    }
+}
