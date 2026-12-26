@@ -85,6 +85,48 @@ fn tool_pitch(values: &Balancing, key: &str) -> f64 {
     }
 }
 
+/// This test-only localhost orchestration writes an invitation to a newly
+/// created file outside the repository. Never logs the code or starts a tunnel.
+/// It exists only so two actual Bevy processes can connect and rejoin without
+/// reading the user's menu or personal save. Normal sessions do not install it.
+fn local_pair_review(
+    c: Res<Capture>,
+    role: Res<Role>,
+    state: Res<State<GameState>>,
+    host: Res<crate::net::sync::HostInfo>,
+    status: Res<crate::net::sync::NetStatus>,
+    players: Res<Players>,
+    mut invite_written: Local<bool>,
+) {
+    if c.case == "koop-host" && *role == Role::Host && !*invite_written {
+        if let (Some(port), Some(code), Some(path)) = (
+            host.port,
+            host.code.as_ref(),
+            std::env::var_os("EISPLANET_REVIEW_INVITE_FILE"),
+        ) {
+            use std::io::Write;
+            let file = std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(PathBuf::from(path));
+            if let Ok(mut file) = file {
+                if write!(file, "127.0.0.1:{port}\n{code}\n").is_ok() {
+                    *invite_written = true;
+                    info!("REVIEW: ephemeral local test invite ready");
+                }
+            }
+        }
+    }
+    if c.case.starts_with("koop-") && c.frames % 120 == 0 {
+        info!(
+            "REVIEW: local pair role={:?} state={:?} status={:?} connected_players={}",
+            *role,
+            state.get(),
+            *status,
+            players.0.iter().filter(|p| p.connected).count()
+        );
+    }
+}
 pub fn size() -> (u32, u32) {
     let configured = std::env::var("EISPLANET_REVIEW_SIZE").ok();
     configured
@@ -122,7 +164,7 @@ pub fn install(app: &mut App) {
         .init_resource::<JetpackReview>()
         .init_resource::<ToolReview>()
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
-        .add_systems(Update, capture)
+        .add_systems(Update, (capture, local_pair_review))
         .add_systems(PostUpdate, fixture_actions);
     }
 }
@@ -273,7 +315,31 @@ fn scripted_input(
                 info!("REVIEW: native Space + W released");
             }
         }
-        "walk" => {
+        "shop" => {
+            if c.frames == 40 {
+                key(
+                    KeyCode::KeyB,
+                    Key::Character("b".into()),
+                    ButtonState::Pressed,
+                );
+            }
+            if c.frames == 41 {
+                key(
+                    KeyCode::KeyB,
+                    Key::Character("b".into()),
+                    ButtonState::Released,
+                );
+            }
+        }
+        "pause" => {
+            if c.frames == 40 {
+                key(KeyCode::Escape, Key::Escape, ButtonState::Pressed);
+            }
+            if c.frames == 41 {
+                key(KeyCode::Escape, Key::Escape, ButtonState::Released);
+            }
+        }
+        "walk" | "koop-guest" => {
             if c.frames == 40 {
                 key(
                     KeyCode::KeyW,
