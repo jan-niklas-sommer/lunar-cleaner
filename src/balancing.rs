@@ -8,6 +8,9 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 pub const PATH: &str = "assets/balancing.toml";
 
+/// Nur für die Migration eines Spielstands vor E32; neue Werte stehen in der TOML.
+pub const LEGACY_STRIKE_INTERVAL_S: f64 = 0.25;
+
 /// Mehr Felder kosten beim Start und im Koop zu viel Speicher und Zeit.
 const MAX_FIELDS: f64 = 100_000.0;
 
@@ -310,9 +313,20 @@ impl Balancing {
                         );
                     }
                 }
-                (None, Some(_)) if key == "atem" => {
+                (None, Some(_)) if matches!(key.as_str(), "atem" | "feuerstock") => {
                     if tool.intervall_s.is_none() {
                         check.fail(path("intervall_s"), "fehlt");
+                    }
+                    if key == "feuerstock" {
+                        if tool.breite_m.is_none() {
+                            check.fail(path("breite_m"), "fehlt");
+                        }
+                        if tool
+                            .intervall_s
+                            .is_some_and(|s| s < 1.0 / crate::session::TICK_HZ)
+                        {
+                            check.fail(path("intervall_s"), "mindestens ein Simulationstick");
+                        }
                     }
                 }
                 (None, Some(_)) => {
