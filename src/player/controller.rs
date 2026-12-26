@@ -219,7 +219,9 @@ fn follow_players(
         view.up = up;
         let r =
             body.render_pos.length() + (me.pose.pos.length() - body.render_pos.length()) * blend;
-        let radial = if me.vehicle.is_none() {
+        let radial = if me.vehicle.is_none() && me.motion.grounded {
+            grid.radius()
+        } else if me.vehicle.is_none() {
             r.max(grid.radius())
         } else {
             r
