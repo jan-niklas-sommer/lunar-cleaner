@@ -41,3 +41,9 @@ Die Heuristik kennt zukünftige Bonuszahlungen absichtlich nicht; tatsächliche 
 [Mess- und Handvergleich](E192-acceptance.md) · `python -B -m unittest discover -s tools/simulation -p test_progression.py -v` · `python -B tools/simulation/verify_first_minute.py`.
 
 E193-Schnittstelle: `from progression import load_profile, Assumptions, simulate, STRATEGIES` (direkt aus `tools/simulation`, oder den Ordner zum Importpfad hinzufügen). Profil je Datei einmal laden, wiederverwenden. `simulate(profile, Assumptions(...), include_events=False)` liefert ein JSON-kompatibles dict mit stabilen Schlüsseln. Inputhash und Parameter vollständig speichern; Ausreißer exakt mit demselben TOML-Hash und den Replay-Parametern wiederholen. Keine Änderungen an Profilen durch E192.
+
+## E193: Balance Lab (Batch und visuelle Auswertung)
+
+[Offline-Balance-Lab öffnen](out/e193/E193-Report.html) · [CSV](out/e193/E193-Runs.csv) · [Methodik und Abnahme](E193-acceptance.md).
+
+`python -B tools/simulation/sweep.py` vergleicht 2.976 Szenarien aus den beiden eingefrorenen Profilen unter `profiles/`, darunter 96 klar getrennte Stressläufe. Der Report filtert alle Charts und Kaufstatistiken, zeigt Zeitachsen, gepaarte Einkommensdifferenzen, Einzellauf-Replay und kann die Auswahl als CSV herunterladen. E193 bleibt das Flächenmodell: neue `eisschichten`-/Volumenabschnitte sind ausdrücklich nicht modelliert. `--sample-times 0,60,120` in `progression.py` ergänzt exakte beobachtete Kontostände, ohne Szenariobuchungen zu verändern.
