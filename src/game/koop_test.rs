@@ -449,7 +449,9 @@ fn gast_springt_hostbestaetigt_und_wiedereintritt_ohne_schwebeeffekt() {
                     .resource::<Players>()
                     .get(PlayerId::GUEST)
                     .unwrap();
-                p.motion.jump_seq == 1 && !p.motion.grounded && p.pose.pos.length() > radius + 0.12
+                p.motion.jump_seq == 1
+                    && !p.motion.grounded
+                    && p.pose.pos.length() > start.pos.length() + 0.12
             })
         },
     );
@@ -474,7 +476,14 @@ fn gast_springt_hostbestaetigt_und_wiedereintritt_ohne_schwebeeffekt() {
         .get(PlayerId::GUEST)
         .unwrap();
     assert!(p.motion.grounded);
-    close(p.pose.pos.length(), radius);
+    let base = host.world().resource::<crate::game::home_base::HomeBase>();
+    let dir = p.pose.pos.normalize();
+    let floor = base.support_floor(dir, dir, p.pose.pos.length() - radius);
+    close(p.pose.pos.length(), radius + floor);
+    assert!(
+        floor > 0.0,
+        "Gast bleibt auf dem Deck statt darunter zu schweben"
+    );
     assert_eq!(p.motion.velocity, DVec3::ZERO);
     let seq = p.motion.jump_seq;
     net(&mut guest, NetRequest::Join { address, code });
@@ -497,7 +506,14 @@ fn gast_springt_hostbestaetigt_und_wiedereintritt_ohne_schwebeeffekt() {
             .get(PlayerId::GUEST)
             .unwrap();
         assert!(p.motion.grounded);
-        close(p.pose.pos.length(), radius);
+        let base = world.world().resource::<crate::game::home_base::HomeBase>();
+        let dir = p.pose.pos.normalize();
+        let floor = base.support_floor(dir, dir, p.pose.pos.length() - radius);
+        close(p.pose.pos.length(), radius + floor);
+        assert!(
+            floor > 0.0,
+            "Gast bleibt auf dem Deck statt darunter zu schweben"
+        );
         assert_eq!(p.motion.jump_seq, seq, "kein gespeicherter zweiter Sprung");
     }
 }

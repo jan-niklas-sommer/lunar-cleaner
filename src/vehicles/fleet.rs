@@ -171,6 +171,7 @@ impl Fleet {
         at: DVec3,
         reach_m: f64,
         radius_m: f64,
+        base: Option<&crate::game::home_base::HomeBase>,
     ) -> Option<DVec3> {
         let up = buyer.pose.pos.try_normalize()?;
         let hull = kind.hull_radius_m();
@@ -193,7 +194,8 @@ impl Fleet {
                 ground_point(up, heading, angle, distance, radius_m)
             })
             .find(|spot| {
-                self.is_free(*spot, nearest, radius_m, None)
+                base.is_none_or(|b| !b.reserves_surface(*spot, nearest))
+                    && self.is_free(*spot, nearest, radius_m, None)
                     && players.0.iter().all(|p| {
                         !p.connected || ground_distance(p.pose.pos, *spot, radius_m) >= hull
                     })
@@ -316,6 +318,7 @@ fn apply_fleet_actions(
     mut players: ResMut<Players>,
     mut ledger: ResMut<Ledger>,
     mut toasts: ResMut<Toasts>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     mut feedback: Option<ResMut<crate::shop::PurchaseFeedback>>,
 ) {
     for action in &actions.0 {
@@ -329,6 +332,7 @@ fn apply_fleet_actions(
                 &mut fleet,
                 &players,
                 &mut ledger,
+                base.as_deref(),
             ),
             ActionKind::EnterVehicle(id) => enter(
                 action.player,
@@ -387,6 +391,7 @@ fn buy_vehicle(
     fleet: &mut ResMut<Fleet>,
     players: &Players,
     ledger: &mut ResMut<Ledger>,
+    base: Option<&crate::game::home_base::HomeBase>,
 ) -> Outcome {
     let buyer = connected(players, action.player)?;
     let kind = VehicleKind::from_key(&item.key).ok_or("Unbekanntes Fahrzeug")?;
@@ -402,6 +407,7 @@ fn buy_vehicle(
             at,
             values.bewegung.interaktion_m,
             radius_m,
+            base,
         )
         .ok_or("Kein freier Stellplatz")?;
     let id = VehicleId(fleet.next);
