@@ -9,6 +9,7 @@ serde = { version = "1", features = ["derive"] }
 toml = "1.1"
 postcard = { version = "1", features = ["use-std"] }
 tungstenite = { version = "0.30", features = ["native-tls"] }
+getrandom = "0.4"
 
 [features]
 # Schnellere Inkremental-Builds in der Entwicklung: `cargo run --features dev`.
