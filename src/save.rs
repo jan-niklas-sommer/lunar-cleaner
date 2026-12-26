@@ -1,0 +1,589 @@
+//! Lokaler, versionierter Spielstand. Nur Solo und Host schreiben; eine
+//! gespeicherte Runde enthält keine Verbindung, Einladung oder Tunneladresse.
+use crate::{
+    balancing::Balancing,
+    economy::ledger::Ledger,
+    planet::{grid::PlanetGrid, ice::IceWorld},
+    session::{self, GameState, Players, Replication, Role, RoundInfo, types::*},
+    shop::Inventory,
+    vehicles::fleet::{Driver, Fleet},
+};
+use bevy::prelude::*;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const MAGIC: &[u8; 8] = b"EISPLAN1";
+const VERSION: u32 = 1;
+const HEADER_BYTES: usize = MAGIC.len() + 4 + 8 + 8;
+const MAX_PAYLOAD_BYTES: usize = 256 << 20;
+static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Sichtbare Rückmeldung in Menü und CLI (kein NetStatus).
+#[derive(Resource, Default)]
+pub struct SaveNotice(pub Option<String>);
+
+pub fn default_path() -> Result<PathBuf, String> {
+    let dir = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
+    };
+    dir.map(|dir| dir.join("Eisplanet").join("spielstand.eis"))
+        .ok_or("Das persönliche Speicherverzeichnis ist nicht verfügbar.".into())
+}
+
+pub fn path_or_default(path: Option<PathBuf>) -> Result<PathBuf, String> {
+    match path {
+        None => default_path(),
+        Some(path) if path.as_os_str().is_empty() => Err("Der Spielstandpfad ist leer.".into()),
+        Some(path) => Ok(path),
+    }
+}
+
+// FNV-1a, fester Algorithmus: erkennt versehentliche Dateiänderungen,
+// ist weder Verschlüsselung noch Authentifizierung fremder Dateien.
+fn checksum(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf29ce484222325, |digest, &byte| {
+        (digest ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    })
+}
+
+fn encode(snapshot: &GameSnapshot) -> Result<Vec<u8>, String> {
+    let data = postcard::to_stdvec(snapshot).map_err(|e| e.to_string())?;
+    if data.len() > MAX_PAYLOAD_BYTES {
+        return Err("Der Spielstand ist zu groß.".into());
+    }
+    let mut bytes = Vec::with_capacity(HEADER_BYTES + data.len());
+    bytes.extend_from_slice(MAGIC);
+    bytes.extend_from_slice(&VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(data.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(&checksum(&data).to_le_bytes());
+    bytes.extend_from_slice(&data);
+    Ok(bytes)
+}
+
+fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
+    if bytes.len() < HEADER_BYTES || !bytes.starts_with(MAGIC) {
+        return Err("Keine gültige Eisplanet-Spielstanddatei.".into());
+    }
+    let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    if version != VERSION {
+        return Err(format!(
+            "Spielstandversion {version} ist inkompatibel (erwartet {VERSION})."
+        ));
+    }
+    let len = u64::from_le_bytes(bytes[12..20].try_into().unwrap());
+    let digest = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
+    let data = &bytes[HEADER_BYTES..];
+    if len != data.len() as u64 || len > MAX_PAYLOAD_BYTES as u64 || checksum(data) != digest {
+        return Err("Spielstand beschädigt (Länge oder Prüfsumme falsch).".into());
+    }
+    let (snapshot, tail): (GameSnapshot, _) =
+        postcard::take_from_bytes(data).map_err(|e| format!("Spielstand beschädigt: {e}"))?;
+    if !tail.is_empty()
+        || snapshot.you != PlayerId::HOST
+        || snapshot.seq != 0
+        || snapshot.protocol != session::PROTOCOL
+    {
+        return Err("Dieser Spielstand passt nicht zur Spielversion.".into());
+    }
+    Ok(snapshot)
+}
+
+fn capture(world: &World) -> Result<GameSnapshot, String> {
+    if *world.resource::<Role>() == Role::Guest
+        || *world.resource::<State<GameState>>().get() != GameState::Playing
+    {
+        return Err("Nur der Host oder Solo-Spieler kann eine laufende Runde speichern.".into());
+    }
+    Ok(GameSnapshot {
+        protocol: session::PROTOCOL,
+        seq: 0,
+        you: PlayerId::HOST,
+        balancing: world.resource::<Balancing>().clone(),
+        ice: world.resource::<IceWorld>().encode(),
+        states: Replication::encode_all(world),
+    })
+}
+
+/// Daten erst vollständig in eine neue Datei neben dem Ziel schreiben.
+/// Umbenennen ersetzt die alte Datei erst NACH erfolgreichem Flush; bei
+/// Schreibfehler bleibt der vorherige Stand unangetastet.
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path.file_name().ok_or("Ungültiger Spielstandpfad.")?;
+    fs::create_dir_all(parent).map_err(|e| format!("Speicherordner: {e}"))?;
+    let mut file_name = name.to_os_string();
+    file_name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        TEMP_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    let temporary = parent.join(file_name);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|e| format!("Temporäre Spielstanddatei: {e}"))?;
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    let result = written.and_then(|_| fs::rename(&temporary, path));
+    if let Err(error) = result {
+        let _ = fs::remove_file(temporary);
+        return Err(format!("Speichern fehlgeschlagen: {error}"));
+    }
+    Ok(())
+}
+
+pub fn save(world: &World, path: &Path) -> Result<(), String> {
+    let snapshot = capture(world)?;
+    let bytes = encode(&snapshot)?;
+    // Auch beim Speichern nicht einen gültigen älteren Stand durch eine
+    // unvollständige Runde ersetzen (etwa bei einem Modulintegrationsfehler).
+    prepare(world, snapshot)?;
+    atomic_write(path, &bytes)
+}
+
+/// Vollständig geprüfter Spielstand; noch nicht in die laufende App übernommen.
+pub struct Prepared {
+    values: Balancing,
+    grid: PlanetGrid,
+    ice: IceWorld,
+    states: World,
+    seed: u64,
+}
+
+fn prepare(world: &World, snapshot: GameSnapshot) -> Result<Prepared, String> {
+    if snapshot.protocol != session::PROTOCOL || snapshot.you != PlayerId::HOST || snapshot.seq != 0
+    {
+        return Err("Dieser Spielstand passt nicht zur Spielversion.".into());
+    }
+    snapshot
+        .balancing
+        .validate()
+        .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
+    let mut states = Replication::prepare_all(world, &snapshot.states)?;
+    let seed = states.resource::<RoundInfo>().seed;
+    let values = snapshot.balancing;
+    let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+    let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+    ice.decode(&grid, &snapshot.ice)
+        .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
+    validate_states(&states, &values, &grid, &ice)?;
+    // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
+    // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
+    for player in &mut states.resource_mut::<Players>().0 {
+        player.connected = player.id == PlayerId::HOST;
+        player.using_tool = false;
+    }
+    for vehicle in states.resource_mut::<Fleet>().all.values_mut() {
+        if matches!(vehicle.driver, Some(Driver::Player(_))) {
+            vehicle.intent = DriveIntent {
+                fly: vehicle.flying,
+                ..default()
+            };
+            vehicle.working = false;
+        }
+    }
+    Ok(Prepared {
+        values,
+        grid,
+        ice,
+        states,
+        seed,
+    })
+}
+
+fn validate_states(
+    states: &World,
+    values: &Balancing,
+    grid: &PlanetGrid,
+    ice: &IceWorld,
+) -> Result<(), String> {
+    let ledger = states.resource::<Ledger>();
+    let number = |n: f64| n.is_finite() && n >= 0.0;
+    if !number(ledger.money)
+        || !number(ledger.earned)
+        || ledger.completed != ice.completed_count()
+        || ledger.last_bonus.is_some_and(|(hex, bonus)| {
+            hex.0 as usize >= grid.len() || !ice.is_complete(hex) || !number(bonus)
+        })
+    {
+        return Err("Kontostand oder Feldabrechnung im Spielstand ist ungültig.".into());
+    }
+    let players = states.resource::<Players>();
+    let fleet = states.resource::<Fleet>();
+    let inventory = states.resource::<Inventory>();
+    if !inventory.tools.contains("atem")
+        || !inventory
+            .tools
+            .iter()
+            .all(|tool| values.werkzeuge.contains_key(tool))
+    {
+        return Err("Werkzeugbestand im Spielstand ist ungültig.".into());
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for player in &players.0 {
+        if !matches!(player.id, PlayerId::HOST | PlayerId::GUEST)
+            || !ids.insert(player.id)
+            || !player.pose.pos.is_finite()
+            || player.pose.pos.length_squared() <= 0.0
+            || !player.pose.look.is_finite()
+            || !player.aim_from.is_finite()
+            || !player.aim.is_finite()
+            || !inventory.tools.contains(&player.tool)
+            || player.vehicle.is_some_and(|id| {
+                fleet
+                    .all
+                    .get(&id)
+                    .is_none_or(|v| v.driver != Some(Driver::Player(player.id)))
+            })
+        {
+            return Err("Spielerzustand im Spielstand ist ungültig.".into());
+        }
+    }
+    if !ids.contains(&PlayerId::HOST) {
+        return Err("Im Spielstand fehlt der Host.".into());
+    }
+    for (&id, vehicle) in &fleet.all {
+        if vehicle.id != id
+            || id.0 >= fleet.next
+            || !vehicle.pos.is_finite()
+            || vehicle.pos.length_squared() <= 0.0
+            || !vehicle.last_pos.is_finite()
+            || !vehicle.forward.is_finite()
+            || !vehicle.speed.is_finite()
+            || vehicle.breite_stufe > 3
+            || vehicle.tempo_stufe > 3
+            || !number(vehicle.energy)
+            || [
+                vehicle.intent.throttle,
+                vehicle.intent.steer,
+                vehicle.intent.climb,
+            ]
+            .into_iter()
+            .any(|axis| !axis.is_finite())
+            || matches!(vehicle.driver, Some(Driver::Player(id)) if players.get(id).is_none_or(|p| p.vehicle != Some(vehicle.id)))
+        {
+            return Err("Fahrzeugbestand im Spielstand ist ungültig.".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| {
+            file.take((MAX_PAYLOAD_BYTES + HEADER_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|e| format!("Spielstand konnte nicht gelesen werden: {e}"))?;
+    prepare(world, decode(&bytes)?)
+}
+
+/// Erst nach erfolgreichem Laden (und optional erfolgreichem Host-Port) aufrufen.
+/// Der neue Session-/Netzstart ist von den gespeicherten Zuständen getrennt.
+impl Prepared {
+    pub fn install(mut self, world: &mut World, role: Role) {
+        session::begin_session_with_geometry(
+            world,
+            role,
+            PlayerId::HOST,
+            self.values,
+            self.seed,
+            self.grid,
+        );
+        // RoundSetup nutzt frisch angelegte Ressourcen; danach den Save-Stand übernehmen.
+        world.insert_resource(self.ice);
+        Replication::install_prepared(world, &mut self.states);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        input::Toasts,
+        net::sync::{HostInfo, NetRequest, NetRequests, NetStatus, SyncPlugin},
+        session::{ReplicateAppExt, SessionPlugin},
+        vehicles::fleet::{Vehicle, VehicleKind},
+    };
+    use bevy::{math::DVec3, state::app::StatesPlugin};
+
+    fn test_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SessionPlugin, SyncPlugin))
+            .init_resource::<Toasts>()
+            .replicate::<Ledger>("konto")
+            .replicate::<Inventory>("bestand")
+            .replicate::<Fleet>("flotte");
+        app
+    }
+
+    fn request(app: &mut App, request: NetRequest) {
+        app.world_mut()
+            .resource_mut::<NetRequests>()
+            .0
+            .push(request);
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(StateTransition);
+    }
+
+    fn make_round(app: &mut App) {
+        let mut values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 4.;
+        values.welt.hex_ziel_m2 = 12.;
+        let world = app.world_mut();
+        session::begin_session(world, Role::Solo, PlayerId::HOST, values, 42);
+        world.run_schedule(StateTransition);
+
+        let hex = HexId(0);
+        let center = world.resource::<PlanetGrid>().center(hex);
+        let spawn = PlayerPose {
+            pos: center * 4.,
+            look: DVec3::Y,
+        };
+        world.resource_mut::<Players>().join(PlayerId::HOST, spawn);
+        world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
+        world
+            .resource_mut::<Inventory>()
+            .tools
+            .extend(["atem".into(), "feuerstock".into()]);
+        let next_hex = world.resource::<PlanetGrid>().neighbors(hex)[0];
+        let patch = world.resource::<PlanetGrid>().center(next_hex);
+        world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+            let grid = world.resource::<PlanetGrid>();
+            ice.replay(
+                grid,
+                &[],
+                &[ThawDelta {
+                    hex,
+                    cause: Cause::Dev,
+                    direct_m2: grid.area_m2(hex),
+                    auto_m2: 0.,
+                    completed: true,
+                    hex_thawed_m2: grid.area_m2(hex),
+                }],
+            );
+            let delta = ice.apply(
+                grid,
+                &[SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center: patch,
+                        radius_m: 0.1,
+                    },
+                    max_area_m2: None,
+                }],
+            );
+            assert!(!delta.is_empty());
+        });
+        let mut ledger = world.resource_mut::<Ledger>();
+        ledger.money = 123.45;
+        ledger.earned = 300.;
+        ledger.completed = 1;
+        ledger.last_bonus = Some((hex, 100.));
+        let id = VehicleId(0);
+        let mut fleet = world.resource_mut::<Fleet>();
+        fleet.next = 1;
+        fleet.all.insert(
+            id,
+            Vehicle {
+                id,
+                kind: VehicleKind::Unimog,
+                pos: spawn.pos,
+                last_pos: spawn.pos,
+                forward: DVec3::Y,
+                speed: 0.,
+                breite_stufe: 1,
+                tempo_stufe: 2,
+                driver: None,
+                intent: default(),
+                energy: 7.,
+                working: false,
+                flying: false,
+            },
+        );
+    }
+
+    struct TestFile(PathBuf);
+    impl TestFile {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!(
+                "eisplanet-save-test-{}-{}.eis",
+                std::process::id(),
+                TEMP_ID.fetch_add(1, Ordering::Relaxed)
+            )))
+        }
+    }
+    impl Drop for TestFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn host_roundtrip_und_neue_einladung() {
+        let file = TestFile::new();
+        let mut app = test_app();
+        make_round(&mut app);
+        let original = capture(app.world()).unwrap();
+        let bonus = app
+            .world()
+            .resource::<Ledger>()
+            .next_bonus(&original.balancing);
+        request(
+            &mut app,
+            NetRequest::Save {
+                path: Some(file.0.clone()),
+                exit_after: false,
+            },
+        );
+        assert!(file.0.exists());
+        request(&mut app, NetRequest::Leave);
+        // Neustart der App mit abweichenden konfigurierten Werten.
+        let mut app = test_app();
+        let mut values = original.balancing.clone();
+        values.welt.radius_m = 99.;
+        app.insert_resource(values);
+        request(
+            &mut app,
+            NetRequest::Load {
+                path: Some(file.0.clone()),
+                port: Some(0),
+            },
+        );
+        let world = app.world();
+        assert_eq!(*world.resource::<Role>(), Role::Host);
+        assert_eq!(
+            *world.resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        assert_eq!(*world.resource::<NetStatus>(), NetStatus::Waiting);
+        assert!(world.resource::<HostInfo>().port.is_some());
+        assert_eq!(
+            world.resource::<HostInfo>().code.as_ref().map(String::len),
+            Some(8)
+        );
+        assert_eq!(world.resource::<PlanetGrid>().radius(), 4.);
+        assert_eq!(world.resource::<RoundInfo>().seed, 42);
+        assert_eq!(world.resource::<IceWorld>().encode(), original.ice);
+        assert_eq!(world.resource::<Ledger>().money, 123.45);
+        assert_eq!(world.resource::<Ledger>().earned, 300.);
+        assert_eq!(world.resource::<Ledger>().completed, 1);
+        assert_eq!(
+            world
+                .resource::<Ledger>()
+                .next_bonus(world.resource::<Balancing>()),
+            bonus
+        );
+        assert!(world.resource::<Inventory>().tools.contains("feuerstock"));
+        let vehicle = &world.resource::<Fleet>().all[&VehicleId(0)];
+        assert_eq!(vehicle.energy, 7.);
+        assert_eq!(vehicle.breite_stufe, 1);
+        assert!(
+            !world
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .connected
+        );
+        // Das Netz benutzt denselben Replikationszustand für den frischen Gast.
+        let replicated = Replication::prepare_all(world, &Replication::encode_all(world)).unwrap();
+        assert_eq!(replicated.resource::<Ledger>().money, 123.45);
+        assert_eq!(replicated.resource::<Fleet>().all[&VehicleId(0)].energy, 7.);
+        request(&mut app, NetRequest::Leave);
+    }
+
+    #[test]
+    fn beschaedigung_und_inkompatibilitaet_veraendern_laufende_runde_nicht() {
+        let file = TestFile::new();
+        let mut app = test_app();
+        make_round(&mut app);
+        let original = capture(app.world()).unwrap();
+        let mut bytes = encode(&original).unwrap();
+        bytes[HEADER_BYTES] ^= 0x80;
+        assert!(decode(&bytes).is_err());
+        atomic_write(&file.0, &bytes).unwrap();
+        assert!(load(app.world(), &file.0).is_err());
+        request(
+            &mut app,
+            NetRequest::Load {
+                path: Some(file.0.clone()),
+                port: None,
+            },
+        );
+        let now = capture(app.world()).unwrap();
+        assert_eq!(now.ice, original.ice);
+        assert_eq!(now.states, original.states);
+        let mut bad = original.clone();
+        bad.states.pop();
+        assert!(prepare(app.world(), bad).is_err());
+        let mut bad = original.clone();
+        bad.ice.clear();
+        assert!(prepare(app.world(), bad).is_err());
+        let mut incompatible = encode(&original).unwrap();
+        incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        assert!(decode(&incompatible).is_err());
+        // Auch im Hauptmenü darf ein fehlerhafter Load keinen Teilstand einsetzen.
+        request(&mut app, NetRequest::Leave);
+        request(
+            &mut app,
+            NetRequest::Load {
+                path: Some(file.0.clone()),
+                port: None,
+            },
+        );
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Menu
+        );
+        assert_eq!(app.world().resource::<Ledger>().money, 123.45);
+    }
+
+    #[test]
+    fn gast_darf_gueltigen_spielstand_nicht_ersetzen() {
+        let file = TestFile::new();
+        let mut app = test_app();
+        make_round(&mut app);
+        save(app.world(), &file.0).unwrap();
+        let old = fs::read(&file.0).unwrap();
+        app.insert_resource(Role::Guest);
+        request(
+            &mut app,
+            NetRequest::Save {
+                path: Some(file.0.clone()),
+                exit_after: false,
+            },
+        );
+        assert_eq!(fs::read(&file.0).unwrap(), old);
+        app.insert_resource(Role::Solo);
+        app.world_mut().resource_mut::<Ledger>().money = 5.;
+        save(app.world(), &file.0).unwrap();
+        let newer = fs::read(&file.0).unwrap();
+        assert_ne!(newer, old);
+        app.world_mut().resource_mut::<Ledger>().money = f64::NAN;
+        assert!(save(app.world(), &file.0).is_err());
+        assert_eq!(fs::read(&file.0).unwrap(), newer);
+        assert_eq!(
+            load(app.world(), &file.0)
+                .unwrap()
+                .states
+                .resource::<Ledger>()
+                .money,
+            5.
+        );
+    }
+}
