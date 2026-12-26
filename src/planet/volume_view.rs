@@ -24,6 +24,10 @@ use std::collections::{BTreeSet, HashMap};
 
 pub const BED_MATERIAL: u8 = 8;
 const GROUP_PATCHES: i32 = 4;
+// Refine a bounded subset of non-exact changed patches in each near field.
+// A 0.2m/0.4m grid is far cheaper than a full 2.5cm mesh; preserve actual
+// sub-patch cut silhouettes instead of painting a whole 6.4m group bare.
+const MAX_COARSE_CHANGED: usize = 64;
 const EDGE_STEPS: usize = 16;
 const EPS: f64 = 1e-10;
 const SKIRT_M: f64 = 0.15;
@@ -111,6 +115,9 @@ pub trait MeshSource {
     }
     fn at(&self, dir: DVec3) -> Result<VisualColumn, String>;
     fn cell_at(&self, hex: HexId, x: i32, y: i32) -> Result<VisualColumn, String>;
+    fn changed_patches(&self, _hex: HexId) -> BTreeSet<PatchKey> {
+        BTreeSet::new()
+    }
 }
 pub struct ExcavationSource<'a> {
     pub grid: &'a PlanetGrid,
@@ -158,6 +165,13 @@ impl MeshSource for ExcavationSource<'_> {
                 .map_err(|e| e.to_string())?
         };
         Ok(VisualColumn::from_state(&column, cell))
+    }
+    fn changed_patches(&self, hex: HexId) -> BTreeSet<PatchKey> {
+        if self.excavation.is_complete(hex) {
+            BTreeSet::new()
+        } else {
+            self.excavation.depth().changed_keys_in_hex(hex).collect()
+        }
     }
 }
 
@@ -307,6 +321,14 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
             }
         }
         None
+    }
+    fn local_sample(&mut self, local: DVec2) -> Result<(SurfacePoint, VisualColumn), String> {
+        // Coarse subtiles reuse exact vertex samples across adjacent faces.
+        let d = self.source.grid().from_local(self.hex, local);
+        let result = self.vertex_sample(d)?;
+        self.points
+            .insert(local.to_array().map(f64::to_bits), result.0);
+        Ok(result)
     }
     fn local_point(&mut self, local: DVec2) -> SurfacePoint {
         let key = local.to_array().map(f64::to_bits);
@@ -715,6 +737,28 @@ fn boundary_skirt<S: MeshSource>(
     ];
     mesh.face(ctx.hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
 }
+/// Refined coarse tiles must meet the SAME parent patch edge chord as an
+/// unrefined neighbor or a fine patch's existing halo stitch. This retains
+/// contact along every internal T-junction; only the tiny edge strip is
+/// simplified, not the whole formerly circular or narrow excavation.
+struct CoarsePatchEdge {
+    xy: [DVec2; 4],
+    body: [DVec3; 4],
+}
+impl CoarsePatchEdge {
+    fn at(&self, p: DVec2) -> Option<DVec3> {
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let e = self.xy[j] - self.xy[i];
+            let q = p - self.xy[i];
+            let t = q.dot(e) / e.length_squared();
+            if (-1e-8..=1.0 + 1e-8).contains(&t) && cross(e, q).abs() / e.length() < 1e-8 {
+                return Some(self.body[i].lerp(self.body[j], t.clamp(0., 1.)));
+            }
+        }
+        None
+    }
+}
 fn coarse_rect<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -723,36 +767,46 @@ fn coarse_rect<S: MeshSource>(
     lo: DVec2,
     hi: DVec2,
 ) -> Result<(), String> {
+    coarse_rect_with_edge(ctx, mesh, anchor, outline, lo, hi, None)
+}
+fn coarse_rect_with_edge<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    outline: &[DVec2],
+    lo: DVec2,
+    hi: DVec2,
+    edge: Option<&CoarsePatchEdge>,
+) -> Result<(), String> {
     let poly = clipped_rect(outline, lo, hi);
     if poly.len() < 3 {
         return Ok(());
     }
     let centre = poly.iter().fold(DVec2::ZERO, |s, p| s + *p) / poly.len() as f64;
-    let c = ctx
-        .source
-        .at(ctx.source.grid().from_local(ctx.hex, centre))?;
+    let (p, c) = ctx.local_sample(centre)?;
     let (m, t) = c.top();
-    let p = ctx.local_point(centre);
     let mut vertices = Vec::with_capacity(poly.len() + 2);
     for i in 0..poly.len() {
         let a = poly[i];
         let b = poly[(i + 1) % poly.len()];
-        let pa = ctx.local_point(a);
-        let pb = ctx.local_point(b);
-        let ca = ctx.source.at(pa.dir)?;
-        let cb = ctx.source.at(pb.dir)?;
+        let (pa, ca) = ctx.local_sample(a)?;
+        let (pb, cb) = ctx.local_sample(b)?;
         vertices.clear();
         vertices.push(top_vertex(p, &c));
         let mut va = top_vertex(pa, &ca);
         if let Some(body) = ctx.boundary_body(a) {
             va.body = body;
             va.border = 0.;
+        } else if let Some(body) = edge.and_then(|e| e.at(a)) {
+            va.body = body;
         }
         vertices.push(va);
         let mut vb = top_vertex(pb, &cb);
         if let Some(body) = ctx.boundary_body(b) {
             vb.body = body;
             vb.border = 0.;
+        } else if let Some(body) = edge.and_then(|e| e.at(b)) {
+            vb.body = body;
         }
         vertices.push(vb);
         mesh.face(
@@ -768,6 +822,69 @@ fn coarse_rect<S: MeshSource>(
         boundary_skirt(ctx, mesh, anchor, a, b, &ca, &cb, true);
     }
     Ok(())
+}
+
+fn coarse_edited_patch<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    outline: &[DVec2],
+    key: PatchKey,
+    divisions: i32,
+) -> Result<(), String> {
+    let gx = i32::from(key.x) * PATCH_CELLS as i32;
+    let gy = i32::from(key.y) * PATCH_CELLS as i32;
+    let n = PATCH_CELLS as i32;
+    let rect = rectangle(lattice_corner(gx, gy), lattice_corner(gx + n, gy + n));
+    let mut body = [DVec3::ZERO; 4];
+    for (i, &p) in rect.iter().enumerate() {
+        let (at, c) = ctx.local_sample(p)?;
+        body[i] = ctx.boundary_body(p).unwrap_or(at.at_mm(c.total_mm));
+    }
+    let edge = CoarsePatchEdge { xy: rect, body };
+    let cells = n / divisions;
+    for y in 0..divisions {
+        for x in 0..divisions {
+            coarse_rect_with_edge(
+                ctx,
+                mesh,
+                anchor,
+                outline,
+                lattice_corner(gx + x * cells, gy + y * cells),
+                lattice_corner(gx + (x + 1) * cells, gy + (y + 1) * cells),
+                Some(&edge),
+            )?;
+        }
+    }
+    Ok(())
+}
+fn coarse_refinements(
+    source: &impl MeshSource,
+    hex: HexId,
+    fine: &BTreeSet<PatchKey>,
+) -> BTreeSet<PatchKey> {
+    let mut changed: Vec<_> = source
+        .changed_patches(hex)
+        .into_iter()
+        .filter(|k| !fine.contains(k))
+        .collect();
+    // Favor the neighborhood of exact/near geometry. If no exact patches
+    // fit the present budget, use stable field-centre ordering. The cap
+    // prevents a massively excavated field from generating unbounded meshes.
+    let dist = |k: PatchKey| {
+        let squared = |x: i16, y: i16| {
+            let dx = i64::from(k.x) - i64::from(x);
+            let dy = i64::from(k.y) - i64::from(y);
+            dx * dx + dy * dy
+        };
+        fine.iter()
+            .filter(|f| f.hex == hex)
+            .map(|p| squared(p.x, p.y))
+            .min()
+            .unwrap_or_else(|| squared(0, 0))
+    };
+    changed.sort_by_key(|&k| (dist(k), k));
+    changed.into_iter().take(MAX_COARSE_CHANGED).collect()
 }
 
 /// Coarse ownership mesh for a field with fine patches. Each 6.4m group is
@@ -794,6 +911,8 @@ pub fn partitioned_field_mesh(
     let mut ctx = FieldContext::new(source, hex);
     ctx.prepare_boundary()?;
     let mut mesh = MeshBuilder::default();
+    let refined = coarse_refinements(source, hex, fine);
+    let divisions = if refined.len() <= 32 { 8 } else { 4 }; // at most 2048 small tiles per field
     for gy in lo.y as i32..hi.y as i32 {
         for gx in lo.x as i32..hi.x as i32 {
             let px = gx * GROUP_PATCHES;
@@ -807,7 +926,7 @@ pub fn partitioned_field_mesh(
             };
             let any = (py - 1..py + GROUP_PATCHES + 1).any(|y| {
                 (px - 1..px + GROUP_PATCHES + 1)
-                    .any(|x| key(x, y).is_some_and(|k| fine.contains(&k)))
+                    .any(|x| key(x, y).is_some_and(|k| fine.contains(&k) || refined.contains(&k)))
             });
             if !any {
                 let a = DVec2::new(gx as f64, gy as f64) * step;
@@ -822,8 +941,16 @@ pub fn partitioned_field_mesh(
             } else {
                 for y in py..py + GROUP_PATCHES {
                     for x in px..px + GROUP_PATCHES {
-                        if key(x, y).is_some_and(|k| fine.contains(&k)) {
-                            continue;
+                        if let Some(k) = key(x, y) {
+                            if fine.contains(&k) {
+                                continue;
+                            }
+                            if refined.contains(&k) {
+                                coarse_edited_patch(
+                                    &mut ctx, &mut mesh, anchor, &outline, k, divisions,
+                                )?;
+                                continue;
+                            }
                         }
                         let a = DVec2::new(x as f64, y as f64) * PATCH_M;
                         coarse_rect(
@@ -1398,6 +1525,33 @@ mod tests {
             .fold(0.0f32, f32::max);
         // Same 0.25m derivative scale, only the direction frame differs.
         assert!(max_normal_delta < 0.01, "normal delta {max_normal_delta}");
+        // A 30m radial flight is beyond the former raw 24m cutoff. It
+        // must retain actual changed geometry under its projected footprint.
+        let eye = patch_centre(&grid, key).normalize() * (grid.radius() + 30.0);
+        assert!(patch_centre(&grid, key).distance(eye) > FINE_PATCH_ENTER);
+        let wanted = target_patches(&grid, &excavation, eye, &BTreeMap::new());
+        assert!(wanted.get(&hex).is_some_and(|keys| keys.contains(&key)));
+        assert!(wanted.values().map(BTreeSet::len).sum::<usize>() <= MAX_FINE_PATCHES);
+        // Beyond the exact set, a real cut must produce *both* retained ice
+        // and bare ground INSIDE its parent patch, never a solid square.
+        let coarse = partitioned_field_mesh(&source, hex, &BTreeSet::new()).unwrap();
+        let pos = match coarse.mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap() {
+            VertexAttributeValues::Float32x3(v) => v,
+            _ => panic!(),
+        };
+        let uv = match coarse.mesh.attribute(Mesh::ATTRIBUTE_UV_0).unwrap() {
+            VertexAttributeValues::Float32x2(v) => v,
+            _ => panic!(),
+        };
+        let mut inside_materials = BTreeSet::new();
+        for (p, uv) in pos.iter().zip(uv) {
+            let xy = grid.to_local(hex, DVec3::from_array(p.map(f64::from)) + coarse.anchor);
+            if xy.x > 0.02 && xy.y > 0.02 && xy.x < PATCH_M - 0.02 && xy.y < PATCH_M - 0.02 {
+                inside_materials.insert((uv[0].round() as u32 & 15) as u8);
+            }
+        }
+        assert!(inside_materials.contains(&BED_MATERIAL));
+        assert!(inside_materials.iter().any(|&m| m != BED_MATERIAL));
         eprintln!(
             "E99 exact R{} seed42 hex={} vertices={} wall_triangles={} reference_ms={reference_ms:.3} cached_ms={fast_ms:.3} max_normal_delta={max_normal_delta:.7}",
             grid.radius(),
@@ -1643,6 +1797,17 @@ fn sorted_fields(
     });
     ids
 }
+/// Conservative projected detail metric. A flight camera directly above
+/// a cut still sees its footprint; measuring raw distance to the reference
+/// sphere lost all fine geometry at 24m, including thick elevated natural
+/// ice. Compress radial distance only for LOD selection, not physical range
+/// or position. The unchanged hard patch cap and radial term retire these
+/// meshes when zoomed high/far enough, with the usual hysteresis.
+fn fine_detail_distance(grid: &PlanetGrid, eye: DVec3, target: DVec3) -> f64 {
+    let projected = eye.normalize_or(DVec3::Y) * grid.radius();
+    let radial = (eye.length() - grid.radius()).abs();
+    projected.distance(target).hypot(radial * 0.30)
+}
 fn target_patches(
     grid: &PlanetGrid,
     excavation: &ExcavationWorld,
@@ -1659,14 +1824,16 @@ fn target_patches(
             .iter()
             .map(|p| p.distance(centre) * grid.radius())
             .fold(0., f64::max);
-        if (centre * grid.radius()).distance(eye) > FINE_PATCH_EXIT + half + PATCH_M * 2. {
+        if fine_detail_distance(grid, eye, centre * grid.radius())
+            > FINE_PATCH_EXIT + half + PATCH_M * 2.
+        {
             continue;
         }
         if excavation.is_complete(hex) {
             continue;
         }
         for k in excavation.depth().changed_keys_in_hex(hex) {
-            let distance = patch_centre(grid, k).distance(eye);
+            let distance = fine_detail_distance(grid, eye, patch_centre(grid, k));
             let limit = if current.contains_key(&k) {
                 FINE_PATCH_EXIT
             } else {
