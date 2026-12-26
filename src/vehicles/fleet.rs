@@ -260,6 +260,7 @@ pub fn begin_vehicle_tick(
         if let Some(pose) = pose {
             player.pose = pose;
         }
+        player.reset_motion(grid.radius());
     }
 
     let mut changed = false;
@@ -315,6 +316,7 @@ fn apply_fleet_actions(
     mut players: ResMut<Players>,
     mut ledger: ResMut<Ledger>,
     mut toasts: ResMut<Toasts>,
+    mut feedback: Option<ResMut<crate::shop::PurchaseFeedback>>,
 ) {
     for action in &actions.0 {
         let result = match &action.kind {
@@ -348,6 +350,9 @@ fn apply_fleet_actions(
             ),
             _ => continue,
         };
+        if let Some(feedback) = feedback.as_deref_mut() {
+            feedback.record(action, &result);
+        }
         if let Err(message) = result
             && action.player == local.0
         {
@@ -442,6 +447,9 @@ fn enter(
     if state.vehicle.is_some() {
         return Err("Du sitzt bereits in einem Fahrzeug");
     }
+    if !state.motion.grounded {
+        return Err("Erst auf dem Boden einsteigen");
+    }
     let vehicle = fleet.all.get(&id).ok_or("Fahrzeug nicht vorhanden")?;
     match vehicle.driver {
         None => {}
@@ -460,7 +468,9 @@ fn enter(
         fly: vehicle.kind == VehicleKind::Raumschiff && vehicle.flying,
         ..default()
     };
-    players.get_mut(player).unwrap().vehicle = Some(id);
+    let state = players.get_mut(player).unwrap();
+    state.vehicle = Some(id);
+    state.reset_motion(radius_m);
     Ok(())
 }
 
@@ -491,6 +501,7 @@ fn exit(
     let state = players.get_mut(player).unwrap();
     state.vehicle = None;
     state.pose = pose;
+    state.reset_motion(radius_m);
     Ok(())
 }
 
@@ -670,6 +681,24 @@ pub(crate) mod vehicle_supply_tests {
             world.resource::<Ledger>().money,
             1_000_000.0 - b.fahrzeuge["unimog"].preis
         );
+        {
+            let mut players = world.resource_mut::<Players>();
+            let host = players.get_mut(PlayerId::HOST).unwrap();
+            host.motion.grounded = false;
+            host.motion.vertical_m_s = 3.0;
+        }
+        perform(
+            world,
+            vec![action(PlayerId::HOST, 2, ActionKind::EnterVehicle(id))],
+        );
+        assert_eq!(world.resource::<Fleet>().all[&id].driver, None);
+        {
+            let mut players = world.resource_mut::<Players>();
+            let host = players.get_mut(PlayerId::HOST).unwrap();
+            host.motion.grounded = true;
+            host.motion.velocity = DVec3::Z * 4.0;
+            host.motion.sprinting = true;
+        }
         perform(
             world,
             vec![
@@ -689,6 +718,14 @@ pub(crate) mod vehicle_supply_tests {
                 .vehicle,
             None
         );
+        let motion = &world
+            .resource::<Players>()
+            .get(PlayerId::HOST)
+            .unwrap()
+            .motion;
+        assert_eq!(motion.velocity, DVec3::ZERO);
+        assert_eq!(motion.vertical_m_s, 0.0);
+        assert!(!motion.sprinting);
         // Only the seated host's input is accepted; the guest cannot steer.
         world.resource_mut::<TickActions>().0 = vec![
             action(
