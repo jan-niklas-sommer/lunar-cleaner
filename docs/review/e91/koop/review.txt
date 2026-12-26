@@ -1,0 +1,35 @@
+[host]
+2026-12-26T19:39:10.363487Z  INFO eisplanet::review_ui: REVIEW: local pair role=Solo state=Menu status=Offline connected_players=0
+2026-12-26T19:39:12.386356Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:13.985303Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:15.589370Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:17.186848Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:18.785483Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:20.385319Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:21.986102Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:23.585022Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:25.186551Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Connected connected_players=2
+2026-12-26T19:39:26.785943Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:28.384836Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:29.984869Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:31.584634Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:33.185168Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:34.784936Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:36.384714Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:37.985001Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:39.585153Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:41.185678Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+2026-12-26T19:39:42.772775Z  INFO eisplanet::review_ui: REVIEW: case=koop-host frames=2400 p50_ms=13.337 p95_ms=14.506 elapsed_s=32.778 focus=None
+2026-12-26T19:39:42.785778Z  INFO eisplanet::review_ui: REVIEW: local pair role=Host state=Playing status=Waiting connected_players=1
+[guest-first]
+2026-12-26T19:39:11.993025Z  INFO eisplanet::review_ui: REVIEW: local pair role=Solo state=Menu status=Offline connected_players=0
+2026-12-26T19:39:14.105954Z  INFO eisplanet::review_ui: REVIEW: local pair role=Guest state=Playing status=Connected connected_players=2
+2026-12-26T19:39:15.706658Z  INFO eisplanet::review_ui: REVIEW: local pair role=Guest state=Playing status=Connected connected_players=2
+2026-12-26T19:39:17.305767Z  INFO eisplanet::review_ui: REVIEW: local pair role=Guest state=Playing status=Connected connected_players=2
+2026-12-26T19:39:18.092322Z  INFO eisplanet::review_ui: REVIEW: case=koop-guest frames=420 p50_ms=13.276 p95_ms=15.272 elapsed_s=6.495 focus=None
+[guest-rejoin]
+2026-12-26T19:39:20.285779Z  INFO eisplanet::review_ui: REVIEW: local pair role=Solo state=Menu status=Offline connected_players=0
+2026-12-26T19:39:22.427039Z  INFO eisplanet::review_ui: REVIEW: local pair role=Guest state=Playing status=Connected connected_players=2
+2026-12-26T19:39:24.025634Z  INFO eisplanet::review_ui: REVIEW: local pair role=Guest state=Playing status=Connected connected_players=2
+2026-12-26T19:39:25.625455Z  INFO eisplanet::review_ui: REVIEW: local pair role=Guest state=Playing status=Connected connected_players=2
+2026-12-26T19:39:26.413615Z  INFO eisplanet::review_ui: REVIEW: case=koop-guest frames=420 p50_ms=13.337 p95_ms=14.328 elapsed_s=6.543 focus=None

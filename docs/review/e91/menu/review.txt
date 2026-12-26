@@ -1,0 +1,12 @@
+[mouse-join-1280x720]
+2026-12-26T19:37:51.898038Z  INFO eisplanet::review_ui: REVIEW: case=manual-mouse-join frames=540 p50_ms=16.599 p95_ms=18.335 elapsed_s=9.657 focus=Some("field:Address")
+[focus-tab-1280x720]
+2026-12-26T19:37:56.168412Z  INFO eisplanet::review_ui: REVIEW: case=focus-tab frames=150 p50_ms=13.200 p95_ms=14.485 elapsed_s=2.761 focus=Some("menu:Options")
+[focus-tab-2560x1080]
+2026-12-26T19:38:04.608969Z  INFO eisplanet::review_ui: REVIEW: case=focus-tab frames=150 p50_ms=13.304 p95_ms=14.727 elapsed_s=2.672 focus=Some("menu:Options")
+[join-invalid-1280x720]
+2026-12-26T19:37:59.088609Z  INFO eisplanet::review_ui: REVIEW: invalid join submitted through native Enter
+2026-12-26T19:38:00.408471Z  INFO eisplanet::review_ui: REVIEW: case=join-invalid frames=150 p50_ms=13.281 p95_ms=14.769 elapsed_s=2.749 focus=Some("field:Address")
+[join-invalid-2560x1080]
+2026-12-26T19:38:07.581428Z  INFO eisplanet::review_ui: REVIEW: invalid join submitted through native Enter
+2026-12-26T19:38:08.902736Z  INFO eisplanet::review_ui: REVIEW: case=join-invalid frames=150 p50_ms=13.318 p95_ms=14.894 elapsed_s=2.745 focus=Some("field:Address")

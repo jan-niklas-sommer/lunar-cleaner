@@ -29,4 +29,47 @@ Build aus dem gepinnten Lockfile, bestehendes optimiertes Dev-Profil, Debug-Symb
 4189c31c44ea317392878a43a2d253d1ab3d90570553a6a9698ea23a756bc0ec
 ```
 
-**Noch ausstehend in diesem Nachweis:** echtes gestartetes Spiel mit Menü-Maus/Tastatur, WESL-Planetshader, tatsächlicher Host/Gast/Rejoin in zwei lokalen Spielprozessen und Sichtbelege. Der Hauptagent koordiniert diese Prüfungen auf exakt diesem Build und ergänzt deren Ergebnisse. Das Gesamtticket E91 bleibt wegen Schritt 2 ausdrücklich offen; kein ungetesteter Generator wurde übernommen.
+## Native Menüs im laufenden 0.20.1-Spiel
+
+Fünf echte Spielstarts auf Windows/Vulkan mit der oben gehashten EXE; alle Prozesse beendeten sich erfolgreich. Für den Maus-Test wurden ausschließlich das PID-geprüfte eigene Spielfenster und seine Client-Koordinaten adressiert (WM_MOUSEMOVE/WM_LBUTTONDOWN/WM_LBUTTONUP, 290/449). Der gleiche Weg wurde zuerst auf 0.20.0 geprüft. Der Klick öffnete tatsächlich „Einladung“, fokussierte das Adressfeld und ließ Beitreten bei leeren Eingaben deaktiviert. Kein Netzwerkbeitritt und kein Eingriff in andere Fenster. Die übrigen Fälle nutzten native Tastaturereignisse der bestehenden Review-Hooks.
+
+| Lauf | Frames | p50/p95 ms | Beobachtung |
+|---|---:|---|---|
+| [Maus, 720p](../review/e91/menu/mouse-join-1280x720.png) | 540 | 16,599 / 18,335 | Adressfeld im Fokus |
+| [Tab, 720p](../review/e91/menu/focus-tab-1280x720.png) | 150 | 13,200 / 14,485 | Einstellungen im Fokus |
+| [Tab, Ultrawide](../review/e91/menu/focus-tab-2560x1080.png) | 150 | 13,304 / 14,727 | Einstellungen im Fokus |
+| [Ungültiges Enter, 720p](../review/e91/menu/join-invalid-1280x720.png) | 150 | 13,281 / 14,769 | Klare Meldung, Adressfeld fokussiert |
+| [Ungültiges Enter, Ultrawide](../review/e91/menu/join-invalid-2560x1080.png) | 150 | 13,318 / 14,894 | Wie 720p, keine abgeschnittenen Bedienelemente |
+
+[0.20.0-Mausreferenz](../review/e91/menu/mouse-reference-0200.png) · [Gefilterte Laufzeitprotokolle](../review/e91/menu/review.txt). Alle fünf Bilder visuell geprüft; kein Absturz und keine sichtbare Layoutregression. Die Framezeiten sind Szenenmesspunkte, kein dedizierter Leistungsbenchmark.
+
+## Planetoberfläche und bestehende WESL-Shader
+
+Identische Shader-/Balancing-Assets und jeweils drei echte Solo-Spielprozesse pro Version (1.600 × 900). Die Demo-Maske ist ein ausdrücklich gesetzter Entwicklungszustand; der Atemfall benutzt realen Mausdruck und Melthit in einer Entwicklungsrunde, nicht einen regulär erspielten Kontostand. Die Nachbarroute beginnt mit einem über echte Schmelzlogik erstellten Fixture; zufällige Seeds unterscheiden die Formationen/Flächen.
+
+| Szene | 0.20.0 p50/p95 ms | 0.20.1 p50/p95 ms | Beobachtung |
+|---|---|---|---|
+| 181 Frames, fast fertige Maske | 13,304 / 14,567 | 13,326 / 14,503 | 97,99 %, 9.459,0 m², identischer PNG-SHA256 |
+| 301 Frames, realer Atem | 16,066 / 24,305 | 13,414 / 14,963 | je 175 cm², echter Hit/neue Fläche, Auszahlung 0,02 |
+| 401 Frames, Nachbarfelder | 13,286 / 17,646 | 13,330 / 14,451 | echte abgearbeitete Flächen und Gasmarkierung; unterschiedliche Seeds |
+
+[Demo vorher](../review/e91/planet/bevy0200-demo.png) · [Demo nachher](../review/e91/planet/bevy0201-demo.png) · [Atem vorher](../review/e91/planet/bevy0200-breath.png) · [Atem nachher](../review/e91/planet/bevy0201-breath.png) · [Nachbarroute vorher](../review/e91/planet/bevy0200-neighbor.png) · [Nachbarroute nachher](../review/e91/planet/bevy0201-neighbor.png) · [Messwerte und Bild-Hashes](../review/e91/planet/review.txt).
+
+Alle sechs Prozesse Exit 0; keine Fehler/Panics/WESL-Shaderfehlermeldungen, keine fehlenden Materialien, keine neue erkennbare grafische Störung. Die Demo-PNGs sind byte-identisch (SHA256 1CDAEB800B1089BD9982DCF0F8CFD2405E25FDF610A7D37F2786B9DE31EEE649). In der Atemaufnahme stimmen 1.437.625 von 1.440.000 RGB-Pixeln (99,835 %) überein; die 2.375 abweichenden Pixel liegen ausschließlich um den Schmelz-/Effektbereich. Die Aufnahmezeiten unter möglicher Desktop-/Buildlast lassen keine pauschale FPS-Verbesserung ableiten. Generatorvergleich, Abfragekosten und Nahtprüfung des noch nicht verwendeten Planetengenerators bleiben Schritt 2.
+
+## Echter lokaler Host/Gast/Wiedereinstieg
+
+Drei echte Spielstarts in getrennten Prozessen (1280 × 720): Host an einem ephemeren lokalen Port, Gast zuerst verbunden, regulär beendet, zweiter Gast aus demselben isolierten Gastprofil erneut verbunden, wieder beendet. Die temporäre Einladung wurde nur lokal benutzt und anschließend entfernt. Keine privaten Codes in den Belegen. Das zur Laufzeit bereits ergänzte E91-Worktree enthielt lediglich Nachweisdokumente; die gehashte EXE und ihre Assets blieben unverändert.
+
+| Zeit (UTC) | Beobachtung |
+|---|---|
+| 19:39:12,386 | Host Playing / Connected / 2 Spieler |
+| 19:39:14,105 | erster Gast Playing / Connected / 2 Spieler |
+| 19:39:18,785 | Host spielt weiter / Waiting / 1 Spieler |
+| 19:39:20,385 | Host erneut Connected / 2 Spieler |
+| 19:39:22,427 | zweiter Gast Playing / Connected / 2 Spieler |
+| 19:39:26,785 | Host spielt weiter / Waiting / 1 Spieler |
+
+Host 2.400 Frames (p50/p95 13,337/14,506 ms), Gast 1 420 Frames (13,276/15,272 ms), Gast 2 420 Frames (13,337/14,328 ms). **Alle drei Exit 0.** Bilder zeigen die gemeinsame Welt mit 4.842 Feldern, 0,00 Geld und regulärem Startwerkzeug. [Host](../review/e91/koop/host.png) · [Gast](../review/e91/koop/guest-first.png) · [Wiedereinstieg](../review/e91/koop/guest-rejoin.png) · [Gefiltertes Laufzeitprotokoll](../review/e91/koop/review.txt). Kein externer Tunnel oder physischer Zwei-PC-/gemeinsamer Hörtest; dafür bleiben die bisherigen Abnahmetickets offen.
+
+**E91 Schritt 1: bestanden.** Exakt 0.20.1, unveränderter Lunex-Pin, bestehende Features und bisheriger Spielcode erhalten; keine in diesen Prüfungen erkennbare Regression, kein notwendiger Codefix. E91 bleibt bis zum separaten Generatorvergleich (Schritt 2) offen. Die Planeten-Engine wurde weder hinzugefügt noch integriert.
