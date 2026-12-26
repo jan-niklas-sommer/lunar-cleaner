@@ -4,10 +4,11 @@
 use super::grid::PlanetGrid;
 use crate::{
     input::InputMode,
+    player::controller::{ControllerSet, aim_ground},
     session::{GameState, types::HexId},
     world_origin::{MainCamera, WorldOrigin},
 };
-use bevy::{math::DVec3, prelude::*};
+use bevy::prelude::*;
 
 /// Feld in der Bildmitte. `view` hebt es hervor.
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,12 +18,15 @@ pub struct OverlayPlugin;
 
 impl Plugin for OverlayPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<AimedHex>()
-            .add_systems(Update, aim.run_if(in_state(GameState::Playing)));
+        app.init_resource::<AimedHex>().add_systems(
+            Update,
+            aim.after(ControllerSet)
+                .run_if(in_state(GameState::Playing)),
+        );
     }
 }
 
-fn aim(
+pub(super) fn aim(
     mode: Res<InputMode>,
     grid: Res<PlanetGrid>,
     origin: Res<WorldOrigin>,
@@ -31,7 +35,7 @@ fn aim(
 ) {
     let hex = (*mode == InputMode::Play)
         .then(|| {
-            ground_hit(
+            aim_ground(
                 origin.absolute(camera.translation),
                 camera.forward().as_dvec3(),
                 grid.radius(),
@@ -40,15 +44,4 @@ fn aim(
         .flatten()
         .map(|point| grid.hex_at(point));
     aimed.set_if_neq(AimedHex(hex));
-}
-
-/// Erster Schnittpunkt des Blicks mit der Planetenkugel.
-fn ground_hit(eye: DVec3, look: DVec3, radius: f64) -> Option<DVec3> {
-    let along = eye.dot(look);
-    let height = eye.length_squared() - radius * radius;
-    let root = along * along - height;
-    if height <= 0.0 || along >= 0.0 || root < 0.0 {
-        return None;
-    }
-    Some(eye + look * (-along - root.sqrt()))
 }
