@@ -87,6 +87,9 @@ struct HudFeed {
     recent: VecDeque<(f64, f64)>,
     recent_sum: f64,
     popup_area: f64,
+    last_removed_m3: Option<f64>,
+    last_completed: Option<u32>,
+    volume_mode: bool,
     popup_money: f64,
     finished: Finished,
     banner: Option<Banner>,
@@ -116,6 +119,7 @@ fn reset(mut feed: ResMut<HudFeed>, mut toasts: ResMut<Toasts>) {
 fn collect(
     time: Res<Time>,
     thaw: Res<TickThaw>,
+    ice: Option<Res<IceWorld>>,
     ledger: Res<Ledger>,
     values: Res<Balancing>,
     mut feed: ResMut<HudFeed>,
@@ -134,7 +138,14 @@ fn collect(
     let now = time.elapsed_secs_f64();
     let earned = ledger.earned - feed.earned.unwrap_or(ledger.earned);
     feed.earned = Some(ledger.earned);
-    if !thaw.0.is_empty() {
+    if let Some(volume)=ice.as_ref().and_then(|i|i.volume()) {
+        feed.volume_mode=true;
+        let removed=volume.removed_m3();
+        let dv=(removed-feed.last_removed_m3.unwrap_or(removed)).max(0.0);
+        let completed=ledger.completed.saturating_sub(feed.last_completed.unwrap_or(ledger.completed));
+        feed.last_removed_m3=Some(removed);feed.last_completed=Some(ledger.completed);
+        if dv>0.0 || earned>0.0 {let bonus=completed_bonus(&ledger,&values,completed);feed.popup_area+=dv;feed.popup_money+=(earned-bonus).max(0.0);if earned>0.0 {feed.recent.push_back((now,earned));}if completed>0{feed.finished.count+=completed;feed.finished.bonus+=bonus;feed.finished.area_money+=(earned-bonus).max(0.0);feed.finished.hex=ledger.last_bonus.map_or(HexId(0),|v|v.0);feed.finished.next_bonus=ledger.next_bonus(&values);}}
+    } else if !thaw.0.is_empty() {
         let completed = thaw.0.iter().filter(|d| d.completed).count() as u32;
         let bonus = completed_bonus(&ledger, &values, completed);
         feed.popup_area += thaw.0.iter().map(|d| d.direct_m2 + d.auto_m2).sum::<f64>();
@@ -202,6 +213,7 @@ enum HudText {
     TargetTitle,
     TargetProgress,
     TargetHint,
+    Scanner,
     ToolTitle,
     ToolPrice,
     Lines,
@@ -448,6 +460,7 @@ fn spawn_hud(mut commands: Commands) {
                     );
                     p.spawn(label(HudText::TargetProgress, 14.0, TEXT));
                     p.spawn(label(HudText::TargetHint, 14.0, DIM));
+                    p.spawn(label(HudText::Scanner, 14.0, palette::ACCENT_TEAL));
                 });
             column
                 .spawn((panel(), HudNode::ToolPanel))
@@ -670,6 +683,10 @@ fn camera_target(
     if eye == DVec3::ZERO || !eye.is_finite() {
         return None;
     }
+    if let Some(volume) = ice.volume() {
+        let dir = super::ice_scanner::direction(grid, volume, eye, camera.forward().as_dvec3());
+        return Some(dir.map_or((grid.hex_at(eye),false),|d|(grid.hex_at(d),true)));
+    }
     Some(target_hex(
         grid,
         eye,
@@ -739,7 +756,7 @@ fn refresh_texts(
     mut texts: Query<(&HudText, &mut Text)>,
 ) {
     let ascii = ascii_only(&fonts);
-    let target = camera_target(&grid, &origin, &camera);
+    let target = camera_target(&grid, &ice, &origin, &camera);
     let tool = next_tool(&values, &inventory);
     let me = players.get(local.0);
     let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
@@ -754,11 +771,12 @@ fn refresh_texts(
             HudText::Recent => {
                 format!("+{} in den letzten 10 s", money(feed.recent_sum))
             }
+            HudText::Planet if ice.volume().is_some() => format!("Feldfortschritt {}",percent_text(ice.total_progress(),ice.all_complete(),4)),
             HudText::Planet => format!(
                 "{}",
                 percent_text(ice.total_progress(), ice.all_complete(), 4)
             ),
-            HudText::Area => format!("Frei {}", area(ice.total_thawed_m2())),
+            HudText::Area => ice.volume().map_or_else(||format!("Frei {}", area(ice.total_thawed_m2())), |v|format!("Abtrag {} m³",number(v.removed_m3(),3))),
             HudText::Fields => format!(
                 "Felder fertig {} / {}",
                 number(ice.completed_count() as f64, 0),
@@ -770,6 +788,7 @@ fn refresh_texts(
                 Some((hex, false)) => format!("Feld unter dir {}", hex.0),
                 None => "Kein Zielfeld".into(),
             },
+            HudText::TargetProgress if ice.volume().is_some()=>target.map_or_else(String::new,|(hex,_)|{let v=ice.volume().unwrap();format!("{} | {} m³ entfernt",percent_text(ice.progress(hex),ice.is_complete(hex),2),number(v.field_removed_m3(hex),3))}),
             HudText::TargetProgress => target.map_or_else(String::new, |(hex, _)| {
                 format!(
                     "{} · {} von {}",
@@ -789,6 +808,24 @@ fn refresh_texts(
                     plain(values.welt.abschluss_prozent)
                 ),
             },
+            HudText::Scanner => {
+                use super::ice_scanner as scan;
+                if let (Some(v),Some(player),Ok(cam))=(ice.volume(),me,camera.single()) {
+                    let lvl=scan::level(&inventory);
+                    match scan::direction(&grid,v,origin.absolute(cam.translation),cam.forward().as_dvec3()).and_then(|d|scan::read(&grid,v,d,&player.tool,lvl)){
+                        Some(r)=>{
+                            let label=r.material.map_or("Freier Boden",|m|m.label());
+                            let mut result=format!("SCAN {lvl} | {label}");
+                            if let Some(e)=r.efficiency{result.push_str(&format!("\nWirkung: {:.0}%",e*100.));}
+                            if let Some(t)=r.tariff{result.push_str(&format!(" | {} / m³",money(t)));}
+                            if let Some(d)=r.remaining{result.push_str(&format!("\nResttiefe: {:.2} m",d));}
+                            if !r.layers.is_empty(){result.push_str("\nSchichten:");for (m,d) in &r.layers{result.push_str(&format!("\n{} {:.2} m",m.label(),d));}}
+                            if lvl>=4 && !r.nearby.is_empty(){let rare=r.nearby.iter().filter(|(m,_)|m.index()>=3).map(|(m,n)|format!("{} {n}/25",m.label())).collect::<Vec<_>>();if !rare.is_empty(){result.push_str(&format!("\nAdern: {}",rare.join(", ")));}}
+                            if lvl>=5{result.push_str("\nM / V: Vorkommen");} result
+                        },None=>format!("SCAN {lvl} | Kein Ziel"),
+                    }
+                }else{String::new()}
+            }
             HudText::ToolTitle => tool.as_ref().map_or_else(String::new, |(key, _)| {
                 format!("Als Nächstes: {}", catalog::display_name(key))
             }),
@@ -887,7 +924,7 @@ fn refresh_texts(
                 count => format!("{count} Felder fertig!"),
             },
             HudText::BannerCredit => format!(
-                "Gutschrift +{} (Bonus {} + Fläche {})",
+                "Gutschrift +{} (Bonus {} + Abtrag {})",
                 money(banner.bonus + banner.area_money),
                 money(banner.bonus),
                 money(banner.area_money)
@@ -919,7 +956,7 @@ fn refresh_nodes(
     camera: Query<&Transform, With<MainCamera>>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
-    let target = camera_target(&grid, &origin, &camera);
+    let target = camera_target(&grid, &ice, &origin, &camera);
     let tool = next_tool(&values, &inventory);
     let me = players.get(local.0);
     let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
@@ -1209,7 +1246,7 @@ fn show_popups(
     }
     *since_last = 0.0;
     *waited = 0.0;
-    let mut text = format!("+{}", area(std::mem::take(&mut feed.popup_area)));
+    let q=std::mem::take(&mut feed.popup_area); let mut text=if feed.volume_mode{format!("+{} m³",number(q,3))}else{format!("+{}",area(q))};
     let earned = std::mem::take(&mut feed.popup_money);
     if earned >= 0.01 - 1e-6 {
         text += &format!("  +{} Geld", money(earned));

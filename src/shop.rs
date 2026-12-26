@@ -456,6 +456,10 @@ impl Stock<'_> {
 
     fn quote(&self, click: &Click) -> Option<Quote> {
         let (price, per_meter) = match click {
+            Click::Buy(item) if item.category == Category::Ausruestung && crate::ui::ice_scanner::key_level(&item.key).is_some() => {
+                if self.inventory.tools.contains(&item.key) {return None;}
+                (crate::ui::ice_scanner::price(self.ice.as_ref()?.volume()?,&item.key)?,false)
+            }
             Click::Buy(item)
                 if item.category == Category::Ausruestung && self.jetpacks.unlocked =>
             {
