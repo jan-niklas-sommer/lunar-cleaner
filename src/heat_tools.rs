@@ -7,7 +7,12 @@ use crate::{
         early::{ToolModelSet, ToolMount, model_spec},
         registry::ModelReady,
     },
-    planet::{grid::PlanetGrid, ice::IceWorld, patch::CELL_M},
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        patch::CELL_M,
+        surface_query::{ContactKind, outer_radius_world},
+    },
     preferences::Preferences,
     session::{types::*, *},
     tools::{breath, thermal, use_tool::*},
@@ -66,7 +71,11 @@ fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Ve
     let (Some(family), Some(width)) = (family(key), tool.breite_m) else {
         return Vec::new();
     };
-    let reach = horizontal_reach(tool, aim);
+    let full_reach = horizontal_reach(tool, aim);
+    // A real first wall intercepts the central beam. Do not extend a cone or
+    // burner path beyond it or let the old minimum beam length cross it.
+    let wall = aim.target.filter(|t| t.contact == ContactKind::Wall);
+    let reach = wall.map_or(full_reach, |t| full_reach.min(t.surface_distance_m));
     if reach <= 0.0 {
         return Vec::new();
     }
@@ -92,7 +101,11 @@ fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Ve
         Family::Cone => vec![HitShape::Cone {
             apex: aim.feet,
             to: ahead(reach),
-            end_width_m: width,
+            end_width_m: if wall.is_some() {
+                width * reach / full_reach
+            } else {
+                width
+            },
         }],
         Family::Track { nozzles } => {
             // Die Teilbahnen grenzen aneinander: zweimal halbe Breite, kein Zuschlag.
@@ -157,6 +170,8 @@ pub struct AimMarker {
     pub point: DVec3,
     pub radius_m: f64,
     pub in_reach: bool,
+    /// Real contact only when the marker is placed at the actual target.
+    pub contact: Option<GroundTarget>,
 }
 
 pub fn aim_marker(
@@ -180,6 +195,7 @@ pub fn aim_marker(
             point: aim.feet,
             radius_m: marker.min(MAX_MARKER_M),
             in_reach: false,
+            contact: None,
         });
     }
     let distance = match aim.target {
@@ -196,6 +212,7 @@ pub fn aim_marker(
         point,
         radius_m: marker.min(MAX_MARKER_M),
         in_reach: in_reach || !point_tool,
+        contact: aim.target.filter(|_| in_reach),
     })
 }
 
@@ -260,9 +277,11 @@ fn strike(
         if *left > 1e-9 {
             continue;
         }
-        let Some(target) = ground_target(player, &values, grid.radius())
-            .filter(|t| t.distance_m <= tool.reichweite_m)
-        else {
+        let target = match ice.as_deref() {
+            Some(ice) => ground_target_world(player, &values, &grid, ice),
+            None => ground_target(player, &values, grid.radius()),
+        };
+        let Some(target) = target.filter(|t| t.distance_m <= tool.reichweite_m) else {
             *left = 0.0;
             continue;
         };
@@ -378,7 +397,11 @@ fn heat(
         let Some(tool) = held_tool(player, &values).filter(|t| !breath::is_pulse(t)) else {
             continue;
         };
-        let (Some(power), Some(aim)) = (tool.m2_pro_s, tool_aim(player, &values, radius)) else {
+        let aim = match ice.as_deref() {
+            Some(ice) => tool_aim_world(player, &values, &grid, ice),
+            None => tool_aim(player, &values, radius),
+        };
+        let (Some(power), Some(aim)) = (tool.m2_pro_s, aim) else {
             continue;
         };
         let shapes = footprint(&player.tool, tool, &aim, radius);
@@ -397,10 +420,11 @@ fn heat(
             }
         };
         let budget = power * time.delta_secs_f64() / shapes.len() as f64;
-        let drags = matches!(
-            family(&player.tool),
-            Some(Family::Point | Family::Track { .. })
-        );
+        let drags = !aim.target.is_some_and(|t| t.contact == ContactKind::Wall)
+            && matches!(
+                family(&player.tool),
+                Some(Family::Point | Family::Track { .. })
+            );
         let centers: Vec<_> = shapes.iter().map(shape_center).collect();
         // Nach Werkzeugwechsel oder Sprung beginnt eine neue Spur.
         let last = last.filter(|(key, old)| {
@@ -511,30 +535,77 @@ impl FlameMesh {
         across: DVec3,
         width: impl Fn(f64) -> f64,
         colors: [[f32; 4]; 2],
-    ) {
+        surface: Option<&dyn Fn(DVec3) -> Option<f64>>,
+    ) -> Option<()> {
         for i in 0..=SEGMENTS {
             let t = i as f64 / SEGMENTS as f64;
-            let middle = a.0.lerp(b.0, t).normalize() * (radius_m + a.1 + (b.1 - a.1) * t);
+            let direction = a.0.lerp(b.0, t).normalize();
+            let raised = a.1 + (b.1 - a.1) * t;
+            let middle = direction * (radius_m + raised);
             let color =
                 std::array::from_fn(|c| colors[0][c] + (colors[1][c] - colors[0][c]) * t as f32);
             let half = across * (width(t) / 2.0);
-            let left = self.vertex(middle - half, color);
-            let right = self.vertex(middle + half, color);
+            let (left, right) = if let Some(sample) = surface {
+                // Ground ribbons follow both edges of the actual depth field,
+                // not an arbitrary flat reference plane.
+                let a = (direction * radius_m - half).normalize();
+                let b = (direction * radius_m + half).normalize();
+                (a * (sample(a)? + raised), b * (sample(b)? + raised))
+            } else {
+                (middle - half, middle + half)
+            };
+            let left = self.vertex(left, color);
+            let right = self.vertex(right, color);
             if i > 0 {
                 self.indices
                     .extend([left - 2, right - 2, left, left, right - 2, right]);
             }
         }
+        Some(())
     }
 
-    fn disc(&mut self, center: DVec3, size_m: f64, radius_m: f64, color: [f32; 4]) {
+    fn disc(
+        &mut self,
+        center: DVec3,
+        size_m: f64,
+        radius_m: f64,
+        color: [f32; 4],
+        surface: Option<&dyn Fn(DVec3) -> Option<f64>>,
+    ) -> Option<()> {
         let (x, y) = center.any_orthonormal_pair();
-        let middle = center * (radius_m + GROUND_M);
+        let middle = center
+            * (match surface {
+                Some(sample) => sample(center)?,
+                None => radius_m,
+            } + GROUND_M);
         let hub = self.vertex(middle, color);
         const CORNERS: u32 = 20;
         for i in 0..CORNERS {
             let (sin, cos) = (std::f64::consts::TAU * i as f64 / CORNERS as f64).sin_cos();
-            self.vertex(middle + (x * cos + y * sin) * size_m, color);
+            let point = middle + (x * cos + y * sin) * size_m;
+            let point = if let Some(sample) = surface {
+                let dir = point.normalize();
+                dir * (sample(dir)? + GROUND_M)
+            } else {
+                point
+            };
+            self.vertex(point, color);
+            self.indices
+                .extend([hub, hub + 1 + i, hub + 1 + (i + 1) % CORNERS]);
+        }
+        Some(())
+    }
+
+    /// Wall-contact glow uses the actual hit plane, not the top of the rim.
+    fn wall_disc(&mut self, contact: GroundTarget, size_m: f64, color: [f32; 4]) {
+        let normal = tangent(contact.point, contact.feet - contact.point).unwrap_or(contact.point);
+        let center = contact.hit_point + normal * GROUND_M;
+        let (x, y) = normal.any_orthonormal_pair();
+        let hub = self.vertex(center, color);
+        const CORNERS: u32 = 20;
+        for i in 0..CORNERS {
+            let (sin, cos) = (std::f64::consts::TAU * i as f64 / CORNERS as f64).sin_cos();
+            self.vertex(center + (x * cos + y * sin) * size_m, color);
             self.indices
                 .extend([hub, hub + 1 + i, hub + 1 + (i + 1) % CORNERS]);
         }
@@ -556,14 +627,22 @@ impl FlameMesh {
 fn flame_mesh(
     player: &PlayerState,
     values: &Balancing,
-    radius_m: f64,
+    grid: &PlanetGrid,
+    ice: Option<&IceWorld>,
     seconds: f64,
     outlets: [Option<DVec3>; 2],
     reduced: bool,
 ) -> Option<FlameMesh> {
     let tool =
         held_tool(player, values).filter(|_| player.using_tool && player.tool != "feuerstock")?;
-    let aim = tool_aim(player, values, radius_m)?;
+    let radius_m = grid.radius();
+    let volume = ice.is_some_and(|ice| ice.volume().is_some());
+    let aim = match ice {
+        Some(ice) => tool_aim_world(player, values, grid, ice),
+        None => tool_aim(player, values, radius_m),
+    }?;
+    let sample = |dir| outer_radius_world(grid, ice, dir);
+    let surface = volume.then_some(&sample as &dyn Fn(DVec3) -> Option<f64>);
     let shapes = footprint(&player.tool, tool, &aim, radius_m);
     if shapes.is_empty() {
         return None;
@@ -572,11 +651,19 @@ fn flame_mesh(
     let tint = |c: [f32; 3], alpha: f32| [c[0], c[1], c[2], alpha];
     let side = aim.heading.cross(aim.feet);
     // Hand rechts unterhalb der Augen, bei Doppeldüsen beidseitig.
-    let hand_height = aim.height_m + values.bewegung.augenhoehe_m * 0.72;
+    let hand_height = (if volume {
+        player.pose.pos.length() - radius_m
+    } else {
+        aim.height_m
+    }) + values.bewegung.augenhoehe_m * 0.72;
     let both_hands = shapes.len() > 1;
 
     let mut mesh = FlameMesh {
-        anchor: aim.feet * radius_m,
+        anchor: if volume {
+            player.pose.pos
+        } else {
+            aim.feet * radius_m
+        },
         ..default()
     };
     for (i, shape) in shapes.iter().enumerate() {
@@ -587,12 +674,19 @@ fn flame_mesh(
                 center,
                 radius_m: size,
             } => {
-                mesh.disc(center, size, radius_m, ground);
+                if let Some(contact) = aim
+                    .target
+                    .filter(|t| t.contact == ContactKind::Wall && t.point.distance(center) < 1e-6)
+                {
+                    mesh.wall_disc(contact, size, ground);
+                } else {
+                    mesh.disc(center, size, radius_m, ground, surface)?;
+                }
                 (center, size * 2.0)
             }
             HitShape::Lane { from, to, width_m } => {
                 let ends = [(from, GROUND_M), (to, GROUND_M)];
-                mesh.ribbon(radius_m, ends, side, |_| width_m, [ground; 2]);
+                mesh.ribbon(radius_m, ends, side, |_| width_m, [ground; 2], surface)?;
                 let beam = family(&player.tool) == Some(Family::Beam);
                 (if beam { to } else { shape_center(shape) }, width_m)
             }
@@ -602,7 +696,14 @@ fn flame_mesh(
                 end_width_m,
             } => {
                 let ends = [(apex, GROUND_M), (to, GROUND_M)];
-                mesh.ribbon(radius_m, ends, side, |t| end_width_m * t, [ground; 2]);
+                mesh.ribbon(
+                    radius_m,
+                    ends,
+                    side,
+                    |t| end_width_m * t,
+                    [ground; 2],
+                    surface,
+                )?;
                 (to, end_width_m)
             }
         };
@@ -613,7 +714,25 @@ fn flame_mesh(
             .copied()
             .flatten()
             .unwrap_or(hand * (radius_m + hand_height));
-        let along = (end * radius_m - start).normalize_or(aim.heading);
+        let end_pos = if volume {
+            if let Some(contact) = aim.target.filter(|t| t.point.distance(end) < 1e-6) {
+                let normal = if contact.contact == ContactKind::Wall {
+                    tangent(contact.point, contact.feet - contact.point).unwrap_or(contact.point)
+                } else {
+                    contact.point
+                };
+                contact.hit_point + normal * GROUND_M * 2.0
+            } else {
+                end * (sample(end)? + GROUND_M * 2.0)
+            }
+        } else {
+            end * (radius_m + GROUND_M * 2.0)
+        };
+        let along = if volume {
+            (end_pos - start).normalize_or(aim.heading)
+        } else {
+            (end * radius_m - start).normalize_or(aim.heading)
+        };
         let upright = side.cross(along).normalize_or(aim.feet);
         let flicker = |t: f64| {
             if reduced {
@@ -624,7 +743,11 @@ fn flame_mesh(
         };
         let ends = [
             (start.normalize(), start.length() - radius_m),
-            (end, GROUND_M * 2.0),
+            if volume {
+                (end_pos.normalize(), end_pos.length() - radius_m)
+            } else {
+                (end, GROUND_M * 2.0)
+            },
         ];
         let colors = [
             tint(core, if reduced { 0.32 } else { 0.68 }),
@@ -633,8 +756,8 @@ fn flame_mesh(
         let muzzle = (end_width * 0.15).min(0.06);
         let wide = |t: f64| (muzzle + (end_width - muzzle) * t) * flicker(t);
         let tall = |t: f64| (muzzle + (end_width.min(0.7) - muzzle) * t) * flicker(t);
-        mesh.ribbon(radius_m, ends, side, wide, colors);
-        mesh.ribbon(radius_m, ends, upright, tall, colors);
+        mesh.ribbon(radius_m, ends, side, wide, colors, None)?;
+        mesh.ribbon(radius_m, ends, upright, tall, colors, None)?;
     }
     Some(mesh)
 }
@@ -645,6 +768,7 @@ fn show_flames(
     me: Res<LocalPlayer>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     players: Res<Players>,
     origin: Res<WorldOrigin>,
     preferences: Option<Res<Preferences>>,
@@ -675,7 +799,8 @@ fn show_flames(
             flame_mesh(
                 player,
                 &values,
-                grid.radius(),
+                &grid,
+                ice.as_deref(),
                 time.elapsed_secs_f64(),
                 outlets,
                 preferences.as_ref().is_some_and(|p| p.reduced_motion),
@@ -857,6 +982,59 @@ mod strike_tests {
         }
         assert_eq!(tick(&mut app, true).len(), 2);
         assert!(tick(&mut app, false).is_empty());
+    }
+
+    #[test]
+    fn first_wall_caps_beam_cone_and_double_track_longitudinal_footprints() {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let radius = values.welt.radius_m as f64;
+        let wall = travel(DVec3::Y, DVec3::X, 1.0, radius);
+        let aim = ToolAim {
+            feet: DVec3::Y,
+            heading: DVec3::X,
+            height_m: 0.0,
+            target: Some(GroundTarget {
+                point: wall,
+                feet: DVec3::Y,
+                surface_distance_m: 1.0,
+                distance_m: 1.0,
+                hit_point: wall * (radius + 0.4),
+                contact: ContactKind::Wall,
+            }),
+        };
+        let towards = |p: DVec3| p.dot(DVec3::X).atan2(p.dot(DVec3::Y)) * radius;
+        for key in [
+            "bunsenbrenner",
+            "lava_gun",
+            "flammenwerfer",
+            "doppel_unkrautbrenner",
+        ] {
+            let tool = &values.werkzeuge[key];
+            let shapes = footprint(key, tool, &aim, radius);
+            assert!(!shapes.is_empty());
+            for shape in shapes {
+                match shape {
+                    HitShape::Lane { from, to, .. } => {
+                        assert!(
+                            towards(from) <= 1.00001 && towards(to) <= 1.00001,
+                            "{key} extended through wall"
+                        );
+                    }
+                    HitShape::Cone {
+                        to, end_width_m, ..
+                    } => {
+                        assert!(towards(to) <= 1.00001);
+                        assert!(
+                            (end_width_m - tool.breite_m.unwrap() / tool.reichweite_m).abs()
+                                < 1e-10
+                        );
+                    }
+                    _ => panic!("extended footprint expected"),
+                }
+            }
+            let marker = aim_marker(key, tool, &aim, radius).unwrap();
+            assert_eq!(marker.contact, aim.target);
+        }
     }
 
     #[test]

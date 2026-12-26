@@ -4,7 +4,12 @@ use super::use_tool::*;
 use crate::{
     balancing::{Balancing, ToolSettings},
     heat_tools, palette,
-    planet::{grid::PlanetGrid, ice::IceWorld, patch::CELL_M},
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        patch::CELL_M,
+        surface_query::{ContactKind, outer_radius_world},
+    },
     preferences::Preferences,
     session::{types::*, *},
     tools::thermal,
@@ -111,9 +116,11 @@ fn breathe(
         if *left > 1e-9 {
             continue;
         }
-        let Some(target) = ground_target(player, &values, grid.radius())
-            .filter(|t| t.distance_m <= tool.reichweite_m)
-        else {
+        let target = match ice.as_deref() {
+            Some(ice) => ground_target_world(player, &values, &grid, ice),
+            None => ground_target(player, &values, grid.radius()),
+        };
+        let Some(target) = target.filter(|t| t.distance_m <= tool.reichweite_m) else {
             *left = 0.0;
             continue;
         };
@@ -236,6 +243,7 @@ fn start_puffs(
     hits: Res<TickHits>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     players: Res<Players>,
     mut puffs: Query<(&mut Puff, &mut AbsolutePosition)>,
 ) {
@@ -257,7 +265,18 @@ fn start_puffs(
             continue;
         }
         let up = player.pose.pos.normalize_or(DVec3::Y);
-        let target = center * (grid.radius() + 0.03);
+        // Confirmed directions remain the same for host and guest. If the
+        // current first contact is still that direction, use its actual wall
+        // point. Otherwise place steam on the authoritative changed column.
+        let contact = ice
+            .as_deref()
+            .filter(|v| v.volume().is_some())
+            .and_then(|ice| ground_target_world(player, &values, &grid, ice))
+            .filter(|t| t.point.distance(center) < 1e-6);
+        let Some(outer) = outer_radius_world(&grid, ice.as_deref(), center) else {
+            continue;
+        };
+        let target = contact.map_or(center * outer, |t| t.hit_point) + center * 0.03;
         let mouth = player.pose.pos + up * (values.bewegung.augenhoehe_m * 0.88);
         let start = mouth + (target - mouth).normalize_or(-up) * 0.18;
         for (mut puff, mut position) in &mut puffs {
@@ -330,6 +349,7 @@ fn show_ring(
     me: Res<LocalPlayer>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     players: Res<Players>,
     origin: Res<WorldOrigin>,
     ring: Single<(
@@ -347,17 +367,43 @@ fn show_ring(
         .map(|p| local.refresh(p))
         .and_then(|player| {
             let tool = held_tool(&player, &values)?;
-            let aim = tool_aim(&player, &values, grid.radius())?;
+            let aim = match ice.as_deref() {
+                Some(ice) => tool_aim_world(&player, &values, &grid, ice),
+                None => tool_aim(&player, &values, grid.radius()),
+            }?;
             heat_tools::aim_marker(&player.tool, tool, &aim, grid.radius())
         });
     let Some(marker) = marker else {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
+    let actual = ice.as_deref().is_some_and(|ice| ice.volume().is_some());
+    let (base, normal) = if actual {
+        if let Some(hit) = marker.contact {
+            let normal = if hit.contact == ContactKind::Wall {
+                tangent(hit.point, hit.feet - hit.point).unwrap_or(hit.point)
+            } else {
+                hit.point
+            };
+            (hit.hit_point, normal)
+        } else {
+            let Some(outer) = outer_radius_world(&grid, ice.as_deref(), marker.point) else {
+                visibility.set_if_neq(Visibility::Hidden);
+                return;
+            };
+            (marker.point * outer, marker.point)
+        }
+    } else {
+        (marker.point * grid.radius(), marker.point)
+    };
     visibility.set_if_neq(Visibility::Visible);
-    position.0 = marker.point * (grid.radius() + RING_HEIGHT_M);
+    position.0 = if actual {
+        base + normal * RING_HEIGHT_M
+    } else {
+        marker.point * (grid.radius() + RING_HEIGHT_M)
+    };
     transform.translation = render_translation(position.0, origin.0);
-    transform.rotation = Quat::from_rotation_arc(Vec3::Z, marker.point.as_vec3().normalize());
+    transform.rotation = Quat::from_rotation_arc(Vec3::Z, normal.as_vec3().normalize());
     transform.scale = Vec3::splat(marker.radius_m as f32);
     let wanted = if marker.in_reach {
         &ring.near
@@ -421,6 +467,22 @@ mod volume_producer_tests {
         let decoded: SurfaceHit =
             postcard::from_bytes(&postcard::to_stdvec(&actual).unwrap()).unwrap();
         assert_eq!(decoded, legacy);
+        // A genuine volume ray misses when aiming into open sky, even if the
+        // previous ready pulse hit the ground. No legacy-sphere fallback.
+        world.resource_mut::<PulseCooldown>().0.clear();
+        world.resource_mut::<TickHits>().0.clear();
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .aim = up;
+        world.run_system_once(breathe).unwrap();
+        assert!(world.resource::<TickHits>().0.is_empty());
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .aim = -up;
         world.remove_resource::<IceWorld>();
         world.resource_mut::<PulseCooldown>().0.clear();
         world.resource_mut::<TickHits>().0.clear();
