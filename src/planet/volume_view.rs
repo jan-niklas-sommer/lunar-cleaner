@@ -209,6 +209,8 @@ struct FieldContext<'a, S: MeshSource> {
     edges: Vec<DVec3>,
     /// memoized physical coordinates for a single mesh build.
     points: HashMap<[u64; 2], SurfacePoint>,
+    directions: HashMap<[u64; 3], (SurfacePoint, VisualColumn)>,
+    boundary: Vec<(DVec2, DVec3)>,
 }
 impl<'a, S: MeshSource> FieldContext<'a, S> {
     fn new(source: &'a S, hex: HexId) -> Self {
@@ -225,6 +227,8 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
             hex,
             edges,
             points: HashMap::new(),
+            directions: HashMap::new(),
+            boundary: Vec::new(),
         }
     }
     fn direction_point(&self, dir: DVec3) -> SurfacePoint {
@@ -241,6 +245,44 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
             normal,
             border,
         }
+    }
+    fn vertex_sample(&mut self, dir: DVec3) -> Result<(SurfacePoint, VisualColumn), String> {
+        let key = dir.to_array().map(f64::to_bits);
+        if let Some((p, c)) = self.directions.get(&key) {
+            return Ok((*p, c.clone()));
+        }
+        let result = (self.direction_point(dir), self.source.at(dir)?);
+        self.directions.insert(key, result.clone());
+        Ok(result)
+    }
+    fn prepare_boundary(&mut self) -> Result<(), String> {
+        let g = self.source.grid();
+        let c = g.corners(self.hex);
+        let dirs: Vec<_> = (0..c.len())
+            .flat_map(|i| {
+                (0..EDGE_STEPS)
+                    .map(move |j| edge_direction(c[i], c[(i + 1) % c.len()], j, EDGE_STEPS))
+            })
+            .collect();
+        for dir in dirs {
+            let local = self.source.grid().to_local(self.hex, dir);
+            let (p, column) = self.vertex_sample(dir)?;
+            self.boundary.push((local, p.at_mm(column.total_mm)));
+        }
+        Ok(())
+    }
+    /// Any subdivided vertex on a shared edge lies on the exact same
+    /// piecewise body-space chord used by the far mesh and adjacent chart.
+    fn boundary_body(&self, local: DVec2) -> Option<DVec3> {
+        for (i, &(a, pa)) in self.boundary.iter().enumerate() {
+            let (b, pb) = self.boundary[(i + 1) % self.boundary.len()];
+            let e = b - a;
+            let t = (local - a).dot(e) / e.length_squared();
+            if (-1e-7..=1.0 + 1e-7).contains(&t) && cross(e, local - a).abs() / e.length() < 1e-7 {
+                return Some(pa.lerp(pb, t.clamp(0., 1.)));
+            }
+        }
+        None
     }
     fn local_point(&mut self, local: DVec2) -> SurfacePoint {
         let key = local.to_array().map(f64::to_bits);
@@ -361,7 +403,7 @@ fn top_polygon<S: MeshSource>(
     mesh.face(ctx.hex, anchor, &v, material, wet, thickness, Face::Top);
 }
 fn coarse_triangle<S: MeshSource>(
-    ctx: &FieldContext<S>,
+    ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
     anchor: DVec3,
     dirs: [DVec3; 3],
@@ -372,8 +414,8 @@ fn coarse_triangle<S: MeshSource>(
     let vertices: Vec<_> = dirs
         .into_iter()
         .map(|dir| {
-            let col = ctx.source.at(dir)?;
-            Ok::<Vertex, String>(top_vertex(ctx.direction_point(dir), &col))
+            let (p, col) = ctx.vertex_sample(dir)?;
+            Ok::<Vertex, String>(top_vertex(p, &col))
         })
         .collect::<Result<_, _>>()?;
     mesh.face(
@@ -398,36 +440,45 @@ pub fn far_field_mesh(
     let center = g.center(hex);
     let anchor = center * g.radius();
     let corners = g.corners(hex);
-    let ctx = FieldContext::new(source, hex);
+    let mut ctx = FieldContext::new(source, hex);
     let mut mesh = MeshBuilder::default();
-    let steps = steps.clamp(1, 32);
     for (i, &a) in corners.iter().enumerate() {
         let b = corners[(i + 1) % corners.len()];
-        let at = |j: usize, k: usize| {
-            (center * (steps - j) as f64 + a * (j - k) as f64 + b * k as f64).normalize()
+        // Always identical edge profile. A far wedge uses a small interior
+        // fan, not the much more expensive full 16x16 triangular raster.
+        let focus = if steps <= 1 {
+            center
+        } else {
+            (center * 2.0 + a + b).normalize()
         };
-        for j in 1..=steps {
-            for k in 0..j {
-                coarse_triangle(
-                    &ctx,
-                    &mut mesh,
-                    anchor,
-                    [at(j - 1, k), at(j, k), at(j, k + 1)],
-                )?;
-                if k + 1 < j {
-                    coarse_triangle(
-                        &ctx,
-                        &mut mesh,
-                        anchor,
-                        [at(j - 1, k), at(j, k + 1), at(j - 1, k + 1)],
-                    )?;
-                }
-            }
+        if steps > 1 {
+            coarse_triangle(&mut ctx, &mut mesh, anchor, [center, a, focus])?;
+        }
+        for k in 0..EDGE_STEPS {
+            let da = edge_direction(a, b, k, EDGE_STEPS);
+            let db = edge_direction(a, b, k + 1, EDGE_STEPS);
+            coarse_triangle(&mut ctx, &mut mesh, anchor, [focus, da, db])?;
+        }
+        if steps > 1 {
+            coarse_triangle(&mut ctx, &mut mesh, anchor, [center, focus, b])?;
         }
     }
     Ok(mesh.finish(anchor))
 }
 
+/// Evaluate every shared edge in one canonical endpoint order. Adjacent hexes
+/// traverse it in opposite directions, but here do IDENTICAL float operations.
+fn edge_direction(a: DVec3, b: DVec3, step: usize, count: usize) -> DVec3 {
+    let order =
+        a.x.total_cmp(&b.x)
+            .then_with(|| a.y.total_cmp(&b.y))
+            .then_with(|| a.z.total_cmp(&b.z));
+    if order.is_gt() {
+        (b * step as f64 + a * (count - step) as f64).normalize()
+    } else {
+        (a * (count - step) as f64 + b * step as f64).normalize()
+    }
+}
 fn field_outline(grid: &PlanetGrid, hex: HexId) -> Vec<DVec2> {
     let c = grid.corners(hex);
     (0..c.len())
@@ -435,7 +486,7 @@ fn field_outline(grid: &PlanetGrid, hex: HexId) -> Vec<DVec2> {
             (0..EDGE_STEPS).map(move |j| {
                 grid.to_local(
                     hex,
-                    c[i].lerp(c[(i + 1) % c.len()], j as f64 / EDGE_STEPS as f64),
+                    edge_direction(c[i], c[(i + 1) % c.len()], j, EDGE_STEPS),
                 )
             })
         })
@@ -497,6 +548,7 @@ fn boundary_skirt<S: MeshSource>(
     b: DVec2,
     ca: &VisualColumn,
     cb: &VisualColumn,
+    shared: bool,
 ) {
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
@@ -510,28 +562,38 @@ fn boundary_skirt<S: MeshSource>(
         .normalize_or(pa.normal);
     let da = ca.total_mm;
     let db = cb.total_mm;
+    let ta = if shared {
+        ctx.boundary_body(a).unwrap_or(pa.at_mm(da))
+    } else {
+        pa.at_mm(da)
+    };
+    let tb = if shared {
+        ctx.boundary_body(b).unwrap_or(pb.at_mm(db))
+    } else {
+        pb.at_mm(db)
+    };
     let (m, t) = ca.top();
     let v = [
         Vertex {
-            body: pa.at_mm(da),
+            body: ta,
             normal: n,
             border: 0.,
             depth_m: 0.,
         },
         Vertex {
-            body: pb.at_mm(db),
+            body: tb,
             normal: n,
             border: 0.,
             depth_m: 0.,
         },
         Vertex {
-            body: pb.at_mm(db) - pb.dir * SKIRT_M,
+            body: tb - pb.dir * SKIRT_M,
             normal: n,
             border: 0.,
             depth_m: SKIRT_M,
         },
         Vertex {
-            body: pa.at_mm(da) - pa.dir * SKIRT_M,
+            body: ta - pa.dir * SKIRT_M,
             normal: n,
             border: 0.,
             depth_m: SKIRT_M,
@@ -567,8 +629,18 @@ fn coarse_rect<S: MeshSource>(
         let cb = ctx.source.at(pb.dir)?;
         vertices.clear();
         vertices.push(top_vertex(p, &c));
-        vertices.push(top_vertex(pa, &ca));
-        vertices.push(top_vertex(pb, &cb));
+        let mut va = top_vertex(pa, &ca);
+        if let Some(body) = ctx.boundary_body(a) {
+            va.body = body;
+            va.border = 0.;
+        }
+        vertices.push(va);
+        let mut vb = top_vertex(pb, &cb);
+        if let Some(body) = ctx.boundary_body(b) {
+            vb.body = body;
+            vb.border = 0.;
+        }
+        vertices.push(vb);
         mesh.face(
             ctx.hex,
             anchor,
@@ -578,7 +650,7 @@ fn coarse_rect<S: MeshSource>(
             t,
             Face::Top,
         );
-        boundary_skirt(ctx, mesh, anchor, a, b, &ca, &cb);
+        boundary_skirt(ctx, mesh, anchor, a, b, &ca, &cb, true);
     }
     Ok(())
 }
@@ -605,6 +677,7 @@ pub fn partitioned_field_mesh(
     let lo = (lo / step).floor();
     let hi = (hi / step).ceil();
     let mut ctx = FieldContext::new(source, hex);
+    ctx.prepare_boundary()?;
     let mut mesh = MeshBuilder::default();
     for gy in lo.y as i32..hi.y as i32 {
         for gx in lo.x as i32..hi.x as i32 {
@@ -779,6 +852,69 @@ fn stitch_edge<S: MeshSource>(
     true
 }
 
+fn shared_edge_stitch<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    a: DVec2,
+    b: DVec2,
+    c: &VisualColumn,
+) -> bool {
+    let (Some(ca), Some(cb)) = (ctx.boundary_body(a), ctx.boundary_body(b)) else {
+        return false;
+    };
+    let pa = ctx.local_point(a);
+    let pb = ctx.local_point(b);
+    let fa = pa.at_mm(c.total_mm);
+    let fb = pb.at_mm(c.total_mm);
+    if fa.distance(ca) < 0.00005 && fb.distance(cb) < 0.00005 {
+        return true;
+    }
+    let mut normal = (pb.dir - pa.dir)
+        .cross((pa.dir + pb.dir).normalize())
+        .normalize_or(pa.normal);
+    if fa.length() + fb.length() < ca.length() + cb.length() {
+        normal = -normal;
+    }
+    let (m, t) = c.top();
+    let v = [
+        Vertex {
+            body: fa,
+            normal,
+            border: 0.,
+            depth_m: 0.,
+        },
+        Vertex {
+            body: fb,
+            normal,
+            border: 0.,
+            depth_m: 0.,
+        },
+        Vertex {
+            body: cb,
+            normal,
+            border: 0.,
+            depth_m: fb.distance(cb),
+        },
+        Vertex {
+            body: ca,
+            normal,
+            border: 0.,
+            depth_m: fa.distance(ca),
+        },
+    ];
+    mesh.face(ctx.hex, anchor, &v, m, 0., t, Face::Skirt);
+    true
+}
+fn owner_patch(grid: &PlanetGrid, d: DVec3) -> Option<PatchKey> {
+    let hex = grid.hex_at(d);
+    let p = (grid.to_local(hex, d) / PATCH_M).floor();
+    Some(PatchKey {
+        hex,
+        x: i16::try_from(p.x as i32).ok()?,
+        y: i16::try_from(p.y as i32).ok()?,
+    })
+}
 /// A complete exact patch from the same reference cells E97 edits. Include
 /// a one-cell halo of REAL neighbor samples, but emit only owned top faces
 /// and walls where our column is the taller one. All layer boundaries come
@@ -807,6 +943,9 @@ pub fn exact_patch_mesh_owned(
         .iter()
         .all(|&p| inside(&outline, p));
     let mut ctx = FieldContext::new(source, hex);
+    if !interior {
+        ctx.prepare_boundary()?;
+    }
     let patch_rect = rectangle(patch_lo, patch_hi);
     let mut coarse_corners = [DVec3::ZERO; 4];
     for (i, &local) in patch_rect.iter().enumerate() {
@@ -899,16 +1038,25 @@ pub fn exact_patch_mesh_owned(
                 if let Some(low) = neighbour {
                     wall(&mut ctx, &mut mesh, anchor, a, b, c, low);
                 } else {
-                    // The clipped segment lies on the shared field edge. The
-                    // other chart may have a different underlying reference cell.
+                    // On a shared chart edge, stitch to the same canonical
+                    // coarse profile only when the true neighbor is not exact.
+                    // Otherwise show the actual radial layer difference.
                     let e = b - a;
                     if e.length_squared() > 1e-18 {
                         let outward = DVec2::new(e.y, -e.x).normalize();
                         let d = g.from_local(hex, (a + b) * 0.5 + outward * (CELL_M * 0.51));
+                        let fine_neighbour = owner_patch(g, d).is_some_and(|k| owned.contains(&k));
+                        if !fine_neighbour
+                            && shared_edge_stitch(&mut ctx, &mut mesh, anchor, a, b, c)
+                        {
+                            continue;
+                        }
                         let low = source.at(d)?;
                         wall(&mut ctx, &mut mesh, anchor, a, b, c, &low);
+                        if !fine_neighbour {
+                            boundary_skirt(&mut ctx, &mut mesh, anchor, a, b, c, c, false);
+                        }
                     }
-                    boundary_skirt(&mut ctx, &mut mesh, anchor, a, b, c, c);
                 }
             }
         }
@@ -955,6 +1103,36 @@ mod tests {
                 .collect(),
             edited,
             total_mm: layers.iter().map(|p| p.1).sum(),
+        }
+    }
+    #[test]
+    fn canonical_shared_edge_profiles_are_equal_from_both_charts() {
+        let grid = PlanetGrid::new(2000., 10000.);
+        let h = HexId(20);
+        let corners = grid.corners(h);
+        let a = corners[0];
+        let b = corners[1];
+        for i in 0..=EDGE_STEPS {
+            assert_eq!(
+                edge_direction(a, b, i, EDGE_STEPS)
+                    .to_array()
+                    .map(f64::to_bits),
+                edge_direction(b, a, EDGE_STEPS - i, EDGE_STEPS)
+                    .to_array()
+                    .map(f64::to_bits)
+            );
+        }
+        let other = grid.neighbors(h)[0];
+        let f = Flat { grid, hex: h };
+        let mut x = FieldContext::new(&f, h);
+        x.prepare_boundary().unwrap();
+        let mut y = FieldContext::new(&f, other);
+        y.prepare_boundary().unwrap();
+        for i in 0..EDGE_STEPS {
+            let d = edge_direction(a, b, i, EDGE_STEPS);
+            let one = x.boundary_body(f.grid.to_local(h, d)).unwrap();
+            let two = y.boundary_body(f.grid.to_local(other, d)).unwrap();
+            assert!(one.distance(two) < 1e-8);
         }
     }
     #[test]
@@ -1264,8 +1442,22 @@ fn discard_field_swap(commands: &mut Commands, swap: FieldSwap) {
         remove_entity(commands, e);
     }
 }
-fn commit_field_swap(commands: &mut Commands, state: &mut VolumeViewState, swap: FieldSwap) {
+fn commit_field_swap(
+    commands: &mut Commands,
+    state: &mut VolumeViewState,
+    grid: &PlanetGrid,
+    swap: FieldSwap,
+) {
     let h = swap.hex;
+    let changed_owned: Vec<_> = state.fields.get(&h).map_or_else(
+        || swap.target.iter().copied().collect(),
+        |old| {
+            old.owned
+                .symmetric_difference(&swap.target)
+                .copied()
+                .collect()
+        },
+    );
     if let Some(old) = state.fields.remove(&h) {
         remove_entity(commands, old.entity);
         for k in old.owned.difference(&swap.target) {
@@ -1291,6 +1483,13 @@ fn commit_field_swap(commands: &mut Commands, state: &mut VolumeViewState, swap:
             complete: swap.complete,
         },
     );
+    for k in changed_owned {
+        for n in affected_patch_keys(grid, k) {
+            if n.hex != h && state.patches.contains_key(&n) {
+                state.dirty_patches.insert(n);
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1401,7 +1600,7 @@ fn update_volume_view(
         .is_some_and(|t| t <= frame)
     {
         let swap = state.field_swap.take().unwrap();
-        commit_field_swap(&mut commands, &mut state, swap);
+        commit_field_swap(&mut commands, &mut state, &grid, swap);
     }
     let ready: Vec<_> = state
         .patch_swaps
@@ -1512,11 +1711,11 @@ fn update_volume_view(
         .copied()
         .filter(|_| state.field_swap.is_none() || frame % 2 == 0)
     {
-        let field = &state.fields[&k.hex];
         // No point updating patches whose field was completed in this tick;
         // publish the whole exposed bed first.
         if !volume.excavation.is_complete(k.hex) {
-            match exact_patch_mesh_owned(&source, k, &field.owned) {
+            let owned = state.patches.keys().copied().collect::<BTreeSet<_>>();
+            match exact_patch_mesh_owned(&source, k, &owned) {
                 Ok(data) => {
                     let e = spawn_mesh(
                         &mut commands,
@@ -1556,7 +1755,14 @@ fn update_volume_view(
         }
         if !built_exact && swap.ready_at.is_none() {
             if let Some(k) = swap.pending.pop_front() {
-                match exact_patch_mesh_owned(&source, k, &swap.target) {
+                let owned = state
+                    .patches
+                    .keys()
+                    .filter(|k| k.hex != swap.hex)
+                    .copied()
+                    .chain(swap.target.iter().copied())
+                    .collect::<BTreeSet<_>>();
+                match exact_patch_mesh_owned(&source, k, &owned) {
                     Ok(data) => {
                         let e = spawn_mesh(
                             &mut commands,
