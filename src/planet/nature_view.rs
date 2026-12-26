@@ -29,7 +29,10 @@ use bevy::{
     pbr::gltf::standard_material_from_gltf_material,
     prelude::*,
 };
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    time::{Duration, Instant},
+};
 
 /// Renderer-only streaming/batch budgets, not occupancy, gameplay or save.
 /// No hidden physical radius: the manifest/RegrowthSettings set clearance.
@@ -37,6 +40,7 @@ const UPRIGHT_DRAW_M: f64 = 500.;
 const COVER_DRAW_M: f64 = 100.;
 const DRAW_HYSTERESIS: f64 = 1.15;
 const CANDIDATES_PER_FRAME: usize = 96;
+const CANDIDATE_SLICE: Duration = Duration::from_millis(3);
 const SPAWNS_PER_FRAME: usize = 128;
 const MAX_VISIBLE: usize = 6000;
 
@@ -68,6 +72,7 @@ pub struct NatureTints {
 #[derive(Default)]
 struct FieldView {
     records: BTreeMap<CandidateId, CandidateView>,
+    candidates: Option<Vec<Candidate>>,
     completed: bool,
 }
 struct FieldJob {
@@ -116,6 +121,22 @@ struct NatureArt {
     by_path: BTreeMap<String, Art>,
 }
 
+/// Read-only review diagnostics: spawned instances have actual loaded GLB
+/// Mesh3d + StandardMaterial primitives; this is not a GPU visibility/FPS
+/// measurement. Screenshots remain the visual proof.
+#[derive(Resource, Default, Clone, Debug, PartialEq, Eq)]
+pub struct NatureViewStats {
+    pub cached_fields: usize,
+    pub queued_fields: usize,
+    pub job_in_progress: bool,
+    pub tint_candidates: usize,
+    pub released_candidates: usize,
+    pub spawned_instances: usize,
+    pub groups: usize,
+    pub assets_ready: usize,
+    pub released_biome_counts: [usize; 6],
+    pub spawned_biome_counts: [usize; 6],
+}
 #[derive(Component)]
 struct NatureGroup;
 #[derive(Component)]
@@ -127,11 +148,12 @@ impl Plugin for NatureViewPlugin {
         app.init_resource::<Cache>()
             .init_resource::<NatureTints>()
             .init_resource::<NatureArt>()
+            .init_resource::<NatureViewStats>()
             .add_systems(Startup, load_catalog)
             .add_systems(OnExit(GameState::Playing), reset_on_exit)
             .add_systems(
                 Update,
-                (refresh_fields, reconcile)
+                (refresh_fields, reconcile, report_stats)
                     .chain()
                     .run_if(in_state(GameState::Playing)),
             );
@@ -426,8 +448,15 @@ fn refresh_fields(
             });
         if let Some(h) = next {
             cache.pending.remove(&h);
-            match cache.sampler.as_ref().unwrap().candidates(&grid, h) {
+            let generated = cache
+                .fields
+                .get(&h)
+                .and_then(|f| f.candidates.clone())
+                .map(Ok)
+                .unwrap_or_else(|| cache.sampler.as_ref().unwrap().candidates(&grid, h));
+            match generated {
                 Ok(mut candidates) => {
+                    cache.fields.entry(h).or_default().candidates = Some(candidates.clone());
                     // Same candidate IDs/positions; prioritization is only
                     // render latency and never changes the accepted set.
                     candidates.sort_by(|a, b| {
@@ -462,6 +491,8 @@ fn refresh_fields(
         cache.sampler.as_ref().unwrap(),
     );
     let field = cache.fields.entry(job.hex).or_default();
+    let started = Instant::now();
+    let mut processed = 0;
     for &candidate in &job.candidates[job.cursor..end] {
         match view_candidate(
             volume,
@@ -484,8 +515,12 @@ fn refresh_fields(
                 }
             }
         }
+        processed += 1;
+        if started.elapsed() >= CANDIDATE_SLICE {
+            break;
+        }
     }
-    job.cursor = end;
+    job.cursor += processed;
     // Sparse tint contract. No green blockout/geometry before exact release.
     let tint_values: Vec<_> = field
         .records
@@ -731,6 +766,49 @@ fn reconcile(
             );
             spawned += 1;
         }
+    }
+}
+
+fn report_stats(
+    cache: Res<Cache>,
+    art: Res<NatureArt>,
+    mut current: ResMut<NatureViewStats>,
+    mut frames: Local<u32>,
+) {
+    let mut stats = NatureViewStats {
+        cached_fields: cache.fields.len(),
+        queued_fields: cache.pending.len(),
+        job_in_progress: cache.job.is_some(),
+        groups: cache
+            .groups
+            .values()
+            .filter(|g| !g.children.is_empty())
+            .count(),
+        assets_ready: art.by_path.values().filter(|a| a.parts.is_some()).count(),
+        ..default()
+    };
+    for field in cache.fields.values() {
+        for r in field.records.values() {
+            if r.growth.stage == GrowthStage::Released {
+                stats.released_candidates += 1;
+                stats.released_biome_counts[r.biome.index()] += 1;
+            } else {
+                stats.tint_candidates += 1;
+            }
+        }
+    }
+    for g in cache.groups.values() {
+        for r in g.children.values() {
+            stats.spawned_instances += 1;
+            stats.spawned_biome_counts[r.record.biome.index()] += 1;
+        }
+    }
+    if *current != stats {
+        *current = stats;
+    }
+    *frames = frames.wrapping_add(1);
+    if *frames % 120 == 0 && std::env::var("EISPLANET_NATURE_REVIEW").is_ok_and(|s| s == "1") {
+        println!("NATURE {current:?}");
     }
 }
 
