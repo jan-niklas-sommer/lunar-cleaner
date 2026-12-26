@@ -36,3 +36,7 @@ impl Plugin for ProgressionPlugin {
         app.add_systems(Startup, verify_progression);
     }
 }
+
+#[cfg(test)]
+#[path = "progression_tests.rs"]
+mod tests;
