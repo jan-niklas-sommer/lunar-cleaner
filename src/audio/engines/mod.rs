@@ -1,7 +1,8 @@
 //! Fahrzeugklangregelung vom Hostzustand, lokal und deterministisch.
 //! Die vom Firing-Order-Prüfstand gerenderten Schleifen sind Offline-PCM.
 //! Nur bereits dekodierte Daten gelangen an die Audioausgabe.
-use crate::vehicles::fleet::VehicleKind;
+pub mod drivetrain;
+use crate::vehicles::{fleet::VehicleKind, gearbox::RoadTelemetry};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -70,8 +71,8 @@ impl Default for EngineConfig {
     fn default() -> Self {
         let mut profile = BTreeMap::new();
         for (key, idle, max, load, coast, gain) in [
-            ("g_klasse", 720., 5200., 2600., 1900., 0.75),
-            ("unimog", 650., 2700., 1550., 1150., 0.78),
+            ("g_klasse", 750., 5800., 2600., 1900., 0.75),
+            ("unimog", 650., 2600., 1550., 1150., 0.78),
             ("cessna", 730., 2700., 2250., 1750., 0.73),
             ("hovercraft", 1450., 4600., 3800., 2400., 0.72),
             ("raumschiff", 850., 4000., 3550., 1250., 0.74),
@@ -146,14 +147,13 @@ pub fn file(kind: VehicleKind, state: &str, cabin: bool) -> String {
 pub struct EngineState {
     pub rpm: f32,
     pub load: f32,
-    pub gear: usize,
+    pub road: drivetrain::RoadSound,
     pub active: bool,
     pub envelope: f32,
     pub cabin: f32,
     pub flight: f32,
     pub lift: f32,
     pub doppler: f32,
-    pub shift_left: f32,
     last_speed: f32,
     last_distance: Option<f64>,
 }
@@ -169,14 +169,13 @@ impl EngineState {
         Self {
             rpm: p.idle_rpm,
             load: p.fuel_idle,
-            gear: 0,
+            road: drivetrain::RoadSound::default(),
             active,
             envelope: if active { 1. } else { 0. },
             cabin: if cabin { 1. } else { 0. },
             flight: if flying { 1. } else { 0. },
             lift: 0.,
             doppler: 1.,
-            shift_left: 0.,
             last_speed: speed,
             last_distance: Some(distance),
         }
@@ -195,7 +194,8 @@ impl EngineState {
         distance: f64,
         use_doppler: bool,
         dt: f32,
-    ) {
+        telemetry: Option<&RoadTelemetry>,
+    ) -> bool {
         let dt = dt.clamp(0.001, 0.1);
         let speed = speed.abs();
         let max_speed = max_speed.max(0.1);
@@ -203,24 +203,17 @@ impl EngineState {
         let throttle = throttle.abs().clamp(0., 1.);
         let accel = ((speed - self.last_speed) / dt).clamp(-40., 40.);
         self.last_speed = speed;
-        self.shift_left = (self.shift_left - dt).max(0.);
-        let road = matches!(kind, VehicleKind::GKlasse | VehicleKind::Unimog);
-        let mut rpm_fraction = if road {
-            // Redline-Geschwindigkeit je virtuellem Gang relativ zum
-            // ausgebauten Fahrzeugtempo. Hysterese + Sperrzeit.
-            const LIMIT: [f32; 5] = [0.24, 0.43, 0.63, 0.84, 1.08];
-            if self.shift_left <= 0. {
-                if self.gear + 1 < LIMIT.len() && speed_fraction > LIMIT[self.gear] * 0.91 {
-                    self.gear += 1;
-                    self.shift_left = 0.58;
-                } else if self.gear > 0 && speed_fraction < LIMIT[self.gear - 1] * 0.68 {
-                    self.gear -= 1;
-                    self.shift_left = 0.52;
-                }
-            }
-            (speed_fraction / LIMIT[self.gear]).max(throttle * 0.32)
+        let blend = |rate: f32| 1. - (-dt * rate).exp();
+        let road = drivetrain::bands(kind).is_some();
+        let shift_cue = if road {
+            let cue = self.road.update(telemetry, profile.idle_rpm, active, dt);
+            self.rpm = self.road.rpm;
+            self.load = self.road.load;
+            cue
         } else {
-            match kind {
+            // Luftfahrzeuge/Schwebeplattformen haben KEINE Strassengaenge.
+            // Kontinuierliche Lastkurven aus ihrer wirklichen Bewegung.
+            let fraction = match kind {
                 VehicleKind::Cessna => {
                     (throttle * 0.82 + speed_fraction * 0.43).max(if flying { 0.33 } else { 0. })
                 }
@@ -232,24 +225,20 @@ impl EngineState {
                         0.14 + throttle * 0.55 + speed_fraction * 0.3
                     }
                 }
-                _ => speed_fraction,
-            }
+                _ => 0.,
+            };
+            let rpm_target = profile.idle_rpm
+                + (profile.max_rpm - profile.idle_rpm)
+                    * if active { fraction.clamp(0., 1.) } else { 0. };
+            let load_target = if active {
+                (throttle * 0.72 + accel.max(0.) * 0.055 + profile.fuel_idle).clamp(0., 1.)
+            } else {
+                0.
+            };
+            self.rpm += (rpm_target - self.rpm) * blend(5.5);
+            self.load += (load_target - self.load) * blend(5.);
+            false
         };
-        if !active {
-            rpm_fraction = 0.;
-        }
-        let rpm_target =
-            profile.idle_rpm + (profile.max_rpm - profile.idle_rpm) * rpm_fraction.clamp(0., 1.);
-        let shift_cut = if self.shift_left > 0.42 { 0.5 } else { 1. };
-        let load_target = if active {
-            ((throttle * 0.72 + accel.max(0.) * 0.055 + profile.fuel_idle) * shift_cut)
-                .clamp(0., 1.)
-        } else {
-            0.
-        };
-        let blend = |rate: f32| 1. - (-dt * rate).exp();
-        self.rpm += (rpm_target - self.rpm) * blend(if self.shift_left > 0.42 { 9. } else { 5.5 });
-        self.load += (load_target - self.load) * blend(5.0);
         self.envelope += ((if active { 1. } else { 0. }) - self.envelope)
             * blend(if active { 4.5 } else { 6.5 });
         self.cabin += ((if cabin { 1. } else { 0. }) - self.cabin) * blend(7.);
@@ -276,6 +265,7 @@ impl EngineState {
         };
         self.doppler += (factor - self.doppler) * blend(8.0);
         self.active = active;
+        shift_cue
     }
     pub fn layers(&self, p: &Profile) -> [(f32, f32); 3] {
         let fraction = ((self.rpm - p.idle_rpm) / (p.max_rpm - p.idle_rpm).max(1.)).clamp(0., 1.);
@@ -295,49 +285,6 @@ impl EngineState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn last_und_gaenge_sind_geglaettet_ohne_hektik() {
-        let cfg = EngineConfig::default();
-        let p = &cfg.profile["g_klasse"];
-        let mut state = EngineState::new(p, true, 0., 10., false, false);
-        let mut changes = 0;
-        let mut prev = 0;
-        let mut changed_at = -100;
-        for i in 0..900i32 {
-            let speed = if i < 450 {
-                i as f32 / 450. * 20.
-            } else {
-                (900 - i) as f32 / 450. * 20.
-            };
-            state.update(
-                p,
-                VehicleKind::GKlasse,
-                speed,
-                20.,
-                if i < 450 { 1. } else { 0. },
-                true,
-                true,
-                false,
-                false,
-                10.,
-                true,
-                1. / 60.,
-            );
-            if state.gear != prev {
-                assert!(i - changed_at >= 28);
-                assert!(state.gear.abs_diff(prev) == 1);
-                changes += 1;
-                prev = state.gear;
-                changed_at = i;
-            }
-            let layers = state.layers(p);
-            let sum: f32 = layers.iter().map(|(w, _)| w).sum();
-            assert!((sum - 1.).abs() < 1e-5);
-            assert!(state.rpm.is_finite());
-        }
-        assert!(changes >= 4);
-        println!("Virtuelle Gangwechsel in 15 s Rampe: {changes}");
-    }
     #[test]
     fn fuenf_profile_und_volle_szene_cpu_und_mischgewichte() {
         let cfg = EngineConfig::default();
@@ -366,6 +313,11 @@ mod tests {
                 let k = kinds[i % 5];
                 let p = &cfg.profile[k.key()];
                 let throttle = (tick as f32 / 50.).sin().abs();
+                // Bounded mixed-scene cost fixture; the separate E86 test
+                // drives the true RoadGearboxes simulation for acceptance.
+                let mut telemetry = RoadTelemetry::default();
+                telemetry.rpm = p.idle_rpm + (p.max_rpm - p.idle_rpm) * throttle;
+                telemetry.load = throttle;
                 s.update(
                     p,
                     k,
@@ -379,12 +331,20 @@ mod tests {
                     i as f64 * 5. + tick as f64 * 0.01,
                     true,
                     1. / 60.,
+                    drivetrain::bands(k).map(|_| &telemetry),
                 );
-                assert!(
-                    s.layers(p)
-                        .iter()
-                        .all(|(g, r)| g.is_finite() && *g >= 0. && r.is_finite())
-                );
+                if let Some(ls) = drivetrain::layers(k, s.rpm, s.load) {
+                    assert!(
+                        ls.iter()
+                            .all(|l| l.gain.is_finite() && l.gain >= 0. && l.rate.is_finite())
+                    );
+                } else {
+                    assert!(
+                        s.layers(p)
+                            .iter()
+                            .all(|(g, r)| g.is_finite() && *g >= 0. && r.is_finite())
+                    );
+                }
             }
         }
         println!(

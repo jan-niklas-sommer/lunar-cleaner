@@ -1,14 +1,17 @@
 //! E67/E68: Fahrer, Helfer und Mitspieler nutzen dieselbe Klanginstanz je
 //! replizierter Fahrzeug-ID. Kabine/Außen sowie Last/Schub weich überblendet.
 use super::{
-    engines::{EngineConfig, EngineState, file},
+    engines::{EngineConfig, EngineState, drivetrain, file},
     events::AudioSet,
     mixer::{AudioRequests, Bus},
 };
 use crate::{
     balancing::Balancing,
     session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::VehicleId},
-    vehicles::fleet::{Fleet, VehicleKind},
+    vehicles::{
+        fleet::{Fleet, VehicleKind},
+        gearbox::RoadGearboxes,
+    },
     world_origin::{MainCamera, WorldOrigin},
 };
 use bevy::{math::DVec3, prelude::*};
@@ -28,6 +31,7 @@ fn collect(
     config: Res<EngineConfig>,
     bal: Res<Balancing>,
     fleet: Res<Fleet>,
+    gearboxes: Option<Res<RoadGearboxes>>,
     players: Res<Players>,
     local: Res<LocalPlayer>,
     origin: Res<WorldOrigin>,
@@ -97,7 +101,9 @@ fn collect(
         } else {
             v.max_speed(&bal)
         };
-        engine.update(
+        let road = drivetrain::bands(v.kind).is_some();
+        let telemetry = gearboxes.as_ref().and_then(|g| g.get(v.id));
+        let shifted = engine.update(
             profile,
             v.kind,
             v.speed as f32,
@@ -110,6 +116,7 @@ fn collect(
             distance,
             config.doppler && !cabin,
             dt,
+            telemetry,
         );
         if !reset && old.is_some_and(|was| was != running) {
             requests.one_shot(
@@ -119,6 +126,33 @@ fn collect(
                 profile.gain * 0.68,
                 1.,
             );
+        }
+        if shifted && !reset {
+            // Exactly once per new confirmed E85 sequence, regardless of
+            // packet count, frame rate, driver/helper or gear direction.
+            requests.one_shot(
+                file(v.kind, "shift", cabin),
+                Bus::Machines,
+                (!cabin).then_some(v.pos + v.forward * 0.35),
+                profile.gain * 0.62,
+                1.,
+            );
+            if std::env::var("LUNEX_AUDIO_PROBE").as_deref() == Ok("1") {
+                if let Some(t) = telemetry {
+                    info!(
+                        "road-audio shift id={} kind={} seq={} gear={} target={} rpm={:.1} load={:.3} remaining={:.3} t={:.3}",
+                        v.id.0,
+                        v.kind.key(),
+                        t.shift_seq,
+                        t.gear,
+                        t.target_gear,
+                        t.rpm,
+                        t.load,
+                        t.shift_remaining_s,
+                        time.elapsed_secs_f64()
+                    );
+                }
+            }
         }
         let base = engine.envelope * profile.gain;
         if base <= 0.003 {
@@ -130,14 +164,55 @@ fn collect(
             }
             let key = format!("engine/{}/{layer}", v.id.0);
             active.insert(key.clone());
-            requests.looping(key, path, Bus::Machines, pos, gain, rate);
+            if road {
+                requests.drivetrain_loop(key, path, pos, gain, rate);
+            } else {
+                requests.looping(key, path, Bus::Machines, pos, gain, rate);
+            }
         };
         let close = distance < config.near_m as f64 || cabin || engine.cabin > 0.04;
         let cabin_gain = engine.cabin;
         let out_gain = 1. - cabin_gain;
         let outside_pos = Some(v.pos);
         let doppler = engine.doppler;
-        if v.kind == VehicleKind::Raumschiff {
+        if let Some(mut layers) = drivetrain::layers(v.kind, engine.rpm, engine.load) {
+            // Both neighbouring RPM bands have the SAME effective RPM.
+            // Separate loaded/coasting Firing Order clips change material/
+            // intake and exhaust character, not just volume. A normal
+            // listener hears the engine spatially; driver hears cabin.
+            if !close {
+                // Far objects use their two strongest components, retaining
+                // stable per-asset keys and normal mixer retirement fades.
+                layers.sort_by(|a, b| b.gain.total_cmp(&a.gain));
+                let sum = (layers[0].gain + layers[1].gain).max(0.001);
+                layers[0].gain /= sum;
+                layers[1].gain /= sum;
+                layers[2].gain = 0.;
+                layers[3].gain = 0.;
+            }
+            for layer in layers {
+                let key = layer.key();
+                let source = if layer.loaded {
+                    v.pos + v.forward * 1.5
+                } else {
+                    v.pos - v.forward * 1.7
+                };
+                emit(
+                    &format!("road_{key}_outside"),
+                    file(v.kind, &key, false),
+                    base * layer.gain * out_gain * if close { 1. } else { 0.8 },
+                    layer.rate * doppler,
+                    Some(source),
+                );
+                emit(
+                    &format!("road_{key}_cabin"),
+                    file(v.kind, &key, true),
+                    base * layer.gain * cabin_gain,
+                    layer.rate,
+                    None,
+                );
+            }
+        } else if v.kind == VehicleKind::Raumschiff {
             // Eigenständige Flug- und Schwebebetriebsprofile. Schnelle
             // Moduswechsel setzen die laufende Kreuzblende fort.
             for (layer, w) in [("hover", 1. - engine.flight), ("flight", engine.flight)] {

@@ -20,5 +20,7 @@ foreach($key in 'g_klasse','unimog','cessna','hovercraft','raumschiff'){
 $reference=Join-Path $PSScriptRoot 'reference';New-Item -ItemType Directory -Path $reference -Force|Out-Null
 & $exe g_klasse load bay (Join-Path $reference 'g_klasse_load_bay.wav')
 if($LASTEXITCODE -ne 0){throw 'bay render failed'}
+& python (Join-Path $PSScriptRoot 'render_road_bands.py')
+if($LASTEXITCODE -ne 0){throw 'road band render failed'}
 & python (Join-Path $PSScriptRoot 'validate.py')
 if($LASTEXITCODE -ne 0){throw 'validation failed'}

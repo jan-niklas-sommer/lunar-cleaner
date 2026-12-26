@@ -41,13 +41,21 @@ static void wav(const std::string& path, const std::vector<float>& x) {
     for(float a:x)write_u16(f,static_cast<uint16_t>(static_cast<int16_t>(std::lround(clampd(a,-.98,.98)*32767))));if(!f) throw std::runtime_error("WAV write failed");
 }
 static float rms(const std::vector<float>& x) { double ss=0;for(float a:x)ss+=a*a;return float(std::sqrt(ss/std::max<size_t>(1,x.size()))); }
-static void render(const std::string& key,const std::string& state,const std::string& perspective,const std::string& path) {
+static void render(const std::string& key,const std::string& state,const std::string& perspective,const std::string& path,double explicit_rpm=-1,double explicit_gas=-1) {
     const auto p=profile(key); const int mic=perspective=="outside"?0:perspective=="bay"?1:perspective=="cabin"?2:-1;
     if(mic<0)throw std::runtime_error("unknown perspective");
     bool one=state=="start"||state=="stop"; double rpm=p.idle_rpm, gas=.09,target=.085;
     if(state=="load"||state=="flight"){rpm=p.load_rpm;gas=p.load_gas;target=.16;}
     else if(state=="coast"){rpm=p.coast_rpm;gas=.02;target=.075;}
     else if(state=="hover"||state=="lift"){rpm=state=="lift"?p.idle_rpm*1.35:p.idle_rpm*1.12;gas=.22;target=.10;}
+    else if(state=="band_coast"||state=="band_load"){
+        if(p.family!="road"||!std::isfinite(explicit_rpm)||!std::isfinite(explicit_gas)
+          ||explicit_rpm<p.spec.idle||explicit_rpm>p.spec.redline||explicit_gas<0||explicit_gas>1)
+            throw std::runtime_error("road band requires valid explicit RPM and gas");
+        rpm=explicit_rpm;gas=explicit_gas;
+        const double fraction=(rpm-p.spec.idle)/(p.spec.redline-p.spec.idle);
+        target=state=="band_load"?(.112+.055*fraction):(.060+.030*fraction);
+    }
     else if(!one&&state!="idle")throw std::runtime_error("unknown state");
     if(state=="start"||state=="stop")target=.11;
     Engine engine(p.spec); Studio studio; studio.mic=mic; studio.volume=.65;studio.levelControl=.55;
@@ -67,4 +75,16 @@ static void render(const std::string& key,const std::string& state,const std::st
     std::ofstream m(path+".json");m<<std::fixed<<std::setprecision(4)<<"{\n  \"vehicle\": \""<<key<<"\",\n  \"engine\": \""<<p.spec.name<<"\",\n  \"state\": \""<<state<<"\",\n  \"perspective\": \""<<perspective<<"\",\n  \"target_rpm\": "<<rpm<<",\n  \"mean_rpm\": "<<actual_rpm/blocks<<",\n  \"mean_throttle\": "<<actual_gas/blocks<<",\n  \"seconds\": "<<sec<<",\n  \"loop\": "<<(one?"false":"true")<<",\n  \"loop_start_frame\": 0,\n  \"loop_end_frame\": "<<samples.size()<<",\n  \"rms\": "<<rms(samples)<<",\n  \"render_wall_seconds\": "<<wall<<"\n}\n";
     std::printf("%s %s %s %.2fs %.2f rms %.2f render wall s\n",key.c_str(),state.c_str(),perspective.c_str(),sec,rms(samples),wall);
 }
-int main(int argc,char** argv){try{if(argc!=5){std::fprintf(stderr,"Usage: lunex-render <vehicle> <idle|load|coast|start|stop|hover|flight|lift> <outside|bay|cabin> <file.wav>\n");return 2;} render(argv[1],argv[2],argv[3],argv[4]);return 0;}catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}}
+int main(int argc,char** argv){
+    try{
+        if(argc!=5&&argc!=7){
+            std::fprintf(stderr,"Usage: lunex-render <vehicle> <idle|load|coast|start|stop|hover|flight|lift|band_coast|band_load> <outside|bay|cabin> <file.wav> [rpm gas]\n");
+            return 2;
+        }
+        const std::string state=argv[2];
+        const bool band=state=="band_coast"||state=="band_load";
+        if(band!=(argc==7))throw std::runtime_error("explicit RPM/gas arguments required only for band states");
+        render(argv[1],state,argv[3],argv[4],band?std::stod(argv[5]):-1,band?std::stod(argv[6]):-1);
+        return 0;
+    }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
+}

@@ -25,3 +25,25 @@ Numbers are acoustic game parameters, not engineering accuracy. File convention 
 - Source pinned, release wrapper compiled on Windows, 56 WAV game assets + one bay reference rendered successfully. `python tools/firing_order/validate.py` verifies 56 PCM assets, non-silence, no clipping (max peak 0.9300), metadata, loop seam sample delta max 0.0471 within local signal step, zero-faded one-shot endpoints. Outside load RMS matched at 0.16 over all five profiles.
 - 2.7 s load loops took about 0.30–0.73 s wall time including calibration, equivalent to ~11–27% of a real-time second on that test machine for single-source offline synthesis. A decoded mono loop needs only 129,600 samples per clip and no engine-simulation steps at playback. These are offline measurements, not a direct live in-game multi-source CPU measurement. E67/E68 implement and profile runtime playback separately.
 - Three perspectives were actually rendered, not judged by a human listener. Subjective blind identification, cockpit/exterior transition and full in-game hearing/loop/mix acceptance remain open. No copyrighted music or external recording included. The generated engine SFX are not musical compositions.
+
+## E86 true drivetrain operating-point bank
+
+The pinned upstream has not changed. The local wrapper additionally accepts
+`lunex-render.exe g_klasse band_load outside sample.wav 2800 0.70` (or
+`band_coast` at 0.025 gas). RPM and throttle come from this explicit fixed
+bench control. Reproduce the 48 road loops and four original mechanical
+one-shots with `python tools/firing_order/render_road_bands.py`; the full
+render.ps1 pipeline invokes it before validation.
+
+Each engine has six RPM reference points, two gas states, two perspectives.
+The references are asset metadata, not a second driving transmission model.
+The game re-pitches neighbouring loops to the same actual E85 RPM and blends
+by actual E85 load. Shift cues react to a new confirmed shift_seq only.
+
+Actual E86 bench: all 108 source effects validated, 48 band loops at exact
+target mean RPM (within 1/min), 4 separate mechanical selector one-shots.
+Max peak 0.9300 FS, largest loop seam sample delta 0.0640 FS within local
+waveform steps. Coast/load RMS contrast 1.86–2.67x, cabin/outside RMS
+0.65–0.93x, 0.039–0.167 RMS over all working points. 0.37–0.64s CPU/wall
+per 2.7s band render on this Windows machine. This is objective bench
+validation, not subjective hearing or in-game frame-time measurement.

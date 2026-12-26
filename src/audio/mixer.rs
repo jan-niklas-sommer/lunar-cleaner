@@ -87,6 +87,7 @@ struct Spec {
     pos: Option<DVec3>,
     gain: f32,
     pitch: f32,
+    drivetrain: bool,
 }
 impl Spec {
     fn new(path: String, bus: Bus, pos: Option<DVec3>, gain: f32, rate: f32) -> Self {
@@ -96,6 +97,7 @@ impl Spec {
             pos: pos.filter(|p| p.is_finite()),
             gain: unit(gain),
             pitch: pitch(rate),
+            drivetrain: false,
         }
     }
     fn score(&self, eye: DVec3) -> f32 {
@@ -151,6 +153,21 @@ impl AudioRequests {
             Spec::new(path.into(), bus, pos, gain, rate),
         ));
     }
+    /// E86: E85 already interpolates physical RPM. A second long
+    /// mixer lag would mask a 0.20 s shift pause. Still fade continuous
+    /// RPM-band changes; only choose a shorter smooth response.
+    pub fn drivetrain_loop(
+        &mut self,
+        key: impl Into<String>,
+        path: impl Into<String>,
+        pos: Option<DVec3>,
+        gain: f32,
+        rate: f32,
+    ) {
+        let mut spec = Spec::new(path.into(), Bus::Machines, pos, gain, rate);
+        spec.drivetrain = true;
+        self.0.push(Request::Loop(key.into(), spec));
+    }
     pub fn stop(&mut self, key: impl Into<String>) {
         self.0.push(Request::Stop(key.into()));
     }
@@ -205,7 +222,7 @@ fn listener(
     }
 }
 fn warm(mut bank: ResMut<ClipBank>, mut assets: ResMut<Assets<PcmClip>>) {
-    for dir in ["menu", "tools", "world", "rewards"] {
+    for dir in ["menu", "tools", "world", "rewards", "engines/road"] {
         let path = Path::new("assets/audio").join(dir);
         if let Ok(files) = std::fs::read_dir(path) {
             for file in files.flatten() {
@@ -317,10 +334,19 @@ fn mix(
             }
         }
         let target = if v.retire { 0. } else { v.spec.gain };
-        let blend = 1. - (-dt * if v.retire { 23. } else { 14. }).exp();
+        let blend = 1.
+            - (-dt
+                * if v.spec.drivetrain {
+                    if v.retire { 32. } else { 26. }
+                } else if v.retire {
+                    23.
+                } else {
+                    14.
+                })
+            .exp();
         v.gain += (target - v.gain) * blend;
         let rate = v.spec.pitch;
-        v.rate += (rate - v.rate) * (1. - (-dt * 11.).exp());
+        v.rate += (rate - v.rate) * (1. - (-dt * if v.spec.drivetrain { 34. } else { 11. }).exp());
         if let (Some(pos), Some(mut abs), Some(mut tr)) = (v.spec.pos, absolute, transform) {
             abs.0 = pos;
             tr.translation = render_translation(pos, origin.0);

@@ -1,0 +1,15 @@
+{
+  "vehicle": "g_klasse",
+  "engine": "Lunex 4x4 V8",
+  "state": "band_load",
+  "perspective": "outside",
+  "target_rpm": 1200.0000,
+  "mean_rpm": 1200.0000,
+  "mean_throttle": 0.7000,
+  "seconds": 2.7000,
+  "loop": true,
+  "loop_start_frame": 0,
+  "loop_end_frame": 129600,
+  "rms": 0.1172,
+  "render_wall_seconds": 0.5112
+}
