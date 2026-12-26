@@ -136,7 +136,11 @@ impl SweepRoute {
                     self.rest_m = distance;
                     return Some((aim, false));
                 }
-                self.detour = None;
+                // The old straight leg was the blocked route. Reusing it
+                // after reversing around a trench can steer straight back
+                // into the same obstruction. Re-plan the remaining work
+                // from the recovered position, on the alternate lane axis.
+                self.give_up();
             }
             // No reachable material is a waiting order, not an imaginary
             // finished field. Retry boundedly when a partner opens a path.
