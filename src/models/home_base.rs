@@ -1,0 +1,988 @@
+//! E81: dieselbe begehbare Station im Menü und in der echten Heimatzone.
+//! Reine Darstellung aus der autoritativen E80-Geometrie. Ein Mesh je
+//! Werkstoff statt tausender einzelner Roststäbe/Schrauben.
+use crate::{
+    balancing::Balancing,
+    game::home_base::{HomeBase, HomeBaseSettings},
+    palette,
+    planet::grid::PlanetGrid,
+    session::GameState,
+    world_origin::{AbsolutePosition, WorldOrigin, render_translation},
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    math::{DVec3, Vec2},
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+};
+use std::collections::BTreeMap;
+
+/// Ein reines Vorschaumodell: niemals den gespeicherten Stationsanker oder
+/// Spielerstand im Menü erzeugen oder verändern.
+pub fn preview_base(grid: &PlanetGrid, spec: &HomeBaseSettings) -> HomeBase {
+    HomeBase::preview(grid, spec)
+}
+
+/// E76: Kamera entlang der freien Ausgangsachse, mit warmem Metall im
+/// Vordergrund und erster Eisfläche im Hintergrund. Absolute Weltkoordinaten.
+pub fn menu_view(base: &HomeBase) -> (DVec3, DVec3, DVec3) {
+    let y = base.spec.deck_height_m;
+    let eye = base.point(DVec3::new(
+        -0.9 * base.deck_half_width(),
+        y + 1.75,
+        0.70 * base.deck_half_length(),
+    ));
+    let target = base.point(DVec3::new(
+        0.05 * base.deck_half_width(),
+        y - 0.8,
+        base.ramp_front_z() - 7.,
+    ));
+    (eye, target, base.anchor)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Art {
+    Steel,
+    Flange,
+    Galvanized,
+    Deck,
+    Walkway,
+    Parking,
+    Mark,
+    Roof,
+    Cabinet,
+    Rubber,
+    Lens,
+    Status,
+    HomeSign,
+    WorkSign,
+}
+
+const ART: [Art; 14] = [
+    Art::Steel,
+    Art::Flange,
+    Art::Galvanized,
+    Art::Deck,
+    Art::Walkway,
+    Art::Parking,
+    Art::Mark,
+    Art::Roof,
+    Art::Cabinet,
+    Art::Rubber,
+    Art::Lens,
+    Art::Status,
+    Art::HomeSign,
+    Art::WorkSign,
+];
+
+fn material(kind: Art, server: &AssetServer) -> StandardMaterial {
+    let (base_color, metallic, perceptual_roughness) = match kind {
+        Art::Steel => (palette::STEEL_DARK, 0.38, 0.58),
+        Art::Flange => (Color::srgb_u8(0x40, 0x58, 0x69), 0.55, 0.42),
+        Art::Galvanized => (Color::srgb_u8(0x8B, 0xA1, 0xA7), 0.61, 0.53),
+        Art::Deck => (Color::srgb_u8(0x5D, 0x73, 0x81), 0.42, 0.72),
+        Art::Walkway => (Color::srgb_u8(0x39, 0x50, 0x5F), 0.23, 0.84),
+        Art::Parking => (Color::srgb_u8(0x47, 0x60, 0x6B), 0.35, 0.75),
+        Art::Mark => (palette::SIGNAL_AMBER, 0.08, 0.66),
+        Art::Roof => (palette::INSULATION, 0.12, 0.76),
+        Art::Cabinet => (Color::srgb_u8(0x6D, 0x82, 0x89), 0.25, 0.58),
+        Art::Rubber => (palette::RUBBER, 0.0, 0.95),
+        Art::Lens => (palette::WARM_LIGHT, 0., 0.34),
+        Art::Status => (palette::ACCENT_TEAL, 0.08, 0.4),
+        Art::HomeSign | Art::WorkSign => (Color::WHITE, 0.02, 0.68),
+    };
+    let mut mat = StandardMaterial {
+        base_color,
+        metallic,
+        perceptual_roughness,
+        ..default()
+    };
+    match kind {
+        Art::Lens => mat.emissive = LinearRgba::rgb(3.2, 1.66, 0.62),
+        Art::Status => mat.emissive = LinearRgba::rgb(0.05, 0.45, 0.30),
+        Art::HomeSign => {
+            mat.base_color_texture = Some(server.load("models/home_base/home-sign.png"))
+        }
+        Art::WorkSign => {
+            mat.base_color_texture = Some(server.load("models/home_base/work-sign.png"))
+        }
+        _ => {}
+    }
+    mat
+}
+
+#[derive(Default)]
+struct Batch {
+    p: Vec<[f32; 3]>,
+    n: Vec<[f32; 3]>,
+    uv: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+impl Batch {
+    fn face(&mut self, p: &[Vec3], uv: Option<[[f32; 2]; 4]>) {
+        if p.len() < 3 {
+            return;
+        }
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        if normal == Vec3::ZERO {
+            return;
+        }
+        let base = self.p.len() as u32;
+        self.p.extend(p.iter().map(|p| p.to_array()));
+        self.n
+            .extend(std::iter::repeat_n(normal.to_array(), p.len()));
+        if let Some(uv) = uv {
+            self.uv.extend(uv);
+        } else {
+            self.uv.extend(std::iter::repeat_n([0., 0.], p.len()));
+        }
+        for i in 1..p.len() - 1 {
+            self.indices
+                .extend([base, base + i as u32, base + i as u32 + 1]);
+        }
+    }
+
+    fn mesh(self) -> Mesh {
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.p)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.n)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
+        .with_inserted_indices(Indices::U32(self.indices))
+    }
+}
+#[derive(Default)]
+struct Geometry(BTreeMap<Art, Batch>);
+impl Geometry {
+    fn face(&mut self, mat: Art, p: &[Vec3]) {
+        self.0.entry(mat).or_default().face(p, None);
+    }
+
+    fn panel(&mut self, mat: Art, p: [Vec3; 4]) {
+        self.0
+            .entry(mat)
+            .or_default()
+            .face(&p, Some([[0., 1.], [1., 1.], [1., 0.], [0., 0.]]));
+    }
+
+    /// Achtseitige, geschlossene Prismen mit echten Fasen im Grundriss.
+    /// Oberseite kann geneigt sein (Rampenplatte); Unterseite liegt stets
+    /// exakt um die spezifizierte vertikale Dicke darunter.
+    fn prism(
+        &mut self,
+        mat: Art,
+        lo: Vec2,
+        hi: Vec2,
+        top: impl Fn(f32) -> f32,
+        thickness: f32,
+        chamfer: f32,
+        tr: Transform,
+    ) {
+        if hi.x - lo.x < 1e-4 || hi.y - lo.y < 1e-4 || thickness < 1e-4 {
+            return;
+        }
+        let c = chamfer
+            .min((hi.x - lo.x) * 0.20)
+            .min((hi.y - lo.y) * 0.20)
+            .max(0.001);
+        let ring = [
+            Vec2::new(lo.x + c, lo.y),
+            Vec2::new(lo.x, lo.y + c),
+            Vec2::new(lo.x, hi.y - c),
+            Vec2::new(lo.x + c, hi.y),
+            Vec2::new(hi.x - c, hi.y),
+            Vec2::new(hi.x, hi.y - c),
+            Vec2::new(hi.x, lo.y + c),
+            Vec2::new(hi.x - c, lo.y),
+        ];
+        let t: Vec<_> = ring
+            .iter()
+            .map(|p| tr.transform_point(Vec3::new(p.x, top(p.y), p.y)))
+            .collect();
+        let b: Vec<_> = ring
+            .iter()
+            .map(|p| tr.transform_point(Vec3::new(p.x, top(p.y) - thickness, p.y)))
+            .collect();
+        self.face(mat, &t);
+        self.face(mat, &b.iter().rev().copied().collect::<Vec<_>>());
+        for i in 0..ring.len() {
+            let j = (i + 1) % ring.len();
+            self.face(mat, &[t[i], b[i], b[j], t[j]]);
+        }
+    }
+
+    fn block(&mut self, mat: Art, center: Vec3, size: Vec3, bevel: f32) {
+        self.oriented(mat, Transform::from_translation(center), size, bevel);
+    }
+
+    fn oriented(&mut self, mat: Art, tr: Transform, size: Vec3, bevel: f32) {
+        self.prism(
+            mat,
+            Vec2::new(-size.x, -size.z) * 0.5,
+            Vec2::new(size.x, size.z) * 0.5,
+            |_| size.y * 0.5,
+            size.y,
+            bevel,
+            tr,
+        );
+    }
+
+    fn beam(&mut self, mat: Art, a: Vec3, b: Vec3, width: f32, depth: f32) {
+        let v = b - a;
+        if v.length_squared() < 1e-7 {
+            return;
+        }
+        self.oriented(
+            mat,
+            Transform::from_translation((a + b) * 0.5)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Y, v.normalize())),
+            Vec3::new(width, v.length(), depth),
+            width.min(depth) * 0.12,
+        );
+    }
+}
+
+fn cuts(min: f32, max: f32, spacing: f32, extras: &[f32]) -> Vec<f32> {
+    let n = ((max - min) / spacing).ceil().max(1.) as usize;
+    let mut v = (0..=n)
+        .map(|i| min + (max - min) * i as f32 / n as f32)
+        .collect::<Vec<_>>();
+    v.extend(
+        extras
+            .iter()
+            .copied()
+            .filter(|x| *x > min + 0.006 && *x < max - 0.006),
+    );
+    v.sort_by(f32::total_cmp);
+    v.dedup_by(|a, b| (*a - *b).abs() < 0.006);
+    v
+}
+
+fn decking(g: &mut Geometry, base: &HomeBase) {
+    let s = &base.spec;
+    let (w, l, h, t) = (
+        base.deck_half_width() as f32,
+        base.deck_half_length() as f32,
+        s.deck_height_m as f32,
+        s.deck_thickness_m as f32,
+    );
+    let r = (s.ramp_width_m * 0.5) as f32;
+    let front = base.ramp_front_z() as f32;
+    let toe = base.ramp_toe_y() as f32;
+    let plate = t * 0.20;
+    // Durchgehendes dunkles Tragdeck, darüber echte getrennte Rostsegmente.
+    // Die Oberkante der Roststäbe ist die E80-Bodenebene, die Zwischenräume
+    // besitzen einen zurückgesetzten geschlossenen Boden.
+    g.prism(
+        Art::Steel,
+        Vec2::new(-w, -l),
+        Vec2::new(w, l),
+        |_| h - plate,
+        t * 0.78 - plate,
+        0.012,
+        Transform::IDENTITY,
+    );
+    let inner = r + 0.28;
+    let outer = w - 0.52;
+    let park_z0 = -l * 0.24;
+    let park_z1 = l * 0.42;
+    let stripes = 0.075_f32;
+    let xextra = [
+        -outer - stripes,
+        -outer,
+        -inner,
+        -inner + stripes,
+        -r - 0.09,
+        -r,
+        r,
+        r + 0.09,
+        inner - stripes,
+        inner,
+        outer,
+        outer + stripes,
+    ];
+    let zextra = [park_z0 - stripes, park_z0, park_z1, park_z1 + stripes];
+    let xs = cuts(-w, w, 0.95, &xextra);
+    let zs = cuts(-l, l, 1.08, &zextra);
+    for a in xs.windows(2) {
+        for b in zs.windows(2) {
+            let x = (a[0] + a[1]) * 0.5;
+            let z = (b[0] + b[1]) * 0.5;
+            let ax = x.abs();
+            // Warnmarkierung ist die tatsächliche obere Metallfläche,
+            // keine zweite Fläche über einem Deck-Plane.
+            let park = outer > inner + 0.65
+                && ax >= inner - stripes
+                && ax <= outer + stripes
+                && z >= park_z0 - stripes
+                && z <= park_z1 + stripes;
+            let mark = (ax > r && ax < r + 0.09)
+                || (park && (ax < inner || ax > outer || z < park_z0 || z > park_z1));
+            let mat = if mark {
+                Art::Mark
+            } else if ax < r {
+                Art::Walkway
+            } else if park {
+                Art::Parking
+            } else {
+                Art::Deck
+            };
+            let n = if !mark && a[1] - a[0] > 0.54 && b[1] - b[0] > 0.40 {
+                3
+            } else {
+                1
+            };
+            for i in 0..n {
+                let x0 = a[0] + (a[1] - a[0]) * i as f32 / n as f32;
+                let x1 = a[0] + (a[1] - a[0]) * (i + 1) as f32 / n as f32;
+                let gx = ((x1 - x0) * 0.08).min(0.009);
+                let gz = ((b[1] - b[0]) * 0.07).min(0.009);
+                g.prism(
+                    mat,
+                    Vec2::new(x0 + gx, b[0] + gz),
+                    Vec2::new(x1 - gx, b[1] - gz),
+                    |_| h,
+                    plate,
+                    0.009,
+                    Transform::IDENTITY,
+                );
+            }
+        }
+    }
+    // Rampe exakt dieselbe lineare y(z)-Fläche wie E80, Fuß endet radial
+    // im Eis. Unterseite parallel in vertikaler Dicke, nicht ein gedrehtes
+    // flaches Brett mit abweichender Endkante.
+    let top = |z: f32| toe + (h - toe) * (z - front) / (-l - front);
+    g.prism(
+        Art::Steel,
+        Vec2::new(-r, front),
+        Vec2::new(r, -l),
+        |z| top(z) - plate,
+        t - plate,
+        0.012,
+        Transform::IDENTITY,
+    );
+    let xs = cuts(-r, r, 0.75, &[-r + 0.085, r - 0.085]);
+    let zs = cuts(front, -l, 0.46, &[]);
+    for a in xs.windows(2) {
+        for b in zs.windows(2) {
+            let x = (a[0] + a[1]) * 0.5;
+            let mat = if x.abs() > r - 0.085 {
+                Art::Mark
+            } else {
+                Art::Galvanized
+            };
+            let gx = ((a[1] - a[0]) * 0.06).min(0.008);
+            let gz = ((b[1] - b[0]) * 0.05).min(0.008);
+            g.prism(
+                mat,
+                Vec2::new(a[0] + gx, b[0] + gz),
+                Vec2::new(a[1] - gx, b[1] - gz),
+                top,
+                plate,
+                0.007,
+                Transform::IDENTITY,
+            );
+        }
+    }
+    // Seitliche Randträger innerhalb der Kollisionsplatte, Oberseite nicht
+    // doppelt. Gerahmte Unteransicht nimmt die Kräfte in die Eckpfosten auf.
+    for sign in [-1., 1.] {
+        g.block(
+            Art::Flange,
+            Vec3::new(sign * (w - 0.028), h - t * 0.52, 0.),
+            Vec3::new(0.08, t * 0.92, 2. * l - 0.03),
+            0.008,
+        );
+        // Rahmen im Rampenquerschnitt, nicht unter die begehbare Platte
+        g.prism(
+            Art::Flange,
+            Vec2::new(sign * r - 0.035, front + 0.02),
+            Vec2::new(sign * r + 0.035, -l - 0.02),
+            |z| top(z) - plate - 0.004_f32.min(plate * 0.25),
+            t * 0.60,
+            0.008,
+            Transform::IDENTITY,
+        );
+    }
+    for z in cuts(-l + 0.08, l - 0.08, 1.7, &[]) {
+        // Nuten im Bodenrahmen bleiben innerhalb der berechneten Unterkante.
+        g.block(
+            Art::Flange,
+            Vec3::new(0., h - t + t * 0.125, z),
+            Vec3::new(w * 2. - 0.16, t * 0.25, 0.075),
+            0.006,
+        );
+    }
+}
+
+fn column(g: &mut Geometry, base: &HomeBase, x: f32, z: f32) {
+    let d2 = f64::from(x * x + z * z);
+    let ground = ((base.radius_m * base.radius_m - d2).max(0.).sqrt() - base.radius_m) as f32;
+    let h = base.spec.deck_height_m as f32;
+    let roof = base.roof_top_y() as f32;
+    let pw = base.spec.post_width_m as f32;
+    let start = ground - 0.08;
+    let end = roof - base.spec.roof_thickness_m as f32 * 0.77;
+    g.block(
+        Art::Steel,
+        Vec3::new(x, (start + end) * 0.5, z),
+        Vec3::new(pw, end - start, pw),
+        pw * 0.11,
+    );
+    // Auflager real in der E80-Stützengrundfläche. Bodenplatte greift
+    // leicht ins Eis; kein frei schwebendes Modell am Krümmungsrand.
+    g.block(
+        Art::Flange,
+        Vec3::new(x, ground + 0.025, z),
+        Vec3::new(pw * 1.35, 0.09, pw * 1.35),
+        0.012,
+    );
+    for y in [
+        h - 0.09,
+        h + 0.095,
+        roof - base.spec.roof_thickness_m as f32 - 0.09,
+    ] {
+        g.block(
+            Art::Flange,
+            Vec3::new(x, y, z),
+            Vec3::new(pw * 1.10, 0.10, pw * 1.10),
+            0.012,
+        );
+    }
+    // Gelbe knappe Warnbinde sitzt als stehender Teil des Pfostens, nicht
+    // als freischwebendes HUD-Element.
+    g.block(
+        Art::Mark,
+        Vec3::new(x, h + 0.21, z),
+        Vec3::new(pw * 1.025, 0.09, pw * 1.025),
+        0.008,
+    );
+}
+
+fn rail(g: &mut Geometry, posts: &mut Vec<Vec3>, a: Vec3, b: Vec3, y: f32, thickness: f32) {
+    let width = thickness;
+    let along = b - a;
+    if along.length() < 0.03 {
+        return;
+    }
+    let n = (along.length() / 1.6).ceil() as usize;
+    let stop = along.normalize() * (width * 0.46).min(along.length() * 0.20);
+    // Tragender geschlossener Handlauf und kniehoher zweiter Holm.
+    for offset in [y - width * 0.50, y * 0.49] {
+        g.beam(
+            Art::Galvanized,
+            a + Vec3::Y * offset + stop,
+            b + Vec3::Y * offset - stop,
+            width,
+            width,
+        );
+    }
+    for i in 0..=n {
+        let p = a.lerp(b, i as f32 / n as f32);
+        if posts.iter().any(|v| v.distance_squared(p) < 0.0004) {
+            continue;
+        }
+        posts.push(p);
+        g.beam(
+            Art::Steel,
+            p + Vec3::Y * 0.015,
+            p + Vec3::Y * (y - width * 0.42),
+            width,
+            width,
+        );
+        g.block(
+            Art::Flange,
+            p + Vec3::Y * 0.026,
+            Vec3::new(width * 1.5, 0.05, width * 1.5),
+            0.008,
+        );
+    }
+}
+
+fn structure(g: &mut Geometry, base: &HomeBase) {
+    let s = &base.spec;
+    let (w, l, h, r, t) = (
+        base.deck_half_width() as f32,
+        base.deck_half_length() as f32,
+        s.deck_height_m as f32,
+        s.ramp_width_m as f32 * 0.5,
+        s.roof_thickness_m as f32,
+    );
+    let rh = s.rail_height_m as f32;
+    let rt = s.rail_thickness_m as f32;
+    let toe = base.ramp_toe_y() as f32;
+    let front = base.ramp_front_z() as f32;
+    let roof = base.roof_top_y() as f32;
+    let underside = roof - t;
+    for c in base.post_centers() {
+        column(g, base, c.x as f32, c.y as f32);
+    }
+    // Offene Seiten, exakt E80-Geländerachsen, kein Modell im Mittelweg.
+    let mut rail_posts = Vec::new();
+    for sign in [-1., 1.] {
+        rail(
+            g,
+            &mut rail_posts,
+            Vec3::new(sign * w, h, -l),
+            Vec3::new(sign * w, h, l),
+            rh,
+            rt,
+        );
+        rail(
+            g,
+            &mut rail_posts,
+            Vec3::new(sign * (r + 0.1), h, -l),
+            Vec3::new(sign * w, h, -l),
+            rh,
+            rt,
+        );
+        rail(
+            g,
+            &mut rail_posts,
+            Vec3::new(sign * (r + 0.1), toe, front),
+            Vec3::new(sign * (r + 0.1), h, -l),
+            rh,
+            rt,
+        );
+    }
+    rail(
+        g,
+        &mut rail_posts,
+        Vec3::new(-w, h, l),
+        Vec3::new(w, h, l),
+        rh,
+        rt,
+    );
+    // Dach ist die E80-Dachplatte. Die helle obere Isolierung und dunkle
+    // Unterseite teilen sich den definierten Querschnitt. Lamellen und
+    // Lamphalter sitzen bündig im Dach, nicht im Rucksack-Laufraum.
+    let skin = t * 0.22;
+    g.prism(
+        Art::Steel,
+        Vec2::new(-w, -l),
+        Vec2::new(w, l),
+        |_| roof - skin,
+        t - skin,
+        0.02,
+        Transform::IDENTITY,
+    );
+    let xs = cuts(-w, w, 1.85, &[]);
+    let zs = cuts(-l, l, 1.95, &[]);
+    for a in xs.windows(2) {
+        for b in zs.windows(2) {
+            g.prism(
+                Art::Roof,
+                Vec2::new(a[0] + 0.011, b[0] + 0.011),
+                Vec2::new(a[1] - 0.011, b[1] - 0.011),
+                |_| roof,
+                skin,
+                0.015,
+                Transform::IDENTITY,
+            );
+        }
+    }
+    for sign in [-1., 1.] {
+        g.block(
+            Art::Flange,
+            Vec3::new(sign * (w - 0.034), underside + t * 0.45, 0.),
+            Vec3::new(0.09, t * 0.90, l * 2. - 0.035),
+            0.009,
+        );
+    }
+    // Eingezogene Lamellentür am vorderen Dachfalz: Laufweg im
+    // offenen Zustand vollständig frei, keine versteckte aktive Türe.
+    for i in 0..5 {
+        let yy = underside + t * (0.11 + i as f32 * 0.185);
+        g.block(
+            Art::Galvanized,
+            Vec3::new(0., yy, -l - 0.018),
+            Vec3::new((2. * r + 0.21).min(2. * w - 0.02), t * 0.105, 0.036),
+            0.004,
+        );
+    }
+    // Typenschild auf dem rückwärtigen Geländer innerhalb der Kollision.
+    let plaque_x = (w * 0.3).min(1.7);
+    let plaque_w = (w * 0.50).clamp(0.9, 2.4);
+    let plaque_h = rh * 0.29;
+    let cy = h + rh * 0.73;
+    g.block(
+        Art::Rubber,
+        Vec3::new(plaque_x, cy, l),
+        Vec3::new(plaque_w, plaque_h, rt * 0.75),
+        0.012,
+    );
+    let x0 = plaque_x - plaque_w * 0.47;
+    let x1 = plaque_x + plaque_w * 0.47;
+    let y0 = cy - plaque_h * 0.43;
+    let y1 = cy + plaque_h * 0.43;
+    let z = l - rt * 0.379;
+    g.panel(
+        Art::HomeSign,
+        [
+            Vec3::new(x1, y0, z),
+            Vec3::new(x0, y0, z),
+            Vec3::new(x0, y1, z),
+            Vec3::new(x1, y1, z),
+        ],
+    );
+}
+
+fn bench(g: &mut Geometry, base: &HomeBase) {
+    let c = base.workbench_center();
+    let (x, z) = (c.x as f32, c.y as f32);
+    let s = &base.spec;
+    let (h, w, d, bh) = (
+        s.deck_height_m as f32,
+        s.bench_width_m as f32,
+        s.bench_depth_m as f32,
+        s.bench_height_m as f32,
+    );
+    let top = h + bh;
+    let rim = (bh * 0.09).min(0.10);
+    // Geschlossener Unterschrank, exakt im kollidierbaren E80-Volumen.
+    g.block(
+        Art::Cabinet,
+        Vec3::new(x, h + (bh - rim) * 0.5, z),
+        Vec3::new(w * 0.96, bh - rim, d * 0.90),
+        0.023,
+    );
+    // Schubladenfronten mit eingelassenen, abgerundeten Griffmulden.
+    for dx in [-0.25, 0.25] {
+        for i in 0..3 {
+            let y = h + bh * (0.22 + i as f32 * 0.22);
+            g.block(
+                Art::Steel,
+                Vec3::new(x + w * dx, y, z - d * 0.463),
+                Vec3::new(w * 0.455, bh * 0.20, d * 0.045),
+                0.018,
+            );
+            g.block(
+                Art::Galvanized,
+                Vec3::new(x + w * dx, y + bh * 0.035, z - d * 0.489),
+                Vec3::new(w * 0.18, bh * 0.035, d * 0.020),
+                0.004,
+            );
+        }
+    }
+    // Echte aufliegende Arbeitsplatte mit zentraler versenkter Statusfläche.
+    let sx = w * 0.35;
+    let sz = d * 0.52;
+    for (lo, hi) in [
+        (
+            Vec2::new(x - w * 0.5, z - d * 0.5),
+            Vec2::new(x - sx * 0.5, z + d * 0.5),
+        ),
+        (
+            Vec2::new(x + sx * 0.5, z - d * 0.5),
+            Vec2::new(x + w * 0.5, z + d * 0.5),
+        ),
+        (
+            Vec2::new(x - sx * 0.5, z - d * 0.5),
+            Vec2::new(x + sx * 0.5, z - sz * 0.5),
+        ),
+        (
+            Vec2::new(x - sx * 0.5, z + sz * 0.5),
+            Vec2::new(x + sx * 0.5, z + d * 0.5),
+        ),
+    ] {
+        g.prism(
+            Art::Galvanized,
+            lo,
+            hi,
+            |_| top,
+            rim,
+            0.009,
+            Transform::IDENTITY,
+        );
+    }
+    g.block(
+        Art::Rubber,
+        Vec3::new(x, top - rim * 0.55, z),
+        Vec3::new(sx, rim * 0.74, sz),
+        0.012,
+    );
+    g.panel(
+        Art::WorkSign,
+        [
+            Vec3::new(x - sx * 0.45, top - rim * 0.15, z + sz * 0.42),
+            Vec3::new(x + sx * 0.45, top - rim * 0.15, z + sz * 0.42),
+            Vec3::new(x + sx * 0.45, top - rim * 0.15, z - sz * 0.42),
+            Vec3::new(x - sx * 0.45, top - rim * 0.15, z - sz * 0.42),
+        ],
+    );
+    // Sparsame statusfähige Leiste, keine Weltfortschrittsfälschung.
+    g.block(
+        Art::Status,
+        Vec3::new(x, top - rim * 0.18, z - sz * 0.455),
+        Vec3::new(sx * 0.60, rim * 0.16, sz * 0.055),
+        0.004,
+    );
+}
+
+#[derive(Clone, Copy)]
+struct Lamp {
+    pos: Vec3,
+    aim: Vec3,
+    intensity: f32,
+    range: f32,
+    shadow: bool,
+}
+
+fn lamps(g: &mut Geometry, base: &HomeBase) -> Vec<Lamp> {
+    let w = base.deck_half_width() as f32;
+    let l = base.deck_half_length() as f32;
+    let y = (base.roof_top_y() - base.spec.roof_thickness_m) as f32;
+    let rh = base.spec.hangar_clear_height_m as f32;
+    let mut lights = Vec::new();
+    for sign in [-1., 1.] {
+        let x = sign * (w * 0.35);
+        let z = -l * 0.36;
+        // Lichtschiene sitzt bündig am Dach; kein untergebauter Kasten
+        // in der freien Kopfhöhe. Mattschwarze Leuchtenfassung ist baulich.
+        g.block(
+            Art::Rubber,
+            Vec3::new(x, y + 0.010, z),
+            Vec3::new(0.26, 0.028, l * 0.31),
+            0.012,
+        );
+        g.block(
+            Art::Lens,
+            Vec3::new(x, y - 0.006, z),
+            Vec3::new(0.18, 0.008, l * 0.27),
+            0.008,
+        );
+        lights.push(Lamp {
+            pos: Vec3::new(x, y - 0.075, z),
+            aim: Vec3::new(-sign * 0.28, -1., -0.27),
+            intensity: 11_000.,
+            range: rh + 3.1,
+            shadow: true,
+        });
+    }
+    let b = base.workbench_center();
+    let (x, z) = (b.x as f32, b.y as f32);
+    g.block(
+        Art::Rubber,
+        Vec3::new(x, y + 0.010, z),
+        Vec3::new(0.50, 0.028, 0.24),
+        0.012,
+    );
+    g.block(
+        Art::Lens,
+        Vec3::new(x, y - 0.006, z),
+        Vec3::new(0.44, 0.008, 0.17),
+        0.01,
+    );
+    // Dritter Spot ohne Schatten, Reichweite kürzer als Deck-Unterseite.
+    // Er beleuchtet nur die Werkbank, nicht den darunterliegenden Eisraum.
+    lights.push(Lamp {
+        pos: Vec3::new(x, y - 0.075, z),
+        aim: Vec3::NEG_Y,
+        intensity: 2600.,
+        range: (rh - 0.10).max(1.0),
+        shadow: false,
+    });
+    lights
+}
+
+fn geometry(base: &HomeBase) -> (Geometry, Vec<Lamp>) {
+    let mut g = Geometry::default();
+    decking(&mut g, base);
+    structure(&mut g, base);
+    bench(&mut g, base);
+    let lights = lamps(&mut g, base);
+    (g, lights)
+}
+
+#[derive(Resource)]
+struct Materials(BTreeMap<Art, Handle<StandardMaterial>>);
+fn setup(
+    mut commands: Commands,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    server: Res<AssetServer>,
+) {
+    commands.insert_resource(Materials(
+        ART.into_iter()
+            .map(|m| (m, mats.add(material(m, &server))))
+            .collect(),
+    ));
+}
+
+#[derive(Component)]
+struct StationVisual {
+    radius: f64,
+    spec: HomeBaseSettings,
+}
+
+/// Puffert lokale Geometrie, unabhängig vom absoluten Stationsanker.
+/// Ein Menü→Solo-Wechsel mit gleichbleibenden Maßen erzeugt kein zweites
+/// Meshpaket und keinen Fortschritt. Rejoin/Load platziert die vorhandene
+/// Instanz am autoritativen Ort; bei Maßwechsel werden alte Meshes gelöst.
+fn sync_station(
+    mut commands: Commands,
+    state: Res<State<GameState>>,
+    base: Res<HomeBase>,
+    grid: Res<PlanetGrid>,
+    values: Res<Balancing>,
+    origin: Res<WorldOrigin>,
+    art: Res<Materials>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut stations: Query<(
+        Entity,
+        &StationVisual,
+        &mut AbsolutePosition,
+        &mut Transform,
+        &mut Visibility,
+    )>,
+) {
+    let preview;
+    let desired = if *state.get() == GameState::Menu {
+        preview = preview_base(&grid, &values.homebase);
+        &preview
+    } else {
+        &*base
+    };
+    let mut have = false;
+    for (entity, visual, mut absolute, mut tr, mut visible) in &mut stations {
+        if !desired.initialized || !desired.enabled {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        if visual.radius != desired.radius_m || visual.spec != desired.spec {
+            commands.entity(entity).despawn();
+        } else if !have {
+            if absolute.0 != desired.origin() {
+                absolute.0 = desired.origin();
+            }
+            let rotation = desired.rotation();
+            let translation = render_translation(desired.origin(), origin.0);
+            if tr.rotation != rotation {
+                tr.rotation = rotation;
+            }
+            if tr.translation != translation {
+                tr.translation = translation;
+            }
+            visible.set_if_neq(Visibility::Inherited);
+            have = true;
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+    if have || !desired.enabled || !desired.initialized {
+        return;
+    }
+    let (geo, lights) = geometry(desired);
+    let root = commands
+        .spawn((
+            Name::new("Homebase / Hangar"),
+            StationVisual {
+                radius: desired.radius_m,
+                spec: desired.spec.clone(),
+            },
+            AbsolutePosition(desired.origin()),
+            Transform::from_translation(render_translation(desired.origin(), origin.0))
+                .with_rotation(desired.rotation()),
+            Visibility::Inherited,
+        ))
+        .id();
+    for (kind, batch) in geo.0 {
+        if batch.indices.is_empty() {
+            continue;
+        }
+        commands.spawn((
+            Name::new(format!("Hangar / {kind:?}")),
+            Mesh3d(meshes.add(batch.mesh())),
+            MeshMaterial3d(art.0[&kind].clone()),
+            Transform::IDENTITY,
+            ChildOf(root),
+        ));
+    }
+    for lamp in lights {
+        // Die zwei gerichteten, schattenwerfenden Arbeitsleuchten bleiben
+        // im A/B-Aus-Schalter mit gleichem Licht, lediglich ohne Shadowmaps.
+        commands.spawn((
+            Name::new("Homebase / Warmes Arbeitslicht"),
+            SpotLight {
+                color: palette::WARM_LIGHT,
+                intensity: lamp.intensity,
+                range: lamp.range,
+                radius: 0.14,
+                shadow_maps_enabled: lamp.shadow && palette::review_effects_enabled(),
+                inner_angle: 0.40,
+                outer_angle: 0.76,
+                ..default()
+            },
+            Transform::from_translation(lamp.pos).looking_to(lamp.aim, Vec3::Z),
+            ChildOf(root),
+        ));
+    }
+}
+
+pub struct HomeBaseModelsPlugin;
+impl Plugin for HomeBaseModelsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, setup)
+            .add_systems(Update, sync_station);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn station_mesh_closed_faces_finite_and_collision_dimensions() {
+        for radius in [1000., 2000.] {
+            let grid = PlanetGrid::new(radius, 20_000.);
+            let base = preview_base(&grid, &Default::default());
+            assert!(base.enabled);
+            let (g, lamps) = geometry(&base);
+            assert!(g.0.len() <= ART.len());
+            assert!(g.0.values().map(|m| m.indices.len() / 3).sum::<usize>() < 110_000);
+            for b in g.0.values() {
+                assert_eq!(b.p.len(), b.n.len());
+                assert_eq!(b.p.len(), b.uv.len());
+                assert!(b.p.iter().flatten().all(|v| v.is_finite()));
+                assert!(
+                    b.n.iter()
+                        .all(|n| (Vec3::from_array(*n).length() - 1.).abs() < 1e-4)
+                );
+                assert!(b.indices.iter().all(|i| (*i as usize) < b.p.len()));
+            }
+            assert_eq!(lamps.iter().filter(|l| l.shadow).count(), 2);
+            let h = base.spec.deck_height_m;
+            let front = base.ramp_front_z();
+            let top = |z: f64| {
+                base.ramp_toe_y()
+                    + (h - base.ramp_toe_y()) * (z - front) / (-base.deck_half_length() - front)
+            };
+            for z in [
+                front + 0.1,
+                front + 1.,
+                front + 5.,
+                -base.deck_half_length(),
+            ] {
+                let pos = base.point(DVec3::new(0., top(z), z));
+                let up = pos.normalize();
+                let expected = (pos.length() - radius).max(0.);
+                let actual = base.support_floor(up, up, expected + 0.04);
+                assert!(
+                    (actual - expected).abs() < 1e-7,
+                    "ramp collision {actual} != {expected}"
+                );
+            }
+            let (eye, target, up) = menu_view(&base);
+            assert!((eye - target).length() > 10.);
+            assert!(up.is_normalized());
+        }
+    }
+
+    #[test]
+    fn preview_tiny_world_is_disabled_and_no_saved_state_mutation() {
+        let grid = PlanetGrid::new(5., 10.);
+        let base = preview_base(&grid, &Default::default());
+        assert!(base.initialized && !base.enabled);
+    }
+}

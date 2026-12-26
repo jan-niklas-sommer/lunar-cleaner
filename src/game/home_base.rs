@@ -158,6 +158,12 @@ struct Slab {
 }
 
 impl HomeBase {
+    /// Rein visueller Menu-Anker der leeren Standardrunde.
+    /// Weder repliziert noch persistiert; ein echter Start nutzt setup_base.
+    pub fn preview(grid: &PlanetGrid, spec: &HomeBaseSettings) -> Self {
+        Self::find(grid, spec, &[]).expect("freie Homebase-Vorschau")
+    }
+
     pub fn right(&self) -> DVec3 {
         self.forward.cross(self.anchor).normalize_or(DVec3::X)
     }

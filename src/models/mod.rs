@@ -2,6 +2,7 @@ pub mod animation;
 pub mod bots;
 pub mod early;
 pub mod heavy;
+pub mod home_base;
 pub mod player;
 pub mod registry;
 pub mod supply;
@@ -21,6 +22,7 @@ impl Plugin for ModelsPlugin {
             work::WorkModelsPlugin,
             terrain::TerrainPlugin,
             early::ToolModelsPlugin,
+            home_base::HomeBaseModelsPlugin,
         ));
     }
 }
