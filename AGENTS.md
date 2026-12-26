@@ -40,7 +40,7 @@
 
 ## Alles zuerst als Blockout
 
-Für E32–E62 ist der Blockout vorhanden. In expliziten Modell-, Menü-, Animations- und Effektaufträgen die Platzhalter wie im Ticket beschrieben ausbauen.
+Für E32–E68 ist der Blockout vorhanden. In expliziten Modell-, Menü-, Animations- und Effektaufträgen die Platzhalter wie im Ticket beschrieben ausbauen.
 
 - Welt, Figuren, Werkzeuge, Fahrzeuge, Leitungen, Gebäude, Effekte und UI zunächst mit einfachen Formen, Farben, Text und Platzhaltern bauen.
 - Im Blockout müssen Maßstab, Bedienung und Wirkung stimmen. Beim Unimog reichen ein Kasten, vier Räder und ein farbiger Streifen, der die echte Auftaubreite zeigt.

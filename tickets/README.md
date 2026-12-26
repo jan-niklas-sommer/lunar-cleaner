@@ -8,6 +8,8 @@ Mit vier Plätzen startet die Integration mit [Lunex](E33.md), parallel laufen [
 
 Der Hauptagent integriert gemeinsame Dateien wie main.rs, Moduldeklarationen, Host-Protokoll, Balancing und Eventanbindungen bei jeder Übergabe. Fachagenten liefern dafür die benötigten Änderungen als Übergabenotiz. Neue Module gehören in den laufenden Spielablauf. Für Modellaufträge ist der bestehende Blockout die Maßvorlage und der Fallback.
 
+**Motorensound** · [E63](E63.md) mit [Firing Order](https://github.com/Meenic/firing-order) kann sofort starten. Danach die drei Profilpakete parallel vergeben. E67 verbindet die Wiedergabe mit dem Mixer. Mit `python tools/tickets.py --ziel E68` nur diesen Bereich samt Voraussetzungen abrufen. E62 bleibt die Gesamtabnahme.
+
 ## Auftrag zum Kopieren
 
 > Arbeite nach AGENTS.md bis E61. Nutze python tools/tickets.py --ziel E61 und pro Ticket einen eigenen Worktree. Verteile unabhängige Tickets parallel, integriere laufend und besetze freie Plätze neu. Benenne offene Spieltests ausdrücklich.
@@ -35,7 +37,7 @@ Für den gesamten Ausbau E61 an beiden Stellen durch E62 ersetzen.
 | [E48 · Audiomixer und gemeinsame Klangereignisse](E48.md) | E29 |
 | [E49 · Lunex-Menüs hörbar bedienen](E49.md) | E48 E33 |
 | [E50 · Vom Atem bis zum Plasmawerfer hörbar eskalieren](E50.md) | E48 E32 |
-| [E51 · Schritte, Sprünge, Motoren und Versorgung vertonen](E51.md) | E48 E39 |
+| [E51 · Schritte, Sprünge und Versorgung vertonen](E51.md) | E48 E39 |
 | [E52 · Eis bricht auf und dampft an der Schmelzkante](E52.md) | E29 |
 | [E53 · Werkzeuge mit Funken, Flammen und Plasma inszenieren](E53.md) | E29 E32 |
 | [E54 · Maschinen und Versorgungsnetze in Bewegung zeigen](E54.md) | E29 |
@@ -46,7 +48,13 @@ Für den gesamten Ausbau E61 an beiden Stellen durch E62 ersetzen.
 | [E59 · Animationen und Werkzeuggefühl](E59.md) | E39 E41 E42 E43 E53 |
 | [E60 · Letztes Feld und gemeinsamer Rückblick](E60.md) | E36 E55 |
 | [E61 · Erste spielbare Ausbaurunde](E61.md) | E34 E37 E58 E59 |
-| [E62 · Ausbau gemeinsam abnehmen](E62.md) | E61 E44 E45 E46 E47 E51 E54 E56 E57 E60 E30 |
+| [E62 · Ausbau gemeinsam abnehmen](E62.md) | E61 E44 E45 E46 E47 E51 E54 E56 E57 E60 E30 E68 |
+| [E63 · Firing Order als Klangquelle integrieren](E63.md) | E29 |
+| [E64 · G-Klasse und Unimog mit eigenem Motorcharakter](E64.md) | E63 |
+| [E65 · Cessna und Hovercraft mit Propellerlast](E65.md) | E63 |
+| [E66 · Plasmaschiff mit hörbarem Moduswechsel](E66.md) | E63 |
+| [E67 · Drehzahl, Last und räumliche Motorwiedergabe](E67.md) | E48 E63 |
+| [E68 · Motoren im Fahrbetrieb abmischen und gegenhören](E68.md) | E64 E65 E66 E67 E51 |
 
 ## Archiv · Blockout E01–E31
 
