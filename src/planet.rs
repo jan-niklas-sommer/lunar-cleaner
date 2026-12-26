@@ -1,4 +1,5 @@
 pub mod depth_store;
+pub mod excavation;
 pub mod generator;
 pub mod grid;
 pub mod ice;
