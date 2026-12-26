@@ -781,7 +781,8 @@ fn snap_fixture_pose(world: &mut World, pose: PlayerPose) {
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
-    if case.starts_with("volume:") && !case.starts_with("volume:coast") {
+    if case.starts_with("volume:coast") { crate::planet::coast::review_step(world, frame, &case); return; }
+    if case.starts_with("volume:") {
         volume_review::frame(world, frame, &case);
         return;
     }
