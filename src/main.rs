@@ -23,6 +23,7 @@ mod player;
 mod preferences;
 mod projectiles;
 mod review_ui;
+mod volume_machine_review;
 mod save;
 mod session;
 mod shop;
@@ -104,6 +105,7 @@ fn main() {
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     review_ui::install(&mut app);
+    volume_machine_review::install(&mut app);
     app.run();
 }
 

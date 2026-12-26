@@ -786,6 +786,7 @@ fn snap_fixture_pose(world: &mut World, pose: PlayerPose) {
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
+    if surface_review::pair(world, frame, &case) {return;}
     if case.starts_with("ice-sound:"){crate::planet::ice_review::frame(world,frame,&case);return;}
     if case.starts_with("scanner:"){scanner_review::frame(world,frame,&case);return;}
     if case.starts_with("volume:surface") { surface_review::step(world,frame,&case);return;}
