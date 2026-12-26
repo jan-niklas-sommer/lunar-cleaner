@@ -3,6 +3,7 @@
 // Schnittstellen werden vor ihren Nutzern angelegt; nach E29 entfernen.
 #![allow(dead_code, clippy::type_complexity, clippy::too_many_arguments)]
 
+mod audio;
 mod automation;
 mod balancing;
 mod economy;
@@ -94,6 +95,7 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
+        .add_plugins(audio::GameAudioPlugin)
         .add_plugins((fx::ice::IceFxPlugin, fx::rewards::RewardFxPlugin))
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
