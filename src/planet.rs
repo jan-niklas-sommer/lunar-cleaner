@@ -1,3 +1,4 @@
+pub mod nature_view;
 pub mod biomes;
 pub mod depth_store;
 pub mod excavation;
@@ -24,6 +25,7 @@ impl Plugin for PlanetPlugins {
             ice::IcePlugin,
             view::PlanetViewPlugin,
             overlay::OverlayPlugin,
+            nature_view::NatureViewPlugin,
         ));
     }
 }
