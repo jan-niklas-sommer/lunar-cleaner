@@ -214,44 +214,27 @@ fn publish(time: Res<Time>, mut published: ResMut<Published>, mut power: ResMut<
 // ---------------------------------------------------------------- Darstellung
 
 const HUD_KEY: &str = "strom";
-/// Anzeigesäule neben dem Speicher
-const BAR_HEIGHT: f32 = 3.0;
-const BAR_WIDTH: f32 = 0.4;
-const BAR_OFFSET: f32 = 2.6;
 const CABLE_WIDTH: f32 = 0.12;
-const CABLE_LIFT: f64 = 0.12;
+const CABLE_LIFT: f64 = 0.075;
 /// Kurze Stücke folgen der Kugel
 const CABLE_SEGMENT_M: f64 = 8.0;
 const PULSE_SPEED_M_S: f64 = 6.0;
 const RING_TUBE_M: f32 = 0.07;
 const CHARGING: Color = palette::ACCENT_TEAL;
-const DELIVERING: Color = Color::srgb(1.0, 0.78, 0.2);
-const IDLE: Color = Color::srgb(0.25, 0.28, 0.35);
 
 #[derive(Resource)]
 struct SolarAssets {
-    cube: Handle<Mesh>,
+    cable_mesh: Handle<Mesh>,
     sphere: Handle<Mesh>,
-    glass: Handle<StandardMaterial>,
     ring: Handle<StandardMaterial>,
     charging: Handle<StandardMaterial>,
-    delivering: Handle<StandardMaterial>,
     idle: Handle<StandardMaterial>,
+    ferrule: Handle<StandardMaterial>,
 }
 
 /// Wurzel aller Anzeigen eines Baus.
 #[derive(Component)]
 struct SolarView;
-
-#[derive(Component)]
-struct BarFill(BuildingId);
-
-/// Leuchtet nach dem Zustand des Speichers.
-#[derive(Component)]
-struct Lamp(BuildingId);
-
-#[derive(Component)]
-struct Cable(BuildingId);
 
 /// Wandernder Leuchtpunkt von der Zelle zum Speicher.
 #[derive(Component)]
@@ -279,13 +262,21 @@ fn setup_view(
         })
     };
     commands.insert_resource(SolarAssets {
-        cube: meshes.add(Cuboid::from_length(1.0)),
-        sphere: meshes.add(Sphere::new(0.25)),
-        glass: unlit(Color::srgba(0.05, 0.08, 0.16, 0.55)),
+        cable_mesh: meshes.add(Cylinder::new(0.5, 1.0)),
+        sphere: meshes.add(Sphere::new(0.10)),
         ring: unlit(CHARGING.with_alpha(0.3)),
         charging: unlit(CHARGING),
-        delivering: unlit(DELIVERING),
-        idle: unlit(IDLE),
+        idle: materials.add(StandardMaterial {
+            base_color: palette::RUBBER,
+            perceptual_roughness: 0.92,
+            ..default()
+        }),
+        ferrule: materials.add(StandardMaterial {
+            base_color: palette::STEEL_DARK,
+            metallic: 0.35,
+            perceptual_roughness: 0.58,
+            ..default()
+        }),
     });
 }
 
@@ -345,31 +336,14 @@ fn rebuild_view(
                             Transform::from_xyz(0.0, ring_y, 0.0),
                             NotShadowCaster,
                         ));
-                        parent.spawn((
-                            Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(assets.glass.clone()),
-                            Transform::from_xyz(BAR_OFFSET, BAR_HEIGHT / 2.0, 0.0)
-                                .with_scale(Vec3::new(BAR_WIDTH, BAR_HEIGHT, BAR_WIDTH)),
-                            NotShadowCaster,
-                        ));
-                        parent.spawn((
-                            BarFill(building.id),
-                            Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(assets.charging.clone()),
-                            bar_transform(0.0),
-                            NotShadowCaster,
-                        ));
-                        parent.spawn((
-                            Lamp(building.id),
-                            Mesh3d(assets.sphere.clone()),
-                            MeshMaterial3d(assets.idle.clone()),
-                            Transform::from_xyz(BAR_OFFSET, BAR_HEIGHT + 0.35, 0.0),
-                            NotShadowCaster,
-                        ));
                     });
             }
             BuildKind::Solarzelle { speicher } => {
-                let Some(storage) = buildings.all.get(&speicher) else {
+                let Some(storage) = buildings
+                    .all
+                    .get(&speicher)
+                    .filter(|b| b.kind == BuildKind::Speicher)
+                else {
                     continue;
                 };
                 let (from, to) = (building.pos, storage.pos);
@@ -391,18 +365,37 @@ fn rebuild_view(
                                 continue;
                             }
                             parent.spawn((
-                                Cable(building.id),
-                                Mesh3d(assets.cube.clone()),
+                                Mesh3d(assets.cable_mesh.clone()),
                                 MeshMaterial3d(assets.idle.clone()),
                                 Transform::from_translation(((a + b) / 2.0 - from).as_vec3())
-                                    .looking_to(along, a.normalize().as_vec3())
+                                    .with_rotation(Quat::from_rotation_arc(
+                                        Vec3::Y,
+                                        along.normalize(),
+                                    ))
                                     .with_scale(Vec3::new(
                                         CABLE_WIDTH,
-                                        CABLE_WIDTH,
                                         along.length(),
+                                        CABLE_WIDTH,
                                     )),
-                                NotShadowCaster,
                             ));
+                            if i > 0 {
+                                // A real, dark compression sleeve around
+                                // the curved cable joint, not another pulse.
+                                parent.spawn((
+                                    Mesh3d(assets.cable_mesh.clone()),
+                                    MeshMaterial3d(assets.ferrule.clone()),
+                                    Transform::from_translation((a - from).as_vec3())
+                                        .with_rotation(Quat::from_rotation_arc(
+                                            Vec3::Y,
+                                            along.normalize(),
+                                        ))
+                                        .with_scale(Vec3::new(
+                                            CABLE_WIDTH * 1.25,
+                                            0.12,
+                                            CABLE_WIDTH * 1.25,
+                                        )),
+                                ));
+                            }
                         }
                         parent.spawn((
                             Pulse {
@@ -428,68 +421,11 @@ fn cable_point(from: DVec3, to: DVec3, t: f64) -> DVec3 {
     from.lerp(to, t).normalize() * (from.length() + CABLE_LIFT)
 }
 
-fn bar_transform(fill: f32) -> Transform {
-    let height = (BAR_HEIGHT * fill).max(0.01);
-    Transform::from_xyz(BAR_OFFSET, height / 2.0, 0.0).with_scale(Vec3::new(
-        BAR_WIDTH * 0.7,
-        height,
-        BAR_WIDTH * 0.7,
-    ))
-}
-
 fn update_view(
     time: Res<Time>,
-    values: Res<Balancing>,
-    buildings: Res<Buildings>,
-    power: Res<PowerNetwork>,
     flow: Res<SolarFlow>,
-    assets: Res<SolarAssets>,
-    mut bars: Query<(&BarFill, &mut Transform), Without<Pulse>>,
-    mut lamps: Query<(&Lamp, &mut MeshMaterial3d<StandardMaterial>), Without<Cable>>,
-    mut cables: Query<(&Cable, &mut MeshMaterial3d<StandardMaterial>), Without<Lamp>>,
-    mut pulses: Query<(&Pulse, &mut Transform, &mut Visibility), Without<BarFill>>,
+    mut pulses: Query<(&Pulse, &mut Transform, &mut Visibility)>,
 ) {
-    let capacity = values.versorgung.speicher_kwh;
-    let stored = |id: &BuildingId| power.stored_kwh.get(id).copied().unwrap_or(0.0);
-    let charging = |id: &BuildingId| {
-        flow.0.iter().any(|cell| {
-            buildings
-                .all
-                .get(cell)
-                .is_some_and(|b| b.kind == BuildKind::Solarzelle { speicher: *id })
-        })
-    };
-
-    for (bar, mut transform) in &mut bars {
-        let fill = if capacity > 0.0 {
-            (stored(&bar.0) / capacity).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        };
-        transform.set_if_neq(bar_transform(fill));
-    }
-    for (lamp, mut material) in &mut lamps {
-        let wanted = if power.delivered_kwh.contains_key(&lamp.0) {
-            &assets.delivering
-        } else if charging(&lamp.0) {
-            &assets.charging
-        } else {
-            &assets.idle
-        };
-        if material.0 != *wanted {
-            material.0 = wanted.clone();
-        }
-    }
-    for (cable, mut material) in &mut cables {
-        let wanted = if flow.0.contains(&cable.0) {
-            &assets.charging
-        } else {
-            &assets.idle
-        };
-        if material.0 != *wanted {
-            material.0 = wanted.clone();
-        }
-    }
     for (pulse, mut transform, mut visibility) in &mut pulses {
         let active = flow.0.contains(&pulse.cell);
         visibility.set_if_neq(if active {
@@ -500,7 +436,8 @@ fn update_view(
         if active {
             let length = pulse.from.distance(pulse.to).max(0.1);
             let t = (time.elapsed_secs_f64() * PULSE_SPEED_M_S / length).fract();
-            transform.translation = (cable_point(pulse.from, pulse.to, t) - pulse.from).as_vec3();
+            let p = cable_point(pulse.from, pulse.to, t);
+            transform.translation = (p + p.normalize() * 0.12 - pulse.from).as_vec3();
         }
     }
 }

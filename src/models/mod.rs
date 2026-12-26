@@ -27,6 +27,7 @@ impl Plugin for ModelsPlugin {
             home_base::HomeBaseModelsPlugin,
             jetpack::JetpackModelsPlugin,
             crate::fx::jetpack::JetpackFxPlugin,
+            supply::SupplyModelsPlugin,
         ));
     }
 }
