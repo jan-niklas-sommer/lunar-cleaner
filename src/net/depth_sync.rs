@@ -124,6 +124,19 @@ pub(crate) struct DeltaOffer {
     digest: u64,
     first: Vec<u8>,
 }
+#[cfg(test)]
+impl DeltaOffer {
+    /// Deliberately omit the inline credit on the real transport path. Test
+    /// code keeps the immutable host transfer alive for precise repair.
+    pub(super) fn omit_inline_tiles(&mut self) -> usize {
+        let n = self.meta.manifest.len();
+        self.first = TileWriter::new(PAGE_BYTES, MAX_PATCH_BYTES)
+            .unwrap()
+            .finish();
+        n
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) enum HostFrame {
     Snapshot(SnapshotOffer),

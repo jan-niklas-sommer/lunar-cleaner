@@ -1109,4 +1109,352 @@ mod tests {
         junk.extend([0xff; 40]);
         assert!(decode::<HostMessage>(&junk).is_err());
     }
+    // Real localhost WebSocket, actual E102/E97/E101 volume world and
+    // production sync entry points. CPU-only (not a physical two-PC test).
+    fn volume_net_app() -> App {
+        use crate::{economy::ledger::Ledger, shop::Inventory, vehicles::fleet::Fleet};
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            SessionPlugin,
+            SyncPlugin,
+        ))
+        .init_resource::<Toasts>()
+        .replicate::<Ledger>("konto")
+        .replicate::<Inventory>("bestand")
+        .replicate::<Fleet>("flotte");
+        app
+    }
+    fn volume_fingerprint(world: &World) -> crate::save::format_v4::VolumeSave {
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        crate::save::format_v4::VolumeSave::from_excavation(
+            &v.profile,
+            &v.excavation,
+            &v.accounting,
+            v.simulation_tick,
+        )
+        .unwrap()
+    }
+    fn volume_heat(app: &mut App, dir: bevy::math::DVec3, energy: u64) {
+        use crate::{
+            balancing::strata::ToolFamily, economy::ledger::Ledger, planet::excavation::VolumeHit,
+            tools::thermal::ThermalHit,
+        };
+        let thermal = ThermalHit {
+            family: ToolFamily::Flame,
+            energy_uj: energy,
+        };
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m: 0.07,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        app.world_mut()
+            .resource_scope(|world, mut ice: Mut<IceWorld>| {
+                world.resource_scope(|world, mut ledger: Mut<Ledger>| {
+                    ice.volume_mut()
+                        .unwrap()
+                        .process(
+                            world.resource::<PlanetGrid>(),
+                            world.resource::<Balancing>(),
+                            &mut ledger,
+                            &[hit],
+                        )
+                        .unwrap();
+                });
+            });
+    }
+    fn guest_app(address: String, code: String, local_radius: f32) -> App {
+        let mut guest = volume_net_app();
+        let mut local = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        local.welt.radius_m = local_radius;
+        local.welt.hex_ziel_m2 = 12.;
+        // Prove the host really overrides divergent locally loaded settings.
+        guest.world_mut().insert_resource(local);
+        guest
+            .world_mut()
+            .resource_mut::<NetRequests>()
+            .0
+            .push(NetRequest::Join { address, code });
+        handle_requests(guest.world_mut());
+        guest
+    }
+    fn network_pump(host: &mut App, guest: &mut App) {
+        host_receive(host.world_mut());
+        host_send(host.world_mut());
+        let menu = !is_playing(guest.world());
+        guest_receive(guest.world_mut(), menu);
+        guest.world_mut().run_schedule(StateTransition);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    fn await_network(
+        host: &mut App,
+        guest: &mut App,
+        mut predicate: impl FnMut(&App, &App) -> bool,
+    ) {
+        let start = std::time::Instant::now();
+        while !predicate(host, guest) {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(12),
+                "Koop timeout; host={:?}, guest={:?}",
+                host.world().resource::<NetStatus>(),
+                guest.world().resource::<NetStatus>()
+            );
+            network_pump(host, guest);
+        }
+    }
+    fn same_volume(host: &App, guest: &App, dir: bevy::math::DVec3) {
+        use crate::economy::ledger::Ledger;
+        let h = host.world();
+        let g = guest.world();
+        assert_eq!(volume_fingerprint(h), volume_fingerprint(g));
+        let hv = h.resource::<IceWorld>().volume().unwrap();
+        let gv = g.resource::<IceWorld>().volume().unwrap();
+        assert_eq!(
+            hv.outer_radius(h.resource::<PlanetGrid>(), dir),
+            gv.outer_radius(g.resource::<PlanetGrid>(), dir)
+        );
+        assert_eq!(
+            postcard::to_stdvec(h.resource::<Ledger>()).unwrap(),
+            postcard::to_stdvec(g.resource::<Ledger>()).unwrap()
+        );
+        assert_eq!(
+            g.resource::<PlanetGrid>().radius(),
+            h.resource::<PlanetGrid>().radius()
+        );
+        assert_eq!(*g.resource::<Role>(), Role::Guest);
+    }
+
+    #[test]
+    fn e103_localhost_volume_repair_delayed_delta_partnerwechsel_and_rejoin() {
+        use crate::{
+            balancing::strata::WorldSeed, game::home_base::HomeBase, shop::Inventory,
+            tools::use_tool::travel,
+        };
+        let mut host = volume_net_app();
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        begin_volume_session(
+            host.world_mut(),
+            Role::Host,
+            PlayerId::HOST,
+            values,
+            profile,
+        )
+        .unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        host.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        let spawn = home_base::spawn_for(host.world(), PlayerId::HOST);
+        host.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::HOST, spawn);
+        let dir = {
+            let base = host.world().resource::<HomeBase>();
+            travel(base.anchor, base.forward, 24., 100.)
+        };
+        volume_heat(&mut host, dir, 317);
+        volume_heat(&mut host, dir, 1);
+        let terrain = host
+            .world()
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .outer_radius(host.world().resource::<PlanetGrid>(), dir)
+            .unwrap();
+        assert!(terrain < 100., "fixture has genuine signed trench");
+        let transport = Transport::host(0).unwrap();
+        let address = format!("127.0.0.1:{}", transport.local_port().unwrap());
+        let code = transport.invite_code().unwrap();
+        host.world_mut()
+            .resource_mut::<NetLink>()
+            .replace(Some(transport));
+
+        let now = std::time::Instant::now();
+        let mut guest = guest_app(address.clone(), code.clone(), 74.);
+        // At least one real host cut after snapshot was offered: catchup
+        // must include it before the guest becomes controllable.
+        await_network(&mut host, &mut guest, |h, _| {
+            h.world().resource::<NetLink>().host.depth.pending()
+        });
+        volume_heat(&mut host, dir, 11);
+        await_network(&mut host, &mut guest, |_, g| {
+            g.world().resource::<NetLink>().guest.ready
+        });
+        let initial_ms = now.elapsed().as_millis();
+        let initial_bytes = host.world().resource::<NetLink>().host.depth.bytes;
+        same_volume(&host, &guest, dir);
+        assert!(initial_bytes > 0);
+
+        // A new cut is offered on the actual socket, but its inline tile
+        // credit is deliberately omitted. The guest must request only
+        // that announced tile and leave ALL live state unchanged.
+        let before = volume_fingerprint(guest.world());
+        volume_heat(&mut host, dir, 180);
+        let mut delayed = None;
+        let start = std::time::Instant::now();
+        while delayed.is_none() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(5),
+                "no real network delta"
+            );
+            host_receive(host.world_mut());
+            host_send(host.world_mut());
+            guest
+                .world_mut()
+                .resource_scope(|world, mut link: Mut<NetLink>| {
+                    link.poll();
+                    while let Some(event) = link.events.pop_front() {
+                        if let TransportEvent::Message(data) = event {
+                            let decoded = decode::<HostMessage>(&data).unwrap();
+                            if let HostMessage::Volume(HostFrame::Delta(mut offer)) = decoded {
+                                let n = offer.omit_inline_tiles();
+                                if n > 0 {
+                                    delayed = Some(data.clone());
+                                    let omitted =
+                                        encode(&HostMessage::Volume(HostFrame::Delta(offer)));
+                                    host_message(world, &mut link, &omitted).unwrap();
+                                    break;
+                                }
+                            }
+                            host_message(world, &mut link, &data).unwrap();
+                        }
+                    }
+                });
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            volume_fingerprint(guest.world()),
+            before,
+            "partial delta installed"
+        );
+        let delayed = delayed.unwrap();
+        // Keep firing while the guest waits for repair. Host retains the
+        // exact previous revision and coalesces later absolute changes.
+        volume_heat(&mut host, dir, 102);
+        volume_heat(&mut host, dir, 1);
+        let expected = volume_fingerprint(host.world());
+        await_network(&mut host, &mut guest, |_, g| {
+            volume_fingerprint(g.world()) == expected
+        });
+        same_volume(&host, &guest, dir);
+        let repaired_bytes = host.world().resource::<NetLink>().host.depth.bytes - initial_bytes;
+        // An older packet, even pristine, must not rebook or rollback.
+        let current = volume_fingerprint(guest.world());
+        guest
+            .world_mut()
+            .resource_scope(|world, mut link: Mut<NetLink>| {
+                host_message(world, &mut link, &delayed).unwrap()
+            });
+        assert_eq!(volume_fingerprint(guest.world()), current);
+
+        // Actual held-tool guest action reaches the authoritative inbox with
+        // sender identity rewritten. Simulate the resulting held state
+        // before closing the socket; no stale tool hold may survive rejoin.
+        guest
+            .world()
+            .resource::<NetLink>()
+            .send(&GuestMessage::Actions(vec![Action {
+                player: PlayerId::HOST,
+                seq: 27,
+                kind: ActionKind::UseTool {
+                    active: true,
+                    from: dir * terrain,
+                    aim: -dir,
+                },
+            }]));
+        let wait = std::time::Instant::now();
+        loop {
+            host_receive(host.world_mut());
+            if host
+                .world()
+                .resource::<Inbox>()
+                .0
+                .iter()
+                .any(|a| a.seq == 27 && a.player == PlayerId::GUEST)
+            {
+                break;
+            }
+            assert!(wait.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        {
+            let outer = host
+                .world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .outer_radius(host.world().resource::<PlanetGrid>(), dir)
+                .unwrap();
+            let mut players = host.world_mut().resource_mut::<Players>();
+            let p = players.get_mut(PlayerId::GUEST).unwrap();
+            p.pose.pos = dir * outer;
+            p.using_tool = true;
+        }
+        guest.world_mut().resource_mut::<NetLink>().replace(None);
+        let wait = std::time::Instant::now();
+        while host.world().resource::<NetLink>().host.guest_present {
+            host_receive(host.world_mut());
+            host_send(host.world_mut());
+            assert!(wait.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(
+            !host
+                .world()
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .using_tool
+        );
+        // Host continues while disconnected. A different guest app must
+        // load the same authoritative frozen profile and signed trench.
+        volume_heat(&mut host, dir, 321);
+        volume_heat(&mut host, dir, 1);
+        let now = std::time::Instant::now();
+        let mut replacement = guest_app(address, code, 120.);
+        await_network(&mut host, &mut replacement, |_, g| {
+            g.world().resource::<NetLink>().guest.ready
+        });
+        let rejoin_ms = now.elapsed().as_millis();
+        let rejoin_bytes = host.world().resource::<NetLink>().host.depth.bytes;
+        same_volume(&host, &replacement, dir);
+        let h = host
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .unwrap();
+        let g = replacement
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .unwrap();
+        assert_eq!(h.pose, g.pose);
+        assert!(g.pose.pos.length() < 100.);
+        assert!(!g.using_tool);
+        let previous = volume_fingerprint(replacement.world());
+        // Stale epoch from first partner cannot affect the replacement.
+        replacement
+            .world_mut()
+            .resource_scope(|world, mut link: Mut<NetLink>| {
+                host_message(world, &mut link, &delayed).unwrap()
+            });
+        assert_eq!(volume_fingerprint(replacement.world()), previous);
+        println!(
+            "E103 LOCALHOST initial {initial_ms}ms/{initial_bytes} bytes; repaired delayed delta {repaired_bytes} bytes; replacement {rejoin_ms}ms/{rejoin_bytes} bytes. Exact profile/patches/residual/ledger/radial height."
+        );
+    }
 }
