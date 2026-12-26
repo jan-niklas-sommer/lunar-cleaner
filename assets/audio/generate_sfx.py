@@ -60,13 +60,9 @@ def burst(dur, freq, weight=.5):
 def engine_noise(dur, cycles, hiss=.5, throb=.5, grit=.2, base=0):
     # Frequencies whole cycles per loop; broadband wind noise is periodic.
     return lambda t,w,l,s,r: (.7+.22*math.sin(TAU*cycles*t/dur)+.08*math.sin(TAU*(cycles+3)*t/dur))*(hiss*(w-l)+.32*l+throb*s)+grit*l*math.sin(TAU*(cycles*3)*t/dur)+(base*math.sin(TAU*(cycles*2)*t/dur)+base*.35*math.sin(TAU*(cycles*7)*t/dur))
-# UI: concrete tactile transients, no tune.
-render("menu/focus.wav",.052,click(1830,67,.66),peak=.54)
-render("menu/activate.wav",.082,click(870,41,.75),peak=.70)
-render("menu/back.wav",.112,click(410,31,.38),peak=.57)
-render("menu/reject.wav",.16,lambda t,w,l,s,r: math.exp(-t*13)*(.53*l+.2*w+.42*math.sin(TAU*128*t)),peak=.64)
-render("menu/purchase.wav",.25,lambda t,w,l,s,r: math.exp(-t*13)*(.4*(w-l)+.28*math.sin(TAU*1471*t)+.18*math.sin(TAU*2089*t)*math.exp(-t*13)),peak=.68)
-render("menu/connection_error.wav",.26,lambda t,w,l,s,r: math.exp(-t*11)*(.6*s+.2*l+.38*math.sin(TAU*(190*t-160*t*t))*(.8+.2*math.cos(TAU*10*t))),peak=.72)
+# E79: original mechanistic/glass console family, with dedicated generator.
+import runpy
+runpy.run_path(str(ROOT / 'menu' / 'generate_menu_sfx.py'), run_name='__main__')
 # First pair: breath and steel-on-flint.
 render("tools/atem.wav",.52,lambda t,w,l,s,r: min(1.,t/.09)*math.exp(-t*4)*(.38*(w-l)+.55*l+.37*s)*(1+.12*math.sin(TAU*17*t)),peak=.70)
 render("tools/feuerstock.wav",.19,lambda t,w,l,s,r: math.exp(-t*14)*(.65*(w-l)+.26*math.sin(TAU*1700*t)*math.exp(-t*30)+.11*math.sin(TAU*2300*t)),peak=.77)
