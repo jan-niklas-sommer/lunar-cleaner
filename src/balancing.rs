@@ -45,6 +45,7 @@ pub struct Balancing {
     pub fahrzeuge: BTreeMap<String, VehicleSettings>,
     pub versorgung: SupplySettings,
     pub automatisierung: AutomationSettings,
+    pub strassenantrieb: BTreeMap<String, RoadSettings>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -135,6 +136,36 @@ pub struct VehicleSettings {
     pub verbrauch_kw: Option<f64>,
 }
 
+/// Fahrzeugbezogene Antriebskurve für rein simulierte Straßenfahrzeuge.
+/// Referenztempo: Nenngeschwindigkeit der Achsübersetzung; Ausbaustufen skalieren sie.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoadSettings {
+    pub masse_kg: f64,
+    pub rad_radius_m: f64,
+    pub gaenge: [f64; 6],
+    pub achse: f64,
+    pub referenztempo_m_pro_s: f64,
+    pub rueckwaerts: f64,
+    pub wirkungsgrad: f64,
+    pub drehmoment_rpm: [f64; 4],
+    pub drehmoment_nm: [f64; 4],
+    pub rollkoeffizient: f64,
+    pub luftwiderstand_n_pro_mps2: f64,
+    pub zugkraft_limit_m_pro_s2: f64,
+    pub brems_m_pro_s2: f64,
+    pub motorbremse_m_pro_s2: f64,
+    pub leerlauf_rpm: f64,
+    pub max_rpm: f64,
+    pub hochschalten_rpm: f64,
+    pub runterschalten_rpm: f64,
+    pub schaltpause_s: f64,
+    pub gang_halten_s: f64,
+    pub kickdown_last: f64,
+    pub rpm_reaktion_s: f64,
+    pub rueckwaerts_max_m_pro_s: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SupplySettings {
@@ -207,6 +238,7 @@ impl Balancing {
         self.check_world(&mut check);
         self.check_tools(&mut check);
         self.check_vehicles(&mut check);
+        self.check_road(&mut check);
         self.check_supply(&mut check);
         self.check_automation(&mut check);
         if check.0.is_empty() {
@@ -432,6 +464,101 @@ impl Balancing {
                     Some(_) => check.fail(path(field), "passt nicht zu diesem Fahrzeug"),
                     None if needed => check.fail(path(field), "fehlt"),
                     None => {}
+                }
+            }
+        }
+    }
+
+    fn check_road(&self, check: &mut Check) {
+        for key in ["g_klasse", "unimog"] {
+            if !self.strassenantrieb.contains_key(key) {
+                check.fail(format!("strassenantrieb.{key}"), "fehlt");
+            }
+        }
+        for (key, r) in &self.strassenantrieb {
+            if !matches!(key.as_str(), "g_klasse" | "unimog") {
+                check.fail(
+                    format!("strassenantrieb.{key}"),
+                    "nur Straßenfahrzeuge haben ein Getriebe",
+                );
+                continue;
+            }
+            let path = |field: &str| format!("strassenantrieb.{key}.{field}");
+            for (name, value) in [
+                ("masse_kg", r.masse_kg),
+                ("rad_radius_m", r.rad_radius_m),
+                ("achse", r.achse),
+                ("referenztempo_m_pro_s", r.referenztempo_m_pro_s),
+                ("rueckwaerts", r.rueckwaerts),
+                ("wirkungsgrad", r.wirkungsgrad),
+                ("zugkraft_limit_m_pro_s2", r.zugkraft_limit_m_pro_s2),
+                ("brems_m_pro_s2", r.brems_m_pro_s2),
+                ("leerlauf_rpm", r.leerlauf_rpm),
+                ("max_rpm", r.max_rpm),
+                ("hochschalten_rpm", r.hochschalten_rpm),
+                ("runterschalten_rpm", r.runterschalten_rpm),
+                ("schaltpause_s", r.schaltpause_s),
+                ("gang_halten_s", r.gang_halten_s),
+                ("kickdown_last", r.kickdown_last),
+                ("rpm_reaktion_s", r.rpm_reaktion_s),
+                ("rueckwaerts_max_m_pro_s", r.rueckwaerts_max_m_pro_s),
+            ] {
+                check.positive(path(name), value);
+            }
+            for (name, value) in [
+                ("rollkoeffizient", r.rollkoeffizient),
+                ("luftwiderstand_n_pro_mps2", r.luftwiderstand_n_pro_mps2),
+                ("motorbremse_m_pro_s2", r.motorbremse_m_pro_s2),
+            ] {
+                check.not_negative(path(name), value);
+            }
+            for (name, value) in [
+                ("wirkungsgrad", r.wirkungsgrad),
+                ("kickdown_last", r.kickdown_last),
+                ("rollkoeffizient", r.rollkoeffizient),
+            ] {
+                if !(0.0..=1.0).contains(&value) {
+                    check.fail(path(name), "muss zwischen 0 und 1 liegen");
+                }
+            }
+            if !(r.leerlauf_rpm < r.runterschalten_rpm
+                && r.runterschalten_rpm < r.hochschalten_rpm
+                && r.hochschalten_rpm < r.max_rpm)
+            {
+                check.fail(
+                    path("hochschalten_rpm"),
+                    "erwartet Leerlauf < Rückschalt- < Hochschalt- < Maximaldrehzahl",
+                );
+            }
+            for (i, &g) in r.gaenge.iter().enumerate() {
+                check.positive(path(&format!("gaenge[{i}]")), g);
+            }
+            if !r.gaenge.windows(2).all(|g| g[0] > g[1]) {
+                check.fail(path("gaenge"), "Übersetzungen müssen mit jedem Gang fallen");
+            }
+            for (i, &rpm) in r.drehmoment_rpm.iter().enumerate() {
+                check.positive(path(&format!("drehmoment_rpm[{i}]")), rpm);
+            }
+            for (i, &nm) in r.drehmoment_nm.iter().enumerate() {
+                check.positive(path(&format!("drehmoment_nm[{i}]")), nm);
+            }
+            if !r.drehmoment_rpm.windows(2).all(|x| x[0] < x[1])
+                || r.drehmoment_rpm[0] > r.leerlauf_rpm
+                || r.drehmoment_rpm[3] < r.max_rpm
+            {
+                check.fail(
+                    path("drehmoment_rpm"),
+                    "streng ansteigend, muss Leerlauf bis Maximaldrehzahl abdecken",
+                );
+            }
+            // Im fünften Gang muss die Hochschaltgrenze vor dem Referenztempo liegen,
+            // im höchsten Gang muss das Referenztempo ohne Überdrehen erreichbar sein.
+            if r.rad_radius_m > 0.0 {
+                let wheel = r.referenztempo_m_pro_s / r.rad_radius_m * 60.0 / std::f64::consts::TAU;
+                if wheel * r.achse * r.gaenge[4] <= r.hochschalten_rpm
+                    || wheel * r.achse * r.gaenge[5] >= r.max_rpm
+                {
+                    check.fail(path("achse"),"Hochschalten in den letzten Gang vor Referenztempo ermöglichen, ohne Überdrehen");
                 }
             }
         }

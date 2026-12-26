@@ -1,6 +1,7 @@
 pub mod drive;
 pub mod flame;
 pub mod fleet;
+pub mod gearbox;
 pub mod ship;
 pub mod transport;
 
@@ -12,6 +13,7 @@ impl Plugin for VehiclePlugins {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             fleet::FleetPlugin,
+            gearbox::GearboxPlugin,
             drive::DrivePlugin,
             transport::TransportPlugin,
             flame::FlameVehiclesPlugin,

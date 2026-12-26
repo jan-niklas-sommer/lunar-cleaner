@@ -4,8 +4,9 @@
 //! entsteht die Spur, an derselben Stelle steht der sichtbare Feuerstreifen.
 
 use super::{
-    drive::{VehicleVisual, begin_vehicle_tick, drive_surface},
+    drive::{VehicleVisual, begin_vehicle_tick, drive_road, drive_surface},
     fleet::{Driver, Fleet, Vehicle, VehicleKind},
+    gearbox::RoadGearboxes,
 };
 use crate::{
     balancing::Balancing,
@@ -97,12 +98,14 @@ fn drive(
     grid: Res<PlanetGrid>,
     mut fleet: ResMut<Fleet>,
     mut drift: ResMut<Drift>,
+    mut gearboxes: ResMut<RoadGearboxes>,
 ) {
     let dt = time.delta_secs_f64();
     if dt <= 0.0 {
         return;
     }
     let mut changed = false;
+    let mut gearbox_changed = false;
     for vehicle in fleet.bypass_change_detection().all.values_mut() {
         if front_m(vehicle.kind).is_none() {
             continue;
@@ -114,12 +117,22 @@ fn drive(
             && vehicle.intent.steer == 0.0
             && slide == DVec3::ZERO
             && (vehicle.pos.length() - grid.radius() - altitude).abs() < 1e-3;
-        if parked {
+        if parked && vehicle.kind != VehicleKind::Unimog {
             continue;
         }
         let before = vehicle.clone();
         let max_speed = vehicle.max_speed(&values);
-        drive_surface(vehicle, grid.radius(), max_speed, altitude, dt);
+        if vehicle.kind == VehicleKind::Unimog {
+            gearbox_changed |= drive_road(
+                vehicle,
+                grid.radius(),
+                &values,
+                gearboxes.bypass_change_detection(),
+                dt,
+            );
+        } else {
+            drive_surface(vehicle, grid.radius(), max_speed, altitude, dt);
+        }
         if vehicle.kind == VehicleKind::Hovercraft {
             let slide = glide(vehicle, &before, slide, max_speed, dt);
             if slide == DVec3::ZERO {
@@ -132,6 +145,9 @@ fn drive(
     }
     if changed {
         fleet.set_changed();
+    }
+    if gearbox_changed {
+        gearboxes.set_changed();
     }
 }
 
@@ -736,6 +752,96 @@ mod vehicle_supply_tests {
         vehicles::fleet::vehicle_supply_tests::{clock, gas_at, point, values, vehicle},
     };
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn fast_unimog_same_ice_lane_at_30_and_10_render_fps() {
+        use crate::session::{Players, Replication, TICK_HZ, TickActions};
+        use bevy::time::TimeUpdateStrategy;
+        fn run(ticks_per_frame: u32) -> (DVec3, Vec<SurfaceHit>, f64) {
+            let b = values();
+            let r = b.welt.radius_m as f64;
+            let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+            let mut ice = IceWorld::new(&grid, b.welt.abschluss_prozent);
+            let mut v = vehicle(VehicleKind::Unimog, point(r, 0.0));
+            v.breite_stufe = 3;
+            v.tempo_stufe = 3;
+            v.speed = v.max_speed(&b);
+            v.energy = v.capacity(&b);
+            v.driver = Some(Driver::Helper);
+            v.intent = DriveIntent {
+                throttle: 1.0,
+                work: true,
+                ..default()
+            };
+            let id = v.id;
+            let mut fleet = Fleet::default();
+            fleet.all.insert(id, v);
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+                .insert_resource(TimeUpdateStrategy::FixedTimesteps(ticks_per_frame))
+                .insert_resource(grid)
+                .insert_resource(b)
+                .insert_resource(fleet)
+                .init_resource::<Players>()
+                .init_resource::<TickActions>()
+                .init_resource::<TickHits>()
+                .init_resource::<Trails>()
+                .init_resource::<Drift>()
+                .add_plugins(crate::vehicles::gearbox::GearboxPlugin)
+                .add_systems(FixedUpdate, (begin_vehicle_tick, drive, burn).chain());
+            for _ in 0..(30 / ticks_per_frame) {
+                app.update();
+            }
+            let world = app.world();
+            let hits = world.resource::<TickHits>().0.clone();
+            assert!(
+                hits.len() >= 25,
+                "expected complete high-speed tick sequence, got {}",
+                hits.len()
+            );
+            let grid = world.resource::<PlanetGrid>();
+            let result = ice.apply(grid, &hits);
+            let area: f64 = result.iter().map(|d| d.direct_m2).sum();
+            assert!(area > 100.0, "actual thaw area {area}");
+            let HitShape::Lane { from, .. } = hits.first().unwrap().shape else {
+                panic!("expected lane")
+            };
+            let HitShape::Lane { to, .. } = hits.last().unwrap().shape else {
+                panic!("expected lane")
+            };
+            let distance = from.angle_between(to) * grid.radius();
+            for i in 1..(distance * 4.0) as usize {
+                let t = i as f64 / (distance * 4.0);
+                assert!(
+                    !ice.is_ice(grid, from.lerp(to, t).normalize()),
+                    "gap near {t}"
+                );
+            }
+            // The identical host gearbox state is registered for guest snapshots,
+            // but is excluded from save files and reconstructed on load.
+            let replicated = Replication::encode_all(world);
+            assert!(replicated.iter().any(|b| b.key == "strassenantrieb"));
+            assert!(
+                !Replication::encode_persistent(world)
+                    .iter()
+                    .any(|b| b.key == "strassenantrieb")
+            );
+            let state = world.resource::<RoadGearboxes>().get(id).unwrap();
+            assert_eq!(state.gear, 6);
+            (world.resource::<Fleet>().all[&id].pos, hits, area)
+        }
+        let fast = run(1);
+        let slow = run(3);
+        assert!(fast.0.distance(slow.0) < 1e-8);
+        assert_eq!(fast.1, slow.1);
+        assert_eq!(fast.2, slow.2);
+        println!(
+            "30/10 FPS: {} gleiche reale Bahnen, {:.2} m²",
+            fast.1.len(),
+            fast.2
+        );
+    }
 
     #[test]
     fn width_upgrade_updates_existing_visual_children() {

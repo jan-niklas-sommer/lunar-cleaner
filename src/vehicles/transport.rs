@@ -7,6 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 use super::{
     drive::{self, VehicleVisual},
     fleet::{Fleet, Vehicle, VehicleKind},
+    gearbox::RoadGearboxes,
 };
 use crate::{
     balancing::Balancing,
@@ -63,18 +64,23 @@ fn move_transports(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     mut fleet: ResMut<Fleet>,
+    mut gearboxes: ResMut<RoadGearboxes>,
 ) {
     let dt = time.delta_secs_f64();
     let mut changed = Vec::new();
+    let mut gearbox_changed = false;
     for old in fleet.all.values() {
         let mut new = old.clone();
         let max_speed = old.max_speed(&values);
         match old.kind {
             VehicleKind::GKlasse => {
-                // Im Stand nichts rechnen, sonst könnte Rundung Änderungen melden.
-                if old.speed != 0.0 || old.intent.throttle != 0.0 {
-                    drive::drive_surface(&mut new, grid.radius(), max_speed, 0.0, dt);
-                }
+                gearbox_changed |= drive::drive_road(
+                    &mut new,
+                    grid.radius(),
+                    &values,
+                    gearboxes.bypass_change_detection(),
+                    dt,
+                );
             }
             VehicleKind::Cessna => {
                 let ceiling = old.settings(&values).flughoehe_m.unwrap_or(0.0);
@@ -89,6 +95,9 @@ fn move_transports(
     }
     for vehicle in changed {
         fleet.all.insert(vehicle.id, vehicle);
+    }
+    if gearbox_changed {
+        gearboxes.set_changed();
     }
 }
 
