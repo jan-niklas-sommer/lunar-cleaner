@@ -484,6 +484,13 @@ impl ExcavationWorld {
                     "Generator-Feldsumme deckt falsche Rasterzellen ab",
                 ));
             }
+            let maximum = u128::from(count) * u128::from(u32::MAX - 1);
+            let sum = initial.iter().try_fold(0u128, |acc, &v| acc.checked_add(v));
+            if sum.is_none_or(|sum| sum > maximum) {
+                return Err(DepthError::Column(
+                    "Generator-Feldsumme überschreitet das Tiefenraster",
+                ));
+            }
             return Ok(FieldLedger {
                 initial_mm_cells: initial,
                 removed_mm_cells: [0; MATERIAL_COUNT],
@@ -657,6 +664,150 @@ impl ExcavationWorld {
             if let Some(error) = error {
                 return Err(error.to_string());
             }
+        }
+        Ok(())
+    }
+
+    /// Atomic guest-side absolute update after wire sequence, digest, and
+    /// other frame blobs were validated by E103. Every changed tile has its
+    /// authoritative field ledger in this batch (including heat-only tiles).
+    /// Verify only touched patches against the prior exact ledger. Completion
+    /// is an explicit host marker: all old details for that field disappear,
+    /// even if the frame omitted individual redundant tombstones.
+    /// No guest edits/dirty messages or payout callbacks.
+    pub fn install_replica_update(
+        &mut self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        rules: &ThermalRules,
+        tiles: &[(PatchKey, Vec<u8>)],
+        ledgers: &[(HexId, FieldLedger)],
+    ) -> Result<(), String> {
+        let mut checkpoint = TickCheckpoint::default();
+        let result =
+            self.install_replica_inner(grid, baseline, rules, tiles, ledgers, &mut checkpoint);
+        if result.is_err() {
+            checkpoint.restore(self);
+        }
+        result
+    }
+
+    fn install_replica_inner(
+        &mut self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        rules: &ThermalRules,
+        tiles: &[(PatchKey, Vec<u8>)],
+        ledgers: &[(HexId, FieldLedger)],
+        checkpoint: &mut TickCheckpoint,
+    ) -> Result<(), String> {
+        let mut incoming = BTreeMap::new();
+        let mut measured = BTreeMap::new();
+        for (hex, ledger) in ledgers {
+            if hex.0 as usize >= grid.len() || incoming.insert(*hex, ledger).is_some() {
+                return Err("ungültiger/doppelter Volumenfeldschlüssel im Delta".into());
+            }
+            checkpoint.field(self, *hex);
+            self.ensure_field(grid, *hex, baseline)
+                .map_err(|e| e.to_string())?;
+            let old = &self.fields[hex];
+            if old.initial_mm_cells != ledger.initial_mm_cells
+                || old.valid_count != ledger.valid_count
+                || old.reference_cell_area_m2.to_bits() != ledger.reference_cell_area_m2.to_bits()
+                || (old.completed && old != ledger)
+                || ledger
+                    .removed_mm_cells
+                    .iter()
+                    .zip(ledger.initial_mm_cells)
+                    .any(|(&n, max)| n > max)
+            {
+                return Err("Volumenfeld-Delta passt nicht zur gültigen Baseline".into());
+            }
+            if ledger.completed {
+                if ledger.removed_mm_cells != ledger.initial_mm_cells {
+                    return Err("abgeschlossenes Volumenfeld nicht vollständig bilanziert".into());
+                }
+            } else {
+                let initial: u128 = ledger.initial_mm_cells.iter().sum();
+                let removed: u128 = ledger.removed_mm_cells.iter().sum();
+                if initial != 0 && removed * PERCENT_SCALE >= initial * self.finish_ppm {
+                    return Err("Volumenfeld-Delta fehlt Abschlussmarker".into());
+                }
+            }
+            measured.insert(*hex, old.removed_mm_cells);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (key, bytes) in tiles {
+            let ledger = incoming
+                .get(&key.hex)
+                .ok_or("Tiefenkachel-Delta ohne Feldbilanz")?;
+            if !seen.insert(*key) {
+                return Err("doppelte Tiefenkachel im Delta".into());
+            }
+            let valid = self.raster(grid, key.hex).mask(key.x, key.y);
+            if patch::count(&valid) == 0 {
+                return Err("Tiefenkachel-Delta außerhalb des Feldes".into());
+            }
+            DepthStore::validate_patch(*key, bytes, &valid, baseline).map_err(|e| e.to_string())?;
+            if ledger.completed && bytes.as_slice() != [super::depth_store::PATCH_FORMAT, 0] {
+                return Err("Tiefendetails im abgeschlossenen Delta-Feld".into());
+            }
+            checkpoint.patch(self, *key);
+            if ledger.completed {
+                self.depth
+                    .install_patch(*key, bytes)
+                    .map_err(|e| e.to_string())?;
+                continue;
+            }
+            let before = self
+                .depth
+                .measure_mask(*key, &valid, baseline)
+                .map_err(|e| e.to_string())?;
+            self.depth
+                .install_patch(*key, bytes)
+                .map_err(|e| e.to_string())?;
+            let after = self
+                .depth
+                .measure_mask(*key, &valid, baseline)
+                .map_err(|e| e.to_string())?;
+            let cell_rules = rules.for_cell_area(ledger.reference_cell_area_m2)?;
+            let mut error = None;
+            self.depth.visit_changed_regions(*key, |region, cell| {
+                if error.is_none() {
+                    if let Err(e) = validate_heat_region(*key, region, cell, baseline, &cell_rules)
+                    {
+                        error = Some(e);
+                    }
+                }
+            });
+            if let Some(e) = error {
+                return Err(e.to_string());
+            }
+            let tally = measured.get_mut(&key.hex).unwrap();
+            for i in 0..MATERIAL_COUNT {
+                let delta = before.remaining_mm_cells[i]
+                    .checked_sub(after.remaining_mm_cells[i])
+                    .ok_or("Tiefenkachel-Delta fügt Eis hinzu")?;
+                tally[i] = tally[i]
+                    .checked_add(delta)
+                    .ok_or("Volumen-Delta überläuft Materialbilanz")?;
+            }
+        }
+        for (&hex, ledger) in &incoming {
+            if ledger.completed {
+                let keys: Vec<_> = self.depth.changed_keys_in_hex(hex).collect();
+                for key in keys {
+                    checkpoint.patch(self, key);
+                    self.depth
+                        .install_patch(key, &[super::depth_store::PATCH_FORMAT, 0])
+                        .map_err(|e| e.to_string())?;
+                }
+            } else if measured[&hex] != ledger.removed_mm_cells {
+                return Err(
+                    "Volumenfeld-Delta stimmt nicht mit Tiefenkachel-Deltas überein".into(),
+                );
+            }
+            self.fields.insert(hex, (**ledger).clone());
         }
         Ok(())
     }
@@ -1084,6 +1235,78 @@ mod tests {
                 w.depth().snapshot_patch(key)
             );
         }
+    }
+
+    #[test]
+    fn atomic_absolute_replica_deltas_and_implicit_completion() {
+        let grid = PlanetGrid::new(4.0, 12.0);
+        let h = HexId(0);
+        let mut host = ExcavationWorld::new(98.0).unwrap();
+        let mut guest = ExcavationWorld::new(98.0).unwrap();
+        let a = hit(grid.center(h), 0.065, PlayerId::HOST, 1_000_000);
+        host.apply(&grid, &Flat, &rules(), &[a]).unwrap();
+        let keys = host.depth.take_dirty();
+        let tiles: Vec<_> = keys
+            .into_iter()
+            .map(|key| (key, host.depth.snapshot_patch(key)))
+            .collect();
+        let ledgers = vec![(h, host.field(h).unwrap().clone())];
+        assert!(!tiles.is_empty());
+        guest
+            .install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers)
+            .unwrap();
+        assert_eq!(guest.field(h), host.field(h));
+        assert!(guest.depth.take_dirty().is_empty());
+        // Replay absolute state (network seq dedup happens in E103): no new volume.
+        guest
+            .install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers)
+            .unwrap();
+        let before: Vec<_> = guest
+            .depth
+            .changed_keys()
+            .map(|k| (k, guest.depth.snapshot_patch(k)))
+            .collect();
+        let mut wrong = ledgers.clone();
+        wrong[0].1.removed_mm_cells[0] += 1;
+        // A legitimate first tile plus invalid ledger never partially installs.
+        assert!(
+            guest
+                .install_replica_update(&grid, &Flat, &rules(), &tiles, &wrong)
+                .is_err()
+        );
+        assert_eq!(guest.field(h), host.field(h));
+        for (k, b) in before {
+            assert_eq!(guest.depth.snapshot_patch(k), b);
+        }
+        assert!(
+            guest
+                .install_replica_update(&grid, &Flat, &rules(), &tiles, &[])
+                .is_err()
+        );
+        assert!(guest.depth.take_dirty().is_empty());
+
+        // Host completion is represented by full aggregate and no individual
+        // details. Guest discards all previously installed partial columns.
+        let mut closed = host.field(h).unwrap().clone();
+        closed.completed = true;
+        closed.removed_mm_cells = closed.initial_mm_cells;
+        guest
+            .install_replica_update(&grid, &Flat, &rules(), &[], &[(h, closed.clone())])
+            .unwrap();
+        assert_eq!(guest.field(h), Some(&closed));
+        assert_eq!(guest.depth.changed_keys_in_hex(h).count(), 0);
+        assert!(guest.depth.take_dirty().is_empty());
+        assert!(
+            guest
+                .install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers)
+                .is_err()
+        );
+        assert_eq!(guest.depth_at(&grid, &Flat, grid.center(h)).unwrap(), 0.0);
+        assert_eq!(
+            guest.exposed_at(&grid, &Flat, grid.center(h)).unwrap(),
+            None
+        );
+        guest.validate_restored(&Flat, &rules()).unwrap();
     }
 
     #[test]
