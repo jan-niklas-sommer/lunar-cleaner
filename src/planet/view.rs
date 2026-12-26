@@ -46,8 +46,9 @@ const FAR_ERROR_M: f64 = 0.06;
 const NEAR_MESH_M: [f64; 2] = [350.0, 420.0];
 /// Abstand Kamera–Feldzentrum für einzelne Zellen, an und aus.
 const DETAIL_M: [f64; 2] = [300.0, 380.0];
-/// So viele Bilder bleibt das grobe Mesh unter dem neuen feinen stehen.
-const OVERLAP_FRAMES: u8 = 3;
+/// So viele Bilder hat das versteckte neue Mesh Zeit für den GPU-Upload.
+/// Beim Umschalten steht nie eine zweite sichtbare Bodenschale darüber.
+const PREPARE_FRAMES: u8 = 3;
 /// Schürze am Feldrand gegen Haarrisse zwischen Meshes.
 const SKIRT_M: f64 = 0.1;
 
@@ -817,21 +818,22 @@ fn update_meshes(
     let eye = origin.absolute(camera.translation);
     let surface = &mut *surface;
     let far = &surface.far;
-    let mut show = |hex: HexId, value: Visibility| {
-        if let Ok(mut current) = visibility.get_mut(far[hex.0 as usize]) {
+    let mut show = |entity: Entity, value: Visibility| {
+        if let Ok(mut current) = visibility.get_mut(entity) {
             current.set_if_neq(value);
         }
     };
     surface.near.retain(|&hex, near| {
         if distance(&grid, eye, hex) > NEAR_MESH_M[1] {
-            show(hex, Visibility::Inherited);
+            show(far[hex.0 as usize], Visibility::Inherited);
             commands.entity(near.entity).despawn();
             return false;
         }
-        if near.frames < OVERLAP_FRAMES {
+        if near.frames < PREPARE_FRAMES {
             near.frames += 1;
         } else {
-            show(hex, Visibility::Hidden);
+            show(far[hex.0 as usize], Visibility::Hidden);
+            show(near.entity, Visibility::Inherited);
         }
         true
     });
@@ -861,6 +863,7 @@ fn update_meshes(
     for &(_, hex) in missing.iter().take(MESHES_PER_FRAME) {
         let mesh = meshes.add(field_mesh(&grid, hex, surface.near_steps));
         let entity = spawn_field(&mut commands, &grid, hex, mesh, &surface.material);
+        commands.entity(entity).insert(Visibility::Hidden);
         surface.near.insert(hex, NearMesh { entity, frames: 0 });
     }
 }
