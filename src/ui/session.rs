@@ -309,12 +309,14 @@ fn toggle_pause(
     game: Res<State<GameState>>,
     mut mode: ResMut<InputMode>,
     mut state: ResMut<MenuState>,
+    mut signals: ResMut<UiSignals>,
 ) {
     if !keys.just_pressed(KeyCode::Escape) {
         return;
     }
     if state.modal != Modal::None {
         state.commands.push(MenuAction::Back);
+        signals.emit(UiSignal::Back);
         return;
     }
     if *game.get() != GameState::Playing {
@@ -326,6 +328,11 @@ fn toggle_pause(
         _ => return,
     };
     *mode = next;
+    signals.emit(if next == InputMode::Play {
+        UiSignal::Back
+    } else {
+        UiSignal::Activate
+    });
     state.notice = None;
     state.opened_by_loss = false;
 }

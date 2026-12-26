@@ -926,7 +926,6 @@ struct ShopUi {
 struct PendingPurchase {
     click: Click,
     last_receipt: Option<u32>,
-    before: usize,
     title: String,
     since: f32,
 }
@@ -1185,17 +1184,9 @@ fn purchase_status(
         ui.next_refresh = 0.;
         return;
     }
-    if stock
-        .count(&pending.click)
-        .is_some_and(|count| count > pending.before)
-    {
-        ui.message = format!("Bestätigt: {}", pending.title);
-        ui.pending = None;
-        signals.emit(UiSignal::Purchase);
-        ui.next_refresh = 0.;
-    } else if time.elapsed_secs() - pending.since > 4. {
+    if time.elapsed_secs() - pending.since > 4. {
         ui.message = format!(
-            "Host hat {} nicht bestätigt. Geld, Besitz und freien Platz prüfen.",
+            "Keine eigene Hostquittung für {} erhalten. Gemeinsamen Bestand prüfen.",
             pending.title
         );
         ui.pending = None;
@@ -1421,19 +1412,21 @@ fn on_activate(
     };
     let up = player.pose.pos.normalize_or(DVec3::Z);
     let here = grid.hex_at(up);
-    if let Some(before) = stock.count(&entry.click) {
+    let purchase = stock.count(&entry.click).is_some();
+    if purchase || matches!(entry.click, Click::Build(_)) {
         if ui.pending.is_some() {
             ui.message = "Vorherigen Auftrag abwarten.".into();
             signals.emit(UiSignal::Reject);
             return;
         }
-        ui.pending = Some(PendingPurchase {
-            click: entry.click.clone(),
-            last_receipt: feedback.0.get(&stock.local.0).map(|r| r.seq),
-            before,
-            title: title.clone(),
-            since: time.elapsed_secs(),
-        });
+        if purchase {
+            ui.pending = Some(PendingPurchase {
+                click: entry.click.clone(),
+                last_receipt: feedback.0.get(&stock.local.0).map(|r| r.seq),
+                title: title.clone(),
+                since: time.elapsed_secs(),
+            });
+        }
     }
     let (kind, message) = match entry.click {
         Click::Build(kind) => {
