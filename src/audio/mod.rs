@@ -2,6 +2,7 @@
 //! keine Audiodaten oder Lautstärkeeinstellungen im Netz.
 pub mod engines;
 pub mod events;
+pub mod jetpack;
 pub mod menu;
 pub mod mixer;
 mod pcm;
@@ -23,6 +24,7 @@ impl Plugin for GameAudioPlugin {
                 menu::MenuAudioPlugin,
                 tools::ToolAudioPlugin,
                 world::WorldAudioPlugin,
+                jetpack::JetpackAudioPlugin,
                 rewards::RewardAudioPlugin,
                 vehicle_mix::VehicleAudioPlugin,
             ));

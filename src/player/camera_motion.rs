@@ -2,6 +2,7 @@
 use crate::{
     balancing::Balancing,
     input::{CameraMode, InputMode},
+    player::jetpack::Jetpacks,
     preferences::Preferences,
     session::{LocalPlayer, Players, SnapshotEpoch},
     world_origin::MainCamera,
@@ -16,6 +17,7 @@ pub struct CameraMotion {
     fov: f32,
     epoch: u64,
     land_seq: Option<u32>,
+    ignition_seq: Option<u32>,
 }
 pub fn update(
     time: Res<Time>,
@@ -26,6 +28,7 @@ pub fn update(
     input: Res<InputMode>,
     epoch: Res<SnapshotEpoch>,
     prefs: Option<Res<Preferences>>,
+    packs: Option<Res<Jetpacks>>,
     mut state: ResMut<CameraMotion>,
     mut projection: Query<&mut Projection, With<MainCamera>>,
 ) {
@@ -36,6 +39,8 @@ pub fn update(
         .to_radians();
     let reduced = prefs.as_ref().is_some_and(|p| p.reduced_motion);
     let player = players.get(me.0);
+    let pack = packs.as_ref().and_then(|packs| packs.state(me.0));
+    let ignition = pack.map(|p| p.ignition_seq);
     let active = *mode == CameraMode::Walk
         && *input == InputMode::Play
         && player.is_some_and(|p| p.connected && p.vehicle.is_none())
@@ -47,6 +52,7 @@ pub fn update(
         state.spring = 0.0;
         state.offset_m = 0.0;
         state.land_seq = player.map(|p| p.motion.land_seq);
+        state.ignition_seq = ignition;
         state.epoch = epoch.0;
         state.fov = base;
     } else if let Some(p) = player {
@@ -55,6 +61,11 @@ pub fn update(
             state.spring = -(motion.land_speed_m_s * 0.008).min(0.045);
         }
         state.land_seq = Some(motion.land_seq);
+        let thrust = pack.map_or(0.0, |p| if motion.grounded { 0.0 } else { p.thrust });
+        if thrust > 0.0 && state.ignition_seq.is_some() && state.ignition_seq != ignition {
+            state.spring = -0.026;
+        }
+        state.ignition_seq = ignition;
         let speed = motion.velocity.length();
         let stride = if motion.sprinting {
             values.bewegung.sprint_schrittweite_m
@@ -71,8 +82,10 @@ pub fn update(
             0.0
         };
         state.spring *= (-13.0 * dt).exp();
-        state.offset_m += (bob + state.spring - state.offset_m) * f64::from(blend);
+        state.offset_m +=
+            (bob + state.spring + 0.012 * f64::from(thrust) - state.offset_m) * f64::from(blend);
         let desired = base
+            + (2.4 * thrust).to_radians()
             + if motion.sprinting {
                 6.0_f32.to_radians()
             } else {

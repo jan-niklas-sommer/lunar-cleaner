@@ -2,6 +2,7 @@ pub mod animation;
 pub mod bots;
 pub mod early;
 pub mod heavy;
+pub mod jetpack;
 pub mod player;
 pub mod registry;
 pub mod supply;
@@ -21,6 +22,8 @@ impl Plugin for ModelsPlugin {
             work::WorkModelsPlugin,
             terrain::TerrainPlugin,
             early::ToolModelsPlugin,
+            jetpack::JetpackModelsPlugin,
+            crate::fx::jetpack::JetpackFxPlugin,
         ));
     }
 }
