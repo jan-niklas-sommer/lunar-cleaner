@@ -12,6 +12,10 @@ pub struct Profile {
     pub max_rpm: f32,
     pub load_ref: f32,
     pub coast_ref: f32,
+    pub hover_ref: f32,
+    pub flight_ref: f32,
+    pub lift_ref: f32,
+    pub prop_ref: f32,
     pub gain: f32,
     pub fuel_idle: f32,
     pub blade_count: u8,
@@ -23,6 +27,10 @@ impl Default for Profile {
             max_rpm: 4200.,
             load_ref: 2600.,
             coast_ref: 1900.,
+            hover_ref: 952.,
+            flight_ref: 3550.,
+            lift_ref: 1957.5,
+            prop_ref: 2250.,
             gain: 0.72,
             fuel_idle: 0.18,
             blade_count: 2,
@@ -39,6 +47,10 @@ impl Profile {
         self.max_rpm = limit(self.max_rpm, def.max_rpm, self.idle_rpm + 100., 12000.);
         self.load_ref = limit(self.load_ref, def.load_ref, 100., 12000.);
         self.coast_ref = limit(self.coast_ref, def.coast_ref, 100., 12000.);
+        self.hover_ref = limit(self.hover_ref, def.hover_ref, 100., 12000.);
+        self.flight_ref = limit(self.flight_ref, def.flight_ref, 100., 12000.);
+        self.lift_ref = limit(self.lift_ref, def.lift_ref, 100., 12000.);
+        self.prop_ref = limit(self.prop_ref, def.prop_ref, 100., 12000.);
         self.gain = limit(self.gain, def.gain, 0., 1.);
         self.fuel_idle = limit(self.fuel_idle, def.fuel_idle, 0.0, 1.0);
         self.blade_count = self.blade_count.clamp(1, 8);
