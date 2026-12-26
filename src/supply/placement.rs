@@ -304,6 +304,21 @@ fn supported_path(
     Ok(points)
 }
 
+/// Tilt a physical cradle to the same plane its load-bearing base was
+/// validated on, and lift the pipe centerline along that normal. This also
+/// provides the exact lower-chord direction for host placement checks.
+fn pipe_normals(terrain: &VolumeContact, points: &[DVec3]) -> Vec<DVec3> {
+    let spec = &terrain.profile().strata.fahrwerk.fundamente["pipeline"];
+    (0..points.len())
+        .map(|i| {
+            let at = points[i];
+            let direction = points[(i + 1).min(points.len() - 1)] - points[i.saturating_sub(1)];
+            support_frame(terrain, spec, at, tangent(at, direction))
+                .map_or_else(|| at.normalize(), |p| p.normal)
+        })
+        .collect()
+}
+
 /// Immutable bed route, proven clear for the lower surface of the line.
 /// The placed nodes themselves have load-bearing foundations. A narrow ice
 /// ridge between supports cannot be hidden by straight chord interpolation.
@@ -326,9 +341,14 @@ pub(crate) fn connection_ground_path(
     } else {
         PIPE_HEIGHT_M - f64::from(PIPE_RADIUS_M)
     };
-    for p in points.windows(2) {
-        let a = p[0] + p[0].normalize() * clearance;
-        let b = p[1] + p[1].normalize() * clearance;
+    let normals = if cable {
+        points.iter().map(|p| p.normalize()).collect()
+    } else {
+        pipe_normals(terrain, &points)
+    };
+    for (p, n) in points.windows(2).zip(normals.windows(2)) {
+        let a = p[0] + n[0] * clearance;
+        let b = p[1] + n[1] * clearance;
         if !matches!(segment_cast(&surface, a, b), Ok(None)) {
             return Err("Leitung/Kabel kreuzt Eis oder eine Bodenstufe");
         }
@@ -713,7 +733,15 @@ fn preview(
                 } else {
                     0.075
                 };
-                path.iter().map(|p| *p + p.normalize() * lift).collect()
+                if matches!(kind, BuildKind::Pipeline { .. }) {
+                    let normals = pipe_normals(terrain.as_ref().expect("volume path"), path);
+                    path.iter()
+                        .zip(normals)
+                        .map(|(p, n)| *p + n * lift)
+                        .collect()
+                } else {
+                    path.iter().map(|p| *p + p.normalize() * lift).collect()
+                }
             } else if terrain.is_some() {
                 // Rejected route is only a dashed/red proposal, not support proof.
                 vec![from.pos, pos]
@@ -991,17 +1019,17 @@ fn spawn_pipe(
     commands: &mut Commands,
     art: &BuildingArt,
     (from, to): (DVec3, DVec3),
-    path: Option<&[DVec3]>,
+    path: Option<(&[DVec3], &[DVec3])>,
 ) -> Vec<Entity> {
     let radius = to.length();
     let steps = path.map_or_else(
         || segment_count(surface_distance(from, to, radius)),
-        |p| p.len() - 1,
+        |(p, _)| p.len() - 1,
     );
     let point = |i: usize| {
         path.map_or_else(
             || great_circle(from, to, i as f64 / steps as f64) * (radius + PIPE_HEIGHT_M),
-            |p| p[i] + p[i].normalize() * PIPE_HEIGHT_M,
+            |(p, n)| p[i] + n[i] * PIPE_HEIGHT_M,
         )
     };
     let mut entities = Vec::with_capacity(2 * steps + 1);
@@ -1115,13 +1143,17 @@ fn spawn_pipe(
     let support_steps = if path.is_some() { steps } else { steps * 2 };
     for i in 1..support_steps {
         let f = i as f64 / support_steps as f64;
-        let (pos, tangent) = if let Some(p) = path {
-            (p[i], (p[i + 1] - p[i - 1]).normalize_or(DVec3::Z))
+        let (pos, tangent, up) = if let Some((p, n)) = path {
+            (
+                p[i],
+                (point(i + 1) - point(i - 1)).normalize_or(DVec3::Z),
+                n[i],
+            )
         } else {
             let up = great_circle(from, to, f);
             let before = great_circle(from, to, (f - 0.0001).max(0.));
             let after = great_circle(from, to, (f + 0.0001).min(1.));
-            (up * radius, (after - before).normalize_or(DVec3::Z))
+            (up * radius, (after - before).normalize_or(DVec3::Z), up)
         };
         entities.push(
             commands
@@ -1129,7 +1161,7 @@ fn spawn_pipe(
                     Name::new("Pipeline / Auflager"),
                     pipe_support_slot(),
                     AbsolutePosition(pos),
-                    Transform::from_rotation(surface_rotation(pos, tangent)),
+                    Transform::from_rotation(support_rotation(up, tangent)),
                     Visibility::Inherited,
                     DespawnOnExit(GameState::Playing),
                 ))
@@ -1196,7 +1228,13 @@ fn draw_buildings(
         if let (BuildMode::Pipeline, Some(from)) = (mode, anchor) {
             if let Some(t) = terrain.as_ref() {
                 if let Ok(path) = connection_ground_path(t, from, pos, false) {
-                    entities.extend(spawn_pipe(&mut commands, &art, (from, pos), Some(&path)));
+                    let normals = pipe_normals(t, &path);
+                    entities.extend(spawn_pipe(
+                        &mut commands,
+                        &art,
+                        (from, pos),
+                        Some((&path, &normals)),
+                    ));
                 }
             } else {
                 entities.extend(spawn_pipe(&mut commands, &art, (from, pos), None));
