@@ -112,12 +112,7 @@ struct PilotView {
 // Stabile Referenz nur solange das GLB lädt; nach dem Import übernimmt der
 // benannte Sitzanker, auch beim LOD-Wechsel. Maße sind lokale Art-Koordinaten.
 fn loading_seat(kind: VehicleKind) -> Vec3 {
-    match kind {
-        VehicleKind::Unimog => Vec3::new(-0.52, 1.85, -1.50),
-        VehicleKind::Hovercraft => Vec3::new(-0.60, 1.35, -1.80),
-        VehicleKind::Raumschiff => Vec3::new(-0.65, 2.25, -5.20),
-        _ => Vec3::ZERO,
-    }
+    super::work::seat_anchor(kind)
 }
 
 fn sync_pilots(

@@ -3,11 +3,14 @@ use crate::{
     balancing::Balancing,
     models::{
         registry::ModelSlot,
-        transport::{VehicleModel, vehicle_id},
+        transport::{VehicleArtSet, VehicleModel, animate_cabin, vehicle_id},
     },
     planet::grid::PlanetGrid,
     session::GameState,
-    vehicles::fleet::{Fleet, Vehicle, VehicleKind},
+    vehicles::{
+        fleet::{Fleet, Vehicle, VehicleKind},
+        gearbox::RoadGearboxes,
+    },
 };
 use bevy::prelude::*;
 
@@ -41,17 +44,22 @@ pub fn slot(vehicle: &Vehicle) -> impl Bundle {
 /// Driver/helper slot, measured pelvis above the vehicle reference point. Both roles share one seat.
 pub fn seat_anchor(kind: VehicleKind) -> Vec3 {
     match kind {
-        VehicleKind::GKlasse => Vec3::new(-0.44, 1.26, -0.45),
-        VehicleKind::Cessna => Vec3::new(-0.30, 1.55, -0.65),
+        VehicleKind::GKlasse => Vec3::new(-0.44, 1.26, -0.25),
+        VehicleKind::Cessna => Vec3::new(-0.12, 1.55, -0.65),
         VehicleKind::Unimog => Vec3::new(-0.52, 1.85, -1.50),
-        VehicleKind::Hovercraft => Vec3::new(-0.60, 1.35, -1.80),
+        VehicleKind::Hovercraft => Vec3::new(-0.60, 1.46, -1.80),
         VehicleKind::Raumschiff => Vec3::new(-0.65, 2.25, -5.20),
     }
 }
 pub struct WorkModelsPlugin;
 impl Plugin for WorkModelsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, animate.run_if(in_state(GameState::Playing)));
+        app.add_systems(
+            Update,
+            animate
+                .in_set(VehicleArtSet)
+                .run_if(in_state(GameState::Playing)),
+        );
     }
 }
 
@@ -60,6 +68,7 @@ fn animate(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     fleet: Res<Fleet>,
+    road: Res<RoadGearboxes>,
     parents: Query<&ChildOf>,
     models: Query<&VehicleModel>,
     mut joints: Query<(Entity, &Name, &mut Transform)>,
@@ -79,6 +88,17 @@ fn animate(
             VehicleKind::Raumschiff => (20.0, 11.0),
             _ => continue,
         };
+        if animate_cabin(
+            name,
+            &mut transform,
+            v,
+            &values,
+            &road,
+            &grid,
+            time.delta_secs(),
+        ) {
+            continue;
+        }
         let width = v.width_m(&values) as f32;
         // The ship telescopes into its belly bay while climbing; no visible work in flight.
         let ship = v.kind == VehicleKind::Raumschiff;
