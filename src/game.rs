@@ -1,4 +1,5 @@
 pub mod home_base;
+pub mod home_intro;
 pub mod pings;
 pub mod progression;
 pub mod round;
@@ -13,6 +14,7 @@ impl Plugin for GamePlugins {
             round::RoundPlugin,
             progression::ProgressionPlugin,
             pings::PingPlugin,
+            home_intro::HomeIntroPlugin,
         ));
     }
 }

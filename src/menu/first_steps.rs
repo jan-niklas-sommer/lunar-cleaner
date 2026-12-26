@@ -60,6 +60,7 @@ fn hint(
     local: Res<LocalPlayer>,
     mut steps: ResMut<Steps>,
     mut lines: ResMut<HudLines>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
 ) {
     if steps.skip || !prefs.hints || stock.tools.len() > 2 {
         lines.clear("erste_schritte");
@@ -68,7 +69,12 @@ fn hint(
     let Some(me) = players.get(local.0) else {
         return;
     };
-    if me.vehicle.is_some() {
+    if me.vehicle.is_some()
+        || (stock.tools.len() == 1
+            && base
+                .as_ref()
+                .is_some_and(|b| crate::game::home_intro::in_station(b, me.pose.pos)))
+    {
         lines.clear("erste_schritte");
         return;
     }
