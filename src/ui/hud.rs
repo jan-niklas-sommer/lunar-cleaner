@@ -675,6 +675,7 @@ fn target_hex(grid: &PlanetGrid, eye: DVec3, look: DVec3) -> (HexId, bool) {
 
 fn camera_target(
     grid: &PlanetGrid,
+    ice: &IceWorld,
     origin: &WorldOrigin,
     camera: &Query<&Transform, With<MainCamera>>,
 ) -> Option<(HexId, bool)> {
