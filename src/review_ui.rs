@@ -1,13 +1,6 @@
 //! Opt-in screenshot and reproducible input acceptance; never active in regular play.
-use bevy::{
-    app::AppExit,
-    input::{ButtonState, InputSystems, keyboard::{Key, KeyboardInput}},
-    input_focus::{FocusCause, InputFocus},
-    prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
-    window::PrimaryWindow,
-};
 use crate::{
+    balancing::Balancing,
     economy::ledger::Ledger,
     menu::widgets::WidgetKey,
     planet::grid::PlanetGrid,
@@ -15,6 +8,17 @@ use crate::{
     vehicles::fleet::Fleet,
 };
 use bevy::input::mouse::MouseButtonInput;
+use bevy::{
+    app::AppExit,
+    input::{
+        ButtonState, InputSystems,
+        keyboard::{Key, KeyboardInput},
+    },
+    input_focus::{FocusCause, InputFocus},
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    window::PrimaryWindow,
+};
 use std::{path::PathBuf, time::Instant};
 
 #[derive(Resource)]
@@ -30,7 +34,7 @@ struct Capture {
 }
 /// Isolated E83/E84 fixture state. Partner mode uses host Inbox actions for an
 /// explicitly synthetic guest; no claim of a network connection.
-#[derive(Resource,Default)]
+#[derive(Resource, Default)]
 struct JetpackReview {
     launch: Option<Instant>,
     released: bool,
@@ -44,19 +48,51 @@ struct JetpackReview {
 }
 
 impl JetpackReview {
-    fn finished(&self)->bool {
-        self.landed.is_some_and(|t|t.elapsed().as_secs_f64()>0.45) ||
-            self.launch.is_some_and(|t|t.elapsed().as_secs_f64()>8.0)
+    fn finished(&self) -> bool {
+        self.landed
+            .is_some_and(|t| t.elapsed().as_secs_f64() > 0.45)
+            || self.launch.is_some_and(|t| t.elapsed().as_secs_f64() > 8.0)
+    }
+}
+
+#[derive(Resource, Default)]
+struct ToolReview {
+    launch: Option<Instant>,
+    released: bool,
+    switched: bool,
+    saw_active: bool,
+    saw_hit: bool,
+    saw_thaw: bool,
+}
+fn tool_timeline() -> bool {
+    std::env::var("EISPLANET_REVIEW_TOOL_PHASE").is_ok_and(|s| s == "all")
+}
+fn toolcase(case: &str) -> bool {
+    case.starts_with("tool:") || case.starts_with("tool-partner:")
+}
+fn tool_pitch(values: &Balancing, key: &str) -> f64 {
+    let Some(tool) = values.werkzeuge.get(key) else {
+        return -63.0;
+    };
+    if tool.projektil.is_some() {
+        -22.0
+    } else {
+        -values
+            .bewegung
+            .augenhoehe_m
+            .atan2((tool.reichweite_m * 0.65).max(0.10))
+            .to_degrees()
     }
 }
 
 pub fn size() -> (u32, u32) {
     let configured = std::env::var("EISPLANET_REVIEW_SIZE").ok();
-    configured.as_deref()
+    configured
+        .as_deref()
         .and_then(|s| s.split_once('x'))
-        .and_then(|(w,h)| Some((w.parse::<u32>().ok()?,h.parse::<u32>().ok()?)))
-        .filter(|&(w,h)| w>=640 && w<=4000 && h>=480 && h<=2500)
-        .unwrap_or((1600,900))
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+        .filter(|&(w, h)| w >= 640 && w <= 4000 && h >= 480 && h <= 2500)
+        .unwrap_or((1600, 900))
 }
 pub fn install(app: &mut App) {
     if let Some(path) = std::env::var_os("EISPLANET_REVIEW_PNG").map(PathBuf::from) {
@@ -65,15 +101,29 @@ pub fn install(app: &mut App) {
             return;
         }
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
-        let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES").ok()
-            .and_then(|v| v.parse::<u32>().ok()).unwrap_or(100).clamp(100, 1800);
-        let sequence = std::env::var_os("EISPLANET_REVIEW_SEQUENCE").map(PathBuf::from)
+        let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(100)
+            .clamp(100, 1800);
+        let sequence = std::env::var_os("EISPLANET_REVIEW_SEQUENCE")
+            .map(PathBuf::from)
             .filter(|dir| dir.is_dir());
-        app.insert_resource(Capture {path,frames:0,target_frames,requested:false,case,start:Instant::now(),frame_ms:Vec::new(),sequence})
-            .init_resource::<JetpackReview>()
-            .add_systems(PreUpdate, scripted_input.before(InputSystems))
-            .add_systems(Update,capture)
-            .add_systems(PostUpdate,fixture_actions);
+        app.insert_resource(Capture {
+            path,
+            frames: 0,
+            target_frames,
+            requested: false,
+            case,
+            start: Instant::now(),
+            frame_ms: Vec::new(),
+            sequence,
+        })
+        .init_resource::<JetpackReview>()
+        .init_resource::<ToolReview>()
+        .add_systems(PreUpdate, scripted_input.before(InputSystems))
+        .add_systems(Update, capture)
+        .add_systems(PostUpdate, fixture_actions);
     }
 }
 /// Synthetic native keyboard messages go through InputSystems, native focus and
@@ -81,242 +131,786 @@ pub fn install(app: &mut App) {
 fn scripted_input(
     c: Res<Capture>,
     mut focus: ResMut<InputFocus>,
-    widgets: Query<(Entity,&WidgetKey)>,
-    window: Query<Entity,With<PrimaryWindow>>,
+    widgets: Query<(Entity, &WidgetKey)>,
+    window: Query<Entity, With<PrimaryWindow>>,
     mut keys: MessageWriter<KeyboardInput>,
     mut mouse: MessageWriter<MouseButtonInput>,
     mut jet: ResMut<JetpackReview>,
+    mut tools: ResMut<ToolReview>,
     packs: Option<Res<crate::player::jetpack::Jetpacks>>,
 ) {
     let Ok(window) = window.single() else { return };
     let mut key = |code: KeyCode, logical: Key, state: ButtonState| {
-        keys.write(KeyboardInput {key_code:code,logical_key:logical,state,text:None,repeat:false,window});
+        keys.write(KeyboardInput {
+            key_code: code,
+            logical_key: logical,
+            state,
+            text: None,
+            repeat: false,
+            window,
+        });
     };
     match c.case.as_str() {
         "join-invalid" => {
             if c.frames == 30 {
-                if let Some((entity,_)) = widgets.iter().find(|(_,k)|k.0=="field:Address") {
-                    focus.set(entity,FocusCause::Navigated);
+                if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "field:Address") {
+                    focus.set(entity, FocusCause::Navigated);
                     info!("REVIEW: focus on join address");
                 } else {
                     // New split navigation uses a named join action.
-                    if let Some((entity,_)) = widgets.iter().find(|(_,k)| k.0=="menu:OpenJoin") {
-                        focus.set(entity,FocusCause::Navigated);
-                        key(KeyCode::Enter,Key::Enter,ButtonState::Pressed);
+                    if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:OpenJoin")
+                    {
+                        focus.set(entity, FocusCause::Navigated);
+                        key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
                     }
                 }
             }
-            if c.frames==31 {key(KeyCode::Enter,Key::Enter,ButtonState::Released);}
-            if c.frames==50 {
-                if let Some((entity,_)) = widgets.iter().find(|(_,k)|k.0=="field:Address") {
-                    focus.set(entity,FocusCause::Navigated);
-                    key(KeyCode::Enter,Key::Enter,ButtonState::Pressed);
+            if c.frames == 31 {
+                key(KeyCode::Enter, Key::Enter, ButtonState::Released);
+            }
+            if c.frames == 50 {
+                if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "field:Address") {
+                    focus.set(entity, FocusCause::Navigated);
+                    key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
                     info!("REVIEW: invalid join submitted through native Enter");
                 }
             }
-            if c.frames==51 {key(KeyCode::Enter,Key::Enter,ButtonState::Released);}
+            if c.frames == 51 {
+                key(KeyCode::Enter, Key::Enter, ButtonState::Released);
+            }
         }
         "focus-tab" => {
-            if matches!(c.frames,30|45|60) {key(KeyCode::Tab,Key::Tab,ButtonState::Pressed);}
-            if matches!(c.frames,31|46|61) {key(KeyCode::Tab,Key::Tab,ButtonState::Released);}
+            if matches!(c.frames, 30 | 45 | 60) {
+                key(KeyCode::Tab, Key::Tab, ButtonState::Pressed);
+            }
+            if matches!(c.frames, 31 | 46 | 61) {
+                key(KeyCode::Tab, Key::Tab, ButtonState::Released);
+            }
         }
         case if case.starts_with("tool:") => {
             if c.frames == 75 {
-                mouse.write(MouseButtonInput { button:MouseButton::Left,state:ButtonState::Pressed,window });
+                mouse.write(MouseButtonInput {
+                    button: MouseButton::Left,
+                    state: ButtonState::Pressed,
+                    window,
+                });
+                tools.launch = Some(Instant::now());
+                info!("REVIEW: native MouseButton Left pressed");
             }
-            if c.frames==c.target_frames.saturating_sub(1) {
-                mouse.write(MouseButtonInput {button:MouseButton::Left,state:ButtonState::Released,window});
+            if tool_timeline()
+                && !tools.released
+                && tools
+                    .launch
+                    .is_some_and(|t| t.elapsed().as_secs_f64() >= 2.8)
+            {
+                mouse.write(MouseButtonInput {
+                    button: MouseButton::Left,
+                    state: ButtonState::Released,
+                    window,
+                });
+                tools.released = true;
+                info!("REVIEW: native MouseButton Left released");
+            }
+        }
+        "map" => {
+            if c.frames == 40 {
+                key(
+                    KeyCode::KeyM,
+                    Key::Character("m".into()),
+                    ButtonState::Pressed,
+                );
+            }
+            if c.frames == 41 {
+                key(
+                    KeyCode::KeyM,
+                    Key::Character("m".into()),
+                    ButtonState::Released,
+                );
+            }
+        }
+        case if case.starts_with("vehicle:") => {
+            if std::env::var("EISPLANET_REVIEW_COCKPIT").is_ok_and(|v| v == "1") {
+                if c.frames == 105 {
+                    key(
+                        KeyCode::KeyC,
+                        Key::Character("c".into()),
+                        ButtonState::Pressed,
+                    );
+                }
+                if c.frames == 106 {
+                    key(
+                        KeyCode::KeyC,
+                        Key::Character("c".into()),
+                        ButtonState::Released,
+                    );
+                }
             }
         }
         "jetpack:ego" => {
-            if c.frames>=75 && jet.launch.is_none() && packs.as_ref().is_some_and(|p|p.unlocked){
-                key(KeyCode::Space,Key::Space,ButtonState::Pressed);
-                key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Pressed);
-                jet.launch=Some(Instant::now());
+            if c.frames >= 75 && jet.launch.is_none() && packs.as_ref().is_some_and(|p| p.unlocked)
+            {
+                key(KeyCode::Space, Key::Space, ButtonState::Pressed);
+                key(
+                    KeyCode::KeyW,
+                    Key::Character("w".into()),
+                    ButtonState::Pressed,
+                );
+                jet.launch = Some(Instant::now());
                 info!("REVIEW: native Space + W pressed");
             }
-            if !jet.released && jet.launch.is_some_and(|t|t.elapsed().as_secs_f64()>=1.05){
-                key(KeyCode::Space,Key::Space,ButtonState::Released);
-                key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Released);
-                jet.released=true;
+            if !jet.released
+                && jet
+                    .launch
+                    .is_some_and(|t| t.elapsed().as_secs_f64() >= 1.05)
+            {
+                key(KeyCode::Space, Key::Space, ButtonState::Released);
+                key(
+                    KeyCode::KeyW,
+                    Key::Character("w".into()),
+                    ButtonState::Released,
+                );
+                jet.released = true;
                 info!("REVIEW: native Space + W released");
             }
         }
         "walk" => {
-            if c.frames==40 {key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Pressed);}
-            if c.frames==c.target_frames.saturating_sub(8) {key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Released);}
+            if c.frames == 40 {
+                key(
+                    KeyCode::KeyW,
+                    Key::Character("w".into()),
+                    ButtonState::Pressed,
+                );
+            }
+            if c.frames == c.target_frames.saturating_sub(8) {
+                key(
+                    KeyCode::KeyW,
+                    Key::Character("w".into()),
+                    ButtonState::Released,
+                );
+            }
         }
-        _=>{}
+        _ => {}
     }
 }
 /// Isolated synthetic late-game fixture; only enabled with explicit capture path
 /// and a local SOLO game. Buy/enter/drive are real authoritative actions rather
 /// than rendered mock-ups. The regular economy/session are unchanged.
+fn snap_fixture_pose(world: &mut World, pose: PlayerPose) {
+    let epoch = world.resource::<SnapshotEpoch>().0.wrapping_add(1);
+    world.resource_mut::<SnapshotEpoch>().0 = epoch;
+    world
+        .resource_mut::<crate::player::controller::LocalBody>()
+        .review_snap(pose, epoch);
+    world
+        .resource_mut::<Outbox>()
+        .push(ActionKind::Walk(WalkIntent {
+            look: pose.look,
+            enabled: true,
+            ..default()
+        }));
+}
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
-    if matches!(case.as_str(),"jetpack:ego"|"jetpack:partner") {
-        jetpack_fixture(world,frame,case.ends_with(":partner"));
+    if matches!(case.as_str(), "jetpack:ego" | "jetpack:partner") {
+        jetpack_fixture(world, frame, case.ends_with(":partner"));
         return;
     }
-    if !case.starts_with("tool:") && !case.starts_with("vehicle:") {return;}
-    if *world.resource::<State<GameState>>().get()!=GameState::Playing || *world.resource::<Role>()!=Role::Solo {return;}
-    let id=world.resource::<LocalPlayer>().0;
-    let Some(player)=world.resource::<Players>().get(id) else {return;};
-    let (kind,key)=case.split_once(':').unwrap();
-    if frame==30 {
+    if let Some(key) = case.strip_prefix("tool-partner:") {
+        partner_tool_fixture(world, frame, key);
+        return;
+    }
+    if !case.starts_with("tool:") && !case.starts_with("vehicle:") {
+        return;
+    }
+    if *world.resource::<State<GameState>>().get() != GameState::Playing
+        || *world.resource::<Role>() != Role::Solo
+    {
+        return;
+    }
+    let id = world.resource::<LocalPlayer>().0;
+    let Some(player) = world.resource::<Players>().get(id) else {
+        return;
+    };
+    let (kind, key) = case.split_once(':').unwrap();
+    if frame == 30 {
         // Start on clear approach away from the station, align camera and
         // seed a separate test budget. Never write a player's normal save.
-        let radius=world.resource::<PlanetGrid>().radius();
-        let up=player.pose.pos.normalize();
-        let forward=(player.pose.look-up*player.pose.look.dot(up))
+        let radius = world.resource::<PlanetGrid>().radius();
+        let up = player.pose.pos.normalize();
+        let forward = (player.pose.look - up * player.pose.look.dot(up))
             .normalize_or(up.any_orthonormal_vector());
-        let target=crate::tools::use_tool::travel(up,forward,42.0,radius);
-        let direction=(forward-target*forward.dot(target)).normalize_or(target.any_orthonormal_vector());
-        let pitch=std::env::var("EISPLANET_REVIEW_PITCH").ok().and_then(|v|v.parse::<f64>().ok())
-            .filter(|p|p.is_finite()).unwrap_or(if kind=="tool"{-63.0}else{-10.0}).clamp(-85.0,40.0).to_radians();
-        let look=direction*pitch.cos()+target*pitch.sin();
-        if let Some(p)=world.resource_mut::<Players>().get_mut(id) {
-            p.pose=PlayerPose{pos:target*radius,look};
+        let target = crate::tools::use_tool::travel(up, forward, 42.0, radius);
+        let direction =
+            (forward - target * forward.dot(target)).normalize_or(target.any_orthonormal_vector());
+        let pitch = std::env::var("EISPLANET_REVIEW_PITCH")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|p| p.is_finite())
+            .unwrap_or_else(|| {
+                if kind == "tool" {
+                    tool_pitch(world.resource::<Balancing>(), key)
+                } else {
+                    -10.0
+                }
+            })
+            .clamp(-85.0, 40.0)
+            .to_radians();
+        let look = direction * pitch.cos() + target * pitch.sin();
+        if let Some(p) = world.resource_mut::<Players>().get_mut(id) {
+            p.pose = PlayerPose {
+                pos: target * radius,
+                look,
+            };
             p.reset_motion(radius);
         }
-        let epoch=world.resource::<SnapshotEpoch>().0;
-        world.resource_mut::<SnapshotEpoch>().0=epoch.wrapping_add(1);
-        world.resource_mut::<Ledger>().money=1_000_000_000.;
-        let item=ItemKey{category:if kind=="tool"{Category::Werkzeug}else{Category::Fahrzeug},key:key.into()};
-        world.resource_mut::<Outbox>().push(ActionKind::Buy{item,at:target*radius});
+        snap_fixture_pose(
+            world,
+            PlayerPose {
+                pos: target * radius,
+                look,
+            },
+        );
+        world.resource_mut::<Ledger>().money = 1_000_000_000.;
+        let item = ItemKey {
+            category: if kind == "tool" {
+                Category::Werkzeug
+            } else {
+                Category::Fahrzeug
+            },
+            key: key.into(),
+        };
+        world.resource_mut::<Outbox>().push(ActionKind::Buy {
+            item,
+            at: target * radius,
+        });
         info!("REVIEW: isolated fixture buy {kind}:{key}");
     }
-    if kind=="vehicle" {
-        if frame==65 {
-            if let Some(vehicle)=world.resource::<Fleet>().all.values().find(|v|v.kind.key()==key).map(|v|v.id){
-                world.resource_mut::<Outbox>().push(ActionKind::EnterVehicle(vehicle));
+    if kind == "tool" && frame >= 75 {
+        let switch = {
+            let mut s = world.resource_mut::<ToolReview>();
+            let switch = tool_timeline()
+                && !s.switched
+                && s.launch.is_some_and(|t| t.elapsed().as_secs_f64() >= 2.4);
+            if switch {
+                s.switched = true;
+            }
+            switch
+        };
+        if switch {
+            let at = world.resource::<Players>().get(id).unwrap().pose.pos;
+            let kind = if key == "atem" {
+                ActionKind::Buy {
+                    item: ItemKey {
+                        category: Category::Werkzeug,
+                        key: "feuerstock".into(),
+                    },
+                    at,
+                }
+            } else {
+                ActionKind::SelectTool("atem".into())
+            };
+            world.resource_mut::<Outbox>().push(kind);
+            info!("REVIEW: local tool switch while mouse held");
+        }
+        observe_tool(world, id, key, frame);
+    }
+    if kind == "vehicle" {
+        if frame == 65 {
+            if let Some(vehicle) = world
+                .resource::<Fleet>()
+                .all
+                .values()
+                .find(|v| v.kind.key() == key)
+                .map(|v| v.id)
+            {
+                world
+                    .resource_mut::<Outbox>()
+                    .push(ActionKind::EnterVehicle(vehicle));
             }
         }
-        if frame>=90 && frame<end.saturating_sub(1) {
+        if frame >= 90 && frame < end.saturating_sub(1) {
             // The very same host drive intent as a local driver's input.
-            let throttle=if case.ends_with(":g_klasse") && frame>end.saturating_sub(45) {-1.0}else{1.0};
-            world.resource_mut::<Outbox>().push(ActionKind::Drive(DriveIntent{throttle,steer:0.14,..default()}));
+            let throttle = if case.ends_with(":g_klasse") && frame > end.saturating_sub(45) {
+                -1.0
+            } else {
+                1.0
+            };
+            let work = std::env::var("EISPLANET_REVIEW_WORK").is_ok_and(|v| v == "1");
+            let climb = std::env::var("EISPLANET_REVIEW_CLIMB")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or_default()
+                .clamp(-1., 1.);
+            let fly = std::env::var("EISPLANET_REVIEW_FLY").is_ok_and(|v| v == "1");
+            if work && frame == 90 {
+                // Isolated fixture provisions the tank, then normal simulation consumes it.
+                let cap = world.resource::<Balancing>().clone();
+                if let Some(v) = world
+                    .resource_mut::<Fleet>()
+                    .all
+                    .values_mut()
+                    .find(|v| v.kind.key() == key)
+                {
+                    v.energy = v.capacity(&cap);
+                }
+            }
+            world
+                .resource_mut::<Outbox>()
+                .push(ActionKind::Drive(DriveIntent {
+                    throttle,
+                    steer: 0.14,
+                    climb,
+                    work,
+                    fly,
+                }));
         }
     }
-    if frame==end.saturating_sub(3) {
-        if let Some(p)=world.resource::<Players>().get(id) {
-            info!("REVIEW: player tool={} active={} vehicle={:?}, radial_pos={:.3}m money={:.2}",
-                p.tool,p.using_tool,p.vehicle,p.pose.pos.length(),world.resource::<Ledger>().money);
-            if let Some(v)=p.vehicle.and_then(|id|world.resource::<Fleet>().all.get(&id)) {
-                info!("REVIEW: vehicle={} speed_m_s={:.3}, pos={:?}",v.kind.key(),v.speed,v.pos);
+    if frame >= 90 && frame % 15 == 0 && kind == "vehicle" {
+        if let Some(v) = world
+            .resource::<Fleet>()
+            .all
+            .values()
+            .find(|v| v.kind.key() == key)
+        {
+            info!(
+                "REVIEW: frame={frame} speed_m_s={:.3} flying={} working={}",
+                v.speed, v.flying, v.working
+            );
+        }
+    }
+    if frame == end.saturating_sub(3) {
+        if let Some(p) = world.resource::<Players>().get(id) {
+            info!(
+                "REVIEW: player tool={} active={} vehicle={:?}, radial_pos={:.3}m money={:.2}",
+                p.tool,
+                p.using_tool,
+                p.vehicle,
+                p.pose.pos.length(),
+                world.resource::<Ledger>().money
+            );
+            if let Some(v) = p
+                .vehicle
+                .and_then(|id| world.resource::<Fleet>().all.get(&id))
+            {
+                info!(
+                    "REVIEW: vehicle={} speed_m_s={:.3}, pos={:?}",
+                    v.kind.key(),
+                    v.speed,
+                    v.pos
+                );
             }
         }
     }
 }
-fn jetpack_fixture(world:&mut World,frame:u32,partner:bool){
-    if *world.resource::<State<GameState>>().get()!=GameState::Playing || *world.resource::<Role>()!=Role::Solo {return}
-    let id=world.resource::<LocalPlayer>().0;
-    let radius=world.resource::<PlanetGrid>().radius();
-    let Some(player)=world.resource::<Players>().get(id) else {return};
-    if frame==30 {
-        let up=player.pose.pos.normalize();
-        let ahead=(player.pose.look-up*player.pose.look.dot(up)).normalize_or(up.any_orthonormal_vector());
-        let target=crate::tools::use_tool::travel(up,ahead,42.0,radius);
-        let direction=(ahead-target*ahead.dot(target)).normalize_or(target.any_orthonormal_vector());
-        let pitch=if partner{10.0_f64}else{-18.0_f64}.to_radians();
-        let look=direction*pitch.cos()+target*pitch.sin();
-        if let Some(p)=world.resource_mut::<Players>().get_mut(id) {
-            p.pose=PlayerPose{pos:target*radius,look};
+/// One observed partner in an isolated solo fixture. Purchase, continuous use
+/// and switch still enter the real authoritative inbox and simulation.
+fn partner_tool_fixture(world: &mut World, frame: u32, key: &str) {
+    if *world.resource::<State<GameState>>().get() != GameState::Playing
+        || *world.resource::<Role>() != Role::Solo
+    {
+        return;
+    }
+    let id = world.resource::<LocalPlayer>().0;
+    let radius = world.resource::<PlanetGrid>().radius();
+    if frame == 30 {
+        let Some(p) = world.resource::<Players>().get(id) else {
+            return;
+        };
+        let up = p.pose.pos.normalize();
+        let ahead =
+            (p.pose.look - up * p.pose.look.dot(up)).normalize_or(up.any_orthonormal_vector());
+        let target = crate::tools::use_tool::travel(up, ahead, 42.0, radius);
+        let direction =
+            (ahead - target * ahead.dot(target)).normalize_or(target.any_orthonormal_vector());
+        let host_look = direction * 0.96 - target * 0.28;
+        let host_pose = PlayerPose {
+            pos: target * radius,
+            look: host_look.normalize(),
+        };
+        if let Some(p) = world.resource_mut::<Players>().get_mut(id) {
+            p.pose = host_pose;
             p.reset_motion(radius);
         }
-        if partner{
-            let guest=crate::tools::use_tool::travel(target,direction,7.2,radius);
-            let f=(direction-guest*direction.dot(guest)).normalize_or(guest.any_orthonormal_vector());
-            let side=guest.cross(f).normalize();
-            let look=(f*0.68+side*0.73).normalize();
-            world.resource_mut::<Players>().join(PlayerId::GUEST,PlayerPose{pos:guest*radius,look});
+        let guest = crate::tools::use_tool::travel(target, direction, 3.8, radius);
+        let f =
+            (direction - guest * guest.dot(direction)).normalize_or(guest.any_orthonormal_vector());
+        let side = guest.cross(f).normalize();
+        let facing = (-f * 0.57 + side * 0.82).normalize();
+        let pitch = std::env::var("EISPLANET_REVIEW_PITCH")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| tool_pitch(world.resource::<Balancing>(), key))
+            .clamp(-85.0, 40.0)
+            .to_radians();
+        let look = facing * pitch.cos() + guest * pitch.sin();
+        world.resource_mut::<Players>().join(
+            PlayerId::GUEST,
+            PlayerPose {
+                pos: guest * radius,
+                look,
+            },
+        );
+        snap_fixture_pose(world, host_pose);
+        world.resource_mut::<Ledger>().money = 1_000_000_000.;
+        let kind = if key == "atem" {
+            ActionKind::SelectTool(key.into())
+        } else {
+            ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Werkzeug,
+                    key: key.into(),
+                },
+                at: guest * radius,
+            }
+        };
+        world
+            .resource_mut::<crate::session::Inbox>()
+            .0
+            .push(Action {
+                player: PlayerId::GUEST,
+                seq: frame * 4,
+                kind,
+            });
+        info!("REVIEW: synthetic partner fixture actual purchase/select {key}");
+    }
+    if frame < 75 {
+        return;
+    }
+    let Some(p) = world.resource::<Players>().get(PlayerId::GUEST) else {
+        return;
+    };
+    let eye =
+        p.pose.pos + p.pose.pos.normalize() * world.resource::<Balancing>().bewegung.augenhoehe_m;
+    let look = p.pose.look;
+    let (active, switch) = {
+        let mut state = world.resource_mut::<ToolReview>();
+        if state.launch.is_none() {
+            state.launch = Some(Instant::now());
+            info!("REVIEW: synthetic partner UseTool {key}");
         }
-        let epoch=world.resource::<SnapshotEpoch>().0;
-        world.resource_mut::<SnapshotEpoch>().0=epoch.wrapping_add(1);
-        world.resource_mut::<Ledger>().money=1_000_000_000.;
-        world.resource_mut::<Outbox>().push(ActionKind::Buy{item:ItemKey{category:Category::Werkzeug,key:"feuerstock".into()},at:target*radius});
+        let elapsed = state.launch.unwrap().elapsed().as_secs_f64();
+        let switch = tool_timeline() && !state.switched && elapsed >= 2.4;
+        if switch {
+            state.switched = true;
+        }
+        if tool_timeline() && elapsed >= 2.8 {
+            state.released = true;
+        }
+        (!state.released, switch)
+    };
+    let mut inbox = world.resource_mut::<crate::session::Inbox>();
+    inbox.0.push(Action {
+        player: PlayerId::GUEST,
+        seq: frame * 4,
+        kind: ActionKind::UseTool {
+            active,
+            from: eye,
+            aim: look,
+        },
+    });
+    if switch {
+        info!("REVIEW: synthetic partner switch while held");
+        let kind = if key == "atem" {
+            ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Werkzeug,
+                    key: "feuerstock".into(),
+                },
+                at: eye,
+            }
+        } else {
+            ActionKind::SelectTool("atem".into())
+        };
+        inbox.0.push(Action {
+            player: PlayerId::GUEST,
+            seq: frame * 4 + 1,
+            kind,
+        });
+    }
+    drop(inbox);
+    observe_tool(world, PlayerId::GUEST, key, frame);
+}
+fn observe_tool(world: &mut World, id: PlayerId, key: &str, frame: u32) {
+    let Some(p) = world.resource::<Players>().get(id) else {
+        return;
+    };
+    let active = p.using_tool && p.tool == key;
+    let selected = p.tool.clone();
+    let hit = world
+        .resource::<crate::session::TickHits>()
+        .0
+        .iter()
+        .any(|h| h.cause == Cause::Player(id));
+    let thaw = world
+        .resource::<crate::session::TickThaw>()
+        .0
+        .iter()
+        .any(|h| h.cause == Cause::Player(id) && h.direct_m2 > 0.0);
+    let mut state = world.resource_mut::<ToolReview>();
+    state.saw_active |= active;
+    state.saw_hit |= hit;
+    state.saw_thaw |= thaw;
+    if frame % 8 == 0 {
+        info!(
+            "REVIEW: tool frame={frame} actor={id:?} equipped={selected} active={active} confirmed_hit={hit} new_thaw={thaw}"
+        );
+    }
+}
+
+fn jetpack_fixture(world: &mut World, frame: u32, partner: bool) {
+    if *world.resource::<State<GameState>>().get() != GameState::Playing
+        || *world.resource::<Role>() != Role::Solo
+    {
+        return;
+    }
+    let id = world.resource::<LocalPlayer>().0;
+    let radius = world.resource::<PlanetGrid>().radius();
+    let Some(player) = world.resource::<Players>().get(id) else {
+        return;
+    };
+    if frame == 30 {
+        let up = player.pose.pos.normalize();
+        let ahead = (player.pose.look - up * player.pose.look.dot(up))
+            .normalize_or(up.any_orthonormal_vector());
+        let target = crate::tools::use_tool::travel(up, ahead, 42.0, radius);
+        let direction =
+            (ahead - target * ahead.dot(target)).normalize_or(target.any_orthonormal_vector());
+        let pitch = if partner { 10.0_f64 } else { -18.0_f64 }.to_radians();
+        let look = direction * pitch.cos() + target * pitch.sin();
+        if let Some(p) = world.resource_mut::<Players>().get_mut(id) {
+            p.pose = PlayerPose {
+                pos: target * radius,
+                look,
+            };
+            p.reset_motion(radius);
+        }
+        if partner {
+            let guest = crate::tools::use_tool::travel(target, direction, 7.2, radius);
+            let f = (direction - guest * direction.dot(guest))
+                .normalize_or(guest.any_orthonormal_vector());
+            let side = guest.cross(f).normalize();
+            let look = (f * 0.68 + side * 0.73).normalize();
+            world.resource_mut::<Players>().join(
+                PlayerId::GUEST,
+                PlayerPose {
+                    pos: guest * radius,
+                    look,
+                },
+            );
+        }
+        snap_fixture_pose(
+            world,
+            PlayerPose {
+                pos: target * radius,
+                look,
+            },
+        );
+        world.resource_mut::<Ledger>().money = 1_000_000_000.;
+        world.resource_mut::<Outbox>().push(ActionKind::Buy {
+            item: ItemKey {
+                category: Category::Werkzeug,
+                key: "feuerstock".into(),
+            },
+            at: target * radius,
+        });
         info!("REVIEW: isolated fixture buy first tool");
     }
-    if frame==55 {
-        let at=world.resource::<Players>().get(id).unwrap().pose.pos;
-        let mut out=world.resource_mut::<Outbox>();
-        out.push(ActionKind::Buy{item:ItemKey{category:Category::Ausruestung,key:"jetpack".into()},at});
+    if frame == 55 {
+        let at = world.resource::<Players>().get(id).unwrap().pose.pos;
+        let mut out = world.resource_mut::<Outbox>();
+        out.push(ActionKind::Buy {
+            item: ItemKey {
+                category: Category::Ausruestung,
+                key: "jetpack".into(),
+            },
+            at,
+        });
         out.push(ActionKind::SelectTool("atem".into()));
         info!("REVIEW: isolated fixture buy jetpack and select breath");
     }
-    if frame<75 || !world.resource::<crate::player::jetpack::Jetpacks>().unlocked{return}
+    if frame < 75
+        || !world
+            .resource::<crate::player::jetpack::Jetpacks>()
+            .unlocked
+    {
+        return;
+    }
     if partner {
-        let Some(g)=world.resource::<Players>().get(PlayerId::GUEST) else{return};
-        let look=g.pose.look;
-        let (pressed,held)={
-            let mut s=world.resource_mut::<JetpackReview>();
-            let pressed=s.launch.is_none();
-            if pressed{s.launch=Some(Instant::now());info!("REVIEW: synthetic partner Jump + JetpackHeld through Inbox");}
-            let held=s.launch.is_some_and(|t|t.elapsed().as_secs_f64()<0.83);
-            if !held && !s.released {s.released=true;info!("REVIEW: synthetic partner release");}
-            (pressed,held)
+        let Some(g) = world.resource::<Players>().get(PlayerId::GUEST) else {
+            return;
         };
-        let mut inbox=world.resource_mut::<crate::session::Inbox>();
-        inbox.0.push(Action{player:PlayerId::GUEST,seq:frame*4,kind:ActionKind::Walk(WalkIntent{look,enabled:true,..default()})});
+        let look = g.pose.look;
+        let (pressed, held) = {
+            let mut s = world.resource_mut::<JetpackReview>();
+            let pressed = s.launch.is_none();
+            if pressed {
+                s.launch = Some(Instant::now());
+                info!("REVIEW: synthetic partner Jump + JetpackHeld through Inbox");
+            }
+            let held = s.launch.is_some_and(|t| t.elapsed().as_secs_f64() < 0.83);
+            if !held && !s.released {
+                s.released = true;
+                info!("REVIEW: synthetic partner release");
+            }
+            (pressed, held)
+        };
+        let mut inbox = world.resource_mut::<crate::session::Inbox>();
+        inbox.0.push(Action {
+            player: PlayerId::GUEST,
+            seq: frame * 4,
+            kind: ActionKind::Walk(WalkIntent {
+                look,
+                enabled: true,
+                ..default()
+            }),
+        });
         if pressed {
-            inbox.0.push(Action{player:PlayerId::GUEST,seq:frame*4+1,kind:ActionKind::Jump});
+            inbox.0.push(Action {
+                player: PlayerId::GUEST,
+                seq: frame * 4 + 1,
+                kind: ActionKind::Jump,
+            });
         }
-        inbox.0.push(Action{player:PlayerId::GUEST,seq:frame*4+2,kind:ActionKind::JetpackHeld(held)});
+        inbox.0.push(Action {
+            player: PlayerId::GUEST,
+            seq: frame * 4 + 2,
+            kind: ActionKind::JetpackHeld(held),
+        });
     }
-    let actor=if partner{PlayerId::GUEST}else{id};
-    let Some(p)=world.resource::<Players>().get(actor) else{return};
-    let (grounded,height)=(p.motion.grounded,p.pose.pos.length()-radius);
-    let Some(pack)=world.resource::<crate::player::jetpack::Jetpacks>().state(actor).copied() else{return};
-    let mut s=world.resource_mut::<JetpackReview>();
-    if s.initial_reserve.is_none(){s.initial_reserve=Some(pack.reserve_s);s.min_reserve=pack.reserve_s;}
-    s.min_reserve=s.min_reserve.min(pack.reserve_s);
-    s.max_height=s.max_height.max(height);
-    if pack.thrust>0.0 && !s.saw_thrust {s.saw_thrust=true;info!("REVIEW: confirmed jetpack ignition seq={} reserve={:.3}m height={:.3}m power={:.2}",pack.ignition_seq,pack.reserve_s,height,pack.thrust);}
-    if pack.thrust<=0.0 && s.last_thrust>0.0 && !grounded{s.saw_coast=true;info!("REVIEW: confirmed jetpack coast height={:.3}m",height);}
-    s.last_thrust=pack.thrust;
-    if grounded && s.released && s.saw_thrust && s.landed.is_none(){
-        s.landed=Some(Instant::now());
-        info!("REVIEW: confirmed landing, max_height={:.3}m min_reserve={:.3}s, ignition/coast={} / {}",s.max_height,s.min_reserve,s.saw_thrust,s.saw_coast);
+    let actor = if partner { PlayerId::GUEST } else { id };
+    let Some(p) = world.resource::<Players>().get(actor) else {
+        return;
+    };
+    let (grounded, height) = (p.motion.grounded, p.pose.pos.length() - radius);
+    let Some(pack) = world
+        .resource::<crate::player::jetpack::Jetpacks>()
+        .state(actor)
+        .copied()
+    else {
+        return;
+    };
+    let mut s = world.resource_mut::<JetpackReview>();
+    if s.initial_reserve.is_none() {
+        s.initial_reserve = Some(pack.reserve_s);
+        s.min_reserve = pack.reserve_s;
     }
-    if frame%8==0 {
-        info!("REVIEW: jetpack frame={frame} actor={:?} height={height:.3} grounded={grounded} reserve={:.3}s thrust={:.3} seq={}",actor,pack.reserve_s,pack.thrust,pack.ignition_seq);
+    s.min_reserve = s.min_reserve.min(pack.reserve_s);
+    s.max_height = s.max_height.max(height);
+    if pack.thrust > 0.0 && !s.saw_thrust {
+        s.saw_thrust = true;
+        info!(
+            "REVIEW: confirmed jetpack ignition seq={} reserve={:.3}s height={:.3}m power={:.2}",
+            pack.ignition_seq, pack.reserve_s, height, pack.thrust
+        );
+    }
+    if pack.thrust <= 0.0 && s.last_thrust > 0.0 && !grounded {
+        s.saw_coast = true;
+        info!("REVIEW: confirmed jetpack coast height={:.3}m", height);
+    }
+    s.last_thrust = pack.thrust;
+    if grounded && s.released && s.saw_thrust && s.landed.is_none() {
+        s.landed = Some(Instant::now());
+        info!(
+            "REVIEW: confirmed landing, max_height={:.3}m min_reserve={:.3}s, ignition/coast={} / {}",
+            s.max_height, s.min_reserve, s.saw_thrust, s.saw_coast
+        );
+    }
+    if frame % 8 == 0 {
+        info!(
+            "REVIEW: jetpack frame={frame} actor={:?} height={height:.3} grounded={grounded} reserve={:.3}s thrust={:.3} seq={}",
+            actor, pack.reserve_s, pack.thrust, pack.ignition_seq
+        );
     }
 }
 
-
-fn capture(mut commands:Commands, mut c:ResMut<Capture>, time:Res<Time<Real>>,
-           focus:Res<InputFocus>, widgets:Query<&WidgetKey>,
-           jet:Res<JetpackReview>,
-           mut exit:MessageWriter<AppExit>) {
-    c.frames+=1;
-    if c.frames>20 && !c.requested {c.frame_ms.push(time.delta_secs_f64()*1000.0);}
+fn capture(
+    mut commands: Commands,
+    mut c: ResMut<Capture>,
+    time: Res<Time<Real>>,
+    focus: Res<InputFocus>,
+    widgets: Query<&WidgetKey>,
+    jet: Res<JetpackReview>,
+    tools: Res<ToolReview>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    c.frames += 1;
+    if c.frames > 20 && !c.requested {
+        c.frame_ms.push(time.delta_secs_f64() * 1000.0);
+    }
     // Optional screenshot strip for motion analysis; separate from performance runs.
-    if !c.requested && c.frames >= 40 && c.frames % 8 == 0
-        && let Some(dir) = &c.sequence {
-        let path=dir.join(format!("frame-{:05}.png",c.frames));
+    if !c.requested
+        && c.frames >= 40
+        && c.frames % 8 == 0
+        && let Some(dir) = &c.sequence
+    {
+        let path = dir.join(format!("frame-{:05}.png", c.frames));
         if !path.exists() {
-            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path));
         }
     }
-    let jetcase=c.case.starts_with("jetpack:");
-    if c.frames>=c.target_frames && !c.requested
-        && (!jetcase || jet.finished() || c.start.elapsed().as_secs()>45) {
+    let jetcase = c.case.starts_with("jetpack:");
+    let toolcase = toolcase(&c.case);
+    let sequence = toolcase && tool_timeline();
+    if c.frames >= c.target_frames
+        && !c.requested
+        && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
+        && (!sequence
+            || (tools.released
+                && tools
+                    .launch
+                    .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
+            || c.start.elapsed().as_secs() > 45)
+    {
         if jetcase {
-            info!("REVIEW: jetpack result ignition={} coast={} landing={} fuel_start={:?} min_fuel={:.3}s max_height={:.3}m",
-                  jet.saw_thrust,jet.saw_coast,jet.landed.is_some(),jet.initial_reserve,jet.min_reserve,jet.max_height);
+            info!(
+                "REVIEW: jetpack result ignition={} coast={} landing={} fuel_start={:?} min_fuel={:.3}s max_height={:.3}m",
+                jet.saw_thrust,
+                jet.saw_coast,
+                jet.landed.is_some(),
+                jet.initial_reserve,
+                jet.min_reserve,
+                jet.max_height
+            );
         }
-        let path=c.path.clone();
+        if toolcase {
+            info!(
+                "REVIEW: tool result active={} confirmed_hit={} new_thaw={} switched={} native_or_synthetic_fixture",
+                tools.saw_active, tools.saw_hit, tools.saw_thaw, tools.switched
+            );
+        }
+        let path = c.path.clone();
         c.frame_ms.sort_by(f64::total_cmp);
-        let len=c.frame_ms.len();
-        if len>0{
-            let p50=c.frame_ms[len/2];
-            let p95=c.frame_ms[(len*95/100).min(len-1)];
-            info!("REVIEW: case={} frames={} p50_ms={p50:.3} p95_ms={p95:.3} elapsed_s={:.3} focus={:?}",c.case,c.frames,c.start.elapsed().as_secs_f64(),focus.get().and_then(|e|widgets.get(e).ok()).map(|key|key.0.as_str()));
+        let len = c.frame_ms.len();
+        if len > 0 {
+            let p50 = c.frame_ms[len / 2];
+            let p95 = c.frame_ms[(len * 95 / 100).min(len - 1)];
+            info!(
+                "REVIEW: case={} frames={} p50_ms={p50:.3} p95_ms={p95:.3} elapsed_s={:.3} focus={:?}",
+                c.case,
+                c.frames,
+                c.start.elapsed().as_secs_f64(),
+                focus
+                    .get()
+                    .and_then(|e| widgets.get(e).ok())
+                    .map(|key| key.0.as_str())
+            );
         }
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
-        c.requested=true;
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path));
+        c.requested = true;
     }
-    if c.requested && c.path.metadata().is_ok_and(|m|m.len()>1024) {exit.write(AppExit::Success);}
-    else if (!jetcase && c.frames>c.target_frames+900) || (jetcase && c.start.elapsed().as_secs()>65) {eprintln!("UI review timed out");exit.write(AppExit::error());}
+    if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
+        exit.write(AppExit::Success);
+    } else if (!jetcase && !sequence && c.frames > c.target_frames + 900)
+        || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
+    {
+        eprintln!("UI review timed out");
+        exit.write(AppExit::error());
+    }
 }
