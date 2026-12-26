@@ -97,3 +97,10 @@ Die lokalen Tests haben einen WESL-Parserfehler in der Oberflächen-Hashfunktion
 | E17/E18 Karte / Sieg | Einen Restfleck über Karte/Marker tatsächlich ansteuern; beim letzten Feld beide Ansichten, Bonus und Sieg vergleichen. |
 
 Offene externe/menschliche Fälle sind keine bestandenen Tests. Das Stabilisierungsticket dokumentiert ausführbare Fachtests, reproduzierbare Regressionen und konkrete Folgetests, nicht den Nachweis, dass das Spiel in einer regulären kompletten Runde auf zwei physischen Rechnern bereits abgenommen wurde.
+
+## Finaler integrierter Lauf (26.12.2026)
+
+- Alle 31 Tickets als erledigt markiert; 60 Standardtests bestanden, keine Fehler, drei bewusst übersprungen (externer Zertifikatstest, separater Rasterbenchmark und Opt-in-Stresstest). Der 28-Spuren-Stresstest wurde anschließend auf demselben integrierten Test-Binary separat erfolgreich ausgeführt: 90 Ticks, 4.704 m², 2.520 Deltas; Host/Gast/Snapshot exakt gleich. Host CPU median 0,257 ms, p95 0,422 ms, max 28,889 ms; Uploadqueue ohne Rückstau. Somit 61 ausgeführte Tests bestanden; zwei optionale Prüfungen nicht ausgeführt.
+- EXE-Build erfolgreich. Eine echte Demo wurde mit `--demo --solo --save-and-exit` in eine isolierte Testdatei gespeichert, nach Neustart mittels `--load-save ... --solo --save-and-exit` erneut geschrieben (beide Dateien 46.167 Bytes, beide Programme mit Exitcode 0). Dieselbe gespeicherte Runde als Host auf localhost geladen, ein neuer Gast übernahm den Snapshot erfolgreich. Beide Prozesse blieben aktiv; alle vier Protokolle enthalten keine ERROR-, Panic- oder Shaderfehler. Der persönliche Save-Slot blieb unberührt.
+- Opt-in-Diagnose auf Ryzen 9 3900X + RTX 2070 SUPER (Vulkan): Host und Gast gleichzeitig im ruhenden geladenen Demo-Spiel auf demselben Rechner, zuletzt gleitender Mittelwert 75,07 bzw. 75,03 FPS (~13,3 ms). Keine belastbare GPU-Maschinenflotten-FPS; normales VSYNC ist aktiv.
+- Die nicht durchgeführten menschlichen Langzeit-/Balancing- und physischen Zwei-Rechner-/Tunnel-Abnahmen bleiben als Folgeprüfungen bestehen. Kein öffentlicher Tunnel gestartet.
