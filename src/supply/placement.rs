@@ -10,7 +10,7 @@ use crate::{
     input::{HudLines, InputMode, Toasts},
     models::{
         registry::{ModelFallback, ModelTint},
-        supply::{building_slot, pipe_slot},
+        supply::{BuildingVisualId, building_slot, pipe_slot, pipe_support_slot},
     },
     palette,
     planet::grid::PlanetGrid,
@@ -779,6 +779,57 @@ fn spawn_pipe(
             .id();
         entities.push(sleeve);
     }
+    // Endpoint collars follow the actual outgoing route, closing the
+    // connection into the round source/junction manifold even at a bend.
+    // Avoid overlaid collars on the intentionally tiny technical segments.
+    let length = surface_distance(from, to, radius);
+    if length > 2.0 {
+        for f in [0.44 / length, 1. - 0.42 / length] {
+            let at = great_circle(from, to, f) * (radius + PIPE_HEIGHT_M);
+            let before = great_circle(from, to, (f - 0.0001).max(0.));
+            let after = great_circle(from, to, (f + 0.0001).min(1.));
+            let axis = (after - before).normalize_or(DVec3::Z).as_vec3();
+            entities.push(
+                commands
+                    .spawn((
+                        Name::new("Pipeline / Anschlussflansch"),
+                        pipe_slot(true),
+                        AbsolutePosition(at),
+                        Transform {
+                            rotation: Quat::from_rotation_arc(Vec3::Y, axis),
+                            scale: Vec3::new(PIPE_RADIUS_M, 0.22, PIPE_RADIUS_M),
+                            ..default()
+                        },
+                        Visibility::Inherited,
+                        DespawnOnExit(GameState::Playing),
+                    ))
+                    .id(),
+            );
+        }
+    }
+    // Grounded load saddles at regular half-spans. Pipe axis passes through
+    // the open padded cradle. Every support follows the local sphere normal,
+    // including the bisector at curved segment junctions.
+    for i in 1..(steps * 2) {
+        let f = i as f64 / (steps * 2) as f64;
+        let up = great_circle(from, to, f);
+        let pos = up * radius;
+        let before = great_circle(from, to, (f - 0.0001).max(0.));
+        let after = great_circle(from, to, (f + 0.0001).min(1.));
+        let tangent = (after - before).normalize_or(DVec3::Z);
+        entities.push(
+            commands
+                .spawn((
+                    Name::new("Pipeline / Auflager"),
+                    pipe_support_slot(),
+                    AbsolutePosition(pos),
+                    surface_rotation(pos, tangent),
+                    Visibility::Inherited,
+                    DespawnOnExit(GameState::Playing),
+                ))
+                .id(),
+        );
+    }
     entities
 }
 /// Gleicht die Entities mit `Buildings` ab. Unveränderte Bauten bleiben stehen.
@@ -822,6 +873,7 @@ fn draw_buildings(
         };
         let rotation = surface_rotation(pos, building.heading);
         let mut entities = vec![spawn_body(&mut commands, &art, mode, pos, rotation, None)];
+        commands.entity(entities[0]).insert(BuildingVisualId(id));
         let anchor = anchor_pos(building);
         if let (BuildMode::Pipeline, Some(from)) = (mode, anchor) {
             entities.extend(spawn_pipe(&mut commands, &art, (from, pos)));

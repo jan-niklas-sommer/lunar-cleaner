@@ -2,8 +2,10 @@
 use super::registry::{ModelFallback, ModelSlot, anchor};
 use crate::{
     automation::{drivers::Helpers, robots::Robots},
+    balancing::Balancing,
+    palette,
     session::{
-        GameState,
+        GameState, SnapshotEpoch,
         types::{RobotId, VehicleId},
     },
     vehicles::{
@@ -11,7 +13,7 @@ use crate::{
         fleet::{Driver, Fleet, VehicleKind},
     },
 };
-use bevy::prelude::*;
+use bevy::{math::DVec3, prelude::*};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Component)]
@@ -46,9 +48,9 @@ fn setup(
             ..default()
         })
     };
-    let working = lamp(Color::srgb(0.10, 0.86, 0.45));
-    let waiting = lamp(Color::srgb(1.0, 0.60, 0.06));
-    let idle = lamp(Color::srgb(0.12, 0.25, 0.40));
+    let working = lamp(palette::ACCENT_TEAL);
+    let waiting = lamp(palette::SIGNAL_AMBER);
+    let idle = lamp(Color::srgb_u8(0xBE, 0xCE, 0xD5));
     commands.insert_resource(RobotArt {
         working,
         waiting,
@@ -61,6 +63,10 @@ fn setup(
 fn animate_robots(
     time: Res<Time>,
     robots: Res<Robots>,
+    values: Res<Balancing>,
+    epoch: Res<SnapshotEpoch>,
+    mut last_epoch: Local<Option<u64>>,
+    mut phases: Local<BTreeMap<RobotId, (DVec3, f32)>>,
     art: Res<RobotArt>,
     roots: Query<(Entity, &RobotModelId)>,
     children: Query<&Children>,
@@ -68,12 +74,34 @@ fn animate_robots(
         &Name,
         &mut Transform,
         Option<&mut MeshMaterial3d<StandardMaterial>>,
+        Option<&mut Visibility>,
     )>,
 ) {
+    if *last_epoch != Some(epoch.0) {
+        phases.clear();
+        *last_epoch = Some(epoch.0);
+    }
+    phases.retain(|id, _| robots.all.contains_key(id));
     for (root, id) in &roots {
         let Some(robot) = robots.all.get(&id.0) else {
             continue;
         };
+        let big = robot.key == "grosser_roboter";
+        let model_w = if big { 3. } else { 1. };
+        let real_w = if big {
+            values.automatisierung.grosser_roboter.breite_m
+        } else {
+            values.automatisierung.kleiner_roboter.breite_m
+        };
+        let (old, phase) = phases.entry(id.0).or_insert((robot.pos, 0.));
+        let delta = robot.pos - *old;
+        if delta.length() < real_w.max(0.1) * 5. && real_w > 0. {
+            *phase = (*phase + (delta.dot(robot.forward) / (0.11 * real_w)) as f32)
+                .rem_euclid(std::f32::consts::TAU);
+        } else {
+            *phase = 0.;
+        }
+        *old = robot.pos;
         let color = if robot.working {
             &art.working
         } else if robot.hex.is_some() {
@@ -82,7 +110,7 @@ fn animate_robots(
             &art.idle
         };
         for node in children.iter_descendants(root) {
-            let Ok((name, mut tr, material)) = joints.get_mut(node) else {
+            let Ok((name, mut tr, material, visibility)) = joints.get_mut(node) else {
                 continue;
             };
             if name.as_str().starts_with("NozzlePivot") {
@@ -93,11 +121,42 @@ fn animate_robots(
                     0.0
                 });
             }
-            if name.as_str() == "Status signal"
-                && let Some(mut material) = material
-                && material.0 != *color
+            if name.as_str().starts_with("WheelSpin_") {
+                tr.rotation = Quat::from_rotation_x(*phase);
+            }
+            if let Some(i) = name
+                .as_str()
+                .strip_prefix("Status signal_")
+                .and_then(|i| i.parse::<u8>().ok())
             {
-                material.0 = color.clone();
+                // Three moving bars = real work, two static bars = programmed
+                // but waiting, single horizontal dash = no assignment.
+                let visible = robot.working || if robot.hex.is_some() { i < 2 } else { i == 0 };
+                if let Some(mut vis) = visibility {
+                    vis.set_if_neq(if visible {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    });
+                }
+                let (x, sx, sy) = if robot.working {
+                    (
+                        (i as f32 - 1.) * model_w * 0.086,
+                        1.,
+                        0.58 + 0.42 * (time.elapsed_secs() * 8. - i as f32 * 1.6).cos().abs(),
+                    )
+                } else if robot.hex.is_some() {
+                    ((i as f32 - 0.5) * model_w * 0.10, 0.85, 1.)
+                } else {
+                    (0., 2.8, 0.24)
+                };
+                tr.translation.x = x;
+                tr.scale = Vec3::new(sx, sy, 1.);
+                if let Some(mut material) = material
+                    && material.0 != *color
+                {
+                    material.0 = color.clone();
+                }
             }
         }
     }
@@ -112,12 +171,7 @@ struct PilotView {
 // Stabile Referenz nur solange das GLB lädt; nach dem Import übernimmt der
 // benannte Sitzanker, auch beim LOD-Wechsel. Maße sind lokale Art-Koordinaten.
 fn loading_seat(kind: VehicleKind) -> Vec3 {
-    match kind {
-        VehicleKind::Unimog => Vec3::new(-0.52, 1.85, -1.50),
-        VehicleKind::Hovercraft => Vec3::new(-0.60, 1.35, -1.80),
-        VehicleKind::Raumschiff => Vec3::new(-0.65, 2.25, -5.20),
-        _ => Vec3::ZERO,
-    }
+    super::work::seat_anchor(kind)
 }
 
 fn sync_pilots(

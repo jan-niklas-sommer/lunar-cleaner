@@ -27,6 +27,9 @@ PAL = {
     "solar": ((.045,.11,.26), .52, .23),
     "gas": ((.05,.55,.18), .15, .55),
     "black": ((.012,.025,.035), .12, .70),
+    "industrial_shell": ((.45,.58,.64), .18,.64),
+    "industrial_frame": ((.035,.075,.105), .38,.60),
+    "coated": ((.055,.27,.27), .30,.58),
 }
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
 def sub(a,b): return tuple(x-y for x,y in zip(a,b))
@@ -439,23 +442,27 @@ def hand(stem,side):
 def robot(stem,wide):
     m=Model(stem);w=3.0 if wide else 1.0;length=w*.92
     m.node("Ground")
-    m.box("Underframe",(0,w*.17,.0),(w*.66,w*.18,length),"slate",b=w*.06)
-    m.box("Insulated hull",(0,w*.39,.04),(w*.66,w*.35,length*.75),"ivory",b=w*.09)
-    m.box("Maintenance panel",(0,w*.58,.07),(w*.46,w*.055,length*.50),"teal",b=w*.024)
+    m.box("Underframe",(0,w*.17,.0),(w*.66,w*.18,length),"industrial_frame",b=w*.06)
+    m.box("Insulated hull",(0,w*.39,.04),(w*.66,w*.35,length*.75),"industrial_shell",b=w*.09)
+    m.box("Maintenance panel",(0,w*.58,.07),(w*.46,w*.055,length*.50),"coated",b=w*.024)
     for s in [-1,1]:
         x=s*w*.37
         m.box("Track carrier",(x,w*.18,0),(w*.24,w*.26,length),"rubber",b=w*.09)
         for k,z in enumerate([-.31*w,0,.31*w]):
             m.tube("Wheel hub",(x-s*w*.10,w*.17,z),(x+s*w*.13,w*.17,z),w*.11,"steel",segments=16)
-            m.tube("Inset hub cap",(x+s*w*.131,w*.17,z),(x+s*w*.15,w*.17,z),w*.065,"slate")
-        for z in [-.30*w,0,.30*w]:m.box("Track shoe",(x,w*.045,z),(w*.235,w*.064,w*.16),"slate",b=w*.014)
+            m.tube("Inset hub cap",(x+s*w*.131,w*.17,z),(x+s*w*.15,w*.17,z),w*.065,"industrial_frame")
+            j=m.node(f"WheelSpin_{s}_{k}",(x+s*w*.150,w*.17,z))
+            # Recessed axle-face spokes rotate around their actual axle.
+            m.box("Spoke inset",(s*w*.005,0,0),(w*.018,w*.102,w*.016),"steel",j,b=w*.004)
+            m.box("Spoke inset",(s*w*.008,0,0),(w*.018,w*.016,w*.102),"steel",j,b=w*.004)
+        for z in [-.34*w,-.17*w,0,.17*w,.34*w]:m.box("Track shoe",(x,w*.045,z),(w*.235,w*.064,w*.16),"industrial_frame",b=w*.014)
         m.box("Front beam bracket",(s*w*.28,w*.29,-w*.44),(w*.11,w*.26,w*.24),"steel",b=w*.025)
     m.box("Load beam",(0,w*.29,-w*.53),(w*.86,w*.13,w*.13),"steel",b=w*.025)
     count=3 if wide else 1
     for i in range(count):
         x=w*((i+.5)/count-.5)*.8
-        m.box("Gimbal fork left",(x-w*.09,w*.22,-w*.58),(w*.06,w*.23,w*.17),"slate",b=w*.018)
-        m.box("Gimbal fork right",(x+w*.09,w*.22,-w*.58),(w*.06,w*.23,w*.17),"slate",b=w*.018)
+        m.box("Gimbal fork left",(x-w*.09,w*.22,-w*.58),(w*.06,w*.23,w*.17),"industrial_frame",b=w*.018)
+        m.box("Gimbal fork right",(x+w*.09,w*.22,-w*.58),(w*.06,w*.23,w*.17),"industrial_frame",b=w*.018)
         p=m.node("NozzlePivot" if i==0 else f"NozzlePivot_{i+1}",(x,w*.24,-w*.63))
         m.tube("Axle",(-w*.115,0,0),(w*.115,0,0),w*.036,"steel",p)
         m.box("Heat module",(0,0,-w*.07),(w*.13,w*.13,w*.17),"orange",p,b=w*.025)
@@ -471,24 +478,33 @@ def robot(stem,wide):
         m.ell("Rounded cable bend",q2,(w*.020,)*3,"rubber",n=10,m=5)
         m.tube("Decorative insulated sleeve",q2,q3,w*.019,"rubber",segments=10)
         m.tube("Module top collar",(0,w*.066,-w*.075),(0,w*.13,-w*.075),w*.026,"steel",p,segments=12)
-    m.box("Status recess",(0,w*.50,-w*.40),(w*.25,w*.085,w*.05),"black",b=w*.013)
-    m.box("Status signal",(0,w*.50,-w*.43),(w*.16,w*.045,w*.025),"amber",b=w*.008)
+
+    # Two bounded indicator panels set into the actual front/back hull.
+    # Three bars are reshaped into I/II/III or a moving sequence by ECS.
+    for side in [-1,1]:
+        hull_z=.04+side*length*.75*.5
+        m.box("Status recess",(0,w*.50,hull_z+side*w*.018),(w*.34,w*.12,w*.05),"black",b=w*.012)
+        for i in range(3):
+            m.box(f"Status signal_{i}",((i-1)*w*.086,w*.50,hull_z+side*w*.048),
+                  (w*.052,w*.072,w*.018),"amber",b=w*.005)
+
     m.node("Joint_Signal",(0,w*.62,0))
     m.node("Effect",(0,w*.06,-w*.71))
     m.export("bots",stem)
 
 def gas_tap():
     m=Model("Gasanschluss");m.node("Ground")
-    m.box("Embedded footing",(0,.13,0),(1.5,.36,1.45),"slate",b=.11)
+    m.box("Embedded footing",(0,.13,0),(1.5,.36,1.45),"industrial_frame",b=.11)
     m.tube("Socket collar",(0,.28,0),(0,.51,0),.46,"steel",inner=.27)
-    m.tube("Protective riser",(0,.46,0),(0,2.7,0),.20,"teal")
-    m.box("Flanged junction",(0,2.75,0),(.72,.46,.78),"ivory",b=.10)
-    m.box("Recessed gauge",(0,2.77,-.394),(.34,.20,.065),"black",b=.03)
-    m.box("Gauge display",(0,2.77,-.433),(.25,.13,.012),"gas",b=.012)
+    m.tube("Protective riser",(0,.46,0),(0,2.7,0),.20,"coated")
+    m.box("Flanged junction",(0,2.75,0),(.72,.46,.78),"industrial_shell",b=.10)
+    m.box("Recessed gauge",(0,2.77,-.394),(.44,.25,.065),"black",b=.03)
+    m.box("Gauge display",(0,2.77,-.433),(.35,.19,.012),"visor",b=.012)
     m.tube("Coupling collar",(0,1.36,-.10),(0,1.36,-.47),.17,"steel",inner=.105)
     m.tube("Socket liner",(0,1.36,-.28),(0,1.36,-.465),.103,"rubber",inner=.071)
     m.node("Nozzle",(0,1.36,-.48));m.node("Effect",(0,1.36,-.50))
-    m.tube("Lower manifold collar",(0,.30,0),(0,.48,0),.40,"steel",inner=.21)
+    m.tube("Lower rotary manifold",(0,.27,0),(0,.64,0),.45,"steel",inner=.21)
+    m.tube("Manifold isolation band",(0,.36,0),(0,.43,0),.455,"rubber",inner=.43)
     for x in [-.53,.53]:
         m.box("Column brace",(x,.58,0),(.13,.62,.20),"steel",b=.035)
     m.export("supply","gasanschluss")
@@ -498,22 +514,38 @@ def pipe(stem,coupling=False):
     if coupling:
         m.tube("Connection sleeve",(0,-.5,0),(0,.5,0),1.18,"steel",inner=1.0)
     else:
-        m.tube("Pipe barrel",(0,-.5,0),(0,.5,0),1.0,"teal",inner=.76)
+        m.tube("Pipe barrel",(0,-.5,0),(0,.5,0),1.0,"coated",inner=.76)
     m.export("supply",stem)
+def pipe_support():
+    m=Model("Pipe saddle");m.node("Ground")
+    m.box("Embedded foot",(0,.035,0),(.67,.14,.38),"industrial_frame",b=.045)
+    m.box("Pedestal",(0,.126,0),(.23,.148,.24),"steel",b=.025)
+    for side in [-1,1]:
+        m.box("V saddle cheek",(side*.15,.217,0),(.11,.23,.22),"steel",
+            b=.02,rot=quat((0,0,1),-side*.67))
+        m.box("Isolation pad",(side*.137,.259,0),(.043,.13,.223),"rubber",
+            b=.009,rot=quat((0,0,1),-side*.67))
+        m.tube("Captive fastener",(side*.24,.09,0),(side*.24,.13,0),.039,"steel",segments=10)
+    m.export("supply","pipe_support")
 def junction():
     m=Model("Pipeline");m.node("Ground")
-    m.box("Anchored base",(0,.09,0),(1.1,.22,1.1),"slate",b=.06)
+    m.box("Anchored base",(0,.09,0),(1.1,.22,1.1),"industrial_frame",b=.06)
     m.tube("Riser",(0,.12,0),(0,.57,0),.15,"steel")
-    m.box("Junction block",(0,.43,0),(.63,.34,.63),"ivory",b=.065)
-    for s in [-1,1]:
-        m.tube("Lined inlet",(s*.22,.4,0),(s*.37,.4,0),.20,"steel",inner=.09)
-        m.tube("Seal",(s*.28,.4,0),(s*.38,.4,0),.12,"rubber",inner=.061)
+    m.box("Junction block",(0,.43,0),(.63,.34,.63),"industrial_shell",b=.065)
+    m.tube("Rotary lower junction",(0,.25,0),(0,.48,0),.43,"steel",inner=.14)
+    m.box("Status frame",(0,.53,-.322),(.33,.19,.045),"black",b=.017)
+    m.box("Status face",(0,.53,-.342),(.27,.15,.014),"visor",b=.012)
     m.node("Nozzle",(0,.4,-.33));m.export("supply","pipeline")
 def solar():
     m=Model("Solar");m.node("Ground")
-    m.box("Ground flange",(0,.09,0),(1.2,.22,1.0),"slate",b=.06)
+    m.box("Ground flange",(0,.09,0),(1.2,.22,1.0),"industrial_frame",b=.06)
     m.tube("Post",(0,.17,0),(0,1.24,0),.12,"steel")
     m.box("Pivot clevis",(0,1.20,0),(.48,.25,.24),"steel",b=.055)
+    m.box("Control enclosure",(0,.63,-.115),(.39,.36,.25),"industrial_frame",b=.034)
+    m.box("Control display",(0,.63,-.246),(.28,.18,.018),"visor",b=.012)
+    m.tube("Cable boot at mast",(0,.10,0),(0,.27,0),.22,"rubber",inner=.12)
+    m.tube("Protected cable spine",(0,.27,-.11),(0,.48,-.11),.037,"rubber")
+    m.tube("Protected cable spine",(0,.80,-.11),(0,1.15,-.11),.037,"rubber")
     p=m.node("Joint_Panel",(0,1.36,0),rot=quat((1,0,0),.5))
     m.box("Framed backing",(0,0,0),(3.0,.13,2.0),"steel",p,b=.05)
     m.box("Gasket",(0,.066,0),(2.86,.02,1.86),"rubber",p,b=.018)
@@ -522,24 +554,29 @@ def solar():
         for j in range(4):
             x=(i-2.5)*.465;z=(j-1.5)*.455
             m.box("Inset photovoltaic tile",(x,.081,z),(.442,.017,.427),"solar",p,b=.004)
-    m.box("Junction underside",(0,-.11,.77),(.56,.13,.25),"slate",p,b=.04)
+    m.box("Junction underside",(0,-.11,.77),(.56,.13,.25),"industrial_frame",p,b=.04)
     m.node("Effect",(0,.09,.0),p)
     m.export("supply","solarzelle")
 def battery():
     m=Model("Speicher");m.node("Ground")
-    m.box("Ground sled",(0,.12,0),(3.05,.29,2.03),"slate",b=.11)
-    m.box("Insulated case",(0,1.04,0),(2.84,1.7,1.87),"ivory",b=.14)
+    m.box("Ground sled",(0,.12,0),(3.05,.29,2.03),"industrial_frame",b=.11)
+    m.box("Sealed cable entry skirt",(0,.10,0),(3.055,.105,2.036),"rubber",b=.031)
+    m.box("Insulated case",(0,1.04,0),(2.84,1.7,1.87),"industrial_shell",b=.14)
     m.box("Top cover",(0,1.94,0),(2.60,.15,1.65),"steel",b=.07)
-    m.box("Inset service panel",(0,1.06,-.935),(2.25,1.26,.085),"slate",b=.075)
-    m.box("Display surround",(.36,1.63,-.988),(.70,.38,.085),"black",b=.046)
-    m.box("Display",(.36,1.63,-1.038),(.59,.27,.02),"visor",b=.022)
-    m.node("Effect",(.36,1.63,-1.06))
+    m.box("Inset service panel",(0,1.06,-.935),(2.25,1.26,.085),"industrial_frame",b=.075)
+    m.box("Display surround",(.26,1.55,-.988),(1.22,.47,.085),"black",b=.035)
+    m.box("Display",(.26,1.55,-1.046),(1.10,.39,.02),"visor",b=.018)
+    for i in range(5):
+        m.box("Recessed charge segment",(-.16+i*.115,1.545,-1.057),(.09,.27,.004),
+              "black",b=.001)
+    m.box("Instrument divider",(.43,1.55,-1.059),(.018,.30,.007),"steel",b=.002)
+    m.node("Effect",(.36,1.55,-1.06))
     for x in [-.64,-.25]:
         m.tube("Charging flange",(x,.65,-.95),(x,.65,-1.09),.16,"steel",inner=.102)
         m.tube("Lined socket",(x,.65,-.98),(x,.65,-1.087),.10,"rubber",inner=.067)
     m.node("Nozzle",(-.64,.65,-1.10))
     for x in [-1.23,1.23]:
-        for y in [.38,1.66]:m.box("Support clamp",(x,y,.0),(.22,.15,1.97),"teal",b=.036)
+        for y in [.38,1.66]:m.box("Support clamp",(x,y,.0),(.22,.15,1.97),"coated",b=.036)
     m.export("supply","speicher")
 def revealed_field():
     m=Model("Gas discovery");m.node("Ground")
@@ -566,4 +603,4 @@ if __name__=="__main__":
     hand("hand_r",1);hand("hand_l",-1)
     astronaut("helper","teal",True)
     robot("kleiner_roboter",False);robot("grosser_roboter",True)
-    gas_tap();junction();pipe("pipe");pipe("coupling",True);solar();battery();revealed_field()
+    gas_tap();junction();pipe("pipe");pipe("coupling",True);pipe_support();solar();battery();revealed_field()

@@ -23,6 +23,7 @@ impl Plugin for ModelsPlugin {
             terrain::TerrainPlugin,
             early::ToolModelsPlugin,
             home_base::HomeBaseModelsPlugin,
+            supply::SupplyModelsPlugin,
         ));
     }
 }

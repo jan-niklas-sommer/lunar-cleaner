@@ -158,7 +158,7 @@ impl GasNetwork {
     }
 
     /// Folgt der Leitung bis zum Anschluss auf einem aufgedeckten Feld.
-    fn source(&self, buildings: &Buildings, mut id: BuildingId) -> Option<BuildingId> {
+    pub(crate) fn source(&self, buildings: &Buildings, mut id: BuildingId) -> Option<BuildingId> {
         // Eine Kette ohne Zyklus besucht jeden Bau höchstens einmal.
         for _ in 0..buildings.all.len() {
             match buildings.all.get(&id)?.kind {
