@@ -1,9 +1,9 @@
 //! Lokaler, versionierter Spielstand. Nur Solo und Host schreiben; eine
 //! gespeicherte Runde enthält keine Verbindung, Einladung oder Tunneladresse.
 use crate::{
-    balancing::{Balancing, strata::WorldProfile},
+    balancing::Balancing,
     economy::ledger::Ledger,
-    planet::{grid::PlanetGrid, ice::IceWorld},
+    planet::{grid::PlanetGrid, ice::IceWorld, volume_round::VolumeRound},
     session::{self, GameState, Players, Replication, Role, RoundInfo, types::*},
     shop::Inventory,
     vehicles::fleet::{Driver, Fleet},
@@ -22,7 +22,7 @@ mod legacy;
 use depth::Envelope;
 #[cfg(test)]
 use depth::{SAVE_HEADER_BYTES as HEADER_BYTES, SAVE_MAGIC as MAGIC, checksum};
-use format_v4::{SaveSnapshot, SavedWorld};
+use format_v4::{SaveSnapshot, SavedWorld, VolumeSave};
 const VERSION: u32 = 4;
 const SUPPORTED: &[u32] = &[1, 2, 3, VERSION];
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -119,16 +119,24 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     {
         return Err("Nur der Host oder Solo-Spieler kann eine laufende Runde speichern.".into());
     }
-    // The central E97/E101 session integration will supply real volume state.
-    // Do not silently write a surface file for a depth-profile round meanwhile.
-    if world.contains_resource::<WorldProfile>() {
-        return Err("Volumen-Spielstände erfordern den vollständigen Tiefen-Speicherpfad.".into());
+    let ice = world.resource::<IceWorld>();
+    let balancing = world.resource::<Balancing>().clone();
+    let states = Replication::encode_persistent(world);
+    if let Some(volume) = ice.volume() {
+        let saved = VolumeSave::from_excavation(
+            &volume.profile,
+            &volume.excavation,
+            &volume.accounting,
+            volume.simulation_tick,
+        )?;
+        Ok(SaveSnapshot {
+            balancing,
+            states,
+            world: SavedWorld::Volume(saved),
+        })
+    } else {
+        Ok(SaveSnapshot::surface(balancing, ice.encode(), states))
     }
-    Ok(SaveSnapshot::surface(
-        world.resource::<Balancing>().clone(),
-        world.resource::<IceWorld>().encode(),
-        Replication::encode_persistent(world),
-    ))
 }
 
 /// Daten erst vollständig in eine neue Datei neben dem Ziel schreiben.
@@ -187,6 +195,7 @@ pub struct Prepared {
     values: Balancing,
     grid: PlanetGrid,
     ice: IceWorld,
+    volume: Option<VolumeRound>,
     states: World,
     seed: u64,
 }
@@ -200,33 +209,95 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
-    let ice_bytes = match stored {
-        SavedWorld::SurfaceLegacy { ice } => ice,
-        // The V4 envelope and frozen DTO are already checked, not applied.
-        // E97/E101 integration replaces this guard with detached depth,
-        // ledger and pose validation before the existing install boundary.
-        SavedWorld::Volume(_) => {
-            return Err("Volumen-Spielstände erfordern den vollständigen Tiefen-Ladepfad.".into());
-        }
-    };
     let mut states = Replication::prepare_persistent(world, &blobs)?;
     let seed = states.resource::<RoundInfo>().seed;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
-    let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
-    ice.decode(&grid, &ice_bytes)
-        .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
+    // A real volume world's starter-zone generator is bound to the saved base
+    // anchor. Unlike V1/V2 area worlds it may never repair a missing base with
+    // a newly derived one: this would change the already cut columns.
+    if matches!(&stored, SavedWorld::Volume(_))
+        && !states
+            .resource::<crate::game::home_base::HomeBase>()
+            .initialized
+    {
+        return Err("Volumen-Spielstand enthält keinen eingefrorenen Stationsanker.".into());
+    }
     crate::game::home_base::HomeBase::prepare_loaded(&mut states, &values, &grid)?;
     crate::player::jetpack::prepare_loaded(&mut states, &values)?;
-    validate_states(&states, &values, &grid, &ice)?;
-    // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
-    // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
     let base = states
         .resource::<crate::game::home_base::HomeBase>()
         .clone();
+    let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+    let volume = match stored {
+        SavedWorld::SurfaceLegacy { ice: bytes } => {
+            ice.decode(&grid, &bytes)
+                .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
+            validate_states(&states, &values, &grid, ice.completed_count(), |h| {
+                ice.is_complete(h)
+            })?;
+            None
+        }
+        SavedWorld::Volume(saved) => {
+            // Every component is detached; no active IceWorld, state blob,
+            // session or transport is replaced until all checks succeed.
+            if saved.profile.seed.0 != seed || saved.profile.radius_m != grid.radius() {
+                return Err("Volumenprofil passt nicht zur gespeicherten Runde.".into());
+            }
+            let mut volume = VolumeRound::new(saved.profile.clone(), &grid, &base)?;
+            let baseline = volume.strata.baseline(&grid, &volume.relief);
+            volume.excavation = saved.stage_excavation(&grid, &baseline, &volume.rules)?;
+            drop(baseline);
+            saved.validate_accounting(states.resource::<Ledger>(), &values, grid.len())?;
+            validate_states(
+                &states,
+                &values,
+                &grid,
+                volume.excavation.completed_count() as u32,
+                |h| volume.excavation.is_complete(h),
+            )?;
+            volume.accounting = saved.accounting;
+            volume.simulation_tick = saved.simulation_tick;
+            // Fresh snapshot redraws all touched patches/field closures. Never
+            // replay historical heat or rewards into TickVolume/TickThaw.
+            volume
+                .render_dirty
+                .extend(volume.excavation.depth().changed_keys());
+            volume
+                .render_dirty_fields
+                .extend(volume.excavation.field_ledgers().map(|(hex, _)| hex));
+            Some(volume)
+        }
+    };
+    // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
+    // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
     for player in &mut states.resource_mut::<Players>().0 {
         player.connected = player.id == PlayerId::HOST;
         player.using_tool = false;
-        base.reset_player(player);
+        if let Some(volume) = &volume {
+            // A valid trench pose may be *below* reference radius and a valid
+            // jump/flight pose above terrain. Preserve either; drop old input
+            // velocity and ground only if the saved feet actually penetrated
+            // the authoritative radial surface. The E98 movement path resumes
+            // signed terrain/deck support on the next live tick.
+            let was_grounded = player.motion.grounded;
+            player.motion.reset();
+            if player.vehicle.is_none() {
+                let direction = player.pose.pos.normalize();
+                let outer = volume
+                    .outer_radius(&grid, direction)
+                    .filter(|r| r.is_finite() && *r > 0.)
+                    .ok_or("Ungültiger Spieler-Bodenpunkt im Volumen-Spielstand.")?;
+                if player.pose.pos.length() < outer - 1e-7 {
+                    player.pose.pos = direction * outer;
+                    player.motion.grounded = true;
+                } else {
+                    player.motion.grounded =
+                        was_grounded || (player.pose.pos.length() - outer).abs() < 1e-7;
+                }
+            }
+        } else {
+            base.reset_player(player);
+        }
     }
     for vehicle in states.resource_mut::<Fleet>().all.values_mut() {
         if matches!(vehicle.driver, Some(Driver::Player(_))) {
@@ -241,6 +312,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
         values,
         grid,
         ice,
+        volume,
         states,
         seed,
     })
@@ -250,15 +322,16 @@ fn validate_states(
     states: &World,
     values: &Balancing,
     grid: &PlanetGrid,
-    ice: &IceWorld,
+    completed_count: u32,
+    is_complete: impl Fn(HexId) -> bool,
 ) -> Result<(), String> {
     let ledger = states.resource::<Ledger>();
     let number = |n: f64| n.is_finite() && n >= 0.0;
     if !number(ledger.money)
         || !number(ledger.earned)
-        || ledger.completed != ice.completed_count()
+        || ledger.completed != completed_count
         || ledger.last_bonus.is_some_and(|(hex, bonus)| {
-            hex.0 as usize >= grid.len() || !ice.is_complete(hex) || !number(bonus)
+            hex.0 as usize >= grid.len() || !is_complete(hex) || !number(bonus)
         })
     {
         return Err("Kontostand oder Feldabrechnung im Spielstand ist ungültig.".into());
@@ -330,13 +403,23 @@ fn validate_states(
 pub fn inspect(world: &World, path: &Path) -> Result<String, String> {
     let p = load(world, path)?;
     let ledger = p.states.resource::<Ledger>();
-    Ok(format!(
-        "Gespeicherte Runde · {}/{} Felder · {:.2} % frei · {:.2} Teamgeld",
-        ledger.completed,
-        p.grid.len(),
-        p.ice.total_progress() * 100.,
-        ledger.money
-    ))
+    if let Some(volume) = &p.volume {
+        Ok(format!(
+            "Gespeicherte Volumenrunde · {}/{} Felder · {:.2} m³ abgetragen · {:.2} Teamgeld",
+            ledger.completed,
+            p.grid.len(),
+            volume.removed_m3(),
+            ledger.money
+        ))
+    } else {
+        Ok(format!(
+            "Gespeicherte Flächenrunde · {}/{} Felder · {:.2} % frei · {:.2} Teamgeld",
+            ledger.completed,
+            p.grid.len(),
+            p.ice.total_progress() * 100.,
+            ledger.money
+        ))
+    }
 }
 pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
     let mut file =
@@ -364,6 +447,9 @@ impl Prepared {
         // RoundSetup nutzt frisch angelegte Ressourcen; danach den Save-Stand übernehmen.
         world.insert_resource(self.ice);
         Replication::install_persistent(world, &mut self.states);
+        if let Some(volume) = self.volume.take() {
+            session::install_prepared_volume(world, volume);
+        }
         if let Some(mut epoch) = world.get_resource_mut::<session::SnapshotEpoch>() {
             epoch.0 = epoch.0.wrapping_add(1);
         }
@@ -792,6 +878,253 @@ mod tests {
                 v4.len()
             );
         }
+    }
+
+    #[test]
+    fn v4_echter_volumengraben_restwaerme_bonus_und_ladezyklus() {
+        use crate::{
+            balancing::strata::{ToolFamily, WorldSeed},
+            game::home_base::HomeBase,
+            planet::excavation::VolumeHit,
+            tools::{thermal::ThermalHit, use_tool::travel},
+        };
+        let file = TestFile::new();
+        let resave = TestFile::new();
+        let mut app = test_app();
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        // Small actual generator world for headless deterministic test, not
+        // a different physical integration rule or pre-filled fake ledger.
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        session::begin_volume_session(
+            app.world_mut(),
+            Role::Solo,
+            PlayerId::HOST,
+            values.clone(),
+            profile.clone(),
+        )
+        .unwrap();
+        app.world_mut().run_schedule(StateTransition);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        let (partial, other, other_radius, partial_hex) = {
+            let home = app.world().resource::<HomeBase>();
+            let grid = app.world().resource::<PlanetGrid>();
+            let partial = travel(home.anchor, home.forward, 24., grid.radius());
+            let candidate = travel(home.anchor, home.right(), 25., grid.radius());
+            let hex = grid.hex_at(candidate);
+            let other = grid.center(hex);
+            let radius = grid
+                .corners(hex)
+                .iter()
+                .map(|d| other.angle_between(*d) * grid.radius())
+                .fold(0., f64::max)
+                + 0.25;
+            (partial, other, radius, grid.hex_at(partial))
+        };
+        fn hit(dir: DVec3, radius_m: f64, family: ToolFamily, energy_uj: u64) -> VolumeHit {
+            let thermal = ThermalHit { family, energy_uj };
+            VolumeHit {
+                surface: SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center: dir,
+                        radius_m,
+                    },
+                    max_area_m2: None,
+                    thermal: Some(thermal),
+                },
+                thermal,
+            }
+        }
+        fn process(app: &mut App, hit: VolumeHit) {
+            app.world_mut()
+                .resource_scope(|world, mut ice: Mut<IceWorld>| {
+                    world.resource_scope(|world, mut ledger: Mut<Ledger>| {
+                        let grid = world.resource::<PlanetGrid>();
+                        let values = world.resource::<Balancing>();
+                        ice.volume_mut()
+                            .unwrap()
+                            .process(grid, values, &mut ledger, &[hit])
+                            .unwrap();
+                    });
+                });
+        }
+        // Real cut on open ice in the starter cap. Followed by residual-only
+        // heat and then an actual broad closure in a different nearby field.
+        process(&mut app, hit(partial, 0.07, ToolFamily::Flame, 317));
+        process(&mut app, hit(partial, 0.07, ToolFamily::Flame, 1));
+        process(
+            &mut app,
+            hit(other, other_radius, ToolFamily::Plasma, 500_000_000),
+        );
+        let outer = {
+            let volume = app.world().resource::<IceWorld>().volume().unwrap();
+            let grid = app.world().resource::<PlanetGrid>();
+            assert!(
+                volume
+                    .excavation
+                    .depth()
+                    .changed_keys_in_hex(partial_hex)
+                    .count()
+                    > 0
+            );
+            assert!(!volume.excavation.is_complete(partial_hex));
+            assert!(volume.removed_m3() > 0.);
+            let mut residual = false;
+            for key in volume.excavation.depth().changed_keys_in_hex(partial_hex) {
+                volume
+                    .excavation
+                    .depth()
+                    .visit_changed_regions(key, |_, cell| residual |= cell.residual_heat_uj > 0);
+            }
+            assert!(residual, "fixture must retain sub-mm effective heat");
+            volume.outer_radius(grid, partial).unwrap()
+        };
+        assert!(
+            outer < 100.,
+            "actual trench must be below reference sphere: {outer}"
+        );
+        let foot = partial * outer;
+        let airborne = partial * (outer + 1.5);
+        {
+            let mut players = app.world_mut().resource_mut::<Players>();
+            players.join(
+                PlayerId::HOST,
+                PlayerPose {
+                    pos: foot,
+                    look: partial.any_orthonormal_vector(),
+                },
+            );
+            players.join(
+                PlayerId::GUEST,
+                PlayerPose {
+                    pos: airborne,
+                    look: partial.any_orthonormal_vector(),
+                },
+            );
+            players.get_mut(PlayerId::HOST).unwrap().using_tool = true;
+            players.get_mut(PlayerId::GUEST).unwrap().motion.grounded = false;
+        }
+        let original = capture(app.world()).unwrap();
+        let SavedWorld::Volume(before) = &original.world else {
+            panic!("mode")
+        };
+        let ledger = app.world().resource::<Ledger>().clone();
+        assert!(
+            ledger.completed > 0 && ledger.last_bonus.is_some() && ledger.earned > 0.,
+            "actual E101 closure required"
+        );
+        assert_eq!(before.simulation_tick, 3);
+        // An impossible wallet must be rejected before the active world changes.
+        let mut corrupt = original.clone();
+        let blob = corrupt
+            .states
+            .iter_mut()
+            .find(|b| b.key == "konto")
+            .unwrap();
+        let mut fake: Ledger = postcard::from_bytes(&blob.data).unwrap();
+        fake.money += 100_000.;
+        blob.data = postcard::to_stdvec(&fake).unwrap();
+        assert!(prepare(app.world(), corrupt).is_err());
+        assert_eq!(app.world().resource::<Ledger>().money, ledger.money);
+        let SavedWorld::Volume(unchanged) = capture(app.world()).unwrap().world else {
+            panic!()
+        };
+        assert_eq!(&unchanged, before);
+        save(app.world(), &file.0).unwrap();
+        // New process-like app with deliberately different local settings.
+        let mut next = test_app();
+        let mut local = values;
+        local.welt.radius_m = 777.;
+        next.insert_resource(local);
+        let prepared = load(next.world(), &file.0).unwrap();
+        assert_eq!(prepared.grid.radius(), 100.);
+        assert_eq!(
+            prepared
+                .states
+                .resource::<Players>()
+                .get(PlayerId::HOST)
+                .unwrap()
+                .pose
+                .pos,
+            foot
+        );
+        assert_eq!(
+            prepared
+                .states
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .pose
+                .pos,
+            airborne
+        );
+        assert!(
+            !prepared
+                .states
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .connected
+        );
+        assert!(
+            !prepared
+                .states
+                .resource::<Players>()
+                .get(PlayerId::HOST)
+                .unwrap()
+                .using_tool
+        );
+        prepared.install(next.world_mut(), Role::Solo);
+        next.world_mut().run_schedule(StateTransition);
+        let after = capture(next.world()).unwrap();
+        let SavedWorld::Volume(after) = after.world else {
+            panic!("volume lost")
+        };
+        assert_eq!(
+            &after, before,
+            "exact profile, sparse tile bytes incl. heat, fields, accounting and tick"
+        );
+        let actual = next.world().resource::<Ledger>();
+        assert_eq!(
+            (
+                actual.money,
+                actual.earned,
+                actual.completed,
+                actual.last_bonus
+            ),
+            (
+                ledger.money,
+                ledger.earned,
+                ledger.completed,
+                ledger.last_bonus
+            )
+        );
+        assert!(
+            next.world()
+                .resource::<crate::session::TickThaw>()
+                .0
+                .is_empty()
+        );
+        save(next.world(), &resave.0).unwrap();
+        let again = load(next.world(), &resave.0).unwrap();
+        let v = again.volume.unwrap();
+        assert_eq!(v.accounting, before.accounting);
+        assert_eq!(v.simulation_tick, before.simulation_tick);
+        println!(
+            "V4 volume R100: {} field ledgers, {} tile bytes, {} completed, {:.8} money, seq {:?}, {} save bytes",
+            before.fields.len(),
+            before.tiles.len(),
+            ledger.completed,
+            ledger.money,
+            before.accounting.last_seq(),
+            fs::metadata(&file.0).unwrap().len()
+        );
     }
 
     #[test]
