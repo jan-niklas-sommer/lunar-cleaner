@@ -1,9 +1,9 @@
-//! Dauerwerkzeuge vom Feuerstock bis zur Lava-Gun. Treffer und Platzhalter-
+//! Feuerstein und Stahl sowie Dauerwerkzeuge bis zur Lava-Gun. Treffer und Platzhalter-
 //! Flammen entstehen aus derselben Form ([`footprint`]).
 
 use crate::{
     balancing::{Balancing, ToolSettings},
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, patch::CELL_M},
     session::{types::*, *},
     tools::{breath, use_tool::*},
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
@@ -16,7 +16,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Länge des Flammenflecks einer Bahn im Stand, Anteil der Bahnbreite.
 const NOZZLE_DEPTH: f64 = 0.5;
@@ -149,7 +149,9 @@ pub fn aim_marker(
     radius_m: f64,
 ) -> Option<AimMarker> {
     let pulse = breath::is_pulse(tool);
-    let marker = if pulse {
+    let marker = if key == "feuerstock" {
+        strike_radius(tool)?
+    } else if pulse {
         breath::pulse_radius_m(tool)
     } else {
         tool.breite_m? / 2.0
@@ -176,14 +178,142 @@ pub fn aim_marker(
 #[derive(Resource, Default)]
 struct Trails(HashMap<PlayerId, (String, Vec<DVec3>)>);
 
+/// Feuerstein und Stahl: bestätigter Schlag des Hosts, auf beiden Rollen aus
+/// demselben TickHits-Strom abgeleitet. Kein Savegame-Zustand, kein Nachspielen
+/// bei einem Snapshot. Darstellung/Ton vergleichen die lokale Seriennummer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StrikeEvent {
+    pub serial: u64,
+    /// Einheitsrichtung zum Auftauziel.
+    pub target: DVec3,
+}
+
+#[derive(Resource, Default)]
+pub struct StrikeEvents {
+    pub latest: BTreeMap<PlayerId, StrikeEvent>,
+}
+
+/// Die Wartezeit läuft auch bei Loslassen und Werkzeugwechsel weiter.
+#[derive(Resource, Default)]
+struct StrikeCooldown(HashMap<PlayerId, f64>);
+
+fn strike_radius(tool: &ToolSettings) -> Option<f64> {
+    let area = tool.m2_pro_s? * tool.intervall_s?;
+    Some(
+        (tool.breite_m? / 2.0)
+            .max((area / std::f64::consts::PI).sqrt() + CELL_M * std::f64::consts::FRAC_1_SQRT_2),
+    )
+}
+
+fn strike(
+    time: Res<Time>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    players: Res<Players>,
+    mut cooldown: ResMut<StrikeCooldown>,
+    mut hits: ResMut<TickHits>,
+) {
+    let dt = time.delta_secs_f64();
+    for player in &players.0 {
+        let left = cooldown.0.entry(player.id).or_default();
+        if *left > 0.0 {
+            *left -= dt;
+        }
+        let Some(tool) =
+            held_tool(player, &values).filter(|_| player.using_tool && player.tool == "feuerstock")
+        else {
+            *left = left.max(0.0);
+            continue;
+        };
+        let (Some(interval), Some(power), Some(radius_m)) =
+            (tool.intervall_s, tool.m2_pro_s, strike_radius(tool))
+        else {
+            continue;
+        };
+        if *left > 1e-9 {
+            continue;
+        }
+        let Some(target) = ground_target(player, &values, grid.radius())
+            .filter(|t| t.distance_m <= tool.reichweite_m)
+        else {
+            *left = 0.0;
+            continue;
+        };
+        // Pro abgelaufenem Schlagintervall genau ein Treffer, kein Nachholen
+        // ausgelassener Schläge beim erneuten Drücken.
+        *left = left.max(-dt) + interval;
+        hits.0.push(SurfaceHit {
+            cause: Cause::Player(player.id),
+            shape: HitShape::Disc {
+                center: target.point,
+                radius_m,
+            },
+            max_area_m2: Some(power * interval),
+        });
+    }
+}
+
+/// Derselbe bestätigte Treffer steuert Ton/Animation auf Host und Gast.
+pub fn record_strikes(
+    values: Res<Balancing>,
+    players: Res<Players>,
+    hits: Res<TickHits>,
+    mut events: ResMut<StrikeEvents>,
+) {
+    let Some(tool) = values.werkzeuge.get("feuerstock") else {
+        return;
+    };
+    let (Some(power), Some(interval), Some(radius)) =
+        (tool.m2_pro_s, tool.intervall_s, strike_radius(tool))
+    else {
+        return;
+    };
+    for hit in &hits.0 {
+        let (Cause::Player(player), HitShape::Disc { center, radius_m }, Some(area)) =
+            (hit.cause, hit.shape, hit.max_area_m2)
+        else {
+            continue;
+        };
+        if !players.get(player).is_some_and(|p| p.tool == "feuerstock")
+            || (area - power * interval).abs() > 1e-10
+            || (radius_m - radius).abs() > 1e-10
+        {
+            continue;
+        }
+        let serial = events
+            .latest
+            .get(&player)
+            .map_or(1, |last| last.serial.wrapping_add(1));
+        events.latest.insert(
+            player,
+            StrikeEvent {
+                serial,
+                target: center,
+            },
+        );
+    }
+}
+
 pub struct HeatToolsPlugin;
 
 impl Plugin for HeatToolsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Trails>()
-            .add_systems(RoundSetup, |mut trails: ResMut<Trails>| trails.0.clear())
+            .init_resource::<StrikeCooldown>()
+            .init_resource::<StrikeEvents>()
+            .add_systems(
+                RoundSetup,
+                |mut trails: ResMut<Trails>,
+                 mut strike: ResMut<StrikeCooldown>,
+                 mut events: ResMut<StrikeEvents>| {
+                    trails.0.clear();
+                    strike.0.clear();
+                    events.latest.clear();
+                },
+            )
             .add_systems(OnEnter(GameState::Playing), spawn_flames)
-            .add_systems(FixedUpdate, heat.in_set(SimSet::Tools))
+            .add_systems(FixedUpdate, (heat, strike).in_set(SimSet::Tools))
+            .add_systems(FixedUpdate, record_strikes.in_set(SimSet::Output))
             .add_systems(PostUpdate, show_flames.in_set(ToolFrame::View));
     }
 }
@@ -373,7 +503,8 @@ fn flame_mesh(
     radius_m: f64,
     seconds: f64,
 ) -> Option<FlameMesh> {
-    let tool = held_tool(player, values).filter(|_| player.using_tool)?;
+    let tool =
+        held_tool(player, values).filter(|_| player.using_tool && player.tool != "feuerstock")?;
     let aim = tool_aim(player, values, radius_m)?;
     let shapes = footprint(&player.tool, tool, &aim, radius_m);
     if shapes.is_empty() {
@@ -467,5 +598,103 @@ fn show_flames(
         if let Some(mut asset) = meshes.get_mut(&handle.0) {
             *asset = mesh.build();
         }
+    }
+}
+
+#[cfg(test)]
+mod strike_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn fixture() -> App {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let radius = f64::from(values.welt.radius_m);
+        let mut players = Players::default();
+        for (id, up) in [(PlayerId::HOST, DVec3::Y), (PlayerId::GUEST, DVec3::Z)] {
+            players.join(
+                id,
+                PlayerPose {
+                    pos: up * radius,
+                    look: -up,
+                },
+            );
+            let p = players.get_mut(id).unwrap();
+            p.tool = "feuerstock".into();
+            p.aim_from = up * (radius + values.bewegung.augenhoehe_m);
+            p.aim = -up;
+        }
+        let mut app = App::new();
+        app.insert_resource(PlanetGrid::new(radius, values.welt.hex_ziel_m2))
+            .insert_resource(values)
+            .insert_resource(players)
+            .init_resource::<Time>()
+            .init_resource::<TickHits>()
+            .init_resource::<StrikeCooldown>()
+            .init_resource::<StrikeEvents>()
+            .add_systems(FixedUpdate, (strike, record_strikes).chain());
+        app
+    }
+
+    fn tick(app: &mut App, active: bool) -> Vec<SurfaceHit> {
+        let world = app.world_mut();
+        for p in &mut world.resource_mut::<Players>().0 {
+            p.using_tool = active;
+        }
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(1.0 / TICK_HZ));
+        world.resource_mut::<TickHits>().0.clear();
+        world.run_schedule(FixedUpdate);
+        world.resource::<TickHits>().0.clone()
+    }
+
+    #[test]
+    fn schlagserie_hat_feste_kadenz_und_flaechenbudget() {
+        let mut app = fixture();
+        let (interval, power) = {
+            let t = &app.world().resource::<Balancing>().werkzeuge["feuerstock"];
+            (t.intervall_s.unwrap(), t.m2_pro_s.unwrap())
+        };
+        let mut count = 0;
+        for i in 0..30 {
+            let hits = tick(&mut app, true);
+            assert!(hits.len() <= 2);
+            if i == 0 {
+                assert_eq!(hits.len(), 2);
+            }
+            count += hits.len();
+            for hit in hits {
+                assert!((hit.max_area_m2.unwrap() - power * interval).abs() < 1e-12);
+            }
+        }
+        assert_eq!(count, 8);
+        let events = app.world().resource::<StrikeEvents>();
+        for p in [PlayerId::HOST, PlayerId::GUEST] {
+            assert_eq!(events.latest[&p].serial, 4);
+        }
+        for _ in 0..30 {
+            assert!(tick(&mut app, false).is_empty());
+        }
+        assert_eq!(tick(&mut app, true).len(), 2);
+    }
+
+    #[test]
+    fn schnelles_klicken_und_wechsel_beschleunigen_nicht() {
+        let mut app = fixture();
+        assert_eq!(tick(&mut app, true).len(), 2);
+        // Mehrfach sehr schnell loslassen, drücken und wechseln.
+        let mut count = 2;
+        for i in 1..8 {
+            for p in &mut app.world_mut().resource_mut::<Players>().0 {
+                p.tool = if i % 2 == 0 { "feuerstock" } else { "atem" }.into();
+            }
+            count += tick(&mut app, i % 2 == 0).len();
+        }
+        assert_eq!(count, 2);
+        for p in &mut app.world_mut().resource_mut::<Players>().0 {
+            p.tool = "feuerstock".into();
+        }
+        assert_eq!(tick(&mut app, true).len(), 2);
+        assert!(tick(&mut app, false).is_empty());
     }
 }
