@@ -38,10 +38,11 @@ impl Plugin for ToolFxPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Seen>()
             .add_systems(RoundSetup, reset)
-            .add_systems(OnEnter(GameState::Playing), create)
+            .add_systems(OnEnter(GameState::Playing), (create, create_pulses))
             .add_systems(
                 PostUpdate,
-                show.after(ToolModelSet)
+                (show, show_pulses)
+                    .after(ToolModelSet)
                     .before(TransformSystems::Propagate)
                     .run_if(in_state(GameState::Playing)),
             );
@@ -189,5 +190,111 @@ fn show(
         transform.scale = Vec3::new(size, size * 3.1, size);
         visible.set_if_neq(Visibility::Visible);
         spark.age += dt;
+    }
+}
+
+#[derive(Component)]
+struct OutletPulse(PlayerId);
+
+#[derive(Resource)]
+struct OutletLooks {
+    warm: Handle<StandardMaterial>,
+    cool: Handle<StandardMaterial>,
+}
+fn create_pulses(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let ball = meshes.add(Sphere::new(1.0).mesh().uv(12, 8));
+    let warm = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.42, 0.13, 0.65),
+        emissive: LinearRgba::new(1.5, 0.40, 0.08, 1.0),
+        alpha_mode: AlphaMode::Add,
+        unlit: true,
+        ..default()
+    });
+    let cool = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.61, 0.48, 1.0, 0.65),
+        emissive: LinearRgba::new(0.62, 0.2, 1.7, 1.0),
+        alpha_mode: AlphaMode::Add,
+        unlit: true,
+        ..default()
+    });
+    for p in [PlayerId::HOST, PlayerId::GUEST] {
+        commands.spawn((
+            Name::new("Bestätigte Lichtpulse"),
+            OutletPulse(p),
+            Mesh3d(ball.clone()),
+            MeshMaterial3d(warm.clone()),
+            AbsolutePosition(DVec3::ZERO),
+            Transform::default(),
+            Visibility::Hidden,
+            NotShadowCaster,
+            DespawnOnExit(GameState::Playing),
+        ));
+    }
+    commands.insert_resource(OutletLooks { warm, cool });
+}
+
+/// Short nonfunctional light cue at the decorative outlet. The actual
+/// projectile position, contact radius and travel stay in the shared game
+/// state and are never displaced or re-created by this visual pulse.
+fn show_pulses(
+    motion: Res<crate::models::animation::ToolMotion>,
+    players: Res<Players>,
+    local: Res<crate::session::LocalPlayer>,
+    mode: Res<crate::input::InputMode>,
+    prefs: Option<Res<Preferences>>,
+    art: Res<OutletLooks>,
+    origin: Res<WorldOrigin>,
+    mounts: Query<
+        (&ToolMount, &AbsolutePosition, &Transform),
+        (With<ModelReady>, Without<OutletPulse>),
+    >,
+    mut pulses: Query<
+        (
+            &OutletPulse,
+            &mut AbsolutePosition,
+            &mut Transform,
+            &mut Visibility,
+            &mut MeshMaterial3d<StandardMaterial>,
+        ),
+        Without<ToolMount>,
+    >,
+) {
+    let reduced = prefs.as_ref().is_some_and(|p| p.reduced_motion);
+    for (pulse, mut pos, mut tr, mut visible, mut mat) in &mut pulses {
+        let Some(p) = players.get(pulse.0).filter(|p| {
+            p.connected
+                && p.vehicle.is_none()
+                && (p.id != local.0 || *mode == crate::input::InputMode::Play)
+        }) else {
+            *visible = Visibility::Hidden;
+            continue;
+        };
+        let power = motion.pose(p.id).shot_flash;
+        let found = mounts
+            .iter()
+            .find(|(m, _, _)| m.player == p.id && m.key == p.tool)
+            .and_then(|(_, pos, tr)| {
+                model_spec(&p.tool)
+                    .and_then(|s| s.outlets[0].map(|point| (pos.0, tr.rotation, point)))
+            });
+        let Some((base, rotation, point)) = found.filter(|_| power > 0.0) else {
+            *visible = Visibility::Hidden;
+            continue;
+        };
+        let size = (0.035 + power * 0.050) * if reduced { 0.65 } else { 1.0 };
+        pos.0 = base + (rotation * (point + Vec3::NEG_Z * size * 0.65)).as_dvec3();
+        tr.translation = render_translation(pos.0, origin.0);
+        tr.rotation = rotation;
+        tr.scale = Vec3::new(size, size, size * 1.6);
+        mat.0 = if p.tool.starts_with("plasma") {
+            art.cool.clone()
+        } else {
+            art.warm.clone()
+        };
+        *visible = Visibility::Inherited;
     }
 }
