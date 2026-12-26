@@ -74,7 +74,6 @@ fn main() {
         ))
         .add_plugins((
             planet::PlanetPlugins,
-            models::ModelsPlugin,
             economy::EconomyPlugins,
             player::PlayerPlugins,
             tools::ToolPlugins,
@@ -90,6 +89,7 @@ fn main() {
             automation::AutomationPlugins,
             game::GamePlugins,
         ))
+        .add_plugins(models::ModelsPlugin)
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     app.run();
