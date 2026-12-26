@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Sturmfeuerzeug</title>
+<g id="cap">
+<path d="M10 24L5 20Q3 18 5 14L8 10Q9 9 11 11L18 16L15 23Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7 15L13 19" fill="none" stroke="#76D8EB" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="shell">
+<path d="M12 24Q13 21 16 21L34 20Q37 20 37 24V36Q37 39 33 40L18 42Q14 42 13 38Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M15 25L33 23L32 27L16 29Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M22 30L34 28V34L22 36Z" fill="#FFB45F" stroke="#102737" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="wind-guard">
+<path d="M20 21V15L29 14L31 20Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="24" cy="18" r="0.9" fill="#102737" stroke="#102737" stroke-width="0.2"/>
+<circle cx="27" cy="17" r="0.9" fill="#102737" stroke="#102737" stroke-width="0.2"/>
+<path d="M24 14Q21 11 25 8L28 4Q31 9 28 12Z" fill="#76D8EB" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

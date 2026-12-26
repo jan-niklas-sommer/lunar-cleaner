@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Propellerhochdecker</title>
+<g id="fixed-gear">
+<path d="M18 25L22 32L28 30M35 21L36 30" fill="none" stroke="#396478" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="23" cy="32.5" r="2.4" fill="#102737" stroke="#EAF7FA" stroke-width="1.15"/>
+<circle cx="23" cy="32.5" r="1.296" fill="#396478" stroke="#76D8EB" stroke-width="1.2"/>
+<circle cx="23" cy="32.5" r="0.528" fill="#EAF7FA" stroke="none" stroke-width="0"/>
+<circle cx="36" cy="30.5" r="1.9" fill="#102737" stroke="#EAF7FA" stroke-width="1.15"/>
+<circle cx="36" cy="30.5" r="1.026" fill="#396478" stroke="#76D8EB" stroke-width="1.2"/>
+<circle cx="36" cy="30.5" r="0.418" fill="#EAF7FA" stroke="none" stroke-width="0"/>
+</g>
+<g id="fuselage">
+<path d="M3 24L3 15L6 15L10 21L17 21L23 17L31 17L35 21L40 22L40 25L35 26L27 27L14 25L5 26Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M20 21L24 18H30L33 21Z" fill="#396478" stroke="#102737" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M22 22L24 19H28L25 22Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7 23L24 24L35 23" fill="none" stroke="#76D8EB" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M3 22L8 21L14 21L13 23L3 24Z" fill="#76D8EB" stroke="#102737" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="wing-and-strut">
+<path d="M16 15L28 12L37 12L37 14L27 17L15 18Z" fill="#76D8EB" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M20 24L26 16" fill="none" stroke="#396478" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="propeller">
+<path d="M42 15L40 30" fill="none" stroke="#396478" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M38 21L42 21L44 23L41 25L38 24Z" fill="#FFB45F" stroke="#102737" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "id": "first-field-720",
+  "case": "heater:first-field",
+  "size": [
+    1280,
+    720
+  ],
+  "off": false,
+  "reduced_motion": false,
+  "ui_scale": 1,
+  "heater_saved": true,
+  "elapsed_s": 6.803,
+  "log": [
+    "2026-12-26T20:40:49.695672Z  INFO eisplanet::menu::heater: E149_MOOD: Hint Explain reduced_motion=false",
+    "2026-12-26T20:40:51.551211Z  INFO eisplanet::menu::heater::review: E149_REVIEW: actual developer hit through TickHits for first field HexId(12)",
+    "2026-12-26T20:40:51.560415Z  INFO eisplanet::menu::heater: E149_FIRST_FIELD: authoritative completed_count=1 epoch=1",
+    "2026-12-26T20:40:51.560449Z  INFO eisplanet::menu::heater: E149_MOOD: Event Cheer reduced_motion=false",
+    "2026-12-26T20:40:51.645954Z  INFO eisplanet::review_ui: REVIEW: case=heater:first-field frames=260 p50_ms=6.256 p95_ms=17.425 elapsed_s=2.669 focus=None"
+  ]
+}

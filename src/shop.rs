@@ -24,7 +24,8 @@ use crate::{
     economy::ledger::Ledger,
     input::{CameraMode, InputMode, Toasts},
     menu::{
-        shop::{Quote, preview_path},
+        illustration::icon_node,
+        shop::{CatalogPreview, Quote, catalog_preview},
         theme::{self, ButtonCaption, ButtonStyle, StyledButton, TypeRole},
         widgets::{ShellPanel, UiSignal, UiSignals, WidgetKey},
     },
@@ -478,7 +479,7 @@ impl Stock<'_> {
             per_meter,
         ))
     }
-    fn preview(&self, row: &Row) -> Option<String> {
+    fn preview(&self, row: &Row) -> Option<CatalogPreview> {
         let key = match &row.entries.first()?.click {
             Click::Buy(item) => item.key.as_str(),
             Click::Equip(key) => key.as_str(),
@@ -492,7 +493,7 @@ impl Stock<'_> {
                 _ => return None,
             },
         };
-        preview_path(key)
+        catalog_preview(key, &self.values)
     }
     fn rows(&self, tab: Tab) -> Vec<Row> {
         match tab {
@@ -1059,7 +1060,7 @@ struct RowView {
     detail: Option<Entity>,
     labels: Vec<Entity>,
     quotes: Vec<Entity>,
-    preview: Option<String>,
+    preview: Option<CatalogPreview>,
 }
 #[derive(Clone, Copy, Debug, Default)]
 enum ShopNotice {
@@ -1363,20 +1364,27 @@ fn spawn_row(
     node.row_gap = px(10.);
     node.padding = px(11.).all();
     let card = commands.spawn((node, fill, border)).id();
-    if let Some(path) = &preview {
-        let image = commands
-            .spawn((
-                ImageNode::new(server.load(path.clone())),
-                Node {
-                    width: px(156.),
-                    height: px(113.),
-                    flex_shrink: 0.,
-                    border_radius: BorderRadius::all(px(5.)),
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ))
-            .id();
+    if let Some(preview) = &preview {
+        let image = match preview {
+            // Fixed square icon in normal layout; the foundation selects the raster tier
+            // from actual device pixels. No 156:113 stretch or painted thumbnail backdrop.
+            CatalogPreview::Illustration(key) => {
+                commands.spawn(icon_node("equipment", key, 64.)).id()
+            }
+            CatalogPreview::Model(path) => commands
+                .spawn((
+                    ImageNode::new(server.load(path.clone())),
+                    Node {
+                        width: px(156.),
+                        height: px(113.),
+                        flex_shrink: 0.,
+                        border_radius: BorderRadius::all(px(5.)),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .id(),
+        };
         commands.entity(card).add_child(image);
     }
     let text_column = commands

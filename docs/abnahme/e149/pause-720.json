@@ -1,0 +1,18 @@
+{
+  "id": "pause-720",
+  "case": "pause",
+  "size": [
+    1280,
+    720
+  ],
+  "off": false,
+  "reduced_motion": false,
+  "ui_scale": 1,
+  "heater_saved": true,
+  "elapsed_s": 7.221,
+  "log": [
+    "2026-12-26T20:40:44.122554Z  INFO eisplanet::menu::heater: E149_MOOD: Hint Explain reduced_motion=false",
+    "2026-12-26T20:40:44.617573Z  INFO eisplanet::menu::heater: E149_MOOD: Pause Sleep reduced_motion=false",
+    "2026-12-26T20:40:46.978018Z  INFO eisplanet::review_ui: REVIEW: case=pause frames=300 p50_ms=8.397 p95_ms=16.029 elapsed_s=3.715 focus=Some(\"menu:Resume\")"
+  ]
+}

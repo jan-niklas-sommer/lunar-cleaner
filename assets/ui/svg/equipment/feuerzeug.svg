@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Feuerzeug</title>
+<g id="enamel-body">
+<path d="M13 21Q13 18 16 18H28Q31 18 31 22V37Q31 40 27 41L18 42Q14 42 14 39Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M14 20L30 18L31 23L14 25Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M14 28L21 27Q23 27 23 29V35Q23 37 21 37L15 38Z" fill="#FFB45F" stroke="#102737" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="wheel">
+<circle cx="19" cy="17" r="3.6" fill="#396478" stroke="#102737" stroke-width="1.4"/>
+<path d="M18 15L20 18" fill="none" stroke="#76D8EB" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M22 18L28 17L29 21L22 21Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="flame">
+<path d="M26 16Q21 14 24 10Q26 7 26 4Q32 8 30 12Q30 15 26 16Z" fill="#FFB45F" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M26 14Q25 12 27 9Q29 13 26 14Z" fill="#EAF7FA" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

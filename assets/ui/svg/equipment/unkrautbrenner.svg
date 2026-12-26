@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Unkrautbrenner</title>
+<g id="lance">
+<path d="M16 23L32 15L34 18L18 28Z" fill="#76D8EB" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M30 13L36 11L39 18L33 21Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M34 14L36 18" fill="none" stroke="#EAF7FA" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="housing">
+<path d="M5 25L15 20Q18 19 20 22L23 28L16 32L14 30L12 38L7 39L5 35L7 29Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7 31L12 29L12 36L8 37Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M8 24L15 21L18 22L11 26Z" fill="#FFB45F" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="heat">
+<path d="M38 12Q41 10 44 9L42 15L40 16Z" fill="#FFB45F" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

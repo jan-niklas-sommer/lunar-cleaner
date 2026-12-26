@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Unimog</title>
+<g id="chassis">
+<path d="M4 27L7 24H19L21 15Q21 13 24 13H31L34 21L37 22L38 28L33 32H6Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M22 16H30L32 22H22Z" fill="#396478" stroke="#102737" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M23 17H28L24 21H23Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M4 20Q4 18 7 18H18V25H4Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7 18H18V21H7Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M10 19V24M15 19V24" fill="none" stroke="#102737" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M6 26L22 26L22 30H5Z" fill="#76D8EB" stroke="#102737" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M23 24H33V28L30 27L26 29H23Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M24 25H26" fill="none" stroke="#396478" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="work-head">
+<path d="M34 27L39 27L41 30L39 32L34 30Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M40 23L43 22L46 32L43 34L40 31Z" fill="#FFB45F" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="tyres">
+<circle cx="10.5" cy="32" r="5" fill="#102737" stroke="#EAF7FA" stroke-width="1.15"/>
+<circle cx="10.5" cy="32" r="2.7" fill="#396478" stroke="#76D8EB" stroke-width="1.2"/>
+<circle cx="10.5" cy="32" r="1.1" fill="#EAF7FA" stroke="none" stroke-width="0"/>
+<circle cx="29.5" cy="32" r="5" fill="#102737" stroke="#EAF7FA" stroke-width="1.15"/>
+<circle cx="29.5" cy="32" r="2.7" fill="#396478" stroke="#76D8EB" stroke-width="1.2"/>
+<circle cx="29.5" cy="32" r="1.1" fill="#EAF7FA" stroke="none" stroke-width="0"/>
+</g>
+</svg>

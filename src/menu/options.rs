@@ -14,8 +14,9 @@ pub enum Setting {
     Scale,
     Motion,
     Hints,
+    Heater,
 }
-pub const SETTINGS: [(Setting, &str); 12] = [
+pub const SETTINGS: [(Setting, &str); 13] = [
     (Setting::Master, "Master"),
     (Setting::Ui, "Menü"),
     (Setting::World, "Welt"),
@@ -28,6 +29,7 @@ pub const SETTINGS: [(Setting, &str); 12] = [
     (Setting::Scale, "UI-Größe"),
     (Setting::Motion, "Reduzierte Bewegung"),
     (Setting::Hints, "Einstiegshinweise"),
+    (Setting::Heater, "Heizroboter Glutchen"),
 ];
 impl Setting {
     pub fn value(self, p: &Preferences) -> String {
@@ -44,6 +46,7 @@ impl Setting {
             Self::Scale => format!("{:.0} %", p.ui_scale * 100.),
             Self::Motion => if p.reduced_motion { "Ein" } else { "Aus" }.into(),
             Self::Hints => if p.hints { "Ein" } else { "Aus" }.into(),
+            Self::Heater => if p.heater_companion { "Ein" } else { "Aus" }.into(),
         }
     }
     pub fn adjust(self, p: &mut Preferences, d: i8) {
@@ -62,6 +65,7 @@ impl Setting {
             Self::Scale => p.ui_scale = (p.ui_scale + d * 0.05).clamp(0.75, 1.3),
             Self::Motion => p.reduced_motion = !p.reduced_motion,
             Self::Hints => p.hints = !p.hints,
+            Self::Heater => p.heater_companion = !p.heater_companion,
         }
     }
     /// Reale vorhandene Samples durch den ganz normalen lokalen Audiobus.
@@ -88,7 +92,7 @@ impl Setting {
         })
     }
     pub fn toggle(self) -> bool {
-        matches!(self, Self::Motion | Self::Hints)
+        matches!(self, Self::Motion | Self::Hints | Self::Heater)
     }
 }
 
@@ -107,6 +111,17 @@ mod tests {
                 assert!(std::path::Path::new("assets").join(path).is_file());
             }
         }
+    }
+    #[test]
+    fn e149_heizroboter_lokal_und_alte_datei_kompatibel() {
+        let mut p: Preferences = toml::from_str("master = 0.6").unwrap();
+        assert!(p.heater_companion);
+        assert!(Setting::Heater.toggle());
+        Setting::Heater.adjust(&mut p, 1);
+        assert!(!p.heater_companion);
+        assert!(p.hints);
+        let loaded: Preferences = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
+        assert_eq!(p, loaded);
     }
     #[test]
     fn e87_tempo_effekte_lokal_einstellbar() {
