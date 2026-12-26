@@ -212,6 +212,9 @@ bench_height_m = 1.10
 # alte Flächenspielstände noch der Gast übernehmen nachträglich lokale Werte.
 # Wärmeangaben sind abstrakte Spielwärmeeinheiten (SWE), keine realen Energiedaten.
 [eisschichten]
+scanner_preise = [300.0, 2500.0, 12000.0, 75000.0]
+scanner_reichweite_m = 32.0
+scanner_ader_radius_m = 6.0
 generator_version = 1
 rest_bezahlen = true            # Volumenmodus, unabhängig von altem Flächenmodus
 rest_basis_erloes_pro_m3 = 25.0  # Maximaler Tarif automatischer lokaler Restmengen
