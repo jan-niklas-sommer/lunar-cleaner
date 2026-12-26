@@ -43,11 +43,7 @@ fn main() {
     let mut app = App::new();
     app.insert_resource(values)
         .insert_resource(ClearColor(palette::SPACE))
-        .insert_resource(GlobalAmbientLight {
-            color: palette::AMBIENT,
-            brightness: 350.0,
-            ..default()
-        })
+        .insert_resource(palette::ambient_light())
         .add_plugins(
             DefaultPlugins
                 .set(bevy::asset::AssetPlugin {
@@ -71,6 +67,7 @@ fn main() {
                 }),
         )
         .add_plugins((
+            palette::LightingPlugin,
             world_origin::WorldOriginPlugin,
             starfield::StarfieldPlugin,
             fly_camera::FlyCameraPlugin,
@@ -120,12 +117,5 @@ fn use_font_with_umlauts(app: &mut App) {
 
 fn setup(mut commands: Commands, values: Res<Balancing>) {
     let radius = values.welt.radius_m;
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 10_000.0,
-            ..default()
-        },
-        Transform::from_xyz(-4.0, 6.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
     fly_camera::spawn_camera(&mut commands, Vec3::Z * (3.0 * radius), Vec3::ZERO);
 }

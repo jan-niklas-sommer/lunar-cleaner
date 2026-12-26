@@ -2,14 +2,15 @@
 //! Leertaste/Strg auf und ab, Mausrad Tempo). Mausfang und F9: player::controller.
 
 use bevy::camera::Hdr;
+use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::math::DVec3;
-use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::{
     input::{CameraMode, InputMode},
+    palette,
     player::controller::{ControllerSet, View},
     session::GameState,
     world_origin::{MainCamera, WorldOrigin},
@@ -36,17 +37,14 @@ pub struct FlyCam {
 }
 
 pub fn spawn_camera(commands: &mut Commands, position: Vec3, looking_at: Vec3) {
-    commands.spawn((
+    let mut camera = commands.spawn((
         Name::new("Freiflug-Kamera"),
         Camera3d::default(),
         MainCamera,
         Hdr,
-        Bloom {
-            intensity: 0.35,
-            ..Bloom::NATURAL
-        },
+        Tonemapping::AgX,
         Projection::Perspective(PerspectiveProjection {
-            fov: 60.0_f32.to_radians(),
+            fov: palette::VIEW_FOV_Y_DEG.to_radians(),
             near: 0.05,
             far: (position.distance(looking_at) * 5.0).max(50_000.0),
             ..default()
@@ -54,6 +52,9 @@ pub fn spawn_camera(commands: &mut Commands, position: Vec3, looking_at: Vec3) {
         Transform::from_translation(position).looking_at(looking_at, Vec3::Y),
         FlyCam { speed: START_SPEED },
     ));
+    if palette::review_effects_enabled() {
+        camera.insert(palette::camera_bloom());
+    }
 }
 
 fn active(state: Res<State<GameState>>, camera: Res<CameraMode>, mode: Res<InputMode>) -> bool {
