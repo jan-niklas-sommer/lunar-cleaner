@@ -7,8 +7,11 @@ use crate::{
         Balancing,
         strata::{WorldMode, WorldProfile},
     },
+    economy::{ledger::Ledger, volume::VolumeAccounting},
     planet::{
         depth_store::{Baseline, DepthStore, MAX_PATCH_BYTES, PATCH_FORMAT},
+        excavation::{ExcavationWorld, FieldLedger, ThermalRules},
+        grid::PlanetGrid,
         patch::{PatchBits, PatchKey},
     },
     session::{
@@ -144,6 +147,8 @@ pub(crate) struct VolumeSave {
     pub profile: WorldProfile,
     pub fields: Vec<DepthFieldV1>,
     pub tiles: Vec<u8>,
+    pub accounting: VolumeAccounting,
+    pub simulation_tick: u64,
 }
 impl VolumeSave {
     /// Capture just changed patches, never all reference cells. `fields` must
@@ -152,6 +157,8 @@ impl VolumeSave {
         profile: WorldProfile,
         fields: Vec<DepthFieldV1>,
         store: &DepthStore,
+        accounting: VolumeAccounting,
+        simulation_tick: u64,
     ) -> Result<Self, String> {
         let mut writer = TileWriter::new(MAX_SAVE_PAYLOAD, MAX_PATCH_BYTES)?;
         for key in store.changed_keys() {
@@ -169,6 +176,8 @@ impl VolumeSave {
             profile,
             fields,
             tiles: writer.finish(),
+            accounting,
+            simulation_tick,
         };
         result.validate_structure()?;
         Ok(result)
@@ -180,7 +189,130 @@ impl VolumeSave {
         let count = expected_hex_count(&self.profile);
         validate_fields(&self.fields, count)?;
         validate_tiles(&self.tiles, &self.fields, count)?;
+        self.validate_paid_fields()?;
         Ok(())
+    }
+    /// Real E97 state capture; user-visible coin balance remains the only Ledger.
+    pub fn from_excavation(
+        profile: &WorldProfile,
+        excavation: &ExcavationWorld,
+        accounting: &VolumeAccounting,
+        simulation_tick: u64,
+    ) -> Result<Self, String> {
+        let fields = excavation
+            .field_ledgers()
+            .map(|(hex, field)| DepthFieldV1 {
+                hex,
+                initial_mm_cells: field.initial_mm_cells,
+                removed_mm_cells: field.removed_mm_cells,
+                reference_cell_area_m2: field.reference_cell_area_m2,
+                valid_count: field.valid_count,
+                completed: field.completed,
+            })
+            .collect();
+        Self::from_store(
+            profile.clone(),
+            fields,
+            excavation.depth(),
+            accounting.clone(),
+            simulation_tick,
+        )
+    }
+    /// A heat-only, incomplete field can have zero removed material and no
+    /// corresponding accounting record. All paid material and completed fields
+    /// have exact matching receipts; no money inferred from volume on load.
+    fn validate_paid_fields(&self) -> Result<(), String> {
+        if self
+            .accounting
+            .last_seq()
+            .is_some_and(|seq| seq > self.simulation_tick)
+        {
+            return Err(
+                "Volumenabrechnung liegt nach dem gespeicherten Simulationsschritt.".into(),
+            );
+        }
+        for (hex, paid) in self.accounting.fields() {
+            let field = self
+                .fields
+                .binary_search_by_key(hex, |f| f.hex)
+                .ok()
+                .map(|i| &self.fields[i])
+                .ok_or("Volumenabrechnung ohne Feldbilanz.")?;
+            if paid.initial_mm_cells != field.initial_mm_cells
+                || paid.paid_mm_cells != field.removed_mm_cells
+                || paid.reference_cell_area_m2.to_bits() != field.reference_cell_area_m2.to_bits()
+                || paid.completed != field.completed
+            {
+                return Err(format!("Volumenabrechnung passt nicht zu Feld {}.", hex.0));
+            }
+        }
+        for field in &self.fields {
+            if (field.completed || field.removed_mm_cells.iter().any(|&v| v > 0))
+                && !self.accounting.fields().contains_key(&field.hex)
+            {
+                return Err(format!(
+                    "Abgerechnete Menge fehlt für Volumenfeld {}.",
+                    field.hex.0
+                ));
+            }
+        }
+        Ok(())
+    }
+    pub fn validate_accounting(
+        &self,
+        ledger: &Ledger,
+        values: &Balancing,
+        hex_count: usize,
+    ) -> Result<(), String> {
+        self.validate_paid_fields()?;
+        self.accounting.validate(ledger, hex_count)?;
+        self.accounting.validate_wallet(ledger, values)?;
+        if self.fields.iter().filter(|f| f.completed).count() != ledger.completed as usize {
+            return Err("Volumenabschluss stimmt nicht mit Teamkonto überein.".into());
+        }
+        if ledger.last_bonus.is_some_and(|(hex, bonus)| {
+            !bonus.is_finite()
+                || bonus < 0.
+                || self
+                    .fields
+                    .binary_search_by_key(&hex, |f| f.hex)
+                    .ok()
+                    .is_none_or(|i| !self.fields[i].completed)
+        }) {
+            return Err("Letzter Volumenbonus verweist nicht auf abgeschlossenes Feld.".into());
+        }
+        Ok(())
+    }
+    /// Produce the real authoritative E97 store, still detached from the app.
+    pub fn stage_excavation(
+        &self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        rules: &ThermalRules,
+    ) -> Result<ExcavationWorld, String> {
+        if grid.len() != expected_hex_count(&self.profile) || grid.radius() != self.profile.radius_m
+        {
+            return Err("Volumenprofil passt nicht zum Raster.".into());
+        }
+        let mut excavation = ExcavationWorld::new(self.profile.abschluss_prozent)?;
+        *excavation.depth_mut() =
+            self.stage_tiles(|key| ExcavationWorld::valid_mask(grid, key), baseline)?;
+        for field in &self.fields {
+            excavation.install_field_ledger(
+                grid,
+                baseline,
+                field.hex,
+                FieldLedger {
+                    initial_mm_cells: field.initial_mm_cells,
+                    removed_mm_cells: field.removed_mm_cells,
+                    reference_cell_area_m2: field.reference_cell_area_m2,
+                    valid_count: field.valid_count,
+                    completed: field.completed,
+                },
+            )?;
+        }
+        excavation.validate_restored(baseline, rules)?;
+        Ok(excavation)
     }
     /// E97/E98 provide the valid patch mask and generator baseline. Build a
     /// detached store; any invalid record discards the entire staged store.
@@ -288,17 +420,29 @@ fn validate_tiles(bytes: &[u8], fields: &[DepthFieldV1], count: usize) -> Result
 }
 
 #[derive(Serialize)]
+struct VolumeMetaRef<'a> {
+    profile: &'a WorldProfile,
+    accounting: &'a VolumeAccounting,
+    simulation_tick: u64,
+}
+#[derive(Deserialize)]
+struct VolumeMeta {
+    profile: WorldProfile,
+    accounting: VolumeAccounting,
+    simulation_tick: u64,
+}
+#[derive(Serialize)]
 struct MetaRef<'a> {
     balancing: &'a Balancing,
     mode: WorldMode,
-    profile: Option<&'a WorldProfile>,
+    volume: Option<VolumeMetaRef<'a>>,
     states: &'a [StateBlob],
 }
 #[derive(Deserialize)]
 struct Meta {
     balancing: Balancing,
     mode: WorldMode,
-    profile: Option<WorldProfile>,
+    volume: Option<VolumeMeta>,
     states: Vec<StateBlob>,
 }
 fn validate_profile(
@@ -327,13 +471,21 @@ fn validate_profile(
 }
 
 pub(crate) fn encode_payload(snapshot: &SaveSnapshot) -> Result<Vec<u8>, String> {
-    let (profile, fields, world): (Option<&WorldProfile>, Option<&[DepthFieldV1]>, &[u8]) =
+    let (volume, fields, world): (Option<VolumeMetaRef>, Option<&[DepthFieldV1]>, &[u8]) =
         match &snapshot.world {
             SavedWorld::SurfaceLegacy { ice } => (None, None, ice),
             SavedWorld::Volume(v) => {
                 validate_profile(&v.profile, &snapshot.balancing, &snapshot.states)?;
                 v.validate_structure()?;
-                (Some(&v.profile), Some(&v.fields), &v.tiles)
+                (
+                    Some(VolumeMetaRef {
+                        profile: &v.profile,
+                        accounting: &v.accounting,
+                        simulation_tick: v.simulation_tick,
+                    }),
+                    Some(&v.fields),
+                    &v.tiles,
+                )
             }
         };
     let fields_len = match fields {
@@ -358,7 +510,7 @@ pub(crate) fn encode_payload(snapshot: &SaveSnapshot) -> Result<Vec<u8>, String>
         &MetaRef {
             balancing: &snapshot.balancing,
             mode: snapshot.world.mode(),
-            profile,
+            volume,
             states: &snapshot.states,
         },
         BoundedVec::new(meta_limit),
@@ -414,20 +566,24 @@ pub(crate) fn decode_payload(payload: &[u8]) -> Result<SaveSnapshot, String> {
     metadata.balancing.validate()?;
     let field_bytes = &payload[meta_end..fields_end];
     let world_bytes = &payload[fields_end..];
-    let world = match (metadata.mode, metadata.profile) {
+    let world = match (metadata.mode, metadata.volume) {
         (WorldMode::SurfaceLegacy, None) if field_bytes.is_empty() => SavedWorld::SurfaceLegacy {
             ice: copy_world_bytes(world_bytes)?,
         },
-        (WorldMode::Volume, Some(profile)) => {
-            validate_profile(&profile, &metadata.balancing, &metadata.states)?;
-            let count = expected_hex_count(&profile);
+        (WorldMode::Volume, Some(meta)) => {
+            validate_profile(&meta.profile, &metadata.balancing, &metadata.states)?;
+            let count = expected_hex_count(&meta.profile);
             let fields = decode_fields(field_bytes, count)?;
             validate_tiles(world_bytes, &fields, count)?;
-            SavedWorld::Volume(VolumeSave {
-                profile,
+            let volume = VolumeSave {
+                profile: meta.profile,
                 fields,
                 tiles: copy_world_bytes(world_bytes)?,
-            })
+                accounting: meta.accounting,
+                simulation_tick: meta.simulation_tick,
+            };
+            volume.validate_paid_fields()?;
+            SavedWorld::Volume(volume)
         }
         _ => return Err("Spielstandmodus, Profil und Feldliste passen nicht zusammen.".into()),
     };
@@ -482,7 +638,28 @@ mod tests {
             valid_count: 64,
             completed: false,
         };
-        let volume = VolumeSave::from_store(profile, vec![field], &store).unwrap();
+        let mut accounting = VolumeAccounting::default();
+        let mut ledger = Ledger::default();
+        accounting
+            .book(
+                &mut ledger,
+                1,
+                &[crate::planet::excavation::VolumeDelta {
+                    hex: field.hex,
+                    cause: crate::session::types::Cause::Dev,
+                    direct_mm_cells: field.removed_mm_cells,
+                    auto_mm_cells: [0; 8],
+                    hex_removed_mm_cells: field.removed_mm_cells,
+                    initial_mm_cells: field.initial_mm_cells,
+                    reference_cell_area_m2: field.reference_cell_area_m2,
+                    completed: false,
+                }],
+                &values,
+                &profile,
+            )
+            .unwrap()
+            .unwrap();
+        let volume = VolumeSave::from_store(profile, vec![field], &store, accounting, 1).unwrap();
         SaveSnapshot {
             balancing: values,
             states: vec![StateBlob {
@@ -554,7 +731,11 @@ mod tests {
         let rewritten = postcard::to_stdvec(&MetaRef {
             balancing: &meta.balancing,
             mode: meta.mode,
-            profile: meta.profile.as_ref(),
+            volume: meta.volume.as_ref().map(|v| VolumeMetaRef {
+                profile: &v.profile,
+                accounting: &v.accounting,
+                simulation_tick: v.simulation_tick,
+            }),
             states: &meta.states,
         })
         .unwrap();
