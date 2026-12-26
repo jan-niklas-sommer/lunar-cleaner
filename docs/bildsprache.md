@@ -1,0 +1,48 @@
+# Eisplanet – Bildsprache und erster Ausgang (E69)
+
+## Tatsächliches Vorherbild
+
+[Startbild aus der ausgelieferten Ausbau-v3, 1600 × 900](review/e69/v3-start.jpg), unveränderter Solo-Start ohne Entwicklungsgeld, aufgenommen 26.12.2026 mit der vorhandenen EISPLANET_REVIEW_PNG-Schnittstelle des Spielprogramms. EXE-SHA256 EE48A3349AB1F3E1F3131410D6656295AD777EF6EAF7859A4AF5CB9DE1CBC184. Windows 11 / Ryzen 9 3900X / RTX 2070 SUPER / Vulkan, keine Fehler/Panik im Log. Der eigene Screenshot-Prozess wurde ordnungsgemäß beendet.
+
+Das alte Spielbild besteht fast vollständig aus hellem, wenig strukturiertem Eis. Beide Handschuhe sind klein am unteren Bildrand; die Textur hat wenig Kontrast. Die Startblickrichtung war sehr steil nach unten (forward - up * 5), sodass weder Horizont noch eine tragende Architektur im Blick liegen. Es gibt an diesem alten Startpunkt noch keinen Hangar, keinen aktiven Brenner und keine warm beleuchtete Station. Das Bild belegt diesen alten Zustand, nicht die Zielabnahme.
+
+Eine Stichprobe über 6.709 Pixel in der zentralen Eisregion (x 430–1299, y 210–699, Schritt 8; Fadenkreuz ausgespart) ergab sRGB-Luma P10 213,4 / P50 215,6 / P90 216,8 von 255; kein RGB-Kanal ≥250. Das Problem ist die flache Wiedergabe (P90−P10 nur 3,4), nicht eine nachgewiesene Überbelichtung der Datei. Das 100-Frame-Capture loggte auch 14,184 ms geglättete Framezeit bzw. 70,911 FPS; Mittelwert inkl. Start 19,744 ms. Dies ist ein kurzer tatsächlicher Messpunkt, kein stabiler Benchmark.
+
+## Verbindlicher visueller Vertrag
+
+Kälte draußen, Wärme nur dort, wo menschliche Technik Arbeit ermöglicht. Die visuelle Sprache nimmt die eigenen gefasten Modelle und Materialanschlüsse als Ausgangspunkt; keine generischen Neonflächen, keine Spielzeugen ähnlichen gesättigten Vollflächen. Formen werden durch wenige echte Licht- und Materialwechsel lesbar.
+
+| Rolle | sRGB Startwert | Verwendung |
+| --- | --- | --- |
+| Weltraum | #10192B | tiefes Blau, nicht reines Schwarz |
+| Eis | #789CB8 | milchiges kühles Grundmaterial, Reserven für Glanz und Reif |
+| Stahltragwerk | #253745 | matte/dunkle Kanten, Kontrast zum Eis |
+| Isolierschale | #C2CDD1 | nur auf Verkleidung und gedämmten Flächen, keine Weißplatte |
+| Gummi/Glove | #232C33 | Handschuhe/Griffe, mit weicher heller Schattierung |
+| Lokales warmes Arbeitslicht | #FFC281 | warmweiße Technikleuchten, Deck-/Rahmenkanten, keine globale Gelbtönung |
+| Amber | #FFAF39 | Arbeits-/Warnstatus und klar begrenzte warme Akzente |
+| Teal | #5FE3C8 | Interaktion, Auswahl oder Energiefluss, nicht jede beliebige Dekoration |
+| Team Host / Gast | #E98B50 / #A282DC | Markierungen zusätzlich zur Form |
+
+Bevy: vertikales Sichtfeld 60° (ultrawide darf mehr horizontal sehen), ursprüngliche normale Augenhöhe 1,70 m, Near 0,05 m. Am künftigen Stationsausgang Blick entlang −Z bei etwa −10° Pitch (kein freier Kameratrick: gleiche Spielerpose bei der Prüfung). AgX-Tonemapping und ein zurückhaltender Bloom-Anteil 0,14 statt 0,35 reduzieren milchiges Streulicht im gesamten Bild. Keine zusätzliche Kamera-Lichtquelle als Verdeckung schlecht konstruierter Oberflächen.
+
+Sonne: 7.500 lx, kühlweiß #D6E6FF, gleichbleibende Welt-Richtung aus dem ersten regulären Hexfeld, etwa 34° über dem örtlichen Horizont und seitlich zum Ausgang. Dadurch lesbare Schattenkanten statt Licht aus Blickrichtung. Umgebung #90A9D0 bei 145 statt 350 Füllhelligkeit. Drei gerichtete Schattenkaskaden (erste 8 m, Maximum 96 m, 2.048er Karte) für nahe Rahmen, Handschuhe und Kontaktflächen; keine teuren Punktlicht-Schatten pro jedem Gerät. Außerhalb dieser Schattenreichweite sind Formen noch über Material und geometrische LODs lesbar.
+
+Der Eis-Shader verwendet dieselbe reale Auftau-Maske; E69 macht lediglich den Eis-Grundton dunkler, den lokalen Reif/Strata-Kontrast stärker, den hellen flächigen Fresnel-Anteil und die künstliche Emission kleiner. Die E70-Detailarbeit ergänzt weitere Maßstabseffekte auf der gemeinsamen Basis. Keine Änderungen an Spielfläche, Geld, Auftauleistung oder Rasten.
+
+## Gemeinsame E80/E81 Ausgangsszene
+
+Stations-Modellursprung auf der Planetenoberfläche, +Y entlang Normale, +X rechts, −Z in Richtung Eis. Plattform 12 × 14 m (x ±6, z ±7); Oberkante y=2,80 m, Unterkante y=2,55 m, vier nominelle 0,30-m-Stützen bei x±5,65 und z±6,65. In der Mitte ein freier 4-m-Weg von z=+2 über z=−7 zur Rampe bis z=−17. Rampenkeil und Seitenanschlüsse aus tatsächlicher E80-Radialgeometrie berechnen (nicht auf alten Radius 1.000 m oder pauschale flache y-Koordinate festbacken). E90 ändert den Radius; der Kollisions- und Modellkontakt bleibt dadurch korrekt.
+
+**E81 Entwurf, noch kein Nachweis:** durchgehende dunkle Stahl-Randträger, aufliegender sichtbarer Gitterrost mit vertiefter Unterlage statt flimmernder Zusatzhaut, geführte Geländer außerhalb des mittleren Rampenkorridors, begehbarer Unterraum und sichtbar verankerte Stützen. Offen nach draußen; über dem Deck min. 2,45 m Kopffreiheit. Die E80-Kollisionsflächen müssen mit Dach/Handläufen übereinstimmen oder diese außerhalb der möglichen Lauf-/Flugbahn liegen. Werkbank hinten links (Vorschlag x−4,4/z+4,5), zwei seitliche Stellplatzmarkierungen (ca. x±3,8/z+0,6); mittleres Sichtfeld frei bleiben. Ankermarken für E82/E76 werden mit dem tatsächlichen HomeBase-Modell abgestimmt.
+
+Zwei sichtbare Leuchten an den inneren oberen Rahmenpfosten (ca. x±4,4 und z−1,5, Höhe y≈5,2) führen warm zum kühlen ersten Eis. Die verfügbare Material-/Leuchtenvorlage palette::station_work_lamp() setzt 10.000 lm, 8,5 m Reichweite, 0,22 m Leuchtenradius, Farbe #FFC281. Bei präzisen Leuchten an Dach/Deck sind gerichtete Abschirmung bzw. Spot-Schatten vorzuziehen: keine Lichtlecks in den Unterraum. Kein Dauerstrahl oder dekorativer Rauch ohne tatsächliche Spielaktion. Menüflug, Host-/Gast-Augenblick, Unterdeck und Rampenweg erhalten damit dieselbe Geometrie, nicht vier voneinander isolierte Kulissen.
+
+## Abnahme-A/B
+
+1. Normaler Start der final integrierten, isolierten Testwelt mit 1600×900, Kamera auf derselben vorgegebenen Pose positioniert (nicht normale Nutzer-Savedatei). Übersicht und Nahblick: Hand/aktives Werkzeug unten im Vordergrund, dunkle warme Metallkante flankiert den Ausgang, kaltes strukturiertes Eis direkt davor, Horizont und klare Silhouette. Normale Aktion des Host-/Solo-Spielers auslösen, nicht verbotener Cheatspeicher in regulärer Runde.
+2. Dieselbe Szene und identischer Kamerablick mit Licht-Effekten an/aus. Standard: Richtungsschatten + Bloom; ausschließlich Review EISPLANET_E69_NOFX=1 deaktiviert genau diese beiden Effekte, kein Spielwert und kein Werkzeug-FX-Ereignis. EISPLANET_PERF=1 schreibt Framezeit/FPS; möglichst mindestens 8 s nach Warm-up, Startframes nicht als stationären Durchschnitt ausgeben. Falls Spiel-VFX separat abgeschaltet werden, deren eigenen Schalter und Variante getrennt loggen.
+3. Je Variante Bild, Messintervall, Median/Spannweite und zentralen Helligkeitskontrast prüfen. Sichtkriterien: dunkle Handschuhe erkennbar, Glanzlichter und aktive Flamme begrenzt statt weißes Vollbild, kein Flackern an Feldgrenze/Kontaktschatten, im Unterraum keine Lichtlecks. Eine bessere Bildgestaltung bei unverhältnismäßig hoher Kostensteigerung nacharbeiten.
+4. Normale Solo-/Koop-Kamera unverändert; dasselbe Material und derselbe Schattenwurf außerhalb des Heimatfeldes kontrollieren. E70/E71, E72/E73/E74 und E81 setzen auf diesem Vertrag auf.
+
+Die beiden Zustände nach dem Umbau, tatsächliche aktive Flamme im Stationsausgang sowie die Kostenmessung stehen bis zum zentral eingebauten Spielbuild noch aus. Dieses Dokument trennt die beobachtete alte Fassung vom neuen Design und dem noch zu prüfenden Ziel.

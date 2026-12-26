@@ -244,15 +244,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let veins = (1.0 - smoothstep(0.004, 0.03, vein)) * (1.0 - smoothstep(0.02, 0.12, w));
 
     var ice = pbr_input.material.base_color.rgb;
-    ice *= 0.88 + 0.16 * coarse + 0.10 * fine + 0.05 * (hash(vec2<i32>(3, 5), hex) - 0.5);
-    ice = mix(ice, vec3<f32>(0.90, 0.96, 1.0), veins * 0.35);
+    ice *= 0.84 + 0.24 * coarse + 0.16 * fine + 0.06 * (hash(vec2<i32>(3, 5), hex) - 0.5);
+    ice = mix(ice, vec3<f32>(0.74, 0.86, 0.97), veins * 0.32);
 
     // Der globale Anteil bleibt über Feld- und LOD-Grenzen kontinuierlich.
     let normal = normalize(pbr_input.world_normal);
     let strata = 0.5 + 0.5 * sin(dot(normal,vec3<f32>(127.0,91.0,64.0)) + 1.2*coarse);
     let grazing = pow(1.0-clamp(dot(normal,pbr_input.V),0.0,1.0),3.0);
-    ice = mix(ice,ice*vec3<f32>(0.78,0.93,1.1),0.14*strata);
-    ice = mix(ice,vec3<f32>(0.74,0.88,1.0),grazing*0.18);
+    ice = mix(ice,ice*vec3<f32>(0.64,0.86,1.06),0.25*strata);
+    ice = mix(ice,vec3<f32>(0.38,0.58,0.75),grazing*0.12);
     var ground = mix(GROUND,vec3<f32>(0.26,0.16,0.10),strata*0.28)*(1.0+0.52*coarse+0.63*fine);
     var color = mix(ice, ground, free);
 
@@ -282,7 +282,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr_input.material.reflectance = vec3<f32>(mix(0.49,0.26,free));
     pbr_input.material.clearcoat = 0.18*(1.0-free);
     pbr_input.material.clearcoat_perceptual_roughness = 0.24;
-    pbr_input.material.emissive += vec4<f32>(mix(vec3<f32>(0.011,0.018,0.028),vec3<f32>(0.008,0.004,0.002),free),0.0);
+    pbr_input.material.emissive += vec4<f32>(mix(vec3<f32>(0.004,0.007,0.012),vec3<f32>(0.004,0.002,0.001),free),0.0);
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
