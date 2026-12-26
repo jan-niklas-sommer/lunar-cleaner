@@ -55,6 +55,36 @@ impl JetpackReview {
     }
 }
 
+#[derive(Resource, Default)]
+struct ToolReview {
+    launch: Option<Instant>,
+    released: bool,
+    switched: bool,
+    saw_active: bool,
+    saw_hit: bool,
+    saw_thaw: bool,
+}
+fn tool_timeline() -> bool {
+    std::env::var("EISPLANET_REVIEW_TOOL_PHASE").is_ok_and(|s| s == "all")
+}
+fn toolcase(case: &str) -> bool {
+    case.starts_with("tool:") || case.starts_with("tool-partner:")
+}
+fn tool_pitch(values: &Balancing, key: &str) -> f64 {
+    let Some(tool) = values.werkzeuge.get(key) else {
+        return -63.0;
+    };
+    if tool.projektil.is_some() {
+        -22.0
+    } else {
+        -values
+            .bewegung
+            .augenhoehe_m
+            .atan2((tool.reichweite_m * 0.65).max(0.10))
+            .to_degrees()
+    }
+}
+
 pub fn size() -> (u32, u32) {
     let configured = std::env::var("EISPLANET_REVIEW_SIZE").ok();
     configured
@@ -90,6 +120,7 @@ pub fn install(app: &mut App) {
             sequence,
         })
         .init_resource::<JetpackReview>()
+        .init_resource::<ToolReview>()
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, capture)
         .add_systems(PostUpdate, fixture_actions);
@@ -105,6 +136,7 @@ fn scripted_input(
     mut keys: MessageWriter<KeyboardInput>,
     mut mouse: MessageWriter<MouseButtonInput>,
     mut jet: ResMut<JetpackReview>,
+    mut tools: ResMut<ToolReview>,
     packs: Option<Res<crate::player::jetpack::Jetpacks>>,
 ) {
     let Ok(window) = window.single() else { return };
@@ -162,13 +194,22 @@ fn scripted_input(
                     state: ButtonState::Pressed,
                     window,
                 });
+                tools.launch = Some(Instant::now());
+                info!("REVIEW: native MouseButton Left pressed");
             }
-            if c.frames == c.target_frames.saturating_sub(1) {
+            if tool_timeline()
+                && !tools.released
+                && tools
+                    .launch
+                    .is_some_and(|t| t.elapsed().as_secs_f64() >= 2.8)
+            {
                 mouse.write(MouseButtonInput {
                     button: MouseButton::Left,
                     state: ButtonState::Released,
                     window,
                 });
+                tools.released = true;
+                info!("REVIEW: native MouseButton Left released");
             }
         }
         "map" => {
@@ -275,6 +316,10 @@ fn fixture_actions(world: &mut World) {
         jetpack_fixture(world, frame, case.ends_with(":partner"));
         return;
     }
+    if let Some(key) = case.strip_prefix("tool-partner:") {
+        partner_tool_fixture(world, frame, key);
+        return;
+    }
     if !case.starts_with("tool:") && !case.starts_with("vehicle:") {
         return;
     }
@@ -302,7 +347,13 @@ fn fixture_actions(world: &mut World) {
             .ok()
             .and_then(|v| v.parse::<f64>().ok())
             .filter(|p| p.is_finite())
-            .unwrap_or(if kind == "tool" { -63.0 } else { -10.0 })
+            .unwrap_or_else(|| {
+                if kind == "tool" {
+                    tool_pitch(world.resource::<Balancing>(), key)
+                } else {
+                    -10.0
+                }
+            })
             .clamp(-85.0, 40.0)
             .to_radians();
         let look = direction * pitch.cos() + target * pitch.sin();
@@ -334,6 +385,35 @@ fn fixture_actions(world: &mut World) {
             at: target * radius,
         });
         info!("REVIEW: isolated fixture buy {kind}:{key}");
+    }
+    if kind == "tool" && frame >= 75 {
+        let switch = {
+            let mut s = world.resource_mut::<ToolReview>();
+            let switch = tool_timeline()
+                && !s.switched
+                && s.launch.is_some_and(|t| t.elapsed().as_secs_f64() >= 2.4);
+            if switch {
+                s.switched = true;
+            }
+            switch
+        };
+        if switch {
+            let at = world.resource::<Players>().get(id).unwrap().pose.pos;
+            let kind = if key == "atem" {
+                ActionKind::Buy {
+                    item: ItemKey {
+                        category: Category::Werkzeug,
+                        key: "feuerstock".into(),
+                    },
+                    at,
+                }
+            } else {
+                ActionKind::SelectTool("atem".into())
+            };
+            world.resource_mut::<Outbox>().push(kind);
+            info!("REVIEW: local tool switch while mouse held");
+        }
+        observe_tool(world, id, key, frame);
     }
     if kind == "vehicle" {
         if frame == 65 {
@@ -424,6 +504,162 @@ fn fixture_actions(world: &mut World) {
         }
     }
 }
+/// One observed partner in an isolated solo fixture. Purchase, continuous use
+/// and switch still enter the real authoritative inbox and simulation.
+fn partner_tool_fixture(world: &mut World, frame: u32, key: &str) {
+    if *world.resource::<State<GameState>>().get() != GameState::Playing
+        || *world.resource::<Role>() != Role::Solo
+    {
+        return;
+    }
+    let id = world.resource::<LocalPlayer>().0;
+    let radius = world.resource::<PlanetGrid>().radius();
+    if frame == 30 {
+        let Some(p) = world.resource::<Players>().get(id) else {
+            return;
+        };
+        let up = p.pose.pos.normalize();
+        let ahead =
+            (p.pose.look - up * p.pose.look.dot(up)).normalize_or(up.any_orthonormal_vector());
+        let target = crate::tools::use_tool::travel(up, ahead, 42.0, radius);
+        let direction =
+            (ahead - target * ahead.dot(target)).normalize_or(target.any_orthonormal_vector());
+        let host_look = direction * 0.96 - target * 0.28;
+        let host_pose = PlayerPose {
+            pos: target * radius,
+            look: host_look.normalize(),
+        };
+        if let Some(p) = world.resource_mut::<Players>().get_mut(id) {
+            p.pose = host_pose;
+            p.reset_motion(radius);
+        }
+        let guest = crate::tools::use_tool::travel(target, direction, 3.8, radius);
+        let f =
+            (direction - guest * guest.dot(direction)).normalize_or(guest.any_orthonormal_vector());
+        let side = guest.cross(f).normalize();
+        let facing = (-f * 0.57 + side * 0.82).normalize();
+        let pitch = std::env::var("EISPLANET_REVIEW_PITCH")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| tool_pitch(world.resource::<Balancing>(), key))
+            .clamp(-85.0, 40.0)
+            .to_radians();
+        let look = facing * pitch.cos() + guest * pitch.sin();
+        world.resource_mut::<Players>().join(
+            PlayerId::GUEST,
+            PlayerPose {
+                pos: guest * radius,
+                look,
+            },
+        );
+        snap_fixture_pose(world, host_pose);
+        world.resource_mut::<Ledger>().money = 1_000_000_000.;
+        let kind = if key == "atem" {
+            ActionKind::SelectTool(key.into())
+        } else {
+            ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Werkzeug,
+                    key: key.into(),
+                },
+                at: guest * radius,
+            }
+        };
+        world
+            .resource_mut::<crate::session::Inbox>()
+            .0
+            .push(Action {
+                player: PlayerId::GUEST,
+                seq: frame * 4,
+                kind,
+            });
+        info!("REVIEW: synthetic partner fixture actual purchase/select {key}");
+    }
+    if frame < 75 {
+        return;
+    }
+    let Some(p) = world.resource::<Players>().get(PlayerId::GUEST) else {
+        return;
+    };
+    let eye =
+        p.pose.pos + p.pose.pos.normalize() * world.resource::<Balancing>().bewegung.augenhoehe_m;
+    let look = p.pose.look;
+    let (active, switch) = {
+        let mut state = world.resource_mut::<ToolReview>();
+        if state.launch.is_none() {
+            state.launch = Some(Instant::now());
+            info!("REVIEW: synthetic partner UseTool {key}");
+        }
+        let elapsed = state.launch.unwrap().elapsed().as_secs_f64();
+        let switch = tool_timeline() && !state.switched && elapsed >= 2.4;
+        if switch {
+            state.switched = true;
+        }
+        if tool_timeline() && elapsed >= 2.8 {
+            state.released = true;
+        }
+        (!state.released, switch)
+    };
+    let mut inbox = world.resource_mut::<crate::session::Inbox>();
+    inbox.0.push(Action {
+        player: PlayerId::GUEST,
+        seq: frame * 4,
+        kind: ActionKind::UseTool {
+            active,
+            from: eye,
+            aim: look,
+        },
+    });
+    if switch {
+        info!("REVIEW: synthetic partner switch while held");
+        let kind = if key == "atem" {
+            ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Werkzeug,
+                    key: "feuerstock".into(),
+                },
+                at: eye,
+            }
+        } else {
+            ActionKind::SelectTool("atem".into())
+        };
+        inbox.0.push(Action {
+            player: PlayerId::GUEST,
+            seq: frame * 4 + 1,
+            kind,
+        });
+    }
+    drop(inbox);
+    observe_tool(world, PlayerId::GUEST, key, frame);
+}
+fn observe_tool(world: &mut World, id: PlayerId, key: &str, frame: u32) {
+    let Some(p) = world.resource::<Players>().get(id) else {
+        return;
+    };
+    let active = p.using_tool && p.tool == key;
+    let selected = p.tool.clone();
+    let hit = world
+        .resource::<crate::session::TickHits>()
+        .0
+        .iter()
+        .any(|h| h.cause == Cause::Player(id));
+    let thaw = world
+        .resource::<crate::session::TickThaw>()
+        .0
+        .iter()
+        .any(|h| h.cause == Cause::Player(id) && h.direct_m2 > 0.0);
+    let mut state = world.resource_mut::<ToolReview>();
+    state.saw_active |= active;
+    state.saw_hit |= hit;
+    state.saw_thaw |= thaw;
+    if frame % 8 == 0 {
+        info!(
+            "REVIEW: tool frame={frame} actor={id:?} equipped={selected} active={active} confirmed_hit={hit} new_thaw={thaw}"
+        );
+    }
+}
+
 fn jetpack_fixture(world: &mut World, frame: u32, partner: bool) {
     if *world.resource::<State<GameState>>().get() != GameState::Playing
         || *world.resource::<Role>() != Role::Solo
@@ -566,7 +802,7 @@ fn jetpack_fixture(world: &mut World, frame: u32, partner: bool) {
     if pack.thrust > 0.0 && !s.saw_thrust {
         s.saw_thrust = true;
         info!(
-            "REVIEW: confirmed jetpack ignition seq={} reserve={:.3}m height={:.3}m power={:.2}",
+            "REVIEW: confirmed jetpack ignition seq={} reserve={:.3}s height={:.3}m power={:.2}",
             pack.ignition_seq, pack.reserve_s, height, pack.thrust
         );
     }
@@ -597,6 +833,7 @@ fn capture(
     focus: Res<InputFocus>,
     widgets: Query<&WidgetKey>,
     jet: Res<JetpackReview>,
+    tools: Res<ToolReview>,
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
@@ -617,9 +854,17 @@ fn capture(
         }
     }
     let jetcase = c.case.starts_with("jetpack:");
+    let toolcase = toolcase(&c.case);
+    let sequence = toolcase && tool_timeline();
     if c.frames >= c.target_frames
         && !c.requested
         && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
+        && (!sequence
+            || (tools.released
+                && tools
+                    .launch
+                    .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
+            || c.start.elapsed().as_secs() > 45)
     {
         if jetcase {
             info!(
@@ -630,6 +875,12 @@ fn capture(
                 jet.initial_reserve,
                 jet.min_reserve,
                 jet.max_height
+            );
+        }
+        if toolcase {
+            info!(
+                "REVIEW: tool result active={} confirmed_hit={} new_thaw={} switched={} native_or_synthetic_fixture",
+                tools.saw_active, tools.saw_hit, tools.saw_thaw, tools.switched
             );
         }
         let path = c.path.clone();
@@ -656,8 +907,8 @@ fn capture(
     }
     if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
         exit.write(AppExit::Success);
-    } else if (!jetcase && c.frames > c.target_frames + 900)
-        || (jetcase && c.start.elapsed().as_secs() > 65)
+    } else if (!jetcase && !sequence && c.frames > c.target_frames + 900)
+        || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
     {
         eprintln!("UI review timed out");
         exit.write(AppExit::error());
