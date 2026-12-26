@@ -613,14 +613,17 @@ fn guest_message(world: &mut World, link: &mut NetLink, data: &[u8], credits: &m
 }
 
 fn host_send_volume(world: &mut World, link: &mut NetLink) {
-    if link.host.depth.timed_out() {
+    if link.host.depth.timed_out() || depth_sync::backlog_over_limit(world) {
         link.host.wants_snapshot = true;
         link.host.depth.reset();
         stop_guest_input(world);
+        depth_sync::clear_dirty(world);
     }
     let host = &mut link.host;
     if host.wants_snapshot {
         if host.snapshot_pause > 0 {
+            // No delta can be sent against the superseded generation.
+            depth_sync::clear_dirty(world);
             return;
         }
         host.snapshot_pause = SNAPSHOT_PAUSE_TICKS;

@@ -418,6 +418,16 @@ impl HostDepth {
     }
 }
 
+/// Dirty keys are only a coalescing index, never the canonical state. If
+/// replication waits longer than this budget, discard the index and schedule
+/// a fresh baseline containing *all* changes from the authoritative store.
+pub(crate) fn backlog_over_limit(world: &World) -> bool {
+    world
+        .resource::<IceWorld>()
+        .volume()
+        .is_some_and(|v| v.net_dirty.len() > MAX_TILES || v.net_dirty_fields.len() > MAX_FIELDS)
+}
+
 pub(crate) fn clear_dirty(world: &mut World) {
     if let Some(mut ice) = world.get_resource_mut::<IceWorld>()
         && let Some(v) = ice.volume_mut()
@@ -463,9 +473,18 @@ impl IncomingSnapshot {
         {
             return Err("Fehlende oder beschädigte Snapshot-Seite.".into());
         }
-        self.bytes
-            .try_reserve_exact(p.bytes.len())
-            .map_err(|_| "Snapshot hat nicht genügend Speicher.")?;
+        let next = self.bytes.len() + p.bytes.len();
+        if next > self.bytes.capacity() {
+            let target = self
+                .bytes
+                .capacity()
+                .saturating_mul(2)
+                .max(next)
+                .min(self.total);
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|_| "Snapshot hat nicht genügend Speicher.")?;
+        }
         self.bytes.extend_from_slice(&p.bytes);
         Ok(())
     }
