@@ -440,7 +440,8 @@ pub fn begin_tick(
     }
 }
 
-/// Übernimmt Position und Werkzeugeinsatz. Mitfahrer folgen ihrem Fahrzeug
+/// Übernimmt Werkzeugwünsche. Position und Blick werden autoritativ bewegt.
+/// Mitfahrer folgen ihrem Fahrzeug
 /// (vehicles::fleet), Werkzeugwahl prüft der Shop.
 fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>) {
     for action in &actions.0 {
@@ -449,15 +450,6 @@ fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>)
         };
         let mut new = old.clone();
         match action.kind {
-            // Alte Teleport-Fixtures sind ausschließlich in den lokalen Test-Binaries erlaubt.
-            ActionKind::Pose(pose)
-                if cfg!(test) && pose.pos.is_finite() && pose.look.is_finite() =>
-            {
-                if new.vehicle.is_none() {
-                    new.pose.pos = pose.pos;
-                }
-                new.pose.look = pose.look;
-            }
             ActionKind::UseTool { active, from, aim } if from.is_finite() && aim.is_finite() => {
                 new.using_tool = active && new.vehicle.is_none();
                 new.aim_from = from;
