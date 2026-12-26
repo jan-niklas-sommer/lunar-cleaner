@@ -1106,7 +1106,7 @@ fn host_pair_start(world: &mut World, path: &std::path::Path) -> Result<(), Stri
             },
         )
     };
-    let computed = pair_query(world, spec)?;
+
     let eye = world.resource::<Balancing>().bewegung.augenhoehe_m;
     {
         let mut players = world.resource_mut::<Players>();
@@ -1128,6 +1128,15 @@ fn host_pair_start(world: &mut World, path: &std::path::Path) -> Result<(), Stri
     world
         .resource_mut::<LocalBody>()
         .review_snap(host_pose, epoch);
+    let actual = world
+        .resource::<Players>()
+        .get(PlayerId::HOST)
+        .ok_or("host actor missing after fixture placement")?;
+    let actual_eye = actual.pose.pos + actual.pose.pos.normalize() * eye;
+    if actual_eye.distance(spec.from) > 1e-8 || actual.aim.distance(spec.aim) > 1e-8 {
+        return Err("canonical ray does not originate from the actual host actor".into());
+    }
+    let computed = pair_query(world, spec)?;
     // No target result or secret; guest consumes the ray inputs ONLY after
     // independently accepting this actual host receipt over the game protocol.
     use std::io::Write;
@@ -1229,6 +1238,19 @@ pub(super) fn pair(world: &mut World, frame: u32, case: &str) -> bool {
         }
         match pair_query(world, spec) {
             Ok(hit) => {
+                let grid = world.resource::<PlanetGrid>();
+                let v = world.resource::<IceWorld>().volume().unwrap();
+                let floor = support_radius(
+                    &DepthSurface::new(grid, v),
+                    pose.pos.normalize(),
+                    world.resource::<Balancing>().homebase.collision_radius_m,
+                )
+                .unwrap_or(pose.pos.length());
+                info!(
+                    "REVIEW E98 PAIR guest actual replicated signed_feet={:.6}m support_gap={:.6}m",
+                    pose.pos.length() - grid.radius(),
+                    pose.pos.length() - floor
+                );
                 pair_log(world, Role::Guest, spec, hit);
                 let epoch = world.resource::<SnapshotEpoch>().0;
                 // Render the actual received actor pose, not a local fake pose.
