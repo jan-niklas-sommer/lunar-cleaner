@@ -57,7 +57,7 @@ pub fn station_work_lamp() -> PointLight {
         intensity: 10_000.0,
         range: 8.5,
         radius: 0.22,
-        shadows_enabled: false,
+        shadow_maps_enabled: false,
         ..default()
     }
 }
@@ -90,7 +90,7 @@ fn spawn_sun(mut commands: Commands) {
         DirectionalLight {
             color: SUN_COLD,
             illuminance: SUN_LUX,
-            shadows_enabled: review_effects_enabled(),
+            shadow_maps_enabled: review_effects_enabled(),
             ..default()
         },
         CascadeShadowConfigBuilder {
