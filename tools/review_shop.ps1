@@ -93,7 +93,7 @@ try {
     foreach($k in $envMap.Keys){$oldEnv[$k]=[Environment]::GetEnvironmentVariable($k,'Process');[Environment]::SetEnvironmentVariable($k,$envMap[$k],'Process')}
     $proc=Start-Process -FilePath $Exe -ArgumentList '--solo' -WorkingDirectory (Split-Path -Parent $Exe) -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'run.out') -PassThru
     foreach($k in $oldEnv.Keys){[Environment]::SetEnvironmentVariable($k,$oldEnv[$k],'Process')}; $oldEnv=@{}
-    $initial=Wait-Frame {param($a) $a.Mode -eq 'Play'} 'fixture initialized' 20
+    $initial=Wait-Frame {param($a) $a.Mode -eq 'Play' -and ($Case -ne 'bench' -or $a.Near)} 'fixture initialized' 20
     $proc.Refresh(); $hwnd=$proc.MainWindowHandle; [E77Window]::Check($hwnd,$proc.Id)
     Record "Build=$((Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash) case=$Case size=$Size pid=$($proc.Id)"
     if($Case -eq 'bench'){
