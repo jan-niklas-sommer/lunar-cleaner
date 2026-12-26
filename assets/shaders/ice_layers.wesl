@@ -101,7 +101,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let dx = dpdx(p);
     let dy = dpdy(p);
     let footprint = max(max(length(dx),length(dy)),0.00001);
-    var pbr_input = pbr_input_from_standard_material(in,is_front);
+    // The color attribute is our physical coordinate channel, not PBR albedo.
+    // Reset it before standard-material preparation/SSAO; keep the original p.
+    var material_vertex=in;
+    material_vertex.color=vec4<f32>(1.0);
+    var pbr_input = pbr_input_from_standard_material(material_vertex,is_front);
     let n = normalize(pbr_input.world_normal);
     let radial = normalize(p);
     let snow = id == 0u;
