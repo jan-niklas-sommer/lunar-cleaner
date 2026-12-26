@@ -2,7 +2,7 @@
 
 ## Technischer Stand
 
-Bevy bleibt exakt **0.20.0**. [Lunex](https://github.com/bytestring-net/bevy_lunex) 0.8.0 ist als Git-Abhängigkeit auf [15fdc857d938a7aba138f07424a98890245e9779](https://github.com/bytestring-net/bevy_lunex/tree/15fdc857d938a7aba138f07424a98890245e9779) gepinnt (IDEDARY; MIT oder Apache-2.0). Das offizielle Manifest dieses Commits verwendet Bevy 0.20. Die optionale Text3D-Erweiterung wird nicht gebraucht. Cargo-Lock enthält den Commit, Bevy selbst wurde nicht umgestellt. Der erste E33-Integrationsstand hat Cargo Check erfolgreich bestanden.
+Bevy ist für E91 Schritt 1 exakt auf **0.20.1** gepinnt (vorher 0.20.0). [Lunex](https://github.com/bytestring-net/bevy_lunex) 0.8.0 ist als Git-Abhängigkeit auf [15fdc857d938a7aba138f07424a98890245e9779](https://github.com/bytestring-net/bevy_lunex/tree/15fdc857d938a7aba138f07424a98890245e9779) gepinnt (IDEDARY; MIT oder Apache-2.0). Das offizielle Manifest dieses Commits verwendet Bevy 0.20. Die optionale Text3D-Erweiterung wird nicht gebraucht. Cargo-Lock enthält weiterhin denselben Lunex-Commit; die Features blieben bei E91 Schritt 1 unverändert. Der erste E33-Integrationsstand auf 0.20.0 bestand Cargo Check; die Patch-Aktualisierung auf 0.20.1 ist separat in E91 dokumentiert.
 
 Die gemeinsame Menüschicht verwendet echte Lunex-Layout-Entitäten (Viewport, Boundary) und deren berechnete Größe für das sichtbare Panel. Die nativen Bevy-Eingabefelder/Buttons und Tab-Fokus werden daran angebunden; das ist bewusst ein hybrider Bildschirm, kein behauptetes natives Lunex-Textfeld. Die Layout-Entitäten selbst fangen keine Klicks ab. Bei kleinen Fenstern ist das Panel scrollbar.
 
