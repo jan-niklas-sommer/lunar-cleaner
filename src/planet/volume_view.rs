@@ -1339,7 +1339,7 @@ fn update_volume_view(
     let frame = state.frame;
     let material = state.material.as_ref().unwrap().clone();
     if aimed.is_changed() {
-        if let Some(m) = materials.get_mut(&material) {
+        if let Some(mut m) = materials.get_mut(&material) {
             m.extension.params.y = aimed.0.map_or(-1., |h| h.0 as f32);
         }
     }

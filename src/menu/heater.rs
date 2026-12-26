@@ -398,7 +398,7 @@ mod review {
         hits.0.push(SurfaceHit {
             cause: Cause::Dev,
             shape: HitShape::Disc { center, radius_m },
-            max_area_m2: None,
+            max_area_m2: None, thermal: None,
         });
         witness.fired = true;
         info!(
@@ -508,7 +508,7 @@ mod tests {
             &[SurfaceHit {
                 cause: Cause::Dev,
                 shape: HitShape::Disc { center, radius_m },
-                max_area_m2: None,
+                max_area_m2: None, thermal: None,
             }],
         );
         assert!(delta.iter().any(|d| d.completed));
