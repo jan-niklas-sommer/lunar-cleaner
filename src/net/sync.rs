@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     balancing::{self, Balancing},
-    game::round::spawn_pose,
+    game::home_base,
     input::Toasts,
     planet::{grid::PlanetGrid, ice::IceWorld},
     save::{self, SaveNotice},
@@ -455,12 +455,10 @@ fn host_receive(world: &mut World) {
 }
 
 fn guest_joined(world: &mut World, host: &mut HostLink) {
-    let spawn = spawn_pose(world.resource::<PlanetGrid>(), PlayerId::GUEST);
+    let spawn = home_base::spawn_for(world, PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
-    let radius = world.resource::<PlanetGrid>().radius();
-    if let Some(p) = world.resource_mut::<Players>().get_mut(PlayerId::GUEST) {
-        p.reset_motion(radius);
-    }
+    home_base::reset_player(world, PlayerId::GUEST);
+    world.resource_mut::<crate::player::jetpack::Jetpacks>().stop_player(PlayerId::GUEST);
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
@@ -489,12 +487,12 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     host.guest_present = false;
     host.wants_snapshot = false;
     release_guest(&mut world.resource_mut::<Inbox>().0);
-    let radius = world.resource::<PlanetGrid>().radius();
     if let Some(guest) = world.resource_mut::<Players>().get_mut(PlayerId::GUEST) {
         guest.connected = false;
         guest.using_tool = false;
-        guest.reset_motion(radius);
     }
+    home_base::reset_player(world, PlayerId::GUEST);
+    world.resource_mut::<crate::player::jetpack::Jetpacks>().stop_player(PlayerId::GUEST);
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);

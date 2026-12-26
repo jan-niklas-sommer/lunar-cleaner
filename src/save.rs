@@ -17,7 +17,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"EISPLAN1";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 mod legacy;
 const HEADER_BYTES: usize = MAGIC.len() + 4 + 8 + 8;
 const MAX_PAYLOAD_BYTES: usize = 256 << 20;
@@ -76,7 +76,7 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
         return Err("Keine gültige Eisplanet-Spielstanddatei.".into());
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if !matches!(version, 1 | VERSION) {
+    if !matches!(version, 1 | 2 | VERSION) {
         return Err(format!(
             "Spielstandversion {version} ist inkompatibel (erwartet {VERSION})."
         ));
@@ -87,8 +87,10 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
     if len != data.len() as u64 || len > MAX_PAYLOAD_BYTES as u64 || checksum(data) != digest {
         return Err("Spielstand beschädigt (Länge oder Prüfsumme falsch).".into());
     }
-    let (snapshot, tail): (GameSnapshot, &[u8]) = if version == 1 {
+    let (mut snapshot, tail): (GameSnapshot, &[u8]) = if version == 1 {
         (legacy::migrate(data)?, &[])
+    } else if version == 2 {
+        (legacy::migrate_v2(data)?, &[])
     } else {
         postcard::take_from_bytes(data).map_err(|e| format!("Spielstand beschädigt: {e}"))?
     };
@@ -98,6 +100,20 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
         || snapshot.protocol != session::PROTOCOL
     {
         return Err("Dieser Spielstand passt nicht zur Spielversion.".into());
+    }
+    // Only formats 1/2 are permitted to lack these new persistent states.
+    // A version-3 file with missing/duplicate states is still invalid.
+    if version < 3 {
+        use crate::game::home_base::{HomeBase, REPLICA_KEY};
+        for blob in [
+            StateBlob { key: REPLICA_KEY.into(), data: postcard::to_stdvec(&HomeBase::default()).map_err(|e| e.to_string())? },
+            StateBlob { key: "jetpacks".into(), data: postcard::to_stdvec(&crate::player::jetpack::Jetpacks::default()).map_err(|e| e.to_string())? },
+        ] {
+            if snapshot.states.iter().any(|old| old.key == blob.key) {
+                return Err("Altes Spielstandformat enthält unerwarteten neuen Zustand.".into());
+            }
+            snapshot.states.push(blob);
+        }
     }
     Ok(snapshot)
 }
@@ -184,13 +200,16 @@ fn prepare(world: &World, snapshot: GameSnapshot) -> Result<Prepared, String> {
     let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
     ice.decode(&grid, &snapshot.ice)
         .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
+    crate::game::home_base::HomeBase::prepare_loaded(&mut states, &values, &grid)?;
+    crate::player::jetpack::prepare_loaded(&mut states, &values)?;
     validate_states(&states, &values, &grid, &ice)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
+    let base = states.resource::<crate::game::home_base::HomeBase>().clone();
     for player in &mut states.resource_mut::<Players>().0 {
         player.connected = player.id == PlayerId::HOST;
         player.using_tool = false;
-        player.reset_motion(grid.radius());
+        base.reset_player(player);
     }
     for vehicle in states.resource_mut::<Fleet>().all.values_mut() {
         if matches!(vehicle.driver, Some(Driver::Player(_))) {
@@ -611,6 +630,29 @@ mod tests {
             migrated.balancing.werkzeuge["feuerstock"].intervall_s,
             Some(crate::balancing::LEGACY_STRIKE_INTERVAL_S)
         );
+        let p = prepare(app.world(), migrated).unwrap();
+        assert_eq!(p.states.resource::<Ledger>().money, 123.45);
+        assert_eq!(p.ice.encode(), before.ice);
+    }
+
+    #[test]
+    fn version_zwei_erhaelt_welt_werte_eis_und_konto() {
+        let mut app = test_app();
+        make_round(&mut app);
+        let before = capture(app.world()).unwrap();
+        let old_speed = before.balancing.fahrzeuge["g_klasse"].tempo_m_pro_s;
+        let data = legacy::encode_v2(&before);
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&checksum(&data).to_le_bytes());
+        bytes.extend_from_slice(&data);
+        let migrated = decode(&bytes).unwrap();
+        assert_eq!(migrated.protocol, session::PROTOCOL);
+        assert_eq!(migrated.balancing.welt.radius_m, 4.);
+        assert_eq!(migrated.balancing.welt.hex_ziel_m2, 12.);
+        assert_eq!(migrated.balancing.fahrzeuge["g_klasse"].tempo_m_pro_s, old_speed);
         let p = prepare(app.world(), migrated).unwrap();
         assert_eq!(p.states.resource::<Ledger>().money, 123.45);
         assert_eq!(p.ice.encode(), before.ice);
