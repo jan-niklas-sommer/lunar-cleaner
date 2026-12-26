@@ -160,6 +160,9 @@ fn move_robots(
         let distance = ground_distance(up, aim, grid.radius());
         let step = (s.tempo_m_pro_s * time.delta_secs_f64()).min(distance);
         if step <= f64::EPSILON {
+            if current.working != work {
+                robots.all.get_mut(&id).unwrap().working = work;
+            }
             continue;
         }
         let forward = aim
@@ -197,6 +200,34 @@ struct VisualAssets {
 struct Visual(RobotId);
 #[derive(Component)]
 struct HeatBar(RobotId);
+
+/// Nach dem gemeinsamen Auftauen den Auftrag sofort lösen; der abgeschlossene
+/// Zustand und die freigegebene Maschine gelangen im selben Delta zum Gast.
+fn stop_completed(ice: Res<IceWorld>, mut robots: ResMut<Robots>, mut routes: ResMut<Routes>) {
+    let ids: Vec<_> = robots
+        .all
+        .values()
+        .filter(|r| r.hex.is_some_and(|h| ice.is_complete(h)))
+        .map(|r| r.id)
+        .collect();
+    for id in ids {
+        let r = robots.all.get_mut(&id).unwrap();
+        r.hex = None;
+        r.working = false;
+        routes.0.remove(&id);
+    }
+}
+
+fn reset_round(
+    mut commands: Commands,
+    mut routes: ResMut<Routes>,
+    roots: Query<Entity, With<Visual>>,
+) {
+    routes.0.clear();
+    for root in &roots {
+        commands.entity(root).try_despawn();
+    }
+}
 
 fn assets(
     mut commands: Commands,
@@ -313,9 +344,10 @@ impl Plugin for RobotsPlugin {
         app.replicate::<Robots>("roboter")
             .init_resource::<Routes>()
             .add_systems(Startup, assets)
-            .add_systems(RoundSetup, |mut r: ResMut<Routes>| r.0.clear())
+            .add_systems(RoundSetup, reset_round)
             .add_systems(FixedUpdate, orders.in_set(SimSet::Systems))
             .add_systems(FixedUpdate, move_robots.in_set(SimSet::Tools))
+            .add_systems(FixedUpdate, stop_completed.in_set(SimSet::AfterThaw))
             .add_systems(Update, render.run_if(in_state(GameState::Playing)));
     }
 }
