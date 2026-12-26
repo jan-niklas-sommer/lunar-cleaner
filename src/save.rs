@@ -1,7 +1,7 @@
 //! Lokaler, versionierter Spielstand. Nur Solo und Host schreiben; eine
 //! gespeicherte Runde enthält keine Verbindung, Einladung oder Tunneladresse.
 use crate::{
-    balancing::Balancing,
+    balancing::{Balancing, strata::WorldProfile},
     economy::ledger::Ledger,
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{self, GameState, Players, Replication, Role, RoundInfo, types::*},
@@ -11,16 +11,20 @@ use crate::{
 use bevy::prelude::*;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
-const MAGIC: &[u8; 8] = b"EISPLAN1";
-const VERSION: u32 = 3;
+pub(crate) mod depth;
+pub(crate) mod format_v4;
 mod legacy;
-const HEADER_BYTES: usize = MAGIC.len() + 4 + 8 + 8;
-const MAX_PAYLOAD_BYTES: usize = 256 << 20;
+use depth::Envelope;
+#[cfg(test)]
+use depth::{SAVE_HEADER_BYTES as HEADER_BYTES, SAVE_MAGIC as MAGIC, checksum};
+use format_v4::{SaveSnapshot, SavedWorld};
+const VERSION: u32 = 4;
+const SUPPORTED: &[u32] = &[1, 2, 3, VERSION];
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Sichtbare Rückmeldung in Menü und CLI (kein NetStatus).
@@ -49,65 +53,56 @@ pub fn path_or_default(path: Option<PathBuf>) -> Result<PathBuf, String> {
     }
 }
 
-// FNV-1a, fester Algorithmus: erkennt versehentliche Dateiänderungen,
-// ist weder Verschlüsselung noch Authentifizierung fremder Dateien.
-fn checksum(data: &[u8]) -> u64 {
-    data.iter().fold(0xcbf29ce484222325, |digest, &byte| {
-        (digest ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-    })
-}
-
-fn encode(snapshot: &GameSnapshot) -> Result<Vec<u8>, String> {
-    let data = postcard::to_stdvec(snapshot).map_err(|e| e.to_string())?;
-    if data.len() > MAX_PAYLOAD_BYTES {
-        return Err("Der Spielstand ist zu groß.".into());
-    }
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + data.len());
-    bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(data.len() as u64).to_le_bytes());
-    bytes.extend_from_slice(&checksum(&data).to_le_bytes());
-    bytes.extend_from_slice(&data);
+/// Tests use a single buffer; production writes header and body directly.
+#[cfg(test)]
+fn encode(snapshot: &SaveSnapshot) -> Result<Vec<u8>, String> {
+    let body = format_v4::encode_payload(snapshot)?;
+    let header = Envelope::for_payload(VERSION, &body)?.header();
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(header.len() + body.len())
+        .map_err(|_| "Zu wenig Speicher für Spielstand.")?;
+    bytes.extend_from_slice(&header);
+    bytes.extend_from_slice(&body);
     Ok(bytes)
 }
 
-fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
-    if bytes.len() < HEADER_BYTES || !bytes.starts_with(MAGIC) {
-        return Err("Keine gültige Eisplanet-Spielstanddatei.".into());
+#[cfg(test)]
+fn decode(bytes: &[u8]) -> Result<SaveSnapshot, String> {
+    let (header, data) = bytes
+        .split_first_chunk::<HEADER_BYTES>()
+        .ok_or("Keine gültige Eisplanet-Spielstanddatei.")?;
+    let spec = Envelope::parse(header, bytes.len() as u64, SUPPORTED)?;
+    if checksum(data) != spec.digest {
+        return Err("Spielstand beschädigt (Prüfsumme falsch).".into());
     }
-    let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if !matches!(version, 1 | 2 | VERSION) {
-        return Err(format!(
-            "Spielstandversion {version} ist inkompatibel (erwartet {VERSION})."
-        ));
-    }
-    let len = u64::from_le_bytes(bytes[12..20].try_into().unwrap());
-    let digest = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
-    let data = &bytes[HEADER_BYTES..];
-    if len != data.len() as u64 || len > MAX_PAYLOAD_BYTES as u64 || checksum(data) != digest {
-        return Err("Spielstand beschädigt (Länge oder Prüfsumme falsch).".into());
-    }
-    let (mut snapshot, tail): (GameSnapshot, &[u8]) = if version == 1 {
-        (legacy::migrate(data)?, &[])
-    } else if version == 2 {
-        (legacy::migrate_v2(data)?, &[])
-    } else {
-        postcard::take_from_bytes(data).map_err(|e| format!("Spielstand beschädigt: {e}"))?
+    decode_payload(spec.version, data)
+}
+
+fn decode_payload(version: u32, data: &[u8]) -> Result<SaveSnapshot, String> {
+    // Legacy schemas carry their historical network number (1/2/3). V4
+    // uses no network state at all. Never convert paid m² into new volume.
+    let mut snapshot = match version {
+        1 => legacy::migrate(data)?,
+        2 => legacy::migrate_v2(data)?,
+        3 => legacy::migrate_v3(data)?,
+        VERSION => format_v4::decode_payload(data)?,
+        _ => return Err(format!("Inkompatible Spielstandversion {version}.")),
     };
-    if !tail.is_empty()
-        || snapshot.you != PlayerId::HOST
-        || snapshot.seq != 0
-        || snapshot.protocol != session::PROTOCOL
-    {
-        return Err("Dieser Spielstand passt nicht zur Spielversion.".into());
-    }
     // Only formats 1/2 are permitted to lack these new persistent states.
-    // A version-3 file with missing/duplicate states is still invalid.
+    // V3/V4 missing or duplicate state is still invalid.
     if version < 3 {
         use crate::game::home_base::{HomeBase, REPLICA_KEY};
         for blob in [
-            StateBlob { key: REPLICA_KEY.into(), data: postcard::to_stdvec(&HomeBase::default()).map_err(|e| e.to_string())? },
-            StateBlob { key: "jetpacks".into(), data: postcard::to_stdvec(&crate::player::jetpack::Jetpacks::default()).map_err(|e| e.to_string())? },
+            StateBlob {
+                key: REPLICA_KEY.into(),
+                data: postcard::to_stdvec(&HomeBase::default()).map_err(|e| e.to_string())?,
+            },
+            StateBlob {
+                key: "jetpacks".into(),
+                data: postcard::to_stdvec(&crate::player::jetpack::Jetpacks::default())
+                    .map_err(|e| e.to_string())?,
+            },
         ] {
             if snapshot.states.iter().any(|old| old.key == blob.key) {
                 return Err("Altes Spielstandformat enthält unerwarteten neuen Zustand.".into());
@@ -118,26 +113,32 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
     Ok(snapshot)
 }
 
-fn capture(world: &World) -> Result<GameSnapshot, String> {
+fn capture(world: &World) -> Result<SaveSnapshot, String> {
     if *world.resource::<Role>() == Role::Guest
         || *world.resource::<State<GameState>>().get() != GameState::Playing
     {
         return Err("Nur der Host oder Solo-Spieler kann eine laufende Runde speichern.".into());
     }
-    Ok(GameSnapshot {
-        protocol: session::PROTOCOL,
-        seq: 0,
-        you: PlayerId::HOST,
-        balancing: world.resource::<Balancing>().clone(),
-        ice: world.resource::<IceWorld>().encode(),
-        states: Replication::encode_persistent(world),
-    })
+    // The central E97/E101 session integration will supply real volume state.
+    // Do not silently write a surface file for a depth-profile round meanwhile.
+    if world.contains_resource::<WorldProfile>() {
+        return Err("Volumen-Spielstände erfordern den vollständigen Tiefen-Speicherpfad.".into());
+    }
+    Ok(SaveSnapshot::surface(
+        world.resource::<Balancing>().clone(),
+        world.resource::<IceWorld>().encode(),
+        Replication::encode_persistent(world),
+    ))
 }
 
 /// Daten erst vollständig in eine neue Datei neben dem Ziel schreiben.
 /// Umbenennen ersetzt die alte Datei erst NACH erfolgreichem Flush; bei
 /// Schreibfehler bleibt der vorherige Stand unangetastet.
+#[cfg(test)]
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write_sections(path, &[bytes])
+}
+fn atomic_write_sections(path: &Path, sections: &[&[u8]]) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -156,7 +157,12 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .create_new(true)
         .open(&temporary)
         .map_err(|e| format!("Temporäre Spielstanddatei: {e}"))?;
-    let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    let written = (|| {
+        for section in sections {
+            file.write_all(section)?;
+        }
+        file.sync_all()
+    })();
     drop(file);
     let result = written.and_then(|_| fs::rename(&temporary, path));
     if let Err(error) = result {
@@ -168,11 +174,12 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 pub fn save(world: &World, path: &Path) -> Result<(), String> {
     let snapshot = capture(world)?;
-    let bytes = encode(&snapshot)?;
+    let body = format_v4::encode_payload(&snapshot)?;
+    let header = Envelope::for_payload(VERSION, &body)?.header();
     // Auch beim Speichern nicht einen gültigen älteren Stand durch eine
     // unvollständige Runde ersetzen (etwa bei einem Modulintegrationsfehler).
     prepare(world, snapshot)?;
-    atomic_write(path, &bytes)
+    atomic_write_sections(path, &[&header, &body])
 }
 
 /// Vollständig geprüfter Spielstand; noch nicht in die laufende App übernommen.
@@ -184,28 +191,38 @@ pub struct Prepared {
     seed: u64,
 }
 
-fn prepare(world: &World, snapshot: GameSnapshot) -> Result<Prepared, String> {
-    if snapshot.protocol != session::PROTOCOL || snapshot.you != PlayerId::HOST || snapshot.seq != 0
-    {
-        return Err("Dieser Spielstand passt nicht zur Spielversion.".into());
-    }
-    snapshot
-        .balancing
+fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
+    let SaveSnapshot {
+        balancing: values,
+        states: blobs,
+        world: stored,
+    } = snapshot;
+    values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
-    let mut states = Replication::prepare_persistent(world, &snapshot.states)?;
+    let ice_bytes = match stored {
+        SavedWorld::SurfaceLegacy { ice } => ice,
+        // The V4 envelope and frozen DTO are already checked, not applied.
+        // E97/E101 integration replaces this guard with detached depth,
+        // ledger and pose validation before the existing install boundary.
+        SavedWorld::Volume(_) => {
+            return Err("Volumen-Spielstände erfordern den vollständigen Tiefen-Ladepfad.".into());
+        }
+    };
+    let mut states = Replication::prepare_persistent(world, &blobs)?;
     let seed = states.resource::<RoundInfo>().seed;
-    let values = snapshot.balancing;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
-    ice.decode(&grid, &snapshot.ice)
+    ice.decode(&grid, &ice_bytes)
         .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
     crate::game::home_base::HomeBase::prepare_loaded(&mut states, &values, &grid)?;
     crate::player::jetpack::prepare_loaded(&mut states, &values)?;
     validate_states(&states, &values, &grid, &ice)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
-    let base = states.resource::<crate::game::home_base::HomeBase>().clone();
+    let base = states
+        .resource::<crate::game::home_base::HomeBase>()
+        .clone();
     for player in &mut states.resource_mut::<Players>().0 {
         player.connected = player.id == PlayerId::HOST;
         player.using_tool = false;
@@ -322,14 +339,14 @@ pub fn inspect(world: &World, path: &Path) -> Result<String, String> {
     ))
 }
 pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| {
-            file.take((MAX_PAYLOAD_BYTES + HEADER_BYTES + 1) as u64)
-                .read_to_end(&mut bytes)
-        })
-        .map_err(|e| format!("Spielstand konnte nicht gelesen werden: {e}"))?;
-    prepare(world, decode(&bytes)?)
+    let mut file =
+        File::open(path).map_err(|e| format!("Spielstand konnte nicht gelesen werden: {e}"))?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("Spielstanddatei: {e}"))?
+        .len();
+    let (header, payload) = depth::read_envelope(&mut file, len, SUPPORTED)?;
+    prepare(world, decode_payload(header.version, &payload)?)
 }
 
 /// Erst nach erfolgreichem Laden (und optional erfolgreichem Host-Port) aufrufen.
@@ -535,7 +552,10 @@ mod tests {
         assert_eq!(world.resource::<PlanetGrid>().radius(), 4.);
         assert_eq!(world.resource::<RoundInfo>().seed, 42);
         assert!(world.resource::<crate::game::pings::Pings>().0.is_empty());
-        assert_eq!(world.resource::<IceWorld>().encode(), original.ice);
+        assert_eq!(
+            world.resource::<IceWorld>().encode().as_slice(),
+            original.surface_ice().unwrap()
+        );
         assert_eq!(world.resource::<Ledger>().money, 123.45);
         assert_eq!(world.resource::<Ledger>().earned, 300.);
         assert_eq!(world.resource::<Ledger>().completed, 1);
@@ -582,13 +602,13 @@ mod tests {
             },
         );
         let now = capture(app.world()).unwrap();
-        assert_eq!(now.ice, original.ice);
+        assert_eq!(now.surface_ice(), original.surface_ice());
         assert_eq!(now.states, original.states);
         let mut bad = original.clone();
         bad.states.pop();
         assert!(prepare(app.world(), bad).is_err());
         let mut bad = original.clone();
-        bad.ice.clear();
+        bad.world = SavedWorld::SurfaceLegacy { ice: Vec::new() };
         assert!(prepare(app.world(), bad).is_err());
         let mut incompatible = encode(&original).unwrap();
         incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
@@ -622,7 +642,10 @@ mod tests {
         bytes.extend_from_slice(&checksum(&data).to_le_bytes());
         bytes.extend_from_slice(&data);
         let migrated = decode(&bytes).unwrap();
-        assert_eq!(migrated.protocol, session::PROTOCOL);
+        assert_eq!(
+            migrated.world.mode(),
+            crate::balancing::strata::WorldMode::SurfaceLegacy
+        );
         assert_eq!(
             migrated.balancing.welt.radius_m,
             before.balancing.welt.radius_m
@@ -633,7 +656,7 @@ mod tests {
         );
         let p = prepare(app.world(), migrated).unwrap();
         assert_eq!(p.states.resource::<Ledger>().money, 123.45);
-        assert_eq!(p.ice.encode(), before.ice);
+        assert_eq!(p.ice.encode().as_slice(), before.surface_ice().unwrap());
     }
 
     #[test]
@@ -650,13 +673,125 @@ mod tests {
         bytes.extend_from_slice(&checksum(&data).to_le_bytes());
         bytes.extend_from_slice(&data);
         let migrated = decode(&bytes).unwrap();
-        assert_eq!(migrated.protocol, session::PROTOCOL);
+        assert_eq!(
+            migrated.world.mode(),
+            crate::balancing::strata::WorldMode::SurfaceLegacy
+        );
         assert_eq!(migrated.balancing.welt.radius_m, 4.);
         assert_eq!(migrated.balancing.welt.hex_ziel_m2, 12.);
-        assert_eq!(migrated.balancing.fahrzeuge["g_klasse"].tempo_m_pro_s, old_speed);
+        assert_eq!(
+            migrated.balancing.fahrzeuge["g_klasse"].tempo_m_pro_s,
+            old_speed
+        );
         let p = prepare(app.world(), migrated).unwrap();
         assert_eq!(p.states.resource::<Ledger>().money, 123.45);
-        assert_eq!(p.ice.encode(), before.ice);
+        assert_eq!(p.ice.encode().as_slice(), before.surface_ice().unwrap());
+    }
+
+    #[test]
+    fn echte_v1_v2_v3_fixtures_bleiben_flaechenwelten_nach_v4_resave() {
+        // Match the real game's persistent registry, not a subset that would
+        // accept only newly simulated historical DTOs. The four binaries are
+        // immutable original save files from earlier isolated game runs.
+        fn full_registry() -> App {
+            let mut app = test_app();
+            app.replicate::<crate::projectiles::Projectiles>("projektile")
+                .replicate::<crate::automation::robots::Robots>("roboter")
+                .replicate::<crate::automation::drivers::Helpers>("helfer")
+                .replicate::<crate::supply::placement::Buildings>("bauten")
+                .replicate::<crate::supply::gas::GasNetwork>("gas")
+                .replicate::<crate::supply::solar::PowerNetwork>("strom")
+                .replicate::<crate::victory::Victory>("sieg");
+            app
+        }
+        let fixtures: [(&str, &[u8]); 4] = [
+            ("v1", include_bytes!("../tests/fixtures/e102/legacy-v1.eis")),
+            (
+                "v2-old",
+                include_bytes!("../tests/fixtures/e102/legacy-v2-radius1000.eis"),
+            ),
+            (
+                "v2-new",
+                include_bytes!("../tests/fixtures/e102/legacy-v2-radius2000.eis"),
+            ),
+            ("v3", include_bytes!("../tests/fixtures/e102/legacy-v3.eis")),
+        ];
+        for (name, bytes) in fixtures {
+            let original_file = TestFile::new();
+            let new_file = TestFile::new();
+            atomic_write(&original_file.0, bytes).unwrap();
+            let mut app = full_registry();
+            let mut local = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+            local.welt.radius_m = 777.; // deliberately not either historical radius
+            app.insert_resource(local);
+            let migrated = decode(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                migrated.world.mode(),
+                crate::balancing::strata::WorldMode::SurfaceLegacy
+            );
+            let prepared =
+                load(app.world(), &original_file.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mask = prepared.ice.encode();
+            let exact_values = postcard::to_stdvec(&prepared.values).unwrap();
+            let ledger = prepared.states.resource::<Ledger>().clone();
+            let inventory = prepared.states.resource::<Inventory>().clone();
+            if name == "v2-old" {
+                assert_eq!(prepared.grid.radius(), 1000.);
+                assert_eq!(prepared.grid.len(), 642);
+                assert!((ledger.money - 18076.95).abs() < 0.01);
+            }
+            if name == "v2-new" {
+                assert_eq!(prepared.grid.radius(), 2000.);
+                assert_eq!(prepared.grid.len(), 4842);
+                assert!((ledger.money - 9459.03).abs() < 0.01);
+            }
+            let radius = prepared.grid.radius();
+            let hexes = prepared.grid.len();
+            let seed = prepared.seed;
+            prepared.install(app.world_mut(), Role::Solo);
+            app.world_mut().run_schedule(StateTransition);
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Playing
+            );
+            save(app.world(), &new_file.0).unwrap_or_else(|e| panic!("resave {name}: {e}"));
+            let v4 = fs::read(&new_file.0).unwrap();
+            assert_eq!(u32::from_le_bytes(v4[8..12].try_into().unwrap()), 4);
+            assert_eq!(
+                decode(&v4).unwrap().world.mode(),
+                crate::balancing::strata::WorldMode::SurfaceLegacy
+            );
+            let loaded = load(app.world(), &new_file.0).unwrap();
+            let after = loaded.states.resource::<Ledger>();
+            assert_eq!(
+                (after.money, after.earned, after.completed, after.last_bonus),
+                (
+                    ledger.money,
+                    ledger.earned,
+                    ledger.completed,
+                    ledger.last_bonus
+                ),
+                "{name}: keine neue Zahlung"
+            );
+            assert_eq!(loaded.ice.encode(), mask, "{name}: mask");
+            assert_eq!(
+                postcard::to_stdvec(&loaded.values).unwrap(),
+                exact_values,
+                "{name}: balancing"
+            );
+            assert_eq!(
+                (loaded.grid.radius(), loaded.grid.len(), loaded.seed),
+                (radius, hexes, seed)
+            );
+            assert_eq!(loaded.states.resource::<Inventory>().tools, inventory.tools);
+            assert_eq!(fs::read(&original_file.0).unwrap(), bytes);
+            println!(
+                "{name} -> V4 surface: {radius} m {hexes} fields, {:.5} money, {} complete, {} bytes",
+                ledger.money,
+                ledger.completed,
+                v4.len()
+            );
+        }
     }
 
     #[test]
