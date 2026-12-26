@@ -3,7 +3,12 @@
 
 use crate::{
     balancing::{Balancing, ToolSettings},
+    models::{
+        early::{ToolModelSet, ToolMount, model_spec},
+        registry::ModelReady,
+    },
     planet::{grid::PlanetGrid, patch::CELL_M},
+    preferences::Preferences,
     session::{types::*, *},
     tools::{breath, use_tool::*},
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
@@ -48,19 +53,31 @@ fn family(key: &str) -> Option<Family> {
     })
 }
 
+/// Horizontale Reichweite aus tatsächlicher Höhe über dem Eis, nicht Augenhöhe.
+fn horizontal_reach(tool: &ToolSettings, aim: &ToolAim) -> f64 {
+    (tool.reichweite_m * tool.reichweite_m - aim.height_m * aim.height_m)
+        .max(0.0)
+        .sqrt()
+}
+
 /// Fläche, die das Werkzeug im Stand erhitzt. Leer außerhalb der Reichweite.
 /// Breite und Leistung verteilen sich gleichmäßig auf alle Formen.
 fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Vec<HitShape> {
     let (Some(family), Some(width)) = (family(key), tool.breite_m) else {
         return Vec::new();
     };
-    let reach = tool.reichweite_m;
-    let distance = aim.target.map_or(reach, |t| t.distance_m.min(reach));
+    let reach = horizontal_reach(tool, aim);
+    if reach <= 0.0 {
+        return Vec::new();
+    }
+    let distance = aim
+        .target
+        .map_or(reach, |t| t.surface_distance_m.min(reach));
     let ahead = |meters| travel(aim.feet, aim.heading, meters, radius_m);
     match family {
         Family::Point => aim
             .target
-            .filter(|t| t.distance_m <= reach)
+            .filter(|t| t.distance_m <= tool.reichweite_m)
             .map(|t| HitShape::Disc {
                 center: t.point,
                 radius_m: width / 2.0,
@@ -80,9 +97,9 @@ fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Ve
         Family::Track { nozzles } => {
             // Die Teilbahnen grenzen aneinander: zweimal halbe Breite, kein Zuschlag.
             let single = width / nozzles as f64;
-            let depth = single * NOZZLE_DEPTH;
+            let depth = (single * NOZZLE_DEPTH).min(reach);
             // Der ganze Fleck bleibt innerhalb der Reichweite.
-            let center = distance.min(reach - depth / 2.0);
+            let center = distance.clamp(depth / 2.0, reach - depth / 2.0);
             let (near, far) = (ahead(center - depth / 2.0), ahead(center + depth / 2.0));
             let side = aim.heading.cross(aim.feet);
             (0..nozzles)
@@ -157,6 +174,14 @@ pub fn aim_marker(
         tool.breite_m? / 2.0
     };
     let point_tool = pulse || family(key)? == Family::Point;
+    let reach = horizontal_reach(tool, aim);
+    if reach <= 0.0 {
+        return Some(AimMarker {
+            point: aim.feet,
+            radius_m: marker.min(MAX_MARKER_M),
+            in_reach: false,
+        });
+    }
     let distance = match aim.target {
         Some(target) => target.distance_m,
         None if point_tool => return None,
@@ -165,7 +190,7 @@ pub fn aim_marker(
     let in_reach = distance <= tool.reichweite_m;
     let point = match aim.target {
         Some(target) if in_reach => target.point,
-        _ => travel(aim.feet, aim.heading, tool.reichweite_m, radius_m),
+        _ => travel(aim.feet, aim.heading, reach, radius_m),
     };
     Some(AimMarker {
         point,
@@ -314,7 +339,10 @@ impl Plugin for HeatToolsPlugin {
             .add_systems(OnEnter(GameState::Playing), spawn_flames)
             .add_systems(FixedUpdate, (heat, strike).in_set(SimSet::Tools))
             .add_systems(FixedUpdate, record_strikes.in_set(SimSet::Output))
-            .add_systems(PostUpdate, show_flames.in_set(ToolFrame::View));
+            .add_systems(
+                PostUpdate,
+                show_flames.in_set(ToolFrame::View).after(ToolModelSet),
+            );
     }
 }
 
@@ -502,6 +530,8 @@ fn flame_mesh(
     values: &Balancing,
     radius_m: f64,
     seconds: f64,
+    outlets: [Option<DVec3>; 2],
+    reduced: bool,
 ) -> Option<FlameMesh> {
     let tool =
         held_tool(player, values).filter(|_| player.using_tool && player.tool != "feuerstock")?;
@@ -514,7 +544,7 @@ fn flame_mesh(
     let tint = |c: [f32; 3], alpha: f32| [c[0], c[1], c[2], alpha];
     let side = aim.heading.cross(aim.feet);
     // Hand rechts unterhalb der Augen, bei Doppeldüsen beidseitig.
-    let hand_height = values.bewegung.augenhoehe_m * 0.72;
+    let hand_height = aim.height_m + values.bewegung.augenhoehe_m * 0.72;
     let both_hands = shapes.len() > 1;
 
     let mut mesh = FlameMesh {
@@ -522,7 +552,7 @@ fn flame_mesh(
         ..default()
     };
     for (i, shape) in shapes.iter().enumerate() {
-        let ground = tint(edge, 0.35);
+        let ground = tint(edge, if reduced { 0.20 } else { 0.35 });
         // Ende und Breite der Flamme in der Luft kommen aus der Trefferform.
         let (end, end_width) = match *shape {
             HitShape::Disc {
@@ -550,12 +580,28 @@ fn flame_mesh(
         };
         let hand_side = if both_hands && i == 0 { -0.25 } else { 0.25 };
         let hand = (aim.feet * radius_m + aim.heading * 0.3 + side * hand_side).normalize();
-        let start = hand * (radius_m + hand_height);
+        let start = outlets
+            .get(i)
+            .copied()
+            .flatten()
+            .unwrap_or(hand * (radius_m + hand_height));
         let along = (end * radius_m - start).normalize_or(aim.heading);
         let upright = side.cross(along).normalize_or(aim.feet);
-        let flicker = |t: f64| 0.88 + 0.12 * (seconds * 31.0 + t * 9.0 + i as f64).sin();
-        let ends = [(hand, hand_height), (end, GROUND_M * 2.0)];
-        let colors = [tint(core, 0.75), tint(edge, 0.3)];
+        let flicker = |t: f64| {
+            if reduced {
+                1.0
+            } else {
+                0.93 + 0.07 * (seconds * 31.0 + t * 9.0 + i as f64).sin()
+            }
+        };
+        let ends = [
+            (start.normalize(), start.length() - radius_m),
+            (end, GROUND_M * 2.0),
+        ];
+        let colors = [
+            tint(core, if reduced { 0.32 } else { 0.68 }),
+            tint(edge, if reduced { 0.14 } else { 0.30 }),
+        ];
         let muzzle = (end_width * 0.15).min(0.06);
         let wide = |t: f64| (muzzle + (end_width - muzzle) * t) * flicker(t);
         let tall = |t: f64| (muzzle + (end_width.min(0.7) - muzzle) * t) * flicker(t);
@@ -573,6 +619,8 @@ fn show_flames(
     grid: Res<PlanetGrid>,
     players: Res<Players>,
     origin: Res<WorldOrigin>,
+    preferences: Option<Res<Preferences>>,
+    mounts: Query<(&ToolMount, &AbsolutePosition, &Transform), (With<ModelReady>, Without<Flame>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut flames: Query<(
         &Flame,
@@ -586,7 +634,24 @@ fn show_flames(
         let mesh = players.get(flame.0).and_then(|player| {
             let fresh = (flame.0 == me.0).then(|| local.refresh(player));
             let player = fresh.as_ref().unwrap_or(player);
-            flame_mesh(player, &values, grid.radius(), time.elapsed_secs_f64())
+            let outlets = mounts
+                .iter()
+                .find(|(mount, _, _)| mount.player == player.id && mount.key == player.tool)
+                .and_then(|(_, pos, transform)| {
+                    model_spec(&player.tool).map(|spec| {
+                        spec.outlets
+                            .map(|point| point.map(|p| pos.0 + (transform.rotation * p).as_dvec3()))
+                    })
+                })
+                .unwrap_or([None; 2]);
+            flame_mesh(
+                player,
+                &values,
+                grid.radius(),
+                time.elapsed_secs_f64(),
+                outlets,
+                preferences.as_ref().is_some_and(|p| p.reduced_motion),
+            )
         });
         let Some(mesh) = mesh else {
             visibility.set_if_neq(Visibility::Hidden);
@@ -696,5 +761,27 @@ mod strike_tests {
         }
         assert_eq!(tick(&mut app, true).len(), 2);
         assert!(tick(&mut app, false).is_empty());
+    }
+
+    #[test]
+    fn dauerwerkzeuge_begrenzen_bodenform_mit_spielerhoehe() {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let tool = &values.werkzeuge["lava_gun"];
+        let radius = f64::from(values.welt.radius_m);
+        let mut aim = ToolAim {
+            feet: DVec3::Y,
+            heading: DVec3::X,
+            target: None,
+            height_m: 18.0,
+        };
+        let shapes = footprint("lava_gun", tool, &aim, radius);
+        let [HitShape::Lane { from, to, .. }] = &shapes[..] else {
+            panic!("Strahl fehlt");
+        };
+        let horizontal = arc_m(*from, *to, radius);
+        assert!((horizontal.hypot(aim.height_m) - tool.reichweite_m).abs() < 1e-8);
+        aim.height_m = tool.reichweite_m + 0.1;
+        assert!(footprint("lava_gun", tool, &aim, radius).is_empty());
+        assert!(!aim_marker("lava_gun", tool, &aim, radius).unwrap().in_reach);
     }
 }
