@@ -450,6 +450,7 @@ impl Plugin for SessionPlugin {
             .init_resource::<TickThaw>()
             .replicate::<RoundInfo>("runde")
             .replicate::<Players>("spieler")
+            .replicate::<crate::player::jetpack::Jetpacks>("jetpacks")
             .configure_sets(
                 FixedUpdate,
                 (

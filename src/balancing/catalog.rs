@@ -22,6 +22,7 @@ pub fn items(values: &Balancing, category: Category) -> Vec<ItemKey> {
             (robots.grosser_roboter.preis, "grosser_roboter"),
         ],
         Category::Helfer => vec![(robots.fahrzeughelfer.preis, "fahrzeughelfer")],
+        Category::Ausruestung => vec![(values.jetpack.preis, "jetpack")],
     };
     priced.sort_by(|a, b| a.0.total_cmp(&b.0));
     priced
@@ -61,6 +62,7 @@ pub fn display_name(key: &str) -> String {
         "kleiner_roboter" => "Kleiner Roboter",
         "grosser_roboter" => "Großer Roboter",
         "fahrzeughelfer" => "Fahrzeughelfer",
+        "jetpack" => "Jetpack",
         "gasanschluss" => "Gasanschluss",
         "pipeline" => "Pipeline",
         "solarzelle" => "Solarzelle",
@@ -92,6 +94,7 @@ pub fn price(values: &Balancing, item: &ItemKey) -> Option<f64> {
         (Category::Roboter, "kleiner_roboter") => Some(robots.kleiner_roboter.preis),
         (Category::Roboter, "grosser_roboter") => Some(robots.grosser_roboter.preis),
         (Category::Helfer, "fahrzeughelfer") => Some(robots.fahrzeughelfer.preis),
+        (Category::Ausruestung, "jetpack") => Some(values.jetpack.preis),
         _ => None,
     }
 }
@@ -126,6 +129,7 @@ mod tests {
             (Category::Fahrzeug, 5),
             (Category::Roboter, 2),
             (Category::Helfer, 1),
+            (Category::Ausruestung, 1),
         ] {
             let prices: Vec<f64> = items(&values, category)
                 .iter()

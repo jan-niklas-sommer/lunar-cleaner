@@ -81,6 +81,9 @@ pub fn migrate(data: &[u8]) -> Result<GameSnapshot, String> {
         fahrzeuge: b.fahrzeuge,
         versorgung: b.versorgung,
         automatisierung: b.automatisierung,
+        jetpack: Balancing::parse(include_str!("../../assets/balancing.toml"))
+            .expect("ausgelieferte Standardwerte")
+            .jetpack,
     };
     if let Some(tool) = values.werkzeuge.get_mut("feuerstock")
         && tool.intervall_s.is_none()

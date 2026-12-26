@@ -163,6 +163,7 @@ pub struct LocalBody {
     vehicle: Option<VehicleId>,
     epoch: u64,
     space_held: bool,
+    jetpack_armed: bool,
 }
 
 impl LocalBody {
@@ -208,6 +209,7 @@ fn follow_players(
         body.view = Some(View::new(me.pose.pos, me.pose.look, DVec3::ZERO));
         body.render_pos = me.pose.pos;
         body.epoch = epoch.0;
+        body.jetpack_armed = false;
     } else if let Some(mut view) = body.view {
         let blend = 1.0 - (-28.0 * time.delta_secs_f64()).exp();
         let goal = me.pose.pos.normalize_or(view.up);
@@ -220,7 +222,8 @@ fn follow_players(
         let r =
             body.render_pos.length() + (me.pose.pos.length() - body.render_pos.length()) * blend;
         let radial = if me.vehicle.is_none() && me.motion.grounded {
-            grid.radius()
+            // Der autoritative Boden kann auch die begehbare Homebase sein.
+            me.pose.pos.length().max(grid.radius())
         } else if me.vehicle.is_none() {
             r.max(grid.radius())
         } else {
@@ -274,6 +277,12 @@ fn walk(
         && *mode == InputMode::Play
         && *camera == CameraMode::Walk
         && cursor.grab_mode != CursorGrabMode::None;
+    if !active || !held {
+        body.jetpack_armed = false;
+    } else if pressed {
+        body.jetpack_armed = true;
+    }
+    let jetpack_held = active && held && body.jetpack_armed;
     let Some(view) = &mut body.view else { return };
     if active && motion.delta != Vec2::ZERO {
         view.turn(motion.delta * prefs.as_ref().map_or(1.0, |p| p.mouse_sensitivity) as f32);
@@ -292,6 +301,7 @@ fn walk(
         look: view.look(),
         enabled: active,
     }));
+    outbox.push(ActionKind::JetpackHeld(jetpack_held));
     if active && pressed {
         outbox.push(ActionKind::Jump);
     }
