@@ -727,9 +727,9 @@ fn spawn_pipe(
             .id();
         entities.push(unit);
     }
-    // Eine Hülse je Verbindung, nicht zwei doppelte Endkappen. Die Hülse
+    // Eine Hülse je innerer Verbindung, keine doppelten Hülsen an Bauknoten. Die Hülse
     // ist auf der Kugel mittig am Pfadpunkt ausgerichtet.
-    for i in 0..=steps {
+    for i in 1..steps {
         let pos = point(i);
         let before = point(i.saturating_sub(1));
         let after = point((i + 1).min(steps));

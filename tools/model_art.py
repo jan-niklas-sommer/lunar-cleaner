@@ -355,28 +355,37 @@ def glove(m,parent,side=1,open_pose=False):
         m.ell("Finger pad",(side*-.025,0,-.014),(.033,.014,.025),"rubber",j,n=10,m=6)
         k=m.node(f"Joint_Finger_{i+1}_Tip",(side*-.046,0,-.018),j,quat((0,1,0),side*(-.10 if open_pose else -.55)))
         m.ell("Finger tip",(-side*.017,0,-.010),(.023,.013,.018),"slate",k,n=10,m=6)
-        m.flex_joint("Segmented finger fabric",j,k,(-side,0,0),.012,.013,"rubber",segments=10,rings=5)
+        m.flex_joint("Segmented finger fabric",j,k,(-side,0,0),.0105,.014,"rubber",segments=10,rings=5)
     j=m.node("Joint_Thumb",(side*.057,-.052,-.026),parent,quat((0,0,1),side*(-.65)))
     m.ell("Thumb",(side*-.025,.014,-.02),(.032,.024,.021),"slate",j,n=12,m=6)
 
 def helmet(m,parent,accent):
-    # Ellipsoid sections leave an actual opening (front longitude +/- 55 degrees).
-    r=(.222,.242,.216);pos=(0,.19,0)
-    lat=(-.38,.50);lon=(-.99,.99)
-    m.ell("Helmet crown",pos,r,"ivory",parent,lat=(lat[1],PI/2),m=5)
-    m.ell("Helmet chin shell",pos,r,"ivory",parent,lat=(-PI/2,lat[0]),m=5)
-    m.ell("Helmet left shell",pos,r,"ivory",parent,lat=lat,lon=(-PI,lon[0]),m=5,n=9)
-    m.ell("Helmet right shell",pos,r,"ivory",parent,lat=lat,lon=(lon[1],PI),m=5,n=9)
-    # Continuous dark seal follows the cut edge; glass is a separate inset surface.
-    gasket=(.220,.240,.214)
-    for name,lats,lons in [("upper seal",(.40,.50),lon),("lower seal",(-.38,-.28),lon),
-                            ("left seal",(-.28,.40),(-.99,-.89)),("right seal",(-.28,.40),(.89,.99))]:
-        m.ell(name,pos,gasket,"rubber",parent,lat=lats,lon=lons,m=2,n=10)
-    m.ell("Inset cyan visor",pos,(.218,.238,.212),"visor",parent,lat=(-.28,.40),lon=(-.89,.89),n=16,m=8)
+    # A single shared angular contour, split only by material. Every boundary
+    # vertex is identical for the shell, gasket slope and recessed visor.
+    # This avoids polygon-sized holes along joins of independently sampled caps.
+    rx,ry,rz=.222,.242,.216
+    lats=sorted(set([-PI/2+i*PI/18 for i in range(19)]+[-.38,-.28,.40,.50]))
+    lons=sorted(set([-PI+i*2*PI/32 for i in range(33)]+[-.99,-.89,.89,.99]))
+    def at(a,b):
+        depth=min(a+.38,.50-a,b+.99,.99-b)
+        k=1.-.023*max(0.,min(1.,depth/.10))
+        return (rx*k*math.sin(b)*math.cos(a),ry*k*math.sin(a),-rz*k*math.cos(b)*math.cos(a))
+    faces={"ivory":[],"rubber":[],"visor":[]}
+    for a,aa in zip(lats,lats[1:]):
+        for b,bb in zip(lons,lons[1:]):
+            lat=(a+aa)/2;lon=(b+bb)/2
+            front=-.38<=lat<=.50 and -.99<=lon<=.99
+            glass=-.28<=lat<=.40 and -.89<=lon<=.89
+            name="visor" if glass else "rubber" if front else "ivory"
+            face=[at(a,b),at(a,bb),at(aa,bb),at(aa,b)]
+            q=mul(add(add(face[0],face[1]),add(face[2],face[3])),.25)
+            if dot(cross(sub(face[1],face[0]),sub(face[2],face[0])),q)<0:face.reverse()
+            faces[name].append(tuple(face))
+    for k,name in [("ivory","Continuous helmet shell"),("rubber","Visor seal in common edge"),("visor","Recessed visor")]:
+        m.shape(name,faces[k],k,parent,(0,.19,0))
     m.box("Helmet rear identification stripe",(0,.27,.213),(.12,.075,.025),accent,parent,b=.012)
     m.tube("Neck ring",(0,-.024,0),(0,.045,0),.144,"rubber",parent,inner=.085)
     for x in [-.20,.20]:m.box("Side clasp",(x,.13,.01),(.052,.09,.10),"steel",parent,b=.017)
-
 def astronaut(stem,accent,seated=False):
     m=Model(stem)
     # Seated helper origin is the pelvis; free-standing player origin is ground.
@@ -452,6 +461,16 @@ def robot(stem,wide):
         m.box("Heat module",(0,0,-w*.07),(w*.13,w*.13,w*.17),"orange",p,b=w*.025)
         m.tube("Fictional glow outlet",(0,0,-w*.15),(0,0,-w*.22),w*.055,"steel",p,inner=w*.036)
         m.node("Nozzle" if i==0 else f"Nozzle_{i+1}",(0,0,-w*.23),p)
+        # Visual cable sleeve resting against the support fork, with a round
+        # protective bend and a bonded collar at the moving shell.
+        q0=(x,w*.38,-w*.47);q1=(x,w*.43,-w*.55);q2=(x,w*.38,-w*.63)
+        m.tube("Decorative insulated sleeve",q0,q1,w*.019,"rubber",segments=10)
+        m.ell("Rounded cable bend",q1,(w*.020,)*3,"rubber",n=10,m=5)
+        m.tube("Decorative insulated sleeve",q1,q2,w*.019,"rubber",segments=10)
+        q3=(x,w*.37,-w*.705)
+        m.ell("Rounded cable bend",q2,(w*.020,)*3,"rubber",n=10,m=5)
+        m.tube("Decorative insulated sleeve",q2,q3,w*.019,"rubber",segments=10)
+        m.tube("Module top collar",(0,w*.066,-w*.075),(0,w*.13,-w*.075),w*.026,"steel",p,segments=12)
     m.box("Status recess",(0,w*.50,-w*.40),(w*.25,w*.085,w*.05),"black",b=w*.013)
     m.box("Status signal",(0,w*.50,-w*.43),(w*.16,w*.045,w*.025),"amber",b=w*.008)
     m.node("Joint_Signal",(0,w*.62,0))

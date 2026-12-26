@@ -141,11 +141,12 @@ fn move_avatars(
         let speed = if jump { 0.0 } else { (moved / dt).min(12.0) };
         avatar.speed += (speed - avatar.speed) * blend;
         avatar.phase += (avatar.speed as f32 * time.delta_secs() * 4.5).min(1.0);
-        avatar.height = if own || jump || *visibility == Visibility::Hidden {
-            target_height
-        } else {
-            avatar.height + (target_height - avatar.height) * blend
-        };
+        avatar.height =
+            if own || jump || target_height <= 0.001 || *visibility == Visibility::Hidden {
+                target_height
+            } else {
+                avatar.height + (target_height - avatar.height) * blend
+            };
         avatar.view = if own || jump || *visibility == Visibility::Hidden {
             goal
         } else {
