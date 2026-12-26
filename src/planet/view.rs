@@ -105,6 +105,7 @@ impl Plugin for PlanetViewPlugin {
                 Update,
                 (rebuild, update_ice, update_meshes)
                     .chain()
+                    .after(super::overlay::aim)
                     .run_if(in_state(GameState::Playing)),
             );
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
