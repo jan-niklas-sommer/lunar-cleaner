@@ -1,5 +1,11 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+## Klanggestaltung
+
+| Ticket | Braucht |
+| --- | --- |
+| [E225 · Werkzeuge und Fahrzeuge mit Fourier-Synthese hörbar unterscheiden](E225.md) | E50 E68 |
+
 <a id="expedition"></a>
 ## E192–E224 · Expedition, Logistik und Wettbewerbe
 
