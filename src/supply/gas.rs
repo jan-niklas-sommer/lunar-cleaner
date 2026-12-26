@@ -1,12 +1,32 @@
 //! Gasfelder, Leitungen und Tanken.
-//! STUB – Umsetzung in E22, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
+//!
+//! Ein Netz ist ein Gasanschluss samt allen Leitungen, die (auch über andere
+//! Leitungen) an ihm hängen. Getankt wird am Anschluss und an jedem Leitungsende.
 
 use crate::session::types::*;
-use bevy::{math::DVec3, prelude::*};
-use serde::{Deserialize, Serialize};
+use bevy::{
+    light::NotShadowCaster,
+    math::{DVec2, DVec3},
+    prelude::*,
+};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::placement::Buildings;
-use crate::balancing::Balancing;
+use crate::{
+    balancing::Balancing,
+    game::round::spawn_pose,
+    input::Toasts,
+    noise::{Rng, hash_u32},
+    planet::{grid::PlanetGrid, ice::IceWorld},
+    session::{GameState, ReplicateAppExt, RoundInfo, RoundSetup, SimSet, TickThaw, is_authority},
+    world_origin::AbsolutePosition,
+};
+
+/// Vorläufig, gewünscht als `versorgung.startquelle_abstand_m = [30.0, 60.0]`.
+const STARTQUELLE_ABSTAND_M: [f64; 2] = [30.0, 60.0];
+/// Vorläufig, gewünscht als `versorgung.gasfeld_randabstand_m`.
+const GASFELD_RANDABSTAND_M: f64 = 10.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GasField {
@@ -20,13 +40,35 @@ pub struct GasField {
 /// Repliziert als "gas".
 #[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
 pub struct GasNetwork {
+    /// Zuerst die Startquelle, danach nach `hex` sortiert; Index = ID.
     pub fields: Vec<GasField>,
+    delivered: Delivered,
 }
 
-#[allow(unused_variables)]
+/// Liter, die jeder Anschluss in diesem Tick schon geliefert hat. Nur für den
+/// Host von Bedeutung und deshalb leer übertragen.
+#[derive(Clone, Debug, Default)]
+struct Delivered(BTreeMap<BuildingId, f64>);
+
+impl Serialize for Delivered {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_unit()
+    }
+}
+
+impl<'de> Deserialize<'de> for Delivered {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <()>::deserialize(deserializer).map(|()| Self::default())
+    }
+}
+
 impl GasNetwork {
     /// Liefert tatsächlich getankte Liter für ein Fahrzeug bei `pos` in diesem
     /// Tick. 0 ohne Anschluss in Reichweite. Durchfluss je Netz und Tick begrenzt.
+    ///
+    /// Ändert nur das nicht übertragene Tickbudget. Mit
+    /// `gas.bypass_change_detection().request(..)` aufrufen, sonst wird das
+    /// ganze Netz in jedem Tick unnötig gesendet.
     pub fn request(
         &mut self,
         buildings: &Buildings,
@@ -35,14 +77,389 @@ impl GasNetwork {
         wanted_l: f64,
         dt: f64,
     ) -> f64 {
-        0.0
+        // `max` macht aus NaN eine 0.
+        let budget = (values.versorgung.gas_l_pro_s * dt).max(0.0);
+        let wanted = wanted_l.max(0.0);
+        if wanted == 0.0 || budget == 0.0 {
+            return 0.0;
+        }
+        let Some((source, _)) = self.tap(buildings, pos, values.versorgung.versorgungsradius_m)
+        else {
+            return 0.0;
+        };
+        let used = self.delivered.0.entry(source).or_default();
+        let litres = wanted.min((budget - *used).max(0.0));
+        *used += litres;
+        litres
     }
+
+    /// Ob bei `pos` innerhalb von `radius` Metern getankt werden kann.
+    pub fn has_supply(
+        &self,
+        buildings: &Buildings,
+        values: &Balancing,
+        pos: DVec3,
+        radius: f64,
+    ) -> bool {
+        values.versorgung.gas_l_pro_s > 0.0 && self.tap(buildings, pos, radius).is_some()
+    }
+
+    /// Nächste versorgte Zapfstelle innerhalb von `radius` Metern Bodenabstand.
+    pub fn nearest_tap(&self, buildings: &Buildings, pos: DVec3, radius: f64) -> Option<DVec3> {
+        self.tap(buildings, pos, radius).map(|(_, tap)| tap)
+    }
+
+    /// Speisender Anschluss und Ort der nächsten Zapfstelle.
+    fn tap(&self, buildings: &Buildings, pos: DVec3, radius: f64) -> Option<(BuildingId, DVec3)> {
+        let mut best = None;
+        let mut best_distance = radius;
+        for building in buildings.all.values() {
+            if !matches!(
+                building.kind,
+                BuildKind::Gasanschluss { .. } | BuildKind::Pipeline { .. }
+            ) {
+                continue;
+            }
+            let distance = ground_distance(building.pos, pos);
+            // Bei Gleichstand gewinnt der ältere Bau.
+            let closer = distance < best_distance || (best.is_none() && distance <= best_distance);
+            if closer && let Some(source) = self.source(buildings, building.id) {
+                best = Some((source, building.pos));
+                best_distance = distance;
+            }
+        }
+        best
+    }
+
+    /// Folgt der Leitung bis zum Anschluss auf einem aufgedeckten Feld.
+    fn source(&self, buildings: &Buildings, mut id: BuildingId) -> Option<BuildingId> {
+        // Eine Kette ohne Zyklus besucht jeden Bau höchstens einmal.
+        for _ in 0..buildings.all.len() {
+            match buildings.all.get(&id)?.kind {
+                BuildKind::Pipeline { from } => id = from,
+                BuildKind::Gasanschluss { field } => {
+                    return self
+                        .fields
+                        .iter()
+                        .any(|f| f.id == field && f.revealed)
+                        .then_some(id);
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+}
+
+/// Bogenlänge am Boden, `on_ground` gibt den Radius vor.
+fn ground_distance(on_ground: DVec3, pos: DVec3) -> f64 {
+    on_ground.cross(pos).length().atan2(on_ground.dot(pos)) * on_ground.length()
 }
 
 pub struct GasPlugin;
 
 impl Plugin for GasPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GasNetwork>();
+        app.replicate::<GasNetwork>("gas")
+            .init_resource::<KnownFields>()
+            .init_resource::<ViewDirty>()
+            .add_systems(Startup, create_view_assets)
+            .add_systems(RoundSetup, (place_fields, forget_known_fields))
+            .add_systems(
+                FixedUpdate,
+                (
+                    reset_budget
+                        .after(SimSet::Movement)
+                        .before(SimSet::Systems)
+                        .run_if(in_state(GameState::Playing).and_then(is_authority)),
+                    reveal_fields.in_set(SimSet::AfterThaw),
+                ),
+            )
+            .add_systems(OnEnter(GameState::Playing), mark_view_dirty)
+            .add_systems(
+                Update,
+                (announce_finds, sync_views, pulse_fields).run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+/// Startquelle nahe dem Startplatz, dazu ausgewürfelte Felder unter dem Eis.
+fn place_fields(
+    grid: Res<PlanetGrid>,
+    values: Res<Balancing>,
+    round: Res<RoundInfo>,
+    mut gas: ResMut<GasNetwork>,
+) {
+    let seed = hash_u32(round.seed as u32) ^ hash_u32((round.seed >> 32) as u32 ^ 0x6A5F_E1D0);
+
+    let mut rng = Rng::new(seed);
+    let spawn = spawn_pose(&grid, PlayerId::HOST).pos.normalize();
+    let east = spawn.any_orthonormal_vector();
+    let north = spawn.cross(east);
+    let (sin, cos) = (rng.next_f32() as f64 * std::f64::consts::TAU).sin_cos();
+    let [near, far] = STARTQUELLE_ABSTAND_M;
+    let angle = ((near + (far - near) * rng.next_f32() as f64) / grid.radius()).min(1.0);
+    let dir = (spawn * angle.cos() + (east * cos + north * sin) * angle.sin()).normalize();
+    let start_hex = grid.hex_at(dir);
+
+    let mut fields = vec![GasField {
+        id: GasFieldId(0),
+        hex: start_hex,
+        pos: dir * grid.radius(),
+        revealed: true,
+    }];
+    for hex in grid.ids().filter(|&hex| hex != start_hex) {
+        // Eigener Zufallsstrom je Hex.
+        let mut rng = Rng::new(hash_u32(seed ^ hash_u32(hex.0.wrapping_add(1))));
+        if rng.next_f32() as f64 >= values.welt.gasfeld_chance_pro_hex {
+            continue;
+        }
+        fields.push(GasField {
+            id: GasFieldId(fields.len() as u32),
+            hex,
+            pos: grid.from_local(hex, random_point(&grid, hex, &mut rng)) * grid.radius(),
+            revealed: false,
+        });
+    }
+    gas.fields = fields;
+}
+
+/// Zufälliger Punkt im Feld (lokale Meter) mit Abstand zum Rand.
+fn random_point(grid: &PlanetGrid, hex: HexId, rng: &mut Rng) -> DVec2 {
+    let corners: Vec<DVec2> = grid
+        .corners(hex)
+        .iter()
+        .map(|&corner| grid.to_local(hex, corner))
+        .collect();
+    let edge = |i: usize| (corners[i], corners[(i + 1) % corners.len()]);
+    let inner_radius = (0..corners.len())
+        .map(|i| {
+            let (a, b) = edge(i);
+            a.perp_dot(b).abs() / a.distance(b)
+        })
+        .fold(f64::MAX, f64::min);
+    let scale = (1.0 - GASFELD_RANDABSTAND_M / inner_radius).max(0.0);
+
+    // Gleichverteilt in einem der fast gleich großen Dreiecke um das Zentrum.
+    let side = (rng.next_f32() * corners.len() as f32) as usize % corners.len();
+    let (a, b) = edge(side);
+    let (mut u, mut v) = (rng.next_f32() as f64, rng.next_f32() as f64);
+    if u + v > 1.0 {
+        (u, v) = (1.0 - u, 1.0 - v);
+    }
+    (a * u + b * v) * scale
+}
+
+fn reset_budget(mut gas: ResMut<GasNetwork>) {
+    if !gas.delivered.0.is_empty() {
+        gas.bypass_change_detection().delivered.0.clear();
+    }
+}
+
+fn reveal_fields(
+    thaw: Res<TickThaw>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    mut gas: ResMut<GasNetwork>,
+) {
+    for delta in &thaw.0 {
+        // Die Startquelle an Stelle 0 ist immer aufgedeckt.
+        let Some(others) = gas.fields.get(1..) else {
+            return;
+        };
+        let Ok(index) = others.binary_search_by_key(&delta.hex, |field| field.hex) else {
+            continue;
+        };
+        let field = &others[index];
+        if !field.revealed && !ice.is_ice(&grid, field.pos.normalize()) {
+            gas.fields[index + 1].revealed = true;
+        }
+    }
+}
+
+/// Bereits gemeldete Felder. `None` bis zum ersten Bild der Runde: Was dann
+/// aufgedeckt ist (Startquelle, Snapshot), gilt als bekannt.
+#[derive(Resource, Default)]
+struct KnownFields(Option<BTreeSet<GasFieldId>>);
+
+fn forget_known_fields(mut known: ResMut<KnownFields>) {
+    known.0 = None;
+}
+
+fn announce_finds(
+    gas: Res<GasNetwork>,
+    mut known: ResMut<KnownFields>,
+    mut toasts: ResMut<Toasts>,
+) {
+    if known.0.is_some() && !gas.is_changed() {
+        return;
+    }
+    let revealed = gas.fields.iter().filter(|f| f.revealed).map(|f| f.id);
+    match &mut known.0 {
+        None => known.0 = Some(revealed.collect()),
+        Some(known) => match revealed.filter(|&id| known.insert(id)).count() {
+            0 => {}
+            1 => toasts.0.push("Gasfeld entdeckt".into()),
+            n => toasts.0.push(format!("{n} Gasfelder entdeckt")),
+        },
+    }
+}
+
+const FIELD_COLOR: Color = Color::srgb(0.25, 1.0, 0.35);
+const FIELD_RADIUS_M: f32 = 5.0;
+const COLUMN_RADIUS_M: f32 = 0.5;
+const COLUMN_HEIGHT_M: f32 = 18.0;
+/// Knapp über dem Boden gegen Flimmern
+const LIFT_M: f64 = 0.08;
+
+#[derive(Resource)]
+struct ViewAssets {
+    disc: Handle<Mesh>,
+    column: Handle<Mesh>,
+    /// Außenradius 1, auf den Versorgungsradius skaliert
+    ring: Handle<Mesh>,
+    field_material: Handle<StandardMaterial>,
+    ring_material: Handle<StandardMaterial>,
+}
+
+/// Nach dem Betreten von `Playing` einmal neu aufbauen, auch ohne Änderung.
+#[derive(Resource, Default)]
+struct ViewDirty(bool);
+
+fn mark_view_dirty(mut dirty: ResMut<ViewDirty>) {
+    dirty.0 = true;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ViewKey {
+    /// Mit Säule, solange kein Anschluss darauf steht
+    Field {
+        id: GasFieldId,
+        column: bool,
+    },
+    Tap(BuildingId),
+}
+
+#[derive(Component)]
+struct GasView {
+    key: ViewKey,
+    pos: DVec3,
+}
+
+fn create_view_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut material = |alpha: f32| {
+        materials.add(StandardMaterial {
+            base_color: FIELD_COLOR.with_alpha(alpha),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        })
+    };
+    commands.insert_resource(ViewAssets {
+        field_material: material(0.5),
+        ring_material: material(0.25),
+        disc: meshes.add(Circle::new(FIELD_RADIUS_M)),
+        column: meshes.add(Cylinder::new(COLUMN_RADIUS_M, COLUMN_HEIGHT_M)),
+        ring: meshes.add(Annulus::new(0.985, 1.0).mesh().resolution(96)),
+    });
+}
+
+/// Gleicht Flecken und Zapfstellenringe mit dem replizierten Stand ab.
+fn sync_views(
+    mut commands: Commands,
+    gas: Res<GasNetwork>,
+    buildings: Res<Buildings>,
+    values: Res<Balancing>,
+    assets: Res<ViewAssets>,
+    mut dirty: ResMut<ViewDirty>,
+    views: Query<(Entity, &GasView)>,
+) {
+    if !(dirty.0 || gas.is_changed() || buildings.is_changed()) {
+        return;
+    }
+    dirty.0 = false;
+
+    let mut connected = BTreeSet::new();
+    let mut wanted = BTreeMap::new();
+    for building in buildings.all.values() {
+        if let BuildKind::Gasanschluss { field } = building.kind {
+            connected.insert(field);
+        }
+        if gas.source(&buildings, building.id).is_some() {
+            wanted.insert(ViewKey::Tap(building.id), building.pos);
+        }
+    }
+    for field in gas.fields.iter().filter(|f| f.revealed) {
+        let key = ViewKey::Field {
+            id: field.id,
+            column: !connected.contains(&field.id),
+        };
+        wanted.insert(key, field.pos);
+    }
+
+    for (entity, view) in &views {
+        if wanted.get(&view.key) == Some(&view.pos) {
+            wanted.remove(&view.key);
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+    for (key, pos) in wanted {
+        let up = pos.normalize();
+        let rotation = Quat::from_rotation_arc(Vec3::Z, up.as_vec3().normalize());
+        let mut view = commands.spawn((
+            GasView { key, pos },
+            NotShadowCaster,
+            DespawnOnExit(GameState::Playing),
+        ));
+        match key {
+            ViewKey::Field { column, .. } => {
+                view.insert((
+                    AbsolutePosition(pos + up * LIFT_M),
+                    Transform::from_rotation(rotation),
+                    Mesh3d(assets.disc.clone()),
+                    MeshMaterial3d(assets.field_material.clone()),
+                ));
+                if column {
+                    view.with_child((
+                        // Zylinder stehen entlang Y, der Fleck zeigt nach Z.
+                        Transform::from_xyz(0.0, 0.0, COLUMN_HEIGHT_M / 2.0)
+                            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                        Mesh3d(assets.column.clone()),
+                        MeshMaterial3d(assets.field_material.clone()),
+                        NotShadowCaster,
+                    ));
+                }
+            }
+            ViewKey::Tap(_) => {
+                // Der Ring liegt als Breitenkreis auf der Kugel, nicht in der Tangentialebene.
+                let planet = pos.length();
+                let (sin, cos) = (values.versorgung.versorgungsradius_m / planet).sin_cos();
+                view.insert((
+                    AbsolutePosition(up * (planet * cos + LIFT_M)),
+                    Transform::from_rotation(rotation)
+                        .with_scale(Vec3::splat((planet * sin) as f32)),
+                    Mesh3d(assets.ring.clone()),
+                    MeshMaterial3d(assets.ring_material.clone()),
+                ));
+            }
+        }
+    }
+}
+
+/// Alle Felder teilen ein Material, daher kostet das Pulsieren je Feld nichts.
+fn pulse_fields(
+    time: Res<Time>,
+    assets: Res<ViewAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if let Some(mut material) = materials.get_mut(&assets.field_material) {
+        let wave = 0.5 + 0.5 * (time.elapsed_secs() * 2.5).sin();
+        material.base_color = FIELD_COLOR.with_alpha(0.3 + 0.4 * wave);
     }
 }
