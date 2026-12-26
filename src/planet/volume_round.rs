@@ -29,6 +29,7 @@ pub struct VolumeRound {
     pub simulation_tick:u64,
     pub render_dirty:BTreeSet<PatchKey>,
     pub render_dirty_fields:BTreeSet<HexId>,
+    pub regrowth_dirty_fields:BTreeSet<HexId>,
     pub net_dirty:BTreeSet<PatchKey>,
     pub net_dirty_fields:BTreeSet<HexId>,
 }
@@ -41,7 +42,7 @@ impl VolumeRound {
         let rules=ThermalRules::from_profile(&profile)?;
         let excavation=ExcavationWorld::new(profile.abschluss_prozent)?;
         Ok(Self{profile,relief,strata,excavation,rules,accounting:VolumeAccounting::default(),simulation_tick:0,
-            render_dirty:BTreeSet::new(),render_dirty_fields:BTreeSet::new(),
+            render_dirty:BTreeSet::new(),render_dirty_fields:BTreeSet::new(),regrowth_dirty_fields:BTreeSet::new(),
             net_dirty:BTreeSet::new(),net_dirty_fields:BTreeSet::new()})
     }
     pub fn sample(&self,grid:&PlanetGrid,dir:DVec3)->Result<VolumeSurfaceSample,String>{
@@ -72,13 +73,13 @@ impl VolumeRound {
     }
     pub fn publish_dirty(&mut self,fields:impl IntoIterator<Item=HexId>){
         for key in self.excavation.depth_mut().take_dirty(){
-            self.render_dirty.insert(key);self.net_dirty.insert(key);self.render_dirty_fields.insert(key.hex);self.net_dirty_fields.insert(key.hex);
+            self.render_dirty.insert(key);self.net_dirty.insert(key);self.render_dirty_fields.insert(key.hex);self.regrowth_dirty_fields.insert(key.hex);self.net_dirty_fields.insert(key.hex);
         }
-        for h in fields{self.render_dirty_fields.insert(h);self.net_dirty_fields.insert(h);}
+        for h in fields{self.render_dirty_fields.insert(h);self.regrowth_dirty_fields.insert(h);self.net_dirty_fields.insert(h);}
     }
     /// The transport gets independent queues; rendering cannot steal replication.
     pub fn mark_received(&mut self,keys:impl IntoIterator<Item=PatchKey>,fields:impl IntoIterator<Item=HexId>){
-        self.render_dirty.extend(keys);self.render_dirty_fields.extend(fields);
+        self.render_dirty.extend(keys);for h in fields{self.render_dirty_fields.insert(h);self.regrowth_dirty_fields.insert(h);}
     }
     pub fn process(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,hits:&[VolumeHit])
         ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
