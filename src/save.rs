@@ -342,10 +342,10 @@ pub(crate) fn validate_states(
     let fleet = states.resource::<Fleet>();
     let inventory = states.resource::<Inventory>();
     if !inventory.tools.contains("atem")
-        || !inventory
-            .tools
-            .iter()
-            .all(|tool| values.werkzeuge.contains_key(tool) || (volume_mode && crate::ui::ice_scanner::key_level(tool).is_some()))
+        || !inventory.tools.iter().all(|tool| {
+            values.werkzeuge.contains_key(tool)
+                || (volume_mode && crate::ui::ice_scanner::key_level(tool).is_some())
+        })
         || (volume_mode && !crate::ui::ice_scanner::valid_keys(&inventory.tools))
     {
         return Err("Werkzeugbestand im Spielstand ist ungültig.".into());
@@ -362,7 +362,8 @@ pub(crate) fn validate_states(
             || !player.motion.velocity.is_finite()
             || !player.motion.vertical_m_s.is_finite()
             || !player.motion.land_speed_m_s.is_finite()
-            || !inventory.tools.contains(&player.tool) || !values.werkzeuge.contains_key(&player.tool)
+            || !inventory.tools.contains(&player.tool)
+            || !values.werkzeuge.contains_key(&player.tool)
             || player.vehicle.is_some_and(|id| {
                 fleet
                     .all
@@ -881,6 +882,81 @@ mod tests {
                 v4.len()
             );
         }
+    }
+
+    #[test]
+    fn v4_scanner_unlocks_survive_and_gapped_legacy_inventory_is_rejected() {
+        use crate::{
+            balancing::strata::WorldSeed, game::home_base::HomeBase, ui::ice_scanner as scan,
+        };
+        let mut app = test_app();
+        let (mut values, settings) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        let mut settings = settings.unwrap();
+        values.welt.radius_m = 12.0;
+        values.welt.hex_ziel_m2 = 100.0;
+        settings.relief.start_korridor_radius_m = 1.0;
+        settings.relief.start_uebergang_m = 2.0;
+        let profile = settings.freeze(WorldSeed(77), &values.welt).unwrap();
+        session::begin_volume_session(
+            app.world_mut(),
+            Role::Solo,
+            PlayerId::HOST,
+            values.clone(),
+            profile,
+        )
+        .unwrap();
+        app.world_mut().run_schedule(StateTransition);
+        let direction = app.world().resource::<HomeBase>().anchor;
+        let grid = app.world().resource::<PlanetGrid>();
+        let outer = app
+            .world()
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .outer_radius(grid, direction)
+            .unwrap();
+        app.world_mut().resource_mut::<Players>().join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: direction * outer,
+                look: -direction,
+            },
+        );
+        // Controlled persistence fixture only; actual guest buy/price/ledger
+        // is independently exercised via apply_tool_actions in shop tests.
+        app.world_mut().resource_mut::<Inventory>().tools.extend([
+            "atem".into(),
+            "scanner_2".into(),
+            "scanner_3".into(),
+        ]);
+        let snapshot = capture(app.world()).unwrap();
+        let loaded = prepare(app.world(), snapshot.clone()).unwrap();
+        assert_eq!(scan::level(loaded.states.resource::<Inventory>()), 3);
+        let mut gap = snapshot;
+        let inventory = gap
+            .states
+            .iter_mut()
+            .find(|blob| blob.key == "bestand")
+            .unwrap();
+        let mut stock: Inventory = postcard::from_bytes(&inventory.data).unwrap();
+        stock.tools.remove("scanner_2");
+        inventory.data = postcard::to_stdvec(&stock).unwrap();
+        assert!(prepare(app.world(), gap).is_err());
+        assert_eq!(scan::level(app.world().resource::<Inventory>()), 3);
+
+        let mut legacy = test_app();
+        make_round(&mut legacy);
+        let mut snapshot = capture(legacy.world()).unwrap();
+        let inventory = snapshot
+            .states
+            .iter_mut()
+            .find(|blob| blob.key == "bestand")
+            .unwrap();
+        let mut stock: Inventory = postcard::from_bytes(&inventory.data).unwrap();
+        stock.tools.insert("scanner_2".into());
+        inventory.data = postcard::to_stdvec(&stock).unwrap();
+        assert!(prepare(legacy.world(), snapshot).is_err());
     }
 
     #[test]
