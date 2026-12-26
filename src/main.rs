@@ -101,6 +101,7 @@ fn main() {
             fx::rewards::RewardFxPlugin,
             fx::machines::MachinesFxPlugin,
         ))
+        .add_plugins(fx::tools::ToolFxPlugin)
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     app.run();
