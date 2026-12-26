@@ -1,3 +1,4 @@
+pub mod coast;
 pub mod nature_view;
 pub mod biomes;
 pub mod depth_store;
