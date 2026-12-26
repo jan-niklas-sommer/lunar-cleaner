@@ -25,7 +25,7 @@ use std::{path::PathBuf, time::Instant};
 mod shop_review;
 #[path = "review_volume.rs"]
 mod volume_review;
-#[path="review_scanner.rs"] mod scanner_review;
+use crate::planet::scanner_review;
 
 #[derive(Resource)]
 struct Capture {

@@ -66,7 +66,7 @@ struct Plan {
     column: Column,
 }
 
-pub(super) fn install(app: &mut App, case: &str) {
+pub(crate) fn install(app: &mut App, case: &str) {
     if case.starts_with("scanner:") {
         app.init_resource::<ScannerReview>();
     }
@@ -790,7 +790,7 @@ fn run(world: &mut World, r: &mut ScannerReview, frame: u32, case: &str) -> Resu
     }
     Ok(())
 }
-pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
+pub(crate) fn frame(world: &mut World, frame: u32, case: &str) {
     world.resource_scope(|world, mut r: Mut<ScannerReview>| {
         if r.failed {
             return;

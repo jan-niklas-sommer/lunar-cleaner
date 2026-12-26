@@ -31,3 +31,5 @@ impl Plugin for PlanetPlugins {
         ));
     }
 }
+
+#[path="../review_scanner.rs"] pub(crate) mod scanner_review;
