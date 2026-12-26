@@ -74,7 +74,6 @@ struct Review {
     machine_start: DVec3,
     trench: DVec3,
     fuel: f64,
-    shot: bool,
 }
 impl Review {
     fn next(&mut self, stage: u8) {
@@ -137,7 +136,6 @@ pub(crate) fn install(app: &mut App) {
         machine_start: DVec3::ZERO,
         trench: DVec3::ZERO,
         fuel: 0.,
-        shot: false,
     };
     if case == Case::Machines && review.secondary().exists() {
         app.add_systems(Startup, |mut exit: MessageWriter<AppExit>| {
@@ -660,6 +658,17 @@ fn machines(world: &mut World, s: &mut Review) {
         7 => {
             let id = s.machine.unwrap();
             let v = world.resource::<Fleet>().all[&id].clone();
+            // Native input sends neutral Drive every Update while the review
+            // camera is in Fly. Re-send this ordinary confirmed intent in
+            // PostUpdate so it is the last action at each authority tick.
+            queue(
+                world,
+                ActionKind::Drive(DriveIntent {
+                    throttle: 1.0,
+                    work: true,
+                    ..default()
+                }),
+            );
             machine_camera(world, &v);
             let moved = surface_distance(s.machine_start, v.pos, r);
             let ground = VolumeContact::new(
