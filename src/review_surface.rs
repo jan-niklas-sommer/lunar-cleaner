@@ -268,6 +268,7 @@ struct Probe {
     saw_jump: bool,
     saw_platform: bool,
     saw_bed_ground: bool,
+    exited_starter_on_ice: bool,
     after_jump_land: bool,
     max_down_m_s: f64,
     max_foot_gap: f64,
@@ -307,6 +308,7 @@ impl Probe {
             saw_jump: false,
             saw_platform: false,
             saw_bed_ground: false,
+            exited_starter_on_ice: false,
             after_jump_land: false,
             max_down_m_s: 0.,
             max_foot_gap: 0.,
@@ -399,6 +401,20 @@ fn observe(
         } else {
             q.saw_bed_ground = true;
         }
+    }
+    if matches!(q.kind, Kind::Starter | Kind::StarterJump)
+        && !q.exited_starter_on_ice
+        && p.motion.grounded
+        && distance > q.plan.clear_r + values.homebase.collision_radius_m
+        && terrain_center_gap >= -0.001
+        && terrain_center_gap <= values.homebase.step_height_m
+        && v.sample(&grid, dir).is_ok_and(|s| s.remaining_m > 0.0)
+    {
+        q.exited_starter_on_ice = true;
+        info!(
+            "REVIEW E98 confirmed starter exit on untouched ice after real travel={distance:.4}m grounded=true jetpack={}",
+            q.thrust
+        );
     }
     if q.last_grounded != Some(p.motion.grounded) {
         q.last_grounded = Some(p.motion.grounded);
@@ -706,8 +722,15 @@ pub(super) fn step(world: &mut World, frame: u32, case: &str) {
                     walk(world, look, 1.);
                     if age >= 45 && !f.jump_sent {
                         let distance = world.resource::<Probe>().last_distance;
+                        let speed = world
+                            .resource::<Players>()
+                            .get(id)
+                            .unwrap()
+                            .motion
+                            .velocity
+                            .length();
                         info!(
-                            "REVIEW E98 before jump after actual wall walk distance_m={distance:.4} crater_radius_m={:.4}",
+                            "REVIEW E98 before jump after actual wall walk distance_m={distance:.4} crater_radius_m={:.4} actual_speed_m_s={speed:.4}",
                             f.plan.clear_r
                         );
                         world.resource_mut::<Outbox>().push(ActionKind::Jump);
@@ -811,13 +834,14 @@ pub(super) fn step(world: &mut World, frame: u32, case: &str) {
         let q = world.resource::<Probe>();
         let removed = world.resource::<IceWorld>().volume().unwrap().removed_m3();
         info!(
-            "REVIEW E98 case={:?} frame={frame} active_ticks={ticks} air_ticks={air} landed={} jump={} jump_land={} platform={} terrain={} min_center_gap={:.6}m min_footprint_gap={:.6}m max_support_gap={:.4}m max_fall_speed={:.3}m/s max_travel={:.3}m thrust={} shot_peak={} impacts={} receipt={} impact_error_m={:?} removed_total_m3={removed:.5}",
+            "REVIEW E98 case={:?} frame={frame} active_ticks={ticks} air_ticks={air} landed={} jump={} jump_land={} platform={} terrain={} starter_exit_ice={} min_center_gap={:.6}m min_footprint_gap={:.6}m max_support_gap={:.4}m max_fall_speed={:.3}m/s max_travel={:.3}m thrust={} shot_peak={} impacts={} receipt={} impact_error_m={:?} removed_total_m3={removed:.5}",
             f.kind,
             q.saw_land,
             q.saw_jump,
             q.after_jump_land,
             q.saw_platform,
             q.saw_bed_ground,
+            q.exited_starter_on_ice,
             q.min_center_gap,
             q.min_gap,
             q.max_foot_gap,
