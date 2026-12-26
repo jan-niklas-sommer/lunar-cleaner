@@ -50,6 +50,84 @@ struct LegacyPlayer {
 }
 #[derive(Serialize, Deserialize)]
 struct LegacyPlayers(Vec<LegacyPlayer>);
+/// Exact version-2 Postcard schema. Keep this explicit: appending fields to
+/// Balancing changes the binary format even with Serde defaults.
+#[derive(Clone, Serialize, Deserialize)]
+struct V2Balancing {
+    welt: WorldSettings,
+    wirtschaft: EconomySettings,
+    bewegung: MovementSettings,
+    werkzeuge: BTreeMap<String, ToolSettings>,
+    projektile: BTreeMap<String, ProjectileSettings>,
+    upgrades: UpgradeSettings,
+    fahrzeuge: BTreeMap<String, VehicleSettings>,
+    versorgung: SupplySettings,
+    automatisierung: AutomationSettings,
+}
+#[derive(Serialize, Deserialize)]
+struct V2Snapshot {
+    protocol: u32,
+    seq: u64,
+    you: PlayerId,
+    balancing: V2Balancing,
+    ice: Vec<u8>,
+    states: Vec<StateBlob>,
+}
+fn bundled_defaults() -> Result<Balancing, String> {
+    Balancing::parse(include_str!("../../assets/balancing.toml"))
+        .map_err(|e| format!("Mitgelieferte Standardwerte: {e}"))
+}
+pub fn migrate_v2(data: &[u8]) -> Result<GameSnapshot, String> {
+    let (old, tail): (V2Snapshot, _) = postcard::take_from_bytes(data)
+        .map_err(|e| format!("Spielstandformat 2 beschädigt: {e}"))?;
+    if !tail.is_empty() || old.protocol != 2 || old.you != PlayerId::HOST || old.seq != 0 {
+        return Err("Spielstandformat 2 ist nicht dieser Host-Spielstand.".into());
+    }
+    let b = old.balancing;
+    let values = Balancing {
+        welt: b.welt,
+        wirtschaft: b.wirtschaft,
+        bewegung: b.bewegung,
+        werkzeuge: b.werkzeuge,
+        projektile: b.projektile,
+        upgrades: b.upgrades,
+        fahrzeuge: b.fahrzeuge,
+        versorgung: b.versorgung,
+        automatisierung: b.automatisierung,
+        ..bundled_defaults()?
+    };
+    Ok(GameSnapshot {
+        protocol: session::PROTOCOL,
+        seq: old.seq,
+        you: old.you,
+        balancing: values,
+        ice: old.ice,
+        states: old.states,
+    })
+}
+
+#[cfg(test)]
+pub fn encode_v2(snapshot: &GameSnapshot) -> Vec<u8> {
+    let b = &snapshot.balancing;
+    postcard::to_stdvec(&V2Snapshot {
+        protocol: 2,
+        seq: snapshot.seq,
+        you: snapshot.you,
+        balancing: V2Balancing {
+            welt: b.welt.clone(),
+            wirtschaft: b.wirtschaft.clone(),
+            bewegung: b.bewegung.clone(),
+            werkzeuge: b.werkzeuge.clone(),
+            projektile: b.projektile.clone(),
+            upgrades: b.upgrades.clone(),
+            fahrzeuge: b.fahrzeuge.clone(),
+            versorgung: b.versorgung.clone(),
+            automatisierung: b.automatisierung.clone(),
+        },
+        ice: snapshot.ice.clone(),
+        states: snapshot.states.clone(),
+    }).unwrap()
+}
 pub fn migrate(data: &[u8]) -> Result<GameSnapshot, String> {
     let (old, tail): (LegacySnapshot, _) = postcard::take_from_bytes(data)
         .map_err(|e| format!("Spielstandformat 1 beschädigt: {e}"))?;
@@ -81,6 +159,7 @@ pub fn migrate(data: &[u8]) -> Result<GameSnapshot, String> {
         fahrzeuge: b.fahrzeuge,
         versorgung: b.versorgung,
         automatisierung: b.automatisierung,
+        ..bundled_defaults()?
     };
     if let Some(tool) = values.werkzeuge.get_mut("feuerstock")
         && tool.intervall_s.is_none()
