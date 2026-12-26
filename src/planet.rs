@@ -33,3 +33,5 @@ impl Plugin for PlanetPlugins {
 }
 
 #[path="review_scanner.rs"] pub(crate) mod scanner_review;
+
+#[path="review_ice_layers.rs"] pub(crate) mod ice_review;
