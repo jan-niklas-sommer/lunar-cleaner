@@ -23,9 +23,23 @@ fn stats(label: &str, samples: &mut [f64]) {
 #[test]
 #[ignore = "Opt-in-Stresstest: cargo test e30_ice_upload_load -- --ignored --nocapture"]
 fn e30_ice_upload_load() {
+    load_case(1000.0, 20_000.0, "E30");
+}
+
+#[test]
+#[ignore = "Opt-in Vergleich: cargo test e90_world_load_compare -- --ignored --nocapture"]
+fn e90_world_load_compare() {
+    load_case(1000.0, 20_000.0, "E90-alt");
+    load_case(2000.0, 10_000.0, "E90-neu");
+}
+
+fn load_case(radius: f64, target: f64, label: &str) {
     const TICKS: usize = 90;
     const ROBOTS: usize = 24;
-    let grid = PlanetGrid::new(1_000.0, 20_000.0);
+    let start = Instant::now();
+    let grid = PlanetGrid::new(radius, target);
+    let grid_ms = start.elapsed().as_secs_f64() * 1_000.0;
+    println!("{label}: fields={} grid_create_ms={grid_ms:.3}", grid.len());
     let eye = grid.center(HexId(0)) * (grid.radius() + 1.7);
     let mut fields: Vec<_> = grid.ids().collect();
     fields.sort_by(|&a, &b| distance(&grid, eye, a).total_cmp(&distance(&grid, eye, b)));
@@ -167,12 +181,12 @@ fn e30_ice_upload_load() {
     assert_eq!(snapshot, reconnect.encode());
 
     println!(
-        "E30: ticks={TICKS} lanes={} deltas={host_deltas} thawed_m2={area:.3} snapshot_bytes={} snapshot_decode_ms={decode_ms:.3}",
+        "{label}: ticks={TICKS} lanes={} deltas={host_deltas} thawed_m2={area:.3} snapshot_bytes={} snapshot_decode_ms={decode_ms:.3}",
         ROBOTS + 4,
         snapshot.len()
     );
     println!(
-        "E30: queue_peak={peak_queue} drain_frames={drain} upload_bytes_total={total_bytes} upload_peak_bytes={peak_bytes} upload_peak_writes={peak_writes} fixed_buffer_bytes={}",
+        "{label}: queue_peak={peak_queue} drain_frames={drain} upload_bytes_total={total_bytes} upload_peak_bytes={peak_bytes} upload_peak_writes={peak_writes} fixed_buffer_bytes={}",
         4 * (FIELD_HEADER
             + 2 * field_count
             + page_count * page_words(size)

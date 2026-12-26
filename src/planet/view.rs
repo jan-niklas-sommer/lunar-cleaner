@@ -34,6 +34,7 @@ use bevy::{
         storage::{GpuShaderBuffer, ShaderBuffer},
     },
     shader::ShaderRef,
+    window::PrimaryWindow,
 };
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
@@ -122,7 +123,7 @@ impl Plugin for PlanetViewPlugin {
             .init_resource::<Uploads>()
             .add_systems(
                 Update,
-                (rebuild, update_ice, update_meshes)
+                (update_title, rebuild, update_ice, update_meshes)
                     .chain()
                     .after(super::overlay::aim)
                     .run_if(in_state(GameState::Playing)),
@@ -132,6 +133,20 @@ impl Plugin for PlanetViewPlugin {
                 .init_resource::<Uploads>()
                 .add_systems(ExtractSchedule, extract_uploads)
                 .add_systems(Render, upload.in_set(RenderSystems::PrepareResources));
+        }
+    }
+}
+
+/// Die gemeinsame Runde (oder der geladene Spielstand) bestimmt den Titel,
+/// nicht die lokalen TOML-Startwerte eines Gasts.
+fn update_title(grid: Res<PlanetGrid>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    if grid.is_changed() {
+        if let Ok(mut window) = windows.single_mut() {
+            window.title = format!(
+                "Eisplanet – Radius {:.0} m · {} Felder",
+                grid.radius(),
+                grid.len()
+            );
         }
     }
 }
