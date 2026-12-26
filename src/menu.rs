@@ -21,6 +21,7 @@ impl Plugin for MenuPlugin {
             PreferencesPlugin,
             widgets::WidgetsPlugin,
             theme::ThemePlugin,
+            home::HomeMenuPlugin,
             first_steps::FirstStepsPlugin,
         ));
     }
