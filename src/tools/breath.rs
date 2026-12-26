@@ -368,3 +368,81 @@ fn show_ring(
         material.0 = wanted.clone();
     }
 }
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn actual_breath_pulse_carries_host_energy_but_preserves_legacy_wire() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let rad = ice.volume().unwrap().outer_radius(&grid, up).unwrap();
+        assert!((rad - grid.radius()).abs() < 1e-6, "starter plane");
+        let expected = thermal::pulse_hit(&values, &ice.volume().unwrap().profile, "atem").unwrap();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: up * rad,
+                look: -up,
+            },
+        );
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.using_tool = true;
+        p.aim_from = up * (rad + values.bewegung.augenhoehe_m);
+        p.aim = -up;
+        let mut clock = Time::<()>::default();
+        clock.advance_by(std::time::Duration::from_secs_f64(1.0 / TICK_HZ));
+        let mut world = World::new();
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(players);
+        world.insert_resource(clock);
+        world.init_resource::<PulseCooldown>();
+        world.init_resource::<TickActions>();
+        world.init_resource::<TickHits>();
+        world.run_system_once(breathe).unwrap();
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        let actual = hits[0];
+        assert_eq!(actual.thermal, Some(expected));
+        let mut legacy = actual;
+        legacy.thermal = None;
+        // Metadata is host-local; the old surface packet body does not change.
+        assert_eq!(
+            postcard::to_stdvec(&actual).unwrap(),
+            postcard::to_stdvec(&legacy).unwrap()
+        );
+        let decoded: SurfaceHit =
+            postcard::from_bytes(&postcard::to_stdvec(&actual).unwrap()).unwrap();
+        assert_eq!(decoded, legacy);
+        world.remove_resource::<IceWorld>();
+        world.resource_mut::<PulseCooldown>().0.clear();
+        world.resource_mut::<TickHits>().0.clear();
+        world.run_system_once(breathe).unwrap();
+        let old_hits = &world.resource::<TickHits>().0;
+        assert_eq!(old_hits.len(), 1);
+        assert_eq!(old_hits[0].thermal, None);
+        assert_eq!(old_hits[0].max_area_m2, legacy.max_area_m2);
+        let (
+            HitShape::Disc {
+                center: a,
+                radius_m: ra,
+            },
+            HitShape::Disc {
+                center: b,
+                radius_m: rb,
+            },
+        ) = (old_hits[0].shape, legacy.shape)
+        else {
+            panic!("breath disc")
+        };
+        assert_eq!(ra, rb);
+        assert!(a.distance(b) < 1e-8);
+    }
+}

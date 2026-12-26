@@ -796,3 +796,71 @@ mod vehicle_supply_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use crate::vehicles::fleet::vehicle_supply_tests::{clock, point, values, vehicle};
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn ship_only_offers_heat_for_actual_powered_hover_segment() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&b, &grid);
+        let mut v = vehicle(VehicleKind::Raumschiff, point(r + HOVER_M, 0.0));
+        v.energy = 10.0;
+        v.intent.work = true;
+        let id = v.id;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let half_need = b.fahrzeuge["raumschiff"].verbrauch_kw.unwrap() / 3600.0 * 0.5;
+        let mut world = World::new();
+        world.insert_resource(b);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(fleet);
+        world.insert_resource(clock());
+        world.init_resource::<ShipTracks>();
+        world.init_resource::<TickHits>();
+        world.run_system_once(thaw_with_ships).unwrap();
+        assert!(
+            world.resource::<TickHits>().0.is_empty(),
+            "idle hovering does not heat a lane"
+        );
+        let start = world.resource::<ShipTracks>().0[&id].at;
+        {
+            let mut fleet = world.resource_mut::<Fleet>();
+            let v = fleet.all.get_mut(&id).unwrap();
+            v.pos = point(r + HOVER_M, 2.0);
+            v.energy = half_need;
+        }
+        world.run_system_once(thaw_with_ships).unwrap();
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        let HitShape::Lane { to, width_m, .. } = hits[0].shape else {
+            panic!("lane")
+        };
+        let worked = arc_m(start, to, r);
+        assert!(
+            (worked - 1.0).abs() < 0.01,
+            "half-powered segment: {worked}"
+        );
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        assert_eq!(
+            hits[0].thermal,
+            Some(thermal::vehicle_hit(&v.profile, "raumschiff", width_m * worked).unwrap())
+        );
+        assert_eq!(world.resource::<Fleet>().all[&id].energy, 0.0);
+        {
+            let mut fleet = world.resource_mut::<Fleet>();
+            let v = fleet.all.get_mut(&id).unwrap();
+            v.energy = 1.0;
+            v.intent.fly = true;
+            v.flying = true;
+        }
+        world.resource_mut::<TickHits>().0.clear();
+        world.run_system_once(thaw_with_ships).unwrap();
+        assert!(world.resource::<TickHits>().0.is_empty());
+    }
+}

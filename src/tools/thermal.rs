@@ -644,3 +644,44 @@ mod tests {
         println!("E100 modeled first unlock, ideal snow: {ideal_unlock_s:.2}s (not gameplay)");
     }
 }
+
+/// Real E93/95/96/97 state for headless producer regression fixtures. No
+/// copy of the melting algorithm, no artificial low-resolution depth store.
+#[cfg(test)]
+pub(crate) fn fixture_volume_ice(
+    values: &Balancing,
+    grid: &crate::planet::grid::PlanetGrid,
+) -> crate::planet::ice::IceWorld {
+    use crate::{
+        balancing::strata::WorldSeed,
+        game::home_base::HomeBase,
+        planet::{ice::IceWorld, volume_round::VolumeRound},
+    };
+    let (_, Some(strata)) =
+        Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap()
+    else {
+        panic!("Volume profile missing")
+    };
+    let profile = strata.freeze(WorldSeed(42), &values.welt).unwrap();
+    let home = HomeBase::preview(grid, &values.homebase);
+    let mut ice = IceWorld::new(grid, values.welt.abschluss_prozent);
+    ice.install_volume(VolumeRound::new(profile, grid, &home).unwrap());
+    ice
+}
+
+/// Start corridor outside station geometry; outer ice initially meets the
+/// reference sphere, also valid after E98 replaces the old sphere ray.
+#[cfg(test)]
+pub(crate) fn fixture_work_direction(
+    ice: &crate::planet::ice::IceWorld,
+    grid: &crate::planet::grid::PlanetGrid,
+    offset: f64,
+) -> bevy::math::DVec3 {
+    let anchor = ice.volume().unwrap().relief.start_direction();
+    crate::tools::use_tool::travel(
+        anchor,
+        anchor.any_orthonormal_vector(),
+        offset,
+        grid.radius(),
+    )
+}

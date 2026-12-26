@@ -402,3 +402,82 @@ impl Plugin for RobotsPlugin {
             .add_systems(Update, render.run_if(in_state(GameState::Playing)));
     }
 }
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn actual_robot_route_only_work_legs_emit_distance_scaled_heat() {
+        let b = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(b.welt.radius_m as f64, b.welt.hex_ziel_m2);
+        let r = grid.radius();
+        let ice = thermal::fixture_volume_ice(&b, &grid);
+        let mut robots = Robots::default();
+        for (i, key) in ["kleiner_roboter", "grosser_roboter"]
+            .into_iter()
+            .enumerate()
+        {
+            let id = RobotId(i as u32);
+            let hex = HexId(i as u32);
+            let up = grid.center(hex);
+            robots.all.insert(
+                id,
+                Robot {
+                    id,
+                    key: key.into(),
+                    pos: up * r,
+                    forward: up.any_orthonormal_vector(),
+                    hex: Some(hex),
+                    working: false,
+                },
+            );
+        }
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        let mut w = World::new();
+        w.insert_resource(b);
+        w.insert_resource(grid);
+        w.insert_resource(ice);
+        w.insert_resource(robots);
+        w.insert_resource(time);
+        w.init_resource::<Routes>();
+        w.init_resource::<TickHits>();
+        let mut seen = BTreeSet::new();
+        let mut approach_seen = false;
+        for _ in 0..120 {
+            w.resource_mut::<TickHits>().0.clear();
+            w.run_system_once(move_robots).unwrap();
+            let hits = &w.resource::<TickHits>().0;
+            let robots = w.resource::<Robots>();
+            let volume = w.resource::<IceWorld>().volume().unwrap();
+            for robot in robots.all.values() {
+                if !robot.working {
+                    approach_seen = true;
+                    assert!(hits.iter().all(|h| h.cause != Cause::Robot(robot.id)));
+                }
+            }
+            for hit in hits {
+                let Cause::Robot(id) = hit.cause else {
+                    panic!("robot cause")
+                };
+                let HitShape::Lane { from, to, width_m } = hit.shape else {
+                    panic!("work lane")
+                };
+                let robot = &robots.all[&id];
+                assert!(robot.working);
+                let m2 = width_m * crate::tools::use_tool::arc_m(from, to, r);
+                let expected = thermal::robot_hit(&volume.profile, &robot.key, m2).unwrap();
+                let actual = hit.thermal.unwrap();
+                assert_eq!(actual.family, expected.family);
+                assert!(actual.energy_uj.abs_diff(expected.energy_uj) <= 1);
+                seen.insert(id);
+            }
+            if seen.len() == 2 {
+                break;
+            }
+        }
+        assert!(approach_seen);
+        assert_eq!(seen.len(), 2, "both real routes must reach work legs");
+    }
+}

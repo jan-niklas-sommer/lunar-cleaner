@@ -742,6 +742,74 @@ mod strike_tests {
     }
 
     #[test]
+    fn volume_strike_and_double_nozzle_emit_one_exact_budget_per_source() {
+        let mut app = fixture();
+        let ice = thermal::fixture_volume_ice(
+            app.world().resource::<Balancing>(),
+            app.world().resource::<PlanetGrid>(),
+        );
+        let up = thermal::fixture_work_direction(&ice, app.world().resource::<PlanetGrid>(), 24.0);
+        let radius = ice
+            .volume()
+            .unwrap()
+            .outer_radius(app.world().resource::<PlanetGrid>(), up)
+            .unwrap();
+        let eye = app.world().resource::<Balancing>().bewegung.augenhoehe_m;
+        let expected = thermal::pulse_hit(
+            app.world().resource::<Balancing>(),
+            &ice.volume().unwrap().profile,
+            "feuerstock",
+        )
+        .unwrap();
+        app.world_mut().insert_resource(ice);
+        for p in &mut app.world_mut().resource_mut::<Players>().0 {
+            p.pose.pos = up * radius;
+            p.pose.look = -up;
+            p.aim = -up;
+            p.aim_from = up * (radius + eye);
+        }
+        let strikes = tick(&mut app, true);
+        assert_eq!(strikes.len(), 2);
+        assert!(strikes.iter().all(|h| h.thermal == Some(expected)));
+        app.init_resource::<Trails>().add_systems(FixedUpdate, heat);
+        for p in &mut app.world_mut().resource_mut::<Players>().0 {
+            p.tool = "doppel_unkrautbrenner".into();
+        }
+        let expected = {
+            let w = app.world();
+            let v = w.resource::<IceWorld>().volume().unwrap();
+            thermal::continuous_hit(
+                w.resource::<Balancing>(),
+                &v.profile,
+                "doppel_unkrautbrenner",
+                v.simulation_tick,
+            )
+            .unwrap()
+        };
+        let hits = tick(&mut app, true);
+        assert_eq!(
+            hits.len(),
+            4,
+            "two actual nozzle footprints for each player"
+        );
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            let energy: u64 = hits
+                .iter()
+                .filter(|h| h.cause == Cause::Player(id))
+                .map(|h| {
+                    let offer = h.thermal.unwrap();
+                    assert_eq!(offer.family, expected.family);
+                    offer.energy_uj
+                })
+                .sum();
+            assert_eq!(
+                energy, expected.energy_uj,
+                "nozzle count must not duplicate power"
+            );
+        }
+    }
+
+    #[test]
     fn schlagserie_hat_feste_kadenz_und_flaechenbudget() {
         let mut app = fixture();
         let (interval, power) = {

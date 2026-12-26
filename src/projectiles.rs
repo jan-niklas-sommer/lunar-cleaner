@@ -848,3 +848,58 @@ fn aim_marker(
         hud.set(HUD_KEY, text);
     }
 }
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn impact_uses_launched_projectile_not_current_tool() {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let rad = ice.volume().unwrap().outer_radius(&grid, up).unwrap();
+        let expected =
+            thermal::projectile_hit(&values, &ice.volume().unwrap().profile, "lava").unwrap();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: up * rad,
+                look: -up,
+            },
+        );
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.tool = "plasmapistole".into();
+        p.using_tool = false;
+        let projectile = Projectile {
+            id: 0,
+            key: "lava".into(),
+            owner: PlayerId::HOST,
+            pos: up * (rad + 0.20),
+            velocity: -up * values.projektile["lava"].tempo_m_pro_s,
+            remaining_m: 10.0,
+        };
+        let mut clock = Time::<()>::default();
+        clock.advance_by(std::time::Duration::from_secs_f64(1.0 / TICK_HZ));
+        let mut world = World::new();
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(players);
+        world.insert_resource(clock);
+        world.insert_resource(Projectiles {
+            flying: vec![projectile],
+            next: 1,
+        });
+        world.init_resource::<FireClock>();
+        world.init_resource::<TickHits>();
+        world.run_system_once(simulate).unwrap();
+        assert!(world.resource::<Projectiles>().flying.is_empty());
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].thermal, Some(expected));
+        assert_eq!(hits[0].cause, Cause::Player(PlayerId::HOST));
+    }
+}

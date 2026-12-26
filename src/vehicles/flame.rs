@@ -972,3 +972,72 @@ mod vehicle_supply_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use crate::vehicles::fleet::vehicle_supply_tests::{clock, point, values, vehicle};
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn gas_producer_uses_only_partially_fueled_unexpanded_lane() {
+        for kind in [VehicleKind::Unimog, VehicleKind::Hovercraft] {
+            let b = values();
+            let r = b.welt.radius_m as f64;
+            let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+            let ice = thermal::fixture_volume_ice(&b, &grid);
+            let mut v = vehicle(kind, point(r, 0.0));
+            v.last_pos = point(r, -2.0);
+            v.intent.work = true;
+            v.energy = 10.0;
+            let id = v.id;
+            let mut fleet = Fleet::default();
+            fleet.all.insert(id, v);
+            let mut world = World::new();
+            world.insert_resource(b);
+            world.insert_resource(grid);
+            world.insert_resource(ice);
+            world.insert_resource(fleet);
+            world.insert_resource(clock());
+            world.init_resource::<Trails>();
+            world.init_resource::<TickHits>();
+            world.run_system_once(burn).unwrap();
+            assert_eq!(world.resource::<TickHits>().0.len(), 1);
+            let previous = world.resource::<Trails>().0[&id].from;
+            let half_need = world.resource::<Balancing>().fahrzeuge[kind.key()]
+                .gas_l_pro_s
+                .unwrap()
+                * 0.5;
+            {
+                let mut fleet = world.resource_mut::<Fleet>();
+                let v = fleet.all.get_mut(&id).unwrap();
+                v.last_pos = v.pos;
+                let up = v.pos.normalize();
+                let heading = (v.forward * 0.94 + up.cross(v.forward) * 0.34).normalize();
+                v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * r;
+                v.forward = heading;
+                v.energy = half_need;
+            }
+            world.resource_mut::<TickHits>().0.clear();
+            world.run_system_once(burn).unwrap();
+            let hits = &world.resource::<TickHits>().0;
+            assert_eq!(hits.len(), 1);
+            let HitShape::Lane { from, to, width_m } = hits[0].shape else {
+                panic!("lane")
+            };
+            assert!(
+                arc_m(from, to, r) > arc_m(previous, to, r),
+                "fixture must include curve overlap"
+            );
+            let v = world.resource::<IceWorld>().volume().unwrap();
+            let expected =
+                thermal::vehicle_hit(&v.profile, kind.key(), width_m * arc_m(previous, to, r))
+                    .unwrap();
+            assert_eq!(hits[0].thermal, Some(expected));
+            assert_eq!(world.resource::<Fleet>().all[&id].energy, 0.0);
+            world.resource_mut::<TickHits>().0.clear();
+            world.run_system_once(burn).unwrap();
+            assert!(world.resource::<TickHits>().0.is_empty());
+        }
+    }
+}
