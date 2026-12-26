@@ -45,4 +45,16 @@ Zwei sichtbare Leuchten an den inneren oberen Rahmenpfosten (ca. x±4,4 und z−
 3. Je Variante Bild, Messintervall, Median/Spannweite und zentralen Helligkeitskontrast prüfen. Sichtkriterien: dunkle Handschuhe erkennbar, Glanzlichter und aktive Flamme begrenzt statt weißes Vollbild, kein Flackern an Feldgrenze/Kontaktschatten, im Unterraum keine Lichtlecks. Eine bessere Bildgestaltung bei unverhältnismäßig hoher Kostensteigerung nacharbeiten.
 4. Normale Solo-/Koop-Kamera unverändert; dasselbe Material und derselbe Schattenwurf außerhalb des Heimatfeldes kontrollieren. E70/E71, E72/E73/E74 und E81 setzen auf diesem Vertrag auf.
 
-Die beiden Zustände nach dem Umbau, tatsächliche aktive Flamme im Stationsausgang sowie die Kostenmessung stehen bis zum zentral eingebauten Spielbuild noch aus. Dieses Dokument trennt die beobachtete alte Fassung vom neuen Design und dem noch zu prüfenden Ziel.
+## Tatsächlicher Spielstart: Material- und Licht-A/B (26.12.2026)
+
+[Direkter Vergleich, 480 Frames pro Variante](review/e69/idle-ab.jpg) aus dem tatsächlichen Solo-Spiel, unveränderter alter Blickwinkel und Ausgangspunkt, 1600 × 900. Links die Referenz 9f55341 mit ausschließlich dem neutralen E88-Messhook (EXE-SHA256 ECE3BD3C302564EA65991605D9F056A8B0BA15146FD23AFCA22CE2A3189F4B11); Mitte und rechts E69 a38325b mit demselben Messhook (EXE-SHA256 9917A1E9761C9C32A5E764EF3E359E118A54E9ECD8F7E4B0AA8AE2512B44A55D). Drei getrennte, geordnet beendete Spielprozesse. Keine Fehler oder Panik protokolliert. Gleicher Rechner wie oben, keine beobachteten Cargo/Rustc-Prozesse während der zwei Nachher-Aufnahmen.
+
+| Zustand | Framezeit P50 | Framezeit P95 | gemessene Zeit bis Frame 480 | zentrale sRGB-Luma P10 / P50 / P90 |
+| --- | ---: | ---: | ---: | --- |
+| Referenz | 13,324 ms | 14,404 ms | 7,101 s | 213,4 / 215,6 / 216,8 |
+| E69 Schatten + Bloom | 13,289 ms | 14,556 ms | 7,106 s | 153,4 / 158,6 / 163,3 |
+| E69 beide deaktiviert | 13,304 ms | 14,710 ms | 7,142 s | 154,4 / 159,3 / 163,6 |
+
+Messung der Framezeit ab Frame 20, nicht isolierte GPU-Zeit. Die rund 13,3 ms in allen Varianten sind mit der beobachteten ~75-Hz-Ausgabe vereinbar: kein messbar relevanter schlechterer Frame-P95 in diesem kurzen Standbild, **keine Aussage über maximale unlimitierte GPU-Leistung oder spätere Maschinenlast**. Die Stichprobe einer identischen Bildregion umfasst je 6.733 Pixel (Schritt 8, Fadenkreuz ausgespart); bei keiner Variante erreicht ein RGB-Kanal 250. Durch E69 steigt P90-P10 von 3,4 auf 9,9, Handschuhe und Tiefenstaffelung werden sichtbar. Der neue tonale Abstand bildet die Grundlage für warmes Arbeitslicht. Das Bild vor E70 bleibt bewusst noch ohne feinere Risse und ohne Horizont (alter Spieler-Startwinkel).
+
+**Konkrete Nacharbeit nach der Sichtprüfung:** Mit Schatten zeigen sich zwei schwebende dunkle Handschuh-Schatten auf dem Eis. Die kameraangehängten Griffmodelle werden daher im Licht-Plugin vom Schattenwurf ausgeschlossen, wobei Lichtempfang und alle tatsächlichen Weltmodelle unverändert bleiben. Auch später geladene GLB-Kinder werden erfasst; der ECS-Test prüft diese Unterscheidung. Das Vergleichsbild zeigt absichtlich den Zwischenstand mit diesem erkannten Fehler; die integrierte Folgemessung muss die Korrektur visuell bestätigen. Die tatsächliche aktive Flamme und der Stationsausgang fehlen noch; bis zum zentralen Spielbuild keine Behauptung ihrer Abnahme.

@@ -1,9 +1,13 @@
 //! E69: gemeinsame Bildsprache, gerichtetes Licht und Kamera-Vorgaben.
 //! Keine Spielwerte: diese Größen steuern allein lokale Material-/Lichtdarstellung.
 
-use crate::{planet::grid::PlanetGrid, session::RoundSetup};
+use crate::{
+    models::{early::EgoToolMount, registry::ModelSlot},
+    planet::grid::PlanetGrid,
+    session::RoundSetup,
+};
 use bevy::{
-    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
+    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster},
     math::DVec3,
     post_process::bloom::Bloom,
     prelude::*,
@@ -112,18 +116,81 @@ fn align_sun(grid: Res<PlanetGrid>, mut suns: Query<&mut Transform, With<SunKey>
     }
 }
 
+/// Die am Kameraauge montierten Egosicht-Modelle sind keine Körper in der
+/// Spielwelt. Sie empfangen natürliches Licht, werfen aber keine frei
+/// schwebenden Handschuh-/Werkzeug-Schatten auf das Gelände. Die importierte
+/// Hierarchie kann nachgeladen werden oder vom Handgriff umgehängt werden;
+/// deshalb nur neu hinzugekommene Meshkinder markieren, nicht World-Modelle.
+fn suppress_viewmodel_shadows(
+    mut commands: Commands,
+    slots: Query<(Entity, &ModelSlot, Has<EgoToolMount>)>,
+    children: Query<&Children>,
+    shadow_casters: Query<(), (With<Mesh3d>, Without<NotShadowCaster>)>,
+) {
+    for (root, slot, ego_tool) in &slots {
+        if ego_tool || matches!(slot.key, "ego_hand_l" | "ego_hand_r") {
+            for entity in std::iter::once(root).chain(children.iter_descendants(root)) {
+                if shadow_casters.contains(entity) {
+                    commands.entity(entity).insert(NotShadowCaster);
+                }
+            }
+        }
+    }
+}
+
 pub struct LightingPlugin;
 impl Plugin for LightingPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(Startup, spawn_sun)
-            .add_systems(RoundSetup, align_sun);
+            .add_systems(RoundSetup, align_sun)
+            .add_systems(PostUpdate, suppress_viewmodel_shadows);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_ego_meshes_lose_cast_shadows_including_late_imports() {
+        let mut app = App::new();
+        app.add_systems(PostUpdate, suppress_viewmodel_shadows);
+        let hand = app
+            .world_mut()
+            .spawn(ModelSlot::new("ego_hand_l", "hand.glb"))
+            .id();
+        let ego = app
+            .world_mut()
+            .spawn((EgoToolMount, ModelSlot::new("tool", "tool.glb")))
+            .id();
+        let world_tool = app
+            .world_mut()
+            .spawn(ModelSlot::new("tool", "tool.glb"))
+            .id();
+        let hand_mesh = app
+            .world_mut()
+            .spawn((Mesh3d::default(), ChildOf(hand)))
+            .id();
+        let world_mesh = app
+            .world_mut()
+            .spawn((Mesh3d::default(), ChildOf(world_tool)))
+            .id();
+        app.update();
+        assert!(app.world().entity(hand_mesh).contains::<NotShadowCaster>());
+        assert!(!app.world().entity(world_mesh).contains::<NotShadowCaster>());
+        let late_tool_mesh = app
+            .world_mut()
+            .spawn((Mesh3d::default(), ChildOf(ego)))
+            .id();
+        app.update();
+        assert!(
+            app.world()
+                .entity(late_tool_mesh)
+                .contains::<NotShadowCaster>()
+        );
+        assert!(!app.world().entity(world_mesh).contains::<NotShadowCaster>());
+    }
+
     #[test]
     fn streiflicht_liegt_oberhalb_des_startfeldes_und_bleibt_normalisiert() {
         let grid = PlanetGrid::new(1_000.0, 20_000.0);
