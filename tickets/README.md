@@ -1,5 +1,37 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+## Parallel nach E155 · Grafikteam und Kernteam
+
+[Zuständigkeiten, Dateigrenzen und beide Startprompts](../docs/teamarbeit.md). Dot arbeitet unmittelbar nach E155 mit `python tools/tickets.py --ziel E190` weiter. Die ersten sechs Plätze gehen an E167–E172. E191 gehört ausschließlich dem Kernteam. Dessen bisherige Ziele bleiben unabhängig erreichbar.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E167 · Blender-Export für Bevy automatisieren](E167.md) | E155 |
+| [E168 · Naturbibliothek für Wald und Felsküste](E168.md) | E155 |
+| [E169 · Himmel, Polarlicht und Tagesfarben](E169.md) | E155 |
+| [E170 · Deutsch-englischer Textkatalog und Layoutprüfung](E170.md) | E155 |
+| [E171 · Windows-Builds für gemeinsame Playtests](E171.md) | E155 |
+| [E172 · Performance-Anzeige und Vergleichsszenen](E172.md) | E155 |
+| [E173 · UVs, Materialien und Modellanschlüsse prüfen](E173.md) | E167 |
+| [E174 · LOD-Varianten ohne zerstörte Silhouetten](E174.md) | E167 |
+| [E175 · Drehbare Modell- und Materialvorschau](E175.md) | E168 |
+| [E176 · Nebel, Sturm und Gewitter als Darstellung](E176.md) | E169 |
+| [E177 · Atemwolken, Visierfrost und Kamerareaktionen](E177.md) | E172 |
+| [E178 · Fußabdrücke und Reifenspuren auf Schnee](E178.md) | E168 |
+| [E179 · Funken und glühende Metallteile unter Last](E179.md) | E172 |
+| [E180 · Räumliche Natur- und Wettergeräusche](E180.md) | E169 |
+| [E181 · Tastenbelegung und Controller-Hinweise](E181.md) | E170 |
+| [E182 · Grafikprofile und barrierearme Darstellung](E182.md) | E170 E172 |
+| [E183 · Fotomodus für den freigelegten Planeten](E183.md) | E175 E182 |
+| [E184 · Interaktiver Einstieg und illustrierte Ladebilder](E184.md) | E170 |
+| [E185 · Abzeichen für die spätere Erfolgsgalerie](E185.md) | E170 |
+| [E186 · Sicherer lokaler Playtest-Updater](E186.md) | E171 |
+| [E187 · Fehlerbericht mit freiwilligem Screenshot](E187.md) | E171 E172 |
+| [E188 · Modellpipeline vom Export bis zur Sichtprüfung](E188.md) | E173 E174 E175 |
+| [E189 · Bevy-Probe und ein gemeinsamer Einstieg für die Grafik](E189.md) | E176 E177 E178 E179 E180 E181 E182 E183 E184 E185 E187 |
+| [E190 · Übergabe des Grafikteams und Playtest-Paket](E190.md) | E188 E189 E186 |
+| [E191 · Kernteam integriert und prüft das Grafikpaket](E191.md) | E190 |
+
 <a id="freeplay"></a>
 ## E145–E166 · Grafik vorziehen, freie Spielregeln nach E144
 

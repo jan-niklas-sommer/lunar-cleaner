@@ -1,0 +1,37 @@
+# Zwei Teams nach E155
+
+Die Ticketnummer bestimmt den Besitzer. Beide Teams arbeiten auf demselben origin/main. Die lokale Worktree-Liste zeigt fremde Rechner nicht an. Deshalb gilt diese Zuteilung auch dann, wenn das Ticketwerkzeug einen Auftrag als bereit meldet.
+
+| Zuständig | Aufgaben | Dateien |
+| --- | --- | --- |
+| Dot | E145–E155, danach E167–E190 | Nach E155 ausschließlich src/studio/, assets/studio/, tools/studio/, docs/studio/, examples/studio*.rs und eigene Ticketdateien |
+| Kernteam | Laufender Spielausbau, E91–E144 und E191 | Produktive Registrierung, Cargo, Simulation, Mixer, Input, UI, Save, Netzwerk, Balancing, Build-Anbindung und eigene Tickets |
+| Spätere Runde | E156–E166 | Kein automatischer Start durch einen dieser beiden Aufträge |
+
+## Übergabe ohne Doppelarbeit
+
+Vor Beginn jedes Tickets den Stand auf origin/main prüfen. Bereits vorhandene Produkte weiterverwenden. Bei einem fehlenden Anschluss die Schnittstelle in der eigenen Ticketdatei beschreiben. Das Kernteam kann fertige Pakete vor E190 lesend nutzen und Adapter außerhalb der Studio-Verzeichnisse erstellen. E191 ist die gemeinsame Endabnahme durch das Kernteam. Sie blockiert weder E112 noch E144.
+
+| Dot liefert | Kernteam behält |
+| --- | --- |
+| E168 und E188 liefern Naturgruppen, geprüfte Varianten und Vorschau | E92 besitzt das Naturmanifest, E104/E107 die Platzierung. Bestehende Modelle über Assetpfade referenzieren. |
+| E169/E176 liefern Licht und Wetterdarstellung | E126/E127 bestimmen Zeit und Wetter. Keine eigene Weltuhr. |
+| E177–E180 liefern Darstellung, Probeszenen und Klangquellen | E118/E119 besitzen Stimmen und Pool. Der Host liefert bestätigte Aktionen. |
+| E170/E181/E182/E184 liefern Texte, Eingabe- und Anzeigeproben | E120/E121 behalten aktive Sprache und Gerätesteuerung. Lokale Einstellungen zentral speichern. |
+| E185 liefert SVG-Quellen | E164 verwendet die Quelle oder den bestehenden Katalog ohne doppelte Kopien. Vergabe bleibt E163. |
+| E171/E186/E187 liefern lokale Playtest-Werkzeuge | E191 übernimmt Versionsanzeige und Berichtsanbindung. Keine Veröffentlichung, kein Upload. |
+
+## Arbeitsweise
+
+- Für E167–E190 je Ticket feature/eNN ab aktuellem origin/main in eigenem Worktree anlegen. Nur der jeweilige Hauptagent integriert und pusht. Keine fremden Worktrees, laufenden Prozesse, Stashes oder ungesicherten Dateien anfassen.
+- Pro Auftrag darf Dot zusätzlich zum genannten Pfad examples/studio_eNN.rs, assets/studio/eNN/ und docs/studio/eNN/ nutzen. Eigene lokale Proben mit echten Spielassets und der gepinnten Bevy-Version ausführen. E189 bündelt die Module. E190 prüft den Verbund. Erst E191 zählt als vollständige Abnahme im laufenden Spiel.
+- Keine neue gemeinsame Abhängigkeit ohne Koordination. Standalone-Werkzeuge isolieren. Fehlende Cargo- oder Spielanschlüsse im eigenen Ticket melden. Die Hauptagenten prüfen bei jedem Pull die neu integrierten Tickets des anderen Teams.
+- Vor jeder Integration origin/main aktualisieren, Konflikte fachlich lösen, betroffene Prüfungen wiederholen und normal pushen. Bei konkurrierendem Push zuerst den neuen Stand integrieren. Kein Force-Push. Keine parallelen Änderungen am Ticketindex für Statusmeldungen.
+
+## Prompt für Dot
+
+Arbeite in C:\dev\lunar-cleaner nach AGENTS.md und docs/teamarbeit.md mit sechs Astra 6.2 Ultra Agenten. Hole origin/main, prüfe laufende Worktrees und führe E145–E155 ohne Neustart laufender Tickets zu Ende. Nach bestätigtem E155 wechsle selbstständig zu python tools/tickets.py --ziel E190. Starte E167 bis E172 parallel mit je einem Agenten. Besetze freie Plätze nach Abhängigkeiten neu. Bearbeite ausschließlich deine Ticketbereiche. Nutze eigene Worktrees, Bevy-Proben und Belege. Integriere als Hauptagent laufend geprüfte Änderungen und pushe auf main. Melde bei E190 die Übergabe an das Kernteam und stoppe vor E191.
+
+## Prompt für das Kernteam
+
+Hole origin/main im bestehenden Projekt lunar-cleaner und lies AGENTS.md sowie docs/teamarbeit.md. Setze laufende Arbeit ohne Neustart bis zu deinem bisherigen Ziel fort. E145–E155 und E167–E190 gehören Dot. Lass seine Dateien unverändert. Bleibe für die produktive Integration zuständig. Prüfe bei passenden Aufträgen die bereits gelieferten Studio-Tickets und nutze ihre Assets und Module über Adapter. Halte die bestehende Spiellogik und Standardschnittstellen funktionsfähig. Warte bei fehlender Übergabe nicht mit unabhängigen Arbeiten. Sobald E190 integriert ist, übernimm E191, prüfe im echten Koop, behebe Überschneidungen und pushe nach AGENTS.md. Ist E190 bei Ende deines Auftrags offen, melde E191 ausdrücklich als ausstehend.
