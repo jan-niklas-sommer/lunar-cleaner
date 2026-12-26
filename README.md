@@ -13,7 +13,7 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 | [Erster Koop-Test](docs/koop-test.md) | Umfang, Prüffälle, Cloudflare Tunnel und Umgang mit dem alten Projekt |
 | [Arbeitsweise für die Entwicklung](AGENTS.md) | Blockouts, freie Assets, Open Source und minimale Tests bis kurz vor Feature Complete |
 
-**Stand** – Der integrierte Bevy-Blockout enthält Spielsteuerung, Schmelzflächen, Teamkonto, Shop, 14 Werkzeuge, fünf Fahrzeuge, Gas- und Stromversorgung, Roboter und Helfer, Karte, Sieg und Solo-/Koop-Menü. Die vollständige gemeinsame Spielrunde und das Balancing sind noch abzunehmen. Siehe [Spielablauf und Abnahme](docs/spielablauf.md).
+**Stand** - Alle 31 Entwicklungstickets sind implementiert und fachlich geprüft. Der Blockout umfasst Spielsteuerung, Schmelzflächen, Teamkonto, Shop, 14 Werkzeuge, fünf Fahrzeuge, Gas- und Stromversorgung, Roboter und Helfer, Karte, Sieg, Solo-/Koop-Menü und optionalen lokalen Spielstand. Die reguläre vollständige manuelle Spielrunde, das Balancing im langen Spiel und der Test auf zwei physischen Rechnern sind weiterhin separat abzunehmen. Siehe [Spielablauf und Abnahme](docs/spielablauf.md) sowie [Playtest-Bericht](docs/playtest.md).
 
 ## Nach einem Playtest
 
@@ -24,3 +24,6 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 **Beispiel** · Ist der Feuerstock zu spät erreichbar, unter `[werkzeuge]` seinen Preis von `0.30` auf `0.20` setzen. Bei den übrigen Startwerten sinkt die Wartezeit von 30 auf 20 Sekunden solo und von 15 auf 10 Sekunden zu zweit. Der Atem bleibt genauso schwach.
 
 Die Spielwerte werden beim Start aus `assets/balancing.toml` geladen und typisiert geprüft. Im Koop übernimmt der Gast den Balancing-Stand des Hosts. Für einen ersten Einzelstart im Projektordner `cargo run -- --solo` verwenden; weitere CLI- und Koop-Schritte stehen in [der Testanleitung](docs/koop-test.md).
+
+## Spielstände
+In einer Solo- oder Hostrunde über **Escape → Spielstand speichern/ersetzen** speichern. Im Hauptmenü **Spielstand solo laden** oder **Spielstand hosten** wählen. Nur ein ausdrückliches Speichern ersetzt den lokalen Speicherplatz; Einladungscodes und Tunnel bleiben sitzungsgebunden. [Details und CLI](tickets/E31.md).
