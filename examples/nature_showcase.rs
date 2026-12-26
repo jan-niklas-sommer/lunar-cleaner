@@ -64,7 +64,7 @@ fn main() -> AppExit {
         return AppExit::error();
     };
     let root = std::env::current_dir().unwrap().join("assets");
-    let manifest: Manifest =
+    let mut manifest: Manifest =
         toml::from_str(&std::fs::read_to_string(root.join("nature/manifest.toml")).unwrap())
             .unwrap();
     // Default is the exact original E92 library review; optional original
