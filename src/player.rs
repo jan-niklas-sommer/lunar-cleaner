@@ -1,5 +1,8 @@
 pub mod avatar;
+pub mod camera_motion;
 pub mod controller;
+pub mod jump;
+pub mod locomotion;
 
 use bevy::prelude::*;
 
