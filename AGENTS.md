@@ -58,7 +58,12 @@ Bei Modell- und Animationsaufträgen zuerst [Modellqualität](docs/modellqualita
 
 ## Abnahme vor dem Merge
 
+**Der Hauptagent nimmt Tickets eigenverantwortlich ab.** Für beide Teams gilt auch bei bestehenden Tickets und Sammelabnahmen: Keine persönliche Freigabe, gemeinsame Spielsession oder Rückmeldung der Projektinhaber abwarten. Sind alle fachlichen und technischen Kriterien erfüllt, die vorgeschriebenen Eigenprüfungen bestanden und die Belege geprüft, das Ticket auf `erledigt` setzen, integrieren und Folgearbeiten freigeben. Das gilt auch rückwirkend nach Einzelprüfung.
+
+- Subjektive Eindrücke der Spieler separat als „Playtest-Feedback ausstehend“ dokumentieren. Spätere konkrete Befunde als eigene Verbesserungstickets erfassen. Niemals fremde Urteile vorwegnehmen.
+- Diese Regel betrifft ausschließlich persönliche Rückmeldungen. Abhängigkeiten, Sicht- und Hörprüfungen, echte Koop-Nachweise und technische Übergaben bleiben verbindlich. Fehlt etwa ein vorgeschriebener zweiter Rechner, die konkrete Prüflücke nennen und unabhängige Arbeit fortsetzen.
+
 - Pro Ticket die betroffenen Pfade gezielt prüfen. Bei Logikänderungen passende Regressionstests ausführen oder ergänzen. Für Integration den Spielbuild starten. Bei gemeinsamem Zustand Host und Gast einschließlich Wiedereinstieg prüfen. Reine Dokumentation über Diff, Links und gegebenenfalls Ticketgraph prüfen.
 - Pro Ticket im Abschnitt „Abnahme“ Buildstand, Szene, Ergebnis und nachvollziehbare Belegpfade festhalten. Vergleichsbilder bei gleicher Kamera, kurze Clips für Bedienung und Bewegung, pegelangepasste Ingame-Aufnahmen für Ton. Keine privaten Codes in Belegen. Ein Build, Render eines Einzelmodells oder Pegelwert allein genügt nicht.
-- Der Hauptagent prüft die Belege und den integrierten Ablauf vor dem Abschluss. Bei Mängeln nacharbeiten und erneut prüfen. Fehlende Prüfungen explizit nennen, Status offen lassen und die konkrete Restarbeit vermerken. Keine erfundenen Hörurteile, Messwerte oder Freigaben.
+- Der Hauptagent prüft die Belege und den integrierten Ablauf vor dem Abschluss. Bei Mängeln nacharbeiten und erneut prüfen. Fehlende Pflichtprüfungen explizit nennen, Status offen lassen und die konkrete Restarbeit vermerken. Keine erfundenen Hörurteile, Messwerte oder Freigaben.
 - Vor der Gesamtabnahme den Koop-Plan auf zwei Rechnern durchgehen. Performance gegen dieselbe Szene auf identischer Hardware vergleichen. Speicherstände, Abbrüche, Auszahlung und Langzeitbalance erneut prüfen.

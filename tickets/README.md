@@ -1,5 +1,7 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+**Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
+
 ## Klanggestaltung
 
 | Ticket | Braucht |
@@ -211,7 +213,7 @@ Die Kampagne beginnt nach [E112](E112.md). Für die erste gemeinsame Spielprobe 
 
 **[E88](E88.md) zuerst spielen und beurteilen.** Danach bis [E89](E89.md) ausbauen. Parallel starten E69 Licht, E75 Lunex, E80 Homebase, E83 Jetpack, E85 Antrieb und E90 Weltgröße. Bei vier Plätzen E83 nach dem ersten freien Platz einplanen. Frühe Muster kritisch prüfen, bevor derselbe Stil auf alle Varianten übertragen wird.
 
-> Arbeite nach AGENTS.md bis E88. Nutze python tools/tickets.py --ziel E88 und eigene Worktrees. Teile unabhängige Tickets auf. Prüfe Belege im Spiel, korrigiere Schwächen und halte fehlende Abnahmen offen.
+> Arbeite nach AGENTS.md bis E88. Nutze python tools/tickets.py --ziel E88 und eigene Worktrees. Teile unabhängige Tickets auf. Prüfe Belege im Spiel, korrigiere Schwächen und halte Tickets mit fehlenden Pflichtnachweisen offen.
 
 Für die Gesamtrunde E89 einsetzen. E32–E68 sind [technisch integriert](../docs/ausbau-abnahme.md), teils mit offenen Nachweisen. Bestehende Arbeit prüfen und gezielt nachbessern. Der Hauptagent koordiniert gemeinsame Dateien einschließlich Balancing, Save, Netzwerk, Mixer und Modulregistrierung. Neue Dateipfade sind Arbeitsvorschläge.
 
