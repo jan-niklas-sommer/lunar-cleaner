@@ -8,11 +8,19 @@ bevy = { version = "=0.20.1", features = ["serialize"] }
 bevy_lunex = { git = "https://github.com/bytestring-net/bevy_lunex.git", rev = "15fdc857d938a7aba138f07424a98890245e9779", default-features = false }
 serde = { version = "1", features = ["derive"] }
 getrandom = "0.4"
+bevy-planet-engine = { version = "=0.1.1", optional = true }
+fastnoise-lite = { version = "=1.1.1", features = ["f64"] }
 toml = "1.1"
 postcard = { version = "1", features = ["use-std"] }
 tungstenite = { version = "0.30", features = ["native-tls"] }
 
+[[example]]
+name = "planet_compare"
+required-features = ["planet-engine-comparison"]
+
 [features]
+# CPU-only E91 reproducible comparison; not part of the game renderer.
+planet-engine-comparison = ["dep:bevy-planet-engine"]
 # Schnellere Inkremental-Builds in der Entwicklung: `cargo run --features dev`.
 # Niemals ausliefern damit (benötigt die Bevy-DLL neben der exe).
 dev = ["bevy/dynamic_linking"]

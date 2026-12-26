@@ -1,6 +1,7 @@
 //! Alle Spielwerte aus `assets/balancing.toml`. Der Host gibt sie der Runde vor.
 
 pub mod catalog;
+pub mod strata;
 
 use crate::game::home_base::HomeBaseSettings;
 use bevy::prelude::Resource;
@@ -239,16 +240,48 @@ impl Balancing {
 
     /// Liest die Datei neu ein, etwa vor einer neuen Runde.
     pub fn try_load() -> Result<Self, String> {
-        let text = fs::read_to_string(Path::new(PATH)).map_err(|e| {
-            format!("{PATH} konnte nicht gelesen werden (Start im Projektordner?): {e}")
-        })?;
-        Self::parse(&text).map_err(|e| format!("Fehler in {PATH}:\n{e}"))
+        Self::load_bundle(Path::new(PATH)).map(|(values, _)| values)
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let values: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        Self::parse_with_strata(text).map(|(values, _)| values)
+    }
+
+    /// The depth profile is a separate, optional TOML section: no positional
+    /// Postcard field is added to Balancing in E93. Old config files remain
+    /// surface-mode only. New rounds must explicitly freeze a profile.
+    pub fn load_bundle(
+        path: impl AsRef<Path>,
+    ) -> Result<(Self, Option<strata::StrataSettings>), String> {
+        let path = path.as_ref();
+        let text = fs::read_to_string(path).map_err(|e| {
+            format!(
+                "{} konnte nicht gelesen werden (Start im Projektordner?): {e}",
+                path.display()
+            )
+        })?;
+        Self::parse_with_strata(&text).map_err(|e| format!("Fehler in {}:\n{e}", path.display()))
+    }
+
+    pub fn parse_with_strata(text: &str) -> Result<(Self, Option<strata::StrataSettings>), String> {
+        // Only the TOML boundary knows this wrapper. Balancing's legacy
+        // serialization and validation on received/loaded DTOs stay exact.
+        #[derive(Deserialize)]
+        struct Bundle {
+            #[serde(rename = "eisschichten", default)]
+            strata: Option<strata::StrataSettings>,
+            #[serde(flatten)]
+            legacy: toml::Table,
+        }
+        let bundle: Bundle = toml::from_str(text).map_err(|e| e.to_string())?;
+        let values: Self = bundle.legacy.try_into().map_err(|e| e.to_string())?;
         values.validate()?;
-        Ok(values)
+        if let Some(settings) = &bundle.strata {
+            settings.validate()?;
+            settings.validate_homebase(&values.homebase)?;
+            settings.validate_catalog(&values)?;
+        }
+        Ok((values, bundle.strata))
     }
 
     /// Sammelt alle Fehler, einen je Zeile, jeweils mit Schlüsselpfad.

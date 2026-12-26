@@ -1,3 +1,4 @@
+pub mod volume;
 pub mod ledger;
 
 use bevy::prelude::*;

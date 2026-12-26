@@ -1,0 +1,743 @@
+//! E96 - immutable body-space ice deposition on a fixed technical lattice.
+//!
+//! The baseline is the SAME quantized column for conservation, collision and
+//! render queries. It is not a cache approximation. Each old 2.5 cm reference
+//! cell belongs to a Cartesian cube in planet-centred metres; the cube's
+//! normalised centre supplies the coherent 3D noise. Cubes do not follow the
+//! hex charts. Only the exact starter cap is special. Querying the same
+//! direction across a chart edge always means the same initial column.
+use super::{
+    depth_store::{Baseline, Column, DepthCell, Layer, MATERIAL_COUNT, Region},
+    generator::seed32,
+    grid::PlanetGrid,
+    patch::{CELL_M, PATCH_M, PatchKey, Rows, cell_center},
+    relief::ReliefWorld,
+};
+use crate::{
+    balancing::strata::{MaterialId, WorldProfile, quantize_depth_mm},
+    session::types::HexId,
+};
+use bevy::{
+    math::{DVec2, DVec3},
+    prelude::Resource,
+};
+use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
+use std::{collections::HashMap, sync::Mutex};
+
+/// Generator-v1 technical deposition discretization, independent of the heat
+/// simulation's 2.5 cm cells and camera LOD. Five patch widths = 8m. A single
+/// lattice sample controls many exact reference cells; only actual queried
+/// lattice columns are generated. Do not silently change this in old saves.
+pub const BASELINE_BLOCK_M: f64 = PATCH_M * 5.0;
+const CACHE_COLUMNS: usize = 4096;
+const TIE_M: f64 = 1.0e-9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Starter,
+    Cube([i64; 3]),
+}
+fn direction(d: DVec3) -> DVec3 {
+    assert!(
+        d.is_finite() && d.abs().max_element() > 0.0,
+        "ungültige Schichtrichtung"
+    );
+    (d / d.abs().max_element()).normalize()
+}
+fn cube(p: DVec3) -> [i64; 3] {
+    // Deterministic near-boundary convention; independent chart round-trips
+    // are much smaller than this metre epsilon at the supported radius.
+    ((p + DVec3::splat(TIE_M)) / BASELINE_BLOCK_M)
+        .floor()
+        .to_array()
+        .map(|x| x as i64)
+}
+fn cube_direction(key: [i64; 3]) -> DVec3 {
+    direction(DVec3::from_array(
+        key.map(|x| (x as f64 + 0.5) * BASELINE_BLOCK_M),
+    ))
+}
+fn smooth(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+fn noise(seed: i32, fractal: bool) -> FastNoiseLite {
+    let mut n = FastNoiseLite::with_seed(seed);
+    n.set_noise_type(Some(NoiseType::OpenSimplex2));
+    n.set_frequency(Some(1.0));
+    if fractal {
+        n.set_fractal_type(Some(FractalType::FBm));
+        n.set_fractal_octaves(Some(3));
+        n.set_fractal_gain(Some(0.5));
+        n.set_fractal_lacunarity(Some(2.0));
+    }
+    n
+}
+fn evaluate(n: &FastNoiseLite, p: DVec3) -> f64 {
+    f64::from(n.get_noise_3d(p.x, p.y, p.z)).clamp(-1.0, 1.0)
+}
+
+#[derive(Default)]
+struct ColumnCache {
+    anchor: Option<[u64; 3]>,
+    columns: HashMap<Key, Column>,
+}
+
+/// Bounded generation cache is never a saved/replicated part of the world.
+/// A caller must pair the identical frozen profile with its ReliefWorld.
+#[derive(Resource)]
+pub struct StrataWorld {
+    profile: WorldProfile,
+    starter: Column,
+    thickness: [FastNoiseLite; MATERIAL_COUNT],
+    presence: [FastNoiseLite; MATERIAL_COUNT],
+    warp: FastNoiseLite,
+    cache: Mutex<ColumnCache>,
+}
+
+impl StrataWorld {
+    pub fn new(profile: &WorldProfile) -> Result<Self, String> {
+        profile.validate()?;
+        let d = &profile.strata.verteilung;
+        // The FNL domain-warp API uses an f32 amplitude. Refuse values beyond
+        // the safe lattice range instead of saturating a corrupt saved profile.
+        let warp_amplitude = d.warp_amplitude_m / d.warp_wellenlaenge_m;
+        // Coordinates (including the displaced/deep layer) must fit its
+        // signed lattice integers including the 3-octave recipe.
+        let extent = profile.radius_m
+            + profile.strata.relief.hoehe_max_m
+            + d.max_saeule_m * MATERIAL_COUNT as f64
+            + d.warp_amplitude_m;
+        if !warp_amplitude.is_finite()
+            || warp_amplitude > 100_000.0
+            || [
+                d.schicht_wellenlaenge_m,
+                d.ader_wellenlaenge_m,
+                d.warp_wellenlaenge_m,
+            ]
+            .iter()
+            .any(|w| !((extent / w).is_finite() && extent / w < 1_000_000.0))
+        {
+            return Err(
+                "eisschichten.verteilung: Koordinaten/Domain-Warp außerhalb des 3D-Rauschbereichs"
+                    .into(),
+            );
+        }
+        let starter = Column::new(
+            profile
+                .strata
+                .start
+                .iter()
+                .rev()
+                .map(|l| Layer {
+                    material: l.material as u8,
+                    depth_mm: l.depth_mm(),
+                })
+                .collect(),
+        )
+        .map_err(|e| e.to_string())?;
+        let seed = profile.seed.strata();
+        let thickness = std::array::from_fn(|i| {
+            noise(
+                seed32(
+                    seed ^ 0x857f_d1c6_334a_b261 ^ (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                ),
+                true,
+            )
+        });
+        let presence = std::array::from_fn(|i| {
+            noise(
+                seed32(
+                    seed ^ 0xf071_9872_f143_bd37 ^ (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                ),
+                false,
+            )
+        });
+        let mut warp = noise(seed32(seed ^ 0x7d58_b1d5_afa4_073f), false);
+        warp.set_domain_warp_type(Some(DomainWarpType::OpenSimplex2));
+        warp.set_fractal_type(Some(FractalType::DomainWarpProgressive));
+        warp.set_fractal_octaves(Some(2));
+        warp.set_domain_warp_amp(Some(warp_amplitude as f32));
+        Ok(Self {
+            profile: profile.clone(),
+            starter,
+            thickness,
+            presence,
+            warp,
+            cache: Mutex::new(ColumnCache::default()),
+        })
+    }
+
+    fn key_at(&self, relief: &ReliefWorld, dir: DVec3) -> Key {
+        if dir.distance(relief.start_direction()) * relief.radius_m() <= relief.start_radius_m() {
+            Key::Starter
+        } else {
+            Key::Cube(cube(dir * relief.radius_m()))
+        }
+    }
+
+    /// The caller can query any finite radial direction; no HexId or camera
+    /// parameter exists here. Bottom to top per E94's Column contract.
+    pub fn column_at(&self, relief: &ReliefWorld, dir: DVec3) -> Column {
+        let dir = direction(dir);
+        self.column_for_key(relief, self.key_at(relief, dir))
+    }
+
+    pub fn baseline<'a>(
+        &'a self,
+        grid: &'a PlanetGrid,
+        relief: &'a ReliefWorld,
+    ) -> StrataBaseline<'a> {
+        assert_eq!(self.profile.radius_m, grid.radius());
+        assert_eq!(self.profile.radius_m, relief.radius_m());
+        StrataBaseline {
+            world: self,
+            grid,
+            relief,
+        }
+    }
+
+    fn column_for_key(&self, relief: &ReliefWorld, key: Key) -> Column {
+        if key == Key::Starter {
+            return self.starter.clone();
+        }
+        let anchor = relief.start_direction().to_array().map(f64::to_bits);
+        let mut cache = self.cache.lock().expect("Strata cache");
+        if cache.anchor != Some(anchor) {
+            cache.columns.clear();
+            cache.anchor = Some(anchor);
+        }
+        if let Some(column) = cache.columns.get(&key) {
+            return column.clone();
+        }
+        let Key::Cube(k) = key else { unreachable!() };
+        let column = self.generate(relief, cube_direction(k));
+        if cache.columns.len() >= CACHE_COLUMNS {
+            cache.columns.clear();
+        }
+        cache.columns.insert(key, column.clone());
+        column
+    }
+
+    fn generate(&self, relief: &ReliefWorld, dir: DVec3) -> Column {
+        let settings = &self.profile.strata;
+        let distribution = &settings.verteilung;
+        let weight = relief.start_weight(dir).expect("unit direction");
+        if weight == 1.0 {
+            return self.starter.clone();
+        }
+        let (ground, moisture) = relief.ground_moisture(dir).expect("unit direction");
+        // Body-space metres (including radial depth), not a 2D chart or UV.
+        let p = dir * ground;
+        let t = p / distribution.warp_wellenlaenge_m + DVec3::new(0.318, -0.714, 0.271);
+        let q = self.warp.domain_warp_3d(t.x, t.y, t.z);
+        let displacement = (DVec3::new(q.0, q.1, q.2) - t) * distribution.warp_wellenlaenge_m;
+        let polar = smooth(
+            (dir.y.abs() - distribution.polar_start_abs_y) / (1.0 - distribution.polar_start_abs_y),
+        );
+        let mut natural = [0.0; MATERIAL_COUNT];
+        let mut z = 0.0;
+        // Oldest substrate first, younger snow at the outside. Evaluate
+        // coherent gates at each actual draft layer depth; there is no per-cell
+        // RNG. Rare bands are iso-surfaces of warped 3D simplex noise.
+        for material in MaterialId::ALL.into_iter().rev() {
+            let i = material.index();
+            let m = &settings.materialien[&material];
+            if m.verteilungsgewicht == 0.0 {
+                continue;
+            }
+            let point = p + displacement + dir * (z + m.dicke_min_m * 0.5);
+            let broad = point / distribution.schicht_wellenlaenge_m;
+            let fine = point / distribution.ader_wellenlaenge_m;
+            let broad_shape = (evaluate(&self.thickness[i], broad) * 0.5 + 0.5).clamp(0.0, 1.0);
+            let mut shape = broad_shape;
+            let present = match material {
+                MaterialId::Snow => {
+                    shape = (broad_shape + moisture) * 0.5;
+                    true
+                }
+                MaterialId::Ice => true,
+                MaterialId::Glacier => {
+                    // A broad warped simplex sheet, rather than a binary
+                    // Voronoi-cell plateau. Taper toward the configured minimum
+                    // at its edge, including in the polar transition.
+                    let coverage = m.verteilungsgewicht + polar * (1.0 - m.verteilungsgewicht);
+                    let gate = evaluate(&self.presence[i], broad).abs();
+                    shape *= smooth(1.0 - gate / coverage);
+                    gate < coverage
+                }
+                _ => {
+                    let v = evaluate(&self.presence[i], fine).abs();
+                    shape *= smooth(1.0 - v / m.verteilungsgewicht);
+                    v < m.verteilungsgewicht
+                }
+            };
+            if present {
+                let mut thickness = m.dicke_min_m + (m.dicke_max_m - m.dicke_min_m) * shape;
+                if material == MaterialId::Glacier {
+                    // Increase the excess thickness toward the poles, not the
+                    // minimum edge thickness; a vein can still terminate gently.
+                    thickness = (m.dicke_min_m
+                        + (thickness - m.dicke_min_m)
+                            * (1.0 + polar * (distribution.polar_dickenfaktor - 1.0)))
+                        .min(m.dicke_max_m);
+                }
+                natural[i] = thickness;
+                z += thickness;
+            }
+        }
+        // An intentionally sparse custom weighting must still provide a
+        // reachable column even if every gated vein is absent at this point.
+        if natural.iter().all(|&x| x == 0.0) {
+            let m = MaterialId::ALL
+                .into_iter()
+                .max_by(|a, b| {
+                    settings.materialien[a]
+                        .verteilungsgewicht
+                        .total_cmp(&settings.materialien[b].verteilungsgewicht)
+                })
+                .unwrap();
+            natural[m.index()] = settings.materialien[&m].dicke_min_m;
+        }
+        let mut starter_m = [0.0; MATERIAL_COUNT];
+        for l in &settings.start {
+            starter_m[l.material.index()] = f64::from(l.depth_mm()) / 1000.;
+        }
+        let mut layers = Vec::with_capacity(MATERIAL_COUNT);
+        let mut available =
+            quantize_depth_mm(distribution.max_saeule_m).expect("validated max depth");
+        // Prioritise accessible surface material under the configured limits.
+        // Transition separately fades each layer; only the final result
+        // quantizes, so splitting the LOD cannot introduce sub-mm volume.
+        for material in MaterialId::ALL {
+            if layers.len() >= distribution.max_schichten as usize || available == 0 {
+                break;
+            }
+            let i = material.index();
+            let m = &settings.materialien[&material];
+            let meters = natural[i] * (1.0 - weight) + starter_m[i] * weight;
+            let proposed = (meters * 1000.).round() as u32;
+            let mm = proposed.min(available);
+            // Do not create a truncated virgin sliver just because the deeper
+            // candidate fails the configured cap. Starter-transition layers
+            // may taper to mm resolution by design.
+            let min = if weight > 0.0 {
+                1
+            } else {
+                quantize_depth_mm(m.dicke_min_m).expect("material min")
+            };
+            if mm >= min {
+                layers.push(Layer {
+                    material: material as u8,
+                    depth_mm: mm,
+                });
+                available -= mm;
+            }
+        }
+        layers.reverse();
+        Column::new(layers).expect("validated bounded E96 baseline")
+    }
+}
+
+/// Exact initial integration in integer cell-mm. Multiply by reference area
+/// per counted cell only at the E97 accounting boundary.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InitialField {
+    pub cells: u64,
+    pub mm_cells: [u128; MATERIAL_COUNT],
+}
+
+pub struct StrataBaseline<'a> {
+    world: &'a StrataWorld,
+    grid: &'a PlanetGrid,
+    relief: &'a ReliefWorld,
+}
+impl StrataBaseline<'_> {
+    fn key_at(&self, hex: HexId, x: i32, y: i32) -> Key {
+        self.world
+            .key_at(self.relief, self.grid.from_local(hex, cell_center(x, y)))
+    }
+
+    /// Return a key only if the entire square of sampled cell centres is known
+    /// to be inside one starter cap or one Cartesian cube without starter
+    /// override. Inverse Lambert projection in metres has largest singular
+    /// value 1/sqrt(1-|p|²/(4R²)); integrate the conservative bound along any
+    /// segment from centre to cell. No corner-only or sampled guess.
+    fn uniform_key(&self, hex: HexId, x: i32, y: i32, size: i32) -> Option<Key> {
+        if size == 1 {
+            return Some(self.key_at(hex, x, y));
+        }
+        let centre = DVec2::new(
+            f64::from(x) + f64::from(size) * 0.5,
+            f64::from(y) + f64::from(size) * 0.5,
+        ) * CELL_M;
+        let half = f64::from(size - 1) * CELL_M * 0.5;
+        let delta = half * std::f64::consts::SQRT_2;
+        let r = self.grid.radius();
+        let q = (centre.length() + delta) / (2. * r);
+        if q >= 1.0 {
+            return None;
+        }
+        let bound = delta / (1. - q * q).sqrt() + TIE_M * 2.0;
+        let dir = self.grid.from_local(hex, centre);
+        let chord = dir.distance(self.relief.start_direction()) * r;
+        let start_r = self.relief.start_radius_m();
+        if chord + bound < start_r {
+            return Some(Key::Starter);
+        }
+        if chord - bound <= start_r {
+            return None;
+        }
+        let p = dir * r;
+        let lo = cube(p - DVec3::splat(bound));
+        let hi = cube(p + DVec3::splat(bound));
+        (lo == hi).then_some(Key::Cube(lo))
+    }
+
+    /// Lazy exact denominator; no need to build the full planetary mask or
+    /// visit 80 billion cells at startup. Count clipped spans in a hierarchy
+    /// larger than E94 patches, and evaluate each queried key only once here.
+    pub fn initial_field(&self, hex: HexId) -> InitialField {
+        let rows = Rows::of_hex(self.grid, hex);
+        let mut result = InitialField::default();
+        let mut memo = HashMap::<Key, [u64; MATERIAL_COUNT]>::new();
+        let Some(x0) = rows.spans.iter().filter(|(a, b)| a < b).map(|p| p.0).min() else {
+            return result;
+        };
+        let x1 = rows.spans.iter().map(|p| p.1).max().unwrap_or(x0);
+        let y0 = rows.y0;
+        let y1 = rows.end();
+        let size = (x1 - x0)
+            .max(y1 - y0)
+            .max(1)
+            .unsigned_abs()
+            .next_power_of_two() as i32;
+        self.integrate(hex, &rows, x0, y0, size, &mut memo, &mut result);
+        assert_eq!(
+            result.cells,
+            rows.cells(),
+            "exact baseline clipped cell coverage"
+        );
+        result
+    }
+
+    fn integrate(
+        &self,
+        hex: HexId,
+        rows: &Rows,
+        x: i32,
+        y: i32,
+        size: i32,
+        memo: &mut HashMap<Key, [u64; MATERIAL_COUNT]>,
+        out: &mut InitialField,
+    ) {
+        let mut cells = 0u64;
+        for yy in y.max(rows.y0)..(y + size).min(rows.end()) {
+            let (a, b) = rows.span(yy);
+            cells += (b.min(x + size) - a.max(x)).max(0) as u64;
+        }
+        if cells == 0 {
+            return;
+        }
+        if let Some(key) = self.uniform_key(hex, x, y, size) {
+            let totals = memo.entry(key).or_insert_with(|| {
+                self.world
+                    .column_for_key(self.relief, key)
+                    .material_mm(DepthCell::UNCHANGED)
+            });
+            out.cells += cells;
+            for (dst, &mm) in out.mm_cells.iter_mut().zip(totals.iter()) {
+                *dst += u128::from(cells) * u128::from(mm);
+            }
+            return;
+        }
+        debug_assert!(size > 1);
+        let h = size / 2;
+        for (dx, dy) in [(0, 0), (h, 0), (0, h), (h, h)] {
+            self.integrate(hex, rows, x + dx, y + dy, h, memo, out);
+        }
+    }
+}
+
+impl Baseline for StrataBaseline<'_> {
+    fn initial_field_totals(&self, hex: HexId) -> Option<(u64, [u128; MATERIAL_COUNT])> {
+        let field = self.initial_field(hex);
+        Some((field.cells, field.mm_cells))
+    }
+    fn column(&self, key: PatchKey, x: u8, y: u8) -> Column {
+        let region = Region { x, y, size: 1 };
+        let (gx, gy) = region.global_xy(key);
+        self.world
+            .column_for_key(self.relief, self.key_at(key.hex, gx, gy))
+    }
+    fn uniform(&self, key: PatchKey, region: Region) -> Option<Column> {
+        let (gx, gy) = region.global_xy(key);
+        self.uniform_key(key.hex, gx, gy, i32::from(region.size))
+            .map(|k| self.world.column_for_key(self.relief, k))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::depth_store::DepthStore;
+    use super::*;
+    use crate::{
+        balancing::{Balancing, strata::WorldSeed},
+        game::home_base::HomeBase,
+    };
+    use std::{io::Write, path::PathBuf, time::Instant};
+
+    fn fixture(seed: u64, tiny: bool) -> (PlanetGrid, HomeBase, ReliefWorld, StrataWorld) {
+        let (mut b, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml"))
+                .expect("bundled settings");
+        let mut settings = settings.expect("volume settings");
+        if tiny {
+            b.welt.radius_m = 12.0;
+            b.welt.hex_ziel_m2 = 100.0;
+            settings.relief.start_korridor_radius_m = 1.0;
+            settings.relief.start_uebergang_m = 2.0;
+        }
+        let profile = settings.freeze(WorldSeed(seed), &b.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &b.homebase);
+        let relief = ReliefWorld::new(&profile, &grid, &home).unwrap();
+        let strata = StrataWorld::new(&profile).unwrap();
+        (grid, home, relief, strata)
+    }
+
+    #[test]
+    fn exact_starter_reachable_and_cap_is_body_space() {
+        let (grid, home, relief, strata) = fixture(42, false);
+        for p in [
+            home.anchor,
+            home.point(DVec3::new(0.0, 0.0, home.ramp_front_z())),
+            home.point(DVec3::new(2.0, 0.0, 2.0)),
+        ] {
+            let column = strata.column_at(&relief, p);
+            assert_eq!(column, strata.starter);
+            assert_eq!(
+                column
+                    .layers()
+                    .iter()
+                    .map(|l| l.material)
+                    .collect::<Vec<_>>(),
+                vec![1, 0]
+            );
+            assert_eq!(column.total_depth_mm(), 60);
+            assert_eq!(
+                relief.ground_radius(p).unwrap() + f64::from(column.total_depth_mm()) / 1000.,
+                grid.radius()
+            );
+        }
+    }
+
+    #[test]
+    fn conservative_uniform_regions_match_every_cell_and_chart_edges() {
+        let (g, _, relief, w) = fixture(42, false);
+        let baseline = w.baseline(&g, &relief);
+        let mut uniform = 0;
+        let mut split = 0;
+        for hex in [
+            HexId(0),
+            HexId(11),
+            HexId(20),
+            HexId(761),
+            g.hex_at(relief.start_direction()),
+        ] {
+            for px in -3..=3 {
+                for py in -2..=2 {
+                    let k = PatchKey { hex, x: px, y: py };
+                    if let Some(c) = baseline.uniform(k, Region::ROOT) {
+                        uniform += 1;
+                        for x in 0..64 {
+                            for y in 0..64 {
+                                assert_eq!(baseline.column(k, x, y), c);
+                            }
+                        }
+                    } else {
+                        split += 1;
+                    }
+                }
+            }
+        }
+        assert!(uniform > 0 && split > 0);
+        // All 14,520 edges, 72,600 independent two-chart reconstructions on
+        // normal 2 km grid, including all pentagons.
+        let mut samples = 0;
+        for h in g.ids() {
+            for (i, &n) in g.neighbors(h).iter().enumerate() {
+                if h >= n {
+                    continue;
+                }
+                let a = g.corners(h)[i];
+                let b = g.corners(h)[(i + 1) % g.corners(h).len()];
+                for t in 0..=4 {
+                    let d = (a + (b - a) * f64::from(t) / 4.0).normalize();
+                    let da = g.from_local(h, g.to_local(h, d));
+                    let db = g.from_local(n, g.to_local(n, d));
+                    assert_eq!(
+                        w.column_at(&relief, da),
+                        w.column_at(&relief, db),
+                        "hex seam at {h:?}/{n:?}"
+                    );
+                    samples += 1;
+                }
+            }
+        }
+        println!(
+            "E96 verified {uniform} all-cell uniform proofs, {split} split regions, {samples} chart-edge queries"
+        );
+    }
+
+    #[test]
+    fn field_integration_equals_actual_clipped_cells_and_depth_store() {
+        let (g, _, relief, w) = fixture(9, true);
+        let baseline = w.baseline(&g, &relief);
+        let h = HexId(0);
+        let rows = Rows::of_hex(&g, h);
+        let start = Instant::now();
+        let field = baseline.initial_field(h);
+        let elapsed = start.elapsed();
+        let mut explicit = InitialField::default();
+        for (y, &(a, b)) in (rows.y0..).zip(&rows.spans) {
+            for x in a..b {
+                let col = w.column_at(&relief, g.from_local(h, cell_center(x, y)));
+                explicit.cells += 1;
+                for (i, n) in col
+                    .material_mm(DepthCell::UNCHANGED)
+                    .into_iter()
+                    .enumerate()
+                {
+                    explicit.mm_cells[i] += u128::from(n);
+                }
+            }
+        }
+        assert_eq!(field, explicit);
+        let mut measured = InitialField::default();
+        let store = DepthStore::new();
+        rows.for_each_patch(None, |x, y, mask| {
+            let count = store
+                .measure_mask(PatchKey { hex: h, x, y }, mask, &baseline)
+                .unwrap();
+            measured.cells += u64::from(count.cells);
+            for (i, n) in count.initial_mm_cells.into_iter().enumerate() {
+                measured.mm_cells[i] += n;
+            }
+        });
+        assert_eq!(field, measured);
+        println!(
+            "E96 exact tiny field {} cells {:?}, integration {:.3}ms",
+            field.cells,
+            field.mm_cells,
+            elapsed.as_secs_f64() * 1000.
+        );
+    }
+
+    #[test]
+    fn seeded_polar_glaciers_and_rare_veins_with_optional_review_export() {
+        let out = std::env::var_os("EISPLANET_E96_REVIEW_DIR").map(PathBuf::from);
+        if let Some(dir) = &out {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let mut summed = [0u128; MATERIAL_COUNT];
+        for seed in [42, 43, 44] {
+            let (g, _, relief, w) = fixture(seed, false);
+            let fresh = StrataWorld::new(&w.profile).unwrap();
+            let baseline = w.baseline(&g, &relief);
+            let mut presence = [0u64; MATERIAL_COUNT];
+            let mut amounts = [0u128; MATERIAL_COUNT];
+            let (mut pole_mm, mut pole_count, mut equator_mm, mut equator_count) =
+                (0u64, 0u64, 0u64, 0u64);
+            // Equal-area direction set, report sample statistics, not exact
+            // planet-wide mass. Exact accounting uses initial_field.
+            for i in 0..4096 {
+                let y = 1.0 - 2.0 * (f64::from(i) + 0.5) / 4096.;
+                let a = f64::from(i) * 2.399963229728653;
+                let r = (1. - y * y).sqrt();
+                let dir = DVec3::new(r * a.cos(), y, r * a.sin());
+                let c = w.column_at(&relief, dir);
+                assert!(
+                    c.total_depth_mm() > 0
+                        && c.total_depth_mm()
+                            <= quantize_depth_mm(w.profile.strata.verteilung.max_saeule_m).unwrap()
+                );
+                assert!(c.layers().len() <= usize::from(w.profile.strata.verteilung.max_schichten));
+                assert!(c.layers().windows(2).all(|p| p[0].material > p[1].material));
+                if i % 101 == 0 {
+                    assert_eq!(c, fresh.column_at(&relief, dir));
+                }
+                let m = c.material_mm(DepthCell::UNCHANGED);
+                for (j, &mm) in m.iter().enumerate() {
+                    presence[j] += u64::from(mm > 0);
+                    amounts[j] += u128::from(mm);
+                    summed[j] += u128::from(mm);
+                }
+                if y.abs() > 0.9 {
+                    pole_mm += m[MaterialId::Glacier.index()];
+                    pole_count += 1;
+                }
+                if y.abs() < 0.3 {
+                    equator_mm += m[MaterialId::Glacier.index()];
+                    equator_count += 1;
+                }
+            }
+            let polar = pole_mm as f64 / pole_count as f64;
+            let equator = equator_mm as f64 / equator_count as f64;
+            assert!(polar > equator, "polar glacier is thicker seed {seed}");
+            println!(
+                "E96 seed={seed} 4096-sample presence={presence:?} material_mm={amounts:?} mean_glacier_mm polar={polar:.1} equatorial={equator:.1}"
+            );
+            if let Some(dir) = &out {
+                let path = dir.join(format!("seed-{seed}-section.tsv"));
+                let mut file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+                writeln!(file,"distance_m\thex\tground_m\tsnow_mm\tice_mm\tglacier_mm\tblue_mm\tblack_mm\tcrystal_mm\tancient_mm\talien_mm").unwrap();
+                // Fixed absolute camera path, starts in the actual home cap,
+                // passes over natural fields; independent of hex and LOD.
+                let origin = relief.start_direction();
+                let tangent = origin.any_orthonormal_vector();
+                for m in 0..=800 {
+                    let a = f64::from(m) / g.radius();
+                    let d = origin * a.cos() + tangent * a.sin();
+                    let col = w.column_at(&relief, d);
+                    let h = relief.ground_radius(d).unwrap() - g.radius();
+                    let amounts = col.material_mm(DepthCell::UNCHANGED);
+                    writeln!(
+                        file,
+                        "{m}\t{}\t{h:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                        g.hex_at(d).0,
+                        amounts[0],
+                        amounts[1],
+                        amounts[2],
+                        amounts[3],
+                        amounts[4],
+                        amounts[5],
+                        amounts[6],
+                        amounts[7]
+                    )
+                    .unwrap();
+                }
+                // Lazy exact field denominator benchmark on actual 2 km grid.
+                let start = Instant::now();
+                let h = if seed == 42 {
+                    g.hex_at(origin)
+                } else {
+                    HexId(20)
+                };
+                let field = baseline.initial_field(h);
+                println!(
+                    "E96 normal denominator seed={seed} hex={} cells={} mass_mm_cells={:?} elapsed={:.3}ms",
+                    h.0,
+                    field.cells,
+                    field.mm_cells,
+                    start.elapsed().as_secs_f64() * 1000.
+                );
+                assert_eq!(field.cells, Rows::of_hex(&g, h).cells());
+            }
+        }
+        assert!(
+            summed.iter().all(|&n| n > 0),
+            "all eight materials appear across actual seeds: {summed:?}"
+        );
+    }
+}

@@ -519,7 +519,7 @@ impl IceWorld {
 
 /// Bei Leistungsbegrenzung zählen zuerst Zellen nahe beim Trefferursprung.
 /// Falls fast die ganze Form bezahlt ist, werden stattdessen die wenigen fernsten gestrichen.
-fn limit_masks(masks: &mut MaskMap, limit: u64, grid: &PlanetGrid, origin: DVec3) {
+pub(super) fn limit_masks(masks: &mut MaskMap, limit: u64, grid: &PlanetGrid, origin: DVec3) {
     let count_all: u64 = masks.values().map(|b| count(b)).sum();
     if limit >= count_all {
         return;

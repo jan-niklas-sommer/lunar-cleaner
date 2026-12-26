@@ -1,8 +1,13 @@
+pub mod depth_store;
+pub mod excavation;
+pub mod generator;
 pub mod grid;
 pub mod ice;
 pub mod overlay;
 pub mod patch;
 pub mod view;
+pub mod relief;
+pub mod strata;
 
 use bevy::prelude::*;
 
