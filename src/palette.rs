@@ -7,6 +7,7 @@ use crate::{
     session::{GameState, RoundSetup},
 };
 use bevy::{
+    asset::AssetId,
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster},
     math::DVec3,
     post_process::bloom::Bloom,
@@ -31,6 +32,16 @@ pub const VIEW_FOV_Y_DEG: f32 = 60.0;
 pub const SUN_LUX: f32 = 7_500.0;
 pub const AMBIENT_FILL: f32 = 145.0;
 pub const BLOOM_INTENSITY: f32 = 0.14;
+/// Kleine diffuse Lesbarkeitsreserve der Kamera-Griffmodelle. Kein
+/// zusätzliches Weltlicht, kein neues Schattenatlas und keine globale
+/// Aufhellung. Obergrenze in linearen HDR-Materialwerten, weit unter 1.
+const EGO_FILL: f32 = 0.24;
+const EGO_FILL_CAP: f32 = 0.065;
+
+fn viewmodel_fill_enabled() -> bool {
+    !(std::env::var_os("EISPLANET_REVIEW_PNG").is_some()
+        && std::env::var("EISPLANET_E69_NO_VIEW_FILL").is_ok_and(|v| v == "1"))
+}
 
 /// Ausschließlich für lokale A/B-Lichtmessungen. Normale Spielsitzungen
 /// erhalten immer beide Effekte; keine Regeln, Eingaben oder FX-Events ändern.
@@ -156,14 +167,116 @@ fn suppress_viewmodel_shadows(
     }
 }
 
+/// Nur für die eigene Augen-/Handdarstellung eine Material-Lesbarkeitsreserve
+/// approximieren. Das normale PBR-Material (Albedo, Rauheit, Metallanteil,
+/// Normale, reale warme/kalte Beleuchtung und empfangene Schatten) bleibt.
+/// Die schwache, albedoproportionale Grundhelligkeit ist *kein* Licht in
+/// der Welt, sondern eine begrenzte Lesbarkeitsuntergrenze wie indirektes
+/// reflektiertes Licht innerhalb des Anzugs. Nicht unlit, nicht weiß, nicht
+/// als sichtbarer Scheinwerfer. Vorhandene Emissionen/Funktionslicht und
+/// transparente/strukturierte Materialien werden absichtlich nicht verändert.
+fn filled_viewmodel_material(source: &StandardMaterial) -> Option<StandardMaterial> {
+    if source.unlit
+        || !matches!(source.alpha_mode, AlphaMode::Opaque)
+        || source.base_color_texture.is_some()
+        || source.emissive_texture.is_some()
+        || source.emissive.red != 0.0
+        || source.emissive.green != 0.0
+        || source.emissive.blue != 0.0
+    {
+        return None;
+    }
+    let base = source.base_color.to_linear();
+    let diffuse = EGO_FILL * (1.0 - 0.25 * source.metallic.clamp(0.0, 1.0));
+    let channel = |value: f32| (value * diffuse).clamp(0.0, EGO_FILL_CAP);
+    let mut variant = source.clone();
+    variant.emissive = LinearRgba::rgb(channel(base.red), channel(base.green), channel(base.blue));
+    // Die begrenzte visuelle Reserve unterliegt keinem Exposure-Sprung.
+    variant.emissive_exposure_weight = 0.0;
+    Some(variant)
+}
+
+#[derive(Resource, Default)]
+struct ViewmodelFillCache(
+    std::collections::HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
+);
+
+/// Hält fest, welches Handle bereits geprüft wurde. Ein späterer GLB-Import
+/// oder eine neue Materialbindung wird neu geprüft. Keine Kopie einer Kopie.
+#[derive(Component)]
+struct ViewmodelFillChecked(AssetId<StandardMaterial>);
+
+fn fill_viewmodels(
+    mut commands: Commands,
+    slots: Query<(Entity, &ModelSlot, Has<EgoToolMount>)>,
+    children: Query<&Children>,
+    meshes: Query<
+        (
+            &MeshMaterial3d<StandardMaterial>,
+            Option<&ViewmodelFillChecked>,
+        ),
+        With<Mesh3d>,
+    >,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut cache: ResMut<ViewmodelFillCache>,
+) {
+    if !viewmodel_fill_enabled() {
+        return;
+    }
+    for (root, slot, ego_tool) in &slots {
+        if !ego_tool && !matches!(slot.key, "ego_hand_l" | "ego_hand_r") {
+            continue;
+        }
+        for entity in std::iter::once(root).chain(children.iter_descendants(root)) {
+            let Ok((handle, checked)) = meshes.get(entity) else {
+                continue;
+            };
+            let source_id = handle.0.id();
+            if checked.is_some_and(|c| c.0 == source_id) {
+                continue;
+            }
+            let variant = if let Some(cached) = cache.0.get(&source_id) {
+                Some(cached.clone())
+            } else {
+                // Shared GLB assets never mutate: partner, preview, fallback
+                // and world-view handles remain exactly as authored.
+                let Some(source) = materials.get(source_id) else {
+                    continue;
+                };
+                if let Some(filled) = filled_viewmodel_material(source) {
+                    let h = materials.add(filled);
+                    cache.0.insert(source_id, h.clone());
+                    Some(h)
+                } else {
+                    None
+                }
+            };
+            if let Some(variant) = variant {
+                commands
+                    .entity(entity)
+                    .insert((ViewmodelFillChecked(variant.id()), MeshMaterial3d(variant)));
+            } else {
+                commands
+                    .entity(entity)
+                    .insert(ViewmodelFillChecked(source_id));
+            }
+        }
+    }
+}
+
 pub struct LightingPlugin;
 impl Plugin for LightingPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(DirectionalLightShadowMap { size: 2048 })
+        app.init_resource::<ViewmodelFillCache>()
+            .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(Startup, spawn_sun)
             .add_systems(RoundSetup, align_sun)
             .add_systems(Update, align_menu_sun.run_if(in_state(GameState::Menu)))
-            .add_systems(PostUpdate, suppress_viewmodel_shadows);
+            .add_systems(PostUpdate, suppress_viewmodel_shadows)
+            .add_systems(
+                PostUpdate,
+                fill_viewmodels.run_if(in_state(GameState::Playing)),
+            );
     }
 }
 
@@ -208,6 +321,129 @@ mod tests {
                 .contains::<NotShadowCaster>()
         );
         assert!(!app.world().entity(world_mesh).contains::<NotShadowCaster>());
+    }
+
+    #[test]
+    fn bounded_ego_fill_preserves_pbr_and_never_touches_emissive_or_transparent_art() {
+        let glove = StandardMaterial {
+            base_color: Color::linear_rgb(0.032, 0.046, 0.054),
+            metallic: 0.15,
+            perceptual_roughness: 0.86,
+            ..default()
+        };
+        let filled = filled_viewmodel_material(&glove).unwrap();
+        assert_eq!(filled.base_color, glove.base_color);
+        assert_eq!(filled.metallic, glove.metallic);
+        assert_eq!(filled.perceptual_roughness, glove.perceptual_roughness);
+        assert_eq!(glove.emissive, LinearRgba::BLACK);
+        assert!(filled.emissive.blue > filled.emissive.red && filled.emissive.red > 0.0);
+        let white = filled_viewmodel_material(&StandardMaterial::default()).unwrap();
+        assert!(white.emissive.red <= EGO_FILL_CAP && white.emissive.green <= EGO_FILL_CAP);
+        for source in [
+            StandardMaterial {
+                emissive: LinearRgba::rgb(3.0, 0.4, 0.2),
+                ..default()
+            },
+            StandardMaterial {
+                unlit: true,
+                ..default()
+            },
+            StandardMaterial {
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            },
+            StandardMaterial {
+                base_color_texture: Some(Handle::default()),
+                ..default()
+            },
+        ] {
+            assert!(filled_viewmodel_material(&source).is_none());
+        }
+    }
+
+    #[test]
+    fn ego_fill_is_cached_and_original_world_material_stays_untouched() {
+        let mut app = App::new();
+        app.init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<ViewmodelFillCache>()
+            .add_systems(PostUpdate, fill_viewmodels);
+        let original = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                base_color: Color::srgb(0.17, 0.24, 0.31),
+                ..default()
+            });
+        let hand = app
+            .world_mut()
+            .spawn(ModelSlot::new("ego_hand_l", "hand.glb"))
+            .id();
+        let ego = app
+            .world_mut()
+            .spawn((EgoToolMount, ModelSlot::new("tool", "tool.glb")))
+            .id();
+        let world = app
+            .world_mut()
+            .spawn(ModelSlot::new("tool", "tool.glb"))
+            .id();
+        let hand_mesh = app
+            .world_mut()
+            .spawn((
+                Mesh3d::default(),
+                MeshMaterial3d(original.clone()),
+                ChildOf(hand),
+            ))
+            .id();
+        let world_mesh = app
+            .world_mut()
+            .spawn((
+                Mesh3d::default(),
+                MeshMaterial3d(original.clone()),
+                ChildOf(world),
+            ))
+            .id();
+        app.update();
+        let hand_handle = app
+            .world()
+            .entity(hand_mesh)
+            .get::<MeshMaterial3d<StandardMaterial>>()
+            .unwrap()
+            .0
+            .clone();
+        let world_handle = &app
+            .world()
+            .entity(world_mesh)
+            .get::<MeshMaterial3d<StandardMaterial>>()
+            .unwrap()
+            .0;
+        assert_ne!(hand_handle, original);
+        assert_eq!(world_handle, &original);
+        assert_eq!(
+            app.world()
+                .resource::<Assets<StandardMaterial>>()
+                .get(original.id())
+                .unwrap()
+                .emissive,
+            LinearRgba::BLACK
+        );
+        let late = app
+            .world_mut()
+            .spawn((
+                Mesh3d::default(),
+                MeshMaterial3d(original.clone()),
+                ChildOf(ego),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world()
+                .entity(late)
+                .get::<MeshMaterial3d<StandardMaterial>>()
+                .unwrap()
+                .0,
+            hand_handle
+        );
+        assert_eq!(app.world().resource::<ViewmodelFillCache>().0.len(), 1);
     }
 
     #[test]
