@@ -189,6 +189,12 @@ pub fn is_authority(role: Res<Role>) -> bool {
     *role != Role::Guest
 }
 
+/// Nur im lokalen Pausenmenü steht die Solo-Simulation. Koop-Host läuft weiter.
+fn simulation_advances(role: Res<Role>, mode: Option<Res<crate::input::InputMode>>) -> bool {
+    *role != Role::Guest
+        && !(*role == Role::Solo && mode.is_some_and(|m| *m == crate::input::InputMode::Menu))
+}
+
 /// Eine bei [`ReplicateAppExt::replicate`] angemeldete Ressource.
 #[derive(Clone, Copy)]
 pub struct ReplicatedState {
@@ -457,7 +463,7 @@ impl Plugin for SessionPlugin {
                         SimSet::AfterThaw,
                     )
                         .chain()
-                        .run_if(is_authority),
+                        .run_if(simulation_advances),
                     SimSet::Output,
                 )
                     .chain()
