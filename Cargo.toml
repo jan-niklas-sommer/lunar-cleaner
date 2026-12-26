@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = { version = "=0.20.0", features = ["serialize"] }
+bevy = { version = "=0.20.1", features = ["serialize"] }
 bevy_lunex = { git = "https://github.com/bytestring-net/bevy_lunex.git", rev = "15fdc857d938a7aba138f07424a98890245e9779", default-features = false }
 serde = { version = "1", features = ["derive"] }
 getrandom = "0.4"
