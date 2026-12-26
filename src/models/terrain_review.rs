@@ -26,6 +26,8 @@ struct RouteReview {
     stage: u8,
     frames: u32,
     time: f64,
+    approach_m: f64,
+    enter_requested: bool,
     max_altitude: f64,
     max_speed: f64,
 }
@@ -34,7 +36,7 @@ pub(super) fn install(app: &mut App) {
     let args: Vec<_> = std::env::args().collect();
     let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
     if std::env::var_os("EISPLANET_REVIEW_PNG").is_none()
-        || case != "terrain:route"
+        || !matches!(case.as_str(), "terrain:route" | "terrain:lod")
         || !args.iter().any(|a| a == "--solo")
         || args
             .iter()
@@ -42,9 +44,12 @@ pub(super) fn install(app: &mut App) {
     {
         return;
     }
-    app.init_resource::<RouteReview>()
-        .add_systems(FixedUpdate, seed_hits.in_set(SimSet::Tools))
-        .add_systems(PostUpdate, route);
+    app.insert_resource(RouteReview {
+        approach_m: if case == "terrain:lod" { 155.0 } else { 43.0 },
+        ..default()
+    })
+    .add_systems(FixedUpdate, seed_hits.in_set(SimSet::Tools))
+    .add_systems(PostUpdate, route);
 }
 
 fn seed_hits(role: Res<Role>, mut fixture: ResMut<RouteReview>, mut hits: ResMut<TickHits>) {
@@ -87,6 +92,7 @@ fn route(world: &mut World) {
         if world.resource::<RouteReview>().frames < 25 {
             return;
         }
+        let approach = world.resource::<RouteReview>().approach_m;
         let grid = world.resource::<PlanetGrid>();
         let seed = world.resource::<RoundInfo>().seed;
         let home = world.resource::<Players>().get(id).unwrap().pose.pos;
@@ -97,7 +103,8 @@ fn route(world: &mut World) {
             .ids()
             .filter_map(|hex| deterministic_formation(grid, hex, seed))
             .filter(|f| {
-                f.pos.distance(home) > 115.0 && clear_of_infrastructure(*f, gas, buildings, base)
+                f.pos.distance(home) > approach + 72.0
+                    && clear_of_infrastructure(*f, gas, buildings, base)
             })
             .collect();
         candidates.sort_by(|a, b| {
@@ -114,7 +121,7 @@ fn route(world: &mut World) {
         let heading = (grid.center(f.hex) - up * grid.center(f.hex).dot(up))
             .normalize_or(up.any_orthonormal_vector());
         let right = heading.cross(up);
-        let start = (up - heading * 43.0 / radius + right * 17.0 / radius).normalize();
+        let start = (up - heading * approach / radius + right * 17.0 / radius).normalize();
         let look = (heading - start * heading.dot(start)).normalize_or(heading);
         // Actual large discs through the same SimSet::Tools/Thaw/Ledger
         // pipeline. One primary and two nearby complementary landmarks.
@@ -191,7 +198,12 @@ fn route(world: &mut World) {
             .pos
             .normalize();
         let look = (heading - up * heading.dot(up)).normalize_or(heading);
-        if t < 7.8 {
+        let route_end = if world.resource::<RouteReview>().approach_m > 100.0 {
+            10.5
+        } else {
+            7.8
+        };
+        if t < route_end {
             world
                 .resource_mut::<Outbox>()
                 .push(ActionKind::Walk(WalkIntent {
@@ -236,10 +248,16 @@ fn route(world: &mut World) {
                 review.stage = 3;
                 review.time = elapsed;
                 info!("REVIEW E71: actual Cessna driver entered");
-            } else {
+            } else if !world.resource::<RouteReview>().enter_requested {
                 world
                     .resource_mut::<Outbox>()
                     .push(ActionKind::EnterVehicle(plane));
+                let mut review = world.resource_mut::<RouteReview>();
+                review.enter_requested = true;
+                review.time = elapsed;
+            } else if elapsed - world.resource::<RouteReview>().time > 2.0 {
+                warn!("REVIEW E71: actual vehicle entry did not complete");
+                world.resource_mut::<RouteReview>().stage = 4;
             }
         }
     } else if stage == 3 {
