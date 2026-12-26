@@ -1,4 +1,4 @@
-//! Mitspieler als farbige Kapseln. Reine Darstellung aus `Players`.
+//! Spieleranzeige aus den gemeinsamen Posen; geladene Winteranzüge ersetzen den Blockout.
 
 use bevy::{math::DVec3, prelude::*};
 
@@ -6,6 +6,7 @@ use super::controller::{ControllerSet, LocalBody, View};
 use crate::{
     balancing::Balancing,
     input::CameraMode,
+    models::{player::world_slot, registry::ModelFallback},
     planet::grid::PlanetGrid,
     session::{GameState, LocalPlayer, Players, types::*},
     world_origin::AbsolutePosition,
@@ -28,7 +29,7 @@ impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (spawn_avatars, move_avatars)
+            (spawn_avatars, move_avatars, animate_avatars)
                 .chain()
                 .after(ControllerSet)
                 .run_if(in_state(GameState::Playing)),
@@ -37,11 +38,15 @@ impl Plugin for AvatarPlugin {
 }
 
 #[derive(Component)]
-struct Avatar {
-    player: PlayerId,
+pub struct Avatar {
+    pub player: PlayerId,
     view: View,
     /// Trägt das Visier und nickt mit dem Blick
     head: Entity,
+    height: f64,
+    last_pos: DVec3,
+    speed: f64,
+    phase: f32,
 }
 
 fn spawn_avatars(
@@ -62,6 +67,7 @@ fn spawn_avatars(
             .spawn((
                 Transform::from_xyz(0.0, eye, 0.0),
                 Visibility::default(),
+                ModelFallback,
                 children![(
                     Mesh3d(meshes.add(Cuboid::new(0.42, 0.16, 0.25))),
                     MeshMaterial3d(materials.add(VISOR)),
@@ -76,12 +82,18 @@ fn spawn_avatars(
                     player: player.id,
                     view: View::new(player.pose.pos, player.pose.look, DVec3::ZERO),
                     head,
+                    height: (player.pose.pos.length() - values.welt.radius_m as f64).max(0.0),
+                    last_pos: player.pose.pos,
+                    speed: 0.0,
+                    phase: 0.0,
                 },
+                world_slot(player.id),
                 AbsolutePosition(player.pose.pos),
                 Transform::default(),
                 Visibility::Hidden,
                 DespawnOnExit(GameState::Playing),
                 children![(
+                    ModelFallback,
                     Mesh3d(meshes.add(Capsule3d::new(RADIUS_M, height - 2.0 * RADIUS_M))),
                     MeshMaterial3d(materials.add(COLORS[player.id.0 as usize % COLORS.len()])),
                     Transform::from_xyz(0.0, height / 2.0, 0.0),
@@ -122,6 +134,18 @@ fn move_avatars(
             .unwrap_or(player.pose);
         let goal = View::new(pose.pos, pose.look, avatar.view.heading);
         let jump = goal.up.distance(avatar.view.up) * grid.radius() > SNAP_M;
+        let target_height = (pose.pos.length() - grid.radius()).max(0.0);
+        let dt = time.delta_secs_f64().max(1e-5);
+        let moved = avatar.last_pos.normalize_or(goal.up).distance(goal.up) * grid.radius();
+        avatar.last_pos = pose.pos;
+        let speed = if jump { 0.0 } else { (moved / dt).min(12.0) };
+        avatar.speed += (speed - avatar.speed) * blend;
+        avatar.phase += (avatar.speed as f32 * time.delta_secs() * 4.5).min(1.0);
+        avatar.height = if own || jump || *visibility == Visibility::Hidden {
+            target_height
+        } else {
+            avatar.height + (target_height - avatar.height) * blend
+        };
         avatar.view = if own || jump || *visibility == Visibility::Hidden {
             goal
         } else {
@@ -133,7 +157,7 @@ fn move_avatars(
             pitch: 0.0,
             ..avatar.view
         };
-        position.0 = avatar.view.up * grid.radius();
+        position.0 = avatar.view.up * (grid.radius() + avatar.height);
         transform.rotation = upright.rotation();
         if let Ok(mut head) = heads.get_mut(avatar.head) {
             head.rotation = Quat::from_rotation_x(avatar.view.pitch as f32);
@@ -156,5 +180,54 @@ fn approach(from: &View, to: &View, blend: f64) -> View {
         up,
         heading: (start.heading * cos + up.cross(start.heading) * sin).normalize(),
         pitch: from.pitch + (to.pitch - from.pitch) * blend,
+    }
+}
+
+/// Die exportierten Gelenkknoten liegen im gepolsterten Schulter-, Ellenbogen-
+/// bzw. Kniegelenk. Hüfte und Fußrichtung bleiben am absoluten Kugelstand.
+fn animate_avatars(
+    players: Res<Players>,
+    roots: Query<(Entity, &Avatar)>,
+    children: Query<&Children>,
+    mut joints: Query<(&Name, &mut Transform)>,
+) {
+    for (root, avatar) in &roots {
+        let Some(player) = players.get(avatar.player) else {
+            continue;
+        };
+        let stride = avatar.phase.sin() * (avatar.speed as f32 / 4.0).clamp(0.0, 1.0) * 0.43;
+        let air = avatar.height > 0.10;
+        let tool = player.tool != "atem";
+        for node in children.iter_descendants(root) {
+            let Ok((name, mut tr)) = joints.get_mut(node) else {
+                continue;
+            };
+            let rot = match name.as_str() {
+                "Joint_Head" => Quat::from_rotation_x(avatar.view.pitch as f32),
+                "Joint_Shoulder_R" => {
+                    Quat::from_rotation_z(0.16)
+                        * Quat::from_rotation_x(if tool { 0.70 } else { stride })
+                }
+                "Joint_Shoulder_L" => {
+                    Quat::from_rotation_z(-0.16)
+                        * Quat::from_rotation_x(if tool { 0.45 } else { -stride })
+                }
+                "Joint_Elbow_R" | "Joint_Elbow_L" => Quat::from_rotation_x(if tool {
+                    0.62
+                } else {
+                    0.23 + stride.abs() * 0.25
+                }),
+                "Joint_Hip_R" => Quat::from_rotation_x(if air { 0.24 } else { -stride }),
+                "Joint_Hip_L" => Quat::from_rotation_x(if air { 0.24 } else { stride }),
+                "Joint_Knee_R" => {
+                    Quat::from_rotation_x(if air { -0.44 } else { -stride.max(0.0) * 0.7 })
+                }
+                "Joint_Knee_L" => {
+                    Quat::from_rotation_x(if air { -0.44 } else { stride.min(0.0) * 0.7 })
+                }
+                _ => continue,
+            };
+            tr.rotation = rot;
+        }
     }
 }
