@@ -4,6 +4,7 @@ No imported meshes, images or fonts. Y up, X right, -Z forward, metres.
 from pathlib import Path
 from math import sin, cos, pi, sqrt
 from collections import defaultdict
+from vehicle_trim import TRIM, PAINT, trim_spec, local_chart, strip_chart, tangent, material_texture
 import json, struct, zlib, argparse
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +36,11 @@ MAT = {
  "dial_label":mat("A7CBCB",.03,.58),"dial_warn":mat("FFC281",.03,.52),
  "liner":mat("657985",.06,.72),"liner_floor":mat("435660",.06,.82),
 }
+# Explicit finish IDs separate configurable paint, exterior weathering and cabin.
+for base, key in PAINT.items():
+    MAT[key]=MAT[base]
+for key,(row,sample,_) in TRIM.items():
+    MAT[key]=mat(sample,0.2,0.58)
 EMIT={"warm":.32,"teal":.32,"amber":.32,
       "dial_face":.30,"dial_tick":.46,"dial_label":.43,"dial_warn":.48}
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
@@ -52,7 +58,7 @@ class Model:
     def __init__(self,key,family,lod):
         self.key=key; self.family=family; self.lod=lod
         self.nodes=[{"name":"Ground","translation":[0,0,0],"children":[]}]
-        self.groups=defaultdict(list);self.current=0
+        self.groups=defaultdict(list);self.charts=defaultdict(list);self.current=0;self.trim_box_bounds=None
         self.cockpit_audit=[]
         self.steps=12 if lod else 24
     def node(self,name,at=(0,0,0),parent=None):
@@ -60,12 +66,24 @@ class Model:
         idx=len(self.nodes); self.nodes.append({"name":name,"translation":list(at),"children":[]})
         self.nodes[parent]["children"].append(idx); return idx
     def anchor(self,name,at,parent=None): return self.node(name,at,parent)
-    def face(self,points,material,node=None,reverse=False):
-        if reverse: points=points[::-1]
+    def face(self,points,material,node=None,reverse=False,chart=None):
+        if reverse: points=points[::-1];chart=chart[::-1] if chart is not None else None
         node=self.current if node is None else node
+        # Coating specification is evaluated on actual broad faces, not small curved
+        # return bevels. A signed axis picks the physically visible face.
+        if isinstance(material,tuple):
+            fallback,paint,axes=material
+            normal=norm(cross(sub(points[1],points[0]),sub(points[2],points[0])))
+            material=paint if any(normal[a]*sgn>.995 for a,sgn in axes) else fallback
+        if material in TRIM and chart is None:
+            chart=local_chart(points,TRIM[material][0],self.trim_box_bounds)
         for i in range(1,len(points)-1):
             a,b,c=points[0],points[i],points[i+1]; n=norm(cross(sub(b,a),sub(c,a)))
-            if dot(n,n)>.9: self.groups[(node,material)].append((a,b,c,n))
+            if dot(n,n)>.9:
+                self.groups[(node,material)].append((a,b,c,n))
+                if material in TRIM:
+                    uv=(chart[0],chart[i],chart[i+1])
+                    self.charts[(node,material)].append((uv,tangent((a,b,c),uv,n)))
     def shells(self,rings,material,node=None,patch=None,caps=True):
         n=len(rings[0])
         for k in range(len(rings)-1):
@@ -82,13 +100,20 @@ class Model:
             xy=[(ww,-hh+bb),(ww,hh-bb),(ww-bb,hh),(-ww+bb,hh),(-ww,hh-bb),(-ww,-hh+bb),(-ww+bb,-hh),(ww-bb,-hh)]
             return [(x+u,y+v,z+zz) for u,v in xy]
         if self.lod: b=min(b,.016)
+        # Stable broad-face reference dimensions independent of bevel tessellation/LOD.
+        self.trim_box_bounds=(c,size)
         self.shells([ring(-d,w-b,h-b,b*.55),ring(-d+b,w,h,b),ring(d-b,w,h,b),ring(d,w-b,h-b,b*.55)],mat,node)
+        self.trim_box_bounds=None
     def poly_z(self, xy, low, high, mat,node=None):
         self.shells([[(x,y,low) for x,y in xy],[(x,y,high) for x,y in xy]],mat,node)
-    def plate(self, points, thickness, mat,node=None):
+    def plate(self, points, thickness, mat,node=None,trim=None,chart=None):
         n=norm(cross(sub(points[1],points[0]),sub(points[2],points[0])))
         a=[sub(p,mul(n,thickness*.5)) for p in points];b=[add(p,mul(n,thickness*.5)) for p in points]
-        self.shells([a,b],mat,node)
+        if trim:
+            self.shells([a,b],mat,node,caps=False)
+            self.face(a,trim,node,reverse=True,chart=chart)
+            self.face(b,trim,node,chart=chart)
+        else:self.shells([a,b],mat,node)
     def cyl(self,a,b,r1,r2,mat,node=None,steps=None,caps=True):
         axis=norm(sub(b,a)); u=norm(cross((0,1,0) if abs(axis[1])<.9 else (1,0,0),axis));v=cross(axis,u)
         n=steps or self.steps
@@ -137,8 +162,10 @@ class Model:
                         if material(nk,ni)=="glass":continue
                         a,b=corners[edge],corners[(edge+1)%4]
                         def at(grid,p):return grid[p[0]][p[1]]
-                        self.face([at(outer,a),at(outer,b),at(glass,b),at(glass,a)],"frame")
-                        self.face([at(glass,a),at(glass,b),at(inner,b),at(inner,a)],"seal")
+                        rim=[at(outer,a),at(outer,b),at(glass,b),at(glass,a)]
+                        seal=[at(glass,a),at(glass,b),at(inner,b),at(inner,a)]
+                        self.face(rim,"Vehicle Exterior Trim Hem",chart=strip_chart(rim,3))
+                        self.face(seal,"Vehicle Cabin Trim Seal",chart=strip_chart(seal,0))
                         reveals+=1
                 elif kind:
                     self.face(face(outer),kind)
@@ -171,11 +198,18 @@ class Model:
             return [add(add(p,mul(norm(sub(p,c)),expand)),mul(normal,depth)) for p in points]
         outer0=ring(frame,.018);outer1=ring(frame,-.018)
         inner0=ring(-frame*.65,.006);inner1=ring(-frame*.65,-.006)
-        for rings,mat in [([outer1,outer0],"frame"),([outer0,inner0],"frame"),([inner0,inner1],"seal"),([inner1,outer1],"frame")]:
+        for rings,mat in [([outer1,outer0],"Vehicle Exterior Trim Hem"),
+                          ([outer0,inner0],"Vehicle Exterior Trim Seal"),
+                          ([inner0,inner1],"Vehicle Cabin Trim Seal"),
+                          ([inner1,outer1],"Vehicle Cabin Trim Hem")]:
+            u=0.
+            width=sum(sqrt(dot(sub(a,b),sub(a,b))) for a,b in zip(rings[0],rings[1]))/len(points)
             for i in range(len(points)):
                 j=(i+1)%len(points)
                 q=[rings[0][i],rings[0][j],rings[1][j],rings[1][i]]
-                self.face(q,mat,node)
+                span=sqrt(dot(sub(points[j],points[i]),sub(points[j],points[i])))
+                self.face(q,mat,node,chart=strip_chart(q,TRIM[mat][0],u,u+span,cross_width=width))
+                u+=span
         self.face(ring(-frame*.67,0),"glass",node)
     def anchors(self,seat,camera,effect):
         self.anchor("Seat_Driver",seat);self.anchor("Seat_Helper",seat);self.anchor("Camera",camera)
@@ -215,12 +249,12 @@ class Model:
         # Upright winter suit backpack has a real recess in the backrest.
         # Centre backplate behind backpack, narrow perimeter supports, no solid
         # cushion through the equipment shell.
-        self.box((x,y+.18,z+.46),(w*.91,.61,.087),"frame",bevel=.035)
+        self.box((x,y+.18,z+.46),(w*.91,.61,.087),trim_spec("frame","Vehicle Cabin Trim Composite",2),bevel=.035)
         for side in (-1,1):
             self.box((x+side*w*.48,y+.17,z+.33),(w*.14,.55,.18),"seat",bevel=.03)
             self.tube([(x+side*w*.40,y-.26,z+.16),(x+side*w*.40,y+.43,z+.40)],.035,"steel")
         self.box((x,y+.52,z+.44),(w*.55,.18,.12),"seat",bevel=.035)
-        self.box((x,y-.29,z),(w*.72,.12,d*.73),"frame")
+        self.box((x,y-.29,z),(w*.72,.12,d*.73),trim_spec("frame","Vehicle Cabin Trim Hem",1))
         for a in (-1,1):
             self.box((x+a*w*.43,y-.105,z),(w*.13,.13,d*.92),"seat",bevel=.04)
 
@@ -265,17 +299,17 @@ class Model:
     def controls(self,x,y,z,kind="road",wide=.72):
         # Low instrument binnacle, angled column, driver wheel at the actual turning pivot.
         if kind=="air":
-            self.box((x,y,z-.11),(wide,.26,.25),"panel",bevel=.035)
+            self.box((x,y,z-.11),(wide,.26,.25),trim_spec("panel","Vehicle Cabin Trim Composite",1,2),bevel=.035)
         elif kind=="ship":
-            self.box((x,y,z-.11),(wide,.28,.25),"shipdark",bevel=.075)
+            self.box((x,y,z-.11),(wide,.28,.25),trim_spec("shipdark","Vehicle Cabin Trim Composite",1,2),bevel=.075)
         elif kind=="hover":
-            self.box((x,y,z-.11),(wide,.27,.25),"navy",bevel=.055)
+            self.box((x,y,z-.11),(wide,.27,.25),trim_spec("navy","Vehicle Cabin Trim Composite",1,2),bevel=.055)
         else:
-            self.box((x,y,z-.11),(wide,.27,.25),"panel",bevel=.055)
+            self.box((x,y,z-.11),(wide,.27,.25),trim_spec("panel","Vehicle Cabin Trim Composite",1,2),bevel=.055)
         # Small mounted label brow above the wheel rim; its physical face
         # houses the luminous lettering rather than floating text.
         if not self.lod:
-            self.box((x,y+.143,z-.022),(wide*.86,.062,.10),"panel",bevel=.008)
+            self.box((x,y+.143,z-.022),(wide*.86,.062,.10),trim_spec("panel","Vehicle Cabin Trim Composite",1,2),bevel=.008)
         for name,xx,rad in [("Speed",x-.13,.094),("Load",x+.13,.094)]:
             if kind=="air":name="Height" if name=="Load" else name
             if kind=="hover" or kind=="ship":name="Energy" if name=="Load" else name
@@ -326,7 +360,7 @@ class Model:
                 self.pane(q,.035)
                 # separated pressed door skins and dark seal edge below glass
                 self.box((side*(xw-.044),(floor+ymid)*.5,(z0+z1)*.5),(.083,ymid-floor-.035,z1-z0),mat,bevel=.018)
-                self.box((side*(xw-.092),ymid-.10,(z0+z1)*.5),(.034,.12,z1-z0-.07),"panel",bevel=.012)
+                self.box((side*(xw-.092),ymid-.10,(z0+z1)*.5),(.034,.12,z1-z0-.07),trim_spec("panel","Vehicle Cabin Trim Composite",0),bevel=.012)
                 self.box((side*(xw-.09),ymid-.11,z1-.16),(.055,.067,.18),"rubber",bevel=.02)
                 self.box((side*(xw+.028),ymid-.145,z1-.17),(.043,.056,.22),"frame",bevel=.015)
                 self.tube([(side*(xw+.055),ymid-.145,z1-.24),(side*(xw+.055),ymid-.145,z1-.10)],.020,"steel")
@@ -335,7 +369,7 @@ class Model:
                 # door end with proper continuous material and real seam.
                 self.plate([(xx,ymid+.025,cargo+.012),(xx,ymid+.025,zback-.017),(side*(xb-.04),top,zback-.065),(side*(xb-.04),top,cargo+.012)],.052,mat)
                 self.box((side*(xw-.044),(floor+ymid)*.5,(cargo+zback)*.5),(.083,ymid-floor-.035,zback-cargo-.035),mat,bevel=.018)
-            self.box((side*(xw-.04),ymid-.035,(zfront+zback)*.5),(.078,.08,zback-zfront),"frame",bevel=.014)
+            self.box((side*(xw-.04),ymid-.035,(zfront+zback)*.5),(.078,.08,zback-zfront),trim_spec("frame","Vehicle Exterior Trim Hem",1),bevel=.014)
         # rear lower bulkhead and front cowl below windscreen
         self.box((0,(floor+ymid)*.5,zback-.055),(2*xb,.9*(ymid-floor),.10),mat,bevel=.035)
         self.box((0,y_sill-.05,zfront+.14),(2*xb,.22,.33),"frame",bevel=.035)
@@ -365,17 +399,24 @@ class Model:
         bynode=defaultdict(list)
         for (nid,mat),triangles in self.groups.items():
             pos=[];normal=[];indices=[];unique={}
-            for a,b,c,n in triangles:
-                for p in (a,b,c):
-                    key=tuple(round(x,6) for x in (*p,*n))
+            tex=[];tan=[];mapped=mat in TRIM
+            for ti,(a,b,c,n) in enumerate(triangles):
+                if mapped: uv,t=self.charts[(nid,mat)][ti]
+                for vi,p in enumerate((a,b,c)):
+                    key=tuple(round(x,6) for x in (*p,*n,*uv[vi],*t)) if mapped else tuple(round(x,6) for x in (*p,*n))
                     idx=unique.get(key)
                     if idx is None:
                         idx=len(pos)//3;unique[key]=idx;pos.extend(p);normal.extend(n)
+                        if mapped:tex.extend(uv[vi]);tan.extend(t)
                     indices.append(idx)
             mn=[min(pos[i::3]) for i in range(3)];mx=[max(pos[i::3]) for i in range(3)]
             pa=pack(pos,"f","VEC3",len(pos)//3,mn,mx);na=pack(normal,"f","VEC3",len(normal)//3)
             ia=pack(indices,"I","SCALAR",len(indices),target=34963)
-            bynode[nid].append({"attributes":{"POSITION":pa,"NORMAL":na},"indices":ia,"material":material_keys.index(mat)})
+            attrs={"POSITION":pa,"NORMAL":na}
+            if mapped:
+                attrs["TEXCOORD_0"]=pack(tex,"f","VEC2",len(tex)//2)
+                attrs["TANGENT"]=pack(tan,"f","VEC4",len(tan)//4)
+            bynode[nid].append({"attributes":attrs,"indices":ia,"material":material_keys.index(mat)})
         for nid,prims in bynode.items():
             self.nodes[nid]["mesh"]=len(meshes);meshes.append({"name":self.nodes[nid]["name"],"primitives":prims})
         materials=[]
@@ -383,10 +424,14 @@ class Model:
             m={"name":key,"pbrMetallicRoughness":{"baseColorFactor":[*rgb,alpha],"metallicFactor":metal,"roughnessFactor":rough}}
             if alpha<1:m.update(alphaMode="BLEND",doubleSided=True)
             if key in EMIT:m["emissiveFactor"]=[x*EMIT[key] for x in rgb]
+            if key in TRIM: material_texture(m,key)
             materials.append(m)
         nodes=[{k:v for k,v in x.items() if k!="children" or v} for x in self.nodes]
         doc={"asset":{"version":"2.0","generator":"Eisplanet original vehicle generator"},"scene":0,"scenes":[{"nodes":[0]}],
              "nodes":nodes,"meshes":meshes,"materials":materials,"buffers":[{"byteLength":len(data)}],"bufferViews":views,"accessors":access}
+        doc["images"]=[{"uri":"../../materials/trims/vehicles/"+name+".png"} for name in ("base_color","normal","orm")]
+        doc["samplers"]=[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":33071}]
+        doc["textures"]=[{"sampler":0,"source":i} for i in range(3)]
         js=json.dumps(doc,separators=(",",":")).encode()
         js+=b" "*((-len(js))%4);data+=b"\0"*((-len(data))%4)
         path.parent.mkdir(parents=True,exist_ok=True)
@@ -408,7 +453,23 @@ def car_fenders(m,xouter,ytop,zmin,zmax,zaxles,rad,cy,mat):
             if min(y0,y1)>ytop-.005:continue
             # wheel pockets are open below these surfaces.
             m.plate([(xx,y0,z0),(xx,y1,z1),(xx,ytop,z1),(xx,ytop,z0)],.045,mat)
-            m.plate([(xx-side*.20,y0,z0),(xx-side*.20,y1,z1),(xx,y1,z1),(xx,y0,z0)],.045,"frame")
+            q=[(xx-side*.20,y0,z0),(xx-side*.20,y1,z1),(xx,y1,z1),(xx,y0,z0)]
+            # Stable physical coordinate of each perimeter segment, not a UV
+            # reset at each tessellation. Continuous along the circular arch.
+            def arc_length(z):
+                from math import asin
+                d=z-zmin
+                for a in zaxles:
+                    # The true construction truncates the low circular
+                    # return at y=.55. Integrate the resulting flat/arc
+                    # profile, not the imaginary full semicircle.
+                    rise=sqrt(max(0.,rad*rad-max(0.,.55-cy)**2))
+                    qz=max(-rise/rad,min(rise/rad,(z-a)/rad))
+                    linear=max(0.,min(2*rise,z-(a-rise)))
+                    d+=rad*(asin(qz)+asin(rise/rad))-linear
+                return d
+            m.plate(q,.045,"frame",trim="Vehicle Exterior Trim Hem",
+                    chart=strip_chart(q,3,arc_length(z0),arc_length(z1),cross_width=.20))
         if not m.lod:
             for axle in zaxles:
                 arc=[(side*(xouter+.018),cy+rad*sin(pi*k/n),axle+rad*cos(pi*k/n)) for k in range(n+1)]
@@ -434,27 +495,27 @@ def offroad(lod):
     axles(m,[-1.42,1.42],.99,.43,.28)
     m.current=m.node("Joint_Chassis",(0,0,0),0)
     m.anchors((-.34,1.26,-.25),(-.34,2.04,-.41),(0,.66,2.38))
-    car_fenders(m,.91,1.12,-2.14,2.15,[-1.42,1.42],.56,.43,"sage")
+    car_fenders(m,.91,1.12,-2.14,2.15,[-1.42,1.42],.56,.43,PAINT["sage"])
     # Raised insulated bonnet with real perimeter and inset intake/cowl.
-    m.box((0,.96,-1.60),(1.75,.29,1.05),"sage",bevel=.065)
-    m.box((0,1.119,-1.60),(1.55,.036,1.00),"olive",bevel=.014)
-    m.box((0,1.149,-1.60),(1.49,.033,.94),"sage",bevel=.012)
+    m.box((0,.96,-1.60),(1.75,.29,1.05),PAINT["sage"],bevel=.065)
+    m.box((0,1.119,-1.60),(1.55,.036,1.00),PAINT["olive"],bevel=.014)
+    m.box((0,1.149,-1.60),(1.49,.033,.94),PAINT["sage"],bevel=.012)
     for x in (-.57,.57):
-        m.box((x,1.17,-1.86),(.26,.021,.43),"frame",bevel=.009)
+        m.box((x,1.17,-1.86),(.26,.021,.43),trim_spec("frame","Vehicle Exterior Trim Grille",1),bevel=.009)
         for z in (-2.0,-1.91,-1.82,-1.73):m.box((x,1.182,z),(.23,.015,.035),"steel",bevel=.004)
-    m.box((0,.92,1.77),(1.68,.32,.72),"sage")
-    m.cabin(.87,-1.07,2.03,1.12,2.29,"sage",[(-.34,1.26,-.25),(.44,1.26,-.25)],.15)
+    m.box((0,.92,1.77),(1.68,.32,.72),PAINT["sage"])
+    m.cabin(.87,-1.07,2.03,1.12,2.29,PAINT["sage"],[(-.34,1.26,-.25),(.44,1.26,-.25)],.15)
     # pelvis anchors match seat cushion plane by intentional seat height offset
     for side in (-1,1):
         for z in (-.68,.64):
             m.box((side*.936,1.06,z),(.045,.065,.34),"frame")
-        m.box((side*.94,.73,.01),(.12,.10,1.39),"steel")
+        m.box((side*.94,.73,.01),(.12,.10,1.39),trim_spec("steel","Vehicle Exterior Trim Hem",1))
         m.box((side*1.01,1.58,-.8),(.20,.15,.25),"frame")
         m.tube([(side*.8,1.45,-.78),(side*1.01,1.55,-.8)],.04,"steel")
         m.box((side*.61,1.02,-2.16),(.38,.28,.09),"frame")
         m.box((side*.61,1.02,-2.215),(.26,.17,.036),"warm")
         m.box((side*.72,1.03,2.17),(.17,.22,.07),"red")
-    m.box((0,.96,-2.18),(.77,.37,.11),"frame")
+    m.box((0,.96,-2.18),(.77,.37,.11),trim_spec("frame","Vehicle Exterior Trim Grille",-3))
     for x in (-.28,-.14,0,.14,.28):m.box((x,.96,-2.25),(.045,.27,.04),"steel")
     for z in (-2.28,2.29):
         m.box((0,.55,z),(1.92,.22,.27),"frame",bevel=.075)
@@ -463,10 +524,10 @@ def offroad(lod):
     m.cyl((-.52,.46,1.95),(-.52,.48,2.37),.055,.052,"steel")
     m.cyl((-.52,.48,2.37),(-.52,.48,2.383),.043,.043,"black")
     m.box((0,2.385,.45),(1.58,.065,1.65),"frame")
-    m.box((0,2.426,.47),(1.40,.035,1.43),"olive",bevel=.012)
+    m.box((0,2.426,.47),(1.40,.035,1.43),PAINT["olive"],bevel=.012)
     # Back door is a separate metal closure and carry rack, not an all-glass box.
     m.box((0,1.19,2.12),(1.50,.34,.075),"frame",bevel=.018)
-    m.box((0,1.19,2.168),(1.42,.27,.040),"sage",bevel=.012)
+    m.box((0,1.19,2.168),(1.42,.27,.040),PAINT["sage"],bevel=.012)
     m.box((-.36,1.20,2.195),(.24,.062,.024),"steel",bevel=.008)
     for side in (-1,1):
         m.box((side*.91,.42,1.95),(.28,.39,.045),"rubber",bevel=.015)
@@ -476,7 +537,7 @@ def offroad(lod):
     if not lod:
         for x in (-.7,.7):m.tube([(x,2.39,-.25),(x,2.46,-.25),(x,2.46,1.45),(x,2.39,1.45)],.026,"steel")
         for y in (.70,.95,1.12):
-            m.box((.92,y,.31),(.037,.045,.58),"olive")
+            m.box((.92,y,.31),(.037,.045,.58),PAINT["olive"])
     return m
 def wing(m,x0,x1,y,z,chord,thick,mat,tip=False):
     # Airfoil sections share a continuous shell; the wingtip is a material seam, not an overlapping second wing.
@@ -485,8 +546,8 @@ def wing(m,x0,x1,y,z,chord,thick,mat,tip=False):
     sections=[(x0+(x1-x0)*t,y+.12*t,z+.14*t,1-.30*t) for t in steps]
     rings=[[(x,yy+h*thick*s,zz+q*chord*s) for q,h in profile] for x,yy,zz,s in sections]
     if x1<x0:rings=rings[::-1]
-    m.shells(rings,mat,patch=(lambda k,i: "red" if k==(0 if x1<x0 else 1) else mat) if tip else None,caps=False)
-    m.face(rings[0] if x1<x0 else rings[-1],"red" if tip else mat,reverse=x1<x0)
+    m.shells(rings,mat,patch=(lambda k,i: PAINT["red"] if k==(0 if x1<x0 else 1) else mat) if tip else None,caps=False)
+    m.face(rings[0] if x1<x0 else rings[-1],PAINT["red"] if tip else mat,reverse=x1<x0)
 def airplane(lod):
     m=Model("cessna","transport",lod);m.anchors((-.12,1.55,-.65),(-.12,2.33,-.81),(0,1.14,2.2))
     n=12 if lod else 24
@@ -497,7 +558,7 @@ def airplane(lod):
         a=(i+.5)*2*pi/n
         if k==2 and sin(a)>.28: return "glass"
         if k==3 and .12<sin(a)<.87:return "glass"
-        return "navy" if sin(a)<-.45 else ("ivory" if k not in (0,1) else "red")
+        return PAINT["navy"] if sin(a)<-.45 else (PAINT["ivory"] if k not in (0,1) else PAINT["red"])
     m.cockpit_shell(sections,pane,n,.72,.035)
     m.box((0,.89,-.25),(.92,.10,2.35),"panel")
     m.seat((-.12,1.55,-.65),.56,.42)
@@ -506,7 +567,7 @@ def airplane(lod):
     m.cyl((-.20,1.02,-2.16),(-.20,.93,-1.90),.043,.04,"steel")
     m.cyl((-.20,.93,-1.90),(-.20,.93,-1.888),.032,.032,"black")
     # Right instrument side is warm/neutral and does not obstruct the windscreens.
-    m.box((.37,1.59,-1.39),(.26,.19,.30),"panel",bevel=.04)
+    m.box((.37,1.59,-1.39),(.26,.19,.30),trim_spec("panel","Vehicle Cabin Trim Composite",1,2),bevel=.04)
     m.box((.37,1.68,-1.19),(.20,.08,.04),"screen",bevel=.01)
     m.tube([(0,1.17,-.87),(0,1.40,-1.08)],.030,"steel")
     m.box((0,1.42,-1.08),(.10,.10,.086),"rubber",bevel=.027)
@@ -516,7 +577,7 @@ def airplane(lod):
         m.box((side*.581,1.43,-.02),(.032,.068,.20),"frame",bevel=.01)
         m.tube([(side*.54,1.30,-1.20),(side*.60,1.35,.61)],.022,"steel")
     for side in (-1,1):
-        wing(m,0.0,side*5.45,2.63,-1.24,2.00,.24,"ivory",tip=True)
+        wing(m,0.0,side*5.45,2.63,-1.24,2.00,.24,PAINT["ivory"],tip=True)
         # Lift strut mounts within lower ribs and wing spar.
         b=(side*.57,1.03,-.35);e=(side*3.1,2.57,-.57)
         m.tube([b,e],.067,"steel")
@@ -525,17 +586,17 @@ def airplane(lod):
         wheelpos=(side*1.22,.26,.23)
         m.tube([(side*.47,.99,.1),(side*.92,.29,.18),wheelpos],.07,"steel")
         m.wheel(("ML" if side<0 else "MR"),wheelpos,.26,.18)
-        wing(m,side*.12,side*1.73,1.65,3.98,.93,.12,"ivory")
+        wing(m,side*.12,side*1.73,1.65,3.98,.93,.12,PAINT["ivory"])
     m.tube([(0,.96,-2.34),(0,.48,-2.44),(0,.23,-2.44)],.059,"steel")
     m.cyl((0,.93,-2.34),(0,.65,-2.40),.10,.10,"frame")
     m.cyl((0,.66,-2.40),(0,.33,-2.44),.060,.060,"aluminium")
     for side in (-1,1):
-        m.box((side*.49,1.33,-2.65),(.065,.17,.39),"frame",bevel=.022)
+        m.box((side*.49,1.33,-2.65),(.065,.17,.39),trim_spec("frame","Vehicle Exterior Trim Grille",0),bevel=.022)
         for z in (-2.80,-2.69,-2.58):m.box((side*.531,1.33,z),(.020,.13,.048),"steel",bevel=.008)
     m.wheel("N",(0,.23,-2.44),.23,.15,True)
     # Vertical tail fin, extruded across span with proper airfoil-shaped plate.
     tail=[(-.058,1.65,3.72),(-.058,2.95,4.21),(-.058,2.93,4.64),(-.058,1.68,4.93)]
-    m.plate(tail,.12,"red")
+    m.plate(tail,.12,PAINT["red"])
     m.box((0,1.66,4.35),(.20,.14,.76),"steel")
     prop=m.node("Joint_Propeller",(0,1.25,-3.30))
     m.cyl((0,0,.11),(0,0,-.17),.25,.145,"aluminium",prop)
@@ -567,24 +628,24 @@ def implement_truck(lod):
     axles(m,[-1.55,1.55],1.29,.62,.40)
     m.current=m.node("Joint_Chassis",(0,0,0),0)
     m.anchors((-.52,1.85,-1.50),(-.52,2.63,-1.66),(0,.3,-3.4))
-    car_fenders(m,1.17,1.48,-2.55,2.65,[-1.55,1.55],.76,.62,"ochre")
-    m.box((0,1.42,-2.36),(2.26,.38,.32),"orange")
-    m.box((0,1.36,-.63),(2.16,.27,.25),"orange")
-    for x in (-1.10,1.10):m.box((x,1.38,-1.49),(.13,.25,1.79),"orange")
-    m.cabin(1.05,-2.43,-.53,1.63,2.86,"orange",[(-.52,1.85,-1.50),(.52,1.85,-1.50)],.23)
+    car_fenders(m,1.17,1.48,-2.55,2.65,[-1.55,1.55],.76,.62,PAINT["ochre"])
+    m.box((0,1.42,-2.36),(2.26,.38,.32),PAINT["orange"])
+    m.box((0,1.36,-.63),(2.16,.27,.25),PAINT["orange"])
+    for x in (-1.10,1.10):m.box((x,1.38,-1.49),(.13,.25,1.79),PAINT["orange"])
+    m.cabin(1.05,-2.43,-.53,1.63,2.86,PAINT["orange"],[(-.52,1.85,-1.50),(.52,1.85,-1.50)],.23)
     m.box((0,1.39,1.18),(2.27,.20,3.32),"steel")
     # Rounded cargo/energy canister support saddles; distinct straps.
-    m.loft([(-.35,0,1.90,.69,.66),(-.15,0,1.90,.9,.7),(2.15,0,1.90,.9,.7),(2.48,0,1.90,.50,.48)],"ochre",n=20 if not lod else 10)
+    m.loft([(-.35,0,1.90,.69,.66),(-.15,0,1.90,.9,.7),(2.15,0,1.90,.9,.7),(2.48,0,1.90,.50,.48)],PAINT["ochre"],n=20 if not lod else 10)
     for z in (.15,1.87):
         m.loft([(z-.04,0,1.90,.916,.716),(z+.04,0,1.90,.916,.716)],"frame",n=20 if not lod else 10,caps=False)
         for s in (-1,1):m.tube([(s*.7,1.47,z),(s*.81,1.59,z),(s*.88,1.87,z)],.065,"steel")
-    m.box((0,1.41,-2.56),(1.30,.30,.10),"frame")
+    m.box((0,1.41,-2.56),(1.30,.30,.10),trim_spec("frame","Vehicle Exterior Trim Grille",-3))
     # Roof-mounted state signal housing, not a detached UI element.
     m.box((0,3.055,-1.45),(.95,.15,.28),"frame",bevel=.035)
     for s in (-1,1):
         m.box((s*.78,1.45,-2.63),(.36,.18,.08),"warm")
-        m.box((s*1.18,1.28,-1.3),(.22,.13,.64),"steel")
-        m.box((s*1.18,1.00,-1.3),(.26,.12,.43),"steel")
+        m.box((s*1.18,1.28,-1.3),(.22,.13,.64),trim_spec("steel","Vehicle Exterior Trim Hem",0,1))
+        m.box((s*1.18,1.00,-1.3),(.26,.12,.43),trim_spec("steel","Vehicle Exterior Trim Hem",0,1))
         m.tube([(s*.57,1.0,-2.66),(s*.57,.76,-3.38)],.12,"steel")
         m.tube([(s*.85,1.37,-2.50),(s*.57,.76,-3.38)],.085,"frame")
         m.tube([(s*.66,1.48,-2.40),(s*.65,1.10,-2.75),(s*.57,.95,-3.38)],.045,"black")
@@ -605,7 +666,20 @@ def hovercraft(lod):
     # Two connected shell levels (bottom relative to hover height -0.5 m).
     rings=[[(x*s,y,z*s) for x,z in per] for y,s in [(-.39,.90),(-.12,1.00),(.39,1.0),(.61,.96),(.83,.82)]]
     # Perim winding in XZ is clockwise viewed from +Y, reverse to preserve outward normals.
-    m.shells([r[::-1] for r in rings],"navy",patch=lambda k,i:"rubber" if k<2 else "blue")
+    # Real continuous skirt: longitudinal U follows physical perimeter,
+    # transverse V follows molded sidewall height. Keep tread reinforcement
+    # triangles distinct, preserving the original shell silhouette.
+    rr=[r[::-1] for r in rings];uu=0.
+    for i in range(n):
+        j=(i+1)%n
+        span=sqrt(dot(sub(rr[1][j],rr[1][i]),sub(rr[1][j],rr[1][i])))
+        for k in range(len(rr)-1):
+            q=[rr[k][i],rr[k][j],rr[k+1][j],rr[k+1][i]]
+            if k<2:m.face(q,"Vehicle Exterior Trim Seal",chart=strip_chart(q,0,uu,uu+span,cross_width=(.42 if k==0 else .51)))
+            else:m.face(q,PAINT["blue"])
+        uu+=span
+    m.face(rr[0],PAINT["navy"],reverse=True)
+    m.face(rr[-1],PAINT["navy"])
     for i in range(n):
         x0,z0=per[i];x1,z1=per[(i+1)%n];x=(x0+x1)/2;z=(z0+z1)/2
         # individual skirt sections follow the continuous belt; seams follow local normals
@@ -622,13 +696,13 @@ def hovercraft(lod):
     m.box((0,.846,-2.38),(1.96,.032,.85),"tread",bevel=.025)
     # Open cockpit with low side rail, dashboard and angled windscreen.
     for x in (-.60,.60):m.seat((x,1.46,-1.8),.54,.48)
-    m.box((0,1.18,-2.65),(2.1,.33,.52),"blue",bevel=.12)
+    m.box((0,1.18,-2.65),(2.1,.33,.52),PAINT["blue"],bevel=.12)
     m.box((-.60,1.47,-2.65),(.67,.27,.25),"panel",bevel=.04)
     m.controls(-.60,1.73,-2.55,"hover",.82)
     # Work status display on a physical insulated central bracket.
     m.box((0,1.47,-1.12),(.23,1.15,.22),"navy",bevel=.035)
     m.box((0,2.07,-1.10),(.89,.12,.27),"frame",bevel=.022)
-    m.box((.48,1.41,-2.62),(.80,.17,.32),"panel",bevel=.04)
+    m.box((.48,1.41,-2.62),(.80,.17,.32),trim_spec("panel","Vehicle Cabin Trim Composite",1,2),bevel=.04)
     m.box((.50,1.495,-2.45),(.43,.025,.13),"screen",bevel=.009)
     for s in (-1,1):
         m.box((s*1.10,1.14,-1.77),(.20,.29,1.27),"navy",bevel=.06)
@@ -637,8 +711,8 @@ def hovercraft(lod):
     m.pane([(-1.12,1.34,-2.9),(1.12,1.34,-2.9),(.94,2.28,-2.36),(-.94,2.28,-2.36)],.055)
     for s in (-1,1):
         m.tube([(s*1.06,1.34,-2.89),(s*1.19,1.35,-1.18),(s*.8,1.82,-.63)],.067,"aluminium")
-        m.box((s*1.42,1.03,1.04),(.78,.28,2.19),"steel")
-        m.loft([(-.05,s*1.42,1.4,.3,.32),(.11,s*1.42,1.4,.43,.42),(2.02,s*1.42,1.4,.43,.42),(2.2,s*1.42,1.4,.3,.32)],"navy",n=12 if lod else 20)
+        m.box((s*1.42,1.03,1.04),(.78,.28,2.19),trim_spec("steel","Vehicle Exterior Trim Hem",0,1))
+        m.loft([(-.05,s*1.42,1.4,.3,.32),(.11,s*1.42,1.4,.43,.42),(2.02,s*1.42,1.4,.43,.42),(2.2,s*1.42,1.4,.3,.32)],trim_spec("navy","Vehicle Exterior Trim Grille",2),n=12 if lod else 20)
         m.tube([(s*1.45,.72,-3.5),(s*1.05,.25,-5.0)],.15,"steel")
         m.tube([(s*1.45,.78,-3.35),(s*1.05,.42,-5.0)],.052,"frame")
     # Rear fan in a rigid safety ring fixed via four bedding braces.
@@ -672,14 +746,14 @@ def spaceship(lod):
         # Forward panoramic upper nose glazing leaves the normal -18 degree
         # seat sightline open; the low tip cap and lateral structure remain solid.
         if (k==0 and sin(a)>.70) or (k in (1,2) and sin(a)>.58):return "glass"
-        return "ship" if sin(a)>-.05 else "shipdark"
+        return PAINT["ship"] if sin(a)>-.05 else PAINT["shipdark"]
     m.cockpit_shell(sect,surface,n,.58,.055)
     m.box((0,1.55,-5.2),(3.5,.14,2.8),"panel",bevel=.065)
     for x in (-.65,.65):m.seat((x,2.25,-5.2),.62,.61)
     m.box((0,2.05,-6.2),(2.9,.26,.44),"panel",bevel=.10)
-    m.box((-.65,2.275,-6.11),(.89,.23,.26),"shipdark",bevel=.04)
+    m.box((-.65,2.275,-6.11),(.89,.23,.26),trim_spec("shipdark","Vehicle Cabin Trim Composite",1,2),bevel=.04)
     m.controls(-.65,2.52,-5.95,"ship",1.01)
-    m.box((.58,2.31,-6.24),(1.12,.28,.40),"panel",bevel=.065)
+    m.box((.58,2.31,-6.24),(1.12,.28,.40),trim_spec("panel","Vehicle Cabin Trim Composite",1,2),bevel=.065)
     m.box((.56,2.38,-6.0),(.62,.17,.04),"screen",bevel=.014)
     m.gauge("Height",(0,2.41,-5.97),.075)
     for side in (-1,1):
@@ -693,7 +767,7 @@ def spaceship(lod):
     # Load-bearing wing roots and pods intersect the continuous body at the shoulders.
     for side in (-1,1):
         points=[(side*4.0,1.25,-4.5),(side*7.7,1.25,-1.2),(side*9.0,1.25,6.8),(side*5.5,1.25,8.0),(side*4.0,1.25,2.0)]
-        m.plate(points,.83,"ship")
+        m.plate(points,.83,PAINT["ship"])
         m.tube([(side*4.2,1.9,-4),(side*7.4,1.9,-1.2),(side*8.6,1.9,6.2)],.15,"shipdark")
         m.box((side*5.8,2.0,2.4),(1.18,.27,5.3),"frame",bevel=.11)
         m.box((side*5.8,2.17,2.4),(.85,.055,4.9),"teal")
@@ -703,7 +777,7 @@ def spaceship(lod):
             # of the wing. A raised U-shaped frame supports the outer trunnion block.
             attach=side*(7.45 if z<0 else 8.6)
             m.box(((attach+x-side*.70)*.5,1.38,z),(abs(attach-x+side*.70)+.25,.39,.85),"shipdark")
-            m.box((x,2.52,z),(1.72,.22,.62),"steel")
+            m.box((x,2.52,z),(1.72,.22,.62),trim_spec("steel","Vehicle Exterior Trim Hem",0,1))
             for s in (-1,1):
                 m.box((x+s*.76,1.91,z),(.19,1.25,.54),"frame")
                 m.box((x+s*.76,1.37,z),(.25,.68,.90),"frame")
@@ -713,7 +787,7 @@ def spaceship(lod):
             m.cyl((0,-.74,0),(0,-.86,0),.60,.50,"steel",j)
             m.cyl((0,-.86,0),(0,-.9,0),.45,.45,"teal",j)
     m.box((0,2.88,4.25),(5.0,.43,4.55),"shipdark",bevel=.25)
-    m.box((0,3.225,4.0),(2.3,.27,.48),"shipdark",bevel=.065)
+    m.box((0,3.225,4.0),(2.3,.27,.48),trim_spec("shipdark","Vehicle Exterior Trim Grille",2),bevel=.065)
     for x in (-1.3,0,1.3):m.box((x,3.11,4.25),(1.05,.11,3.75),"aluminium",bevel=.09)
     # Belly recessed implement rail; extends only as visual thaw span.
     m.box((0,.13,0),(4.6,.33,1.18),"frame",bevel=.12)
@@ -846,7 +920,7 @@ def png(path,w,h,pixels):
     def chunk(t,data):return struct.pack(">I",len(data))+t+data+struct.pack(">I",zlib.crc32(t+data)&0xffffffff)
     rows=b"".join(b"\0"+bytes(pixels[i*w*3:(i+1)*w*3]) for i in range(h))
     path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(rows,9))+chunk(b"IEND",b""))
-def build(only=None):
+def build(only=None,assets_only=False):
     funcs=[offroad,airplane,implement_truck,hovercraft,spaceship]
     contact=MODEL/"vehicle_previews";contact.mkdir(parents=True,exist_ok=True)
     for fn in funcs:
@@ -855,6 +929,7 @@ def build(only=None):
         for m,suffix in [(high,""),(low,"_lod")]:
             path=MODEL/m.family/(m.key+suffix+".glb")
             metrics=m.export(path);print(m.key+suffix,metrics,path.stat().st_size)
+        if assets_only:continue
         w,h=420,280;sheet=bytearray(w*h*3*4)
         for i,(m,eye) in enumerate([(high,(5,3,-7)),(high,(-6,2,5)),(high,(3,-3,-5)),(low,(5,3,-7))]):
             pix=preview(m,eye,w,h)
@@ -881,4 +956,4 @@ def build(only=None):
                     sheet[a:a+w*3]=pix[yy*w*3:(yy+1)*w*3]
         png(contact/(high.key+"_motion.png"),w*cols,h*2,sheet)
 if __name__=="__main__":
-    parser=argparse.ArgumentParser();parser.add_argument("--model");args=parser.parse_args();build(args.model)
+    parser=argparse.ArgumentParser();parser.add_argument("--model");parser.add_argument("--assets-only",action="store_true");args=parser.parse_args();build(args.model,args.assets_only)
