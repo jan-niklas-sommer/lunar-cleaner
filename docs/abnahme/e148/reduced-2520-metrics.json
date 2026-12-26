@@ -1,0 +1,293 @@
+{
+  "native_frames": 231,
+  "duration_s": 14.505,
+  "video_audio_start_offset_s": 0.265,
+  "wav_samples": 651357,
+  "wav_channels": 2,
+  "wav_samplerate": 44100,
+  "wav_peak_dbfs": -24.56,
+  "wav_rms_dbfs": -49.17,
+  "unique_receipt_waveforms": {
+    "reject": [
+      {
+        "time_s": 6.14413,
+        "similarity": 0.9992
+      }
+    ],
+    "purchase": [
+      {
+        "time_s": 9.5441,
+        "similarity": 0.9749
+      }
+    ]
+  },
+  "zero_clip": 0,
+  "distinct_computed_sizes": [
+    [
+      96.0,
+      96.0
+    ]
+  ],
+  "scale_min": 1.0,
+  "scale_max": 1.0,
+  "lift_min": 0.0,
+  "lift_max": 0.0,
+  "receipt": {
+    "349": {
+      "kind": "Buy(ItemKey { category: Werkzeug, key: \"feuerstock\" })",
+      "reason": "Some(\"Nicht genug Teamgeld.\")"
+    },
+    "448": {
+      "kind": "Buy(ItemKey { category: Werkzeug, key: \"feuerstock\" })",
+      "reason": "None"
+    }
+  },
+  "audio_events": [
+    [
+      "focus",
+      0.069
+    ],
+    [
+      "activate",
+      3.035
+    ],
+    [
+      "focus",
+      4.086
+    ],
+    [
+      "focus",
+      4.345
+    ],
+    [
+      "focus",
+      4.62
+    ],
+    [
+      "focus",
+      4.859
+    ],
+    [
+      "activate",
+      5.668
+    ],
+    [
+      "focus",
+      6.976
+    ],
+    [
+      "activate",
+      7.05
+    ],
+    [
+      "focus",
+      8.709
+    ],
+    [
+      "activate",
+      8.775
+    ],
+    [
+      "reject",
+      8.851
+    ],
+    [
+      "activate",
+      12.185
+    ],
+    [
+      "purchase",
+      12.267
+    ],
+    [
+      "focus",
+      14.73
+    ],
+    [
+      "activate",
+      14.854
+    ],
+    [
+      "focus",
+      15.804
+    ],
+    [
+      "activate",
+      15.878
+    ],
+    [
+      "focus",
+      16.002
+    ]
+  ],
+  "playback_matches": [
+    {
+      "cue": "activate",
+      "dispatch_time": 3.035,
+      "capture_time": 0.24412698412698414,
+      "offset_ms": -21.4,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 4.086,
+      "capture_time": 1.2941269841269842,
+      "offset_ms": -22.4,
+      "similarity": 0.989,
+      "peak_dbfs": -31.12,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 4.345,
+      "capture_time": 1.594126984126984,
+      "offset_ms": 18.6,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 4.62,
+      "capture_time": 1.864126984126984,
+      "offset_ms": 13.6,
+      "similarity": 0.989,
+      "peak_dbfs": -31.12,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 4.859,
+      "capture_time": 2.154126984126984,
+      "offset_ms": 64.6,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 5.668,
+      "capture_time": 2.944126984126984,
+      "offset_ms": 45.6,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 6.976,
+      "capture_time": 4.254126984126984,
+      "offset_ms": 47.6,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 7.05,
+      "capture_time": 4.324126984126984,
+      "offset_ms": 43.6,
+      "similarity": 0.996,
+      "peak_dbfs": -25.54,
+      "rms_dbfs": -38.73
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 8.709,
+      "capture_time": 5.994126984126984,
+      "offset_ms": 54.6,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 8.775,
+      "capture_time": 6.074126984126984,
+      "offset_ms": 68.6,
+      "similarity": 0.87,
+      "peak_dbfs": -25.55,
+      "rms_dbfs": -37.57
+    },
+    {
+      "cue": "reject",
+      "dispatch_time": 8.851,
+      "capture_time": 6.144126984126984,
+      "offset_ms": 62.6,
+      "similarity": 0.999,
+      "peak_dbfs": -29.43,
+      "rms_dbfs": -42.2
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 12.185,
+      "capture_time": 9.464126984126985,
+      "offset_ms": 48.6,
+      "similarity": 0.969,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.51
+    },
+    {
+      "cue": "purchase",
+      "dispatch_time": 12.267,
+      "capture_time": 9.544104308390022,
+      "offset_ms": 46.58,
+      "similarity": 0.975,
+      "peak_dbfs": -26.97,
+      "rms_dbfs": -39.36
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 14.73,
+      "capture_time": 11.994126984126984,
+      "offset_ms": 33.6,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 14.854,
+      "capture_time": 12.114126984126985,
+      "offset_ms": 29.6,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 15.804,
+      "capture_time": 13.094126984126984,
+      "offset_ms": 59.6,
+      "similarity": 0.822,
+      "peak_dbfs": -26.97,
+      "rms_dbfs": -42.37
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 15.878,
+      "capture_time": 13.154126984126984,
+      "offset_ms": 45.6,
+      "similarity": 0.996,
+      "peak_dbfs": -25.55,
+      "rms_dbfs": -38.73
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 16.002,
+      "capture_time": 13.274126984126983,
+      "offset_ms": 41.6,
+      "similarity": 0.989,
+      "peak_dbfs": -32.12,
+      "rms_dbfs": -44.96
+    }
+  ],
+  "source_sha256": {
+    "focus": "3e671a91421bce912c8ebb4e21944165d27303471a1829aa1f835d4dbfd63587",
+    "activate": "9e0c95b01d204c8d89a2a507548b060c30c0e84a76dccaa288017671d6b9ae7d",
+    "reject": "0aa551f3e87a2f534d5808d149b09622c10ddfcc003979f270d6a7a87d9d2f82",
+    "purchase": "0c80dd63cc739b8a48fc625f0d39a5ffd10c2854290c53d25a143f922ed654b8"
+  }
+}

@@ -14,6 +14,7 @@ use crate::{
 use bevy::{
     input_focus::InputFocus,
     math::DVec3,
+    picking::hover::Hovered,
     prelude::*,
     ui::{CalculatedClip, InteractionDisabled, UiGlobalTransform, UiSystems},
     ui_widgets::ScrollArea,
@@ -23,6 +24,8 @@ use bevy::{
 struct ShopReview {
     ready: bool,
     raced: bool,
+    rejected_at: Option<std::time::Instant>,
+    restored: bool,
 }
 
 pub(super) fn install(app: &mut App, case: &str) {
@@ -33,7 +36,11 @@ pub(super) fn install(app: &mut App, case: &str) {
             .any(|a| a == "--load-save" || a == "--save-and-exit" || a == "--host")
         && matches!(
             case,
-            "shop-review:mobile" | "shop-review:bench" | "shop-review:race"
+            "shop-review:mobile"
+                | "shop-review:bench"
+                | "shop-review:race"
+                | "shop-review:motion"
+                | "shop-review:motion-reduced"
         )
     {
         app.init_resource::<ShopReview>()
@@ -110,6 +117,11 @@ fn setup_fixture(world: &mut World) {
         );
         world.resource_mut::<Players>().join(PlayerId::GUEST, pose);
     }
+    if case.starts_with("shop-review:motion") {
+        world
+            .resource_mut::<crate::preferences::Preferences>()
+            .reduced_motion = case.ends_with("-reduced");
+    }
     world.resource_mut::<ShopReview>().ready = true;
     info!("REVIEW SHOP fixture-ready case={case} budget={budget:.5}");
 }
@@ -121,11 +133,26 @@ fn arrange_race(
     mut fixture: ResMut<ShopReview>,
     mut actions: ResMut<TickActions>,
     players: Res<Players>,
+    mut ledger: ResMut<Ledger>,
 ) {
-    if c.case != "shop-review:race" || !fixture.ready || fixture.raced || *role != Role::Solo {
+    if !matches!(
+        c.case.as_str(),
+        "shop-review:race" | "shop-review:motion" | "shop-review:motion-reduced"
+    ) || !fixture.ready
+        || fixture.raced
+        || *role != Role::Solo
+    {
         return;
     }
     let Some(i) = actions.0.iter().position(|a| a.player == local.0 && matches!(&a.kind, ActionKind::Buy {item,..} if item.category == Category::Werkzeug && item.key == "feuerstock")) else { return; };
+    if c.case.starts_with("shop-review:motion") {
+        // Test a quote that became unaffordable after the native click. The
+        // actual authoritative shop logic, not the fixture, writes the rejection.
+        ledger.money = 0.;
+        fixture.raced = true;
+        info!("REVIEW MOTION fixture spent budget before actual host validation");
+        return;
+    }
     let Some(guest) = players.get(PlayerId::GUEST) else {
         return;
     };
@@ -150,12 +177,35 @@ fn arrange_race(
     info!("REVIEW SHOP synthetic competing action inserted before real local purchase");
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct MotionProbe<'w, 's> {
+    icons: Query<
+        'w,
+        's,
+        (
+            &'static crate::menu::icon_motion::IconMotionAnchor,
+            &'static UiTransform,
+            &'static ComputedNode,
+            &'static Outline,
+            &'static UiGlobalTransform,
+        ),
+    >,
+    hover: Query<
+        'w,
+        's,
+        (&'static WidgetKey, &'static Hovered, &'static ComputedNode),
+        With<crate::menu::theme::StyledButton>,
+    >,
+    real: Res<'w, Time<Real>>,
+}
+
 fn observe(
     mut c: ResMut<Capture>,
-    fixture: Res<ShopReview>,
+    mut fixture: ResMut<ShopReview>,
     mode: Res<InputMode>,
     origin: Res<ShopOrigin>,
-    ledger: Res<Ledger>,
+    mut ledger: ResMut<Ledger>,
+    values: Res<Balancing>,
     inventory: Res<Inventory>,
     feedback: Res<PurchaseFeedback>,
     local: Res<LocalPlayer>,
@@ -170,9 +220,57 @@ fn observe(
         Has<InteractionDisabled>,
     )>,
     areas: Query<(&ComputedNode, &UiGlobalTransform, &ScrollPosition), With<ScrollArea>>,
+    probe: MotionProbe,
 ) {
     if !fixture.ready {
         return;
+    }
+    if c.case.starts_with("shop-review:motion") {
+        // Allow the rejected purchase and its warning to settle before restoring
+        // the fixture's test budget. No actual user save is loaded or written.
+        if fixture.raced
+            && !fixture.restored
+            && feedback.0.get(&local.0).is_some_and(|r| r.reason.is_some())
+        {
+            let since = fixture
+                .rejected_at
+                .get_or_insert_with(std::time::Instant::now);
+            if since.elapsed().as_secs_f64() > 1.65 {
+                ledger.money = values.werkzeuge["feuerstock"].preis;
+                fixture.restored = true;
+                info!("REVIEW MOTION fixture restored test budget after real rejection");
+            }
+        }
+        if *mode == InputMode::Shop {
+            if let Some((_, transform, layout, outline, global)) = probe
+                .icons
+                .iter()
+                .find(|(anchor, ..)| anchor.0.iter().any(|key| key == "shop:tool:feuerstock"))
+            {
+                let f = focus
+                    .get()
+                    .and_then(|e| widgets.get(e).ok())
+                    .map_or("-", |w| w.0.0.as_str());
+                let mouse = probe
+                    .hover
+                    .iter()
+                    .find(|(_, over, node)| over.get() && node.size().min_element() > 0.)
+                    .map_or("-", |(k, ..)| k.0.as_str());
+                let pos = global.affine().translation;
+                info!(
+                    "REVIEW MOTION state frame={} time={:.4} focus={f} hover={mouse} scale={:.4} lift={:?} layout={:.2}x{:.2} center={:.2},{:.2} outline={:?}",
+                    c.frames,
+                    probe.real.elapsed_secs_f64(),
+                    transform.scale.x,
+                    transform.translation.y,
+                    layout.size().x,
+                    layout.size().y,
+                    pos.x,
+                    pos.y,
+                    outline.color
+                );
+            }
+        }
     }
     // Driver requests early termination once the final state is visible. The
     // ordinary bounded capture timeout still works without this marker.

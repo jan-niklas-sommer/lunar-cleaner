@@ -1318,6 +1318,8 @@ fn capture(
     jet: Res<JetpackReview>,
     tools: Res<ToolReview>,
     first: Res<FirstMinuteReview>,
+    mode: Res<crate::input::InputMode>,
+    mut last_motion_capture: Local<f64>,
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
@@ -1348,19 +1350,20 @@ fn capture(
                     .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
             || c.start.elapsed().as_secs() > 45);
     // Optional screenshot strip for motion analysis; separate from performance runs.
+    let motioncase = c.case.starts_with("shop-review:motion");
+    let movie_frame = motioncase && *mode == crate::input::InputMode::Shop && time.elapsed_secs_f64() - *last_motion_capture >= 0.030;
     if !final_due
         && !c.requested
         && c.frames >= 40
-        && c.frames
-            % if normalcase || c.case.starts_with("shop-review:") {
-                24
-            } else {
-                8
-            }
-            == 0
+        && (movie_frame || (!motioncase && c.frames % if normalcase || c.case.starts_with("shop-review:") { 24 } else { 8 } == 0))
         && let Some(dir) = &c.sequence
     {
-        let path = dir.join(format!("frame-{:05}.png", c.frames));
+        let path = if motioncase {
+            *last_motion_capture = time.elapsed_secs_f64();
+            dir.join(format!("frame-{:05}-ms-{:08}.png", c.frames, (time.elapsed_secs_f64() * 1000.) as u64))
+        } else {
+            dir.join(format!("frame-{:05}.png", c.frames))
+        };
         if !path.exists() {
             commands
                 .spawn(Screenshot::primary_window())

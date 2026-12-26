@@ -47,9 +47,11 @@ pub fn icon_node(
             height: px(logical_px),
             min_width: px(logical_px),
             flex_shrink: 0.,
+            border_radius: BorderRadius::all(px(5.)),
             ..default()
         },
         ImageNode::default(),
+        super::icon_motion::backing(),
         Pickable::IGNORE,
     )
 }

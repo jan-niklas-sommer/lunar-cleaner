@@ -67,7 +67,7 @@ class Voice:
                 result[idx[idx < self.n]] += pulse[idx < self.n]
         return result
 
-    def save(self, x, peak, loop=False):
+    def save(self, x, peak, loop=False, *, drive=.37):
         # Weighted overlap-add. Smooth only the noisy upper partials, leaving
         # low resonances and sharp attacks phase-coherent through the iFFT.
         size = 1024
@@ -89,7 +89,7 @@ class Voice:
         x -= x.mean()
         if not loop:
             x *= np.minimum(1, self.t / .001) * np.minimum(1, self.t[::-1] / .016)
-        x = np.tanh(.37 * x / np.sqrt(np.mean(x*x)))
+        x = np.tanh(drive * x / np.sqrt(np.mean(x*x)))
         # Keep repeated notifications and footsteps within their existing mix budget.
         scale = peak / np.max(abs(x))
         if self.path.stem in RMS_LIMIT_DB:
@@ -108,11 +108,12 @@ def impacts():
     v.save(x, .78)
 
     v = Voice("tools/impact_plasma", .26)
-    # A hot surface tears, then a short brittle fracture travels through ice.
-    x = .9*v.band(3250, .66)*v.env(.014) + v.band(750, .73)*v.env(.035)
-    x += .8*v.mode(2350, 480, .023, glide=.009) + .89*v.mode(390, 105, .036)
-    x += .53*v.band(5100, .5)*v.env(.044, .022, .006)
-    x += v.grains(29, .003, 1500, 5700)*v.env(.086, .013)
+    # Ionized splash: two sharply diverging filaments above the ice crack.
+    x = .76*v.band(4160, .55)*v.env(.014) + .36*v.band(870, .64)*v.env(.036)
+    x += .56*v.mode(3810, 1720, .043, glide=.015)
+    x += .28*v.mode(1310, 3070, .031, .009, .029) + .53*v.band(2240,.36)*v.env(.035,.005)
+    x += .34*v.band(5700, .44)*v.env(.038, .019, .006)
+    x += .55*v.grains(23, .003, 1750, 6150)*v.env(.085, .011)
     v.save(x, .78)
 
     v = Voice("tools/impact_plasmaball", .6)
@@ -125,17 +126,23 @@ def impacts():
 
 def weapons():
     v = Voice("tools/atem", .52)
-    # Breath starts behind the lips, then opens and dissolves into air.
-    flow = v.env(.133, attack=.054)*(1 + .095*v.band(13, .59))
-    x = .86*v.band(460, .41) + .53*v.band(1180, .29) + .16*v.band(3200, .64)
-    x += .42*v.band(215, .32)*np.exp(-v.t/.076)
-    v.save(x*flow + .12*v.band(2540, .58)*v.env(.087, .13, .032), .70)
+    # Moving mouth cavity: soft throat air, open breath, lip turbulence.
+    u = v.t
+    flow = np.interp(u, [0,.025,.085,.14,.23,.32,.42,.49], [0,.13,.8,1,.87,.61,.18,0])
+    opening = np.exp(-((u-.15)/.102)**2)
+    x = (.49*v.band(315, .38) + .38*v.band(1450, .39))*(1-.31*opening)
+    x += .49*v.band(720, .55)*(.55+.45*opening) + .28*v.band(1090, .47)
+    x += .26*v.band(2370, .43) + .11*v.band(4600, .61)
+    v.save(x*flow*(1+.064*v.band(16, .68)), .48, drive=.16)
 
+    # A hard glancing strike, brief sliding contact, then free steel resonance.
     v = Voice("tools/feuerstock", .19)
-    x = v.band(1170, .61)*v.env(.021) + .72*v.mode(570, 370, .019)
-    x += .59*v.band(3650, .58)*v.env(.027, .011, .008)
-    x += .66*v.mode(740, 530, .012, .051) + .43*v.band(980, .78)*v.env(.016, .052)
-    v.save(x + .35*v.grains(24, .002, 1600, 5400)*v.env(.11), .77)
+    x = .87*v.band(3430, .59)*v.env(.005, attack=.00028)
+    x += .74*v.band(1560, .38)*v.env(.009) + .34*v.band(6800, .43)*v.env(.015)
+    x += .36*v.band(5120, .44)*v.env(.012, .008, .002)
+    for hz, amplitude in [(2360,.26),(3721,.15),(6250,.13)]:
+        x += amplitude*v.mode(hz*1.013, hz, .018, .002)
+    v.save(x + .24*v.band(1750,.38)*v.env(.006,.021), .70, drive=.115)
 
     v = Voice("tools/lavawerfer", .35)
     x = v.mode(100, 46, .11) + 1.4*v.mode(320, 86, .054)
@@ -147,10 +154,12 @@ def weapons():
     v.save(x + v.band(2700, .73)*v.env(.008), .73)
 
     v = Voice("tools/plasmagewehr", .17)
-    x = .59*v.band(3720, .61)*v.env(.005) + .52*v.mode(1640, 920, .008)
-    x += 1.25*v.mode(675, 93, .042, .012, .009) + v.band(450, .86)*v.env(.032, .012)
-    x += .65*v.band(2380, .66)*v.env(.019, .013)
-    x += .28*v.mode(2370, 1030, .029, .015, .034) + .28*v.band(1250, .43)*v.env(.017, .068)
+    # Inductive snap and a rapid down-sweep, with a second dispersive tail.
+    x = .6*v.band(5150, .54)*v.env(.006) + .37*v.mode(3430, 1950, .012)
+    x += 1.15*v.mode(2850, 545, .064, .006, .033)
+    x += .52*v.mode(4130, 825, .042, .008, .028)
+    x += .37*v.mode(1820, 491, .046, .022, .037)
+    x += .44*v.band(720, .65)*v.env(.033, .007) + .21*v.band(3700,.41)*v.env(.021,.012)
     v.save(x, .73)
 
     v = Voice("tools/plasmawerfer", .54)
@@ -162,7 +171,7 @@ def weapons():
 def jets():
     # Jet throat, turbulent body, edge noise, flutter cycles and depth.
     for name, throat, body, edge, cycles, depth in [
-        ("feuerzeug", 1970, 710, .27, 21, .29),
+
         ("sturmfeuerzeug", 3100, 980, .46, 37, .08),
         ("bunsenbrenner", 1340, 390, .19, 29, .06),
         ("unkrautbrenner", 720, 195, .21, 14, .16),
@@ -181,28 +190,41 @@ def jets():
             x += 1.8*v.grains(38, .022, 80, 320, True)
         elif name == "bunsenbrenner":
             x += .38*v.cycle(421, .17*v.cycle(6))
-        elif name == "feuerzeug":
-            # A small, irregular wick with no audible mechanical flutter.
-            x = (.68*v.band(640, .68) + .28*v.band(2150, .55))*(1 + .18*v.band(5, .76))
-            x += .42*v.grains(14, .0014, 1950, 4900, True)
+
         elif "flammenwerfer" in name:
             x += .39*v.band(820, .8)*(.5 + .5*v.cycle(cycles+3))**3
         v.save(x, .70, True)
+
+    # One thumb stroke. Tooth spacing narrows as the wheel accelerates.
+    v = Voice("tools/feuerzeug_ignite", .15)
+    x = .35*v.band(940,.76)*v.env(.008)
+    grit = v.band(3870,.67) + .45*v.band(7200,.37)
+    for j, at in enumerate([.003,.014,.023,.031,.038,.044,.049,.053,.056,.059]):
+        x += (.41+.025*j)*grit*v.env(.0026,at,.00022)
+    x += .71*v.band(1870,.68)*v.env(.005,.064) + .58*v.mode(1140,790,.008,.064)
+    x += .29*v.band(530,.78)*v.env(.017,.068,.004)
+    v.save(x, .72, drive=.18)
+    v = Voice("tools/feuerzeug", 1.3)
+    x = (.72*v.band(710, .76) + .21*v.band(2190,.56))*(1+.11*v.band(5,.72))
+    v.save(x, .041, True)
 
     v = Voice("tools/ice_hiss", .85)
     steam = .72 + .16*v.band(7, .74) + .08*v.band(29, .64)
     x = steam*(.58*v.band(4650, .61) + .31*v.band(1570, .68))
     x += .83*v.grains(35, .005, 580, 2450, True) + .43*v.grains(63, .002, 2150, 6700, True)
-    v.save(x, .47, True)
+    v.save(x, .47 * 10**(-6/20), True)  # Same steam texture, 6 dB quieter.
 
 
 def footsteps():
-    v = Voice("world/step_ice", .18)
-    x = 1.3*v.mode(198, 83, .044) + .72*v.band(430, .85)*v.env(.029)
-    x += .61*v.band(3180, .78)*v.env(.028, .009)
-    x += .64*v.band(1270, .75)*v.env(.031, .057, .005)
-    x += .81*v.grains(43, .002, 1480, 5120)*v.env(.085)
-    v.save(x + .28*v.mode(2130, 1960, .022, .043), .64)
+    # Heel compresses the snow, then the sole crushes the brittle top layer.
+    v = Voice("world/step_ice", .31)
+    x = .98*v.band(108,.72)*v.env(.054,attack=.008)
+    x += .78*v.band(370,.75)*v.env(.047,.006,.007)
+    crush = v.band(1390,.75) + .42*v.band(3470,.61)
+    x += crush*(.43*v.env(.036,.017,.007) + .44*v.env(.029,.118,.004))
+    x += 1.45*v.grains(176,.002,570,3080)*v.env(.095,.064,.009)
+    x += .27*v.band(630,.69)*v.env(.036,.127,.005)
+    v.save(x, .64, drive=.19)
 
     v = Voice("world/step_ground", .20)
     x = v.mode(170, 61, .052) + v.band(167, .78)*v.env(.043)
