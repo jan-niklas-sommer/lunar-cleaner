@@ -17,6 +17,7 @@ use crate::{
     balancing::Balancing,
     game::round::spawn_pose,
     input::Toasts,
+    models::{registry::ModelFallback, supply::gas_field_slot},
     noise::{Rng, hash_u32},
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, ReplicateAppExt, RoundInfo, RoundSetup, SimSet, TickThaw, is_authority},
@@ -423,17 +424,22 @@ fn sync_views(
         ));
         match key {
             ViewKey::Field { column, .. } => {
+                let ground_rotation = Quat::from_rotation_arc(Vec3::Y, up.as_vec3().normalize());
                 view.insert((
                     AbsolutePosition(pos + up * LIFT_M),
-                    Transform::from_rotation(rotation),
+                    Transform::from_rotation(ground_rotation),
+                    gas_field_slot(),
+                    Visibility::Inherited,
+                ));
+                view.with_child((
+                    ModelFallback,
+                    Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
                     Mesh3d(assets.disc.clone()),
                     MeshMaterial3d(assets.field_material.clone()),
                 ));
                 if column {
                     view.with_child((
-                        // Zylinder stehen entlang Y, der Fleck zeigt nach Z.
-                        Transform::from_xyz(0.0, 0.0, COLUMN_HEIGHT_M / 2.0)
-                            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                        Transform::from_xyz(0.0, COLUMN_HEIGHT_M / 2.0, 0.0),
                         Mesh3d(assets.column.clone()),
                         MeshMaterial3d(assets.field_material.clone()),
                         NotShadowCaster,

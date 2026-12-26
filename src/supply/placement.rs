@@ -8,6 +8,10 @@
 use crate::{
     economy::ledger::Ledger,
     input::{HudLines, InputMode, Toasts},
+    models::{
+        registry::{ModelFallback, ModelTint},
+        supply::{building_slot, pipe_slot},
+    },
     palette,
     planet::grid::PlanetGrid,
     session::{
@@ -652,26 +656,31 @@ fn spawn_body(
             ),
         ],
     };
-    commands
-        .spawn((
-            Name::new("Versorgungsbau"),
-            AbsolutePosition(pos),
-            Transform::from_rotation(rotation),
-            Visibility::default(),
-            DespawnOnExit(GameState::Playing),
-        ))
-        .with_children(|root| {
-            for (mesh, material, transform) in parts {
-                root.spawn((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(ghost.unwrap_or(material).clone()),
-                    transform,
-                ));
-            }
-        })
-        .id()
+    let mut root = commands.spawn((
+        Name::new("Versorgungsbau"),
+        AbsolutePosition(pos),
+        Transform::from_rotation(rotation),
+        Visibility::default(),
+        DespawnOnExit(GameState::Playing),
+    ));
+    if let Some(slot) = building_slot(mode) {
+        root.insert(slot);
+    }
+    if let Some(ghost_material) = ghost {
+        root.insert(ModelTint(ghost_material.clone()));
+    }
+    root.with_children(|root| {
+        for (mesh, material, transform) in parts {
+            root.spawn((
+                ModelFallback,
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(ghost.unwrap_or(material).clone()),
+                transform,
+            ));
+        }
+    });
+    root.id()
 }
-
 /// Rohr entlang der Oberfläche, je Stück mit eigener absoluter Position.
 fn spawn_pipe(
     commands: &mut Commands,
@@ -682,30 +691,75 @@ fn spawn_pipe(
     let steps = segment_count(surface_distance(from, to, radius));
     let point =
         |i: usize| great_circle(from, to, i as f64 / steps as f64) * (radius + PIPE_HEIGHT_M);
-    (0..steps)
-        .map(|i| {
-            let (a, b) = (point(i), point(i + 1));
-            let along = b - a;
-            commands
-                .spawn((
-                    AbsolutePosition((a + b) * 0.5),
-                    Transform {
-                        rotation: Quat::from_rotation_arc(
-                            Vec3::Y,
-                            along.normalize_or(DVec3::Y).as_vec3().normalize(),
-                        ),
-                        scale: Vec3::new(PIPE_RADIUS_M, along.length() as f32, PIPE_RADIUS_M),
-                        ..default()
-                    },
-                    Mesh3d(art.cylinder.clone()),
-                    MeshMaterial3d(art.pipe.clone()),
-                    DespawnOnExit(GameState::Playing),
-                ))
-                .id()
-        })
-        .collect()
+    let mut entities = Vec::with_capacity(2 * steps + 1);
+    // Fugen sitzen unter Hülsen. Die Solids enden vor der Segmentmitte;
+    // dadurch keine koinzidenten Endflächen, auch bei geknicktem Großkreis.
+    for i in 0..steps {
+        let (a, b) = (point(i), point(i + 1));
+        let along = b - a;
+        let length = along.length() as f32;
+        let gap = (length * 0.06).min(0.055);
+        let unit = commands
+            .spawn((
+                pipe_slot(false),
+                AbsolutePosition((a + b) * 0.5),
+                Transform {
+                    rotation: Quat::from_rotation_arc(
+                        Vec3::Y,
+                        along.normalize_or(DVec3::Y).as_vec3().normalize(),
+                    ),
+                    scale: Vec3::new(
+                        PIPE_RADIUS_M,
+                        (length - 2.0 * gap).max(0.005),
+                        PIPE_RADIUS_M,
+                    ),
+                    ..default()
+                },
+                Visibility::Inherited,
+                DespawnOnExit(GameState::Playing),
+            ))
+            .with_child((
+                ModelFallback,
+                Mesh3d(art.cylinder.clone()),
+                MeshMaterial3d(art.pipe.clone()),
+                Transform::IDENTITY,
+            ))
+            .id();
+        entities.push(unit);
+    }
+    // Eine Hülse je Verbindung, nicht zwei doppelte Endkappen. Die Hülse
+    // ist auf der Kugel mittig am Pfadpunkt ausgerichtet.
+    for i in 0..=steps {
+        let pos = point(i);
+        let before = point(i.saturating_sub(1));
+        let after = point((i + 1).min(steps));
+        let axis = (after - before)
+            .normalize_or(DVec3::Y)
+            .as_vec3()
+            .normalize();
+        let sleeve = commands
+            .spawn((
+                pipe_slot(true),
+                AbsolutePosition(pos),
+                Transform {
+                    rotation: Quat::from_rotation_arc(Vec3::Y, axis),
+                    scale: Vec3::new(PIPE_RADIUS_M, 0.18, PIPE_RADIUS_M),
+                    ..default()
+                },
+                Visibility::Inherited,
+                DespawnOnExit(GameState::Playing),
+            ))
+            .with_child((
+                ModelFallback,
+                Mesh3d(art.cylinder.clone()),
+                MeshMaterial3d(art.steel.clone()),
+                Transform::from_scale(Vec3::new(1.18, 1., 1.18)),
+            ))
+            .id();
+        entities.push(sleeve);
+    }
+    entities
 }
-
 /// Gleicht die Entities mit `Buildings` ab. Unveränderte Bauten bleiben stehen.
 fn draw_buildings(
     mut commands: Commands,

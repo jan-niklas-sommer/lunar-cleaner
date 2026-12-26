@@ -1,6 +1,7 @@
 pub mod bots;
 pub mod player;
 pub mod registry;
+pub mod supply;
 
 use bevy::prelude::*;
 pub struct ModelsPlugin;
