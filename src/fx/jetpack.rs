@@ -10,16 +10,23 @@ use crate::{
     session::{GameState, LocalPlayer, Players, SnapshotEpoch, types::PlayerId},
     world_origin::AbsolutePosition,
 };
-use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
+use bevy::{
+    asset::RenderAssetUsages,
+    light::NotShadowCaster,
+    math::DVec3,
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+};
 
 const DUST_COUNT: usize = 7;
 
 #[derive(Resource)]
 struct JetpackFxArt {
-    ball: Handle<Mesh>,
+    beam_mesh: Handle<Mesh>,
+    frost_mesh: Handle<Mesh>,
     core: Handle<StandardMaterial>,
     plume: Handle<StandardMaterial>,
-    mist: Handle<StandardMaterial>,
+    mist: [Handle<StandardMaterial>; 4],
 }
 #[derive(Component)]
 struct LightPlume {
@@ -50,33 +57,108 @@ impl Plugin for JetpackFxPlugin {
     }
 }
 
+/// One continuous stylized plume silhouette instead of disconnected droplets.
+/// Vertex alpha tapers down the visual length; no physical simulation here.
+fn plume_mesh() -> Mesh {
+    let rings = [
+        (0.0, 0.52, 0.82),
+        (0.14, 0.78, 1.0),
+        (0.33, 1.0, 0.76),
+        (0.58, 0.75, 0.44),
+        (0.82, 0.36, 0.13),
+        (1.0, 0.025, 0.0),
+    ];
+    let mut pos = Vec::new();
+    let mut colors = Vec::new();
+    let mut normals = Vec::new();
+    let mut indices = Vec::new();
+    const N: usize = 16;
+    for (r, (h, rad, alpha)) in rings.into_iter().enumerate() {
+        for i in 0..N {
+            let a = i as f32 * std::f32::consts::TAU / N as f32;
+            let (s, c) = a.sin_cos();
+            pos.push([c * rad, h, s * rad]);
+            normals.push([c, 0.0, s]);
+            colors.push([1.0, 1.0, 1.0, alpha]);
+            if r > 0 {
+                let b = ((r - 1) * N + i) as u32;
+                let next = ((r - 1) * N + (i + 1) % N) as u32;
+                indices.extend([b, b + N as u32, next, b + N as u32, next + N as u32, next]);
+            }
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices))
+}
+/// Soft frost card: a real radial alpha falloff, not an opaque ball.
+fn frost_mesh() -> Mesh {
+    let rings = [(0.0, 0.85), (0.30, 0.70), (0.62, 0.28), (1.0, 0.0)];
+    let mut pos = Vec::new();
+    let mut colors = Vec::new();
+    let mut normals = Vec::new();
+    let mut indices = Vec::new();
+    const N: usize = 20;
+    for (r, (rad, alpha)) in rings.into_iter().enumerate() {
+        for i in 0..N {
+            let a = i as f32 * std::f32::consts::TAU / N as f32;
+            let (s, c) = a.sin_cos();
+            pos.push([c * rad, 0.0, s * rad]);
+            normals.push([0.0, 1.0, 0.0]);
+            colors.push([1.0, 1.0, 1.0, alpha]);
+            if r > 0 {
+                let b = ((r - 1) * N + i) as u32;
+                let next = ((r - 1) * N + (i + 1) % N) as u32;
+                indices.extend([b, b + N as u32, next, b + N as u32, next + N as u32, next]);
+            }
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let core = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.54, 0.91, 1.0, 0.74),
-        emissive: LinearRgba::new(1.6, 2.1, 2.5, 1.0),
+        base_color: Color::srgba(0.56, 0.91, 1.0, 0.68),
+        cull_mode: None,
         alpha_mode: AlphaMode::Add,
         unlit: true,
         ..default()
     });
     let plume = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.08, 0.59, 0.94, 0.22),
-        emissive: LinearRgba::new(0.08, 0.35, 0.85, 1.0),
+        base_color: Color::srgba(0.10, 0.58, 0.95, 0.32),
+        cull_mode: None,
         alpha_mode: AlphaMode::Add,
         unlit: true,
         ..default()
     });
-    let mist = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.84, 0.93, 0.97, 0.14),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        ..default()
+    let mist = [0.28, 0.20, 0.11, 0.045].map(|a| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgba(0.84, 0.93, 0.97, a),
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            unlit: true,
+            ..default()
+        })
     });
     commands.insert_resource(JetpackFxArt {
-        ball: meshes.add(Sphere::new(1.0).mesh().uv(14, 8)),
+        beam_mesh: meshes.add(plume_mesh()),
+        frost_mesh: meshes.add(frost_mesh()),
         core,
         plume,
         mist,
@@ -90,7 +172,7 @@ fn create_plumes(
     for root in &mounts {
         commands.entity(root).insert(HasJetpackFx);
         for side in [-1.0, 1.0] {
-            for layer in 0..3 {
+            for layer in 0..2 {
                 commands.spawn((
                     Name::new("Jetpack light"),
                     LightPlume {
@@ -98,7 +180,7 @@ fn create_plumes(
                         side,
                         layer,
                     },
-                    Mesh3d(art.ball.clone()),
+                    Mesh3d(art.beam_mesh.clone()),
                     MeshMaterial3d(if layer == 0 {
                         art.core.clone()
                     } else {
@@ -132,13 +214,13 @@ fn show_plumes(
         let (start, axis) = pod_ray(beam.side, mount.angle);
         let pulse = 0.93 + 0.07 * (time.elapsed_secs() * 32.0 + beam.side).sin();
         let size = (0.50 + 0.50 * power) * pulse;
-        let (center, length, width) = match beam.layer {
-            0 => (0.12, 0.15, 0.043),
-            1 => (0.25, 0.27, 0.085),
-            _ => (0.49, 0.28, 0.11),
+        let (length, width) = if beam.layer == 0 {
+            (0.43, 0.052)
+        } else {
+            (0.84, 0.104)
         };
         let flash = 1.0 + mount.flash * 0.22;
-        tr.translation = start + axis * center * size;
+        tr.translation = start;
         tr.rotation = Quat::from_rotation_arc(Vec3::Y, axis);
         tr.scale = Vec3::new(
             width * size * flash,
@@ -155,8 +237,8 @@ fn create_frost(mut commands: Commands, art: Res<JetpackFxArt>) {
             commands.spawn((
                 Name::new("Jetpack frost"),
                 Frost { player, index },
-                Mesh3d(art.ball.clone()),
-                MeshMaterial3d(art.mist.clone()),
+                Mesh3d(art.frost_mesh.clone()),
+                MeshMaterial3d(art.mist[0].clone()),
                 AbsolutePosition(DVec3::ZERO),
                 Transform::default(),
                 Visibility::Hidden,
@@ -185,17 +267,19 @@ fn show_frost(
     ice: Res<IceWorld>,
     base: Option<Res<HomeBase>>,
     prefs: Option<Res<Preferences>>,
+    art: Res<JetpackFxArt>,
     mut dust: Query<(
         &Frost,
         &mut Transform,
         &mut AbsolutePosition,
         &mut Visibility,
+        &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
     let changed = *last_epoch != Some(epoch.0);
     *last_epoch = Some(epoch.0);
     let reduced = prefs.as_ref().is_some_and(|p| p.reduced_motion);
-    for (frost, mut tr, mut pos, mut visible) in &mut dust {
+    for (frost, mut tr, mut pos, mut visible, mut mat) in &mut dust {
         let p = players
             .get(frost.player)
             .filter(|p| p.connected && p.vehicle.is_none() && !p.motion.grounded);
@@ -229,12 +313,13 @@ fn show_frost(
         let phase = (time.elapsed_secs() * 1.7 + frost.index as f32 / DUST_COUNT as f32).fract();
         let angle = frost.index as f64 * 2.39996323;
         let dir = tangent * angle.cos() + side * angle.sin();
-        let spread = (0.16 + phase * 0.8) * f64::from(strength.sqrt());
+        let spread = f64::from((0.16 + phase * 0.8) * strength.sqrt());
         pos.0 = (up * grid.radius() + dir * spread).normalize()
-            * (grid.radius() + 0.065 + 0.12 * f64::from(phase));
+            * (grid.radius() + 0.025 + 0.025 * f64::from(phase));
         tr.rotation = Quat::from_rotation_arc(Vec3::Y, up.as_vec3());
-        let size = (0.12 + phase * 0.24) * (strength.sqrt());
-        tr.scale = Vec3::new(size, size * 0.42, size);
+        let size = (0.18 + phase * 0.38) * strength.sqrt();
+        tr.scale = Vec3::new(size, 1.0, size);
+        mat.0 = art.mist[((phase * 4.0) as usize).min(3)].clone();
         *visible = Visibility::Inherited;
     }
 }
