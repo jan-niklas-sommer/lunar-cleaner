@@ -731,3 +731,218 @@ fn e112_last_rare_field_victory_save_rejoin_and_legacy() {
         start.elapsed().as_secs_f64()
     );
 }
+
+/// A last 2%-plus-one-mm patch under an actual enabled HomeBase deck is
+/// discoverable and reachable from the real slab support height. The
+/// handheld/projectile aim intentionally queries the ice below structures.
+#[test]
+fn e112_last_ice_under_station_deck_is_discoverable_and_reachable() {
+    use crate::game::home_base::HomeBase;
+    let mut host = app();
+    let (values, profile) = settings(100., 25.);
+    begin_volume_session(
+        host.world_mut(),
+        Role::Solo,
+        PlayerId::HOST,
+        values,
+        profile,
+    )
+    .unwrap();
+    host.world_mut().run_schedule(StateTransition);
+    let spawn = home_base::spawn_for(host.world(), PlayerId::HOST);
+    assert!(host.world().resource::<HomeBase>().enabled);
+    host.world_mut()
+        .resource_mut::<Inventory>()
+        .tools
+        .extend(["atem".into(), "plasmagewehr".into()]);
+    host.world_mut()
+        .resource_mut::<Players>()
+        .join(PlayerId::HOST, spawn);
+    let (last, target) = host
+        .world_mut()
+        .resource_scope(|world, mut ice: Mut<IceWorld>| {
+            world.resource_scope(|world, mut ledger: Mut<Ledger>| {
+                let grid = world.resource::<PlanetGrid>();
+                let values = world.resource::<Balancing>();
+                let v = ice.volume_mut().unwrap();
+                let base = v.strata.baseline(grid, &v.relief);
+                let last = grid.hex_at(spawn.pos.normalize());
+                let initial = base.initial_field(last);
+                let cells = cells_in_field(grid, last, &base);
+                let chosen = cells
+                    .iter()
+                    .filter(|c| c.total > 0)
+                    .min_by(|a, b| {
+                        a.direction(grid)
+                            .distance_squared(spawn.pos.normalize())
+                            .total_cmp(&b.direction(grid).distance_squared(spawn.pos.normalize()))
+                    })
+                    .copied()
+                    .unwrap();
+                let dir = chosen.direction(grid);
+                assert!(dir.distance(spawn.pos.normalize()) * grid.radius() < 0.03);
+                let sum: u128 = initial.mm_cells.iter().sum();
+                let target_removed = (sum * 98).div_ceil(100) - 1;
+                let mut remain = sum - target_removed - u128::from(chosen.total);
+                let mut remove = BTreeMap::<PatchKey, PatchBits>::new();
+                let mut one_partial = None;
+                for c in cells {
+                    if (c.key, c.x, c.y) == (chosen.key, chosen.x, chosen.y) || c.total == 0 {
+                        continue;
+                    }
+                    if remain >= u128::from(c.total) {
+                        remain -= u128::from(c.total);
+                        continue;
+                    }
+                    if remain > 0 {
+                        let mut m = [0; 64];
+                        m[usize::from(c.y)] = 1u64 << c.x;
+                        one_partial = Some((c.key, m, c.total - remain as u32));
+                        remain = 0;
+                    } else {
+                        remove.entry(c.key).or_insert([0; 64])[usize::from(c.y)] |= 1u64 << c.x;
+                    }
+                }
+                assert_eq!(remain, 0);
+                let mut removed = [0u128; 8];
+                for (k, m) in remove {
+                    let d = v
+                        .excavation
+                        .depth_mut()
+                        .edit_mask(k, &m, &base, |_, _, _| DepthCell::FINISHED)
+                        .unwrap();
+                    for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
+                        *a += b;
+                    }
+                }
+                if let Some((k, m, mm)) = one_partial {
+                    let d = v
+                        .excavation
+                        .depth_mut()
+                        .edit_mask(k, &m, &base, |_, _, _| DepthCell {
+                            removed_mm: mm,
+                            residual_heat_uj: 0,
+                        })
+                        .unwrap();
+                    for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
+                        *a += b;
+                    }
+                }
+                assert_eq!(removed.iter().sum::<u128>(), target_removed);
+                let entry = FieldLedger {
+                    initial_mm_cells: initial.mm_cells,
+                    removed_mm_cells: removed,
+                    valid_count: initial.cells,
+                    reference_cell_area_m2: grid.area_m2(last) / initial.cells as f64,
+                    completed: false,
+                };
+                v.excavation
+                    .install_field_ledger(grid, &base, last, entry.clone())
+                    .unwrap();
+                v.accounting
+                    .book(
+                        &mut ledger,
+                        1,
+                        &[VolumeDelta {
+                            hex: last,
+                            cause: Cause::Dev,
+                            direct_mm_cells: removed,
+                            auto_mm_cells: [0; 8],
+                            hex_removed_mm_cells: removed,
+                            initial_mm_cells: initial.mm_cells,
+                            reference_cell_area_m2: entry.reference_cell_area_m2,
+                            completed: false,
+                        }],
+                        values,
+                        &v.profile,
+                    )
+                    .unwrap()
+                    .unwrap();
+                v.simulation_tick = 1;
+                (last, dir)
+            })
+        });
+    let (pos, thermal, reach) = {
+        let world = host.world();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let base = world.resource::<HomeBase>();
+        let values = world.resource::<Balancing>();
+        let old = spawn.pos.normalize();
+        let terrain = v.outer_radius(grid, target).unwrap() - grid.radius();
+        let old_terrain = v.outer_radius(grid, old).unwrap() - grid.radius();
+        let floor = base.support_floor_on_terrain(
+            old,
+            target,
+            spawn.pos.length() - grid.radius(),
+            old_terrain,
+            terrain,
+        );
+        assert!(
+            floor > terrain + 0.1,
+            "actual elevated platform over remaining starter ice"
+        );
+        let marks = world.resource::<IceWorld>().remaining_ice(grid, last, 2.);
+        assert!(
+            !marks.is_empty()
+                && marks
+                    .iter()
+                    .all(|d| world.resource::<IceWorld>().is_ice(grid, *d))
+        );
+        let ToolEmission::Projectile { hit, .. } =
+            thermal::tool_emission(values, &v.profile, "plasmagewehr").unwrap()
+        else {
+            panic!("plasma projectile")
+        };
+        (
+            target * (grid.radius() + floor),
+            hit,
+            values.werkzeuge["plasmagewehr"].reichweite_m,
+        )
+    };
+    let eye_height = host.world().resource::<Balancing>().bewegung.augenhoehe_m;
+    {
+        let mut players = host.world_mut().resource_mut::<Players>();
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.pose = PlayerPose { pos, look: -target };
+        p.aim = -target;
+        p.aim_from = pos + target * eye_height;
+        p.tool = "plasmagewehr".into();
+        p.motion.reset();
+    }
+    let dir = {
+        let world = host.world();
+        let contact = ground_target_world(
+            world.resource::<Players>().get(PlayerId::HOST).unwrap(),
+            world.resource::<Balancing>(),
+            world.resource::<PlanetGrid>(),
+            world.resource::<IceWorld>(),
+        )
+        .expect("real reachable ice below deck");
+        assert!(contact.point.distance(target) * 100. < 0.005);
+        assert!(contact.distance_m <= reach);
+        contact.point
+    };
+    let bonus = host
+        .world()
+        .resource::<Ledger>()
+        .next_bonus(host.world().resource::<Balancing>());
+    host.world_mut().resource_mut::<FinalHits>().0 = vec![SurfaceHit {
+        cause: Cause::Player(PlayerId::HOST),
+        shape: HitShape::Disc {
+            center: dir,
+            radius_m: 0.011,
+        },
+        thermal: Some(thermal),
+        max_area_m2: None,
+    }];
+    host.world_mut().run_schedule(FixedUpdate);
+    let w = host.world();
+    let g = w.resource::<PlanetGrid>();
+    let ice = w.resource::<IceWorld>();
+    assert!(ice.is_complete(last));
+    assert!(ice.remaining_ice(g, last, 2.).is_empty());
+    assert_eq!(w.resource::<Ledger>().last_bonus, Some((last, bonus)));
+    assert_eq!(w.resource::<Ledger>().completed, 1);
+    assert!(!w.resource::<Victory>().won);
+}
