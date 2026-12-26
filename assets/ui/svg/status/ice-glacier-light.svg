@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Gletschereis</title>
+  <desc>Original Eisplanet E147 · ice-glacier-light · light</desc>
+  <g>
+    <path d="M6 38L9 17L15 10L20 13L26 5L33 13L39 9L43 36Q43 41 39 41H10Q5 41 6 38Z" fill="#5BBFD4" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M32 13L39 11L41 38H34Z" fill="#388EBD" stroke="none"/>
+    <path d="M9 17L15 11L20 14L26 6L32 14L38 10L40 22L31 18L23 22L15 19L8 26Z" fill="#D9EDF0" stroke="#102737" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M15 20L13 36M23 23L24 37M31 19L34 37" fill="none" stroke="#102737" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

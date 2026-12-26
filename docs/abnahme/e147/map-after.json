@@ -1,0 +1,15 @@
+{
+  "case": "map-after",
+  "dimensions": [
+    1280,
+    720
+  ],
+  "frames": 1600,
+  "wall_s": 9.57,
+  "exe_sha256": "6063abf6a31fce464e836194d93765ca2e6f08f15d5f0bedc9a9c3b0eac48954",
+  "fixture_sha256": "f06069d6e6e6b6dbde3793d80112e4309a691c89142f9d8e1641788a7ca5471c",
+  "logs": [
+    "2026-12-26T20:56:04.395636Z  INFO eisplanet::ui::status_icons: E147_STATUS_READY visible=3 expected=3 mode=Map sizes={\"nav-homebase\": (Vec2(24.0, 24.0), 24), \"nav-map\": (Vec2(36.0, 36.0), 48), \"resource-gas\": (Vec2(24.0, 24.0), 24)}",
+    "2026-12-26T20:56:11.228363Z  INFO eisplanet::review_ui: REVIEW: case=map frames=1600 p50_ms=4.088 p95_ms=5.756 elapsed_s=7.846 focus=None"
+  ]
+}

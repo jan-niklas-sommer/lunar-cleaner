@@ -1,5 +1,6 @@
 pub mod hud;
 pub mod session;
+pub mod status_icons;
 
 use bevy::prelude::*;
 
@@ -7,6 +8,6 @@ pub struct UiPlugins;
 
 impl Plugin for UiPlugins {
     fn build(&self, app: &mut App) {
-        app.add_plugins((hud::HudPlugin, session::SessionMenuPlugin));
+        app.add_plugins((hud::HudPlugin, session::SessionMenuPlugin, status_icons::StatusIconsPlugin));
     }
 }

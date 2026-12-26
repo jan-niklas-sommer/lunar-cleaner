@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Eisregen</title>
+  <desc>Original Eisplanet E147 · weather-freezing-rain-ink · ink</desc>
+  <defs>
+  <mask id="ink" x="0" y="0" width="48" height="48" maskUnits="userSpaceOnUse">
+    <rect width="48" height="48" fill="black"/>
+    <path d="M8 26Q4 24 5 19Q6 14 13 14Q15 7 23 7Q31 7 33 14Q42 12 43 21Q43 27 36 27H12Q9 27 8 26Z" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 30L8 37L15 38L17 30Z" fill="black" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M25 30L20 40L28 39L30 30Z" fill="black" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M38 31L34 38L41 39L43 31Z" fill="black" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  </defs>
+  <rect width="48" height="48" fill="#102737" mask="url(#ink)"/>
+</svg>

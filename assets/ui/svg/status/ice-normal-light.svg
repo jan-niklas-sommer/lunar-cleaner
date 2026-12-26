@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Normales Eis</title>
+  <desc>Original Eisplanet E147 · ice-normal-light · light</desc>
+  <g>
+    <path d="M7 21L21 9Q24 7 27 9L41 18Q43 20 42 24L39 35L25 41L8 33Q5 32 6 27Z" fill="#97C9D7" stroke="#102737" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7 21L24 28L40 19L27 10Q24 8 21 10Z" fill="#D9EDF0" stroke="#102737" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M25 29L40 21L37 34L25 39Z" fill="#5BBFD4" stroke="none"/>
+    <path d="M24 28L25 40" fill="none" stroke="#102737" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 23L20 18" fill="none" stroke="#396478" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

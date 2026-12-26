@@ -16,6 +16,7 @@ use crate::{
     vehicles::fleet::Fleet,
     world_origin::MainCamera,
 };
+use crate::ui::status_icons::{self, StatusIcon, Variant as StatusVariant};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::RenderLayers,
@@ -26,7 +27,7 @@ use bevy::{
     math::DVec3,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
-    ui_widgets::{Activate, Button as WidgetButton},
+    ui_widgets::{Activate, Button as WidgetButton, ScrollArea},
     window::PrimaryWindow,
 };
 
@@ -87,7 +88,7 @@ impl Plugin for PlanetMapPlugin {
                 Update,
                 (
                     sync_open,
-                    (steer, paint_globe, place_icons, write_panel)
+                    (adapt_map_layout, steer, paint_globe, place_icons, write_panel)
                         .chain()
                         .run_if(resource_equals(InputMode::Map)),
                 )
@@ -174,6 +175,12 @@ pub(crate) struct MapCamera;
 
 #[derive(Component)]
 struct MapText;
+
+#[derive(Component, Clone, Copy)]
+enum MapResponsive { Panel, Legend, LegendRow, Spacer }
+
+#[derive(Component)]
+struct MapCompactText { normal: f32, compact: f32 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum IconKind {
@@ -796,32 +803,36 @@ fn label(text: impl Into<String>, size: f32) -> impl Bundle {
 fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
     let you = |id| if id == local { " (du)" } else { "" };
     let legend = [
-        (UNTOUCHED, "Vereist".to_string()),
-        (PARTIAL_LOW, "Kaum begonnen".into()),
-        (PARTIAL_HIGH, "Fast frei".into()),
-        (DONE, "Fertig".into()),
-        (SELECTED, "Auswahl".into()),
+        (UNTOUCHED, "Vereist".to_string(), None),
+        (PARTIAL_LOW, "Kaum begonnen".into(), None),
+        (PARTIAL_HIGH, "Fast frei".into(), None),
+        (DONE, "Fertig".into(), None),
+        (SELECTED, "Auswahl".into(), None),
         (
             IconKind::Host.color(),
             format!("Spieler 1{}", you(PlayerId::HOST)),
+            None,
         ),
         (
             IconKind::Guest.color(),
             format!("Spieler 2{}", you(PlayerId::GUEST)),
+            None,
         ),
-        (IconKind::Vehicle.color(), "Fahrzeug".into()),
-        (IconKind::Robot.color(), "Roboter".into()),
-        (IconKind::Storage.color(), "Speicher".into()),
-        (IconKind::Gas.color(), "Gasfeld".into()),
-        (IconKind::Marker.color(), "Rest/Markierte Stelle".into()),
-        (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into()),
-        (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into()),
-        (IconKind::Base.color(), "Homebase (Scheibe)".into()),
+        (IconKind::Vehicle.color(), "Fahrzeug".into(), None),
+        (IconKind::Robot.color(), "Roboter".into(), None),
+        (IconKind::Storage.color(), "Speicher".into(), None),
+        (IconKind::Gas.color(), "Gasfeld".into(), Some(StatusIcon::Gas)),
+        (IconKind::Marker.color(), "Rest/Markierte Stelle".into(), None),
+        (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into(), None),
+        (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into(), None),
+        (IconKind::Base.color(), "Homebase (Scheibe)".into(), Some(StatusIcon::Homebase)),
     ];
     commands
         .spawn((
             Name::new("Kartenpanel"),
             MapEntity,
+            MapResponsive::Panel,
+            ScrollArea,
             DespawnOnExit(GameState::Playing),
             UiTargetCamera(camera),
             // Liegt über dem HUD, das dieselbe Ecke nutzt.
@@ -836,62 +847,124 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
                 padding: UiRect::all(px(18)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6),
-                overflow: Overflow::clip(),
+                overflow: Overflow::scroll_y(),
                 ..default()
             },
         ))
         .with_children(|panel| {
-            panel.spawn(label("Planetenkarte",24.));
+            status_icons::label_row(panel, StatusIcon::Map, 24., label("Planetenkarte",24.));
             panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
-                .with_child(label("Schließen · M / Esc",15.))
+                .with_child((label("Schließen · M / Esc",15.), MapCompactText { normal: 15., compact: 14. }))
                 .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>|{
                     mouse.reset(MouseButton::Left);*mode=InputMode::Play;
                 });
-            panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
-                .with_child(label("Homebase anzeigen",15.))
+            panel.spawn((WidgetButton, TabIndex(0), Node { padding: UiRect::all(px(5.)), align_items: AlignItems::Center, column_gap: px(7.), ..default() }, BackgroundColor(crate::menu::widgets::BUTTON)))
+                .with_children(|row| {
+                    if status_icons::enabled() { row.spawn(StatusIcon::Homebase.bundle(StatusVariant::Color, 18.)); }
+                    row.spawn((label("Homebase anzeigen",15.), MapCompactText { normal: 15., compact: 14. }));
+                })
                 .observe(|_:On<Activate>,base:Res<crate::game::home_base::HomeBase>,grid:Res<PlanetGrid>,mut map:ResMut<PlanetMap>|{
                     if base.enabled {map.focus_hex(grid.hex_at(base.anchor));}
                 });
-            panel.spawn((label("", 16.0), MapText));
+            panel.spawn((label("", 16.0), MapText, MapCompactText { normal: 16., compact: 14. }));
             panel.spawn((
                 label("Legende", 18.0),
+                MapCompactText { normal: 18., compact: 15. },
+                MapResponsive::Spacer,
                 Node {
                     margin: UiRect::top(px(14)),
                     ..default()
                 },
             ));
-            for (color, text) in legend {
-                panel
-                    .spawn(Node {
-                        align_items: AlignItems::Center,
+            panel.spawn((
+                MapResponsive::Legend,
+                Node {
+                    display: Display::Grid, width: Val::Percent(100.), flex_shrink: 0.,
+                    grid_template_columns: vec![GridTrack::flex(1.)], row_gap: px(6.), column_gap: px(6.),
+                    ..default()
+                },
+            )).with_children(|rows| {
+            for (color, text, pictogram) in legend {
+                rows
+                    .spawn((MapResponsive::LegendRow, Node {
+                        width: Val::Percent(100.), min_width: px(0.), align_items: AlignItems::Center,
                         column_gap: px(10),
                         ..default()
-                    })
+                    }))
                     .with_children(|row| {
                         row.spawn((
                             Node {
                                 width: px(16),
-                                height: px(16),
+                                height: px(16), flex_shrink: 0.,
                                 border: UiRect::all(px(1)),
                                 ..default()
                             },
                             BackgroundColor(color),
                             BorderColor::all(Color::WHITE),
                         ));
-                        row.spawn(label(text, 15.0));
+                        // The swatch still identifies the actual 3D gas/base marker.
+                        // The adjacent SVG supplements it; never replaces its color or shape.
+                        if status_icons::enabled() {
+                            if let Some(icon) = pictogram { row.spawn(icon.bundle(StatusVariant::Color, 16.)); }
+                        }
+                        row.spawn((label(text, 15.0), MapCompactText { normal: 15., compact: 12. }, Node { min_width: px(0.), flex_grow: 1., flex_basis: px(0.), flex_shrink: 1., ..default() }));
                     });
             }
+            });
             panel.spawn((
                 label(
                     "Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen · P: Ping\nM oder Esc: Karte verlassen",
                     14.0,
                 ),
+                MapCompactText { normal: 14., compact: 12. },
+                MapResponsive::Spacer,
                 Node {
                     margin: UiRect::top(px(14)),
                     ..default()
                 },
             ));
         });
+}
+
+/// Reflow the actual native map legend rather than clipping its lower entries
+/// on a high-DPI 720p viewport. Two compact columns and readable physical type;
+/// tall views retain the single-column legend. Scrolling over the panel stays
+/// distinct from zooming the globe via steer()'s over_ui test.
+fn adapt_map_layout(
+    window: Single<&Window, With<PrimaryWindow>>,
+    prefs: Res<crate::preferences::Preferences>,
+    mut nodes: Query<(&MapResponsive, &mut Node)>,
+    mut fonts: Query<(&MapCompactText, &mut TextFont)>,
+) {
+    let compact = window.height()/prefs.ui_scale < 640.;
+    for (kind, mut node) in &mut nodes {
+        match kind {
+            MapResponsive::Panel => {
+                let padding = UiRect::all(px(if compact { 10. } else { 18. }));
+                let gap = px(if compact { 3. } else { 6. });
+                if node.padding != padding { node.padding = padding; }
+                if node.row_gap != gap { node.row_gap = gap; }
+            }
+            MapResponsive::Legend => {
+                let tracks = vec![GridTrack::flex(1.); if compact {2} else {1}];
+                let gap = px(if compact { 3. } else { 6. });
+                if node.grid_template_columns != tracks { node.grid_template_columns = tracks; }
+                if node.row_gap != gap { node.row_gap = gap; }
+            }
+            MapResponsive::Spacer => {
+                let margin = UiRect::top(px(if compact { 5. } else {14.}));
+                if node.margin != margin { node.margin = margin; }
+            }
+            MapResponsive::LegendRow => {
+                let gap = px(if compact { 4. } else { 10. });
+                if node.column_gap != gap { node.column_gap = gap; }
+            }
+        }
+    }
+    for (size, mut font) in &mut fonts {
+        let want = if compact { size.compact } else { size.normal };
+        if !matches!(font.font_size, FontSize::Px(value) if value == want) { font.font_size = FontSize::Px(want); }
+    }
 }
 
 /// Schneidet auf zwei Nachkommastellen ab, damit Offenes nie fertig aussieht.

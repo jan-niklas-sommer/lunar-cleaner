@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Gewitter</title>
+  <desc>Original Eisplanet E147 · weather-thunderstorm-ink · ink</desc>
+  <defs>
+  <mask id="ink" x="0" y="0" width="48" height="48" maskUnits="userSpaceOnUse">
+    <rect width="48" height="48" fill="black"/>
+    <path d="M8 25Q4 23 5 18Q6 13 13 13Q15 6 23 6Q31 6 33 13Q42 11 43 20Q43 26 36 26H12Q9 26 8 25Z" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 20L16 33H23L20 43L34 29H27L31 20Z" fill="black" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9 32L7 38M40 31L38 36" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  </defs>
+  <rect width="48" height="48" fill="#102737" mask="url(#ink)"/>
+</svg>

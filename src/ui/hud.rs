@@ -23,8 +23,10 @@ use bevy::{
     math::DVec3,
     prelude::*,
     text::{DEFAULT_FONT_DATA, Font},
+    window::PrimaryWindow,
 };
 use std::collections::VecDeque;
+use super::status_icons::{self, StatusIcon};
 
 /// Zeitraum für „zuletzt eingenommen“
 const RECENT_SECS: f64 = 10.0;
@@ -59,6 +61,7 @@ impl Plugin for HudPlugin {
             .add_systems(RoundSetup, reset)
             .add_systems(OnEnter(GameState::Playing), spawn_hud)
             .add_systems(FixedUpdate, collect.in_set(SimSet::Output))
+            .add_systems(Update, adapt_compact_hud.after(refresh_nodes).run_if(in_state(GameState::Playing)))
             .add_systems(
                 Update,
                 (
@@ -217,6 +220,7 @@ enum HudText {
 
 #[derive(Component, Clone, Copy)]
 enum HudNode {
+    StatsPanel,
     TargetFill,
     PlanetFill,
     TargetPanel,
@@ -238,6 +242,9 @@ enum HudNode {
 
 #[derive(Component)]
 struct WorldHudRoot;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum HudDock { UpperLeft, LowerRight }
 #[derive(Component)]
 struct ToastList;
 
@@ -362,16 +369,17 @@ fn spawn_hud(mut commands: Commands) {
             },
             below_menus,
             WorldHudRoot,
+            HudDock::UpperLeft,
             Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
         ))
         .with_children(|column| {
-            column.spawn(panel()).with_children(|p| {
-                theme::label(p, "TEAMGELD", TypeRole::Overline);
+            column.spawn((panel(), HudNode::StatsPanel)).with_children(|p| {
+                status_icons::heading(p, StatusIcon::Money, "TEAMGELD", TypeRole::Overline);
                 p.spawn(label(HudText::Money, 25.0, GOLD));
                 p.spawn(label(HudText::Recent, 14.0, DIM));
-                theme::label(p, "PLANET · FREIGELEGT", TypeRole::Overline);
+                status_icons::heading(p, StatusIcon::Statistics, "PLANET · FREIGELEGT", TypeRole::Overline);
                 p.spawn(label(HudText::Planet, 18.0, TEXT));
                 bar(p, HudNode::PlanetFill, palette::ACCENT_TEAL, None);
                 p.spawn(label(HudText::Area, 16.0, TEXT));
@@ -381,7 +389,7 @@ fn spawn_hud(mut commands: Commands) {
             column
                 .spawn((panel(), HudNode::TargetPanel))
                 .with_children(|p| {
-                    p.spawn(label(HudText::TargetTitle, 16.0, TEXT));
+                    status_icons::label_row(p, StatusIcon::Map, 18., label(HudText::TargetTitle, 16.0, TEXT));
                     bar(
                         p,
                         HudNode::TargetFill,
@@ -396,7 +404,7 @@ fn spawn_hud(mut commands: Commands) {
                 .with_children(|p| {
                     p.spawn(label(HudText::ToolTitle, 16.0, TEXT));
                     bar(p, HudNode::ToolFill, GOLD, None);
-                    p.spawn(label(HudText::ToolPrice, 14.0, DIM));
+                    status_icons::label_row(p, StatusIcon::Shop, 18., label(HudText::ToolPrice, 14.0, DIM));
                 });
         });
 
@@ -456,6 +464,7 @@ fn spawn_hud(mut commands: Commands) {
             },
             below_menus,
             WorldHudRoot,
+            HudDock::LowerRight,
             Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
@@ -489,7 +498,7 @@ fn spawn_hud(mut commands: Commands) {
                         },
                     ))
                     .with_children(|energy| {
-                        energy.spawn(label(HudText::VehicleEnergy, 16., TEXT));
+                        status_icons::energy_row(energy, label(HudText::VehicleEnergy, 16., TEXT));
                         bar(energy, HudNode::EnergyFill, palette::ACCENT_TEAL, None);
                     });
                     p.spawn(label(HudText::VehicleMode, 15., DIM));
@@ -863,6 +872,7 @@ fn refresh_nodes(
         let mut left = node.left;
         let mut visible = true;
         match kind {
+            HudNode::StatsPanel => {},
             HudNode::PlanetFill => width = filled(ice.total_progress()),
             HudNode::TargetPanel => visible = vehicle.is_none_or(|v| !v.flying),
             HudNode::VehiclePanel => visible = vehicle.is_some() && *mode == InputMode::Play,
@@ -941,9 +951,46 @@ fn refresh_nodes(
     }
 }
 
+/// At 720p with 150% desktop DPI the old tool panel sat on top of the
+/// instruction block. Reparent it into the lower-right contextual dock only
+/// on short logical viewports. The existing text/icon children and panel
+/// identity stay unchanged; restoring a tall view restores the original dock.
+fn adapt_compact_hud(
+    mut commands: Commands,
+    window: Single<&Window, With<PrimaryWindow>>,
+    prefs: Res<Preferences>,
+    docks: Query<(Entity, &HudDock)>,
+    mut nodes: Query<(Entity, &HudNode, &mut Node, Option<&ChildOf>)>,
+) {
+    let (width, height) = (window.width()/prefs.ui_scale, window.height()/prefs.ui_scale);
+    let compact = height < 620.;
+    let wanted = if compact { HudDock::LowerRight } else { HudDock::UpperLeft };
+    let Some(dock) = docks.iter().find_map(|(id, kind)| (*kind == wanted).then_some(id)) else { return; };
+    for (entity, kind, mut node, parent) in &mut nodes {
+        match kind {
+            HudNode::ToolPanel if parent.is_some_and(|p| p.parent() != dock) => {
+                commands.entity(entity).insert(ChildOf(dock));
+            }
+            HudNode::StatsPanel | HudNode::TargetPanel => {
+                let padding = UiRect::axes(px(12.), px(if compact {5.} else {8.}));
+                let row_gap=px(if compact {2.} else {3.});
+                if node.padding != padding { node.padding = padding; }
+                if node.row_gap != row_gap { node.row_gap = row_gap; }
+            }
+            // Make the selected tool's centrally anchored chip wrap before it
+            // can run underneath either side's instruments at narrow 720p.
+            HudNode::Selected => {
+                let want = if compact && width >= 780. { px((width - 2.*(PANEL_WIDTH+22.)).max(140.)) } else { Val::Auto };
+                if node.max_width != want { node.max_width = want; }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Actual map capture revealed ghosted HUD behind translucent map panels.
 fn hide_world_hud(mode: Res<InputMode>, mut roots: Query<&mut Visibility, With<WorldHudRoot>>) {
-    let want = if *mode == InputMode::Play {
+    let want = if *mode == InputMode::Play && !status_icons::catalogue_requested() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
