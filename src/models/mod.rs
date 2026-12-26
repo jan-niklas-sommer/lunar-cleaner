@@ -3,6 +3,7 @@ pub mod bots;
 pub mod early;
 pub mod heavy;
 pub mod home_base;
+pub mod jetpack;
 pub mod player;
 pub mod registry;
 pub mod supply;
@@ -23,6 +24,8 @@ impl Plugin for ModelsPlugin {
             terrain::TerrainPlugin,
             early::ToolModelsPlugin,
             home_base::HomeBaseModelsPlugin,
+            jetpack::JetpackModelsPlugin,
+            crate::fx::jetpack::JetpackFxPlugin,
         ));
     }
 }

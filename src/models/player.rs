@@ -2,6 +2,8 @@
 use super::registry::{ModelFallback, ModelSlot};
 use crate::{
     input::{CameraMode, InputMode},
+    player::jetpack::Jetpacks,
+    preferences::Preferences,
     session::{GameState, LocalPlayer, Players, types::PlayerId},
     world_origin::MainCamera,
 };
@@ -96,6 +98,8 @@ fn pose_hands(
     tool_mounts: Query<(Entity, &Name), (With<ModelSlot>, Without<EgoHand>)>,
     children: Query<&Children>,
     node_names: Query<&Name>,
+    packs: Option<Res<Jetpacks>>,
+    prefs: Option<Res<Preferences>>,
     mut hands: Query<(Entity, &EgoHand, &ChildOf, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera_entity) = camera_entity.iter().next() else {
@@ -115,7 +119,20 @@ fn pose_hands(
             continue;
         };
         visible.set_if_neq(Visibility::Inherited);
-        let relaxed = Vec3::new(if hand.0 { 0.33 } else { -0.33 }, -0.48, -0.62);
+        let side = if hand.0 { 1.0 } else { -1.0 };
+        let thrust = if prefs.as_ref().is_some_and(|p| p.reduced_motion) || player.motion.grounded {
+            0.0
+        } else {
+            packs
+                .as_ref()
+                .and_then(|p| p.state(local.0))
+                .map_or(0.0, |p| p.thrust)
+        };
+        let relaxed = Vec3::new(
+            side * (0.33 - 0.022 * thrust),
+            -0.48 + 0.075 * thrust,
+            -0.62 + 0.018 * thrust,
+        );
         let (target, translation) = if player.tool == "atem" {
             (camera_entity, relaxed)
         } else if hand.0 {
@@ -143,7 +160,11 @@ fn pose_hands(
             commands.entity(entity).insert(ChildOf(target));
         }
         tr.translation = translation;
-        tr.rotation = Quat::IDENTITY;
+        tr.rotation = if target == camera_entity && translation == relaxed {
+            Quat::from_rotation_z(side * 0.16 * thrust) * Quat::from_rotation_x(-0.14 * thrust)
+        } else {
+            Quat::IDENTITY
+        };
     }
 }
 

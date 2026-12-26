@@ -36,3 +36,11 @@ Die Mischhörproben engines/probes/ nutzen ausschließlich diese Projekt-WAVs.
   nicht im Audiocallback. Gameparameter editierbar in engines/mix.toml.
   Keine Audiopakete im Netz; Snapshot-/RoundSetup-Reset verhindert alte
   Impulse und Quellen.
+
+## Jetpack (E84)
+
+Drei weitere vollständig selbst synthetisierte, nichtmusikalische WAVs unter
+world/jetpack_*.wav, reproduzierbar mit generate_jetpack_sfx.py; CC0-1.0 wie
+die übrigen originalen SFX. Start, Leerlaufschub und Abkühlung sind keine
+Musik. Pegel und Ortung folgen bestätigter Spielerleistung im Tools-Bus.
+Keine fremden Aufnahmen oder Samples.

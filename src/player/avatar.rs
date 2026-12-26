@@ -197,7 +197,7 @@ fn animate_avatars(
             continue;
         };
         let stride = avatar.phase.sin() * (avatar.speed as f32 / 4.0).clamp(0.0, 1.0) * 0.43;
-        let air = avatar.height > 0.10;
+        let air = !player.motion.grounded;
         let tool = player.tool != "atem";
         for node in children.iter_descendants(root) {
             let Ok((name, mut tr)) = joints.get_mut(node) else {

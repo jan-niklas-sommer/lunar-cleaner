@@ -167,6 +167,16 @@ pub struct LocalBody {
 }
 
 impl LocalBody {
+    /// Explicit non-production review fixture camera snap. Only opt-in test
+    /// scripts call this; normal camera authority remains unchanged.
+    pub(crate) fn review_snap(&mut self, pose: PlayerPose, epoch: u64) {
+        self.view = Some(View::new(pose.pos, pose.look, DVec3::ZERO));
+        self.render_pos = pose.pos;
+        self.epoch = epoch;
+        self.vehicle = None;
+        self.space_held = false;
+        self.jetpack_armed = false;
+    }
     pub fn pose(&self, _radius_m: f64) -> Option<PlayerPose> {
         self.view.map(|view| PlayerPose {
             pos: self.render_pos,
