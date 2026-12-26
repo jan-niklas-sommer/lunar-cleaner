@@ -287,10 +287,51 @@ impl SurfaceColumn {
     }
 }
 
+/// Bounded presentation metadata sampled from a cell that really lost this
+/// material in the checked transaction. No residual/auto-completion events.
+pub const MAX_VOLUME_CONTACT_SAMPLES: usize = 24;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VolumeContactSample {
+    pub cause: Cause,
+    pub material: MaterialId,
+    pub key: PatchKey,
+    pub direction: DVec3,
+    /// Exact material mass lost in the representative patch selection.
+    pub patch_direct_m3: f64,
+}
+
 #[derive(Default, Debug)]
 pub struct ExcavationReport {
     pub deltas: Vec<VolumeDelta>,
     pub heat: BTreeMap<Cause, HeatAccounting>,
+    pub contacts: Vec<VolumeContactSample>,
+}
+
+fn record_contact(contacts: &mut Vec<VolumeContactSample>, sample: VolumeContactSample) {
+    // At most one strongest actual representative per cause/material;
+    // capped globally with deterministic tie order from the edit loop.
+    if let Some(old) = contacts
+        .iter_mut()
+        .find(|c| c.cause == sample.cause && c.material == sample.material)
+    {
+        if sample.patch_direct_m3 > old.patch_direct_m3 {
+            *old = sample;
+        }
+        return;
+    }
+    if contacts.len() < MAX_VOLUME_CONTACT_SAMPLES {
+        contacts.push(sample);
+        return;
+    }
+    if let Some((idx, smallest)) = contacts
+        .iter()
+        .enumerate()
+        .min_by(|a, b| a.1.patch_direct_m3.total_cmp(&b.1.patch_direct_m3))
+    {
+        if sample.patch_direct_m3 > smallest.patch_direct_m3 {
+            contacts[idx] = sample;
+        }
+    }
 }
 
 pub struct ExcavationWorld {
@@ -956,6 +997,28 @@ impl ExcavationWorld {
                         );
                         plus(direct.entry((key.hex, cause)).or_default(), removed);
                         last_cause.insert(key.hex, cause);
+                        let area = self.fields[&key.hex].reference_cell_area_m2;
+                        for material in MaterialId::ALL {
+                            let i = material.index();
+                            if let Some((x, y)) = result.representative_removed[i] {
+                                if removed[i] > 0 {
+                                    let local = patch::cell_center(
+                                        i32::from(key.x) * patch::PATCH_CELLS as i32 + i32::from(x),
+                                        i32::from(key.y) * patch::PATCH_CELLS as i32 + i32::from(y),
+                                    );
+                                    record_contact(
+                                        &mut report.contacts,
+                                        VolumeContactSample {
+                                            cause,
+                                            material,
+                                            key,
+                                            direction: grid.from_local(key.hex, local),
+                                            patch_direct_m3: removed[i] as f64 * area / 1000.,
+                                        },
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
             }

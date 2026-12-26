@@ -620,6 +620,7 @@ fn thaw_tick(
                 // partial volume never masquerades as paid square metres.
                 thaw.0=report.deltas.iter().filter(|d|d.completed).map(|d|ThawDelta{hex:d.hex,cause:d.cause,direct_m2:0.0,auto_m2:0.0,completed:true,hex_thawed_m2:grid.area_m2(d.hex)}).collect();
                 tick.deltas=report.deltas;
+                tick.contacts=report.contacts;
                 tick.receipt=receipt;
             }
             Err(e)=>{error!("Volumenabtrag atomar verworfen: {e}");}

@@ -117,7 +117,7 @@ pub struct TickHits(pub Vec<SurfaceHit>);
 pub struct TickThaw(pub Vec<ThawDelta>);
 
 #[derive(Resource,Default)]
-pub struct TickVolume { pub deltas:Vec<crate::planet::excavation::VolumeDelta>, pub receipt:Option<crate::economy::volume::VolumeReceipt> }
+pub struct TickVolume { pub deltas:Vec<crate::planet::excavation::VolumeDelta>, pub receipt:Option<crate::economy::volume::VolumeReceipt>, pub contacts:Vec<crate::planet::excavation::VolumeContactSample> }
 
 #[derive(Resource, Default)]
 pub struct NextSeq(u32);
@@ -577,7 +577,7 @@ pub fn begin_tick(
     actions.0.clear();
     hits.0.clear();
     thaw.0.clear();
-    if let Some(mut volume)=volume { volume.deltas.clear(); volume.receipt=None; }
+    if let Some(mut volume)=volume { volume.deltas.clear(); volume.receipt=None; volume.contacts.clear(); }
     let own = outbox.0.drain(..).map(|kind| {
         seq.0 += 1;
         Action {
