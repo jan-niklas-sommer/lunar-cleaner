@@ -5,6 +5,7 @@ pub mod ice;
 pub mod overlay;
 pub mod patch;
 pub mod view;
+pub mod relief;
 
 use bevy::prelude::*;
 
