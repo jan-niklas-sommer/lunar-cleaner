@@ -1,0 +1,1 @@
+process-only WASAPI capture pid=6808 packets=1477 discontinuities=0 bytes=2605428 elapsed_ms=14804

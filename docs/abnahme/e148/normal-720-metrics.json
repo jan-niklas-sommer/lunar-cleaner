@@ -1,0 +1,280 @@
+{
+  "native_frames": 311,
+  "duration_s": 11.15,
+  "video_audio_start_offset_s": 0.27,
+  "wav_samples": 503622,
+  "wav_channels": 2,
+  "wav_samplerate": 44100,
+  "wav_peak_dbfs": -23.77,
+  "wav_rms_dbfs": -48.31,
+  "unique_receipt_waveforms": {
+    "reject": [
+      {
+        "time_s": 5.54426,
+        "similarity": 0.7496
+      }
+    ],
+    "purchase": [
+      {
+        "time_s": 7.92424,
+        "similarity": 0.8694
+      }
+    ]
+  },
+  "zero_clip": 0,
+  "distinct_computed_sizes": [
+    [
+      96.0,
+      96.0
+    ]
+  ],
+  "scale_min": 0.971,
+  "scale_max": 1.0766,
+  "lift_min": -1.8,
+  "lift_max": 0.0,
+  "receipt": {
+    "527": {
+      "kind": "Buy(ItemKey { category: Werkzeug, key: \"feuerstock\" })",
+      "reason": "Some(\"Nicht genug Teamgeld.\")"
+    },
+    "670": {
+      "kind": "Buy(ItemKey { category: Werkzeug, key: \"feuerstock\" })",
+      "reason": "None"
+    }
+  },
+  "audio_events": [
+    [
+      "focus",
+      0.06
+    ],
+    [
+      "activate",
+      3.901
+    ],
+    [
+      "focus",
+      5.218
+    ],
+    [
+      "focus",
+      5.5
+    ],
+    [
+      "focus",
+      5.752
+    ],
+    [
+      "focus",
+      6.024
+    ],
+    [
+      "activate",
+      7.276
+    ],
+    [
+      "focus",
+      7.799
+    ],
+    [
+      "activate",
+      7.929
+    ],
+    [
+      "focus",
+      8.989
+    ],
+    [
+      "activate",
+      9.116
+    ],
+    [
+      "reject",
+      9.139
+    ],
+    [
+      "activate",
+      11.491
+    ],
+    [
+      "purchase",
+      11.511
+    ],
+    [
+      "focus",
+      13.245
+    ],
+    [
+      "activate",
+      13.373
+    ],
+    [
+      "focus",
+      13.842
+    ],
+    [
+      "activate",
+      14.004
+    ]
+  ],
+  "playback_matches": [
+    {
+      "cue": "activate",
+      "dispatch_time": 3.901,
+      "capture_time": 0.3242630385487528,
+      "offset_ms": 54.17,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 5.218,
+      "capture_time": 1.6242630385487529,
+      "offset_ms": 37.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 5.5,
+      "capture_time": 1.904263038548753,
+      "offset_ms": 35.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 5.752,
+      "capture_time": 2.154263038548753,
+      "offset_ms": 33.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 6.024,
+      "capture_time": 2.4342630385487527,
+      "offset_ms": 41.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 7.276,
+      "capture_time": 3.6842630385487527,
+      "offset_ms": 39.17,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 7.799,
+      "capture_time": 4.204263038548753,
+      "offset_ms": 36.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 7.929,
+      "capture_time": 4.354263038548753,
+      "offset_ms": 56.17,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 8.989,
+      "capture_time": 5.394263038548753,
+      "offset_ms": 36.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.12,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 9.116,
+      "capture_time": 5.534240362811792,
+      "offset_ms": 49.15,
+      "similarity": 0.744,
+      "peak_dbfs": -23.77,
+      "rms_dbfs": -37.49
+    },
+    {
+      "cue": "reject",
+      "dispatch_time": 9.139,
+      "capture_time": 5.544263038548753,
+      "offset_ms": 36.17,
+      "similarity": 0.75,
+      "peak_dbfs": -23.77,
+      "rms_dbfs": -39.05
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 11.491,
+      "capture_time": 7.914263038548753,
+      "offset_ms": 54.17,
+      "similarity": 0.597,
+      "peak_dbfs": -26.15,
+      "rms_dbfs": -36.58
+    },
+    {
+      "cue": "purchase",
+      "dispatch_time": 11.511,
+      "capture_time": 7.9242403628117914,
+      "offset_ms": 44.15,
+      "similarity": 0.869,
+      "peak_dbfs": -26.15,
+      "rms_dbfs": -38.54
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 13.245,
+      "capture_time": 9.654263038548752,
+      "offset_ms": 40.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.12,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 13.373,
+      "capture_time": 9.794263038548753,
+      "offset_ms": 52.17,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    },
+    {
+      "cue": "focus",
+      "dispatch_time": 13.842,
+      "capture_time": 10.264263038548753,
+      "offset_ms": 53.17,
+      "similarity": 0.989,
+      "peak_dbfs": -31.13,
+      "rms_dbfs": -43.98
+    },
+    {
+      "cue": "activate",
+      "dispatch_time": 14.004,
+      "capture_time": 10.414263038548754,
+      "offset_ms": 41.17,
+      "similarity": 0.996,
+      "peak_dbfs": -24.56,
+      "rms_dbfs": -37.75
+    }
+  ],
+  "source_sha256": {
+    "reject": "0aa551f3e87a2f534d5808d149b09622c10ddfcc003979f270d6a7a87d9d2f82",
+    "purchase": "0c80dd63cc739b8a48fc625f0d39a5ffd10c2854290c53d25a143f922ed654b8",
+    "focus": "3e671a91421bce912c8ebb4e21944165d27303471a1829aa1f835d4dbfd63587",
+    "activate": "9e0c95b01d204c8d89a2a507548b060c30c0e84a76dccaa288017671d6b9ae7d"
+  }
+}
