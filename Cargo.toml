@@ -4,9 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = "=0.20.0"
+bevy = { version = "=0.20.0", features = ["serialize"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1.1"
+postcard = { version = "1", features = ["use-std"] }
+tungstenite = { version = "0.30", features = ["native-tls"] }
 
 [features]
 # Schnellere Inkremental-Builds in der Entwicklung: `cargo run --features dev`.
