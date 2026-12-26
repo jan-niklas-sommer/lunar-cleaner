@@ -1,0 +1,480 @@
+{
+  "files": {
+    "E193-Report.html": "c3273b2849ca88558f3945b5c9ec551bf48db42592a79e19ea78268e24a02f50",
+    "E193-Runs.csv": "04669e32015d5e730f447b805704dfd42bf85f248357cf494a52c4fff30e469b",
+    "E193-Summary.json": "6d35cb2696d471c1aee0933b87a3b4a0b4b715dce6cebcdfac533b90737bbc05"
+  },
+  "runs": 2976,
+  "spec": {
+    "base_assumptions": {
+      "activity": 0.85,
+      "duo_overlap": 0.12,
+      "duration_s": 7200,
+      "field_travel_m": null,
+      "hand_overlap": 0.08,
+      "planning_s": 300.0,
+      "players": 1,
+      "purchase_delay_s": 0.35,
+      "robot_activity": 0.8,
+      "robot_assignment_s": 2.0,
+      "robot_limit_per_kind": 1,
+      "robot_overlap": 0.15,
+      "seed": 0,
+      "setup_s": 1.5,
+      "start_walk_m": null,
+      "strategy": "instant",
+      "target": null,
+      "variation": 0.1
+    },
+    "calculator_formula_hashes": {
+      "tools/balancing.py::feldzahl": "396ca8f74b09a008d9206baa18ddc99fb5cc82cb849f5a0746423b5a9fad7047",
+      "tools/balancing.py::leistung": "f327366392ab8e0c491f41d60695367ed1f33daeec9a624d021ac0335bf0b3bb"
+    },
+    "cohorts": {
+      "N15": {
+        "activity": 0.15,
+        "duo_overlap": 0.5,
+        "hand_overlap": 0.45,
+        "label": "Gelegentlich · 15 %",
+        "stress": false
+      },
+      "N45": {
+        "activity": 0.45,
+        "duo_overlap": 0.4,
+        "hand_overlap": 0.24,
+        "label": "Vorsichtig · 45 %",
+        "stress": false
+      },
+      "N72": {
+        "activity": 0.72,
+        "duo_overlap": 0.2,
+        "hand_overlap": 0.12,
+        "label": "Normal · 72 %",
+        "stress": false
+      },
+      "N95": {
+        "activity": 0.95,
+        "duo_overlap": 0.07,
+        "hand_overlap": 0.04,
+        "label": "Effizient · 95 %",
+        "stress": false
+      },
+      "X99": {
+        "activity": 1.0,
+        "hand_overlap": 1.0,
+        "label": "Stress · vollständige Überlappung",
+        "robot_overlap": 1.0,
+        "stress": true,
+        "variation": 0.0
+      },
+      "Z00": {
+        "activity": 0.0,
+        "label": "Stress · keine Aktivität",
+        "robot_activity": 0.0,
+        "stress": true,
+        "variation": 0.0
+      }
+    },
+    "duration_s": 7200,
+    "ledger_columns": [
+      "time_s",
+      "income_total",
+      "spent",
+      "cash",
+      "direct_m2",
+      "completed_hexes",
+      "carried_after_end"
+    ],
+    "limits": [
+      "Gleich grosse Durchschnitts-Hexe statt Kugelgeometrie/Teilpixel; ein gemeinsames Arbeitsfeld, danach naechstes.",
+      "Aktivitaet und Ueberlappung sind explizite Annahmen, keine gemessenen menschlichen Spielgewohnheiten.",
+      "Puls-/Schusswerkzeuge als mittlere Flaechenrate, keine Tick-, Kadenz- oder Flugzeit-Simulation; erster Impuls kann bis zu einem Intervall abweichen.",
+      "Alle Spieler verwenden nach einmaligem Teamkauf das beste freigeschaltete Handwerkzeug; Kaufpause dient als gemeinsame Bedienzeit.",
+      "Roboter: Kauf erst auf erreichtem offenen Eis (in Reichweite); maximal konfigurierte Anzahl je Typ, Zuweisung ans aktuelle Feld. Nach Abschluss inaktiv bis gemeinsamer Reise und ausdruecklicher Zuordnung; keine Arbeit waehrend Zuweisung.",
+      "Roboter haben im aktuellen Spiel keinen modellierten Tank/Akku/Betriebslohn; Wege/Ueberschneidung und Bedienpausen begrenzen ihre Leistung. Fahrzeug-Helfer sind separat ausgeschlossen.",
+      "Fahrzeuge, Helfer, Transport, Jetpack, Ausbaupfade und Versorgungsnetz/Verbrauch sind bewusst nicht im Kaufraum: keine kostenlose Fahrzeugleistung.",
+      "Keine Kosten der Handwerkzeuge nach Kauf; keine Netzlatenz, Route/Kollision, Gueter-/Ladeplatzsimulation oder Missionsbelohnungen.",
+      "Kaufheuristiken verwenden die momentane Flaechenrate (keine vorhergesagten Hex-Boni); keine global optimale Strategie behauptet."
+    ],
+    "metrics": [
+      "id",
+      "pair",
+      "profile",
+      "cohort",
+      "players",
+      "strategy",
+      "seed",
+      "activity",
+      "end_reason",
+      "elapsed_s",
+      "completed_hexes",
+      "field_count",
+      "direct_m2",
+      "auto_m2",
+      "human_m2",
+      "robot_m2",
+      "income_direct",
+      "income_rest",
+      "income_bonus",
+      "income_total",
+      "spent",
+      "cash",
+      "peak_cash",
+      "first_paid_s",
+      "first_key",
+      "best_tool",
+      "n_bought",
+      "never_selected_n",
+      "never_affordable_n",
+      "end_goal",
+      "end_gap",
+      "time_start_s",
+      "time_travel_s",
+      "time_assignment_s",
+      "time_shopping_s",
+      "time_work_s",
+      "effective_human",
+      "effective_robot",
+      "purchases",
+      "buy_times",
+      "status",
+      "wait_s",
+      "timeline"
+    ],
+    "products": [
+      "atem",
+      "feuerstock",
+      "feuerzeug",
+      "sturmfeuerzeug",
+      "bunsenbrenner",
+      "unkrautbrenner",
+      "doppel_unkrautbrenner",
+      "flammenwerfer",
+      "grosser_flammenwerfer",
+      "lava_gun",
+      "lavawerfer",
+      "plasmapistole",
+      "plasmagewehr",
+      "plasmawerfer",
+      "kleiner_roboter",
+      "grosser_roboter"
+    ],
+    "profiles": {
+      "A": {
+        "base_bonus": 100.0,
+        "bonus_step": 25.0,
+        "direct_per_field": 10173.517721662114,
+        "field_area": 10381.14053230828,
+        "field_count": 4842,
+        "file": "tools/simulation/profiles/baseline-8733283.toml",
+        "ignored_sections": [
+          "eisschichten",
+          "jetpack",
+          "strassenantrieb",
+          "upgrades",
+          "versorgung"
+        ],
+        "money_per_m2": 1.0,
+        "not_modelled": {
+          "automation:fahrzeughelfer": "supply/vehicle helper not modelled",
+          "equipment:jetpack": "route/flight model absent",
+          "supply:gasanschluss": "vehicle and supply network not modelled",
+          "supply:pipeline": "vehicle and supply network not modelled",
+          "supply:solarzelle": "vehicle and supply network not modelled",
+          "supply:speicher": "vehicle and supply network not modelled",
+          "upgrade:cessna:speed:1": "vehicle not modelled",
+          "upgrade:cessna:speed:2": "vehicle not modelled",
+          "upgrade:cessna:speed:3": "vehicle not modelled",
+          "upgrade:g_klasse:speed:1": "vehicle not modelled",
+          "upgrade:g_klasse:speed:2": "vehicle not modelled",
+          "upgrade:g_klasse:speed:3": "vehicle not modelled",
+          "upgrade:hovercraft:speed:1": "vehicle not modelled",
+          "upgrade:hovercraft:speed:2": "vehicle not modelled",
+          "upgrade:hovercraft:speed:3": "vehicle not modelled",
+          "upgrade:hovercraft:width:1": "vehicle not modelled",
+          "upgrade:hovercraft:width:2": "vehicle not modelled",
+          "upgrade:hovercraft:width:3": "vehicle not modelled",
+          "upgrade:raumschiff:speed:1": "vehicle not modelled",
+          "upgrade:raumschiff:speed:2": "vehicle not modelled",
+          "upgrade:raumschiff:speed:3": "vehicle not modelled",
+          "upgrade:raumschiff:width:1": "vehicle not modelled",
+          "upgrade:raumschiff:width:2": "vehicle not modelled",
+          "upgrade:raumschiff:width:3": "vehicle not modelled",
+          "upgrade:unimog:speed:1": "vehicle not modelled",
+          "upgrade:unimog:speed:2": "vehicle not modelled",
+          "upgrade:unimog:speed:3": "vehicle not modelled",
+          "upgrade:unimog:width:1": "vehicle not modelled",
+          "upgrade:unimog:width:2": "vehicle not modelled",
+          "upgrade:unimog:width:3": "vehicle not modelled",
+          "vehicle:cessna": "transport/supply/driver model absent",
+          "vehicle:g_klasse": "transport/supply/driver model absent",
+          "vehicle:hovercraft": "transport/supply/driver model absent",
+          "vehicle:raumschiff": "transport/supply/driver model absent",
+          "vehicle:unimog": "transport/supply/driver model absent"
+        },
+        "pay_rest": true,
+        "products": {
+          "atem": {
+            "category": "tool",
+            "nominal_m2_s": 0.01,
+            "price": 0.01
+          },
+          "bunsenbrenner": {
+            "category": "tool",
+            "nominal_m2_s": 1.0,
+            "price": 27.0
+          },
+          "doppel_unkrautbrenner": {
+            "category": "tool",
+            "nominal_m2_s": 5.0,
+            "price": 225.0
+          },
+          "feuerstock": {
+            "category": "tool",
+            "nominal_m2_s": 0.06,
+            "price": 0.3
+          },
+          "feuerzeug": {
+            "category": "tool",
+            "nominal_m2_s": 0.18,
+            "price": 2.4
+          },
+          "flammenwerfer": {
+            "category": "tool",
+            "nominal_m2_s": 10.0,
+            "price": 500.0
+          },
+          "grosser_flammenwerfer": {
+            "category": "tool",
+            "nominal_m2_s": 20.0,
+            "price": 1200.0
+          },
+          "grosser_roboter": {
+            "category": "robot",
+            "nominal_m2_s": 12.0,
+            "price": 12000.0
+          },
+          "kleiner_roboter": {
+            "category": "robot",
+            "nominal_m2_s": 2.0,
+            "price": 1500.0
+          },
+          "lava_gun": {
+            "category": "tool",
+            "nominal_m2_s": 35.0,
+            "price": 3000.0
+          },
+          "lavawerfer": {
+            "category": "tool",
+            "nominal_m2_s": 60.0,
+            "price": 6000.0
+          },
+          "plasmagewehr": {
+            "category": "tool",
+            "nominal_m2_s": 200.0,
+            "price": 25000.0
+          },
+          "plasmapistole": {
+            "category": "tool",
+            "nominal_m2_s": 100.0,
+            "price": 12000.0
+          },
+          "plasmawerfer": {
+            "category": "tool",
+            "nominal_m2_s": 400.0,
+            "price": 60000.0
+          },
+          "sturmfeuerzeug": {
+            "category": "tool",
+            "nominal_m2_s": 0.45,
+            "price": 9.0
+          },
+          "unkrautbrenner": {
+            "category": "tool",
+            "nominal_m2_s": 2.5,
+            "price": 75.0
+          }
+        },
+        "sha256": "ca169b099c895c0de8e570dd9d20f4bdb45cb8617ecb4a3cf40e40f987b2d1a0",
+        "start_budget": 0.01
+      },
+      "B": {
+        "base_bonus": 100.0,
+        "bonus_step": 25.0,
+        "direct_per_field": 10173.517721662114,
+        "field_area": 10381.14053230828,
+        "field_count": 4842,
+        "file": "tools/simulation/profiles/what-if-feuerstock.toml",
+        "ignored_sections": [
+          "eisschichten",
+          "jetpack",
+          "strassenantrieb",
+          "upgrades",
+          "versorgung"
+        ],
+        "money_per_m2": 1.0,
+        "not_modelled": {
+          "automation:fahrzeughelfer": "supply/vehicle helper not modelled",
+          "equipment:jetpack": "route/flight model absent",
+          "supply:gasanschluss": "vehicle and supply network not modelled",
+          "supply:pipeline": "vehicle and supply network not modelled",
+          "supply:solarzelle": "vehicle and supply network not modelled",
+          "supply:speicher": "vehicle and supply network not modelled",
+          "upgrade:cessna:speed:1": "vehicle not modelled",
+          "upgrade:cessna:speed:2": "vehicle not modelled",
+          "upgrade:cessna:speed:3": "vehicle not modelled",
+          "upgrade:g_klasse:speed:1": "vehicle not modelled",
+          "upgrade:g_klasse:speed:2": "vehicle not modelled",
+          "upgrade:g_klasse:speed:3": "vehicle not modelled",
+          "upgrade:hovercraft:speed:1": "vehicle not modelled",
+          "upgrade:hovercraft:speed:2": "vehicle not modelled",
+          "upgrade:hovercraft:speed:3": "vehicle not modelled",
+          "upgrade:hovercraft:width:1": "vehicle not modelled",
+          "upgrade:hovercraft:width:2": "vehicle not modelled",
+          "upgrade:hovercraft:width:3": "vehicle not modelled",
+          "upgrade:raumschiff:speed:1": "vehicle not modelled",
+          "upgrade:raumschiff:speed:2": "vehicle not modelled",
+          "upgrade:raumschiff:speed:3": "vehicle not modelled",
+          "upgrade:raumschiff:width:1": "vehicle not modelled",
+          "upgrade:raumschiff:width:2": "vehicle not modelled",
+          "upgrade:raumschiff:width:3": "vehicle not modelled",
+          "upgrade:unimog:speed:1": "vehicle not modelled",
+          "upgrade:unimog:speed:2": "vehicle not modelled",
+          "upgrade:unimog:speed:3": "vehicle not modelled",
+          "upgrade:unimog:width:1": "vehicle not modelled",
+          "upgrade:unimog:width:2": "vehicle not modelled",
+          "upgrade:unimog:width:3": "vehicle not modelled",
+          "vehicle:cessna": "transport/supply/driver model absent",
+          "vehicle:g_klasse": "transport/supply/driver model absent",
+          "vehicle:hovercraft": "transport/supply/driver model absent",
+          "vehicle:raumschiff": "transport/supply/driver model absent",
+          "vehicle:unimog": "transport/supply/driver model absent"
+        },
+        "pay_rest": true,
+        "products": {
+          "atem": {
+            "category": "tool",
+            "nominal_m2_s": 0.01,
+            "price": 0.01
+          },
+          "bunsenbrenner": {
+            "category": "tool",
+            "nominal_m2_s": 1.0,
+            "price": 27.0
+          },
+          "doppel_unkrautbrenner": {
+            "category": "tool",
+            "nominal_m2_s": 5.0,
+            "price": 225.0
+          },
+          "feuerstock": {
+            "category": "tool",
+            "nominal_m2_s": 0.06,
+            "price": 0.24
+          },
+          "feuerzeug": {
+            "category": "tool",
+            "nominal_m2_s": 0.18,
+            "price": 2.4
+          },
+          "flammenwerfer": {
+            "category": "tool",
+            "nominal_m2_s": 10.0,
+            "price": 500.0
+          },
+          "grosser_flammenwerfer": {
+            "category": "tool",
+            "nominal_m2_s": 20.0,
+            "price": 1200.0
+          },
+          "grosser_roboter": {
+            "category": "robot",
+            "nominal_m2_s": 12.0,
+            "price": 12000.0
+          },
+          "kleiner_roboter": {
+            "category": "robot",
+            "nominal_m2_s": 2.0,
+            "price": 1500.0
+          },
+          "lava_gun": {
+            "category": "tool",
+            "nominal_m2_s": 35.0,
+            "price": 3000.0
+          },
+          "lavawerfer": {
+            "category": "tool",
+            "nominal_m2_s": 60.0,
+            "price": 6000.0
+          },
+          "plasmagewehr": {
+            "category": "tool",
+            "nominal_m2_s": 200.0,
+            "price": 25000.0
+          },
+          "plasmapistole": {
+            "category": "tool",
+            "nominal_m2_s": 100.0,
+            "price": 12000.0
+          },
+          "plasmawerfer": {
+            "category": "tool",
+            "nominal_m2_s": 400.0,
+            "price": 60000.0
+          },
+          "sturmfeuerzeug": {
+            "category": "tool",
+            "nominal_m2_s": 0.45,
+            "price": 9.0
+          },
+          "unkrautbrenner": {
+            "category": "tool",
+            "nominal_m2_s": 2.5,
+            "price": 75.0
+          }
+        },
+        "sha256": "00c57aae7c8e387a1c7319ab210c56535626fa9692b0cc806cc286e387f4e039",
+        "start_budget": 0.01
+      }
+    },
+    "purchase_columns": [
+      "key",
+      "time_s",
+      "affordable_s",
+      "cost",
+      "cash_after",
+      "marginal_effective_m2_s",
+      "payback_work_s"
+    ],
+    "sample_times": [
+      0.0,
+      60.0,
+      120.0,
+      300.0,
+      600.0,
+      1200.0,
+      1800.0,
+      2400.0,
+      3000.0,
+      3600.0,
+      4200.0,
+      4800.0,
+      5400.0,
+      6000.0,
+      6600.0,
+      7200
+    ],
+    "schema": "eisplanet-sweep/1",
+    "seeds": 60,
+    "source_hashes": {
+      "tools/simulation/progression.py": "c4109d98a87d0644c5ea054de68ca8175a50088b5e1ebc888a7322785c06b892",
+      "tools/simulation/report-core.js": "dbde31d1468ddf9fa05d4c8ab2c90eeb1cbeca14d2f2ec5a30cde625a7048fb5",
+      "tools/simulation/report-detail.js": "500eee133602586674a6ccac1f2d65d7a39031369fda59236030e41125ac58b4",
+      "tools/simulation/report-template.html": "de107a99b9e2712857d05170e763656def5c25b93eb9c0febda2a05ac0eaf4d2",
+      "tools/simulation/report-timeline.js": "209ece9759989b1bcf8f9a47e8d776889ae22a089dfcd9a86eb397708cf0eff9",
+      "tools/simulation/report.css": "271a1dd81e276aacf6602fbb81d3c193f9c6c6186cfadcd733a28d2de947ad3b",
+      "tools/simulation/sweep.py": "b67129022fb8c4400e4c5672ca76b2235ad5885678bc954a365dac63b4f63d36"
+    },
+    "stress_seeds": 4
+  }
+}

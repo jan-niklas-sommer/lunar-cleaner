@@ -268,7 +268,7 @@ class Assumptions:
             raise ValueError(f"target: unbekannte oder nicht modellierte ID {self.target!r}")
 
 
-def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_events=True) -> dict:
+def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_events=True, sample_times=()) -> dict:
     """Deterministic event engine; O(purchases + completed fields), no per-frame loop.
 
     Each uninterrupted interval ends at a purchase threshold, a field
@@ -276,6 +276,12 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
     affordable purchases at the same instant (with explicit purchase pauses).
     """
     cfg.validate(profile)
+    samples = list(sample_times)
+    if any(type(x) not in (int,float) or not math.isfinite(x) or not 0 <= x <= cfg.duration_s for x in samples):
+        raise ValueError("sample_times: finite numeric times within the horizon expected")
+    samples = sorted(set(samples))
+    sample_i = 0
+    ledger_samples = []
     rng = random.Random(cfg.seed)
     def jitter(x):
         return min(1., max(0., x * (1 + rng.uniform(-cfg.variation, cfg.variation))))
@@ -307,9 +313,30 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
         if include_events:
             events.append(dict(time_s=t, kind=kind, **data))
 
+    def capture(at, new_direct=0., carried=False):
+        # Read-only observation of the exact current economic state. During a
+        # continuous work interval only fresh direct earnings accrue. On its
+        # endpoint field bonuses and purchases are included before sampling.
+        income = (direct + new_direct) * profile.money_per_m2 + (auto * profile.money_per_m2 if profile.pay_rest else 0.) + earned_bonus
+        ledger_samples.append(dict(time_s=at, income_total=income, spent=spent,
+                                   cash=cash + new_direct * profile.money_per_m2,
+                                   direct_m2=direct + new_direct, completed_hexes=completed,
+                                   carried_after_end=carried))
+
+    def sample_before(end, rate=0.):
+        nonlocal sample_i
+        # Strictly before the boundary: an instant transaction at the exact
+        # sample time is observed on the next interval (right-continuous).
+        while sample_i < len(samples) and samples[sample_i] < end:
+            at = samples[sample_i]
+            extra = max(0., at - t) * rate
+            capture(at, min(extra, max(0., profile.direct_per_field - field_progress)) if rate else 0.)
+            sample_i += 1
+
     def pause(seconds, source):
         nonlocal t
         dt = min(max(0., cfg.duration_s - t), seconds)
+        if sample_i < len(samples): sample_before(t + dt)
         t += dt
         time_spent[source] += dt
         return dt >= seconds - EPS
@@ -419,6 +446,7 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
             if t + dt == t and next_field_s > EPS and next_buy_s > EPS:
                 reason = "stalled_precision"
                 break
+            if sample_i < len(samples): sample_before(t + dt, rate)
             t += dt
             time_spent["work"] += dt
             if plan is not None:
@@ -449,6 +477,10 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
                     arrived = pause(cfg.robot_assignment_s, "assignment")
             peak_cash = max(cash, peak_cash)
 
+    while sample_i < len(samples):
+        at = samples[sample_i]
+        capture(at, carried=at > t + EPS)
+        sample_i += 1
     by_area = direct * profile.money_per_m2
     by_rest = auto * profile.money_per_m2 if profile.pay_rest else 0.
     income = by_area + by_rest + earned_bonus
@@ -488,7 +520,7 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
                 end_goal=(dict(key=final_plan.key, cost=final_plan.price,
                                gap=max(0., final_plan.price-cash)) if final_plan and reason != "planet_completed" else None),
                 never_selected=never, never_affordable=unreachable,
-                not_modelled=dict(profile.unsupported), events=events)
+                not_modelled=dict(profile.unsupported), events=events, ledger_samples=ledger_samples)
 
 
 def print_report(r):
@@ -527,6 +559,7 @@ def parser():
     p.add_argument("--target", help="stoppe nach Kauf dieser modellierten Spiel-ID")
     p.add_argument("--format", choices=("text", "json"), default="text")
     p.add_argument("--summary-only", action="store_true", help="keine Hex-Ereignisliste (Käufe bleiben)")
+    p.add_argument("--sample-times", default="", help="optionale kommagetrennte Zeitpunkte in Sekunden für Kontostände")
     return p
 
 
@@ -539,7 +572,8 @@ def main():
         profile = load_profile(args.pop("profile"))
         output = args.pop("format")
         summary = args.pop("summary_only")
-        result = simulate(profile, Assumptions(**args), include_events=not summary)
+        timestamps = [float(x) for x in args.pop("sample_times").split(",") if x]
+        result = simulate(profile, Assumptions(**args), include_events=not summary, sample_times=timestamps)
         if output == "json":
             print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         else:

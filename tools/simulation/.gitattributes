@@ -1,0 +1,9 @@
+# Replays use byte-identical frozen Git profiles; generated artifacts use LF.
+profiles/*.toml -text
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.csv text eol=lf
+*.md text eol=lf

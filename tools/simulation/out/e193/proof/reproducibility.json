@@ -1,0 +1,47 @@
+{
+  "bytes_reproduced": true,
+  "estimated_zlib_bytes": 3812074,
+  "files": {
+    "E193-Report.html": "c3273b2849ca88558f3945b5c9ec551bf48db42592a79e19ea78268e24a02f50",
+    "E193-Runs.csv": "04669e32015d5e730f447b805704dfd42bf85f248357cf494a52c4fff30e469b",
+    "E193-Summary.json": "6d35cb2696d471c1aee0933b87a3b4a0b4b715dce6cebcdfac533b90737bbc05"
+  },
+  "formula_hashes": {
+    "tools/balancing.py::feldzahl": "396ca8f74b09a008d9206baa18ddc99fb5cc82cb849f5a0746423b5a9fad7047",
+    "tools/balancing.py::leistung": "f327366392ab8e0c491f41d60695367ed1f33daeec9a624d021ac0335bf0b3bb"
+  },
+  "ledger_end_values_verified": 2976,
+  "normal": 2880,
+  "raw_bytes": 24653721,
+  "rebuild_wall_s": 14.04,
+  "replays": [
+    {
+      "cash": 903.8514640982208,
+      "direct_m2": 1742.551464098221,
+      "end_reason": "horizon",
+      "first_paid_s": 409.88713080713353,
+      "id": "A-N15-P1-automation-S031",
+      "profile_sha256": "ca169b099c895c0de8e570dd9d20f4bdb45cb8617ecb4a3cf40e40f987b2d1a0"
+    },
+    {
+      "cash": 963.8514640982206,
+      "direct_m2": 1802.4914640982206,
+      "end_reason": "horizon",
+      "first_paid_s": 329.29893484513667,
+      "id": "B-N15-P1-automation-S031",
+      "profile_sha256": "00c57aae7c8e387a1c7319ab210c56535626fa9692b0cc806cc286e387f4e039"
+    },
+    {
+      "cash": 0.0,
+      "direct_m2": 0.0,
+      "end_reason": "stalled_no_productive_rate",
+      "first_paid_s": null,
+      "id": "A-Z00-P1-instant-S000",
+      "profile_sha256": "ca169b099c895c0de8e570dd9d20f4bdb45cb8617ecb4a3cf40e40f987b2d1a0"
+    }
+  ],
+  "result": "pass",
+  "runs": 2976,
+  "sample_count": 16,
+  "stress": 96
+}
