@@ -103,6 +103,12 @@ impl VisualColumn {
 pub trait MeshSource {
     fn grid(&self) -> &PlanetGrid;
     fn bed(&self, dir: DVec3) -> (f64, DVec3);
+    /// A source with a continuous radial substrate can provide its exact
+    /// radius without separately evaluating an entire finite-difference normal.
+    /// Other sources retain their original per-point `bed` implementation.
+    fn bed_radius(&self, _dir: DVec3) -> Option<f64> {
+        None
+    }
     fn at(&self, dir: DVec3) -> Result<VisualColumn, String>;
     fn cell_at(&self, hex: HexId, x: i32, y: i32) -> Result<VisualColumn, String>;
 }
@@ -120,6 +126,9 @@ impl MeshSource for ExcavationSource<'_> {
         let s = self.relief.sample(dir).expect("unit mesh direction");
         (s.ground_radius_m, s.normal)
     }
+    fn bed_radius(&self, dir: DVec3) -> Option<f64> {
+        self.relief.ground_radius(dir)
+    }
     fn at(&self, dir: DVec3) -> Result<VisualColumn, String> {
         let b = self.strata.baseline(self.grid, self.relief);
         let sample = self.excavation.sample_at(self.grid, &b, dir)?;
@@ -127,7 +136,7 @@ impl MeshSource for ExcavationSource<'_> {
     }
     fn cell_at(&self, hex: HexId, x: i32, y: i32) -> Result<VisualColumn, String> {
         let dir = self.grid.from_local(hex, cell_center(x, y));
-        if self.grid.hex_at(dir) != hex {
+        if self.grid.hex_at_from(hex, dir) != hex {
             return self.at(dir);
         }
         let key = PatchKey {
@@ -245,6 +254,9 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
     }
     fn direction_point(&self, dir: DVec3) -> SurfacePoint {
         let (ground, normal) = self.source.bed(dir);
+        self.direction_point_with_bed(dir, ground, normal)
+    }
+    fn direction_point_with_bed(&self, dir: DVec3, ground: f64, normal: DVec3) -> SurfacePoint {
         let border = self
             .edges
             .iter()
@@ -305,6 +317,51 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
         self.points.insert(key, p);
         p
     }
+    /// Compute the same continuous substrate radius once per regular corner
+    /// (plus a 0.25m normal stencil halo). Unlike per-corner `bed()` sampling,
+    /// every neighboring normal reuses the already evaluated ground heights.
+    /// The actual top/wall vertex positions never use interpolated heights.
+    /// The outer ring keeps the canonical source normal and clipped field
+    /// boundaries never use this path, so adjacent patches/charts share the
+    /// original normal exactly as before.
+    fn cache_interior_lattice(&mut self, gx: i32, gy: i32) {
+        const NORMAL_CELLS: i32 = 10; // 0.25m, like ReliefWorld::sample
+        let g = self.source.grid();
+        let n = PATCH_CELLS as i32;
+        let halo = NORMAL_CELLS;
+        let side = (n + 2 * halo + 1) as usize;
+        let mut lattice = Vec::with_capacity(side * side);
+        for y in -halo..=n + halo {
+            for x in -halo..=n + halo {
+                let local = lattice_corner(gx + x, gy + y);
+                let dir = g.from_local(self.hex, local);
+                let Some(ground) = self.source.bed_radius(dir) else {
+                    return; // arbitrary pure test/alternate sources
+                };
+                lattice.push((dir, ground));
+            }
+        }
+        let at = |x: i32, y: i32| lattice[(y + halo) as usize * side + (x + halo) as usize];
+        let body = |x: i32, y: i32| {
+            let (d, r) = at(x, y);
+            d * r
+        };
+        self.points.reserve((n as usize + 1).pow(2));
+        for y in 1..n {
+            for x in 1..n {
+                let (dir, ground) = at(x, y);
+                let dx = body(x + halo, y) - body(x - halo, y);
+                let dy = body(x, y + halo) - body(x, y - halo);
+                let mut normal = dx.cross(dy).normalize_or(dir);
+                if normal.dot(dir) < 0.0 {
+                    normal = -normal;
+                }
+                let point = self.direction_point_with_bed(dir, ground, normal);
+                let key = lattice_corner(gx + x, gy + y).to_array().map(f64::to_bits);
+                self.points.insert(key, point);
+            }
+        }
+    }
 }
 #[derive(Default)]
 struct MeshBuilder {
@@ -328,6 +385,21 @@ fn pack_wet_depth(wet: f32, total_mm: u32) -> f32 {
     total_mm.min(1_000_000) as f32 + wet.clamp(0., 1.) * 0.45
 }
 impl MeshBuilder {
+    fn for_exact_patch() -> Self {
+        // Four *real* top vertices per cell (layer ID is flat per face),
+        // plus walls/stitches as needed. Reserve once rather than repeatedly
+        // reallocating and copying all five vertex channels.
+        let cells = PATCH_CELLS * PATCH_CELLS;
+        Self {
+            positions: Vec::with_capacity(cells * 4),
+            normals: Vec::with_capacity(cells * 4),
+            a: Vec::with_capacity(cells * 4),
+            b: Vec::with_capacity(cells * 4),
+            colors: Vec::with_capacity(cells * 4),
+            indices: Vec::with_capacity(cells * 6),
+            stats: MeshStats::default(),
+        }
+    }
     fn face(
         &mut self,
         hex: HexId,
@@ -413,15 +485,23 @@ fn top_polygon<S: MeshSource>(
     column: &VisualColumn,
     wet: f32,
 ) {
-    let v: Vec<_> = poly
-        .iter()
-        .map(|&p| top_vertex(ctx.local_point(p), column))
-        .collect();
+    let quad: [Vertex; 4];
+    let clipped;
+    let v: &[Vertex] = if poly.len() == 4 {
+        quad = std::array::from_fn(|i| top_vertex(ctx.local_point(poly[i]), column));
+        &quad
+    } else {
+        clipped = poly
+            .iter()
+            .map(|&p| top_vertex(ctx.local_point(p), column))
+            .collect::<Vec<_>>();
+        &clipped
+    };
     let (material, thickness) = column.top();
     mesh.face(
         ctx.hex,
         anchor,
-        &v,
+        v,
         material,
         wet,
         thickness,
@@ -519,6 +599,12 @@ fn field_outline(grid: &PlanetGrid, hex: HexId) -> Vec<DVec2> {
             })
         })
         .collect()
+}
+/// One globally indexed corner calculation in a field. In particular do
+/// not compute `lo + CELL_M`: that creates different f64 cache keys and
+/// coordinates for the same shared corner when traversed from another cell.
+fn lattice_corner(x: i32, y: i32) -> DVec2 {
+    DVec2::new(f64::from(x), f64::from(y)) * CELL_M
 }
 fn rectangle(lo: DVec2, hi: DVec2) -> [DVec2; 4] {
     [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)]
@@ -957,24 +1043,34 @@ pub fn exact_patch_mesh_owned(
     key: PatchKey,
     owned: &BTreeSet<PatchKey>,
 ) -> Result<RenderedMesh, String> {
+    exact_patch_mesh_impl(source, key, owned, true)
+}
+fn exact_patch_mesh_impl(
+    source: &impl MeshSource,
+    key: PatchKey,
+    owned: &BTreeSet<PatchKey>,
+    cache_lattice: bool,
+) -> Result<RenderedMesh, String> {
     let g = source.grid();
     let hex = key.hex;
     let outline = field_outline(g, hex);
     let gx = i32::from(key.x) * PATCH_CELLS as i32;
     let gy = i32::from(key.y) * PATCH_CELLS as i32;
-    let patch_lo = DVec2::new(gx as f64, gy as f64) * CELL_M;
-    let patch_hi = patch_lo + DVec2::splat(PATCH_M);
+    let patch_lo = lattice_corner(gx, gy);
+    let patch_hi = lattice_corner(gx + PATCH_CELLS as i32, gy + PATCH_CELLS as i32);
     let anchor = g.from_local(hex, (patch_lo + patch_hi) * 0.5) * g.radius();
-    let mut mesh = MeshBuilder::default();
     if clipped_rect(&outline, patch_lo, patch_hi).len() < 3 {
-        return Ok(mesh.finish(anchor));
+        return Ok(MeshBuilder::default().finish(anchor));
     }
+    let mut mesh = MeshBuilder::for_exact_patch();
     let interior = rectangle(patch_lo, patch_hi)
         .iter()
         .all(|&p| inside(&outline, p));
     let mut ctx = FieldContext::new(source, hex);
     if !interior {
         ctx.prepare_boundary()?;
+    } else if cache_lattice {
+        ctx.cache_interior_lattice(gx, gy);
     }
     let patch_rect = rectangle(patch_lo, patch_hi);
     let mut coarse_corners = [DVec3::ZERO; 4];
@@ -1002,12 +1098,16 @@ pub fn exact_patch_mesh_owned(
     for y in 0..PATCH_CELLS as i32 {
         for x in 0..PATCH_CELLS as i32 {
             let c = col(x, y);
-            let lo = DVec2::new(f64::from(gx + x), f64::from(gy + y)) * CELL_M;
-            let hi = lo + DVec2::splat(CELL_M);
-            let poly = if interior {
-                rectangle(lo, hi).to_vec()
+            let lo = lattice_corner(gx + x, gy + y);
+            let hi = lattice_corner(gx + x + 1, gy + y + 1);
+            let rect: [DVec2; 4];
+            let clipped;
+            let poly: &[DVec2] = if interior {
+                rect = rectangle(lo, hi);
+                &rect
             } else {
-                clipped_rect(&outline, lo, hi)
+                clipped = clipped_rect(&outline, lo, hi);
+                &clipped
             };
             if poly.len() < 3 {
                 continue;
@@ -1021,7 +1121,7 @@ pub fn exact_patch_mesh_owned(
             } else {
                 0.
             };
-            top_polygon(&mut ctx, &mut mesh, anchor, &poly, c, wet);
+            top_polygon(&mut ctx, &mut mesh, anchor, poly, c, wet);
             for (i, &a) in poly.iter().enumerate() {
                 let b = poly[(i + 1) % poly.len()];
                 let near = |p: f64, q: f64| (p - q).abs() < 1e-8;
@@ -1205,6 +1305,106 @@ mod tests {
                 Ok(col(&[(1, 40), (0, 20)], false))
             }
         }
+    }
+    #[test]
+    fn dense_exact_ground_cache_preserves_real_mesh_and_materials() {
+        use crate::{
+            balancing::{Balancing, strata::WorldSeed},
+            game::home_base::HomeBase,
+        };
+        use bevy::mesh::VertexAttributeValues;
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let relief = ReliefWorld::new(&profile, &grid, &home).unwrap();
+        let strata = StrataWorld::new(&profile).unwrap();
+        let mut excavation = ExcavationWorld::new(profile.abschluss_prozent).unwrap();
+        // Test a real non-flat natural field, not the spherical starter cap.
+        let hex = grid
+            .ids()
+            .find(|&h| grid.center(h).distance(home.anchor) * grid.radius() > 300.0)
+            .unwrap();
+        let key = PatchKey { hex, x: 0, y: 0 };
+        let baseline = strata.baseline(&grid, &relief);
+        let mut mask = [0u64; PATCH_CELLS];
+        for row in &mut mask[25..40] {
+            *row = ((1u64 << 15) - 1) << 25;
+        }
+        excavation
+            .depth_mut()
+            .edit_mask(key, &mask, &baseline, |_, _, _| DepthCell::FINISHED)
+            .unwrap();
+        let source = ExcavationSource {
+            grid: &grid,
+            relief: &relief,
+            strata: &strata,
+            excavation: &excavation,
+        };
+        let owned = BTreeSet::from([key]);
+        let start = Instant::now();
+        let reference = exact_patch_mesh_impl(&source, key, &owned, false).unwrap();
+        let reference_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        let fast = exact_patch_mesh_impl(&source, key, &owned, true).unwrap();
+        let fast_ms = start.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(fast.anchor, reference.anchor);
+        assert_eq!(fast.stats.top_triangles, reference.stats.top_triangles);
+        assert_eq!(fast.stats.wall_triangles, reference.stats.wall_triangles);
+        assert_eq!(fast.stats.skirt_triangles, reference.stats.skirt_triangles);
+        assert!(fast.stats.wall_triangles > 0 && fast.stats.top_triangles == 2 * 64 * 64);
+        assert!(
+            fast.mesh
+                .indices()
+                .unwrap()
+                .iter()
+                .eq(reference.mesh.indices().unwrap().iter())
+        );
+        // Every radial vertex, including real layer walls and stitches, and
+        // every encoded material/depth/border channel must be bit-identical.
+        for attribute in [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_COLOR,
+            Mesh::ATTRIBUTE_UV_0,
+            Mesh::ATTRIBUTE_UV_1,
+        ] {
+            let a = fast.mesh.attribute(attribute).unwrap();
+            let b = reference.mesh.attribute(attribute).unwrap();
+            match (a, b) {
+                (VertexAttributeValues::Float32x2(a), VertexAttributeValues::Float32x2(b)) => {
+                    assert_eq!(a, b)
+                }
+                (VertexAttributeValues::Float32x3(a), VertexAttributeValues::Float32x3(b)) => {
+                    assert_eq!(a, b)
+                }
+                (VertexAttributeValues::Float32x4(a), VertexAttributeValues::Float32x4(b)) => {
+                    assert_eq!(a, b)
+                }
+                _ => panic!("unexpected vertex channel"),
+            }
+        }
+        let normals = |m: &RenderedMesh| match m.mesh.attribute(Mesh::ATTRIBUTE_NORMAL).unwrap() {
+            VertexAttributeValues::Float32x3(n) => n.clone(),
+            _ => panic!("normals"),
+        };
+        let max_normal_delta = normals(&fast)
+            .into_iter()
+            .zip(normals(&reference))
+            .map(|(a, b)| Vec3::from_array(a).distance(Vec3::from_array(b)))
+            .fold(0.0f32, f32::max);
+        // Same 0.25m derivative scale, only the direction frame differs.
+        assert!(max_normal_delta < 0.01, "normal delta {max_normal_delta}");
+        eprintln!(
+            "E99 exact R{} seed42 hex={} vertices={} wall_triangles={} reference_ms={reference_ms:.3} cached_ms={fast_ms:.3} max_normal_delta={max_normal_delta:.7}",
+            grid.radius(),
+            hex.0,
+            fast.stats.vertices,
+            fast.stats.wall_triangles
+        );
     }
     #[test]
     fn exact_one_cell_hole_has_four_real_walls_and_background_skips_owned_patch() {
