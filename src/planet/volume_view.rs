@@ -1083,6 +1083,12 @@ impl Plugin for VolumeViewPlugin {
 }
 #[derive(Component)]
 struct VolumeMesh;
+/// Exact patch mesh key for independently clipped local water/render effects.
+/// Consumers must ignore Visibility::Hidden staging entities.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct VolumeFineVisible {
+    pub key: PatchKey,
+}
 struct FieldVisual {
     entity: Entity,
     detail: bool,
@@ -1521,6 +1527,7 @@ fn update_volume_view(
                         format!("Volumenkachel {} {} {}", k.hex.0, k.x, k.y),
                         true,
                     );
+                    commands.entity(e).insert(VolumeFineVisible { key: k });
                     state.patch_swaps.insert(
                         k,
                         PatchSwap {
@@ -1560,6 +1567,7 @@ fn update_volume_view(
                             format!("Volumenkachel {} {} {}", k.hex.0, k.x, k.y),
                             true,
                         );
+                        commands.entity(e).insert(VolumeFineVisible { key: k });
                         swap.new_patches.insert(k, e);
                         state.dirty_patches.remove(&k);
                     }
