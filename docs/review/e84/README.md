@@ -72,3 +72,44 @@ Der tatsächliche Klang wurde nicht aufgenommen, weil andere Apps geöffnet
 waren; kein globaler Audiozugriff. Weiter offen: gleichzeitiger Ton im
 echten Mix, reduzierter Kameramodus, Sitzwechsel im endgültigen Render
 und die externe Koop-Ansicht.
+
+## Ursachenanalyse zur Erstzündungs-Lücke (nur lesend, Hypothese)
+
+Im finalen Partnerlauf bestätigt das Hostlog die erste Zündung um
+19:28:50.504 UTC. Bei Frame 96 (50.539), 104 (50.643) und 112 (50.757)
+liegt weiterhin Schub 1,000 an; alle drei Bilder zeigen den zentral
+sichtbaren Rucksack ohne Leuchte. Bei Frame 120 (50.852), 128 (50.959)
+erscheinen beide Leuchten. Nach dem Ausschalten verschwinden sie
+wieder. Dieselbe anfängliche Lücke ist auch in Iteration 2 mit der
+vorherigen Kugelgeometrie zu sehen. Die sichtbaren Auslässe liegen
+über der Fußhöhe; die Figur ist weder am Bildrand noch von Gelände
+verdeckt. Eine normale Screenshot-/Update-Verschiebung um einen Frame
+erklärt die beobachteten circa 0,25–0,35 s allein nicht.
+
+Der Pfad in JetpackModelSet aktualisiert die Leistung aus dem Hostzustand.
+create_plumes und show_plumes laufen danach in einer Kette. Es gibt
+keine absichtliche Verzögerung: Leistung > 0 setzt die Sichtbarkeit
+sofort auf Inherited. Alle Schubmeshes bleiben allerdings bis zur
+ersten Zündung Hidden. Bevy 0.20.0 ordnet AlphaMode::Add der transparenten
+Renderphase zu und spezialisiert die Render-Pipeline für sichtbare
+Mesh-/Materialkombinationen. Daher ist eine verzögerte asynchrone
+Erstkompilierung der Additive/Unlit-Pipeline die wahrscheinlichste,
+aber **nicht nachgewiesene** Ursache; die frühere und die neue Geometrie
+weisen dasselbe Muster auf.
+
+Optionale nächste Prüfung (nach E91, getrennt vom Gameplay): PipelineCache
+bzw. Render-Pipeline-Spezialisierung gezielt protokollieren und eine
+zweite Zündung im selben Spielprozess mit der ersten vergleichen.
+Falls bestätigt, kann eine einzige optisch unsichtbare, nicht
+schattenwerfende Vorwärm-Instanz an der Spielkamera beim Rundenbeginn
+die identische Mesh-/Material-Pipeline frühzeitig anfordern.
+Gleiches Vertexlayout und AlphaMode::Add, identische Materialflags,
+additiv schwarzes Material mit Nullalpha (oder rein degenerierte
+Geometrie), ggf. NoFrustumCulling. Der Materialfarbwert ist in Bevy
+ein Uniform und kein eigener StandardMaterialKey. Damit erscheint
+keine fiktive Leuchte ohne bestätigten Schub. A/B-Spielprobe mit
+Erstzündung und Prüfung des unsichtbaren Ruhezustands erforderlich,
+bevor der Mangel geschlossen wird. Bei fehlender Bestätigung
+Render-Extraktion und ViewVisibility getrennt instrumentieren;
+keine Änderung an Spielphysik oder Netzzustand. Kein Code,
+kein Build und keine zusätzliche GPU-Probe in dieser Diagnose.
