@@ -14,6 +14,7 @@ use crate::{
     session::types::{Cause, HexId, HitShape, SurfaceHit},
     tools::thermal::{MICRO_HEAT_PER_UNIT, ThermalHit},
 };
+use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -254,6 +255,38 @@ impl VolumeDelta {
     }
 }
 
+/// Main-thread query at a stable reference-cell coordinate. E98 combines
+/// remaining ice thickness with the matching independent relief bed height.
+#[derive(Clone, Debug)]
+pub struct SurfaceColumn {
+    pub key: PatchKey,
+    pub x: u8,
+    pub y: u8,
+    pub baseline: Column,
+    pub cell: DepthCell,
+}
+impl SurfaceColumn {
+    pub fn remaining_m(&self) -> f64 {
+        f64::from(self.baseline.remaining_mm(self.cell)) / 1000.0
+    }
+    pub fn removed_m(&self) -> f64 {
+        f64::from(self.baseline.total_depth_mm() - self.baseline.remaining_mm(self.cell)) / 1000.0
+    }
+    pub fn exposed(&self) -> Option<MaterialId> {
+        let mut left = self.baseline.remaining_mm(self.cell);
+        if left == 0 {
+            return None;
+        }
+        for layer in self.baseline.layers() {
+            if left <= layer.depth_mm {
+                return MaterialId::try_from(layer.material).ok();
+            }
+            left -= layer.depth_mm;
+        }
+        None
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct ExcavationReport {
     pub deltas: Vec<VolumeDelta>,
@@ -333,6 +366,97 @@ impl ExcavationWorld {
         self.fields.get(&hex).is_some_and(|field| field.completed)
     }
 
+    pub fn progress(&self, hex: HexId) -> f64 {
+        self.field(hex).map_or(0.0, FieldLedger::fraction_removed)
+    }
+    pub fn completed_count(&self) -> usize {
+        self.fields.values().filter(|f| f.completed).count()
+    }
+
+    /// Convert a unit direction to the authoritative reference cell. At a
+    /// field boundary, choose the nearest valid center from that field rather
+    /// than accidentally query a clipped, never-editable outside cell.
+    pub fn sample_at(
+        &self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        direction: DVec3,
+    ) -> Result<SurfaceColumn, String> {
+        if !direction.is_finite() || direction.length_squared() < 1e-20 {
+            return Err("ungültige Oberflächenrichtung".into());
+        }
+        let direction = direction.normalize();
+        let hex = grid.hex_at(direction);
+        let point = grid.to_local(hex, direction);
+        let base = (point / patch::CELL_M).floor();
+        let (cx, cy) = (base.x as i32, base.y as i32);
+        let inside =
+            |x: i32, y: i32| grid.hex_at(grid.from_local(hex, patch::cell_center(x, y))) == hex;
+        let (gx, gy) = if inside(cx, cy) {
+            (cx, cy)
+        } else {
+            (-1..=1)
+                .flat_map(|dy| (-1..=1).map(move |dx| (cx + dx, cy + dy)))
+                .filter(|&(x, y)| inside(x, y))
+                .min_by(|&(ax, ay), &(bx, by)| {
+                    patch::cell_center(ax, ay)
+                        .distance_squared(point)
+                        .total_cmp(&patch::cell_center(bx, by).distance_squared(point))
+                        .then_with(|| (ax, ay).cmp(&(bx, by)))
+                })
+                .ok_or("keine gültige Oberflächenzelle am Feldrand")?
+        };
+        let key = PatchKey {
+            hex,
+            x: i16::try_from(gx.div_euclid(64)).map_err(|_| "Tiefenkoordinate außerhalb Raster")?,
+            y: i16::try_from(gy.div_euclid(64)).map_err(|_| "Tiefenkoordinate außerhalb Raster")?,
+        };
+        let (x, y) = (gx.rem_euclid(64) as u8, gy.rem_euclid(64) as u8);
+        let (column, cell) = if self.is_complete(hex) {
+            (baseline.column(key, x, y), DepthCell::FINISHED)
+        } else {
+            self.depth
+                .sample_column(key, x, y, baseline)
+                .map_err(|e| e.to_string())?
+        };
+        Ok(SurfaceColumn {
+            key,
+            x,
+            y,
+            baseline: column,
+            cell,
+        })
+    }
+
+    /// Remaining radial ice above the bed, in meters; no visual LOD.
+    pub fn depth_at(
+        &self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        direction: DVec3,
+    ) -> Result<f64, String> {
+        Ok(self.sample_at(grid, baseline, direction)?.remaining_m())
+    }
+    pub fn exposed_at(
+        &self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        direction: DVec3,
+    ) -> Result<Option<MaterialId>, String> {
+        Ok(self.sample_at(grid, baseline, direction)?.exposed())
+    }
+
+    pub fn valid_mask(grid: &PlanetGrid, key: PatchKey) -> Result<PatchBits, String> {
+        if key.hex.0 as usize >= grid.len() {
+            return Err("ungültiger Tiefenkachelschlüssel".into());
+        }
+        let mask = Rows::of_hex(grid, key.hex).mask(key.x, key.y);
+        if patch::count(&mask) == 0 {
+            return Err("Tiefenkachel liegt außerhalb des Feldes".into());
+        }
+        Ok(mask)
+    }
+
     fn raster(&mut self, grid: &PlanetGrid, hex: HexId) -> &Rows {
         // Only a bounded cache of row spans, never a world-sized raster.
         const CACHED_FIELDS: usize = 64;
@@ -351,6 +475,23 @@ impl ExcavationWorld {
         baseline: &impl Baseline,
     ) -> Result<FieldLedger, DepthError> {
         let count = rows.cells();
+        if count == 0 {
+            return Err(DepthError::Coordinates);
+        }
+        if let Some((cells, initial)) = baseline.initial_field_totals(hex) {
+            if cells != count {
+                return Err(DepthError::Column(
+                    "Generator-Feldsumme deckt falsche Rasterzellen ab",
+                ));
+            }
+            return Ok(FieldLedger {
+                initial_mm_cells: initial,
+                removed_mm_cells: [0; MATERIAL_COUNT],
+                reference_cell_area_m2: grid.area_m2(hex) / count as f64,
+                valid_count: count,
+                completed: false,
+            });
+        }
         let mut initial = [0; MATERIAL_COUNT];
         let empty = DepthStore::new();
         let mut result = Ok(());
