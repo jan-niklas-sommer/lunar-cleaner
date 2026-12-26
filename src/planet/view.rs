@@ -649,9 +649,14 @@ fn update_ice(
     // Zu Rundenbeginn und nach `all` stehen alle Felder an: Stand schreiben und
     // nur die angetauten für eine Seite vormerken.
     if surface.waiting.len() == grid.len() {
+        // Bei Snapshot/Neustart ein zusammenhängender Transfer. Alle
+        // Seitenzuordnungen sind hier leer; Fortschritt kommt aus IceWorld.
+        let mut fields = Vec::with_capacity(2 * grid.len());
         for hex in grid.ids() {
-            surface.write_field(ice, hex);
+            fields.push(if ice.is_complete(hex) { COMPLETE } else { 0 });
+            fields.push((ice.progress(hex) as f32).to_bits());
         }
+        surface.write(surface.fields, FIELD_HEADER, fields);
         surface
             .waiting
             .retain(|&hex| ice.progress(hex) > 0.0 && !ice.is_complete(hex));
@@ -812,11 +817,27 @@ fn update_meshes(
         true
     });
 
-    let mut missing: Vec<(f64, HexId)> = grid
-        .ids()
-        .map(|hex| (distance(&grid, eye, hex), hex))
-        .filter(|(far, hex)| *far < NEAR_MESH_M[0] && !surface.near.contains_key(hex))
-        .collect();
+    // Die Zentren im Nahbereich bilden eine Kugelkappe. Von jedem Zentrum
+    // darin gibt es im Delaunay-Netz einen monoton kürzeren Weg zum Start.
+    // So kostet der LOD-Wechsel nur lokale Felder statt des ganzen Planeten.
+    let start = grid.hex_at(eye.normalize_or(DVec3::Y));
+    let mut visited = BTreeSet::from([start]);
+    let mut frontier = vec![start];
+    let mut missing = Vec::new();
+    while let Some(hex) = frontier.pop() {
+        let d = distance(&grid, eye, hex);
+        if d >= NEAR_MESH_M[0] {
+            continue;
+        }
+        if !surface.near.contains_key(&hex) {
+            missing.push((d, hex));
+        }
+        for &neighbor in grid.neighbors(hex) {
+            if visited.insert(neighbor) {
+                frontier.push(neighbor);
+            }
+        }
+    }
     missing.sort_by(|a, b| a.0.total_cmp(&b.0));
     for &(_, hex) in missing.iter().take(MESHES_PER_FRAME) {
         let mesh = meshes.add(field_mesh(&grid, hex, surface.near_steps));
