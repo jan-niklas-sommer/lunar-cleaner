@@ -22,15 +22,19 @@ load_ref = 2250.0
 coast_ref = 1750.0
 gain = 0.73
 blade_count = 2
+prop_ref = 2250.0
 [profile.hovercraft]
 idle_rpm = 1450.0
 max_rpm = 4600.0
 load_ref = 3800.0
 coast_ref = 2400.0
+lift_ref = 1957.5
 gain = 0.72
 [profile.raumschiff]
 idle_rpm = 850.0
 max_rpm = 4000.0
 load_ref = 3550.0
 coast_ref = 1250.0
+hover_ref = 952.0
+flight_ref = 3550.0
 gain = 0.74

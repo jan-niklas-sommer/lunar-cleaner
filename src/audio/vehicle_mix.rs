@@ -142,9 +142,9 @@ fn collect(
             // Moduswechsel setzen die laufende Kreuzblende fort.
             for (layer, w) in [("hover", 1. - engine.flight), ("flight", engine.flight)] {
                 let reference = if layer == "hover" {
-                    profile.idle_rpm.max(1250.)
+                    profile.hover_ref
                 } else {
-                    profile.load_ref
+                    profile.flight_ref
                 };
                 let rate = (engine.rpm / reference).clamp(0.68, 1.8);
                 emit(
@@ -197,7 +197,8 @@ fn collect(
             if v.kind == VehicleKind::Cessna {
                 // Eigener Blattimpuls: 2 Blatt bei 2250/min = 75 Hz im
                 // Referenzclip. Drehzahl und Blattzahl skalieren die Frequenz.
-                let rate = (engine.rpm / 2250. * profile.blade_count as f32 / 2.).clamp(0.4, 2.1);
+                let rate = (engine.rpm / profile.prop_ref * profile.blade_count as f32 / 2.)
+                    .clamp(0.4, 2.1);
                 let power = (0.24 + engine.load * 0.22).min(0.5) * base;
                 emit(
                     "prop_outside",
@@ -219,14 +220,14 @@ fn collect(
                     "lift_outside",
                     "audio/engines/air/hovercraft_lift_outside.wav".into(),
                     engine.lift * base * out_gain,
-                    (engine.rpm / profile.load_ref).clamp(0.65, 1.25) * doppler,
+                    (engine.rpm / profile.lift_ref).clamp(0.65, 1.25) * doppler,
                     outside_pos,
                 );
                 emit(
                     "lift_cabin",
                     "audio/engines/air/hovercraft_lift_cabin.wav".into(),
                     engine.lift * base * cabin_gain,
-                    (engine.rpm / profile.load_ref).clamp(0.65, 1.25),
+                    (engine.rpm / profile.lift_ref).clamp(0.65, 1.25),
                     None,
                 );
             }
