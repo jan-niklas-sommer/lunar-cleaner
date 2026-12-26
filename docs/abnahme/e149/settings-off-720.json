@@ -1,0 +1,20 @@
+{
+  "id": "settings-off-720",
+  "case": "heater:settings-off",
+  "size": [
+    1280,
+    720
+  ],
+  "off": false,
+  "reduced_motion": false,
+  "ui_scale": 1,
+  "heater_saved": false,
+  "elapsed_s": 2.829,
+  "log": [
+    "2026-12-26T20:41:36.137033Z  INFO eisplanet::menu::heater: E149_MOOD: Home Shiver reduced_motion=false",
+    "2026-12-26T20:41:36.592287Z  INFO eisplanet::menu::heater::review: E149_REVIEW: focused native action menu:Options press=true",
+    "2026-12-26T20:41:36.769427Z  INFO eisplanet::menu::heater::review: E149_REVIEW: focused native action menu:Change(Heater, 1) press=true",
+    "2026-12-26T20:41:37.030399Z  INFO eisplanet::menu::heater::review: E149_REVIEW: focused native action menu:ApplyOptions press=true",
+    "2026-12-26T20:41:37.505778Z  INFO eisplanet::review_ui: REVIEW: case=heater:settings-off frames=260 p50_ms=4.143 p95_ms=5.851 elapsed_s=1.841 focus=Some(\"menu:Options\")"
+  ]
+}

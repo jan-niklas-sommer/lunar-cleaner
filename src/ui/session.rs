@@ -1279,13 +1279,15 @@ fn station_header(
     heading: &str,
     sub: &str,
     caption: &str,
+    show_heater: bool,
 ) {
     stage(
         panel,
         Node {
             width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: px(6.),
             padding: UiRect {
                 left: px(16.),
                 ..default()
@@ -1300,6 +1302,16 @@ fn station_header(
         0,
         |hero| {
             hero.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    min_width: px(0.),
+                    row_gap: px(4.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            )).with_children(|copy| {
+            copy.spawn((
                 Node {
                     column_gap: px(4.),
                     align_items: AlignItems::Center,
@@ -1321,8 +1333,12 @@ fn station_header(
                 }
                 theme::label(line, caption, TypeRole::Overline);
             });
-            theme::label(hero, heading, TypeRole::Display);
-            theme::label(hero, sub, TypeRole::Body);
+            theme::label(copy, heading, TypeRole::Display);
+            theme::label(copy, sub, TypeRole::Body);
+            });
+            if show_heater {
+                hero.spawn(crate::menu::heater::slot(crate::menu::heater::Placement::Home, 96.));
+            }
         },
     );
 }
@@ -1333,6 +1349,7 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
         "EISPLANET",
         home::SUBTITLE,
         "STATION / BEREIT",
+        true,
     );
     if let Some(problem) = &view.save_problem {
         theme::status(panel, "SPIELSTAND NICHT LADBAR", problem.clone(), true);
@@ -1433,6 +1450,7 @@ fn host_screen(
         "Runde hosten",
         "Eine Mission für zwei Spieler.",
         "KOOP / HOST",
+        false,
     );
     if let NetStatus::Lost(cause) = &view.status {
         theme::status(panel, "HOSTSTART FEHLGESCHLAGEN", cause.clone(), true);
@@ -1489,6 +1507,7 @@ fn join_screen(
         "Einladung",
         "Mit einem Freund dieselbe Welt auftauen.",
         "KOOP / GAST",
+        false,
     );
     if view.status == NetStatus::Connecting {
         theme::status(
@@ -1534,8 +1553,23 @@ fn join_screen(
 }
 
 fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    theme::label(panel, "STATION / SPIELPAUSE", TypeRole::Overline);
-    theme::label(panel, "Pause", TypeRole::Display);
+    panel.spawn(Node {
+        width: percent(100.),
+        align_items: AlignItems::Center,
+        column_gap: px(8.),
+        ..default()
+    }).with_children(|header| {
+        header.spawn(Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        }).with_children(|copy| {
+            theme::label(copy, "STATION / SPIELPAUSE", TypeRole::Overline);
+            theme::label(copy, "Pause", TypeRole::Display);
+        });
+        header.spawn(crate::menu::heater::slot(crate::menu::heater::Placement::Pause, 72.));
+    });
     let (text, color) = match (&view.status, view.role) {
         (_, Role::Solo) => ("Solo-Runde".to_string(), DIM),
         (NetStatus::Offline, _) => ("Nicht verbunden".into(), DIM),
@@ -1660,6 +1694,7 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
                                 let enabled = match setting {
                                     Setting::Motion => view.prefs.reduced_motion,
                                     Setting::Hints => view.prefs.hints,
+                                    Setting::Heater => view.prefs.heater_companion,
                                     _ => false,
                                 };
                                 button_with_style(
