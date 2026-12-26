@@ -66,6 +66,7 @@ impl Plugin for HudPlugin {
                     show_toasts,
                     show_popups,
                     fade_notes,
+                    hide_world_hud,
                 )
                     .run_if(in_state(GameState::Playing)),
             );
@@ -236,6 +237,8 @@ enum HudNode {
 }
 
 #[derive(Component)]
+struct WorldHudRoot;
+#[derive(Component)]
 struct ToastList;
 
 /// Verblassender Text, wahlweise aufsteigend.
@@ -358,6 +361,8 @@ fn spawn_hud(mut commands: Commands) {
                 ..default()
             },
             below_menus,
+            WorldHudRoot,
+            Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
         ))
@@ -409,13 +414,20 @@ fn spawn_hud(mut commands: Commands) {
             },
             BackgroundColor(PANEL),
             below_menus,
+            WorldHudRoot,
+            Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
         ))
         .with_child(label(HudText::Lines, 16.0, TEXT));
 
     commands
-        .spawn((centered(auto(), px(14)), below_menus))
+        .spawn((
+            centered(auto(), px(14)),
+            below_menus,
+            WorldHudRoot,
+            Visibility::Inherited,
+        ))
         .with_children(|row| {
             row.spawn((
                 HudNode::Selected,
@@ -443,6 +455,8 @@ fn spawn_hud(mut commands: Commands) {
                 ..default()
             },
             below_menus,
+            WorldHudRoot,
+            Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
         ))
@@ -494,7 +508,12 @@ fn spawn_hud(mut commands: Commands) {
     commands.spawn((centered(px(14), auto()), GlobalZIndex(100), ToastList));
 
     commands
-        .spawn((centered(percent(27), auto()), below_menus))
+        .spawn((
+            centered(percent(27), auto()),
+            below_menus,
+            WorldHudRoot,
+            Visibility::Inherited,
+        ))
         .with_children(|row| {
             row.spawn((
                 HudNode::Banner,
@@ -527,6 +546,8 @@ fn spawn_hud(mut commands: Commands) {
                 ..default()
             },
             below_menus,
+            WorldHudRoot,
+            Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
         ))
@@ -920,6 +941,17 @@ fn refresh_nodes(
     }
 }
 
+/// Actual map capture revealed ghosted HUD behind translucent map panels.
+fn hide_world_hud(mode: Res<InputMode>, mut roots: Query<&mut Visibility, With<WorldHudRoot>>) {
+    let want = if *mode == InputMode::Play {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut visibility in &mut roots {
+        visibility.set_if_neq(want);
+    }
+}
 fn road_text(r: &RoadTelemetry) -> String {
     let gear = |g: i8| match g {
         -1 => "R".into(),

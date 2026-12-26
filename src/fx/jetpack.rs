@@ -229,7 +229,7 @@ fn show_frost(
         let phase = (time.elapsed_secs() * 1.7 + frost.index as f32 / DUST_COUNT as f32).fract();
         let angle = frost.index as f64 * 2.39996323;
         let dir = tangent * angle.cos() + side * angle.sin();
-        let spread = (0.16 + phase * 0.8) * f64::from(strength.sqrt());
+        let spread = f64::from((0.16 + phase * 0.8) * strength.sqrt());
         pos.0 = (up * grid.radius() + dir * spread).normalize()
             * (grid.radius() + 0.065 + 0.12 * f64::from(phase));
         tr.rotation = Quat::from_rotation_arc(Vec3::Y, up.as_vec3());
