@@ -323,6 +323,7 @@ pub struct StrataSettings {
     /// each material's own direct payout rate.
     pub rest_basis_erloes_pro_m3: f64,
     pub relief: ReliefSettings,
+    pub biome: crate::planet::biomes::BiomeSettings,
     pub verteilung: DistributionSettings,
     pub materialien: BTreeMap<MaterialId, MaterialSettings>,
     pub thermal: ThermalSettings,
@@ -484,6 +485,7 @@ impl StrataSettings {
     }
 
     fn check(&self, check: &mut Check) {
+        if let Err(error) = self.biome.validate() { check.fail("eisschichten.biome", error); }
         if self.generator_version != GeneratorVersion::CURRENT {
             check.fail(
                 "eisschichten.generator_version",

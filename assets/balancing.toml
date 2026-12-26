@@ -331,3 +331,27 @@ referenzmaterial = "schnee"
 handwerkzeug_tiefe_m = { atem = 0.020, feuerstock = 0.035, feuerzeug = 0.050, sturmfeuerzeug = 0.070, bunsenbrenner = 0.120, unkrautbrenner = 0.100, doppel_unkrautbrenner = 0.120, flammenwerfer = 0.170, grosser_flammenwerfer = 0.220, lava_gun = 0.550 }
 projektil_tiefe_m = { lava = 0.800, plasma = 0.500, plasmaball = 0.950 }
 maschinen_tiefe_m = { gasmaschine = 0.180, plasma = 0.330, roboter = 0.100 }
+
+# E107 frozen deterministic climate and regrowth habitat blend.
+[eisschichten.biome]
+kuesten_uebergang_m = 3.0
+berg_hoehe_start = 0.56
+berg_hoehe_voll = 0.78
+polar_start = 0.76
+polar_voll = 0.97
+temperatur_hoehen_abzug = 0.28
+trocken_feuchte_start = 0.36
+trocken_feuchte_ende = 0.49
+pilz_feuchte_start = 0.53
+pilz_feuchte_voll = 0.69
+region_wellenlaenge_m = 440.0
+vulkan_region_start = 0.59
+vulkan_region_voll = 0.71
+pilz_region_start = 0.43
+pilz_region_voll = 0.62
+vulkan_hoehe_start = 0.40
+vulkan_hoehe_voll = 0.61
+warm_start = 0.22
+warm_voll = 0.49
+habitat_gewichte = [[0.19,0.25,0.12,0.32,0.12],[0.15,0.28,0.35,0.08,0.14],[0.04,0.20,0.63,0.03,0.10],[0.10,0.12,0.74,0.03,0.01],[0.05,0.07,0.83,0.01,0.04],[0.25,0.18,0.16,0.29,0.12]]
+habitat_dichte = [0.78,0.52,0.28,0.25,0.23,0.65]
