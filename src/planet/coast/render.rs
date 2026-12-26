@@ -452,7 +452,7 @@ fn build_complete(grid: &PlanetGrid, volume: &VolumeRound, hex: HexId) -> Option
 }
 
 #[derive(Component)]
-struct WaterSurface;
+pub(super) struct WaterSurface;
 struct Entry {
     owner: Entity,
     entity: Option<Entity>, // empty meshes also memoized for this revision

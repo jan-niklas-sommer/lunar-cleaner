@@ -8,7 +8,9 @@ use bevy::math::DVec3;
 
 mod fx;
 mod render;
+mod review;
 pub use render::CoastPlugin;
+pub(crate) use review::step as review_step;
 
 /// Strictly positive water depth, relative to the *actual* exposed bed.
 #[derive(Clone, Copy, Debug, PartialEq)]
