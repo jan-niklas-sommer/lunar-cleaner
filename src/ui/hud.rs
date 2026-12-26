@@ -5,12 +5,17 @@ use crate::{
     balancing::{Balancing, catalog},
     economy::ledger::Ledger,
     input::{HudLines, InputMode, Toasts},
+    menu::theme::{self, TypeRole},
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
+    player::jetpack::Jetpacks,
     preferences::Preferences,
     session::{GameState, LocalPlayer, Players, RoundSetup, SimSet, TickThaw, types::*},
     shop::Inventory,
-    vehicles::fleet::Fleet,
+    vehicles::{
+        fleet::Fleet,
+        gearbox::{RoadGearboxes, RoadTelemetry},
+    },
     world_origin::{MainCamera, WorldOrigin},
 };
 use bevy::{
@@ -38,13 +43,13 @@ const BANNER_LIFE: f32 = 6.0;
 /// Abschlüsse kurz nacheinander erscheinen als eine Meldung.
 const BANNER_MERGE: f32 = 2.0;
 
-const PANEL_WIDTH: f32 = 330.0;
-const BAR_WIDTH: f32 = 306.0;
-const PANEL: Color = Color::srgba(0.03, 0.05, 0.1, 0.72);
+const PANEL_WIDTH: f32 = 290.0;
+const BAR_WIDTH: f32 = 266.0;
+const PANEL: Color = Color::srgba(0.022, 0.051, 0.075, 0.86);
 const BAR_BACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.16);
 const TEXT: Color = Color::srgb(0.95, 0.97, 1.0);
 const DIM: Color = Color::srgb(0.72, 0.78, 0.88);
-const GOLD: Color = Color::srgb(1.0, 0.82, 0.35);
+const GOLD: Color = theme::WARM;
 
 pub struct HudPlugin;
 
@@ -195,6 +200,15 @@ enum HudText {
     ToolPrice,
     Lines,
     Selected,
+    VehicleName,
+    Speed,
+    Road,
+    Load,
+    VehicleEnergy,
+    VehicleMode,
+    JetReserve,
+    JetHeight,
+    JetMode,
     BannerTitle,
     BannerCredit,
     BannerNext,
@@ -203,6 +217,15 @@ enum HudText {
 #[derive(Component, Clone, Copy)]
 enum HudNode {
     TargetFill,
+    PlanetFill,
+    TargetPanel,
+    VehiclePanel,
+    RoadPanel,
+    RoadFill,
+    EnergyPanel,
+    EnergyFill,
+    JetPanel,
+    JetFill,
     TargetMark,
     ToolPanel,
     ToolFill,
@@ -226,6 +249,20 @@ struct Note {
 fn label(kind: HudText, size: f32, color: Color) -> impl Bundle {
     (
         kind,
+        if size >= 24. {
+            TypeRole::Heading
+        } else if matches!(
+            kind,
+            HudText::Road
+                | HudText::Load
+                | HudText::JetReserve
+                | HudText::JetHeight
+                | HudText::VehicleEnergy
+        ) {
+            TypeRole::Metric
+        } else {
+            TypeRole::Body
+        },
         Text::default(),
         TextFont::from_font_size(size),
         TextColor(color),
@@ -239,8 +276,8 @@ fn panel() -> impl Bundle {
             width: px(PANEL_WIDTH),
             padding: UiRect::axes(px(12), px(8)),
             flex_direction: FlexDirection::Column,
-            row_gap: px(2),
-            border_radius: BorderRadius::all(px(5)),
+            row_gap: px(3),
+            border_radius: BorderRadius::all(px(7)),
             ..default()
         },
         BackgroundColor(PANEL),
@@ -326,24 +363,29 @@ fn spawn_hud(mut commands: Commands) {
         ))
         .with_children(|column| {
             column.spawn(panel()).with_children(|p| {
-                p.spawn(label(HudText::Money, 24.0, GOLD));
+                theme::label(p, "TEAMGELD", TypeRole::Overline);
+                p.spawn(label(HudText::Money, 25.0, GOLD));
                 p.spawn(label(HudText::Recent, 14.0, DIM));
-                p.spawn(label(HudText::Planet, 16.0, TEXT));
+                theme::label(p, "PLANET · FREIGELEGT", TypeRole::Overline);
+                p.spawn(label(HudText::Planet, 18.0, TEXT));
+                bar(p, HudNode::PlanetFill, palette::ACCENT_TEAL, None);
                 p.spawn(label(HudText::Area, 16.0, TEXT));
                 p.spawn(label(HudText::Fields, 16.0, TEXT));
                 p.spawn(label(HudText::Bonus, 16.0, TEXT));
             });
-            column.spawn(panel()).with_children(|p| {
-                p.spawn(label(HudText::TargetTitle, 16.0, TEXT));
-                bar(
-                    p,
-                    HudNode::TargetFill,
-                    palette::ACCENT_TEAL,
-                    Some(HudNode::TargetMark),
-                );
-                p.spawn(label(HudText::TargetProgress, 14.0, TEXT));
-                p.spawn(label(HudText::TargetHint, 14.0, DIM));
-            });
+            column
+                .spawn((panel(), HudNode::TargetPanel))
+                .with_children(|p| {
+                    p.spawn(label(HudText::TargetTitle, 16.0, TEXT));
+                    bar(
+                        p,
+                        HudNode::TargetFill,
+                        palette::ACCENT_TEAL,
+                        Some(HudNode::TargetMark),
+                    );
+                    p.spawn(label(HudText::TargetProgress, 14.0, TEXT));
+                    p.spawn(label(HudText::TargetHint, 14.0, DIM));
+                });
             column
                 .spawn((panel(), HudNode::ToolPanel))
                 .with_children(|p| {
@@ -362,7 +404,7 @@ fn spawn_hud(mut commands: Commands) {
                 bottom: px(14),
                 max_width: percent(32),
                 padding: UiRect::axes(px(12), px(8)),
-                border_radius: BorderRadius::all(px(5)),
+                border_radius: BorderRadius::all(px(7)),
                 ..default()
             },
             BackgroundColor(PANEL),
@@ -379,7 +421,7 @@ fn spawn_hud(mut commands: Commands) {
                 HudNode::Selected,
                 Node {
                     padding: UiRect::axes(px(14), px(7)),
-                    border_radius: BorderRadius::all(px(5)),
+                    border_radius: BorderRadius::all(px(7)),
                     ..default()
                 },
                 BackgroundColor(PANEL),
@@ -388,6 +430,66 @@ fn spawn_hud(mut commands: Commands) {
             .with_child(label(HudText::Selected, 16.0, TEXT));
         });
 
+    // Compact contextual instrument cluster stays at the lower right, away
+    // from the working edge, hands and reticle.
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(14),
+                bottom: px(14),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6),
+                ..default()
+            },
+            below_menus,
+            Pickable::IGNORE,
+            DespawnOnExit(GameState::Playing),
+        ))
+        .with_children(|column| {
+            column
+                .spawn((panel(), HudNode::VehiclePanel))
+                .with_children(|p| {
+                    theme::label(p, "FAHRT / TELEMETRIE", TypeRole::Overline);
+                    p.spawn(label(HudText::VehicleName, 18., TEXT));
+                    p.spawn(label(HudText::Speed, 38., TEXT));
+                    p.spawn((
+                        HudNode::RoadPanel,
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(2),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|road| {
+                        road.spawn(label(HudText::Road, 17., GOLD));
+                        bar(road, HudNode::RoadFill, GOLD, None);
+                        road.spawn(label(HudText::Load, 14., DIM));
+                    });
+                    p.spawn((
+                        HudNode::EnergyPanel,
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(2),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|energy| {
+                        energy.spawn(label(HudText::VehicleEnergy, 16., TEXT));
+                        bar(energy, HudNode::EnergyFill, palette::ACCENT_TEAL, None);
+                    });
+                    p.spawn(label(HudText::VehicleMode, 15., DIM));
+                });
+            column
+                .spawn((panel(), HudNode::JetPanel))
+                .with_children(|p| {
+                    theme::label(p, "JETPACK / FLUG", TypeRole::Overline);
+                    p.spawn(label(HudText::JetReserve, 21., GOLD));
+                    bar(p, HudNode::JetFill, GOLD, None);
+                    p.spawn(label(HudText::JetHeight, 16., TEXT));
+                    p.spawn(label(HudText::JetMode, 14., DIM));
+                });
+        });
     // Meldungen bleiben auch über Karte und Shop sichtbar.
     commands.spawn((centered(px(14), auto()), GlobalZIndex(100), ToastList));
 
@@ -538,21 +640,30 @@ fn refresh_texts(
     feed: Res<HudFeed>,
     fonts: Res<Assets<Font>>,
     fleet: Res<Fleet>,
+    gears: Option<Res<RoadGearboxes>>,
+    jetpacks: Option<Res<Jetpacks>>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     camera: Query<&Transform, With<MainCamera>>,
     mut texts: Query<(&HudText, &mut Text)>,
 ) {
     let ascii = ascii_only(&fonts);
     let target = camera_target(&grid, &origin, &camera);
     let tool = next_tool(&values, &inventory);
+    let me = players.get(local.0);
+    let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
+    let road = vehicle.and_then(|v| gears.as_ref().and_then(|g| g.get(v.id)));
+    let pack = me
+        .filter(|p| p.vehicle.is_none())
+        .and_then(|p| jetpacks.as_ref().and_then(|j| j.state(p.id)));
     let banner = feed.banner.as_ref().map(|b| b.content).unwrap_or_default();
     for (kind, mut text) in &mut texts {
         let new = match kind {
-            HudText::Money => format!("TEAMGELD  {}", money(ledger.money)),
+            HudText::Money => money(ledger.money),
             HudText::Recent => {
                 format!("+{} in den letzten 10 s", money(feed.recent_sum))
             }
             HudText::Planet => format!(
-                "Planet {}",
+                "{}",
                 percent_text(ice.total_progress(), ice.all_complete(), 4)
             ),
             HudText::Area => format!("Frei {}", area(ice.total_thawed_m2())),
@@ -596,8 +707,88 @@ fn refresh_texts(
                     format!("{} von {}", money(ledger.money), money(*price))
                 }
             }),
-            HudText::Lines => visible_lines(&lines),
+            HudText::Lines => visible_lines_context(&lines, vehicle.is_some(), pack.is_some()),
             HudText::Selected => selected_tool(&players, local.0, &inventory, &fleet, &values),
+            HudText::VehicleName => {
+                vehicle.map_or_else(String::new, |v| catalog::display_name(v.kind.key()).into())
+            }
+            HudText::Speed => vehicle.map_or_else(String::new, |v| {
+                format!("{:03.0} km/h", v.speed.abs() * 3.6)
+            }),
+            HudText::Road => road.map_or_else(String::new, road_text),
+            HudText::Load => road.map_or_else(String::new, |r| {
+                format!(
+                    "LAST {:02.0}% · {:03.0} km/h",
+                    r.load * 100.,
+                    r.speed_m_s.abs() * 3.6
+                )
+            }),
+            HudText::VehicleEnergy => vehicle.map_or_else(String::new, |v| {
+                let cap = v.capacity(&values);
+                format!(
+                    "{} {:3.0}% · {} / {}",
+                    if v.settings(&values).akku_kwh.is_some() {
+                        "AKKU"
+                    } else {
+                        "TANK"
+                    },
+                    if cap > 0. { v.energy / cap * 100. } else { 0. },
+                    number(v.energy, 1),
+                    number(cap, 1)
+                )
+            }),
+            HudText::VehicleMode => vehicle.map_or_else(String::new, |v| {
+                format!(
+                    "{} · {}",
+                    if v.flying {
+                        "FLUG"
+                    } else if v.working {
+                        "AUFTAUEN"
+                    } else {
+                        "BODEN"
+                    },
+                    if v.width_m(&values) > 0. {
+                        format!(
+                            "Spur {:.1} m{}",
+                            v.width_m(&values),
+                            if v.working { "" } else { " / AUS" }
+                        )
+                    } else {
+                        "Transport".into()
+                    }
+                )
+            }),
+            HudText::JetReserve => pack.map_or_else(String::new, |p| {
+                format!("{:.1} / {:.1} s", p.reserve_s, values.jetpack.reserve_s)
+            }),
+            HudText::JetHeight => me.map_or_else(String::new, |p| {
+                let up = p.pose.pos.normalize_or(DVec3::Y);
+                let height = (p.pose.pos.length() - grid.radius()).max(0.);
+                let floor = base
+                    .as_ref()
+                    .map_or(0., |b| b.support_floor(up, up, height));
+                format!(
+                    "HÖHE {:.1} m · VERT {:+.1} m/s",
+                    (height - floor).max(0.),
+                    p.motion.vertical_m_s
+                )
+            }),
+            HudText::JetMode => match (me, pack) {
+                (Some(p), Some(j)) if p.motion.grounded => {
+                    if j.reserve_s < values.jetpack.reserve_s - 0.01 {
+                        "Reserve lädt am Boden".into()
+                    } else {
+                        "Leertaste halten nach dem Sprung".into()
+                    }
+                }
+                (Some(_), Some(j)) if j.thrust > 0.0 => "SCHUB AKTIV".into(),
+                (Some(p), Some(j)) if j.reserve_s <= 0.01 => format!(
+                    "RESERVE LEER · Landung vorbereiten ({:+.1} m/s)",
+                    p.motion.vertical_m_s
+                ),
+                (Some(_), Some(_)) => "Schub aus · Landung vorbereiten".into(),
+                _ => String::new(),
+            },
             HudText::BannerTitle => match banner.count {
                 0 => continue,
                 1 => format!("Feld {} fertig!", banner.hex.0),
@@ -631,11 +822,19 @@ fn refresh_nodes(
     feed: Res<HudFeed>,
     mode: Res<InputMode>,
     fleet: Res<Fleet>,
+    gears: Option<Res<RoadGearboxes>>,
+    jetpacks: Option<Res<Jetpacks>>,
     camera: Query<&Transform, With<MainCamera>>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
     let target = camera_target(&grid, &origin, &camera);
     let tool = next_tool(&values, &inventory);
+    let me = players.get(local.0);
+    let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
+    let road = vehicle.and_then(|v| gears.as_ref().and_then(|g| g.get(v.id)));
+    let pack = me
+        .filter(|p| p.vehicle.is_none())
+        .and_then(|p| jetpacks.as_ref().and_then(|j| j.state(p.id)));
     // Ganze Pixel: Füllung ab-, Marke aufgerundet, also berührt sie sie nie zu früh.
     let filled = |fraction: f64| px((fraction.clamp(0.0, 1.0) * BAR_WIDTH as f64).floor() as f32);
     for (kind, mut node) in &mut nodes {
@@ -643,6 +842,32 @@ fn refresh_nodes(
         let mut left = node.left;
         let mut visible = true;
         match kind {
+            HudNode::PlanetFill => width = filled(ice.total_progress()),
+            HudNode::TargetPanel => visible = vehicle.is_none_or(|v| !v.flying),
+            HudNode::VehiclePanel => visible = vehicle.is_some() && *mode == InputMode::Play,
+            HudNode::RoadPanel => visible = road.is_some(),
+            HudNode::RoadFill => {
+                width = filled(
+                    road.and_then(|r| {
+                        vehicle.and_then(|v| {
+                            values
+                                .strassenantrieb
+                                .get(v.kind.key())
+                                .map(|s| r.rpm as f64 / s.max_rpm)
+                        })
+                    })
+                    .unwrap_or(0.),
+                )
+            }
+            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity(&values) > 0.),
+            HudNode::EnergyFill => {
+                width = filled(vehicle.map_or(0., |v| v.energy / v.capacity(&values).max(0.001)))
+            }
+            HudNode::JetPanel => visible = pack.is_some() && *mode == InputMode::Play,
+            HudNode::JetFill => {
+                width =
+                    filled(pack.map_or(0., |p| p.reserve_s / values.jetpack.reserve_s.max(0.001)))
+            }
             HudNode::TargetFill => {
                 width = filled(target.map_or(0.0, |(hex, _)| {
                     if ice.is_complete(hex) {
@@ -669,12 +894,18 @@ fn refresh_nodes(
                     }
                 }));
             }
-            HudNode::Lines => visible = lines.0.values().any(|l| !l.is_empty()),
+            HudNode::Lines => {
+                visible =
+                    !visible_lines_context(&lines, vehicle.is_some(), pack.is_some()).is_empty()
+            }
             HudNode::Selected => {
-                visible = !selected_tool(&players, local.0, &inventory, &fleet, &values).is_empty();
+                visible = vehicle.is_none()
+                    && !selected_tool(&players, local.0, &inventory, &fleet, &values).is_empty();
             }
             HudNode::Banner => visible = feed.banner.is_some(),
-            HudNode::Crosshair => visible = *mode == InputMode::Play,
+            HudNode::Crosshair => {
+                visible = *mode == InputMode::Play && vehicle.is_none_or(|v| v.working)
+            }
         }
         let display = if visible {
             Display::Flex
@@ -689,6 +920,36 @@ fn refresh_nodes(
     }
 }
 
+fn road_text(r: &RoadTelemetry) -> String {
+    let gear = |g: i8| match g {
+        -1 => "R".into(),
+        0 => "N".into(),
+        n => n.to_string(),
+    };
+    if r.shift_remaining_s > 0. {
+        format!(
+            "GANG {} › {}  ·  {:04.0} rpm",
+            gear(r.gear),
+            gear(r.target_gear),
+            r.rpm
+        )
+    } else {
+        format!("GANG {}  ·  {:04.0} rpm", gear(r.gear), r.rpm)
+    }
+}
+fn visible_lines_context(lines: &HudLines, in_vehicle: bool, jetpack: bool) -> String {
+    lines
+        .0
+        .iter()
+        .filter(|(key, value)| {
+            !value.is_empty()
+                && !(in_vehicle && matches!(**key, "fahrzeug_2_zustand" | "fahrzeug_3_geraet"))
+                && !(jetpack && key.starts_with("jetpack"))
+        })
+        .map(|(_, value)| value.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 fn visible_lines(lines: &HudLines) -> String {
     let lines: Vec<_> = lines
         .0
@@ -813,7 +1074,7 @@ fn show_toasts(
                 Node {
                     max_width: percent(42),
                     padding: UiRect::axes(px(14), px(5)),
-                    border_radius: BorderRadius::all(px(5)),
+                    border_radius: BorderRadius::all(px(7)),
                     ..default()
                 },
                 Pickable::IGNORE,
