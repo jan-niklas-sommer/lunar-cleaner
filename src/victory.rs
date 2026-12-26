@@ -1,8 +1,44 @@
 //! Restflächensuche und Sieg.
-//! STUB – Umsetzung in E18, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
+//!
+//! Den Sieg stellt nur der Host fest. Suche, Peilung und Einblendung laufen
+//! lokal für beide Rollen allein aus dem gemeinsamen Stand.
+//! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
-use bevy::prelude::*;
+use bevy::{
+    light::NotShadowCaster,
+    math::DVec3,
+    prelude::*,
+    ui_widgets::{Activate, Button, observe},
+};
 use serde::{Deserialize, Serialize};
+
+use crate::{
+    economy::ledger::Ledger,
+    input::{HudLines, InputMode},
+    palette,
+    planet::{grid::PlanetGrid, ice::IceWorld},
+    planet_map::PlanetMap,
+    session::{types::*, *},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
+};
+
+/// Höchstzahl der Markierungen auf der Karte
+const MAX_MARKERS: usize = 150;
+/// Suchraster der Peilung im Feld
+const BEACON_SPACING_M: f64 = 2.0;
+const MAP_REFRESH_S: f32 = 1.0;
+const BEACON_REFRESH_S: f32 = 0.5;
+const PILLAR_HEIGHT_M: f32 = 30.0;
+const PILLAR_RADIUS_M: f32 = 0.4;
+/// Näher dran würde die Säule nur die Sicht versperren.
+const PILLAR_HIDE_M: f64 = 2.0;
+/// Verhindert Wegklicken durch noch laufende Werkzeugklicks.
+const DISMISS_DELAY_S: f32 = 1.0;
+const HUD_KEY: &str = "eisrest";
+
+const PANEL: Color = Color::srgba(0.03, 0.05, 0.10, 0.85);
+const BUTTON: Color = Color::srgb(0.16, 0.24, 0.36);
+const TEXT: Color = Color::srgb(0.92, 0.95, 1.0);
 
 /// Repliziert als "sieg".
 #[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
@@ -12,10 +48,665 @@ pub struct Victory {
     pub final_money: f64,
 }
 
+/// Lokaler Stand der Suche auf der Karte.
+#[derive(Resource)]
+struct IceSearch {
+    /// Fast fertige Felder zuerst, sonst nach Feldnummer
+    by_progress: bool,
+    open: Vec<HexId>,
+    /// Listenplatz der letzten Auswahl, falls das Feld inzwischen fertig ist
+    cursor: usize,
+    /// Angeforderter Schritt aus Knopf oder Taste
+    step: i32,
+    toggle_sort: bool,
+    /// Feld und freie Fläche, für die die Markierungen gelten
+    marked: Option<(HexId, f64)>,
+    refresh: Timer,
+}
+
+impl Default for IceSearch {
+    fn default() -> Self {
+        Self {
+            by_progress: true,
+            open: Vec::new(),
+            cursor: 0,
+            step: 0,
+            toggle_sort: false,
+            marked: None,
+            refresh: Timer::from_seconds(MAP_REFRESH_S, TimerMode::Repeating),
+        }
+    }
+}
+
+impl IceSearch {
+    fn rebuild(&mut self, grid: &PlanetGrid, ice: &IceWorld) {
+        self.open.clear();
+        self.open
+            .extend(grid.ids().filter(|&hex| !ice.is_complete(hex)));
+        if self.by_progress {
+            // Stabil: gleicher Fortschritt bleibt nach Feldnummer sortiert.
+            self.open
+                .sort_by(|&a, &b| ice.progress(b).total_cmp(&ice.progress(a)));
+        }
+    }
+
+    fn position(&self, hex: Option<HexId>) -> Option<usize> {
+        hex.and_then(|hex| self.open.iter().position(|&h| h == hex))
+    }
+
+    /// Nächstes offenes Feld in Schrittrichtung, am Ende geht es vorn weiter.
+    fn advance(&mut self, selected: Option<HexId>) -> Option<HexId> {
+        let len = self.open.len();
+        if len == 0 {
+            return None;
+        }
+        self.cursor = match self.position(selected) {
+            Some(i) => (i as i64 + self.step as i64).rem_euclid(len as i64) as usize,
+            // Feld ist inzwischen fertig: Der Nachfolger steht auf seinem Platz.
+            None if self.step > 0 => self.cursor % len,
+            None => (self.cursor.min(len) + len - 1) % len,
+        };
+        Some(self.open[self.cursor])
+    }
+}
+
+/// Lokaler Wegweiser (Taste N).
+#[derive(Resource)]
+struct Compass {
+    active: bool,
+    target: Option<Target>,
+    /// Auswahl, zu der das Ziel gehört
+    selected: Option<HexId>,
+    refresh: Timer,
+}
+
+impl Default for Compass {
+    fn default() -> Self {
+        Self {
+            active: false,
+            target: None,
+            selected: None,
+            refresh: Timer::from_seconds(BEACON_REFRESH_S, TimerMode::Repeating),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Target {
+    hex: HexId,
+    dir: DVec3,
+    /// Eisrest im Feld, sonst die Feldmitte
+    rest: bool,
+}
+
+/// Siegtafel schon weggeklickt?
+#[derive(Resource, Default)]
+struct Dismissed(bool);
+
+#[derive(Component)]
+struct SearchPanel;
+
+#[derive(Component)]
+struct SearchText;
+
+#[derive(Component)]
+struct SortText;
+
+#[derive(Component)]
+struct VictoryPanel {
+    shown_at: f32,
+}
+
+#[derive(Component)]
+struct Pillar;
+
+#[derive(Resource)]
+struct PillarAssets {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+}
+
 pub struct VictoryPlugin;
 
 impl Plugin for VictoryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Victory>();
+        app.replicate::<Victory>("sieg")
+            .init_resource::<IceSearch>()
+            .init_resource::<Compass>()
+            .init_resource::<Dismissed>()
+            .add_systems(Startup, create_pillar_assets)
+            .add_systems(RoundSetup, reset_local)
+            .add_systems(OnExit(GameState::Playing), reset_local)
+            .add_systems(FixedUpdate, check_victory.in_set(SimSet::AfterThaw))
+            .add_systems(
+                Update,
+                (
+                    (toggle_search_panel, search_on_map).chain(),
+                    (update_compass, place_pillar).chain(),
+                    show_victory,
+                )
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
+}
+
+fn reset_local(
+    mut search: ResMut<IceSearch>,
+    mut compass: ResMut<Compass>,
+    mut dismissed: ResMut<Dismissed>,
+    mut map: ResMut<PlanetMap>,
+    mut lines: ResMut<HudLines>,
+) {
+    *search = default();
+    *compass = default();
+    dismissed.0 = false;
+    map.markers.clear();
+    lines.clear(HUD_KEY);
+}
+
+/// Host: Nur ein Abschluss kann den Sieg bringen. Der Bonus ist hier schon gebucht.
+fn check_victory(
+    thaw: Res<TickThaw>,
+    ice: Res<IceWorld>,
+    ledger: Res<Ledger>,
+    mut victory: ResMut<Victory>,
+) {
+    if victory.won || !thaw.0.iter().any(|delta| delta.completed) || !ice.all_complete() {
+        return;
+    }
+    *victory = Victory {
+        won: true,
+        final_money: ledger.money,
+    };
+}
+
+// --- Karte: Restliches Eis ---
+
+fn label(text: impl Into<String>, size: f32) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont::from_font_size(size),
+        TextColor(TEXT),
+    )
+}
+
+fn button_node() -> impl Bundle {
+    (
+        Button,
+        Node {
+            padding: UiRect::axes(px(12), px(7)),
+            justify_content: JustifyContent::Center,
+            border_radius: BorderRadius::all(px(4)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+    )
+}
+
+fn toggle_search_panel(
+    mut commands: Commands,
+    mode: Res<InputMode>,
+    panel: Query<Entity, With<SearchPanel>>,
+) {
+    let open = *mode == InputMode::Map;
+    if open == !panel.is_empty() {
+        return;
+    }
+    if !open {
+        for entity in &panel {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+    commands.spawn((
+        SearchPanel,
+        DespawnOnExit(GameState::Playing),
+        GlobalZIndex(20),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(16),
+            top: percent(28),
+            width: px(320),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(10),
+            padding: UiRect::all(px(14)),
+            border_radius: BorderRadius::all(px(6)),
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        children![
+            label("Restliches Eis", 22.0),
+            (SearchText, label("", 16.0)),
+            (
+                Node {
+                    column_gap: px(10),
+                    ..default()
+                },
+                children![
+                    (
+                        button_node(),
+                        children![label("< Voriges", 16.0)],
+                        observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.step = -1),
+                    ),
+                    (
+                        button_node(),
+                        children![label("Weiter >", 16.0)],
+                        observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.step = 1),
+                    ),
+                ],
+            ),
+            (
+                button_node(),
+                children![(SortText, label("", 14.0))],
+                observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.toggle_sort = true),
+            ),
+            label("Pfeiltasten links/rechts: Feld wechseln", 13.0),
+            label("Im Spiel N: Wegweiser an/aus", 13.0),
+        ],
+    ));
+}
+
+fn search_on_map(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<InputMode>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    mut search: ResMut<IceSearch>,
+    mut map: ResMut<PlanetMap>,
+    mut info: Query<&mut Text, (With<SearchText>, Without<SortText>)>,
+    mut sort: Query<&mut Text, (With<SortText>, Without<SearchText>)>,
+) {
+    if *mode != InputMode::Map {
+        return;
+    }
+    let search = &mut *search;
+    if keys.just_pressed(KeyCode::ArrowLeft) {
+        search.step = -1;
+    }
+    if keys.just_pressed(KeyCode::ArrowRight) {
+        search.step = 1;
+    }
+    if keys.just_pressed(KeyCode::KeyT) || search.toggle_sort {
+        search.by_progress = !search.by_progress;
+        search.toggle_sort = false;
+        search.refresh.reset();
+        search.rebuild(&grid, &ice);
+    }
+
+    let due = search.refresh.tick(time.delta()).just_finished() || mode.is_changed();
+    if due || search.step != 0 {
+        search.rebuild(&grid, &ice);
+    }
+    if search.step != 0 {
+        if let Some(hex) = search.advance(map.selected) {
+            map.focus_hex(hex);
+        }
+        search.step = 0;
+    }
+
+    // Eine Auswahl kann auch von einem Klick auf die Karte kommen.
+    let selected = map.selected;
+    let current = selected
+        .filter(|&hex| !ice.is_complete(hex))
+        .map(|hex| (hex, ice.thawed_m2(hex)));
+    let other_hex = current.map(|c| c.0) != search.marked.map(|m| m.0);
+    if other_hex || (due && current != search.marked) || mode.is_changed() {
+        map.markers = match current {
+            Some((hex, _)) => map_markers(&grid, &ice, hex),
+            None => Vec::new(),
+        };
+        search.marked = current;
+    }
+
+    let position = search.position(selected);
+    if let Some(i) = position {
+        search.cursor = i;
+    }
+    let mut text = if search.open.is_empty() {
+        "Kein Eis mehr.".to_string()
+    } else {
+        format!("{} von {} Feldern offen", search.open.len(), grid.len())
+    };
+    match (selected, position) {
+        (Some(hex), _) if ice.is_complete(hex) => {
+            text += &format!("\nFeld {}: fertig", hex.0);
+        }
+        (Some(hex), Some(i)) => {
+            text += &format!(
+                "\nFeld {} ({}. der Liste)\n{} % frei",
+                hex.0,
+                i + 1,
+                open_percent(ice.progress(hex))
+            );
+        }
+        _ => {}
+    }
+    for mut info in &mut info {
+        set_text(&mut info, &text);
+    }
+    let order = if search.by_progress {
+        "Sortierung (T): fast fertige zuerst"
+    } else {
+        "Sortierung (T): Feldnummer"
+    };
+    for mut sort in &mut sort {
+        set_text(&mut sort, order);
+    }
+}
+
+fn set_text(target: &mut Mut<Text>, text: &str) {
+    if target.0 != text {
+        target.0 = text.to_string();
+    }
+}
+
+/// Absolute Oberflächenpunkte, höchstens [`MAX_MARKERS`], über das Feld verteilt.
+fn map_markers(grid: &PlanetGrid, ice: &IceWorld, hex: HexId) -> Vec<DVec3> {
+    let spacing = (grid.area_m2(hex) / MAX_MARKERS as f64).sqrt();
+    let points = ice.remaining_ice(grid, hex, spacing);
+    let count = points.len().min(MAX_MARKERS);
+    (0..count)
+        .map(|i| points[i * points.len() / count] * grid.radius())
+        .collect()
+}
+
+/// Abgerundet, damit ein offenes Feld nie 100 % zeigt.
+fn open_percent(progress: f64) -> String {
+    let hundredths = (progress * 10_000.0).floor().clamp(0.0, 9_999.0) as u32;
+    format!("{},{:02}", hundredths / 100, hundredths % 100)
+}
+
+// --- Spiel: Wegweiser ---
+
+fn create_pillar_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(PillarAssets {
+        mesh: meshes.add(Cylinder::new(PILLAR_RADIUS_M, PILLAR_HEIGHT_M)),
+        material: materials.add(StandardMaterial {
+            base_color: palette::ACCENT_TEAL.with_alpha(0.55),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        }),
+    });
+}
+
+fn update_compass(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<InputMode>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    map: Res<PlanetMap>,
+    origin: Res<WorldOrigin>,
+    local: Res<LocalPlayer>,
+    players: Res<Players>,
+    camera: Single<&Transform, With<MainCamera>>,
+    mut compass: ResMut<Compass>,
+    mut lines: ResMut<HudLines>,
+) {
+    let toggled = *mode == InputMode::Play && keys.just_pressed(KeyCode::KeyN);
+    if toggled {
+        compass.active = !compass.active;
+    }
+    if !compass.active {
+        if toggled {
+            compass.target = None;
+            lines.clear(HUD_KEY);
+        }
+        return;
+    }
+
+    // Im Fahrzeug zählt dessen Standort, nicht die Verfolgerkamera.
+    let pos = players
+        .get(local.0)
+        .filter(|player| player.vehicle.is_some())
+        .map_or_else(|| origin.absolute(camera.translation), |p| p.pose.pos);
+    let up = pos.normalize_or(DVec3::Z);
+
+    let due = compass.refresh.tick(time.delta()).just_finished();
+    if due || toggled || compass.selected != map.selected {
+        compass.selected = map.selected;
+        compass.target = find_target(&grid, &ice, map.selected, up);
+    }
+
+    let text = match compass.target {
+        None => "Kein Eis mehr".to_string(),
+        Some(target) => {
+            let distance = up.angle_between(target.dir) * grid.radius();
+            let name = if target.rest {
+                "Eisrest".to_string()
+            } else {
+                format!("Offenes Feld {}", target.hex.0)
+            };
+            if distance < 1.0 {
+                format!("{name}: direkt hier")
+            } else {
+                let forward = camera.forward().as_dvec3();
+                let side = direction(up, forward, camera.up().as_dvec3(), target.dir);
+                format!("{name}: {}, {side}", format_distance(distance))
+            }
+        }
+    };
+    if lines.0.get(HUD_KEY) != Some(&text) {
+        lines.set(HUD_KEY, text);
+    }
+}
+
+/// Ausgewähltes offenes Feld, sonst das eigene, sonst das nächste offene.
+/// Im Zielfeld führt die Peilung zum nächsten Eisrest.
+fn find_target(
+    grid: &PlanetGrid,
+    ice: &IceWorld,
+    selected: Option<HexId>,
+    up: DVec3,
+) -> Option<Target> {
+    let here = grid.hex_at(up);
+    let nearer = |a: &DVec3, b: &DVec3| up.dot(*a).total_cmp(&up.dot(*b));
+    let hex = [selected, Some(here)]
+        .into_iter()
+        .flatten()
+        .find(|&hex| !ice.is_complete(hex))
+        .or_else(|| {
+            grid.ids()
+                .filter(|&hex| !ice.is_complete(hex))
+                .max_by(|&a, &b| nearer(&grid.center(a), &grid.center(b)))
+        })?;
+    let rest = (hex == here)
+        .then(|| {
+            ice.remaining_ice(grid, hex, BEACON_SPACING_M)
+                .into_iter()
+                .max_by(nearer)
+        })
+        .flatten();
+    Some(Target {
+        hex,
+        dir: rest.unwrap_or_else(|| grid.center(hex)),
+        rest: rest.is_some(),
+    })
+}
+
+/// Richtung zum Ziel in Achtelschritten, bezogen auf den Blick entlang des Bodens.
+fn direction(up: DVec3, forward: DVec3, camera_up: DVec3, target: DVec3) -> &'static str {
+    let mut ahead = forward.reject_from_normalized(up);
+    if ahead.length_squared() < 1e-3 {
+        // Blick senkrecht nach unten oder oben
+        ahead = camera_up.reject_from_normalized(up) * -forward.dot(up).signum();
+    }
+    let right = ahead.cross(up);
+    let angle = target.dot(right).atan2(target.dot(ahead));
+    let eighth = (angle / std::f64::consts::FRAC_PI_4).round() as i32;
+    [
+        "voraus",
+        "rechts vorn",
+        "rechts",
+        "rechts hinten",
+        "hinten",
+        "links hinten",
+        "links",
+        "links vorn",
+    ][eighth.rem_euclid(8) as usize]
+}
+
+fn format_distance(meters: f64) -> String {
+    if meters < 1_000.0 {
+        format!("{meters:.0} m")
+    } else {
+        format!("{:.1} km", meters / 1_000.0).replace('.', ",")
+    }
+}
+
+fn place_pillar(
+    mut commands: Commands,
+    compass: Res<Compass>,
+    grid: Res<PlanetGrid>,
+    origin: Res<WorldOrigin>,
+    assets: Res<PillarAssets>,
+    camera: Single<&Transform, With<MainCamera>>,
+    pillar: Query<(Entity, &AbsolutePosition), With<Pillar>>,
+) {
+    let eye = origin.absolute(camera.translation).normalize_or(DVec3::Z);
+    let wanted = compass
+        .target
+        .filter(|t| compass.active && eye.angle_between(t.dir) * grid.radius() > PILLAR_HIDE_M)
+        .map(|t| {
+            (
+                t.dir,
+                t.dir * (grid.radius() + PILLAR_HEIGHT_M as f64 / 2.0),
+            )
+        });
+    let Some((dir, position)) = wanted else {
+        for (entity, _) in &pillar {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    let placed = (
+        AbsolutePosition(position),
+        Transform::from_rotation(Quat::from_rotation_arc(Vec3::Y, dir.as_vec3().normalize())),
+    );
+    if let Some((entity, old)) = pillar.iter().next() {
+        if old.0 != position {
+            commands.entity(entity).insert(placed);
+        }
+    } else {
+        commands.spawn((
+            Pillar,
+            DespawnOnExit(GameState::Playing),
+            Mesh3d(assets.mesh.clone()),
+            MeshMaterial3d(assets.material.clone()),
+            NotShadowCaster,
+            placed,
+        ));
+    }
+}
+
+// --- Sieg ---
+
+/// Erscheint, sobald der Sieg im gemeinsamen Stand steht, also auch nach Beitritt.
+fn show_victory(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mode: Res<InputMode>,
+    victory: Res<Victory>,
+    ledger: Res<Ledger>,
+    mut dismissed: ResMut<Dismissed>,
+    panel: Query<(Entity, &VictoryPanel)>,
+) {
+    let now = time.elapsed_secs();
+    if let Some((entity, panel)) = panel.iter().next() {
+        // Im Spiel ist die Maus gefangen, daher zählt dort jeder Klick.
+        if *mode == InputMode::Play
+            && now - panel.shown_at > DISMISS_DELAY_S
+            && (mouse.just_pressed(MouseButton::Left) || keys.just_pressed(KeyCode::Enter))
+        {
+            dismissed.0 = true;
+        }
+        if dismissed.0 || !victory.won {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+    if !victory.won || dismissed.0 {
+        return;
+    }
+    let payout = match ledger.last_bonus {
+        Some((hex, bonus)) => {
+            format!(
+                "Letzte Auszahlung: {} (Feld {})",
+                format_money(bonus),
+                hex.0
+            )
+        }
+        None => "Letzte Auszahlung: -".to_string(),
+    };
+    commands.spawn((
+        VictoryPanel { shown_at: now },
+        DespawnOnExit(GameState::Playing),
+        GlobalZIndex(50),
+        // Nur die Tafel selbst fängt Klicks ab.
+        Pickable::IGNORE,
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        children![(
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(14),
+                padding: UiRect::all(px(32)),
+                border_radius: BorderRadius::all(px(8)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+            children![
+                (
+                    Text::new("Der Planet ist eisfrei"),
+                    TextFont::from_font_size(42.0),
+                    TextColor(palette::ACCENT_TEAL),
+                ),
+                label("100 %", 34.0),
+                label(payout, 20.0),
+                label(
+                    format!("Kontostand: {}", format_money(victory.final_money)),
+                    20.0
+                ),
+                (
+                    button_node(),
+                    children![label("Weiter umsehen (Klick oder Enter)", 18.0)],
+                    observe(|_: On<Activate>, mut dismissed: ResMut<Dismissed>| {
+                        dismissed.0 = true
+                    }),
+                ),
+            ],
+        )],
+    ));
+}
+
+/// Deutsche Schreibweise mit Tausenderpunkten und zwei Nachkommastellen.
+fn format_money(value: f64) -> String {
+    let plain = format!("{:.2}", value.abs());
+    let (whole, cents) = plain.split_once('.').unwrap_or((&plain, "00"));
+    let mut text = String::new();
+    if value < 0.0 {
+        text.push('-');
+    }
+    for (i, digit) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            text.push('.');
+        }
+        text.push(digit);
+    }
+    format!("{text},{cents}")
 }
