@@ -9,6 +9,7 @@ pub mod view;
 pub mod relief;
 pub mod strata;
 pub mod volume_round;
+pub mod surface_query;
 
 use bevy::prelude::*;
 
