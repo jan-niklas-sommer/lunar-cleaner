@@ -1,0 +1,11 @@
+{
+  "vehicle": "g_klasse",
+  "engine": "original mechanical selector impulse",
+  "state": "shift",
+  "perspective": "cabin",
+  "seconds": 0.115,
+  "loop": false,
+  "loop_start_frame": 0,
+  "loop_end_frame": 5520,
+  "rms": 0.07548801566070322
+}

@@ -1,0 +1,11 @@
+{
+  "vehicle": "unimog",
+  "engine": "original mechanical selector impulse",
+  "state": "shift",
+  "perspective": "cabin",
+  "seconds": 0.155,
+  "loop": false,
+  "loop_start_frame": 0,
+  "loop_end_frame": 7440,
+  "rms": 0.08363973118609948
+}
