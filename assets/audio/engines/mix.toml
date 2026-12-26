@@ -1,0 +1,36 @@
+# Lunex: Mixwerte ohne Neubau (Neustart genügt).
+near_m = 45.0
+far_m = 180.0
+doppler = true
+max_vehicles = 5
+[profile.g_klasse]
+idle_rpm = 720.0
+max_rpm = 5200.0
+load_ref = 2600.0
+coast_ref = 1900.0
+gain = 0.75
+[profile.unimog]
+idle_rpm = 650.0
+max_rpm = 2700.0
+load_ref = 1550.0
+coast_ref = 1150.0
+gain = 0.78
+[profile.cessna]
+idle_rpm = 730.0
+max_rpm = 2700.0
+load_ref = 2250.0
+coast_ref = 1750.0
+gain = 0.73
+blade_count = 2
+[profile.hovercraft]
+idle_rpm = 1450.0
+max_rpm = 4600.0
+load_ref = 3800.0
+coast_ref = 2400.0
+gain = 0.72
+[profile.raumschiff]
+idle_rpm = 850.0
+max_rpm = 4000.0
+load_ref = 3550.0
+coast_ref = 1250.0
+gain = 0.74
