@@ -1314,6 +1314,10 @@ fn percent_text(fraction: f64, complete: bool, min_decimals: usize) -> String {
     if value.is_nan() || value <= 0.0 {
         return "0 %".into();
     }
+    // Die größere Welt macht frühe Prozentwerte winzig; der Flächenwert bleibt exakt sichtbar.
+    if value < 0.0001 {
+        return "< 0,0001 %".into();
+    }
     let decimals = if value < 1.0 {
         ((-value.log10()).ceil() as usize + 1).clamp(min_decimals, 10)
     } else {
