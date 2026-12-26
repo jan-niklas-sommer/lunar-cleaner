@@ -23,6 +23,8 @@ use std::{path::PathBuf, time::Instant};
 
 #[path = "review_shop.rs"]
 mod shop_review;
+#[path = "review_volume.rs"]
+mod volume_review;
 
 #[derive(Resource)]
 struct Capture {
@@ -75,6 +77,10 @@ struct FirstMinuteReview {
     aimed: bool,
     breathing: bool,
     step_started: Option<Instant>,
+    step_key: Option<KeyCode>,
+    lane_right: bool,
+    last_native_press: Option<Instant>,
+    rearm_pending: bool,
     step_origin: Option<bevy::math::DVec3>,
     settle: Option<Instant>,
     last_income: f64,
@@ -85,7 +91,7 @@ struct FirstMinuteReview {
     bought: Option<Instant>,
 }
 #[derive(bevy::ecs::system::SystemParam)]
-struct FirstMinuteScene<'w> {
+struct FirstMinuteScene<'w, 's> {
     players: Res<'w, Players>,
     local: Res<'w, LocalPlayer>,
     base: Res<'w, crate::game::home_base::HomeBase>,
@@ -93,6 +99,23 @@ struct FirstMinuteScene<'w> {
     prefs: Res<'w, crate::preferences::Preferences>,
     ledger: Res<'w, Ledger>,
     stock: Res<'w, crate::shop::Inventory>,
+    ice: Option<Res<'w, crate::planet::ice::IceWorld>>,
+    held: Res<'w, ButtonInput<MouseButton>>,
+    keyboard: Res<'w, ButtonInput<KeyCode>>,
+    window_state:
+        Query<'w, 's, (&'static Window, &'static bevy::window::CursorOptions), With<PrimaryWindow>>,
+    local_aim: Option<Res<'w, crate::tools::use_tool::LocalAim>>,
+}
+fn movement_key(code: KeyCode) -> Key {
+    Key::Character(
+        match code {
+            KeyCode::KeyA => "a",
+            KeyCode::KeyD => "d",
+            KeyCode::KeyS => "s",
+            _ => "w",
+        }
+        .into(),
+    )
 }
 fn tool_timeline() -> bool {
     std::env::var("EISPLANET_REVIEW_TOOL_PHASE").is_ok_and(|s| s == "all")
@@ -174,6 +197,7 @@ pub fn install(app: &mut App) {
         }
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
         shop_review::install(app, &case);
+        volume_review::install(app, &case);
         let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
@@ -249,9 +273,22 @@ fn scripted_input(
                     .elapsed()
                     .as_secs_f64();
                 let actor = scene.players.get(scene.local.0);
+                let volume = scene.ice.as_ref().and_then(|i| i.volume());
+                let (focused, grabbed) = scene
+                    .window_state
+                    .single()
+                    .map_or((false, false), |(w, c)| {
+                        (w.focused, c.grab_mode != bevy::window::CursorGrabMode::None)
+                    });
+                let native_play = focused && grabbed && *mode == crate::input::InputMode::Play;
                 // The native route begins on the deck. Verify actual open ice
                 // rather than assuming a wall-clock duration equals distance.
-                if elapsed >= 0.5 && !first.walking && !first.on_ice && first.affordable.is_none() {
+                if native_play
+                    && elapsed >= 0.5
+                    && !first.walking
+                    && !first.on_ice
+                    && first.affordable.is_none()
+                {
                     key(
                         KeyCode::KeyW,
                         Key::Character("w".into()),
@@ -266,7 +303,17 @@ fn scripted_input(
                         let q = scene.base.local(p.pose.pos);
                         p.motion.grounded
                             && q.z < scene.base.ramp_front_z() - 1.0
-                            && (p.pose.pos.length() - scene.base.radius_m).abs() < 0.15
+                            && (p.pose.pos.length()
+                                - volume
+                                    .and_then(|v| {
+                                        scene
+                                            .grid
+                                            .as_ref()
+                                            .and_then(|g| v.outer_radius(g, p.pose.pos.normalize()))
+                                    })
+                                    .unwrap_or(scene.base.radius_m))
+                            .abs()
+                                < 0.15
                     })
                 {
                     key(
@@ -279,7 +326,8 @@ fn scripted_input(
                     first.settle = Some(Instant::now());
                     info!("REVIEW: native route reached actual open ice; stop on ground");
                 }
-                if first.on_ice
+                if native_play
+                    && first.on_ice
                     && !first.aimed
                     && actor.is_some_and(|p| p.motion.velocity.length() < 0.08)
                 {
@@ -302,7 +350,8 @@ fn scripted_input(
                     first.settle = Some(Instant::now());
                     info!("REVIEW: native downward aim for short-reach breath");
                 }
-                if first.aimed
+                if native_play
+                    && first.aimed
                     && !first.breathing
                     && first.affordable.is_none()
                     && first
@@ -315,13 +364,50 @@ fn scripted_input(
                         window,
                     });
                     first.breathing = true;
+                    first.last_native_press = Some(Instant::now());
                     first.last_pulse = Some(Instant::now());
                     info!("REVIEW: native first breath on open ice");
                 }
-                // A short-range point tool is best aimed while standing still.
-                // After each paid impulse, advance onto fresh ice during its
-                // existing cooldown (no extra speed/earnings). A stalled pulse
-                // also moves to a fresh patch. All movement remains native W.
+                // Native focus loss explicitly clears the game's held mouse
+                // state. Never fake focus: only create a new physical-style
+                // click event after the actual focused/captured window returns.
+                if first.breathing && first.affordable.is_none() && native_play {
+                    let active = actor.is_some_and(|p| p.using_tool);
+                    let retry_due = first
+                        .last_native_press
+                        .is_none_or(|t| t.elapsed().as_secs_f64() > 0.6);
+                    if first.rearm_pending {
+                        mouse.write(MouseButtonInput {
+                            button: MouseButton::Left,
+                            state: ButtonState::Pressed,
+                            window,
+                        });
+                        first.rearm_pending = false;
+                        first.last_native_press = Some(Instant::now());
+                        info!("REVIEW: native breath button re-pressed after actual release");
+                    } else if retry_due && (!scene.held.pressed(MouseButton::Left) || !active) {
+                        if scene.held.pressed(MouseButton::Left) {
+                            mouse.write(MouseButtonInput {
+                                button: MouseButton::Left,
+                                state: ButtonState::Released,
+                                window,
+                            });
+                            first.rearm_pending = true;
+                        } else {
+                            mouse.write(MouseButtonInput {
+                                button: MouseButton::Left,
+                                state: ButtonState::Pressed,
+                                window,
+                            });
+                            first.last_native_press = Some(Instant::now());
+                            info!(
+                                "REVIEW: native breath button recovered after focus/hold release"
+                            );
+                        }
+                    }
+                }
+                // Follow native snake-like lateral rows on the actual flat
+                // starter cap in Volume. Legacy retains its original W path.
                 if first.breathing && first.affordable.is_none() {
                     let earned = scene.ledger.money > first.last_income + 1e-8;
                     if earned {
@@ -329,24 +415,22 @@ fn scripted_input(
                         first.last_pulse = Some(Instant::now());
                     }
                     if first.walking
-                        && first.step_started.is_some_and(|t| {
-                            t.elapsed().as_secs_f64() > 0.80
-                                || first
-                                    .step_origin
-                                    .zip(actor)
-                                    .is_some_and(|(start, p)| p.pose.pos.distance(start) >= 0.65)
-                        })
+                        && (!native_play
+                            || first.step_started.is_some_and(|t| {
+                                t.elapsed().as_secs_f64() > 0.80
+                                    || first.step_origin.zip(actor).is_some_and(|(start, p)| {
+                                        p.pose.pos.distance(start) >= 0.65
+                                    })
+                            }))
                     {
-                        key(
-                            KeyCode::KeyW,
-                            Key::Character("w".into()),
-                            ButtonState::Released,
-                        );
+                        let code = first.step_key.take().unwrap_or(KeyCode::KeyW);
+                        key(code, movement_key(code), ButtonState::Released);
                         first.walking = false;
                         first.step_started = None;
                         first.step_origin = None;
                         first.settle = Some(Instant::now());
-                    } else if !first.walking
+                    } else if native_play
+                        && !first.walking
                         && (earned
                             || first
                                 .last_pulse
@@ -355,11 +439,41 @@ fn scripted_input(
                             .settle
                             .is_none_or(|t| t.elapsed().as_secs_f64() > 0.20)
                     {
-                        key(
-                            KeyCode::KeyW,
-                            Key::Character("w".into()),
-                            ButtonState::Pressed,
-                        );
+                        let code = if let (Some(v), Some(p)) = (volume, actor) {
+                            let q = scene.base.local(p.pose.pos);
+                            let cap = (v.relief.start_radius_m() - 4.0).max(0.5);
+                            let side =
+                                ((cap * cap - q.z * q.z).max(0.).sqrt() - 1.0).clamp(0.5, 10.0);
+                            if p.pose.pos.normalize().distance(v.relief.start_direction())
+                                * scene.base.radius_m
+                                >= cap
+                            {
+                                // Recover toward interior using the actual
+                                // station-local position, never jump/teleport.
+                                if q.x.abs() > 3.0 {
+                                    if q.x > 0. {
+                                        KeyCode::KeyA
+                                    } else {
+                                        KeyCode::KeyD
+                                    }
+                                } else {
+                                    KeyCode::KeyS
+                                }
+                            } else if (first.lane_right && q.x >= side)
+                                || (!first.lane_right && q.x <= -side)
+                            {
+                                first.lane_right = !first.lane_right;
+                                KeyCode::KeyW
+                            } else if first.lane_right {
+                                KeyCode::KeyD
+                            } else {
+                                KeyCode::KeyA
+                            }
+                        } else {
+                            KeyCode::KeyW
+                        };
+                        key(code, movement_key(code), ButtonState::Pressed);
+                        first.step_key = Some(code);
                         first.walking = true;
                         first.step_started = Some(Instant::now());
                         first.step_origin = actor.map(|p| p.pose.pos);
@@ -368,21 +482,57 @@ fn scripted_input(
                 }
                 if c.frames % 150 == 0 {
                     if let Some(p) = actor {
-                        let target = scene
-                            .grid
+                        let query_target = |player: &crate::session::PlayerState| {
+                            scene
+                                .grid
+                                .as_ref()
+                                .and_then(|g| {
+                                    if let Some(ice) = scene.ice.as_ref() {
+                                        crate::tools::use_tool::ground_target_world(
+                                            player, &values, g, ice,
+                                        )
+                                    } else {
+                                        crate::tools::use_tool::ground_target(
+                                            player,
+                                            &values,
+                                            g.radius(),
+                                        )
+                                    }
+                                })
+                                .map(|t| (t.distance_m, t.hit_point.length()))
+                        };
+                        let target = query_target(p);
+                        let local_target = scene
+                            .local_aim
                             .as_ref()
-                            .and_then(|g| {
-                                crate::tools::use_tool::ground_target(p, &values, g.radius())
-                            })
-                            .map(|t| t.distance_m);
+                            .and_then(|aim| query_target(&aim.refresh(p)));
+                        let support = volume.and_then(|v| {
+                            scene
+                                .grid
+                                .as_ref()
+                                .and_then(|g| v.outer_radius(g, p.pose.pos.normalize()))
+                        });
+                        let chord = volume.map(|v| {
+                            p.pose.pos.normalize().distance(v.relief.start_direction())
+                                * scene.base.radius_m
+                        });
+                        let eye_error = p.aim_from.distance(
+                            p.pose.pos + p.pose.pos.normalize() * values.bewegung.augenhoehe_m,
+                        );
                         info!(
-                            "REVIEW: normal elapsed={elapsed:.2}s balance={:.5} open_ice={} walking={} active={} grounded={} speed={:.3} target_m={target:?}",
+                            "REVIEW: normal elapsed={elapsed:.2}s balance={:.5} open_ice={} walking={} active={} grounded={} speed={:.3} target={target:?} local_target={local_target:?} actual_feet_r={:.5} support={support:?} starter_chord={chord:?} aim_eye_error={eye_error:.3} aim={:?} focus={focused} captured={grabbed} mouse_held={} w/a/d={} {} {}",
                             scene.ledger.money,
                             first.on_ice,
                             first.walking,
                             p.using_tool,
                             p.motion.grounded,
-                            p.motion.velocity.length()
+                            p.motion.velocity.length(),
+                            p.pose.pos.length(),
+                            p.aim,
+                            scene.held.pressed(MouseButton::Left),
+                            scene.keyboard.pressed(KeyCode::KeyW),
+                            scene.keyboard.pressed(KeyCode::KeyA),
+                            scene.keyboard.pressed(KeyCode::KeyD)
                         );
                     }
                 }
@@ -390,11 +540,8 @@ fn scripted_input(
                     && first.affordable.is_none()
                 {
                     first.affordable = Some(Instant::now());
-                    key(
-                        KeyCode::KeyW,
-                        Key::Character("w".into()),
-                        ButtonState::Released,
-                    );
+                    let code = first.step_key.take().unwrap_or(KeyCode::KeyW);
+                    key(code, movement_key(code), ButtonState::Released);
                     mouse.write(MouseButtonInput {
                         button: MouseButton::Left,
                         state: ButtonState::Released,
@@ -634,6 +781,10 @@ fn snap_fixture_pose(world: &mut World, pose: PlayerPose) {
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
+    if case.starts_with("volume:") && !case.starts_with("volume:coast") {
+        volume_review::frame(world, frame, &case);
+        return;
+    }
     if matches!(case.as_str(), "jetpack:ego" | "jetpack:partner") {
         jetpack_fixture(world, frame, case.ends_with(":partner"));
         return;
