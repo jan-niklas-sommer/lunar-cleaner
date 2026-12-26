@@ -110,6 +110,11 @@ try {
     }
     Record "Actual shop opened origin=$($opened.Origin) budget=$($opened.Budget) focus=$($opened.Focus)"; Phase '01-open' $opened.Frame
     if($Case -ne 'race'){
+        # Native keyboard navigation must remain available, before switching
+        # back to the real mouse for the rest of the interaction.
+        Native-Key 0x09
+        $tabbed=Wait-Frame {param($a) $a.Mode -eq 'Shop' -and $a.Focus -ne '-' -and $a.Focus -ne $opened.Focus -and $a.Frame -gt $opened.Frame} 'native Tab moves focus'
+        Record "Keyboard Tab moved focus $($opened.Focus) -> $($tabbed.Focus)"
         # Mouse click on a disabled, already equipped tool must not send a buy.
         $clicked=Native-Click 'shop:tool:atem' $true
         $blocked=Wait-Frame {param($a) $a.Frame -gt ($clicked+24) -and $a.Seq -eq 0 -and !$a.Firestock -and [math]::Abs($a.Budget-$opened.Budget) -lt 1e-5} 'disabled click no purchase'
