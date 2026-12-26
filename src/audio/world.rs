@@ -7,6 +7,7 @@ use super::{
 use crate::{
     automation::robots::Robots,
     fx::machines::MachineSupply,
+    game::home_base::HomeBase,
     planet::grid::PlanetGrid,
     planet::ice::IceWorld,
     session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::*},
@@ -37,10 +38,11 @@ fn step(
     position: DVec3,
     ice: bool,
     seq: u32,
+    actual_layer: Option<String>,
 ) {
     let pos = (player != local).then_some(position);
     req.one_shot(
-        path(if ice { "step_ice" } else { "step_ground" }),
+        actual_layer.unwrap_or_else(|| path(if ice { "step_ice" } else { "step_ground" })),
         Bus::Ambience,
         pos,
         0.68,
@@ -70,6 +72,7 @@ fn collect(
     local: Res<LocalPlayer>,
     grid: Res<PlanetGrid>,
     ice: Res<IceWorld>,
+    home: Option<Res<HomeBase>>,
     epoch: Option<Res<SnapshotEpoch>>,
     robots: Res<Robots>,
     fleet: Res<Fleet>,
@@ -100,8 +103,12 @@ fn collect(
             .filter(|_| p.vehicle.is_none())
         {
             if new.step != old.step && p.motion.grounded {
-                let iced = ice.is_ice(&grid, p.pose.pos.normalize_or(DVec3::Y));
-                step(&mut req, p.id, local.0, p.pose.pos, iced, new.step);
+                // Volume mode: actual grounded support, exact exposed layer
+                // and existing eligible platform, not the ice under a deck.
+                let layer =
+                    super::ice_layers::support_step(&ice, &grid, home.as_deref(), p.pose.pos);
+                let iced = layer.is_none() && ice.is_ice(&grid, p.pose.pos.normalize_or(DVec3::Y));
+                step(&mut req, p.id, local.0, p.pose.pos, iced, new.step, layer);
             }
             if new.jump != old.jump {
                 jump(&mut req, p.id, local.0, p.pose.pos);
@@ -116,7 +123,9 @@ fn collect(
     // über die replizierten Zähler transportierte Rückmeldung benötigt.
     events.0.retain(|e| {
         match *e {
-            AudioEvent::Step { player, pos, ice } => step(&mut req, player, local.0, pos, ice, 0),
+            AudioEvent::Step { player, pos, ice } => {
+                step(&mut req, player, local.0, pos, ice, 0, None)
+            }
             AudioEvent::Jump { player, pos } => jump(&mut req, player, local.0, pos),
             AudioEvent::Land { player, pos, speed } => land(&mut req, player, local.0, pos, speed),
             AudioEvent::Ui(_) => return true,
