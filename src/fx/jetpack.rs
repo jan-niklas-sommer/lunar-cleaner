@@ -8,17 +8,28 @@ use crate::{
     player::jetpack::Jetpacks,
     preferences::Preferences,
     session::{GameState, LocalPlayer, Players, SnapshotEpoch, types::PlayerId},
-    world_origin::AbsolutePosition,
+    world_origin::{AbsolutePosition, MainCamera},
 };
 use bevy::{
     asset::RenderAssetUsages,
+    camera::visibility::{InheritedVisibility, ViewVisibility},
+    core_pipeline::core_3d::Transparent3d,
+    diagnostic::FrameCount,
     light::NotShadowCaster,
     math::DVec3,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
+    render::{
+        Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
+        render_phase::ViewSortedRenderPhases,
+        render_resource::{CachedPipelineState, PipelineCache},
+    },
 };
 
 const DUST_COUNT: usize = 7;
+// Count only frames seen by a view; inactive/loading frames do not consume
+// the warm-up budget. This is a render-only lifetime, not a game setting.
+const WARMUP_VISIBLE_FRAMES: u8 = 45;
 
 #[derive(Resource)]
 struct JetpackFxArt {
@@ -26,6 +37,7 @@ struct JetpackFxArt {
     frost_mesh: Handle<Mesh>,
     core: Handle<StandardMaterial>,
     plume: Handle<StandardMaterial>,
+    warmup: Handle<StandardMaterial>,
     mist: [Handle<StandardMaterial>; 4],
 }
 #[derive(Component)]
@@ -41,19 +53,39 @@ struct Frost {
 }
 #[derive(Component)]
 struct HasJetpackFx;
+#[derive(Component)]
+struct PlumeWarmup(u8);
 
 pub struct JetpackFxPlugin;
 impl Plugin for JetpackFxPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
-            .add_systems(OnEnter(GameState::Playing), create_frost)
+            .add_systems(OnEnter(GameState::Playing), (create_frost, create_warmup))
             .add_systems(
                 Update,
-                (create_plumes, show_plumes, show_frost)
+                (create_plumes, show_plumes, show_frost, retire_warmup)
                     .chain()
                     .after(JetpackModelSet)
                     .run_if(in_state(GameState::Playing)),
             );
+
+        // Explicit A/B diagnostic on the same binary. The cold run bypasses
+        // only the invisible warm-up mesh, never the actual player effects.
+        if matches!(
+            std::env::var("EISPLANET_JETPACK_FX_TRACE").as_deref(),
+            Ok("warm" | "cold")
+        ) && let Some(render) = app.get_sub_app_mut(RenderApp)
+        {
+            render
+                .init_resource::<DrawTrace>()
+                .add_systems(ExtractSchedule, extract_draw_trace)
+                .add_systems(
+                    Render,
+                    trace_draws
+                        .after(RenderSystems::Render)
+                        .before(RenderSystems::Cleanup),
+                );
+        }
     }
 }
 
@@ -128,25 +160,27 @@ fn frost_mesh() -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
+fn plume_material(color: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: color,
+        cull_mode: None,
+        alpha_mode: AlphaMode::Add,
+        unlit: true,
+        ..default()
+    }
+}
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let core = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.56, 0.91, 1.0, 0.68),
-        cull_mode: None,
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        ..default()
-    });
-    let plume = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.10, 0.58, 0.95, 0.32),
-        cull_mode: None,
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        ..default()
-    });
+    let core = materials.add(plume_material(Color::srgba(0.56, 0.91, 1.0, 0.68)));
+    let plume = materials.add(plume_material(Color::srgba(0.10, 0.58, 0.95, 0.32)));
+    // Same material specialization (only the color uniform differs). In the
+    // additive transparent pass, black with zero alpha adds zero, writes no
+    // depth and cannot affect exposure. NotShadowCaster also excludes shadows.
+    let warmup = materials.add(plume_material(Color::srgba(0.0, 0.0, 0.0, 0.0)));
     let mist = [0.28, 0.20, 0.11, 0.045].map(|a| {
         materials.add(StandardMaterial {
             base_color: Color::srgba(0.84, 0.93, 0.97, a),
@@ -161,9 +195,53 @@ fn setup(
         frost_mesh: meshes.add(frost_mesh()),
         core,
         plume,
+        warmup,
         mist,
     });
 }
+/// Request the actual additive plume pipeline before the first thrust pulse.
+fn create_warmup(
+    mut commands: Commands,
+    art: Res<JetpackFxArt>,
+    cameras: Query<Entity, With<MainCamera>>,
+) {
+    if matches!(
+        std::env::var("EISPLANET_JETPACK_FX_TRACE").as_deref(),
+        Ok("cold")
+    ) {
+        return;
+    }
+    let Ok(camera) = cameras.single() else {
+        return;
+    };
+    commands.spawn((
+        Name::new("Jetpack FX pipeline warmup"),
+        PlumeWarmup(WARMUP_VISIBLE_FRAMES),
+        // The same mesh and render phase, not a different shader or vertex layout.
+        Mesh3d(art.beam_mesh.clone()),
+        MeshMaterial3d(art.warmup.clone()),
+        Transform::from_xyz(0.0, 0.0, -1.0).with_scale(Vec3::splat(0.015)),
+        Visibility::Visible,
+        NotShadowCaster,
+        ChildOf(camera),
+        DespawnOnExit(GameState::Playing),
+    ));
+}
+
+fn retire_warmup(
+    mut commands: Commands,
+    mut warmups: Query<(Entity, &mut PlumeWarmup, &ViewVisibility)>,
+) {
+    for (entity, mut warmup, visible) in &mut warmups {
+        if visible.get() {
+            warmup.0 = warmup.0.saturating_sub(1);
+            if warmup.0 == 0 {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+}
+
 fn create_plumes(
     mut commands: Commands,
     art: Res<JetpackFxArt>,
@@ -323,9 +401,145 @@ fn show_frost(
         *visible = Visibility::Inherited;
     }
 }
+// Opt-in diagnostics of the *actual* main camera transparent render phase.
+// Commanded Visibility alone cannot tell if a pipeline was ready to draw.
+#[derive(Resource, Default)]
+struct DrawTrace {
+    frame: u32,
+    camera: Option<Entity>,
+    items: Vec<DrawSample>,
+}
+struct DrawSample {
+    entity: Entity,
+    player: Option<PlayerId>,
+    power: f32,
+    shown: bool,
+    inherited: bool,
+    in_view: bool,
+}
+
+fn extract_draw_trace(
+    mut commands: Commands,
+    frame: Extract<Res<FrameCount>>,
+    cameras: Extract<Query<Entity, With<MainCamera>>>,
+    warmups: Extract<
+        Query<(Entity, &Visibility, &InheritedVisibility, &ViewVisibility), With<PlumeWarmup>>,
+    >,
+    beams: Extract<
+        Query<(
+            Entity,
+            &LightPlume,
+            &Visibility,
+            &InheritedVisibility,
+            &ViewVisibility,
+        )>,
+    >,
+    mounts: Extract<Query<&JetpackMount>>,
+) {
+    let mut items = Vec::new();
+    for (entity, visible, inherited, in_view) in &warmups {
+        items.push(DrawSample {
+            entity,
+            player: None,
+            power: 0.0,
+            shown: *visible != Visibility::Hidden,
+            inherited: inherited.get(),
+            in_view: in_view.get(),
+        });
+    }
+    for (entity, beam, visible, inherited, in_view) in &beams {
+        if let Ok(mount) = mounts.get(beam.mount) {
+            items.push(DrawSample {
+                entity,
+                player: Some(mount.player),
+                power: mount.power,
+                shown: *visible != Visibility::Hidden,
+                inherited: inherited.get(),
+                in_view: in_view.get(),
+            });
+        }
+    }
+    commands.insert_resource(DrawTrace {
+        frame: frame.0,
+        camera: cameras.iter().next(),
+        items,
+    });
+}
+
+fn trace_draws(
+    trace: Res<DrawTrace>,
+    phases: Res<ViewSortedRenderPhases<Transparent3d>>,
+    cache: Res<PipelineCache>,
+) {
+    let Some(camera) = trace.camera else { return };
+    let phase = phases
+        .iter()
+        .find(|(view, _)| view.main_entity.id() == camera && view.subview_index == 0)
+        .map(|(_, phase)| phase);
+    for sample in &trace.items {
+        let item = phase.and_then(|phase| {
+            phase
+                .items
+                .values()
+                .find(|item| item.entity.1.id() == sample.entity)
+        });
+        let state = match item.map(|item| cache.get_render_pipeline_state(item.pipeline)) {
+            None => "not_queued",
+            Some(CachedPipelineState::Queued) => "queued",
+            Some(CachedPipelineState::Creating(_)) => "creating",
+            Some(CachedPipelineState::Ok(_)) => "ready",
+            Some(CachedPipelineState::Err(_)) => "error",
+        };
+        info!(
+            "E84_DRAW frame={} player={:?} power={:.3} shown={} inherited={} in_view={} pipeline={:?} state={}",
+            trace.frame,
+            sample.player,
+            sample.power,
+            sample.shown,
+            sample.inherited,
+            sample.in_view,
+            item.map(|item| item.pipeline),
+            state,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn warmup_is_same_additive_specialization_with_zero_output() {
+        let normal = plume_material(Color::srgb(0.1, 0.58, 0.95));
+        let warmup = plume_material(Color::srgba(0.0, 0.0, 0.0, 0.0));
+        assert_eq!(normal.alpha_mode, AlphaMode::Add);
+        assert_eq!(normal.alpha_mode, warmup.alpha_mode);
+        assert_eq!(normal.cull_mode, warmup.cull_mode);
+        assert_eq!(normal.unlit, warmup.unlit);
+        assert_eq!(
+            warmup.base_color.to_linear(),
+            LinearRgba::new(0.0, 0.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn warmup_is_removed_after_visible_frames_only() {
+        let mut app = App::new();
+        app.add_systems(Update, retire_warmup);
+        let entity = app
+            .world_mut()
+            .spawn((PlumeWarmup(2), ViewVisibility::HIDDEN))
+            .id();
+        app.update();
+        assert_eq!(app.world().get::<PlumeWarmup>(entity).unwrap().0, 2);
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(ViewVisibility::VISIBLE);
+        app.update();
+        assert_eq!(app.world().get::<PlumeWarmup>(entity).unwrap().0, 1);
+        app.update();
+        assert!(app.world().get::<PlumeWarmup>(entity).is_none());
+    }
+
     #[test]
     fn frost_needs_real_thrust_near_ice_not_clean_deck() {
         assert_eq!(frost_strength(0.0, 0.0, true, false), 0.0);
