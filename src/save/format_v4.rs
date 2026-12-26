@@ -1,7 +1,7 @@
 //! Save format 4. Disk schema is deliberately independent of GameSnapshot,
 //! network protocol, guest identity and sequence. Its large field/tile data
 //! is length-framed before allocating the decoded world.
-use super::depth::{MAX_SAVE_PAYLOAD, TileBatch, TileKey, TileRecord, TileWriter};
+use super::depth::{BoundedVec, MAX_SAVE_PAYLOAD, TileBatch, TileKey, TileRecord, TileWriter};
 use crate::{
     balancing::{
         Balancing,
@@ -336,13 +336,6 @@ pub(crate) fn encode_payload(snapshot: &SaveSnapshot) -> Result<Vec<u8>, String>
                 (Some(&v.profile), Some(&v.fields), &v.tiles)
             }
         };
-    let metadata = postcard::to_stdvec(&MetaRef {
-        balancing: &snapshot.balancing,
-        mode: snapshot.world.mode(),
-        profile,
-        states: &snapshot.states,
-    })
-    .map_err(|e| format!("Spielstandmetadaten: {e}"))?;
     let fields_len = match fields {
         Some(f) => f
             .len()
@@ -351,14 +344,28 @@ pub(crate) fn encode_payload(snapshot: &SaveSnapshot) -> Result<Vec<u8>, String>
             .ok_or("Volumen-Feldliste zu groß.")?,
         None => 0,
     };
-    let total = HEADER
-        .checked_add(metadata.len())
-        .and_then(|n| n.checked_add(fields_len))
+    if world.is_empty() {
+        return Err("Spielstand ohne Weltdaten.".into());
+    }
+    let non_meta = HEADER
+        .checked_add(fields_len)
         .and_then(|n| n.checked_add(world.len()))
         .ok_or("Spielstand überschreitet 256 MiB.")?;
-    if total > MAX_SAVE_PAYLOAD || world.is_empty() {
-        return Err("Spielstand zu groß oder ohne Weltdaten.".into());
-    }
+    let meta_limit = MAX_SAVE_PAYLOAD
+        .checked_sub(non_meta)
+        .ok_or("Spielstand überschreitet 256 MiB.")?;
+    let metadata = postcard::to_io(
+        &MetaRef {
+            balancing: &snapshot.balancing,
+            mode: snapshot.world.mode(),
+            profile,
+            states: &snapshot.states,
+        },
+        BoundedVec::new(meta_limit),
+    )
+    .map_err(|e| format!("Spielstandmetadaten nicht speicherbar (Größenlimit oder Format): {e}"))?
+    .into_inner();
+    let total = non_meta + metadata.len(); // metadata sink capped this sum
     let mut payload = Vec::new();
     payload
         .try_reserve_exact(total)
@@ -376,6 +383,13 @@ pub(crate) fn encode_payload(snapshot: &SaveSnapshot) -> Result<Vec<u8>, String>
     }
     payload.extend_from_slice(world);
     Ok(payload)
+}
+fn copy_world_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(bytes.len())
+        .map_err(|_| "Zu wenig Speicher für Weltdaten.")?;
+    out.extend_from_slice(bytes);
+    Ok(out)
 }
 pub(crate) fn decode_payload(payload: &[u8]) -> Result<SaveSnapshot, String> {
     if payload.len() < HEADER || payload.len() > MAX_SAVE_PAYLOAD || !payload.starts_with(MAGIC) {
@@ -402,7 +416,7 @@ pub(crate) fn decode_payload(payload: &[u8]) -> Result<SaveSnapshot, String> {
     let world_bytes = &payload[fields_end..];
     let world = match (metadata.mode, metadata.profile) {
         (WorldMode::SurfaceLegacy, None) if field_bytes.is_empty() => SavedWorld::SurfaceLegacy {
-            ice: world_bytes.to_vec(),
+            ice: copy_world_bytes(world_bytes)?,
         },
         (WorldMode::Volume, Some(profile)) => {
             validate_profile(&profile, &metadata.balancing, &metadata.states)?;
@@ -412,7 +426,7 @@ pub(crate) fn decode_payload(payload: &[u8]) -> Result<SaveSnapshot, String> {
             SavedWorld::Volume(VolumeSave {
                 profile,
                 fields,
-                tiles: world_bytes.to_vec(),
+                tiles: copy_world_bytes(world_bytes)?,
             })
         }
         _ => return Err("Spielstandmodus, Profil und Feldliste passen nicht zusammen.".into()),

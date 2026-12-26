@@ -135,6 +135,57 @@ pub fn read_envelope(
     Ok((spec, bytes))
 }
 
+/// A Postcard std::io sink whose reservation is bounded before any extension.
+/// Useful for metadata as well as future small network messages. No huge
+/// temporary serialization buffer followed by a too-late size check.
+pub struct BoundedVec {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl BoundedVec {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit: limit.min(MAX_SAVE_PAYLOAD),
+        }
+    }
+    pub fn into_inner(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+impl std::io::Write for BoundedVec {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        use std::io::{Error, ErrorKind};
+        let next = self
+            .bytes
+            .len()
+            .checked_add(data.len())
+            .filter(|&n| n <= self.limit)
+            .ok_or_else(|| Error::new(ErrorKind::StorageFull, "Speicherblocklimit erreicht"))?;
+        if next > self.bytes.capacity() {
+            let target = self
+                .bytes
+                .capacity()
+                .saturating_mul(2)
+                .max(next)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|_| {
+                    Error::new(
+                        ErrorKind::OutOfMemory,
+                        "Speicherblock kann nicht reserviert werden",
+                    )
+                })?;
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 // The E94 depth payload is opaque here. Prefixes and sizes are fixed-width;
 // don't rely on a nested variable-length allocation to detect malformed data.
 // A future format can change this version independently from disk/network.
@@ -349,6 +400,17 @@ mod tests {
             .to_vec();
         bytes.extend_from_slice(payload);
         bytes
+    }
+
+    #[test]
+    fn bounded_metadata_sink_fails_before_extension() {
+        use std::io::Write;
+        let mut writer = BoundedVec::new(4);
+        writer.write_all(&[1, 2, 3]).unwrap();
+        assert!(writer.write_all(&[4, 5]).is_err());
+        writer.write_all(&[4]).unwrap();
+        assert!(writer.write_all(&[5]).is_err());
+        assert_eq!(writer.into_inner(), [1, 2, 3, 4]);
     }
 
     #[test]
