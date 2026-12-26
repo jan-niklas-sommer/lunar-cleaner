@@ -1,5 +1,7 @@
 //! Sichtbare, rein dekorative Handwerkzeuge. Modellursprung ist der rechte Griff.
 
+mod trim_mips;
+
 use super::{
     animation::{ToolAnimationPlugin, ToolMotion},
     grip::{ego_origin, partner_origin},
@@ -94,6 +96,7 @@ pub struct ToolModelsPlugin;
 impl Plugin for ToolModelsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(ToolAnimationPlugin)
+            .add_systems(Update, trim_mips::prepare)
             .add_systems(Startup, prepare_fallback)
             .add_systems(
                 PostUpdate,
