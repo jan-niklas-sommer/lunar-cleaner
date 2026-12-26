@@ -13,7 +13,7 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 | [Erster Koop-Test](docs/koop-test.md) | Umfang, Prüffälle, Cloudflare Tunnel und Umgang mit dem alten Projekt |
 | [Arbeitsweise für die Entwicklung](AGENTS.md) | Blockouts, freie Assets, Open Source und minimale Tests bis kurz vor Feature Complete |
 
-**Stand** · Der Bevy-Blockout enthält eine Eiskugel, Licht, Sternenhimmel und eine Freiflugkamera. Schmelzen, Wirtschaft und Koop sind bisher spezifiziert. Name und Geschichte bleiben offen.
+**Stand** – Der integrierte Bevy-Blockout enthält Spielsteuerung, Schmelzflächen, Teamkonto, Shop, 14 Werkzeuge, fünf Fahrzeuge, Gas- und Stromversorgung, Roboter und Helfer, Karte, Sieg und Solo-/Koop-Menü. Die vollständige gemeinsame Spielrunde und das Balancing sind noch abzunehmen. Siehe [Spielablauf und Abnahme](docs/spielablauf.md).
 
 ## Nach einem Playtest
 
@@ -23,4 +23,4 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 
 **Beispiel** · Ist der Feuerstock zu spät erreichbar, unter `[werkzeuge]` seinen Preis von `0.30` auf `0.20` setzen. Bei den übrigen Startwerten sinkt die Wartezeit von 30 auf 20 Sekunden solo und von 15 auf 10 Sekunden zu zweit. Der Atem bleibt genauso schwach.
 
-Der Blockout liest aktuell nur `welt.radius_m` beim Start aus dem Projektordner. Der Radius steht im Fenstertitel. Die Kamera startet proportional weiter weg, sodass die Kugel zunächst gleich groß im Bild wirkt. Die restlichen Werte werden mit den jeweiligen Spielsystemen angebunden.
+Die Spielwerte werden beim Start aus `assets/balancing.toml` geladen und typisiert geprüft. Im Koop übernimmt der Gast den Balancing-Stand des Hosts. Für einen ersten Einzelstart im Projektordner `cargo run -- --solo` verwenden; weitere CLI- und Koop-Schritte stehen in [der Testanleitung](docs/koop-test.md).
