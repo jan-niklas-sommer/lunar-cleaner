@@ -1241,3 +1241,155 @@ impl Plugin for PlacementPlugin {
             .add_systems(OnExit(GameState::Playing), leave_round);
     }
 }
+
+#[cfg(test)]
+mod volume_foundations {
+    use super::*;
+    use crate::{
+        planet::excavation::VolumeHit, tools::thermal, vehicles::terrain_contact::GroundSample,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn host_refuses_ice_foundation_then_books_actual_bed_once_after_guest_thaw() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let radius = grid.radius();
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let heading = up.any_orthonormal_vector();
+        let at = up * radius;
+        let mut ledger = Ledger::default();
+        ledger.money = 1_000_000.0;
+        let action = Action {
+            player: PlayerId::HOST,
+            seq: 1,
+            kind: ActionKind::Place {
+                kind: BuildKind::Speicher,
+                at,
+                heading,
+            },
+        };
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: at,
+                look: heading,
+            },
+        );
+        let mut w = World::new();
+        w.insert_resource(values);
+        w.insert_resource(grid);
+        w.insert_resource(ice);
+        w.insert_resource(ledger);
+        w.insert_resource(players);
+        w.init_resource::<GasNetwork>();
+        w.init_resource::<Buildings>();
+        w.init_resource::<Toasts>();
+        w.init_resource::<LocalPlayer>();
+        w.insert_resource(TickActions(vec![action.clone()]));
+        w.run_system_once(place_buildings).unwrap();
+        assert!(w.resource::<Buildings>().all.is_empty());
+        assert_eq!(w.resource::<Ledger>().money, 1_000_000.0);
+        // Actual confirmed partner melt, ordinary production ship profile;
+        // no edited ground cells, balance or foundation to make the test pass.
+        w.resource_scope(|w, mut i: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                let v = i.volume_mut().unwrap();
+                let thermal =
+                    thermal::vehicle_hit(&v.profile, "raumschiff", std::f64::consts::PI * 9.0)
+                        .unwrap();
+                let hit = VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::GUEST),
+                        shape: HitShape::Disc {
+                            center: up,
+                            radius_m: 3.0,
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal),
+                    },
+                    thermal,
+                };
+                v.process(
+                    w.resource::<PlanetGrid>(),
+                    w.resource::<Balancing>(),
+                    &mut ledger,
+                    &[hit],
+                )
+                .unwrap();
+            });
+        });
+        let before = w.resource::<Ledger>().money;
+        let price = w.resource::<Balancing>().versorgung.speicher_preis;
+        w.resource_mut::<TickActions>().0 = vec![action.clone(), action];
+        w.run_system_once(place_buildings).unwrap();
+        let buildings = w.resource::<Buildings>();
+        assert_eq!(buildings.all.len(), 1);
+        let building = buildings.all.values().next().unwrap();
+        let bed = w
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .sample(w.resource::<PlanetGrid>(), up)
+            .unwrap()
+            .ground_radius_m;
+        assert!((building.pos.length() - bed).abs() < 0.0001);
+        assert!(building.pos.length() < radius);
+        assert!((w.resource::<Ledger>().money - (before - price)).abs() < 1e-7);
+    }
+
+    /// Deterministic analytic landform to exercise a depression independently
+    /// of terrain generator seed. The exact support solver is the production
+    /// solver; no GPU/visual or natural gameplay claim is made by this test.
+    struct Valley {
+        wet: bool,
+    }
+    impl ContactSurface for Valley {
+        fn reference_radius_m(&self) -> f64 {
+            1000.0
+        }
+        fn sample_step_m(&self) -> f64 {
+            0.0125
+        }
+        fn sample(&self, dir: DVec3) -> Option<GroundSample> {
+            let x = dir.x * 1000.;
+            let y = 1000.0 - 1.0 * (1.0 - (x / 12.0).powi(2)).max(0.0);
+            Some(GroundSample {
+                terrain_radius_m: y,
+                water_radius_m: if self.wet && x.abs() < 3.0 {
+                    Some(1000.)
+                } else {
+                    None
+                },
+                cleared: true,
+            })
+        }
+    }
+    #[test]
+    fn supported_pipeline_follows_depression_and_rejects_wet_saddles() {
+        let vals = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(vals.welt.radius_m as f64, vals.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&vals, &grid);
+        let cfg = &ice.volume().unwrap().profile.strata.fahrwerk;
+        let spec = &cfg.fundamente["pipeline"];
+        let at = |m: f64| -> DVec3 {
+            DVec3::new(m / 1000., (1. - (m / 1000.).powi(2)).sqrt(), 0.) * 1000.
+        };
+        let points = supported_path(&Valley { wet: false }, spec, 3.0, at(-12.), at(12.)).unwrap();
+        assert!(points.len() >= 9);
+        assert!(
+            points.iter().any(|p| p.length() < 999.1),
+            "pipe must follow the actual valley rather than float across reference sphere"
+        );
+        for p in &points[1..points.len() - 1] {
+            let actual = Valley { wet: false }
+                .sample(p.normalize())
+                .unwrap()
+                .terrain_radius_m;
+            assert!((p.length() - actual).abs() < 0.025);
+        }
+        assert!(supported_path(&Valley { wet: true }, spec, 3.0, at(-12.), at(12.)).is_err());
+    }
+}

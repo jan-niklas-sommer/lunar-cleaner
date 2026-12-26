@@ -766,4 +766,79 @@ mod vehicle_supply_tests {
         world.run_system_once(reveal_fields).unwrap();
         assert!(world.resource::<GasNetwork>().fields[hidden.id.0 as usize].revealed);
     }
+
+    #[test]
+    fn volume_starter_gas_is_known_locked_and_reveals_from_local_excavation() {
+        use crate::{economy::ledger::Ledger, planet::excavation::VolumeHit, tools::thermal};
+        let values = values();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
+        let mut world = World::new();
+        world.insert_resource(grid);
+        world.insert_resource(values);
+        world.insert_resource(ice);
+        world.insert_resource(home);
+        world.insert_resource(RoundInfo { seed: 42 });
+        world.init_resource::<GasNetwork>();
+        world.init_resource::<TickThaw>();
+        world.init_resource::<Ledger>();
+        world.run_system_once(place_fields).unwrap();
+        prepare_new_volume_fields(&mut world);
+        let field = world.resource::<GasNetwork>().fields[0].clone();
+        assert!(!field.revealed);
+        let dir = field.pos.normalize();
+        let before = world
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .sample(world.resource::<PlanetGrid>(), dir)
+            .unwrap();
+        assert!(before.remaining_m > 0.0);
+        assert!((field.pos.length() - before.outer_radius_m).abs() < 1e-8);
+        let (report, receipt) = world.resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                let volume = ice.volume_mut().unwrap();
+                let thermal =
+                    thermal::vehicle_hit(&volume.profile, "raumschiff", std::f64::consts::PI * 4.0)
+                        .unwrap();
+                let hit = VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::GUEST),
+                        shape: HitShape::Disc {
+                            center: dir,
+                            radius_m: 2.0,
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal),
+                    },
+                    thermal,
+                };
+                volume
+                    .process(
+                        w.resource::<PlanetGrid>(),
+                        w.resource::<Balancing>(),
+                        &mut ledger,
+                        &[hit],
+                    )
+                    .unwrap()
+            })
+        });
+        assert!(!report.deltas.is_empty());
+        assert!(report.deltas.iter().all(|d| !d.completed));
+        world.insert_resource(TickVolume {
+            deltas: report.deltas,
+            receipt,
+        });
+        world.run_system_once(reveal_fields).unwrap();
+        let after = &world.resource::<GasNetwork>().fields[0];
+        assert!(
+            after.revealed,
+            "local column, not whole field, must reveal source"
+        );
+        assert!((after.pos.length() - before.ground_radius_m).abs() < 1e-8);
+        assert!(!world.resource::<IceWorld>().is_complete(after.hex));
+        world.run_system_once(reveal_fields).unwrap();
+        assert!(world.resource::<GasNetwork>().fields[0].revealed);
+    }
 }
