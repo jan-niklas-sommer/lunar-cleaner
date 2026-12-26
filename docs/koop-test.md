@@ -4,29 +4,29 @@
 
 **Ziel** · Zwei Spieler verbinden sich von unterschiedlichen Rechnern aus, schmelzen dieselbe Eisfläche frei und sehen bei 98 % denselben Feldabschluss mit genau einer Auszahlung.
 
-## Kleinster sinnvoller Test
+## Erster Durchlauf: zwei Fenster auf einem Rechner
 
-- Ein Eisplanet mit zusammenhängenden Hexagonen, davon mindestens zwei direkt nebeneinander erreichbar.
-- Ein Handwerkzeug pro Person, zunächst der Atem. Für den Test kann der erste Kauf bereits erledigt sein.
-- Sichtbare Schmelzspuren, erkennbare Feldgrenzen und die Position des Mitspielers.
-- Anzeigen für das aktuelle Feld, den Gesamtfortschritt, das Geld und den nächsten Abschlussbonus.
-- Ein Host und ein beitretender Spieler. Der Host kann dieselbe Fläche auch allein bearbeiten.
+Voraussetzung ist ein **integrierter Build** mit Sitzungsmenü, Transport, Spielabgleich und Spielmechaniken. Ein alter Build ohne Menü eignet sich nicht. Beide Instanzen mit derselben Spielversion starten. Der Projektordner enthält `assets/balancing.toml`. Bei einer EXE in einem separaten Build-Ordner in PowerShell zuerst in den Projektordner wechseln und `$env:BEVY_ASSET_ROOT = (Get-Location).Path` setzen, damit auch die Shader aus `assets/` geladen werden.
 
-Für diesen Test genügen einheitliches Eis und ein einfacher Boden darunter. Weitere Werkzeuge, ein ausgebauter Shop, Fahrzeuge, Versorgungsnetze, Automatisierung und Geschichte kommen später.
+1. Spiel öffnen, im Menü unter **Hosten** den Standardport `7777` lassen und **Runde hosten** wählen. Falls der Port belegt ist, `0` für einen freien Port eintragen. Im laufenden Spiel **Esc** drücken. Unter **Einladung** stehen der tatsächlich gebundene Port und der aktuelle Code. Das Pausenmenü schließt den Host nicht.
+2. Dieselbe EXE ein zweites Mal starten. Unter **Beitreten** als Adresse `127.0.0.1:7777` (bei Port `0` den angezeigten Port einsetzen) und den Code eintragen. Auf **Beitreten** klicken. **Kein Tunnel, keine Installation und keine Portfreigabe nötig.** Der Gast erhält den aktuellen Stand. Am Host über **Weiter** ins Spiel zurückkehren.
+3. Auf nahes Eis zielen und mit der linken Maustaste arbeiten. Mit **WASD** den Standort wechseln. Zuerst an verschiedenen, dann an derselben Stelle arbeiten: Auf beiden Seiten sollen dieselben neuen Flächen und derselbe Kontostand erscheinen. Bereits freier Boden darf kein zweites Mal Geld bringen. Bei zwei Fenstern kann man Eingaben abwechselnd prüfen; echte gleichzeitige Bedienung separat testen.
+4. Wiedereinstieg: Nur der Gast verlässt die Runde über **Esc → Runde verlassen**. Der Host arbeitet weiter. Als Gast erneut beitreten; falls nötig am Host **Neue Einladung** wählen. Fläche, Konto, Werkzeuge, Bauten und Fahrzeugzustände mit dem Host vergleichen. Nach dem Wiederbeitritt einen weiteren regulären Kauf versuchen.
 
-## Gemeinsamer Spielstand
+**Optionaler Kurztest für den Feldabschluss:** Den Host mit `--host 7777 --demo` starten (nur Entwicklungsoption; alternativ `EISPLANET_DEMO=1` beim Host). Das Startfeld wird für die Vorführung vorbereitet; es ist **kein** Nachweis für die reguläre Kauf- und Fortschrittskurve. Reiner Solo-Start: `--solo`. Direkter lokaler Beitritt: `--join 127.0.0.1:7777 CODE` (`CODE` ersetzen). Für eine normale Runde `--demo` und die Umgebungsvariable weglassen.
 
-**Vorschlag** · Der Host verwaltet die Eisfläche, den Stand jedes Hexagons, die Zahl der Abschlüsse und das Konto. Der Gast überträgt, wo und wann er sein Werkzeug einsetzt. Der Host berechnet die neu aufgetaute Fläche beider Spieler zusammen und verteilt die Änderungen. So kann selbst bei zwei Treffern auf derselben Stelle nur einmal Geld entstehen.
+## Zweiter Rechner: optional und nur auf Wunsch des Hosts
 
-Beim Beitritt erhält der Gast den aktuellen Stand. Bei einer Unterbrechung endet der Werkzeugeinsatz des Gasts. Der Host kann weiterspielen. Nach der Rückkehr erhält der Gast den inzwischen erreichten Stand. Speichern über das Ende einer Sitzung hinaus ist eine spätere Entscheidung.
+Der Spielserver bindet an die **Loopback-Adresse** des Hosts. `127.0.0.1` auf einem anderen Rechner meint den Gast selbst; auch die LAN-IP des Hosts ersetzt hier keinen Tunnel. Der lokale Test oben ist **kein** Internet- oder Zwei-Rechner-Test.
 
-## Verbindung über Cloudflare
+- Auf dem Host muss für diesen Weg `cloudflared` installiert sein (unter Windows z. B. `winget install Cloudflare.cloudflared`). Ohne das Programm funktionieren Solo und der Test mit zwei lokalen Fenstern weiter.
+- Im Host-Menü unter **Esc → Einladung → Tunnel starten** warten, bis die **HTTPS-Adresse** angezeigt wird. Adresse und aktuellen Code nur privat an den vorgesehenen Mitspieler geben. **Beides kopieren** ist auf Windows möglich. Der Gast startet dieselbe Spielversion, fügt die Adresse und den Code ein und klickt auf **Beitreten**. Der Transport wandelt HTTPS in WSS um. Ein Gast gleichzeitig.
+- Ein [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) veröffentlicht vorübergehend diesen lokalen Spielport unter einer externen Adresse. Die Adresse nicht öffentlich posten. Bei einer Fehlermeldung Port, Version und Code prüfen; ggf. **Neue Einladung**, im Gastmenü erneut verbinden. Nach Tunnel-Neustart auch die neue Adresse verwenden.
+- **Tunnel stoppen** beendet den vom Spiel gestarteten Tunnel. **Runde verlassen** beendet die Sitzung; der Gast kann danach nicht weiter am Hoststand spielen. Der Test setzt keinen dauerhaften Spielstand voraus.
 
-**Vorschlag für zwei private Testrechner** · Eine WebSocket-Verbindung über einen Cloudflare Quick Tunnel. Auf dem Host läuft der Spielserver lokal. Nur der Host startet zusätzlich `cloudflared`. Der Gast gibt die temporäre Adresse im Spiel ein und verbindet sich über `wss://`. Der Tunnel transportiert die Nachrichten. Die Spiellogik und der Spielstand bleiben beim Host.
+## Prüfnachweis
 
-Ein [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) braucht keine eigene Domain. Die Adresse wechselt bei jedem Neustart und ist grundsätzlich öffentlich erreichbar. Für den privaten Test sollte das Spiel deshalb einen kurzlebigen Einladungscode prüfen und genau einen Gast zulassen. Cloudflare unterstützt [WebSockets](https://developers.cloudflare.com/network/websockets/). Für abgebrochene Verbindungen braucht das Spiel einen Wiedereinstieg.
-
-Der Test soll zeigen, ob die Schmelzspur beim Mitspieler flüssig genug ankommt. Die Verbindungstechnik für eine spätere Veröffentlichung bleibt offen. Im aktuellen Projekt sind weder Spielserver noch Tunnel eingerichtet.
+Dieses Dokument ist eine **Anleitung mit Soll-Ergebnissen**, kein Abnahmeprotokoll. Ein kompletter Zwei-Rechner-Durchlauf über einen öffentlichen Tunnel ist nicht bestätigt. Für einen tatsächlichen Test Commit, Plattformen, Modus (Solo / zwei lokale Instanzen / zwei Rechner), beobachtetes Ergebnis und Abweichungen notieren. Keine Einladungscodes oder aktiven Tunneladressen ins Protokoll übernehmen.
 
 ## Prüffälle für die spätere Stabilisierung
 
@@ -51,7 +51,7 @@ Die alte Mondvorschau wurde zu einem einfachen Blockout für den Eisplaneten zur
 | Grundlage | Entscheidung | Warum |
 | --- | --- | --- |
 | Rust, Bevy, Sternenhimmel, Farbpalette und prozedurales Rauschen | Behalten | Damit lassen sich Weltraum, Eis und Untergrund darstellen. |
-| Freiflugkamera und Licht | Als Testhilfe weiterverwenden | Die eigentliche Spielersteuerung und Perspektive sind noch offen. |
+| Freiflugkamera und Licht | Als Testhilfe weiterverwenden | Im Spiel ist der Freiflug ein Entwicklungsmodus (F9), kein Ersatz für die normale Steuerung. |
 | Höhenkarten von Mond und Erde, Apollo-Region, Erde am Himmel | Entfernt | Der Blockout kommt mit einer einfachen Kugel aus. |
 | Verschiebung des Weltursprungs | Behalten | Damit bleibt die Freiflugkamera auch bei großen Planeten nahe am Koordinatenursprung. |
 | Staubbehälter, Verkaufsdepot, Lieferketten für Staub und feste Mondkartengröße | Gestrichen | Die automatische Flächenvergütung ersetzt diese Wirtschaft. Leitungen haben eine neue Aufgabe bei der Fahrzeugversorgung. |
