@@ -1,0 +1,21 @@
+{
+  "frame_size": 192,
+  "frame_count": 16,
+  "fps": 12,
+  "columns": 8,
+  "rows": 10,
+  "padding": 2,
+  "states": {
+    "frieren": 0,
+    "erklaeren": 16,
+    "jubeln": 32,
+    "erschrecken": 48,
+    "schlafen": 64
+  },
+  "size": [
+    1550,
+    1938
+  ],
+  "decoded_bytes_rgba8": 12015600,
+  "source": "tools/heater_export.py"
+}

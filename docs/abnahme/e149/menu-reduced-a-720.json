@@ -1,0 +1,17 @@
+{
+  "id": "menu-reduced-a-720",
+  "case": "menu",
+  "size": [
+    1280,
+    720
+  ],
+  "off": false,
+  "reduced_motion": true,
+  "ui_scale": 1,
+  "heater_saved": true,
+  "elapsed_s": 14.791,
+  "log": [
+    "2026-12-26T20:41:12.231664Z  INFO eisplanet::menu::heater: E149_MOOD: Home Shiver reduced_motion=true",
+    "2026-12-26T20:41:21.464198Z  INFO eisplanet::review_ui: REVIEW: case=menu frames=300 p50_ms=24.673 p95_ms=79.189 elapsed_s=9.691 focus=Some(\"menu:Solo\")"
+  ]
+}

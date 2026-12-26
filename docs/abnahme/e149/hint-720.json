@@ -1,0 +1,17 @@
+{
+  "id": "hint-720",
+  "case": "heater:hint",
+  "size": [
+    1280,
+    720
+  ],
+  "off": false,
+  "reduced_motion": false,
+  "ui_scale": 1,
+  "heater_saved": true,
+  "elapsed_s": 10.424,
+  "log": [
+    "2026-12-26T20:40:33.976661Z  INFO eisplanet::menu::heater: E149_MOOD: Hint Explain reduced_motion=false",
+    "2026-12-26T20:40:39.212841Z  INFO eisplanet::review_ui: REVIEW: case=heater:hint frames=300 p50_ms=9.196 p95_ms=58.654 elapsed_s=6.323 focus=None"
+  ]
+}

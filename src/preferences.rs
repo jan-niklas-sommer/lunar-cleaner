@@ -18,6 +18,7 @@ pub struct Preferences {
     pub reduced_motion: bool,
     pub speed_effects: f32, // 0..1: local speed FOV and secondary motion FX
     pub hints: bool,
+    pub heater_companion: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -34,6 +35,7 @@ impl Default for Preferences {
             reduced_motion: false,
             speed_effects: 1.,
             hints: true,
+            heater_companion: true,
         }
     }
 }
@@ -121,6 +123,7 @@ mod tests {
         assert_eq!(p.master, 1.);
         assert_eq!(p.tools, 1.);
         assert!(p.reduced_motion);
+        assert!(p.heater_companion);
         let round: Preferences = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
         assert_eq!(p, round);
     }
