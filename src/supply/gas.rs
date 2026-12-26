@@ -77,10 +77,8 @@ impl GasNetwork {
         wanted_l: f64,
         dt: f64,
     ) -> f64 {
-        // `max` macht aus NaN eine 0.
-        let budget = (values.versorgung.gas_l_pro_s * dt).max(0.0);
-        let wanted = wanted_l.max(0.0);
-        if wanted == 0.0 || budget == 0.0 {
+        let budget = values.versorgung.gas_l_pro_s * dt;
+        if !wanted_l.is_finite() || wanted_l <= 0.0 || !budget.is_finite() || budget <= 0.0 {
             return 0.0;
         }
         let Some((source, _)) = self.tap(buildings, pos, values.versorgung.versorgungsradius_m)
@@ -88,7 +86,7 @@ impl GasNetwork {
             return 0.0;
         };
         let used = self.delivered.0.entry(source).or_default();
-        let litres = wanted.min((budget - *used).max(0.0));
+        let litres = wanted_l.min((budget - *used).max(0.0));
         *used += litres;
         litres
     }
@@ -111,6 +109,11 @@ impl GasNetwork {
 
     /// Speisender Anschluss und Ort der nächsten Zapfstelle.
     fn tap(&self, buildings: &Buildings, pos: DVec3, radius: f64) -> Option<(BuildingId, DVec3)> {
+        // Unbegrenzte Suche für Helfer ist erlaubt, NaN und der Ursprung nicht.
+        if radius.is_nan() || radius < 0.0 {
+            return None;
+        }
+        let direction = pos.try_normalize()?;
         let mut best = None;
         let mut best_distance = radius;
         for building in buildings.all.values() {
@@ -120,7 +123,7 @@ impl GasNetwork {
             ) {
                 continue;
             }
-            let distance = ground_distance(building.pos, pos);
+            let distance = ground_distance(building.pos, direction);
             // Bei Gleichstand gewinnt der ältere Bau.
             let closer = distance < best_distance || (best.is_none() && distance <= best_distance);
             if closer && let Some(source) = self.source(buildings, building.id) {
@@ -140,8 +143,8 @@ impl GasNetwork {
                 BuildKind::Gasanschluss { field } => {
                     return self
                         .fields
-                        .iter()
-                        .any(|f| f.id == field && f.revealed)
+                        .get(field.0 as usize)
+                        .is_some_and(|f| f.id == field && f.revealed)
                         .then_some(id);
                 }
                 _ => return None,
@@ -222,6 +225,7 @@ fn place_fields(
         });
     }
     gas.fields = fields;
+    gas.delivered.0.clear();
 }
 
 /// Zufälliger Punkt im Feld (lokale Meter) mit Abstand zum Rand.
