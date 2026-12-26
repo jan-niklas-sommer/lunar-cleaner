@@ -1,12 +1,13 @@
 # Katalogbilder – eigene Bevy-Modellrenderings
 
-Generiert ausschließlich aus den echten Projekt-GLB-Importen durch `tools/catalog_thumbnails.ps1` in 260 × 188 Pixel. Keine Fremdbilder. Die Bevy-Übersichtsaufnahmen entstanden bei der E40–E47-Sichtabnahme. Die rekonstruierten Assets und deren Quellen sind in `assets/models` dokumentiert. Atem zeigt den Astronauten, da bewusst kein Werkzeug existiert. Jetpack erhält eine Vorschau erst aus E84.
+Generiert ausschließlich aus den echten Projekt-GLB-Importen durch `tools/catalog_thumbnails.ps1` in 260 × 188 Pixel. Keine Fremdbilder. Die Bevy-Übersichtsaufnahmen entstanden bei der E40–E47-Sichtabnahme. Die rekonstruierten Assets und deren Quellen sind in `assets/models` dokumentiert. Atem zeigt den Astronauten, da bewusst kein Werkzeug existiert. Jetpack verwendet, solange kein GPU-Übersichtsrender vorliegt, die echte CPU-Projektion des exportierten E84-GLB.
 
 ## Ursprungsaufnahmen (letzte vorhandene Revision bevorzugt)
 
 | Schlüssel | Render-Quelldatei | SHA-256 PNG |
 |---|---|---|
 | atem | bevy-review-e40-weighted/player-host-overview.png | 3394cb09efa060785e7aeed87f05d9d3b7f1dd2ba5197159be722780c874430d |
+| jetpack | assets/models/jetpack/jetpack_overview.png (CPU) | d7e32d2f271e9172880142eb12893049e89e80e87cf1a988824c99a05c1e59af |
 | feuerstock | bevy-review/early-feuerstock-overview.png | b1eb16ad5202935365dd055c4ac626a5b5df6397cf7f1ba192df056785400786 |
 | feuerzeug | bevy-review-final/early-feuerzeug-overview.png | d8ae1fa99aa145bf2339c711a1a2893bc519f24e987c7497c6de019372109283 |
 | sturmfeuerzeug | bevy-review-final/early-sturmfeuerzeug-overview.png | 278a626872cbf3371b3f46e081b5cf36450e5d575baafcf792e569624353956a |

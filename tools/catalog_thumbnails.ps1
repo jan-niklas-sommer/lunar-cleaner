@@ -6,18 +6,22 @@ $root=(Resolve-Path $ReviewRoot).Path
 $out=Join-Path $PSScriptRoot '../assets/ui/catalog'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $models=[ordered]@{
-    atem='player-host'; feuerstock='early-feuerstock'; feuerzeug='early-feuerzeug'; sturmfeuerzeug='early-sturmfeuerzeug'; bunsenbrenner='early-bunsenbrenner'; unkrautbrenner='early-unkrautbrenner'; doppel_unkrautbrenner='early-doppel_unkrautbrenner';
+    atem='player-host'; jetpack='jetpack-jetpack'; feuerstock='early-feuerstock'; feuerzeug='early-feuerzeug'; sturmfeuerzeug='early-sturmfeuerzeug'; bunsenbrenner='early-bunsenbrenner'; unkrautbrenner='early-unkrautbrenner'; doppel_unkrautbrenner='early-doppel_unkrautbrenner';
     flammenwerfer='heavy-flammenwerfer'; grosser_flammenwerfer='heavy-grosser_flammenwerfer'; lava_gun='heavy-lava_gun'; lavawerfer='heavy-lavawerfer'; plasmapistole='heavy-plasmapistole'; plasmagewehr='heavy-plasmagewehr'; plasmawerfer='heavy-plasmawerfer';
     g_klasse='transport-g_klasse'; cessna='transport-cessna'; unimog='work-unimog'; hovercraft='work-hovercraft'; raumschiff='work-raumschiff';
     gasanschluss='supply-gasanschluss'; pipeline='supply-pipeline'; speicher='supply-speicher'; solarzelle='supply-solarzelle'; kleiner_roboter='bots-kleiner_roboter'; grosser_roboter='bots-grosser_roboter'; fahrzeughelfer='bots-helper';
 }
-$lines=@('# Katalogbilder – eigene Bevy-Modellrenderings','', 'Generiert ausschließlich aus den echten Projekt-GLB-Importen durch `tools/catalog_thumbnails.ps1` in 260 × 188 Pixel. Keine Fremdbilder. Die Bevy-Übersichtsaufnahmen entstanden bei der E40–E47-Sichtabnahme. Die rekonstruierten Assets und deren Quellen sind in `assets/models` dokumentiert. Atem zeigt den Astronauten, da bewusst kein Werkzeug existiert. Jetpack erhält eine Vorschau erst aus E84.','', '## Ursprungsaufnahmen (letzte vorhandene Revision bevorzugt)','', '| Schlüssel | Render-Quelldatei | SHA-256 PNG |','|---|---|---|')
+$lines=@('# Katalogbilder – eigene Bevy-Modellrenderings','', 'Generiert ausschließlich aus den echten Projekt-GLB-Importen durch `tools/catalog_thumbnails.ps1` in 260 × 188 Pixel. Keine Fremdbilder. Die Bevy-Übersichtsaufnahmen entstanden bei der E40–E47-Sichtabnahme. Die rekonstruierten Assets und deren Quellen sind in `assets/models` dokumentiert. Atem zeigt den Astronauten, da bewusst kein Werkzeug existiert. Jetpack verwendet, solange kein GPU-Übersichtsrender vorliegt, die echte CPU-Projektion des exportierten E84-GLB.','', '## Ursprungsaufnahmen (letzte vorhandene Revision bevorzugt)','', '| Schlüssel | Render-Quelldatei | SHA-256 PNG |','|---|---|---|')
 foreach($entry in $models.GetEnumerator()) {
     $name=$entry.Value+'-overview.png'
     $source=$null
     foreach($d in @('bevy-review-e40-weighted','bevy-review-e40-final','bevy-review-final','bevy-review')) {
         $p=Join-Path (Join-Path $root $d) $name
         if(Test-Path -LiteralPath $p) {$source=$p;break}
+    }
+    if(-not $source -and $entry.Key -eq 'jetpack') {
+        $fallback=Join-Path $PSScriptRoot '../assets/models/jetpack/jetpack_overview.png'
+        if(Test-Path -LiteralPath $fallback){$source=(Resolve-Path $fallback).Path}
     }
     if(-not $source) {throw "Missing source $name"}
     $src=[System.Drawing.Bitmap]::new($source)
@@ -49,7 +53,7 @@ foreach($entry in $models.GetEnumerator()) {
             $dst.Save((Join-Path $out ($entry.Key+'.png')),[System.Drawing.Imaging.ImageFormat]::Png)
         } finally { $g.Dispose();$dst.Dispose() }
     } finally {$src.Dispose()}
-    $relative=(Split-Path (Split-Path $source -Parent) -Leaf)+'/'+(Split-Path $source -Leaf)
+    $relative=if($entry.Key -eq 'jetpack' -and (Split-Path $source -Leaf) -eq 'jetpack_overview.png'){'assets/models/jetpack/jetpack_overview.png (CPU)'}else{(Split-Path (Split-Path $source -Parent) -Leaf)+'/'+(Split-Path $source -Leaf)}
     $lines+='| '+$entry.Key+' | '+$relative+' | '+(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()+' |'
 }
 $lines | Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'QUELLE.md')
