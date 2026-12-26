@@ -1,5 +1,56 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+<a id="kampagne"></a>
+## Nach E112 · Von der Forschungsstation zum zweiten Planeten
+
+Die Kampagne beginnt nach [E112](E112.md). Für die erste gemeinsame Spielprobe mit `python tools/tickets.py --ziel E137` arbeiten. Bei vier Plätzen zuerst E113 Spielwerte, E114 Spielstände, E120 Sprachen und E118 Audio verteilen. Danach freie Plätze nach Abhängigkeiten besetzen. Für den gesamten Ausbau `python tools/tickets.py --ziel E144` nutzen. Steam früh parallel prüfen, da die externe Abnahme eigene Zugänge benötigt.
+
+- **E137** prüft die erste Runde mit Forschung, wachsender Basis, Wetter, Fahrzeugumbauten, Controller und Produktionsdaten.
+- **E141** führt Schwerindustrie, Drohnen und Orbit zu mehreren gleichzeitig sichtbaren Schmelzfronten zusammen.
+- **E144** prüft zusätzlich Zeitraffer, Prestige, Folgeplaneten und Steam. Bei fehlender Steam-Abnahme bleiben die übrigen Wege bis E143 unabhängig spielbar.
+
+### Gemeinsame Vorgaben
+
+- Die Dateiangabe nennt den eigenen Arbeitsbereich. Bestehende Systeme erweitern. Der Hauptagent koordiniert zentrale Änderungen an Cargo, Modulregistrierung, TOML, Rechenhilfe, Hostprotokoll, Save, Eingabe und Lunex. Gameplaywerte bleiben ohne Build in assets/balancing.toml veränderbar.
+- Der Host bestätigt Teamkäufe und Abtrag genau einmal. Für jede Erweiterung Speichern, Laden und Gast-Rejoin mitliefern. Alte Welten, bisherige Einladungswege und Handwerkzeuge ohne Ladepflicht erhalten.
+- Neue Oberflächen in Deutsch und Englisch mit Maus, Tastatur und Controller bedienen. Ab E120 und E121 auch früher entstandene Ansichten nachziehen. Für Modelle die [Konstruktionsregeln](../docs/modellqualitaet.md) und für Motoren Firing Order anwenden.
+- Vergleichbare Szenen aufnehmen. Bei Leistungsänderungen Seed, Hardware, Kamera, Bildzeiten und Speicher festhalten. Spielzeit, Einnahmen und Abtrag je Stufe vergleichen. Unterschiedliche Entscheidungen sollen wirtschaftlich sinnvoll bleiben.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E113 · Spielwerte nach Systemen gliedern](E113.md) | E112 |
+| [E114 · Spielstände und Kampagnen sicher migrieren](E114.md) | E112 |
+| [E115 · Entwicklerkonsole und reproduzierbare Testwelten](E115.md) | E112 |
+| [E116 · Gelände und Vegetation kachelweise streamen](E116.md) | E112 |
+| [E117 · GPU-Instancing für dichte Landschaften](E117.md) | E116 |
+| [E118 · Entfernte Motoren und Maschinen akustisch virtualisieren](E118.md) | E112 |
+| [E119 · Partikel und Projektile unter Dauerlast wiederverwenden](E119.md) | E112 |
+| [E120 · Deutsch und Englisch in allen Spielansichten](E120.md) | E112 |
+| [E121 · Controller vom Hauptmenü bis ins Cockpit](E121.md) | E120 |
+| [E122 · Steam-Einladung für die Koop-Runde](E122.md) | E112 |
+| [E123 · Produktionsdaten und persönliche Rekorde](E123.md) | E114 |
+| [E124 · Produktionsdiagramme und Zeit bis zum Sieg](E124.md) | E123 E120 |
+| [E125 · Planeten-Zeitraffer vom Atem bis zum letzten Feld](E125.md) | E123 |
+| [E126 · Tag, Nacht und Polarlichter](E126.md) | E113 |
+| [E127 · Schneesturm, Nebel, Eisregen und Gewitter](E127.md) | E126 E118 |
+| [E128 · Gemeinsamer Forschungsbaum mit fünf Wegen](E128.md) | E113 E114 E120 |
+| [E129 · Homebase wächst zur Werkstatt und Garage](E129.md) | E128 |
+| [E130 · Hangar, Lager und Roboterstation](E130.md) | E129 |
+| [E131 · Industriekomplex und orbitaler Raumhafen](E131.md) | E130 |
+| [E132 · Motoren, Turbolader und größere Tanks](E132.md) | E129 |
+| [E133 · Anbaugeräte und Lackierungen](E133.md) | E129 |
+| [E134 · Fahrbare Cockpits mit funktionierenden Instrumenten](E134.md) | E132 E121 |
+| [E135 · Abschleppseil und Fahrzeugbergung im Koop](E135.md) | E129 |
+| [E136 · Gasanhänger für mobile Versorgung](E136.md) | E135 E133 |
+| [E137 · Erste Abnahme von Forschung bis Industrie](E137.md) | E124 E127 E130 E134 E136 E115 |
+| [E138 · Schmelzpanzer und mobiler Fusionsreaktor](E138.md) | E137 E131 |
+| [E139 · Autonome Drohnenschwärme](E139.md) | E137 E117 E119 |
+| [E140 · Orbitale Laser und globale Zielplanung](E140.md) | E138 |
+| [E141 · Mini-Sonnen und regionale Schmelzfronten](E141.md) | E140 E139 |
+| [E142 · Sieg, Planetenarchiv und Prestige](E142.md) | E141 E125 |
+| [E143 · Neue Planeten mit eigener Gravitation und Geologie](E143.md) | E142 |
+| [E144 · Gesamtabnahme vom Atem bis zum zweiten Planeten](E144.md) | E143 E122 |
+
 ## Nächster Ausbau E91–E112 · Unter dem Eis
 
 [Recherche, Lizenzgrenzen und Architektur](../docs/eisplanet-ausbau.md). E69–E90 läuft unabhängig weiter. Neue Arbeiten auf den jeweils integrierten Stand setzen. Bei Überschneidungen mit E69–E90 die Zuständigkeit für gemeinsame Dateien vorab klären. Der Hauptagent integriert Cargo, Balancing, Shaderanschlüsse, Save, Netzwerk, Shop und Modulregistrierung. Die Dateiangabe nennt den eigenen Arbeitsbereich.
