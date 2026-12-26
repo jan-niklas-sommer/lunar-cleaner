@@ -457,6 +457,10 @@ impl StrataBaseline<'_> {
 }
 
 impl Baseline for StrataBaseline<'_> {
+    fn initial_field_totals(&self, hex: HexId) -> Option<(u64, [u128; MATERIAL_COUNT])> {
+        let field = self.initial_field(hex);
+        Some((field.cells, field.mm_cells))
+    }
     fn column(&self, key: PatchKey, x: u8, y: u8) -> Column {
         let region = Region { x, y, size: 1 };
         let (gx, gy) = region.global_xy(key);
