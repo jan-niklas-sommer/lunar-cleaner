@@ -4,7 +4,7 @@ Reference: game's insulated player suit and winter touring backpacks:
 upright load close to back, broad padding, abstract light pods.
 No functional propulsion mechanism or technical specifications.
 """
-from model_art import Model, quat
+from model_art import Model, ROOT, quat
 m = Model("Jetpack")
 m.node("Back_Mount")
 m.box("Padded back cradle", (0,0,.035), (.34,.46,.085), "rubber", b=.033)
@@ -33,3 +33,7 @@ for side,tag in [(1,"R"),(-1,"L")]:
     m.node("Nozzle_"+tag,(0,-.171,0),pivot)
     m.node("Effect_"+tag,(0,-.171,0),pivot)
 m.export("jetpack","jetpack")
+
+# CPU inspection (not a Bevy or gameplay acceptance capture).
+m.preview(ROOT/'jetpack'/'jetpack_overview.png',(1.7,1.1,2.4))
+m.preview(ROOT/'jetpack'/'jetpack_detail.png',(-1.6,.68,2.5),zoom=1.10)

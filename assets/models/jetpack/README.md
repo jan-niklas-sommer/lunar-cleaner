@@ -25,6 +25,8 @@ originäre nichtmusikalische PCM-Mono-WAVs für Start, Schub und Abkühlung
 (48 kHz). Sie laufen im bestehenden Tools-Bus aus replizierter Leistung
 und Zündzähler, mit eindeutiger Spielerquelle und explizitem Stop.
 
+Vorprüfung am exportierten Modell: [CPU-Übersicht](jetpack_overview.png) und [CPU-Detail](jetpack_detail.png), keine Bevy-Aufnahme.
+
 Abnahme bleibt offen bis zur tatsächlichen GPU-Spielprobe aus Ego-/Partner-
 perspektive, inklusive Start, Auslaufen, Landung und Ton. Einzelasset- oder
 Regressionsprüfung ersetzt diese Sicht-/Hörprobe nicht.
