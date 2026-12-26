@@ -5,11 +5,11 @@
 //! it is NOT evidence of a separate connected second client.
 use crate::{
     automation::drivers::Helpers,
-    balancing::{Balancing, strata::MaterialId},
+    balancing::strata::MaterialId,
     economy::ledger::Ledger,
     game::home_base::HomeBase,
     input::CameraMode,
-    models::{registry::ModelReady, transport::VehicleModel},
+    models::{registry::ModelReady, supply::BuildingVisualId, transport::VehicleModel},
     planet::{grid::PlanetGrid, ice::IceWorld},
     player::controller::LocalBody,
     session::{
@@ -300,6 +300,24 @@ fn ready(world: &mut World, id: VehicleId) -> bool {
     q.iter(world).any(|v| v.0 == id)
 }
 
+/// Confirm the actively published detailed E99 ground at the capture target
+/// and camera, rather than assuming a model in starfield proves contact.
+fn ground_ready(world: &mut World, at: DVec3) -> bool {
+    let origin = world.resource::<WorldOrigin>().0;
+    let mut q = world.query_filtered::<&Transform, With<MainCamera>>();
+    let Ok(t) = q.single(world) else {
+        return false;
+    };
+    let eye = origin + t.translation.as_dvec3();
+    let grid = world.resource::<PlanetGrid>();
+    crate::planet::volume_view::review_volume_surface_ready(world, grid.hex_at(at))
+        && crate::planet::volume_view::review_volume_surface_ready(world, grid.hex_at(eye))
+}
+fn buildings_ready(world: &mut World) -> bool {
+    let mut q = world.query_filtered::<&BuildingVisualId, With<ModelReady>>();
+    q.iter(world).count() >= 4
+}
+
 /// Pick actual hidden gas at the end of a generated, dry depression. Confirm
 /// potential bed normals first; no artificial field/source/geometry is added.
 fn utility_site(world: &World) -> Option<Site> {
@@ -486,6 +504,14 @@ fn utility(world: &mut World, s: &mut Review) {
                 .stored_kwh
                 .values()
                 .sum::<f64>();
+            if stores <= 0.0
+                || !buildings_ready(world)
+                || !ground_ready(world, site.from)
+                || !ground_ready(world, site.to)
+                || !ground_ready(world, site.solar)
+            {
+                return;
+            }
             let heights = world
                 .resource::<Buildings>()
                 .all
@@ -680,6 +706,7 @@ fn machines(world: &mut World, s: &mut Review) {
                 && ground
                 && v.working
                 && ready(world, id)
+                && ground_ready(world, v.pos)
                 && positive(world, Cause::Vehicle(id)) > 0.0
                 && s.age() > 1.5
             {
@@ -717,6 +744,7 @@ fn machines(world: &mut World, s: &mut Review) {
                 && v.driver == Some(Driver::Helper)
                 && v.working
                 && ready(world, id)
+                && ground_ready(world, v.pos)
                 && positive(world, Cause::Vehicle(id)) > 0.0
             {
                 info!(
