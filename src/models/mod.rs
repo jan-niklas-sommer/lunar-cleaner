@@ -8,6 +8,7 @@ pub mod jetpack;
 pub mod player;
 pub mod registry;
 pub mod supply;
+mod tech_finish;
 pub mod terrain;
 pub mod transport;
 pub mod work;
@@ -28,6 +29,7 @@ impl Plugin for ModelsPlugin {
             jetpack::JetpackModelsPlugin,
             crate::fx::jetpack::JetpackFxPlugin,
             supply::SupplyModelsPlugin,
+            tech_finish::TechFinishPlugin,
         ));
     }
 }
