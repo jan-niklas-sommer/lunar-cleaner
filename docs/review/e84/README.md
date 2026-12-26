@@ -41,3 +41,34 @@ Dies ändert ausschließlich Darstellung. **Erneute GPU-Sichtprobe
 erforderlich**, nicht als bestanden behauptet. Zweiter Rechner, reduzierter
 Kamerabewegungsmodus und gleichzeitiger Ton im tatsächlichen Spiel
 bleiben offen.
+
+
+## Erneute tatsächliche Sichtprobe – vorhandener finaler Build 0.20.0
+
+Am 26.12.2026 nach adb1a85 beide Flugfälle mit 1600×900 erneut im normalen
+Spielpfad; beide Prozesse regulär beendet. [Vorher/Nachher und
+Phasenbilder](flight-final-refine.jpg) zeigen die neue zusammenhängende
+spitze cyanfarbene Leuchte an den dekorativen Auslässen statt einzelner
+Tropfen. Die harten runden Frostpunkte sind verschwunden; die weiche
+Bodenreaktion ist bei dieser Partnerentfernung allerdings sehr subtil.
+Ego-Handreaktion, Schubanzeige, Gleitphase, Landung und 0 Restleistung
+waren sichtbar bzw. im Hostprotokoll bestätigt. Keine Quellcodeänderung
+für diese Nachprüfung.
+
+Die tatsächlichen Werte wiederholen die vorherige Spielprobe: Ego
+Reserve 5,0 → 4,133 s, Höhe maximal 7,733 m, anschließend 4,353 s
+Bodenreserve in letzter Probe. Synthetischer Partner Reserve 5,0 →
+4,333 s und maximale Höhe 6,333 m. Beide Zündung/Gleitphase/Landung
+bestätigt.
+
+**Restmangel sichtbar:** in den Partner-Schnappschüssen 104 und 112
+fehlt die Leuchte trotz zeitgleichem protokolliertem Schubanteil 1,000;
+bei Schnappschüssen 120 und 128 ist sie sichtbar. Unklar, ob
+Sprung zwischen Screenshot und Update, Render-/Transparenzproblem
+oder echte kurzzeitige Darstellungsunterbrechung; daher keine behauptete
+durchgehend lückenlose Schubdarstellung. Nach bestätigtem Schubende
+ist die Leuchte in Frame 160 und beim Bodenstand 280 tatsächlich aus.
+Der tatsächliche Klang wurde nicht aufgenommen, weil andere Apps geöffnet
+waren; kein globaler Audiozugriff. Weiter offen: gleichzeitiger Ton im
+echten Mix, reduzierter Kameramodus, Sitzwechsel im endgültigen Render
+und die externe Koop-Ansicht.
