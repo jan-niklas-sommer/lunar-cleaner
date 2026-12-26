@@ -1,9 +1,228 @@
-//! STUB – Umsetzung in E08.
+//! Gehaltene Werkzeuge: lokale Eingabe, geprüfter Zielstrahl und Bodenabstand.
 
-use bevy::prelude::*;
+use crate::{
+    balancing::{Balancing, ToolSettings},
+    input::{CameraMode, InputMode},
+    session::{types::*, *},
+    world_origin::{MainCamera, WorldOrigin},
+};
+use bevy::{math::DVec3, prelude::*, transform::TransformSystems, window::PrimaryWindow};
+
+/// Erlaubter Versatz zwischen gemeldetem Auge und Spielerposition beim Host.
+/// Deckt Sprint und gebündelte Netzpakete ab.
+const EYE_TOLERANCE_M: f64 = 2.0;
+/// Flammen und Strahlen dürfen über den Horizont zielen, aber nicht in den Himmel.
+const MAX_SKY_AIM: f64 = 0.35;
+
+/// Anvisierter Bodenpunkt. `point` und `feet` sind Einheitsvektoren.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundTarget {
+    pub point: DVec3,
+    pub feet: DVec3,
+    /// Bogenlänge von den Füßen zum Ziel
+    pub distance_m: f64,
+}
+
+/// Geprüfte Zielrichtung, auch ohne Bodentreffer (Blick zum Horizont).
+#[derive(Clone, Copy, Debug)]
+pub struct ToolAim {
+    pub feet: DVec3,
+    /// Waagerechte Einheitsrichtung an den Füßen
+    pub heading: DVec3,
+    pub target: Option<GroundTarget>,
+}
+
+/// Bogenlänge zwischen zwei Einheitsvektoren.
+pub fn arc_m(a: DVec3, b: DVec3, radius_m: f64) -> f64 {
+    a.cross(b).length().atan2(a.dot(b)) * radius_m
+}
+
+/// Geht `meters` auf dem Großkreis in Richtung der Tangente `heading`.
+pub fn travel(dir: DVec3, heading: DVec3, meters: f64, radius_m: f64) -> DVec3 {
+    let (sin, cos) = (meters / radius_m).sin_cos();
+    (dir * cos + heading * sin).normalize()
+}
+
+/// Einheitstangente bei `dir`, die `v` am nächsten kommt.
+pub fn tangent(dir: DVec3, v: DVec3) -> Option<DVec3> {
+    (v - dir * v.dot(dir)).try_normalize()
+}
+
+/// Erster Schnittpunkt eines Strahls von außen mit der Kugel.
+fn ray_ground(from: DVec3, aim: DVec3, radius_m: f64) -> Option<DVec3> {
+    let b = from.dot(aim);
+    let c = from.length_squared() - radius_m * radius_m;
+    let disc = b * b - c;
+    if b >= 0.0 || c <= 0.0 || disc < 0.0 {
+        return None;
+    }
+    (from + aim * (-b - disc.sqrt())).try_normalize()
+}
+
+/// Prüft Auge und Blick gegen die Spielerpose und richtet das Werkzeug aus.
+pub fn tool_aim(player: &PlayerState, values: &Balancing, radius_m: f64) -> Option<ToolAim> {
+    let feet = player.pose.pos.try_normalize()?;
+    let aim = player.aim.try_normalize()?;
+    let eye = feet * (radius_m + values.bewegung.augenhoehe_m);
+    if !player.aim_from.is_finite() || player.aim_from.distance(eye) > EYE_TOLERANCE_M {
+        return None;
+    }
+    let target = ray_ground(player.aim_from, aim, radius_m).map(|point| GroundTarget {
+        point,
+        feet,
+        distance_m: arc_m(feet, point, radius_m),
+    });
+    if target.is_none() && aim.dot(feet) > MAX_SKY_AIM {
+        return None;
+    }
+    // Beim Blick fast senkrecht nach unten ist die Richtung zum Ziel wertlos.
+    let heading = target
+        .filter(|t| t.distance_m > 0.05)
+        .and_then(|t| tangent(feet, t.point - feet))
+        .or_else(|| tangent(feet, aim))
+        .or_else(|| tangent(feet, player.pose.look))
+        .unwrap_or_else(|| feet.any_orthonormal_vector());
+    Some(ToolAim {
+        feet,
+        heading,
+        target,
+    })
+}
+
+/// Zielpunkt am Boden. `None` bei Blick in den Himmel oder unglaubwürdigem Auge.
+/// Die Reichweite prüft der Aufrufer über `distance_m`.
+pub fn ground_target(
+    player: &PlayerState,
+    values: &Balancing,
+    radius_m: f64,
+) -> Option<GroundTarget> {
+    tool_aim(player, values, radius_m)?.target
+}
+
+/// Gewähltes Werkzeug ohne Projektil, falls der Spieler es bedienen könnte.
+pub fn held_tool<'a>(player: &PlayerState, values: &'a Balancing) -> Option<&'a ToolSettings> {
+    if !player.connected || player.vehicle.is_some() {
+        return None;
+    }
+    values
+        .werkzeuge
+        .get(&player.tool)
+        .filter(|tool| tool.projektil.is_none())
+}
+
+/// Blick und Einsatz des lokalen Spielers in diesem Bild. Die Darstellung nutzt
+/// ihn, damit eigene Flammen nicht der Tickrate oder dem Netz hinterherlaufen.
+#[derive(Resource, Default)]
+pub struct LocalAim {
+    /// Auge (absolut) und Blickrichtung; `None` außerhalb der Bodenkamera
+    pub view: Option<(DVec3, DVec3)>,
+    pub active: bool,
+    /// Maus noch gehalten
+    held: bool,
+    /// Ein Tick hat den Einsatz übernommen, Loslassen darf gesendet werden
+    ticked: bool,
+    last: Option<(DVec3, DVec3)>,
+}
+
+impl LocalAim {
+    /// Spielerstand mit dem frischen lokalen Blick.
+    pub fn refresh(&self, player: &PlayerState) -> PlayerState {
+        let mut player = player.clone();
+        player.using_tool = self.active && self.view.is_some();
+        if let Some((eye, look)) = self.view {
+            player.pose = PlayerPose { pos: eye, look };
+            player.aim_from = eye;
+            player.aim = look;
+        }
+        player
+    }
+}
+
+/// Bild-Systeme der Werkzeuge: nach der Kamerasteuerung, vor dem Zeichnen.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ToolFrame {
+    Input,
+    View,
+}
 
 pub struct UseToolPlugin;
 
 impl Plugin for UseToolPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<LocalAim>()
+            .configure_sets(
+                PostUpdate,
+                (ToolFrame::Input, ToolFrame::View)
+                    .chain()
+                    .before(TransformSystems::Propagate)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(RoundSetup, reset)
+            .add_systems(OnExit(GameState::Playing), reset)
+            .add_systems(PostUpdate, read_input.in_set(ToolFrame::Input))
+            // Output liegt sicher hinter `begin_tick`, das die Outbox leert.
+            .add_systems(FixedUpdate, mark_ticked.in_set(SimSet::Output));
+    }
+}
+
+fn reset(mut local: ResMut<LocalAim>) {
+    *local = default();
+}
+
+fn read_input(
+    mouse: Res<ButtonInput<MouseButton>>,
+    mode: Res<InputMode>,
+    camera_mode: Res<CameraMode>,
+    origin: Res<WorldOrigin>,
+    me: Res<LocalPlayer>,
+    players: Res<Players>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    camera: Single<&Transform, With<MainCamera>>,
+    mut local: ResMut<LocalAim>,
+    mut outbox: ResMut<Outbox>,
+) {
+    let on_foot =
+        *camera_mode == CameraMode::Walk && players.get(me.0).is_some_and(|p| p.vehicle.is_none());
+    local.view = on_foot.then(|| {
+        (
+            origin.absolute(camera.translation),
+            camera.forward().as_dvec3(),
+        )
+    });
+    let allowed =
+        on_foot && *mode == InputMode::Play && window.single().is_ok_and(|window| window.focused);
+    // Nach Menü oder Fokusverlust zählt erst ein neuer Klick.
+    local.held = allowed
+        && mouse.pressed(MouseButton::Left)
+        && (local.held || mouse.just_pressed(MouseButton::Left));
+
+    if local.held {
+        let (from, aim) = local.view.unwrap();
+        if !local.active {
+            local.active = true;
+            local.ticked = false;
+        }
+        local.last = Some((from, aim));
+        outbox.push(ActionKind::UseTool {
+            active: true,
+            from,
+            aim,
+        });
+    } else if local.active && local.ticked {
+        // Kurze Klicks zwischen zwei Ticks bleiben so mindestens einen Tick aktiv.
+        local.active = false;
+        if let Some((from, aim)) = local.last {
+            outbox.push(ActionKind::UseTool {
+                active: false,
+                from,
+                aim,
+            });
+        }
+    }
+}
+
+fn mark_ticked(mut local: ResMut<LocalAim>) {
+    if local.active && !local.ticked {
+        local.ticked = true;
+    }
 }
