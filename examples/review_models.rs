@@ -186,7 +186,7 @@ fn review(
             let (at, dist, dir) = if id.0 == 0 {
                 (center, radius * 3.1, Vec3::new(1.3, 0.8, 1.8))
             } else if let Some(focus) = focus {
-                (focus, (radius * 1.35).max(0.08), Vec3::new(-1., 0.6, -1.3))
+                (focus, (radius * 2.25).max(0.08), Vec3::new(-1., 0.6, -1.3))
             } else {
                 (center, radius * 3.1, Vec3::new(-1.6, 0.45, -1.5))
             };
