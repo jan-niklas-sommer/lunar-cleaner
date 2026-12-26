@@ -1,33 +1,321 @@
-//! Flammenwerfer-Roboter.
-//! STUB – Umsetzung in E26, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
-
-use crate::session::types::*;
+//! Kauf, Zuweisung und Darstellung der beiden Auftauroboter.
+use super::routes::{SweepRoute, ground_distance};
+use crate::{
+    balancing::{Balancing, RobotSettings},
+    economy::ledger::Ledger,
+    palette,
+    planet::{grid::PlanetGrid, ice::IceWorld},
+    session::{
+        GameState, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions, TickHits, types::*,
+    },
+    world_origin::AbsolutePosition,
+};
 use bevy::{math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Robot {
     pub id: RobotId,
-    /// "kleiner_roboter" oder "grosser_roboter"
     pub key: String,
     pub pos: DVec3,
     pub forward: DVec3,
     pub hex: Option<HexId>,
     pub working: bool,
 }
-
-/// Repliziert als "roboter".
 #[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Robots {
     pub all: BTreeMap<RobotId, Robot>,
     pub next: u32,
 }
 
-pub struct RobotsPlugin;
+/// Nur der Host plant Bahnen; Gäste übernehmen Position und Arbeitszustand.
+#[derive(Resource, Default)]
+struct Routes(BTreeMap<RobotId, SweepRoute>);
 
+fn settings<'a>(b: &'a Balancing, key: &str) -> Option<&'a RobotSettings> {
+    match key {
+        "kleiner_roboter" => Some(&b.automatisierung.kleiner_roboter),
+        "grosser_roboter" => Some(&b.automatisierung.grosser_roboter),
+        _ => None,
+    }
+}
+
+/// Die Shop-Zuweisung gilt für das Feld unter dem Spieler.
+pub(super) fn may_assign(grid: &PlanetGrid, ice: &IceWorld, player: DVec3, hex: HexId) -> bool {
+    (hex.0 as usize) < grid.len()
+        && player
+            .try_normalize()
+            .filter(|p| p.is_finite())
+            .is_some_and(|p| grid.hex_at(p) == hex)
+        && !ice.is_complete(hex)
+}
+
+fn orders(
+    actions: Res<TickActions>,
+    players: Res<Players>,
+    b: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    mut ledger: ResMut<Ledger>,
+    mut robots: ResMut<Robots>,
+    mut routes: ResMut<Routes>,
+) {
+    for a in &actions.0 {
+        let Some(p) = players.get(a.player).filter(|p| p.connected) else {
+            continue;
+        };
+        match &a.kind {
+            ActionKind::Buy { item, at } if item.category == Category::Roboter => {
+                let Some(s) = settings(&b, &item.key) else {
+                    continue;
+                };
+                let (Some(up), Some(from)) = (at.try_normalize(), p.pose.pos.try_normalize())
+                else {
+                    continue;
+                };
+                // Client wählt den Standort, der Host prüft und projiziert auf den Boden.
+                if !up.is_finite()
+                    || !from.is_finite()
+                    || (at.length() - grid.radius()).abs() > b.bewegung.interaktion_m
+                    || ground_distance(from, up, grid.radius()) > b.bewegung.interaktion_m + 1e-6
+                {
+                    continue;
+                }
+                let id = RobotId(robots.next);
+                let Some(next) = robots.next.checked_add(1) else {
+                    continue;
+                };
+                if robots.all.contains_key(&id) || ledger.buy(a.order(), s.preis).is_err() {
+                    continue;
+                }
+                let forward = p
+                    .pose
+                    .look
+                    .reject_from_normalized(up)
+                    .try_normalize()
+                    .unwrap_or_else(|| up.any_orthonormal_vector());
+                robots.all.insert(
+                    id,
+                    Robot {
+                        id,
+                        key: item.key.clone(),
+                        pos: up * grid.radius(),
+                        forward,
+                        hex: None,
+                        working: false,
+                    },
+                );
+                robots.next = next;
+            }
+            ActionKind::AssignRobot { robot, hex } => {
+                if hex.is_some_and(|h| !may_assign(&grid, &ice, p.pose.pos, h))
+                    || !robots.all.get(robot).is_some_and(|r| r.hex != *hex)
+                {
+                    continue;
+                }
+                let r = robots.all.get_mut(robot).unwrap();
+                r.hex = *hex;
+                r.working = false;
+                routes.0.remove(robot);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn move_robots(
+    time: Res<Time>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    b: Res<Balancing>,
+    mut robots: ResMut<Robots>,
+    mut routes: ResMut<Routes>,
+    mut hits: ResMut<TickHits>,
+) {
+    let ids: Vec<_> = robots
+        .all
+        .values()
+        .filter(|r| r.hex.is_some())
+        .map(|r| r.id)
+        .collect();
+    for id in ids {
+        let current = &robots.all[&id];
+        let hex = current.hex.unwrap();
+        let Some(s) = settings(&b, &current.key) else {
+            continue;
+        };
+        let route = routes
+            .0
+            .entry(id)
+            .or_insert_with(|| SweepRoute::new(hex, s.breite_m));
+        let Some((aim, work)) = route.target(&grid, &ice, current.pos) else {
+            let r = robots.all.get_mut(&id).unwrap();
+            r.hex = None;
+            r.working = false;
+            routes.0.remove(&id);
+            continue;
+        };
+        let up = current.pos.normalize();
+        let distance = ground_distance(up, aim, grid.radius());
+        let step = (s.tempo_m_pro_s * time.delta_secs_f64()).min(distance);
+        if step <= f64::EPSILON {
+            continue;
+        }
+        let forward = aim
+            .reject_from_normalized(up)
+            .try_normalize()
+            .unwrap_or(current.forward);
+        let (sin, cos) = (step / grid.radius()).sin_cos();
+        let end = (up * cos + forward * sin).normalize();
+        let robot = robots.all.get_mut(&id).unwrap();
+        robot.pos = end * grid.radius();
+        robot.forward = (forward * cos - up * sin).normalize();
+        robot.working = work;
+        if work {
+            hits.0.push(SurfaceHit {
+                cause: Cause::Robot(id),
+                shape: HitShape::Lane {
+                    from: up,
+                    to: end,
+                    width_m: s.breite_m,
+                },
+                max_area_m2: None,
+            });
+        }
+    }
+}
+
+#[derive(Resource)]
+struct VisualAssets {
+    cube: Handle<Mesh>,
+    dark: Handle<StandardMaterial>,
+    teal: Handle<StandardMaterial>,
+    light: Handle<StandardMaterial>,
+}
+#[derive(Component)]
+struct Visual(RobotId);
+#[derive(Component)]
+struct HeatBar(RobotId);
+
+fn assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(VisualAssets {
+        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        dark: mats.add(palette::SPACE),
+        teal: mats.add(palette::ACCENT_TEAL),
+        light: mats.add(Color::srgb(1.0, 0.42, 0.10)),
+    });
+}
+fn t(x: f32, y: f32, z: f32, w: f32, h: f32, l: f32) -> Transform {
+    Transform::from_xyz(x, y, z).with_scale(Vec3::new(w, h, l))
+}
+fn render(
+    mut commands: Commands,
+    robots: Res<Robots>,
+    b: Res<Balancing>,
+    assets: Res<VisualAssets>,
+    mut roots: Query<(Entity, &Visual, &mut AbsolutePosition, &mut Transform)>,
+    mut bars: Query<(&HeatBar, &mut Visibility)>,
+) {
+    if !robots.is_changed() {
+        return;
+    }
+    let mut existing = BTreeSet::new();
+    let pose = |r: &Robot| {
+        Transform::default().looking_to(r.forward.as_vec3(), r.pos.normalize().as_vec3())
+    };
+    for (entity, id, mut pos, mut transform) in &mut roots {
+        if let Some(r) = robots.all.get(&id.0) {
+            existing.insert(id.0);
+            pos.0 = r.pos;
+            transform.rotation = pose(r).rotation;
+        } else {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    for (id, mut visible) in &mut bars {
+        *visible = if robots.all.get(&id.0).is_some_and(|r| r.working) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for r in robots.all.values().filter(|r| !existing.contains(&r.id)) {
+        let Some(s) = settings(&b, &r.key) else {
+            continue;
+        };
+        let w = s.breite_m as f32;
+        let big = r.key == "grosser_roboter";
+        commands
+            .spawn((
+                Name::new(if big {
+                    "Großer Auftauroboter"
+                } else {
+                    "Kleiner Auftauroboter"
+                }),
+                Visual(r.id),
+                AbsolutePosition(r.pos),
+                pose(r),
+                Visibility::Inherited,
+                DespawnOnExit(GameState::Playing),
+            ))
+            .with_children(|c| {
+                let part = |tr: Transform, m: &Handle<StandardMaterial>| {
+                    (Mesh3d(assets.cube.clone()), MeshMaterial3d(m.clone()), tr)
+                };
+                c.spawn(part(
+                    t(0., w * 0.24, 0., w * 0.7, w * 0.28, w * 0.91),
+                    &assets.teal,
+                ));
+                for side in [-1., 1.] {
+                    c.spawn(part(
+                        t(side * w * 0.37, w * 0.13, 0., w * 0.2, w * 0.24, w),
+                        &assets.dark,
+                    ));
+                }
+                let nozzles = if big { 2 } else { 1 };
+                for i in 0..nozzles {
+                    let x = w * ((i as f32 + 0.5) / nozzles as f32 - 0.5);
+                    c.spawn(part(
+                        t(
+                            x,
+                            w * 0.22,
+                            -w * 0.54,
+                            w * 0.43 / nozzles as f32,
+                            w * 0.14,
+                            w * 0.32,
+                        ),
+                        &assets.dark,
+                    ));
+                }
+                c.spawn((
+                    part(
+                        t(0., w * 0.04, -w * 0.62, w, w * 0.05, w * 0.38),
+                        &assets.light,
+                    ),
+                    HeatBar(r.id),
+                    if r.working {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    },
+                ));
+            });
+    }
+}
+pub struct RobotsPlugin;
 impl Plugin for RobotsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Robots>();
+        app.replicate::<Robots>("roboter")
+            .init_resource::<Routes>()
+            .add_systems(Startup, assets)
+            .add_systems(RoundSetup, |mut r: ResMut<Routes>| r.0.clear())
+            .add_systems(FixedUpdate, orders.in_set(SimSet::Systems))
+            .add_systems(FixedUpdate, move_robots.in_set(SimSet::Tools))
+            .add_systems(Update, render.run_if(in_state(GameState::Playing)));
     }
 }

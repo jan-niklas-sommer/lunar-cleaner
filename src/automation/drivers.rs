@@ -1,23 +1,290 @@
-//! Helfer fahren Arbeitsfahrzeuge.
-//! STUB – Umsetzung in E27, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
-
-use crate::session::types::*;
+//! Helfer kaufen und auf eine Arbeitsmaschine setzen. Nur der Host erzeugt
+//! Fahrwünsche; Bewegung, Versorgung und Auftauen bleiben bei den Fahrzeugen.
+use super::{
+    robots::{Robots, may_assign},
+    routes::{Pilot, SweepRoute, ground_distance, hex_reach_m},
+};
+use crate::{
+    balancing::Balancing,
+    economy::ledger::Ledger,
+    input::{InputMode, Toasts},
+    planet::{grid::PlanetGrid, ice::IceWorld},
+    session::{
+        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
+        types::*,
+    },
+    vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
+};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Repliziert als "helfer".
 #[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Helpers {
-    /// Gekaufte Helfer insgesamt
     pub owned: u32,
     pub assigned: BTreeMap<VehicleId, HexId>,
 }
+#[derive(Resource, Default)]
+struct Plans(BTreeMap<VehicleId, WorkPlan>);
+struct WorkPlan {
+    route: SweepRoute,
+    pilot: Pilot,
+    leg: u32,
+    since: f64,
+}
+impl WorkPlan {
+    fn new(h: HexId, width: f64, turn: f64) -> Self {
+        Self {
+            route: SweepRoute::for_vehicle(h, width, turn, turn.max(width * 0.5).max(2.0)),
+            pilot: Pilot::default(),
+            leg: 0,
+            since: 0.0,
+        }
+    }
+}
+/// Nur freie Teammaschinen oder bereits mit eigenem Helfer belegte Plätze.
+fn assignable(v: &Vehicle, h: &Helpers) -> bool {
+    v.kind.is_worker()
+        && match v.driver {
+            None => h.owned as usize > h.assigned.len(),
+            Some(Driver::Helper) => h.assigned.contains_key(&v.id),
+            _ => false,
+        }
+}
+fn release(id: VehicleId, h: &mut Helpers, fleet: &mut Fleet, plans: &mut Plans) {
+    h.assigned.remove(&id);
+    plans.0.remove(&id);
+    if let Some(v) = fleet
+        .all
+        .get_mut(&id)
+        .filter(|v| v.driver == Some(Driver::Helper))
+    {
+        v.driver = None;
+        v.intent = DriveIntent::default();
+        v.working = false;
+    }
+}
+fn orders(
+    actions: Res<TickActions>,
+    players: Res<Players>,
+    b: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    mut ledger: ResMut<Ledger>,
+    mut h: ResMut<Helpers>,
+    mut fleet: ResMut<Fleet>,
+    mut plans: ResMut<Plans>,
+) {
+    for a in &actions.0 {
+        let Some(p) = players.get(a.player).filter(|p| p.connected) else {
+            continue;
+        };
+        match &a.kind {
+            ActionKind::Buy { item, .. }
+                if item.category == Category::Helfer && item.key == "fahrzeughelfer" =>
+            {
+                let Some(next) = h.owned.checked_add(1) else {
+                    continue;
+                };
+                if ledger
+                    .buy(a.order(), b.automatisierung.fahrzeughelfer.preis)
+                    .is_ok()
+                {
+                    h.owned = next;
+                }
+            }
+            ActionKind::AssignDriver { vehicle, hex } => {
+                let id = *vehicle;
+                match hex {
+                    None if h.assigned.contains_key(&id) => {
+                        release(id, &mut h, &mut fleet, &mut plans)
+                    }
+                    Some(hex)
+                        if may_assign(&grid, &ice, p.pose.pos, *hex)
+                            && h.assigned.get(&id) != Some(hex)
+                            && fleet.all.get(&id).is_some_and(|v| assignable(v, &h)) =>
+                    {
+                        h.assigned.insert(id, *hex);
+                        plans.0.remove(&id);
+                        let v = fleet.all.get_mut(&id).unwrap();
+                        v.driver = Some(Driver::Helper);
+                        v.intent = DriveIntent::default();
+                        v.working = false;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
+/// Nach Auftauen, Laden und Käufen die Eingabe des nächsten Bewegungsticks
+/// vorbereiten. Dadurch werden Feldabschlüsse noch im selben Tick berücksichtigt.
+fn drive(
+    time: Res<Time>,
+    b: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    mut h: ResMut<Helpers>,
+    mut fleet: ResMut<Fleet>,
+    mut plans: ResMut<Plans>,
+) {
+    let assigned: Vec<_> = h.assigned.iter().map(|(&id, &hex)| (id, hex)).collect();
+    for (id, hex) in assigned {
+        let Some(v) = fleet
+            .all
+            .get(&id)
+            .filter(|v| v.kind.is_worker() && v.driver == Some(Driver::Helper))
+        else {
+            release(id, &mut h, &mut fleet, &mut plans);
+            continue;
+        };
+        if ice.is_complete(hex) {
+            release(id, &mut h, &mut fleet, &mut plans);
+            continue;
+        }
+        let width = v.width_m(&b);
+        let speed = v.max_speed(&b);
+        let mut intent = DriveIntent::default();
+        if width > 0.0 && speed > 0.0 && (v.capacity(&b) <= 0.0 || v.energy > 0.0) {
+            // Beim Verlegen darf das Raumschiff fliegen. Vor dem Arbeiten
+            // rechtzeitig schweben; E25 entscheidet selbst, wann es tief genug ist.
+            let turn = (speed / 1.2).max(5.0).max(speed * speed / 20.0);
+            let plan = plans
+                .0
+                .entry(id)
+                .or_insert_with(|| WorkPlan::new(hex, width, turn));
+            if plan.route.hex != hex || plan.route.width_m != width {
+                *plan = WorkPlan::new(hex, width, turn)
+            }
+            let Some((aim, on)) = plan.route.target(&grid, &ice, v.pos) else {
+                release(id, &mut h, &mut fleet, &mut plans);
+                continue;
+            };
+            let far = ground_distance(v.pos, grid.center(hex), grid.radius());
+            let fly = v.kind == VehicleKind::Raumschiff
+                && far > hex_reach_m(&grid, hex) + 4.0 * turn + 2.0 * width;
+            let (throttle, steer) = plan.pilot.steer(
+                v.pos,
+                v.forward,
+                speed,
+                turn,
+                grid.radius(),
+                aim,
+                plan.route.rest_m(),
+            );
+            intent = DriveIntent {
+                throttle,
+                steer,
+                fly,
+                climb: 0.0,
+                work: on && !fly && !v.flying,
+            };
+            let leg = plan.route.finished_legs();
+            if leg != plan.leg {
+                plan.leg = leg;
+                plan.since = 0.;
+            }
+            plan.since += time.delta_secs_f64();
+            if plan.since > 20. + 3. * plan.route.rest_m().min(1e9).max(0.) / speed {
+                plan.route.give_up();
+                plan.pilot = Pilot::default();
+                plan.since = 0.;
+            }
+        }
+        if v.intent != intent {
+            fleet.all.get_mut(&id).unwrap().intent = intent;
+        }
+    }
+}
+
+/// Lokale Abkürzung zum Shop: H weist den nächsten freien Roboter oder das
+/// nächste freie Arbeitsfahrzeug dem aktuellen Feld zu; Umschalt+H ruft zurück.
+fn shortcut(
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<InputMode>,
+    local: Res<LocalPlayer>,
+    players: Res<Players>,
+    grid: Res<PlanetGrid>,
+    robots: Res<Robots>,
+    h: Res<Helpers>,
+    fleet: Res<Fleet>,
+    mut out: ResMut<Outbox>,
+    mut notes: ResMut<Toasts>,
+) {
+    if *mode != InputMode::Play || !keys.just_pressed(KeyCode::KeyH) {
+        return;
+    }
+    let Some(p) = players.get(local.0) else {
+        return;
+    };
+    let Some(up) = p.pose.pos.try_normalize() else {
+        return;
+    };
+    let recall = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let target = (!recall).then(|| grid.hex_at(up));
+    let choices = robots
+        .all
+        .values()
+        .filter(|r| {
+            if recall {
+                r.hex.is_some()
+            } else {
+                r.hex.is_none()
+            }
+        })
+        .map(|r| {
+            (
+                ground_distance(r.pos, up, grid.radius()),
+                ActionKind::AssignRobot {
+                    robot: r.id,
+                    hex: target,
+                },
+            )
+        })
+        .chain(
+            fleet
+                .all
+                .values()
+                .filter(|v| {
+                    if recall {
+                        h.assigned.contains_key(&v.id)
+                    } else {
+                        v.driver.is_none() && assignable(v, &h)
+                    }
+                })
+                .map(|v| {
+                    (
+                        ground_distance(v.pos, up, grid.radius()),
+                        ActionKind::AssignDriver {
+                            vehicle: v.id,
+                            hex: target,
+                        },
+                    )
+                }),
+        );
+    if let Some((_, action)) = choices.min_by(|x, y| x.0.total_cmp(&y.0)) {
+        out.push(action)
+    } else {
+        notes.0.push(
+            if recall {
+                "Kein aktiver Auftrag."
+            } else {
+                "Kein freier Roboter oder Fahrzeughelfer."
+            }
+            .into(),
+        )
+    }
+}
 pub struct DriversPlugin;
-
 impl Plugin for DriversPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Helpers>();
+        app.replicate::<Helpers>("helfer")
+            .init_resource::<Plans>()
+            .add_systems(RoundSetup, |mut p: ResMut<Plans>| p.0.clear())
+            .add_systems(FixedUpdate, orders.in_set(SimSet::Systems))
+            .add_systems(FixedUpdate, drive.in_set(SimSet::AfterThaw))
+            .add_systems(Update, shortcut.run_if(in_state(GameState::Playing)));
     }
 }
