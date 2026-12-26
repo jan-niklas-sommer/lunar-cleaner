@@ -145,3 +145,7 @@ mod tests {
         assert!(host.look.dot(host.pos) < 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "koop_test.rs"]
+mod koop_test;
