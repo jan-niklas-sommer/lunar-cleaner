@@ -15,6 +15,7 @@ pub struct MotionPose {
     pub offset: Vec3,
     pub rotate: Quat,
     pub strike_x: f32,
+    pub shot_flash: f32,
 }
 impl Default for MotionPose {
     fn default() -> Self {
@@ -22,6 +23,7 @@ impl Default for MotionPose {
             offset: Vec3::ZERO,
             rotate: Quat::IDENTITY,
             strike_x: 0.0,
+            shot_flash: 0.0,
         }
     }
 }
@@ -262,6 +264,7 @@ fn animate_motion(
             offset: Vec3::new(bob * 0.35, -bob.abs() - 0.008 * m.charge, reco),
             rotate: Quat::from_rotation_x(reco * 1.25),
             strike_x: contact,
+            shot_flash: (1.0 - m.shot_age / 0.115).clamp(0.0, 1.0),
         };
     }
 }
@@ -377,7 +380,9 @@ mod tests {
                 velocity: DVec3::X,
                 remaining_m: 1.0,
             });
-        assert!(frame(&mut app).offset.z > 0.0);
+        let firing = frame(&mut app);
+        assert!(firing.offset.z > 0.0);
+        assert!(firing.shot_flash > 0.0);
         app.world_mut().resource_mut::<Preferences>().reduced_motion = true;
         assert_eq!(frame(&mut app).offset.z, 0.0);
         app.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;

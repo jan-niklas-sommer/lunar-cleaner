@@ -137,6 +137,7 @@ mod tests {
                     let motion = MotionPose {
                         offset,
                         rotate: Quat::from_rotation_x(0.057),
+                        shot_flash: 0.0,
                         strike_x: if key == "feuerstock" {
                             STRIKE_CONTACT_X
                         } else {
