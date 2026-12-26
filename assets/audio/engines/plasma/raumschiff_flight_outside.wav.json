@@ -1,0 +1,15 @@
+{
+  "vehicle": "raumschiff",
+  "engine": "Lunex fictional pulse core",
+  "state": "flight",
+  "perspective": "outside",
+  "target_rpm": 3550.0000,
+  "mean_rpm": 3550.0000,
+  "mean_throttle": 0.5200,
+  "seconds": 2.7000,
+  "loop": true,
+  "loop_start_frame": 0,
+  "loop_end_frame": 129600,
+  "rms": 0.1600,
+  "render_wall_seconds": 0.3527
+}

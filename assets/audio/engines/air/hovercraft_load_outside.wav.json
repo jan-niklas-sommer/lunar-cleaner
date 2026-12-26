@@ -1,0 +1,15 @@
+{
+  "vehicle": "hovercraft",
+  "engine": "Lunex hovercraft impeller",
+  "state": "load",
+  "perspective": "outside",
+  "target_rpm": 3800.0000,
+  "mean_rpm": 3800.0000,
+  "mean_throttle": 0.6800,
+  "seconds": 2.7000,
+  "loop": true,
+  "loop_start_frame": 0,
+  "loop_end_frame": 129600,
+  "rms": 0.1600,
+  "render_wall_seconds": 0.4299
+}
