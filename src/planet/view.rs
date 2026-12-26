@@ -99,6 +99,24 @@ pub struct PlanetViewPlugin;
 
 impl Plugin for PlanetViewPlugin {
     fn build(&self, app: &mut App) {
+        // Opt-in für reproduzierbare Playtests, ohne Logspam im normalen Spiel.
+        if std::env::var("EISPLANET_PERF").is_ok_and(|v| v == "1") {
+            use bevy::diagnostic::{FrameTimeDiagnosticsPlugin, LogDiagnosticsPlugin};
+            if !app.is_plugin_added::<FrameTimeDiagnosticsPlugin>() {
+                app.add_plugins(FrameTimeDiagnosticsPlugin::default());
+            }
+            if !app.is_plugin_added::<LogDiagnosticsPlugin>() {
+                app.add_plugins(LogDiagnosticsPlugin::filtered(
+                    [
+                        FrameTimeDiagnosticsPlugin::FRAME_TIME,
+                        FrameTimeDiagnosticsPlugin::FPS,
+                        FrameTimeDiagnosticsPlugin::FRAME_COUNT,
+                    ]
+                    .into_iter()
+                    .collect(),
+                ));
+            }
+        }
         app.add_plugins(MaterialPlugin::<SurfaceMaterial>::default())
             .init_resource::<Uploads>()
             .add_systems(
@@ -914,3 +932,6 @@ fn field_mesh(grid: &PlanetGrid, hex: HexId, steps: usize) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, borders)
     .with_inserted_indices(Indices::U32(indices))
 }
+
+#[cfg(test)]
+mod perf;
