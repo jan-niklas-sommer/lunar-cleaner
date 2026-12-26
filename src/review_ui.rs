@@ -21,6 +21,9 @@ use bevy::{
 };
 use std::{path::PathBuf, time::Instant};
 
+#[path = "review_shop.rs"]
+mod shop_review;
+
 #[derive(Resource)]
 struct Capture {
     path: PathBuf,
@@ -68,11 +71,26 @@ struct ToolReview {
 struct FirstMinuteReview {
     started: Option<Instant>,
     walking: bool,
+    on_ice: bool,
+    aimed: bool,
     breathing: bool,
+    step_started: Option<Instant>,
+    step_origin: Option<bevy::math::DVec3>,
+    settle: Option<Instant>,
+    last_income: f64,
+    last_pulse: Option<Instant>,
     affordable: Option<Instant>,
     shop_open: bool,
     clicked: Option<Instant>,
     bought: Option<Instant>,
+}
+#[derive(bevy::ecs::system::SystemParam)]
+struct FirstMinuteScene<'w> {
+    players: Res<'w, Players>,
+    local: Res<'w, LocalPlayer>,
+    base: Res<'w, crate::game::home_base::HomeBase>,
+    grid: Option<Res<'w, PlanetGrid>>,
+    prefs: Res<'w, crate::preferences::Preferences>,
 }
 fn tool_timeline() -> bool {
     std::env::var("EISPLANET_REVIEW_TOOL_PHASE").is_ok_and(|s| s == "all")
@@ -153,6 +171,7 @@ pub fn install(app: &mut App) {
             return;
         }
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
+        shop_review::install(app, &case);
         let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
@@ -190,6 +209,7 @@ fn scripted_input(
     mut mouse: MessageWriter<MouseButtonInput>,
     mut motion: MessageWriter<MouseMotion>,
     mut first: ResMut<FirstMinuteReview>,
+    scene: FirstMinuteScene,
     game: Res<State<GameState>>,
     ledger: Res<Ledger>,
     stock: Res<crate::shop::Inventory>,
@@ -228,7 +248,10 @@ fn scripted_input(
                     .get_or_insert_with(Instant::now)
                     .elapsed()
                     .as_secs_f64();
-                if elapsed >= 0.5 && !first.walking && first.affordable.is_none() {
+                let actor = scene.players.get(scene.local.0);
+                // The native route begins on the deck. Verify actual open ice
+                // rather than assuming a wall-clock duration equals distance.
+                if elapsed >= 0.5 && !first.walking && !first.on_ice && first.affordable.is_none() {
                     key(
                         KeyCode::KeyW,
                         Key::Character("w".into()),
@@ -237,17 +260,131 @@ fn scripted_input(
                     first.walking = true;
                     info!("REVIEW: normal first walk down station ramp");
                 }
-                if elapsed >= 6.8 && first.affordable.is_none() && !first.breathing {
+                if !first.on_ice
+                    && first.walking
+                    && actor.is_some_and(|p| {
+                        let q = scene.base.local(p.pose.pos);
+                        p.motion.grounded
+                            && q.z < scene.base.ramp_front_z() - 1.0
+                            && (p.pose.pos.length() - scene.base.radius_m).abs() < 0.15
+                    })
+                {
+                    key(
+                        KeyCode::KeyW,
+                        Key::Character("w".into()),
+                        ButtonState::Released,
+                    );
+                    first.walking = false;
+                    first.on_ice = true;
+                    first.settle = Some(Instant::now());
+                    info!("REVIEW: native route reached actual open ice; stop on ground");
+                }
+                if first.on_ice
+                    && !first.aimed
+                    && actor.is_some_and(|p| p.motion.velocity.length() < 0.08)
+                {
+                    let p = actor.unwrap();
+                    let pitch = p
+                        .pose
+                        .look
+                        .normalize()
+                        .dot(p.pose.pos.normalize())
+                        .clamp(-1., 1.)
+                        .asin();
+                    let intended = -85.0_f64.to_radians();
+                    let delta = (pitch - intended)
+                        / (crate::player::controller::SENSITIVITY
+                            * scene.prefs.mouse_sensitivity as f64);
                     motion.write(MouseMotion {
-                        delta: Vec2::new(0.0, 800.0),
+                        delta: Vec2::new(0.0, delta as f32),
                     });
+                    first.aimed = true;
+                    first.settle = Some(Instant::now());
+                    info!("REVIEW: native downward aim for short-reach breath");
+                }
+                if first.aimed
+                    && !first.breathing
+                    && first.affordable.is_none()
+                    && first
+                        .settle
+                        .is_some_and(|t| t.elapsed().as_secs_f64() > 0.25)
+                {
                     mouse.write(MouseButtonInput {
                         button: MouseButton::Left,
                         state: ButtonState::Pressed,
                         window,
                     });
                     first.breathing = true;
+                    first.last_pulse = Some(Instant::now());
                     info!("REVIEW: native first breath on open ice");
+                }
+                // A short-range point tool is best aimed while standing still.
+                // After each paid impulse, advance onto fresh ice during its
+                // existing cooldown (no extra speed/earnings). A stalled pulse
+                // also moves to a fresh patch. All movement remains native W.
+                if first.breathing && first.affordable.is_none() {
+                    let earned = ledger.money > first.last_income + 1e-8;
+                    if earned {
+                        first.last_income = ledger.money;
+                        first.last_pulse = Some(Instant::now());
+                    }
+                    if first.walking
+                        && first.step_started.is_some_and(|t| {
+                            t.elapsed().as_secs_f64() > 0.80
+                                || first
+                                    .step_origin
+                                    .zip(actor)
+                                    .is_some_and(|(start, p)| p.pose.pos.distance(start) >= 0.65)
+                        })
+                    {
+                        key(
+                            KeyCode::KeyW,
+                            Key::Character("w".into()),
+                            ButtonState::Released,
+                        );
+                        first.walking = false;
+                        first.step_started = None;
+                        first.step_origin = None;
+                        first.settle = Some(Instant::now());
+                    } else if !first.walking
+                        && (earned
+                            || first
+                                .last_pulse
+                                .is_some_and(|t| t.elapsed().as_secs_f64() > 1.65))
+                        && first
+                            .settle
+                            .is_none_or(|t| t.elapsed().as_secs_f64() > 0.20)
+                    {
+                        key(
+                            KeyCode::KeyW,
+                            Key::Character("w".into()),
+                            ButtonState::Pressed,
+                        );
+                        first.walking = true;
+                        first.step_started = Some(Instant::now());
+                        first.step_origin = actor.map(|p| p.pose.pos);
+                        first.last_pulse = Some(Instant::now());
+                    }
+                }
+                if c.frames % 150 == 0 {
+                    if let Some(p) = actor {
+                        let target = scene
+                            .grid
+                            .as_ref()
+                            .and_then(|g| {
+                                crate::tools::use_tool::ground_target(p, &values, g.radius())
+                            })
+                            .map(|t| t.distance_m);
+                        info!(
+                            "REVIEW: normal elapsed={elapsed:.2}s balance={:.5} open_ice={} walking={} active={} grounded={} speed={:.3} target_m={target:?}",
+                            ledger.money,
+                            first.on_ice,
+                            first.walking,
+                            p.using_tool,
+                            p.motion.grounded,
+                            p.motion.velocity.length()
+                        );
+                    }
                 }
                 if ledger.money + 1e-8 >= values.werkzeuge["feuerstock"].preis
                     && first.affordable.is_none()
@@ -1031,6 +1168,7 @@ fn capture(
     let sequence = toolcase && tool_timeline();
     let normalcase = c.case == "first-minute";
     let final_due = (c.frames >= c.target_frames
+        || (normalcase && c.start.elapsed().as_secs() > 65)
         || (normalcase
             && first
                 .bought
@@ -1052,7 +1190,13 @@ fn capture(
     if !final_due
         && !c.requested
         && c.frames >= 40
-        && c.frames % if normalcase { 24 } else { 8 } == 0
+        && c.frames
+            % if normalcase || c.case.starts_with("shop-review:") {
+                24
+            } else {
+                8
+            }
+            == 0
         && let Some(dir) = &c.sequence
     {
         let path = dir.join(format!("frame-{:05}.png", c.frames));
@@ -1110,7 +1254,12 @@ fn capture(
         c.requested = true;
     }
     if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
-        exit.write(AppExit::Success);
+        if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
+            eprintln!("First-minute review failed: native purchase not confirmed");
+            exit.write(AppExit::error());
+        } else {
+            exit.write(AppExit::Success);
+        }
     } else if (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
         || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
         || (normalcase && c.start.elapsed().as_secs() > 95)
