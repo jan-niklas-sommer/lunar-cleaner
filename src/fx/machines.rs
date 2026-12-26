@@ -7,6 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     automation::robots::Robots,
     balancing::Balancing,
+    models::{
+        registry::ModelReady,
+        transport::{VehicleArtSet, VehicleModel},
+    },
     session::{GameState, ReplicateAppExt, RoundSetup, SimSet, is_authority, types::*},
     supply::{
         gas::GasFlow,
@@ -72,7 +76,7 @@ impl Plugin for MachinesFxPlugin {
                 Update,
                 (
                     attach_vehicle_fx,
-                    animate_vehicle_fx,
+                    animate_vehicle_fx.after(VehicleArtSet),
                     gas_pulses,
                     robot_heat,
                 )
@@ -221,6 +225,9 @@ fn animate_vehicle_fx(
     origin: Res<WorldOrigin>,
     supply: Res<MachineSupply>,
     camera: Query<&Transform, With<MainCamera>>,
+    models: Query<(Entity, &VehicleModel, &Transform), (With<ModelReady>, Without<VehicleFx>)>,
+    children: Query<&Children>,
+    nodes: Query<(&Name, &Transform, &InheritedVisibility), Without<VehicleFx>>,
     mut pieces: Query<
         (
             &VehicleFx,
@@ -233,6 +240,17 @@ fn animate_vehicle_fx(
 ) {
     let t = time.elapsed_secs_wrapped();
     let eye = camera.single().ok().map(|c| origin.absolute(c.translation));
+    let mut art_pose = BTreeMap::new();
+    for (entity, model, root) in &models {
+        let cab = children
+            .iter_descendants(entity)
+            .find_map(|node| {
+                let (name, tr, visible) = nodes.get(node).ok()?;
+                (visible.get() && name.as_str() == "Joint_Chassis").then_some(*tr)
+            })
+            .unwrap_or(Transform::IDENTITY);
+        art_pose.insert(model.0, (*root, cab));
+    }
     for (piece, mut tf, mut vis, mut material) in &mut pieces {
         let Some(v) = fleet.all.get(&piece.vehicle) else {
             vis.set_if_neq(Visibility::Hidden);
@@ -244,13 +262,14 @@ fn animate_vehicle_fx(
         let active = v.working && !v.flying && !v.intent.fly;
         let speed = v.speed.abs() as f32;
         let (height, where_z) = match v.kind {
-            VehicleKind::Unimog => (3.25, -1.45),
-            VehicleKind::Hovercraft => (2.24, -1.1),
-            VehicleKind::Raumschiff => (3.58, 4.0),
+            VehicleKind::Unimog => (3.13, -1.45),
+            VehicleKind::Hovercraft => (2.13, -1.1),
+            VehicleKind::Raumschiff => (3.36, 4.0),
             _ => (1.0, 0.0),
         };
         let visible;
         let mut next = *tf;
+        next.rotation = Quat::IDENTITY;
         let mut selected = None;
         match piece.kind {
             FxKind::Exhaust(i) => {
@@ -300,7 +319,7 @@ fn animate_vehicle_fx(
                 } else {
                     0.22
                 };
-                next.translation = Vec3::new((i as f32 - 1.0) * w * 1.4, height, where_z);
+
                 next.scale = if status == 1 {
                     Vec3::new(w * 1.8, 0.10, 0.13)
                 } else if status == 3 {
@@ -308,6 +327,13 @@ fn animate_vehicle_fx(
                 } else {
                     Vec3::new(w, 0.24, 0.13)
                 };
+                // Base is the actual GLB-mounted signal rail; no floating or
+                // detached lights at small pulse heights. Count stays readable.
+                next.translation = Vec3::new(
+                    (i as f32 - (status as f32 - 1.0) * 0.5) * w * 1.4,
+                    height + next.scale.y * 0.5,
+                    where_z,
+                );
                 selected = Some(match status {
                     1 => &assets.empty,
                     3 => &assets.charge,
@@ -322,6 +348,16 @@ fn animate_vehicle_fx(
             }
         }
 
+        if matches!(
+            piece.kind,
+            FxKind::Status(_) | FxKind::Transfer(_) | FxKind::Exhaust(_)
+        ) && let Some((root, cab)) = art_pose.get(&v.id)
+        {
+            // Body-mounted signal and outlet follow the same actual art frame.
+            // Air/Jet stay in the authoritative work/ground reference, not the cab tilt.
+            next.translation = root.transform_point(cab.transform_point(next.translation));
+            next.rotation = root.rotation * cab.rotation;
+        }
         tf.set_if_neq(next);
         vis.set_if_neq(if visible {
             Visibility::Inherited

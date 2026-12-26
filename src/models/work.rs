@@ -44,7 +44,7 @@ pub fn slot(vehicle: &Vehicle) -> impl Bundle {
 /// Driver/helper slot, measured pelvis above the vehicle reference point. Both roles share one seat.
 pub fn seat_anchor(kind: VehicleKind) -> Vec3 {
     match kind {
-        VehicleKind::GKlasse => Vec3::new(-0.44, 1.26, -0.25),
+        VehicleKind::GKlasse => Vec3::new(-0.34, 1.26, -0.25),
         VehicleKind::Cessna => Vec3::new(-0.12, 1.55, -0.65),
         VehicleKind::Unimog => Vec3::new(-0.52, 1.85, -1.50),
         VehicleKind::Hovercraft => Vec3::new(-0.60, 1.46, -1.80),
