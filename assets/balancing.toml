@@ -207,3 +207,125 @@ rail_thickness_m = 0.10
 bench_width_m = 2.0
 bench_depth_m = 0.80
 bench_height_m = 1.10
+
+# E93 Volumen-Weltprofil. Neue WorldProfile frieren diese Werte ein; weder
+# alte Flächenspielstände noch der Gast übernehmen nachträglich lokale Werte.
+# Wärmeangaben sind abstrakte Spielwärmeeinheiten (SWE), keine realen Energiedaten.
+[eisschichten]
+generator_version = 1
+# Top -> bottom, einzelne Dicken werden genau einmal auf ganze mm gerundet.
+# Startaußenhaut = Referenzradius; Starterbett liegt 60 mm darunter.
+start = [
+    { material = "schnee", dicke_m = 0.020 },
+    { material = "eis", dicke_m = 0.040 },
+]
+# Abstimmbare Beispielsäule, keine globale verpflichtende Materialfolge.
+tiefgletscher = [
+    { material = "schnee", dicke_m = 0.120 },
+    { material = "eis", dicke_m = 0.250 },
+    { material = "gletschereis", dicke_m = 6.000 },
+    { material = "blaueis", dicke_m = 1.800 },
+    { material = "schwarzeis", dicke_m = 1.200 },
+    { material = "kristalleis", dicke_m = 0.500 },
+    { material = "uralt_eis", dicke_m = 0.700 },
+    { material = "alien_eis", dicke_m = 0.080 },
+]
+
+[eisschichten.relief]
+hoehe_min_m = -8.0
+hoehe_max_m = 14.0
+grob_wellenlaenge_m = 333.3333333333
+fein_wellenlaenge_m = 27.7777777778
+feuchte_wellenlaenge_m = 666.6666666667
+fein_anteil = 0.18
+kueste_hoehe_m = -1.5
+start_korridor_radius_m = 40.0    # glatte Startebene inklusive Basis/Rampe
+start_uebergang_m = 60.0         # zusätzliche sanfte Übergangsbreite
+start_relief_max_m = 0.35
+start_max_steigung = 0.2         # Verhältnis Höhe/Länge
+
+[eisschichten.verteilung]
+schicht_wellenlaenge_m = 240.0
+ader_wellenlaenge_m = 28.0
+warp_wellenlaenge_m = 100.0
+warp_amplitude_m = 14.0
+polar_start_abs_y = 0.65
+polar_dickenfaktor = 2.5
+max_saeule_m = 24.0
+max_schichten = 8
+
+# Alle acht Gewichte summieren sich auf 1. Effizienz: 0 = wirkt nicht,
+# 1 = volle Wärme wirkt; unterschiedliche Wärmebedarfe bleiben je Sorte.
+# Nominale Werkzeugleistung und Materialeffizienz werden NICHT multipliziert,
+# bevor die tatsächlich erreichte Schicht bekannt ist.
+[eisschichten.materialien.schnee]
+dicke_min_m = 0.020
+dicke_max_m = 0.220
+verteilungsgewicht = 0.220
+waerme_pro_m3 = 1.0
+erloes_pro_m3 = 50.0
+effizienz = { atem = 1.0, funke = 0.75, flamme = 0.90, lava = 0.55, plasma = 0.45, gasmaschine = 0.95, roboter = 0.80 }
+
+[eisschichten.materialien.eis]
+dicke_min_m = 0.040
+dicke_max_m = 1.600
+verteilungsgewicht = 0.350
+waerme_pro_m3 = 2.0
+erloes_pro_m3 = 25.0
+effizienz = { atem = 0.55, funke = 0.80, flamme = 1.0, lava = 0.75, plasma = 0.65, gasmaschine = 0.95, roboter = 0.70 }
+
+[eisschichten.materialien.gletschereis]
+dicke_min_m = 0.300
+dicke_max_m = 12.0
+verteilungsgewicht = 0.200
+waerme_pro_m3 = 5.0
+erloes_pro_m3 = 30.0
+effizienz = { atem = 0.04, funke = 0.15, flamme = 0.85, lava = 1.0, plasma = 0.90, gasmaschine = 0.80, roboter = 0.45 }
+
+[eisschichten.materialien.blaueis]
+dicke_min_m = 0.200
+dicke_max_m = 5.0
+verteilungsgewicht = 0.110
+waerme_pro_m3 = 8.0
+erloes_pro_m3 = 50.0
+effizienz = { atem = 0.02, funke = 0.10, flamme = 0.55, lava = 0.95, plasma = 1.0, gasmaschine = 0.60, roboter = 0.35 }
+
+[eisschichten.materialien.schwarzeis]
+dicke_min_m = 0.200
+dicke_max_m = 4.0
+verteilungsgewicht = 0.060
+waerme_pro_m3 = 14.0
+erloes_pro_m3 = 100.0
+effizienz = { atem = 0.0, funke = 0.02, flamme = 0.20, lava = 0.75, plasma = 1.0, gasmaschine = 0.30, roboter = 0.15 }
+
+[eisschichten.materialien.kristalleis]
+dicke_min_m = 0.060
+dicke_max_m = 1.000
+verteilungsgewicht = 0.035
+waerme_pro_m3 = 20.0
+erloes_pro_m3 = 220.0
+effizienz = { atem = 0.0, funke = 0.0, flamme = 0.05, lava = 0.60, plasma = 1.0, gasmaschine = 0.17, roboter = 0.10 }
+
+[eisschichten.materialien.uralt_eis]
+dicke_min_m = 0.100
+dicke_max_m = 2.500
+verteilungsgewicht = 0.020
+waerme_pro_m3 = 34.0
+erloes_pro_m3 = 380.0
+effizienz = { atem = 0.0, funke = 0.0, flamme = 0.04, lava = 0.45, plasma = 1.0, gasmaschine = 0.10, roboter = 0.05 }
+
+[eisschichten.materialien.alien_eis]
+dicke_min_m = 0.040
+dicke_max_m = 0.500
+verteilungsgewicht = 0.005
+waerme_pro_m3 = 50.0
+erloes_pro_m3 = 900.0
+effizienz = { atem = 0.0, funke = 0.0, flamme = 0.01, lava = 0.25, plasma = 1.0, gasmaschine = 0.03, roboter = 0.01 }
+
+# E100 Spielwärme je Sekunde bzw. Impuls: vorhandene Nennfläche ×
+# äquivalente Referenztiefe × Wärmebedarf des Referenzmaterials.
+[eisschichten.thermal]
+referenzmaterial = "schnee"
+handwerkzeug_tiefe_m = { atem = 0.020, feuerstock = 0.035, feuerzeug = 0.050, sturmfeuerzeug = 0.070, bunsenbrenner = 0.120, unkrautbrenner = 0.100, doppel_unkrautbrenner = 0.120, flammenwerfer = 0.170, grosser_flammenwerfer = 0.220, lava_gun = 0.550 }
+projektil_tiefe_m = { lava = 0.800, plasma = 0.500, plasmaball = 0.950 }
+maschinen_tiefe_m = { gasmaschine = 0.180, plasma = 0.330, roboter = 0.100 }
