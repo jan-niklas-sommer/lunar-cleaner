@@ -2,6 +2,15 @@
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
+## Visuelles Zielbild und durchgehende Eiswelt
+
+Neue Aufträge erst nach ausdrücklicher Zuteilung beginnen; laufende Teamziele und Worktrees bleiben unverändert. E226 enthält die vom Auftraggeber festgelegte Art-Direction-Referenz für neue visuelle Arbeiten. E227 ergänzt die vorhandenen Eis-, Natur- und Fundsysteme gezielt.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E226 · Art Direction: charmante, lebendige Eisplanet-Welt](E226.md) | - |
+| [E227 · Geschlossene Eiskugel, rundes 3D-Schmelzen und lebendige Welt unter dem Eis](E227.md) | E104 |
+
 ## Klanggestaltung
 
 | Ticket | Braucht |
