@@ -5,6 +5,8 @@
 //!
 //! The surface provider owns sampling resolution and conservative global
 //! bounds. No render mesh, screen LOD, camera, or GPU state is involved.
+use super::{grid::PlanetGrid, ice::IceWorld, patch::CELL_M, volume_round::VolumeRound};
+use crate::balancing::strata::{DEPTH_UNITS_PER_M, quantize_depth_mm};
 use bevy::math::DVec3;
 
 /// Fixed numerical/work limits, not game-tuning values.
@@ -79,6 +81,69 @@ impl RadialSurface for SphereSurface {
     }
     fn outer_radius_m(&self, _: DVec3) -> Option<f64> {
         Some(self.radius_m)
+    }
+}
+
+/// Adapter shared by authoritative walking, tool aiming, projectiles and
+/// replicated guest presentation. Only validated frozen profiles are installed
+/// in IceWorld. Bounds include both starter bed and natural bed, plus the
+/// exact quantized maximum column thickness.
+pub struct DepthSurface<'a> {
+    grid: &'a PlanetGrid,
+    volume: &'a VolumeRound,
+    bounds: RadialBounds,
+}
+impl<'a> DepthSurface<'a> {
+    pub fn new(grid: &'a PlanetGrid, volume: &'a VolumeRound) -> Self {
+        let r = grid.radius();
+        let starter_bed =
+            -(volume.profile.starter_total_mm() as f64) / f64::from(DEPTH_UNITS_PER_M);
+        let max_depth = f64::from(
+            quantize_depth_mm(volume.profile.strata.verteilung.max_saeule_m)
+                .expect("validated volume column limit"),
+        ) / f64::from(DEPTH_UNITS_PER_M);
+        let relief = &volume.profile.strata.relief;
+        Self {
+            grid,
+            volume,
+            bounds: RadialBounds {
+                min_m: r + relief.hoehe_min_m.min(starter_bed),
+                max_m: r + relief.hoehe_max_m.max(starter_bed) + max_depth,
+            },
+        }
+    }
+}
+impl RadialSurface for DepthSurface<'_> {
+    fn reference_radius_m(&self) -> f64 {
+        self.grid.radius()
+    }
+    fn radial_bounds(&self) -> RadialBounds {
+        self.bounds
+    }
+    fn sample_step_m(&self) -> f64 {
+        // Slightly below half the finest projected gameplay cell width to
+        // allow for local Lambert chart distortion. Never the visible LOD.
+        CELL_M * 0.49
+    }
+    fn outer_radius_m(&self, direction: DVec3) -> Option<f64> {
+        self.volume.outer_radius(self.grid, direction)
+    }
+}
+
+/// Actual column top for static placements/markers. If a volume sample
+/// fails, do not pretend an unmodified legacy sphere exists there.
+pub fn outer_radius_world(
+    grid: &PlanetGrid,
+    ice: Option<&IceWorld>,
+    direction: DVec3,
+) -> Option<f64> {
+    let dir = unit(direction, QueryError::InvalidSample).ok()?;
+    match ice.and_then(IceWorld::volume) {
+        Some(volume) => {
+            let surface = DepthSurface::new(grid, volume);
+            checked_radius(&surface, SurfaceContext::of(&surface).ok()?, dir).ok()
+        }
+        None => Some(grid.radius()),
     }
 }
 
