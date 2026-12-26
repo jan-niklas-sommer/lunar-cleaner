@@ -824,8 +824,8 @@ struct StationVisual {
 fn sync_station(
     mut commands: Commands,
     state: Res<State<GameState>>,
-    base: Res<HomeBase>,
-    grid: Res<PlanetGrid>,
+    base: Option<Res<HomeBase>>,
+    grid: Option<Res<PlanetGrid>>,
     values: Res<Balancing>,
     origin: Res<WorldOrigin>,
     art: Res<Materials>,
@@ -838,12 +838,18 @@ fn sync_station(
         &mut Visibility,
     )>,
 ) {
+    let Some(grid) = grid else {
+        return;
+    };
     let preview;
     let desired = if *state.get() == GameState::Menu {
         preview = preview_base(&grid, &values.homebase);
         &preview
     } else {
-        &*base
+        let Some(base) = base.as_deref() else {
+            return;
+        };
+        base
     };
     let mut have = false;
     for (entity, visual, mut absolute, mut tr, mut visible) in &mut stations {
