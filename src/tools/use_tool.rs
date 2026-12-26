@@ -208,8 +208,8 @@ fn read_input(
             from,
             aim,
         });
-    } else if local.active && local.ticked {
-        // Kurze Klicks zwischen zwei Ticks bleiben so mindestens einen Tick aktiv.
+    } else if local.active && (!allowed || local.ticked) {
+        // Kurze Klicks bleiben einen Tick aktiv, Fokus-/Modusverlust stoppt sofort.
         local.active = false;
         if let Some((from, aim)) = local.last {
             outbox.push(ActionKind::UseTool {

@@ -20,8 +20,6 @@ use std::collections::HashMap;
 
 /// Länge des Flammenflecks einer Bahn im Stand, Anteil der Bahnbreite.
 const NOZZLE_DEPTH: f64 = 0.5;
-/// Abstand zwischen den Bahnen des doppelten Brenners, Anteil einer Bahnbreite.
-const NOZZLE_GAP: f64 = 0.25;
 /// Schmalste Spur bei schnellem Schwenken, Anteil der Breite.
 const MIN_SWEEP_WIDTH: f64 = 0.25;
 /// Größter angezeigter Zielring.
@@ -80,6 +78,7 @@ fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Ve
             end_width_m: width,
         }],
         Family::Track { nozzles } => {
+            // Die Teilbahnen grenzen aneinander: zweimal halbe Breite, kein Zuschlag.
             let single = width / nozzles as f64;
             let depth = single * NOZZLE_DEPTH;
             // Der ganze Fleck bleibt innerhalb der Reichweite.
@@ -89,7 +88,7 @@ fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Ve
             (0..nozzles)
                 .map(|i| {
                     let slot = i as f64 - (nozzles - 1) as f64 / 2.0;
-                    let offset = side * (slot * single * (1.0 + NOZZLE_GAP) / radius_m);
+                    let offset = side * (slot * single / radius_m);
                     HitShape::Lane {
                         from: (near + offset).normalize(),
                         to: (far + offset).normalize(),
