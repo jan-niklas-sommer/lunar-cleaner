@@ -165,7 +165,20 @@ impl IceWorld {
                     continue;
                 }
                 // Vor dem OR mit alten Bits: ausschließlich wirklich neue Zellen.
-                if hit.cause != Cause::Dev
+                // Entfernte Maschinen brauchen nach vollem Budget keine weitere
+                // Suche nach Zellmittelpunkten. Spieler dürfen sie verdrängen.
+                let slot_for_fx = if hit.cause == Cause::Dev {
+                    None
+                } else if self.fresh.len() < MAX_FRESH_SAMPLES {
+                    Some(self.fresh.len())
+                } else if matches!(hit.cause, Cause::Player(_)) {
+                    self.fresh
+                        .iter()
+                        .position(|old| !matches!(old.cause, Cause::Player(_)))
+                } else {
+                    None
+                };
+                if let Some(slot) = slot_for_fx
                     && let Some((x, y)) = nearest_bit(&bits, 0, 0, PATCH_CELLS as i32)
                 {
                     let p = cell_center(
@@ -178,15 +191,10 @@ impl IceWorld {
                         dir: grid.from_local(key.hex, p),
                         area_m2: added as f64 / CELLS_PER_M2,
                     };
-                    if self.fresh.len() < MAX_FRESH_SAMPLES {
+                    if slot == self.fresh.len() {
                         self.fresh.push(sample);
-                    } else if matches!(sample.cause, Cause::Player(_))
-                        && let Some(index) = self
-                            .fresh
-                            .iter()
-                            .position(|old| !matches!(old.cause, Cause::Player(_)))
-                    {
-                        self.fresh[index] = sample;
+                    } else {
+                        self.fresh[slot] = sample;
                     }
                 }
                 let f = self

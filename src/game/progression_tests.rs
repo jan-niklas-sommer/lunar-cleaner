@@ -40,9 +40,11 @@ fn inject_fixture_pose(actions: Res<crate::session::TickActions>, mut players: R
     for a in &actions.0 {
         if let ActionKind::Pose(pose) = a.kind
             && let Some(p) = players.get_mut(a.player)
-            && p.vehicle.is_none()
         {
-            p.pose = pose;
+            if p.vehicle.is_none() {
+                p.pose.pos = pose.pos;
+            }
+            p.pose.look = pose.look;
         }
     }
 }
