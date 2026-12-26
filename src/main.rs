@@ -33,8 +33,8 @@ use bevy::{prelude::*, window::PresentMode};
 fn main() {
     let values = Balancing::load();
     let radius = values.welt.radius_m;
-    App::new()
-        .insert_resource(values)
+    let mut app = App::new();
+    app.insert_resource(values)
         .insert_resource(ClearColor(palette::SPACE))
         .insert_resource(GlobalAmbientLight {
             color: palette::AMBIENT,
@@ -74,8 +74,18 @@ fn main() {
             automation::AutomationPlugins,
             game::GamePlugins,
         ))
-        .add_systems(Startup, setup)
-        .run();
+        .add_systems(Startup, setup);
+    use_font_with_umlauts(&mut app);
+    app.run();
+}
+
+/// Bevys eingebaute Schrift enthält nur ASCII. Fira Sans kann auch ä, ², · und →.
+fn use_font_with_umlauts(app: &mut App) {
+    let font = Font::from_bytes(include_bytes!("../assets/fonts/FiraSans-Regular.ttf").to_vec());
+    app.world_mut()
+        .resource_mut::<Assets<Font>>()
+        .insert(AssetId::default(), font)
+        .expect("Standardschrift konnte nicht gesetzt werden");
 }
 
 fn setup(mut commands: Commands, values: Res<Balancing>) {
