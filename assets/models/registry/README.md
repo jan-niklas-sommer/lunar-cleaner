@@ -11,3 +11,7 @@ Originale, bewusst stilisierte Konstruktionssprache für fiktive Eiswelt-Geräte
 ## Quellen, Autor, Rechte
 
 Originale prozedurale Geometrie für dieses Spiel (Dot/Astra, 26.12.2026), Generator tools/model_art.py. Keine importierten Drittanbieter-Assets, Texturen, Marken oder Lizenzbibliotheken. Die Dateien sind Bestandteil des Spielprojekts zur Nutzung und Weitergabe mit diesem Spiel bestimmt; es bestehen keine zusätzlichen Drittanbieter-Credit- oder Weitergabebedingungen. Projektlizenz und Nutzungsbedingungen des Gesamtrepositories bleiben maßgeblich.
+
+## Tatsächlicher GPU-Befund (26.12.2026)
+
+[Bevy-GPU-Kontaktbogen](bevy_contact.jpg): beide Referenz-GLBs statisch im echten Bevy-0.20/Vulkan-Renderer geladen, Übersicht und Nähe geprüft. Die Winkelbilder der Fugenprobe sind unabhängig CPU-gerendert; der gesamte Animationsablauf und der atomare Placeholderwechsel müssen noch im Spiel durchlaufen werden.

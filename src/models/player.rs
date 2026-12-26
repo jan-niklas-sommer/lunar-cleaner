@@ -94,6 +94,8 @@ fn pose_hands(
     players: Res<Players>,
     camera_entity: Query<Entity, With<MainCamera>>,
     tool_mounts: Query<(Entity, &Name), (With<ModelSlot>, Without<EgoHand>)>,
+    children: Query<&Children>,
+    node_names: Query<&Name>,
     mut hands: Query<(Entity, &EgoHand, &ChildOf, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera_entity) = camera_entity.iter().next() else {
@@ -117,7 +119,21 @@ fn pose_hands(
         let (target, translation) = if player.tool == "atem" {
             (camera_entity, relaxed)
         } else if hand.0 {
-            mount.map_or((camera_entity, RIGHT_GRIP), |e| (e, Vec3::ZERO))
+            mount.map_or((camera_entity, RIGHT_GRIP), |e| {
+                let grip = if player.tool == "feuerstock" {
+                    children
+                        .iter_descendants(e)
+                        .find(|&n| {
+                            node_names
+                                .get(n)
+                                .is_ok_and(|name| name.as_str() == "Joint_Strike")
+                        })
+                        .unwrap_or(e)
+                } else {
+                    e
+                };
+                (grip, Vec3::ZERO)
+            })
         } else if let Some(left) = left_grip(&player.tool) {
             mount.map_or((camera_entity, RIGHT_GRIP + left), |e| (e, left))
         } else {
