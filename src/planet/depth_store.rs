@@ -563,6 +563,16 @@ impl DepthStore {
         Self::default()
     }
 
+    /// Exact existing root marker, no allocation, baseline generation or
+    /// traversal. An interior completely removed patch needs no fine wall
+    /// budget; clipped or mixed patches deliberately return false.
+    pub fn patch_is_fully_finished(&self, key: PatchKey) -> bool {
+        matches!(
+            self.patches.get(&key),
+            Some(Node::Uniform(DepthCell::FINISHED))
+        )
+    }
+
     pub fn cell_at(&self, key: PatchKey, x: u8, y: u8) -> Result<DepthCell, DepthError> {
         if usize::from(x) >= PATCH_CELLS || usize::from(y) >= PATCH_CELLS {
             return Err(DepthError::Coordinates);

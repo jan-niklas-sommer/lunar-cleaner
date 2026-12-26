@@ -744,10 +744,14 @@ fn boundary_skirt<S: MeshSource>(
 struct CoarsePatchEdge {
     xy: [DVec2; 4],
     body: [DVec3; 4],
+    active: [bool; 4],
 }
 impl CoarsePatchEdge {
     fn at(&self, p: DVec2) -> Option<DVec3> {
         for i in 0..4 {
+            if !self.active[i] {
+                continue;
+            }
             let j = (i + 1) % 4;
             let e = self.xy[j] - self.xy[i];
             let q = p - self.xy[i];
@@ -824,6 +828,40 @@ fn coarse_rect_with_edge<S: MeshSource>(
     Ok(())
 }
 
+fn coarse_edge<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    rect: [DVec2; 4],
+    active: [bool; 4],
+    parent: Option<&CoarsePatchEdge>,
+) -> Result<CoarsePatchEdge, String> {
+    let mut body = [DVec3::ZERO; 4];
+    for (i, &p) in rect.iter().enumerate() {
+        let (at, c) = ctx.local_sample(p)?;
+        body[i] = ctx
+            .boundary_body(p)
+            .or_else(|| parent.and_then(|e| e.at(p)))
+            .unwrap_or(at.at_mm(c.total_mm));
+    }
+    Ok(CoarsePatchEdge {
+        xy: rect,
+        body,
+        active,
+    })
+}
+fn coarse_boundary<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    edge: &CoarsePatchEdge,
+    p: DVec2,
+) -> Option<DVec3> {
+    ctx.boundary_body(p).or_else(|| edge.at(p))
+}
+/// Render actual representative column heights rather than a fan interpolating
+/// a five-metre cut to arbitrarily distant high corner samples. Within the
+/// edited patch, adjacent coarse blocks have real vertical material layers.
+/// Only their outermost parent/field edge vertices meet the canonical chord;
+/// both top faces and each wall layer collapse to that SAME edge endpoint.
+/// This closes T-junctions against exact or unrefined neighbors without a
+/// second surface, fake cap or back-face-only snow ramps across the hole.
 fn coarse_edited_patch<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -831,32 +869,147 @@ fn coarse_edited_patch<S: MeshSource>(
     outline: &[DVec2],
     key: PatchKey,
     divisions: i32,
+    parent: Option<&CoarsePatchEdge>,
 ) -> Result<(), String> {
+    struct Block {
+        lo: DVec2,
+        hi: DVec2,
+        poly: Vec<DVec2>,
+        column: VisualColumn,
+    }
     let gx = i32::from(key.x) * PATCH_CELLS as i32;
     let gy = i32::from(key.y) * PATCH_CELLS as i32;
     let n = PATCH_CELLS as i32;
     let rect = rectangle(lattice_corner(gx, gy), lattice_corner(gx + n, gy + n));
-    let mut body = [DVec3::ZERO; 4];
-    for (i, &p) in rect.iter().enumerate() {
-        let (at, c) = ctx.local_sample(p)?;
-        body[i] = ctx.boundary_body(p).unwrap_or(at.at_mm(c.total_mm));
-    }
-    let edge = CoarsePatchEdge { xy: rect, body };
+    let edge = coarse_edge(ctx, rect, [true; 4], parent)?;
     let cells = n / divisions;
+    let mut blocks = Vec::<Option<Block>>::with_capacity((divisions * divisions) as usize);
     for y in 0..divisions {
         for x in 0..divisions {
-            coarse_rect_with_edge(
-                ctx,
-                mesh,
+            let lo = lattice_corner(gx + x * cells, gy + y * cells);
+            let hi = lattice_corner(gx + (x + 1) * cells, gy + (y + 1) * cells);
+            let poly = clipped_rect(outline, lo, hi);
+            if poly.len() < 3 {
+                blocks.push(None);
+                continue;
+            }
+            let centre = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+            let (_, column) = ctx.local_sample(centre)?;
+            blocks.push(Some(Block {
+                lo,
+                hi,
+                poly,
+                column,
+            }));
+        }
+    }
+    let block = |x: i32, y: i32| -> Option<&Block> {
+        if x < 0 || y < 0 || x >= divisions || y >= divisions {
+            return None;
+        }
+        blocks[(y * divisions + x) as usize].as_ref()
+    };
+    for y in 0..divisions {
+        for x in 0..divisions {
+            let Some(b) = block(x, y) else {
+                continue;
+            };
+            let c = &b.column;
+            let mut verts = Vec::with_capacity(b.poly.len());
+            for &p in &b.poly {
+                let mut v = top_vertex(ctx.local_point(p), c);
+                if let Some(at) = coarse_boundary(ctx, &edge, p) {
+                    v.body = at;
+                }
+                verts.push(v);
+            }
+            let (m, t) = c.top();
+            mesh.face(
+                ctx.hex,
                 anchor,
-                outline,
-                lattice_corner(gx + x * cells, gy + y * cells),
-                lattice_corner(gx + (x + 1) * cells, gy + (y + 1) * cells),
-                Some(&edge),
-            )?;
+                &verts,
+                m,
+                if c.edited { 0.15 } else { 0. },
+                t,
+                c.total_mm,
+                Face::Top,
+            );
+            // Every block owns only its high side. Parent boundaries use
+            // their shared top edge, never a conflicting second wall.
+            let ns = [
+                block(x, y - 1),
+                block(x + 1, y),
+                block(x, y + 1),
+                block(x - 1, y),
+            ];
+            for (i, &a) in b.poly.iter().enumerate() {
+                let q = b.poly[(i + 1) % b.poly.len()];
+                let near = |p: f64, v: f64| (p - v).abs() < 1e-8;
+                let side = if near(a.y, b.lo.y) && near(q.y, b.lo.y) {
+                    Some(0)
+                } else if near(a.x, b.hi.x) && near(q.x, b.hi.x) {
+                    Some(1)
+                } else if near(a.y, b.hi.y) && near(q.y, b.hi.y) {
+                    Some(2)
+                } else if near(a.x, b.lo.x) && near(q.x, b.lo.x) {
+                    Some(3)
+                } else {
+                    None
+                };
+                if let Some(low) = side.and_then(|i| ns[i]) {
+                    coarse_block_wall(ctx, mesh, anchor, a, q, c, &low.column, &edge);
+                } else if side.is_none() {
+                    boundary_skirt(ctx, mesh, anchor, a, q, c, c, true);
+                }
+            }
         }
     }
     Ok(())
+}
+fn coarse_block_wall<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    a: DVec2,
+    b: DVec2,
+    high: &VisualColumn,
+    low: &VisualColumn,
+    edge: &CoarsePatchEdge,
+) {
+    if high.total_mm <= low.total_mm || a.distance_squared(b) < 1e-18 {
+        return;
+    }
+    let pa = ctx.local_point(a);
+    let pb = ctx.local_point(b);
+    let ea = coarse_boundary(ctx, edge, a);
+    let eb = coarse_boundary(ctx, edge, b);
+    let n = (pb.dir - pa.dir)
+        .cross((pa.dir + pb.dir).normalize())
+        .normalize_or(pa.normal);
+    let vertex = |p: SurfacePoint, e: Option<DVec3>, mm: u32, upper: u32| Vertex {
+        body: e.unwrap_or(p.at_mm(mm)),
+        normal: n,
+        border: p.border,
+        depth_m: f64::from(upper - mm) / 1000.,
+    };
+    for seg in wall_segments(high, low.total_mm) {
+        let v = [
+            vertex(pa, ea, seg.lower_mm, seg.layer_upper_mm),
+            vertex(pb, eb, seg.lower_mm, seg.layer_upper_mm),
+            vertex(pb, eb, seg.upper_mm, seg.layer_upper_mm),
+            vertex(pa, ea, seg.upper_mm, seg.layer_upper_mm),
+        ];
+        mesh.face(
+            ctx.hex,
+            anchor,
+            &v,
+            seg.material,
+            if high.edited || low.edited { 1. } else { 0. },
+            seg.layer_thickness_mm,
+            high.total_mm,
+            Face::Wall,
+        );
+    }
 }
 fn coarse_refinements(
     source: &impl MeshSource,
@@ -913,22 +1066,26 @@ pub fn partitioned_field_mesh(
     let mut mesh = MeshBuilder::default();
     let refined = coarse_refinements(source, hex, fine);
     let divisions = if refined.len() <= 32 { 8 } else { 4 }; // at most 2048 small tiles per field
+    let key = |x: i32, y: i32| -> Option<PatchKey> {
+        Some(PatchKey {
+            hex,
+            x: i16::try_from(x).ok()?,
+            y: i16::try_from(y).ok()?,
+        })
+    };
+    let split = |gx: i32, gy: i32| {
+        let px = gx * GROUP_PATCHES;
+        let py = gy * GROUP_PATCHES;
+        (py - 1..py + GROUP_PATCHES + 1).any(|y| {
+            (px - 1..px + GROUP_PATCHES + 1)
+                .any(|x| key(x, y).is_some_and(|k| fine.contains(&k) || refined.contains(&k)))
+        })
+    };
     for gy in lo.y as i32..hi.y as i32 {
         for gx in lo.x as i32..hi.x as i32 {
             let px = gx * GROUP_PATCHES;
             let py = gy * GROUP_PATCHES;
-            let key = |x: i32, y: i32| -> Option<PatchKey> {
-                Some(PatchKey {
-                    hex,
-                    x: i16::try_from(x).ok()?,
-                    y: i16::try_from(y).ok()?,
-                })
-            };
-            let any = (py - 1..py + GROUP_PATCHES + 1).any(|y| {
-                (px - 1..px + GROUP_PATCHES + 1)
-                    .any(|x| key(x, y).is_some_and(|k| fine.contains(&k) || refined.contains(&k)))
-            });
-            if !any {
+            if !split(gx, gy) {
                 let a = DVec2::new(gx as f64, gy as f64) * step;
                 coarse_rect(
                     &mut ctx,
@@ -939,6 +1096,20 @@ pub fn partitioned_field_mesh(
                     a + DVec2::splat(step),
                 )?;
             } else {
+                // The neighboring group may remain one 6.4m rectangle.
+                // Constrain the split group's extra edge vertices to its
+                // exact same shared chord; no T-junction gap at a relief step.
+                let xy = rectangle(
+                    DVec2::new(gx as f64, gy as f64) * step,
+                    DVec2::new((gx + 1) as f64, (gy + 1) as f64) * step,
+                );
+                let active = [
+                    !split(gx, gy - 1),
+                    !split(gx + 1, gy),
+                    !split(gx, gy + 1),
+                    !split(gx - 1, gy),
+                ];
+                let group_edge = coarse_edge(&mut ctx, xy, active, None)?;
                 for y in py..py + GROUP_PATCHES {
                     for x in px..px + GROUP_PATCHES {
                         if let Some(k) = key(x, y) {
@@ -947,19 +1118,26 @@ pub fn partitioned_field_mesh(
                             }
                             if refined.contains(&k) {
                                 coarse_edited_patch(
-                                    &mut ctx, &mut mesh, anchor, &outline, k, divisions,
+                                    &mut ctx,
+                                    &mut mesh,
+                                    anchor,
+                                    &outline,
+                                    k,
+                                    divisions,
+                                    Some(&group_edge),
                                 )?;
                                 continue;
                             }
                         }
                         let a = DVec2::new(x as f64, y as f64) * PATCH_M;
-                        coarse_rect(
+                        coarse_rect_with_edge(
                             &mut ctx,
                             &mut mesh,
                             anchor,
                             &outline,
                             a,
                             a + DVec2::splat(PATCH_M),
+                            Some(&group_edge),
                         )?;
                     }
                 }
@@ -1026,6 +1204,104 @@ fn wall<S: MeshSource>(
         );
     }
 }
+/// Bridge a fine top to its actual neighboring coarse edge. The two linear
+/// profiles may cross; split at that crossing before triangulation rather
+/// than emitting a self-intersecting quad with one normal for both sides.
+/// When crossing covers an actual depth discontinuity, use the high column's
+/// real layer order on the bridge rather than an entire snow-colored curtain.
+#[allow(clippy::too_many_arguments)]
+fn stitch_profiles(
+    mesh: &mut MeshBuilder,
+    hex: HexId,
+    anchor: DVec3,
+    pa: SurfacePoint,
+    pb: SurfacePoint,
+    f: [DVec3; 2],
+    c: [DVec3; 2],
+    own: &VisualColumn,
+    neighbor: Option<&VisualColumn>,
+) {
+    if f[0].distance(c[0]) < 0.00005 && f[1].distance(c[1]) < 0.00005 {
+        return;
+    }
+    let normal = (pb.dir - pa.dir)
+        .cross((pa.dir + pb.dir).normalize())
+        .normalize_or(pa.normal);
+    let a = (f[0] - c[0]).dot(pa.dir);
+    let b = (f[1] - c[1]).dot(pb.dir);
+    let cross_at = if a * b < 0.0 {
+        Some((a / (a - b)).clamp(0.0, 1.0))
+    } else {
+        None
+    };
+    let pieces = if let Some(t) = cross_at {
+        [(0., t), (t, 1.)]
+    } else {
+        [(0., 1.), (1., 1.)]
+    };
+    let other = neighbor.unwrap_or(own);
+    for (t0, t1) in pieces {
+        if t1 - t0 < 1e-10 {
+            continue;
+        }
+        let fine_higher = a + (b - a) * ((t0 + t1) * 0.5) >= 0.0;
+        let fp = [f[0].lerp(f[1], t0), f[0].lerp(f[1], t1)];
+        let cp = [c[0].lerp(c[1], t0), c[0].lerp(c[1], t1)];
+        let (hi, lo, n, h, l) = if fine_higher {
+            (fp, cp, normal, own, other)
+        } else {
+            (cp, fp, -normal, other, own)
+        };
+        let border = [
+            pa.border + (pb.border - pa.border) * t0,
+            pa.border + (pb.border - pa.border) * t1,
+        ];
+        let vertex = |i: usize, t: f64, depth: f64| Vertex {
+            body: lo[i].lerp(hi[i], t),
+            normal: n,
+            border: border[i],
+            depth_m: depth,
+        };
+        let segments = wall_segments(h, l.total_mm);
+        if segments.is_empty() {
+            // Curvature-only LOD bridge or equal depth. Its thickness is
+            // technical, but pigment remains that of its upper real column.
+            let (m, t) = h.top();
+            let v = [
+                vertex(0, 0., 0.),
+                vertex(1, 0., 0.),
+                vertex(1, 1., 0.),
+                vertex(0, 1., 0.),
+            ];
+            mesh.face(hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
+        } else {
+            let base = l.total_mm;
+            let span = f64::from(h.total_mm - base);
+            for seg in segments {
+                let a = f64::from(seg.lower_mm - base) / span;
+                let b = f64::from(seg.upper_mm - base) / span;
+                let low_d = f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.;
+                let high_d = f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.;
+                let v = [
+                    vertex(0, a, low_d),
+                    vertex(1, a, low_d),
+                    vertex(1, b, high_d),
+                    vertex(0, b, high_d),
+                ];
+                mesh.face(
+                    hex,
+                    anchor,
+                    &v,
+                    seg.material,
+                    if h.edited || l.edited { 1. } else { 0. },
+                    seg.layer_thickness_mm,
+                    1_000_000,
+                    Face::Skirt,
+                );
+            }
+        }
+    }
+}
 fn stitch_edge<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -1035,6 +1311,7 @@ fn stitch_edge<S: MeshSource>(
     rectangle: [DVec2; 4],
     side: usize,
     high: &VisualColumn,
+    neighbor: Option<&VisualColumn>,
     coarse_corners: &[DVec3; 4],
     outline: &[DVec2],
 ) -> bool {
@@ -1053,45 +1330,17 @@ fn stitch_edge<S: MeshSource>(
     let fb = pb.at_mm(high.total_mm);
     let ca = coarse_corners[side].lerp(coarse_corners[(side + 1) % 4], t(a));
     let cb = coarse_corners[side].lerp(coarse_corners[(side + 1) % 4], t(b));
-    if fa.distance(ca) < 0.00005 && fb.distance(cb) < 0.00005 {
-        return true;
-    }
-    let mut normal = (pb.dir - pa.dir)
-        .cross((pa.dir + pb.dir).normalize())
-        .normalize_or(pa.normal);
-    if fa.length() + fb.length() < ca.length() + cb.length() {
-        normal = -normal;
-    }
-    let (m, t) = high.top();
-    let v = [
-        Vertex {
-            body: fa,
-            normal,
-            border: pa.border,
-            depth_m: 0.,
-        },
-        Vertex {
-            body: fb,
-            normal,
-            border: pb.border,
-            depth_m: 0.,
-        },
-        Vertex {
-            body: cb,
-            normal,
-            border: pb.border,
-            depth_m: fb.distance(cb),
-        },
-        Vertex {
-            body: ca,
-            normal,
-            border: pa.border,
-            depth_m: fa.distance(ca),
-        },
-    ];
-    // Stitch only the unedited halo's LOD boundary; real changed patches and
-    // their direct neighbors retain the exact material sliced walls.
-    mesh.face(ctx.hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
+    stitch_profiles(
+        mesh,
+        ctx.hex,
+        anchor,
+        pa,
+        pb,
+        [fa, fb],
+        [ca, cb],
+        high,
+        neighbor,
+    );
     true
 }
 
@@ -1110,43 +1359,7 @@ fn shared_edge_stitch<S: MeshSource>(
     let pb = ctx.local_point(b);
     let fa = pa.at_mm(c.total_mm);
     let fb = pb.at_mm(c.total_mm);
-    if fa.distance(ca) < 0.00005 && fb.distance(cb) < 0.00005 {
-        return true;
-    }
-    let mut normal = (pb.dir - pa.dir)
-        .cross((pa.dir + pb.dir).normalize())
-        .normalize_or(pa.normal);
-    if fa.length() + fb.length() < ca.length() + cb.length() {
-        normal = -normal;
-    }
-    let (m, t) = c.top();
-    let v = [
-        Vertex {
-            body: fa,
-            normal,
-            border: 0.,
-            depth_m: 0.,
-        },
-        Vertex {
-            body: fb,
-            normal,
-            border: 0.,
-            depth_m: 0.,
-        },
-        Vertex {
-            body: cb,
-            normal,
-            border: 0.,
-            depth_m: fb.distance(cb),
-        },
-        Vertex {
-            body: ca,
-            normal,
-            border: 0.,
-            depth_m: fa.distance(ca),
-        },
-    ];
-    mesh.face(ctx.hex, anchor, &v, m, 0., t, 1_000_000, Face::Skirt);
+    stitch_profiles(mesh, ctx.hex, anchor, pa, pb, [fa, fb], [ca, cb], c, None);
     true
 }
 fn owner_patch(grid: &PlanetGrid, d: DVec3) -> Option<PatchKey> {
@@ -1285,6 +1498,7 @@ fn exact_patch_mesh_impl(
                             patch_rect,
                             side,
                             c,
+                            neighbour,
                             &coarse_corners,
                             &outline,
                         )
@@ -1560,6 +1774,341 @@ mod tests {
             fast.stats.wall_triangles
         );
     }
+    /// Triangle probes use the *actual* emitted f32 vertex buffer and mesh
+    /// anchor. Respect front-face winding like Bevy's normal opaque pipeline;
+    /// alpha/sky/background cannot make a missing triangle pass this test.
+    struct ProbeMesh {
+        lo: DVec3,
+        hi: DVec3,
+        tris: Vec<[DVec3; 3]>,
+    }
+    impl ProbeMesh {
+        fn new(data: RenderedMesh) -> Self {
+            use bevy::mesh::VertexAttributeValues;
+            let vertices = match data.mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap() {
+                VertexAttributeValues::Float32x3(p) => p
+                    .iter()
+                    .map(|p| DVec3::from_array(p.map(f64::from)) + data.anchor)
+                    .collect::<Vec<_>>(),
+                _ => panic!("positions"),
+            };
+            let lo = vertices
+                .iter()
+                .copied()
+                .fold(DVec3::splat(f64::INFINITY), DVec3::min);
+            let hi = vertices
+                .iter()
+                .copied()
+                .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
+            let ids = data.mesh.indices().unwrap().iter().collect::<Vec<_>>();
+            let tris = ids
+                .chunks_exact(3)
+                .map(|t| [vertices[t[0]], vertices[t[1]], vertices[t[2]]])
+                .collect();
+            Self { lo, hi, tris }
+        }
+        fn first_hit(&self, eye: DVec3, ray: DVec3, limit: f64) -> f64 {
+            let mut first = 0.0f64;
+            let mut last = limit;
+            for i in 0..3 {
+                if ray[i].abs() < 1e-12 {
+                    if eye[i] < self.lo[i] - 1e-4 || eye[i] > self.hi[i] + 1e-4 {
+                        return f64::INFINITY;
+                    }
+                } else {
+                    let a = (self.lo[i] - 1e-4 - eye[i]) / ray[i];
+                    let b = (self.hi[i] + 1e-4 - eye[i]) / ray[i];
+                    first = first.max(a.min(b));
+                    last = last.min(a.max(b));
+                }
+            }
+            if first > last {
+                return f64::INFINITY;
+            }
+            let mut best = f64::INFINITY;
+            for &[a, b, c] in &self.tris {
+                let e = b - a;
+                let f = c - a;
+                let p = ray.cross(f);
+                let det = e.dot(p);
+                if det <= 1e-12 {
+                    continue;
+                } // reject back faces
+                let d = eye - a;
+                let u = d.dot(p) / det;
+                if !(-1e-8..=1.0 + 1e-8).contains(&u) {
+                    continue;
+                }
+                let q = d.cross(e);
+                let v = ray.dot(q) / det;
+                if v < -1e-8 || u + v > 1.0 + 1e-8 {
+                    continue;
+                }
+                let t = f.dot(q) / det;
+                if t > 1e-5 && t < limit {
+                    best = best.min(t);
+                }
+            }
+            best
+        }
+    }
+    #[test]
+    fn coarse_parent_chords_and_crossing_stitches_are_closed() {
+        let flat = Flat {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let mut ctx = FieldContext::new(&flat, flat.hex);
+        let parent = coarse_edge(
+            &mut ctx,
+            rectangle(DVec2::ZERO, DVec2::splat(PATCH_M * 4.)),
+            [true; 4],
+            None,
+        )
+        .unwrap();
+        let inner = coarse_edge(
+            &mut ctx,
+            rectangle(DVec2::new(PATCH_M, 0.), DVec2::new(2. * PATCH_M, PATCH_M)),
+            [true; 4],
+            Some(&parent),
+        )
+        .unwrap();
+        for i in 0..=64 {
+            let local = DVec2::new(PATCH_M + i as f64 * CELL_M, 0.);
+            assert!(
+                inner.at(local).unwrap().distance(parent.at(local).unwrap()) < 1e-8,
+                "split/unsplit group edge"
+            );
+        }
+        let pa = ctx.local_point(DVec2::ZERO);
+        let pb = ctx.local_point(DVec2::new(CELL_M, 0.));
+        let own = col(&[(2, 500), (1, 500)], true);
+        let neighbor = col(&[(2, 500), (1, 1000)], false);
+        let f = [pa.at_mm(1000), pb.at_mm(1000)];
+        let c = [pa.at_mm(1500), pb.at_mm(500)];
+        let anchor = pa.at_mm(0);
+        let mut mesh = MeshBuilder::default();
+        stitch_profiles(
+            &mut mesh,
+            flat.hex,
+            anchor,
+            pa,
+            pb,
+            f,
+            c,
+            &own,
+            Some(&neighbor),
+        );
+        let data = mesh.finish(anchor);
+        assert!(data.stats.skirt_triangles >= 2);
+        let probe = ProbeMesh::new(data);
+        let outward = (pb.dir - pa.dir)
+            .cross((pa.dir + pb.dir).normalize())
+            .normalize();
+        // Both independently exposed halves of the crossing must be closed
+        // to front-facing rays, not a single self-crossing culled quad.
+        for (t, normal) in [(0.25, -outward), (0.75, outward)] {
+            let mid = (f[0].lerp(f[1], t) + c[0].lerp(c[1], t)) * 0.5;
+            let hit = probe.first_hit(mid + normal, -normal, 2.0);
+            assert!((hit - 1.).abs() < 1e-4, "crossing seam t={t} hit={hit}");
+        }
+    }
+    #[test]
+    fn real_seed42_crater_rays_meet_opaque_mixed_lod_walls() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let mut ledger = Ledger::default();
+        // Actual native 26-Dec ad88767 E105 scene, logged seed, centre and
+        // thermal offers. Use the same authoritative heat, not pre-drawn holes.
+        let center =
+            DVec3::new(0.0880918530412218, 0.5435704105421305, 0.8347281199353616).normalize();
+        let r = grid.radius();
+        let travel = |d: DVec3, t: DVec3, m: f64| {
+            let v = (t - d * d.dot(t)).normalize();
+            (d * (m / r).cos() + v * (m / r).sin()).normalize()
+        };
+        let u = center.any_orthonormal_vector();
+        let w = center.cross(u).normalize();
+        let mut choices = Vec::new();
+        let baseline = volume.strata.baseline(&grid, &volume.relief);
+        for i in 0..16 {
+            let a = f64::from(i) * std::f64::consts::TAU / 16.;
+            let f = u * a.cos() + w * a.sin();
+            let col = volume
+                .excavation
+                .sample_at(&grid, &baseline, travel(center, f, 9.))
+                .unwrap();
+            let rare = col
+                .baseline
+                .layers()
+                .iter()
+                .filter(|l| l.material >= 3)
+                .count() as f64;
+            choices.push((rare * 3. + col.remaining_m().min(5.), i, f));
+        }
+        choices.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let heading = choices[0].2;
+        for (shape, energy) in [
+            (
+                HitShape::Disc {
+                    center,
+                    radius_m: 5.8,
+                },
+                171206746525u64,
+            ),
+            (
+                HitShape::Lane {
+                    from: travel(center, heading, 3.8),
+                    to: travel(center, heading, 11.8),
+                    width_m: 1.8,
+                },
+                23328000000u64,
+            ),
+        ] {
+            let thermal = ThermalHit {
+                family: ToolFamily::Plasma,
+                energy_uj: energy,
+            };
+            let hit = VolumeHit {
+                surface: SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape,
+                    max_area_m2: None,
+                    thermal: Some(thermal),
+                },
+                thermal,
+            };
+            let (_, receipt) = volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+            assert!(receipt.is_some());
+        }
+        assert!(volume.sample(&grid, center).unwrap().remaining_m == 0.0);
+        let changed = volume
+            .excavation
+            .depth()
+            .changed_keys()
+            .collect::<BTreeSet<_>>();
+        assert!(changed.len() > 30 && volume.removed_m3() > 500.);
+        let side = center.cross(heading).normalize();
+        let approach = (-heading * 0.62 + side * 0.78).normalize();
+        let cam = travel(center, approach, 6.14);
+        let cam_r = volume.outer_radius(&grid, cam).unwrap();
+        let outer_eye = cam * (cam_r + values.bewegung.augenhoehe_m);
+        let inner_eye =
+            center * (volume.outer_radius(&grid, center).unwrap() + values.bewegung.augenhoehe_m);
+        let wanted = target_patches(&grid, &volume.excavation, outer_eye, &BTreeMap::new());
+        let all_owned = wanted
+            .values()
+            .flat_map(|keys| keys.iter().copied())
+            .collect::<BTreeSet<_>>();
+        assert!(all_owned.len() <= MAX_FINE_PATCHES && !all_owned.is_empty());
+        let source = ExcavationSource {
+            grid: &grid,
+            relief: &volume.relief,
+            strata: &volume.strata,
+            excavation: &volume.excavation,
+        };
+        let mut fields = changed.iter().map(|k| k.hex).collect::<BTreeSet<_>>();
+        fields.extend(all_owned.iter().map(|k| k.hex));
+        let mut probes = Vec::new();
+        let mut coarse_wall_triangles = 0usize;
+        for h in fields {
+            let keys = wanted.get(&h).cloned().unwrap_or_default();
+            let background = partitioned_field_mesh(&source, h, &keys).unwrap();
+            coarse_wall_triangles += background.stats.wall_triangles;
+            probes.push(ProbeMesh::new(background));
+            for k in keys {
+                probes.push(ProbeMesh::new(
+                    exact_patch_mesh_owned(&source, k, &all_owned).unwrap(),
+                ));
+            }
+        }
+        assert!(
+            coarse_wall_triangles > 0,
+            "non-owned cut must retain true coarse depth walls"
+        );
+        let mut checks = 0usize;
+        let mut worst = 0.0f64;
+        let physical_hit = |eye: DVec3, ray: DVec3| -> Option<f64> {
+            for i in 1..=2400 {
+                let t = i as f64 * 0.0125;
+                let p = eye + ray * t;
+                if p.length() <= volume.outer_radius(&grid, p)? {
+                    return Some(t);
+                }
+            }
+            None
+        };
+        // From inside the real cut probe in all azimuths. From the rim probe
+        // the far wall (not the lip immediately under the camera). All targets
+        // are now truly ice-covered beyond the cleared perimeter, at several
+        // actual layer-height fractions, excluding the cut lane opening.
+        for (eye, azimuths) in [(inner_eye, 12), (outer_eye, 6)] {
+            for i in 0..azimuths {
+                let (tangent, angle) = if azimuths == 12 {
+                    (u, f64::from(i) * std::f64::consts::TAU / 12.)
+                } else {
+                    (-approach, (f64::from(i) - 2.5) * 0.13)
+                };
+                let dir = (tangent * angle.cos() + center.cross(tangent) * angle.sin()).normalize();
+                let target = travel(center, dir, 6.65);
+                let sample = volume.sample(&grid, target).unwrap();
+                if sample.remaining_m < 1.0 {
+                    continue;
+                }
+                for fraction in [0.20, 0.52, 0.84] {
+                    let point = target * (sample.ground_radius_m + sample.remaining_m * fraction);
+                    let ray = (point - eye).normalize();
+                    let Some(physical) = physical_hit(eye, ray) else {
+                        panic!("fixture target should be solid")
+                    };
+                    let rendered = probes
+                        .iter()
+                        .map(|p| p.first_hit(eye, ray, physical + 3.))
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(
+                        rendered.is_finite(),
+                        "open sky path through real crater wall az={i}/{azimuths} fraction={fraction}, physical={physical:.3}"
+                    );
+                    let error = (rendered - physical).abs();
+                    // The sub-patch LOD is intentionally 0.2/0.4m instead of
+                    // exact 2.5cm. Keep a material/geometry bound while
+                    // treating *any* sky path as failure, not a visual budget.
+                    assert!(
+                        error < 1.5,
+                        "mixed LOD wall at {rendered:.3}m vs true radial hit {physical:.3}m ({error:.3}m), az={i}/{azimuths} fraction={fraction}"
+                    );
+                    worst = worst.max(error);
+                    checks += 1;
+                }
+            }
+        }
+        assert!(checks >= 36, "both rim/inside views must be covered");
+        eprintln!(
+            "E99 real seed42 crater rays={checks} max_hit_delta_m={worst:.4} volume_m3={:.6} changed={} owned={} exact_changed={} coarse_wall_tris={coarse_wall_triangles}",
+            volume.removed_m3(),
+            changed.len(),
+            all_owned.len(),
+            all_owned.intersection(&changed).count()
+        );
+    }
     #[test]
     fn exact_one_cell_hole_has_four_real_walls_and_background_skips_owned_patch() {
         let f = Flat {
@@ -1729,6 +2278,22 @@ struct VolumeViewState {
     focus: Option<DVec3>,
     missing_focus: Option<DVec3>,
 }
+/// Read-only native-review gate for machine/ground screenshots. A staged
+/// replacement is irrelevant until the active detailed field mesh is visible.
+/// No request, render-state mutation or change to normal scheduling.
+pub(crate) fn review_volume_surface_ready(world: &World, hex: HexId) -> bool {
+    let Some(state) = world.get_resource::<VolumeViewState>() else {
+        return false;
+    };
+    let Some(field) = state.fields.get(&hex) else {
+        return false;
+    };
+    field.detail
+        && world.get::<Mesh3d>(field.entity).is_some()
+        && world
+            .get::<Visibility>(field.entity)
+            .is_some_and(|v| *v != Visibility::Hidden)
+}
 fn reset_volume_view_state(mut state: ResMut<VolumeViewState>) {
     *state = VolumeViewState::default();
 }
@@ -1808,6 +2373,15 @@ fn fine_detail_distance(grid: &PlanetGrid, eye: DVec3, target: DVec3) -> f64 {
     let radial = (eye.length() - grid.radius()).abs();
     projected.distance(target).hypot(radial * 0.30)
 }
+fn patch_fully_cleared(excavation: &ExcavationWorld, key: PatchKey) -> bool {
+    excavation.is_complete(key.hex) || excavation.depth().patch_is_fully_finished(key)
+}
+fn is_cleared_interior(grid: &PlanetGrid, excavation: &ExcavationWorld, key: PatchKey) -> bool {
+    patch_fully_cleared(excavation, key)
+        && affected_patch_keys(grid, key)
+            .into_iter()
+            .all(|k| patch_fully_cleared(excavation, k))
+}
 fn target_patches(
     grid: &PlanetGrid,
     excavation: &ExcavationWorld,
@@ -1840,13 +2414,24 @@ fn target_patches(
                 FINE_PATCH_ENTER
             };
             if distance <= limit {
-                changed.push((distance, k));
+                // Spend the scarce exact mesh budget on actual cut edges
+                // before homogeneous bare interior. Coarse bare bed already
+                // uses true generated relief and has no vertical layer wall.
+                changed.push((
+                    u8::from(is_cleared_interior(grid, excavation, k)),
+                    distance,
+                    k,
+                ));
             }
         }
     }
-    changed.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    changed.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.total_cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
     let mut selected = BTreeSet::new();
-    for (_, k) in changed {
+    for (_, _, k) in changed {
         // Keep real changed patch + adjacent halo together in the desired
         // set. This leaves any exact/coarse stitching outside the changed
         // region and bounds the sustained GPU mesh footprint.
