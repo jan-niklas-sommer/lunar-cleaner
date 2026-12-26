@@ -654,6 +654,54 @@ pub fn constrain_flight(
     false
 }
 
+/// Small deterministic bypass following local support. This isn't teleportation:
+/// route pilots must physically reach the selected point with work off. Called
+/// only after a blocked real move, not for every terrain cell each tick.
+pub fn detour(
+    contact: &VolumeContact<'_>,
+    spec: &ContactSpec,
+    pos: DVec3,
+    forward: DVec3,
+    goal: DVec3,
+) -> Option<DVec3> {
+    let up = pos.try_normalize()?;
+    let desired = tangent(up, goal).or_else(|| tangent(up, forward))?;
+    let right = desired.cross(up);
+    let distance = contact
+        .profile()
+        .strata
+        .fahrwerk
+        .umweg_m
+        .max(spec.half_extent() * 1.25);
+    let r = contact.reference_radius_m();
+    let (sin, cos) = (distance / r).sin_cos();
+    let settle = contact.profile().strata.fahrwerk.absinken_m_pro_s;
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    let mut best: Option<(f64, DVec3)> = None;
+    for turn in [
+        FRAC_PI_4,
+        -FRAC_PI_4,
+        FRAC_PI_2,
+        -FRAC_PI_2,
+        3. * FRAC_PI_4,
+        -3. * FRAC_PI_4,
+        PI,
+    ] {
+        let heading = desired * turn.cos() + right * turn.sin();
+        let wanted = (up * cos + heading * sin).normalize() * pos.length();
+        let move_result =
+            traverse_ground(contact, spec, pos, forward, wanted, heading, 1.0, settle);
+        if move_result.blocked.is_some() || !move_result.supported || move_result.fraction < 1.0 {
+            continue;
+        }
+        let score = arc(wanted.normalize(), goal.normalize_or(up), r);
+        if best.as_ref().is_none_or(|(old, _)| score < *old) {
+            best = Some((score, wanted.normalize()));
+        }
+    }
+    best.map(|(_, dir)| dir)
+}
+
 /// On a parking/build preview, actual support is determined before booking.
 /// Never buy an object that would initialize inside water/terrain.
 pub fn parking_pose(

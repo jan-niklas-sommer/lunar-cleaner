@@ -404,11 +404,23 @@ impl IceWorld {
         let step = stride.min(64);
         let mut selected: BTreeMap<(i32, i32), (f64, DVec2)> = BTreeMap::new();
         rows.for_each_patch(None, |px, py, valid| {
-            let available = match self.patch(PatchKey { hex, x: px, y: py }) {
-                PatchView::Free => return,
-                PatchView::Ice => *valid,
-                PatchView::Mixed(bits) => std::array::from_fn(|i| valid[i] & !bits[i]),
-            };
+            let key=PatchKey{hex,x:px,y:py};
+            let available=if let Some(volume)=self.volume(){
+                // A partially thinned column is still work. E94 finished
+                // regions subtract sparse bit ranges, retaining the exact
+                // representative-cell search even for scattered tiny remains.
+                let mut available=*valid;
+                volume.excavation.depth().visit_changed_regions(key,|region,cell|{
+                    if cell==super::depth_store::DepthCell::FINISHED {
+                        let bits=span_mask(i32::from(region.x),i32::from(region.x)+i32::from(region.size));
+                        for row in usize::from(region.y)..usize::from(region.y)+usize::from(region.size){available[row]&=!bits;}
+                    }
+                });
+                available
+            }else{match self.patch(key){
+                PatchView::Free=>return,PatchView::Ice=>*valid,
+                PatchView::Mixed(bits)=>std::array::from_fn(|i|valid[i]&!bits[i]),
+            }};
             for y in (0..64).step_by(step as usize) {
                 for x in (0..64).step_by(step as usize) {
                     let Some((cx, cy)) = nearest_bit(&available, x, y, step) else {

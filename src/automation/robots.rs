@@ -1,7 +1,7 @@
 //! Kauf, Zuweisung und Darstellung der beiden Auftauroboter.
 use super::routes::{SweepRoute, ground_distance};
 use crate::{
-    balancing::{Balancing, RobotSettings},
+    balancing::{Balancing, RobotSettings, strata::ToolFamily},
     economy::ledger::{BuyError, Ledger},
     models::{
         bots::{RobotModelId, robot_slot},
@@ -14,6 +14,9 @@ use crate::{
     },
     shop::PurchaseFeedback,
     tools::thermal,
+    vehicles::terrain_contact::{
+        BlockReason, VolumeContact, detour, parking_pose, support_frame, traverse_ground,
+    },
     world_origin::AbsolutePosition,
 };
 use bevy::{math::DVec3, prelude::*};
@@ -77,6 +80,7 @@ fn orders(
     base: Option<Res<crate::game::home_base::HomeBase>>,
     mut feedback: Option<ResMut<PurchaseFeedback>>,
 ) {
+    let terrain = VolumeContact::new(&grid, Some(&ice));
     for a in &actions.0 {
         let p = players.get(a.player).filter(|p| p.connected);
         match &a.kind {
@@ -94,7 +98,8 @@ fn orders(
                         .try_normalize()
                         .filter(|v| v.is_finite())
                         .ok_or("Ungültige Spielerposition")?;
-                    if (at.length() - grid.radius()).abs() > b.bewegung.interaktion_m
+                    if (terrain.is_none()
+                        && (at.length() - grid.radius()).abs() > b.bewegung.interaktion_m)
                         || ground_distance(from, up, grid.radius())
                             > b.bewegung.interaktion_m + 1e-6
                     {
@@ -119,6 +124,18 @@ fn orders(
                         .reject_from_normalized(up)
                         .try_normalize()
                         .unwrap_or_else(|| up.any_orthonormal_vector());
+                    let pos = if let Some(contact) = &terrain {
+                        let spec = contact
+                            .profile()
+                            .strata
+                            .fahrwerk
+                            .robot(&item.key, s.breite_m)
+                            .ok_or("Roboter-Aufstandsprofil fehlt")?;
+                        parking_pose(contact, &spec, up, forward)
+                            .ok_or("Roboter braucht einen tragfähigen Stellplatz")?
+                    } else {
+                        up * grid.radius()
+                    };
                     ledger
                         .bypass_change_detection()
                         .buy(a.order(), s.preis)
@@ -129,7 +146,7 @@ fn orders(
                         Robot {
                             id,
                             key: item.key.clone(),
-                            pos: up * grid.radius(),
+                            pos,
                             forward,
                             hex: None,
                             working: false,
@@ -168,34 +185,77 @@ fn move_robots(
     mut routes: ResMut<Routes>,
     mut hits: ResMut<TickHits>,
 ) {
+    let terrain = VolumeContact::new(&grid, Some(&ice));
+    let dt = time.delta_secs_f64();
+    if dt <= 0.0 {
+        return;
+    }
     let ids: Vec<_> = robots
         .all
         .values()
-        .filter(|r| r.hex.is_some())
+        .filter(|r| r.hex.is_some() || terrain.is_some())
         .map(|r| r.id)
         .collect();
     for id in ids {
-        let current = &robots.all[&id];
-        let hex = current.hex.unwrap();
+        let current = robots.all[&id].clone();
         let Some(s) = settings(&b, &current.key) else {
+            continue;
+        };
+        let spec = terrain
+            .as_ref()
+            .and_then(|c| c.profile().strata.fahrwerk.robot(&current.key, s.breite_m));
+        let Some(hex) = current.hex else {
+            // Parked bots also settle when another player melts their support.
+            if let (Some(c), Some(spec)) = (&terrain, &spec) {
+                let a = traverse_ground(
+                    c,
+                    spec,
+                    current.pos,
+                    current.forward,
+                    current.pos,
+                    current.forward,
+                    dt,
+                    c.profile().strata.fahrwerk.absinken_m_pro_s,
+                );
+                let robot = robots.all.get_mut(&id).unwrap();
+                robot.pos = a.pos;
+                robot.forward = a.forward;
+                robot.working = false;
+            }
             continue;
         };
         let route = routes
             .0
             .entry(id)
             .or_insert_with(|| SweepRoute::new(hex, s.breite_m));
+        route.set_family(ToolFamily::Robot);
         let Some((aim, work)) = route.target(&grid, &ice, current.pos) else {
-            let r = robots.all.get_mut(&id).unwrap();
-            r.hex = None;
-            r.working = false;
+            let robot = robots.all.get_mut(&id).unwrap();
+            robot.hex = None;
+            robot.working = false;
             routes.0.remove(&id);
             continue;
         };
         let up = current.pos.normalize();
         let distance = ground_distance(up, aim, grid.radius());
-        let step = (s.tempo_m_pro_s * time.delta_secs_f64()).min(distance);
+        let step = (s.tempo_m_pro_s * dt).min(distance);
         if step <= f64::EPSILON {
-            if current.working != work {
+            if let (Some(c), Some(spec)) = (&terrain, &spec) {
+                let a = traverse_ground(
+                    c,
+                    spec,
+                    current.pos,
+                    current.forward,
+                    current.pos,
+                    current.forward,
+                    dt,
+                    c.profile().strata.fahrwerk.absinken_m_pro_s,
+                );
+                let robot = robots.all.get_mut(&id).unwrap();
+                robot.pos = a.pos;
+                robot.forward = a.forward;
+                robot.working = false;
+            } else if current.working != work {
                 robots.all.get_mut(&id).unwrap().working = work;
             }
             continue;
@@ -206,16 +266,46 @@ fn move_robots(
             .unwrap_or(current.forward);
         let (sin, cos) = (step / grid.radius()).sin_cos();
         let end = (up * cos + forward * sin).normalize();
+        let wanted_forward = (forward * cos - up * sin).normalize();
+        let mut final_pos = end * grid.radius();
+        let mut final_forward = wanted_forward;
+        let mut working = work;
+        let mut worked_step = step;
+        if let Some(c) = &terrain {
+            let Some(spec) = &spec else {
+                continue;
+            };
+            let accepted = traverse_ground(
+                c,
+                spec,
+                current.pos,
+                current.forward,
+                final_pos,
+                final_forward,
+                dt,
+                c.profile().strata.fahrwerk.absinken_m_pro_s,
+            );
+            final_pos = accepted.pos;
+            final_forward = accepted.forward;
+            worked_step = ground_distance(up, final_pos, grid.radius());
+            working = work && accepted.supported && worked_step > f64::EPSILON;
+            if accepted.blocked.is_some_and(|r| r != BlockReason::Settling) {
+                if let Some(around) = detour(c, spec, final_pos, final_forward, aim) {
+                    route.set_detour(around);
+                } else {
+                    route.retry_later();
+                }
+            }
+        }
         let robot = robots.all.get_mut(&id).unwrap();
-        robot.pos = end * grid.radius();
-        robot.forward = (forward * cos - up * sin).normalize();
-        robot.working = work;
-        if work {
-            // Tatsächlich abgefahrener Arbeitsschritt, nie die nominale
-            // Höchstgeschwindigkeit und nie Anfahrt/Leerfahrt.
+        robot.pos = final_pos;
+        robot.forward = final_forward;
+        robot.working = working;
+        if working {
+            let end = final_pos.normalize();
             match ice
                 .volume()
-                .map(|v| thermal::robot_hit(&v.profile, &robot.key, s.breite_m * step))
+                .map(|v| thermal::robot_hit(&v.profile, &robot.key, s.breite_m * worked_step))
                 .transpose()
             {
                 Ok(thermal) => hits.0.push(SurfaceHit {
@@ -293,6 +383,8 @@ fn render(
     mut commands: Commands,
     robots: Res<Robots>,
     b: Res<Balancing>,
+    grid: Option<Res<PlanetGrid>>,
+    ice: Option<Res<IceWorld>>,
     assets: Res<VisualAssets>,
     mut roots: Query<(Entity, &Visual, &mut AbsolutePosition, &mut Transform)>,
     mut bars: Query<(&HeatBar, &mut Visibility)>,
@@ -301,8 +393,22 @@ fn render(
         return;
     }
     let mut existing = BTreeSet::new();
+    let terrain = grid
+        .as_deref()
+        .and_then(|g| VolumeContact::new(g, ice.as_deref()));
     let pose = |r: &Robot| {
-        Transform::default().looking_to(r.forward.as_vec3(), r.pos.normalize().as_vec3())
+        let up = terrain
+            .as_ref()
+            .and_then(|c| {
+                let spec = c
+                    .profile()
+                    .strata
+                    .fahrwerk
+                    .robot(&r.key, settings(&b, &r.key)?.breite_m)?;
+                support_frame(c, &spec, r.pos, r.forward).map(|p| p.normal)
+            })
+            .unwrap_or_else(|| r.pos.normalize());
+        Transform::default().looking_to(r.forward.as_vec3(), up.as_vec3())
     };
     for (entity, id, mut pos, mut transform) in &mut roots {
         if let Some(r) = robots.all.get(&id.0) {
@@ -412,14 +518,22 @@ mod volume_producer_tests {
         let b = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
         let grid = PlanetGrid::new(b.welt.radius_m as f64, b.welt.hex_ziel_m2);
         let r = grid.radius();
-        let ice = thermal::fixture_volume_ice(&b, &grid);
+        let mut ice = thermal::fixture_volume_ice(&b, &grid);
+        let mut profile = ice.volume().unwrap().profile.clone();
+        profile.strata.relief.start_korridor_radius_m = 250.0;
+        let home = crate::game::home_base::HomeBase::preview(&grid, &b.homebase);
+        ice.install_volume(
+            crate::planet::volume_round::VolumeRound::new(profile, &grid, &home).unwrap(),
+        );
+        let start = grid.hex_at(home.anchor);
+        let other = grid.neighbors(start)[0];
         let mut robots = Robots::default();
         for (i, key) in ["kleiner_roboter", "grosser_roboter"]
             .into_iter()
             .enumerate()
         {
             let id = RobotId(i as u32);
-            let hex = HexId(i as u32);
+            let hex = [start, other][i];
             let up = grid.center(hex);
             robots.all.insert(
                 id,

@@ -5,7 +5,7 @@ use super::{
     routes::{Pilot, SweepRoute, ground_distance, hex_reach_m},
 };
 use crate::{
-    balancing::Balancing,
+    balancing::{Balancing, strata::ToolFamily},
     economy::ledger::Ledger,
     input::{InputMode, Toasts},
     planet::{grid::PlanetGrid, ice::IceWorld},
@@ -14,7 +14,10 @@ use crate::{
         types::*,
     },
     shop::PurchaseFeedback,
-    vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
+    vehicles::{
+        fleet::{Driver, Fleet, Vehicle, VehicleKind},
+        terrain_contact::{VolumeContact, detour},
+    },
 };
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -139,6 +142,7 @@ fn drive(
     mut fleet: ResMut<Fleet>,
     mut plans: ResMut<Plans>,
 ) {
+    let terrain = VolumeContact::new(&grid, Some(&ice));
     let assigned: Vec<_> = h.assigned.iter().map(|(&id, &hex)| (id, hex)).collect();
     for (id, hex) in assigned {
         let Some(v) = fleet
@@ -167,7 +171,10 @@ fn drive(
             if plan.route.hex != hex || plan.route.width_m != width || plan.speed != speed {
                 *plan = WorkPlan::new(hex, width, speed, turn)
             }
-            let Some((aim, on)) = plan.route.target(&grid, &ice, v.pos) else {
+            if let Some(family) = ToolFamily::for_vehicle_key(v.kind.key()) {
+                plan.route.set_family(family);
+            }
+            let Some((mut aim, mut on)) = plan.route.target(&grid, &ice, v.pos) else {
                 release(id, &mut h, &mut fleet, &mut plans);
                 continue;
             };
@@ -175,8 +182,43 @@ fn drive(
             let flight_speed = v.settings(&b).flugtempo_m_pro_s.unwrap_or(speed);
             // Früher abbremsen, bevor die schnelle Flugmaschine ins Arbeitsfeld
             // gelangt. Auf der Anfahrt den tatsächlichen Flug-Wendekreis nutzen.
-            let fly = v.kind == VehicleKind::Raumschiff
+            let mut fly = v.kind == VehicleKind::Raumschiff
                 && far > hex_reach_m(&grid, hex) + 4.0 * turn + 2.0 * width + 2.0 * flight_speed;
+            if let Some(contact) = &terrain {
+                // Recover a genuinely blocked helper by selecting a physically
+                // reachable bypass; no automatic heat while detouring.
+                let near = ground_distance(v.pos, aim, grid.radius());
+                if near < 0.05 && !on {
+                    if v.intent != DriveIntent::default() {
+                        fleet.all.get_mut(&id).unwrap().intent = DriveIntent::default();
+                    }
+                    continue;
+                }
+                let wait = contact.profile().strata.fahrwerk.umweg_m / speed.max(0.01);
+                if !fly
+                    && !v.flying
+                    && plan.since > wait
+                    && v.intent.throttle.abs() > 0.05
+                    && v.speed.abs() < 0.05
+                    && v.last_pos.distance(v.pos) < 0.02
+                {
+                    let spec = contact.profile().strata.fahrwerk.vehicle(v.kind);
+                    if let Some(around) = detour(contact, spec, v.pos, v.forward, aim) {
+                        plan.route.set_detour(around);
+                        aim = around;
+                        on = false;
+                        fly = false;
+                    } else {
+                        plan.route.retry_later();
+                        if v.intent != DriveIntent::default() {
+                            fleet.all.get_mut(&id).unwrap().intent = DriveIntent::default();
+                        }
+                        continue;
+                    }
+                    plan.pilot = Pilot::default();
+                    plan.since = 0.;
+                }
+            }
             let pilot_speed = if fly { flight_speed } else { speed };
             let pilot_turn = (pilot_speed / 1.2)
                 .max(5.0)

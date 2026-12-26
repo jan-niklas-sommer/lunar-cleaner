@@ -5,6 +5,7 @@
 //! tatsächlich verbliebenen Eis aus, damit am Ende auch verstreute Zellen drankommen.
 
 use crate::{
+    balancing::strata::{MaterialId, ToolFamily},
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::types::HexId,
 };
@@ -49,6 +50,9 @@ pub struct SweepRoute {
     calls: u32,
     rest_m: f64,
     finished_legs: u32,
+    family: Option<ToolFamily>,
+    detour: Option<DVec3>,
+    retry_after: u32,
 }
 
 impl SweepRoute {
@@ -73,6 +77,9 @@ impl SweepRoute {
             calls: 0,
             rest_m: f64::MAX,
             finished_legs: 0,
+            family: None,
+            detour: None,
+            retry_after: 0,
         }
     }
 
@@ -84,6 +91,21 @@ impl SweepRoute {
         self.lanes = None;
         self.last_lane = None;
         self.thawed_at_plan = -1.0;
+        self.detour = None;
+        self.retry_after = 0;
+    }
+    pub fn set_family(&mut self, family: ToolFamily) {
+        self.family = Some(family);
+    }
+    pub fn set_detour(&mut self, aim: DVec3) {
+        self.detour = Some(aim);
+    }
+    pub fn is_detouring(&self) -> bool {
+        self.detour.is_some()
+    }
+    pub fn retry_later(&mut self) {
+        self.give_up();
+        self.retry_after = self.calls.saturating_add(CHECK_INTERVAL);
     }
 
     /// Weg bis zum Ende des laufenden Abschnitts.
@@ -107,6 +129,23 @@ impl SweepRoute {
         if ice.is_complete(self.hex) {
             return None;
         }
+        if ice.volume().is_some() {
+            if let Some(aim) = self.detour {
+                let distance = ground_distance(pos, aim, grid.radius());
+                if distance > self.width_m.max(0.1) * 0.25 {
+                    self.rest_m = distance;
+                    return Some((aim, false));
+                }
+                self.detour = None;
+            }
+            // No reachable material is a waiting order, not an imaginary
+            // finished field. Retry boundedly when a partner opens a path.
+            if self.calls < self.retry_after {
+                self.calls += 1;
+                self.rest_m = 0.;
+                return Some((pos.normalize(), false));
+            }
+        }
         let center = grid.center(self.hex);
         let far = ground_distance(center, pos, grid.radius());
         if far > hex_reach_m(grid, self.hex) + 4.0 * self.turn_m + 2.0 * self.width_m + 5.0 {
@@ -123,6 +162,11 @@ impl SweepRoute {
         for _ in 0..16 {
             let Some(leg) = self.legs.front().copied() else {
                 if !self.plan(grid, ice, here) {
+                    if ice.volume().is_some() && !ice.is_complete(self.hex) {
+                        self.retry_after = self.calls.saturating_add(CHECK_INTERVAL);
+                        self.rest_m = 0.;
+                        return Some((pos.normalize(), false));
+                    }
                     return None;
                 }
                 continue;
@@ -190,7 +234,11 @@ impl SweepRoute {
 
     /// Sucht die nächste Bahn. `false`, wenn kein Eis mehr da ist.
     fn plan(&mut self, grid: &PlanetGrid, ice: &IceWorld, here: DVec2) -> bool {
-        let thawed = ice.thawed_m2(self.hex);
+        let thawed = if ice.volume().is_some() {
+            ice.progress(self.hex)
+        } else {
+            ice.thawed_m2(self.hex)
+        };
         let mut here = here;
         if thawed <= self.thawed_at_plan {
             // Die letzte Bahn hat nichts gebracht: von der anderen Seite versuchen.
@@ -201,8 +249,26 @@ impl SweepRoute {
         self.thawed_at_plan = thawed;
 
         let spacing = self.spacing();
-        let points: Vec<DVec2> = ice
-            .remaining_ice(grid, self.hex, spacing)
+        let mut candidates = ice.remaining_ice(grid, self.hex, spacing);
+        if let (Some(volume), Some(family)) = (ice.volume(), self.family) {
+            // The default machines can work every material, so avoid costly
+            // per-target sampling unless a frozen profile actually forbids one.
+            if MaterialId::ALL
+                .into_iter()
+                .any(|id| volume.profile.material(id).efficiency(family) <= 0.0)
+            {
+                let baseline = volume.strata.baseline(grid, &volume.relief);
+                candidates.retain(|&dir| {
+                    volume
+                        .excavation
+                        .exposed_at(grid, &baseline, dir)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|id| volume.profile.material(id).efficiency(family) > 0.0)
+                });
+            }
+        }
+        let points: Vec<DVec2> = candidates
             .into_iter()
             .map(|dir| self.swap(grid.to_local(self.hex, dir)))
             .collect();
@@ -357,6 +423,9 @@ impl Pilot {
         }
         let curve = (1.0 - (angle.abs() - 0.15) / 0.9).clamp(0.35, 1.0);
         let brake = (rest_m / max_speed.max(0.1)).clamp(0.35, 1.0);
-        (curve.min(brake) as f32, (angle * 2.0).clamp(-1.0, 1.0) as f32)
+        (
+            curve.min(brake) as f32,
+            (angle * 2.0).clamp(-1.0, 1.0) as f32,
+        )
     }
 }
