@@ -118,6 +118,11 @@ class Model:
         out+=struct.pack("<I4s",len(payload),b"JSON")+payload
         out+=struct.pack("<I4s",len(buf),b"BIN\0")+buf
         (lod / (self.key+".glb")).write_bytes(out)
+        if self.key == "bunsenbrenner":
+            # Pure-stdlib finishing pass; all other exports remain byte-identical.
+            import runpy
+            script = Path(__file__).resolve().parents[1] / "assets/materials/trims/common/burner.py"
+            runpy.run_path(str(script))["apply"](lod / (self.key + ".glb"))
 
 
 def loft(model, name, mat, center, rings, sides=16, rect=False, pivot=None):
@@ -269,8 +274,15 @@ def early_models():
     grip(m)
     body(m,"Body","ivory",(0,.055,-.055),(.12,.12,.19))
     body(m,"InsetBand","slate",(0,.064,-.09),(.128,.08,.063))
-    for x in (-.034,.034):
-        body(m,"Badge","ice",(x,.111,-.053),(.018,.007,.065))
+    # The folded vent cover has a real seated rim. Its distinct finish never
+    # relies on a dominant-axis material swap across a curved enamel shoulder.
+    body(m,"VentCassette","slate",(0,.115,-.057),(.099,.013,.149))
+    # Paired ceramic witness tabs sit on the back of the top deck, not in the vent slots.
+    for x in (-.021,.021):
+        body(m,"Badge","ice",(x,.114,.024),(.009,.005,.010))
+    # Tapered retained collar closes the former air gap; both ends seat inside the bodies.
+    loft(m,"RetainingFerrule","steel",(0,.045,-.166),
+         [(-.015,.030,.030),(-.012,.037,.037),(.008,.045,.045),(.021,.047,.047)])
     emitter(m,"HeatGlyph",(0,.045,-.20),.033,"amber")
     models.append(m)
     for dual in (False,True):
