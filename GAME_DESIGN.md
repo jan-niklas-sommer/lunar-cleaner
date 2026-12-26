@@ -8,9 +8,15 @@ Die folgenden Abschnitte halten die vereinbarten Spielregeln fest. **Vorschlag**
 
 **Balancing** · Alle veränderlichen Werte stehen in [assets/balancing.toml](assets/balancing.toml). Die folgenden Beispiele illustrieren die ursprüngliche Kurve. Über die [Rechenhilfe](README.md#nach-einem-playtest) lassen sich Varianten ohne Spielstart vergleichen.
 
+## Homebase und Jetpack
+
+**Vorschlag für die Spieltests** · Eine kleine, aufgeständerte Station mit zwei Startplätzen, Werkbank und Blick aufs Eis verbindet Menü und Spiel. Bei neuen Runden und erstmaligem Beitritt startet ihr dort. Beim Fortsetzen und Rejoin bleibt die letzte sichere Position erhalten. Unter der Station bleibt jedes Stück Eis erreichbar. Die Basis erzeugt weder Flächengewinn noch Bonus.
+
+Das Team kauft nach dem ersten Werkzeugwechsel ein Jetpack für beide. Jeder fliegt mit eigener Schubreserve, die sich am Boden erholt. Sprung halten zündet die Düsen. Kurze Flüge helfen beim Wechsel zum Nachbarfeld. Für lange Strecken lohnen sich Fahrzeuge. Schub selbst taut nichts auf.
+
 ## Das Spielgefühl vom ersten Atemzug bis zum Raumschiff
 
-Ihr landet auf einem komplett vereisten Planeten, schaut auf den Boden und haucht ein kleines Guckloch ins Eis. Dann zoomt ihr auf die Planetenkarte. Euer Fortschritt ist so klein, dass ihr die Stelle nur am Spielersymbol wiederfindet.
+Ihr startet gemeinsam in einer beheizten Homebase. Durch das offene Tor seht ihr direkt das erste Eis. Ihr tretet hinaus, schaut auf den Boden und haucht ein kleines Guckloch ins Eis. Dann zoomt ihr auf die Planetenkarte. Euer Fortschritt ist so klein, dass ihr die Stelle nur am Spielersymbol wiederfindet.
 
 **Der Maßstab soll am Anfang lächerlich sein. Das erste Upgrade soll schnell kommen.** Jeder Atemstoß legt sofort ein Stück Boden frei und lässt den Kontostand sichtbar steigen. Auf der Planetenkarte kann der Fortschritt noch minutenlang unter 0,01 % liegen. Deshalb zeigt das Spiel vor Ort auch die gerade freigelegten Quadratzentimeter und den Preis des nächsten Werkzeugs.
 

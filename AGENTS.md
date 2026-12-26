@@ -1,22 +1,22 @@
 # Arbeitsweise für Eisplanet
 
-**Maximales Entwicklungstempo ist bis kurz vor Feature Complete oberste Priorität.** Baut den kürzesten spielbaren Weg durch das angefragte Feature. Bleibt bei einer reinen Designaufgabe in den Dokumenten.
+**Spielqualität hat Vorrang vor Durchsatz.** Der Prototyp ist integriert. Jetzt zählt, was Spieler tatsächlich sehen, hören, verstehen und steuern können. Parallelisierung spart Zeit, Abkürzungen bei Gestaltung und Abnahme sind tabu. Reine Planungsaufträge bleiben in den Dokumenten.
 
 ## Orientierung
 
 - [Game-Design-Spec](GAME_DESIGN.md) für Spielregeln, Geld und Fortschritt.
 - [Ausrüstung](docs/ausruestung.md) für die Leistungskurve, Werkzeuge, Fahrzeuge und Versorgung.
 - [Koop-Plan](docs/koop-test.md) für die erste gemeinsame Runde und die spätere Abnahme.
-- [Ticketplan](tickets/README.md) für parallele Aufträge. Bei Ticketarbeit mit `python tools/tickets.py --ziel E61` die nächste Arbeit für die erste Ausbaurunde auswählen. Für den gesamten Ausbau E62 verwenden.
-- Rust und Bevy wie in `Cargo.toml` verwenden. Der technische Ausgangspunkt ist der Eisplanet-Blockout.
+- [Ticketplan](tickets/README.md) für parallele Aufträge. Bei Ticketarbeit mit `python tools/tickets.py --ziel E88` die nächste Arbeit für die erste spielbare Qualitätsprobe auswählen. Für den gesamten Ausbau E89 verwenden.
+- Rust und Bevy wie in `Cargo.toml` verwenden. Bestehende Systeme im laufenden Spiel prüfen und gezielt verbessern.
 
 ## Sofort anfangen und sinnvoll parallel arbeiten
 
 - Direkt nach der kurzen Bestandsaufnahme umsetzen. Routineentscheidungen selbst treffen und unabhängige Arbeiten bei einem Blocker fortsetzen.
-- **Subagenten einsetzen, sobald parallele Arbeit Zeit spart oder die Qualität verbessert.** Gleich zu Beginn unabhängige Aufgaben aufteilen. Bei einem neuen Werkzeug können etwa Auftaulogik und Blockout parallel entstehen.
+- **Subagenten einsetzen, sobald parallele Arbeit Zeit spart oder die Qualität verbessert.** Gleich zu Beginn unabhängige Aufgaben aufteilen. Bei einem neuen Werkzeug können etwa Auftaulogik und Modellierung parallel entstehen.
 - Pro Subagent ein klares Ergebnis, eigene Dateien und die gemeinsame Schnittstelle festlegen. Der Hauptagent arbeitet währenddessen am nächsten notwendigen Schritt und führt die Ergebnisse zusammen. Kleine, eng gekoppelte Änderungen direkt erledigen.
 - Bei parallelen Tickets pro Auftrag einen eigenen Git-Worktree mit Branch `feature/eNN` verwenden. Nur der Hauptagent teilt Arbeit zu, integriert zentrale Dateien, setzt erledigte Tickets im jeweiligen Feature-Commit auf `erledigt` und pusht. Sobald ein Platz frei wird, den nächsten unabhängigen Auftrag innerhalb des vereinbarten Ziels vergeben.
-- Ein gewünschtes Feature so weit durchziehen, dass man es im Spiel benutzen kann. Unabhängige Aufräumarbeiten, vorsorgliche Abstraktionen und Feinschliff verschieben.
+- Ein gewünschtes Feature so weit durchziehen, dass man es im Spiel benutzen kann. Feinschliff, Fehlerzustände und das Zusammenspiel mit den übrigen Systemen gehören zum Auftrag.
 - Online-Koop für zwei von Beginn an mitdenken. Beide Spieler verändern dieselbe Welt. Auftauen, 98-%-Abschluss und Auszahlung haben eine gemeinsame Berechnung, auch für spätere Fahrzeuge und Roboter.
 
 ## Git bei jedem Auftrag mit Änderungen
@@ -38,31 +38,27 @@
 - Im Koop gibt der Host die Werte der Runde vor. Weltgröße und Raster beim Erstellen des Planeten festhalten. Änderungen an der Geometrie gelten erst für eine neue Welt. Bestehende Spielstände und bereits ausgezahlte Boni bleiben erhalten.
 - [tools/balancing.py](tools/balancing.py) bei geänderten Formeln und Schlüsseln passend halten. Die Rechenhilfe liest dieselbe Datei und braucht keinen Bevy-Build.
 
-## Alles zuerst als Blockout
+## Qualität im Spiel nachweisen
 
-Für E32–E68 ist der Blockout vorhanden. In expliziten Modell-, Menü-, Animations- und Effektaufträgen die Platzhalter wie im Ticket beschrieben ausbauen.
-
-- Welt, Figuren, Werkzeuge, Fahrzeuge, Leitungen, Gebäude, Effekte und UI zunächst mit einfachen Formen, Farben, Text und Platzhaltern bauen.
-- Im Blockout müssen Maßstab, Bedienung und Wirkung stimmen. Beim Unimog reichen ein Kasten, vier Räder und ein farbiger Streifen, der die echte Auftaubreite zeigt.
-- Spiellogik und Darstellung trennen, damit sich Platzhalter später austauschen lassen. Keine Zeit für finale Modelle, Texturen, Animationen oder aufwendige Menüs einplanen, solange die Funktionen noch entstehen.
+- Vor dem Umbau die betroffene Szene aufnehmen, konkrete Schwächen und Referenz benennen. Eine repräsentative Szene bis zur Zielqualität ausarbeiten, kritisch vergleichen und sichtbare oder hörbare Schwächen überarbeiten, bevor Varianten entstehen.
+- Blockouts nur intern für Maße oder als technischer Notfallfallback. Im normalen Spiel keine Platzhalter, Standardwidgets, unfertigen Materialien oder provisorischen Töne ausliefern. Fehlende Assets sichtbar im Log melden. Auch bestehende Platzhalter im bearbeiteten Bereich ersetzen.
+- UI in Lunex gestalten. [Bevypunk](https://github.com/IDEDARY/Bevypunk) für Hierarchie, Typografie, Bewegung und Bedienreaktion studieren. Eigene Bildsprache, konsistente Zustände und verständliche Wege entwickeln. Maus und Tastatur, 720p und Ultrawide sowie lange deutsche Texte prüfen.
+- Klang im echten Mix gegenhören. Für Motoren [Firing Order](https://github.com/Meenic/firing-order) verwenden. Fahrdaten, Bewegung, Effekte, Instrumente und Klang müssen dieselbe Aktion zum gleichen Zeitpunkt vermitteln.
+- Für neue Inhalte eine überprüfbare Zielszene anstelle eines Vorherbildes festlegen. Technische Abnahmen und subjektives Spielurteil getrennt protokollieren.
 
 ### Verbindliche Qualität für Modellaufträge
 
-Bei Modell- und Animationsaufträgen zuerst [Modellqualität](docs/modellqualitaet.md) lesen. Für diese Arbeiten haben saubere Konstruktion, integrierte Anschlüsse und Bewegungsfreiheit Vorrang vor Tempo. Der Blockout ist Maßvorlage und Ladefallback. Auch freie Assets anpassen, bis sie diese Kriterien erfüllen. Die kurze Sichtabnahme pro Modell ist ausdrücklich von der Minimaltestregel ausgenommen. Der Hauptagent prüft die Bildnachweise vor dem Abschluss. Bei sichtbarem Z-Fighting, Clipping oder fehlender Prüfung bleibt das Ticket offen.
+Bei Modell- und Animationsaufträgen zuerst [Modellqualität](docs/modellqualitaet.md) lesen. Für diese Arbeiten haben saubere Konstruktion, integrierte Anschlüsse und Bewegungsfreiheit Vorrang vor Tempo. Der Blockout ist Maßvorlage und Ladefallback. Auch freie Assets anpassen, bis sie diese Kriterien erfüllen. Jedes Modell auch in seiner typischen Bewegung und Spielperspektive prüfen. Der Hauptagent prüft die Bildnachweise vor dem Abschluss. Bei sichtbarem Z-Fighting, Clipping oder fehlender Prüfung bleibt das Ticket offen.
 
 ## Freie Assets und Open Source bevorzugen
 
 - Zuerst vorhandene Projektmittel und Bevy-Funktionen nutzen. Bei zusätzlichem Bedarf passende freie Assets, Open-Source-Bibliotheken und Plugins gegenüber Eigenentwicklungen bevorzugen.
-- Entscheidend sind Eignung, Versionskompatibilität und schneller Einbau. Wenn die Suche oder die Integration länger dauert als ein brauchbarer Platzhalter, beim Blockout bleiben.
-- Vor der Übernahme die Lizenz für die geplante Nutzung und Weitergabe prüfen. Bei externen Assets Quelle, Urheber, Lizenz und nötige Credits direkt beim Asset festhalten. Bei unklaren Rechten einen anderen Platzhalter wählen.
+- Entscheidend sind Eignung, Versionskompatibilität und stilistische Qualität. Assets anpassen oder selbst erstellen, wenn die Auswahl nicht überzeugt.
+- Vor der Übernahme die Lizenz für die geplante Nutzung und Weitergabe prüfen. Bei externen Assets Quelle, Urheber, Lizenz und nötige Credits direkt beim Asset festhalten. Bei unklaren Rechten eine geklärte Alternative wählen.
 
-## Bis kurz vor Feature Complete extrem wenig testen
+## Abnahme vor dem Merge
 
-- **Standardmäßig keine Testläufe.** Keine Tests für jede neue Funktion schreiben. Keine routinemäßigen vollständigen Builds, Test-Suites, Clippy-Läufe, Benchmarks oder längeren Spielsessions. Keine neue Testinfrastruktur auf Vorrat.
-- Bei reinen Änderungen an Text, Werten oder Layout genügt ein Blick auf die Änderung. Auch beim Programmieren keine Prüfserie nach jedem Zwischenschritt starten.
-- Bei einem konkreten Blocker die kleinste hilfreiche Prüfung wählen, etwa einmal `cargo check` bei einem Integrationsproblem oder einen kurzen gezielten Spielstart bei einem Laufzeitfehler. Danach weiterbauen.
-- Ausdrücklich gewünschte Prüfungen durchführen. Im Abschluss kurz angeben, was tatsächlich geprüft wurde. Ungeprüfte Funktionen nicht als getestet darstellen.
-
-## Wann gründlicher getestet wird
-
-Sobald die wesentlichen Funktionen gemeinsam vom ersten Atemzug bis zum letzten Hexagon spielbar sind, beginnt die Stabilisierungsphase. Dann die Prüffälle aus dem Koop-Plan durchgehen, kritische Regeln automatisiert absichern und Leistung, Spielstände, Verbindungsabbrüche sowie das Balancing im längeren Spiel prüfen.
+- Pro Ticket die betroffenen Pfade gezielt prüfen. Bei Logikänderungen passende Regressionstests ausführen oder ergänzen. Für Integration den Spielbuild starten. Bei gemeinsamem Zustand Host und Gast einschließlich Wiedereinstieg prüfen. Reine Dokumentation über Diff, Links und gegebenenfalls Ticketgraph prüfen.
+- Pro Ticket im Abschnitt „Abnahme“ Buildstand, Szene, Ergebnis und nachvollziehbare Belegpfade festhalten. Vergleichsbilder bei gleicher Kamera, kurze Clips für Bedienung und Bewegung, pegelangepasste Ingame-Aufnahmen für Ton. Keine privaten Codes in Belegen. Ein Build, Render eines Einzelmodells oder Pegelwert allein genügt nicht.
+- Der Hauptagent prüft die Belege und den integrierten Ablauf vor dem Abschluss. Bei Mängeln nacharbeiten und erneut prüfen. Fehlende Prüfungen explizit nennen, Status offen lassen und die konkrete Restarbeit vermerken. Keine erfundenen Hörurteile, Messwerte oder Freigaben.
+- Vor der Gesamtabnahme den Koop-Plan auf zwei Rechnern durchgehen. Performance gegen dieselbe Szene auf identischer Hardware vergleichen. Speicherstände, Abbrüche, Auszahlung und Langzeitbalance erneut prüfen.

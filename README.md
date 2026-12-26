@@ -11,7 +11,7 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 | [Balancing bearbeiten](assets/balancing.toml) | Alle Startwerte und Größen an einer Stelle |
 | [Werkzeuge, Fahrzeuge und Versorgung](docs/ausruestung.md) | Alle 14 Handwerkzeuge, 5 Fahrzeuge, Automatisierung, Gas und Plasma |
 | [Erster Koop-Test](docs/koop-test.md) | Umfang, Prüffälle, Cloudflare Tunnel und Umgang mit dem alten Projekt |
-| [Arbeitsweise für die Entwicklung](AGENTS.md) | Blockouts, freie Assets, Open Source und minimale Tests bis kurz vor Feature Complete |
+| [Arbeitsweise für die Entwicklung](AGENTS.md) | Qualitätsziele, freie Assets, parallele Arbeit und Abnahme im Spiel |
 
 **Ausbau** · [E32–E68](tickets/README.md) planen Modelle, Lunex-Menüs, Bewegung, Sound und Effekte. Stufe zwei wird Feuerstein und Stahl. Im aktuellen Build heißt sie noch Feuerstein und Stahl.
 

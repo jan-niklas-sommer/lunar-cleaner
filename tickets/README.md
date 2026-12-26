@@ -1,22 +1,38 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
-## Ausbau ab E32
+## Qualitätsrunde E69–E89
 
-**[E61](E61.md)** ist die erste gemeinsame Runde mit neuen Menüs, Bewegung, Händen, Funken und Ton. **[E62](E62.md)** umfasst den gesamten Ausbau. E01–E31 bilden den bestehenden Blockout.
+**[E88](E88.md) zuerst spielen und beurteilen.** Danach bis [E89](E89.md) ausbauen. Parallel starten E69 Licht, E75 Lunex, E80 Homebase, E83 Jetpack und E85 Antrieb. Bei vier Plätzen E83 nach dem ersten freien Platz einplanen. Frühe Muster kritisch prüfen, bevor derselbe Stil auf alle Varianten übertragen wird.
 
-Mit vier Plätzen startet die Integration mit [Lunex](E33.md), parallel laufen [Feuerstein und Stahl](E32.md), [Sprung](E38.md) und [Modellimport](E40.md). Den ersten freien Platz bekommt [Audio](E48.md). [Eis](E52.md) und [Maschineneffekte](E54.md) können bei mehr Plätzen sofort starten. Bei Verzögerungen in Lunex die unabhängigen Pakete weiterziehen.
+> Arbeite nach AGENTS.md bis E88. Nutze python tools/tickets.py --ziel E88 und eigene Worktrees. Teile unabhängige Tickets auf. Prüfe Belege im Spiel, korrigiere Schwächen und halte fehlende Abnahmen offen.
 
-Der Hauptagent integriert gemeinsame Dateien wie main.rs, Moduldeklarationen, Host-Protokoll, Balancing und Eventanbindungen bei jeder Übergabe. Fachagenten liefern dafür die benötigten Änderungen als Übergabenotiz. Neue Module gehören in den laufenden Spielablauf. Für Modellaufträge ist der bestehende Blockout die Maßvorlage und der Fallback.
+Für die Gesamtrunde E89 einsetzen. E32–E68 sind [technisch integriert](../docs/ausbau-abnahme.md), teils mit offenen Nachweisen. Bestehende Arbeit prüfen und gezielt nachbessern. Der Hauptagent koordiniert gemeinsame Dateien einschließlich Balancing, Save, Netzwerk, Mixer und Modulregistrierung. Neue Dateipfade sind Arbeitsvorschläge.
 
-**Motorensound** · [E63](E63.md) mit [Firing Order](https://github.com/Meenic/firing-order) kann sofort starten. Danach die drei Profilpakete parallel vergeben. E67 verbindet die Wiedergabe mit dem Mixer. Mit `python tools/tickets.py --ziel E68` nur diesen Bereich samt Voraussetzungen abrufen. E62 bleibt die Gesamtabnahme.
+| Ticket | Braucht |
+| --- | --- |
+| [E69 · Licht und Material am ersten Ausgang](E69.md) | - |
+| [E70 · Eis mit Tiefe und echter Schmelzkante](E70.md) | E69 |
+| [E71 · Gelände und Orientierung aus der Luft](E71.md) | E70 |
+| [E72 · Hände und alle 14 Werkzeuge neu ausarbeiten](E72.md) | E69 |
+| [E73 · Fahrzeugdesign und Cockpits für fünf Fahrzeuge](E73.md) | E69 |
+| [E74 · Roboter und Versorgung als zusammenhängende Maschinen](E74.md) | E69 |
+| [E75 · Lunex und Bevypunk als Maßstab für die Bedienung](E75.md) | - |
+| [E76 · Hauptmenü in der Station und Koop in wenigen Schritten](E76.md) | E75 E81 |
+| [E77 · Werkbank, Shop und Einstellungen ohne Textwüste](E77.md) | E75 |
+| [E78 · HUD für Schmelzen, Flug und Fahrt](E78.md) | E75 E83 E85 |
+| [E79 · Menüklang und fühlbare Eingaben](E79.md) | E75 |
+| [E80 · Homebase als gemeinsamer Startpunkt](E80.md) | - |
+| [E81 · Begehbarer Hangar mit Blick aufs erste Eis](E81.md) | E69 E80 |
+| [E82 · Erste Minute und Heimweg](E82.md) | E81 E77 |
+| [E83 · Jetpack mit kontrollierbarem Schub im Koop](E83.md) | - |
+| [E84 · Jetpack mit Gewicht, Düsen und Landung](E84.md) | E83 E69 |
+| [E85 · Fahrtempo und echte Automatik für G-Klasse und Unimog](E85.md) | - |
+| [E86 · Firing Order mit hörbarem Gangwechsel](E86.md) | E85 |
+| [E87 · Tempo spürbar machen und den Spielmix aufräumen](E87.md) | E86 E84 E79 |
+| [E88 · Qualitätsprobe vor dem breiten Ausbau](E88.md) | E70 E76 E78 E79 E84 E86 |
+| [E89 · Gemeinsame Abnahme der Qualitätsrunde](E89.md) | E88 E71 E72 E73 E74 E82 E87 E62 |
 
-**Modellaufträge** · [Konstruktions- und Sichtabnahme](../docs/modellqualitaet.md) bei der Vergabe mitgeben. Pro Modell übernimmt ein Agent die gesamte Baugruppe bis zur geprüften Integration.
-
-## Auftrag zum Kopieren
-
-> Arbeite nach AGENTS.md bis E61. Nutze python tools/tickets.py --ziel E61 und pro Ticket einen eigenen Worktree. Verteile unabhängige Tickets parallel, integriere laufend und besetze freie Plätze neu. Benenne offene Spieltests ausdrücklich.
-
-Für den gesamten Ausbau E61 an beiden Stellen durch E62 ersetzen.
+## Vorige Runde E32–E68
 
 | Ticket | Braucht |
 | --- | --- |
