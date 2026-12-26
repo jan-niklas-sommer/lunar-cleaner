@@ -6,6 +6,7 @@ use super::volume_round::VolumeSurfaceSample;
 use crate::balancing::strata::WorldProfile;
 use bevy::math::DVec3;
 
+mod fx;
 mod render;
 pub use render::CoastPlugin;
 
