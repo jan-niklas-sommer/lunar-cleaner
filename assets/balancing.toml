@@ -1,17 +1,17 @@
 # Eisplanet · Zentrale Werte für Playtests
 # Dezimalpunkt verwenden. Einheiten stehen im Namen. Unterstriche in Zahlen
 # dienen der Lesbarkeit. Alle Preise sind in derselben Spielwährung.
-# Der Blockout nutzt bisher nur welt.radius_m. Die weiteren Abschnitte
-# beschreiben die Startwerte der geplanten Systeme und sind Vorschläge.
+# Das Spiel liest die Datei beim Start und prüft alle Abschnitte. Fehler
+# nennen den Schlüssel. Im Koop gelten die Werte des Hosts.
 
 [welt]
 radius_m = 1_000.0                 # Doppelter Radius ergibt vierfache Oberfläche.
-hex_ziel_m2 = 20_000.0            # Zielgröße eines Feldes, Zahl der Felder daraus ableiten.
+hex_ziel_m2 = 20_000.0            # Zielgröße eines Feldes. Höchstens 100.000 Felder.
 abschluss_prozent = 98.0          # Nur dieses Feld abschließen, niemals Nachbarn.
 gasfeld_chance_pro_hex = 0.08     # 0 bis 1, nur bei der Welterzeugung auswürfeln.
 
 [wirtschaft]
-startgeld = 0.01                  # Gemeinsamer Kauf des Atems für das Team.
+startgeld = 0.01                  # Muss mindestens für den Atem reichen.
 geld_pro_m2 = 1.0                 # Nur neu freigelegte Fläche.
 restflaeche_bezahlen = true
 bonus_grundwert = 100.0
@@ -21,11 +21,12 @@ bonus_anstieg = 25.0              # Pro zuvor abgeschlossenem Feld.
 gehtempo_m_pro_s = 4.0
 sprinttempo_m_pro_s = 8.0
 augenhoehe_m = 1.7
-interaktion_m = 6.0               # Höchster Abstand zum Einsteigen.
+interaktion_m = 6.0               # Höchster Abstand zum Einsteigen, Tanken und Laden.
 
 # Handwerkzeuge brauchen keine Energie. Bei Dauerwerkzeugen begrenzt
 # m2_pro_s die Leistung. Breite und Reichweite bestimmen, wo sie ankommt.
 # Beim Atem entspricht ein Impuls der Fläche m2_pro_s × intervall_s.
+# Alle anderen Dauerwerkzeuge brauchen breite_m und kein intervall_s.
 [werkzeuge]
 atem                  = { preis = 0.01, m2_pro_s = 0.01, reichweite_m = 0.5, intervall_s = 1.0 }
 feuerstock            = { preis = 0.30, m2_pro_s = 0.06, reichweite_m = 0.7, breite_m = 0.15 }
@@ -39,7 +40,8 @@ grosser_flammenwerfer = { preis = 1_200.0, m2_pro_s = 20.0, reichweite_m = 9.0, 
 lava_gun              = { preis = 3_000.0, m2_pro_s = 35.0, reichweite_m = 30.0, breite_m = 0.5 }
 
 # Geschosse. Fläche je Treffer ÷ Schussintervall ergibt die ideale Leistung.
-# Pistole und Gewehr verwenden dasselbe Projektil.
+# Pistole und Gewehr verwenden dasselbe Projektil. Geschosse brauchen
+# projektil und intervall_s, aber weder m2_pro_s noch breite_m.
 lavawerfer     = { preis = 6_000.0,  projektil = "lava", intervall_s = 1.0, reichweite_m = 40.0 }
 plasmapistole  = { preis = 12_000.0, projektil = "plasma", intervall_s = 0.5, reichweite_m = 60.0 }
 plasmagewehr   = { preis = 25_000.0, projektil = "plasma", intervall_s = 0.25, reichweite_m = 60.0 }
@@ -51,8 +53,9 @@ plasma     = { flaeche_m2 = 50.0, tempo_m_pro_s = 60.0 }
 plasmaball = { flaeche_m2 = 800.0, tempo_m_pro_s = 40.0 }
 
 # Fahrzeugwerte je Liste in der Reihenfolge Basis, Upgrade 1, 2 und 3.
+# Die Stufen steigen durchgehend oder sind alle gleich (nicht ausbaubar).
 # Beide Upgradepfade getrennt kaufen. Preise als Anteil des Kaufpreises.
-# Bei Transportfahrzeugen ist der Auftauaufsatz noch offen.
+# Transportfahrzeuge haben Breite 0 und damit keinen Breitenausbau.
 [upgrades]
 breite_preisanteil = [0.20, 0.40, 0.80]
 tempo_preisanteil = [0.15, 0.30, 0.60]

@@ -8,7 +8,30 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 pub const PATH: &str = "assets/balancing.toml";
 
+/// Mehr Felder kosten beim Start und im Koop zu viel Speicher und Zeit.
+const MAX_FIELDS: f64 = 100_000.0;
+
+const REQUIRED_TOOLS: [&str; 14] = [
+    "atem",
+    "feuerstock",
+    "feuerzeug",
+    "sturmfeuerzeug",
+    "bunsenbrenner",
+    "unkrautbrenner",
+    "doppel_unkrautbrenner",
+    "flammenwerfer",
+    "grosser_flammenwerfer",
+    "lava_gun",
+    "lavawerfer",
+    "plasmapistole",
+    "plasmagewehr",
+    "plasmawerfer",
+];
+const REQUIRED_PROJECTILES: [&str; 3] = ["lava", "plasma", "plasmaball"];
+const VEHICLES: [&str; 5] = ["g_klasse", "cessna", "unimog", "hovercraft", "raumschiff"];
+
 #[derive(Resource, Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Balancing {
     pub welt: WorldSettings,
     pub wirtschaft: EconomySettings,
@@ -145,10 +168,20 @@ pub struct HelperSettings {
 }
 
 impl Balancing {
+    /// Für den Programmstart: meldet Fehler verständlich und beendet das Spiel.
     pub fn load() -> Self {
-        let text = fs::read_to_string(Path::new(PATH))
-            .unwrap_or_else(|e| panic!("{PATH} konnte nicht gelesen werden: {e}"));
-        Self::parse(&text).unwrap_or_else(|e| panic!("Fehler in {PATH}: {e}"))
+        Self::try_load().unwrap_or_else(|e| {
+            eprintln!("\nEisplanet kann nicht starten.\n{e}\n");
+            std::process::exit(1)
+        })
+    }
+
+    /// Liest die Datei neu ein, etwa vor einer neuen Runde.
+    pub fn try_load() -> Result<Self, String> {
+        let text = fs::read_to_string(Path::new(PATH)).map_err(|e| {
+            format!("{PATH} konnte nicht gelesen werden (Start im Projektordner?): {e}")
+        })?;
+        Self::parse(&text).map_err(|e| format!("Fehler in {PATH}:\n{e}"))
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -157,11 +190,387 @@ impl Balancing {
         Ok(values)
     }
 
-    /// E03 ergänzt die vollständige Prüfung. Fehler nennen den Schlüssel.
+    /// Sammelt alle Fehler, einen je Zeile, jeweils mit Schlüsselpfad.
     pub fn validate(&self) -> Result<(), String> {
-        if !(self.welt.radius_m.is_finite() && self.welt.radius_m > 0.0) {
-            return Err("welt.radius_m muss positiv und endlich sein".into());
+        let mut check = Check::default();
+        self.check_world(&mut check);
+        self.check_tools(&mut check);
+        self.check_vehicles(&mut check);
+        self.check_supply(&mut check);
+        self.check_automation(&mut check);
+        if check.0.is_empty() {
+            Ok(())
+        } else {
+            Err(check.0.join("\n"))
         }
-        Ok(())
+    }
+
+    fn check_world(&self, check: &mut Check) {
+        let w = &self.welt;
+        let radius = w.radius_m as f64;
+        let radius_ok = check.positive("welt.radius_m", radius);
+        let target_ok = check.positive("welt.hex_ziel_m2", w.hex_ziel_m2);
+        if radius_ok && target_ok {
+            let fields = 4.0 * std::f64::consts::PI * radius * radius / w.hex_ziel_m2;
+            if fields > MAX_FIELDS {
+                check.fail(
+                    "welt.hex_ziel_m2",
+                    format!(
+                        "ergibt mit welt.radius_m etwa {fields:.0} Felder, höchstens {MAX_FIELDS} sind erlaubt"
+                    ),
+                );
+            }
+        }
+        if !(w.abschluss_prozent > 0.0 && w.abschluss_prozent <= 100.0) {
+            check.fail(
+                "welt.abschluss_prozent",
+                "muss über 0 und höchstens 100 sein",
+            );
+        }
+        if !(0.0..=1.0).contains(&w.gasfeld_chance_pro_hex) {
+            check.fail(
+                "welt.gasfeld_chance_pro_hex",
+                "muss zwischen 0 und 1 liegen",
+            );
+        }
+
+        let e = &self.wirtschaft;
+        check.positive("wirtschaft.startgeld", e.startgeld);
+        check.positive("wirtschaft.geld_pro_m2", e.geld_pro_m2);
+        check.not_negative("wirtschaft.bonus_grundwert", e.bonus_grundwert);
+        check.not_negative("wirtschaft.bonus_anstieg", e.bonus_anstieg);
+        if let Some(breath) = self.werkzeuge.get("atem")
+            && e.startgeld < breath.preis
+        {
+            check.fail(
+                "wirtschaft.startgeld",
+                format!("reicht nicht für werkzeuge.atem.preis ({})", breath.preis),
+            );
+        }
+
+        let m = &self.bewegung;
+        check.positive("bewegung.gehtempo_m_pro_s", m.gehtempo_m_pro_s);
+        check.positive("bewegung.sprinttempo_m_pro_s", m.sprinttempo_m_pro_s);
+        check.positive("bewegung.augenhoehe_m", m.augenhoehe_m);
+        check.positive("bewegung.interaktion_m", m.interaktion_m);
+        if m.sprinttempo_m_pro_s < m.gehtempo_m_pro_s {
+            check.fail(
+                "bewegung.sprinttempo_m_pro_s",
+                "darf nicht kleiner als gehtempo_m_pro_s sein",
+            );
+        }
+    }
+
+    fn check_tools(&self, check: &mut Check) {
+        for key in REQUIRED_TOOLS {
+            if !self.werkzeuge.contains_key(key) {
+                check.fail(format!("werkzeuge.{key}"), "fehlt");
+            }
+        }
+        for key in REQUIRED_PROJECTILES {
+            if !self.projektile.contains_key(key) {
+                check.fail(format!("projektile.{key}"), "fehlt");
+            }
+        }
+        for (key, tool) in &self.werkzeuge {
+            let path = |field: &str| format!("werkzeuge.{key}.{field}");
+            check.positive(path("preis"), tool.preis);
+            check.positive(path("reichweite_m"), tool.reichweite_m);
+            for (field, value) in [
+                ("m2_pro_s", tool.m2_pro_s),
+                ("breite_m", tool.breite_m),
+                ("intervall_s", tool.intervall_s),
+            ] {
+                if let Some(value) = value {
+                    check.positive(path(field), value);
+                }
+            }
+            match (&tool.projektil, tool.m2_pro_s) {
+                (Some(_), Some(_)) => check.fail(
+                    path("m2_pro_s"),
+                    "nicht zusammen mit projektil verwenden, die Leistung folgt aus dem Projektil",
+                ),
+                (None, None) => {
+                    check.fail(path("m2_pro_s"), "fehlt (oder projektil und intervall_s)");
+                }
+                (Some(projectile), None) => {
+                    if !self.projektile.contains_key(projectile) {
+                        check.fail(
+                            path("projektil"),
+                            format!("unbekanntes Projektil \"{projectile}\""),
+                        );
+                    }
+                    if tool.intervall_s.is_none() {
+                        check.fail(path("intervall_s"), "fehlt");
+                    }
+                    if tool.breite_m.is_some() {
+                        check.fail(
+                            path("breite_m"),
+                            "bei Projektilen ohne Wirkung, bitte entfernen",
+                        );
+                    }
+                }
+                (None, Some(_)) if key == "atem" => {
+                    if tool.intervall_s.is_none() {
+                        check.fail(path("intervall_s"), "fehlt");
+                    }
+                }
+                (None, Some(_)) => {
+                    if tool.breite_m.is_none() {
+                        check.fail(path("breite_m"), "fehlt");
+                    }
+                    if tool.intervall_s.is_some() {
+                        check.fail(
+                            path("intervall_s"),
+                            "bei Dauerwerkzeugen ohne Wirkung, bitte entfernen",
+                        );
+                    }
+                }
+            }
+        }
+        for (key, projectile) in &self.projektile {
+            check.positive(
+                format!("projektile.{key}.flaeche_m2"),
+                projectile.flaeche_m2,
+            );
+            check.positive(
+                format!("projektile.{key}.tempo_m_pro_s"),
+                projectile.tempo_m_pro_s,
+            );
+        }
+    }
+
+    fn check_vehicles(&self, check: &mut Check) {
+        for (field, shares) in [
+            ("breite_preisanteil", &self.upgrades.breite_preisanteil),
+            ("tempo_preisanteil", &self.upgrades.tempo_preisanteil),
+        ] {
+            for (i, share) in shares.iter().enumerate() {
+                check.positive(format!("upgrades.{field}[{i}]"), *share);
+            }
+        }
+        for key in VEHICLES {
+            if !self.fahrzeuge.contains_key(key) {
+                check.fail(format!("fahrzeuge.{key}"), "fehlt");
+            }
+        }
+        for (key, vehicle) in &self.fahrzeuge {
+            if !VEHICLES.contains(&key.as_str()) {
+                check.fail(format!("fahrzeuge.{key}"), "unbekanntes Fahrzeug");
+                continue;
+            }
+            let path = |field: &str| format!("fahrzeuge.{key}.{field}");
+            check.positive(path("preis"), vehicle.preis);
+            check.stages(&path("tempo_m_pro_s"), &vehicle.tempo_m_pro_s, false);
+            let transport = matches!(key.as_str(), "g_klasse" | "cessna");
+            check.stages(&path("breite_m"), &vehicle.breite_m, transport);
+
+            let gas = matches!(key.as_str(), "unimog" | "hovercraft");
+            let plasma = key == "raumschiff";
+            for (field, value, needed) in [
+                ("tank_l", vehicle.tank_l, gas),
+                ("gas_l_pro_s", vehicle.gas_l_pro_s, gas),
+                ("akku_kwh", vehicle.akku_kwh, plasma),
+                ("verbrauch_kw", vehicle.verbrauch_kw, plasma),
+                ("flugtempo_m_pro_s", vehicle.flugtempo_m_pro_s, plasma),
+                (
+                    "flughoehe_m",
+                    vehicle.flughoehe_m,
+                    plasma || key == "cessna",
+                ),
+            ] {
+                match value {
+                    Some(value) if needed => {
+                        check.positive(path(field), value);
+                    }
+                    Some(_) => check.fail(path(field), "passt nicht zu diesem Fahrzeug"),
+                    None if needed => check.fail(path(field), "fehlt"),
+                    None => {}
+                }
+            }
+        }
+    }
+
+    fn check_supply(&self, check: &mut Check) {
+        let s = &self.versorgung;
+        for (field, value) in [
+            ("gasanschluss_preis", s.gasanschluss_preis),
+            ("pipeline_preis_pro_m", s.pipeline_preis_pro_m),
+            ("gas_l_pro_s", s.gas_l_pro_s),
+            ("solarzelle_preis", s.solarzelle_preis),
+            ("solarzelle_kw", s.solarzelle_kw),
+            ("speicher_preis", s.speicher_preis),
+            ("speicher_kwh", s.speicher_kwh),
+            ("ladeleistung_kw", s.ladeleistung_kw),
+            ("baureichweite_m", s.baureichweite_m),
+            ("versorgungsradius_m", s.versorgungsradius_m),
+            ("bauabstand_m", s.bauabstand_m),
+            ("kabel_max_m", s.kabel_max_m),
+        ] {
+            check.positive(format!("versorgung.{field}"), value);
+        }
+        if s.kabel_max_m < s.bauabstand_m {
+            check.fail(
+                "versorgung.kabel_max_m",
+                "darf nicht kleiner als bauabstand_m sein, sonst lässt sich keine Solarzelle anschließen",
+            );
+        }
+    }
+
+    fn check_automation(&self, check: &mut Check) {
+        let a = &self.automatisierung;
+        for (key, robot) in [
+            ("kleiner_roboter", &a.kleiner_roboter),
+            ("grosser_roboter", &a.grosser_roboter),
+        ] {
+            let path = |field: &str| format!("automatisierung.{key}.{field}");
+            check.positive(path("preis"), robot.preis);
+            check.positive(path("breite_m"), robot.breite_m);
+            check.positive(path("tempo_m_pro_s"), robot.tempo_m_pro_s);
+        }
+        check.positive(
+            "automatisierung.fahrzeughelfer.preis",
+            a.fahrzeughelfer.preis,
+        );
+    }
+}
+
+/// Gesammelte Meldungen der Form `schlüssel.pfad: Grund`.
+#[derive(Default)]
+struct Check(Vec<String>);
+
+impl Check {
+    fn fail(&mut self, key: impl AsRef<str>, reason: impl AsRef<str>) {
+        self.0
+            .push(format!("{}: {}", key.as_ref(), reason.as_ref()));
+    }
+
+    fn positive(&mut self, key: impl AsRef<str>, value: f64) -> bool {
+        let ok = value.is_finite() && value > 0.0;
+        if !ok {
+            self.fail(
+                key,
+                format!("muss positiv und endlich sein, ist aber {value}"),
+            );
+        }
+        ok
+    }
+
+    fn not_negative(&mut self, key: impl AsRef<str>, value: f64) {
+        if !(value.is_finite() && value >= 0.0) {
+            self.fail(
+                key,
+                format!("muss endlich und mindestens 0 sein, ist aber {value}"),
+            );
+        }
+    }
+
+    /// Alle Stufen gleich (nicht ausbaubar) oder jede besser als die vorige.
+    /// So bleibt kein Ausbau an einer wirkungslosen Stufe hängen.
+    fn stages(&mut self, key: &str, values: &[f64; 4], may_be_zero: bool) {
+        if may_be_zero && values.iter().all(|v| *v == 0.0) {
+            return;
+        }
+        let mut valid = true;
+        for (i, value) in values.iter().enumerate() {
+            valid &= self.positive(format!("{key}[{i}]"), *value);
+        }
+        let constant = values.windows(2).all(|w| w[0] == w[1]);
+        let rising = values.windows(2).all(|w| w[0] < w[1]);
+        if valid && !constant && !rising {
+            self.fail(
+                key,
+                "Stufen müssen durchgehend steigen oder alle gleich sein",
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = include_str!("../assets/balancing.toml");
+
+    fn error_after(change: impl FnOnce(&mut Balancing)) -> String {
+        let mut values = Balancing::parse(TEXT).unwrap();
+        change(&mut values);
+        values.validate().unwrap_err()
+    }
+
+    #[test]
+    fn real_file_is_valid() {
+        Balancing::parse(TEXT).unwrap();
+    }
+
+    #[test]
+    fn errors_name_the_key() {
+        let error = error_after(|v| {
+            v.werkzeuge.get_mut("lavawerfer").unwrap().projektil = Some("x".into());
+            v.werkzeuge.get_mut("feuerzeug").unwrap().breite_m = None;
+            v.werkzeuge.remove("feuerstock");
+            v.fahrzeuge.remove("cessna");
+            v.fahrzeuge.get_mut("unimog").unwrap().tank_l = None;
+            v.fahrzeuge.get_mut("raumschiff").unwrap().tank_l = Some(1.0);
+            v.fahrzeuge.get_mut("hovercraft").unwrap().breite_m[2] = 12.0;
+            v.wirtschaft.startgeld = 0.005;
+            v.welt.gasfeld_chance_pro_hex = f64::NAN;
+            v.versorgung.speicher_kwh = 0.0;
+        });
+        for line in [
+            "werkzeuge.lavawerfer.projektil: unbekanntes Projektil \"x\"",
+            "werkzeuge.feuerzeug.breite_m: fehlt",
+            "werkzeuge.feuerstock: fehlt",
+            "fahrzeuge.cessna: fehlt",
+            "fahrzeuge.unimog.tank_l: fehlt",
+            "fahrzeuge.raumschiff.tank_l: passt nicht",
+            "fahrzeuge.hovercraft.breite_m: Stufen",
+            "wirtschaft.startgeld: reicht nicht",
+            "welt.gasfeld_chance_pro_hex: ",
+            "versorgung.speicher_kwh: ",
+        ] {
+            assert!(error.contains(line), "{line} fehlt in:\n{error}");
+        }
+        assert_eq!(error.lines().count(), 10, "{error}");
+    }
+
+    /// Andere Module greifen auf diese Felder ohne Rückfallwert zu.
+    #[test]
+    fn fields_used_without_fallback_are_required() {
+        let error = error_after(|v| {
+            let breath = v.werkzeuge.get_mut("atem").unwrap();
+            breath.m2_pro_s = None;
+            breath.intervall_s = None;
+            for vehicle in v.fahrzeuge.values_mut() {
+                vehicle.tank_l = None;
+                vehicle.gas_l_pro_s = None;
+                vehicle.akku_kwh = None;
+                vehicle.verbrauch_kw = None;
+                vehicle.flugtempo_m_pro_s = None;
+                vehicle.flughoehe_m = None;
+            }
+        });
+        for key in [
+            "werkzeuge.atem.m2_pro_s",
+            "fahrzeuge.cessna.flughoehe_m",
+            "fahrzeuge.unimog.tank_l",
+            "fahrzeuge.unimog.gas_l_pro_s",
+            "fahrzeuge.hovercraft.tank_l",
+            "fahrzeuge.hovercraft.gas_l_pro_s",
+            "fahrzeuge.raumschiff.flughoehe_m",
+            "fahrzeuge.raumschiff.flugtempo_m_pro_s",
+            "fahrzeuge.raumschiff.akku_kwh",
+            "fahrzeuge.raumschiff.verbrauch_kw",
+        ] {
+            assert!(error.contains(&format!("{key}: fehlt")), "{key}:\n{error}");
+        }
+        let error = error_after(|v| v.werkzeuge.get_mut("atem").unwrap().intervall_s = None);
+        assert_eq!(error, "werkzeuge.atem.intervall_s: fehlt");
+    }
+
+    #[test]
+    fn field_count_is_limited() {
+        let error = error_after(|v| v.welt.hex_ziel_m2 = 1.0);
+        assert!(error.starts_with("welt.hex_ziel_m2: "), "{error}");
     }
 }
