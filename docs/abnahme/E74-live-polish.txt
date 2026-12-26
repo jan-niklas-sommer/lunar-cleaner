@@ -36,3 +36,11 @@ No external connections, no audio recording. The battery snapshots are accepted 
 2026-12-26T19:56:29.781290Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery full screenshot: stored_kwh=300.000000/300.000 delivered_tick=0.000000 delivered_total=0.000000 active_solar=0 cells=10 fixed_ticks=32423 charge_ticks=32401 time_speed=1 ship=None
 2026-12-26T19:56:32.636514Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE battery discharge screenshot: stored_kwh=299.970370/300.000 delivered_tick=0.011111 delivered_total=0.122222 active_solar=10 cells=10 fixed_ticks=32509 charge_ticks=32411 time_speed=1 ship=Some((VehicleId(0), 99.988888889, true, 0.0, false))
 2026-12-26T19:56:32.699824Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE PASSED Battery: verified native capture(s), wall_s=61.743
+
+[Candidate D robot-only background partial review]
+Build 66831af SHA256 A3DE9C539B0C3C0738F326C7A1C2D7B80847FBFE9453A660D862B551D85BCA85
+Isolated hidden solo process, own profile muted, user game left untouched. Strict 12s cap; own review process stopped, exit -1. Only small PNG produced; no full PASS, no performance claim.
+2026-12-26T20:02:33.526639Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE fresh isolated budget case=Robots (ordinary purchases)
+2026-12-26T20:02:33.665291Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots assigned small=RobotId(0) field=Some(HexId(75)) working=false direct_m2=0.000000; large=RobotId(1) field=Some(HexId(1062)) working=false direct_m2=0.000000
+2026-12-26T20:02:36.673461Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robot near terrain ready hex=HexId(75) camera_hex=HexId(0), camera dwell=3.008s
+2026-12-26T20:02:36.673836Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots small screenshot small=RobotId(0) field=Some(HexId(75)) working=true direct_m2=4.830000; large=RobotId(1) field=Some(HexId(1062)) working=false direct_m2=24.748125
