@@ -238,6 +238,16 @@ pub trait Baseline {
     fn uniform(&self, _key: PatchKey, _region: Region) -> Option<Column> {
         None
     }
+    /// Optional generator-specific exact integration of all valid cells of
+    /// one hex. The consumer must check the count against Rows::of_hex.
+    /// No sampled/estimated mass or per-world allocation; default falls
+    /// back to the same patch mask integration used by edit_mask.
+    fn initial_field_totals(
+        &self,
+        _hex: crate::session::types::HexId,
+    ) -> Option<(u64, [u128; MATERIAL_COUNT])> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
