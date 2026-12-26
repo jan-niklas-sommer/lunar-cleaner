@@ -481,3 +481,99 @@ mod tests {
         assert_eq!(level(Bus::Tools, Some(&p)), 1.);
     }
 }
+
+#[cfg(test)]
+mod planner_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+    fn tick(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs_f64(1. / 30.));
+        app.world_mut().run_schedule(Update);
+    }
+    #[test]
+    fn volle_szene_reserviert_menu_und_werkzeuge_raeumt_ab() {
+        // Reales Mixer-System und Assets, bewusst ohne Audioausgabegerät.
+        // Sink-Start erfolgt im Spiel in Bevys PostUpdate; hier prüfen wir
+        // Stimmenanlage, harte Grenzen, lokale Regler und Abbau.
+        let mut app = App::new();
+        app.insert_resource(State::new(GameState::Playing))
+            .init_resource::<WorldOrigin>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Preferences>()
+            .init_resource::<Assets<PcmClip>>()
+            .init_resource::<ClipBank>()
+            .init_resource::<AudioRequests>()
+            .init_resource::<AudioMeters>()
+            .add_systems(Update, mix);
+        let start = Instant::now();
+        for frame in 0..90 {
+            {
+                let mut req = app.world_mut().resource_mut::<AudioRequests>();
+                for i in 0..48 {
+                    req.looping(
+                        format!("machine/{i}"),
+                        "audio/world/robot_small.wav",
+                        Bus::Machines,
+                        Some(DVec3::new(i as f64, 0., 0.)),
+                        0.9,
+                        1.,
+                    );
+                }
+                req.looping(
+                    "own-tool",
+                    "audio/tools/flammenwerfer.wav",
+                    Bus::Tools,
+                    None,
+                    0.8,
+                    1.,
+                );
+                if frame % 15 == 0 {
+                    req.one_shot("audio/menu/activate.wav", Bus::Ui, None, 0.8, 1.);
+                }
+            }
+            tick(&mut app);
+            let m = app.world().resource::<AudioMeters>();
+            assert!(m.voices[Bus::Machines.index()] <= Bus::Machines.capacity());
+            assert_eq!(m.voices[Bus::Tools.index()], 1);
+            assert!(m.peak_budget.iter().sum::<f32>() < 1.);
+            if frame % 15 == 0 {
+                assert!(m.voices[Bus::Ui.index()] > 0);
+            }
+        }
+        let m = app.world().resource::<AudioMeters>();
+        println!(
+            "48 Quellen × 90 Mixerupdates ohne Audiogerät: {:?}, Stimmen UI/Werkzeug/Maschine/Umgebung {:?}",
+            start.elapsed(),
+            m.voices
+        );
+        assert!(m.voices[Bus::Machines.index()] <= 14);
+        // Ohne Producer keine bleibenden Weltquellen.
+        for _ in 0..40 {
+            tick(&mut app);
+        }
+        assert_eq!(app.world().resource::<AudioMeters>().voices, [0; 4]);
+        // UI-Stummschalten berührt Maschinen nicht.
+        app.world_mut().resource_mut::<Preferences>().ui = 0.0;
+        {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            r.one_shot("audio/menu/activate.wav", Bus::Ui, None, 1., 1.);
+            r.looping(
+                "machine/new",
+                "audio/world/robot_small.wav",
+                Bus::Machines,
+                None,
+                1.,
+                1.,
+            );
+        }
+        tick(&mut app);
+        let m = app.world().resource::<AudioMeters>();
+        assert_eq!(m.voices[Bus::Ui.index()], 0);
+        assert_eq!(m.voices[Bus::Machines.index()], 1);
+        app.world_mut().insert_resource(State::new(GameState::Menu));
+        tick(&mut app);
+        assert_eq!(app.world().resource::<AudioMeters>().voices, [0; 4]);
+    }
+}
