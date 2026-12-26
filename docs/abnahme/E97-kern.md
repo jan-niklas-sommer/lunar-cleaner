@@ -16,7 +16,7 @@
 - `field_ledgers`, `depth`, `depth_mut`, `valid_mask`, `install_field_ledger` und `validate_restored` für E102: staged world vor Aktivierung gegen eingefrorene Baseline und gültiges Raster prüfen. Keine verwaisten Kacheln oder Detailzustände in fertigen Feldern. Restwärme muss unter den Kosten eines Millimeters der derzeitigen Schicht liegen.
 - `install_replica_update` für E103: absolute Kacheländerungen plus Feld-Ledger im selben geprüften Frame. Jede Kachel hat einen Ledger, auch reine Wärmerest-Änderungen. Nur betroffene Masken/Materialdifferenzen sind zu prüfen. Fertigmarker kann alte Detailkacheln implizit löschen; er kann nicht rückgängig gemacht werden. Atomar auch bei späterem Fehler im Batch. Keine Gast-Dirty-Echos oder Auszahlungen. Netz-Sequenzen, Checksummen und Konsistenz mit anderen replizierten Ressourcen bleiben E103.
 
-## Prüffälle (implementiert, integrierter Lauf ausstehend)
+## Prüffälle (separate Kernprüfung bestanden, integrierter Lauf ausstehend)
 
 `cargo test --offline planet::excavation::tests`
 
@@ -25,5 +25,8 @@
 3. Exakter Testzustand 98%-minus-eine-Zelle: realer Disc-Treffer löst genau einen Abschluss aus; automatischer Rest nur im lokalen Feld, kein Nachbar. Wiederholung zahlt nicht erneut.
 4. Eine gültige Änderung und ein später ungültiger Restwärmezustand in demselben Tick: Detailzustand, Ledger und Dirtyflags vollständig rückgängig.
 5. Absolute Replica-Batches: identische Wiederinstallation ohne neue Bilanz, fehlerhafter Ledger und verwaiste Kachel abweisen, fertiges Feld implizit schließen und Wiederöffnungsversuch ablehnen. **Kein WebSocket-Test**.
+6. Abgelehnte atomare E101-Kontobuchung setzt den gesamten Tiefen-Tick zurück (auch neuer Feld-Ledger und Dirtyflags); erneute gültige Buchung gelingt genau einmal.
 
-Noch offen: integrierter Build, tatsächliche Host-Producer und Moduswahl (Hauptagent), E98 Bewegung und Trefferauswertung an Kraterwänden, E101 Kontobuchung, E102/E103 echte Saves/Netz. Die obigen Testfunktionen sind implementiert; noch kein Cargo-Lauf dieses E97-Zweigs und keine vorgetäuschte Spielabnahme.
+Am 26.12.2026 alle sechs E97-Kerntests mit Rust 1.99.1 auf Windows separat ausgeführt: **6 bestanden, 0 fehlgeschlagen**. Hierbei unveränderte tatsächliche `grid.rs`, `patch.rs`, `depth_store.rs`, `excavation.rs`, die originale `limit_masks`-Funktion sowie vorhandene Bevy-/Serde-Abhängigkeiten benutzt; lediglich die von diesen Tests nicht genutzte vollständige Balancing-/WorldProfile-Initialisierung und umgebende Protokollstrukturen durch kompatible Testsignaturen ersetzt. Kein gemeinsamer Cargo-Build gestartet, keine Prüfung der echten Spielproducer, kein Netzlauf. Die sechs Fälle sind deshalb ein belastbarer Kern-/Geometrienachweis, nicht die integrierte Abnahme.
+
+Noch offen: integrierter Build, tatsächliche Host-Producer und Moduswahl (Hauptagent), E98 Bewegung und Trefferauswertung an Kraterwänden, E101 Kontobuchung, E102/E103 echte Saves/Netz. Die sechs obigen Funktionen bestanden separat; noch kein integrierter Cargo-Lauf dieses E97-Zweigs und keine vorgetäuschte Spielabnahme.
