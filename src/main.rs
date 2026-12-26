@@ -98,6 +98,7 @@ fn main() {
             fx::ice::IceFxPlugin,
             fx::rewards::RewardFxPlugin,
             fx::machines::MachinesFxPlugin,
+            fx::speed::SpeedFxPlugin,
         ))
         .add_plugins(fx::tools::ToolFxPlugin)
         .add_systems(Startup, setup);

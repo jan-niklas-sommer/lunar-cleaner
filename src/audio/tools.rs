@@ -89,12 +89,24 @@ struct Hiss {
 struct ToolAudio {
     epoch: Option<u64>,
     serial: u32,
+    last_breath: BTreeMap<PlayerId, f64>,
     seen: BTreeMap<u32, (PlayerId, String)>,
     hiss: BTreeMap<Cause, Hiss>,
     hiss_active: BTreeSet<Cause>,
     looping: BTreeSet<PlayerId>,
 }
 impl ToolAudio {
+    fn breath_due(&mut self, id: PlayerId, now: f64) -> bool {
+        if self
+            .last_breath
+            .get(&id)
+            .is_some_and(|last| now >= *last && now - *last < 0.48)
+        {
+            return false;
+        }
+        self.last_breath.insert(id, now);
+        true
+    }
     fn variation(&mut self) -> f32 {
         self.serial = self.serial.wrapping_add(1);
         0.94 + (self.serial.wrapping_mul(2654435761) % 13) as f32 * 0.01
@@ -125,6 +137,7 @@ fn confirmed(
         state.epoch = Some(e);
         state.seen = next;
         state.hiss.clear();
+        state.last_breath.clear();
         return;
     }
     let source = |p: PlayerId| {
@@ -172,7 +185,7 @@ fn confirmed(
                     );
                 }
                 let v = state.variation();
-                req.one_shot(
+                req.critical_shot(
                     file(&format!("impact_{key}")),
                     Bus::Tools,
                     Some(surface(hit.shape) * grid.radius()),
@@ -186,7 +199,15 @@ fn confirmed(
         {
             if impulses.insert(owner) {
                 let v = state.variation();
-                req.one_shot(file(&p.tool), Bus::Tools, source(owner), 0.76, v);
+                if p.tool == "atem" {
+                    // A breath hit is continuous 30Hz gameplay work, not
+                    // thirty separate 0.52s breath recordings per second.
+                    if state.breath_due(owner, time.elapsed_secs_f64()) {
+                        req.one_shot(file(&p.tool), Bus::Tools, source(owner), 0.57, v);
+                    }
+                } else {
+                    req.critical_shot(file(&p.tool), Bus::Tools, source(owner), 0.76, v);
+                }
             }
         }
     }
@@ -252,7 +273,7 @@ fn loops(
     let mut new = BTreeSet::new();
     for (&cause, h) in &state.hiss {
         new.insert(cause);
-        req.looping(
+        req.confirmed_loop(
             format!("ice/{}", cause_key(cause)),
             file("ice_hiss"),
             Bus::Tools,
@@ -305,5 +326,25 @@ mod tests {
                 "{k}"
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod e87_breath_tests {
+    use super::*;
+    #[test]
+    fn e87_atem_30_tick_treffer_aber_hoechstens_drei_klangimpulse() {
+        let mut audio = ToolAudio::default();
+        let mut n = 0;
+        for i in 0..30 {
+            if audio.breath_due(PlayerId(0), i as f64 / 30.) {
+                n += 1;
+            }
+        }
+        assert!((2..=3).contains(&n));
+        // Second player is separate. Snapshot reset clears old times.
+        assert!(audio.breath_due(PlayerId(1), 0.1));
+        audio.last_breath.clear();
+        assert!(audio.breath_due(PlayerId(0), 0.01));
     }
 }
