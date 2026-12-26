@@ -5,6 +5,7 @@ use crate::{
     balancing::{Balancing, ToolSettings},
     heat_tools, palette,
     planet::{grid::PlanetGrid, patch::CELL_M},
+    preferences::Preferences,
     session::{types::*, *},
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
 };
@@ -38,8 +39,11 @@ struct PulseCooldown(HashMap<PlayerId, f64>);
 #[derive(Component)]
 struct Puff {
     player: PlayerId,
+    index: u8,
     age_s: f32,
     radius_m: f32,
+    start: DVec3,
+    target: DVec3,
 }
 
 #[derive(Component)]
@@ -149,22 +153,27 @@ fn spawn_view(
     ));
     let sphere = meshes.add(Sphere::new(1.0).mesh().uv(16, 10));
     for player in [PlayerId::HOST, PlayerId::GUEST] {
-        commands.spawn((
-            Name::new("Hauch"),
-            Mesh3d(sphere.clone()),
-            // Eigenes Material je Hauch, weil jeder für sich ausblendet.
-            MeshMaterial3d(flat(BREATH_COLOR)),
-            Puff {
-                player,
-                age_s: PUFF_S,
-                radius_m: 0.0,
-            },
-            AbsolutePosition(DVec3::ZERO),
-            Transform::default(),
-            Visibility::Hidden,
-            NotShadowCaster,
-            DespawnOnExit(GameState::Playing),
-        ));
+        for index in 0..3 {
+            commands.spawn((
+                Name::new("Hauch"),
+                Mesh3d(sphere.clone()),
+                // Eigenes Material je Wolkenteil, weil jeder für sich ausblendet.
+                MeshMaterial3d(flat(BREATH_COLOR)),
+                Puff {
+                    player,
+                    index,
+                    age_s: PUFF_S,
+                    radius_m: 0.0,
+                    start: DVec3::ZERO,
+                    target: DVec3::ZERO,
+                },
+                AbsolutePosition(DVec3::ZERO),
+                Transform::default(),
+                Visibility::Hidden,
+                NotShadowCaster,
+                DespawnOnExit(GameState::Playing),
+            ));
+        }
     }
 }
 
@@ -181,19 +190,29 @@ fn start_puffs(
         else {
             continue;
         };
-        let pulse = players
-            .get(id)
-            .filter(|p| p.tool == "atem")
-            .and_then(|p| values.werkzeuge.get(&p.tool))
-            .is_some_and(is_pulse);
-        if !pulse {
+        let Some(player) = players.get(id).filter(|p| p.tool == "atem") else {
+            continue;
+        };
+        let Some(tool) = values.werkzeuge.get(&player.tool).filter(|t| is_pulse(t)) else {
+            continue;
+        };
+        if !hit
+            .max_area_m2
+            .is_some_and(|area| (area - pulse_area_m2(tool)).abs() < 1e-10)
+        {
             continue;
         }
+        let up = player.pose.pos.normalize_or(DVec3::Y);
+        let target = center * (grid.radius() + 0.03);
+        let mouth = player.pose.pos + up * (values.bewegung.augenhoehe_m * 0.88);
+        let start = mouth + (target - mouth).normalize_or(-up) * 0.18;
         for (mut puff, mut position) in &mut puffs {
             if puff.player == id {
-                puff.age_s = 0.0;
+                puff.age_s = -f32::from(puff.index) * 0.055;
                 puff.radius_m = radius_m as f32;
-                position.0 = center * (grid.radius() + 0.03);
+                puff.start = start;
+                puff.target = target;
+                position.0 = start;
             }
         }
     }
@@ -202,29 +221,39 @@ fn start_puffs(
 fn show_puffs(
     time: Res<Time>,
     origin: Res<WorldOrigin>,
+    preferences: Option<Res<Preferences>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut puffs: Query<(
         &mut Puff,
-        &AbsolutePosition,
+        &mut AbsolutePosition,
         &mut Transform,
         &mut Visibility,
         &MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
-    for (mut puff, position, mut transform, mut visibility, material) in &mut puffs {
-        if puff.age_s >= PUFF_S {
+    let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
+    for (mut puff, mut position, mut transform, mut visibility, material) in &mut puffs {
+        if puff.age_s >= PUFF_S || (reduced && puff.index != 0) {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
-        let t = puff.age_s / PUFF_S;
+        if puff.age_s < 0.0 {
+            puff.age_s += time.delta_secs();
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        let t = (puff.age_s / PUFF_S).clamp(0.0, 1.0);
         puff.age_s += time.delta_secs();
         visibility.set_if_neq(Visibility::Visible);
-        let up = position.0.normalize();
-        // Steigt leicht auf und verfliegt.
-        transform.translation = render_translation(position.0 + up * (0.08 * t) as f64, origin.0);
-        transform.scale = Vec3::splat(puff.radius_m * (0.35 + 0.9 * t));
+        let advance = if reduced { 1.0 } else { (t * 3.2).min(1.0) };
+        let up = puff.target.normalize();
+        // Dampf zieht vom sichtbaren Mund zum bestätigten Ziel und verfliegt.
+        position.0 = puff.start.lerp(puff.target, advance as f64) + up * (0.06 * t) as f64;
+        transform.translation = render_translation(position.0, origin.0);
+        transform.scale = Vec3::splat(puff.radius_m * (0.32 + 0.7 * t));
         if let Some(mut material) = materials.get_mut(&material.0) {
-            material.base_color = BREATH_COLOR.with_alpha(0.55 * (1.0 - t));
+            material.base_color =
+                BREATH_COLOR.with_alpha((if reduced { 0.25 } else { 0.38 }) * (1.0 - t));
         }
     }
 }

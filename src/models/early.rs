@@ -182,7 +182,11 @@ fn sync_mounts(
             continue;
         }
         let mut entity = commands.spawn((
-            Name::new(format!("Handmodell {}", p.tool)),
+            Name::new(if ego {
+                "EgoToolMount".to_owned()
+            } else {
+                format!("Handmodell {}", p.tool)
+            }),
             ToolMount {
                 player: p.id,
                 key: p.tool.clone(),

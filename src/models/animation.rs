@@ -177,9 +177,7 @@ fn confirmed_motion(
         }
         if p.tool == "feuerstock"
             && serial != 0
-            && was
-                .as_ref()
-                .is_some_and(|(key, prev)| *key == p.tool && *prev != serial)
+            && was.as_ref().is_none_or(|(_, prev)| *prev != serial)
         {
             m.strike_age = 0.0;
         }
@@ -256,7 +254,7 @@ fn animate_motion(
         };
         let contact = if p.tool == "feuerstock" && m.strike_age < 0.18 {
             // Auf bestätigten Schlag sofort am Kontakt, danach zurück.
-            -0.067 * (1.0 - m.strike_age / 0.18).max(0.0)
+            -0.067 * (1.0 - ((m.strike_age - 0.035) / 0.145).clamp(0.0, 1.0))
         } else {
             0.0
         };
