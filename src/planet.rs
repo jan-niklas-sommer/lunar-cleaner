@@ -6,6 +6,7 @@ pub mod overlay;
 pub mod patch;
 pub mod view;
 pub mod relief;
+pub mod strata;
 
 use bevy::prelude::*;
 
