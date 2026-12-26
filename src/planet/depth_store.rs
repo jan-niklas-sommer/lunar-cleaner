@@ -2,7 +2,7 @@
 //!
 //! Die eingefrorene Baseline liefert unberührte Säulen zustandslos. Gespeichert
 //! werden nur Abtrag (radiale Millimeter) und Wärme unterhalb eines Millimeters
-//! Abtrag (Mikrojoule je Zelle). Ein vollständig abgetragener Bereich benötigt
+//! Abtrag (Festkomma-Spielwärme je Zelle; E97 legt die Einheit fest). Ein vollständig abgetragener Bereich benötigt
 //! weder seine ursprünglichen Schichten noch einen Eintrag je Zelle.
 //!
 //! Eine einheitliche Teilkachel darf ohne Rundung geteilt/vereinigt werden.
@@ -141,6 +141,8 @@ impl Column {
 
 /// Persistenter, feinster Zellenzustand; Restwärme *pro Zelle* und nicht je
 /// Baumknoten. Der Abschlussmarker bedeutet die volle generierte Dicke.
+/// Volume V1 interpretiert die historisch benannte Restwärme als effektiven
+/// Festkommazähler (1/1_000_000 Mikro-SWE), nicht physikalische Joule; siehe E97.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DepthCell {
     pub removed_mm: u32,
