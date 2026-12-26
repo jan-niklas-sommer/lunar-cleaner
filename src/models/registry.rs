@@ -11,10 +11,12 @@ use crate::world_origin::MainCamera;
 /// Stabiler Schlüssel der Spielart und Pfad relativ zu assets/. Der Slot ist
 /// ein vorhandener reiner Darstellungs-Root, keine replizierte Ressource.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[require(Transform, Visibility)]
 pub struct ModelSlot {
     pub key: &'static str,
     pub path: &'static str,
     lod: Option<(&'static str, f32)>,
+    scale: Vec3,
 }
 impl ModelSlot {
     pub const fn new(key: &'static str, path: &'static str) -> Self {
@@ -22,6 +24,7 @@ impl ModelSlot {
             key,
             path,
             lod: None,
+            scale: Vec3::ONE,
         }
     }
 
@@ -29,6 +32,12 @@ impl ModelSlot {
     /// Anker. Hysterese verhindert ständiges Tauschen an der Schwelle.
     pub const fn with_lod(mut self, path: &'static str, distance_m: f32) -> Self {
         self.lod = Some((path, distance_m));
+        self
+    }
+
+    /// Reine Darstellungs-Skalierung der importierten Instanz, nicht des Blockouts.
+    pub const fn with_scale(mut self, scale: Vec3) -> Self {
+        self.scale = scale;
         self
     }
 
@@ -49,6 +58,10 @@ pub struct ModelFallback;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct ModelReady;
 
+/// Gleiche GLB-Geometrie der Bauvorschau, aber gemeinsames transparentes Material.
+#[derive(Component)]
+pub struct ModelTint(pub Handle<StandardMaterial>);
+
 #[derive(Component)]
 struct ImportedModel {
     slot: Entity,
@@ -56,6 +69,7 @@ struct ImportedModel {
 }
 #[derive(Component, Default)]
 struct Binding {
+    key: Option<&'static str>,
     shown: Option<(Entity, &'static str)>,
     pending: Option<(Entity, &'static str)>,
 }
@@ -114,20 +128,37 @@ fn queue_models(
     server: Res<AssetServer>,
     mut registry: ResMut<ModelRegistry>,
     camera: Query<&GlobalTransform, With<MainCamera>>,
-    mut slots: Query<(Entity, &ModelSlot, &mut Binding, Option<&GlobalTransform>)>,
+    mut slots: Query<(
+        Entity,
+        &ModelSlot,
+        &mut Binding,
+        Option<&GlobalTransform>,
+        Option<&Children>,
+    )>,
+    fallback: Query<(), With<ModelFallback>>,
 ) {
     let eye = camera.iter().next().map(GlobalTransform::translation);
-    for (entity, slot, mut binding, transform) in &mut slots {
+    for (entity, slot, mut binding, transform, children) in &mut slots {
+        if binding.key != Some(slot.key) {
+            for old in [binding.shown.take(), binding.pending.take()]
+                .into_iter()
+                .flatten()
+            {
+                commands.entity(old.0).try_despawn();
+            }
+            for child in children.into_iter().flat_map(|c| c.iter()) {
+                if fallback.get(child).is_ok() {
+                    commands.entity(child).insert(Visibility::Inherited);
+                }
+            }
+            commands.entity(entity).remove::<ModelReady>();
+            binding.key = Some(slot.key);
+        }
         let distance = eye
             .zip(transform)
             .map_or(0.0, |(eye, tr)| eye.distance(tr.translation()));
         let path = slot.desired(distance, binding.shown.map(|x| x.1));
-        if let Some((pending, pending_path)) = binding.pending
-            && pending_path != path
-        {
-            commands.entity(pending).try_despawn();
-            binding.pending = None;
-        }
+
         if binding.shown.is_some_and(|x| x.1 == path) || binding.pending.is_some() {
             continue;
         }
@@ -147,7 +178,7 @@ fn queue_models(
                                 path: slot.path,
                             },
                             WorldAssetRoot(base),
-                            Transform::IDENTITY,
+                            Transform::from_scale(slot.scale),
                             Visibility::Hidden,
                             ChildOf(entity),
                         ))
@@ -162,7 +193,7 @@ fn queue_models(
                 Name::new(slot.key),
                 ImportedModel { slot: entity, path },
                 WorldAssetRoot(handle),
-                Transform::IDENTITY,
+                Transform::from_scale(slot.scale),
                 Visibility::Hidden,
                 ChildOf(entity),
             ))
@@ -176,14 +207,16 @@ fn queue_models(
 fn imported(
     ready: On<WorldInstanceReady>,
     imported: Query<&ImportedModel>,
-    mut slots: Query<(&mut Binding, &Children)>,
+    mut slots: Query<(&mut Binding, &Children, Option<&ModelTint>)>,
+    children_query: Query<&Children>,
+    mesh_materials: Query<(), With<MeshMaterial3d<StandardMaterial>>>,
     fallback: Query<(), With<ModelFallback>>,
     mut commands: Commands,
 ) {
     let Ok(imported) = imported.get(ready.entity) else {
         return;
     };
-    let Ok((mut binding, children)) = slots.get_mut(imported.slot) else {
+    let Ok((mut binding, children, tint)) = slots.get_mut(imported.slot) else {
         return;
     };
     if binding.pending != Some((ready.entity, imported.path)) {
@@ -197,6 +230,13 @@ fn imported(
     for child in children.iter() {
         if fallback.get(child).is_ok() {
             commands.entity(child).insert(Visibility::Hidden);
+        }
+    }
+    if let Some(tint) = tint {
+        for node in children_query.iter_descendants(ready.entity) {
+            if mesh_materials.get(node).is_ok() {
+                commands.entity(node).insert(MeshMaterial3d(tint.0.clone()));
+            }
         }
     }
     commands.entity(ready.entity).insert(Visibility::Inherited);
