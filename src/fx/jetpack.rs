@@ -222,6 +222,7 @@ fn create_warmup(
         MeshMaterial3d(art.warmup.clone()),
         Transform::from_xyz(0.0, 0.0, -1.0).with_scale(Vec3::splat(0.015)),
         Visibility::Visible,
+        Pickable::IGNORE,
         NotShadowCaster,
         ChildOf(camera),
         DespawnOnExit(GameState::Playing),
