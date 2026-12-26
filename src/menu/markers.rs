@@ -47,3 +47,18 @@ pub fn line(
         seconds
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn gegenueberliegende_planetenseite_ist_bogenlaenge() {
+        let pose = PlayerPose {
+            pos: DVec3::Y * 1000.,
+            look: DVec3::X,
+        };
+        let text = line(PlayerId::GUEST, PlayerId::HOST, pose, -DVec3::Y, 1000., 20);
+        assert!(text.contains("3142 m"));
+        assert!(text.contains("[G]") && text.contains("Planetenseite"));
+    }
+}
