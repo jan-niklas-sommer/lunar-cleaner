@@ -22,7 +22,7 @@ use bevy::{
     prelude::*,
     text::{EditableText, TextCursorStyle, TextEdit},
     ui::{InteractionDisabled, Pressed},
-    ui_widgets::{Activate, Button, TextInput},
+    ui_widgets::{Activate, Button, ScrollArea, TextInput},
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
@@ -338,11 +338,15 @@ fn follow_status(
     mut last: Local<NetStatus>,
     mut mode: ResMut<InputMode>,
     mut state: ResMut<MenuState>,
+    mut signals: ResMut<UiSignals>,
 ) {
     if *last == *status {
         return;
     }
     *last = status.clone();
+    if matches!(*status, NetStatus::Lost(_)) {
+        signals.emit(UiSignal::ConnectionError);
+    }
     if *game.get() != GameState::Playing || *role != Role::Guest {
         return;
     }
@@ -934,10 +938,12 @@ fn rebuild(
         .with_children(|root| {
             root.spawn((
                 ShellPanel,
+                ScrollArea,
                 Node {
                     width: px(780.),
                     max_width: percent(96.),
                     max_height: percent(94.),
+                    overflow: Overflow::scroll_y(),
                     padding: px(17.).all(),
                     flex_direction: FlexDirection::Column,
                     row_gap: px(6.),

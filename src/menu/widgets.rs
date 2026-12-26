@@ -52,11 +52,13 @@ fn layout_tree(mut commands: Commands) {
             UiLayoutRoot::new_2d(),
             LayoutViewport,
             Dimension::from((900., 700.)),
+            Pickable::IGNORE,
         ))
         .with_children(|root| {
             root.spawn((
                 Name::new("Lunex-Menügrenzen"),
                 LayoutShell,
+                Pickable::IGNORE,
                 UiLayout::boundary()
                     .pos1(Ab(14.))
                     .pos2(Rl(100.) - Ab(14.))
@@ -112,5 +114,71 @@ fn focus_signal(
             signals.emit(UiSignal::Focus);
             *old = Some(key);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::input_focus::FocusCause;
+    #[test]
+    fn lunex_berechnet_zwei_bildschirmformate() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>().add_systems(
+            Update,
+            (bevy_lunex::system_layout_compute, apply_shell).chain(),
+        );
+        let root = app
+            .world_mut()
+            .spawn((UiLayoutRoot::new_2d(), Dimension::from((940., 720.))))
+            .id();
+        let geometry = app
+            .world_mut()
+            .spawn((
+                ChildOf(root),
+                LayoutShell,
+                UiLayout::boundary()
+                    .pos1(Ab(14.))
+                    .pos2(Rl(100.) - Ab(14.))
+                    .pack(),
+            ))
+            .id();
+        let native = app.world_mut().spawn((ShellPanel, Node::default())).id();
+        app.update();
+        assert_eq!(
+            **app.world().get::<Dimension>(geometry).unwrap(),
+            Vec2::new(912., 692.)
+        );
+        assert_eq!(
+            app.world().get::<Node>(native).unwrap().max_height,
+            px(692.)
+        );
+        **app.world_mut().get_mut::<Dimension>(root).unwrap() = Vec2::new(940., 1440.);
+        app.update();
+        assert_eq!(app.world().get::<Node>(native).unwrap().width, px(860.));
+        assert_eq!(
+            app.world().get::<Node>(native).unwrap().max_height,
+            px(1412.)
+        );
+    }
+    #[test]
+    fn logischer_fokuswechsel_nur_ein_signal() {
+        let mut app = App::new();
+        app.init_resource::<InputFocus>()
+            .init_resource::<UiSignals>()
+            .add_systems(Update, focus_signal);
+        let a = app.world_mut().spawn(WidgetKey("solo".into())).id();
+        let b = app.world_mut().spawn(WidgetKey("host".into())).id();
+        let same_a = app.world_mut().spawn(WidgetKey("solo".into())).id();
+        for entity in [a, same_a, b, b] {
+            app.world_mut()
+                .resource_mut::<InputFocus>()
+                .set(entity, FocusCause::Navigated);
+            app.update();
+        }
+        assert_eq!(
+            app.world().resource::<UiSignals>().0,
+            [UiSignal::Focus, UiSignal::Focus]
+        );
     }
 }

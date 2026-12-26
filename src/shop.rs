@@ -1497,3 +1497,32 @@ fn point_ahead(pose: &PlayerPose, radius: f64, distance_m: f64) -> DVec3 {
 #[cfg(test)]
 #[path = "shop_progression_tests.rs"]
 mod progression_tests;
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+    #[test]
+    fn quittung_eindeutig_und_behaelt_urspruenglichen_erfolg() {
+        let mut f = PurchaseFeedback::default();
+        let action = Action {
+            player: PlayerId::GUEST,
+            seq: 7,
+            kind: ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Werkzeug,
+                    key: "feuerstock".into(),
+                },
+                at: DVec3::Y,
+            },
+        };
+        f.record(&action, &Ok::<(), &str>(()));
+        f.record(&action, &Err::<(), _>("Doppelte Buchung"));
+        assert!(f.0[&PlayerId::GUEST].reason.is_none());
+        let later = Action { seq: 8, ..action };
+        f.record(&later, &Err::<(), _>("Nicht genug Teamgeld."));
+        assert_eq!(
+            f.0[&PlayerId::GUEST].reason.as_deref(),
+            Some("Nicht genug Teamgeld.")
+        );
+    }
+}
