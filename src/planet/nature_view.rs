@@ -62,6 +62,7 @@ pub struct NatureTint {
     pub ground_pos: DVec3,
     pub clearance_radius_m: f64,
     pub biome: Biome,
+    pub kind: super::regrowth::GrowthKind,
     pub stage: GrowthStage,
 }
 #[derive(Resource, Default)]
@@ -553,6 +554,7 @@ fn refresh_fields(
             ground_pos: r.growth.ground_pos,
             clearance_radius_m: r.growth.clearance_radius_m,
             biome: r.biome,
+            kind: r.growth.kind,
             stage: r.growth.stage,
         })
         .collect();
