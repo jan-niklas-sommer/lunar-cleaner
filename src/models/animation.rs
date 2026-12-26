@@ -265,3 +265,128 @@ fn animate_motion(
         };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{heat_tools::StrikeEvent, projectiles::Projectile};
+    use bevy::math::DVec3;
+    use std::time::Duration;
+
+    fn fixture() -> App {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: DVec3::Y * f64::from(values.welt.radius_m),
+                look: -DVec3::Y,
+            },
+        );
+        let mut app = App::new();
+        app.insert_resource(values)
+            .insert_resource(players)
+            .init_resource::<Time>()
+            .init_resource::<StrikeEvents>()
+            .init_resource::<Projectiles>()
+            .init_resource::<TickHits>()
+            .init_resource::<SnapshotEpoch>()
+            .init_resource::<Preferences>()
+            .init_resource::<ToolMotion>()
+            .add_systems(FixedUpdate, confirmed_motion)
+            .add_systems(PostUpdate, animate_motion);
+        app
+    }
+    fn equipped(app: &mut App, key: &str) {
+        let mut players = app.world_mut().resource_mut::<Players>();
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.tool = key.into();
+        p.using_tool = true;
+    }
+    fn frame(app: &mut App) -> MotionPose {
+        let world = app.world_mut();
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(10));
+        world.run_schedule(FixedUpdate);
+        world.run_schedule(PostUpdate);
+        world.resource::<ToolMotion>().pose(PlayerId::HOST)
+    }
+
+    #[test]
+    fn bestaetigter_schlag_und_wechsel_ohne_zweiten_treffer() {
+        let mut app = fixture();
+        equipped(&mut app, "feuerstock");
+        assert_eq!(frame(&mut app).strike_x, 0.0);
+        app.world_mut()
+            .resource_mut::<StrikeEvents>()
+            .latest
+            .insert(
+                PlayerId::HOST,
+                StrikeEvent {
+                    serial: 1,
+                    target: DVec3::Y,
+                },
+            );
+        let stroke = frame(&mut app);
+        assert!(stroke.strike_x < -0.05);
+        assert!(
+            app.world().resource::<TickHits>().0.is_empty(),
+            "Animation darf keine Spiellogik auslösen"
+        );
+        equipped(&mut app, "feuerzeug");
+        assert_eq!(frame(&mut app).strike_x, 0.0);
+        equipped(&mut app, "feuerstock");
+        assert_eq!(
+            frame(&mut app).strike_x,
+            0.0,
+            "alter Schlag kommt nicht mit zurück"
+        );
+        app.world_mut()
+            .resource_mut::<StrikeEvents>()
+            .latest
+            .insert(
+                PlayerId::HOST,
+                StrikeEvent {
+                    serial: 2,
+                    target: DVec3::Y,
+                },
+            );
+        assert!(frame(&mut app).strike_x < 0.0);
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .vehicle = Some(VehicleId(1));
+        assert_eq!(frame(&mut app).strike_x, 0.0);
+    }
+
+    #[test]
+    fn sichtbarer_schuss_kein_replay_bei_snapshot_und_weniger_bewegung() {
+        let mut app = fixture();
+        equipped(&mut app, "plasmapistole");
+        assert_eq!(frame(&mut app).offset.z, 0.0);
+        app.world_mut()
+            .resource_mut::<Projectiles>()
+            .flying
+            .push(Projectile {
+                id: 1,
+                key: "plasma".into(),
+                owner: PlayerId::HOST,
+                pos: DVec3::Y * 1001.8,
+                velocity: DVec3::X,
+                remaining_m: 1.0,
+            });
+        assert!(frame(&mut app).offset.z > 0.0);
+        app.world_mut().resource_mut::<Preferences>().reduced_motion = true;
+        assert_eq!(frame(&mut app).offset.z, 0.0);
+        app.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;
+        app.world_mut().resource_mut::<Preferences>().reduced_motion = false;
+        assert_eq!(
+            frame(&mut app).offset.z,
+            0.0,
+            "bestehendes Geschoss nicht erneut abspielen"
+        );
+        assert!(app.world().resource::<TickHits>().0.is_empty());
+    }
+}
