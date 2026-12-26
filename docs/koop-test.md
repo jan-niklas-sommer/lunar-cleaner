@@ -6,7 +6,7 @@
 
 ## Erster Durchlauf: zwei Fenster auf einem Rechner
 
-Voraussetzung ist ein **integrierter Build** mit Sitzungsmenü, Transport, Spielabgleich und Spielmechaniken. Ein alter Build ohne Menü eignet sich nicht. Beide Instanzen mit derselben Spielversion starten. Der Projektordner enthält `assets/balancing.toml`. Bei einer EXE in einem separaten Build-Ordner in PowerShell zuerst in den Projektordner wechseln und `$env:BEVY_ASSET_ROOT = (Get-Location).Path` setzen, damit auch die Shader aus `assets/` geladen werden.
+Voraussetzung ist ein **integrierter Build** mit Sitzungsmenü, Transport, Spielabgleich und Spielmechaniken. Ein alter Build ohne Menü eignet sich nicht. Beide Instanzen mit derselben Spielversion starten. Der Projektordner enthält `assets/balancing.toml`. Bei einer EXE in einem separaten Build-Ordner zuerst in den Projektordner wechseln. Der Shader- und Balancing-Pfad wird automatisch aus diesem Ordner bestimmt.
 
 1. Spiel öffnen, im Menü unter **Hosten** den Standardport `7777` lassen und **Runde hosten** wählen. Falls der Port belegt ist, `0` für einen freien Port eintragen. Im laufenden Spiel **Esc** drücken. Unter **Einladung** stehen der tatsächlich gebundene Port und der aktuelle Code. Das Pausenmenü schließt den Host nicht.
 2. Dieselbe EXE ein zweites Mal starten. Unter **Beitreten** als Adresse `127.0.0.1:7777` (bei Port `0` den angezeigten Port einsetzen) und den Code eintragen. Auf **Beitreten** klicken. **Kein Tunnel, keine Installation und keine Portfreigabe nötig.** Der Gast erhält den aktuellen Stand. Am Host über **Weiter** ins Spiel zurückkehren.

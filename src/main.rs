@@ -41,15 +41,28 @@ fn main() {
             brightness: 350.0,
             ..default()
         })
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: format!("Eisplanet – Blockout · Radius {radius} m"),
-                resolution: (1600, 900).into(),
-                present_mode: PresentMode::AutoVsync,
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(bevy::asset::AssetPlugin {
+                    // Balancing und alle Render-Assets aus demselben Projektordner laden.
+                    // Das funktioniert auch bei ausgelagertem CARGO_TARGET_DIR.
+                    file_path: std::env::current_dir()
+                        .expect("Projektordner fehlt")
+                        .join("assets")
+                        .to_string_lossy()
+                        .into_owned(),
+                    ..default()
+                })
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: format!("Eisplanet – Blockout · Radius {radius} m"),
+                        resolution: (1600, 900).into(),
+                        present_mode: PresentMode::AutoVsync,
+                        ..default()
+                    }),
+                    ..default()
+                }),
+        )
         .add_plugins((
             world_origin::WorldOriginPlugin,
             starfield::StarfieldPlugin,

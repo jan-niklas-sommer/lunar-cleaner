@@ -546,6 +546,7 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
             apply_snapshot(world, *snapshot)?;
             link.guest.order.snapshot(seq);
             link.guest.ready = true;
+            info!("Koop-Snapshot {seq} erfolgreich uebernommen");
             set_status(world, NetStatus::Connected);
         }
         HostMessage::Delta(delta) => {
