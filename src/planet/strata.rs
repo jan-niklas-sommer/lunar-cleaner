@@ -21,7 +21,7 @@ use bevy::{
     math::{DVec2, DVec3},
     prelude::Resource,
 };
-use fastnoise_lite::{CellularReturnType, DomainWarpType, FastNoiseLite, FractalType, NoiseType};
+use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
 use std::{collections::HashMap, sync::Mutex};
 
 /// Generator-v1 technical deposition discretization, independent of the heat
@@ -146,17 +146,12 @@ impl StrataWorld {
             )
         });
         let presence = std::array::from_fn(|i| {
-            let mut n = noise(
+            noise(
                 seed32(
                     seed ^ 0xf071_9872_f143_bd37 ^ (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
                 ),
                 false,
-            );
-            if i == MaterialId::Glacier.index() {
-                n.set_noise_type(Some(NoiseType::Cellular));
-                n.set_cellular_return_type(Some(CellularReturnType::CellValue));
-            }
-            n
+            )
         });
         let mut warp = noise(seed32(seed ^ 0x7d58_b1d5_afa4_073f), false);
         warp.set_domain_warp_type(Some(DomainWarpType::OpenSimplex2));
@@ -263,20 +258,28 @@ impl StrataWorld {
                 }
                 MaterialId::Ice => true,
                 MaterialId::Glacier => {
-                    let gate = evaluate(&self.presence[i], broad) * 0.5 + 0.5;
-                    gate <= m.verteilungsgewicht + polar * (1.0 - m.verteilungsgewicht)
+                    // A broad warped simplex sheet, rather than a binary
+                    // Voronoi-cell plateau. Taper toward the configured minimum
+                    // at its edge, including in the polar transition.
+                    let coverage = m.verteilungsgewicht + polar * (1.0 - m.verteilungsgewicht);
+                    let gate = evaluate(&self.presence[i], broad).abs();
+                    shape *= smooth(1.0 - gate / coverage);
+                    gate < coverage
                 }
                 _ => {
                     let v = evaluate(&self.presence[i], fine).abs();
-                    shape *= (1.0 - v / m.verteilungsgewicht).clamp(0.0, 1.0);
+                    shape *= smooth(1.0 - v / m.verteilungsgewicht);
                     v < m.verteilungsgewicht
                 }
             };
             if present {
                 let mut thickness = m.dicke_min_m + (m.dicke_max_m - m.dicke_min_m) * shape;
                 if material == MaterialId::Glacier {
-                    thickness = (thickness
-                        * (1.0 + polar * (distribution.polar_dickenfaktor - 1.0)))
+                    // Increase the excess thickness toward the poles, not the
+                    // minimum edge thickness; a vein can still terminate gently.
+                    thickness = (m.dicke_min_m
+                        + (thickness - m.dicke_min_m)
+                            * (1.0 + polar * (distribution.polar_dickenfaktor - 1.0)))
                         .min(m.dicke_max_m);
                 }
                 natural[i] = thickness;
