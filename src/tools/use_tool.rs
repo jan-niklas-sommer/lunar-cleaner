@@ -19,7 +19,9 @@ const MAX_SKY_AIM: f64 = 0.35;
 pub struct GroundTarget {
     pub point: DVec3,
     pub feet: DVec3,
-    /// Bogenlänge von den Füßen zum Ziel
+    /// Bogenlänge über der Planetenoberfläche.
+    pub surface_distance_m: f64,
+    /// Reichweite: Bodenbogen und tatsächliche Fußhöhe gemeinsam.
     pub distance_m: f64,
 }
 
@@ -29,6 +31,7 @@ pub struct ToolAim {
     pub feet: DVec3,
     /// Waagerechte Einheitsrichtung an den Füßen
     pub heading: DVec3,
+    pub height_m: f64,
     pub target: Option<GroundTarget>,
 }
 
@@ -63,14 +66,21 @@ fn ray_ground(from: DVec3, aim: DVec3, radius_m: f64) -> Option<DVec3> {
 pub fn tool_aim(player: &PlayerState, values: &Balancing, radius_m: f64) -> Option<ToolAim> {
     let feet = player.pose.pos.try_normalize()?;
     let aim = player.aim.try_normalize()?;
-    let eye = feet * (radius_m + values.bewegung.augenhoehe_m);
+    let height_m = (player.pose.pos.length() - radius_m).max(0.0);
+    let eye = feet * (radius_m + height_m + values.bewegung.augenhoehe_m);
     if !player.aim_from.is_finite() || player.aim_from.distance(eye) > EYE_TOLERANCE_M {
         return None;
     }
-    let target = ray_ground(player.aim_from, aim, radius_m).map(|point| GroundTarget {
-        point,
-        feet,
-        distance_m: arc_m(feet, point, radius_m),
+    // Blickstrahl aus dem aktuellen (toleranzgeprüften) Kameraauge, Reichweite
+    // dagegen immer aus der autoritativen Fußposition einschließlich Sprunghöhe.
+    let target = ray_ground(player.aim_from, aim, radius_m).map(|point| {
+        let surface_distance_m = arc_m(feet, point, radius_m);
+        GroundTarget {
+            point,
+            feet,
+            surface_distance_m,
+            distance_m: surface_distance_m.hypot(height_m),
+        }
     });
     if target.is_none() && aim.dot(feet) > MAX_SKY_AIM {
         return None;
@@ -85,6 +95,7 @@ pub fn tool_aim(player: &PlayerState, values: &Balancing, radius_m: f64) -> Opti
     Some(ToolAim {
         feet,
         heading,
+        height_m,
         target,
     })
 }
@@ -117,6 +128,7 @@ pub struct LocalAim {
     /// Auge (absolut) und Blickrichtung; `None` außerhalb der Bodenkamera
     pub view: Option<(DVec3, DVec3)>,
     pub active: bool,
+    eye_height_m: f64,
     /// Maus noch gehalten
     held: bool,
     /// Ein Tick hat den Einsatz übernommen, Loslassen darf gesendet werden
@@ -130,7 +142,11 @@ impl LocalAim {
         let mut player = player.clone();
         player.using_tool = self.active && self.view.is_some();
         if let Some((eye, look)) = self.view {
-            player.pose = PlayerPose { pos: eye, look };
+            // Die Kamera steht auf Augenhöhe, die Pose bezeichnet die Füße.
+            player.pose = PlayerPose {
+                pos: eye - eye.normalize_or_zero() * self.eye_height_m,
+                look,
+            };
             player.aim_from = eye;
             player.aim = look;
         }
@@ -171,6 +187,7 @@ fn reset(mut local: ResMut<LocalAim>) {
 
 fn read_input(
     mouse: Res<ButtonInput<MouseButton>>,
+    values: Res<Balancing>,
     mode: Res<InputMode>,
     camera_mode: Res<CameraMode>,
     origin: Res<WorldOrigin>,
@@ -183,6 +200,7 @@ fn read_input(
 ) {
     let on_foot =
         *camera_mode == CameraMode::Walk && players.get(me.0).is_some_and(|p| p.vehicle.is_none());
+    local.eye_height_m = values.bewegung.augenhoehe_m;
     local.view = on_foot.then(|| {
         (
             origin.absolute(camera.translation),

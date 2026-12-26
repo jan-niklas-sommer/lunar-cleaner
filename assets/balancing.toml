@@ -21,6 +21,14 @@ bonus_anstieg = 25.0              # Pro zuvor abgeschlossenem Feld.
 gehtempo_m_pro_s = 4.0
 sprinttempo_m_pro_s = 8.0
 augenhoehe_m = 1.7
+sprung_hoehe_m = 0.9
+schwerkraft_m_pro_s2 = 9.81
+sprung_puffer_s = 0.12
+boden_beschleunigung_m_pro_s2 = 30.0
+boden_bremse_m_pro_s2 = 40.0
+luft_beschleunigung_m_pro_s2 = 7.0
+schrittweite_m = 1.55
+sprint_schrittweite_m = 2.2
 interaktion_m = 6.0               # Höchster Abstand zum Einsteigen, Tanken und Laden.
 
 # Handwerkzeuge brauchen keine Energie. Bei Dauerwerkzeugen begrenzt

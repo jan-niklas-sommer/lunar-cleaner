@@ -72,6 +72,14 @@ pub struct MovementSettings {
     pub gehtempo_m_pro_s: f64,
     pub sprinttempo_m_pro_s: f64,
     pub augenhoehe_m: f64,
+    pub sprung_hoehe_m: f64,
+    pub schwerkraft_m_pro_s2: f64,
+    pub sprung_puffer_s: f64,
+    pub boden_beschleunigung_m_pro_s2: f64,
+    pub boden_bremse_m_pro_s2: f64,
+    pub luft_beschleunigung_m_pro_s2: f64,
+    pub schrittweite_m: f64,
+    pub sprint_schrittweite_m: f64,
     /// Höchster Abstand zum Einsteigen, Tanken und Laden
     pub interaktion_m: f64,
 }
@@ -256,6 +264,30 @@ impl Balancing {
         check.positive("bewegung.sprinttempo_m_pro_s", m.sprinttempo_m_pro_s);
         check.positive("bewegung.augenhoehe_m", m.augenhoehe_m);
         check.positive("bewegung.interaktion_m", m.interaktion_m);
+        for (key, value) in [
+            ("bewegung.sprung_hoehe_m", m.sprung_hoehe_m),
+            ("bewegung.schwerkraft_m_pro_s2", m.schwerkraft_m_pro_s2),
+            ("bewegung.sprung_puffer_s", m.sprung_puffer_s),
+            (
+                "bewegung.boden_beschleunigung_m_pro_s2",
+                m.boden_beschleunigung_m_pro_s2,
+            ),
+            ("bewegung.boden_bremse_m_pro_s2", m.boden_bremse_m_pro_s2),
+            (
+                "bewegung.luft_beschleunigung_m_pro_s2",
+                m.luft_beschleunigung_m_pro_s2,
+            ),
+            ("bewegung.schrittweite_m", m.schrittweite_m),
+            ("bewegung.sprint_schrittweite_m", m.sprint_schrittweite_m),
+        ] {
+            check.positive(key, value);
+        }
+        if m.sprung_puffer_s > 0.5 {
+            check.fail(
+                "bewegung.sprung_puffer_s",
+                "muss höchstens 0,5 Sekunden betragen",
+            );
+        }
         if m.sprinttempo_m_pro_s < m.gehtempo_m_pro_s {
             check.fail(
                 "bewegung.sprinttempo_m_pro_s",
