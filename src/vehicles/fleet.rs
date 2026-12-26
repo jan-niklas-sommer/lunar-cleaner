@@ -1,12 +1,26 @@
 //! Besitz, Fahrersitz und Ausbau aller Fahrzeuge.
-//! STUB – Umsetzung in E20, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
+//!
+//! Tick: [`begin_vehicle_tick`] merkt `last_pos` und übernimmt die Fahreingaben.
+//! Danach bewegen die Fahrzeugmodule ihre Typen (`.after(begin_vehicle_tick)`),
+//! in `SimSet::Systems` folgen Käufe, Sitzwechsel und die Pose der Fahrer.
 
-use crate::session::types::*;
+use crate::{
+    balancing::{Balancing, VehicleSettings, catalog},
+    economy::ledger::{BuyError, Ledger},
+    input::Toasts,
+    planet::grid::PlanetGrid,
+    session::{LocalPlayer, PlayerState, Players, ReplicateAppExt, SimSet, TickActions, types::*},
+};
 use bevy::{math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::balancing::{Balancing, VehicleSettings};
+/// Freier Rand um Fahrzeuge beim Aufstellen und Aussteigen.
+const GAP_M: f64 = 1.0;
+/// Suche nach einem freien Stellplatz: Winkel je Ring, Ringe, Ringabstand.
+const SPOT_ANGLES: usize = 16;
+const SPOT_RINGS: usize = 12;
+const SPOT_RING_M: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Driver {
@@ -41,6 +55,17 @@ impl VehicleKind {
             Self::Unimog => "unimog",
             Self::Hovercraft => "hovercraft",
             Self::Raumschiff => "raumschiff",
+        }
+    }
+    /// Grober Radius der Karosserie im Blockout, für Abstände beim Einsteigen,
+    /// Aussteigen und Aufstellen.
+    pub fn hull_radius_m(self) -> f64 {
+        match self {
+            Self::GKlasse => 2.5,
+            Self::Cessna => 5.0,
+            Self::Unimog => 3.5,
+            Self::Hovercraft => 5.0,
+            Self::Raumschiff => 9.0,
         }
     }
     /// Darf ein Helfer damit auftauen?
@@ -87,6 +112,32 @@ impl Vehicle {
         let s = self.settings(values);
         s.tank_l.or(s.akku_kwh).unwrap_or(0.0)
     }
+    /// Abstand zum Einstieg: seitlich bis zum Rumpf, vertikal bis zur Fahrzeughöhe.
+    pub fn reach_m(&self, pos: DVec3, radius_m: f64) -> f64 {
+        let lateral =
+            (ground_distance(self.pos, pos, radius_m) - self.kind.hull_radius_m()).max(0.0);
+        lateral.hypot(self.pos.length() - pos.length())
+    }
+}
+
+/// Bogenlänge am Boden zwischen zwei Positionen.
+fn ground_distance(a: DVec3, b: DVec3, radius_m: f64) -> f64 {
+    a.cross(b).length().atan2(a.dot(b)) * radius_m
+}
+
+/// Tangentialer Einheitsvektor aus `v`, ersatzweise irgendeiner.
+pub fn tangent(v: DVec3, up: DVec3) -> DVec3 {
+    (v - up * v.dot(up))
+        .try_normalize()
+        .unwrap_or_else(|| up.any_orthonormal_vector())
+}
+
+/// Bodenpunkt, `distance_m` von `up` entfernt. `angle` dreht um die Normale.
+fn ground_point(up: DVec3, heading: DVec3, angle: f64, distance_m: f64, radius_m: f64) -> DVec3 {
+    let (sin, cos) = angle.sin_cos();
+    let direction = heading * cos + heading.cross(up) * sin;
+    let (sin, cos) = (distance_m / radius_m).sin_cos();
+    (up * cos + direction * sin).normalize() * radius_m
 }
 
 /// Repliziert als "flotte".
@@ -96,10 +147,390 @@ pub struct Fleet {
     pub next: u32,
 }
 
+impl Fleet {
+    /// Kein Fahrzeug außer `except` im Umkreis `clearance_m` um den Bodenpunkt.
+    fn is_free(
+        &self,
+        spot: DVec3,
+        clearance_m: f64,
+        radius_m: f64,
+        except: Option<VehicleId>,
+    ) -> bool {
+        self.all.values().all(|v| {
+            Some(v.id) == except
+                || ground_distance(v.pos, spot, radius_m) >= v.kind.hull_radius_m() + clearance_m
+        })
+    }
+
+    /// Freier Stellplatz möglichst nahe `at`, nie auf einem Spieler.
+    fn parking_spot(
+        &self,
+        kind: VehicleKind,
+        buyer: &PlayerState,
+        players: &Players,
+        at: DVec3,
+        reach_m: f64,
+        radius_m: f64,
+    ) -> Option<DVec3> {
+        let up = buyer.pose.pos.try_normalize()?;
+        let hull = kind.hull_radius_m();
+        let nearest = hull + GAP_M;
+        let (heading, wanted) = match at.try_normalize() {
+            Some(dir) if dir.distance(up) > 1e-6 => {
+                (tangent(dir, up), ground_distance(dir, up, radius_m))
+            }
+            _ => (tangent(buyer.pose.look, up), nearest),
+        };
+        let wanted = wanted.clamp(nearest, hull + reach_m.max(GAP_M));
+        (0..SPOT_RINGS)
+            .flat_map(|ring| (0..SPOT_ANGLES).map(move |step| (ring, step)))
+            .map(|(ring, step)| {
+                // Abwechselnd rechts und links vom Wunschort suchen.
+                let side = if step % 2 == 0 { 1.0 } else { -1.0 };
+                let angle =
+                    side * step.div_ceil(2) as f64 * std::f64::consts::TAU / SPOT_ANGLES as f64;
+                let distance = wanted + ring as f64 * SPOT_RING_M;
+                ground_point(up, heading, angle, distance, radius_m)
+            })
+            .find(|spot| {
+                self.is_free(*spot, nearest, radius_m, None)
+                    && players.0.iter().all(|p| {
+                        !p.connected || ground_distance(p.pose.pos, *spot, radius_m) >= hull
+                    })
+            })
+    }
+
+    /// Standplatz neben dem Fahrzeug auf dem Boden, zuerst an der Fahrertür links.
+    fn exit_pose(&self, vehicle: &Vehicle, radius_m: f64) -> PlayerPose {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let up = vehicle.pos.normalize();
+        let forward = tangent(vehicle.forward, up);
+        let distance = vehicle.kind.hull_radius_m() + GAP_M;
+        let spot = |angle| ground_point(up, forward, angle, distance, radius_m);
+        let pos = [-FRAC_PI_2, FRAC_PI_2, PI, 0.0]
+            .into_iter()
+            .map(spot)
+            .find(|pos| self.is_free(*pos, 0.0, radius_m, Some(vehicle.id)))
+            .unwrap_or_else(|| spot(-FRAC_PI_2));
+        PlayerPose {
+            pos,
+            look: tangent(forward, pos.normalize()),
+        }
+    }
+}
+
 pub struct FleetPlugin;
 
 impl Plugin for FleetPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Fleet>();
+        app.replicate::<Fleet>("flotte").add_systems(
+            FixedUpdate,
+            (
+                begin_vehicle_tick.in_set(SimSet::Movement),
+                (apply_fleet_actions, seat_poses)
+                    .chain()
+                    .in_set(SimSet::Systems),
+            ),
+        );
+    }
+}
+
+/// Erster Fahrzeugschritt in `SimSet::Movement`: merkt `last_pos`, gibt Sitze
+/// getrennter Spieler frei und übernimmt die Fahreingaben. Wer Fahrzeuge
+/// bewegt, ordnet sich `.after(begin_vehicle_tick)` ein.
+pub fn begin_vehicle_tick(
+    actions: Res<TickActions>,
+    grid: Res<PlanetGrid>,
+    mut fleet: ResMut<Fleet>,
+    mut players: ResMut<Players>,
+) {
+    let stranded: Vec<_> = players
+        .0
+        .iter()
+        .filter_map(|p| {
+            let vehicle = fleet.all.get(&p.vehicle?);
+            let seated = vehicle.is_some_and(|v| v.driver == Some(Driver::Player(p.id)));
+            (!p.connected || !seated)
+                .then(|| (p.id, vehicle.map(|v| fleet.exit_pose(v, grid.radius()))))
+        })
+        .collect();
+    for (id, pose) in stranded {
+        let player = players.get_mut(id).unwrap();
+        player.vehicle = None;
+        if let Some(pose) = pose {
+            player.pose = pose;
+        }
+    }
+
+    let mut changed = false;
+    for vehicle in fleet.bypass_change_detection().all.values_mut() {
+        let driver = vehicle.driver.filter(|driver| match driver {
+            Driver::Player(id) => players
+                .get(*id)
+                .is_some_and(|p| p.vehicle == Some(vehicle.id)),
+            Driver::Helper => true,
+        });
+        let intent = match driver {
+            None => DriveIntent::default(),
+            Some(Driver::Helper) => vehicle.intent,
+            Some(Driver::Player(id)) => actions
+                .0
+                .iter()
+                .rev()
+                .filter(|a| a.player == id)
+                .find_map(|a| match a.kind {
+                    ActionKind::Drive(intent) => checked_intent(intent),
+                    _ => None,
+                })
+                .unwrap_or(vehicle.intent),
+        };
+        if vehicle.last_pos != vehicle.pos || vehicle.driver != driver || vehicle.intent != intent {
+            vehicle.last_pos = vehicle.pos;
+            vehicle.driver = driver;
+            vehicle.intent = intent;
+            changed = true;
+        }
+    }
+    if changed {
+        fleet.set_changed();
+    }
+}
+
+fn checked_intent(intent: DriveIntent) -> Option<DriveIntent> {
+    let axes = [intent.throttle, intent.steer, intent.climb];
+    axes.iter().all(|a| a.is_finite()).then(|| DriveIntent {
+        throttle: intent.throttle.clamp(-1.0, 1.0),
+        steer: intent.steer.clamp(-1.0, 1.0),
+        climb: intent.climb.clamp(-1.0, 1.0),
+        ..intent
+    })
+}
+
+fn apply_fleet_actions(
+    actions: Res<TickActions>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    local: Res<LocalPlayer>,
+    mut fleet: ResMut<Fleet>,
+    mut players: ResMut<Players>,
+    mut ledger: ResMut<Ledger>,
+    mut toasts: ResMut<Toasts>,
+) {
+    for action in &actions.0 {
+        let result = match &action.kind {
+            ActionKind::Buy { item, at } if item.category == Category::Fahrzeug => buy_vehicle(
+                action,
+                item,
+                *at,
+                &values,
+                grid.radius(),
+                &mut fleet,
+                &players,
+                &mut ledger,
+            ),
+            ActionKind::EnterVehicle(id) => enter(
+                action.player,
+                *id,
+                &values,
+                grid.radius(),
+                &mut fleet,
+                &mut players,
+            ),
+            ActionKind::ExitVehicle => exit(action.player, grid.radius(), &mut fleet, &mut players),
+            ActionKind::Upgrade { vehicle, path } => upgrade(
+                action,
+                *vehicle,
+                *path,
+                &values,
+                &mut fleet,
+                &players,
+                &mut ledger,
+            ),
+            _ => continue,
+        };
+        if let Err(message) = result
+            && action.player == local.0
+        {
+            toasts.0.push(message.into());
+        }
+    }
+}
+
+type Outcome = Result<(), &'static str>;
+
+fn buy_error(error: BuyError) -> &'static str {
+    match error {
+        BuyError::Duplicate => "Auftrag bereits verbucht",
+        BuyError::NotEnoughMoney => "Nicht genug Geld",
+        BuyError::InvalidPrice => "Ungültiger Preis",
+    }
+}
+
+fn connected(players: &Players, id: PlayerId) -> Result<&PlayerState, &'static str> {
+    players
+        .get(id)
+        .filter(|p| p.connected)
+        .ok_or("Spieler nicht verbunden")
+}
+
+fn buy_vehicle(
+    action: &Action,
+    item: &ItemKey,
+    at: DVec3,
+    values: &Balancing,
+    radius_m: f64,
+    fleet: &mut ResMut<Fleet>,
+    players: &Players,
+    ledger: &mut ResMut<Ledger>,
+) -> Outcome {
+    let buyer = connected(players, action.player)?;
+    let kind = VehicleKind::from_key(&item.key).ok_or("Unbekanntes Fahrzeug")?;
+    let price = catalog::price(values, item).ok_or("Unbekanntes Fahrzeug")?;
+    if !at.is_finite() {
+        return Err("Ungültiger Stellplatz");
+    }
+    let pos = fleet
+        .parking_spot(
+            kind,
+            buyer,
+            players,
+            at,
+            values.bewegung.interaktion_m,
+            radius_m,
+        )
+        .ok_or("Kein freier Stellplatz")?;
+    let id = VehicleId(fleet.next);
+    let next = fleet
+        .next
+        .checked_add(1)
+        .ok_or("Keine Fahrzeugnummer frei")?;
+    if fleet.all.contains_key(&id) {
+        return Err("Fahrzeugnummer bereits vergeben");
+    }
+    let mut vehicle = Vehicle {
+        id,
+        kind,
+        pos,
+        last_pos: pos,
+        forward: tangent(buyer.pose.look, pos.normalize()),
+        speed: 0.0,
+        breite_stufe: 0,
+        tempo_stufe: 0,
+        driver: None,
+        intent: DriveIntent::default(),
+        energy: 0.0,
+        working: false,
+        flying: false,
+    };
+    // Starthilfe: voller Tank oder Akku.
+    vehicle.energy = vehicle.capacity(values);
+    ledger.buy(action.order(), price).map_err(buy_error)?;
+    fleet.next = next;
+    fleet.all.insert(id, vehicle);
+    Ok(())
+}
+
+fn enter(
+    player: PlayerId,
+    id: VehicleId,
+    values: &Balancing,
+    radius_m: f64,
+    fleet: &mut ResMut<Fleet>,
+    players: &mut ResMut<Players>,
+) -> Outcome {
+    let state = connected(players, player)?;
+    if state.vehicle.is_some() {
+        return Err("Du sitzt bereits in einem Fahrzeug");
+    }
+    let vehicle = fleet.all.get(&id).ok_or("Fahrzeug nicht vorhanden")?;
+    match vehicle.driver {
+        None => {}
+        Some(Driver::Helper) => return Err("Ein Helfer fährt dieses Fahrzeug"),
+        Some(Driver::Player(_)) => return Err("Der Fahrersitz ist besetzt"),
+    }
+    if vehicle.reach_m(state.pose.pos, radius_m) > values.bewegung.interaktion_m {
+        return Err("Zu weit vom Fahrzeug entfernt");
+    }
+    let vehicle = fleet.all.get_mut(&id).unwrap();
+    vehicle.driver = Some(Driver::Player(player));
+    vehicle.intent = DriveIntent {
+        fly: vehicle.kind == VehicleKind::Raumschiff && vehicle.flying,
+        ..default()
+    };
+    players.get_mut(player).unwrap().vehicle = Some(id);
+    Ok(())
+}
+
+fn exit(
+    player: PlayerId,
+    radius_m: f64,
+    fleet: &mut ResMut<Fleet>,
+    players: &mut ResMut<Players>,
+) -> Outcome {
+    let Some(vehicle) = players
+        .get(player)
+        .and_then(|p| p.vehicle)
+        .and_then(|id| fleet.all.get(&id))
+    else {
+        return Err("Du sitzt in keinem Fahrzeug");
+    };
+    if vehicle.flying {
+        return Err(match vehicle.kind {
+            VehicleKind::Raumschiff => "Erst in den Schwebemodus wechseln",
+            _ => "Erst landen, dann aussteigen",
+        });
+    }
+    let (id, pose) = (vehicle.id, fleet.exit_pose(vehicle, radius_m));
+    let vehicle = fleet.all.get_mut(&id).unwrap();
+    vehicle.driver = None;
+    vehicle.intent = DriveIntent::default();
+    let state = players.get_mut(player).unwrap();
+    state.vehicle = None;
+    state.pose = pose;
+    Ok(())
+}
+
+fn upgrade(
+    action: &Action,
+    id: VehicleId,
+    path: UpgradePath,
+    values: &Balancing,
+    fleet: &mut ResMut<Fleet>,
+    players: &Players,
+    ledger: &mut ResMut<Ledger>,
+) -> Outcome {
+    connected(players, action.player)?;
+    let vehicle = fleet.all.get(&id).ok_or("Fahrzeug nicht vorhanden")?;
+    let level = match path {
+        UpgradePath::Breite => vehicle.breite_stufe,
+        UpgradePath::Tempo => vehicle.tempo_stufe,
+    };
+    let price = catalog::upgrade_price(values, vehicle.kind.key(), path, level)
+        .filter(|_| level < 3)
+        .ok_or("Kein weiterer Ausbau möglich")?;
+    ledger.buy(action.order(), price).map_err(buy_error)?;
+    let vehicle = fleet.all.get_mut(&id).unwrap();
+    match path {
+        UpgradePath::Breite => vehicle.breite_stufe += 1,
+        UpgradePath::Tempo => vehicle.tempo_stufe += 1,
+    }
+    Ok(())
+}
+
+/// Fahrer sitzen im Fahrzeug und halten kein Werkzeug in Betrieb.
+fn seat_poses(fleet: Res<Fleet>, mut players: ResMut<Players>) {
+    let mut changed = false;
+    for player in &mut players.bypass_change_detection().0 {
+        let Some(vehicle) = player.vehicle.and_then(|id| fleet.all.get(&id)) else {
+            continue;
+        };
+        if player.pose.pos != vehicle.pos || player.using_tool {
+            player.pose.pos = vehicle.pos;
+            player.using_tool = false;
+            changed = true;
+        }
+    }
+    if changed {
+        players.set_changed();
     }
 }

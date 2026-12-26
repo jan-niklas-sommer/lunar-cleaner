@@ -1,12 +1,39 @@
-//! STUB – Umsetzung in E20.
+//! Fahren: gemeinsame Bodenbewegung, lokale Bedienung, Verfolgerkamera und
+//! weiche Darstellung aller Fahrzeuge.
+//!
+//! Fahrzeugmodule spawnen nur ihr Modell. Die Wurzel trägt [`VehicleVisual`],
+//! `AbsolutePosition`, `Transform` und `Visibility`; vorne ist -Z, oben +Y,
+//! der Ursprung liegt unten am Fahrzeug. Lage und Entfernen übernimmt
+//! [`place_visuals`].
 
-use super::fleet::Vehicle;
-use bevy::prelude::*;
+pub use super::fleet::begin_vehicle_tick;
+use super::fleet::{Driver, Fleet, Vehicle, VehicleKind, tangent};
+use crate::{
+    balancing::{Balancing, catalog},
+    input::{CameraMode, HudLines, InputMode},
+    planet::grid::PlanetGrid,
+    session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, TICK_HZ, types::*},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
+};
+use bevy::{input::mouse::AccumulatedMouseMotion, math::DVec3, prelude::*};
+use std::collections::BTreeMap;
+
+// Fahrgefühl. Zeiten gelten für 0 bis Höchsttempo.
+const ACCELERATE_S: f64 = 1.8;
+const BRAKE_S: f64 = 0.7;
+const COAST_S: f64 = 1.4;
+const REVERSE_FACTOR: f64 = 0.4;
+const TURN_RADIUS_M: f64 = 5.0;
+const MAX_YAW_PER_S: f64 = 1.2;
+/// Bei hohem Tempo wird die Kurve weiter.
+const MAX_LATERAL_M_PER_S2: f64 = 20.0;
+/// Schwebende Fahrzeuge drehen auch auf der Stelle.
+const HOVER_YAW_PER_S: f64 = 0.8;
 
 /// Gemeinsame Bodenbewegung: lenkt nach `vehicle.intent`, beschleunigt weich bis
 /// `max_speed` und folgt der Kugel. `altitude_m` ist die Höhe über dem Boden.
-/// Setzt `last_pos`, `pos`, `forward` und `speed`.
-#[allow(unused_variables)]
+/// Setzt `pos`, `forward` und `speed`; `last_pos` setzt `begin_vehicle_tick`.
+/// Im Stand bleibt das Fahrzeug bitgenau unverändert.
 pub fn drive_surface(
     vehicle: &mut Vehicle,
     radius_m: f64,
@@ -14,10 +41,498 @@ pub fn drive_surface(
     altitude_m: f64,
     dt: f64,
 ) {
+    let throttle = vehicle.intent.throttle as f64;
+    let factor = if throttle < 0.0 { REVERSE_FACTOR } else { 1.0 };
+    let target = throttle * factor * max_speed;
+    let speed = vehicle.speed;
+    let seconds = if throttle == 0.0 {
+        COAST_S
+    } else if speed * target < 0.0 || target.abs() < speed.abs() {
+        BRAKE_S
+    } else {
+        ACCELERATE_S
+    };
+    let step = max_speed.max(speed.abs()) / seconds * dt;
+    let mut speed = speed + (target - speed).clamp(-step, step);
+    if target == 0.0 && speed.abs() < 1e-3 {
+        speed = 0.0;
+    }
+
+    let fast = speed.abs();
+    let mut yaw = (fast / TURN_RADIUS_M)
+        .min(MAX_YAW_PER_S)
+        .min(MAX_LATERAL_M_PER_S2 / fast.max(1e-6));
+    if matches!(
+        vehicle.kind,
+        VehicleKind::Hovercraft | VehicleKind::Raumschiff
+    ) {
+        if fast < MAX_LATERAL_M_PER_S2 / HOVER_YAW_PER_S {
+            yaw = yaw.max(HOVER_YAW_PER_S);
+        }
+    } else if speed < 0.0 {
+        // Räder: rückwärts schwenkt das Heck zur Lenkseite.
+        yaw = -yaw;
+    }
+    let turn = vehicle.intent.steer as f64 * yaw * dt;
+
+    let height = radius_m + altitude_m;
+    vehicle.speed = speed;
+    if speed == 0.0 && turn == 0.0 && (vehicle.pos.length() - height).abs() < 1e-6 {
+        return;
+    }
+
+    let up = vehicle.pos.normalize();
+    let forward = tangent(vehicle.forward, up);
+    let (sin, cos) = turn.sin_cos();
+    let forward = forward * cos + forward.cross(up) * sin;
+    // Exakt auf dem Großkreis weiter, die Richtung wird parallel transportiert.
+    let (sin, cos) = (speed * dt / height).sin_cos();
+    let new_up = (up * cos + forward * sin).normalize();
+    vehicle.pos = new_up * height;
+    vehicle.forward = tangent(forward * cos - up * sin, new_up);
 }
+
+// Weiche Darstellung zwischen den 30-Hz-Ständen.
+const CATCH_UP_PER_S: f64 = 12.0;
+/// So lange wird ohne neuen Stand in Fahrtrichtung weitergezeichnet.
+const EXTRAPOLATE_S: f64 = 0.15;
+const SNAP_M: f64 = 40.0;
+
+/// Wurzel eines Fahrzeugmodells. Lage und Entfernen übernimmt [`place_visuals`].
+#[derive(Component, Clone, Copy, Debug)]
+pub struct VehicleVisual(pub VehicleId);
+
+/// Dargestellte Lage eines Fahrzeugs.
+#[derive(Clone, Copy, Debug)]
+pub struct SmoothVehicle {
+    pub pos: DVec3,
+    pub forward: DVec3,
+    seen: DVec3,
+    age: f64,
+}
+
+impl SmoothVehicle {
+    fn new(vehicle: &Vehicle) -> Self {
+        Self {
+            pos: vehicle.pos,
+            forward: vehicle.forward,
+            seen: vehicle.pos,
+            age: 0.0,
+        }
+    }
+
+    fn advance(&mut self, vehicle: &Vehicle, dt: f64) {
+        self.age += dt;
+        if self.seen != vehicle.pos {
+            self.seen = vehicle.pos;
+            self.age = 0.0;
+        }
+        let velocity = (vehicle.pos - vehicle.last_pos) * TICK_HZ;
+        if self.age < EXTRAPOLATE_S {
+            self.pos += velocity * dt;
+        }
+        let target = vehicle.pos + velocity * self.age.min(EXTRAPOLATE_S);
+        if self.pos.distance(target) > SNAP_M {
+            *self = Self::new(vehicle);
+            return;
+        }
+        let blend = 1.0 - (-CATCH_UP_PER_S * dt).exp();
+        self.pos = self.pos.lerp(target, blend);
+        self.forward = turn_towards(self.forward, vehicle.forward, self.up(), blend);
+    }
+
+    pub fn up(&self) -> DVec3 {
+        self.pos.normalize()
+    }
+
+    /// Vorwärts = -Z, oben = Kugelnormale.
+    pub fn rotation(&self) -> Quat {
+        Transform::default()
+            .looking_to(self.forward.as_vec3(), self.up().as_vec3())
+            .rotation
+    }
+}
+
+fn turn_towards(from: DVec3, to: DVec3, up: DVec3, blend: f64) -> DVec3 {
+    let (from, to) = (tangent(from, up), tangent(to, up));
+    let angle = from.cross(to).dot(up).atan2(from.dot(to)) * blend;
+    let (sin, cos) = angle.sin_cos();
+    from * cos + up.cross(from) * sin
+}
+
+/// Dargestellte Lage aller Fahrzeuge, einmal je Bild nachgeführt.
+#[derive(Resource, Default)]
+pub struct SmoothFleet(pub BTreeMap<VehicleId, SmoothVehicle>);
+
+fn smooth_fleet(time: Res<Time>, fleet: Res<Fleet>, mut smooth: ResMut<SmoothFleet>) {
+    smooth.0.retain(|id, _| fleet.all.contains_key(id));
+    for vehicle in fleet.all.values() {
+        smooth
+            .0
+            .entry(vehicle.id)
+            .or_insert_with(|| SmoothVehicle::new(vehicle))
+            .advance(vehicle, time.delta_secs_f64());
+    }
+}
+
+pub fn place_visuals(
+    mut commands: Commands,
+    smooth: Res<SmoothFleet>,
+    mut visuals: Query<
+        (
+            Entity,
+            &VehicleVisual,
+            &mut AbsolutePosition,
+            &mut Transform,
+        ),
+        Without<MainCamera>,
+    >,
+) {
+    for (entity, visual, mut position, mut transform) in &mut visuals {
+        let Some(vehicle) = smooth.0.get(&visual.0) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        if position.0 != vehicle.pos {
+            position.0 = vehicle.pos;
+        }
+        let rotation = vehicle.rotation();
+        if transform.rotation != rotation {
+            transform.rotation = rotation;
+        }
+    }
+}
+
+// Verfolgerkamera.
+const LOOK_SENSITIVITY: f64 = 0.0025;
+const START_PITCH: f64 = -0.3;
+const PITCH_RANGE: (f64, f64) = (-1.4, 0.4);
+const HEADING_PER_S: f64 = 4.0;
+/// Ohne Mausbewegung schwenkt die Kamera während der Fahrt hinter das Fahrzeug.
+const RECENTER_AFTER_S: f64 = 2.5;
+const RECENTER_PER_S: f64 = 1.5;
+const MIN_CAMERA_HEIGHT_M: f64 = 0.6;
+
+/// Abstand und Höhe des Blickpunkts über dem Referenzpunkt.
+fn camera_size(vehicle: &Vehicle, values: &Balancing) -> (f64, f64) {
+    let (distance, height) = match vehicle.kind {
+        VehicleKind::GKlasse => (9.0, 2.0),
+        VehicleKind::Cessna => (14.0, 2.5),
+        VehicleKind::Unimog => (12.0, 3.0),
+        VehicleKind::Hovercraft => (16.0, 3.0),
+        VehicleKind::Raumschiff => (28.0, 4.0),
+    };
+    (distance + 0.4 * vehicle.width_m(values), height)
+}
+
+/// Bedienung des eigenen Fahrzeugs.
+#[derive(Resource, Default)]
+struct LocalDrive {
+    vehicle: Option<VehicleId>,
+    work: bool,
+    fly: bool,
+    heading: DVec3,
+    yaw: f64,
+    pitch: f64,
+    distance: f64,
+    mouse_idle_s: f64,
+}
+
+const LINE_HINT: &str = "fahrzeug_1_hinweis";
+const LINE_STATE: &str = "fahrzeug_2_zustand";
+const LINE_DEVICE: &str = "fahrzeug_3_geraet";
+const LINE_KEYS: &str = "fahrzeug_4_tasten";
 
 pub struct DrivePlugin;
 
 impl Plugin for DrivePlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<LocalDrive>()
+            .init_resource::<SmoothFleet>()
+            .add_systems(RoundSetup, reset_local)
+            .add_systems(OnExit(GameState::Playing), reset_local)
+            .add_systems(
+                Update,
+                (
+                    follow_seat,
+                    enter_or_exit,
+                    send_drive,
+                    show_state,
+                    smooth_fleet,
+                    place_visuals,
+                    chase_camera,
+                )
+                    .chain()
+                    .run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+fn reset_local(
+    mut drive: ResMut<LocalDrive>,
+    mut smooth: ResMut<SmoothFleet>,
+    mut camera: ResMut<CameraMode>,
+    mut lines: ResMut<HudLines>,
+) {
+    *drive = LocalDrive::default();
+    smooth.0.clear();
+    if matches!(*camera, CameraMode::Vehicle(_)) {
+        *camera = CameraMode::Walk;
+    }
+    for key in [LINE_HINT, LINE_STATE, LINE_DEVICE, LINE_KEYS] {
+        lines.clear(key);
+    }
+}
+
+/// Gleicht Kamera und Umschalter mit dem vom Host vergebenen Sitz ab.
+fn follow_seat(
+    local: Res<LocalPlayer>,
+    players: Res<Players>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    mut drive: ResMut<LocalDrive>,
+    mut camera: ResMut<CameraMode>,
+) {
+    let vehicle = players
+        .get(local.0)
+        .and_then(|p| p.vehicle)
+        .and_then(|id| fleet.all.get(&id));
+    let id = vehicle.map(|v| v.id);
+    if drive.vehicle != id {
+        *drive = match vehicle {
+            Some(v) => LocalDrive {
+                vehicle: id,
+                work: v.intent.work,
+                fly: v.intent.fly,
+                heading: v.forward,
+                pitch: START_PITCH,
+                distance: camera_size(v, &values).0,
+                ..default()
+            },
+            None => LocalDrive::default(),
+        };
+    }
+    // Der Freiflug bleibt, bis er selbst zurückschaltet.
+    let wanted = match (id, *camera) {
+        (_, CameraMode::Fly) => CameraMode::Fly,
+        (Some(id), _) => CameraMode::Vehicle(id),
+        (None, _) => CameraMode::Walk,
+    };
+    if *camera != wanted {
+        *camera = wanted;
+    }
+}
+
+fn set_line(lines: &mut ResMut<HudLines>, key: &'static str, text: Option<String>) {
+    if lines.0.get(key) != text.as_ref() {
+        match text {
+            Some(text) => lines.set(key, text),
+            None => lines.clear(key),
+        }
+    }
+}
+
+fn enter_or_exit(
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<InputMode>,
+    camera: Res<CameraMode>,
+    local: Res<LocalPlayer>,
+    players: Res<Players>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    mut outbox: ResMut<Outbox>,
+    mut lines: ResMut<HudLines>,
+) {
+    let active = *mode == InputMode::Play && *camera != CameraMode::Fly;
+    let mut hint = None;
+    let mut action = None;
+    if let Some(player) = players.get(local.0).filter(|_| active) {
+        if let Some(id) = player.vehicle {
+            hint = Some(match fleet.all.get(&id) {
+                Some(v) if v.flying && v.kind == VehicleKind::Raumschiff => {
+                    "Zum Aussteigen in den Schwebemodus wechseln".into()
+                }
+                Some(v) if v.flying => "Zum Aussteigen landen".into(),
+                _ => "E · Aussteigen".into(),
+            });
+            action = Some(ActionKind::ExitVehicle);
+        } else {
+            // Freie Fahrzeuge zuerst, dann das nächste.
+            let nearest = fleet
+                .all
+                .values()
+                .map(|v| (v, v.reach_m(player.pose.pos, grid.radius())))
+                .filter(|(_, reach)| *reach <= values.bewegung.interaktion_m)
+                .min_by(|(a, x), (b, y)| {
+                    (a.driver.is_some().cmp(&b.driver.is_some())).then(x.total_cmp(y))
+                });
+            if let Some((vehicle, _)) = nearest {
+                let name = catalog::display_name(vehicle.kind.key());
+                hint = Some(match vehicle.driver {
+                    None => {
+                        action = Some(ActionKind::EnterVehicle(vehicle.id));
+                        format!("E · Einsteigen: {name}")
+                    }
+                    Some(Driver::Helper) => format!("{name}: Ein Helfer fährt"),
+                    Some(Driver::Player(_)) => format!("{name}: Fahrersitz besetzt"),
+                });
+            }
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyE)
+        && let Some(action) = action
+    {
+        outbox.push(action);
+    }
+    set_line(&mut lines, LINE_HINT, hint);
+}
+
+/// Schickt die Fahreingaben jedes Bild. In Menüs rollt das Fahrzeug aus.
+fn send_drive(
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<InputMode>,
+    camera: Res<CameraMode>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    mut drive: ResMut<LocalDrive>,
+    mut outbox: ResMut<Outbox>,
+) {
+    let Some(vehicle) = drive.vehicle.and_then(|id| fleet.all.get(&id)) else {
+        return;
+    };
+    let mut intent = DriveIntent::default();
+    if *mode == InputMode::Play && *camera != CameraMode::Fly {
+        let axis = |plus, minus| keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32;
+        intent.throttle = axis(KeyCode::KeyW, KeyCode::KeyS);
+        intent.steer = axis(KeyCode::KeyD, KeyCode::KeyA);
+        intent.climb = axis(KeyCode::KeyR, KeyCode::KeyF);
+        if keys.just_pressed(KeyCode::Space) && vehicle.width_m(&values) > 0.0 {
+            drive.work = !drive.work;
+        }
+        if keys.just_pressed(KeyCode::KeyQ) && vehicle.kind == VehicleKind::Raumschiff {
+            drive.fly = !drive.fly;
+        }
+    }
+    intent.work = drive.work;
+    intent.fly = drive.fly;
+    outbox.push(ActionKind::Drive(intent));
+}
+
+fn show_state(
+    drive: Res<LocalDrive>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    mut lines: ResMut<HudLines>,
+) {
+    let Some(vehicle) = drive.vehicle.and_then(|id| fleet.all.get(&id)) else {
+        for key in [LINE_STATE, LINE_DEVICE, LINE_KEYS] {
+            set_line(&mut lines, key, None);
+        }
+        return;
+    };
+    let mut state = format!(
+        "{} · {:.0} km/h",
+        catalog::display_name(vehicle.kind.key()),
+        vehicle.speed.abs() * 3.6
+    );
+    let capacity = vehicle.capacity(&values);
+    if capacity > 0.0 {
+        let store = if vehicle.settings(&values).tank_l.is_some() {
+            "Tank"
+        } else {
+            "Akku"
+        };
+        let percent = (vehicle.energy / capacity * 100.0).clamp(0.0, 100.0);
+        state += &format!(" · {store} {percent:.0} %");
+    }
+    match (vehicle.kind, vehicle.flying) {
+        (VehicleKind::Raumschiff, true) => state += " · Flugmodus",
+        (VehicleKind::Raumschiff, false) => state += " · Schwebemodus",
+        (VehicleKind::Cessna, true) => state += " · In der Luft",
+        (VehicleKind::Cessna, false) => state += " · Am Boden",
+        _ => {}
+    }
+    set_line(&mut lines, LINE_STATE, Some(state));
+
+    let width = vehicle.width_m(&values);
+    let device = (width > 0.0).then(|| {
+        let status = if vehicle.working {
+            "an"
+        } else if !vehicle.intent.work {
+            "aus"
+        } else if vehicle.energy <= 0.0 {
+            "wartet auf Energie"
+        } else {
+            "bereit"
+        };
+        let width = format!("{width:.1}").replace('.', ",");
+        format!("Auftaugerät {status} · Breite {width} m")
+    });
+    set_line(&mut lines, LINE_DEVICE, device);
+
+    let hint = match vehicle.kind {
+        VehicleKind::GKlasse => "WASD · Fahren",
+        VehicleKind::Cessna => "WASD · Steuern   R/F · Steigen/Sinken",
+        VehicleKind::Unimog | VehicleKind::Hovercraft => "WASD · Fahren   Leertaste · Auftaugerät",
+        VehicleKind::Raumschiff => {
+            "WASD · Steuern   Leertaste · Auftaugerät   Q · Flug-/Schwebemodus   R/F · Steigen/Sinken"
+        }
+    };
+    set_line(&mut lines, LINE_KEYS, Some(hint.into()));
+}
+
+fn chase_camera(
+    time: Res<Time>,
+    motion: Res<AccumulatedMouseMotion>,
+    input: Res<InputMode>,
+    mode: Res<CameraMode>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    origin: Res<WorldOrigin>,
+    smooth: Res<SmoothFleet>,
+    mut drive: ResMut<LocalDrive>,
+    mut camera: Single<&mut Transform, With<MainCamera>>,
+) {
+    let CameraMode::Vehicle(id) = *mode else {
+        return;
+    };
+    let (Some(vehicle), Some(shown)) = (fleet.all.get(&id), smooth.0.get(&id)) else {
+        return;
+    };
+    let dt = time.delta_secs_f64();
+    let blend = |rate: f64| 1.0 - (-rate * dt).exp();
+
+    let delta = motion.delta.as_dvec2();
+    if *input == InputMode::Play && delta != bevy::math::DVec2::ZERO {
+        drive.yaw = (drive.yaw + delta.x * LOOK_SENSITIVITY + std::f64::consts::PI)
+            .rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        drive.pitch =
+            (drive.pitch - delta.y * LOOK_SENSITIVITY).clamp(PITCH_RANGE.0, PITCH_RANGE.1);
+        drive.mouse_idle_s = 0.0;
+    } else {
+        drive.mouse_idle_s += dt;
+        if drive.mouse_idle_s > RECENTER_AFTER_S && vehicle.speed.abs() > 1.0 {
+            drive.yaw *= 1.0 - blend(RECENTER_PER_S);
+        }
+    }
+
+    let up = shown.up();
+    let (distance, height) = camera_size(vehicle, &values);
+    drive.distance += (distance - drive.distance) * blend(HEADING_PER_S);
+    drive.heading = turn_towards(drive.heading, shown.forward, up, blend(HEADING_PER_S));
+
+    let (sin, cos) = drive.yaw.sin_cos();
+    let heading = drive.heading * cos + drive.heading.cross(up) * sin;
+    let (sin, cos) = drive.pitch.sin_cos();
+    let anchor = shown.pos + up * height;
+    let mut eye = anchor - (heading * cos + up * sin) * drive.distance;
+    let lowest = grid.radius() + MIN_CAMERA_HEIGHT_M;
+    if eye.length() < lowest {
+        eye = eye.normalize() * lowest;
+    }
+    camera.translation = (eye - origin.0).as_vec3();
+    camera.look_to((anchor - eye).as_vec3(), up.as_vec3());
 }
