@@ -331,6 +331,7 @@ pub struct StrataSettings {
     pub verteilung: DistributionSettings,
     pub materialien: BTreeMap<MaterialId, MaterialSettings>,
     pub thermal: ThermalSettings,
+    pub fahrwerk: crate::vehicles::terrain_contact::TerrainContactSettings,
     /// Fixed accessible start column from top to bottom. Generator may blend
     /// toward natural columns only outside the flattened starter zone.
     pub start: Vec<LayerSpec>,
@@ -489,6 +490,7 @@ impl StrataSettings {
     }
 
     fn check(&self, check: &mut Check) {
+        if let Err(error)=self.fahrwerk.validate(){check.fail("eisschichten.fahrwerk",error);}
         if let Err(error) = self.biome.validate() { check.fail("eisschichten.biome", error); }
         if let Err(error) = self.bewuchs.validate() { check.fail("eisschichten.bewuchs", error); }
         if self.scanner_preise.iter().any(|p| !p.is_finite() || *p <= 0.) || !self.scanner_preise.is_sorted() {check.fail("eisschichten.scanner_preise", "vier positive aufsteigende Preise");}

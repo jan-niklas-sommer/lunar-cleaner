@@ -372,3 +372,29 @@ fahrzeug_abstand_m = 2.5
 fahrweg_reserve_m = 1.5
 skala_min = 0.85
 skala_max = 1.2
+
+
+# E109: Aufstandspunkte (rechts, vorwärts) in Metern. Räder aus Original-GLB
+# Achsankern, Schwebeflächen innerhalb der tatsächlichen Rumpfabmessungen.
+# Kompakte Flächen für Fundamentprüfung. Ausschließlich neue Volumenwelten.
+[eisschichten.fahrwerk]
+absinken_m_pro_s = 2.0
+umweg_m = 4.0
+leitungsauflager_m = 3.0
+
+[eisschichten.fahrwerk.fahrzeuge]
+g_klasse = { aufstand_m = [[-0.99,-1.42],[0.99,-1.42],[-0.99,1.42],[0.99,1.42]], stufe_m = 0.30, neigung_grad = 28.0, unebenheit_m = 0.22, waten_m = 0.30, schwebend = false, abstand_m = 0.0, modell_breite_m = 1.98 }
+unimog = { aufstand_m = [[-1.29,-1.55],[1.29,-1.55],[-1.29,1.55],[1.29,1.55]], stufe_m = 0.42, neigung_grad = 34.0, unebenheit_m = 0.32, waten_m = 0.55, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.58 }
+cessna = { aufstand_m = [[-1.22,-0.23],[1.22,-0.23],[0.0,2.44]], stufe_m = 0.12, neigung_grad = 9.0, unebenheit_m = 0.10, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.44 }
+hovercraft = { aufstand_m = [[-3.5,-3.3],[3.5,-3.3],[-3.5,3.8],[3.5,3.8]], stufe_m = 0.75, neigung_grad = 25.0, unebenheit_m = 0.65, waten_m = 0.0, schwebend = true, abstand_m = 0.5, modell_breite_m = 7.0 }
+raumschiff = { aufstand_m = [[-8.0,-7.0],[8.0,-7.0],[-8.0,7.0],[8.0,7.0]], stufe_m = 3.0, neigung_grad = 65.0, unebenheit_m = 5.0, waten_m = 0.0, schwebend = true, abstand_m = 5.0, modell_breite_m = 16.0 }
+
+[eisschichten.fahrwerk.roboter]
+kleiner_roboter = { aufstand_m = [[-0.52,-0.31],[0.52,-0.31],[-0.52,0.0],[0.52,0.0],[-0.52,0.31],[0.52,0.31]], stufe_m = 0.12, neigung_grad = 22.0, unebenheit_m = 0.12, waten_m = 0.05, schwebend = false, abstand_m = 0.0, modell_breite_m = 1.0 }
+grosser_roboter = { aufstand_m = [[-1.56,-0.93],[1.56,-0.93],[-1.56,0.0],[1.56,0.0],[-1.56,0.93],[1.56,0.93]], stufe_m = 0.26, neigung_grad = 26.0, unebenheit_m = 0.25, waten_m = 0.12, schwebend = false, abstand_m = 0.0, modell_breite_m = 3.0 }
+
+[eisschichten.fahrwerk.fundamente]
+gasanschluss = { aufstand_m = [[-0.65,-0.62],[0.65,-0.62],[-0.65,0.62],[0.65,0.62]], stufe_m = 0.05, neigung_grad = 8.0, unebenheit_m = 0.08, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 1.3 }
+pipeline = { aufstand_m = [[-0.45,-0.45],[0.45,-0.45],[-0.45,0.45],[0.45,0.45]], stufe_m = 0.10, neigung_grad = 15.0, unebenheit_m = 0.12, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 0.9 }
+speicher = { aufstand_m = [[-1.4,-0.9],[1.4,-0.9],[-1.4,0.9],[1.4,0.9]], stufe_m = 0.05, neigung_grad = 6.0, unebenheit_m = 0.07, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.8 }
+solarzelle = { aufstand_m = [[-1.35,-0.75],[1.35,-0.75],[-1.35,0.75],[1.35,0.75]], stufe_m = 0.05, neigung_grad = 10.0, unebenheit_m = 0.10, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.7 }
