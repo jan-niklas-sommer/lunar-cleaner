@@ -5,7 +5,11 @@ use crate::{
     balancing::{Balancing, catalog},
     economy::ledger::Ledger,
     input::{HudLines, InputMode, Toasts},
-    menu::theme::{self, TypeRole},
+    menu::{
+        illustration::{IndustrialIcon, icon_node},
+        shop::equipment_key,
+        theme::{self, TypeRole},
+    },
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
     player::jetpack::Jetpacks,
@@ -67,6 +71,7 @@ impl Plugin for HudPlugin {
                     show_popups,
                     fade_notes,
                     hide_world_hud,
+                    refresh_equipment_badges,
                 )
                     .run_if(in_state(GameState::Playing)),
             );
@@ -234,6 +239,59 @@ enum HudNode {
     Selected,
     Banner,
     Crosshair,
+}
+
+/// Both badges read the same authoritative player/Fleet keys as the adjacent text.
+/// No repeated image loads on movement, energy updates or unchanged inventory.
+#[derive(Component)]
+struct EquipmentBadge {
+    vehicle_slot: bool,
+    current: Option<String>,
+}
+
+fn badge(vehicle_slot: bool) -> impl Bundle {
+    (
+        EquipmentBadge {
+            vehicle_slot,
+            current: None,
+        },
+        icon_node(
+            "equipment",
+            if vehicle_slot { "g_klasse" } else { "atem" },
+            24.,
+        ),
+    )
+}
+
+fn refresh_equipment_badges(
+    players: Res<Players>,
+    local: Res<LocalPlayer>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    mut badges: Query<(&mut EquipmentBadge, &mut IndustrialIcon, &mut Visibility)>,
+) {
+    let me = players.get(local.0);
+    for (mut badge, mut icon, mut visible) in &mut badges {
+        let key = if badge.vehicle_slot {
+            me.and_then(|p| p.vehicle)
+                .and_then(|id| fleet.all.get(&id))
+                .map(|v| v.kind.key())
+        } else {
+            me.filter(|p| p.vehicle.is_none()).map(|p| p.tool.as_str())
+        }
+        .and_then(|k| equipment_key(k, &values));
+        visible.set_if_neq(if key.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if key != badge.current.as_deref() {
+            if let Some(k) = key {
+                *icon = IndustrialIcon::new("equipment", k, 24.);
+            }
+            badge.current = key.map(str::to_owned);
+        }
+    }
 }
 
 #[derive(Component)]
@@ -432,6 +490,8 @@ fn spawn_hud(mut commands: Commands) {
             row.spawn((
                 HudNode::Selected,
                 Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.),
                     padding: UiRect::axes(px(14), px(7)),
                     border_radius: BorderRadius::all(px(7)),
                     ..default()
@@ -439,7 +499,10 @@ fn spawn_hud(mut commands: Commands) {
                 BackgroundColor(PANEL),
                 Pickable::IGNORE,
             ))
-            .with_child(label(HudText::Selected, 16.0, TEXT));
+            .with_children(|row| {
+                row.spawn(badge(false));
+                row.spawn(label(HudText::Selected, 16.0, TEXT));
+            });
         });
 
     // Compact contextual instrument cluster stays at the lower right, away
@@ -465,7 +528,15 @@ fn spawn_hud(mut commands: Commands) {
                 .spawn((panel(), HudNode::VehiclePanel))
                 .with_children(|p| {
                     theme::label(p, "FAHRT / TELEMETRIE", TypeRole::Overline);
-                    p.spawn(label(HudText::VehicleName, 18., TEXT));
+                    p.spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(8.),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn(badge(true));
+                        row.spawn(label(HudText::VehicleName, 18., TEXT));
+                    });
                     p.spawn(label(HudText::Speed, 38., TEXT));
                     p.spawn((
                         HudNode::RoadPanel,

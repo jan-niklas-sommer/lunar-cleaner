@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Flammenwerfer</title>
+<g id="heat-shroud">
+<path d="M7 21Q7 17 11 16L26 13L34 16L34 24L24 27L18 26L16 34L10 36Q8 36 8 34L10 26Q7 25 7 21Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M9 28L16 26L14 33L10 34Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M14 20L30 17L31 23L17 26Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M18 21L19 24M22 20L23 23M26 19L27 22" fill="none" stroke="#FFB45F" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M31 15L35 13L38 20L34 24Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="flame-tip">
+<path d="M36 15Q37 9 44 6Q42 10 43 12Q45 16 39 19Q40 15 38 16Z" fill="#FFB45F" stroke="#102737" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

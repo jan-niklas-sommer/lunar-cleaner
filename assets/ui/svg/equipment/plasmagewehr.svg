@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Plasmagewehr</title>
+<g id="long-housing">
+<path d="M3 19L8 17L12 18L18 15L22 15L24 17L35 13L39 14L41 16L27 22L23 24L21 30L17 31L17 27L13 28L10 35L6 36L7 27L3 28Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M3 19L8 17L12 19L14 20L10 24L3 25Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M13 18L18 14L28 12L37 10L37 13L27 16L22 18L15 21Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M17 22L21 19L35 15L37 16L23 22Z" fill="#76D8EB" stroke="#102737" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M8 27L12 25L10 31L7 32Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="forked-pulse">
+<path d="M37 9L42 6L43 8L39 12Z" fill="#76D8EB" stroke="#102737" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M41 14L45 11L46 13L43 16Z" fill="#76D8EB" stroke="#102737" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

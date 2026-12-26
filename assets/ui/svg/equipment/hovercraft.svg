@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Hovercraft</title>
+<g id="rear-fan">
+<path d="M7 15Q9 11 13 11Q18 11 19 17L18 24H5Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="12" cy="17" r="4.4" fill="#396478" stroke="#102737" stroke-width="1.1"/>
+<path d="M9 15Q10 13 11 14L13 17L16 16L15 19L12 18L9 20Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="deck">
+<path d="M6 23H17L21 21L24 16L30 16L33 22L39 23L42 26L40 30H6Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M23 21L25 17H29L31 22Z" fill="#396478" stroke="#102737" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M4 26L17 24L35 24L42 26L43 29L37 32L8 32L4 30Z" fill="#76D8EB" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M33 25H39L41 27L35 28Z" fill="#FFB45F" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="skirt">
+<path d="M5 29Q15 31 25 30L42 28L44 31L41 34Q25 37 8 35L4 33L3 31Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M10 31L11 34M19 32L19 35M28 31L28 34M37 30L36 33" fill="none" stroke="#102737" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>
