@@ -119,19 +119,30 @@ impl Plugin for PlanetViewPlugin {
                 ));
             }
         }
-        app.add_plugins(MaterialPlugin::<SurfaceMaterial>::default())
-            .init_resource::<Uploads>()
-            .add_systems(
-                Update,
-                menu_preview_surface.run_if(in_state(GameState::Menu)),
-            )
-            .add_systems(
-                Update,
-                (update_title, rebuild, update_ice, update_meshes)
-                    .chain()
-                    .after(super::overlay::aim)
-                    .run_if(in_state(GameState::Playing)),
-            );
+        app.add_plugins((
+            MaterialPlugin::<SurfaceMaterial>::default(),
+            super::volume_view::VolumeViewPlugin,
+        ))
+        .init_resource::<Uploads>()
+        .add_systems(
+            Update,
+            menu_preview_surface.run_if(in_state(GameState::Menu)),
+        )
+        .add_systems(
+            Update,
+            (rebuild, update_ice, update_meshes)
+                .chain()
+                .after(super::overlay::aim)
+                .run_if(in_state(GameState::Playing))
+                .run_if(legacy_round),
+        )
+        .add_systems(Update, update_title.run_if(in_state(GameState::Playing)))
+        .add_systems(
+            Update,
+            remove_legacy_volume_view
+                .run_if(in_state(GameState::Playing))
+                .run_if(volume_round),
+        );
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app
                 .init_resource::<Uploads>()
@@ -141,6 +152,24 @@ impl Plugin for PlanetViewPlugin {
     }
 }
 
+fn legacy_round(ice: Option<Res<IceWorld>>) -> bool {
+    ice.is_some_and(|ice| ice.volume().is_none())
+}
+fn volume_round(ice: Option<Res<IceWorld>>) -> bool {
+    ice.is_some_and(|ice| ice.volume().is_some())
+}
+fn remove_legacy_volume_view(
+    mut commands: Commands,
+    old: Query<Entity, With<FieldMesh>>,
+    surface: Option<Res<Surface>>,
+) {
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    if surface.is_some() {
+        commands.remove_resource::<Surface>();
+    }
+}
 /// E76 uses the actual E70 surface material on a small geometric cap. An
 /// immutable zero-state GPU buffer represents *only* visual fresh ice. No
 /// IceWorld exists at boot and no game field or progress is touched here.

@@ -512,3 +512,129 @@ width = 512
 height = 512
 mip_levels = 10
 gpu_rgba8_bytes = 1398100
+
+# E107 ORIGINAL BIOME ADDITIONS
+
+[[sources]]
+id = "E107_original"
+creator = "Eisplanet / original procedural forms"
+license = "CC0-1.0"
+release = "E107"
+page = "repo:tools/nature/biome_models.py"
+download = "repo:tools/nature/biome_models.py"
+license_evidence = "https://creativecommons.org/publicdomain/zero/1.0/"
+source_file = "tools/nature/biome_models.py"
+source_bytes = 10628
+sha256 = "818e9a20301e38580062c4b095678ef7b5c326b528c9d72d453c1a56b7284e33"
+
+[[models]]
+key = "fungus_spire"
+path = "nature/models/fungus_spire.glb"
+ground_anchor = "Ground"
+height_m = 3.8304
+footprint_radius_m = 1.5962
+min_y_m = -0.0576
+bounds_min_m = [-1.0131, -0.0576, -1.3446]
+bounds_max_m = [1.5909, 3.8304, 1.194]
+triangles = 1040
+source_id = "E107_original"
+source_node = "fungus_spire"
+sha256 = "3ee707b4a0dc20526fbf77c28cc8c55f2cbfd2b922774a2dcd0557d1bd8cb241"
+kind = "tree"
+family = "fungus_tree"
+
+[[models]]
+key = "fungus_canopy"
+path = "nature/models/fungus_canopy.glb"
+ground_anchor = "Ground"
+height_m = 3.1752
+footprint_radius_m = 2.0282
+min_y_m = -0.0477
+bounds_min_m = [-1.8071, -0.0477, -1.4814]
+bounds_max_m = [1.6436, 3.1752, 1.8012]
+triangles = 1040
+source_id = "E107_original"
+source_node = "fungus_canopy"
+sha256 = "4eb8061fa6803d4c1cb7ba9973d8dc61211ce6c6d5b2dc31e1f139d7f187cac5"
+kind = "tree"
+family = "fungus_tree"
+
+[[models]]
+key = "fungus_cluster"
+path = "nature/models/fungus_cluster.glb"
+ground_anchor = "Ground"
+height_m = 0.9072
+footprint_radius_m = 0.5675
+min_y_m = -0.0136
+bounds_min_m = [-0.4852, -0.0136, -0.3487]
+bounds_max_m = [0.5211, 0.9072, 0.4473]
+triangles = 2600
+source_id = "E107_original"
+source_node = "fungus_cluster"
+sha256 = "72b3ecac08588b5cc6e7ab5bcb9cccfbc13c9ee471a8810af2e3cdff9daaf58c"
+kind = "shrub"
+family = "fungus_shrub"
+
+[[models]]
+key = "basalt_spire"
+path = "nature/models/basalt_spire.glb"
+ground_anchor = "Ground"
+height_m = 2.1513
+footprint_radius_m = 0.7943
+min_y_m = -0.0293
+bounds_min_m = [-0.5747, -0.0293, -0.4136]
+bounds_max_m = [0.7745, 2.1513, 0.7523]
+triangles = 264
+source_id = "E107_original"
+source_node = "basalt_spire"
+sha256 = "6f5615681bd26a32928ed0f04d923882e338c637de8b8ce86308355b6e0f64cf"
+kind = "rock"
+family = "basalt"
+
+[[models]]
+key = "basalt_cluster"
+path = "nature/models/basalt_cluster.glb"
+ground_anchor = "Ground"
+height_m = 1.1015
+footprint_radius_m = 0.8008
+min_y_m = -0.0292
+bounds_min_m = [-0.7654, -0.0292, -0.6585]
+bounds_max_m = [0.7624, 1.1015, 0.6935]
+triangles = 288
+source_id = "E107_original"
+source_node = "basalt_cluster"
+sha256 = "8e8fcbd587fe9bc3f34744954d48ea28fe72b2340ffdaa9f7ce210414a7b6e45"
+kind = "rock"
+family = "basalt"
+
+[[models]]
+key = "dry_tuft"
+path = "nature/models/dry_tuft.glb"
+ground_anchor = "Ground"
+height_m = 0.3268
+footprint_radius_m = 0.1254
+min_y_m = -0.005
+bounds_min_m = [-0.0898, -0.005, -0.0965]
+bounds_max_m = [0.1071, 0.3268, 0.0826]
+triangles = 30
+source_id = "E107_original"
+source_node = "dry_tuft"
+sha256 = "4a4db3ffb81d7fe857641f9a91bb52f1ef16bbf69fedeb298cd01193ef72fedc"
+kind = "groundcover"
+family = "dry_grass"
+
+[[models]]
+key = "coastal_reed"
+path = "nature/models/coastal_reed.glb"
+ground_anchor = "Ground"
+height_m = 0.4902
+footprint_radius_m = 0.1881
+min_y_m = -0.005
+bounds_min_m = [-0.1347, -0.005, -0.1471]
+bounds_max_m = [0.1606, 0.4902, 0.1468]
+triangles = 36
+source_id = "E107_original"
+source_node = "coastal_reed"
+sha256 = "012f0014a1efe5eaf5f2c725eec1168c97a1a826b6cac6c4a6b8a6af2ad6df2b"
+kind = "groundcover"
+family = "reed"

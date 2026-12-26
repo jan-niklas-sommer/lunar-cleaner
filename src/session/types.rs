@@ -269,6 +269,9 @@ pub struct SurfaceHit {
     /// Höchstens so viel NEUE Fläche freilegen, vom Ausgangspunkt
     /// (Mitte / `from` / `apex`) her. `None` = ganze Form.
     pub max_area_m2: Option<f64>,
+    /// Authoritative local heat offer; old area protocol never serializes it.
+    #[serde(skip)]
+    pub thermal: Option<crate::tools::thermal::ThermalHit>,
 }
 
 /// Tatsächlich neue Fläche je Feld und Verursacher. E06 erzeugt, E07 bezahlt einmal.

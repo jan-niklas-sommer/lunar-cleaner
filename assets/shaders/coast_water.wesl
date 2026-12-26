@@ -1,0 +1,57 @@
+// E108: clipped local water surfaces only, after the actual column is cleared.
+// UV0.x = depth above the authoritative bed in meters.
+// Color.xyz is absolute body-space position. No vertex displacement, no
+// screen-color/refraction pass, no global sphere, and no depth-write trick.
+import bevy_pbr::render::{
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+    forward_io::{VertexOutput, FragmentOutput},
+};
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    let p = in.color.xyz;
+    let depth = max(in.uv.x, 0.0);
+    var input = pbr_input_from_standard_material(in, is_front);
+    let radial = normalize(p);
+    let n = normalize(input.world_normal);
+    let time = params.x * params.y;
+    // Two small coherent body-space ripples, normals only. Attenuation by
+    // pixel footprint avoids sparkly aliased wave detail at flight distance.
+    let a = vec3<f32>(0.91, 0.17, 0.31);
+    let b = vec3<f32>(-0.18, 0.63, 0.76);
+    let phase_a = dot(p,a)*4.1 + time*1.7;
+    let phase_b = dot(p,b)*7.6 - time*1.2;
+    let fade_a = 1.0-smoothstep(0.7,2.4,fwidth(phase_a));
+    let fade_b = 1.0-smoothstep(0.7,2.4,fwidth(phase_b));
+    let slope = a*cos(phase_a)*0.043*fade_a + b*cos(phase_b)*0.021*fade_b;
+    let tangent_slope = slope-radial*dot(slope,radial);
+    let side = select(-1.0,1.0,is_front);
+    input.N = normalize(n-tangent_slope*side);
+    input.clearcoat_N = input.N;
+
+    let deep = 1.0-exp(-depth*0.52);
+    let grazing = pow(1.0-clamp(abs(dot(n,input.V)),0.0,1.0),3.0);
+    let shallow_tint = vec3<f32>(0.15,0.42,0.45);
+    let deep_tint = vec3<f32>(0.035,0.21,0.29);
+    var color = mix(shallow_tint,deep_tint,deep);
+    // Wet shoreline and broken small foam crests; strictly optical,
+    // restrained away from the shallows and reduced at grazing distance.
+    let edge = (1.0-smoothstep(0.012,0.17,depth));
+    let ripple = 0.5+0.5*sin(phase_a+0.4*sin(phase_b))*fade_a;
+    let foam = edge*smoothstep(0.58,0.9,ripple)*0.34;
+    color = mix(color,vec3<f32>(0.58,0.79,0.78),foam);
+    color = mix(color,vec3<f32>(0.19,0.30,0.40),grazing*0.32);
+    let alpha = mix(0.21,0.54,deep)+grazing*0.09+foam*0.10;
+    input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)), clamp(alpha*select(0.62,1.0,is_front),0.12,0.72));
+    input.material.perceptual_roughness = clamp(0.21+0.20*edge+0.10*(1.0-fade_b),0.17,0.60);
+    input.material.metallic = 0.0;
+    input.material.reflectance = vec3<f32>(0.33);
+    input.material.clearcoat = 0.27*(1.0-edge);
+    input.material.clearcoat_perceptual_roughness = 0.22;
+    var out: FragmentOutput;
+    out.color = apply_pbr_lighting(input);
+    out.color = main_pass_post_lighting_processing(input,out.color);
+    return out;
+}

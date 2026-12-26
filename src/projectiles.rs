@@ -7,12 +7,17 @@
 use crate::{
     balancing::{Balancing, ProjectileSettings, ToolSettings},
     input::{CameraMode, HudLines, InputMode},
-    planet::grid::PlanetGrid,
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        surface_query::{ContactKind, DepthSurface, outer_radius_world},
+    },
     preferences::Preferences,
     session::{
         GameState, LocalPlayer, Players, ReplicateAppExt, RoundSetup, SimSet, TICK_HZ, TickHits,
         types::*,
     },
+    tools::thermal,
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
@@ -88,6 +93,9 @@ fn gravity(key: &str) -> f64 {
 
 /// Reine Rechnung ohne Bevy-Zustand.
 mod flight {
+    use crate::planet::surface_query::{
+        ContactKind, RadialSurface, SurfaceHit as Contact, segment_cast,
+    };
     use bevy::math::DVec3;
 
     /// So weit darf das gemeldete Auge von der Spielerposition abweichen (Laufweg während der Laufzeit).
@@ -146,6 +154,67 @@ mod flight {
         }
     }
 
+    /// Same deterministic fixed-step flight, but a finite segment intersects
+    /// the first actual terrain column or vertical wall. No payout on an
+    /// invalid sample or a projectile restored inside solid ice.
+    pub fn step_world(
+        pos: DVec3,
+        velocity: DVec3,
+        remaining_m: f64,
+        gravity: f64,
+        dt: f64,
+        radius: f64,
+        surface: Option<&impl RadialSurface>,
+    ) -> (Flight, Option<Contact>) {
+        let Some(surface) = surface else {
+            return (step(pos, velocity, remaining_m, gravity, dt, radius), None);
+        };
+        if !pos.is_finite()
+            || !velocity.is_finite()
+            || !remaining_m.is_finite()
+            || remaining_m <= 0.0
+            || !dt.is_finite()
+            || !gravity.is_finite()
+        {
+            return (Flight::Gone, None);
+        }
+        if dt <= 0.0 {
+            return (
+                Flight::Flying {
+                    pos,
+                    velocity,
+                    remaining_m,
+                },
+                None,
+            );
+        }
+        let acceleration = -pos.normalize_or(DVec3::Y) * gravity;
+        let way = velocity * dt + acceleration * (0.5 * dt * dt);
+        let length = way.length();
+        if !length.is_finite() || length <= 0.0 {
+            return (Flight::Gone, None);
+        }
+        let end = pos + way * (length.min(remaining_m) / length);
+        match segment_cast(surface, pos, end) {
+            Ok(Some(contact)) if contact.kind != ContactKind::StartsInside => {
+                return (Flight::Hit(contact.direction), Some(contact));
+            }
+            Ok(None) => {}
+            _ => return (Flight::Gone, None),
+        }
+        if length >= remaining_m {
+            return (Flight::Gone, None);
+        }
+        (
+            Flight::Flying {
+                pos: pos + way,
+                velocity: velocity + acceleration * dt,
+                remaining_m: remaining_m - length,
+            },
+            None,
+        )
+    }
+
     /// Abstand bis zum ersten Schnittpunkt mit der Kugel. `dir` ist ein Einheitsvektor.
     fn ground_distance(pos: DVec3, dir: DVec3, radius: f64) -> Option<f64> {
         let outside = pos.length_squared() - radius * radius;
@@ -181,6 +250,36 @@ mod flight {
         };
         let up = start.normalize_or(DVec3::Y);
         up * start.length().max(radius + MIN_HEIGHT_M)
+    }
+
+    /// Current surface muzzle. A shifted reported eye may fall inside a
+    /// neighboring wall; try the authoritative actual eye instead. Never
+    /// teleport an invalid start through a thicker wall to its upper face.
+    pub fn muzzle_surface(
+        feet: DVec3,
+        eye_height: f64,
+        reported: DVec3,
+        surface: &impl RadialSurface,
+    ) -> Option<DVec3> {
+        let up = feet.try_normalize()?;
+        let eye = feet + up * eye_height;
+        let prefer_reported = reported.is_finite() && reported.distance(eye) <= EYE_TOLERANCE_M;
+        for start in [if prefer_reported { reported } else { eye }, eye] {
+            if !start.is_finite() {
+                continue;
+            }
+            let Some(dir) = start.try_normalize() else {
+                continue;
+            };
+            let Some(outer) = surface.outer_radius_m(dir) else {
+                continue;
+            };
+            if !outer.is_finite() || outer <= 0.0 || start.length() < outer - 1e-7 {
+                continue;
+            }
+            return Some(dir * start.length().max(outer + MIN_HEIGHT_M));
+        }
+        None
     }
 
     /// Kreisradius der Trefferfläche.
@@ -219,6 +318,68 @@ mod flight {
 
         fn ground(dir: DVec3) -> f64 {
             dir.x.atan2(dir.y) * R
+        }
+
+        struct Wall;
+        impl RadialSurface for Wall {
+            fn reference_radius_m(&self) -> f64 {
+                R
+            }
+            fn radial_bounds(&self) -> crate::planet::surface_query::RadialBounds {
+                crate::planet::surface_query::RadialBounds {
+                    min_m: R - 1.0,
+                    max_m: R + 1.0,
+                }
+            }
+            fn sample_step_m(&self) -> f64 {
+                0.01
+            }
+            fn outer_radius_m(&self, direction: DVec3) -> Option<f64> {
+                Some(if direction.x < 0.0 { R - 1.0 } else { R + 1.0 })
+            }
+        }
+
+        #[test]
+        fn finite_depth_flight_hits_wall_before_reference_sphere_and_respects_range() {
+            let wall = Wall;
+            let start = DVec3::new(-0.5, R - 0.5, 0.0);
+            let velocity = DVec3::X * 60.0;
+            let (flight, contact) = step_world(start, velocity, 5.0, 0.0, DT, R, Some(&wall));
+            let (Flight::Hit(dir), Some(contact)) = (flight, contact) else {
+                panic!("actual wall not hit")
+            };
+            assert_eq!(contact.kind, ContactKind::Wall);
+            assert_eq!(contact.direction, dir);
+            assert!((contact.distance_m - 0.5).abs() < 0.001);
+            assert!(contact.point.length() < R, "hit below old reference plane");
+            assert!(contact.point.x.abs() < 0.001);
+            // No ray beyond the configured finite travel range.
+            assert_eq!(
+                step_world(start, velocity, 0.2, 0.0, DT, R, Some(&wall)),
+                (Flight::Gone, None)
+            );
+            let inside = DVec3::new(0.5, R - 0.5, 0.0);
+            assert_eq!(
+                step_world(inside, velocity, 5.0, 0.0, DT, R, Some(&wall)),
+                (Flight::Gone, None)
+            );
+        }
+
+        #[test]
+        fn actual_muzzle_stays_in_crater_and_rejects_embedded_eye() {
+            let wall = Wall;
+            let dir = DVec3::new(-0.5, R, 0.0).normalize();
+            let feet = dir * (R - 1.0);
+            let eye = feet + dir * 0.1;
+            // A reported point within pose tolerance but inside the high wall
+            // is not a license to spawn at the top or behind that wall.
+            let reported_inside = DVec3::new(0.1, R - 0.8, 0.0);
+            let muzzle = muzzle_surface(feet, 0.1, reported_inside, &wall).unwrap();
+            assert!(muzzle.x < 0.0 && muzzle.length() < R);
+            assert!((muzzle.length() - (R - 1.0 + MIN_HEIGHT_M)).abs() < 1e-8);
+            let bad_feet = DVec3::new(0.5, R - 0.9, 0.0);
+            assert!(muzzle_surface(bad_feet, 0.1, bad_feet, &wall).is_none());
+            assert!(eye.distance(reported_inside) < EYE_TOLERANCE_M);
         }
 
         #[test]
@@ -309,20 +470,36 @@ fn simulate(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     players: Res<Players>,
+    ice: Option<Res<IceWorld>>,
     mut clock: ResMut<FireClock>,
     mut projectiles: ResMut<Projectiles>,
     mut hits: ResMut<TickHits>,
 ) {
     let dt = time.delta_secs_f64();
     let radius = grid.radius();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
+    let surface = volume.map(|v| DepthSurface::new(&grid, v));
     let mut impact = |owner: PlayerId, key: &str, center: DVec3| {
         if let Some(settings) = values.projektile.get(key) {
+            // Das gespeicherte Projektil entscheidet, nicht das inzwischen
+            // gewählte Werkzeug. Keine zusätzliche Wärme aus Flugzeit.
+            let thermal = match volume
+                .map(|v| thermal::projectile_hit(&values, &v.profile, key))
+                .transpose()
+            {
+                Ok(offer) => offer,
+                Err(reason) => {
+                    error!("Projektil-Wärmeangebot verworfen: {reason}");
+                    return;
+                }
+            };
             hits.0.push(SurfaceHit {
                 cause: Cause::Player(owner),
                 shape: HitShape::Disc {
                     center,
                     radius_m: flight::hit_radius(settings.flaeche_m2),
                 },
+                thermal,
                 max_area_m2: None,
             });
         }
@@ -330,14 +507,17 @@ fn simulate(
 
     if !projectiles.flying.is_empty() {
         projectiles.flying.retain_mut(|p| {
-            match flight::step(
+            match flight::step_world(
                 p.pos,
                 p.velocity,
                 p.remaining_m,
                 gravity(&p.key),
                 dt,
                 radius,
-            ) {
+                surface.as_ref(),
+            )
+            .0
+            {
                 Flight::Flying {
                     pos,
                     velocity,
@@ -367,22 +547,36 @@ fn simulate(
         let (Some((tool, key, settings, _)), Some(aim)) = (launcher, aim) else {
             continue;
         };
-        let start = flight::muzzle(
-            player.pose.pos,
-            values.bewegung.augenhoehe_m,
-            player.aim_from,
-            radius,
-        );
+        let start = match surface.as_ref() {
+            Some(surface) => flight::muzzle_surface(
+                player.pose.pos,
+                values.bewegung.augenhoehe_m,
+                player.aim_from,
+                surface,
+            ),
+            None => Some(flight::muzzle(
+                player.pose.pos,
+                values.bewegung.augenhoehe_m,
+                player.aim_from,
+                radius,
+            )),
+        };
+        let Some(start) = start else {
+            continue;
+        };
         for at in times {
             // Der Schuss fällt innerhalb des Ticks und fliegt noch dessen Rest.
-            match flight::step(
+            match flight::step_world(
                 start,
                 aim * settings.tempo_m_pro_s,
                 tool.reichweite_m,
                 gravity(key),
                 dt - at,
                 radius,
-            ) {
+                surface.as_ref(),
+            )
+            .0
+            {
                 Flight::Flying {
                     pos,
                     velocity,
@@ -527,6 +721,7 @@ fn draw_projectiles(
     fixed: Res<Time<Fixed>>,
     age: Res<StateAge>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     projectiles: Res<Projectiles>,
     assets: Res<ProjectileAssets>,
     origin: Res<WorldOrigin>,
@@ -553,14 +748,21 @@ fn draw_projectiles(
         }
         _ => Visibility::Hidden,
     };
-    let predict = |p: &Projectile| match flight::step(
+    let surface = ice
+        .as_deref()
+        .and_then(IceWorld::volume)
+        .map(|v| DepthSurface::new(&grid, v));
+    let predict = |p: &Projectile| match flight::step_world(
         p.pos,
         p.velocity,
         p.remaining_m,
         gravity(&p.key),
         ahead,
         grid.radius(),
-    ) {
+        surface.as_ref(),
+    )
+    .0
+    {
         Flight::Flying { pos, .. } => Some(pos),
         _ => None,
     };
@@ -581,6 +783,14 @@ fn draw_projectiles(
                 error = DVec3::ZERO;
             }
             view.pos = target + error * (-12.0 * frame).exp();
+            if surface.is_some()
+                && !outer_radius_world(&grid, ice.as_deref(), view.pos)
+                    .is_some_and(|outer| view.pos.length() > outer)
+            {
+                // Smoothing is cosmetic and must not visually move a pellet
+                // through a confirmed wall/column.
+                view.pos = target;
+            }
             absolute.0 = view.pos;
         }
         let style = assets.style(&p.key);
@@ -647,6 +857,7 @@ fn show_impacts(
     hits: Res<TickHits>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     assets: Res<ProjectileAssets>,
     preferences: Option<Res<Preferences>>,
 ) {
@@ -665,7 +876,12 @@ fn show_impacts(
         else {
             continue;
         };
-        let (position, rotation) = on_ground(center, grid.radius());
+        // The confirmed hit's direction is replicated even after excavation.
+        // Follow the current authoritative column, not the reference sphere.
+        let Some(radius) = outer_radius_world(&grid, ice.as_deref(), center) else {
+            continue;
+        };
+        let (position, rotation) = on_ground(center, radius);
         commands.spawn((
             Name::new("Einschlag"),
             Impact {
@@ -757,6 +973,7 @@ fn clear_hud(mut hud: ResMut<HudLines>) {
 fn aim_marker(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     local: Res<LocalPlayer>,
     players: Res<Players>,
     input: Res<InputMode>,
@@ -791,30 +1008,64 @@ fn aim_marker(
     };
 
     let radius = grid.radius();
-    let mut pos = origin.absolute(camera.translation);
-    let eye = pos;
-    let mut velocity = camera.forward().as_dvec3() * settings.tempo_m_pro_s;
-    let mut left = tool.reichweite_m;
+    let eye = origin.absolute(camera.translation);
+    let surface = ice
+        .as_deref()
+        .and_then(IceWorld::volume)
+        .map(|v| DepthSurface::new(&grid, v));
+    let start = match surface.as_ref() {
+        Some(surface) => players.get(local.0).and_then(|p| {
+            flight::muzzle_surface(p.pose.pos, values.bewegung.augenhoehe_m, eye, surface)
+        }),
+        None => Some(eye),
+    };
     let mut target = None;
-    for _ in 0..600 {
-        match flight::step(pos, velocity, left, gravity(key), 1.0 / TICK_HZ, radius) {
-            Flight::Flying {
-                pos: p,
-                velocity: v,
-                remaining_m,
-            } => (pos, velocity, left) = (p, v, remaining_m),
-            Flight::Hit(dir) => {
-                target = Some(dir);
-                break;
+    if let Some(mut pos) = start {
+        let mut velocity = camera.forward().as_dvec3() * settings.tempo_m_pro_s;
+        let mut left = tool.reichweite_m;
+        for _ in 0..600 {
+            let (flight, contact) = flight::step_world(
+                pos,
+                velocity,
+                left,
+                gravity(key),
+                1.0 / TICK_HZ,
+                radius,
+                surface.as_ref(),
+            );
+            match flight {
+                Flight::Flying {
+                    pos: p,
+                    velocity: v,
+                    remaining_m,
+                } => (pos, velocity, left) = (p, v, remaining_m),
+                Flight::Hit(dir) => {
+                    target = Some((dir, contact));
+                    break;
+                }
+                Flight::Gone => break,
             }
-            Flight::Gone => break,
         }
     }
 
     // Nur ASCII, damit die Standardschrift sicher alles zeigt.
-    let text = if let Some(dir) = target {
+    let text = if let Some((dir, contact)) = target {
         let hit_radius = flight::hit_radius(settings.flaeche_m2) as f32;
-        let (place, rotation) = on_ground(dir, radius);
+        let (place, rotation, actual) = if let Some(contact) = contact {
+            let normal = if contact.kind == ContactKind::Wall {
+                crate::tools::use_tool::tangent(dir, eye - contact.point).unwrap_or(dir)
+            } else {
+                dir
+            };
+            (
+                AbsolutePosition(contact.point + normal * LIFT_M),
+                Quat::from_rotation_arc(Vec3::Z, normal.as_vec3().normalize()),
+                contact.point,
+            )
+        } else {
+            let (place, rotation) = on_ground(dir, radius);
+            (place, rotation, dir * radius)
+        };
         position.0 = place.0;
         transform.rotation = rotation;
         transform.scale = Vec3::splat(hit_radius);
@@ -823,12 +1074,67 @@ fn aim_marker(
             material.0 = wanted.clone();
         }
         visible.set_if_neq(Visibility::Inherited);
-        format!("Einschlag in {:.0} m", eye.distance(dir * radius))
+        format!("Einschlag in {:.0} m", eye.distance(actual))
     } else {
         visible.set_if_neq(Visibility::Hidden);
         format!("Kein Treffer in Reichweite ({:.0} m)", tool.reichweite_m)
     };
     if hud.0.get(HUD_KEY) != Some(&text) {
         hud.set(HUD_KEY, text);
+    }
+}
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn impact_uses_launched_projectile_not_current_tool() {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let rad = ice.volume().unwrap().outer_radius(&grid, up).unwrap();
+        let expected =
+            thermal::projectile_hit(&values, &ice.volume().unwrap().profile, "lava").unwrap();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: up * rad,
+                look: -up,
+            },
+        );
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.tool = "plasmapistole".into();
+        p.using_tool = false;
+        let projectile = Projectile {
+            id: 0,
+            key: "lava".into(),
+            owner: PlayerId::HOST,
+            pos: up * (rad + 0.20),
+            velocity: -up * values.projektile["lava"].tempo_m_pro_s,
+            remaining_m: 10.0,
+        };
+        let mut clock = Time::<()>::default();
+        clock.advance_by(std::time::Duration::from_secs_f64(1.0 / TICK_HZ));
+        let mut world = World::new();
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(players);
+        world.insert_resource(clock);
+        world.insert_resource(Projectiles {
+            flying: vec![projectile],
+            next: 1,
+        });
+        world.init_resource::<FireClock>();
+        world.init_resource::<TickHits>();
+        world.run_system_once(simulate).unwrap();
+        assert!(world.resource::<Projectiles>().flying.is_empty());
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].thermal, Some(expected));
+        assert_eq!(hits[0].cause, Cause::Player(PlayerId::HOST));
     }
 }

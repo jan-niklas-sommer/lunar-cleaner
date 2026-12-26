@@ -631,6 +631,7 @@ mod vehicle_supply_tests {
                 center: hidden.pos.normalize(),
                 radius_m: 2.0,
             },
+            thermal: None,
             max_area_m2: None,
         };
         let thaw = world.resource_scope(|world, mut ice: Mut<IceWorld>| {

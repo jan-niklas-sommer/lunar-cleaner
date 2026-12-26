@@ -16,7 +16,7 @@ use bevy::{
 use crate::{
     balancing::Balancing,
     input::{CameraMode, InputMode},
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, SnapshotEpoch, types::*},
     world_origin::{MainCamera, WorldOrigin, render_translation},
 };
@@ -203,6 +203,7 @@ fn follow_players(
     local: Res<LocalPlayer>,
     time: Res<Time>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     epoch: Res<SnapshotEpoch>,
     mut body: ResMut<LocalBody>,
     mut camera: ResMut<CameraMode>,
@@ -223,22 +224,39 @@ fn follow_players(
     } else if let Some(mut view) = body.view {
         let blend = 1.0 - (-28.0 * time.delta_secs_f64()).exp();
         let goal = me.pose.pos.normalize_or(view.up);
-        let up = view.up.lerp(goal, blend).normalize_or(goal);
+        let mut up = view.up.lerp(goal, blend).normalize_or(goal);
+        let r =
+            body.render_pos.length() + (me.pose.pos.length() - body.render_pos.length()) * blend;
+        let volume = ice.as_deref().and_then(IceWorld::volume);
+        let mut radial = if me.vehicle.is_none() && me.motion.grounded {
+            // Der autoritative Boden kann auch die begehbare Homebase sein.
+            if volume.is_some() {
+                me.pose.pos.length()
+            } else {
+                me.pose.pos.length().max(grid.radius())
+            }
+        } else if me.vehicle.is_none() && volume.is_none() {
+            r.max(grid.radius())
+        } else {
+            r
+        };
+        if let Some(volume) = volume
+            && me.vehicle.is_none()
+            && volume
+                .outer_radius(&grid, up)
+                .is_none_or(|floor| radial < floor - 1e-6)
+        {
+            // Never lerp the eye through a taller neighboring column. Fall
+            // back to the same valid authoritative pose for this frame,
+            // rather than ramping the camera up to an obsolete sphere.
+            up = goal;
+            radial = me.pose.pos.length();
+        }
         let q = DQuat::from_rotation_arc(view.up, up);
         view.heading = (q * view.heading)
             .reject_from_normalized(up)
             .normalize_or(up.any_orthonormal_vector());
         view.up = up;
-        let r =
-            body.render_pos.length() + (me.pose.pos.length() - body.render_pos.length()) * blend;
-        let radial = if me.vehicle.is_none() && me.motion.grounded {
-            // Der autoritative Boden kann auch die begehbare Homebase sein.
-            me.pose.pos.length().max(grid.radius())
-        } else if me.vehicle.is_none() {
-            r.max(grid.radius())
-        } else {
-            r
-        };
         body.render_pos = up * radial;
         body.view = Some(view);
     }

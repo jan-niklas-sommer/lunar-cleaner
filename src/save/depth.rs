@@ -135,6 +135,57 @@ pub fn read_envelope(
     Ok((spec, bytes))
 }
 
+/// A Postcard std::io sink whose reservation is bounded before any extension.
+/// Useful for metadata as well as future small network messages. No huge
+/// temporary serialization buffer followed by a too-late size check.
+pub struct BoundedVec {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl BoundedVec {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit: limit.min(MAX_SAVE_PAYLOAD),
+        }
+    }
+    pub fn into_inner(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+impl std::io::Write for BoundedVec {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        use std::io::{Error, ErrorKind};
+        let next = self
+            .bytes
+            .len()
+            .checked_add(data.len())
+            .filter(|&n| n <= self.limit)
+            .ok_or_else(|| Error::new(ErrorKind::StorageFull, "Speicherblocklimit erreicht"))?;
+        if next > self.bytes.capacity() {
+            let target = self
+                .bytes
+                .capacity()
+                .saturating_mul(2)
+                .max(next)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|_| {
+                    Error::new(
+                        ErrorKind::OutOfMemory,
+                        "Speicherblock kann nicht reserviert werden",
+                    )
+                })?;
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 // The E94 depth payload is opaque here. Prefixes and sizes are fixed-width;
 // don't rely on a nested variable-length allocation to detect malformed data.
 // A future format can change this version independently from disk/network.
@@ -352,6 +403,17 @@ mod tests {
     }
 
     #[test]
+    fn bounded_metadata_sink_fails_before_extension() {
+        use std::io::Write;
+        let mut writer = BoundedVec::new(4);
+        writer.write_all(&[1, 2, 3]).unwrap();
+        assert!(writer.write_all(&[4, 5]).is_err());
+        writer.write_all(&[4]).unwrap();
+        assert!(writer.write_all(&[5]).is_err());
+        assert_eq!(writer.into_inner(), [1, 2, 3, 4]);
+    }
+
+    #[test]
     fn historical_real_files_keep_valid_envelope() {
         let files = [
             (
@@ -412,6 +474,78 @@ mod tests {
         let mut cursor = Cursor::new(encoded(99, b"invalid"));
         assert!(verify_envelope(&mut cursor, (SAVE_HEADER_BYTES + 7) as u64, &[4]).is_err());
         assert_eq!(cursor.position(), SAVE_HEADER_BYTES as u64);
+    }
+
+    #[test]
+    fn actual_stream_at_256_mib_boundary_uses_bounded_read_buffer() {
+        // A virtual all-zero payload behaves like a valid 256 MiB file; no
+        // enormous test fixture or Vec. FNV-1a for zero bytes consists only
+        // of wrapping multiplication, so its independent digest is fast.
+        struct VirtualFile {
+            header: [u8; SAVE_HEADER_BYTES],
+            len: u64,
+            pos: u64,
+            max_read: usize,
+            read_bytes: u64,
+        }
+        impl Read for VirtualFile {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                let n = out.len().min(self.len.saturating_sub(self.pos) as usize);
+                self.max_read = self.max_read.max(n);
+                self.read_bytes += n as u64;
+                out[..n].fill(0);
+                if self.pos < SAVE_HEADER_BYTES as u64 {
+                    let start = self.pos as usize;
+                    let head = n.min(SAVE_HEADER_BYTES - start);
+                    out[..head].copy_from_slice(&self.header[start..start + head]);
+                }
+                self.pos += n as u64;
+                Ok(n)
+            }
+        }
+        impl Seek for VirtualFile {
+            fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> {
+                let next = match p {
+                    SeekFrom::Start(n) => i128::from(n),
+                    SeekFrom::Current(n) => i128::from(self.pos) + i128::from(n),
+                    SeekFrom::End(n) => i128::from(self.len) + i128::from(n),
+                };
+                self.pos = u64::try_from(next).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+                Ok(self.pos)
+            }
+        }
+        let digest = FNV_OFFSET.wrapping_mul(FNV_PRIME.wrapping_pow(MAX_SAVE_PAYLOAD as u32));
+        let header = Envelope {
+            version: 4,
+            payload_len: MAX_SAVE_PAYLOAD,
+            digest,
+        }
+        .header();
+        let len = (MAX_SAVE_PAYLOAD + SAVE_HEADER_BYTES) as u64;
+        let mut stream = VirtualFile {
+            header,
+            len,
+            pos: 0,
+            max_read: 0,
+            read_bytes: 0,
+        };
+        let started = std::time::Instant::now();
+        let result = verify_envelope(&mut stream, len, &[4]).unwrap();
+        assert_eq!(result.payload_len, MAX_SAVE_PAYLOAD);
+        assert_eq!(stream.read_bytes, len);
+        assert!(stream.max_read <= 64 << 10);
+        println!(
+            "E102 verified complete 256 MiB stream in {:.3}s with <=64KiB reads",
+            started.elapsed().as_secs_f64()
+        );
+        // One byte over the cap must never touch its payload.
+        stream.header[12..20].copy_from_slice(&((MAX_SAVE_PAYLOAD + 1) as u64).to_le_bytes());
+        stream.len += 1;
+        stream.read_bytes = 0;
+        stream.max_read = 0;
+        let len = stream.len;
+        assert!(verify_envelope(&mut stream, len, &[4]).is_err());
+        assert_eq!(stream.read_bytes, SAVE_HEADER_BYTES as u64);
     }
 
     #[test]

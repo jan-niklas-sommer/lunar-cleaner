@@ -139,9 +139,21 @@ fn apply_tool_actions(
     mut ledger: ResMut<Ledger>,
     mut players: ResMut<Players>,
     mut feedback: Option<ResMut<PurchaseFeedback>>,
+    ice: Option<Res<crate::planet::ice::IceWorld>>,
 ) {
     for action in &actions.0 {
         if !players.get(action.player).is_some_and(|p| p.connected) {
+            continue;
+        }
+        if let ActionKind::Buy { item, .. } = &action.kind && item.category == Category::Ausruestung && let Some(n) = crate::ui::ice_scanner::key_level(&item.key) {
+            let current=crate::ui::ice_scanner::level(&inventory);
+            let result=if n<=current { Ok(()) } else if n!=current+1 { Err("Erst die vorherige Scannerstufe kaufen.") } else if let Some(price)=ice.as_ref().and_then(|ice|ice.volume()).and_then(|volume|crate::ui::ice_scanner::price(volume,&item.key)) {
+                match ledger.bypass_change_detection().buy(action.order(),price) {
+                    Ok(())=>{ledger.set_changed();inventory.tools.insert(item.key.clone());Ok(())},
+                    Err(_)=>Err("Scannerkauf nicht moeglich."),
+                }
+            } else { Err("Scanner nur in Volumenwelten verfuegbar.") };
+            if let Some(f)=feedback.as_deref_mut(){f.record(action,&result);}
             continue;
         }
         let key = match &action.kind {
@@ -186,7 +198,7 @@ fn apply_tool_actions(
                 }
                 &item.key
             }
-            ActionKind::SelectTool(key) if inventory.tools.contains(key) => key,
+            ActionKind::SelectTool(key) if inventory.tools.contains(key) && values.werkzeuge.contains_key(key) => key,
             _ => continue,
         };
         if players.get(action.player).is_some_and(|p| p.tool != *key)
@@ -433,6 +445,7 @@ struct Stock<'w> {
     robots: Res<'w, Robots>,
     helpers: Res<'w, Helpers>,
     buildings: Res<'w, Buildings>,
+    ice: Option<Res<'w, crate::planet::ice::IceWorld>>,
 }
 
 impl Stock<'_> {
@@ -443,6 +456,10 @@ impl Stock<'_> {
 
     fn quote(&self, click: &Click) -> Option<Quote> {
         let (price, per_meter) = match click {
+            Click::Buy(item) if item.category == Category::Ausruestung && crate::ui::ice_scanner::key_level(&item.key).is_some() => {
+                if self.inventory.tools.contains(&item.key) {return None;}
+                (crate::ui::ice_scanner::price(self.ice.as_ref()?.volume()?,&item.key)?,false)
+            }
             Click::Buy(item)
                 if item.category == Category::Ausruestung && self.jetpacks.unlocked =>
             {
@@ -523,7 +540,7 @@ impl Stock<'_> {
                     .count(),
                 Category::Helfer => self.helpers.owned as usize,
                 Category::Ausruestung => {
-                    usize::from(item.key == jetpack::KEY && self.jetpacks.unlocked)
+                    usize::from((item.key == jetpack::KEY && self.jetpacks.unlocked) || self.inventory.tools.contains(&item.key))
                 }
             }),
             Click::Upgrade(id, path) => self.fleet.all.get(id).map(|v| match path {
@@ -616,6 +633,14 @@ impl Stock<'_> {
                 click: Click::Buy(ItemKey {category:Category::Ausruestung,key:jetpack::KEY.into()}),
             }],
         });
+        if let Some(volume)=self.ice.as_ref().and_then(|ice|ice.volume()) {
+            use crate::ui::ice_scanner as scan;
+            let current=scan::level(&self.inventory);
+            for (i,key) in scan::KEYS.iter().enumerate(){
+                let n=i+2;let price=scan::price(volume,key).unwrap();
+                rows.push(Row{title:scan::LABELS[i].into(),detail: match n {2=>"Resttiefe am Ziel",3=>"Verbleibendes Schichtprofil",4=>"Adern im lokalen Scan",_=>"Globale Vorkommenskarte"}.into(), entries:vec![Entry{label:if n<=current{"Team freigeschaltet".into()}else{format!("Kaufen - {}", money(price))},blocked:if n<=current{Some("Bereits freigeschaltet.")}else if n!=current+1{Some("Vorherige Stufe erforderlich.")}else{self.unaffordable(price)},click:Click::Buy(ItemKey{category:Category::Ausruestung,key:(*key).into()})}]});
+            }
+        }
         rows
     }
 

@@ -150,7 +150,7 @@ pub(crate) fn prepare_loaded(states: &mut World, values: &Balancing) -> Result<(
 }
 
 pub fn can_unlock(inventory: &Inventory) -> bool {
-    inventory.tools.iter().any(|key| key != "atem")
+    inventory.tools.iter().any(|key| key != "atem" && crate::ui::ice_scanner::key_level(key).is_none())
 }
 
 pub struct JetpackPlugin;
@@ -175,7 +175,7 @@ fn buy_jetpack(
         let ActionKind::Buy { item, .. } = &action.kind else {
             continue;
         };
-        if item.category != Category::Ausruestung {
+        if item.category != Category::Ausruestung || crate::ui::ice_scanner::key_level(&item.key).is_some() {
             continue;
         }
         let result = if item.key != KEY {

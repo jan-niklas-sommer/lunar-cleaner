@@ -3,7 +3,11 @@
 use crate::{
     balancing::{Balancing, JetpackSettings, MovementSettings},
     game::home_base::HomeBase,
-    planet::grid::PlanetGrid,
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        surface_query::{DepthSurface, RadialSurface, segment_cast, support_radius, walk_support},
+    },
     player::{
         controller::View,
         jetpack::{JetpackState, Jetpacks},
@@ -69,7 +73,14 @@ fn advance(
     radius: f64,
     dt: f64,
 ) {
-    advance_with_support(player, held, values, radius, dt, None, None);
+    advance_with_support(player, held, values, radius, dt, None, None, None);
+}
+
+#[derive(Clone, Copy)]
+struct TerrainMotion<'a> {
+    surface: &'a dyn RadialSurface,
+    step_height_m: f64,
+    footprint_m: f64,
 }
 
 fn advance_with_support(
@@ -80,6 +91,7 @@ fn advance_with_support(
     dt: f64,
     mut pack: Option<(&JetpackSettings, &mut JetpackState)>,
     base: Option<&HomeBase>,
+    terrain: Option<TerrainMotion<'_>>,
 ) {
     let intent = held.intent;
     let mut view = View::new(
@@ -91,8 +103,53 @@ fn advance_with_support(
         },
         DVec3::ZERO,
     );
+    let old_view = view;
     let old_up = view.up;
-    let old_height = (player.pose.pos.length() - radius).max(0.0);
+    let raw_height = player.pose.pos.length() - radius;
+    let mut old_height = raw_height.max(0.0);
+    let mut old_terrain_height = 0.0;
+    let mut old_support_height = 0.0;
+    // The old sphere keeps its exact existing path. In a volume world
+    // feet may stand below the reference radius (and above a deeper bed).
+    if let Some(t) = terrain {
+        let Ok(current) = walk_support(
+            t.surface,
+            player.pose.pos,
+            old_up,
+            player.motion.grounded,
+            t.step_height_m,
+            t.footprint_m,
+            0.0,
+        ) else {
+            // No valid authoritative surface: don't move or let stale motion
+            // tunnel into an unknown column.
+            player.motion.velocity = DVec3::ZERO;
+            return;
+        };
+        old_height = current.feet_radius_m - radius;
+        old_terrain_height = current.floor_radius_m - radius;
+        old_support_height = base.map_or(old_terrain_height, |b| {
+            b.support_floor_on_terrain(
+                old_up,
+                old_up,
+                old_height,
+                old_terrain_height,
+                old_terrain_height,
+            )
+        });
+        if old_height < old_support_height {
+            old_height = old_support_height;
+        }
+        if old_height > raw_height + 1e-6 {
+            // A previously invalid penetration is repaired onto actual floor.
+            player.motion.grounded = true;
+            player.motion.vertical_m_s = 0.0;
+        } else if player.motion.grounded && old_height > old_support_height + 1e-6 {
+            // If ice melts while standing still, start falling at the old
+            // absolute altitude; even a 1 mm lowering is real.
+            player.motion.grounded = false;
+        }
+    }
     let was_grounded = player.motion.grounded;
 
     if !was_grounded && intent.enabled && held.jetpack_held && held.jetpack_lease > 0.0 {
@@ -165,17 +222,47 @@ fn advance_with_support(
 
     let travel = (old_velocity + velocity) * (0.5 * dt);
     let mut distance = travel.length();
+    let mut terrain_height = old_terrain_height;
     if let Some(dir) = travel.try_normalize() {
         let turn = DQuat::from_axis_angle(view.up.cross(dir).normalize(), distance / radius);
         let mut candidate = view;
         candidate.travel(dir, distance / radius);
-        if base.is_some_and(|b| {
-            b.blocks_horizontal(old_up, candidate.up, old_height, values.augenhoehe_m + 0.15)
-        }) {
+        let terrain_move = terrain.map(|t| {
+            walk_support(
+                t.surface,
+                old_up * (radius + old_height),
+                candidate.up,
+                was_grounded,
+                t.step_height_m,
+                t.footprint_m,
+                distance.max(0.05),
+            )
+        });
+        let terrain_blocked = terrain_move.as_ref().is_some_and(|result| match result {
+            Ok(movement) => movement.blocked,
+            Err(_) => true,
+        });
+        let platform_blocked = base.is_some_and(|b| {
+            if terrain.is_some() {
+                b.blocks_horizontal_on_terrain(
+                    old_up,
+                    candidate.up,
+                    old_height,
+                    values.augenhoehe_m + 0.15,
+                    old_terrain_height,
+                )
+            } else {
+                b.blocks_horizontal(old_up, candidate.up, old_height, values.augenhoehe_m + 0.15)
+            }
+        });
+        if terrain_blocked || platform_blocked {
             player.motion.velocity = DVec3::ZERO;
             distance = 0.0;
         } else {
             view = candidate;
+            if let Some(Ok(movement)) = terrain_move {
+                terrain_height = movement.floor_radius_m - radius;
+            }
             player.motion.velocity = (turn * velocity).reject_from_normalized(view.up);
         }
     } else {
@@ -185,11 +272,25 @@ fn advance_with_support(
     // Absolute Fußhöhe bleibt beim Verlassen einer Plattform erhalten. Eine
     // kleine, zur tatsächlichen Schrittstrecke passende Rampenneigung wird
     // begangen statt jeden Tick einen Scheinsprung auszulösen.
-    let support = base.map_or(0.0, |b| b.support_floor(old_up, view.up, old_height));
+    let mut support = if terrain.is_some() {
+        base.map_or(terrain_height, |b| {
+            b.support_floor_on_terrain(
+                old_up,
+                view.up,
+                old_height,
+                old_terrain_height,
+                terrain_height,
+            )
+        })
+    } else {
+        base.map_or(0.0, |b| b.support_floor(old_up, view.up, old_height))
+    };
     let mut height = (old_height - support).max(0.0);
     if was_grounded && old_height - support > distance.max(0.05) {
         player.motion.grounded = false;
     }
+    let pre_vertical_motion = player.motion;
+    let pre_vertical_buffer = held.jump_buffer;
     height = jump::step_with_boost(
         height,
         &mut player.motion,
@@ -200,10 +301,57 @@ fn advance_with_support(
     );
     let mut absolute_height = height + support;
 
+    // Descending while moving sideways could otherwise step through an
+    // intermediate high column even if the final column is lower. Preserve
+    // the old direction and integrate the same vertical step once against
+    // its actual support if the diagonal path crosses the terrain early.
+    if let Some(t) = terrain
+        && !was_grounded
+        && distance > 1e-6
+        && absolute_height < old_height
+        && old_height > old_terrain_height + 1e-6
+    {
+        let from = old_up * (radius + old_height);
+        let to = view.up * (radius + absolute_height);
+        let chord = from.distance(to);
+        let blocked = match segment_cast(t.surface, from, to) {
+            Ok(Some(hit)) => hit.distance_m < chord - 1e-5,
+            Ok(None) => false,
+            Err(_) => true,
+        };
+        if blocked {
+            view = old_view;
+            distance = 0.0;
+            terrain_height = old_terrain_height;
+            support = old_support_height;
+            player.motion = pre_vertical_motion;
+            player.motion.velocity = DVec3::ZERO;
+            held.jump_buffer = pre_vertical_buffer;
+            absolute_height = support
+                + jump::step_with_boost(
+                    (old_height - support).max(0.0),
+                    &mut player.motion,
+                    &mut held.jump_buffer,
+                    dt,
+                    values,
+                    boost,
+                );
+        }
+    }
+
     // Die Oberseite dient als Boden, die Unterseite als echte Decke.
-    if let Some(limit) =
-        base.and_then(|b| b.headroom_limit(view.up, old_height, values.augenhoehe_m + 0.15))
-        && absolute_height > limit
+    if let Some(limit) = base.and_then(|b| {
+        if terrain.is_some() {
+            b.headroom_limit_on_terrain(
+                view.up,
+                old_height,
+                values.augenhoehe_m + 0.15,
+                terrain_height,
+            )
+        } else {
+            b.headroom_limit(view.up, old_height, values.augenhoehe_m + 0.15)
+        }
+    }) && absolute_height > limit
         && absolute_height > old_height
     {
         absolute_height = limit.max(support);
@@ -258,6 +406,7 @@ pub fn host_step(
     mut held: ResMut<WalkInputs>,
     mut packs: ResMut<Jetpacks>,
     base: Option<Res<HomeBase>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     let dt = time.delta_secs_f64().clamp(0.0, 0.1);
     if dt <= 0.0 {
@@ -312,6 +461,15 @@ pub fn host_step(
             _ => {}
         }
     }
+    let surface = ice
+        .as_deref()
+        .and_then(IceWorld::volume)
+        .map(|v| DepthSurface::new(&grid, v));
+    let terrain = surface.as_ref().map(|surface| TerrainMotion {
+        surface,
+        step_height_m: values.homebase.step_height_m,
+        footprint_m: values.homebase.collision_radius_m,
+    });
     let mut changed = false;
     let mut packs_changed = false;
     let packs_state = packs.bypass_change_detection();
@@ -324,7 +482,23 @@ pub fn host_step(
             }
             // Sitze behalten ihre Fahrzeugpose. Abgemeldete Fußspieler bleiben
             // an der sicheren Unterstützung statt durch ein Deck zu fallen.
-            if let Some(base) = base.as_deref() {
+            if player.vehicle.is_none()
+                && let Some(t) = terrain
+            {
+                let dir = player.pose.pos.normalize_or(DVec3::Y);
+                if let Ok(actual_floor) = support_radius(t.surface, dir, 0.0) {
+                    if let Some(base) = base.as_deref() {
+                        base.reset_player_on_terrain(player, actual_floor);
+                    } else {
+                        player.reset_motion(actual_floor);
+                        player.using_tool = false;
+                    }
+                } else {
+                    player.motion.reset();
+                    player.motion.grounded = false;
+                    player.using_tool = false;
+                }
+            } else if let Some(base) = base.as_deref() {
                 base.reset_player(player);
             } else {
                 player.reset_motion(grid.radius());
@@ -359,6 +533,7 @@ pub fn host_step(
                 dt,
                 pack,
                 base.as_deref(),
+                terrain,
             );
         }
         changed |= *player != previous;
@@ -386,6 +561,138 @@ mod tests {
         );
         players.0.remove(0)
     }
+    struct FlatExcavated {
+        reference_m: f64,
+        floor_m: f64,
+    }
+    impl RadialSurface for FlatExcavated {
+        fn reference_radius_m(&self) -> f64 {
+            self.reference_m
+        }
+        fn radial_bounds(&self) -> crate::planet::surface_query::RadialBounds {
+            crate::planet::surface_query::RadialBounds {
+                min_m: self.floor_m,
+                max_m: self.floor_m,
+            }
+        }
+        fn sample_step_m(&self) -> f64 {
+            0.01225
+        }
+        fn outer_radius_m(&self, _: DVec3) -> Option<f64> {
+            Some(self.floor_m)
+        }
+    }
+
+    #[test]
+    fn actual_motion_falls_after_melt_and_jumps_from_negative_height() {
+        let values = Balancing::try_load().unwrap();
+        let r = 1000.0;
+        let floor = r - 2.0;
+        let surface = FlatExcavated {
+            reference_m: r,
+            floor_m: floor,
+        };
+        let terrain = Some(TerrainMotion {
+            surface: &surface,
+            step_height_m: values.homebase.step_height_m,
+            footprint_m: values.homebase.collision_radius_m,
+        });
+        let mut p = player(DVec3::Y);
+        let mut held = Held {
+            intent: WalkIntent {
+                look: p.pose.look,
+                enabled: true,
+                ..default()
+            },
+            ..default()
+        };
+        let dt = 1.0 / 30.0;
+        // First tick after the actual surface below stationary feet disappears:
+        // do not snap to the deep floor or keep hovering at the old radius.
+        advance_with_support(
+            &mut p,
+            &mut held,
+            &values.bewegung,
+            r,
+            dt,
+            None,
+            None,
+            terrain,
+        );
+        assert!(!p.motion.grounded && p.pose.pos.length() < r && p.pose.pos.length() > floor + 1.0);
+        for _ in 0..120 {
+            advance_with_support(
+                &mut p,
+                &mut held,
+                &values.bewegung,
+                r,
+                dt,
+                None,
+                None,
+                terrain,
+            );
+        }
+        assert!(p.motion.grounded);
+        assert_eq!(p.motion.land_seq, 1);
+        assert!((p.pose.pos.length() - floor).abs() < 1e-8);
+        held.jump_buffer = values.bewegung.sprung_puffer_s;
+        let mut highest = floor;
+        for _ in 0..120 {
+            advance_with_support(
+                &mut p,
+                &mut held,
+                &values.bewegung,
+                r,
+                dt,
+                None,
+                None,
+                terrain,
+            );
+            highest = highest.max(p.pose.pos.length());
+        }
+        assert_eq!(p.motion.jump_seq, 1);
+        assert_eq!(p.motion.land_seq, 2);
+        assert!((highest - floor - values.bewegung.sprung_hoehe_m).abs() < 0.01);
+        assert!(p.motion.grounded);
+        assert!((p.pose.pos.length() - floor).abs() < 1e-8);
+    }
+
+    #[test]
+    fn actual_motion_stays_on_deck_above_excavated_terrain() {
+        let values = Balancing::try_load().unwrap();
+        let r = 1000.0;
+        let grid = PlanetGrid::new(r, values.welt.hex_ziel_m2);
+        let base = HomeBase::preview(&grid, &values.homebase);
+        let surface = FlatExcavated {
+            reference_m: r,
+            floor_m: r - 2.0,
+        };
+        let terrain = Some(TerrainMotion {
+            surface: &surface,
+            step_height_m: values.homebase.step_height_m,
+            footprint_m: values.homebase.collision_radius_m,
+        });
+        let mut p = player(base.anchor);
+        p.pose = base.spawn(&grid, &Players::default(), PlayerId::HOST);
+        let deck = p.pose.pos;
+        let mut held = Held::default();
+        for _ in 0..120 {
+            advance_with_support(
+                &mut p,
+                &mut held,
+                &values.bewegung,
+                r,
+                1.0 / 30.0,
+                None,
+                Some(&base),
+                terrain,
+            );
+        }
+        assert!(p.motion.grounded);
+        assert_eq!(p.motion.land_seq, 0);
+        assert!(p.pose.pos.distance(deck) < 1e-7);
+    }
+
     #[test]
     fn kugelsprung_landung_diagonale_und_impuls() {
         let values = Balancing::try_load().unwrap().bewegung;

@@ -127,6 +127,8 @@ struct Globe {
     /// Zuletzt gezeigte Farbstufe je Feld
     shades: Vec<u8>,
     selected: Option<HexId>,
+    material_map: bool,
+    material_samples: Vec<[u32;8]>,
 }
 
 impl Default for MapView {
@@ -383,6 +385,8 @@ fn sync_open(
             starts,
             shades: vec![0; grid.len()],
             selected: None,
+            material_map:false,
+            material_samples:Vec::new(),
         });
     }
     let globe = view.globe.as_ref().unwrap().mesh.clone();
@@ -485,7 +489,7 @@ fn globe_mesh(grid: &PlanetGrid) -> (Mesh, Vec<usize>) {
 fn shade(ice: &IceWorld, hex: HexId) -> u8 {
     if ice.is_complete(hex) {
         255
-    } else if ice.thawed_m2(hex) > 0.0 {
+    } else if ice.progress(hex) > 0.0 {
         1 + (ice.progress(hex).clamp(0.0, 1.0) * 253.0) as u8
     } else {
         0
@@ -517,12 +521,17 @@ fn paint_globe(
     map: Res<PlanetMap>,
     mut view: ResMut<MapView>,
     mut meshes: ResMut<Assets<Mesh>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    inventory: Option<Res<crate::shop::Inventory>>,
 ) {
     let due = view.refresh.tick(time.delta()).just_finished();
     let Some(globe) = &mut view.globe else {
         return;
     };
     let mut changed: Vec<HexId> = Vec::new();
+    let allowed=ice.volume().is_some() && inventory.as_ref().is_some_and(|i|crate::ui::ice_scanner::level(i)>=5);
+    if allowed && keys.just_pressed(KeyCode::KeyV){globe.material_map=!globe.material_map;if globe.material_map {globe.material_samples=crate::ui::ice_scanner::global_map(ice.volume().unwrap(),&grid);}changed.extend(grid.ids());}
+    if !allowed && globe.material_map{globe.material_map=false;globe.material_samples.clear();changed.extend(grid.ids());}
     if globe.selected != map.selected {
         changed.extend(globe.selected);
         changed.extend(map.selected);
@@ -554,12 +563,20 @@ fn paint_globe(
         let Some(&start) = globe.starts.get(index) else {
             continue;
         };
+        if globe.material_map && globe.material_samples.len()==288 {
+            let d=grid.center(hex);let y=((d.y.asin()+std::f64::consts::FRAC_PI_2)/std::f64::consts::PI*12.).floor().clamp(0.,11.) as usize;
+            let x=(d.z.atan2(d.x).rem_euclid(std::f64::consts::TAU)/std::f64::consts::TAU*24.).floor().clamp(0.,23.) as usize;
+            let sample=globe.material_samples[y*24+x];let m=sample.iter().enumerate().max_by_key(|(_,qty)|**qty).map(|(i,_)|i).unwrap_or(0);
+            let palette=[Color::srgb(0.9,0.96,1.),Color::srgb(0.55,0.82,0.95),Color::srgb(0.27,0.57,0.83),Color::srgb(0.16,0.32,0.89),Color::srgb(0.15,0.16,0.20),Color::srgb(0.67,0.31,0.92),Color::srgb(0.68,0.47,0.24),Color::srgb(0.18,0.85,0.36)];
+            let fill=if sample.iter().all(|q|*q==0){DONE}else{palette[m]};let sides=grid.corners(hex).len();let border=if globe.selected==Some(hex){SELECTED}else{fill.mix(&Color::BLACK,0.45)};let (inside,ring)=colors[start..start+1+3*sides].split_at_mut(1+sides);inside.fill(fill.to_linear().to_f32_array());ring.fill(border.to_linear().to_f32_array());
+        }else{
         paint_hex(
             &mut colors[start..],
             grid.corners(hex).len(),
             globe.shades[index],
             globe.selected == Some(hex),
         );
+        }
     }
 }
 
@@ -988,19 +1005,25 @@ fn write_panel(
     map: Res<PlanetMap>,
     players: Res<Players>,
     local: Res<LocalPlayer>,
+    view: Res<MapView>,
+    inventory: Option<Res<crate::shop::Inventory>>,
     text: Single<&mut Text, With<MapText>>,
 ) {
     let mut lines = format!(
-        "Gesamt frei: {}\nFertige Felder: {} von {}\n\n",
+        "{}: {}\nFertige Felder: {} von {}\n\n",
+        if ice.volume().is_some(){"Feldfortschritt"}else{"Gesamt frei"},
         percent(ice.total_progress(), ice.all_complete()),
         ice.completed_count(),
         grid.len(),
     );
+    if ice.volume().is_some() && inventory.as_ref().is_some_and(|i|crate::ui::ice_scanner::level(i)>=5){
+        if view.globe.as_ref().is_some_and(|g|g.material_map){lines.push_str("V: Fortschritt | 288 Stichproben\nWeiss Schnee, hellblau Eis, stahlblau Gletscher, blau Blaueis, schwarz Schwarzeis, violett Kristall, braun Uralteis, gruen Alien\n\n");}else{lines.push_str("V: Vorkommen (Stichproben)\n\n");}
+    }
     match map.selected.filter(|hex| (hex.0 as usize) < grid.len()) {
         None => lines.push_str("Kein Feld angeklickt"),
         Some(hex) => {
             let complete = ice.is_complete(hex);
-            let thawed = ice.thawed_m2(hex);
+            let thawed = ice.volume().map_or_else(||ice.thawed_m2(hex),|v|v.field_removed_m3(hex));
             let state = if complete {
                 "fertig"
             } else if thawed > 0.0 {
@@ -1009,10 +1032,11 @@ fn write_panel(
                 "vereist"
             };
             lines.push_str(&format!(
-                "Feld {}: {state}\nFortschritt: {}\nFrei: {} m2\nGesamt: {} m2",
+                "Feld {}: {state}\nFortschritt: {}\nAbtrag: {} {}\nReferenz: {} m2",
                 hex.0 + 1,
                 percent(ice.progress(hex), complete),
                 cut(thawed),
+                if ice.volume().is_some(){"m3"}else{"m2"},
                 cut(grid.area_m2(hex)),
             ));
             if let Some(player) = players.get(local.0) {

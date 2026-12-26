@@ -11,7 +11,7 @@ use std::{error::Error, fmt};
 /// Mikroskopische ganzzahlige Spielwärmeeinheit (SWE). Kein physikalischer Joule.
 /// Derselbe Maßstab wie E94 `residual_heat_uj`; grundsätzlich vor Anwendung
 /// der materialspezifischen Effizienz. Gespeicherte Schichtreste sind effektiv.
-pub const MICRO_HEAT_PER_UNIT: u64 = 1_000_000;
+pub use crate::balancing::strata::MICRO_HEAT_PER_UNIT;
 
 /// Das einzige Wärmeangebot eines bestätigten SurfaceHit. Die Familie wird
 /// beim Erzeugen des Treffers bestimmt und nicht aus späterem Spielerzustand
@@ -308,6 +308,52 @@ pub fn tool_emission(
     }
 }
 
+/// Wärme eines bestätigten Atem- oder Feuersteinimpulses.
+pub fn pulse_hit(
+    values: &Balancing,
+    profile: &WorldProfile,
+    key: &str,
+) -> Result<ThermalHit, ThermalError> {
+    match tool_emission(values, profile, key)? {
+        ToolEmission::Pulse { hit, .. } => Ok(hit),
+        _ => Err(invalid(key, "kein Impulswerkzeug")),
+    }
+}
+
+/// Wärme eines festen, tatsächlich aktiven Dauerwerkzeugticks. Der Aufrufer
+/// teilt die Rückgabe auf seine Teilformen; er darf sie nicht je Düse neu erzeugen.
+pub fn continuous_hit(
+    values: &Balancing,
+    profile: &WorldProfile,
+    key: &str,
+    tick: u64,
+) -> Result<ThermalHit, ThermalError> {
+    match tool_emission(values, profile, key)? {
+        ToolEmission::Continuous(rate) => Ok(rate.at_tick(tick)),
+        _ => Err(invalid(key, "kein Dauerwerkzeug")),
+    }
+}
+
+pub fn vehicle_hit(
+    profile: &WorldProfile,
+    key: &str,
+    worked_m2: f64,
+) -> Result<ThermalHit, ThermalError> {
+    vehicle_profile(profile, key)?
+        .ok_or_else(|| invalid(key, "kein Arbeitsfahrzeug"))?
+        .for_area(worked_m2)
+}
+
+pub fn robot_hit(
+    profile: &WorldProfile,
+    key: &str,
+    worked_m2: f64,
+) -> Result<ThermalHit, ThermalError> {
+    robot_profile(profile, key)?
+        .ok_or_else(|| invalid(key, "kein Arbeitsroboter"))?
+        .for_area(worked_m2)
+}
+
 /// Reiner Vergleich/Hinweis für ein hypothetisch homogenes Material.
 /// KEIN tatsächlicher Abtrag: E97 berücksichtigt Raster, reale Resttiefe,
 /// Schichtwechsel und Restwärme. Ausschließlich dieser Abtragsweg zahlt aus.
@@ -597,4 +643,45 @@ mod tests {
         assert!(ideal_unlock_s.is_finite() && ideal_unlock_s > 0.0);
         println!("E100 modeled first unlock, ideal snow: {ideal_unlock_s:.2}s (not gameplay)");
     }
+}
+
+/// Real E93/95/96/97 state for headless producer regression fixtures. No
+/// copy of the melting algorithm, no artificial low-resolution depth store.
+#[cfg(test)]
+pub(crate) fn fixture_volume_ice(
+    values: &Balancing,
+    grid: &crate::planet::grid::PlanetGrid,
+) -> crate::planet::ice::IceWorld {
+    use crate::{
+        balancing::strata::WorldSeed,
+        game::home_base::HomeBase,
+        planet::{ice::IceWorld, volume_round::VolumeRound},
+    };
+    let (_, Some(strata)) =
+        Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap()
+    else {
+        panic!("Volume profile missing")
+    };
+    let profile = strata.freeze(WorldSeed(42), &values.welt).unwrap();
+    let home = HomeBase::preview(grid, &values.homebase);
+    let mut ice = IceWorld::new(grid, values.welt.abschluss_prozent);
+    ice.install_volume(VolumeRound::new(profile, grid, &home).unwrap());
+    ice
+}
+
+/// Start corridor outside station geometry; outer ice initially meets the
+/// reference sphere, also valid after E98 replaces the old sphere ray.
+#[cfg(test)]
+pub(crate) fn fixture_work_direction(
+    ice: &crate::planet::ice::IceWorld,
+    grid: &crate::planet::grid::PlanetGrid,
+    offset: f64,
+) -> bevy::math::DVec3 {
+    let anchor = ice.volume().unwrap().relief.start_direction();
+    crate::tools::use_tool::travel(
+        anchor,
+        anchor.any_orthonormal_vector(),
+        offset,
+        grid.radius(),
+    )
 }

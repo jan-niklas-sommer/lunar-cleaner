@@ -4,9 +4,15 @@ use super::use_tool::*;
 use crate::{
     balancing::{Balancing, ToolSettings},
     heat_tools, palette,
-    planet::{grid::PlanetGrid, patch::CELL_M},
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        patch::CELL_M,
+        surface_query::{ContactKind, outer_radius_world},
+    },
     preferences::Preferences,
     session::{types::*, *},
+    tools::thermal,
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{
@@ -84,10 +90,12 @@ fn breathe(
     grid: Res<PlanetGrid>,
     players: Res<Players>,
     actions: Res<TickActions>,
+    ice: Option<Res<IceWorld>>,
     mut cooldown: ResMut<PulseCooldown>,
     mut hits: ResMut<TickHits>,
 ) {
     let dt = time.delta_secs_f64();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     for player in &players.0 {
         let left = cooldown.0.entry(player.id).or_default();
         // Im Ruhezustand wartet ein erster Impuls sofort und nicht einen Tick zu kurz.
@@ -108,11 +116,23 @@ fn breathe(
         if *left > 1e-9 {
             continue;
         }
-        let Some(target) = ground_target(player, &values, grid.radius())
-            .filter(|t| t.distance_m <= tool.reichweite_m)
-        else {
+        let target = match ice.as_deref() {
+            Some(ice) => ground_target_world(player, &values, &grid, ice),
+            None => ground_target(player, &values, grid.radius()),
+        };
+        let Some(target) = target.filter(|t| t.distance_m <= tool.reichweite_m) else {
             *left = 0.0;
             continue;
+        };
+        let thermal = match volume
+            .map(|v| thermal::pulse_hit(&values, &v.profile, &player.tool))
+            .transpose()
+        {
+            Ok(offer) => offer,
+            Err(reason) => {
+                error!("Atem-Wärmeangebot verworfen: {reason}");
+                continue;
+            }
         };
         // Höchstens einen Tick Verspätung anrechnen, damit der Takt nicht driftet.
         *left = left.max(-dt) + tool.intervall_s.unwrap_or(0.0);
@@ -124,6 +144,7 @@ fn breathe(
                 // Die Flaechenobergrenze waehlt nur die naechsten Zellen bis zum Budget.
                 radius_m: pulse_radius_m(tool) + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
             },
+            thermal,
             max_area_m2: Some(pulse_area_m2(tool)),
         });
     }
@@ -222,6 +243,7 @@ fn start_puffs(
     hits: Res<TickHits>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     players: Res<Players>,
     mut puffs: Query<(&mut Puff, &mut AbsolutePosition)>,
 ) {
@@ -243,7 +265,18 @@ fn start_puffs(
             continue;
         }
         let up = player.pose.pos.normalize_or(DVec3::Y);
-        let target = center * (grid.radius() + 0.03);
+        // Confirmed directions remain the same for host and guest. If the
+        // current first contact is still that direction, use its actual wall
+        // point. Otherwise place steam on the authoritative changed column.
+        let contact = ice
+            .as_deref()
+            .filter(|v| v.volume().is_some())
+            .and_then(|ice| ground_target_world(player, &values, &grid, ice))
+            .filter(|t| t.point.distance(center) < 1e-6);
+        let Some(outer) = outer_radius_world(&grid, ice.as_deref(), center) else {
+            continue;
+        };
+        let target = contact.map_or(center * outer, |t| t.hit_point) + center * 0.03;
         let mouth = player.pose.pos + up * (values.bewegung.augenhoehe_m * 0.88);
         let start = mouth + (target - mouth).normalize_or(-up) * 0.18;
         for (mut puff, mut position) in &mut puffs {
@@ -316,6 +349,7 @@ fn show_ring(
     me: Res<LocalPlayer>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     players: Res<Players>,
     origin: Res<WorldOrigin>,
     ring: Single<(
@@ -333,17 +367,43 @@ fn show_ring(
         .map(|p| local.refresh(p))
         .and_then(|player| {
             let tool = held_tool(&player, &values)?;
-            let aim = tool_aim(&player, &values, grid.radius())?;
+            let aim = match ice.as_deref() {
+                Some(ice) => tool_aim_world(&player, &values, &grid, ice),
+                None => tool_aim(&player, &values, grid.radius()),
+            }?;
             heat_tools::aim_marker(&player.tool, tool, &aim, grid.radius())
         });
     let Some(marker) = marker else {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
+    let actual = ice.as_deref().is_some_and(|ice| ice.volume().is_some());
+    let (base, normal) = if actual {
+        if let Some(hit) = marker.contact {
+            let normal = if hit.contact == ContactKind::Wall {
+                tangent(hit.point, hit.feet - hit.point).unwrap_or(hit.point)
+            } else {
+                hit.point
+            };
+            (hit.hit_point, normal)
+        } else {
+            let Some(outer) = outer_radius_world(&grid, ice.as_deref(), marker.point) else {
+                visibility.set_if_neq(Visibility::Hidden);
+                return;
+            };
+            (marker.point * outer, marker.point)
+        }
+    } else {
+        (marker.point * grid.radius(), marker.point)
+    };
     visibility.set_if_neq(Visibility::Visible);
-    position.0 = marker.point * (grid.radius() + RING_HEIGHT_M);
+    position.0 = if actual {
+        base + normal * RING_HEIGHT_M
+    } else {
+        marker.point * (grid.radius() + RING_HEIGHT_M)
+    };
     transform.translation = render_translation(position.0, origin.0);
-    transform.rotation = Quat::from_rotation_arc(Vec3::Z, marker.point.as_vec3().normalize());
+    transform.rotation = Quat::from_rotation_arc(Vec3::Z, normal.as_vec3().normalize());
     transform.scale = Vec3::splat(marker.radius_m as f32);
     let wanted = if marker.in_reach {
         &ring.near
@@ -352,5 +412,99 @@ fn show_ring(
     };
     if material.0 != *wanted {
         material.0 = wanted.clone();
+    }
+}
+
+#[cfg(test)]
+mod volume_producer_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn actual_breath_pulse_carries_host_energy_but_preserves_legacy_wire() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let rad = ice.volume().unwrap().outer_radius(&grid, up).unwrap();
+        assert!((rad - grid.radius()).abs() < 1e-6, "starter plane");
+        let expected = thermal::pulse_hit(&values, &ice.volume().unwrap().profile, "atem").unwrap();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: up * rad,
+                look: -up,
+            },
+        );
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.using_tool = true;
+        p.aim_from = up * (rad + values.bewegung.augenhoehe_m);
+        p.aim = -up;
+        let mut clock = Time::<()>::default();
+        clock.advance_by(std::time::Duration::from_secs_f64(1.0 / TICK_HZ));
+        let mut world = World::new();
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(players);
+        world.insert_resource(clock);
+        world.init_resource::<PulseCooldown>();
+        world.init_resource::<TickActions>();
+        world.init_resource::<TickHits>();
+        world.run_system_once(breathe).unwrap();
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        let actual = hits[0];
+        assert_eq!(actual.thermal, Some(expected));
+        let mut legacy = actual;
+        legacy.thermal = None;
+        // Metadata is host-local; the old surface packet body does not change.
+        assert_eq!(
+            postcard::to_stdvec(&actual).unwrap(),
+            postcard::to_stdvec(&legacy).unwrap()
+        );
+        let decoded: SurfaceHit =
+            postcard::from_bytes(&postcard::to_stdvec(&actual).unwrap()).unwrap();
+        assert_eq!(decoded, legacy);
+        // A genuine volume ray misses when aiming into open sky, even if the
+        // previous ready pulse hit the ground. No legacy-sphere fallback.
+        world.resource_mut::<PulseCooldown>().0.clear();
+        world.resource_mut::<TickHits>().0.clear();
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .aim = up;
+        world.run_system_once(breathe).unwrap();
+        assert!(world.resource::<TickHits>().0.is_empty());
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .aim = -up;
+        world.remove_resource::<IceWorld>();
+        world.resource_mut::<PulseCooldown>().0.clear();
+        world.resource_mut::<TickHits>().0.clear();
+        world.run_system_once(breathe).unwrap();
+        let old_hits = &world.resource::<TickHits>().0;
+        assert_eq!(old_hits.len(), 1);
+        assert_eq!(old_hits[0].thermal, None);
+        assert_eq!(old_hits[0].max_area_m2, legacy.max_area_m2);
+        let (
+            HitShape::Disc {
+                center: a,
+                radius_m: ra,
+            },
+            HitShape::Disc {
+                center: b,
+                radius_m: rb,
+            },
+        ) = (old_hits[0].shape, legacy.shape)
+        else {
+            panic!("breath disc")
+        };
+        assert_eq!(ra, rb);
+        assert!(a.distance(b) < 1e-8);
     }
 }

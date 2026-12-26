@@ -141,6 +141,139 @@ def schichtbericht(daten):
     print("Nur Vorschau auf unberührtem Material ohne Laufwege, Überlappungen, Quantisierungsreste, Bonus oder tatsächlichen Weltgenerator.")
 
 
+def volumen_waermeraten(daten):
+    """E100 Nennflächenleistung × Referenztiefe × Referenzwärmebedarf.
+    Reine Rechenvorschau; tatsächliche E97-Zellmengen kommen aus Rust.
+    """
+    strata = daten["eisschichten"]
+    thermal = strata["thermal"]
+    referenz = strata["materialien"][thermal["referenzmaterial"]]["waerme_pro_m3"]
+    hand_familie = {
+        "atem": "atem", "feuerstock": "funke",
+        "feuerzeug": "flamme", "sturmfeuerzeug": "flamme",
+        "bunsenbrenner": "flamme", "unkrautbrenner": "flamme",
+        "doppel_unkrautbrenner": "flamme", "flammenwerfer": "flamme",
+        "grosser_flammenwerfer": "flamme", "lava_gun": "lava",
+    }
+    projektil_familie = {"lava": "lava", "plasma": "plasma", "plasmaball": "plasma"}
+    profile = {}
+    for key, tool in daten["werkzeuge"].items():
+        if "projektil" in tool:
+            projektil = tool["projektil"]
+            familie = projektil_familie[projektil]
+            tiefe = thermal["projektil_tiefe_m"][projektil]
+        else:
+            familie = hand_familie[key]
+            tiefe = thermal["handwerkzeug_tiefe_m"][key]
+        swe_s = leistung(tool, daten["projektile"]) * tiefe * referenz
+        if not (math.isfinite(swe_s) and swe_s > 0):
+            raise ValueError(f"Wärmeangebot {key}: muss positiv und endlich sein")
+        profile[key] = (familie, swe_s)
+    return profile
+
+
+def saeulenarbeit(lagen, material, familie):
+    """Gesamter idealer eingehender Wärmebedarf für 1 m² einer Beispiel-
+    Säule, nicht reales Feldvolumen. Jede einzelne Lage wie Rust auf mm.
+    """
+    swe, geld, volumen = 0.0, 0.0, 0.0
+    blockiert = False
+    for lage in lagen:
+        m = material[lage["material"]]
+        mm = math.floor(lage["dicke_m"] * 1000.0 + 0.5)
+        v = mm / 1000.0
+        volumen += v
+        geld += v * m["erloes_pro_m3"]
+        eta = m["effizienz"][familie]
+        if not (math.isfinite(eta) and 0 <= eta <= 1):
+            raise ValueError(f"Effizienz {lage['material']}/{familie} ungültig")
+        if eta == 0:
+            blockiert = True
+        else:
+            swe += v * m["waerme_pro_m3"] / eta
+    return (math.inf if blockiert else swe), geld, volumen
+
+
+def volumen_balance(daten):
+    """E111 Zahlen aus zentralen Werten, strikt getrennt von gemessenen
+    Rust-Simulationstests. Keine Weltgenerator-Prognose als Messwert ausgeben.
+    """
+    strata = daten.get("eisschichten")
+    if strata is None:
+        raise ValueError("--volumen-balance benötigt eisschichten")
+    material = strata["materialien"]
+    profile = volumen_waermeraten(daten)
+    # E93 IDs; nicht lexikografisch umsortieren.
+    ids = ("schnee", "eis", "gletschereis", "blaueis", "schwarzeis",
+           "kristalleis", "uralt_eis", "alien_eis")
+    reihe = sorted(daten["werkzeuge"].items(), key=lambda p: p[1]["preis"])
+    print("\nE111 Volumen-Vorschau (ideal, keine Messzeit)")
+    print("Geometrische Nennleistung, echte E100-Wärmeprofile; homogenes frisches Material ohne Überlappung.")
+    print(f"{'Werkzeug':23} {'SWE/s':>10} " + " ".join(f"{name[:5]:>8}" for name in ids))
+    print("Spalten: ideale m³/min je Sorte; 0 = Familie wirkt nicht.")
+    for key, _ in reihe:
+        familie, swe_s = profile[key]
+        mengen = [
+            60.0 * swe_s * material[name]["effizienz"][familie] / material[name]["waerme_pro_m3"]
+            for name in ids
+        ]
+        print(f"{key:23} {swe_s:10.4f} " + " ".join(f"{v:8.3g}" for v in mengen))
+
+    print("\nErstzugang / stärkere Spezialisierung (E100 + E93, keine Freischaltung angenommen)")
+    for name in ids:
+        m = material[name]
+        erreichbar = [(key, tool) for key, tool in reihe if m["effizienz"][profile[key][0]] > 0]
+        if not erreichbar:
+            raise ValueError(f"Material {name} hat kein wirksames Handwerkzeug")
+        billig, preis = erreichbar[0][0], erreichbar[0][1]["preis"]
+        fertig = max(erreichbar, key=lambda p: profile[p[0]][1] * m["effizienz"][profile[p[0]][0]])[0]
+        print(f"{name:16} {billig:22} ab {preis:9.2f}; höchste ideale Rate: {fertig}")
+
+    print("\nIdeale direkte Einnahme je Minute über eine vollständige Beispielsäule:")
+    print(f"{'Werkzeug':23} {'Start/min':>11} {'Tief/min':>11} {'Nächster Kauf solo [min]':>25} {'Team [min]':>11}")
+    for idx, (key, tool) in enumerate(reihe):
+        familie, swe_s = profile[key]
+        start_w, start_g, _ = saeulenarbeit(strata["start"], material, familie)
+        tief_w, tief_g, _ = saeulenarbeit(strata["tiefgletscher"], material, familie)
+        start_rate = (60 * swe_s * start_g / start_w) if math.isfinite(start_w) else 0.0
+        tief_rate = (60 * swe_s * tief_g / tief_w) if math.isfinite(tief_w) else 0.0
+        zeit = "-"
+        team = "-"
+        if idx + 1 < len(reihe):
+            next_price = reihe[idx + 1][1]["preis"]
+            # Start jeder Stufe mit leerem Konto nach vorherigem Kauf;
+            # weder Differenzpreis noch hypothetische Boni anrechnen.
+            if start_rate > 0:
+                minutes = next_price / start_rate
+                zeit, team = f"{minutes:.2f}", f"{minutes / 2:.2f}"
+            else:
+                zeit = team = "blockiert"
+        print(f"{key:23} {start_rate:11.2f} {tief_rate:11.2f} {zeit:>25} {team:>11}")
+
+    print("\nVerteilung und Bonusgrenzen")
+    print("Generator-Gewichte sind Eingaben, NICHT gemessene Volumenanteile des Planeten.")
+    for name in ids:
+        m = material[name]
+        auto_tarif = min(m["erloes_pro_m3"], strata["rest_basis_erloes_pro_m3"]) if strata["rest_bezahlen"] else 0.0
+        print(f"{name:16} Gewicht {m['verteilungsgewicht']:6.3f}, direkt {m['erloes_pro_m3']:8.2f}/m³, auto höchstens {auto_tarif:8.2f}/m³")
+    _, start_g, start_v = saeulenarbeit(strata["start"], material, "flamme")
+    _, deep_g, deep_v = saeulenarbeit(strata["tiefgletscher"], material, "plasma")
+    fraction = daten["welt"]["abschluss_prozent"] / 100.0
+    # Compare actual mean area (E90 raster) and explicit small test world.
+    for title, w in [("Konfiguration", weltzahlen(daten)), ("Kleinprobe", weltzahlen(daten, 12.0, 100.0))]:
+        for label, per_area_g, per_area_v in [("Start", start_g, start_v), ("Tiefgletscher", deep_g, deep_v)]:
+            max_auto = (1.0-fraction)*per_area_v*w["mittel"]*strata["rest_basis_erloes_pro_m3"] if strata["rest_bezahlen"] else 0.0
+            direct_all = per_area_g*w["mittel"]
+            bonus_first = daten["wirtschaft"]["bonus_grundwert"]
+            bonus_last = w["letztes"]
+            # The actual unearned direct tariff depends on which 2% material
+            # remains. Do not mix the cap with a fictitious actual payout.
+            print(f"{title} {label}: hypothetisches mittleres Feld {w['mittel']:.1f} m², "
+                  f"Vollabtrag direkt {direct_all:.2f}, Automatikrest höchstens {max_auto:.2f}; "
+                  f"Bonus erster/letzter {bonus_first:.2f}/{bonus_last:.2f} "
+                  f"(bei reinem Vollabtrag {bonus_first/(direct_all+bonus_first):.1%}/{bonus_last/(direct_all+bonus_last):.1%} Anteil).")
+    print("Gemessenen Erstkauf, Seed-Mix, echten Restabschluss und Host/Gast-Gleichheit separat im Rust E111-Protokoll nachsehen.")
+
 def bericht(daten):
     welt, geld = daten["welt"], daten["wirtschaft"]
     w = weltzahlen(daten)
@@ -200,6 +333,7 @@ if __name__ == "__main__":
     parser.add_argument("--hex-ziel-m2", type=float, help="Nur für Bericht: Zielfeldfläche überschreiben")
     parser.add_argument("--weltvergleich", action="store_true", help="Vier E90-Referenzfälle zusätzlich zeigen")
     parser.add_argument("--schichten", action="store_true", help="E93-Material- und Beispielsäulen-Rechnung statt Flächenreport")
+    parser.add_argument("--volumen-balance", action="store_true", help="E111 ideale Wärme-, Material-, Kauf- und Bonusgrenzen")
     parser.add_argument("--datei", type=Path, default=DATEI, help="Alternative TOML nur für Vorschau (Spielwerte unverändert)")
     args = parser.parse_args()
     try:
@@ -209,7 +343,9 @@ if __name__ == "__main__":
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        if args.schichten:
+        if args.volumen_balance:
+            volumen_balance(daten)
+        elif args.schichten:
             schichtbericht(daten)
         else:
             bericht(daten)

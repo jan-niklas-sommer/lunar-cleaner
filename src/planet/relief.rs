@@ -189,7 +189,9 @@ mod tests {
             assert!(a.ground_radius_m.is_finite() && a.ground_radius_m>0.0);
             assert!(a.normal.is_finite() && a.normal.dot(a.direction)>0.0);
         }
-        for h in g.ids().take(17) {
+        let pentagons:Vec<_>=g.ids().filter(|h|g.corners(*h).len()==5).collect();
+        assert_eq!(pentagons.len(),12);
+        for h in g.ids().take(17).chain(pentagons) {
             for &d in g.corners(h) {
                 let local=g.to_local(h,d);
                 let a=w.ground_radius(d).unwrap();

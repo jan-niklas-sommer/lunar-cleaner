@@ -1,3 +1,4 @@
+pub mod ice_scanner;
 pub mod hud;
 pub mod session;
 pub mod status_icons;

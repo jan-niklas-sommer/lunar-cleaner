@@ -115,6 +115,7 @@ fn load_case(radius: f64, target: f64, label: &str) {
                         to: point(tick + 1),
                         width_m: width,
                     },
+                    thermal: None,
                     max_area_m2: None,
                 }
             })

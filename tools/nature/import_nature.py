@@ -428,6 +428,9 @@ def main():
         for item in items:
             header+="\n[["+title+"]]\n"+"\n".join(f"{k} = {quote(v)}" for k,v in item.items())+"\n"
     (out/"manifest.toml").write_text(header,encoding="utf-8",newline="\n")
+    # E107 original forms are part of the one canonical nature manifest.
+    from biome_models import append_originals
+    append_originals(out)
     print("Imported",len(models),"models,",len(texture_items),"distinct textures;",sum(t["gpu_rgba8_bytes"] for t in texture_items),"RGBA8 GPU bytes",flush=True)
 
 if __name__=="__main__":

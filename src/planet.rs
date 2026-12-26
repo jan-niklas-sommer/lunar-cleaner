@@ -1,3 +1,6 @@
+pub mod coast;
+pub mod nature_view;
+pub mod biomes;
 pub mod depth_store;
 pub mod excavation;
 pub mod generator;
@@ -7,7 +10,11 @@ pub mod overlay;
 pub mod patch;
 pub mod view;
 pub mod relief;
+pub mod regrowth;
 pub mod strata;
+pub mod volume_round;
+pub mod surface_query;
+pub mod volume_view;
 
 use bevy::prelude::*;
 
@@ -19,6 +26,8 @@ impl Plugin for PlanetPlugins {
             ice::IcePlugin,
             view::PlanetViewPlugin,
             overlay::OverlayPlugin,
+            nature_view::NatureViewPlugin,
+            coast::CoastPlugin,
         ));
     }
 }

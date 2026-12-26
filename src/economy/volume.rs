@@ -135,6 +135,7 @@ pub struct PaidField {
 #[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VolumeAccounting {
     last_seq: Option<u64>,
+    completed_count: u32,
     fields: BTreeMap<HexId, PaidField>,
     total_direct: StableSum,
     total_auto: StableSum,
@@ -143,6 +144,50 @@ pub struct VolumeAccounting {
     earned_carry: StableSum,
     pub last_receipt: Option<VolumeReceipt>,
 }
+
+/// Absolute, compact summary repeated in a depth delta. The full cumulative
+/// journal travels only in snapshots/save files. No O(all touched fields) copy.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct AccountingSummary {
+    last_seq: Option<u64>,
+    completed_count: u32,
+    total_direct: StableSum,
+    total_auto: StableSum,
+    total_bonus: StableSum,
+    money_carry: StableSum,
+    earned_carry: StableSum,
+    last_receipt: Option<VolumeReceipt>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VolumeAccountingUpdate {
+    summary: AccountingSummary,
+    fields: Vec<(HexId, PaidField)>,
+}
+
+impl VolumeAccountingUpdate {
+    pub fn fields(&self) -> &[(HexId, PaidField)] {
+        &self.fields
+    }
+    pub fn last_seq(&self) -> Option<u64> {
+        self.summary.last_seq
+    }
+    pub fn last_receipt(&self) -> Option<&VolumeReceipt> {
+        self.summary.last_receipt.as_ref()
+    }
+    pub fn validate_wallet(&self, ledger: &Ledger, values: &Balancing) -> Result<(), String> {
+        validate_wallet(
+            ledger,
+            values,
+            self.summary.money_carry,
+            self.summary.earned_carry,
+        )
+    }
+}
+
+/// Constructed only by `stage_update`. Install together with the already
+/// validated absolute excavation patch, receipt and team ledger, never earlier.
+pub struct PreparedVolumeAccountingUpdate(VolumeAccountingUpdate);
 
 #[derive(Clone)]
 struct BatchField {
@@ -290,8 +335,180 @@ fn material_m3(mm_cells: u128, cell_area: f64) -> f64 {
     mm_cells as f64 * cell_area / f64::from(DEPTH_UNITS_PER_M)
 }
 
+fn validate_wallet(
+    ledger: &Ledger,
+    values: &Balancing,
+    money_carry: StableSum,
+    earned_carry: StableSum,
+) -> Result<(), String> {
+    let starting = values.wirtschaft.startgeld;
+    let earned = ledger.earned + earned_carry.value();
+    let upper = starting + earned;
+    let money = ledger.money + money_carry.value();
+    let rounding_limit = upper.abs().max(1.0) * 4.0 * f64::EPSILON;
+    if !starting.is_finite()
+        || starting < 0.0
+        || !upper.is_finite()
+        || !money.is_finite()
+        || money < -rounding_limit
+        || money > upper + rounding_limit
+        || money_carry.value().abs() > rounding_limit
+        || earned_carry.value().abs() > earned.abs().max(1.0) * 4.0 * f64::EPSILON
+    {
+        return Err("Volumenabrechnung entspricht nicht dem Teamkonto".into());
+    }
+    Ok(())
+}
+
 impl VolumeAccounting {
     pub const REPLICA_KEY: &'static str = "volumenabrechnung";
+    fn summary(&self) -> AccountingSummary {
+        AccountingSummary {
+            last_seq: self.last_seq,
+            completed_count: self.completed_count,
+            total_direct: self.total_direct,
+            total_auto: self.total_auto,
+            total_bonus: self.total_bonus,
+            money_carry: self.money_carry,
+            earned_carry: self.earned_carry,
+            last_receipt: self.last_receipt.clone(),
+        }
+    }
+
+    /// Include only the absolute records for fields present in this depth
+    /// delta. Heat-only cells in fields without paid ablation have no record.
+    pub fn update(&self, fields: &[HexId]) -> VolumeAccountingUpdate {
+        let sorted: BTreeSet<_> = fields.iter().copied().collect();
+        VolumeAccountingUpdate {
+            summary: self.summary(),
+            fields: sorted
+                .into_iter()
+                .filter_map(|hex| self.fields.get(&hex).cloned().map(|state| (hex, state)))
+                .collect(),
+        }
+    }
+
+    /// Validate incrementally against the already received absolute Teamkonto
+    /// and the previous paid state. Caller independently cross-checks each
+    /// touched field against E97's absolute FieldLedger, and calls install only
+    /// if the entire depth packet was accepted. No mutation on error.
+    pub fn stage_update(
+        &self,
+        update: VolumeAccountingUpdate,
+        ledger: &Ledger,
+        hex_count: usize,
+    ) -> Result<PreparedVolumeAccountingUpdate, String> {
+        let next = &update.summary;
+        let prior = self.summary();
+        let same = next.last_seq == prior.last_seq;
+        if next.last_seq < prior.last_seq
+            || (same && *next != prior)
+            || (!same
+                && !next
+                    .last_receipt
+                    .as_ref()
+                    .is_some_and(|r| Some(r.seq) == next.last_seq))
+        {
+            return Err("Volumenbeleg-Sequenz ist nicht fortlaufend".into());
+        }
+        if [next.total_direct, next.total_auto, next.total_bonus]
+            .into_iter()
+            .zip([self.total_direct, self.total_auto, self.total_bonus])
+            .any(|(new, old)| !new.valid() || new.value() < 0.0 || new.value() < old.value())
+            || !next.money_carry.valid()
+            || !next.earned_carry.valid()
+            || !ledger.money.is_finite()
+            || ledger.money < 0.0
+            || !ledger.earned.is_finite()
+            || ledger.earned < 0.0
+        {
+            return Err("Ungültiger Volumenabrechnungsstand".into());
+        }
+        let expected = total_income(next.total_direct, next.total_auto, next.total_bonus)?;
+        let mut earned = next.earned_carry;
+        earned.add(ledger.earned)?;
+        if !close_money(expected.value(), earned.value()) {
+            return Err("Volumenbeleg stimmt nicht mit Teamkonto überein".into());
+        }
+        if update.fields.windows(2).any(|w| w[0].0 >= w[1].0) {
+            return Err("Doppelte/unsortierte Abrechnungsfelder".into());
+        }
+        let mut completed = self.completed_count;
+        for (hex, state) in &update.fields {
+            if hex.0 as usize >= hex_count
+                || !field_valid(state)
+                || state.paid_mm_cells.iter().all(|&q| q == 0)
+            {
+                return Err("Ungültiges Abrechnungsfeld".into());
+            }
+            let old = self.fields.get(hex);
+            if same && old != Some(state) {
+                return Err("Alte Belegnummer mit neuer Materialmenge".into());
+            }
+            if old.is_some_and(|old| {
+                old.initial_mm_cells != state.initial_mm_cells
+                    || old.reference_cell_area_m2 != state.reference_cell_area_m2
+                    || old
+                        .paid_mm_cells
+                        .iter()
+                        .zip(state.paid_mm_cells)
+                        .any(|(&a, b)| a > b)
+                    || (old.completed && old != state)
+            }) {
+                return Err("Rückläufiges oder verändertes Abrechnungsfeld".into());
+            }
+            if state.completed && !old.is_some_and(|old| old.completed) {
+                completed = completed.checked_add(1).ok_or("Feldzähler überläuft")?;
+            }
+        }
+        if completed != next.completed_count || completed != ledger.completed {
+            return Err("Feldboni stimmen nicht mit Teamkonto überein".into());
+        }
+        if let Some(r) = &next.last_receipt {
+            if !receipt_valid(r)
+                || !next.last_seq.is_some_and(|seq| r.seq <= seq)
+                || r.completed.iter().any(|(hex, _)| {
+                    let touched = update
+                        .fields
+                        .binary_search_by_key(hex, |(h, _)| *h)
+                        .ok()
+                        .map(|i| &update.fields[i].1);
+                    !touched
+                        .or_else(|| self.fields.get(hex))
+                        .is_some_and(|f| f.completed)
+                })
+            {
+                return Err("Ungültiger Volumenbeleg".into());
+            }
+        }
+        if next.last_seq.is_none()
+            && (!update.fields.is_empty()
+                || next.last_receipt.is_some()
+                || expected.value() != 0.0
+                || next.money_carry.value() != 0.0
+                || next.earned_carry.value() != 0.0)
+        {
+            return Err("Abrechnung ohne erste Belegnummer".into());
+        }
+        Ok(PreparedVolumeAccountingUpdate(update))
+    }
+
+    /// Infallible, O(touched) commit of a previously validated delta.
+    pub fn install_update(&mut self, prepared: PreparedVolumeAccountingUpdate) {
+        let VolumeAccountingUpdate { summary, fields } = prepared.0;
+        self.last_seq = summary.last_seq;
+        self.completed_count = summary.completed_count;
+        self.total_direct = summary.total_direct;
+        self.total_auto = summary.total_auto;
+        self.total_bonus = summary.total_bonus;
+        self.money_carry = summary.money_carry;
+        self.earned_carry = summary.earned_carry;
+        self.last_receipt = summary.last_receipt;
+        for (hex, state) in fields {
+            self.fields.insert(hex, state);
+        }
+    }
+
     pub fn last_seq(&self) -> Option<u64> {
         self.last_seq
     }
@@ -340,7 +557,8 @@ impl VolumeAccounting {
                 .fields
                 .iter()
                 .any(|(hex, state)| hex.0 as usize >= hex_count || !field_valid(state))
-            || self.fields.values().filter(|s| s.completed).count() != ledger.completed as usize
+            || self.fields.values().filter(|s| s.completed).count() != self.completed_count as usize
+            || self.completed_count != ledger.completed
             || (self.last_seq.is_none() && (!self.fields.is_empty() || self.last_receipt.is_some()))
         {
             return Err("Ungültige Volumenabrechnung".into());
@@ -353,23 +571,7 @@ impl VolumeAccounting {
     /// mögliche Kontostand ist deshalb Startgeld plus Einnahmen; der Rest
     /// darf lediglich innerhalb einer Rundungsbreite dieses Stands liegen.
     pub fn validate_wallet(&self, ledger: &Ledger, values: &Balancing) -> Result<(), String> {
-        let starting = values.wirtschaft.startgeld;
-        let earned = ledger.earned + self.earned_carry.value();
-        let upper = starting + earned;
-        let money = ledger.money + self.money_carry.value();
-        let rounding_limit = upper.abs().max(1.0) * 4.0 * f64::EPSILON;
-        if !starting.is_finite()
-            || starting < 0.0
-            || !upper.is_finite()
-            || !money.is_finite()
-            || money < -rounding_limit
-            || money > upper + rounding_limit
-            || self.money_carry.value().abs() > rounding_limit
-            || self.earned_carry.value().abs() > earned.abs().max(1.0) * 4.0 * f64::EPSILON
-        {
-            return Err("Volumenabrechnung entspricht nicht dem Teamkonto".into());
-        }
-        Ok(())
+        validate_wallet(ledger, values, self.money_carry, self.earned_carry)
     }
 
     /// Einmal je vom Host bestätigtem Abtragsbatch. Sequenzen dürfen Lücken
@@ -394,6 +596,9 @@ impl VolumeAccounting {
             || ledger.earned < 0.0
         {
             return Err("Ungültiges Teamkonto".into());
+        }
+        if ledger.completed != self.completed_count {
+            return Err("Feldboni stimmen nicht mit Volumenabrechnung überein".into());
         }
         let batch = make_batch(deltas)?;
         let mut sums = [MaterialSums::default(); MATERIALS];
@@ -485,6 +690,7 @@ impl VolumeAccounting {
         }
         // Kein fallibler Schritt mehr. Nur das bewiesene Materialdelta bucht.
         self.last_seq = Some(seq);
+        self.completed_count = completed;
         for (hex, field) in batch {
             self.fields.insert(hex, field.state);
         }
@@ -753,5 +959,61 @@ mod tests {
         );
         assert!(account.last_seq().is_none());
         assert_eq!(ledger.earned, 0.0);
+    }
+
+    #[test]
+    fn compact_absolute_updates_preserve_untouched_fields_and_stage_atomically() {
+        let (values, profile) = settings();
+        let mut host = VolumeAccounting::default();
+        let mut guest = VolumeAccounting::default();
+        let mut ledger = Ledger::default();
+        let a = delta(
+            0,
+            PlayerId::HOST,
+            MaterialId::Snow,
+            1000,
+            100,
+            100,
+            0,
+            false,
+        );
+        host.book(&mut ledger, 1, &[a], &values, &profile).unwrap();
+        let update = host.update(&[HexId(0), HexId(0), HexId(99)]);
+        assert_eq!(update.fields().len(), 1);
+        assert_eq!(update.last_seq(), Some(1));
+        update.validate_wallet(&ledger, &values).unwrap();
+        let encoded = postcard::to_stdvec(&update).unwrap();
+        let decoded: VolumeAccountingUpdate = postcard::from_bytes(&encoded).unwrap();
+        let prepared = guest.stage_update(decoded, &ledger, 5).unwrap();
+        guest.install_update(prepared);
+        assert_eq!(guest, host);
+        let untouched = guest.fields()[&HexId(0)].clone();
+        let b = delta(
+            1,
+            PlayerId::GUEST,
+            MaterialId::Ice,
+            1000,
+            1000,
+            1000,
+            0,
+            true,
+        );
+        host.book(&mut ledger, 2, &[b], &values, &profile).unwrap();
+        let update = host.update(&[HexId(1)]);
+        assert_eq!(update.fields().len(), 1);
+        assert_eq!(update.fields()[0].0, HexId(1));
+        let mut broken = update.clone();
+        broken.fields[0].1.completed = false;
+        let before = guest.clone();
+        assert!(guest.stage_update(broken, &ledger, 5).is_err());
+        assert_eq!(guest, before);
+        let staged = guest.stage_update(update.clone(), &ledger, 5).unwrap();
+        guest.install_update(staged);
+        assert_eq!(guest, host);
+        assert_eq!(guest.fields()[&HexId(0)], untouched);
+        guest.validate(&ledger, 5).unwrap();
+        let staged = guest.stage_update(update, &ledger, 5).unwrap();
+        guest.install_update(staged);
+        assert_eq!(guest, host);
     }
 }

@@ -48,6 +48,7 @@ impl Field {
 
 #[derive(Resource)]
 pub struct IceWorld {
+    volume: Option<Box<super::volume_round::VolumeRound>>,
     partial: BTreeMap<HexId, Field>,
     done: BTreeSet<HexId>,
     areas: Vec<f64>,
@@ -85,6 +86,7 @@ struct StoredIce {
 impl IceWorld {
     pub fn new(grid: &PlanetGrid, finish_percent: f64) -> Self {
         Self {
+            volume: None,
             areas: grid.ids().map(|h| grid.area_m2(h)).collect(),
             free_m2: vec![0.0; grid.len()],
             total_area: grid.total_area_m2(),
@@ -98,6 +100,10 @@ impl IceWorld {
             fresh: Vec::new(),
         }
     }
+
+    pub fn volume(&self) -> Option<&super::volume_round::VolumeRound> { self.volume.as_deref() }
+    pub fn volume_mut(&mut self) -> Option<&mut super::volume_round::VolumeRound> { self.volume.as_deref_mut() }
+    pub fn install_volume(&mut self, volume: super::volume_round::VolumeRound) { self.volume = Some(Box::new(volume)); self.redraw = true; }
 
     /// Verarbeitet die echten Formen in der auf dem Netz übertragenen Reihenfolge.
     /// Erst nach allen Treffern des Ticks folgt der 98-%-Abschluss.
@@ -294,23 +300,29 @@ impl IceWorld {
     }
 
     pub fn progress(&self, hex: HexId) -> f64 {
+        if let Some(volume) = self.volume() { return volume.excavation.progress(hex); }
         self.areas
             .get(hex.0 as usize)
             .map_or(0.0, |a| (self.thawed_m2(hex) / a).clamp(0.0, 1.0))
     }
     pub fn thawed_m2(&self, hex: HexId) -> f64 {
+        if let Some(volume) = self.volume() { return if volume.excavation.is_complete(hex) { self.areas.get(hex.0 as usize).copied().unwrap_or(0.0) } else { 0.0 }; }
         self.free_m2.get(hex.0 as usize).copied().unwrap_or(0.0)
     }
     pub fn is_complete(&self, hex: HexId) -> bool {
+        if let Some(volume) = self.volume() { return volume.excavation.is_complete(hex); }
         self.done.contains(&hex)
     }
     pub fn completed_count(&self) -> u32 {
+        if let Some(volume) = self.volume() { return volume.excavation.completed_count() as u32; }
         self.done.len() as u32
     }
     pub fn all_complete(&self) -> bool {
+        if let Some(volume) = self.volume() { return !self.areas.is_empty() && volume.excavation.completed_count()==self.areas.len(); }
         !self.areas.is_empty() && self.done.len() == self.areas.len()
     }
     pub fn total_thawed_m2(&self) -> f64 {
+        if let Some(volume) = self.volume() { return volume.excavation.field_ledgers().filter(|(_,f)|f.completed).map(|(h,_)|self.areas[h.0 as usize]).sum(); }
         if self.all_complete() {
             self.total_area
         } else {
@@ -318,10 +330,12 @@ impl IceWorld {
         }
     }
     pub fn total_progress(&self) -> f64 {
+        if let Some(volume) = self.volume() { return volume.field_progress_mean(self.areas.len()); }
         self.total_thawed_m2() / self.total_area
     }
 
     pub fn is_ice(&self, grid: &PlanetGrid, dir: DVec3) -> bool {
+        if let Some(volume) = self.volume() { return volume.sample(grid,dir).map_or(true,|s|s.remaining_m>0.0); }
         if !dir.is_finite() || dir.length_squared() <= 0.0 {
             return true;
         }
@@ -590,7 +604,29 @@ fn thaw_tick(
     mut ice: ResMut<IceWorld>,
     hits: Res<TickHits>,
     mut thaw: ResMut<TickThaw>,
+    mut volume_tick: Option<ResMut<crate::session::TickVolume>>,
+    mut ledger: Option<ResMut<crate::economy::ledger::Ledger>>,
+    balancing: Option<Res<crate::balancing::Balancing>>,
 ) {
+    if let Some(volume) = ice.volume_mut() {
+        let (Some(ledger), Some(values), Some(tick)) = (ledger.as_deref_mut(),balancing.as_deref(),volume_tick.as_deref_mut()) else {
+            error!("Volumenrunde ohne Ledger/Hostprofil"); return;
+        };
+        if hits.0.iter().any(|h|h.thermal.is_none() && !matches!(h.cause,Cause::Dev)) { error!("Volumenmodus: Treffer ohne autoritatives Wärmeprofil verworfen"); }
+        let offers:Vec<_> = hits.0.iter().filter_map(|s|s.thermal.map(|thermal|super::excavation::VolumeHit{surface:*s,thermal})).collect();
+        match volume.process(&grid,values,ledger,&offers) {
+            Ok((report,receipt))=>{
+                // Only real fully completed fields carry legacy completion information;
+                // partial volume never masquerades as paid square metres.
+                thaw.0=report.deltas.iter().filter(|d|d.completed).map(|d|ThawDelta{hex:d.hex,cause:d.cause,direct_m2:0.0,auto_m2:0.0,completed:true,hex_thawed_m2:grid.area_m2(d.hex)}).collect();
+                tick.deltas=report.deltas;
+                tick.contacts=report.contacts;
+                tick.receipt=receipt;
+            }
+            Err(e)=>{error!("Volumenabtrag atomar verworfen: {e}");}
+        }
+        return;
+    }
     if !hits.0.is_empty() {
         thaw.0 = ice.apply(&grid, &hits.0);
     }
@@ -606,6 +642,7 @@ mod tests {
                 center: dir,
                 radius_m,
             },
+            thermal: None,
             max_area_m2: None,
         }
     }
@@ -652,6 +689,7 @@ mod tests {
                 to,
                 width_m: 0.18,
             },
+            thermal: None,
             max_area_m2: None,
         };
         let deltas = ice.apply(&grid, &[lane]);

@@ -4,6 +4,7 @@ pub mod fleet;
 pub mod gearbox;
 pub mod ship;
 pub mod transport;
+pub mod terrain_contact;
 
 use bevy::prelude::*;
 

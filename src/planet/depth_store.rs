@@ -262,19 +262,21 @@ pub struct ColumnTotals {
 }
 
 impl ColumnTotals {
-    fn add(&mut self, baseline: &Column, cell: DepthCell, count: u32) {
+    fn add(&mut self, baseline: &Column, cell: DepthCell, count: u32) -> [u64; MATERIAL_COUNT] {
         self.cells += count;
         let n = u128::from(count);
+        let remaining_mm = baseline.material_mm(cell);
         for (i, (initial, remaining)) in baseline
             .material_mm(DepthCell::UNCHANGED)
             .into_iter()
-            .zip(baseline.material_mm(cell))
+            .zip(remaining_mm)
             .enumerate()
         {
             self.initial_mm_cells[i] += n * u128::from(initial);
             self.remaining_mm_cells[i] += n * u128::from(remaining);
         }
         self.residual_heat_uj += n * u128::from(cell.residual_heat_uj);
+        remaining_mm
     }
 }
 
@@ -283,6 +285,9 @@ pub struct EditSummary {
     pub before: ColumnTotals,
     pub after: ColumnTotals,
     pub changed_cells: u32,
+    /// A genuinely removed cell per material, for presentation only.
+    /// A residual-energy change without removal never records a sample.
+    pub representative_removed: [Option<(u8, u8)>; MATERIAL_COUNT],
 }
 
 impl EditSummary {
@@ -377,10 +382,23 @@ impl Node {
                     let before = *old;
                     column.validate_cell(before)?;
                     let after = column.normalize_edit(before, f(&column, before, r.cells()))?;
-                    report.before.add(&column, before, r.cells());
-                    report.after.add(&column, after, r.cells());
+                    let before_mm = report.before.add(&column, before, r.cells());
+                    let after_mm = report.after.add(&column, after, r.cells());
                     if after != before {
                         report.changed_cells += r.cells();
+                        // The fully covered homogeneous Region guarantees this
+                        // center cell actually lost the same material; no mask
+                        // re-rasterization or guessed hit position.
+                        if before.removed_mm != after.removed_mm {
+                            for i in 0..MATERIAL_COUNT {
+                                if before_mm[i] > after_mm[i]
+                                    && report.representative_removed[i].is_none()
+                                {
+                                    report.representative_removed[i] =
+                                        Some((r.x + r.size / 2, r.y + r.size / 2));
+                                }
+                            }
+                        }
                     }
                     *old = after;
                     return Ok(());
@@ -991,6 +1009,15 @@ mod tests {
         let later = store.measure_mask(KEY, &FULL, &Mixed).unwrap();
         assert_eq!(report.before, first);
         assert_eq!(report.after, later);
+        for (i, sample) in report.representative_removed.iter().enumerate() {
+            if let Some((x, y)) = sample {
+                let (column, cell) = store.sample_column(KEY, *x, *y, &Mixed).unwrap();
+                assert!(column.material_mm(DepthCell::UNCHANGED)[i] > column.material_mm(cell)[i]);
+            } else {
+                assert_eq!(report.removed_mm_cells()[i], 0);
+            }
+        }
+
         assert_eq!(
             report.removed_mm_cells().into_iter().sum::<u128>(),
             4096 * 7

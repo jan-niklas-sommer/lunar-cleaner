@@ -3,6 +3,13 @@
 use crate::{
     balancing::{Balancing, ToolSettings},
     input::{CameraMode, InputMode},
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        surface_query::{
+            ContactKind, DepthSurface, RadialSurface, legacy_ray_ground, raycast, support_radius,
+        },
+    },
     session::{types::*, *},
     world_origin::{MainCamera, WorldOrigin},
 };
@@ -23,6 +30,10 @@ pub struct GroundTarget {
     pub surface_distance_m: f64,
     /// Reichweite: Bodenbogen und tatsächliche Fußhöhe gemeinsam.
     pub distance_m: f64,
+    /// Real absolute ray contact; unlike point it is not normalized or
+    /// projected to the old reference radius (e.g. crater-wall contact).
+    pub hit_point: DVec3,
+    pub contact: ContactKind,
 }
 
 /// Geprüfte Zielrichtung, auch ohne Bodentreffer (Blick zum Horizont).
@@ -53,13 +64,7 @@ pub fn tangent(dir: DVec3, v: DVec3) -> Option<DVec3> {
 
 /// Erster Schnittpunkt eines Strahls von außen mit der Kugel.
 fn ray_ground(from: DVec3, aim: DVec3, radius_m: f64) -> Option<DVec3> {
-    let b = from.dot(aim);
-    let c = from.length_squared() - radius_m * radius_m;
-    let disc = b * b - c;
-    if b >= 0.0 || c <= 0.0 || disc < 0.0 {
-        return None;
-    }
-    (from + aim * (-b - disc.sqrt())).try_normalize()
+    legacy_ray_ground(from, aim, radius_m)
 }
 
 /// Prüft Auge und Blick gegen die Spielerpose und richtet das Werkzeug aus.
@@ -80,6 +85,8 @@ pub fn tool_aim(player: &PlayerState, values: &Balancing, radius_m: f64) -> Opti
             feet,
             surface_distance_m,
             distance_m: surface_distance_m.hypot(height_m),
+            hit_point: point * radius_m,
+            contact: ContactKind::Surface,
         }
     });
     if target.is_none() && aim.dot(feet) > MAX_SKY_AIM {
@@ -98,6 +105,89 @@ pub fn tool_aim(player: &PlayerState, values: &Balancing, radius_m: f64) -> Opti
         height_m,
         target,
     })
+}
+
+/// New volume-world aim is the first finite hit on the actual current
+/// terrain. Keep the legacy function above for surface-mode compatibility.
+pub fn tool_aim_on_surface(
+    player: &PlayerState,
+    values: &Balancing,
+    surface: &(impl RadialSurface + ?Sized),
+) -> Option<ToolAim> {
+    let feet = player.pose.pos.try_normalize()?;
+    let aim = player.aim.try_normalize()?;
+    let tool = values.werkzeuge.get(&player.tool)?;
+    let radius = surface.reference_radius_m();
+    let actual_foot_radius = player.pose.pos.length();
+    let eye_height = values.bewegung.augenhoehe_m;
+    let eye = player.pose.pos + feet * eye_height;
+    if !player.aim_from.is_finite() || player.aim_from.distance(eye) > EYE_TOLERANCE_M {
+        return None;
+    }
+    let ground = support_radius(surface, feet, 0.0).ok()?;
+    // The handheld reach is body-relative as before; the validated eye ray
+    // can start up to eye_height plus the reported-pose tolerance away.
+    let max_ray = tool.reichweite_m + eye_height + EYE_TOLERANCE_M;
+    let hit = raycast(surface, player.aim_from, aim, max_ray).ok()??;
+    if hit.kind == ContactKind::StartsInside {
+        return None;
+    }
+    let surface_distance_m = arc_m(feet, hit.direction, radius);
+    // Hand/face-level wall nearby is reachable without adding the entire
+    // eye height to reach; a target below the feet still includes the drop.
+    let relative_height = hit.point.length() - actual_foot_radius;
+    let vertical_gap = (-relative_height)
+        .max(relative_height - eye_height)
+        .max(0.0);
+    let distance_m = surface_distance_m.hypot(vertical_gap);
+    let target = GroundTarget {
+        point: hit.direction,
+        feet,
+        surface_distance_m,
+        distance_m,
+        hit_point: hit.point,
+        contact: hit.kind,
+    };
+    let heading = (distance_m > 0.05)
+        .then(|| tangent(feet, target.point - feet))
+        .flatten()
+        .or_else(|| tangent(feet, aim))
+        .or_else(|| tangent(feet, player.pose.look))
+        .unwrap_or_else(|| feet.any_orthonormal_vector());
+    let height_m = if hit.kind == ContactKind::Wall {
+        vertical_gap
+    } else {
+        (actual_foot_radius - ground).max(0.0)
+    };
+    Some(ToolAim {
+        feet,
+        heading,
+        height_m,
+        target: Some(target),
+    })
+}
+
+/// Host and local replicated guest use the same volume provider and hit
+/// geometry. No surface-mode fallback if a volume sample is invalid.
+pub fn tool_aim_world(
+    player: &PlayerState,
+    values: &Balancing,
+    grid: &PlanetGrid,
+    ice: &IceWorld,
+) -> Option<ToolAim> {
+    match ice.volume() {
+        Some(volume) => tool_aim_on_surface(player, values, &DepthSurface::new(grid, volume)),
+        None => tool_aim(player, values, grid.radius()),
+    }
+}
+
+pub fn ground_target_world(
+    player: &PlayerState,
+    values: &Balancing,
+    grid: &PlanetGrid,
+    ice: &IceWorld,
+) -> Option<GroundTarget> {
+    tool_aim_world(player, values, grid, ice)?.target
 }
 
 /// Zielpunkt am Boden. `None` bei Blick in den Himmel oder unglaubwürdigem Auge.
@@ -242,5 +332,85 @@ fn read_input(
 fn mark_ticked(mut local: ResMut<LocalAim>) {
     if local.active && !local.ticked {
         local.ticked = true;
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+    use crate::{
+        balancing::strata::WorldSeed,
+        game::home_base::HomeBase,
+        planet::{
+            surface_query::{RadialBounds, RadialSurface},
+            volume_round::VolumeRound,
+        },
+    };
+
+    struct Cliff(f64);
+    impl RadialSurface for Cliff {
+        fn reference_radius_m(&self) -> f64 {
+            self.0
+        }
+        fn radial_bounds(&self) -> RadialBounds {
+            RadialBounds {
+                min_m: self.0 - 2.0,
+                max_m: self.0,
+            }
+        }
+        fn sample_step_m(&self) -> f64 {
+            0.01225
+        }
+        fn outer_radius_m(&self, dir: DVec3) -> Option<f64> {
+            Some(if dir.x < 0.0 { self.0 - 2.0 } else { self.0 })
+        }
+    }
+
+    fn actor(pos: DVec3, look: DVec3, values: &Balancing) -> PlayerState {
+        let mut players = Players::default();
+        players.join(PlayerId::HOST, PlayerPose { pos, look });
+        let mut player = players.0.remove(0);
+        player.tool = "atem".into();
+        player.aim_from = pos + pos.normalize() * values.bewegung.augenhoehe_m;
+        player.aim = look;
+        player
+    }
+
+    #[test]
+    fn short_tool_reaches_body_height_cliff_from_excavated_floor() {
+        let values = Balancing::try_load().unwrap();
+        let r = f64::from(values.welt.radius_m);
+        let dir = DVec3::new(-0.25 / r, 1.0, 0.0).normalize();
+        let mut player = actor(dir * (r - 2.0), DVec3::X, &values);
+        let aim = tool_aim_on_surface(&player, &values, &Cliff(r)).unwrap();
+        let target = aim.target.unwrap();
+        assert_eq!(target.contact, ContactKind::Wall);
+        assert!(target.hit_point.x.abs() < 1e-5);
+        assert!(target.hit_point.length() < r);
+        assert!(target.distance_m < values.werkzeuge["atem"].reichweite_m);
+        player.aim_from += DVec3::Y * 4.0;
+        assert!(tool_aim_on_surface(&player, &values, &Cliff(r)).is_none());
+    }
+
+    #[test]
+    fn actual_volume_profile_and_legacy_world_target_starter_without_lod() {
+        let (values, Some(strata)) = Balancing::load_bundle(crate::balancing::PATH).unwrap() else {
+            panic!("missing bundled profile")
+        };
+        let r = f64::from(values.welt.radius_m);
+        let grid = PlanetGrid::new(r, values.welt.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let profile = strata.freeze(WorldSeed(23), &values.welt).unwrap();
+        let volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let player = actor(home.anchor * r, -home.anchor, &values);
+        let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+        let old = ground_target_world(&player, &values, &grid, &ice).unwrap();
+        assert!((old.hit_point.length() - r).abs() < 1e-8);
+        ice.install_volume(volume);
+        let current = ground_target_world(&player, &values, &grid, &ice).unwrap();
+        assert!((current.hit_point.length() - r).abs() < 1e-5);
+        assert!(current.point.dot(home.anchor) > 0.999999);
+        assert!(current.distance_m < 0.001);
+        assert_eq!(current.contact, ContactKind::Surface);
     }
 }
