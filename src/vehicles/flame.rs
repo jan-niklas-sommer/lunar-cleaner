@@ -790,16 +790,21 @@ mod vehicle_supply_tests {
                 .init_resource::<Drift>()
                 .add_plugins(crate::vehicles::gearbox::GearboxPlugin)
                 .add_systems(FixedUpdate, (begin_vehicle_tick, drive, burn).chain());
+            // Bevy's Time<Real> deliberately advances zero on its first update.
+            // Warm up without consuming a simulation tick at either render rate.
+            app.update();
+            assert_eq!(
+                app.world().resource::<Time<Fixed>>().elapsed(),
+                std::time::Duration::ZERO
+            );
             for _ in 0..(30 / ticks_per_frame) {
                 app.update();
             }
             let world = app.world();
+            let fixed = world.resource::<Time<Fixed>>();
+            assert_eq!(fixed.elapsed(), fixed.timestep() * 30);
             let hits = world.resource::<TickHits>().0.clone();
-            assert!(
-                hits.len() >= 25,
-                "expected complete high-speed tick sequence, got {}",
-                hits.len()
-            );
+            assert_eq!(hits.len(), 30, "expected one real lane per fixed tick");
             let grid = world.resource::<PlanetGrid>();
             let result = ice.apply(grid, &hits);
             let area: f64 = result.iter().map(|d| d.direct_m2).sum();
