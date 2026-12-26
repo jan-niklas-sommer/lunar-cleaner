@@ -1,8 +1,8 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
-## Qualitätsrunde E69–E89
+## Qualitätsrunde E69–E90
 
-**[E88](E88.md) zuerst spielen und beurteilen.** Danach bis [E89](E89.md) ausbauen. Parallel starten E69 Licht, E75 Lunex, E80 Homebase, E83 Jetpack und E85 Antrieb. Bei vier Plätzen E83 nach dem ersten freien Platz einplanen. Frühe Muster kritisch prüfen, bevor derselbe Stil auf alle Varianten übertragen wird.
+**[E88](E88.md) zuerst spielen und beurteilen.** Danach bis [E89](E89.md) ausbauen. Parallel starten E69 Licht, E75 Lunex, E80 Homebase, E83 Jetpack, E85 Antrieb und E90 Weltgröße. Bei vier Plätzen E83 nach dem ersten freien Platz einplanen. Frühe Muster kritisch prüfen, bevor derselbe Stil auf alle Varianten übertragen wird.
 
 > Arbeite nach AGENTS.md bis E88. Nutze python tools/tickets.py --ziel E88 und eigene Worktrees. Teile unabhängige Tickets auf. Prüfe Belege im Spiel, korrigiere Schwächen und halte fehlende Abnahmen offen.
 
@@ -30,7 +30,8 @@ Für die Gesamtrunde E89 einsetzen. E32–E68 sind [technisch integriert](../doc
 | [E86 · Firing Order mit hörbarem Gangwechsel](E86.md) | E85 |
 | [E87 · Tempo spürbar machen und den Spielmix aufräumen](E87.md) | E86 E84 E79 |
 | [E88 · Qualitätsprobe vor dem breiten Ausbau](E88.md) | E70 E76 E78 E79 E84 E86 |
-| [E89 · Gemeinsame Abnahme der Qualitätsrunde](E89.md) | E88 E71 E72 E73 E74 E82 E87 E62 |
+| [E90 · Vierfache Planetenfläche und halbierte Hexagon-Zielfläche](E90.md) | – |
+| [E89 · Gemeinsame Abnahme der Qualitätsrunde](E89.md) | E88 E71 E72 E73 E74 E82 E87 E62 E90 |
 
 ## Vorige Runde E32–E68
 
