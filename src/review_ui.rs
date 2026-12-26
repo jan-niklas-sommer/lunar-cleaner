@@ -28,6 +28,28 @@ struct Capture {
     frame_ms: Vec<f64>,
     sequence: Option<PathBuf>,
 }
+/// Isolated E83/E84 fixture state. Partner mode uses host Inbox actions for an
+/// explicitly synthetic guest; no claim of a network connection.
+#[derive(Resource,Default)]
+struct JetpackReview {
+    launch: Option<Instant>,
+    released: bool,
+    initial_reserve: Option<f64>,
+    min_reserve: f64,
+    max_height: f64,
+    saw_thrust: bool,
+    saw_coast: bool,
+    landed: Option<Instant>,
+    last_thrust: f32,
+}
+
+impl JetpackReview {
+    fn finished(&self)->bool {
+        self.landed.is_some_and(|t|t.elapsed().as_secs_f64()>0.45) ||
+            self.launch.is_some_and(|t|t.elapsed().as_secs_f64()>8.0)
+    }
+}
+
 pub fn size() -> (u32, u32) {
     let configured = std::env::var("EISPLANET_REVIEW_SIZE").ok();
     configured.as_deref()
@@ -48,6 +70,7 @@ pub fn install(app: &mut App) {
         let sequence = std::env::var_os("EISPLANET_REVIEW_SEQUENCE").map(PathBuf::from)
             .filter(|dir| dir.is_dir());
         app.insert_resource(Capture {path,frames:0,target_frames,requested:false,case,start:Instant::now(),frame_ms:Vec::new(),sequence})
+            .init_resource::<JetpackReview>()
             .add_systems(PreUpdate, scripted_input.before(InputSystems))
             .add_systems(Update,capture)
             .add_systems(PostUpdate,fixture_actions);
@@ -62,6 +85,8 @@ fn scripted_input(
     window: Query<Entity,With<PrimaryWindow>>,
     mut keys: MessageWriter<KeyboardInput>,
     mut mouse: MessageWriter<MouseButtonInput>,
+    mut jet: ResMut<JetpackReview>,
+    packs: Option<Res<crate::player::jetpack::Jetpacks>>,
 ) {
     let Ok(window) = window.single() else { return };
     let mut key = |code: KeyCode, logical: Key, state: ButtonState| {
@@ -103,6 +128,20 @@ fn scripted_input(
                 mouse.write(MouseButtonInput {button:MouseButton::Left,state:ButtonState::Released,window});
             }
         }
+        "jetpack:ego" => {
+            if c.frames>=75 && jet.launch.is_none() && packs.as_ref().is_some_and(|p|p.unlocked){
+                key(KeyCode::Space,Key::Space,ButtonState::Pressed);
+                key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Pressed);
+                jet.launch=Some(Instant::now());
+                info!("REVIEW: native Space + W pressed");
+            }
+            if !jet.released && jet.launch.is_some_and(|t|t.elapsed().as_secs_f64()>=1.05){
+                key(KeyCode::Space,Key::Space,ButtonState::Released);
+                key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Released);
+                jet.released=true;
+                info!("REVIEW: native Space + W released");
+            }
+        }
         "walk" => {
             if c.frames==40 {key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Pressed);}
             if c.frames==c.target_frames.saturating_sub(8) {key(KeyCode::KeyW,Key::Character("w".into()),ButtonState::Released);}
@@ -116,6 +155,10 @@ fn scripted_input(
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
+    if matches!(case.as_str(),"jetpack:ego"|"jetpack:partner") {
+        jetpack_fixture(world,frame,case.ends_with(":partner"));
+        return;
+    }
     if !case.starts_with("tool:") && !case.starts_with("vehicle:") {return;}
     if *world.resource::<State<GameState>>().get()!=GameState::Playing || *world.resource::<Role>()!=Role::Solo {return;}
     let id=world.resource::<LocalPlayer>().0;
@@ -166,8 +209,85 @@ fn fixture_actions(world: &mut World) {
         }
     }
 }
+fn jetpack_fixture(world:&mut World,frame:u32,partner:bool){
+    if *world.resource::<State<GameState>>().get()!=GameState::Playing || *world.resource::<Role>()!=Role::Solo {return}
+    let id=world.resource::<LocalPlayer>().0;
+    let radius=world.resource::<PlanetGrid>().radius();
+    let Some(player)=world.resource::<Players>().get(id) else {return};
+    if frame==30 {
+        let up=player.pose.pos.normalize();
+        let ahead=(player.pose.look-up*player.pose.look.dot(up)).normalize_or(up.any_orthonormal_vector());
+        let target=crate::tools::use_tool::travel(up,ahead,42.0,radius);
+        let direction=(ahead-target*ahead.dot(target)).normalize_or(target.any_orthonormal_vector());
+        let pitch=if partner{10.0_f64}else{-18.0_f64}.to_radians();
+        let look=direction*pitch.cos()+target*pitch.sin();
+        if let Some(p)=world.resource_mut::<Players>().get_mut(id) {
+            p.pose=PlayerPose{pos:target*radius,look};
+            p.reset_motion(radius);
+        }
+        if partner{
+            let guest=crate::tools::use_tool::travel(target,direction,7.2,radius);
+            let f=(direction-guest*direction.dot(guest)).normalize_or(guest.any_orthonormal_vector());
+            let side=guest.cross(f).normalize();
+            let look=(f*0.68+side*0.73).normalize();
+            world.resource_mut::<Players>().join(PlayerId::GUEST,PlayerPose{pos:guest*radius,look});
+        }
+        let epoch=world.resource::<SnapshotEpoch>().0;
+        world.resource_mut::<SnapshotEpoch>().0=epoch.wrapping_add(1);
+        world.resource_mut::<Ledger>().money=1_000_000_000.;
+        world.resource_mut::<Outbox>().push(ActionKind::Buy{item:ItemKey{category:Category::Werkzeug,key:"feuerstock".into()},at:target*radius});
+        info!("REVIEW: isolated fixture buy first tool");
+    }
+    if frame==55 {
+        let at=world.resource::<Players>().get(id).unwrap().pose.pos;
+        let mut out=world.resource_mut::<Outbox>();
+        out.push(ActionKind::Buy{item:ItemKey{category:Category::Ausruestung,key:"jetpack".into()},at});
+        out.push(ActionKind::SelectTool("atem".into()));
+        info!("REVIEW: isolated fixture buy jetpack and select breath");
+    }
+    if frame<75 || !world.resource::<crate::player::jetpack::Jetpacks>().unlocked{return}
+    if partner {
+        let Some(g)=world.resource::<Players>().get(PlayerId::GUEST) else{return};
+        let look=g.pose.look;
+        let (pressed,held)={
+            let mut s=world.resource_mut::<JetpackReview>();
+            let pressed=s.launch.is_none();
+            if pressed{s.launch=Some(Instant::now());info!("REVIEW: synthetic partner Jump + JetpackHeld through Inbox");}
+            let held=s.launch.is_some_and(|t|t.elapsed().as_secs_f64()<0.83);
+            if !held && !s.released {s.released=true;info!("REVIEW: synthetic partner release");}
+            (pressed,held)
+        };
+        let mut inbox=world.resource_mut::<crate::session::Inbox>();
+        inbox.0.push(Action{player:PlayerId::GUEST,seq:frame*4,kind:ActionKind::Walk(WalkIntent{look,enabled:true,..default()})});
+        if pressed {
+            inbox.0.push(Action{player:PlayerId::GUEST,seq:frame*4+1,kind:ActionKind::Jump});
+        }
+        inbox.0.push(Action{player:PlayerId::GUEST,seq:frame*4+2,kind:ActionKind::JetpackHeld(held)});
+    }
+    let actor=if partner{PlayerId::GUEST}else{id};
+    let Some(p)=world.resource::<Players>().get(actor) else{return};
+    let (grounded,height)=(p.motion.grounded,p.pose.pos.length()-radius);
+    let Some(pack)=world.resource::<crate::player::jetpack::Jetpacks>().state(actor).copied() else{return};
+    let mut s=world.resource_mut::<JetpackReview>();
+    if s.initial_reserve.is_none(){s.initial_reserve=Some(pack.reserve_s);s.min_reserve=pack.reserve_s;}
+    s.min_reserve=s.min_reserve.min(pack.reserve_s);
+    s.max_height=s.max_height.max(height);
+    if pack.thrust>0.0 && !s.saw_thrust {s.saw_thrust=true;info!("REVIEW: confirmed jetpack ignition seq={} reserve={:.3}m height={:.3}m power={:.2}",pack.ignition_seq,pack.reserve_s,height,pack.thrust);}
+    if pack.thrust<=0.0 && s.last_thrust>0.0 && !grounded{s.saw_coast=true;info!("REVIEW: confirmed jetpack coast height={:.3}m",height);}
+    s.last_thrust=pack.thrust;
+    if grounded && s.released && s.saw_thrust && s.landed.is_none(){
+        s.landed=Some(Instant::now());
+        info!("REVIEW: confirmed landing, max_height={:.3}m min_reserve={:.3}s, ignition/coast={} / {}",s.max_height,s.min_reserve,s.saw_thrust,s.saw_coast);
+    }
+    if frame%8==0 {
+        info!("REVIEW: jetpack frame={frame} actor={:?} height={height:.3} grounded={grounded} reserve={:.3}s thrust={:.3} seq={}",actor,pack.reserve_s,pack.thrust,pack.ignition_seq);
+    }
+}
+
+
 fn capture(mut commands:Commands, mut c:ResMut<Capture>, time:Res<Time<Real>>,
            focus:Res<InputFocus>, widgets:Query<&WidgetKey>,
+           jet:Res<JetpackReview>,
            mut exit:MessageWriter<AppExit>) {
     c.frames+=1;
     if c.frames>20 && !c.requested {c.frame_ms.push(time.delta_secs_f64()*1000.0);}
@@ -179,7 +299,13 @@ fn capture(mut commands:Commands, mut c:ResMut<Capture>, time:Res<Time<Real>>,
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
     }
-    if c.frames>=c.target_frames && !c.requested {
+    let jetcase=c.case.starts_with("jetpack:");
+    if c.frames>=c.target_frames && !c.requested
+        && (!jetcase || jet.finished() || c.start.elapsed().as_secs()>45) {
+        if jetcase {
+            info!("REVIEW: jetpack result ignition={} coast={} landing={} fuel_start={:?} min_fuel={:.3}s max_height={:.3}m",
+                  jet.saw_thrust,jet.saw_coast,jet.landed.is_some(),jet.initial_reserve,jet.min_reserve,jet.max_height);
+        }
         let path=c.path.clone();
         c.frame_ms.sort_by(f64::total_cmp);
         let len=c.frame_ms.len();
@@ -192,5 +318,5 @@ fn capture(mut commands:Commands, mut c:ResMut<Capture>, time:Res<Time<Real>>,
         c.requested=true;
     }
     if c.requested && c.path.metadata().is_ok_and(|m|m.len()>1024) {exit.write(AppExit::Success);}
-    else if c.frames>c.target_frames+900 {eprintln!("UI review timed out");exit.write(AppExit::error());}
+    else if (!jetcase && c.frames>c.target_frames+900) || (jetcase && c.start.elapsed().as_secs()>65) {eprintln!("UI review timed out");exit.write(AppExit::error());}
 }
