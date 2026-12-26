@@ -29,12 +29,12 @@ pub fn menu_view(base: &HomeBase) -> (DVec3, DVec3, DVec3) {
     let y = base.spec.deck_height_m;
     let eye = base.point(DVec3::new(
         -0.9 * base.deck_half_width(),
-        y + 1.75,
+        y + 1.55,
         0.70 * base.deck_half_length(),
     ));
     let target = base.point(DVec3::new(
         0.05 * base.deck_half_width(),
-        y - 0.8,
+        y - 1.40,
         base.ramp_front_z() - 7.,
     ));
     (eye, target, base.anchor)
@@ -50,6 +50,7 @@ enum Art {
     Parking,
     Mark,
     Roof,
+    Ceiling,
     Cabinet,
     Rubber,
     Lens,
@@ -58,7 +59,7 @@ enum Art {
     WorkSign,
 }
 
-const ART: [Art; 14] = [
+const ART: [Art; 15] = [
     Art::Steel,
     Art::Flange,
     Art::Galvanized,
@@ -67,6 +68,7 @@ const ART: [Art; 14] = [
     Art::Parking,
     Art::Mark,
     Art::Roof,
+    Art::Ceiling,
     Art::Cabinet,
     Art::Rubber,
     Art::Lens,
@@ -80,11 +82,12 @@ fn material(kind: Art, server: &AssetServer) -> StandardMaterial {
         Art::Steel => (palette::STEEL_DARK, 0.38, 0.58),
         Art::Flange => (Color::srgb_u8(0x40, 0x58, 0x69), 0.55, 0.42),
         Art::Galvanized => (Color::srgb_u8(0x8B, 0xA1, 0xA7), 0.61, 0.53),
-        Art::Deck => (Color::srgb_u8(0x5D, 0x73, 0x81), 0.42, 0.72),
-        Art::Walkway => (Color::srgb_u8(0x39, 0x50, 0x5F), 0.23, 0.84),
-        Art::Parking => (Color::srgb_u8(0x47, 0x60, 0x6B), 0.35, 0.75),
+        Art::Deck => (Color::srgb_u8(0x6B, 0x7F, 0x85), 0.18, 0.76),
+        Art::Walkway => (Color::srgb_u8(0x49, 0x61, 0x6C), 0.12, 0.84),
+        Art::Parking => (Color::srgb_u8(0x56, 0x6D, 0x74), 0.16, 0.79),
         Art::Mark => (palette::SIGNAL_AMBER, 0.08, 0.66),
         Art::Roof => (palette::INSULATION, 0.12, 0.76),
+        Art::Ceiling => (Color::srgb_u8(0x91, 0xA1, 0xA5), 0.05, 0.82),
         Art::Cabinet => (Color::srgb_u8(0x6D, 0x82, 0x89), 0.25, 0.58),
         Art::Rubber => (palette::RUBBER, 0.0, 0.95),
         Art::Lens => (palette::WARM_LIGHT, 0., 0.34),
@@ -560,12 +563,16 @@ fn structure(g: &mut Geometry, base: &HomeBase) {
     // Unterseite teilen sich den definierten Querschnitt. Lamellen und
     // Lamphalter sitzen bündig im Dach, nicht im Rucksack-Laufraum.
     let skin = t * 0.22;
+    let liner = t * 0.20;
+    // Matte abgehängte Kassettendecke: sichtbar beleuchtete Innenfläche
+    // und echte Fugen *innerhalb* der E80-Dachplatte, nicht eine zweite
+    // koplanare Haut. Alle Aufbauten bleiben oberhalb der Kopffreiheit.
     g.prism(
         Art::Steel,
         Vec2::new(-w, -l),
         Vec2::new(w, l),
         |_| roof - skin,
-        t - skin,
+        t - skin - liner,
         0.02,
         Transform::IDENTITY,
     );
@@ -580,6 +587,15 @@ fn structure(g: &mut Geometry, base: &HomeBase) {
                 |_| roof,
                 skin,
                 0.015,
+                Transform::IDENTITY,
+            );
+            g.prism(
+                Art::Ceiling,
+                Vec2::new(a[0] + 0.014, b[0] + 0.014),
+                Vec2::new(a[1] - 0.014, b[1] - 0.014),
+                |_| underside + liner,
+                liner,
+                0.012,
                 Transform::IDENTITY,
             );
         }
@@ -728,6 +744,7 @@ struct Lamp {
     aim: Vec3,
     intensity: f32,
     range: f32,
+    cone: f32,
     shadow: bool,
 }
 
@@ -757,8 +774,12 @@ fn lamps(g: &mut Geometry, base: &HomeBase) -> Vec<Lamp> {
         lights.push(Lamp {
             pos: Vec3::new(x, y - 0.075, z),
             aim: Vec3::new(-sign * 0.28, -1., -0.27),
-            intensity: 11_000.,
+            // Bevy interpretiert Lumen als Leistung in alle Richtungen.
+            // Die 11klm im ersten GPU-Bild ergaben unter 2,45m Lichtweg
+            // kaum 150 lx; breite Arbeitsleuchte als sichtbarer Lichtpool.
+            intensity: 250_000. * (rh / 2.45).powi(2),
             range: rh + 3.1,
+            cone: 0.82,
             shadow: true,
         });
     }
@@ -776,15 +797,48 @@ fn lamps(g: &mut Geometry, base: &HomeBase) -> Vec<Lamp> {
         Vec3::new(0.44, 0.008, 0.17),
         0.01,
     );
-    // Dritter Spot ohne Schatten, Reichweite kürzer als Deck-Unterseite.
+    // Kurzer Werkbankspot ohne Schatten, Reichweite kürzer als Deck-Unterseite.
     // Er beleuchtet nur die Werkbank, nicht den darunterliegenden Eisraum.
     lights.push(Lamp {
         pos: Vec3::new(x, y - 0.075, z),
         aim: Vec3::NEG_Y,
-        intensity: 2600.,
+        intensity: 65_000.,
         range: (rh - 0.10).max(1.0),
+        cone: 0.66,
         shadow: false,
     });
+    // Zwei sichtbare Uplights an den vorderen tragenden Pfosten.
+    // Ihre gerichteten Kegel gehen *oberhalb* des Horizonts in die
+    // neuen matten Deckenkassetten, damit kein Licht durch das Deck
+    // in den Unterraum gelangt. Keine zusätzlichen Schattenmaps.
+    let pw = base.spec.post_width_m as f32;
+    let h = base.spec.deck_height_m as f32;
+    for center in base.post_centers().into_iter().filter(|c| c.y < 0.) {
+        let sign = (center.x as f32).signum();
+        let x = center.x as f32 - sign * pw * 0.5;
+        let z = center.y as f32;
+        let ly = h + rh * 0.51;
+        g.block(
+            Art::Rubber,
+            Vec3::new(x, ly, z),
+            Vec3::new(0.06, 0.19, pw * 0.86),
+            0.015,
+        );
+        g.block(
+            Art::Lens,
+            Vec3::new(x - sign * 0.035, ly + 0.052, z),
+            Vec3::new(0.016, 0.08, pw * 0.69),
+            0.006,
+        );
+        lights.push(Lamp {
+            pos: Vec3::new(x - sign * 0.075, ly + 0.065, z),
+            aim: Vec3::new(-sign * 0.70, 0.96, 0.13),
+            intensity: 110_000. * (rh / 2.45).powi(2),
+            range: rh + 2.0,
+            cone: 0.54,
+            shadow: false,
+        });
+    }
     lights
 }
 
@@ -917,8 +971,8 @@ fn sync_station(
                 range: lamp.range,
                 radius: 0.14,
                 shadow_maps_enabled: lamp.shadow && palette::review_effects_enabled(),
-                inner_angle: 0.40,
-                outer_angle: 0.76,
+                inner_angle: lamp.cone * 0.52,
+                outer_angle: lamp.cone,
                 ..default()
             },
             Transform::from_translation(lamp.pos).looking_to(lamp.aim, Vec3::Z),
@@ -958,6 +1012,14 @@ mod tests {
                 assert!(b.indices.iter().all(|i| (*i as usize) < b.p.len()));
             }
             assert_eq!(lamps.iter().filter(|l| l.shadow).count(), 2);
+            let uplights: Vec<_> = lamps.iter().filter(|l| l.aim.y > 0.).collect();
+            assert_eq!(uplights.len(), 2);
+            assert!(
+                uplights
+                    .iter()
+                    .all(|l| l.aim.normalize().angle_between(Vec3::Y) + l.cone
+                        < std::f32::consts::FRAC_PI_2)
+            );
             let h = base.spec.deck_height_m;
             let front = base.ramp_front_z();
             let top = |z: f64| {

@@ -33,7 +33,7 @@ Fassung; zwei gerichtete Spots mit Schatten verhindern Licht im Unterdeck,
 eine dritte kurze Werkbank-Leuchte bleibt ohne Schatten. Keine Lichtquelle
 an der Kamera, keine separate Kulisse im Menü.
 
-Die Art-Erzeugung bündelt Flächen nach 14 Materialgruppen in Meshes.
+Die Art-Erzeugung bündelt Flächen nach 15 Materialgruppen in Meshes.
 Neue Spielrunde, Rückkehr zum Menü, Beitritt oder Laden mit gleichen
 Maßen verwenden dasselbe Modell, gegebenenfalls neu am absoluten Anker
 positioniert; der Menü-Anker ist eine rein lokale Vorschau. Maßeänderungen
@@ -47,3 +47,7 @@ Laufwegs. Insbesondere Menü, Weg durch den Hangar, Rucksack, Geländer,
 Rampenübergang und Schatten unter dem Deck müssen im Spiel geprüft
 werden. Stand dieses Assets: eigener Modellbau und Geometrietest,
 integrierte Sichtprüfung ausstehend.
+
+### Nacharbeit nach dem integrierten Menübild
+
+Die tatsächliche 720p-Sichtprobe zeigte einen klaren Rampenausgang, aber fast schwarze Dachunterseite und dunkle Bodenfläche trotz zwei sichtbarer Lampen. Die matte untere Kassettendecke ist jetzt konstruktiv innerhalb der Dachdicke segmentiert; weniger metallische Deckflächen empfangen tatsächliches warmes Licht. Bevy nutzt Lumen/4π, deshalb war die zunächst angesetzte Leistung sehr gering. Zwei größere abwärts gerichtete Spots bleiben die einzigen zusätzlichen Schattenkarten. Zwei befestigte Uplights am vorderen Pfostenpaar richten ihre Kegel ausschließlich nach oben, die kurze Werkbankleuchte nur auf die Arbeitsplatte. Der Menüblick liegt 0,20 m tiefer und leicht abwärts, ohne Änderung an der Spielerpose. Die Änderung ist nach der zentralen Integration erneut im Menü und unter dem Deck zu prüfen.
