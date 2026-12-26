@@ -650,3 +650,79 @@ fn tank_text(
         None => format!("{state} - Zapfstelle ansteuern"),
     }
 }
+
+#[cfg(test)]
+mod vehicle_supply_tests {
+    use super::*;
+    use crate::{
+        planet::ice::IceWorld,
+        vehicles::fleet::vehicle_supply_tests::{clock, gas_at, point, values, vehicle},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn empty_tank_refuel_and_real_ice_lane() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let (gas, buildings) = gas_at(point(r, 0.0));
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        let mut ice = IceWorld::new(&grid, b.welt.abschluss_prozent);
+        let mut v = vehicle(VehicleKind::Unimog, point(r, 0.0));
+        v.intent.work = true;
+        let id = v.id;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let mut world = World::new();
+        world.insert_resource(b.clone());
+        world.insert_resource(grid);
+        world.insert_resource(clock());
+        world.insert_resource(gas);
+        world.insert_resource(buildings);
+        world.insert_resource(fleet);
+        world.init_resource::<Trails>();
+        world.init_resource::<TickHits>();
+        // Empty tank: no work even with a request from the driver's seat.
+        world.run_system_once(burn).unwrap();
+        assert!(!world.resource::<Fleet>().all[&id].working);
+        assert!(world.resource::<TickHits>().0.is_empty());
+        world.run_system_once(refuel).unwrap();
+        let delivered = b.versorgung.gas_l_pro_s;
+        assert_eq!(world.resource::<Fleet>().all[&id].energy, delivered);
+        {
+            let mut fleet = world.resource_mut::<Fleet>();
+            let v = fleet.all.get_mut(&id).unwrap();
+            v.pos = point(r, 8.0);
+            v.speed = v.max_speed(&b);
+            v.forward = (DVec3::Z - v.pos.normalize() * v.pos.normalize().z).normalize();
+        }
+        world.run_system_once(burn).unwrap();
+        let v = &world.resource::<Fleet>().all[&id];
+        assert!(v.working);
+        assert_eq!(
+            v.energy,
+            delivered - b.fahrzeuge["unimog"].gas_l_pro_s.unwrap()
+        );
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        let HitShape::Lane { width_m, .. } = hits[0].shape else {
+            panic!("Fahrspur erwartet")
+        };
+        assert_eq!(width_m, v.width_m(&b));
+        let grid = world.resource::<PlanetGrid>();
+        let first = ice.apply(grid, hits);
+        assert!(first.iter().map(|d| d.direct_m2).sum::<f64>() > 0.0);
+        assert_eq!(
+            ice.apply(grid, hits)
+                .iter()
+                .map(|d| d.direct_m2)
+                .sum::<f64>(),
+            0.0
+        );
+        // In motion above the refueling speed, no further gas may flow.
+        world.run_system_once(refuel).unwrap();
+        assert_eq!(
+            world.resource::<Fleet>().all[&id].energy,
+            delivered - b.fahrzeuge["unimog"].gas_l_pro_s.unwrap()
+        );
+    }
+}

@@ -467,3 +467,109 @@ fn pulse_fields(
         material.base_color = FIELD_COLOR.with_alpha(0.3 + 0.4 * wave);
     }
 }
+
+#[cfg(test)]
+mod vehicle_supply_tests {
+    use super::*;
+    use crate::vehicles::fleet::vehicle_supply_tests::{gas_at, insert_building, point, values};
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn gas_chain_shares_budget_independent_fields_can_supply() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let origin = point(r, 0.0);
+        let pipe = point(r, 100.0);
+        let second = point(r, 200.0);
+        let orphan = point(r, 400.0);
+        let (mut gas, mut buildings) = gas_at(origin);
+        insert_building(
+            &mut buildings,
+            2,
+            BuildKind::Pipeline {
+                from: BuildingId(1),
+            },
+            pipe,
+        );
+        insert_building(
+            &mut buildings,
+            3,
+            BuildKind::Pipeline {
+                from: BuildingId(99),
+            },
+            orphan,
+        );
+        gas.fields.push(GasField {
+            id: GasFieldId(1),
+            hex: HexId(1),
+            pos: second,
+            revealed: false,
+        });
+        insert_building(
+            &mut buildings,
+            4,
+            BuildKind::Gasanschluss {
+                field: GasFieldId(1),
+            },
+            second,
+        );
+        let rate = b.versorgung.gas_l_pro_s;
+        assert_eq!(
+            gas.request(&buildings, &b, origin, rate * 0.5, 1.0),
+            rate * 0.5
+        );
+        assert_eq!(
+            gas.request(&buildings, &b, pipe, rate * 2.0, 1.0),
+            rate * 0.5
+        );
+        assert_eq!(gas.request(&buildings, &b, pipe, rate, 1.0), 0.0);
+        assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), 0.0);
+        assert_eq!(gas.request(&buildings, &b, orphan, rate, 1.0), 0.0);
+        assert_eq!(gas.request(&buildings, &b, DVec3::ZERO, rate, 1.0), 0.0);
+        gas.fields[1].revealed = true;
+        assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), rate);
+        let mut world = World::new();
+        world.insert_resource(gas);
+        world.run_system_once(reset_budget).unwrap();
+        let mut gas = world.resource_mut::<GasNetwork>();
+        assert_eq!(gas.request(&buildings, &b, origin, rate, 1.0), rate);
+        assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), rate);
+    }
+
+    #[test]
+    fn start_source_and_actual_ice_reveal() {
+        let mut world = World::new();
+        let mut b = values();
+        b.welt.gasfeld_chance_pro_hex = 1.0;
+        let grid = PlanetGrid::new(b.welt.radius_m as f64, b.welt.hex_ziel_m2);
+        let spawn = spawn_pose(&grid, PlayerId::HOST).pos;
+        let ice = IceWorld::new(&grid, b.welt.abschluss_prozent);
+        world.insert_resource(ice);
+        world.insert_resource(grid);
+        world.insert_resource(b);
+        world.insert_resource(RoundInfo { seed: 42 });
+        world.init_resource::<GasNetwork>();
+        world.run_system_once(place_fields).unwrap();
+        let gas = world.resource::<GasNetwork>();
+        assert!(gas.fields[0].revealed);
+        let distance = ground_distance(gas.fields[0].pos, spawn);
+        assert!((STARTQUELLE_ABSTAND_M[0]..=STARTQUELLE_ABSTAND_M[1]).contains(&distance));
+        let hidden = gas.fields[1].clone();
+        assert!(!hidden.revealed);
+        let hit = SurfaceHit {
+            cause: Cause::Player(PlayerId::HOST),
+            shape: HitShape::Disc {
+                center: hidden.pos.normalize(),
+                radius_m: 2.0,
+            },
+            max_area_m2: None,
+        };
+        let thaw = world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+            ice.apply(world.resource::<PlanetGrid>(), &[hit])
+        });
+        assert!(!thaw.is_empty());
+        world.insert_resource(TickThaw(thaw));
+        world.run_system_once(reveal_fields).unwrap();
+        assert!(world.resource::<GasNetwork>().fields[hidden.id.0 as usize].revealed);
+    }
+}

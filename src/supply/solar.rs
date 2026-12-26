@@ -527,3 +527,59 @@ fn update_hud(
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod vehicle_supply_tests {
+    use super::*;
+    use crate::vehicles::fleet::vehicle_supply_tests::{insert_building, point, values};
+
+    #[test]
+    fn solar_charge_budgets_and_orphan_cells() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let at = point(r, 0.0);
+        let mut buildings = Buildings::default();
+        let store = BuildingId(1);
+        insert_building(&mut buildings, 1, BuildKind::Speicher, at);
+        insert_building(
+            &mut buildings,
+            2,
+            BuildKind::Solarzelle { speicher: store },
+            point(r, 5.0),
+        );
+        insert_building(
+            &mut buildings,
+            3,
+            BuildKind::Solarzelle {
+                speicher: BuildingId(9),
+            },
+            point(r, 50.0),
+        );
+        let mut power = PowerNetwork::default();
+        power.charge(&buildings, &b, 3600.0);
+        assert_eq!(power.stored_kwh.len(), 1);
+        let charged = b.versorgung.solarzelle_kw.min(b.versorgung.speicher_kwh);
+        assert_eq!(power.stored_kwh[&store], charged);
+        assert_eq!(
+            power.request(&buildings, &b, point(r, 100.0), 100.0, 1.0),
+            0.0
+        );
+        assert_eq!(power.request(&buildings, &b, at * 2.0, 100.0, 1.0), 0.0);
+        let budget = b.versorgung.ladeleistung_kw / 3600.0;
+        assert_eq!(
+            power.request(&buildings, &b, at, budget * 0.25, 1.0),
+            budget * 0.25
+        );
+        assert_eq!(
+            power.request(&buildings, &b, at, budget * 10.0, 1.0),
+            budget * 0.75
+        );
+        assert_eq!(power.request(&buildings, &b, at, budget, 1.0), 0.0);
+        assert_eq!(power.stored_kwh[&store], charged - budget);
+        power.charge(&buildings, &b, 3600.0);
+        assert!(power.delivered_kwh.is_empty());
+        power.charge(&buildings, &b, 36_000.0);
+        assert_eq!(power.stored_kwh[&store], b.versorgung.speicher_kwh);
+        assert_eq!(power.request(&buildings, &b, at, budget, 1.0), budget);
+    }
+}

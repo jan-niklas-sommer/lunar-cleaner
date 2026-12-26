@@ -448,6 +448,9 @@ fn enter(
         Some(Driver::Helper) => return Err("Ein Helfer fährt dieses Fahrzeug"),
         Some(Driver::Player(_)) => return Err("Der Fahrersitz ist besetzt"),
     }
+    if vehicle.flying {
+        return Err("Erst landen, dann einsteigen");
+    }
     if vehicle.reach_m(state.pose.pos, radius_m) > values.bewegung.interaktion_m {
         return Err("Zu weit vom Fahrzeug entfernt");
     }
@@ -467,10 +470,10 @@ fn exit(
     fleet: &mut ResMut<Fleet>,
     players: &mut ResMut<Players>,
 ) -> Outcome {
-    let Some(vehicle) = players
-        .get(player)
-        .and_then(|p| p.vehicle)
+    let Some(vehicle) = connected(players, player)?
+        .vehicle
         .and_then(|id| fleet.all.get(&id))
+        .filter(|v| v.driver == Some(Driver::Player(player)))
     else {
         return Err("Du sitzt in keinem Fahrzeug");
     };
@@ -484,6 +487,7 @@ fn exit(
     let vehicle = fleet.all.get_mut(&id).unwrap();
     vehicle.driver = None;
     vehicle.intent = DriveIntent::default();
+    vehicle.working = false;
     let state = players.get_mut(player).unwrap();
     state.vehicle = None;
     state.pose = pose;
@@ -532,5 +536,294 @@ fn seat_poses(fleet: Res<Fleet>, mut players: ResMut<Players>) {
     }
     if changed {
         players.set_changed();
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod vehicle_supply_tests {
+    use super::*;
+    use crate::{
+        session::Replication,
+        supply::{
+            gas::{GasField, GasNetwork},
+            placement::{Building, Buildings},
+        },
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    pub(crate) fn values() -> Balancing {
+        Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap()
+    }
+
+    pub(crate) fn point(radius: f64, meters: f64) -> DVec3 {
+        let angle = meters / radius;
+        DVec3::new(angle.cos(), 0.0, angle.sin()) * radius
+    }
+
+    pub(crate) fn vehicle(kind: VehicleKind, pos: DVec3) -> Vehicle {
+        Vehicle {
+            id: VehicleId(0),
+            kind,
+            pos,
+            last_pos: pos,
+            forward: tangent(DVec3::Z, pos.normalize()),
+            speed: 0.0,
+            breite_stufe: 0,
+            tempo_stufe: 0,
+            driver: Some(Driver::Player(PlayerId::HOST)),
+            intent: DriveIntent::default(),
+            energy: 0.0,
+            working: false,
+            flying: false,
+        }
+    }
+
+    pub(crate) fn insert_building(buildings: &mut Buildings, id: u32, kind: BuildKind, pos: DVec3) {
+        let id = BuildingId(id);
+        buildings.all.insert(
+            id,
+            Building {
+                id,
+                kind,
+                pos,
+                heading: tangent(DVec3::Z, pos.normalize()),
+            },
+        );
+        buildings.next = buildings.next.max(id.0);
+    }
+
+    pub(crate) fn gas_at(pos: DVec3) -> (GasNetwork, Buildings) {
+        let mut gas = GasNetwork::default();
+        gas.fields.push(GasField {
+            id: GasFieldId(0),
+            hex: HexId(0),
+            pos,
+            revealed: true,
+        });
+        let mut buildings = Buildings::default();
+        insert_building(
+            &mut buildings,
+            1,
+            BuildKind::Gasanschluss {
+                field: GasFieldId(0),
+            },
+            pos,
+        );
+        (gas, buildings)
+    }
+
+    pub(crate) fn clock() -> Time {
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        time
+    }
+
+    fn perform(world: &mut World, actions: Vec<Action>) {
+        world.resource_mut::<TickActions>().0 = actions;
+        world.run_system_once(apply_fleet_actions).unwrap();
+    }
+    fn action(player: PlayerId, seq: u32, kind: ActionKind) -> Action {
+        Action { player, seq, kind }
+    }
+
+    #[test]
+    fn purchase_drive_upgrade_and_exclusive_seat() {
+        let mut app = App::new();
+        app.add_plugins(FleetPlugin);
+        let world = app.world_mut();
+        let b = values();
+        let radius = b.welt.radius_m as f64;
+        let pos = point(radius, 0.0);
+        let pose = PlayerPose {
+            pos,
+            look: DVec3::Z,
+        };
+        let mut players = Players::default();
+        players.join(PlayerId::HOST, pose);
+        players.join(PlayerId::GUEST, pose);
+        let mut ledger = Ledger::default();
+        ledger.money = 1_000_000.0;
+        world.insert_resource(PlanetGrid::new(radius, b.welt.hex_ziel_m2));
+        world.insert_resource(b.clone());
+        world.insert_resource(players);
+        world.insert_resource(ledger);
+        world.init_resource::<LocalPlayer>();
+        world.init_resource::<Toasts>();
+        world.init_resource::<TickActions>();
+        let buy = action(
+            PlayerId::HOST,
+            1,
+            ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Fahrzeug,
+                    key: "unimog".into(),
+                },
+                at: point(radius, 5.0),
+            },
+        );
+        perform(world, vec![buy.clone(), buy]);
+        let id = VehicleId(0);
+        let fleet = world.resource::<Fleet>();
+        assert_eq!(fleet.all.len(), 1);
+        assert_eq!(fleet.all[&id].energy, b.fahrzeuge["unimog"].tank_l.unwrap());
+        assert_eq!(
+            world.resource::<Ledger>().money,
+            1_000_000.0 - b.fahrzeuge["unimog"].preis
+        );
+        perform(
+            world,
+            vec![
+                action(PlayerId::HOST, 2, ActionKind::EnterVehicle(id)),
+                action(PlayerId::GUEST, 1, ActionKind::EnterVehicle(id)),
+            ],
+        );
+        assert_eq!(
+            world.resource::<Fleet>().all[&id].driver,
+            Some(Driver::Player(PlayerId::HOST))
+        );
+        assert_eq!(
+            world
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .vehicle,
+            None
+        );
+        // Only the seated host's input is accepted; the guest cannot steer.
+        world.resource_mut::<TickActions>().0 = vec![
+            action(
+                PlayerId::HOST,
+                3,
+                ActionKind::Drive(DriveIntent {
+                    throttle: 1.0,
+                    ..default()
+                }),
+            ),
+            action(
+                PlayerId::GUEST,
+                2,
+                ActionKind::Drive(DriveIntent {
+                    throttle: -1.0,
+                    ..default()
+                }),
+            ),
+        ];
+        world.run_system_once(begin_vehicle_tick).unwrap();
+        {
+            let mut fleet = world.resource_mut::<Fleet>();
+            let v = fleet.all.get_mut(&id).unwrap();
+            assert_eq!(v.intent.throttle, 1.0);
+            let old_pos = v.pos;
+            let speed = v.max_speed(&b);
+            super::super::drive::drive_surface(v, radius, speed, 0.0, 1.0);
+            assert!(v.pos.distance(old_pos) > 0.1);
+            assert!((v.pos.length() - radius).abs() < 1e-8);
+        }
+        world.run_system_once(seat_poses).unwrap();
+        assert_eq!(
+            world
+                .resource::<Players>()
+                .get(PlayerId::HOST)
+                .unwrap()
+                .pose
+                .pos,
+            world.resource::<Fleet>().all[&id].pos
+        );
+        let funds = world.resource::<Ledger>().money;
+        for (i, path) in [UpgradePath::Breite, UpgradePath::Tempo]
+            .into_iter()
+            .enumerate()
+        {
+            for level in 0..4 {
+                let buy = action(
+                    PlayerId::HOST,
+                    4 + i as u32 * 4 + level,
+                    ActionKind::Upgrade { vehicle: id, path },
+                );
+                perform(world, vec![buy.clone(), buy]);
+            }
+        }
+        let v = &world.resource::<Fleet>().all[&id];
+        assert_eq!((v.breite_stufe, v.tempo_stufe), (3, 3));
+        assert_eq!(v.width_m(&b), b.fahrzeuge["unimog"].breite_m[3]);
+        assert_eq!(v.max_speed(&b), b.fahrzeuge["unimog"].tempo_m_pro_s[3]);
+        let share: f64 = b
+            .upgrades
+            .breite_preisanteil
+            .iter()
+            .chain(&b.upgrades.tempo_preisanteil)
+            .sum();
+        assert!(
+            (world.resource::<Ledger>().money - (funds - share * b.fahrzeuge["unimog"].preis))
+                .abs()
+                < 1e-6
+        );
+        // Serialize the actual fleet resource using its registered replication hook.
+        let replication = world.resource::<Replication>();
+        let state = replication
+            .0
+            .iter()
+            .find(|state| state.key == "flotte")
+            .unwrap();
+        let bytes = (state.encode)(world);
+        let restored: Fleet = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(restored.all, world.resource::<Fleet>().all);
+        // A stale passenger reference must never dislodge the real driver.
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::GUEST)
+            .unwrap()
+            .vehicle = Some(id);
+        perform(
+            world,
+            vec![action(PlayerId::GUEST, 3, ActionKind::ExitVehicle)],
+        );
+        assert_eq!(
+            world.resource::<Fleet>().all[&id].driver,
+            Some(Driver::Player(PlayerId::HOST))
+        );
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .connected = false;
+        world.run_system_once(begin_vehicle_tick).unwrap();
+        assert_eq!(world.resource::<Fleet>().all[&id].driver, None);
+        assert_eq!(
+            world
+                .resource::<Players>()
+                .get(PlayerId::HOST)
+                .unwrap()
+                .vehicle,
+            None
+        );
+        // Helpers share the exact same exclusive driver slot.
+        world
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&id)
+            .unwrap()
+            .driver = Some(Driver::Helper);
+        let pos = world.resource::<Fleet>().all[&id].pos;
+        let mut players = world.resource_mut::<Players>();
+        let guest = players.get_mut(PlayerId::GUEST).unwrap();
+        guest.pose.pos = pos;
+        guest.vehicle = None;
+        perform(
+            world,
+            vec![action(PlayerId::GUEST, 4, ActionKind::EnterVehicle(id))],
+        );
+        assert_eq!(
+            world.resource::<Fleet>().all[&id].driver,
+            Some(Driver::Helper)
+        );
+        assert_eq!(
+            world
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .vehicle,
+            None
+        );
     }
 }
