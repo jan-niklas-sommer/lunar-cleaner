@@ -1,9 +1,652 @@
-//! STUB – Umsetzung in E23.
+//! Unimog und Hovercraft: Fahrverhalten, Tanken, Frontbrenner und Blockout.
+//!
+//! Die Brennerlinie liegt `front_m` vor dem Referenzpunkt. Aus ihrer Bewegung
+//! entsteht die Spur, an derselben Stelle steht der sichtbare Feuerstreifen.
 
-use bevy::prelude::*;
+use super::{
+    drive::{VehicleVisual, begin_vehicle_tick, drive_surface},
+    fleet::{Driver, Fleet, Vehicle, VehicleKind},
+};
+use crate::{
+    balancing::Balancing,
+    input::HudLines,
+    planet::grid::PlanetGrid,
+    session::{GameState, LocalPlayer, RoundSetup, SimSet, TickHits, types::*},
+    supply::{
+        gas::GasNetwork,
+        placement::{Building, Buildings},
+    },
+    world_origin::{AbsolutePosition, WorldOrigin, render_translation},
+};
+use bevy::{math::DVec3, prelude::*};
+use std::collections::BTreeMap;
+
+/// Vorläufig, gewünscht als `versorgung.tanktempo_max_m_pro_s`.
+const TANKTEMPO_MAX_M_PRO_S: f64 = 2.0;
+/// Vorläufig, gewünscht als `fahrzeuge.hovercraft.rutschen_s`:
+/// Zeit, in der seitliches Rutschen auf etwa ein Drittel abklingt.
+const RUTSCHEN_S: f64 = 0.6;
+/// Vorläufig, gewünscht als `fahrzeuge.hovercraft.schwebehoehe_m`.
+const SCHWEBEHOEHE_M: f64 = 0.5;
+
+/// Kürzere Wege sammeln, bevor ein Treffer entsteht.
+const MIN_LANE_M: f64 = 0.1;
+/// Ab diesem Anteil erscheint der Hinweis auf einen fast leeren Tank.
+const TANK_LOW: f64 = 0.2;
+const HUD_KEY: &str = "fahrzeug_tank";
+
+/// Abstand der Brennerlinie vor dem Referenzpunkt. `None` ohne Flammenwerfer.
+fn front_m(kind: VehicleKind) -> Option<f64> {
+    match kind {
+        VehicleKind::Unimog => Some(3.4),
+        VehicleKind::Hovercraft => Some(5.0),
+        _ => None,
+    }
+}
+
+fn altitude_m(kind: VehicleKind) -> f64 {
+    if kind == VehicleKind::Hovercraft {
+        SCHWEBEHOEHE_M
+    } else {
+        0.0
+    }
+}
 
 pub struct FlameVehiclesPlugin;
 
 impl Plugin for FlameVehiclesPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Trails>()
+            .init_resource::<Drift>()
+            .add_systems(RoundSetup, reset)
+            .add_systems(Startup, create_assets)
+            .add_systems(
+                FixedUpdate,
+                (
+                    drive.in_set(SimSet::Movement).after(begin_vehicle_tick),
+                    refuel.in_set(SimSet::Systems),
+                    burn.in_set(SimSet::Tools),
+                ),
+            )
+            .add_systems(
+                Update,
+                (update_models, animate, tank_hint).run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(OnExit(GameState::Playing), clear_hint);
+    }
+}
+
+/// Angefangene Spuren je Fahrzeug. Nur beim Host.
+#[derive(Resource, Default)]
+struct Trails(BTreeMap<VehicleId, Trail>);
+
+/// Tatsächliche Geschwindigkeit der rutschenden Hovercrafts. Nur beim Host.
+#[derive(Resource, Default)]
+struct Drift(BTreeMap<VehicleId, DVec3>);
+
+fn reset(mut trails: ResMut<Trails>, mut drift: ResMut<Drift>) {
+    trails.0.clear();
+    drift.0.clear();
+}
+
+// ---------------------------------------------------------------- Bewegung
+
+fn drive(
+    time: Res<Time>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    mut fleet: ResMut<Fleet>,
+    mut drift: ResMut<Drift>,
+) {
+    let dt = time.delta_secs_f64();
+    if dt <= 0.0 {
+        return;
+    }
+    let mut changed = false;
+    for vehicle in fleet.bypass_change_detection().all.values_mut() {
+        if front_m(vehicle.kind).is_none() {
+            continue;
+        }
+        let altitude = altitude_m(vehicle.kind);
+        let slide = drift.0.get(&vehicle.id).copied().unwrap_or_default();
+        let parked = vehicle.speed.abs() < 1e-3
+            && vehicle.intent.throttle == 0.0
+            && vehicle.intent.steer == 0.0
+            && slide == DVec3::ZERO
+            && (vehicle.pos.length() - grid.radius() - altitude).abs() < 1e-3;
+        if parked {
+            continue;
+        }
+        let before = vehicle.clone();
+        let max_speed = vehicle.max_speed(&values);
+        drive_surface(vehicle, grid.radius(), max_speed, altitude, dt);
+        if vehicle.kind == VehicleKind::Hovercraft {
+            let slide = glide(vehicle, &before, slide, max_speed, dt);
+            if slide == DVec3::ZERO {
+                drift.0.remove(&vehicle.id);
+            } else {
+                drift.0.insert(vehicle.id, slide);
+            }
+        }
+        changed |= *vehicle != before;
+    }
+    if changed {
+        fleet.set_changed();
+    }
+}
+
+/// Ersetzt die spurtreue Bewegung durch eine rutschende: der Schwung quer zur
+/// neuen Fahrtrichtung klingt erst allmählich ab. Liefert die neue
+/// Geschwindigkeit, sie wirkt beim nächsten Lenken als Schwung weiter.
+fn glide(vehicle: &mut Vehicle, before: &Vehicle, old: DVec3, max_speed: f64, dt: f64) -> DVec3 {
+    let up = before.pos.normalize();
+    let tangent = |v: DVec3, up: DVec3| v - up * v.dot(up);
+    let forward = tangent(vehicle.forward, up).normalize_or_zero();
+    let old = tangent(old, up);
+    let side = (old - forward * old.dot(forward)) * (-dt / RUTSCHEN_S).exp();
+    let velocity = (forward * vehicle.speed + side).clamp_length_max(max_speed);
+    if velocity.length() < 0.02 {
+        return DVec3::ZERO;
+    }
+    let height = vehicle.pos.length();
+    vehicle.pos = (before.pos + velocity * dt).normalize() * height;
+    let up = vehicle.pos.normalize();
+    vehicle.forward = tangent(vehicle.forward, up).normalize_or(vehicle.forward);
+    tangent(velocity, up)
+}
+
+// ------------------------------------------------------------------ Tanken
+
+fn refuel(
+    time: Res<Time>,
+    values: Res<Balancing>,
+    buildings: Res<Buildings>,
+    mut gas: ResMut<GasNetwork>,
+    mut fleet: ResMut<Fleet>,
+) {
+    let dt = time.delta_secs_f64();
+    let mut changed = false;
+    for vehicle in fleet.bypass_change_detection().all.values_mut() {
+        if front_m(vehicle.kind).is_none() || vehicle.speed.abs() > TANKTEMPO_MAX_M_PRO_S {
+            continue;
+        }
+        let wanted = vehicle.capacity(&values) - vehicle.energy;
+        if wanted <= 1e-9 {
+            continue;
+        }
+        let got = gas
+            .bypass_change_detection()
+            .request(&buildings, &values, vehicle.pos, wanted, dt)
+            .min(wanted);
+        if got > 0.0 {
+            vehicle.energy += got;
+            changed = true;
+        }
+    }
+    if changed {
+        fleet.set_changed();
+    }
+}
+
+// ----------------------------------------------------------------- Brenner
+
+/// Brennerlinie zwischen zwei Ticks, Einheitsvektoren zur Oberfläche.
+#[derive(Clone, Copy, Debug)]
+struct Trail {
+    /// Bis hier ist die Spur schon als Treffer gemeldet
+    from: DVec3,
+    /// Brenner am Ende des letzten Ticks
+    last: DVec3,
+    /// Richtung des letzten Treffers
+    heading: Option<DVec3>,
+}
+
+fn burner_dir(pos: DVec3, forward: DVec3, front_m: f64) -> DVec3 {
+    (pos + forward * front_m).normalize()
+}
+
+impl Trail {
+    fn start(at: DVec3) -> Self {
+        Self {
+            from: at,
+            last: at,
+            heading: None,
+        }
+    }
+
+    /// Bewegt den Brenner nach `to`; nur der Anteil `burning` (0..=1) des Weges
+    /// brennt. Liefert Anfang und Ende der fälligen Bahn.
+    fn advance(
+        &mut self,
+        to: DVec3,
+        burning: f64,
+        width_m: f64,
+        radius_m: f64,
+    ) -> Option<(DVec3, DVec3)> {
+        let end = self.last.lerp(to, burning).normalize();
+        self.last = to;
+        let way = (end - self.from) * radius_m;
+        let length = way.length();
+        // Beim Erlöschen auch einen kurzen Rest noch melden.
+        if length < 1e-6 || (length < MIN_LANE_M && burning >= 1.0) {
+            return None;
+        }
+        let heading = way / length;
+        // Bahnen enden gerade. In Kurven bliebe außen ein Keil Eis stehen,
+        // deshalb beginnt die nächste Bahn um dessen Tiefe weiter hinten.
+        let overlap = match self.heading {
+            Some(old) if old.dot(heading) > 0.5 => old.cross(heading).length() * width_m / 2.0,
+            _ => 0.0,
+        };
+        let from = (self.from * radius_m - heading * overlap).normalize();
+        self.from = end;
+        self.heading = Some(heading);
+        Some((from, end))
+    }
+}
+
+fn burn(
+    time: Res<Time>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    mut fleet: ResMut<Fleet>,
+    mut trails: ResMut<Trails>,
+    mut hits: ResMut<TickHits>,
+) {
+    let dt = time.delta_secs_f64();
+    let mut changed = false;
+    for vehicle in fleet.bypass_change_detection().all.values_mut() {
+        let Some(front) = front_m(vehicle.kind) else {
+            continue;
+        };
+        let on = vehicle.intent.work && vehicle.driver.is_some() && vehicle.energy > 0.0;
+        if on != vehicle.working {
+            vehicle.working = on;
+            changed = true;
+        }
+        if !on {
+            trails.0.remove(&vehicle.id);
+            continue;
+        }
+        let need = vehicle.settings(&values).gas_l_pro_s.unwrap_or(0.0) * dt;
+        let burning = if need > vehicle.energy {
+            vehicle.energy / need
+        } else {
+            1.0
+        };
+        if need > 0.0 {
+            vehicle.energy = (vehicle.energy - need).max(0.0);
+            changed = true;
+        }
+
+        let width_m = vehicle.width_m(&values);
+        let trail = trails
+            .0
+            .entry(vehicle.id)
+            .or_insert_with(|| Trail::start(burner_dir(vehicle.last_pos, vehicle.forward, front)));
+        let to = burner_dir(vehicle.pos, vehicle.forward, front);
+        if let Some((from, to)) = trail.advance(to, burning, width_m, grid.radius()) {
+            hits.0.push(SurfaceHit {
+                cause: Cause::Vehicle(vehicle.id),
+                shape: HitShape::Lane { from, to, width_m },
+                max_area_m2: None,
+            });
+        }
+        if burning < 1.0 {
+            trails.0.remove(&vehicle.id);
+        }
+    }
+    if changed {
+        fleet.set_changed();
+    }
+}
+
+// -------------------------------------------------------------- Darstellung
+
+#[derive(Resource)]
+struct FlameAssets {
+    cube: Handle<Mesh>,
+    /// Achse längs Y, Radius und Höhe 1
+    cylinder: Handle<Mesh>,
+    cone: Handle<Mesh>,
+    orange: Handle<StandardMaterial>,
+    blue: Handle<StandardMaterial>,
+    dark: Handle<StandardMaterial>,
+    glass: Handle<StandardMaterial>,
+    tank: Handle<StandardMaterial>,
+    metal: Handle<StandardMaterial>,
+    strip: Handle<StandardMaterial>,
+    flame: Handle<StandardMaterial>,
+}
+
+fn create_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut paint = |r, g, b, unlit| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb_u8(r, g, b),
+            perceptual_roughness: 0.8,
+            unlit,
+            ..default()
+        })
+    };
+    commands.insert_resource(FlameAssets {
+        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        cylinder: meshes.add(Cylinder::new(1.0, 1.0)),
+        cone: meshes.add(Cone::new(1.0, 1.0)),
+        orange: paint(0xE8, 0x7A, 0x1E, false),
+        blue: paint(0x2C, 0x6F, 0xC4, false),
+        dark: paint(0x22, 0x24, 0x2A, false),
+        glass: paint(0x7F, 0xC4, 0xE0, false),
+        tank: paint(0xD8, 0x3A, 0x34, false),
+        metal: paint(0x9A, 0xA2, 0xAC, false),
+        strip: paint(0xFF, 0x6A, 0x14, true),
+        flame: paint(0xFF, 0xC8, 0x3C, true),
+    });
+}
+
+/// Gebauter Stand an der Wurzel eines Fahrzeugs.
+#[derive(Component)]
+struct FlameModel {
+    kind: VehicleKind,
+    width_m: f64,
+    body: Entity,
+}
+
+/// Sichtbares Feuer, nur bei `working`.
+#[derive(Component)]
+struct Fire(VehicleId);
+
+/// Einzelne züngelnde Flamme mit Grundhöhe und Phase.
+#[derive(Component)]
+struct Tongue {
+    height: f32,
+    phase: f32,
+}
+
+#[derive(Component)]
+struct Propeller(VehicleId);
+
+/// Legt fehlende Modelle an und baut sie bei geänderter Breite neu.
+/// Bewegen und Entfernen der Wurzel übernimmt `vehicles::drive`.
+fn update_models(
+    mut commands: Commands,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    origin: Res<WorldOrigin>,
+    assets: Res<FlameAssets>,
+    mut models: Query<(Entity, &VehicleVisual, &mut FlameModel)>,
+    visuals: Query<&VehicleVisual>,
+) {
+    for (root, visual, mut model) in &mut models {
+        let Some(vehicle) = fleet.all.get(&visual.0) else {
+            continue;
+        };
+        let width_m = vehicle.width_m(&values);
+        if front_m(vehicle.kind).is_none()
+            || (model.kind == vehicle.kind && model.width_m == width_m)
+        {
+            continue;
+        }
+        commands.entity(model.body).despawn();
+        let body = spawn_body(&mut commands, &assets, vehicle, width_m);
+        commands.entity(root).add_child(body);
+        *model = FlameModel {
+            kind: vehicle.kind,
+            width_m,
+            body,
+        };
+    }
+    for vehicle in fleet.all.values() {
+        if front_m(vehicle.kind).is_none() || visuals.iter().any(|v| v.0 == vehicle.id) {
+            continue;
+        }
+        let width_m = vehicle.width_m(&values);
+        let body = spawn_body(&mut commands, &assets, vehicle, width_m);
+        commands
+            .spawn((
+                VehicleVisual(vehicle.id),
+                FlameModel {
+                    kind: vehicle.kind,
+                    width_m,
+                    body,
+                },
+                AbsolutePosition(vehicle.pos),
+                Transform::from_translation(render_translation(vehicle.pos, origin.0))
+                    .looking_to(vehicle.forward.as_vec3(), vehicle.pos.normalize().as_vec3()),
+                Visibility::default(),
+                DespawnOnExit(GameState::Playing),
+            ))
+            .add_child(body);
+    }
+}
+
+fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width_m: f64) -> Entity {
+    let id = vehicle.id;
+    let w = width_m as f32;
+    let front = front_m(vehicle.kind).unwrap_or(0.0) as f32;
+    let ground = -altitude_m(vehicle.kind) as f32;
+    commands
+        .spawn((Transform::default(), Visibility::default()))
+        .with_children(|body| {
+            let mut part = |mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, t| {
+                body.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), t));
+            };
+            // Quader: Mitte und Kantenlängen
+            let block = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32| {
+                Transform::from_xyz(x, y, z).with_scale(Vec3::new(sx, sy, sz))
+            };
+            // Zylinder längs X oder Z: Mitte, Radius, Länge
+            let along_x = |x: f32, y: f32, z: f32, r: f32, l: f32| {
+                Transform::from_xyz(x, y, z)
+                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                    .with_scale(Vec3::new(r, l, r))
+            };
+            let along_z = |x: f32, y: f32, z: f32, r: f32, l: f32| {
+                Transform::from_xyz(x, y, z)
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                    .with_scale(Vec3::new(r, l, r))
+            };
+            if vehicle.kind == VehicleKind::Unimog {
+                part(&a.cube, &a.dark, block(0.0, 0.95, 0.0, 1.1, 0.3, 5.2));
+                part(&a.cube, &a.orange, block(0.0, 1.9, -1.5, 2.1, 1.7, 1.8));
+                part(&a.cube, &a.glass, block(0.0, 2.25, -2.41, 1.8, 0.7, 0.06));
+                part(&a.cube, &a.glass, block(0.0, 2.25, -1.6, 2.14, 0.6, 0.9));
+                part(&a.cube, &a.metal, block(0.0, 1.2, 1.1, 2.2, 0.2, 3.0));
+                part(&a.cylinder, &a.tank, along_z(0.0, 2.0, 1.1, 0.75, 2.7));
+                for (x, z) in [(-1.0, -1.6), (1.0, -1.6), (-1.0, 1.6), (1.0, 1.6)] {
+                    part(&a.cylinder, &a.dark, along_x(x, 0.65, z, 0.65, 0.5));
+                    part(&a.cylinder, &a.metal, along_x(x, 0.65, z, 0.28, 0.54));
+                }
+                // Ausleger zum Frontbalken
+                for x in [-0.6, 0.6] {
+                    part(&a.cube, &a.metal, block(x, 0.75, -2.95, 0.15, 0.15, 1.0));
+                }
+            } else {
+                part(&a.cube, &a.dark, block(0.0, 0.1, 0.0, 5.4, 0.9, 8.0));
+                part(&a.cube, &a.blue, block(0.0, 0.7, 0.0, 4.8, 0.4, 7.6));
+                part(&a.cube, &a.blue, block(0.0, 1.6, -1.8, 2.6, 1.5, 2.6));
+                part(&a.cube, &a.glass, block(0.0, 1.85, -3.11, 2.3, 0.7, 0.06));
+                for x in [-1.3, 1.3] {
+                    part(&a.cylinder, &a.tank, along_z(x, 1.35, 1.2, 0.45, 2.4));
+                }
+                part(&a.cube, &a.metal, block(0.0, 1.5, 3.0, 0.4, 1.5, 0.5));
+                part(&a.cylinder, &a.metal, along_z(0.0, 2.2, 3.2, 0.25, 0.7));
+                for x in [-1.0, 1.0] {
+                    part(&a.cube, &a.metal, block(x, 0.75, -4.4, 0.2, 0.2, 1.4));
+                }
+            }
+            // Brennerbalken in echter Auftaubreite
+            part(
+                &a.cube,
+                &a.metal,
+                block(0.0, ground + 0.75, -front, w, 0.2, 0.25),
+            );
+
+            if vehicle.kind == VehicleKind::Hovercraft {
+                body.spawn((
+                    Propeller(id),
+                    Transform::from_xyz(0.0, 2.2, 3.65),
+                    Visibility::default(),
+                ))
+                .with_children(|hub| {
+                    for size in [Vec3::new(3.0, 0.25, 0.08), Vec3::new(0.25, 3.0, 0.08)] {
+                        hub.spawn((
+                            Mesh3d(a.cube.clone()),
+                            MeshMaterial3d(a.dark.clone()),
+                            Transform::from_scale(size),
+                        ));
+                    }
+                });
+            }
+
+            body.spawn((
+                Fire(id),
+                Transform::from_xyz(0.0, ground, -front),
+                Visibility::Hidden,
+            ))
+            .with_children(|fire| {
+                fire.spawn((
+                    Mesh3d(a.cube.clone()),
+                    MeshMaterial3d(a.strip.clone()),
+                    Transform::from_xyz(0.0, 0.1, 0.0).with_scale(Vec3::new(w, 0.15, 0.8)),
+                ));
+                // Flammen füllen die Breite, ohne über sie hinauszuragen.
+                let count = w.ceil().max(1.0) as usize;
+                let step = w / count as f32;
+                for i in 0..count {
+                    let height = 0.65;
+                    fire.spawn((
+                        Tongue {
+                            height,
+                            phase: i as f32 * 1.7,
+                        },
+                        Mesh3d(a.cone.clone()),
+                        MeshMaterial3d(a.flame.clone()),
+                        Transform::from_xyz(
+                            (i as f32 + 0.5) * step - w / 2.0,
+                            0.15 + height / 2.0,
+                            0.0,
+                        )
+                        .with_scale(Vec3::new(step * 0.45, height, 0.35)),
+                    ));
+                }
+            });
+        })
+        .id()
+}
+
+fn animate(
+    time: Res<Time>,
+    fleet: Res<Fleet>,
+    mut fires: Query<(&Fire, &mut Visibility)>,
+    mut tongues: Query<(&Tongue, &mut Transform, &InheritedVisibility), Without<Propeller>>,
+    mut propellers: Query<(&Propeller, &mut Transform), Without<Tongue>>,
+) {
+    for (fire, mut visibility) in &mut fires {
+        let on = fleet.all.get(&fire.0).is_some_and(|v| v.working);
+        visibility.set_if_neq(if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    let t = time.elapsed_secs_wrapped();
+    for (tongue, mut transform, visible) in &mut tongues {
+        if visible.get() {
+            let height = tongue.height * (0.8 + 0.3 * (t * 14.0 + tongue.phase).sin());
+            transform.scale.y = height;
+            transform.translation.y = 0.15 + height / 2.0;
+        }
+    }
+    for (propeller, mut transform) in &mut propellers {
+        if fleet
+            .all
+            .get(&propeller.0)
+            .is_some_and(|v| v.driver.is_some())
+        {
+            transform.rotate_local_z(20.0 * time.delta_secs());
+        }
+    }
+}
+
+/// Tankanzeige für den lokalen Fahrer. Die eingebaute Schrift kennt keine
+/// Umlaute und Sonderzeichen, die Texte kommen ohne sie aus.
+fn tank_hint(
+    local: Res<LocalPlayer>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    buildings: Res<Buildings>,
+    gas: Res<GasNetwork>,
+    mut hud: ResMut<HudLines>,
+) {
+    let text = fleet
+        .all
+        .values()
+        .find(|v| v.driver == Some(Driver::Player(local.0)) && front_m(v.kind).is_some())
+        .map(|v| tank_text(v, &values, &buildings, &gas));
+    if hud.0.get(HUD_KEY) == text.as_ref() {
+        return;
+    }
+    match text {
+        Some(text) => hud.set(HUD_KEY, text),
+        None => hud.clear(HUD_KEY),
+    }
+}
+
+fn clear_hint(mut hud: ResMut<HudLines>) {
+    hud.clear(HUD_KEY);
+}
+
+fn tank_text(
+    vehicle: &Vehicle,
+    values: &Balancing,
+    buildings: &Buildings,
+    gas: &GasNetwork,
+) -> String {
+    let radius = values.welt.radius_m as f64;
+    let nearest = |points: &mut dyn Iterator<Item = DVec3>| {
+        points
+            .map(|p| p.angle_between(vehicle.pos) * radius)
+            .min_by(f64::total_cmp)
+    };
+    let is_tap = |b: &&Building| {
+        matches!(
+            b.kind,
+            BuildKind::Gasanschluss { .. } | BuildKind::Pipeline { .. }
+        )
+    };
+    let tap = nearest(&mut buildings.all.values().filter(is_tap).map(|b| b.pos));
+    let capacity = vehicle.capacity(values);
+    let share = if capacity > 0.0 {
+        vehicle.energy / capacity
+    } else {
+        0.0
+    };
+
+    let level = format!("Tank {:.0} / {capacity:.0} l", vehicle.energy);
+    if tap.is_some_and(|m| m <= values.versorgung.versorgungsradius_m) && share < 0.999 {
+        return if vehicle.speed.abs() > TANKTEMPO_MAX_M_PRO_S {
+            format!("{level} - zum Tanken anhalten")
+        } else {
+            format!("{level} - an der Zapfstelle")
+        };
+    }
+    if share >= TANK_LOW {
+        return level;
+    }
+    let state = if vehicle.energy > 0.0 {
+        level
+    } else {
+        "Tank leer".into()
+    };
+    if let Some(m) = tap {
+        return format!("{state} - Zapfstelle ansteuern ({m:.0} m)");
+    }
+    match nearest(&mut gas.fields.iter().filter(|f| f.revealed).map(|f| f.pos)) {
+        Some(m) => format!("{state} - Gasanschluss bauen (Gasfeld {m:.0} m)"),
+        None => format!("{state} - Zapfstelle ansteuern"),
+    }
 }
