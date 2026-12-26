@@ -451,6 +451,7 @@ fn show_hint(
     fleet: Res<Fleet>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut lines: ResMut<HudLines>,
 ) {
     let vehicle = players
@@ -463,7 +464,19 @@ fn show_hint(
         }
         Some(v) if v.kind == VehicleKind::Cessna => {
             let hint = if v.flying {
-                let height = (v.pos.length() - grid.radius()).max(0.0);
+                let height = if let Some(contact) =
+                    super::terrain_contact::VolumeContact::new(&grid, ice.as_deref())
+                {
+                    super::terrain_contact::flight_floor(
+                        &contact,
+                        contact.profile().strata.fahrwerk.vehicle(v.kind),
+                        v.pos,
+                        v.forward,
+                    )
+                    .map_or(0.0, |f| (v.pos.length() - f).max(0.0))
+                } else {
+                    (v.pos.length() - grid.radius()).max(0.0)
+                };
                 format!("Höhe {height:.0} m, R steigen, F sinken und landen")
             } else {
                 let lift = v.max_speed(&values) * ABHEBE_ANTEIL;

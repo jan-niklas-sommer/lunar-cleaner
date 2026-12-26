@@ -408,7 +408,10 @@ fn render(
                 support_frame(c, &spec, r.pos, r.forward).map(|p| p.normal)
             })
             .unwrap_or_else(|| r.pos.normalize());
-        Transform::default().looking_to(r.forward.as_vec3(), up.as_vec3())
+        Transform::default().looking_to(
+            crate::vehicles::fleet::tangent(r.forward, up).as_vec3(),
+            up.as_vec3(),
+        )
     };
     for (entity, id, mut pos, mut transform) in &mut roots {
         if let Some(r) = robots.all.get(&id.0) {

@@ -674,6 +674,7 @@ fn update_ships(
     assets: Res<ShipAssets>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     fleet: Res<Fleet>,
     mut parts: Query<(
         &ShipPart,
@@ -689,11 +690,22 @@ fn update_ships(
         let mut place = *transform;
         let mut visible = true;
         let mut look = None;
+        let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
+        let (floor, hover) = if let Some(c) = &contact {
+            let spec = c.profile().strata.fahrwerk.vehicle(ship.kind);
+            let Some(floor) = super::terrain_contact::flight_floor(c, spec, ship.pos, ship.forward)
+            else {
+                continue;
+            };
+            (floor, spec.abstand_m)
+        } else {
+            (grid.radius(), HOVER_M)
+        };
         match part.kind {
             PartKind::Engine => {
-                let range = (flight_altitude(ship, &values) - HOVER_M).max(1.0);
+                let range = (flight_altitude(ship, &values) - hover).max(1.0);
                 // Schon im ersten Drittel des Steigflugs ganz geschwenkt
-                let tilt = (altitude(ship, grid.radius()) - HOVER_M) / range * 3.0;
+                let tilt = (altitude(ship, floor) - hover) / range * 3.0;
                 place.rotation = Quat::from_rotation_x(-FRAC_PI_2 * tilt.clamp(0.0, 1.0) as f32);
             }
             PartKind::ModeLight => {
@@ -710,7 +722,7 @@ fn update_ships(
                     // Der Boden fällt zu den Enden hin ab.
                     let width = ship.width_m(&values);
                     let sag = width * width / (8.0 * grid.radius());
-                    let height = (altitude(ship, grid.radius()) + sag).max(0.1) as f32;
+                    let height = (altitude(ship, floor) + sag).max(0.1) as f32;
                     place = placed(
                         0.0,
                         -height * 0.5,
