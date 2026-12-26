@@ -111,9 +111,13 @@ fn decode<T: DeserializeOwned>(data: &[u8]) -> Result<T, String> {
         .split_first_chunk::<4>()
         .ok_or("Unverständliche Nachricht der Gegenseite")?;
     check_protocol(u32::from_le_bytes(*version))?;
-    postcard::from_bytes(body).map_err(|e| {
+    let (message, tail) = postcard::take_from_bytes(body).map_err(|e| {
         format!("Unverständliche Nachricht ({e}). Haben beide dieselbe Version des Spiels?")
-    })
+    })?;
+    if !tail.is_empty() {
+        return Err("Überzählige Daten in der Netznachricht.".into());
+    }
+    Ok(message)
 }
 
 fn check_protocol(theirs: u32) -> Result<(), String> {
@@ -234,6 +238,7 @@ struct GuestLink {
     ready: bool,
     order: SeqTracker,
     depth: GuestDepth,
+    resync_failures: u8,
 }
 
 impl NetLink {
@@ -451,6 +456,7 @@ fn host_receive(world: &mut World) {
     world.resource_scope(|world, mut link: Mut<NetLink>| {
         link.poll();
         let mut messages = 0;
+        let mut credits = 2;
         while let Some(event) = link.events.pop_front() {
             match event {
                 TransportEvent::Connected => guest_joined(world, &mut link.host),
@@ -461,7 +467,7 @@ fn host_receive(world: &mut World) {
                 TransportEvent::Message(data) => {
                     messages += 1;
                     if messages <= MAX_GUEST_MESSAGES && data.len() <= MAX_GUEST_MESSAGE {
-                        guest_message(world, &mut link, &data);
+                        guest_message(world, &mut link, &data, &mut credits);
                     }
                 }
             }
@@ -575,7 +581,7 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     toast(world, format!("Mitspieler getrennt: {reason}"));
 }
 
-fn guest_message(world: &mut World, link: &mut NetLink, data: &[u8]) {
+fn guest_message(world: &mut World, link: &mut NetLink, data: &[u8], credits: &mut u8) {
     let volume = world.resource::<IceWorld>().volume().is_some();
     match decode(data) {
         Ok(GuestMessage::Resync) => {
@@ -593,7 +599,8 @@ fn guest_message(world: &mut World, link: &mut NetLink, data: &[u8]) {
                 accept_action(inbox, &mut link.host.guest_seq, action);
             }
         }
-        Ok(GuestMessage::Volume(frame)) if volume && link.host.guest_present => {
+        Ok(GuestMessage::Volume(frame)) if volume && link.host.guest_present && *credits > 0 => {
+            *credits -= 1;
             match link.host.depth.answer(frame) {
                 Ok(Some(frame)) => link.send_depth(frame),
                 Ok(None) => {}
@@ -765,10 +772,10 @@ fn guest_receive(world: &mut World, in_menu: bool) {
                     Ok(None) => {}
                     Err(reason) => {
                         warn!("{reason}");
-                        link.guest.ready = false;
-                        link.guest.depth.reset();
-                        set_status(world, NetStatus::Connecting);
-                        link.send(&GuestMessage::Resync);
+                        if let Err(reason) = request_volume_resync(world, &mut link, reason) {
+                            link.replace(None);
+                            host_lost(world, reason);
+                        }
                     }
                 }
                 return;
@@ -860,6 +867,7 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
                         link.send(&GuestMessage::Volume(request));
                     }
                     if rx.resumed {
+                        link.guest.resync_failures = 0;
                         link.guest.ready = true;
                         set_status(world, NetStatus::Connected);
                     }
@@ -870,14 +878,27 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
                     // Bad known pages/tiles are repaired inside GuestDepth;
                     // a semantic mismatch or sequence gap needs a new epoch.
                     warn!("Volumen-Synchronisation: {reason}");
-                    link.guest.ready = false;
-                    link.guest.depth.reset();
-                    set_status(world, NetStatus::Connecting);
-                    link.send(&GuestMessage::Resync);
+                    request_volume_resync(world, link, reason)?;
                 }
             }
         }
     }
+    Ok(())
+}
+
+fn request_volume_resync(
+    world: &mut World,
+    link: &mut NetLink,
+    reason: String,
+) -> Result<(), String> {
+    link.guest.resync_failures = link.guest.resync_failures.saturating_add(1);
+    if link.guest.resync_failures > 3 {
+        return Err(format!("Volumensynchronisation fehlgeschlagen: {reason}"));
+    }
+    link.guest.ready = false;
+    link.guest.depth.reset();
+    set_status(world, NetStatus::Connecting);
+    link.send(&GuestMessage::Resync);
     Ok(())
 }
 

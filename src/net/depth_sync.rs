@@ -121,6 +121,7 @@ struct DeltaMeta {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct DeltaOffer {
     meta: DeltaMeta,
+    digest: u64,
     first: Vec<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -328,8 +329,10 @@ impl HostDepth {
             states,
             manifest,
         };
-        postcard::to_io(&meta, BoundedVec::new(MAX_META_BYTES))
-            .map_err(|e| format!("Volumenmetadaten zu groß: {e}"))?;
+        let meta_bytes = postcard::to_io(&meta, BoundedVec::new(MAX_META_BYTES))
+            .map_err(|e| format!("Volumenmetadaten zu groß: {e}"))?
+            .into_inner();
+        let digest = checksum(&meta_bytes);
         let keys: Vec<_> = tiles.keys().take(TILE_CREDIT).copied().collect();
         let first = encode_tiles(id, &tiles, &keys)?;
         self.pending = Some(Pending {
@@ -338,7 +341,11 @@ impl HostDepth {
             touched: Instant::now(),
         });
         clear_dirty(world);
-        Ok(HostFrame::Delta(DeltaOffer { meta, first }))
+        Ok(HostFrame::Delta(DeltaOffer {
+            meta,
+            digest,
+            first,
+        }))
     }
     /// Only the exact immutable generation can be acknowledged or repaired.
     pub fn answer(&mut self, request: GuestFrame) -> Result<Option<HostFrame>, String> {
@@ -458,7 +465,7 @@ struct IncomingDelta {
     tiles: BTreeMap<Key, Vec<u8>>,
 }
 impl IncomingDelta {
-    fn new(meta: DeltaMeta) -> Result<Self, String> {
+    fn new(meta: DeltaMeta, digest: u64) -> Result<Self, String> {
         if meta.id.epoch == 0
             || meta.fields.len() > MAX_FIELDS
             || meta.manifest.len() > MAX_TILES
@@ -483,8 +490,12 @@ impl IncomingDelta {
                 .filter(|n| *n <= MAX_DELTA_BYTES)
                 .ok_or("Tiefendelta überschreitet das Speicherlimit.")?;
         }
-        postcard::to_io(&meta, BoundedVec::new(MAX_META_BYTES))
-            .map_err(|_| "Tiefendelta-Metadaten zu groß.")?;
+        let encoded = postcard::to_io(&meta, BoundedVec::new(MAX_META_BYTES))
+            .map_err(|_| "Tiefendelta-Metadaten zu groß.")?
+            .into_inner();
+        if checksum(&encoded) != digest {
+            return Err("Tiefendelta-Metadaten-Prüfsumme falsch.".into());
+        }
         Ok(Self {
             meta,
             tiles: BTreeMap::new(),
@@ -558,6 +569,7 @@ pub(crate) struct GuestDepth {
     incoming: Option<Incoming>,
     requested: Option<Instant>,
     retries: u8,
+    bad_chunks: u8,
     pub ready: bool,
     started: Option<Instant>,
     received: usize,
@@ -574,6 +586,7 @@ impl GuestDepth {
         self.incoming = None;
         self.requested = None;
         self.retries = 0;
+        self.bad_chunks = 0;
         self.ready = false;
     }
     pub fn active(&self) -> bool {
@@ -617,8 +630,9 @@ impl GuestDepth {
                 }
                 let mut s = IncomingSnapshot::new(&offer)?;
                 // A corrupt first page is retrievable by its exact index.
-                let _ = s.add(offer.first);
+                let good = s.add(offer.first).is_ok();
                 self.reset();
+                self.bad_chunks = u8::from(!good);
                 self.epoch = Some(id.epoch);
                 self.received = wire_bytes;
                 self.started = Some(Instant::now());
@@ -631,7 +645,11 @@ impl GuestDepth {
                 if p.id != s.id || p.index < s.next_index() {
                     return Ok(out);
                 }
-                let _ = s.add(p);
+                self.bad_chunks = if s.add(p).is_ok() {
+                    0
+                } else {
+                    self.bad_chunks.saturating_add(1)
+                };
             }
             HostFrame::Delta(offer) => {
                 let id = offer.meta.id;
@@ -654,10 +672,10 @@ impl GuestDepth {
                 if self.incoming.is_some() {
                     return Ok(out);
                 }
-                let mut d = IncomingDelta::new(offer.meta)?;
+                let mut d = IncomingDelta::new(offer.meta, offer.digest)?;
                 // A corrupted/omitted initial tile block causes targeted
                 // requests for the still missing manifest keys, not a resync.
-                let _ = d.add(&offer.first);
+                self.bad_chunks = u8::from(d.add(&offer.first).is_err());
                 self.incoming = Some(Incoming::Delta(d));
             }
             HostFrame::Tiles { id, block } => {
@@ -667,7 +685,12 @@ impl GuestDepth {
                 if id != d.meta.id {
                     return Ok(out);
                 }
-                let _ = d.add(&block);
+                let before = d.tiles.len();
+                self.bad_chunks = if d.add(&block).is_ok() && d.tiles.len() > before {
+                    0
+                } else {
+                    self.bad_chunks.saturating_add(1)
+                };
             }
             HostFrame::Ready(id) => {
                 if self.last == Some(id) && self.incoming.is_none() {
@@ -683,6 +706,9 @@ impl GuestDepth {
                 }
                 return Ok(out);
             }
+        }
+        if self.bad_chunks > 5 {
+            return Err("Zu viele beschädigte oder fehlende Volumenseiten.".into());
         }
         let complete = match &self.incoming {
             Some(Incoming::Snapshot(s)) => s.complete(),
@@ -974,7 +1000,8 @@ mod tests {
                 })
                 .collect(),
         };
-        let mut incoming = IncomingDelta::new(meta).unwrap();
+        let digest = checksum(&postcard::to_stdvec(&meta).unwrap());
+        let mut incoming = IncomingDelta::new(meta, digest).unwrap();
         incoming
             .add(&encode_tiles(id, &tiles, &[k1]).unwrap())
             .unwrap();
