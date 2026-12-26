@@ -254,7 +254,7 @@ fn animate_motion(
         };
         let contact = if p.tool == "feuerstock" && m.strike_age < 0.18 {
             // Auf bestätigten Schlag sofort am Kontakt, danach zurück.
-            -0.067 * (1.0 - ((m.strike_age - 0.035) / 0.145).clamp(0.0, 1.0))
+            super::grip::STRIKE_CONTACT_X * (1.0 - ((m.strike_age - 0.035) / 0.145).clamp(0.0, 1.0))
         } else {
             0.0
         };

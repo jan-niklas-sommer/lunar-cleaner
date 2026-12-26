@@ -212,7 +212,29 @@ def stone(m,c,s,pivot):
         p,q,r=verts[a],verts[b],verts[d]
         if dot(cross(sub(q,p),sub(r,p)),sub(mul(add(add(p,q),r),1/3),c))<0:b,d=d,b
         oriented.append((a,b,d))
-    m.part("Joint_Stone","rock",verts,oriented,pivot)
+    # Cut a deliberately flat stylized face into a rough decorative stone so
+    # the visible steel piece meets a single plane. No duplicate cap faces.
+    plane = -.130
+    kept, tris, boundary = [], [], []
+    def interp(p, q):
+        u=(plane-p[0])/(q[0]-p[0])
+        return (plane,p[1]+u*(q[1]-p[1]),p[2]+u*(q[2]-p[2]))
+    for tri in oriented:
+        poly=[verts[i] for i in tri]; out=[]
+        for p,q in zip(poly,poly[1:]+poly[:1]):
+            if p[0] <= plane: out.append(p)
+            if (p[0] <= plane) != (q[0] <= plane):
+                v=interp(p,q); out.append(v)
+                if not any(dot(sub(v,w),sub(v,w)) < 1e-14 for w in boundary):
+                    boundary.append(v)
+        offset=len(kept);kept.extend(out)
+        tris.extend((offset,offset+j,offset+j+1) for j in range(1,len(out)-1))
+    m.part("Joint_Stone","rock",kept,tris,pivot)
+    mid=tuple(sum(v[i] for v in boundary)/len(boundary) for i in range(3))
+    boundary.sort(key=lambda v:math.atan2(v[2]-mid[2],v[1]-mid[1]))
+    m.part("ColdFacet","slate",[mid]+boundary,
+           [(0,i+1,(i+1)%len(boundary)+1) for i in range(len(boundary))],pivot)
+
 
 
 def grip(m):
@@ -230,7 +252,7 @@ def emitter(m,name,xyz,r,glow):
 
 def early_models():
     models=[]
-    m=Model("feuerstock","early",(-.18,.02,-.04),((-.115,.025,-.03),))
+    m=Model("feuerstock","early",(-.18,.02,-.04),((-.13,.022,-.043),))
     stone(m,(-.18,.025,-.05),(.068,.070,.075),(-.18,.02,-.04))
     body(m,"Joint_Strike","steel",(0,.013,-.012),(.076,.056,.115),pivot=(0,0,0))
     body(m,"StrikeInset","brass",(-.041,.016,-.025),(.012,.035,.065))
