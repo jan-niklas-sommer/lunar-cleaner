@@ -61,6 +61,8 @@ class Model:
         self.matids={}
         self.roots=[]
         self.animations=[]
+        self.skins=[]
+        self.flexibles={}
     def node(self,name,pos=ORIGIN,parent=None,rot=IDENT):
         i=len(self.nodes)
         n={"name":name}
@@ -165,6 +167,70 @@ class Model:
                 if dot(cross(sub(face[1],face[0]),sub(face[2],face[0])),q)<0:face.reverse()
                 faces.append(tuple(face))
         return self.shape(name,faces,mat,parent,p)
+    def flex_joint(self,name,parent,child,axis,radius,length,mat,segments=12,rings=7):
+        """Textile seal across two neighboring joint bones, mixed glTF weights.
+
+        Parent local coordinates at bind pose; each ring transitions from
+        weight 1 on parent through 50/50 at the hinge to 1 on the child.
+        Ends disappear under the overlapping padded rigid panels.
+        """
+        axis=unit(axis)
+        basis=unit(cross(axis,(0,1,0) if abs(axis[1])<.9 else (0,0,1)))
+        ortho=unit(cross(axis,basis))
+        node=self.nodes[child]
+        pivot=tuple(node.get("translation",ORIGIN))
+        rest=tuple(node.get("rotation",IDENT))
+        inverse=(-rest[0],-rest[1],-rest[2],rest[3])
+        verts=[];normals=[];weights=[];joints=[];indices=[]
+        for j in range(rings):
+            t=2*j/(rings-1)-1
+            w=(t+1)/2
+            # Rounded joint seal, with three soft molded ribs.
+            rad=radius*(.94+.06*math.cos(3*PI*t)**2)
+            along=axis if t<=0 else rotate(rest,axis)
+            center=add(pivot,mul(along,length*t))
+            for i in range(segments):
+                a=2*PI*i/segments
+                n=add(mul(basis,math.cos(a)),mul(ortho,math.sin(a)))
+                n=unit(add(mul(n,1-w),mul(rotate(rest,n),w)))
+                verts.append(add(center,mul(n,rad)));normals.append(n)
+                joints.extend((0,1,0,0));weights.extend((1-w,w,0.,0.))
+        for j in range(rings-1):
+            for i in range(segments):
+                a=j*segments+i;b=j*segments+(i+1)%segments;c=b+segments;d=a+segments
+                face=[a,b,c,a,c,d]
+                if dot(cross(sub(verts[b],verts[a]),sub(verts[c],verts[a])),normals[a])<0:
+                    face=[a,c,b,a,d,c]
+                indices.extend(face)
+        def raw(values,fmt,type_,component,count,target=None):
+            while len(self.blob)%4:self.blob.append(0)
+            start=len(self.blob);self.blob.extend(struct.pack("<"+fmt*len(values),*values))
+            view={"buffer":0,"byteOffset":start,"byteLength":len(self.blob)-start}
+            if target:view["target"]=target
+            j=len(self.views);self.views.append(view)
+            i=len(self.acc);self.acc.append({"bufferView":j,"componentType":component,"count":count,"type":type_})
+            return i
+        bases=((1.,0.,0.),(0.,1.,0.),(0.,0.,1.))
+        ib0=[1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.]
+        cols=tuple(rotate(inverse,v) for v in bases)
+        trans=rotate(inverse,mul(pivot,-1))
+        ib1=[v for col in cols for v in (*col,0.)]+[*trans,1.]
+        ib=raw(ib0+ib1,"f","MAT4",5126,2)
+        sid=len(self.skins);self.skins.append({"name":name+" two-bone seal",
+            "joints":[parent,child],"skeleton":parent,"inverseBindMatrices":ib})
+        attrs={"POSITION":self.accessor(verts,vector=True),
+               "NORMAL":self.accessor(normals,vector=True),
+               "JOINTS_0":raw(joints,"H","VEC4",5123,len(verts),34962),
+               "WEIGHTS_0":raw(weights,"f","VEC4",5126,len(verts),34962)}
+        prim={"attributes":attrs,"indices":self.accessor(indices,target=34963),
+              "material":self.material(mat)}
+        mi=len(self.meshes);self.meshes.append({"name":name,"primitives":[prim]})
+        n=self.node(name,parent=parent);self.nodes[n].update(mesh=mi,skin=sid)
+        triangles=[]
+        for a,b,c in zip(indices[::3],indices[1::3],indices[2::3]):
+            triangles.append((verts[a],verts[b],verts[c],unit(cross(sub(verts[b],verts[a]),sub(verts[c],verts[a])))))
+        self.primitives.append((n,triangles,mat))
+        self.flexibles[n]=(parent,child,pivot,inverse,{p:weights[i*4+1] for i,p in enumerate(verts)})
     def animated_rotation(self,node,times,rotations):
         def floats(values,count,kind):
             while len(self.blob)%4:self.blob.append(0)
@@ -184,6 +250,7 @@ class Model:
              "nodes":self.nodes,"meshes":self.meshes,"materials":self.materials,
              "buffers":[{"byteLength":len(self.blob)}],"bufferViews":self.views,"accessors":self.acc}
         if self.animations:doc["animations"]=self.animations
+        if self.skins:doc["skins"]=self.skins
         js=json.dumps(doc,separators=(",",":"),ensure_ascii=True).encode()
         js+=b" "*((-len(js))%4);data=bytes(self.blob)+b"\0"*((-len(self.blob))%4)
         glb=struct.pack("<4sII",b"glTF",2,12+8+len(js)+8+len(data))+struct.pack("<I4s",len(js),b"JSON")+js+struct.pack("<I4s",len(data),b"BIN\0")+data
@@ -205,8 +272,18 @@ class Model:
             t,q=transforms[i]
             rgb,metal,rough=PAL[mat]
             for a,b,c,n in tt:
-                p=[add(t,rotate(q,x)) for x in (a,b,c)]
-                n=rotate(q,n)
+                if i in self.flexibles:
+                    parent,child,pivot,iq,weights=self.flexibles[i]
+                    pt,pq=transforms[parent];ct,cq=transforms[child]
+                    def skin(x):
+                        w=weights[x]
+                        a=add(pt,rotate(pq,x));b=add(ct,rotate(cq,rotate(iq,sub(x,pivot))))
+                        return add(mul(a,1-w),mul(b,w))
+                    p=[skin(x) for x in (a,b,c)]
+                    n=unit(cross(sub(p[1],p[0]),sub(p[2],p[0])))
+                else:
+                    p=[add(t,rotate(q,x)) for x in (a,b,c)]
+                    n=rotate(q,n)
                 if dot(n,view)<-.001:continue
                 light=.28+.64*max(0,dot(n,unit((-.15,.9,-.6))))+.12*max(0,dot(n,unit((.8,.4,.7))))
                 color=bytes(int(max(0,min(1,(v*light)**.48))*255) for v in rgb)
@@ -278,6 +355,7 @@ def glove(m,parent,side=1,open_pose=False):
         m.ell("Finger pad",(side*-.025,0,-.014),(.033,.014,.025),"rubber",j,n=10,m=6)
         k=m.node(f"Joint_Finger_{i+1}_Tip",(side*-.046,0,-.018),j,quat((0,1,0),side*(-.10 if open_pose else -.55)))
         m.ell("Finger tip",(-side*.017,0,-.010),(.023,.013,.018),"slate",k,n=10,m=6)
+        m.flex_joint("Segmented finger fabric",j,k,(-side,0,0),.012,.013,"rubber",segments=10,rings=5)
     j=m.node("Joint_Thumb",(side*.057,-.052,-.026),parent,quat((0,0,1),side*(-.65)))
     m.ell("Thumb",(side*-.025,.014,-.02),(.032,.024,.021),"slate",j,n=12,m=6)
 
@@ -321,7 +399,7 @@ def astronaut(stem,accent,seated=False):
         m.ell("Shoulder pad",(0,-.03,0),(.135,.145,.145),accent,shoulder,n=16,m=8)
         m.ell("Padded upper sleeve",(0,-.18,.0),(.11,.20,.115),"ivory",shoulder,n=16,m=8)
         elbow=m.node("Joint_Elbow_"+tag,(0,-.31,0),shoulder,quat((1,0,0),.85 if seated else .23))
-        m.ell("Elbow seal",(0,0,0),(.102,.115,.104),"rubber",elbow,n=14,m=7)
+        m.flex_joint("Flexible elbow sleeve",shoulder,elbow,(0,-1,0),.104,.075,"rubber",segments=16,rings=7)
         m.ell("Forearm sleeve",(0,-.14,-.024),(.095,.165,.102),"ivory",elbow,n=14,m=7)
         hand=m.node("Joint_Hand_"+tag,(0,-.27,-.015),elbow,quat((1,0,0),-PI/2))
         glove(m,hand,side)
@@ -333,12 +411,21 @@ def astronaut(stem,accent,seated=False):
         m.box("Boot",(0,-.37,-.075),(.22,.18,.33),"rubber",knee,b=.05)
         m.box("Non-slip sole",(0,-.445,-.084),(.235,.055,.34),"slate",knee,b=.022)
         for z in (-.20,-.11,-.02):m.box("Tread",(0,-.472,z),(.20,.022,.038),"black",knee,b=.006)
-    m.export("bots" if seated else "player",stem)
+    folder="bots" if seated else "player"
+    m.export(folder,stem)
+    # Software deformation inspection at a deep elbow bend.
+    for node in m.nodes:
+        if node["name"].startswith("Joint_Elbow_"):node["rotation"]=quat((1,0,0),1.25)
+    m.preview(ROOT/folder/(stem+"_bend.png"),(1.7,1.1,-2.5))
 
 def hand(stem,side):
     m=Model(stem);root=m.node("Grip_R" if side==1 else "Grip_L")
     glove(m,root,side)
     m.export("player",stem)
+    for name,angle in [("open",-.12),("closed",-.72)]:
+        for n in m.nodes:
+            if n["name"].startswith("Joint_Finger_"):n["rotation"]=quat((0,1,0),side*angle)
+        m.preview(ROOT/"player"/(stem+"_"+name+".png"),(1.7,1.1,-2.5))
 
 def robot(stem,wide):
     m=Model(stem);w=3.0 if wide else 1.0;length=w*.92
