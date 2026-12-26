@@ -906,8 +906,21 @@ fn capture(
     if c.frames > 20 && !c.requested {
         c.frame_ms.push(time.delta_secs_f64() * 1000.0);
     }
+    let jetcase = c.case.starts_with("jetpack:");
+    let toolcase = toolcase(&c.case);
+    let sequence = toolcase && tool_timeline();
+    let final_due = c.frames >= c.target_frames
+        && !c.requested
+        && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
+        && (!sequence
+            || (tools.released
+                && tools
+                    .launch
+                    .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
+            || c.start.elapsed().as_secs() > 45);
     // Optional screenshot strip for motion analysis; separate from performance runs.
-    if !c.requested
+    if !final_due
+        && !c.requested
         && c.frames >= 40
         && c.frames % 8 == 0
         && let Some(dir) = &c.sequence
@@ -919,19 +932,7 @@ fn capture(
                 .observe(save_to_disk(path));
         }
     }
-    let jetcase = c.case.starts_with("jetpack:");
-    let toolcase = toolcase(&c.case);
-    let sequence = toolcase && tool_timeline();
-    if c.frames >= c.target_frames
-        && !c.requested
-        && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
-        && (!sequence
-            || (tools.released
-                && tools
-                    .launch
-                    .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
-            || c.start.elapsed().as_secs() > 45)
-    {
+    if final_due {
         if jetcase {
             info!(
                 "REVIEW: jetpack result ignition={} coast={} landing={} fuel_start={:?} min_fuel={:.3}s max_height={:.3}m",
