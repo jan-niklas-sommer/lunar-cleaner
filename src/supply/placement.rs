@@ -1,10 +1,35 @@
 //! Versorgungsbauten kaufen und platzieren.
-//! STUB – Umsetzung in E19, Typen und Signaturen stehen fest (Felder dürfen dazukommen).
+//!
+//! Netzmodell: Ein Gasanschluss sitzt auf einem aufgedeckten Gasfeld. Eine
+//! `Pipeline { from }` führt vom Bau `from` entlang des Großkreises bis `pos`,
+//! ihr Ende trägt weitere Leitungen. Solarzellen hängen an einem Speicher.
+//! Vorschau und Host prüfen mit derselben Funktion [`check_build`].
 
-use crate::session::types::*;
+use crate::{
+    economy::ledger::Ledger,
+    input::{HudLines, InputMode, Toasts},
+    palette,
+    planet::grid::PlanetGrid,
+    session::{
+        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, SimSet, TickActions, types::*,
+    },
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
+};
 use bevy::{math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+use super::gas::GasNetwork;
+use crate::balancing::Balancing;
+
+/// Kürzere Leitungen wären nur doppelte Zapfstellen am selben Ort.
+const MIN_PIPE_M: f64 = 1.0;
+/// Höchste Länge eines gezeichneten Leitungsstücks
+const SEGMENT_M: f64 = 10.0;
+const PIPE_HEIGHT_M: f64 = 0.4;
+const PIPE_RADIUS_M: f32 = 0.2;
+
+const HUD_KEYS: [&str; 3] = ["bau_1", "bau_2", "bau_3"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Building {
@@ -35,11 +60,733 @@ pub enum BuildMode {
     Solarzelle,
 }
 
+// --- Regeln ---
+
+/// Bogenlänge zwischen zwei Richtungen; die Höhe der Punkte ist egal.
+/// `atan2` bleibt bei sehr kleinen und sehr großen Winkeln genau.
+pub fn surface_distance(a: DVec3, b: DVec3, radius_m: f64) -> f64 {
+    a.cross(b).length().atan2(a.dot(b)) * radius_m
+}
+
+/// Einheitsvektor auf dem Großkreis von `a` nach `b`, `t` von 0 bis 1.
+pub fn great_circle(a: DVec3, b: DVec3, t: f64) -> DVec3 {
+    let start = a.normalize();
+    let axis = a.cross(b).normalize_or(start.any_orthonormal_vector());
+    let angle = surface_distance(a, b, 1.0) * t;
+    start * angle.cos() + axis.cross(start) * angle.sin()
+}
+
+/// Tangentialer Einheitsvektor bei `pos`, möglichst nahe an `wish`.
+pub fn tangent(pos: DVec3, wish: DVec3) -> DVec3 {
+    let up = pos.normalize();
+    let wish = wish.normalize_or_zero();
+    (wish - up * wish.dot(up))
+        .try_normalize()
+        .unwrap_or_else(|| up.any_orthonormal_vector())
+}
+
+/// Bau, an dem Leitung oder Kabel hängt.
+fn anchor(kind: &BuildKind) -> Option<BuildingId> {
+    match *kind {
+        BuildKind::Pipeline { from } => Some(from),
+        BuildKind::Solarzelle { speicher } => Some(speicher),
+        BuildKind::Gasanschluss { .. } | BuildKind::Speicher => None,
+    }
+}
+
+fn is_gas_tap(kind: &BuildKind) -> bool {
+    matches!(
+        kind,
+        BuildKind::Gasanschluss { .. } | BuildKind::Pipeline { .. }
+    )
+}
+
+fn has_tap(buildings: &Buildings, field: GasFieldId) -> bool {
+    buildings
+        .all
+        .values()
+        .any(|b| b.kind == BuildKind::Gasanschluss { field })
+}
+
+/// Preis aus dem Balancing. `None`, wenn die Leitung keinen Anfang hat.
+pub fn build_price(
+    values: &Balancing,
+    buildings: &Buildings,
+    radius_m: f64,
+    kind: &BuildKind,
+    at: DVec3,
+) -> Option<f64> {
+    let supply = &values.versorgung;
+    Some(match kind {
+        BuildKind::Gasanschluss { .. } => supply.gasanschluss_preis,
+        BuildKind::Speicher => supply.speicher_preis,
+        BuildKind::Solarzelle { .. } => supply.solarzelle_preis,
+        BuildKind::Pipeline { from } => {
+            let from = buildings.all.get(from)?;
+            supply.pipeline_preis_pro_m * surface_distance(from.pos, at, radius_m)
+        }
+    })
+}
+
+/// Tatsächlicher Bauort auf der Oberfläche; Anschlüsse rasten auf ihr Gasfeld ein.
+pub fn build_position(
+    gas: &GasNetwork,
+    radius_m: f64,
+    kind: &BuildKind,
+    at: DVec3,
+) -> Option<DVec3> {
+    let at = match kind {
+        BuildKind::Gasanschluss { field } => gas.fields.iter().find(|f| f.id == *field)?.pos,
+        _ => at,
+    };
+    Some(at.try_normalize()? * radius_m)
+}
+
+/// Prüft alles außer dem Kontostand. Liefert den Preis oder den Ablehnungsgrund.
+pub fn check_build(
+    values: &Balancing,
+    buildings: &Buildings,
+    gas: &GasNetwork,
+    radius_m: f64,
+    player: DVec3,
+    kind: &BuildKind,
+    at: DVec3,
+) -> Result<f64, &'static str> {
+    let supply = &values.versorgung;
+    let pos = build_position(gas, radius_m, kind, at).ok_or("Ungültiger Bauort")?;
+
+    let from = anchor(kind).map(|id| buildings.all.get(&id));
+    match kind {
+        BuildKind::Gasanschluss { field } => {
+            if !gas.fields.iter().any(|f| f.id == *field && f.revealed) {
+                return Err("Gasfeld ist nicht freigelegt");
+            }
+            if has_tap(buildings, *field) {
+                return Err("Gasfeld ist schon angeschlossen");
+            }
+        }
+        BuildKind::Pipeline { .. } => {
+            let Some(from) = from.flatten().filter(|b| is_gas_tap(&b.kind)) else {
+                return Err("Kein Anschluss für die Leitung");
+            };
+            let length = surface_distance(from.pos, pos, radius_m);
+            if length < MIN_PIPE_M {
+                return Err("Leitung ist zu kurz");
+            }
+            // Am Gegenpol wäre der Verlauf des Großkreises beliebig.
+            if length > radius_m * std::f64::consts::PI - MIN_PIPE_M {
+                return Err("Ziel liegt genau gegenüber");
+            }
+        }
+        BuildKind::Speicher => {}
+        BuildKind::Solarzelle { .. } => {
+            let Some(store) = from
+                .flatten()
+                .filter(|b| matches!(b.kind, BuildKind::Speicher))
+            else {
+                return Err("Kein Speicher für die Solarzelle");
+            };
+            if surface_distance(store.pos, pos, radius_m) > supply.kabel_max_m {
+                return Err("Speicher ist zu weit entfernt");
+            }
+        }
+    }
+
+    // Umgekehrt formuliert, damit auch NaN abgelehnt wird.
+    let reachable = surface_distance(player, pos, radius_m) <= supply.baureichweite_m;
+    if !reachable {
+        return Err("Bauort ist zu weit entfernt");
+    }
+    let too_close = |other: DVec3| surface_distance(other, pos, radius_m) < supply.bauabstand_m;
+    let connected = match kind {
+        BuildKind::Pipeline { from } => Some(*from),
+        _ => None,
+    };
+    if buildings
+        .all
+        .values()
+        .any(|b| Some(b.id) != connected && too_close(b.pos))
+    {
+        return Err("Zu nah an einem anderen Bau");
+    }
+    // Bauten lassen sich nicht abreißen: ein zugebautes Gasfeld wäre verloren.
+    if !matches!(kind, BuildKind::Gasanschluss { .. })
+        && gas
+            .fields
+            .iter()
+            .any(|f| f.revealed && too_close(f.pos) && !has_tap(buildings, f.id))
+    {
+        return Err("Platz für den Gasanschluss freihalten");
+    }
+    build_price(values, buildings, radius_m, kind, pos)
+        .filter(|price| price.is_finite())
+        .ok_or("Kein gültiger Preis")
+}
+
+/// Vorderster Schnittpunkt eines Sehstrahls mit der Planetenoberfläche.
+fn aim_at_ground(eye: DVec3, look: DVec3, radius_m: f64) -> Option<DVec3> {
+    let along = eye.dot(look);
+    let outside = eye.length_squared() - radius_m * radius_m;
+    let discriminant = along * along - outside;
+    if along >= 0.0 || outside <= 0.0 || discriminant < 0.0 {
+        return None;
+    }
+    Some(eye + look * (outside / (discriminant.sqrt() - along)))
+}
+
+// --- Host ---
+
+fn place_buildings(
+    actions: Res<TickActions>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    players: Res<Players>,
+    local: Res<LocalPlayer>,
+    gas: Res<GasNetwork>,
+    mut buildings: ResMut<Buildings>,
+    mut ledger: ResMut<Ledger>,
+    mut toasts: ResMut<Toasts>,
+) {
+    let radius = grid.radius();
+    for action in &actions.0 {
+        let ActionKind::Place { kind, at, heading } = &action.kind else {
+            continue;
+        };
+        let Some(player) = players.get(action.player) else {
+            continue;
+        };
+        let result = check_build(
+            &values,
+            &buildings,
+            &gas,
+            radius,
+            player.pose.pos,
+            kind,
+            *at,
+        )
+        .and_then(|price| {
+            let pos = build_position(&gas, radius, kind, *at).ok_or("Ungültiger Bauort")?;
+            // Vorabvergleich: Ein abgelehnter Kauf soll das Konto nicht als geändert melden.
+            if ledger.money < price || ledger.buy(action.order(), price).is_err() {
+                return Err("Nicht genug Geld");
+            }
+            Ok(pos)
+        });
+        match result {
+            Ok(pos) => {
+                let buildings = &mut *buildings;
+                buildings.next += 1;
+                let id = BuildingId(buildings.next);
+                let building = Building {
+                    id,
+                    kind: *kind,
+                    pos,
+                    heading: tangent(pos, *heading),
+                };
+                buildings.all.insert(id, building);
+            }
+            Err(reason) if action.player == local.0 => toasts.0.push(reason.into()),
+            Err(_) => {}
+        }
+    }
+}
+
+// --- Vorschau ---
+
+#[derive(Component)]
+struct Ghost {
+    mode: BuildMode,
+    ok: bool,
+}
+
+/// Wählt zum anvisierten Punkt den passenden Bezug.
+fn choose_target(
+    mode: BuildMode,
+    buildings: &Buildings,
+    gas: &GasNetwork,
+    radius_m: f64,
+    aim: DVec3,
+) -> Result<BuildKind, &'static str> {
+    let nearest = |fits: fn(&BuildKind) -> bool| {
+        buildings
+            .all
+            .values()
+            .filter(|b| fits(&b.kind))
+            .map(|b| (surface_distance(b.pos, aim, radius_m), b.id))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id)
+    };
+    match mode {
+        BuildMode::Off => Err(""),
+        BuildMode::Speicher => Ok(BuildKind::Speicher),
+        BuildMode::Gasanschluss => gas
+            .fields
+            .iter()
+            .filter(|f| f.revealed && !has_tap(buildings, f.id))
+            .map(|f| (surface_distance(f.pos, aim, radius_m), f.id))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, field)| BuildKind::Gasanschluss { field })
+            .ok_or("Kein freies Gasfeld bekannt"),
+        BuildMode::Pipeline => nearest(is_gas_tap)
+            .map(|from| BuildKind::Pipeline { from })
+            .ok_or("Zuerst einen Gasanschluss bauen"),
+        BuildMode::Solarzelle => nearest(|k| matches!(k, BuildKind::Speicher))
+            .map(|speicher| BuildKind::Solarzelle { speicher })
+            .ok_or("Zuerst einen Speicher bauen"),
+    }
+}
+
+fn show_lines(hud: &mut ResMut<HudLines>, lines: [String; 3]) {
+    for (key, line) in HUD_KEYS.into_iter().zip(lines) {
+        if hud.0.get(key).map_or("", |old| old) != line {
+            hud.set(key, line);
+        }
+    }
+}
+
+fn preview(
+    mut commands: Commands,
+    (values, grid, buildings, gas, ledger): (
+        Res<Balancing>,
+        Res<PlanetGrid>,
+        Res<Buildings>,
+        Res<GasNetwork>,
+        Res<Ledger>,
+    ),
+    (players, local, input, keys, origin): (
+        Res<Players>,
+        Res<LocalPlayer>,
+        Res<InputMode>,
+        Res<ButtonInput<KeyCode>>,
+        Res<WorldOrigin>,
+    ),
+    art: Res<BuildingArt>,
+    camera: Single<&Transform, (With<MainCamera>, Without<Ghost>)>,
+    mut mode: ResMut<BuildMode>,
+    mut outbox: ResMut<Outbox>,
+    mut hud: ResMut<HudLines>,
+    mut toasts: ResMut<Toasts>,
+    mut ghosts: Query<(Entity, &Ghost, &mut AbsolutePosition, &mut Transform)>,
+    mut gizmos: Gizmos,
+) {
+    let playing = *input == InputMode::Play;
+    if playing && *mode != BuildMode::Off && keys.just_pressed(KeyCode::KeyX) {
+        *mode = BuildMode::Off;
+    }
+    let player = players.get(local.0).map(|p| p.pose.pos);
+    let (true, true, Some(player)) = (playing, *mode != BuildMode::Off, player) else {
+        for (entity, ..) in &ghosts {
+            commands.entity(entity).despawn();
+        }
+        show_lines(&mut hud, default());
+        return;
+    };
+
+    let radius = grid.radius();
+    let look = camera.forward().as_dvec3();
+    let aim = aim_at_ground(origin.absolute(camera.translation), look, radius);
+    // Gasfelder rasten auch ohne Bodenpunkt ein, dann ab dem Standort.
+    let target = match aim {
+        None if *mode != BuildMode::Gasanschluss => Err("Auf den Boden zielen"),
+        _ => choose_target(*mode, &buildings, &gas, radius, aim.unwrap_or(player)),
+    }
+    .and_then(|kind| {
+        build_position(&gas, radius, &kind, aim.unwrap_or(player))
+            .map(|pos| (kind, pos))
+            .ok_or("Ungültiger Bauort")
+    });
+    let verdict = target.and_then(|(kind, pos)| {
+        let price = check_build(&values, &buildings, &gas, radius, player, &kind, pos)?;
+        if ledger.money < price {
+            return Err("Nicht genug Geld");
+        }
+        Ok(())
+    });
+    let ok = verdict.is_ok();
+
+    // Bau und Leitungsverlauf zeigen
+    let mut length = None;
+    let mut facing = look;
+    let mut shown = false;
+    if let Ok((kind, pos)) = target {
+        if let Some(from) = anchor(&kind).and_then(|id| buildings.all.get(&id)) {
+            let distance = surface_distance(from.pos, pos, radius);
+            length = Some(distance);
+            if matches!(kind, BuildKind::Pipeline { .. }) {
+                facing = pos - from.pos;
+            }
+            let steps = segment_count(distance);
+            gizmos.linestrip(
+                (0..=steps).map(|i| {
+                    let dir = great_circle(from.pos, pos, i as f64 / steps as f64);
+                    render_translation(dir * (radius + PIPE_HEIGHT_M), origin.0)
+                }),
+                if ok { GHOST_OK } else { GHOST_BAD },
+            );
+        }
+        let rotation = surface_rotation(pos, facing);
+        for (entity, ghost, mut absolute, mut transform) in &mut ghosts {
+            if ghost.mode == *mode && ghost.ok == ok {
+                absolute.0 = pos;
+                transform.rotation = rotation;
+                shown = true;
+            } else {
+                commands.entity(entity).despawn();
+            }
+        }
+        if !shown {
+            let material = if ok { &art.ghost_ok } else { &art.ghost_bad };
+            let ghost = spawn_body(&mut commands, &art, *mode, pos, rotation, Some(material));
+            commands.entity(ghost).insert(Ghost { mode: *mode, ok });
+        }
+    } else {
+        for (entity, ..) in &ghosts {
+            commands.entity(entity).despawn();
+        }
+    }
+
+    let supply = &values.versorgung;
+    let mut title = match *mode {
+        BuildMode::Off => String::new(),
+        BuildMode::Gasanschluss => "Gasanschluss".into(),
+        BuildMode::Pipeline => "Pipeline".into(),
+        BuildMode::Speicher => "Speicher".into(),
+        BuildMode::Solarzelle => "Solarzelle".into(),
+    };
+    let price = target
+        .map(|(kind, pos)| build_price(&values, &buildings, radius, &kind, pos).unwrap_or(0.0));
+    match (price, *mode) {
+        (Ok(price), _) => title += &format!(" · Preis {price:.0}"),
+        (Err(_), BuildMode::Pipeline) => {
+            title += &format!(" · Preis {} pro m", supply.pipeline_preis_pro_m)
+        }
+        _ => {}
+    }
+    match (length, *mode) {
+        (Some(m), BuildMode::Solarzelle) => {
+            title += &format!(" · Kabel {m:.0} von {:.0} m", supply.kabel_max_m)
+        }
+        (Some(m), _) => title += &format!(" · Länge {m:.0} m"),
+        _ => {}
+    }
+    let hint = match verdict {
+        Ok(()) => "G · Bauen",
+        Err(reason) => reason,
+    };
+    show_lines(&mut hud, [title, hint.into(), "X · Abbrechen".into()]);
+
+    if keys.just_pressed(KeyCode::KeyG) {
+        match (verdict, target) {
+            (Ok(()), Ok((kind, at))) => {
+                let heading = tangent(at, facing);
+                outbox.push(ActionKind::Place { kind, at, heading });
+                if !matches!(*mode, BuildMode::Pipeline | BuildMode::Solarzelle) {
+                    *mode = BuildMode::Off;
+                }
+            }
+            (Err(reason), _) | (_, Err(reason)) => toasts.0.push(reason.into()),
+        }
+    }
+}
+
+// --- Darstellung ---
+
+const GHOST_OK: Color = Color::srgba(0.3, 1.0, 0.4, 0.5);
+const GHOST_BAD: Color = Color::srgba(1.0, 0.25, 0.2, 0.5);
+
+#[derive(Resource)]
+struct BuildingArt {
+    cube: Handle<Mesh>,
+    cylinder: Handle<Mesh>,
+    ring: Handle<Mesh>,
+    steel: Handle<StandardMaterial>,
+    pipe: Handle<StandardMaterial>,
+    valve: Handle<StandardMaterial>,
+    storage: Handle<StandardMaterial>,
+    accent: Handle<StandardMaterial>,
+    panel: Handle<StandardMaterial>,
+    ghost_ok: Handle<StandardMaterial>,
+    ghost_bad: Handle<StandardMaterial>,
+}
+
+/// Gezeichnete Bauten mit dem Stand, aus dem sie entstanden sind.
+#[derive(Resource, Default)]
+struct BuildingVisuals {
+    shown: BTreeMap<BuildingId, Visual>,
+    /// Nach dem Aufräumen neu abgleichen, auch wenn sich `Buildings` nicht ändert
+    dirty: bool,
+}
+
+struct Visual {
+    building: Building,
+    anchor: Option<DVec3>,
+    entities: Vec<Entity>,
+}
+
+fn load_art(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut solid = |color: Color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            perceptual_roughness: 0.8,
+            ..default()
+        })
+    };
+    let steel = solid(Color::srgb(0.45, 0.48, 0.52));
+    let pipe = solid(Color::srgb(0.95, 0.65, 0.15));
+    let valve = solid(Color::srgb(0.85, 0.12, 0.1));
+    let storage = solid(Color::srgb(0.2, 0.24, 0.32));
+    let accent = solid(palette::ACCENT_TEAL);
+    let panel = solid(Color::srgb(0.08, 0.16, 0.55));
+    let mut ghost = |color: Color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        })
+    };
+    commands.insert_resource(BuildingArt {
+        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        cylinder: meshes.add(Cylinder::new(1.0, 1.0)),
+        ring: meshes.add(Torus::new(0.35, 0.5)),
+        steel,
+        pipe,
+        valve,
+        storage,
+        accent,
+        panel,
+        ghost_ok: ghost(GHOST_OK),
+        ghost_bad: ghost(GHOST_BAD),
+    });
+}
+
+/// Lokales +Y zeigt vom Planeten weg, -Z entlang `heading`.
+fn surface_rotation(pos: DVec3, heading: DVec3) -> Quat {
+    let up = pos.normalize();
+    let forward = tangent(pos, heading);
+    Quat::from_mat3(&Mat3::from_cols(
+        forward.cross(up).as_vec3(),
+        up.as_vec3(),
+        -forward.as_vec3(),
+    ))
+}
+
+fn segment_count(length_m: f64) -> usize {
+    (length_m / SEGMENT_M).ceil().max(1.0) as usize
+}
+
+/// Baukörper ohne Leitung. Kabel und Füllstand zeichnet `solar`. `ghost` ersetzt alle Farben.
+fn spawn_body(
+    commands: &mut Commands,
+    art: &BuildingArt,
+    mode: BuildMode,
+    pos: DVec3,
+    rotation: Quat,
+    ghost: Option<&Handle<StandardMaterial>>,
+) -> Entity {
+    let at = Transform::from_xyz;
+    let parts = match mode {
+        BuildMode::Off => vec![],
+        BuildMode::Gasanschluss => vec![
+            (
+                &art.cylinder,
+                &art.steel,
+                at(0.0, 0.15, 0.0).with_scale(Vec3::new(1.2, 0.3, 1.2)),
+            ),
+            (
+                &art.cylinder,
+                &art.pipe,
+                at(0.0, 1.6, 0.0).with_scale(Vec3::new(0.35, 2.8, 0.35)),
+            ),
+            (
+                &art.cube,
+                &art.steel,
+                at(0.0, 3.1, 0.0).with_scale(Vec3::new(1.0, 0.3, 1.0)),
+            ),
+            (
+                &art.ring,
+                &art.valve,
+                at(0.0, 1.5, 0.5).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            ),
+        ],
+        BuildMode::Pipeline => vec![
+            (
+                &art.cylinder,
+                &art.steel,
+                at(0.0, 0.5, 0.0).with_scale(Vec3::new(0.25, 1.0, 0.25)),
+            ),
+            (
+                &art.cube,
+                &art.valve,
+                at(0.0, 1.1, 0.0).with_scale(Vec3::new(0.5, 0.25, 0.5)),
+            ),
+        ],
+        BuildMode::Speicher => vec![
+            (
+                &art.cube,
+                &art.storage,
+                at(0.0, 1.0, 0.0).with_scale(Vec3::new(3.0, 2.0, 2.0)),
+            ),
+            (
+                &art.cube,
+                &art.accent,
+                at(0.0, 2.05, 0.0).with_scale(Vec3::new(2.4, 0.1, 1.4)),
+            ),
+        ],
+        BuildMode::Solarzelle => vec![
+            (
+                &art.cylinder,
+                &art.steel,
+                at(0.0, 0.6, 0.0).with_scale(Vec3::new(0.1, 1.2, 0.1)),
+            ),
+            (
+                &art.cube,
+                &art.panel,
+                at(0.0, 1.3, 0.0)
+                    .with_rotation(Quat::from_rotation_x(0.5))
+                    .with_scale(Vec3::new(3.0, 0.1, 2.0)),
+            ),
+        ],
+    };
+    commands
+        .spawn((
+            Name::new("Versorgungsbau"),
+            AbsolutePosition(pos),
+            Transform::from_rotation(rotation),
+            Visibility::default(),
+            DespawnOnExit(GameState::Playing),
+        ))
+        .with_children(|root| {
+            for (mesh, material, transform) in parts {
+                root.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(ghost.unwrap_or(material).clone()),
+                    transform,
+                ));
+            }
+        })
+        .id()
+}
+
+/// Rohr entlang der Oberfläche, je Stück mit eigener absoluter Position.
+fn spawn_pipe(
+    commands: &mut Commands,
+    art: &BuildingArt,
+    (from, to): (DVec3, DVec3),
+) -> Vec<Entity> {
+    let radius = to.length();
+    let steps = segment_count(surface_distance(from, to, radius));
+    let point =
+        |i: usize| great_circle(from, to, i as f64 / steps as f64) * (radius + PIPE_HEIGHT_M);
+    (0..steps)
+        .map(|i| {
+            let (a, b) = (point(i), point(i + 1));
+            let along = b - a;
+            commands
+                .spawn((
+                    AbsolutePosition((a + b) * 0.5),
+                    Transform {
+                        rotation: Quat::from_rotation_arc(
+                            Vec3::Y,
+                            along.normalize_or(DVec3::Y).as_vec3().normalize(),
+                        ),
+                        scale: Vec3::new(PIPE_RADIUS_M, along.length() as f32, PIPE_RADIUS_M),
+                        ..default()
+                    },
+                    Mesh3d(art.cylinder.clone()),
+                    MeshMaterial3d(art.pipe.clone()),
+                    DespawnOnExit(GameState::Playing),
+                ))
+                .id()
+        })
+        .collect()
+}
+
+/// Gleicht die Entities mit `Buildings` ab. Unveränderte Bauten bleiben stehen.
+fn draw_buildings(
+    mut commands: Commands,
+    buildings: Res<Buildings>,
+    art: Res<BuildingArt>,
+    mut visuals: ResMut<BuildingVisuals>,
+) {
+    if !buildings.is_changed() && !visuals.dirty {
+        return;
+    }
+    visuals.dirty = false;
+    let anchor_pos = |b: &Building| {
+        anchor(&b.kind)
+            .and_then(|id| buildings.all.get(&id))
+            .map(|a| a.pos)
+    };
+    visuals.shown.retain(|id, visual| {
+        let keep = buildings
+            .all
+            .get(id)
+            .is_some_and(|b| *b == visual.building && anchor_pos(b) == visual.anchor);
+        if !keep {
+            for &entity in &visual.entities {
+                commands.entity(entity).try_despawn();
+            }
+        }
+        keep
+    });
+    for (&id, building) in &buildings.all {
+        if visuals.shown.contains_key(&id) {
+            continue;
+        }
+        let pos = building.pos;
+        let mode = match building.kind {
+            BuildKind::Gasanschluss { .. } => BuildMode::Gasanschluss,
+            BuildKind::Pipeline { .. } => BuildMode::Pipeline,
+            BuildKind::Speicher => BuildMode::Speicher,
+            BuildKind::Solarzelle { .. } => BuildMode::Solarzelle,
+        };
+        let rotation = surface_rotation(pos, building.heading);
+        let mut entities = vec![spawn_body(&mut commands, &art, mode, pos, rotation, None)];
+        let anchor = anchor_pos(building);
+        if let (BuildMode::Pipeline, Some(from)) = (mode, anchor) {
+            entities.extend(spawn_pipe(&mut commands, &art, (from, pos)));
+        }
+        let visual = Visual {
+            building: building.clone(),
+            anchor,
+            entities,
+        };
+        visuals.shown.insert(id, visual);
+    }
+}
+
+/// Die Entities entfernt `DespawnOnExit`.
+fn leave_round(
+    mut visuals: ResMut<BuildingVisuals>,
+    mut mode: ResMut<BuildMode>,
+    mut hud: ResMut<HudLines>,
+) {
+    visuals.shown.clear();
+    visuals.dirty = true;
+    *mode = BuildMode::Off;
+    for key in HUD_KEYS {
+        hud.clear(key);
+    }
+}
+
 pub struct PlacementPlugin;
 
 impl Plugin for PlacementPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Buildings>()
-            .init_resource::<BuildMode>();
+        app.replicate::<Buildings>("bauten")
+            .init_resource::<BuildMode>()
+            .init_resource::<BuildingVisuals>()
+            .add_systems(Startup, load_art)
+            .add_systems(FixedUpdate, place_buildings.in_set(SimSet::Systems))
+            .add_systems(
+                Update,
+                (preview, draw_buildings).run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(OnExit(GameState::Playing), leave_round);
     }
 }
