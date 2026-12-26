@@ -1478,10 +1478,11 @@ fn purchase_status(
         return;
     }
     if time.elapsed_secs() - pending.since > 4. {
+        let title = pending.title.clone();
         ui.message_kind = ShopNotice::Error;
         ui.message = format!(
             "Keine eigene Hostquittung für {} erhalten. Gemeinsamen Bestand prüfen.",
-            pending.title
+            title
         );
         ui.pending = None;
         signals.emit(UiSignal::Reject);

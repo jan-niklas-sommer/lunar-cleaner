@@ -91,7 +91,7 @@ fn interaction(
     stock: Res<Inventory>,
     ice: Res<IceWorld>,
     prefs: Option<Res<Preferences>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut mode: ResMut<InputMode>,
     mut origin: Option<ResMut<ShopOrigin>>,
     mut lines: ResMut<HudLines>,
@@ -108,7 +108,9 @@ fn interaction(
     let near = station && near_workbench(&base, me.pose.pos, values.bewegung.interaktion_m);
     if near {
         lines.set("homebase", "F · Werkbank öffnen · B mobiler Shop");
-        if keys.just_pressed(KeyCode::KeyF)
+        if keys
+            .as_ref()
+            .is_some_and(|keys| keys.just_pressed(KeyCode::KeyF))
             && let Some(origin) = origin.as_deref_mut()
         {
             shop::open_workbench(&mut mode, origin);
