@@ -1,0 +1,5 @@
+ REVIEW: isolated fixture buy vehicle:unimog
+ REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999998045.12
+ REVIEW: vehicle=unimog speed_m_s=6.054, pos=DVec3(87.99598514634678, 1044.899600909019, 1703.068269511912)
+ REVIEW: case=vehicle:unimog frames=330 p50_ms=13.184 p95_ms=16.006 elapsed_s=5.658 focus=None
+ REVIEW: frame=330 speed_m_s=6.042 flying=false working=true
