@@ -924,3 +924,322 @@ mod tests {
         );
     }
 }
+
+// ---------- opt-in real local Host/Gast delta / same-ray review ----------
+
+#[derive(Clone, Copy, Debug)]
+struct PairRay {
+    seed: u64,
+    seq: u64,
+    center: DVec3,
+    from: DVec3,
+    aim: DVec3,
+}
+impl PairRay {
+    fn encode(self) -> String {
+        // Only the canonical INPUT ray and accepted setup receipt identity.
+        // Never put the host's calculated wall hit or an invite in this file.
+        format!(
+            "{} {}\n{:.17e} {:.17e} {:.17e}\n{:.17e} {:.17e} {:.17e}\n{:.17e} {:.17e} {:.17e}\n",
+            self.seed,
+            self.seq,
+            self.center.x,
+            self.center.y,
+            self.center.z,
+            self.from.x,
+            self.from.y,
+            self.from.z,
+            self.aim.x,
+            self.aim.y,
+            self.aim.z
+        )
+    }
+    fn decode(text: &str) -> Option<Self> {
+        let mut words = text.split_whitespace();
+        let seed = words.next()?.parse().ok()?;
+        let seq = words.next()?.parse().ok()?;
+        let mut vector = || {
+            Some(DVec3::new(
+                words.next()?.parse().ok()?,
+                words.next()?.parse().ok()?,
+                words.next()?.parse().ok()?,
+            ))
+        };
+        let center = vector()?;
+        let from = vector()?;
+        let aim = vector()?;
+        if words.next().is_some()
+            || !center.is_finite()
+            || !from.is_finite()
+            || !aim.is_finite()
+            || (center.length() - 1.).abs() > 1e-8
+            || (aim.length() - 1.).abs() > 1e-8
+            || from.length() <= 0.
+            || seq == 0
+        {
+            return None;
+        }
+        Some(Self {
+            seed,
+            seq,
+            center,
+            from,
+            aim,
+        })
+    }
+}
+#[derive(Resource, Default)]
+struct PairReview {
+    complete: bool,
+    failed: bool,
+}
+fn pair_query(world: &World, spec: PairRay) -> Result<Contact, String> {
+    let grid = world.resource::<PlanetGrid>();
+    let v = world
+        .resource::<IceWorld>()
+        .volume()
+        .ok_or("pair volume missing")?;
+    let surface = DepthSurface::new(grid, v);
+    let r = raycast(&surface, spec.from, spec.aim, 8.)
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("no accepted wall ray")?;
+    let s = segment_cast(&surface, spec.from, spec.from + spec.aim * 8.)
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("no accepted finite segment")?;
+    if r.kind != ContactKind::Wall
+        || s.kind != ContactKind::Wall
+        || r.point.distance(s.point) >= 1e-5
+    {
+        return Err(format!("pair wall disagreement: ray={r:?} segment={s:?}"));
+    }
+    Ok(s)
+}
+fn pair_log(world: &World, role: Role, spec: PairRay, hit: Contact) {
+    let signed = hit.point.length() - world.resource::<PlanetGrid>().radius();
+    info!(
+        "REVIEW E98 PAIR role={role:?} seed={} seq={} kind={:?} point={:.17e},{:.17e},{:.17e} direction={:.17e},{:.17e},{:.17e} distance_m={:.12} signed_hit_m={signed:.6}",
+        spec.seed,
+        spec.seq,
+        hit.kind,
+        hit.point.x,
+        hit.point.y,
+        hit.point.z,
+        hit.direction.x,
+        hit.direction.y,
+        hit.direction.z,
+        hit.distance_m
+    );
+}
+fn host_pair_start(world: &mut World, path: &std::path::Path) -> Result<(), String> {
+    let (plan, hit) = {
+        let grid = world.resource::<PlanetGrid>();
+        let v = world
+            .resource::<IceWorld>()
+            .volume()
+            .ok_or("pair volume missing")?;
+        let home = world.resource::<HomeBase>();
+        let plan = deep_place(
+            grid,
+            v,
+            home,
+            world.resource::<Balancing>().homebase.collision_radius_m,
+        )?;
+        (
+            plan,
+            clear_hit(v, plan.center, plan.clear_r, PlayerId::HOST)?,
+        )
+    };
+    // These actual checked state changes and accounting are sent over the
+    // normal protocol-5 dirty volume update, not by the test file.
+    let (_report, receipt) = world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+        world.resource_scope(|world, mut ledger: Mut<Ledger>| {
+            ice.volume_mut()
+                .ok_or_else(|| "pair volume missing".to_string())?
+                .process(
+                    world.resource::<PlanetGrid>(),
+                    world.resource::<Balancing>(),
+                    &mut ledger,
+                    &[hit],
+                )
+        })
+    })?;
+    let receipt = receipt.ok_or("pair setup did not commit actual volume receipt")?;
+    let (host_pose, guest_pose, spec) = {
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        if v.sample(grid, plan.center)?.remaining_m != 0. {
+            return Err("pair center still iced".into());
+        }
+        let values = world.resource::<Balancing>();
+        let surface = DepthSurface::new(grid, v);
+        let side = plan
+            .heading
+            .cross(plan.center)
+            .normalize_or(plan.center.any_orthonormal_vector());
+        let guest = travel(plan.center, side, 0.9, grid.radius());
+        // Genuine initial isolated test positions on the newly exposed
+        // physical support, no position changes after the actual test starts.
+        let pose_for = |dir: DVec3| -> Result<PlayerPose, String> {
+            let radius = support_radius(&surface, dir, values.homebase.collision_radius_m)
+                .map_err(|e| format!("{e:?}"))?;
+            let heading = plan
+                .heading
+                .reject_from_normalized(dir)
+                .normalize_or(dir.any_orthonormal_vector());
+            Ok(PlayerPose {
+                pos: dir * radius,
+                look: (heading * 0.992 + dir * 0.126).normalize(),
+            })
+        };
+        let host = pose_for(plan.center)?;
+        let guest = pose_for(guest)?;
+        let from = host.pos + plan.center * values.bewegung.augenhoehe_m;
+        (
+            host,
+            guest,
+            PairRay {
+                seed: v.profile.seed.0,
+                seq: receipt.seq,
+                center: plan.center,
+                from,
+                aim: host.look,
+            },
+        )
+    };
+    let computed = pair_query(world, spec)?;
+    let eye = world.resource::<Balancing>().bewegung.augenhoehe_m;
+    {
+        let mut players = world.resource_mut::<Players>();
+        for (id, pose) in [(PlayerId::HOST, host_pose), (PlayerId::GUEST, guest_pose)] {
+            let p = players.get_mut(id).ok_or("pair actor missing")?;
+            p.pose = pose;
+            p.motion = MotionState::default();
+            p.using_tool = false;
+            p.aim_from = pose.pos + pose.pos.normalize() * eye;
+            p.aim = pose.look;
+        }
+    }
+    {
+        let mut held = world.resource_mut::<crate::player::locomotion::WalkInputs>();
+        held.remove(PlayerId::HOST);
+        held.remove(PlayerId::GUEST);
+    }
+    let epoch = world.resource::<SnapshotEpoch>().0;
+    world
+        .resource_mut::<LocalBody>()
+        .review_snap(host_pose, epoch);
+    // No target result or secret; guest consumes the ray inputs ONLY after
+    // independently accepting this actual host receipt over the game protocol.
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(spec.encode().as_bytes())
+        .map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    info!(
+        "REVIEW E98 PAIR host isolated actual preparation receipt={} two grounded actor placements signed={:.4}/{:.4}m",
+        receipt.seq,
+        host_pose.pos.length() - world.resource::<PlanetGrid>().radius(),
+        guest_pose.pos.length() - world.resource::<PlanetGrid>().radius()
+    );
+    pair_log(world, Role::Host, spec, computed);
+    Ok(())
+}
+/// Called from existing actual local-pair review only with explicit fresh
+/// canonical-ray file. It never writes to the user profile or changes protocol.
+pub(super) fn pair(world: &mut World, frame: u32, case: &str) -> bool {
+    if !matches!(case, "koop-host" | "koop-guest") {
+        return false;
+    }
+    let Some(path) = std::env::var_os("EISPLANET_E98_PAIR_RAY_FILE").map(std::path::PathBuf::from)
+    else {
+        return false;
+    };
+    if *world.resource::<State<GameState>>().get() != GameState::Playing {
+        return true;
+    }
+    let role = *world.resource::<Role>();
+    if !matches!(role, Role::Host | Role::Guest) {
+        return true;
+    }
+    if !world.contains_resource::<PairReview>() {
+        world.init_resource::<PairReview>();
+    }
+    let id = world.resource::<LocalPlayer>().0;
+    if let Some(pose) = world.resource::<Players>().get(id).map(|p| p.pose) {
+        // Stationary actual host movement wishes prevent unrelated scripted
+        // keyboard walking during this isolated same-ray comparison.
+        walk(world, pose.look, 0.);
+    }
+    if frame < 60
+        || world.resource::<PairReview>().complete
+        || world.resource::<PairReview>().failed
+    {
+        return true;
+    }
+    if role == Role::Host && case == "koop-host" {
+        let connected = world
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .is_some_and(|p| p.connected);
+        if !connected {
+            return true;
+        }
+        if path.exists() {
+            error!("REVIEW E98 PAIR expected a fresh ray input path");
+            world.resource_mut::<PairReview>().failed = true;
+            return true;
+        }
+        match host_pair_start(world, &path) {
+            Ok(()) => world.resource_mut::<PairReview>().complete = true,
+            Err(e) => {
+                error!("REVIEW E98 PAIR host failed {e}");
+                world.resource_mut::<PairReview>().failed = true;
+            }
+        }
+        return true;
+    }
+    if role == Role::Guest && case == "koop-guest" {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return true;
+        };
+        let Some(spec) = PairRay::decode(&text) else {
+            return true;
+        };
+        let ready = world.resource::<IceWorld>().volume().is_some_and(|v| {
+            v.profile.seed.0 == spec.seed
+                && v.accounting.last_seq().is_some_and(|seq| seq >= spec.seq)
+                && v.sample(world.resource::<PlanetGrid>(), spec.center)
+                    .is_ok_and(|s| s.remaining_m == 0.)
+        });
+        if !ready {
+            return true;
+        } // no fabricated or copied host wall result
+        let Some(pose) = world.resource::<Players>().get(id).map(|p| p.pose) else {
+            return true;
+        };
+        if pose.pos.normalize_or(spec.center).distance(spec.center)
+            * world.resource::<PlanetGrid>().radius()
+            > 1.8
+        {
+            return true; // wait for actual authoritative placement delta
+        }
+        match pair_query(world, spec) {
+            Ok(hit) => {
+                pair_log(world, Role::Guest, spec, hit);
+                let epoch = world.resource::<SnapshotEpoch>().0;
+                // Render the actual received actor pose, not a local fake pose.
+                world.resource_mut::<LocalBody>().review_snap(pose, epoch);
+                world.resource_mut::<PairReview>().complete = true;
+            }
+            Err(e) => {
+                error!("REVIEW E98 PAIR guest failed {e}");
+                world.resource_mut::<PairReview>().failed = true;
+            }
+        }
+    }
+    true
+}
