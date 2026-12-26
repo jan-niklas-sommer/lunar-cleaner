@@ -567,3 +567,28 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
     }
     world.insert_resource(s);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{balancing::strata::WorldSeed, game::home_base::HomeBase};
+    #[test]
+    fn seeded_review_selects_a_real_connected_deep_to_dry_slope() {
+        let (values, Some(strata)) = Balancing::load_bundle(crate::balancing::PATH).unwrap() else {
+            panic!("bundled coast profile")
+        };
+        let profile = strata.freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, values.welt.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let v = VolumeRound::new(profile, &grid, &home).unwrap();
+        let shore = find_shore(&grid, &v, values.bewegung.augenhoehe_m)
+            .expect("actual generated traversable shore at seed 42");
+        let sea = v.profile.radius_m + v.profile.strata.relief.kueste_hoehe_m;
+        let depth = |d| sea - v.relief.ground_radius(d).unwrap();
+        assert!(depth(shore.deep) > values.bewegung.augenhoehe_m);
+        assert!(depth(shore.wade) > 0.0 && depth(shore.wade) < values.bewegung.augenhoehe_m);
+        assert!(depth(shore.dry) < 0.);
+        // This is a candidate on untouched terrain, not a water-capable cell.
+        assert!(v.sample(&grid, shore.deep).unwrap().remaining_m > 0.);
+    }
+}
