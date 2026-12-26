@@ -784,6 +784,7 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
         &values,
         &grid,
         volume.excavation.completed_count() as u32,
+        true,
         |h| volume.excavation.is_complete(h),
     )?;
     volume.accounting = saved.accounting;
@@ -847,7 +848,7 @@ pub(crate) fn validate_core_changes(
     states.insert_resource(prepared.get::<Players>(world).clone());
     states.insert_resource(prepared.get::<Inventory>(world).clone());
     states.insert_resource(prepared.get::<Fleet>(world).clone());
-    save::validate_states(&states, values, grid, count, is_complete)
+    save::validate_states(&states, values, grid, count, true, is_complete)
 }
 
 fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> Result<(), String> {

@@ -977,7 +977,7 @@ fn apply_snapshot(world: &mut World, snapshot: GameSnapshot) -> Result<(), Strin
     states
         .resource::<crate::player::jetpack::Jetpacks>()
         .validate(&values.jetpack)?;
-    save::validate_states(&states, values, &grid, ice.completed_count(), |h| {
+    save::validate_states(&states, values, &grid, ice.completed_count(), false, |h| {
         ice.is_complete(h)
     })?;
     let resumed = same_round(world, &snapshot, &info);
