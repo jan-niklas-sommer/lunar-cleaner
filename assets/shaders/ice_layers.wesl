@@ -70,14 +70,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let dx = dpdx(p);
     let dy = dpdy(p);
     let footprint = max(max(length(dx),length(dy)),0.00001);
-    var input = pbr_input_from_standard_material(in,is_front);
-    let n = normalize(input.world_normal);
+    var pbr_input = pbr_input_from_standard_material(in,is_front);
+    let n = normalize(pbr_input.world_normal);
     let radial = normalize(p);
     let snow = id == 0u;
     let bed = id == 8u;
     let mineral = id == 5u || id == 6u || id == 7u;
     let solid_ice = !snow && !bed;
-    let grazing = pow(1.0-clamp(dot(n,input.V),0.0,1.0),3.0);
+    let grazing = pow(1.0-clamp(dot(n,pbr_input.V),0.0,1.0),3.0);
     let wall = 1.0-smoothstep(0.35,0.85,abs(dot(n,radial)));
     let base = pigment(id);
     // Opaque optical approximation: thin real ice can hint at the dark bed,
@@ -128,8 +128,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     color += base*rim*0.18;
     roughness = mix(clamp(roughness,0.17,0.96),0.12,wet*0.74);
-    input.N = fine_normal(n,dx,dy,dpdx(relief),dpdy(relief));
-    input.clearcoat_N = input.N;
+    pbr_input.N = fine_normal(n,dx,dy,dpdx(relief),dpdy(relief));
+    pbr_input.clearcoat_N = pbr_input.N;
     // Same visible field language as the legacy surface, actual material
     // geometry underneath. Selected hex is set by the render adapter.
     let selected = hex == u32(max(params.y,0.0)) && params.y >= 0.0;
@@ -139,14 +139,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         *(1.0-0.85*smoothstep(8.0,30.0,footprint));
     let teal = vec3<f32>(0.114,0.768,0.578);
     color = mix(color,select(vec3<f32>(0.05,0.16,0.28),teal,selected),border*0.68);
-    input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)),1.0);
-    input.material.perceptual_roughness = roughness;
-    input.material.reflectance = vec3<f32>(select(select(0.49,0.29,snow),0.24,bed));
-    input.material.clearcoat = clamp(select(0.19,0.0,snow || bed)+0.41*wet,0.0,0.62);
-    input.material.clearcoat_perceptual_roughness = mix(0.25,0.12,wet);
-    input.material.emissive = vec4<f32>(select(vec3<f32>(0.001,0.002,0.003),base*0.021,mineral)+teal*border*select(0.0,0.09,selected),0.0);
+    pbr_input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)),1.0);
+    pbr_input.material.perceptual_roughness = roughness;
+    pbr_input.material.reflectance = vec3<f32>(select(select(0.49,0.29,snow),0.24,bed));
+    pbr_input.material.clearcoat = clamp(select(0.19,0.0,snow || bed)+0.41*wet,0.0,0.62);
+    pbr_input.material.clearcoat_perceptual_roughness = mix(0.25,0.12,wet);
+    pbr_input.material.emissive = vec4<f32>(select(vec3<f32>(0.001,0.002,0.003),base*0.021,mineral)+teal*border*select(0.0,0.09,selected),0.0);
     var out: FragmentOutput;
-    out.color = apply_pbr_lighting(input);
-    out.color = main_pass_post_lighting_processing(input,out.color);
+    out.color = apply_pbr_lighting(pbr_input);
+    out.color = main_pass_post_lighting_processing(pbr_input,out.color);
     return out;
 }

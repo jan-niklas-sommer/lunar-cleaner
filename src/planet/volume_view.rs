@@ -495,7 +495,8 @@ fn boundary_skirt<S: MeshSource>(
     anchor: DVec3,
     a: DVec2,
     b: DVec2,
-    column: &VisualColumn,
+    ca: &VisualColumn,
+    cb: &VisualColumn,
 ) {
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
@@ -507,29 +508,30 @@ fn boundary_skirt<S: MeshSource>(
     let n = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
-    let depth = column.total_mm;
-    let (m, t) = column.top();
+    let da = ca.total_mm;
+    let db = cb.total_mm;
+    let (m, t) = ca.top();
     let v = [
         Vertex {
-            body: pa.at_mm(depth),
+            body: pa.at_mm(da),
             normal: n,
             border: 0.,
             depth_m: 0.,
         },
         Vertex {
-            body: pb.at_mm(depth),
+            body: pb.at_mm(db),
             normal: n,
             border: 0.,
             depth_m: 0.,
         },
         Vertex {
-            body: pb.at_mm(depth) - pb.dir * SKIRT_M,
+            body: pb.at_mm(db) - pb.dir * SKIRT_M,
             normal: n,
             border: 0.,
             depth_m: SKIRT_M,
         },
         Vertex {
-            body: pa.at_mm(depth) - pa.dir * SKIRT_M,
+            body: pa.at_mm(da) - pa.dir * SKIRT_M,
             normal: n,
             border: 0.,
             depth_m: SKIRT_M,
@@ -576,7 +578,7 @@ fn coarse_rect<S: MeshSource>(
             t,
             Face::Top,
         );
-        boundary_skirt(ctx, mesh, anchor, a, b, &c);
+        boundary_skirt(ctx, mesh, anchor, a, b, &ca, &cb);
     }
     Ok(())
 }
@@ -615,8 +617,9 @@ pub fn partitioned_field_mesh(
                     y: i16::try_from(y).ok()?,
                 })
             };
-            let any = (py..py + GROUP_PATCHES).any(|y| {
-                (px..px + GROUP_PATCHES).any(|x| key(x, y).is_some_and(|k| fine.contains(&k)))
+            let any = (py - 1..py + GROUP_PATCHES + 1).any(|y| {
+                (px - 1..px + GROUP_PATCHES + 1)
+                    .any(|x| key(x, y).is_some_and(|k| fine.contains(&k)))
             });
             if !any {
                 let a = DVec2::new(gx as f64, gy as f64) * step;
@@ -707,11 +710,87 @@ fn wall<S: MeshSource>(
         );
     }
 }
+fn stitch_edge<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    a: DVec2,
+    b: DVec2,
+    rectangle: [DVec2; 4],
+    side: usize,
+    high: &VisualColumn,
+    coarse_corners: &[DVec3; 4],
+    outline: &[DVec2],
+) -> bool {
+    let edge_start = rectangle[side];
+    let edge_end = rectangle[(side + 1) % 4];
+    // Clipped cross-chart edge is handled by the real adjacent-column wall;
+    // a simple full-edge interpolation is only valid for a full patch edge.
+    if !inside(outline, edge_start) || !inside(outline, edge_end) {
+        return false;
+    }
+    let edge = edge_end - edge_start;
+    let t = |p: DVec2| ((p - edge_start).dot(edge) / edge.length_squared()).clamp(0., 1.);
+    let pa = ctx.local_point(a);
+    let pb = ctx.local_point(b);
+    let fa = pa.at_mm(high.total_mm);
+    let fb = pb.at_mm(high.total_mm);
+    let ca = coarse_corners[side].lerp(coarse_corners[(side + 1) % 4], t(a));
+    let cb = coarse_corners[side].lerp(coarse_corners[(side + 1) % 4], t(b));
+    if fa.distance(ca) < 0.00005 && fb.distance(cb) < 0.00005 {
+        return true;
+    }
+    let mut normal = (pb.dir - pa.dir)
+        .cross((pa.dir + pb.dir).normalize())
+        .normalize_or(pa.normal);
+    if fa.length() + fb.length() < ca.length() + cb.length() {
+        normal = -normal;
+    }
+    let (m, t) = high.top();
+    let v = [
+        Vertex {
+            body: fa,
+            normal,
+            border: pa.border,
+            depth_m: 0.,
+        },
+        Vertex {
+            body: fb,
+            normal,
+            border: pb.border,
+            depth_m: 0.,
+        },
+        Vertex {
+            body: cb,
+            normal,
+            border: pb.border,
+            depth_m: fb.distance(cb),
+        },
+        Vertex {
+            body: ca,
+            normal,
+            border: pa.border,
+            depth_m: fa.distance(ca),
+        },
+    ];
+    // Stitch only the unedited halo's LOD boundary; real changed patches and
+    // their direct neighbors retain the exact material sliced walls.
+    mesh.face(ctx.hex, anchor, &v, m, 0., t, Face::Skirt);
+    true
+}
+
 /// A complete exact patch from the same reference cells E97 edits. Include
 /// a one-cell halo of REAL neighbor samples, but emit only owned top faces
 /// and walls where our column is the taller one. All layer boundaries come
 /// from the high column's remaining quantized millimetres.
 pub fn exact_patch_mesh(source: &impl MeshSource, key: PatchKey) -> Result<RenderedMesh, String> {
+    exact_patch_mesh_owned(source, key, &BTreeSet::from([key]))
+}
+pub fn exact_patch_mesh_owned(
+    source: &impl MeshSource,
+    key: PatchKey,
+    owned: &BTreeSet<PatchKey>,
+) -> Result<RenderedMesh, String> {
     let g = source.grid();
     let hex = key.hex;
     let outline = field_outline(g, hex);
@@ -728,6 +807,21 @@ pub fn exact_patch_mesh(source: &impl MeshSource, key: PatchKey) -> Result<Rende
         .iter()
         .all(|&p| inside(&outline, p));
     let mut ctx = FieldContext::new(source, hex);
+    let patch_rect = rectangle(patch_lo, patch_hi);
+    let mut coarse_corners = [DVec3::ZERO; 4];
+    for (i, &local) in patch_rect.iter().enumerate() {
+        let p = ctx.local_point(local);
+        let c = source.at(p.dir)?;
+        coarse_corners[i] = p.at_mm(c.total_mm);
+    }
+    let offsets = [(0i16, -1i16), (1, 0), (0, 1), (-1, 0)];
+    let adjacent_owned =
+        offsets.map(
+            |(dx, dy)| match (key.x.checked_add(dx), key.y.checked_add(dy)) {
+                (Some(x), Some(y)) => owned.contains(&PatchKey { hex, x, y }),
+                _ => false,
+            },
+        );
     let n = PATCH_CELLS + 2;
     let mut cols = Vec::with_capacity(n * n);
     for y in -1..=PATCH_CELLS as i32 {
@@ -773,6 +867,35 @@ pub fn exact_patch_mesh(source: &impl MeshSource, key: PatchKey) -> Result<Rende
                 } else {
                     None
                 };
+                let patch_side = if near(a.y, patch_lo.y) && near(b.y, patch_lo.y) {
+                    Some(0)
+                } else if near(a.x, patch_hi.x) && near(b.x, patch_hi.x) {
+                    Some(1)
+                } else if near(a.y, patch_hi.y) && near(b.y, patch_hi.y) {
+                    Some(2)
+                } else if near(a.x, patch_lo.x) && near(b.x, patch_lo.x) {
+                    Some(3)
+                } else {
+                    None
+                };
+                if let Some(side) = patch_side {
+                    if !adjacent_owned[side]
+                        && stitch_edge(
+                            &mut ctx,
+                            &mut mesh,
+                            anchor,
+                            a,
+                            b,
+                            patch_rect,
+                            side,
+                            c,
+                            &coarse_corners,
+                            &outline,
+                        )
+                    {
+                        continue;
+                    }
+                }
                 if let Some(low) = neighbour {
                     wall(&mut ctx, &mut mesh, anchor, a, b, c, low);
                 } else {
@@ -785,7 +908,7 @@ pub fn exact_patch_mesh(source: &impl MeshSource, key: PatchKey) -> Result<Rende
                         let low = source.at(d)?;
                         wall(&mut ctx, &mut mesh, anchor, a, b, c, &low);
                     }
-                    boundary_skirt(&mut ctx, &mut mesh, anchor, a, b, c);
+                    boundary_skirt(&mut ctx, &mut mesh, anchor, a, b, c, c);
                 }
             }
         }
@@ -915,6 +1038,662 @@ mod tests {
                     && local.y < PATCH_M - 1e-4),
                 "background covers fine patch {local:?}"
             );
+        }
+    }
+}
+
+// -------------------------- native render ownership ---------------------
+// Keep legacy rendering unchanged and isolated. The volume scheduler consumes
+// only its independent dirty queue; net/save keep their own authoritative data.
+// Hidden staging gives the GPU time to upload new meshes, then swaps a field's
+// ownership atomically: never another globe or overlay over excavated cells.
+use super::{ice::IceWorld, overlay::AimedHex};
+use crate::{
+    session::{GameState, SnapshotEpoch},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
+};
+use bevy::{light::NotShadowCaster, pbr::MaterialPlugin};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    time::Instant,
+};
+
+const NEAR_FIELD_ENTER: f64 = 165.0;
+const NEAR_FIELD_EXIT: f64 = 215.0;
+const FINE_PATCH_ENTER: f64 = 24.0;
+const FINE_PATCH_EXIT: f64 = 32.0;
+const MAX_FINE_PATCHES: usize = 64;
+const STAGE_FRAMES: u64 = 3;
+const MAX_FAR_FIELDS_PER_FRAME: usize = 32;
+const FRAME_MESH_BUDGET_MS: f64 = 5.0;
+
+pub struct VolumeViewPlugin;
+impl Plugin for VolumeViewPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<VolumeMaterial>::default())
+            .init_resource::<VolumeViewState>()
+            .add_systems(
+                Update,
+                update_volume_view
+                    .after(super::overlay::aim)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(OnExit(GameState::Playing), reset_volume_view_state);
+    }
+}
+#[derive(Component)]
+struct VolumeMesh;
+struct FieldVisual {
+    entity: Entity,
+    detail: bool,
+    owned: BTreeSet<PatchKey>,
+    complete: bool,
+}
+struct FieldSwap {
+    hex: HexId,
+    target_detail: bool,
+    target: BTreeSet<PatchKey>,
+    complete: bool,
+    background: Entity,
+    pending: VecDeque<PatchKey>,
+    new_patches: BTreeMap<PatchKey, Entity>,
+    ready_at: Option<u64>,
+}
+struct PatchSwap {
+    entity: Entity,
+    ready_at: u64,
+}
+#[derive(Resource, Default)]
+struct VolumeViewState {
+    epoch: Option<u64>,
+    frame: u64,
+    material: Option<Handle<VolumeMaterial>>,
+    fields: BTreeMap<HexId, FieldVisual>,
+    patches: BTreeMap<PatchKey, Entity>,
+    wanted: BTreeMap<HexId, BTreeSet<PatchKey>>,
+    missing: VecDeque<HexId>,
+    dirty_fields: BTreeSet<HexId>,
+    dirty_patches: BTreeSet<PatchKey>,
+    field_swap: Option<FieldSwap>,
+    patch_swaps: BTreeMap<PatchKey, PatchSwap>,
+    focus: Option<DVec3>,
+    missing_focus: Option<DVec3>,
+}
+fn reset_volume_view_state(mut state: ResMut<VolumeViewState>) {
+    *state = VolumeViewState::default();
+}
+fn spawn_mesh(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    material: &Handle<VolumeMaterial>,
+    data: RenderedMesh,
+    origin: &WorldOrigin,
+    name: String,
+    hidden: bool,
+) -> Entity {
+    let v = if hidden {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    commands
+        .spawn((
+            Name::new(name),
+            VolumeMesh,
+            Mesh3d(meshes.add(data.mesh)),
+            MeshMaterial3d(material.clone()),
+            AbsolutePosition(data.anchor),
+            Transform::from_translation(render_translation(data.anchor, origin.0)),
+            v,
+            NotShadowCaster,
+            DespawnOnExit(GameState::Playing),
+        ))
+        .id()
+}
+fn publish(commands: &mut Commands, entity: Entity) {
+    commands.entity(entity).insert(Visibility::Inherited);
+}
+fn remove_entity(commands: &mut Commands, entity: Entity) {
+    commands.entity(entity).despawn();
+}
+fn patch_centre(grid: &PlanetGrid, k: PatchKey) -> DVec3 {
+    grid.from_local(
+        k.hex,
+        (DVec2::new(f64::from(k.x), f64::from(k.y)) + DVec2::splat(0.5)) * PATCH_M,
+    ) * grid.radius()
+}
+fn intersects_field(grid: &PlanetGrid, key: PatchKey) -> bool {
+    let lo = DVec2::new(f64::from(key.x), f64::from(key.y)) * PATCH_M;
+    clipped_rect(
+        &field_outline(grid, key.hex),
+        lo,
+        lo + DVec2::splat(PATCH_M),
+    )
+    .len()
+        >= 3
+}
+fn sorted_fields(
+    grid: &PlanetGrid,
+    eye: DVec3,
+    ids: impl IntoIterator<Item = HexId>,
+) -> Vec<HexId> {
+    let up = eye.normalize_or(DVec3::Y);
+    let mut ids = ids.into_iter().collect::<Vec<_>>();
+    ids.sort_by(|a, b| {
+        grid.center(*b)
+            .dot(up)
+            .total_cmp(&grid.center(*a).dot(up))
+            .then_with(|| a.cmp(b))
+    });
+    ids
+}
+fn target_patches(
+    grid: &PlanetGrid,
+    excavation: &ExcavationWorld,
+    eye: DVec3,
+    current: &BTreeMap<PatchKey, Entity>,
+) -> BTreeMap<HexId, BTreeSet<PatchKey>> {
+    let mut changed = Vec::new();
+    for hex in grid.ids() {
+        // Field centres outside the near shell cannot contain a close patch.
+        // Add actual max field corner distance for large custom hexes.
+        let centre = grid.center(hex);
+        let half = grid
+            .corners(hex)
+            .iter()
+            .map(|p| p.distance(centre) * grid.radius())
+            .fold(0., f64::max);
+        if (centre * grid.radius()).distance(eye) > FINE_PATCH_EXIT + half + PATCH_M * 2. {
+            continue;
+        }
+        if excavation.is_complete(hex) {
+            continue;
+        }
+        for k in excavation.depth().changed_keys_in_hex(hex) {
+            let distance = patch_centre(grid, k).distance(eye);
+            let limit = if current.contains_key(&k) {
+                FINE_PATCH_EXIT
+            } else {
+                FINE_PATCH_ENTER
+            };
+            if distance <= limit {
+                changed.push((distance, k));
+            }
+        }
+    }
+    changed.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut selected = BTreeSet::new();
+    for (_, k) in changed {
+        // Keep real changed patch + adjacent halo together in the desired
+        // set. This leaves any exact/coarse stitching outside the changed
+        // region and bounds the sustained GPU mesh footprint.
+        let group: Vec<_> = affected_patch_keys(grid, k)
+            .into_iter()
+            .filter(|&p| !excavation.is_complete(p.hex) && intersects_field(grid, p))
+            .collect();
+        let extra = group.iter().filter(|p| !selected.contains(*p)).count();
+        if selected.len() + extra > MAX_FINE_PATCHES {
+            continue;
+        }
+        selected.extend(group);
+    }
+    let mut result = BTreeMap::<HexId, BTreeSet<PatchKey>>::new();
+    for k in selected {
+        result.entry(k.hex).or_default().insert(k);
+    }
+    result
+}
+fn desired_detail(grid: &PlanetGrid, hex: HexId, eye: DVec3, old: bool, wanted: bool) -> bool {
+    wanted
+        || (grid.center(hex) * grid.radius()).distance(eye)
+            <= if old {
+                NEAR_FIELD_EXIT
+            } else {
+                NEAR_FIELD_ENTER
+            }
+}
+fn discard_field_swap(commands: &mut Commands, swap: FieldSwap) {
+    remove_entity(commands, swap.background);
+    for (_, e) in swap.new_patches {
+        remove_entity(commands, e);
+    }
+}
+fn commit_field_swap(commands: &mut Commands, state: &mut VolumeViewState, swap: FieldSwap) {
+    let h = swap.hex;
+    if let Some(old) = state.fields.remove(&h) {
+        remove_entity(commands, old.entity);
+        for k in old.owned.difference(&swap.target) {
+            if let Some(e) = state.patches.remove(k) {
+                remove_entity(commands, e);
+            }
+            state.dirty_patches.remove(k);
+        }
+    }
+    for (k, e) in swap.new_patches {
+        if let Some(old) = state.patches.insert(k, e) {
+            remove_entity(commands, old);
+        }
+        publish(commands, e);
+    }
+    publish(commands, swap.background);
+    state.fields.insert(
+        h,
+        FieldVisual {
+            entity: swap.background,
+            detail: swap.target_detail,
+            owned: swap.target,
+            complete: swap.complete,
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_volume_view(
+    mut commands: Commands,
+    grid: Option<Res<PlanetGrid>>,
+    mut ice: Option<ResMut<IceWorld>>,
+    epoch: Res<SnapshotEpoch>,
+    aimed: Res<AimedHex>,
+    camera: Query<&Transform, With<MainCamera>>,
+    origin: Res<WorldOrigin>,
+    existing: Query<Entity, With<VolumeMesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<VolumeMaterial>>,
+    mut state: ResMut<VolumeViewState>,
+) {
+    let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
+        return;
+    };
+    let Some(volume) = ice.volume_mut() else {
+        if state.epoch.is_some() {
+            for e in &existing {
+                remove_entity(&mut commands, e);
+            }
+            *state = VolumeViewState::default();
+        }
+        return;
+    };
+    let Ok(cam) = camera.single() else {
+        return;
+    };
+    let eye = origin.absolute(cam.translation);
+    let frame_start = Instant::now();
+    if state.epoch != Some(epoch.0) {
+        for e in &existing {
+            remove_entity(&mut commands, e);
+        }
+        *state = VolumeViewState::default();
+        state.epoch = Some(epoch.0);
+        let rich = std::env::var("EISPLANET_E99_CHEAP").ok().as_deref() != Some("1");
+        state.material = Some(materials.add(volume_material(rich, aimed.0)));
+        state.missing = sorted_fields(&grid, eye, grid.ids()).into();
+        state.missing_focus = Some(eye);
+    }
+    state.frame = state.frame.wrapping_add(1);
+    let frame = state.frame;
+    let material = state.material.as_ref().unwrap().clone();
+    if aimed.is_changed() {
+        if let Some(m) = materials.get_mut(&material) {
+            m.extension.params.y = aimed.0.map_or(-1., |h| h.0 as f32);
+        }
+    }
+    // Rendering receives its own independent set; it may never drain net_dirty.
+    let dirty = std::mem::take(&mut volume.render_dirty);
+    let fields = std::mem::take(&mut volume.render_dirty_fields);
+    let source = ExcavationSource {
+        grid: &grid,
+        relief: &volume.relief,
+        strata: &volume.strata,
+        excavation: &volume.excavation,
+    };
+    let changed = !dirty.is_empty() || !fields.is_empty();
+    for key in dirty {
+        let own = state
+            .fields
+            .get(&key.hex)
+            .is_some_and(|f| f.owned.contains(&key));
+        if !own {
+            state.dirty_fields.insert(key.hex);
+        }
+        for neighbor in affected_patch_keys(&grid, key) {
+            if state.patches.contains_key(&neighbor)
+                || state
+                    .field_swap
+                    .as_ref()
+                    .is_some_and(|s| s.target.contains(&neighbor))
+            {
+                state.dirty_patches.insert(neighbor);
+            }
+        }
+    }
+    for h in fields {
+        // An ordinary exact patch update needs no far mesh rebuild. A field
+        // completion or an edit not yet fine-owned does.
+        if state
+            .fields
+            .get(&h)
+            .is_none_or(|f| f.complete != volume.excavation.is_complete(h) || f.owned.is_empty())
+        {
+            state.dirty_fields.insert(h);
+        }
+    }
+    if changed || state.focus.is_none_or(|p| p.distance(eye) > 1.0) {
+        state.wanted = target_patches(&grid, &volume.excavation, eye, &state.patches);
+        state.focus = Some(eye);
+    }
+    if state.missing_focus.is_none_or(|p| p.distance(eye) > 25.0) {
+        let missing = std::mem::take(&mut state.missing);
+        state.missing = sorted_fields(&grid, eye, missing).into();
+        state.missing_focus = Some(eye);
+    }
+    // Atomic publish after hidden GPU upload dwell. No z-fighting or
+    // missing hole shell introduced by an in-between ownership frame.
+    if state
+        .field_swap
+        .as_ref()
+        .and_then(|s| s.ready_at)
+        .is_some_and(|t| t <= frame)
+    {
+        let swap = state.field_swap.take().unwrap();
+        commit_field_swap(&mut commands, &mut state, swap);
+    }
+    let ready: Vec<_> = state
+        .patch_swaps
+        .iter()
+        .filter(|(_, s)| s.ready_at <= frame)
+        .map(|(&k, _)| k)
+        .collect();
+    for k in ready {
+        let s = state.patch_swaps.remove(&k).unwrap();
+        let still_owned = state
+            .fields
+            .get(&k.hex)
+            .is_some_and(|f| f.owned.contains(&k));
+        if still_owned {
+            if let Some(old) = state.patches.insert(k, s.entity) {
+                remove_entity(&mut commands, old);
+            }
+            publish(&mut commands, s.entity);
+        } else {
+            remove_entity(&mut commands, s.entity);
+        }
+    }
+
+    // First visible field immediately has a fine-enough body mesh beneath
+    // the user; expand the far planet outward in a strict frame budget.
+    // The full global batch is never allocated or built at once.
+    let near_upgrade = state
+        .fields
+        .iter()
+        .any(|(&h, f)| !f.detail && desired_detail(&grid, h, eye, false, false));
+    let far_limit = if near_upgrade || state.field_swap.is_some() || !state.wanted.is_empty() {
+        2
+    } else {
+        MAX_FAR_FIELDS_PER_FRAME
+    };
+    let mut made_far = 0;
+    while made_far < far_limit
+        && (made_far == 0 || frame_start.elapsed().as_secs_f64() * 1000. < FRAME_MESH_BUDGET_MS)
+    {
+        let Some(h) = state.missing.pop_front() else {
+            break;
+        };
+        let detail = state.fields.is_empty() && desired_detail(&grid, h, eye, false, false);
+        let result = if detail {
+            partitioned_field_mesh(&source, h, &BTreeSet::new())
+        } else {
+            far_field_mesh(&source, h, 2)
+        };
+        match result {
+            Ok(data) => {
+                let entity = spawn_mesh(
+                    &mut commands,
+                    &mut meshes,
+                    &material,
+                    data,
+                    &origin,
+                    format!("Volumenfeld {}", h.0),
+                    false,
+                );
+                state.fields.insert(
+                    h,
+                    FieldVisual {
+                        entity,
+                        detail,
+                        owned: BTreeSet::new(),
+                        complete: volume.excavation.is_complete(h),
+                    },
+                );
+                state.dirty_fields.remove(&h);
+            }
+            Err(error) => {
+                warn!("E99 Feld {} konnte nicht gebaut werden: {error}", h.0);
+                state.missing.push_back(h);
+                break;
+            }
+        }
+        made_far += 1;
+        // Don't additionally build a detailed foreground field or exact patch
+        // in the same frame as the expensive initial foreground mesh.
+        if detail {
+            return;
+        }
+        if !state.wanted.is_empty() {
+            break;
+        } // exact active patches take priority
+    }
+
+    let mut built_exact = false;
+    // Already-visible dirty cells have highest priority. Stage only one
+    // exact mesh per frame and never rebuild an unrelated field.
+    let mut exact_candidates = state
+        .dirty_patches
+        .iter()
+        .copied()
+        .filter(|k| {
+            state.patches.contains_key(k)
+                && !state.patch_swaps.contains_key(k)
+                && state.field_swap.as_ref().is_none_or(|s| s.hex != k.hex)
+        })
+        .collect::<Vec<_>>();
+    exact_candidates.sort_by(|a, b| {
+        patch_centre(&grid, *a)
+            .distance_squared(eye)
+            .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+    });
+    if let Some(k) = exact_candidates
+        .first()
+        .copied()
+        .filter(|_| state.field_swap.is_none() || frame % 2 == 0)
+    {
+        let field = &state.fields[&k.hex];
+        // No point updating patches whose field was completed in this tick;
+        // publish the whole exposed bed first.
+        if !volume.excavation.is_complete(k.hex) {
+            match exact_patch_mesh_owned(&source, k, &field.owned) {
+                Ok(data) => {
+                    let e = spawn_mesh(
+                        &mut commands,
+                        &mut meshes,
+                        &material,
+                        data,
+                        &origin,
+                        format!("Volumenkachel {} {} {}", k.hex.0, k.x, k.y),
+                        true,
+                    );
+                    state.patch_swaps.insert(
+                        k,
+                        PatchSwap {
+                            entity: e,
+                            ready_at: frame + STAGE_FRAMES,
+                        },
+                    );
+                    state.dirty_patches.remove(&k);
+                    built_exact = true;
+                }
+                Err(error) => {
+                    warn!("E99 genaue Kachel {k:?}: {error}");
+                    state.dirty_patches.remove(&k);
+                }
+            }
+        }
+    }
+
+    // Advance a field ownership swap incrementally. Its old complete mesh
+    // remains visible until every new owned rectangle is GPU-ready.
+    if let Some(mut swap) = state.field_swap.take() {
+        if volume.excavation.is_complete(swap.hex) != swap.complete {
+            state.dirty_fields.insert(swap.hex);
+            discard_field_swap(&mut commands, swap);
+            return;
+        }
+        if !built_exact && swap.ready_at.is_none() {
+            if let Some(k) = swap.pending.pop_front() {
+                match exact_patch_mesh_owned(&source, k, &swap.target) {
+                    Ok(data) => {
+                        let e = spawn_mesh(
+                            &mut commands,
+                            &mut meshes,
+                            &material,
+                            data,
+                            &origin,
+                            format!("Volumenkachel {} {} {}", k.hex.0, k.x, k.y),
+                            true,
+                        );
+                        swap.new_patches.insert(k, e);
+                        state.dirty_patches.remove(&k);
+                    }
+                    Err(error) => {
+                        warn!("E99 Kachel {k:?} Eigentumswechsel abgebrochen: {error}");
+                        discard_field_swap(&mut commands, swap);
+                        return;
+                    }
+                }
+            }
+            if swap.pending.is_empty() {
+                swap.ready_at = Some(frame + STAGE_FRAMES);
+            }
+        }
+        state.field_swap = Some(swap);
+        return;
+    }
+    if built_exact || frame_start.elapsed().as_secs_f64() * 1000. > FRAME_MESH_BUDGET_MS * 1.5 {
+        return;
+    }
+
+    // Pick exactly one changed ownership or changed far field; near real
+    // depth beats optional LOD upgrades. Ownership stays valid even when
+    // moving quickly or another heat tick arrives during staging.
+    let mut decisions = Vec::<(u8, f64, HexId, bool, BTreeSet<PatchKey>)>::new();
+    for (&h, f) in &state.fields {
+        let target = state.wanted.get(&h).cloned().unwrap_or_default();
+        let detail = desired_detail(&grid, h, eye, f.detail, !target.is_empty());
+        let complete = volume.excavation.is_complete(h);
+        if f.owned != target
+            || f.detail != detail
+            || f.complete != complete
+            || state.dirty_fields.contains(&h)
+        {
+            let priority = if f.owned != target || f.complete != complete {
+                0
+            } else if detail && state.dirty_fields.contains(&h) {
+                1
+            } else if f.detail != detail {
+                2
+            } else {
+                3
+            };
+            decisions.push((
+                priority,
+                (grid.center(h) * grid.radius()).distance_squared(eye),
+                h,
+                detail,
+                target,
+            ));
+        }
+    }
+    decisions.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.total_cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    if let Some((_, _, h, detail, target)) = decisions.into_iter().next() {
+        let old = &state.fields[&h];
+        let mut rebuild: BTreeSet<_> = target.difference(&old.owned).copied().collect();
+        // Neighbor stitches must switch to the exact shared boundary on both
+        // sides at the same time as an added/removed owned rectangle.
+        for k in old.owned.symmetric_difference(&target) {
+            for n in affected_patch_keys(&grid, *k) {
+                if target.contains(&n) {
+                    rebuild.insert(n);
+                }
+            }
+        }
+        rebuild.extend(
+            state
+                .dirty_patches
+                .iter()
+                .filter(|k| target.contains(k))
+                .copied(),
+        );
+        let mut pending = rebuild.into_iter().collect::<Vec<_>>();
+        pending.sort_by(|a, b| {
+            patch_centre(&grid, *a)
+                .distance_squared(eye)
+                .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+        });
+        let result = if detail {
+            partitioned_field_mesh(&source, h, &target)
+        } else {
+            far_field_mesh(&source, h, 2)
+        };
+        match result {
+            Ok(data) => {
+                let bg = spawn_mesh(
+                    &mut commands,
+                    &mut meshes,
+                    &material,
+                    data,
+                    &origin,
+                    format!("Volumenfeld {}", h.0),
+                    true,
+                );
+                // Cancel old patch swaps in this field: their stitch ownership
+                // would be stale after the field swap.
+                let cancelled = state
+                    .patch_swaps
+                    .keys()
+                    .filter(|k| k.hex == h)
+                    .copied()
+                    .collect::<Vec<_>>();
+                for k in cancelled {
+                    let p = state.patch_swaps.remove(&k).unwrap();
+                    remove_entity(&mut commands, p.entity);
+                    if target.contains(&k) && !pending.contains(&k) {
+                        pending.push(k);
+                    }
+                }
+                state.dirty_fields.remove(&h);
+                let ready_at = if pending.is_empty() {
+                    Some(frame + STAGE_FRAMES)
+                } else {
+                    None
+                };
+                state.field_swap = Some(FieldSwap {
+                    hex: h,
+                    target_detail: detail,
+                    target,
+                    complete: volume.excavation.is_complete(h),
+                    background: bg,
+                    pending: pending.into(),
+                    new_patches: BTreeMap::new(),
+                    ready_at,
+                });
+            }
+            Err(error) => {
+                warn!("E99 Volumenfeld {} Austausch: {error}", h.0);
+                state.dirty_fields.remove(&h);
+            }
         }
     }
 }
