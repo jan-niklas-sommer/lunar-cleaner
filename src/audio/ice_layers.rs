@@ -742,6 +742,102 @@ mod tests {
         assert!(first_crystal.unwrap() < 3.65);
     }
     #[test]
+    fn actual_breath_volume_receipt_requests_one_material_cue_and_never_replays() {
+        use crate::balancing::{Balancing, strata::WorldSeed};
+        use crate::economy::ledger::Ledger;
+        use crate::planet::{excavation::VolumeHit, patch::CELL_M, volume_round::VolumeRound};
+        use crate::session::types::{HitShape, PlayerId, SurfaceHit};
+        use crate::tools::{
+            breath,
+            thermal::{self, ToolEmission},
+        };
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut settings = strata.unwrap();
+        // Existing small volume-world test fixture: no station at this
+        // physical radius, exact same production terrain/thermal/ledger API.
+        values.welt.radius_m = 12.;
+        values.welt.hex_ziel_m2 = 100.;
+        settings.relief.start_korridor_radius_m = 1.;
+        settings.relief.start_uebergang_m = 2.;
+        let profile = settings.freeze(WorldSeed(44), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let ToolEmission::Pulse { hit: thermal, .. } =
+            thermal::tool_emission(&values, &volume.profile, "atem").unwrap()
+        else {
+            panic!("production breath pulse")
+        };
+        let center = volume.relief.start_direction();
+        let radius = breath::pulse_radius_m(&values.werkzeuge["atem"])
+            + CELL_M * std::f64::consts::FRAC_1_SQRT_2;
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center,
+                    radius_m: radius,
+                },
+                max_area_m2: Some(breath::pulse_area_m2(&values.werkzeuge["atem"])),
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        let mut ledger = Ledger::default();
+        let (report, receipt) = (0..12)
+            .find_map(|_| {
+                let (r, paid) = volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+                paid.map(|p| (r, p))
+            })
+            .expect("actual positive breath receipt");
+        assert!(receipt.materials[MaterialId::Snow.index()].direct_m3 > 0.);
+        assert!(!report.contacts.is_empty());
+        for v in &report.contacts {
+            assert!(
+                v.patch_direct_m3 > 0.
+                    && v.direction.distance(center) * grid.radius() <= radius + CELL_M
+            );
+        }
+        let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+        ice.install_volume(volume);
+        let mut app = App::new();
+        app.insert_resource(grid)
+            .insert_resource(ice)
+            .insert_resource(TickVolume {
+                deltas: report.deltas,
+                receipt: Some(receipt),
+                contacts: report.contacts,
+            })
+            .insert_resource(Cursor {
+                epoch: Some(0),
+                last: None,
+            })
+            .init_resource::<SnapshotEpoch>()
+            .init_resource::<LayerContactFrame>()
+            .init_resource::<ConfirmedLayerEvents>()
+            .init_resource::<IceAudio>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<LocalPlayer>()
+            .init_resource::<WorldOrigin>()
+            .init_resource::<AudioRequests>()
+            .add_systems(Update, (publish, confirm, reactions).chain());
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<ConfirmedLayerEvents>()
+                .contacts
+                .is_empty()
+        );
+        let queued = app.world().resource::<AudioRequests>().queued();
+        assert_eq!(queued, 1, "one actual confirmed player/cause cue");
+        app.update();
+        assert_eq!(app.world().resource::<AudioRequests>().queued(), queued);
+        app.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;
+        app.update();
+        assert_eq!(app.world().resource::<AudioRequests>().queued(), queued);
+    }
+    #[test]
     fn supported_volume_step_is_actual_layer_and_platform_not_ice() {
         use crate::balancing::{Balancing, strata::WorldSeed};
         use crate::planet::volume_round::VolumeRound;
