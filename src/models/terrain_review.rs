@@ -2,10 +2,14 @@
 //! Real geometric Dev hits complete a sample of fields, then normal Walk/
 //! Buy/Enter/Drive actions exercise a repeated route. No user save is loaded
 //! or written, and no new system is registered in ordinary games.
-use super::{Formation, clear_of_infrastructure, deterministic_formation};
+use super::{
+    Formation, LOD_END, LOD_START, Motif, RockBand, RockGroup, clear_of_infrastructure,
+    deterministic_formation,
+};
 use crate::{
     economy::ledger::Ledger,
     game::home_base::HomeBase,
+    models::registry::ModelReady,
     planet::{grid::PlanetGrid, ice::IceWorld},
     player::controller::LocalBody,
     session::{
@@ -14,12 +18,18 @@ use crate::{
     },
     supply::{gas::GasNetwork, placement::Buildings},
     vehicles::fleet::{Fleet, VehicleKind},
+    world_origin::MainCamera,
 };
-use bevy::{math::DVec3, prelude::*};
+use bevy::{
+    camera::visibility::{VisibilityRange, VisibilitySystems},
+    math::DVec3,
+    prelude::*,
+};
 
 #[derive(Resource, Default)]
 struct RouteReview {
     formation: Option<Formation>,
+    requested: Option<Motif>,
     start: DVec3,
     heading: DVec3,
     hits: Vec<SurfaceHit>,
@@ -35,8 +45,14 @@ struct RouteReview {
 pub(super) fn install(app: &mut App) {
     let args: Vec<_> = std::env::args().collect();
     let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
+    let requested = match case.as_str() {
+        "terrain:route" | "terrain:lod" => None,
+        "terrain:lod-twin" => Some(Motif::Twin),
+        "terrain:lod-ridge" => Some(Motif::Ridge),
+        "terrain:lod-crescent" => Some(Motif::Crescent),
+        _ => return,
+    };
     if std::env::var_os("EISPLANET_REVIEW_PNG").is_none()
-        || !matches!(case.as_str(), "terrain:route" | "terrain:lod")
         || !args.iter().any(|a| a == "--solo")
         || args
             .iter()
@@ -45,11 +61,22 @@ pub(super) fn install(app: &mut App) {
         return;
     }
     app.insert_resource(RouteReview {
-        approach_m: if case == "terrain:lod" { 155.0 } else { 43.0 },
+        approach_m: if case.starts_with("terrain:lod") {
+            155.0
+        } else {
+            43.0
+        },
+        requested,
         ..default()
     })
     .add_systems(FixedUpdate, seed_hits.in_set(SimSet::Tools))
-    .add_systems(PostUpdate, route);
+    .add_systems(PostUpdate, route)
+    // Read the actual imported mesh nodes/ranges after visibility evaluation.
+    // Review shots alone cannot prove which near/far GLB instances existed.
+    .add_systems(
+        PostUpdate,
+        log_lod.after(VisibilitySystems::CheckVisibility),
+    );
 }
 
 fn seed_hits(role: Res<Role>, mut fixture: ResMut<RouteReview>, mut hits: ResMut<TickHits>) {
@@ -113,8 +140,13 @@ fn route(world: &mut World) {
                 .total_cmp(&b.pos.distance(home))
                 .then_with(|| a.hex.cmp(&b.hex))
         });
-        let Some(f) = candidates.first().copied() else {
-            warn!("REVIEW E71: no formation candidate");
+        let requested = world.resource::<RouteReview>().requested;
+        let Some(f) = candidates
+            .iter()
+            .copied()
+            .find(|f| requested.is_none_or(|m| f.motif == m))
+        else {
+            warn!("REVIEW E71: no formation candidate for {requested:?}");
             return;
         };
         let up = f.pos.normalize();
@@ -289,4 +321,142 @@ fn route(world: &mut World) {
             }
         }
     }
+}
+
+/// Diagnostic readout for the explicitly requested long routes. This does
+/// not change visibility, transforms, distances, asset loading or rendering.
+/// Camera distance comes from propagated render-space transforms; ranges
+/// are read from the imported Mesh3d entities. Per-view GPU dithering still
+/// needs the corresponding recorded render images, not these counts alone.
+#[derive(Default)]
+struct LodSamples {
+    seen: [[bool; 3]; 2],
+    verified: [[bool; 3]; 2],
+    reported: bool,
+}
+#[derive(Default, Debug)]
+struct BandSample {
+    ready: bool,
+    meshes: usize,
+    ranged: usize,
+    eligible: usize,
+    view_visible: usize,
+}
+
+fn log_lod(
+    state: Res<State<GameState>>,
+    role: Res<Role>,
+    review: Res<RouteReview>,
+    time: Res<Time<Real>>,
+    cameras: Query<&GlobalTransform, With<MainCamera>>,
+    groups: Query<(Entity, &RockGroup, &GlobalTransform)>,
+    bands: Query<(&RockBand, Option<&ModelReady>)>,
+    children: Query<&Children>,
+    meshes: Query<
+        (
+            &GlobalTransform,
+            Option<&VisibilityRange>,
+            Option<&ViewVisibility>,
+        ),
+        With<Mesh3d>,
+    >,
+    mut samples: Local<LodSamples>,
+) {
+    if *state.get() != GameState::Playing || *role != Role::Solo || review.approach_m < 100.0 {
+        return;
+    }
+    let Some(formation) = review.formation else {
+        return;
+    };
+    if review.stage == 4 && !samples.reported {
+        info!(
+            "REVIEW E71 LOD summary motif={:?} field={} walk_far_overlap_near={:?} flight_far_overlap_near={:?}",
+            formation.motif, formation.hex.0, samples.verified[0], samples.verified[1],
+        );
+        samples.reported = true;
+        return;
+    }
+    let segment = match review.stage {
+        1 => 0,
+        3 => 1,
+        _ => return,
+    };
+    let Ok(cam) = cameras.single() else {
+        return;
+    };
+    let Some((entity, _, transform)) = groups
+        .iter()
+        .find(|(_, group, _)| group.0.hex == formation.hex)
+    else {
+        return;
+    };
+    let eye = cam.translation();
+    let distance = transform.translation().distance(eye);
+    // Keep samples away from the interval edges where dither/rounding can
+    // cause a one-frame ambiguity. The real motion must cross both thresholds.
+    let phase = if distance > LOD_END + 9.0 {
+        0
+    } else if distance > LOD_START + 7.0 && distance < LOD_END - 7.0 {
+        1
+    } else if distance < LOD_START - 7.0 && distance > 15.0 {
+        2
+    } else {
+        return;
+    };
+    if samples.seen[segment][phase] {
+        return;
+    }
+
+    let Ok(group_children) = children.get(entity) else {
+        return;
+    };
+    let mut near = BandSample::default();
+    let mut far = BandSample::default();
+    for child in group_children.iter() {
+        let Ok((band, ready)) = bands.get(child) else {
+            continue;
+        };
+        let result = if band.far { &mut far } else { &mut near };
+        result.ready = ready.is_some();
+        for mesh in children.iter_descendants(child) {
+            let Ok((transform, range, visible)) = meshes.get(mesh) else {
+                continue;
+            };
+            result.meshes += 1;
+            if visible.is_some_and(|v| v.get()) {
+                result.view_visible += 1;
+            }
+            if let Some(range) = range {
+                result.ranged += 1;
+                // Terrain VisibilityRange explicitly uses the mesh origin
+                // (not its AABB). Compare real imported origin vs real camera.
+                let d = transform.translation().distance(eye);
+                if d >= range.start_margin.start && d <= range.end_margin.end {
+                    result.eligible += 1;
+                }
+            }
+        }
+    }
+    if !near.ready || !far.ready || near.meshes == 0 || far.meshes == 0 {
+        return;
+    }
+
+    let ranges_ok = near.ranged == near.meshes && far.ranged == far.meshes;
+    let eligible_ok = match phase {
+        0 => near.eligible == 0 && far.eligible == far.meshes,
+        1 => near.eligible == near.meshes && far.eligible == far.meshes,
+        2 => near.eligible == near.meshes && far.eligible == 0,
+        _ => false,
+    };
+    let verified = ranges_ok && eligible_ok;
+    samples.seen[segment][phase] = true;
+    samples.verified[segment][phase] = verified;
+    let segment = if segment == 0 { "walk" } else { "flight" };
+    let phase = ["far", "overlap", "near"][phase];
+    info!(
+        "REVIEW E71 LOD motif={:?} field={} segment={segment} phase={phase} camera_distance_m={distance:.2} elapsed_s={:.3} near={near:?} far={far:?} ranges_verified={verified}",
+        formation.motif,
+        formation.hex.0,
+        time.elapsed_secs_f64()
+    );
 }
