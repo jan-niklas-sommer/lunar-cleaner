@@ -3,7 +3,7 @@
 Die Klangpakete menu/, tools/, world/ und rewards/ bestehen ausschließlich aus
 selbst für dieses Projekt prozedural erzeugten, nichtmusikalischen
 Klangwirkungen. Der reproduzierbare Generator ist generate_sfx.py (Python
-Standardbibliothek, deterministische Zufallskeime). Keine Samples, Aufnahmen,
+NumPy, deterministische Zufallskeime). Keine Samples, Aufnahmen,
 Musikstücke, fremde Spielsounds oder Stimmen wurden verwendet. Die erzeugten
 PCM16-WAVs dürfen im Projekt genutzt, angepasst und weitergegeben werden
 (CC0-1.0, soweit eigene Rechte an der generierten Ausgabe bestehen).

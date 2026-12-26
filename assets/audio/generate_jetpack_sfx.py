@@ -1,46 +1,53 @@
-"""Deterministic original Lunex jetpack SFX. No recordings, samples or music."""
-import math, random, struct, wave
-from pathlib import Path
-ROOT = Path(__file__).parent / "world"
-RATE = 48000
-TWO_PI=math.tau
+"""Original jetpack SFX. Run python assets/audio/generate_jetpack_sfx.py with NumPy."""
+import numpy as np
 
-def emit(name, duration, seed, synth, loop=False):
-    rng=random.Random(seed)
-    n=round(duration*RATE)
-    white=[rng.uniform(-1,1) for _ in range(n)]
-    a=b=0
-    data=[]
-    for _ in range(2 if loop else 1):
-        data=[]
-        for i,w in enumerate(white):
-            a += .075*(w-a)
-            b += .008*(w-b)
-            t=i/RATE
-            v=synth(t,w,a,b)
-            if not loop:
-                v *= min(1.,t/.006)*min(1.,(duration-t)/.025)
-            data.append(v)
-    if loop:
-        for i in range(960):
-            k=.5*(1+math.cos(math.pi*i/960))
-            mid=(data[i]+data[-1-i])*.5
-            data[i] += (mid-data[i])*k
-            data[-1-i] += (mid-data[-1-i])*k
-    mean=sum(data)/len(data)
-    data=[v-mean for v in data]
-    if not loop: data[0]=data[-1]=0
-    peak=max(abs(v) for v in data)
-    with wave.open(str(ROOT/(name+".wav")),"wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
-        w.writeframes(struct.pack("<"+"h"*n,*(round(32767*.72*v/peak) for v in data)))
-emit("jetpack_ignite",.28,141,
-     lambda t,w,a,b:(1-math.exp(-t*95))*math.exp(-t*10)*
-        (.36*(w-a)+.9*a+1.25*b+.13*math.sin(TWO_PI*(95*t+135*t*t))))
-emit("jetpack_thrust",1.4,147,
-     lambda t,w,a,b:(.87+.09*math.cos(TWO_PI*5*t/1.4)+.04*math.sin(TWO_PI*17*t/1.4))*
-        (.18*(w-a)+.95*a+1.4*b+.12*math.sin(TWO_PI*126*t/1.4)),
-     loop=True)
-emit("jetpack_cool",.38,149,
-     lambda t,w,a,b:math.exp(-t*10)*(.48*(w-a)+.65*a+
-        .11*math.sin(TWO_PI*(142*t-110*t*t))))
+from world.generate_motion_sfx import SR, TAU, band, save
+
+
+def ignite():
+    # The thrust bed already runs at ignition. Add valve contact and a brief
+    # pressure front with a low chamber resonance opening into the steady jet.
+    rng = np.random.default_rng(141)
+    n = round(.28 * SR)
+    t = np.arange(n) / SR
+    valve = .65 * band(rng,n,2950,.67) * np.exp(-t/.006)
+    lag = np.maximum(0., t-.008)
+    pressure = (1-np.exp(-lag/.0035)) * np.exp(-lag/.064)
+    chamber = np.sin(TAU*(158*lag + 104*.023*(1-np.exp(-lag/.023))))
+    flash = band(rng,n,530,.95) + .64*band(rng,n,3300,.87)
+    y = valve + pressure * (1.42*chamber + flash + .62*band(rng,n,121,.58))
+    save("jetpack_ignite", y, False, .72, .15941)
+
+
+def thrust():
+    rng = np.random.default_rng(147)
+    n = round(1.4 * SR)
+    p = TAU * np.arange(n) / n
+    # Integer cycles at the loop boundary. The two nozzle beds pulse
+    # independently above a common low chamber rumble.
+    pressure = 1. + .066*np.sin(5*p) + .038*np.sin(17*p)
+    chamber = .83*band(rng,n,158,.43) + .39*np.sin(126*p+.33*np.sin(6*p))
+    left = (.64+.09*np.cos(23*p))*band(rng,n,625,1.05)
+    right = (.48+.08*np.cos(29*p))*band(rng,n,1760,.94)
+    air = .24*band(rng,n,4800,.6)
+    save("jetpack_thrust", pressure*(chamber+left+right)+air, True, .72, .17697)
+
+
+def cool():
+    rng = np.random.default_rng(149)
+    n = round(.38 * SR)
+    t = np.arange(n) / SR
+    # Nozzle pressure drops, high steam gives way to the valve closing.
+    low = np.sin(TAU*(158*t-213*t*t)) * np.exp(-t/.071)
+    vent = (1-np.exp(-t/.006))*np.exp(-t/.098)
+    steam = band(rng,n,3750,.61)*np.exp(-t/.115) + .72*band(rng,n,1200,.65)
+    d = np.maximum(0., t-.213)
+    latch = (1-np.exp(-d/.0006))*np.exp(-d/.013)
+    tick = .36*np.sin(TAU*734*d) + .21*band(rng,n,2450,.5)
+    save("jetpack_cool", .61*low + vent*steam + latch*tick, False, .72, .13933)
+
+
+if __name__ == "__main__":
+    ignite()
+    thrust()
+    cool()
