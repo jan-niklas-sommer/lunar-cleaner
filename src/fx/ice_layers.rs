@@ -4,6 +4,7 @@
 use crate::{
     audio::ice_layers::{ConfirmedLayerEvents, LayerContact, LayerSet},
     balancing::strata::MaterialId,
+    planet::{coast::coastal_steam_eligible, grid::PlanetGrid, ice::IceWorld},
     preferences::Preferences,
     session::{GameState, SnapshotEpoch, types::Cause},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
@@ -165,6 +166,8 @@ fn spawn(
     events: Res<ConfirmedLayerEvents>,
     epoch: Res<SnapshotEpoch>,
     assets: Res<LayerAssets>,
+    ice: Res<IceWorld>,
+    grid: Res<PlanetGrid>,
     origin: Res<WorldOrigin>,
     camera: Query<&Transform, With<MainCamera>>,
     prefs: Option<Res<Preferences>>,
@@ -228,7 +231,21 @@ fn spawn(
         // stepped ice walls, no permanent decals or additional geometry layer.
         let at = c.position + up * 0.02;
         let vapour_size = (0.045 + 0.13 * v) * s.steam;
-        if s.steam > 0.15 && (!reduced || v > 0.2) {
+        // E108 owns near-shore steam when its exact shared eligibility
+        // predicate accepts the confirmed contact. Keep material chips, but
+        // never emit two vapour layers from the same material event.
+        let coastal_steam = ice.volume().is_some_and(|volume| {
+            volume.sample(&grid, up).is_ok_and(|surface| {
+                coastal_steam_eligible(
+                    &volume.profile,
+                    volume.relief.start_direction(),
+                    up,
+                    &surface,
+                    c.patch_m3,
+                )
+            })
+        });
+        if !coastal_steam && s.steam > 0.15 && (!reduced || v > 0.2) {
             commands.spawn((
                 Mesh3d(assets.vapour_mesh.clone()),
                 MeshMaterial3d(assets.steam.clone()),
