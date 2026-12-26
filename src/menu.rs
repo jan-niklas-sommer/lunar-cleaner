@@ -8,6 +8,7 @@ pub mod overlay;
 pub mod results;
 pub mod shop;
 pub mod widgets;
+pub mod theme;
 
 use crate::preferences::PreferencesPlugin;
 use bevy::prelude::*;
@@ -19,6 +20,7 @@ impl Plugin for MenuPlugin {
             UiLunexPlugins,
             PreferencesPlugin,
             widgets::WidgetsPlugin,
+            theme::ThemePlugin,
             first_steps::FirstStepsPlugin,
         ));
     }

@@ -18,10 +18,9 @@ use bevy::{
         AutoFocus, FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
     },
-    picking::hover::Hovered,
     prelude::*,
     text::{EditableText, TextCursorStyle, TextEdit},
-    ui::{InteractionDisabled, Pressed},
+    ui::{InteractionDisabled, ScrollPosition},
     ui_widgets::{Activate, Button, ScrollArea, TextInput},
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -30,9 +29,9 @@ use crate::{
     balancing::Balancing,
     input::InputMode,
     menu::{
-        home,
         options::{self, Setting},
-        widgets::{self, ShellPanel, UiSignal, UiSignals, WidgetKey},
+        theme::{self, ButtonStyle, Entrance, StyledField, TypeRole},
+        widgets::{self, ResponsiveGroup, ShellPanel, UiSignal, UiSignals, WidgetKey},
     },
     net::{
         sync::{HostInfo, NetRequest, NetRequests, NetStatus},
@@ -49,14 +48,9 @@ const DEFAULT_PORT: u16 = 7777;
 /// Ersatz für Startargumente, gleiche Schreibweise.
 const START_VARIABLE: &str = "EISPLANET_START";
 
-const SHADE: Color = Color::srgba(0.03, 0.04, 0.09, 0.6);
-const PANEL: Color = widgets::PANEL;
-const FIELD: Color = Color::srgb(0.12, 0.15, 0.26);
-const BUTTON: Color = widgets::BUTTON;
-const BUTTON_HOVER: Color = widgets::FOCUS;
-const BUTTON_PRESSED: Color = widgets::WARM;
-const DIM: Color = Color::srgb(0.68, 0.74, 0.86);
-const WARNING: Color = Color::srgb(1.0, 0.62, 0.42);
+const SHADE: Color = Color::srgba(0.013, 0.035, 0.055, 0.40);
+const DIM: Color = theme::MUTED;
+const WARNING: Color = theme::DANGER;
 
 const TUNNEL_HELP: &str = "Online spielen: Einmalig im Terminal \
     \"winget install Cloudflare.cloudflared\" ausführen, dann hier den Tunnel starten. \
@@ -108,7 +102,7 @@ impl Plugin for SessionMenuPlugin {
                     log_invite,
                     rebuild,
                     restore_focus,
-                    tint_buttons,
+                    update_availability,
                 )
                     .chain(),
             )
@@ -524,37 +518,39 @@ fn log_invite(state: Res<MenuState>, host: Res<HostInfo>, mut logged: Local<Opti
 
 // ------------------------------------------------------------------ Bedienung
 
+fn allowed_action(modal: Modal, action: MenuAction) -> bool {
+    match modal {
+        Modal::None => !matches!(
+            action,
+            MenuAction::Change(..)
+                | MenuAction::SaveNow
+                | MenuAction::LeaveNow
+                | MenuAction::Back
+                | MenuAction::ApplyOptions
+        ),
+        Modal::Settings => matches!(
+            action,
+            MenuAction::Change(..) | MenuAction::Back | MenuAction::ApplyOptions
+        ),
+        Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
+        Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
+    }
+}
 fn on_activate(
     event: On<Activate>,
-    buttons: Query<&MenuAction>,
+    buttons: Query<&MenuAction, Without<InteractionDisabled>>,
     mut state: ResMut<MenuState>,
     mut signals: ResMut<UiSignals>,
 ) {
-    if let Ok(action) = buttons.get(event.entity) {
-        let allowed = match state.modal {
-            Modal::None => !matches!(
-                action,
-                MenuAction::Change(..)
-                    | MenuAction::SaveNow
-                    | MenuAction::LeaveNow
-                    | MenuAction::Back
-                    | MenuAction::ApplyOptions
-            ),
-            Modal::Settings => matches!(
-                action,
-                MenuAction::Change(..) | MenuAction::Back | MenuAction::ApplyOptions
-            ),
-            Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
-            Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
-        };
-        if allowed {
-            state.commands.push(*action);
-            signals.emit(if *action == MenuAction::Back {
-                UiSignal::Back
-            } else {
-                UiSignal::Activate
-            });
-        }
+    if let Ok(action) = buttons.get(event.entity)
+        && allowed_action(state.modal, *action)
+    {
+        state.commands.push(*action);
+        signals.emit(if *action == MenuAction::Back {
+            UiSignal::Back
+        } else {
+            UiSignal::Activate
+        });
     }
 }
 
@@ -594,6 +590,9 @@ fn run_commands(
         return;
     }
     for action in std::mem::take(&mut state.commands) {
+        if !allowed_action(state.modal, action) {
+            continue;
+        }
         state.notice = None;
         save_notice.0 = None;
         let action = match action {
@@ -887,9 +886,9 @@ fn rebuild(
     save_notice: Res<SaveNotice>,
     inputs: Res<Inputs>,
     focus: Res<InputFocus>,
-    fields: Query<&Field>,
-    widget_keys: Query<&WidgetKey>,
+    widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
+    scrolls: Query<&ScrollPosition, With<ShellPanel>>,
 ) {
     let main = *game.get() == GameState::Menu;
     let view = (main || *mode == InputMode::Menu).then(|| View {
@@ -909,15 +908,27 @@ fn rebuild(
     if *shown == view {
         return;
     }
+    let animate = match (shown.as_ref(), view.as_ref()) {
+        (Some(old), Some(next)) => old.modal != next.modal || old.main != next.main,
+        (_, Some(_)) => true,
+        _ => false,
+    };
+    let scroll = if animate {
+        ScrollPosition::default()
+    } else {
+        scrolls.single().cloned().unwrap_or_default()
+    };
     shown.clone_from(&view);
     let focused = focus
         .get()
-        .and_then(|entity| fields.get(entity).ok())
-        .copied();
+        .and_then(|entity| widget_keys.get(entity).ok())
+        .and_then(|(field, _)| field.copied());
     if state.focus_target.is_none() {
         state.focus_target = focus
             .get()
             .and_then(|entity| widget_keys.get(entity).ok())
+            .map(|(_, key)| key)
+            .filter(|key| key.0.starts_with("menu:") || key.0.starts_with("field:"))
             .map(|key| key.0.clone());
     }
     for root in &roots {
@@ -926,6 +937,20 @@ fn rebuild(
     let Some(view) = view else {
         return;
     };
+    let preferred = if view.modal != Modal::None {
+        MenuAction::Back
+    } else if view.main && view.status == NetStatus::Connecting {
+        MenuAction::Leave
+    } else if view.main && view.save_preview.is_some() {
+        MenuAction::LoadSolo
+    } else if view.main {
+        MenuAction::Solo
+    } else {
+        MenuAction::Resume
+    };
+    if state.focus_target.is_none() {
+        state.focus_target = Some(action_key(preferred));
+    }
     commands
         .spawn((
             Name::new("Menü"),
@@ -946,17 +971,15 @@ fn rebuild(
             root.spawn((
                 ShellPanel,
                 ScrollArea,
-                Node {
-                    width: px(780.),
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    overflow: Overflow::scroll_y(),
-                    padding: px(17.).all(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(6.),
-                    ..default()
-                },
-                BackgroundColor(PANEL),
+                scroll,
+                theme::surface_node(),
+                BoxShadow::new(
+                    Color::srgba(0., 0., 0., 0.4),
+                    px(0.),
+                    px(8.),
+                    px(1.),
+                    px(32.),
+                ),
             ))
             .with_children(|panel| match view.modal {
                 Modal::Settings => settings_menu(panel, &view),
@@ -978,89 +1001,214 @@ fn rebuild(
                     },
                     MenuAction::LeaveNow,
                 ),
-                Modal::None if view.main => main_menu(panel, &view, &inputs, focused),
+                Modal::None if view.main => main_menu(panel, &view, &inputs, focused, animate),
                 Modal::None => pause_menu(panel, &view),
             });
         });
 }
 
+fn stage(
+    parent: &mut ChildSpawnerCommands,
+    node: Node,
+    animate: bool,
+    stage: u8,
+    content: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    let mut group = parent.spawn(node);
+    if animate {
+        group.insert(Entrance::new(stage));
+    }
+    if stage == 0 {
+        group.insert(BorderColor::all(theme::WARM));
+    }
+    group.with_children(content);
+}
 fn main_menu(
     panel: &mut ChildSpawnerCommands,
     view: &View,
     inputs: &Inputs,
     focused: Option<Field>,
+    animate: bool,
 ) {
-    label(panel, "EISPLANET", 32., Color::WHITE);
-    label(panel, home::SUBTITLE, 14., widgets::ICE);
+    stage(
+        panel,
+        Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(3.),
+            padding: UiRect {
+                left: px(16.),
+                ..default()
+            },
+            border: UiRect {
+                left: px(4.),
+                ..default()
+            },
+            ..default()
+        },
+        animate,
+        0,
+        |hero| {
+            // Four cold telemetry bars and one warm action rail, no downloaded art.
+            hero.spawn((
+                Node {
+                    column_gap: px(4.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .with_children(|line| {
+                for i in 0..4 {
+                    line.spawn((
+                        Node {
+                            width: px(18.),
+                            height: px(4.),
+                            ..default()
+                        },
+                        BackgroundColor(if i == 0 { theme::WARM } else { theme::ICE }),
+                        Pickable::IGNORE,
+                    ));
+                }
+                theme::label(line, "  STATION / MISSIONSLEITUNG", TypeRole::Overline);
+            });
+            theme::label(hero, "EISPLANET", TypeRole::Display);
+            theme::label(hero, "Aufbrechen. Auftauen. Zusammen.", TypeRole::Body);
+        },
+    );
+    // The title rail remains on the screen even while waiting for the host.
     if view.status == NetStatus::Connecting {
-        label(
+        theme::status(
             panel,
-            "Verbindung wird aufgebaut …",
-            18.,
-            palette::ACCENT_TEAL,
+            "VERBINDUNG",
+            "Der Host wird gesucht. Du kannst abbrechen und deine Eingabe behalten.",
+            false,
         );
         row(panel, |row| button(row, "Abbrechen", MenuAction::Leave));
         return;
     }
     if let NetStatus::Lost(cause) = &view.status {
-        label(
-            panel,
-            format!("Verbindung fehlgeschlagen: {cause}"),
-            16.,
-            WARNING,
-        );
+        theme::status(panel, "VERBINDUNG FEHLGESCHLAGEN", cause.clone(), true);
         if view.can_retry {
             row(panel, |row| {
-                button(row, "Erneut verbinden", MenuAction::Retry);
+                button(row, "Erneut verbinden", MenuAction::Retry)
             });
         }
     }
     notice(panel, view);
-    row(panel, |row| {
-        button(row, "Solo spielen", MenuAction::Solo);
-        if view.save_preview.is_some() {
-            button(row, "Spielstand solo laden", MenuAction::LoadSolo);
-        }
-        button(row, "Einstellungen", MenuAction::Options);
-        button(row, "Beenden", MenuAction::Quit);
-    });
 
-    if let Some(summary) = &view.save_preview {
-        label(panel, summary.clone(), 14., widgets::ICE);
-    }
-    if let Some(problem) = &view.save_problem {
-        label(
-            panel,
-            format!("Spielstand nicht ladbar: {problem}"),
-            14.,
-            WARNING,
-        );
-    }
-    label(panel, "Hosten", 20., widgets::ICE);
-    field(panel, "Port", Field::Port, inputs, focused);
-    row(panel, |row| {
-        button(row, "Runde hosten", MenuAction::Host);
-        if view.save_preview.is_some() {
-            button(row, "Spielstand hosten", MenuAction::LoadHost);
-        }
-    });
-    label(
+    stage(
         panel,
-        "Adresse und Einladungscode stehen danach im Spiel unter Escape.",
-        14.,
-        DIM,
+        Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(8.),
+            ..default()
+        },
+        animate,
+        1,
+        |group| {
+            group.spawn(theme::section_node()).with_children(|card| {
+                theme::label(card, "01  /  EINSATZ", TypeRole::Overline);
+                let can_load = view.save_preview.is_some();
+                if let Some(summary) = &view.save_preview {
+                    theme::label(card, summary.clone(), TypeRole::Metric);
+                } else {
+                    theme::label(
+                        card,
+                        "Eine neue Mission auf dem Eisplaneten beginnen.",
+                        TypeRole::Body,
+                    );
+                }
+                row(card, |row| {
+                    if can_load {
+                        button_with_style(
+                            row,
+                            "Spielstand fortsetzen",
+                            MenuAction::LoadSolo,
+                            ButtonStyle::Primary,
+                        );
+                        button_with_style(
+                            row,
+                            "Neue Solo-Runde",
+                            MenuAction::Solo,
+                            ButtonStyle::Secondary,
+                        );
+                    } else {
+                        button_with_style(
+                            row,
+                            "Solo spielen",
+                            MenuAction::Solo,
+                            ButtonStyle::Primary,
+                        );
+                    }
+                    button(row, "Einstellungen", MenuAction::Options);
+                    button(row, "Beenden", MenuAction::Quit);
+                });
+                if let Some(problem) = &view.save_problem {
+                    theme::status(card, "SPIELSTAND NICHT LADBAR", problem.clone(), true);
+                }
+            });
+        },
     );
-
-    label(panel, "Beitreten", 22., palette::ACCENT_TEAL);
-    field(panel, "Adresse", Field::Address, inputs, focused);
-    field(panel, "Code", Field::Code, inputs, focused);
-    row(panel, |row| button(row, "Beitreten", MenuAction::Join));
-    label(panel, JOIN_HELP, 14., DIM);
-    label(panel, TUNNEL_HELP, 14., DIM);
+    let mut grid = panel.spawn((ResponsiveGroup::default(), ResponsiveGroup::node()));
+    if animate {
+        grid.insert(Entrance::new(2));
+    }
+    grid.with_children(|grid| {
+        grid.spawn(theme::section_node()).with_children(|card| {
+            theme::label(card, "02  /  KOOP · HOST", TypeRole::Overline);
+            theme::label(card, "Gemeinsam starten", TypeRole::Heading);
+            theme::label(
+                card,
+                "Du bestimmst die Runde. Die Einladung steht danach im Spiel unter Esc.",
+                TypeRole::Caption,
+            );
+            field(card, "Lokaler Port", Field::Port, inputs, focused);
+            row(card, |row| {
+                button(row, "Runde hosten", MenuAction::Host);
+                if view.save_preview.is_some() {
+                    button(row, "Spielstand hosten", MenuAction::LoadHost);
+                }
+            });
+            theme::label(
+                card,
+                "0 wählt automatisch einen freien Port.",
+                TypeRole::Caption,
+            );
+        });
+        grid.spawn(theme::section_node()).with_children(|card| {
+            theme::label(card, "03  /  KOOP · GAST", TypeRole::Overline);
+            theme::label(card, "Einladung einlösen", TypeRole::Heading);
+            field(card, "Adresse", Field::Address, inputs, focused);
+            field(card, "Code", Field::Code, inputs, focused);
+            row(card, |row| button(row, "Beitreten", MenuAction::Join));
+            theme::label(card, JOIN_HELP, TypeRole::Caption);
+        });
+    });
+    stage(
+        panel,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(5.),
+            ..default()
+        },
+        animate,
+        3,
+        |foot| {
+            theme::label(
+                foot,
+                "TAB  NÄCHSTES FELD     ENTER  BESTÄTIGEN     ESC  ZURÜCK",
+                TypeRole::Overline,
+            );
+            theme::label(foot, TUNNEL_HELP, TypeRole::Caption);
+        },
+    );
 }
 
 fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    label(panel, "Pause", 30., Color::WHITE);
+    theme::label(panel, "STATION / SPIELPAUSE", TypeRole::Overline);
+    theme::label(panel, "Pause", TypeRole::Display);
     let (text, color) = match (&view.status, view.role) {
         (_, Role::Solo) => ("Solo-Runde".to_string(), DIM),
         (NetStatus::Offline, _) => ("Nicht verbunden".into(), DIM),
@@ -1072,7 +1220,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     };
     label(panel, text, 17., color);
     row(panel, |row| {
-        button(row, "Weiter", MenuAction::Resume);
+        button_with_style(row, "Weiter", MenuAction::Resume, ButtonStyle::Primary);
         button(row, "Einstellungen", MenuAction::Options);
         if view.role == Role::Guest && matches!(view.status, NetStatus::Lost(_)) {
             button(row, "Erneut verbinden", MenuAction::Retry);
@@ -1156,47 +1304,59 @@ fn host_section(panel: &mut ChildSpawnerCommands, view: &View) {
 }
 
 fn confirm_menu(panel: &mut ChildSpawnerCommands, title: &str, text: &str, action: MenuAction) {
-    label(panel, title, 30., Color::WHITE);
-    label(panel, text, 16., widgets::WARM);
+    theme::label(panel, "SICHERHEITSABFRAGE", TypeRole::Overline);
+    theme::label(panel, title, TypeRole::Display);
+    theme::status(panel, "BITTE BESTÄTIGEN", text, true);
     row(panel, |row| {
         button(row, "Abbrechen", MenuAction::Back);
-        button(row, "Bestätigen", action);
+        button_with_style(row, "Bestätigen", action, ButtonStyle::Danger);
     });
 }
 fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    label(panel, "Einstellungen", 28., Color::WHITE);
+    theme::label(panel, "STATION / LOKALE OPTIONEN", TypeRole::Overline);
+    theme::label(panel, "Einstellungen", TypeRole::Display);
     label(
         panel,
         "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her.",
         14.,
         DIM,
     );
-    for chunk in options::SETTINGS.chunks(2) {
-        row(panel, |row| {
-            for (setting, title) in chunk {
-                row.spawn(Node {
-                    width: px(365.),
-                    column_gap: px(4.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                })
-                .with_children(|item| {
-                    label(
-                        item,
-                        format!("{} · {}", title, setting.value(&view.prefs)),
-                        15.,
-                        Color::WHITE,
-                    );
-                    if setting.toggle() {
-                        button(item, "Umschalten", MenuAction::Change(*setting, 1));
-                    } else {
-                        button(item, "−", MenuAction::Change(*setting, -1));
-                        button(item, "+", MenuAction::Change(*setting, 1));
-                    }
+    panel
+        .spawn((ResponsiveGroup::default(), ResponsiveGroup::node()))
+        .with_children(|grid| {
+            for (setting, title) in &options::SETTINGS {
+                grid.spawn(theme::section_node()).with_children(|item| {
+                    theme::label(item, *title, TypeRole::Body);
+                    row(item, |row| {
+                        theme::label(row, setting.value(&view.prefs), TypeRole::Metric);
+                        if setting.toggle() {
+                            let enabled = match setting {
+                                Setting::Motion => view.prefs.reduced_motion,
+                                Setting::Hints => view.prefs.hints,
+                                _ => false,
+                            };
+                            button_with_style(
+                                row,
+                                if enabled {
+                                    "Ausschalten"
+                                } else {
+                                    "Einschalten"
+                                },
+                                MenuAction::Change(*setting, 1),
+                                if enabled {
+                                    ButtonStyle::Selected
+                                } else {
+                                    ButtonStyle::Secondary
+                                },
+                            );
+                        } else {
+                            button(row, "-", MenuAction::Change(*setting, -1));
+                            button(row, "+", MenuAction::Change(*setting, 1));
+                        }
+                    });
                 });
             }
         });
-    }
     notice(panel, view);
     row(panel, |row| {
         button(row, "Abbrechen", MenuAction::Back);
@@ -1205,63 +1365,84 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
 }
 fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
     if let Some(text) = &view.notice {
-        label(panel, text.clone(), 16., WARNING);
+        let success = text == "Kopiert."
+            || text == "Einstellungen gespeichert."
+            || text.starts_with("Spielstand gespeichert:");
+        theme::status(
+            panel,
+            if success {
+                "BESTÄTIGT"
+            } else {
+                "HINWEIS / EINGABE PRÜFEN"
+            },
+            text.clone(),
+            !success,
+        );
     }
 }
 
 fn label(parent: &mut ChildSpawnerCommands, text: impl Into<String>, size: f32, color: Color) {
-    parent.spawn((
-        Text::new(text),
-        TextFont::from_font_size(size),
-        TextColor(color),
-    ));
+    let role = if size >= 20. {
+        TypeRole::Heading
+    } else if size <= 14. {
+        TypeRole::Caption
+    } else {
+        TypeRole::Body
+    };
+    theme::label_color(parent, text, role, color);
 }
-
 fn row(parent: &mut ChildSpawnerCommands, content: impl FnOnce(&mut ChildSpawnerCommands)) {
-    parent
-        .spawn(Node {
-            column_gap: px(10.),
-            row_gap: px(8.),
-            flex_wrap: FlexWrap::Wrap,
-            align_items: AlignItems::Center,
-            ..default()
-        })
-        .with_children(content);
+    parent.spawn(theme::row_node()).with_children(content);
 }
-
 fn button(parent: &mut ChildSpawnerCommands, text: &str, action: MenuAction) {
+    let style = match action {
+        MenuAction::Solo | MenuAction::LoadSolo | MenuAction::Resume | MenuAction::ApplyOptions => {
+            ButtonStyle::Primary
+        }
+        MenuAction::Quit | MenuAction::Back => ButtonStyle::Quiet,
+        MenuAction::Leave | MenuAction::LeaveNow => ButtonStyle::Danger,
+        _ => ButtonStyle::Secondary,
+    };
+    button_with_style(parent, text, action, style);
+}
+fn button_with_style(
+    parent: &mut ChildSpawnerCommands,
+    text: &str,
+    action: MenuAction,
+    style: ButtonStyle,
+) {
+    let glyph = match action {
+        MenuAction::Back => Some("<"),
+        MenuAction::Solo
+        | MenuAction::LoadSolo
+        | MenuAction::Resume
+        | MenuAction::Host
+        | MenuAction::Join
+        | MenuAction::ApplyOptions
+        | MenuAction::Retry => Some(">"),
+        MenuAction::Options => Some("+"),
+        _ => None,
+    };
     parent
         .spawn((
             Button,
             action,
             WidgetKey(action_key(action)),
-            Hovered::default(),
             TabIndex(0),
-            Node {
-                padding: UiRect::axes(px(13.), px(6.)),
-                border: UiRect::all(px(2.)),
-                ..default()
-            },
-            BorderColor::all(Color::NONE),
-            BackgroundColor(BUTTON),
+            theme::button_node(style),
         ))
-        .with_children(|button| label(button, text, 17., Color::WHITE));
+        .with_children(|button| theme::button_content(button, text, glyph, style));
 }
-
 fn disabled_button(parent: &mut ChildSpawnerCommands, text: &str) {
     parent
         .spawn((
             Button,
             InteractionDisabled,
-            Node {
-                padding: UiRect::axes(px(13.), px(6.)),
-                border: UiRect::all(px(2.)),
-                ..default()
-            },
-            BackgroundColor(FIELD),
-            BorderColor::all(DIM),
+            theme::button_node(ButtonStyle::Secondary),
         ))
-        .with_children(|button| label(button, text, 16., DIM));
+        .with_children(|button| {
+            theme::button_content(button, text, Some("-"), ButtonStyle::Secondary)
+        });
 }
 fn field(
     parent: &mut ChildSpawnerCommands,
@@ -1270,82 +1451,99 @@ fn field(
     inputs: &Inputs,
     focused: Option<Field>,
 ) {
-    row(parent, |row| {
-        row.spawn((
-            Text::new(text),
-            TextFont::from_font_size(16.),
-            TextColor(DIM),
-            Node {
-                width: px(80.),
-                ..default()
-            },
-        ));
-        let (width, max) = match field {
-            Field::Port => (110., 5),
-            Field::Address => (600., 200),
-            Field::Code => (200., 16),
-        };
-        let mut input = row.spawn((
-            TextInput,
-            EditableText {
-                max_characters: Some(max),
-                ..EditableText::new(inputs.get(field))
-            },
-            TextCursorStyle::default(),
-            TextLayout::no_wrap(),
-            TextFont::from_font_size(17.),
-            TextColor(Color::WHITE),
-            field,
-            WidgetKey(field_key(field)),
-            TabIndex(0),
-            Node {
-                width: px(width),
-                padding: px(7.).all(),
-                overflow: Overflow::clip_x(),
-                border: UiRect::all(px(2.)),
-                ..default()
-            },
-            BorderColor::all(Color::NONE),
-            BackgroundColor(FIELD),
-        ));
-        if focused == Some(field) {
-            input.insert(AutoFocus);
-        }
-    });
+    parent
+        .spawn(Node {
+            width: percent(100.),
+            min_width: px(0.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4.),
+            ..default()
+        })
+        .with_children(|group| {
+            theme::label(group, text, TypeRole::Caption);
+            let (width, max) = match field {
+                Field::Port => (px(132.), 5),
+                Field::Address => (percent(100.), 200),
+                Field::Code => (px(208.), 16),
+            };
+            let mut input = group.spawn((
+                TextInput,
+                EditableText {
+                    max_characters: Some(max),
+                    ..EditableText::new(inputs.get(field))
+                },
+                TextCursorStyle::default(),
+                TextLayout::no_wrap(),
+                TextFont::from_font_size(17.),
+                TextColor(theme::INK),
+                TypeRole::Metric,
+                field,
+                WidgetKey(field_key(field)),
+                TabIndex(0),
+                theme::field_node(width),
+            ));
+            if focused == Some(field) {
+                input.insert(AutoFocus);
+            }
+        });
 }
 
 fn restore_focus(
     mut state: ResMut<MenuState>,
     mut focus: ResMut<InputFocus>,
-    keys: Query<(Entity, &WidgetKey)>,
+    keys: Query<(Entity, &WidgetKey), Without<InteractionDisabled>>,
 ) {
-    if let Some(target) = state.focus_target.take()
-        && let Some((entity, _)) = keys.iter().find(|(_, key)| key.0 == target)
-    {
-        focus.set(entity, FocusCause::Navigated);
+    if let Some(target) = state.focus_target.take() {
+        let desired = keys
+            .iter()
+            .find(|(_, key)| key.0 == target)
+            .map(|(e, _)| e)
+            .or_else(|| {
+                [
+                    MenuAction::Back,
+                    MenuAction::LoadSolo,
+                    MenuAction::Solo,
+                    MenuAction::Resume,
+                    MenuAction::Leave,
+                ]
+                .into_iter()
+                .find_map(|action| {
+                    keys.iter()
+                        .find(|(_, key)| key.0 == action_key(action))
+                        .map(|(e, _)| e)
+                })
+            });
+        if let Some(entity) = desired {
+            focus.set(entity, FocusCause::Navigated);
+        }
     }
 }
-fn tint_buttons(
-    focus: Res<InputFocus>,
-    mut buttons: Query<(Entity, &Hovered, Has<Pressed>, &mut BackgroundColor), With<MenuAction>>,
-    mut borders: Query<(Entity, &mut BorderColor), With<WidgetKey>>,
+/// Incomplete invitation/port is not a silent action. Native hit testing and
+/// keyboard order agree on disabled state; Enter from input still provides a
+/// concrete validation message if attempted before the fields are valid.
+fn update_availability(
+    mut commands: Commands,
+    inputs: Res<Inputs>,
+    buttons: Query<(Entity, &MenuAction, Has<InteractionDisabled>)>,
+    mut fields: Query<(&Field, &mut StyledField)>,
 ) {
-    for (entity, mut border) in &mut borders {
-        border.set_if_neq(BorderColor::all(if focus.get() == Some(entity) {
-            widgets::WARM
-        } else {
-            Color::NONE
-        }));
+    for (field, mut style) in &mut fields {
+        style.invalid = *field == Field::Port && inputs.port().is_err();
     }
-    for (entity, hovered, pressed, mut color) in &mut buttons {
-        let wanted = if pressed {
-            BUTTON_PRESSED
-        } else if hovered.get() || focus.get() == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
+    for (entity, action, disabled) in &buttons {
+        let unavailable = match action {
+            MenuAction::Join => inputs.join().is_err(),
+            MenuAction::Host | MenuAction::LoadHost => inputs.port().is_err(),
+            _ => false,
         };
-        color.set_if_neq(BackgroundColor(wanted));
+        if disabled != unavailable {
+            let mut e = commands.entity(entity);
+            if unavailable {
+                e.insert(InteractionDisabled).remove::<TabIndex>();
+            } else {
+                e.remove::<InteractionDisabled>().insert(TabIndex(0));
+            }
+        }
     }
 }
 
@@ -1353,6 +1551,21 @@ fn tint_buttons(
 mod tests {
     use super::*;
 
+    #[test]
+    fn dialoge_lassen_keine_hintergrundaktionen_durch() {
+        for action in [
+            MenuAction::Solo,
+            MenuAction::Join,
+            MenuAction::Host,
+            MenuAction::Quit,
+            MenuAction::Resume,
+        ] {
+            assert!(!allowed_action(Modal::Settings, action));
+            assert!(!allowed_action(Modal::ConfirmSave, action));
+        }
+        assert!(allowed_action(Modal::Settings, MenuAction::Back));
+        assert!(allowed_action(Modal::ConfirmSave, MenuAction::SaveNow));
+    }
     #[test]
     fn demo_und_sitzungsargumente_kombinieren() {
         let parse = |s: &str| {

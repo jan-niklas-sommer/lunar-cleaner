@@ -11,7 +11,7 @@ Referenz: [IDEDARY/Bevypunk](https://github.com/IDEDARY/Bevypunk) (Bevy 0.15, ni
 ## Bedienung
 
 - Hauptmenü: Solo, Hosten, Beitreten. Fortsetzen nur mit einem validierten lokalen Spielstand; der Fortschritt und Kontostand werden angezeigt. Der Host-Code erscheint nur im Spiel, nicht im Log. Offline-Loopback ohne Tunnel bleibt möglich.
-- Shop: Leistungsfaktor relativ zum ausgerüsteten Werkzeug, fehlendes Teamgeld und entsprechende neue Eisfläche aus den Rundenwerten; Kauf und Ausrüsten getrennt. Kauf wartet auf autoritative Quittung oder verifizierten Bestand. Nicht bestätigte Käufe werden nach Wartezeit ausdrücklich als nicht bestätigt angezeigt.
+- Shop: Leistungsfaktor relativ zum ausgerüsteten Werkzeug, fehlendes Teamgeld und entsprechende neue Eisfläche aus den Rundenwerten; Kauf und Ausrüsten getrennt. Kauf wartet auf die eigene autoritative Quittung (kein Erfolg aus einer bloßen Änderung des gemeinsamen Bestands). Nicht bestätigte Käufe werden nach Wartezeit ausdrücklich als nicht bestätigt angezeigt.
 - Pause: explizite Rückkehr, Speichern mit Überschreibdialog, Einstellungen mit live wirksamen lokalen Werten und Abbrechen, Verlassen mit Warnung im Koop. Einstellungen liegen neben dem lokalen Spielstand in Einstellungen.toml (Dateiname tatsächlich kleingeschrieben: einstellungen.toml), nicht im Koop-Spielstand. Lautstärke-, FOV- und Bewegungsoptionen werden von den Audio-/Kamerasystemen angewendet.
 - Karte: M oder Esc und Klick auf Schließen; P markiert ein ausgewähltes Feld oder im Spiel einen direkten Bodentreffer. Host-Raute [H] und Gast-Ring [G] werden mit Oberflächendistanz und Richtung angezeigt. Markierungen laufen nach 20 s aus, nicht gespeichert.
 - Einstiegshinweise sind lokal abschaltbar. Aufgetauter Boden zahlt nicht erneut aus; nominelle Werkzeugleistung und tatsächlich neu bearbeitete Fläche pro Sekunde werden getrennt angezeigt.
@@ -26,3 +26,7 @@ Referenz: [IDEDARY/Bevypunk](https://github.com/IDEDARY/Bevypunk) (Bevy 0.15, ni
 5. Mit reduziertem Bewegungsmodus Popups und Kamera testen; Einstellungen nach Neustart prüfen und Partnerwerte unverändert lassen. Sieg mit einem aktiven Gast, Bilanz in beiden Fenstern und nach Laden der fertigen Welt testen.
 
 Eine exemplarische Layoutberechnung und Fokus-Signaldeduplikation kann als Headless-Test laufen. Die vollständige grafische Bedienabnahme ist davon getrennt.
+
+## E75 Design-Fortsetzung
+
+Konkrete drei Bevypunk-Interaktionen, neue Schriften, tatsächliche Lunex-Innenraster- und Fokusgestaltung sowie getrennte technische/visuelle Abnahme: [Stationskonsole](abnahme/E75.md).
