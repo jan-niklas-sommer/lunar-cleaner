@@ -1,0 +1,164 @@
+
+==== after-burner ====
+2026-12-26T20:57:50.932509Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:57:55.880899Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Warm" bound Tool(6028v0) cached=1
+2026-12-26T20:57:55.880935Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalRing_Warm" bound Tool(6028v0) cached=2
+2026-12-26T20:57:55.880942Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalCore_Warm" bound Tool(6028v0) cached=3
+2026-12-26T20:57:55.882968Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\emissive.png: 5 mip levels (512..32), Color
+2026-12-26T20:57:55.885607Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:57:55.887421Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:57:55.893018Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:57:55.895683Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:57:55.897367Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:57:55.902624Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:57:59.334336Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Warm" owner=Tool(6028v0) active=true
+2026-12-26T20:57:59.334361Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Warm" owner=Tool(6028v0) active=true
+2026-12-26T20:57:59.334367Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalCore_Warm" owner=Tool(6028v0) active=true
+2026-12-26T20:58:04.985053Z  INFO eisplanet::review_ui: REVIEW: tool frame=152 actor=PlayerId(1) equipped=unkrautbrenner active=true confirmed_hit=true new_thaw=false
+2026-12-26T20:58:11.289845Z  INFO eisplanet::review_ui: REVIEW: tool frame=256 actor=PlayerId(1) equipped=unkrautbrenner active=true confirmed_hit=true new_thaw=false
+2026-12-26T20:58:11.953090Z  INFO eisplanet::review_ui: REVIEW: tool frame=264 actor=PlayerId(1) equipped=unkrautbrenner active=true confirmed_hit=true new_thaw=false
+2026-12-26T20:58:12.897442Z  INFO eisplanet::review_ui: REVIEW: tool frame=272 actor=PlayerId(1) equipped=unkrautbrenner active=true confirmed_hit=true new_thaw=false
+2026-12-26T20:58:28.567633Z  INFO eisplanet::review_ui: REVIEW: tool result active=true confirmed_hit=true new_thaw=true switched=false native_or_synthetic_fixture
+2026-12-26T20:58:28.567682Z  INFO eisplanet::review_ui: REVIEW: case=tool-partner:unkrautbrenner frames=600 p50_ms=45.633 p95_ms=150.336 elapsed_s=37.253 focus=None
+2026-12-26T20:58:28.647201Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-burner\capture.png
+
+==== after-plasma ====
+2026-12-26T20:59:16.037761Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:59:17.423313Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Plasma" bound Tool(5734v0) cached=1
+2026-12-26T20:59:17.423366Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalRing_Plasma" bound Tool(5734v0) cached=2
+2026-12-26T20:59:17.423372Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalCore_Plasma" bound Tool(5734v0) cached=3
+2026-12-26T20:59:17.423377Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Plasma" bound Tool(5734v0) cached=3
+2026-12-26T20:59:17.425633Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\emissive.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:17.430577Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:17.435514Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:17.438063Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:59:17.439692Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:59:17.442275Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:59:17.443928Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:59:18.099116Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Plasma" owner=Tool(5734v0) active=true
+2026-12-26T20:59:18.099157Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Plasma" owner=Tool(5734v0) active=true
+2026-12-26T20:59:18.099162Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalCore_Plasma" owner=Tool(5734v0) active=true
+2026-12-26T20:59:18.209094Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Plasma" owner=Tool(5734v0) active=false
+2026-12-26T20:59:18.209175Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Plasma" owner=Tool(5734v0) active=false
+2026-12-26T20:59:18.209180Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalCore_Plasma" owner=Tool(5734v0) active=false
+2026-12-26T20:59:19.154029Z  INFO eisplanet::review_ui: REVIEW: tool frame=152 actor=PlayerId(1) equipped=plasmagewehr active=true confirmed_hit=true new_thaw=false
+2026-12-26T20:59:19.233109Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-plasma\sequence\frame-00152.png
+2026-12-26T20:59:20.369751Z  INFO eisplanet::review_ui: REVIEW: tool frame=256 actor=PlayerId(1) equipped=plasmagewehr active=true confirmed_hit=true new_thaw=false
+2026-12-26T20:59:20.434813Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-plasma\sequence\frame-00256.png
+2026-12-26T20:59:20.460305Z  INFO eisplanet::review_ui: REVIEW: tool frame=264 actor=PlayerId(1) equipped=plasmagewehr active=true confirmed_hit=false new_thaw=false
+2026-12-26T20:59:20.545127Z  INFO eisplanet::review_ui: REVIEW: tool frame=272 actor=PlayerId(1) equipped=atem active=false confirmed_hit=false new_thaw=false
+2026-12-26T20:59:20.604802Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-plasma\sequence\frame-00272.png
+2026-12-26T20:59:21.860702Z  INFO eisplanet::review_ui: REVIEW: tool result active=true confirmed_hit=true new_thaw=true switched=true native_or_synthetic_fixture
+2026-12-26T20:59:21.860766Z  INFO eisplanet::review_ui: REVIEW: case=tool-partner:plasmagewehr frames=360 p50_ms=8.120 p95_ms=50.430 elapsed_s=5.652 focus=None
+2026-12-26T20:59:21.935614Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-plasma\capture.png
+
+==== after-robots ====
+2026-12-26T20:59:24.263425Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:59:25.388858Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE fresh isolated budget case=Robots (ordinary purchases)
+2026-12-26T20:59:25.512690Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalRing_Warm" bound Robot(5832v0) cached=1
+2026-12-26T20:59:25.514773Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\emissive.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:25.517518Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:59:25.519117Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:59:25.520811Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:59:25.523364Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:59:25.528219Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:25.533220Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:25.546892Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalRing_Warm" bound Robot(5840v0) cached=2
+2026-12-26T20:59:25.547680Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots assigned small=RobotId(0) field=Some(HexId(34)) working=false direct_m2=0.000000; large=RobotId(1) field=Some(HexId(1062)) working=false direct_m2=0.000000
+2026-12-26T20:59:25.785920Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Warm" owner=Robot(5832v0) active=true
+2026-12-26T20:59:26.184587Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Warm" owner=Robot(5840v0) active=true
+2026-12-26T20:59:27.889407Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Warm" owner=Robot(5832v0) active=false
+2026-12-26T20:59:28.244561Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalRing_Warm" owner=Robot(5840v0) active=false
+2026-12-26T20:59:28.550154Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robot near terrain ready hex=HexId(643) camera_hex=HexId(642), camera dwell=3.003s
+2026-12-26T20:59:28.550175Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots small screenshot small=RobotId(0) field=Some(HexId(34)) working=true direct_m2=4.284375; large=RobotId(1) field=Some(HexId(1062)) working=false direct_m2=24.748125
+2026-12-26T20:59:28.616408Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-robots\capture-small.png
+2026-12-26T20:59:36.410299Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robot near terrain ready hex=HexId(33) camera_hex=HexId(1062), camera dwell=7.792s
+2026-12-26T20:59:36.410321Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE robots large screenshot small=RobotId(0) field=Some(HexId(34)) working=true direct_m2=15.308750; large=RobotId(1) field=Some(HexId(1062)) working=true direct_m2=25.123750
+2026-12-26T20:59:36.498307Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-robots\capture.png
+2026-12-26T20:59:36.500425Z  INFO eisplanet::models::supply::supply_review::live: REVIEW E74 LIVE PASSED Robots: verified native capture(s), wall_s=12.070
+
+==== after-network ====
+2026-12-26T20:59:38.366411Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-26T20:59:39.777648Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Teal" bound Supply(5847v0) cached=1
+2026-12-26T20:59:39.777681Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Teal" bound Supply(6033v0) cached=2
+2026-12-26T20:59:39.777687Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Teal" bound Supply(6036v0) cached=2
+2026-12-26T20:59:39.782709Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:39.785360Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:59:39.787117Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:59:39.794403Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\base_color.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:39.795958Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\orm.png: 5 mip levels (512..32), Orm
+2026-12-26T20:59:39.797983Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\tech\emissive.png: 5 mip levels (512..32), Color
+2026-12-26T20:59:39.800873Z  INFO eisplanet::models::early::trim_mips: Trim materials\trims\common\normal.png: 5 mip levels (512..32), Normal
+2026-12-26T20:59:40.084244Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=42 builds=3 gas_flow={} solar_flow={} storage_kwh=0.000000 empty_kwh=0.000000 robots=[] fleet=[] helper={}
+2026-12-26T20:59:40.145816Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Teal" bound Supply(6209v0) cached=3
+2026-12-26T20:59:40.148816Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Teal" owner=Supply(6033v0) active=true
+2026-12-26T20:59:40.308621Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=60 builds=6 gas_flow={} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.011111 empty_kwh=0.000000 robots=[] fleet=[] helper={}
+2026-12-26T20:59:40.433391Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalStrip_Teal" bound Supply(6463v0) cached=3
+2026-12-26T20:59:40.644682Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=102 builds=7 gas_flow={} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.029630 empty_kwh=0.000000 robots=[] fleet=[] helper={}
+2026-12-26T20:59:40.696797Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalRing_Warm" bound Robot(6338v0) cached=4
+2026-12-26T20:59:40.696828Z  INFO eisplanet::models::tech_finish: E151 trim:"E151_OpticalRing_Warm" bound Robot(6354v0) cached=5
+2026-12-26T20:59:40.742917Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=120 builds=7 gas_flow={} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.035185 empty_kwh=0.000000 robots=[("kleiner_roboter", None, false), ("grosser_roboter", None, false)] fleet=[] helper={}
+2026-12-26T20:59:41.073495Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=174 builds=7 gas_flow={} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.051852 empty_kwh=0.000000 robots=[("kleiner_roboter", Some(HexId(12)), false), ("grosser_roboter", None, false)] fleet=[("hovercraft", None, 200.0, false, 0.0), ("unimog", None, 120.0, false, 0.0)] helper={}
+2026-12-26T20:59:41.112211Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=180 builds=7 gas_flow={} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.055556 empty_kwh=0.000000 robots=[("kleiner_roboter", Some(HexId(12)), false), ("grosser_roboter", None, false)] fleet=[("hovercraft", None, 200.0, false, 0.0), ("unimog", Some(Player(PlayerId(0))), 120.0, false, 0.0)] helper={}
+2026-12-26T20:59:41.312436Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Teal" owner=Supply(5847v0) active=true
+2026-12-26T20:59:41.312461Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Teal" owner=Supply(6209v0) active=true
+2026-12-26T20:59:41.312466Z  INFO eisplanet::models::tech_finish: E151 state:"E151_OpticalStrip_Teal" owner=Supply(6463v0) active=true
+2026-12-26T20:59:41.390713Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=220 builds=7 gas_flow={BuildingId(1), BuildingId(4), BuildingId(7)} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.070370 empty_kwh=0.000000 robots=[("kleiner_roboter", Some(HexId(12)), false), ("grosser_roboter", None, false)] fleet=[("hovercraft", None, 200.0, false, 0.0), ("unimog", Some(Player(PlayerId(0))), 119.9833333335, true, 0.0)] helper={}
+2026-12-26T20:59:41.482923Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=240 builds=7 gas_flow={BuildingId(1), BuildingId(4), BuildingId(7)} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.075926 empty_kwh=0.000000 robots=[("kleiner_roboter", Some(HexId(12)), false), ("grosser_roboter", None, false)] fleet=[("hovercraft", None, 200.0, false, 0.0), ("unimog", Some(Player(PlayerId(0))), 119.9833333335, true, 0.0)] helper={}
+2026-12-26T20:59:41.899504Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=300 builds=7 gas_flow={BuildingId(1), BuildingId(4), BuildingId(7)} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.098148 empty_kwh=0.000000 robots=[("kleiner_roboter", Some(HexId(12)), false), ("grosser_roboter", None, false)] fleet=[("hovercraft", Some(Helper), 200.0, false, 2.370370346666667), ("unimog", Some(Player(PlayerId(0))), 119.9833333335, true, 0.0)] helper={VehicleId(0): HexId(12)}
+2026-12-26T20:59:42.248245Z  INFO eisplanet::review_ui: REVIEW: case=machines:network frames=360 p50_ms=6.103 p95_ms=15.816 elapsed_s=3.649 focus=None
+2026-12-26T20:59:42.254427Z  INFO eisplanet::models::supply::supply_review: REVIEW machines tick/frame=360 builds=7 gas_flow={BuildingId(1), BuildingId(4), BuildingId(7)} solar_flow={BuildingId(5), BuildingId(6)} storage_kwh=0.118519 empty_kwh=0.000000 robots=[("kleiner_roboter", Some(HexId(12)), false), ("grosser_roboter", None, false)] fleet=[("hovercraft", Some(Helper), 200.0, false, 5.599999904632568), ("unimog", Some(Player(PlayerId(0))), 119.9833333335, true, 0.0)] helper={VehicleId(0): HexId(12)}
+2026-12-26T20:59:42.311076Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\prep-e151\after-network\capture.png
+
+==== identical-camera Bevy review_models.exe ====
+after-burner-front: nonempty=True
+Asset models/early/unkrautbrenner.glb imported with 13 mesh bounds: Vec3(-0.085, -0.09900001, -0.48475528)..Vec3(0.085, 0.121999994, 0.064); detail anchor found=false
+Rendered both GPU review images
+after-burner-rear: nonempty=True
+Asset models/early/unkrautbrenner.glb imported with 13 mesh bounds: Vec3(-0.085, -0.09900001, -0.48475528)..Vec3(0.085, 0.121999994, 0.064); detail anchor found=false
+Rendered both GPU review images
+after-plasma-front: nonempty=True
+Asset models/heavy/plasmagewehr.glb imported with 32 mesh bounds: Vec3(-0.16749999, -0.09900001, -0.5676085)..Vec3(0.1141, 0.1512, 0.064); detail anchor found=false
+Rendered both GPU review images
+after-plasma-rear: nonempty=True
+Asset models/heavy/plasmagewehr.glb imported with 32 mesh bounds: Vec3(-0.16749999, -0.09900001, -0.5676085)..Vec3(0.1141, 0.1512, 0.064); detail anchor found=false
+Rendered both GPU review images
+after-robot-front: nonempty=True
+Asset models/bots/kleiner_roboter.glb imported with 66 mesh bounds: Vec3(-0.537, 0.013, -0.85)..Vec3(0.537, 0.60749996, 0.46); detail anchor found=false
+Rendered both GPU review images
+after-robot-rear: nonempty=True
+Asset models/bots/kleiner_roboter.glb imported with 66 mesh bounds: Vec3(-0.537, 0.013, -0.85)..Vec3(0.537, 0.60749996, 0.46); detail anchor found=false
+Rendered both GPU review images
+after-supply-front: nonempty=True
+Asset models/supply/gasanschluss.glb imported with 16 mesh bounds: Vec3(-0.75, -0.050000012, -0.725)..Vec3(0.75, 2.98, 0.725); detail anchor found=false
+Rendered both GPU review images
+after-supply-rear: nonempty=True
+Asset models/supply/gasanschluss.glb imported with 16 mesh bounds: Vec3(-0.75, -0.050000012, -0.725)..Vec3(0.75, 2.98, 0.725); detail anchor found=false
+Rendered both GPU review images
+before-burner-front: nonempty=True
+Asset models/early/unkrautbrenner.glb imported with 10 mesh bounds: Vec3(-0.085, -0.09900001, -0.48475528)..Vec3(0.085, 0.121999994, 0.064); detail anchor found=false
+Rendered both GPU review images
+before-burner-rear: nonempty=True
+Asset models/early/unkrautbrenner.glb imported with 10 mesh bounds: Vec3(-0.085, -0.09900001, -0.48475528)..Vec3(0.085, 0.121999994, 0.064); detail anchor found=false
+Rendered both GPU review images
+before-plasma-front: nonempty=True
+Asset models/heavy/plasmagewehr.glb imported with 20 mesh bounds: Vec3(-0.16749999, -0.09900001, -0.5676085)..Vec3(0.1141, 0.1512, 0.064); detail anchor found=false
+Rendered both GPU review images
+before-plasma-rear: nonempty=True
+Asset models/heavy/plasmagewehr.glb imported with 20 mesh bounds: Vec3(-0.16749999, -0.09900001, -0.5676085)..Vec3(0.1141, 0.1512, 0.064); detail anchor found=false
+Rendered both GPU review images
+before-robot-front: nonempty=True
+Asset models/bots/kleiner_roboter.glb imported with 61 mesh bounds: Vec3(-0.537, 0.013, -0.85)..Vec3(0.537, 0.60749996, 0.46); detail anchor found=false
+Rendered both GPU review images
+before-robot-rear: nonempty=True
+Asset models/bots/kleiner_roboter.glb imported with 61 mesh bounds: Vec3(-0.537, 0.013, -0.85)..Vec3(0.537, 0.60749996, 0.46); detail anchor found=false
+Rendered both GPU review images
+before-supply-front: nonempty=True
+Asset models/supply/gasanschluss.glb imported with 12 mesh bounds: Vec3(-0.75, -0.050000012, -0.725)..Vec3(0.75, 2.98, 0.725); detail anchor found=false
+Rendered both GPU review images
+before-supply-rear: nonempty=True
+Asset models/supply/gasanschluss.glb imported with 12 mesh bounds: Vec3(-0.75, -0.050000012, -0.725)..Vec3(0.75, 2.98, 0.725); detail anchor found=false
+Rendered both GPU review images
+retake-plasma-rear: nonempty=True
+Asset models/heavy/plasmagewehr.glb imported with 20 mesh bounds: Vec3(-0.16749999, -0.09900001, -0.5676085)..Vec3(0.1141, 0.1512, 0.064); detail anchor found=false
+Rendered both GPU review images

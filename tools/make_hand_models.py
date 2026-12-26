@@ -123,6 +123,11 @@ class Model:
             import runpy
             script = Path(__file__).resolve().parents[1] / "assets/materials/trims/common/burner.py"
             runpy.run_path(str(script))["apply"](lod / (self.key + ".glb"))
+        elif self.key != "feuerstock":
+            # E151: original ornamental texture binding, no new geometry.
+            import runpy
+            script = Path(__file__).resolve().parents[1] / "assets/materials/trims/tech/finish.py"
+            runpy.run_path(str(script))['process'](lod / (self.key + ".glb"))
 
 
 def loft(model, name, mat, center, rings, sides=16, rect=False, pivot=None):

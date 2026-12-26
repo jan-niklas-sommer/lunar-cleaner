@@ -258,6 +258,11 @@ class Model:
         js+=b" "*((-len(js))%4);data=bytes(self.blob)+b"\0"*((-len(self.blob))%4)
         glb=struct.pack("<4sII",b"glTF",2,12+8+len(js)+8+len(data))+struct.pack("<I4s",len(js),b"JSON")+js+struct.pack("<I4s",len(data),b"BIN\0")+data
         (dst/(stem+".glb")).write_bytes(glb)
+        if (folder == "bots" and stem in ("kleiner_roboter", "grosser_roboter")) or (folder == "supply" and stem not in ("gasfeld", "pipe_support")):
+            # E151: preserve original geometry, joints and emitters; add material/UV only.
+            import runpy
+            finish = Path(__file__).resolve().parents[1] / "assets/materials/trims/tech/finish.py"
+            runpy.run_path(str(finish))['process'](dst/(stem+".glb"))
         self.preview(dst/(stem+"_overview.png"),(1.7,1.1,-2.5))
         self.preview(dst/(stem+"_detail.png"),(1.7,2.4,1.8) if stem=="solarzelle" else (-1.6,.68,-2.5),zoom=1.10)
         print(f"{folder}/{stem}: {len(self.nodes)} nodes, {sum(len(x[1]) for x in self.primitives)} triangles, {len(glb)} B")
