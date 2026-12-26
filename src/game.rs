@@ -1,3 +1,4 @@
+pub mod home_base;
 pub mod pings;
 pub mod progression;
 pub mod round;

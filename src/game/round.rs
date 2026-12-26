@@ -35,7 +35,7 @@ pub fn spawn_pose(grid: &PlanetGrid, player: PlayerId) -> PlayerPose {
 
 /// `--demo` bzw. `EISPLANET_DEMO=1`: das Startfeld ist fast fertig, damit sich
 /// ein Abschluss schnell vorführen lässt. Reguläre Startwerte bleiben unberührt.
-fn demo_requested() -> bool {
+pub(crate) fn demo_requested() -> bool {
     std::env::args().any(|arg| arg == "--demo")
         || std::env::var("EISPLANET_DEMO").is_ok_and(|v| v == "1")
 }
@@ -49,12 +49,20 @@ struct DemoDone {
 fn setup_round(
     grid: Res<PlanetGrid>,
     role: Res<Role>,
+    base: Option<Res<super::home_base::HomeBase>>,
     mut players: ResMut<Players>,
     mut done: ResMut<DemoDone>,
 ) {
     // Der Gast bekommt den Spielerstand mit dem Snapshot.
     if *role != Role::Guest {
-        players.join(PlayerId::HOST, spawn_pose(&grid, PlayerId::HOST));
+        let spawn = if !demo_requested() {
+            base.as_ref()
+                .map(|b| b.spawn(&grid, &players, PlayerId::HOST))
+                .unwrap_or_else(|| spawn_pose(&grid, PlayerId::HOST))
+        } else {
+            spawn_pose(&grid, PlayerId::HOST)
+        };
+        players.join(PlayerId::HOST, spawn);
     }
     *done = DemoDone::default();
 }
@@ -207,7 +215,7 @@ pub struct RoundPlugin;
 impl Plugin for RoundPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DemoDone>()
-            .add_systems(RoundSetup, setup_round);
+            .add_systems(RoundSetup, setup_round.after(super::home_base::setup_base));
         if demo_requested() {
             app.add_systems(FixedUpdate, demo_field.in_set(SimSet::Tools));
         }

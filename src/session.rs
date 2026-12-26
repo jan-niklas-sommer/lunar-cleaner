@@ -450,6 +450,8 @@ impl Plugin for SessionPlugin {
             .init_resource::<TickThaw>()
             .replicate::<RoundInfo>("runde")
             .replicate::<Players>("spieler")
+            .replicate::<crate::game::home_base::HomeBase>(crate::game::home_base::REPLICA_KEY)
+            .add_systems(RoundSetup, crate::game::home_base::setup_base)
             .configure_sets(
                 FixedUpdate,
                 (

@@ -2,6 +2,7 @@
 
 pub mod catalog;
 
+use crate::game::home_base::HomeBaseSettings;
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -45,6 +46,8 @@ pub struct Balancing {
     pub fahrzeuge: BTreeMap<String, VehicleSettings>,
     pub versorgung: SupplySettings,
     pub automatisierung: AutomationSettings,
+    #[serde(default)]
+    pub homebase: HomeBaseSettings,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -209,6 +212,9 @@ impl Balancing {
         self.check_vehicles(&mut check);
         self.check_supply(&mut check);
         self.check_automation(&mut check);
+        if let Err(reason) = self.homebase.validate() {
+            check.0.push(reason);
+        }
         if check.0.is_empty() {
             Ok(())
         } else {
