@@ -996,7 +996,7 @@ mod vehicle_supply_tests {
 #[cfg(test)]
 mod volume_producer_tests {
     use super::*;
-    use crate::vehicles::fleet::vehicle_supply_tests::{clock, point, values, vehicle};
+    use crate::vehicles::fleet::vehicle_supply_tests::{clock, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
@@ -1006,8 +1006,19 @@ mod volume_producer_tests {
             let r = b.welt.radius_m as f64;
             let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
             let ice = thermal::fixture_volume_ice(&b, &grid);
-            let mut v = vehicle(kind, point(r, 0.0));
-            v.last_pos = point(r, -2.0);
+            let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+            let heading = up.any_orthonormal_vector();
+            let clearance = ice
+                .volume()
+                .unwrap()
+                .profile
+                .strata
+                .fahrwerk
+                .vehicle(kind)
+                .abstand_m;
+            let mut v = vehicle(kind, up * (r + clearance));
+            v.forward = heading;
+            v.last_pos = crate::tools::use_tool::travel(up, heading, -2.0, r) * (r + clearance);
             v.intent.work = true;
             v.energy = 10.0;
             let id = v.id;
@@ -1034,7 +1045,7 @@ mod volume_producer_tests {
                 v.last_pos = v.pos;
                 let up = v.pos.normalize();
                 let heading = (v.forward * 0.94 + up.cross(v.forward) * 0.34).normalize();
-                v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * r;
+                v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * (r + clearance);
                 v.forward = heading;
                 v.energy = half_need;
             }

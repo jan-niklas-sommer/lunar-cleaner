@@ -176,7 +176,12 @@ fn move_ships(
                 ship.max_speed(&values)
             };
             let height = approach_altitude(current, target, dt);
-            drive::drive_surface(&mut ship, radius, max_speed, floor + height - radius, dt);
+            let proposed_altitude = if terrain.is_some() {
+                floor + height - radius
+            } else {
+                height
+            };
+            drive::drive_surface(&mut ship, radius, max_speed, proposed_altitude, dt);
             ship.pos = ship.pos.normalize() * (floor + height);
             if let Some(contact) = &terrain {
                 if fly || before.flying || height > hover + HOVER_TOLERANCE_M {
@@ -828,7 +833,7 @@ mod vehicle_supply_tests {
 #[cfg(test)]
 mod volume_producer_tests {
     use super::*;
-    use crate::vehicles::fleet::vehicle_supply_tests::{clock, point, values, vehicle};
+    use crate::vehicles::fleet::vehicle_supply_tests::{clock, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
     #[test]
     fn ship_only_offers_heat_for_actual_powered_hover_segment() {
@@ -836,7 +841,18 @@ mod volume_producer_tests {
         let r = b.welt.radius_m as f64;
         let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
         let ice = thermal::fixture_volume_ice(&b, &grid);
-        let mut v = vehicle(VehicleKind::Raumschiff, point(r + HOVER_M, 0.0));
+        let up = thermal::fixture_work_direction(&ice, &grid, 22.0);
+        let heading = up.any_orthonormal_vector();
+        let hover = ice
+            .volume()
+            .unwrap()
+            .profile
+            .strata
+            .fahrwerk
+            .vehicle(VehicleKind::Raumschiff)
+            .abstand_m;
+        let mut v = vehicle(VehicleKind::Raumschiff, up * (r + hover));
+        v.forward = heading;
         v.energy = 10.0;
         v.intent.work = true;
         let id = v.id;
@@ -860,7 +876,7 @@ mod volume_producer_tests {
         {
             let mut fleet = world.resource_mut::<Fleet>();
             let v = fleet.all.get_mut(&id).unwrap();
-            v.pos = point(r + HOVER_M, 2.0);
+            v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * (r + hover);
             v.energy = half_need;
         }
         world.run_system_once(thaw_with_ships).unwrap();

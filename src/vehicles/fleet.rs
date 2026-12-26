@@ -4,11 +4,12 @@
 //! Danach bewegen die Fahrzeugmodule ihre Typen (`.after(begin_vehicle_tick)`),
 //! in `SimSet::Systems` folgen Käufe, Sitzwechsel und die Pose der Fahrer.
 
+use super::terrain_contact::{ContactSurface, VolumeContact, parking_pose};
 use crate::{
     balancing::{Balancing, VehicleSettings, catalog},
     economy::ledger::{BuyError, Ledger},
     input::Toasts,
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{LocalPlayer, PlayerState, Players, ReplicateAppExt, SimSet, TickActions, types::*},
 };
 use bevy::{math::DVec3, prelude::*};
@@ -172,6 +173,7 @@ impl Fleet {
         reach_m: f64,
         radius_m: f64,
         base: Option<&crate::game::home_base::HomeBase>,
+        terrain: Option<&VolumeContact<'_>>,
     ) -> Option<DVec3> {
         let up = buyer.pose.pos.try_normalize()?;
         let hull = kind.hull_radius_m();
@@ -193,12 +195,21 @@ impl Fleet {
                 let distance = wanted + ring as f64 * SPOT_RING_M;
                 ground_point(up, heading, angle, distance, radius_m)
             })
-            .find(|spot| {
+            .filter(|spot| {
                 base.is_none_or(|b| !b.reserves_surface(*spot, nearest))
                     && self.is_free(*spot, nearest, radius_m, None)
                     && players.0.iter().all(|p| {
                         !p.connected || ground_distance(p.pose.pos, *spot, radius_m) >= hull
                     })
+            })
+            .find_map(|spot| match terrain {
+                Some(c) => parking_pose(
+                    c,
+                    c.profile().strata.fahrwerk.vehicle(kind),
+                    spot,
+                    tangent(buyer.pose.look, spot.normalize()),
+                ),
+                None => Some(spot),
             })
     }
 
@@ -218,6 +229,51 @@ impl Fleet {
             pos,
             look: tangent(forward, pos.normalize()),
         }
+    }
+    /// Exit to a genuine adjacent support sample. A pilot cannot step from
+    /// a hovering craft into a newly melted deep trench by ignoring height.
+    fn exit_pose_world(
+        &self,
+        vehicle: &Vehicle,
+        radius_m: f64,
+        terrain: Option<&VolumeContact<'_>>,
+        max_drop: f64,
+    ) -> Option<PlayerPose> {
+        let Some(terrain) = terrain else {
+            return Some(self.exit_pose(vehicle, radius_m));
+        };
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let up = vehicle.pos.normalize();
+        let forward = tangent(vehicle.forward, up);
+        let distance = vehicle.kind.hull_radius_m() + GAP_M;
+        let mut candidates = Vec::new();
+        for angle in [-FRAC_PI_2, FRAC_PI_2, PI, 0.0] {
+            let spot = ground_point(up, forward, angle, distance, radius_m);
+            if !self.is_free(spot, 0.0, radius_m, Some(vehicle.id)) {
+                continue;
+            }
+            let Some(sample) = terrain.sample(spot.normalize()) else {
+                continue;
+            };
+            if (sample.terrain_radius_m - vehicle.pos.length()).abs() > max_drop {
+                continue;
+            }
+            let water = sample
+                .water_radius_m
+                .map_or(0.0, |r| r - sample.terrain_radius_m);
+            let pos = spot.normalize() * sample.terrain_radius_m;
+            candidates.push((
+                water,
+                PlayerPose {
+                    pos,
+                    look: tangent(forward, pos.normalize()),
+                },
+            ));
+        }
+        candidates
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, pose)| pose)
     }
 }
 
@@ -243,17 +299,25 @@ impl Plugin for FleetPlugin {
 pub fn begin_vehicle_tick(
     actions: Res<TickActions>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
     mut players: ResMut<Players>,
 ) {
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     let stranded: Vec<_> = players
         .0
         .iter()
         .filter_map(|p| {
             let vehicle = fleet.all.get(&p.vehicle?);
             let seated = vehicle.is_some_and(|v| v.driver == Some(Driver::Player(p.id)));
-            (!p.connected || !seated)
-                .then(|| (p.id, vehicle.map(|v| fleet.exit_pose(v, grid.radius()))))
+            (!p.connected || !seated).then(|| {
+                (
+                    p.id,
+                    vehicle.and_then(|v| {
+                        fleet.exit_pose_world(v, grid.radius(), terrain.as_ref(), f64::INFINITY)
+                    }),
+                )
+            })
         })
         .collect();
     for (id, pose) in stranded {
@@ -262,7 +326,20 @@ pub fn begin_vehicle_tick(
         if let Some(pose) = pose {
             player.pose = pose;
         }
-        player.reset_motion(grid.radius());
+        let floor = terrain
+            .as_ref()
+            .and_then(|c| c.sample(player.pose.pos.normalize_or(DVec3::Y)))
+            .map_or_else(
+                || {
+                    if terrain.is_some() {
+                        player.pose.pos.length()
+                    } else {
+                        grid.radius()
+                    }
+                },
+                |s| s.terrain_radius_m,
+            );
+        player.reset_motion(floor);
     }
 
     let mut changed = false;
@@ -313,6 +390,7 @@ fn apply_fleet_actions(
     actions: Res<TickActions>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     local: Res<LocalPlayer>,
     mut fleet: ResMut<Fleet>,
     mut players: ResMut<Players>,
@@ -321,6 +399,7 @@ fn apply_fleet_actions(
     base: Option<Res<crate::game::home_base::HomeBase>>,
     mut feedback: Option<ResMut<crate::shop::PurchaseFeedback>>,
 ) {
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     for action in &actions.0 {
         let result = match &action.kind {
             ActionKind::Buy { item, at } if item.category == Category::Fahrzeug => buy_vehicle(
@@ -333,6 +412,7 @@ fn apply_fleet_actions(
                 &players,
                 &mut ledger,
                 base.as_deref(),
+                terrain.as_ref(),
             ),
             ActionKind::EnterVehicle(id) => enter(
                 action.player,
@@ -342,7 +422,14 @@ fn apply_fleet_actions(
                 &mut fleet,
                 &mut players,
             ),
-            ActionKind::ExitVehicle => exit(action.player, grid.radius(), &mut fleet, &mut players),
+            ActionKind::ExitVehicle => exit(
+                action.player,
+                grid.radius(),
+                &mut fleet,
+                &mut players,
+                terrain.as_ref(),
+                values.bewegung.interaktion_m,
+            ),
             ActionKind::Upgrade { vehicle, path } => upgrade(
                 action,
                 *vehicle,
@@ -392,6 +479,7 @@ fn buy_vehicle(
     players: &Players,
     ledger: &mut ResMut<Ledger>,
     base: Option<&crate::game::home_base::HomeBase>,
+    terrain: Option<&VolumeContact<'_>>,
 ) -> Outcome {
     let buyer = connected(players, action.player)?;
     let kind = VehicleKind::from_key(&item.key).ok_or("Unbekanntes Fahrzeug")?;
@@ -408,6 +496,7 @@ fn buy_vehicle(
             values.bewegung.interaktion_m,
             radius_m,
             base,
+            terrain,
         )
         .ok_or("Kein freier Stellplatz")?;
     let id = VehicleId(fleet.next);
@@ -485,6 +574,8 @@ fn exit(
     radius_m: f64,
     fleet: &mut ResMut<Fleet>,
     players: &mut ResMut<Players>,
+    terrain: Option<&VolumeContact<'_>>,
+    max_drop: f64,
 ) -> Outcome {
     let Some(vehicle) = connected(players, player)?
         .vehicle
@@ -499,7 +590,10 @@ fn exit(
             _ => "Erst landen, dann aussteigen",
         });
     }
-    let (id, pose) = (vehicle.id, fleet.exit_pose(vehicle, radius_m));
+    let id = vehicle.id;
+    let pose = fleet
+        .exit_pose_world(vehicle, radius_m, terrain, max_drop)
+        .ok_or("Kein sicherer Ausstieg auf diesem Boden")?;
     let vehicle = fleet.all.get_mut(&id).unwrap();
     vehicle.driver = None;
     vehicle.intent = DriveIntent::default();
@@ -507,7 +601,11 @@ fn exit(
     let state = players.get_mut(player).unwrap();
     state.vehicle = None;
     state.pose = pose;
-    state.reset_motion(radius_m);
+    state.reset_motion(if terrain.is_some() {
+        pose.pos.length()
+    } else {
+        radius_m
+    });
     Ok(())
 }
 
