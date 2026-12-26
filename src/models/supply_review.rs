@@ -54,7 +54,17 @@ fn safe_args(args: &[String]) -> bool {
     // Refuse to operate on an existing save, host, guest, demo or auto-save.
     args.len() == 1 && args[0] == "--solo"
 }
+#[path = "supply_live_review.rs"]
+mod live;
+
 pub fn install(app: &mut App) {
+    // Additional review cases own condition-triggered captures. Existing
+    // machines:network behaviour and all normal game starts are untouched.
+    let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
+    if matches!(case.as_str(), "machines:robots" | "machines:battery") {
+        live::install(app, &case);
+        return;
+    }
     let args: Vec<_> = std::env::args().skip(1).collect();
     if !safe_args(&args)
         || std::env::var("EISPLANET_REVIEW_CASE").as_deref() != Ok("machines:network")
