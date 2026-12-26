@@ -22,7 +22,11 @@ Kontaktbogen, zwei gegenüberliegende Ansichten je Modell:
 Lesereihenfolge: kleiner und großer Flammenwerfer, Lava-Gun, Lavawerfer,
 Plasmapistole, Plasmagewehr, Plasmawerfer. Die Software-Vorschau mit
 Tiefenpuffer wurde angesehen; überlagerte Zierkränze und verdeckte
-Farbmarken korrigiert. Die endgültige Bevy-Sichtabnahme aus Ego- und
-Partnerperspektive sowie animierte Griff-/Handprüfung **sind noch offen**.
-Die gerenderte Geschossbahn bleibt Teil des vorhandenen Spielsystems.
+Farbmarken korrigiert. Zweiter Nachweis: alle sieben importierten Modelle in echten statischen
+Bevy-GPU-Übersichts- und Detailansichten.
+![Spätere Werkzeuge, Bevy-GPU](bevy-kontaktbogen.png)
 
+Die sichtbaren Zierkränze, Grafikflächen und Außenformen sind im Import
+erkennbar. Ego-/Partneransicht mit animierten Griffen, durchgehend freie
+Bewegungsbögen, Gegenlicht und bewegte Fernsicht **sind noch offen**.
+Die gerenderte Geschossbahn bleibt Teil des vorhandenen Spielsystems.

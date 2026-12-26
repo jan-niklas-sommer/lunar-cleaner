@@ -23,7 +23,12 @@ Lesereihenfolge: Feuerstein und Stahl, Feuerzeug, Sturmfeuerzeug,
 Bunsenbrenner, Unkrautbrenner, Doppelbrenner. Jede Variante belegt zwei Kacheln.
 Die erste Geometrieübersicht wurde kontrolliert; sichtbare Sortierartefakte
 durch Tiefenprüfung beseitigt und Kontaktmarke dem Gelenk zugeordnet.
-Die Pflichtsichtprüfung im importierten Bevy-Modell, Ego-/Partnerhandkontakt,
-Bewegungsanschläge und Streiflicht-Unterseite **sind noch offen**. Kein Ersatz
-für diese Prüfung und keine technische Fertigungszeichnung.
+Zweiter Nachweis: importierte echte GPU-Renderings aus der Bevy-Sichtprüfung.
+![Frühe Werkzeuge, Bevy-GPU](bevy-kontaktbogen.png)
 
+Alle sechs GLB-Dateien wurden als statische Bevy-Modelle dargestellt.
+Bei Feuerzeug, Sturmfeuerzeug und Bunsenbrenner lag die Detailkamera
+zu nah und schnitt die Schale; diese drei Details sind erneut zu prüfen.
+Zielgerichtete Ego-/Partnerhandkontakte, Bewegungsanschläge, Nahgrenze
+in Bewegung und ein vollständiger Rundenblick **sind noch offen**.
+Die Bilder sind keine technische Fertigungszeichnung.
