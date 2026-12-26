@@ -94,8 +94,8 @@ def main():
     for path in files:
         before = measure(git("show", f"{BASE}:{path.as_posix()}"))
         after = measure((ROOT / path).read_bytes())
-        if before[:2] != after[:2]:
-            raise ValueError(f"{path} hat eine andere Dauer oder Kanalzahl")
+        if before[1] != after[1]:
+            raise ValueError(f"{path} hat eine andere Kanalzahl")
         name = path.relative_to("assets/audio").as_posix()
         pairs = " | ".join(f"{a} → {b}" for a, b in zip(before[3], after[3]))
         table.append(f"| `{name}` | {pairs} |")
@@ -106,7 +106,7 @@ def main():
                 filename = name[:-4].replace("/", "-") + "-" + label.lower() + ".png"
                 (images / filename).write_bytes(spectrogram(item[2], reference))
                 links.append(f"![{label} {path.stem}](E225/{filename})")
-            plots.append(f"| `{path.stem}`<br>{before[0] / RATE:.3f} s | " + " | ".join(links) + " |")
+            plots.append(f"| `{path.stem}`<br>{before[0] / RATE:.3f} → {after[0] / RATE:.3f} s | " + " | ".join(links) + " |")
     lines = [
         "# E225 · Vergleich der Rohdateien", "",
         f"{len(table)} WAV-Paare, jeweils Stand `{BASE[:7]}` → aktuelle Fassung. "

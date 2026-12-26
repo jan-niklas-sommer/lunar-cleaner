@@ -1,7 +1,7 @@
 #Werkzeuge
 01|tools/atem|Atem|Auf das Eis hauchen|=
-02|tools/feuerstock|Feuerstock|Kurzer Zündimpuls|=
-03|tools/feuerzeug|Feuerzeug|Kleine stehende Flamme|=
+02|tools/feuerstock|Feuerstock|Feuerstein schlägt auf Stahl|=
+03|tools/feuerzeug|Feuerzeug|Reibrad, dann leises Säuseln|=
 04|tools/sturmfeuerzeug|Sturmfeuerzeug|Gebündelter Gasstrahl|=
 05|tools/bunsenbrenner|Bunsenbrenner|Gleichmäßige Brennerflamme|=
 06|tools/unkrautbrenner|Unkrautbrenner|Einzelne Düse im Betrieb|=
@@ -13,19 +13,19 @@
 11|tools/lavawerfer|Lavawerfer|Abschuss eines Lavageschosses|=
 12|tools/impact_lava|Lava · Treffer|Lavageschoss schlägt ein|lavawerfer
 13|tools/plasmapistole|Plasmapistole|Einzelschuss|=
-14|tools/plasmagewehr|Plasmagewehr|Schuss mit Vorimpuls|=
+14|tools/plasmagewehr|Plasmagewehr|Hochfrequenter Plasmaimpuls|=
 15|tools/impact_plasma|Plasma · Treffer|Einschlag von Pistole oder Gewehr|plasmagewehr
 16|tools/plasmawerfer|Plasmawerfer|Abschuss eines Plasmaballs|=
 17|tools/impact_plasmaball|Plasmaball · Treffer|Schwerer Plasmaeinschlag|plasmawerfer
-18|tools/ice_hiss|Schmelzendes Eis|Eis wird tatsächlich abgetragen|@❄
+18|tools/ice_hiss|Schmelzendes Eis|Gleiches Zischen, 6 dB leiser|@❄
 #Bewegung
-19|world/step_ice|Schritt auf Eis|Schuh trifft auf die Eisdecke|@❄
+19|world/step_ice|Schritt auf Eis|Stiefel stampft in den Schnee|@❄
 20|world/step_ground|Schritt auf Boden|Schuh trifft auf freien Boden|@⛰
 21|world/jump|Absprung|Vom Boden abstoßen|@↑
 22|world/land|Landung|Nach dem Sprung aufsetzen|@↓
-23|world/jetpack_ignite|Jetpack · Zündung|Schub einschalten|jetpack
+23|world/jetpack_ignite|Jetpack · Zündung|Raketenzündung mit Druckwelle|jetpack
 24|world/jetpack_thrust|Jetpack · Schub|Während des Flugs|jetpack
-25|world/jetpack_cool|Jetpack · Abkühlen|Nach dem Abschalten|jetpack
+25|world/jetpack_cool|Jetpack · Abkühlen|Flamme erlischt in 175 ms|jetpack
 #Fahrzeuge & Maschinen
 26|world/motion_tire_ice|Reifen auf Eis|G-Klasse und Unimog|g_klasse
 27|world/motion_tire_rock|Reifen auf Fels|G-Klasse und Unimog|unimog
