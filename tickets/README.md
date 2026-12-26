@@ -1,5 +1,40 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+<a id="freeplay"></a>
+## E145–E166 · Grafik vorziehen, freie Spielregeln nach E144
+
+**Grafikteam ab sofort** mit `python tools/tickets.py --ziel E155`. Nur E145–E155 bearbeiten. E145 und E150 zuerst. Nach E145 sind E146, E147 und E149 unabhängig, nach E150 ebenso E151, E152 und E153. E148 und E154 folgen ihren Eingaben. E155 prüft die integrierte Szene. Noch fehlende Kampagneninhalte übernimmt E165.
+
+**Spielmodi nach E144** mit `python tools/tickets.py --ziel E166`. E156–E162 umfassen Moduswahl, Regeln, Presets und Koop. E163–E164 liefern Erfolge, E165–E166 verbinden beide Arbeitsbereiche.
+
+- Der Hauptagent koordiniert gemeinsam genutzte Dateien einschließlich Cargo, Lunex, Modellregistrierung, Save, Netzwerk und Balancing. Quellgrafiken, reproduzierbare Exporte, Lizenzbelege und die [Modellqualität](../docs/modellqualitaet.md) gehören zur Abnahme. Bestehende Arbeit anderer Teams erhalten.
+- Die zentrale TOML liefert alle Standardwerte. Freeplay und Sandbox speichern daraus abgeleitete Profile im jeweiligen Spielstand. Die Datei selbst bleibt unverändert. Modifizierte Spielstände bleiben dauerhaft von Erfolgen ausgeschlossen.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E145 · SVG-Stil und Darstellung in Lunex](E145.md) | - |
+| [E146 · Werkzeug- und Fahrzeugillustrationen](E146.md) | E145 |
+| [E147 · Navigation, Eis, Wetter und Ressourcen](E147.md) | E145 |
+| [E148 · Animierte Icons und Fokus in Lunex](E148.md) | E146 E147 |
+| [E149 · Heizroboter als eigenes Maskottchen](E149.md) | E145 |
+| [E150 · PBR-Trim-Sheets und UV-Regeln](E150.md) | - |
+| [E151 · Space-Tech-Sheet für Werkzeuge und Maschinen](E151.md) | E150 |
+| [E152 · Fahrzeug-Sheet für Karosserie und Cockpit](E152.md) | E150 |
+| [E153 · Homebase-Sheet und industrielle Markierungen](E153.md) | E150 |
+| [E154 · Frost, Ruß, Hitze und Gebrauchsspuren](E154.md) | E151 E152 E153 |
+| [E155 · Frühe Sichtabnahme für Icons und Materialien](E155.md) | E148 E149 E154 |
+| [E156 · Kampagne, Freeplay und Sandbox sauber trennen](E156.md) | E144 |
+| [E157 · Balancingwerte als editierbares Weltprofil](E157.md) | E156 |
+| [E158 · Freeplay-Editor und Planetenvorschau](E158.md) | E157 |
+| [E159 · Wirtschaft, Werkzeuge, Umwelt und Komfortregeln](E159.md) | E158 |
+| [E160 · Acht Freeplay-Vorlagen und Dateiaustausch](E160.md) | E159 |
+| [E161 · Hostprofil und Erfolgssperre im Koop](E161.md) | E157 |
+| [E162 · Sandbox mit eigenen Bau- und Testwerkzeugen](E162.md) | E159 E161 |
+| [E163 · Erfolge aus bestätigten Kampagnenereignissen](E163.md) | E156 E161 |
+| [E164 · Illustrierte SVG-Abzeichen und Erfolgsgalerie](E164.md) | E163 E145 |
+| [E165 · Grafik auf Endgame, Forschung und neue Modi übertragen](E165.md) | E155 E160 E162 E164 |
+| [E166 · Gesamtabnahme für Grafik und freie Spielregeln](E166.md) | E165 |
+
 <a id="kampagne"></a>
 ## Nach E112 · Von der Forschungsstation zum zweiten Planeten
 
