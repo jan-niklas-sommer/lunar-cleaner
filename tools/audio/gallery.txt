@@ -1,0 +1,54 @@
+#Werkzeuge
+01|tools/atem|Atem|Auf das Eis hauchen|=
+02|tools/feuerstock|Feuerstock|Kurzer Zündimpuls|=
+03|tools/feuerzeug|Feuerzeug|Kleine stehende Flamme|=
+04|tools/sturmfeuerzeug|Sturmfeuerzeug|Gebündelter Gasstrahl|=
+05|tools/bunsenbrenner|Bunsenbrenner|Gleichmäßige Brennerflamme|=
+06|tools/unkrautbrenner|Unkrautbrenner|Einzelne Düse im Betrieb|=
+07|tools/doppel_unkrautbrenner|Doppelter Unkrautbrenner|Zwei Düsen im Betrieb|=
+08|tools/flammenwerfer|Flammenwerfer|Durchgehender Flammenstrahl|=
+09|tools/grosser_flammenwerfer|Großer Flammenwerfer|Schwerer Flammenstrahl|=
+10|tools/lava_gun|Lava Gun|Kontinuierlicher Lavastrom|=
+#Schüsse & Treffer
+11|tools/lavawerfer|Lavawerfer|Abschuss eines Lavageschosses|=
+12|tools/impact_lava|Lava · Treffer|Lavageschoss schlägt ein|lavawerfer
+13|tools/plasmapistole|Plasmapistole|Einzelschuss|=
+14|tools/plasmagewehr|Plasmagewehr|Schuss mit Vorimpuls|=
+15|tools/impact_plasma|Plasma · Treffer|Einschlag von Pistole oder Gewehr|plasmagewehr
+16|tools/plasmawerfer|Plasmawerfer|Abschuss eines Plasmaballs|=
+17|tools/impact_plasmaball|Plasmaball · Treffer|Schwerer Plasmaeinschlag|plasmawerfer
+18|tools/ice_hiss|Schmelzendes Eis|Eis wird tatsächlich abgetragen|@❄
+#Bewegung
+19|world/step_ice|Schritt auf Eis|Schuh trifft auf die Eisdecke|@❄
+20|world/step_ground|Schritt auf Boden|Schuh trifft auf freien Boden|@⛰
+21|world/jump|Absprung|Vom Boden abstoßen|@↑
+22|world/land|Landung|Nach dem Sprung aufsetzen|@↓
+23|world/jetpack_ignite|Jetpack · Zündung|Schub einschalten|jetpack
+24|world/jetpack_thrust|Jetpack · Schub|Während des Flugs|jetpack
+25|world/jetpack_cool|Jetpack · Abkühlen|Nach dem Abschalten|jetpack
+#Fahrzeuge & Maschinen
+26|world/motion_tire_ice|Reifen auf Eis|G-Klasse und Unimog|g_klasse
+27|world/motion_tire_rock|Reifen auf Fels|G-Klasse und Unimog|unimog
+28|world/motion_wind|Fahrtwind|Luftstrom bei Bewegung|hovercraft
+29|world/cessna_prop|Cessna · Propeller|Luft an den Propellerblättern|cessna
+30|world/robot_small|Kleiner Roboter|Antrieb bei Aktivität|kleiner_roboter
+31|world/robot_large|Großer Roboter|Antrieb bei Aktivität|grosser_roboter
+32|world/burner|Maschinenbrenner|Roboter und Fahrzeuge beim Auftauen|unimog
+33|world/plasmabeam|Plasmastrahl|Raumschiff beim Auftauen|raumschiff
+#Versorgung & Warnungen
+34|world/gas|Gas nachfüllen|Fahrzeug wird versorgt|gasanschluss
+35|world/charge|Strom laden|Raumschiff wird geladen|raumschiff
+36|world/motion_reserve|Reserve|Fahrzeugvorrat wird knapp|@△
+37|world/motion_empty|Vorrat leer|Fahrzeug oder Jetpack ohne Energie|@!
+#Menü
+38|menu/focus|Fokuswechsel|Anderen Menüpunkt ansteuern|@◎
+39|menu/activate|Bestätigen|Auswahl aktivieren|@✓
+40|menu/back|Zurück|Vorherige Ansicht öffnen|@↩
+41|menu/reject|Abgelehnt|Aktion nicht verfügbar|@×
+42|menu/purchase|Kauf|Einkauf erfolgreich|@+
+43|menu/connection_error|Verbindungsfehler|Verbindung fehlgeschlagen|@⚠
+44|world/wind|Umgebungswind|Hörprobe am Lautstärkeregler|@≋
+#Belohnungen
+45|rewards/field|Feld abgeschlossen|Ein Feld fertig aufgetaut|@⬡
+46|rewards/multiple|Mehrfachabschluss|Mehrere Felder gleichzeitig fertig|@⬡⬡
+47|rewards/victory|Sieg|Planet vollständig abgeschlossen|@★
