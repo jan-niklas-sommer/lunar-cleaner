@@ -965,8 +965,10 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
     ice.install_volume(volume);
     world.insert_resource(ice);
     Replication::install_prepared(world, &mut states);
-    world.resource_mut::<TickVolume>().deltas.clear();
-    world.resource_mut::<TickVolume>().receipt = None;
+    let mut tick = world.resource_mut::<TickVolume>();
+    tick.deltas.clear();
+    tick.contacts.clear();
+    tick.receipt = None;
     let mut epoch = world.resource_mut::<SnapshotEpoch>();
     epoch.0 = epoch.0.wrapping_add(1);
     Ok(())
