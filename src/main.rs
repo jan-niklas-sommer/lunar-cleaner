@@ -22,6 +22,7 @@ mod planet_map;
 mod player;
 mod preferences;
 mod projectiles;
+mod review_ui;
 mod save;
 mod session;
 mod shop;
@@ -62,7 +63,7 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: format!("Eisplanet – Blockout · Radius {radius} m"),
-                        resolution: (1600, 900).into(),
+                        resolution: review_ui::size().into(),
                         present_mode: PresentMode::AutoVsync,
                         ..default()
                     }),
@@ -104,6 +105,7 @@ fn main() {
         .add_plugins(fx::tools::ToolFxPlugin)
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
+    review_ui::install(&mut app);
     app.run();
 }
 
