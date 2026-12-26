@@ -685,3 +685,86 @@ fn update_ships(
         }
     }
 }
+
+#[cfg(test)]
+mod vehicle_supply_tests {
+    use super::*;
+    use crate::vehicles::fleet::vehicle_supply_tests::{
+        clock, insert_building, point, values, vehicle,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn ship_only_works_in_hover_and_recharges_from_storage() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let mut v = vehicle(VehicleKind::Raumschiff, point(r + HOVER_M, 0.0));
+        v.intent.work = true;
+        v.intent.fly = true;
+        v.flying = true;
+        v.pos = point(r + flight_altitude(&v, &b), 60.0);
+        v.energy = 1.0;
+        let id = v.id;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let mut buildings = Buildings::default();
+        let store = BuildingId(1);
+        insert_building(&mut buildings, 1, BuildKind::Speicher, point(r, 0.0));
+        let mut power = PowerNetwork::default();
+        power.stored_kwh.insert(store, 10.0);
+        let mut world = World::new();
+        world.insert_resource(b.clone());
+        world.insert_resource(PlanetGrid::new(r, b.welt.hex_ziel_m2));
+        world.insert_resource(clock());
+        world.insert_resource(fleet);
+        world.insert_resource(buildings);
+        world.insert_resource(power);
+        world.init_resource::<ShipTracks>();
+        world.init_resource::<TickHits>();
+        world.run_system_once(thaw_with_ships).unwrap();
+        world.run_system_once(charge_ships).unwrap();
+        assert!(world.resource::<TickHits>().0.is_empty());
+        assert_eq!(world.resource::<Fleet>().all[&id].energy, 1.0);
+        {
+            let mut fleet = world.resource_mut::<Fleet>();
+            let v = fleet.all.get_mut(&id).unwrap();
+            v.pos = point(r + HOVER_M, 0.0);
+            v.intent.fly = false;
+            v.flying = false;
+            v.energy = 0.0;
+        }
+        world.run_system_once(thaw_with_ships).unwrap();
+        assert!(!world.resource::<Fleet>().all[&id].working);
+        assert!(world.resource::<TickHits>().0.is_empty());
+        world.run_system_once(charge_ships).unwrap();
+        let charged = b.versorgung.ladeleistung_kw / 3600.0;
+        assert_eq!(world.resource::<Fleet>().all[&id].energy, charged);
+        assert_eq!(
+            world.resource::<PowerNetwork>().stored_kwh[&store],
+            10.0 - charged
+        );
+        // First hover tick starts its own track, not a lane from the flight.
+        world.run_system_once(thaw_with_ships).unwrap();
+        assert!(world.resource::<TickHits>().0.is_empty());
+        {
+            let mut fleet = world.resource_mut::<Fleet>();
+            let v = fleet.all.get_mut(&id).unwrap();
+            v.pos = point(r + HOVER_M, 10.0);
+            v.speed = v.max_speed(&b);
+        }
+        world.run_system_once(thaw_with_ships).unwrap();
+        let hits = &world.resource::<TickHits>().0;
+        assert_eq!(hits.len(), 1);
+        let HitShape::Lane { width_m, from, to } = hits[0].shape else {
+            panic!("Schwebespur erwartet")
+        };
+        assert_eq!(width_m, b.fahrzeuge["raumschiff"].breite_m[0]);
+        assert!(from.distance(to) * r <= 11.0);
+        let energy = world.resource::<Fleet>().all[&id].energy;
+        assert!(
+            (energy - (charged - 2.0 * b.fahrzeuge["raumschiff"].verbrauch_kw.unwrap() / 3600.0))
+                .abs()
+                < 1e-9
+        );
+    }
+}

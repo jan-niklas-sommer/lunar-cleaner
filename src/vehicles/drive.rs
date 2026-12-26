@@ -476,7 +476,7 @@ fn show_state(
         VehicleKind::Cessna => "WASD · Steuern   R/F · Steigen/Sinken",
         VehicleKind::Unimog | VehicleKind::Hovercraft => "WASD · Fahren   Leertaste · Auftaugerät",
         VehicleKind::Raumschiff => {
-            "WASD · Steuern   Leertaste · Auftaugerät   Q · Flug-/Schwebemodus   R/F · Steigen/Sinken"
+            "WASD · Steuern   Leertaste · Auftaugerät   Q · Flug-/Schwebemodus"
         }
     };
     set_line(&mut lines, LINE_KEYS, Some(hint.into()));
