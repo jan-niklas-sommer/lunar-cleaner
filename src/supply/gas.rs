@@ -828,6 +828,7 @@ mod vehicle_supply_tests {
         assert!(report.deltas.iter().all(|d| !d.completed));
         world.insert_resource(TickVolume {
             deltas: report.deltas,
+            contacts: report.contacts,
             receipt,
         });
         world.run_system_once(reveal_fields).unwrap();
