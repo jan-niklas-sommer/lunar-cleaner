@@ -1202,6 +1202,16 @@ fn draw_buildings(
                 entities.extend(spawn_pipe(&mut commands, &art, (from, pos), None));
             }
         }
+        // Condensation follows the actual building flow even though segments,
+        // collars and supports are independent, absolute-positioned roots.
+        // Keep BuildingVisualId on the single instrument owner only.
+        if matches!(mode, BuildMode::Gasanschluss | BuildMode::Pipeline) {
+            for &entity in &entities {
+                commands
+                    .entity(entity)
+                    .insert(crate::models::wear::WearPipeOwner(id));
+            }
+        }
         let visual = Visual {
             building: building.clone(),
             anchor,

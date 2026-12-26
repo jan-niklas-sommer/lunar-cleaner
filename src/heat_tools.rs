@@ -459,8 +459,22 @@ fn heat(
 const GROUND_M: f64 = 0.025;
 const SEGMENTS: usize = 14;
 
+/// Existing render-only flame signal, updated after the actual world-aware
+/// footprint and flame mesh construction in ToolFrame::View.
 #[derive(Component)]
-struct Flame(PlayerId);
+pub(crate) struct Flame(PlayerId);
+
+/// Shared cosmetic feedback: use the real rendered flame, not a second aim
+/// approximation. An out-of-reach point tool, blocked/invalid terrain ray or
+/// empty footprint is already hidden by show_flames. No simulation writes.
+pub(crate) fn rendered_flame_active(
+    flames: &Query<(&Flame, &Visibility)>,
+    player: PlayerId,
+) -> bool {
+    flames
+        .iter()
+        .any(|(flame, visibility)| flame.0 == player && *visibility == Visibility::Visible)
+}
 
 fn spawn_flames(
     mut commands: Commands,
@@ -864,6 +878,59 @@ mod strike_tests {
         world.resource_mut::<TickHits>().0.clear();
         world.run_schedule(FixedUpdate);
         world.resource::<TickHits>().0.clone()
+    }
+
+    #[test]
+    fn rendered_flame_signal_refuses_point_tool_without_footprint() {
+        use bevy::ecs::system::RunSystemOnce;
+        let app = fixture();
+        let values = app.world().resource::<Balancing>();
+        let grid = app.world().resource::<PlanetGrid>();
+        let mut player = app
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::HOST)
+            .unwrap()
+            .clone();
+        player.tool = "feuerzeug".into();
+        player.using_tool = true;
+        // Valid horizontal eye ray, but the point tool has no ground hit/footprint.
+        player.pose.look = DVec3::X;
+        player.aim = DVec3::X;
+        let tangent = tool_aim(&player, values, grid.radius()).unwrap();
+        assert!(tangent.target.is_none());
+        assert!(
+            footprint(
+                &player.tool,
+                &values.werkzeuge[&player.tool],
+                &tangent,
+                grid.radius()
+            )
+            .is_empty()
+        );
+        assert!(flame_mesh(&player, values, grid, None, 0., [None; 2], true).is_none());
+        player.pose.look = -DVec3::Y;
+        player.aim = -DVec3::Y;
+        assert!(flame_mesh(&player, values, grid, None, 0., [None; 2], true).is_some());
+
+        // The visibility read by E151 optics and E154 wear is the actual
+        // current-frame render gate, separate for each player.
+        let mut world = World::new();
+        let host = world
+            .spawn((Flame(PlayerId::HOST), Visibility::Hidden))
+            .id();
+        world.spawn((Flame(PlayerId::GUEST), Visibility::Visible));
+        let observed = |q: Query<(&Flame, &Visibility)>| {
+            (
+                rendered_flame_active(&q, PlayerId::HOST),
+                rendered_flame_active(&q, PlayerId::GUEST),
+            )
+        };
+        assert_eq!(world.run_system_once(observed).unwrap(), (false, true));
+        world.entity_mut(host).insert(Visibility::Visible);
+        assert_eq!(world.run_system_once(observed).unwrap(), (true, true));
+        world.entity_mut(host).insert(Visibility::Hidden);
+        assert_eq!(world.run_system_once(observed).unwrap(), (false, true));
     }
 
     #[test]

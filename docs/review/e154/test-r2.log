@@ -1,0 +1,362 @@
+   Compiling eisplanet v0.1.0 (C:\dev\eisplanet-e154)
+warning: unused import: `MainCamera`
+  --> src\fx\speed.rs:14:38
+   |
+14 |     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
+   |                                      ^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `planet::grid::PlanetGrid`
+   --> src\player\jetpack.rs:268:9
+    |
+268 |         planet::grid::PlanetGrid,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `InputMode`
+  --> src\review_volume.rs:13:25
+   |
+13 |     input::{CameraMode, InputMode},
+   |                         ^^^^^^^^^
+
+warning: unused imports: `balancing::Balancing`, `begin_session`, and `types::PlayerId`
+  --> src\ui\session.rs:29:5
+   |
+29 |     balancing::Balancing,
+   |     ^^^^^^^^^^^^^^^^^^^^
+...
+44 |     session::{GameState, Role, SimSet, begin_session, types::PlayerId},
+   |                                        ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^
+
+warning: value assigned to `guest_ledger` is never read
+   --> src\game\volume_balance_tests.rs:221:28
+    |
+221 |     let mut guest_ledger = ledger.clone();
+    |                            ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+265 |                 guest_ledger = synchronize_guest(&mut host, &grid, &mut guest, &ledger);
+    |                 ------------ `guest_ledger` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src\session.rs:576:5
+    |
+576 |     mut volume: Option<ResMut<TickVolume>>,
+    |     ----^^^^^^
+    |     |
+    |     help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `eisplanet` (bin "eisplanet" test) generated 6 warnings (run `cargo fix --bin "eisplanet" -p eisplanet --tests` to apply 5 suggestions)
+    Finished `test` profile [optimized] target(s) in 1m 20s
+     Running unittests src\main.rs (C:\dev\eisplanet-graphics-target\debug\deps\eisplanet-35ad25d61ab85616.exe)
+
+running 304 tests
+test audio::engines::drivetrain::tests::e86_gangimpulse_nur_bestaetigt_keine_alten_pakete ... ok
+test audio::engines::drivetrain::tests::e86_bandgrenzen_gleiche_effektive_drehzahl_und_gewicht ... ok
+test audio::engines::tests::fuenf_profile_und_volle_szene_cpu_und_mischgewichte ... ok
+test audio::ice_layers::tests::auto_only_or_inflated_metadata_cannot_crack ... ok
+test audio::ice_layers::tests::continuous_thirty_hz_cannot_machinegun_cracks_and_transition_is_gated ... ok
+test audio::engines::drivetrain::tests::e86_echte_30hz_fahrtelemetrie_fahrer_helfer_richtung_und_schub ... ok
+test audio::ice_layers::tests::exact_receipt_sequence_dedup_and_snapshot_silence ... ok
+test audio::ice_layers::tests::every_material_has_distinct_local_files ... ok
+test audio::ice_layers::tests::supported_volume_step_is_actual_layer_and_platform_not_ice ... ok
+test audio::ice_layers::tests::actual_breath_volume_receipt_requests_one_material_cue_and_never_replays ... ok
+test audio::menu::tests::e79_fokus_entprellung_und_quittung ... ok
+test audio::jetpack::tests::ignition_once_release_once_snapshot_and_seat_no_tail ... ok
+test audio::menu::tests::e79_echte_widget_signale_ohne_doppelten_audioauftrag ... ok
+test audio::mixer::tests::getrennte_busse_und_harte_pegelreserve ... ok
+test audio::motion::tests::e87_wind_reifen_warning_sind_zustandsgebunden ... ok
+test audio::pcm::tests::pcm_mono_dauer_und_samplefluss ... ok
+test audio::mixer::planner_tests::e87_bestaetigter_treffer_und_warnung_bleiben_im_vollen_mix ... ok
+test audio::tools::e87_breath_tests::e87_atem_30_tick_treffer_aber_hoechstens_drei_klangimpulse ... ok
+test audio::rewards::tests::bestaetigte_gruppe_ein_klang_kein_snapshot_klang ... ok
+test audio::mixer::planner_tests::volle_szene_reserviert_menu_und_werkzeuge_raeumt_ab ... ok
+test audio::tools::tests::alle_vierzehn_werkzeugtypen_haben_klang ... ok
+test audio::tools::tests::lighter_wheel_once_per_press_and_never_on_snapshot ... ok
+test balancing::catalog::tests::upgrades_end_at_level_three_and_skip_zero_width ... ok
+test balancing::catalog::tests::catalog_matches_the_real_file ... ok
+test balancing::strata::tests::catalog_and_geometry_are_checked_before_freezing ... ok
+test balancing::strata::tests::frozen_profile_round_trip_and_local_toml_changes_do_not_mutate_it ... ok
+test balancing::strata::tests::actual_loader_and_invalid_toml_report_named_keys ... ok
+test balancing::strata::tests::invalid_weights_depths_families_and_starter_combination_report_paths ... ok
+test balancing::strata::tests::stable_ids_and_wire_order ... ok
+test balancing::strata::tests::old_toml_and_legacy_balancing_bytes_stay_unchanged ... ok
+test balancing::strata::tests::volume_rest_tariff_and_starter_quantization_are_validated ... ok
+test balancing::tests::errors_name_the_key ... ok
+test balancing::tests::field_count_is_limited ... ok
+test balancing::tests::real_file_is_valid ... ok
+test balancing::tests::fields_used_without_fallback_are_required ... ok
+test economy::volume::tests::compact_absolute_updates_preserve_untouched_fields_and_stage_atomically ... ok
+test economy::volume::tests::rare_auto_rest_capped_and_can_be_disabled_bonus_once_in_hex_order ... ok
+test economy::volume::tests::tiny_rewards_survive_wallet_precision_and_bad_batches_are_atomic ... ok
+test fx::ice::tests::nur_neue_zellen_liefern_effektstichproben ... ok
+test fx::ice_layers::tests::snow_is_powder_and_glacier_crystal_have_distinct_fragment_styles ... ok
+test fx::jetpack::tests::frost_needs_real_thrust_near_ice_not_clean_deck ... ok
+test economy::volume::tests::two_players_first_breath_and_repeated_message_credit_once ... ok
+test fx::jetpack::tests::warmup_is_same_additive_specialization_with_zero_output ... ok
+test fx::machines::tests::actual_transfer_state_publishes_positive_amounts_and_clears ... ok
+test fx::speed::tests::e87_reifen_lesen_die_tatsaechliche_eisoberflaeche ... ok
+test fx::speed::tests::e87_sichtfeld_aus_realtempo_und_sanfte_ruhe ... ok
+test fx::jetpack::tests::warmup_is_removed_after_visible_frames_only ... ok
+test game::home_base::tests::beide_spieler_geradeaus_rampe_hin_und_zurueck_dach_gelaender_werkbank ... ok
+test game::home_base::tests::rampenaufstieg_und_unterdeck_zugaenglich ... ok
+test game::home_base::tests::technische_kleinstwelt_ohne_station_bleibt_auf_boden ... ok
+test game::home_base::tests::volume_ground_below_reference_radius_and_platform_are_distinct ... ok
+test game::home_base::tests::zwei_startplaetze_auf_deck_achse_und_blick ... ok
+test game::home_base::tests::altspielstand_belegt_kanonischen_anker_ohne_eis_oder_geldwirkung ... ok
+test game::pings::tests::ersetzen_timeout_und_getrennter_spieler ... ok
+test game::home_intro::tests::station_hint_and_bench_are_layer_aware ... ok
+test game::progression::tests::letzter_abschluss_eine_auszahlung_ein_sieg_in_beiden_welten ... ok
+test game::progression::tests::team_kauft_baut_arbeitet_und_repliziert_maschinen ... ok
+test game::progression::tests::helfer_verlegt_raumschiff_im_flug_und_taut_nur_schwebend ... ok
+test automation::robots::volume_producer_tests::actual_robot_route_only_work_legs_emit_distance_scaled_heat ... ok
+test game::round::koop_test::gast_springt_hostbestaetigt_und_wiedereintritt_ohne_schwebeeffekt ... ok
+test game::round::tests::demo_bleibt_mit_standardwerten_einen_atemzug_vor_abschluss ... ok
+test game::round::tests::startplaetze_liegen_nahe_der_grenze_im_selben_feld ... ok
+test game::volume_balance_tests::auto_rare_rest_capped_disabled_and_never_duplicate_bonus ... ok
+test game::volume_balance_tests::e90_multiseed_balance_probe ... ignored, E111 full E90 seeds and tiny comparison: --ignored --nocapture
+test game::volume_balance_tests::frozen_material_paths_and_real_tool_specialization ... ok
+test game::volume_balance_tests::tiny_generated_world_solo_and_duo_first_purchase_with_replica ... ok
+test heat_tools::strike_tests::dauerwerkzeuge_begrenzen_bodenform_mit_spielerhoehe ... ok
+test heat_tools::strike_tests::first_wall_caps_beam_cone_and_double_track_longitudinal_footprints ... ok
+test heat_tools::strike_tests::rendered_flame_signal_refuses_point_tool_without_footprint ... ok
+test heat_tools::strike_tests::schlagserie_hat_feste_kadenz_und_flaechenbudget ... ok
+test heat_tools::strike_tests::schnelles_klicken_und_wechsel_beschleunigen_nicht ... ok
+test heat_tools::strike_tests::volume_strike_and_double_nozzle_emit_one_exact_budget_per_source ... ok
+test menu::heater::tests::actual_completed_field_cheers_once_and_loading_does_not_replay ... ok
+test menu::heater::tests::atlas_indices_are_bounded_and_reduced_motion_is_exactly_static ... ok
+test menu::heater::tests::local_settings_and_context_choose_only_the_intended_pose ... ok
+test menu::home::tests::menu_grid_has_no_round_or_world_mutation ... ok
+test menu::icon_motion::tests::e148_one_mouse_or_keyboard_state_and_disabled_static ... ok
+test menu::icon_motion::tests::e148_receipt_survives_rebuild_without_restarting ... ok
+test menu::icon_motion::tests::e148_reduced_motion_and_denial_have_no_overshoot ... ok
+test menu::illustration::tests::exact_pixel_tiers_and_scale_transitions ... ok
+test menu::illustration::tests::file_ids_are_stable_across_scales ... ok
+test menu::markers::tests::gegenueberliegende_planetenseite_ist_bogenlaenge ... ok
+test menu::options::tests::e149_heizroboter_lokal_und_alte_datei_kompatibel ... ok
+test menu::options::tests::e87_tempo_effekte_lokal_einstellbar ... ok
+test menu::options::tests::vorschau_nimmt_den_tatsaechlichen_audiobus ... ok
+test menu::shop::tests::fehlende_flaeche_aus_teamgeld ... ok
+test menu::shop::tests::preis_deckung_und_modellzuordnung ... ok
+test menu::theme::tests::bewegungsreduktion_und_staffelung ... ok
+test menu::theme::tests::fokus_bleibt_auch_beim_hover_und_disabled_ist_eindeutig ... ok
+test menu::theme::tests::kurze_aktionsbeschriftungen_nutzen_die_breite ... ok
+test menu::widgets::tests::logischer_fokuswechsel_nur_ein_signal ... ok
+test menu::widgets::tests::lunex_berechnet_zwei_bildschirmformate_und_umbruch ... ok
+test models::animation::tests::bestaetigter_schlag_und_wechsel_ohne_zweiten_treffer ... ok
+test models::animation::tests::sichtbarer_schuss_kein_replay_bei_snapshot_und_weniger_bewegung ... ok
+test models::early::tests::alle_sichtbaren_werkzeuge_und_anker ... ok
+test models::early::trim_mips::tests::isolated_rows_to_last_mip ... ok
+test models::early::trim_mips::tests::material_filters_are_not_interchangeable ... ok
+test models::grip::tests::all_13_props_remain_within_arm_reach_and_preserve_contact ... ok
+test models::grip::tests::striker_right_hand_moves_exactly_with_confirmed_contact ... ok
+test models::home_base::shutter::tests::cover_stays_in_physical_slot_and_decal_moves_with_it ... ok
+test models::home_base::tests::preview_tiny_world_is_disabled_and_no_saved_state_mutation ... ok
+test models::home_base::tests::station_frost_class_is_actual_roof_only ... ok
+test models::home_base::tests::station_mesh_closed_faces_finite_and_collision_dimensions ... ok
+test models::home_base::trim::tests::wide_tile_partitions_within_row_and_preserves_area ... ok
+test models::jetpack::tests::emitters_follow_the_visual_pivot ... ok
+test models::registry::tests::lod_bleibt_im_hysteresebereich_stabil ... ok
+test models::supply::supply_review::tests::only_explicit_fresh_solo_is_eligible ... ok
+test models::supply::tests::instrument_states_use_real_transfer_and_noncolour_geometry ... ok
+test models::tech_finish::tests::active_material_cache_is_immutable_and_bounded ... ok
+test models::tech_finish::tests::only_explicit_optical_semantics_are_dynamic ... ok
+test models::terrain::tests::e71_eisreste_und_infrastruktur_bleiben_frei ... ok
+test models::terrain::tests::e71_formationen_deterministisch_feldinnen_und_korridore_frei ... ok
+test models::terrain::tests::e71_lod_blendet_am_selben_abstand_und_laed_vor_dem_sichtbereich ... ok
+test models::transport::cockpit_tests::driver_hand_reaches_the_real_steering_grip_without_overextension ... ok
+test models::transport::cockpit_tests::exact_fleet_driver_visible_to_other_player_and_hidden_in_own_cockpit ... ok
+test models::wear::runtime_tests::menu_station_recovered_on_round_entry_without_added_events ... ok
+test models::wear::runtime_tests::nearest_live_slot_excludes_pilot_preview_and_pending_import ... ok
+test models::wear::runtime_tests::roof_is_explicit_and_optics_never_queue ... ok
+test models::wear::runtime_tests::root_ownership_never_reuses_previous_tool_state ... ok
+test models::wear::surface::tests::dynamic_state_is_local_bounded_and_returns_exactly_cold ... ok
+test models::wear::surface::tests::packing_clears_all_unauthorized_channels ... ok
+test models::wear::surface::tests::semantic_mask_excludes_cabin_glass_optics_and_preview ... ok
+test models::wear::surface::tests::shared_material_cache_never_grows_with_owner_count ... ok
+test models::work::tests::anchors_are_above_decks ... ok
+test net::depth_sync::tests::bounded_snapshot_pages_and_exact_repair ... ok
+test net::depth_sync::tests::tile_manifest_requests_only_missing_key_and_rejects_bad_revision ... ok
+test net::sync::e112_test::e112_last_rare_field_victory_save_rejoin_and_legacy ... ignored, E112 compact physical radius, same 4842-field count; explicit endgame acceptance
+test game::round::koop_test::e90_gast_uebernimmt_hostgeometrie_abschluss_und_rejoin ... ok
+test net::sync::tests::fremde_version_und_muell_ergeben_fehler ... ok
+test net::sync::tests::gast_kann_sich_nicht_als_host_ausgeben_oder_wiederholen ... ok
+test net::sync::tests::luecke_verwirft_bis_zum_snapshot ... ok
+test net::transport::tests::carries_large_messages_intact_and_in_order ... ok
+test net::transport::tests::checks_certificates ... ignored
+test net::transport::tests::invite_expires_extends_and_locks ... ok
+test net::transport::tests::maps_addresses ... ok
+test net::sync::tests::e103_localhost_volume_repair_delayed_delta_partnerwechsel_and_rejoin ... ok
+test net::transport::tests::reconnects_with_same_code ... ok
+test net::transport::tests::rejects_second_guest ... ok
+test game::round::koop_test::erster_koop_feldabschluss_und_wiedereinstieg ... ok
+test net::transport::tests::sends_both_ways_and_frees_port ... ok
+test net::transport::tests::slow_guest_is_dropped ... ok
+test net::tunnel::tests::fehlendes_programm ... ok
+test net::tunnel::tests::findet_nur_die_eigene_adresse ... ok
+test net::tunnel::tests::meldet_ende_und_ursache ... ok
+test palette::tests::bounded_ego_fill_preserves_pbr_and_never_touches_emissive_or_transparent_art ... ok
+test palette::tests::ego_fill_is_cached_and_original_world_material_stays_untouched ... ok
+test palette::tests::only_ego_meshes_lose_cast_shadows_including_late_imports ... ok
+test palette::tests::streiflicht_liegt_oberhalb_des_startfeldes_und_bleibt_normalisiert ... ok
+test planet::biomes::tests::all_six_biomes_appear_as_dominant_across_real_relief_seeds ... ok
+test planet::biomes::tests::coast_boolean_is_not_a_biome_step_and_climate_interpolates ... ok
+test planet::biomes::tests::manifest_variants_have_exact_radius_and_deterministic_keys ... ok
+test planet::biomes::tests::same_body_space_sample_on_rejoin_and_across_hex_chart_has_same_weights ... ok
+test planet::biomes::tests::settings_reject_invalid_intervals_and_habitat ... ok
+test planet::coast::fx::tests::only_a_zero_remaining_uncovered_column_may_receive_runoff ... ok
+test planet::coast::render::tests::one_cleared_cell_emits_only_its_local_inset_water ... ok
+test planet::coast::render::tests::starter_and_dry_bed_emit_no_water_geometry ... ok
+test planet::coast::review::tests::seeded_review_selects_a_real_connected_deep_to_dry_slope ... ok
+test planet::coast::tests::coast_variant_only_owns_positive_hot_near_shore_contacts ... ok
+test planet::coast::tests::only_exposed_low_ground_outside_start_has_water ... ok
+test planet::coast::tests::underwater_status_has_no_effect_on_bed_or_navigation ... ok
+test planet::depth_store::tests::canonical_dense_bound_and_host_guest_rejoin ... ok
+test planet::depth_store::tests::e90_workloads ... ignored, E90-Tiefenspeicher-Messung: --ignored --nocapture
+test planet::depth_store::tests::exact_split_and_remerge_with_residual_and_material_boundary ... ok
+test planet::depth_store::tests::malformed_columns ... ok
+test planet::depth_store::tests::no_world_allocation_breath_residual_and_dirty_tombstone ... ok
+test planet::depth_store::tests::snapshot_bounds_validation_atomic_edit_and_no_echo ... ok
+test planet::depth_store::tests::varied_baseline_keeps_exact_material_when_equal_deltas_merge ... ok
+test planet::excavation::tests::actual_grid_two_players_overlap_neighbour_edge_and_restore ... ok
+test planet::excavation::tests::atomic_absolute_replica_deltas_and_implicit_completion ... ok
+test planet::excavation::tests::exact_fractional_heat_and_layer_crossing ... ok
+test planet::excavation::tests::rejected_atomic_account_booking_rolls_back_excavation ... ok
+test planet::excavation::tests::threshold_exact_once_completion_does_not_spill_into_neighbor ... ok
+test planet::excavation::tests::whole_tick_rollback_on_invalid_saved_residual ... ok
+test planet::generator::tests::sample_is_reproducible_normalized_and_bounded ... ok
+test planet::generator::tests::upper_seed_bits_and_settings_matter ... ok
+test planet::grid::tests::e90_naechstes_offenes_feld_gegen_vollsuche ... ok
+test planet::grid::tests::e90_weltgroesse_unabhaengige_varianten_und_kanten ... ok
+test planet::grid::tests::eigene_winkelfunktionen_sind_genau ... ok
+test planet::grid::tests::flaechen_ergeben_die_kugel ... ok
+test planet::grid::tests::nachbarn_liegen_hinter_ihrer_kante ... ok
+test planet::grid::tests::projektion_ist_umkehrbar_und_flaechentreu ... ok
+test planet::grid::tests::zeit_fuer_hex_at ... ignored, Zeitmessung, bei Bedarf mit --release
+test net::transport::tests::rejects_wrong_replaced_and_malformed_codes ... ok
+test planet::ice::tests::begrenzte_leistung_schmilzt_vom_ursprung_her ... ok
+test planet::ice::tests::doppelte_treffer_bezahlen_nur_einmal_und_snapshot_ist_verlustfrei ... ok
+test planet::ice::tests::feldabschluss_nur_bei_wirklichem_schwellwert_einmal ... ok
+test planet::ice::tests::spur_an_grenze_trifft_beide_felder ... ok
+test planet::nature_view::tests::plant_transform_preserves_body_ground_anchor_and_surface_normal_after_origin_shift ... ok
+test planet::nature_view::tests::streaming_fields_only_nearby_on_round_default_radius ... ok
+test planet::regrowth::tests::actual_volume_thin_tint_then_exact_bare_footprint_and_rejoin ... ok
+test planet::regrowth::tests::base_deck_and_corridor_protected_but_side_clearing_allowed ... ok
+test planet::regrowth::tests::e90_local_pentagon_and_cube_corner_candidates_are_bounded ... ok
+test planet::regrowth::tests::small_world_all_face_edges_match_brute_oracle_and_spacing ... ok
+test planet::relief::tests::exact_cache_eviction_and_origin_change_do_not_change_ground ... ok
+test planet::relief::tests::poles_pentagons_and_shared_directions_are_finite_and_chart_independent ... ok
+test planet::relief::tests::starter_ice_top_exactly_meets_reference_sphere_and_ramp ... ok
+test planet::strata::tests::conservative_uniform_regions_match_every_cell_and_chart_edges ... ok
+test planet::strata::tests::exact_starter_reachable_and_cap_is_body_space ... ok
+test planet::strata::tests::field_integration_equals_actual_clipped_cells_and_depth_store ... ok
+test planet::strata::tests::seeded_polar_glaciers_and_rare_veins_with_optional_review_export ... ok
+test planet::surface_query::tests::exact_old_sphere_ray_at_nadir_tangent_and_finite_range ... ok
+test planet::surface_query::tests::first_cliff_contact_is_wall_not_projected_horizontal_top ... ok
+test planet::surface_query::tests::invalid_inputs_and_sampling_budget_never_fabricate_hits ... ok
+test planet::surface_query::tests::narrower_wall_between_clear_endpoints_is_not_tunneled ... ok
+test planet::surface_query::tests::stationary_melt_under_feet_starts_fall_not_snap ... ok
+test planet::surface_query::tests::swept_downward_crossing_does_not_skip_excavated_floor ... ok
+test planet::surface_query::tests::valid_low_center_near_rim_never_becomes_high_platform ... ok
+test planet::surface_query::tests::wall_blocks_walk_but_thin_start_crater_is_escapable ... ok
+test planet::view::perf::e30_ice_upload_load ... ignored, Opt-in-Stresstest: cargo test e30_ice_upload_load -- --ignored --nocapture
+test planet::view::perf::e90_world_load_compare ... ignored, Opt-in Vergleich: cargo test e90_world_load_compare -- --ignored --nocapture
+test planet::volume_view::tests::canonical_shared_edge_profiles_are_equal_from_both_charts ... ok
+test planet::volume_view::tests::dense_exact_ground_cache_preserves_real_mesh_and_materials ... ok
+test planet::volume_view::tests::exact_one_cell_hole_has_four_real_walls_and_background_skips_owned_patch ... ok
+test planet::volume_view::tests::wall_slices_follow_remaining_material_interfaces ... ok
+test player::jetpack::tests::kurzer_tipp_bleibt_sprung_und_halten_verbraucht_individuell ... ok
+test player::jetpack::tests::menue_sitz_und_rejoin_stoppen_ohne_reserve_reset ... ok
+test player::jetpack::tests::teamkauf_nur_nach_werkzeug_und_einmalige_buchung ... ok
+test player::jetpack::tests::volle_reserve_endet_landung_und_keine_auszahlung ... ok
+test player::locomotion::tests::actual_motion_falls_after_melt_and_jumps_from_negative_height ... ok
+test player::locomotion::tests::actual_motion_stays_on_deck_above_excavated_terrain ... ok
+test player::locomotion::tests::host_verwirft_fremde_position_und_nichtendliche_achsen ... ok
+test player::locomotion::tests::kugelsprung_landung_diagonale_und_impuls ... ok
+test player::locomotion::tests::kurz_vor_landung_gepufferter_tastendruck ... ok
+test player::locomotion::tests::reichweite_beim_sprung_nutzt_fusshoehe ... ok
+test player::locomotion::tests::sprung_und_landung_ueber_verschiedene_zeitaufloesungen ... ok
+test preferences::tests::alte_werte_und_neue_lautstaerken ... ok
+test projectiles::flight::tests::actual_muzzle_stays_in_crater_and_rejects_embedded_eye ... ok
+test projectiles::flight::tests::ausser_reichweite_gibt_es_keinen_treffer ... ok
+test projectiles::flight::tests::fernes_auge_wird_verworfen ... ok
+test projectiles::flight::tests::finite_depth_flight_hits_wall_before_reference_sphere_and_respects_range ... ok
+test projectiles::flight::tests::klickspam_schiesst_nicht_schneller ... ok
+test projectiles::flight::tests::lava_fliegt_im_bogen_bis_fast_vierzig_meter ... ok
+test projectiles::flight::tests::plasma_trifft_gerade_und_unabhaengig_vom_tick ... ok
+test projectiles::flight::tests::rate_stimmt_auch_neben_dem_tickraster ... ok
+test projectiles::flight::tests::schnelles_geschoss_fliegt_nicht_durch_die_kugel ... ok
+test projectiles::volume_producer_tests::impact_uses_launched_projectile_not_current_tool ... ok
+test save::depth::tests::actual_stream_at_256_mib_boundary_uses_bounded_read_buffer ... ok
+test save::depth::tests::bounded_metadata_sink_fails_before_extension ... ok
+test save::depth::tests::corrupt_truncated_trailing_and_mismatched_metadata_rejected ... ok
+test save::depth::tests::exact_256_mib_limit_and_early_rejection ... ok
+test save::depth::tests::historical_real_files_keep_valid_envelope ... ok
+test save::depth::tests::tile_duplicate_bad_count_size_order_and_corruption_are_atomic ... ok
+test save::depth::tests::tile_roundtrip_includes_large_canonical_bound_and_tombstone ... ok
+test save::format_v4::tests::v4_invalid_mode_profile_length_and_field_data_are_rejected ... ok
+test save::format_v4::tests::v4_volume_dto_and_actual_e94_patch_roundtrip ... ok
+test save::tests::beschaedigung_und_inkompatibilitaet_veraendern_laufende_runde_nicht ... ok
+test planet::grid::tests::zuordnung_entspricht_dem_naechsten_zentrum ... ok
+test save::tests::gast_darf_gueltigen_spielstand_nicht_ersetzen ... ok
+test save::tests::host_roundtrip_und_neue_einladung ... ok
+test save::tests::echte_v1_v2_v3_fixtures_bleiben_flaechenwelten_nach_v4_resave ... ok
+test save::tests::v4_scanner_unlocks_survive_and_gapped_legacy_inventory_is_rejected ... ok
+test save::tests::version_eins_migriert_ohne_neue_weltwerte ... ok
+test save::tests::version_zwei_erhaelt_welt_werte_eis_und_konto ... ok
+test shop::catalog_ui_tests::fehlbetrag_aus_quote_und_pipeline_kein_falscher_gesamtpreis ... ok
+test shop::catalog_ui_tests::freigeschaltetes_werkzeug_behaelt_denselben_widget_key ... ok
+test shop::catalog_ui_tests::same_workbench_and_mobile_purchase_state ... ok
+test shop::progression_tests::auftragsduplikat_und_getrennter_spieler_sind_keine_kaufberechtigung ... ok
+test save::tests::v4_echter_volumengraben_restwaerme_bonus_und_ladezyklus ... ok
+test shop::progression_tests::ausbaupfad_alle_14_werkzeuge_aus_regulaeren_einnahmen ... ok
+test shop::progression_tests::erster_kauf_aus_echten_atemtreffern_und_gemeinsamer_bestand ... ok
+test shop::receipt_tests::quittung_eindeutig_und_behaelt_urspruenglichen_erfolg ... ok
+test shop::scanner_purchase_tests::actual_guest_team_scanner_buy_contiguous_duplicate_and_legacy_gates ... ok
+test starfield::tests::flaeche_mapping_round_trip ... ok
+test supply::gas::vehicle_supply_tests::gas_chain_shares_budget_independent_fields_can_supply ... ok
+test shop::progression_tests::ueberlappende_treffer_buchen_keine_flaeche_doppelt ... ok
+test supply::solar::vehicle_supply_tests::solar_charge_budgets_and_orphan_cells ... ok
+test supply::gas::vehicle_supply_tests::start_source_and_actual_ice_reveal ... ok
+test tools::thermal::tests::all_fourteen_tools_three_projectiles_and_work_machines_match_real_catalog ... ok
+test tools::thermal::tests::compare_thirty_seconds_and_find_nonzero_hand_path_for_each_material ... ok
+test tools::thermal::tests::fixed_tick_and_shape_split_conserve_every_micro_unit ... ok
+test tools::thermal::tests::malformed_and_overflow_budgets_are_rejected_not_saturated ... ok
+test tools::thermal::tests::shared_projectile_profile_and_toml_depth_are_independent_of_cadence ... ok
+test tools::breath::volume_producer_tests::actual_breath_pulse_carries_host_energy_but_preserves_legacy_wire ... ok
+test tools::use_tool::surface_tests::short_tool_reaches_body_height_cliff_from_excavated_floor ... ok
+test ui::hud::volume_display_tests::cubic_quantity_and_thin_depth_do_not_round_first_breath_to_zero ... ok
+test ui::hud::volume_display_tests::downgraded_scanner_display_cannot_print_cached_deep_information ... ok
+test tools::use_tool::surface_tests::actual_volume_profile_and_legacy_world_target_starter_without_lod ... ok
+test ui::ice_scanner::tests::actual_thin_snow_over_generated_crystal_and_active_material_switch ... ok
+test ui::ice_scanner::tests::scanner_unlocks_require_contiguous_team_levels ... ok
+test ui::session::tests::demo_und_sitzungsargumente_kombinieren ... ok
+test ui::session::tests::dialoge_lassen_keine_hintergrundaktionen_durch ... ok
+test ui::session::tests::einfuegen_verteilt_adresse_und_code ... ok
+test ui::session::tests::getrennte_routen_lassen_keine_fremde_aktion_durch ... ok
+test ui::session::tests::ungueltiger_code_und_reparierte_einladung ... ok
+test ui::status_icons::tests::canonical_e93_material_keys_match_original_status_silhouettes ... ok
+test ui::status_icons::tests::every_semantic_status_id_has_four_variants_and_all_native_tiers ... ok
+test vehicles::flame::vehicle_supply_tests::empty_tank_refuel_and_real_ice_lane ... ok
+test ui::ice_scanner::tests::local_aim_and_nearby_cache_refresh_on_unlock_epoch_geometry_and_sky ... ok
+test vehicles::flame::vehicle_supply_tests::width_upgrade_updates_existing_visual_children ... ok
+test vehicles::flame::volume_producer_tests::gas_producer_uses_only_partially_fueled_unexpanded_lane ... ok
+test vehicles::flame::vehicle_supply_tests::fast_unimog_same_ice_lane_at_30_and_10_render_fps ... ok
+test vehicles::gearbox::tests::gears_and_brakes_all_stages ... ok
+test vehicles::gearbox::tests::helper_uses_target_speed_not_a_permanent_throttle ... ok
+test vehicles::gearbox::tests::large_frame_is_same_as_fixed_ticks_and_migrated_speed_selects_gear ... ok
+test vehicles::fleet::vehicle_supply_tests::purchase_drive_upgrade_and_exclusive_seat ... ok
+test vehicles::ship::vehicle_supply_tests::ship_only_works_in_hover_and_recharges_from_storage ... ok
+test vehicles::terrain_contact::tests::parked_machine_settles_without_invented_horizontal_work ... ok
+test vehicles::terrain_contact::tests::tall_wall_blocks_real_swept_path_and_shallow_step_passes ... ok
+test vehicles::terrain_contact::tests::water_is_not_a_road_but_floating_support_uses_actual_surface ... ok
+test vehicles::ship::volume_producer_tests::ship_only_offers_heat_for_actual_powered_hover_segment ... ok
+test victory::e90_tests::e90_restflaeche_und_letzter_abschluss ... ok
+test vehicles::transport::volume_traversal_tests::real_parked_road_vehicle_resettles_to_confirmed_melted_starter_ground ... ok
+test world_origin::tests::langer_flug_haelt_render_koordinaten_klein_und_konsistent ... ok
+test net::transport::tests::replaces_silent_guest ... ok
+
+test result: ok. 297 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 6.13s

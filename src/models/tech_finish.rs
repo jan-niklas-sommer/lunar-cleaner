@@ -5,6 +5,7 @@
 use crate::{
     automation::robots::Robots,
     balancing::Balancing,
+    heat_tools::{Flame, rendered_flame_active},
     models::{
         animation::{ToolMotion, ToolMotionSet},
         bots::RobotModelId,
@@ -12,14 +13,13 @@ use crate::{
         registry::{ModelReady, ModelTint},
         supply::BuildingVisualId,
     },
-    planet::grid::PlanetGrid,
-    session::{GameState, LocalPlayer, Players, types::BuildKind},
+    session::{GameState, Players, types::BuildKind},
     supply::{
         gas::GasFlow,
         placement::Buildings,
         solar::{PowerNetwork, SolarFlow},
     },
-    tools::use_tool::{LocalAim, ToolFrame, tool_aim},
+    tools::use_tool::ToolFrame,
 };
 use bevy::{gltf::GltfMaterialName, prelude::*};
 use std::collections::HashMap;
@@ -105,7 +105,7 @@ impl Plugin for TechFinishPlugin {
             animate
                 .after(ToolMotionSet)
                 .after(ToolModelSet)
-                .after(ToolFrame::Input)
+                .after(ToolFrame::View)
                 .run_if(in_state(GameState::Playing)),
         );
     }
@@ -176,15 +176,13 @@ fn attach(
 }
 
 /// Read the same owner that already drives each associated visible model.
-/// For continuous tools, valid aim + active is shown; projectile flash uses the
-/// existing confirmed visual-motion event (not every frame of a held button).
+/// For continuous tools, read the actual world-aware rendered flame. Projectile
+/// flash uses the confirmed visual-motion event, never a held button.
 fn animate(
     variants: Res<Variants>,
     players: Res<Players>,
-    me: Res<LocalPlayer>,
-    local: Res<LocalAim>,
+    flames: Query<(&Flame, &Visibility)>,
     values: Res<Balancing>,
-    grid: Res<PlanetGrid>,
     motion: Res<ToolMotion>,
     tools: Query<&ToolMount>,
     owners: Query<&RobotModelId>,
@@ -223,17 +221,7 @@ fn animate(
                 if setting.projektil.is_some() {
                     return motion.pose(p.id).shot_flash > 0.0;
                 }
-                let fresh = (p.id == me.0).then(|| local.refresh(p));
-                let p = fresh.as_ref().unwrap_or(p);
-                p.using_tool
-                    && tool_aim(p, &values, grid.radius()).is_some_and(|aim| {
-                        // Point tools have no visible stream outside reach;
-                        // continuous strips only show use with real valid target.
-                        !matches!(p.tool.as_str(), "feuerzeug" | "sturmfeuerzeug")
-                            || aim
-                                .target
-                                .is_some_and(|t| t.distance_m <= setting.reichweite_m)
-                    })
+                rendered_flame_active(&flames, p.id)
             }
             Owner::Robot(entity) => owners
                 .get(entity)
