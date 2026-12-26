@@ -93,7 +93,7 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
-        .add_plugins(audio::GameAudioPlugin)
+        .add_plugins((audio::GameAudioPlugin, audio::ice_layers::IceLayerAudioPlugin, fx::ice_layers::LayerFxPlugin))
         .add_plugins((
             fx::ice::IceFxPlugin,
             fx::rewards::RewardFxPlugin,
