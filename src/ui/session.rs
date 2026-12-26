@@ -189,6 +189,7 @@ enum MenuAction {
     LoadHost,
     Options,
     Change(Setting, i8),
+    Preview(Setting),
     SaveNow,
     LeaveNow,
     Back,
@@ -214,6 +215,7 @@ struct MenuState {
     save_preview: Option<String>,
     save_problem: Option<String>,
     options_before: Option<Preferences>,
+    preview_at: Option<f64>,
     /// Modus am Ende des vorigen Frames. So öffnet das Escape, das einen Shop
     /// oder die Karte schließt, nicht zusätzlich das Pausenmenü.
     previous: InputMode,
@@ -523,6 +525,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         Modal::None => !matches!(
             action,
             MenuAction::Change(..)
+                | MenuAction::Preview(..)
                 | MenuAction::SaveNow
                 | MenuAction::LeaveNow
                 | MenuAction::Back
@@ -530,7 +533,10 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         ),
         Modal::Settings => matches!(
             action,
-            MenuAction::Change(..) | MenuAction::Back | MenuAction::ApplyOptions
+            MenuAction::Change(..)
+                | MenuAction::Preview(..)
+                | MenuAction::Back
+                | MenuAction::ApplyOptions
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
@@ -546,11 +552,14 @@ fn on_activate(
         && allowed_action(state.modal, *action)
     {
         state.commands.push(*action);
-        signals.emit(if *action == MenuAction::Back {
-            UiSignal::Back
-        } else {
-            UiSignal::Activate
-        });
+        // Preview itself is the requested cue at the slider's real gain.
+        if !matches!(action, MenuAction::Preview(_)) {
+            signals.emit(if *action == MenuAction::Back {
+                UiSignal::Back
+            } else {
+                UiSignal::Activate
+            });
+        }
     }
 }
 
@@ -585,6 +594,8 @@ fn run_commands(
     game: Res<State<GameState>>,
     mut prefs: ResMut<Preferences>,
     mut signals: ResMut<UiSignals>,
+    time: Res<Time<Real>>,
+    mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
 ) {
     if state.commands.is_empty() {
         return;
@@ -632,6 +643,16 @@ fn run_commands(
             }
             MenuAction::Change(setting, d) => {
                 setting.adjust(&mut prefs, d);
+            }
+            MenuAction::Preview(setting) => {
+                let now = time.elapsed_secs_f64();
+                if state.preview_at.is_none_or(|old| now - old > 0.35)
+                    && let (Some((path, bus)), Some(audio)) =
+                        (setting.preview(), audio.as_deref_mut())
+                {
+                    state.preview_at = Some(now);
+                    audio.one_shot(path, bus, None, 0.7, 1.);
+                }
             }
             MenuAction::ApplyOptions => match prefs.save() {
                 Ok(()) => {
@@ -1321,42 +1342,77 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         14.,
         DIM,
     );
-    panel
-        .spawn((ResponsiveGroup::default(), ResponsiveGroup::node()))
-        .with_children(|grid| {
-            for (setting, title) in &options::SETTINGS {
-                grid.spawn(theme::section_node()).with_children(|item| {
-                    theme::label(item, *title, TypeRole::Body);
-                    row(item, |row| {
-                        theme::label(row, setting.value(&view.prefs), TypeRole::Metric);
-                        if setting.toggle() {
-                            let enabled = match setting {
-                                Setting::Motion => view.prefs.reduced_motion,
-                                Setting::Hints => view.prefs.hints,
-                                _ => false,
-                            };
-                            button_with_style(
-                                row,
-                                if enabled {
-                                    "Ausschalten"
-                                } else {
-                                    "Einschalten"
+    for (heading, settings) in [
+        ("01 / TON", &options::SETTINGS[..6]),
+        ("02 / STEUERUNG UND SICHT", &options::SETTINGS[6..9]),
+        ("03 / BARRIEREARM SPIELEN", &options::SETTINGS[9..]),
+    ] {
+        theme::label(panel, heading, TypeRole::Overline);
+        panel
+            .spawn((ResponsiveGroup::default(), ResponsiveGroup::node()))
+            .with_children(|grid| {
+                for (setting, title) in settings {
+                    grid.spawn(theme::section_node()).with_children(|item| {
+                        theme::label(item, *title, TypeRole::Body);
+                        if let Some(volume) = setting.volume(&view.prefs) {
+                            item.spawn((
+                                Node {
+                                    width: percent(100.),
+                                    height: px(5.),
+                                    ..default()
                                 },
-                                MenuAction::Change(*setting, 1),
-                                if enabled {
-                                    ButtonStyle::Selected
-                                } else {
-                                    ButtonStyle::Secondary
+                                BackgroundColor(theme::LINE),
+                                Pickable::IGNORE,
+                            ))
+                            .with_child((
+                                Node {
+                                    width: percent(volume * 100.),
+                                    height: percent(100.),
+                                    ..default()
                                 },
-                            );
-                        } else {
-                            button(row, "-", MenuAction::Change(*setting, -1));
-                            button(row, "+", MenuAction::Change(*setting, 1));
+                                BackgroundColor(theme::ICE),
+                                Pickable::IGNORE,
+                            ));
                         }
+                        row(item, |row| {
+                            theme::label(row, setting.value(&view.prefs), TypeRole::Metric);
+                            if setting.toggle() {
+                                let enabled = match setting {
+                                    Setting::Motion => view.prefs.reduced_motion,
+                                    Setting::Hints => view.prefs.hints,
+                                    _ => false,
+                                };
+                                button_with_style(
+                                    row,
+                                    if enabled {
+                                        "Ausschalten"
+                                    } else {
+                                        "Einschalten"
+                                    },
+                                    MenuAction::Change(*setting, 1),
+                                    if enabled {
+                                        ButtonStyle::Selected
+                                    } else {
+                                        ButtonStyle::Secondary
+                                    },
+                                );
+                            } else {
+                                button(row, "-", MenuAction::Change(*setting, -1));
+                                button(row, "+", MenuAction::Change(*setting, 1));
+                            }
+                            if setting.preview().is_some() {
+                                button_with_style(
+                                    row,
+                                    "Anhören  >",
+                                    MenuAction::Preview(*setting),
+                                    ButtonStyle::Quiet,
+                                );
+                            }
+                        });
                     });
-                });
-            }
-        });
+                }
+            });
+    }
     notice(panel, view);
     row(panel, |row| {
         button(row, "Abbrechen", MenuAction::Back);
