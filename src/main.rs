@@ -10,6 +10,7 @@ mod fly_camera;
 mod game;
 mod heat_tools;
 mod input;
+mod models;
 mod net;
 mod noise;
 mod palette;
@@ -73,6 +74,7 @@ fn main() {
         ))
         .add_plugins((
             planet::PlanetPlugins,
+            models::ModelsPlugin,
             economy::EconomyPlugins,
             player::PlayerPlugins,
             tools::ToolPlugins,
