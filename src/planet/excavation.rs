@@ -821,8 +821,27 @@ impl ExcavationWorld {
         rules: &ThermalRules,
         hits: &[VolumeHit],
     ) -> Result<ExcavationReport, String> {
+        self.apply_checked(grid, baseline, rules, hits, |_| Ok(()))
+    }
+
+    /// Keep the sparse undo checkpoint alive until another authoritative
+    /// atomic subsystem (E101 account booking) has accepted the final report.
+    /// Callback must not leave external partial side effects on Err.
+    pub fn apply_checked(
+        &mut self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        rules: &ThermalRules,
+        hits: &[VolumeHit],
+        validate: impl FnOnce(&ExcavationReport) -> Result<(), String>,
+    ) -> Result<ExcavationReport, String> {
         let mut checkpoint = TickCheckpoint::default();
-        let result = self.apply_inner(grid, baseline, rules, hits, &mut checkpoint);
+        let result = self
+            .apply_inner(grid, baseline, rules, hits, &mut checkpoint)
+            .and_then(|report| {
+                validate(&report)?;
+                Ok(report)
+            });
         if result.is_err() {
             checkpoint.restore(self);
         }
@@ -1370,6 +1389,32 @@ mod tests {
             .deltas
             .is_empty()
         );
+    }
+
+    #[test]
+    fn rejected_atomic_account_booking_rolls_back_excavation() {
+        let grid = PlanetGrid::new(4.0, 12.0);
+        let hex = HexId(0);
+        let mut world = ExcavationWorld::new(98.0).unwrap();
+        let a = hit(grid.center(hex), 0.065, PlayerId::HOST, 1_000_000);
+        let rejected = world.apply_checked(&grid, &Flat, &rules(), &[a], |report| {
+            assert_eq!(report.deltas.len(), 1);
+            assert!(report.deltas[0].direct_mm_cells[0] > 0);
+            Err("account transaction rejected".into())
+        });
+        assert!(rejected.is_err());
+        assert!(world.field(hex).is_none());
+        assert_eq!(world.depth.stats().patches, 0);
+        assert!(world.depth.take_dirty().is_empty());
+        // Retrying the same valid tick after the rejected wallet write is safe.
+        let accepted = world
+            .apply_checked(&grid, &Flat, &rules(), &[a], |report| {
+                assert_eq!(report.deltas.len(), 1);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(accepted.deltas.len(), 1);
+        assert!(world.field(hex).unwrap().removed_mm_cells[0] > 0);
     }
 
     #[test]
