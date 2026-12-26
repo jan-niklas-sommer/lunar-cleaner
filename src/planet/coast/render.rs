@@ -84,7 +84,7 @@ fn animate_material(
     art: Res<CoastArt>,
     mut materials: ResMut<Assets<CoastMaterial>>,
 ) {
-    if let Some(material) = materials.get_mut(&art.water) {
+    if let Some(mut material) = materials.get_mut(&art.water) {
         let motion = !prefs.as_ref().is_some_and(|p| p.reduced_motion);
         material.extension.params = Vec4::new(
             time.elapsed_secs() % 1000.0,
