@@ -282,6 +282,18 @@ fn validate_states(
     Ok(())
 }
 
+/// Hauptmenü-Vorschau: dieselbe Validierung wie beim Laden, ohne Weltänderung.
+pub fn inspect(world: &World, path: &Path) -> Result<String, String> {
+    let p = load(world, path)?;
+    let ledger = p.states.resource::<Ledger>();
+    Ok(format!(
+        "Gespeicherte Runde · {}/{} Felder · {:.2} % frei · {:.2} Teamgeld",
+        ledger.completed,
+        p.grid.len(),
+        p.ice.total_progress() * 100.,
+        ledger.money
+    ))
+}
 pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
     let mut bytes = Vec::new();
     File::open(path)

@@ -10,6 +10,7 @@ mod fly_camera;
 mod game;
 mod heat_tools;
 mod input;
+mod menu;
 mod models;
 mod net;
 mod noise;
@@ -17,6 +18,7 @@ mod palette;
 mod planet;
 mod planet_map;
 mod player;
+mod preferences;
 mod projectiles;
 mod save;
 mod session;
@@ -90,6 +92,7 @@ fn main() {
             game::GamePlugins,
         ))
         .add_plugins(models::ModelsPlugin)
+        .add_plugins(menu::MenuPlugin)
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     app.run();
