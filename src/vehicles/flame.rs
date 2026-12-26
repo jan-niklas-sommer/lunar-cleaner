@@ -195,8 +195,13 @@ fn refuel(
     mut gas: ResMut<GasNetwork>,
     mut fleet: ResMut<Fleet>,
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
+    grid: Option<Res<PlanetGrid>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     let dt = time.delta_secs_f64();
+    let contact = grid
+        .as_deref()
+        .and_then(|g| super::terrain_contact::VolumeContact::new(g, ice.as_deref()));
     let mut changed = false;
     for vehicle in fleet.bypass_change_detection().all.values_mut() {
         if front_m(vehicle.kind).is_none() || vehicle.speed.abs() > TANKTEMPO_MAX_M_PRO_S {
@@ -206,9 +211,23 @@ fn refuel(
         if wanted <= 1e-9 {
             continue;
         }
+        let pos = if let Some(t) = contact.as_ref() {
+            if !super::terrain_contact::work_ready(t, vehicle) {
+                continue;
+            }
+            let spec = t.profile().strata.fahrwerk.vehicle(vehicle.kind);
+            let Some(frame) =
+                super::terrain_contact::support_frame(t, spec, vehicle.pos, vehicle.forward)
+            else {
+                continue;
+            };
+            vehicle.pos.normalize() * frame.radius_m
+        } else {
+            vehicle.pos
+        };
         let got = gas
             .bypass_change_detection()
-            .request(&buildings, &values, vehicle.pos, wanted, dt)
+            .request_at(&buildings, &values, pos, wanted, dt, contact.is_some())
             .min(wanted);
         if got > 0.0 {
             vehicle.energy += got;

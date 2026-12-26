@@ -20,7 +20,10 @@ use crate::{
     models::{registry::ModelFallback, supply::gas_field_slot},
     noise::{Rng, hash_u32},
     planet::{grid::PlanetGrid, ice::IceWorld},
-    session::{GameState, ReplicateAppExt, RoundInfo, RoundSetup, SimSet, TickThaw, is_authority},
+    session::{
+        GameState, ReplicateAppExt, RoundInfo, RoundSetup, SimSet, TickThaw, TickVolume,
+        is_authority,
+    },
     world_origin::AbsolutePosition,
 };
 
@@ -82,13 +85,27 @@ impl GasNetwork {
         wanted_l: f64,
         dt: f64,
     ) -> f64 {
+        self.request_at(buildings, values, pos, wanted_l, dt, false)
+    }
+    pub(crate) fn request_at(
+        &mut self,
+        buildings: &Buildings,
+        values: &Balancing,
+        pos: DVec3,
+        wanted_l: f64,
+        dt: f64,
+        actual_ground: bool,
+    ) -> f64 {
         let budget = values.versorgung.gas_l_pro_s * dt;
         if !wanted_l.is_finite() || wanted_l <= 0.0 || !budget.is_finite() || budget <= 0.0 {
             return 0.0;
         }
-        let Some((source, tap, _)) =
-            self.tap(buildings, pos, values.versorgung.versorgungsradius_m)
-        else {
+        let Some((source, tap, _)) = self.tap_at(
+            buildings,
+            pos,
+            values.versorgung.versorgungsradius_m,
+            actual_ground,
+        ) else {
             return 0.0;
         };
         let used = self.delivered.0.entry(source).or_default();
@@ -132,6 +149,15 @@ impl GasNetwork {
         pos: DVec3,
         radius: f64,
     ) -> Option<(BuildingId, BuildingId, DVec3)> {
+        self.tap_at(buildings, pos, radius, false)
+    }
+    fn tap_at(
+        &self,
+        buildings: &Buildings,
+        pos: DVec3,
+        radius: f64,
+        actual_ground: bool,
+    ) -> Option<(BuildingId, BuildingId, DVec3)> {
         // Unbegrenzte Suche für Helfer ist erlaubt, NaN und der Ursprung nicht.
         if radius.is_nan() || radius < 0.0 {
             return None;
@@ -146,7 +172,11 @@ impl GasNetwork {
             ) {
                 continue;
             }
-            let distance = ground_distance(building.pos, direction);
+            let distance = if actual_ground {
+                building.pos.distance(pos)
+            } else {
+                ground_distance(building.pos, direction)
+            };
             // Bei Gleichstand gewinnt der ältere Bau.
             let closer = distance < best_distance || (best.is_none() && distance <= best_distance);
             if closer && let Some(source) = self.source(buildings, building.id) {
@@ -273,6 +303,50 @@ fn place_fields(
     gas.delivered.1.clear();
 }
 
+/// Fresh volume round only (after VolumeRound installation; before the
+/// first snapshot). The initial source is a known location, not a free tap.
+/// Keep its deterministic azimuth but select a usable starter bed when the
+/// configured flat starter corridor covers the normal source distance.
+pub(crate) fn prepare_new_volume_fields(world: &mut World) {
+    let candidate = {
+        let Some(gas) = world.get_resource::<GasNetwork>() else {
+            return;
+        };
+        let Some(field) = gas.fields.first() else {
+            return;
+        };
+        let Some(ice) = world.get_resource::<IceWorld>() else {
+            return;
+        };
+        let Some(volume) = ice.volume() else {
+            return;
+        };
+        let Some(grid) = world.get_resource::<PlanetGrid>() else {
+            return;
+        };
+        let start = volume.relief.start_direction();
+        let dir = field.pos.normalize();
+        let max = volume.relief.start_radius_m() - 3.0;
+        let distance = super::placement::surface_distance(start, dir, grid.radius());
+        let dir = if max >= STARTQUELLE_ABSTAND_M[0] && distance > max {
+            super::placement::great_circle(start, dir, max / distance)
+        } else {
+            dir
+        };
+        let Ok(at) = volume.sample(grid, dir) else {
+            return;
+        };
+        (
+            grid.hex_at(dir),
+            dir * at.outer_radius_m,
+            at.remaining_m <= 0.0,
+        )
+    };
+    if let Some(field) = world.resource_mut::<GasNetwork>().fields.first_mut() {
+        (field.hex, field.pos, field.revealed) = candidate;
+    }
+}
+
 /// Zufälliger Punkt im Feld (lokale Meter) mit Abstand zum Rand.
 fn random_point(grid: &PlanetGrid, hex: HexId, rng: &mut Rng) -> DVec2 {
     let corners: Vec<DVec2> = grid
@@ -316,7 +390,53 @@ fn reveal_fields(
     grid: Res<PlanetGrid>,
     ice: Res<IceWorld>,
     mut gas: ResMut<GasNetwork>,
+    volume_tick: Option<Res<TickVolume>>,
 ) {
+    if let Some(volume) = ice.volume() {
+        // Partial excavation emits TickVolume even when the field is still
+        // almost entirely icy; surface TickThaw is only the closure bridge.
+        let Some(tick) = volume_tick else {
+            return;
+        };
+        let affected: BTreeSet<_> = tick.deltas.iter().map(|d| d.hex).collect();
+        if affected.is_empty() {
+            return;
+        }
+        let mut updates = Vec::new();
+        let mut inspect = |index: usize, field: &GasField| {
+            if field.revealed || !affected.contains(&field.hex) {
+                return;
+            }
+            let dir = field.pos.normalize();
+            if let Ok(at) = volume.sample(&grid, dir) {
+                // The known starter marker follows the real column top until
+                // it exposes ground. Other unknown fields remain concealed.
+                let clear = at.remaining_m <= 0.0;
+                if clear || field.id == GasFieldId(0) {
+                    let pos = dir * at.outer_radius_m;
+                    if clear || pos.distance(field.pos) > 1e-8 {
+                        updates.push((index, pos, clear));
+                    }
+                }
+            }
+        };
+        if let Some(field) = gas.fields.first() {
+            inspect(0, field);
+        }
+        if let Some(others) = gas.fields.get(1..) {
+            for id in &affected {
+                if let Ok(i) = others.binary_search_by_key(id, |f| f.hex) {
+                    inspect(i + 1, &others[i]);
+                }
+            }
+        }
+        for (index, pos, clear) in updates {
+            let field = &mut gas.fields[index];
+            field.pos = pos;
+            field.revealed = clear;
+        }
+        return;
+    }
     for delta in &thaw.0 {
         // Die Startquelle an Stelle 0 ist immer aufgedeckt.
         let Some(others) = gas.fields.get(1..) else {
@@ -449,7 +569,11 @@ fn sync_views(
             wanted.insert(ViewKey::Tap(building.id), building.pos);
         }
     }
-    for field in gas.fields.iter().filter(|f| f.revealed) {
+    for field in gas
+        .fields
+        .iter()
+        .filter(|f| f.revealed || f.id == GasFieldId(0))
+    {
         let key = ViewKey::Field {
             id: field.id,
             column: !connected.contains(&field.id),

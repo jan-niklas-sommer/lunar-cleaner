@@ -221,8 +221,10 @@ fn charge_ships(
     mut power: ResMut<PowerNetwork>,
     mut fleet: ResMut<Fleet>,
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     let dt = time.delta_secs_f64();
+    let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
     for id in ship_ids(&fleet) {
         let ship = &fleet.all[&id];
         let capacity = ship.capacity(&values);
@@ -231,7 +233,20 @@ fn charge_ships(
             continue;
         }
         // Reichweite gilt am Boden, nicht ab der Schwebehöhe.
-        let ground = ship.pos.normalize() * grid.radius();
+        let ground = if let Some(t) = contact.as_ref() {
+            if !super::terrain_contact::work_ready(t, ship) {
+                continue;
+            }
+            let spec = t.profile().strata.fahrwerk.vehicle(ship.kind);
+            let Some(frame) =
+                super::terrain_contact::support_frame(t, spec, ship.pos, ship.forward)
+            else {
+                continue;
+            };
+            ship.pos.normalize() * frame.radius_m
+        } else {
+            ship.pos.normalize() * grid.radius()
+        };
         // Wann der Speicherstand gesendet wird, entscheidet das Stromnetz.
         let got = power
             .bypass_change_detection()
