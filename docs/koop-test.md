@@ -26,7 +26,7 @@ Der Spielserver bindet an die **Loopback-Adresse** des Hosts. `127.0.0.1` auf ei
 
 ## Prüfnachweis
 
-Dieses Dokument ist eine **Anleitung mit Soll-Ergebnissen**, kein Abnahmeprotokoll. Ein kompletter Zwei-Rechner-Durchlauf über einen öffentlichen Tunnel ist nicht bestätigt. Für einen tatsächlichen Test Commit, Plattformen, Modus (Solo / zwei lokale Instanzen / zwei Rechner), beobachtetes Ergebnis und Abweichungen notieren. Keine Einladungscodes oder aktiven Tunneladressen ins Protokoll übernehmen.
+Die vorhergehenden Schritte sind eine **Anleitung mit Soll-Ergebnissen**. Die automatisierte lokale Abnahme ist separat unten dokumentiert. Ein kompletter Zwei-Rechner-Durchlauf über einen öffentlichen Tunnel ist nicht bestätigt. Für einen tatsächlichen Test Commit, Plattformen, Modus (Solo / zwei lokale Instanzen / zwei Rechner), beobachtetes Ergebnis und Abweichungen notieren. Keine Einladungscodes oder aktiven Tunneladressen ins Protokoll übernehmen.
 
 ## Prüffälle für die spätere Stabilisierung
 
@@ -64,4 +64,21 @@ Die alte Mondvorschau wurde zu einem einfachen Blockout für den Eisplaneten zur
 
 - Vollständiger Build unter Windows mit Bevy 0.20 erfolgreich; 42 Unit-Tests bestanden, zwei bewusst übersprungen (externer Zertifikatstest und Zeitmessung).
 - Solo-Start und GPU-Pipeline ohne Fehler im Protokoll. Host und Gast über localhost: Der Gast hat den Snapshot erfolgreich übernommen; nach Beenden und erneutem Start des Gasts mit demselben Einladungscode wurde erneut ein Snapshot übernommen. Beide Prozesse blieben aktiv, keine Fehler im Laufzeitprotokoll.
-- Kein öffentlicher Tunnel gestartet. Das gleichzeitige manuelle Auftauen eines Feldes, der vollständige Ausbaupfad aus regulären Einnahmen und der Test auf zwei physischen Rechnern stehen noch aus; E13/E29/E30 bleiben zur Abnahme offen.
+- Kein öffentlicher Tunnel gestartet. Zu diesem Stand standen das gleichzeitige manuelle Auftauen eines Feldes, der vollständige Ausbaupfad und der Test auf zwei physischen Rechnern noch aus. Die spätere E13-Automatikprüfung ist im folgenden Abschnitt dokumentiert.
+
+## Automatisierte Feldabnahme (E13, 26.12.2026)
+
+Im Projektordner ausführen:
+
+```powershell
+cargo test --offline erster_koop_feldabschluss_und_wiedereinstieg -- --nocapture
+```
+
+Der Test lief erfolgreich (**1 bestanden, 0 fehlgeschlagen**, 0,73 s reine Testlaufzeit, Windows). Er öffnet einen freien Loopback-Port auf 127.0.0.1 und baut mit dem wirklichen Einladungscode eine WebSocket-Verbindung zwischen zwei unabhängigen, fensterlosen Bevy-Welten auf. Es laufen die produktiven Sitzungs-, Atem-, Eis- und Kontosysteme sowie die Host-/Gast-Snapshot- und Deltalogik. Für den schnellen Test wird ausschließlich die laufende Runde in-memory verkleinert; die reguläre `assets/balancing.toml` bleibt unverändert.
+
+- Erster Host-Atemzug über die normale Outbox erzeugt neue Eiszellen. Fläche und Geld kommen beim Gast per Delta an.
+- Für die deterministische Gleichzeitigkeit wird die echte über das Netz eingegangene Gast-Atemaktion im selben Host-Tick auch als Host-Aktion eingespeist. Beide treffen dieselbe Stelle; die bezahlte Fläche entspricht der geometrischen Vereinigung und kein Zellanteil wird doppelt vergütet. Wiederholte Atemzüge auf freiem Boden bringen nichts.
+- Vorzustand knapp unter 98 % durch echte geometrische Treffer in der normalen Tick-Kette hergestellt. Der nächste simultane Atemzug schließt genau ein Feld ab; der Abschlussbonus und dessen Steigerung erfolgen einmal, und der bereits angetaute Nachbar bleibt unverändert.
+- Gast meldet sich ab. Host arbeitet allein weiter. Erneuter Beitritt mit Einladung führt über einen echten Snapshot zum identischen Eis- und Kontostand einschließlich Bonus, ohne erneute Auszahlung.
+
+Das ist eine automatische Abnahme der gemeinsamen Spielmechanik und lokalen Netzverbindung, keine manuelle Maus-/Tastatur- oder Bildprüfung. Der lokale Fensterstart und Wiedereintritt wurden zusätzlich im vorherigen Integrationslauf geprüft. Ein **echter Test auf zwei physischen Rechnern über den öffentlichen Tunnel ist weiterhin nicht durchgeführt**; diese externe Prüfung bleibt offen.
