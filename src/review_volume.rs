@@ -217,27 +217,40 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     let trench_from = travel(center, heading, 3.8, r);
     let trench_to = travel(center, heading, 11.8, r);
     let focus = travel(center, heading, 8.5, r);
-    let cam_dir = if trench_case {
+    // Before/after eye stays on untouched ice just outside the circular
+    // clearance, not 4m from the narrow lane. The original close downward
+    // aim hit the near bank of snow, hiding both the cut and released flora.
+    // Choose the side opposite the lane, looking diagonally ACROSS the disc
+    // at its far layered wall. Exact camera/support coordinates are frozen
+    // BEFORE any real heat is applied (same seed and pose in both cases).
+    let approach = (-heading * 0.62 + side * 0.78).normalize();
+    let rim = travel(center, approach, clearing_radius + 0.34, r);
+    let scanner_close = case == "volume:scanner";
+    let cam_dir = if scanner_close {
         (focus + side * (4.0 / r)).normalize()
     } else {
-        travel(center, heading, 7.8, r)
+        rim
     };
     let cam_surface = v.sample(grid, cam_dir)?;
     let ground_cam = cam_dir * cam_surface.outer_radius_m;
     let focus_sample = v.sample(grid, focus)?;
-    let look_target = if trench_case {
+    let look_target = if scanner_close {
+        // Independent, close actual scanner level-4 read on preserved ice.
         focus * (focus_sample.ground_radius_m + focus_sample.remaining_m * 0.30)
     } else {
-        let bed = v.sample(grid, center)?.ground_radius_m;
-        center * (bed + 0.8)
+        let across = travel(center, -approach, clearing_radius * 0.67, r);
+        let column = v.sample(grid, across)?;
+        across * (column.ground_radius_m + (column.remaining_m * 0.56).max(0.9))
     };
+    // Native developer flight camera: broad oblique view, not a downward
+    // plan view at 24m altitude that hides walls and all horizon/light.
     let mid = travel(center, heading, if trench_case { 3.5 } else { 0. }, r);
-    let peak = v
-        .sample(grid, mid)?
-        .outer_radius_m
-        .max(cam_surface.outer_radius_m);
-    let flight_eye = mid * (peak + 24.0) - heading * 11.0 + side * 7.0;
-    let flight_target = mid * (v.sample(grid, mid)?.ground_radius_m + 0.35);
+    let flight_side = travel(mid, approach, 14.5, r);
+    let fly_surface = v.sample(grid, flight_side)?;
+    let flight_eye = flight_side * (fly_surface.outer_radius_m + 7.0);
+    let mid_sample = v.sample(grid, mid)?;
+    let flight_target =
+        mid * (mid_sample.ground_radius_m + (mid_sample.remaining_m * 0.58).max(0.8));
     info!(
         "REVIEW VOLUME PLAN seed={} biome={} actual={} center_hex={} center_dir={:?} start_distance_m={:.3} clearing_radius_m={} trench_width_m={} cam={:?}",
         profile.seed.0,
@@ -249,6 +262,25 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
         clearing_radius,
         trench_width,
         ground_cam
+    );
+    let eye = ground_cam + cam_dir * world.resource::<Balancing>().bewegung.augenhoehe_m;
+    let pitch = || {
+        (look_target - eye)
+            .normalize()
+            .dot(cam_dir)
+            .asin()
+            .to_degrees()
+    };
+    let fly_pitch = (flight_target - flight_eye)
+        .normalize()
+        .dot(flight_eye.normalize())
+        .asin()
+        .to_degrees();
+    info!(
+        "REVIEW VOLUME COMPOSITION rim_distance_m={:.3} ground_pitch_deg={:.2} flight_pitch_deg={:.2} flight_eye={flight_eye:?} scanner_close={scanner_close}",
+        center.angle_between(cam_dir) * r,
+        pitch(),
+        fly_pitch
     );
     for (label, d) in [
         ("clearing", center),
@@ -431,8 +463,22 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
         let mut q = world.query_filtered::<&Transform, With<MainCamera>>();
         q.single(world).ok().copied()
     };
+    let visible_fine = {
+        use crate::planet::volume_view::VolumeFineVisible;
+        let mut q = world.query::<(&VolumeFineVisible, &Visibility)>();
+        q.iter(world)
+            .filter(|(_, vis)| **vis != Visibility::Hidden)
+            .map(|(p, _)| p.key)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
     let grid = world.resource::<PlanetGrid>();
     let v = world.resource::<IceWorld>().volume().unwrap();
+    let changed = v
+        .excavation
+        .depth()
+        .changed_keys()
+        .collect::<std::collections::BTreeSet<_>>();
+    let visible_changed = changed.intersection(&visible_fine).count();
     let nature = world.get_resource::<NatureViewStats>();
     let ledger = world.resource::<Ledger>();
     let level = crate::ui::ice_scanner::level(world.resource::<Inventory>());
@@ -444,13 +490,15 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
     let home = world.resource::<HomeBase>();
     let start = v.sample(grid, home.anchor).ok();
     info!(
-        "REVIEW VOLUME frame={frame} biome={} actual_removed_m3={:.6} earned={:.6} money={:.6} complete={} scanner_level={} scanner_actual={scanner:?} nature={nature:?} starter_outer={:?}",
+        "REVIEW VOLUME frame={frame} biome={} actual_removed_m3={:.6} earned={:.6} money={:.6} complete={} scanner_level={} scanner_actual={scanner:?} nature={nature:?} exact_visible={} exact_changed_visible={visible_changed}/{} starter_outer={:?}",
         plan.biome.key(),
         v.removed_m3(),
         ledger.earned,
         ledger.money,
         v.excavation.completed_count(),
         level,
+        visible_fine.len(),
+        changed.len(),
         start.map(|s| s.outer_radius_m)
     );
 }
