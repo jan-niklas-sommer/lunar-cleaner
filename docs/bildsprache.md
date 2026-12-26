@@ -69,3 +69,66 @@ Deshalb erhalten nur die eigenen Kamera-Griffmodelle (Hand und physisches gehalt
 Zwei Regressionstests prüfen die beschränkte Materialänderung, den unveränderten PBR-Charakter, das Auslassen aktiver Emission/Transparenz/Textur sowie die Cache-Reuse und getrennten Weltmaterialien bei nachgeladenen Modellknoten. Das Opt-in EISPLANET_E69_NO_VIEW_FILL=1 wirkt nur mit einer ausdrücklichen EISPLANET_REVIEW_PNG-Schnittstelle und erlaubt einen direkten Vergleich bei identischer Kamerapose; Sonne, Stationsleuchten, Shadowmaps und Bloom bleiben eingeschaltet. Empfohlen: derselbe frische Solo-Start, 1280 × 720, Frame 181 in zwei getrennten isolierten Läufen, erst Reserve aus, dann an; prüfen, dass der Boden/Himmel unverändert bleibt, die Griffsilhouette erkennbar ist, das dunkle Gummi dunkel bleibt und kein unerwünschtes Glühen auftritt. Separat den realen Werkzeug-Einsatz (inkl. FX) mit unverändertem Sichtziel prüfen.
 
 Die tatsächliche Vorher-Szene ist belegt; die neue Materialreserve, ihre visuelle Dosis und die Tests müssen im zentralen neuen Build geprüft werden. Keine zusätzliche Kamera-Lichtquelle, kein behauptetes visuelles Abschlussurteil.
+
+### E69 Tatsächliche Nachprüfung der schwachen lokalen Materialreserve
+
+[Direkter Spielbildvergleich, inkl. vergrößertem rechtem Handschuh](review/e69/hand-polish-ab.jpg).
+Frozen integrierter Kandidat A (b44d086), EXE-SHA256
+9801AD8DCF1DFE46E2B3520651DBBEDBC5E9A3A4847EFB5E41DF777DC1AEB5F5.
+26.12.2026, Windows 11 / Ryzen 9 3900X / RTX 2070 SUPER / Vulkan.
+Vier frische isolierte Solo-Prozesse, jeweils 1280 × 720, 181 Frames.
+Hangar-Startpose unverändert und regulärer Eingabepfad; getrennte aktive
+Werkzeugprobe `tool:bunsenbrenner` mit nativ ausgelöstem linkem
+Mausbutton und echtem Schmelzpfad. `EISPLANET_E69_NO_VIEW_FILL=1` nur
+für die je linke Aufnahme, rechts normal. Schatten, Bloom, Station,
+Weltlicht und Auflösung bleiben unverändert. Alle vier Exit 0, keine
+Renderer-/Asset-/Shaderfehler oder Panik. Die neue Runde wählt zufällig
+eine andere Gasfeldposition im Hintergrund; kein behaupteter kompletter
+Framebuffer-Gleichstand.
+
+| Szene | P50/P95 ohne Reserve | P50/P95 mit Reserve |
+| --- | ---: | ---: |
+| Hangar | 13,304 / 14,492 ms | 13,283 / 14,907 ms |
+| Bunsenbrenner im Feld, aktiv | 13,365 / 14,305 ms | 13,338 / 14,633 ms |
+
+Die Ausgabe ist bei ca. 75 Hz begrenzt; beide Varianten messen den
+tatsächlichen Framepfad, aber keine unabhängige unlimitierte GPU-Leistung.
+Keine relevante Mehrkostenänderung in diesem kurzen Standbildpfad
+aufgelöst. Die ältere E69-A/B-Lichtmessung mit Schatten/Bloom an/aus
+steht weiter oben; diese Messung isoliert ausschließlich die neue
+lokale Materialreserve.
+
+Die PNGs wurden komplett zu RGB dekodiert. Reproduzierbare feste
+Pixelregionen gleicher Pose (sRGB-Luma 0–255, Rec.709-Gewichte; Werte unten
+aus den Original-PNGs, **nicht** aus den komprimierten Belegbildern):
+
+| Region (x,y, halb offen) | Median aus | Median an | mittlere absolute Luma-Änderung |
+| --- | ---: | ---: | ---: |
+| Rechter Handschuh, x845–989/y655–719 | 5,87 | 24,02 | 22,980 |
+| In dieser Region nur die 6.007 Pixel mit Luma-Zuwachs >2 (Griffsilhouette) | 10,66 | 59,83 | 35,719 |
+| Warmer Deck-Lichtpool, x550–999/y380–474 | 65,63 | 65,63 | 0,036 |
+| Kalte Rampe / Eis, x640–759/y300–344 | 147,20 | 147,20 | 0,023 |
+| Eisumgebung beim Brenner, x350–589/y185–329 | 156,56 | 156,56 | 0,002 |
+| Brennermodell / Griff, x790–1079/y500–719 | 156,42 | 156,63 | 5,476 |
+
+In der Handschuhregion mit Reserve maximaler RGB-Kanal 84, kein Pixel
+mit Kanal ≥250. In der Brennermodellregion maximaler Kanal 238, ebenso
+kein Pixel ≥250 in beiden Varianten. Die Brenner-Journalzeilen bestätigen
+beide `player tool=bunsenbrenner active=true vehicle=None`, gleicher
+Geldstand 999999973,46 aus isoliertem Prüfbudget. Der HUD zeigt in **beiden**
+Läufen 4.550 cm² tatsächliche freigelegte Fläche. Die vorhandene helle
+Brenner-Flammenform blieb sichtbar und ihre Darstellung wurde von diesem
+Materialwechsel nicht verändert.
+
+**Sichturteil:** Die zuvor fast schwarzen Handschuhe trennen sich nun
+deutlich vom verschatteten Deck, ohne zu leuchten; warme Lichtfelder,
+kalte Eisfläche und Weltkontrast bleiben praktisch unverändert. Die
+schwärzesten Handschuhflächen haben weiterhin wenig gerichtete
+Schattierung, bleiben bewusst dunkles Gummi. Das mechanische Werkzeug
+bleibt unter der hellen Eisumgebung lesbar, die echte Auftauwirkung
+unverändert. Kein Eingriff in Menü-Kamera und -Licht; das System ist
+nur in Playing aktiv. Diese Probe enthält **nicht** die aktive Flamme
+im selben warmen Hangar-Ausgangsbild wie die Handschuhe (regulärer
+Werkzeug-Review setzt den Spieler aufs freie Eis); genau diese gemeinsame
+gestalterische Zielszene und die abschließende Bewegungs-/Effektkostenprobe
+bleiben offen. Kein vollständiger E69-Abschluss behauptet.
