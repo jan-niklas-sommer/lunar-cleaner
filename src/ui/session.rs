@@ -29,6 +29,7 @@ use crate::{
     balancing::Balancing,
     input::InputMode,
     menu::{
+        home,
         options::{self, Setting},
         theme::{self, ButtonStyle, Entrance, StyledField, TypeRole},
         widgets::{self, ResponsiveGroup, ShellPanel, UiSignal, UiSignals, WidgetKey},
@@ -97,6 +98,7 @@ impl Plugin for SessionMenuPlugin {
                     follow_status,
                     read_fields,
                     paste,
+                    finish_copy,
                     submit_with_enter,
                     run_commands,
                     log_invite,
@@ -170,10 +172,10 @@ impl Inputs {
 
     fn join(&self) -> Result<NetRequest, String> {
         let address = self.address.trim().to_string();
-        let code = self.code.trim().to_ascii_uppercase();
-        if address.is_empty() || code.is_empty() {
+        if address.is_empty() || self.code.trim().is_empty() {
             return Err("Bitte Adresse und Code des Hosts eingeben.".into());
         }
+        let code = crate::net::transport::check_join_input(&address, &self.code)?;
         Ok(NetRequest::Join { address, code })
     }
 }
@@ -182,6 +184,10 @@ impl Inputs {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuAction {
     Solo,
+    OpenHost,
+    OpenJoin,
+    AdvancedHost,
+    ToggleTunnelHelp,
     Host,
     Join,
     Save,
@@ -210,6 +216,10 @@ type Pasted = Arc<Mutex<Option<Result<String, String>>>>;
 
 #[derive(Resource, Default)]
 struct MenuState {
+    page: HomePage,
+    advanced_host: bool,
+    tunnel_help: bool,
+    invite_on_entry: bool,
     modal: Modal,
     focus_target: Option<String>,
     save_preview: Option<String>,
@@ -227,9 +237,18 @@ struct MenuState {
     /// Wegen eines Verbindungsabbruchs von selbst geöffnet
     opened_by_loss: bool,
     paste: Option<(Field, Pasted)>,
+    copy_pending: Option<Pasted>,
     /// Mit `--host` gestartet: Einladungscode ins Log schreiben
     log_code: bool,
     auto_save: Option<(PathBuf, u32)>,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+enum HomePage {
+    #[default]
+    Home,
+    Host,
+    Join,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,15 +297,26 @@ fn remember_mode(mode: Res<InputMode>, mut state: ResMut<MenuState>) {
     state.previous = *mode;
 }
 
-fn enter_menu(mut mode: ResMut<InputMode>) {
+fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
     *mode = InputMode::Menu;
+    state.page = HomePage::Home;
+    state.modal = Modal::None;
+    state.focus_target = None;
 }
-
-fn enter_round(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
-    *mode = InputMode::Play;
+fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
+    let invitation = std::mem::take(&mut state.invite_on_entry) && *role == Role::Host;
+    *mode = if invitation {
+        InputMode::Menu
+    } else {
+        InputMode::Play
+    };
     state.notice = None;
     state.opened_by_loss = false;
     state.modal = Modal::None;
+    state.page = HomePage::Home;
+    if invitation {
+        state.focus_target = Some(action_key(MenuAction::CopyBoth));
+    }
 }
 
 fn leave_round(mut tunnel: ResMut<HostTunnel>, mut state: ResMut<MenuState>) {
@@ -310,7 +340,9 @@ fn toggle_pause(
     if !keys.just_pressed(KeyCode::Escape) {
         return;
     }
-    if state.modal != Modal::None {
+    if state.modal != Modal::None
+        || (*game.get() == GameState::Menu && state.page != HomePage::Home)
+    {
         state.commands.push(MenuAction::Back);
         signals.emit(UiSignal::Back);
         return;
@@ -348,6 +380,9 @@ fn follow_status(
     }
     *last = status.clone();
     if matches!(*status, NetStatus::Lost(_)) {
+        if *game.get() == GameState::Menu && state.page == HomePage::Host {
+            state.advanced_host = true;
+        }
         signals.emit(UiSignal::ConnectionError);
     }
     if *game.get() != GameState::Playing || *role != Role::Guest {
@@ -481,6 +516,7 @@ fn apply_start_args(
             state.commands.push(MenuAction::Host);
         }
         Ok(Some(StartArgs::Join { address, code })) => {
+            state.page = HomePage::Join;
             inputs.address = address;
             inputs.code = code;
             state.commands.push(MenuAction::Join);
@@ -528,7 +564,6 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
                 | MenuAction::Preview(..)
                 | MenuAction::SaveNow
                 | MenuAction::LeaveNow
-                | MenuAction::Back
                 | MenuAction::ApplyOptions
         ),
         Modal::Settings => matches!(
@@ -542,14 +577,67 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
     }
 }
+/// No queued action from a former route should start a second round or
+/// bypass the currently displayed form. CLI accepts Host directly on Home;
+/// it still uses exactly the same host request and never opens hidden UI.
+fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: MenuAction) -> bool {
+    if !allowed_action(modal, action) {
+        return false;
+    }
+    if modal != Modal::None {
+        return true;
+    }
+    match game {
+        GameState::Menu => match page {
+            HomePage::Home => matches!(
+                action,
+                MenuAction::Solo
+                    | MenuAction::LoadSolo
+                    | MenuAction::Host
+                    | MenuAction::OpenHost
+                    | MenuAction::OpenJoin
+                    | MenuAction::Options
+                    | MenuAction::Quit
+            ),
+            HomePage::Host => matches!(
+                action,
+                MenuAction::Host
+                    | MenuAction::LoadHost
+                    | MenuAction::AdvancedHost
+                    | MenuAction::Back
+                    | MenuAction::Retry
+            ),
+            HomePage::Join => matches!(
+                action,
+                MenuAction::Join | MenuAction::Back | MenuAction::Retry
+            ),
+        },
+        GameState::Playing => matches!(
+            action,
+            MenuAction::Resume
+                | MenuAction::Options
+                | MenuAction::Leave
+                | MenuAction::Save
+                | MenuAction::Retry
+                | MenuAction::NewInvite
+                | MenuAction::TunnelStart
+                | MenuAction::TunnelStop
+                | MenuAction::ToggleTunnelHelp
+                | MenuAction::CopyAddress
+                | MenuAction::CopyCode
+                | MenuAction::CopyBoth
+        ),
+    }
+}
 fn on_activate(
     event: On<Activate>,
     buttons: Query<&MenuAction, Without<InteractionDisabled>>,
+    game: Res<State<GameState>>,
     mut state: ResMut<MenuState>,
     mut signals: ResMut<UiSignals>,
 ) {
     if let Ok(action) = buttons.get(event.entity)
-        && allowed_action(state.modal, *action)
+        && allowed_page_action(state.modal, state.page, *game.get(), *action)
     {
         state.commands.push(*action);
         // Preview itself is the requested cue at the slider's real gain.
@@ -601,7 +689,7 @@ fn run_commands(
         return;
     }
     for action in std::mem::take(&mut state.commands) {
-        if !allowed_action(state.modal, action) {
+        if !allowed_page_action(state.modal, state.page, *game.get(), action) {
             continue;
         }
         state.notice = None;
@@ -611,6 +699,33 @@ fn run_commands(
             action => action,
         };
         match action {
+            MenuAction::OpenHost | MenuAction::OpenJoin => {
+                if *game.get() == GameState::Menu {
+                    state.page = if action == MenuAction::OpenHost {
+                        HomePage::Host
+                    } else {
+                        HomePage::Join
+                    };
+                    state.invite_on_entry = false;
+                    state.focus_target = Some(if state.page == HomePage::Host {
+                        action_key(MenuAction::Host)
+                    } else {
+                        field_key(Field::Address)
+                    });
+                }
+            }
+            MenuAction::AdvancedHost => {
+                state.advanced_host = !state.advanced_host;
+                state.focus_target = Some(if state.advanced_host {
+                    field_key(Field::Port)
+                } else {
+                    action_key(MenuAction::AdvancedHost)
+                });
+            }
+            MenuAction::ToggleTunnelHelp => {
+                state.tunnel_help = !state.tunnel_help;
+                state.focus_target = Some(action_key(MenuAction::ToggleTunnelHelp));
+            }
             MenuAction::Solo => commands.queue(|world: &mut World| {
                 let seed = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -668,6 +783,23 @@ fn run_commands(
             },
             MenuAction::Back => {
                 let old = state.modal;
+                if old == Modal::None
+                    && *game.get() == GameState::Menu
+                    && state.page != HomePage::Home
+                {
+                    let page = state.page;
+                    state.page = HomePage::Home;
+                    state.invite_on_entry = false;
+                    state.focus_target = Some(action_key(if page == HomePage::Host {
+                        MenuAction::OpenHost
+                    } else {
+                        MenuAction::OpenJoin
+                    }));
+                    // Cancel only an unfinished connection; Inputs survive and
+                    // opening the route again uses the same address/code/port.
+                    requests.0.push(NetRequest::Leave);
+                    continue;
+                }
                 if old == Modal::Settings
                     && let Some(previous) = state.options_before.take()
                 {
@@ -686,10 +818,13 @@ fn run_commands(
                 port: None,
             }),
             MenuAction::LoadHost => match inputs.port() {
-                Ok(port) => requests.0.push(NetRequest::Load {
-                    path: None,
-                    port: Some(port),
-                }),
+                Ok(port) => {
+                    state.invite_on_entry = state.page == HomePage::Host;
+                    requests.0.push(NetRequest::Load {
+                        path: None,
+                        port: Some(port),
+                    });
+                }
                 Err(error) => state.notice = Some(error),
             },
             MenuAction::Host | MenuAction::Join => {
@@ -700,7 +835,12 @@ fn run_commands(
                     inputs.join()
                 };
                 match request {
-                    Ok(request) => requests.0.push(request),
+                    Ok(request) => {
+                        if action == MenuAction::Host {
+                            state.invite_on_entry = state.page == HomePage::Host;
+                        }
+                        requests.0.push(request);
+                    }
                     Err(error) => {
                         state.notice = Some(error);
                         signals.emit(UiSignal::Reject);
@@ -742,8 +882,7 @@ fn run_commands(
                         .map(|(a, c)| format!("{a} {c}")),
                 };
                 if let Some(text) = text {
-                    copy(&mut commands, text);
-                    state.notice = Some("Kopiert.".into());
+                    state.copy_pending = Some(copy(&mut commands, text));
                 }
             }
             MenuAction::Retry => {}
@@ -773,7 +912,11 @@ fn read_fields(fields: Query<(&Field, &EditableText)>, mut inputs: ResMut<Inputs
 // Puffer. Unter Windows laufen Kopieren und Einfügen deshalb über Hilfsprozesse.
 
 /// Fängt das Einfügen der Textfelder ab und reicht den Systemtext nach.
-fn paste(mut fields: Query<(&Field, &mut EditableText)>, mut state: ResMut<MenuState>) {
+fn paste(
+    mut fields: Query<(&Field, &mut EditableText)>,
+    mut state: ResMut<MenuState>,
+    mut inputs: ResMut<Inputs>,
+) {
     if cfg!(windows) {
         for (field, mut text) in &mut fields {
             if text.pending_edits.contains(&TextEdit::Paste) {
@@ -793,8 +936,17 @@ fn paste(mut fields: Query<(&Field, &mut EditableText)>, mut state: ResMut<MenuS
     match result {
         Ok(pasted) => {
             let (own, code) = split_paste(target, &pasted);
+            if target == Field::Address
+                && let Some(code) = &code
+            {
+                inputs.address = own.clone();
+                inputs.code = code.clone();
+            }
             for (field, mut text) in &mut fields {
                 if *field == target {
+                    if code.is_some() {
+                        text.queue_edit(TextEdit::SelectAll);
+                    }
                     text.queue_edit(TextEdit::Insert(own.as_str().into()));
                 } else if *field == Field::Code
                     && let Some(code) = &code
@@ -846,11 +998,16 @@ fn read_clipboard() -> Pasted {
     slot
 }
 
-fn copy(commands: &mut Commands, text: String) {
+fn copy(commands: &mut Commands, text: String) -> Pasted {
+    let slot = Pasted::default();
+    let result = slot.clone();
     if cfg!(windows) {
         thread::spawn(move || {
             let mut command = Command::new("clip");
-            command.stdin(Stdio::piped()).stdout(Stdio::null());
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
             hide_window(&mut command);
             let written = command.spawn().and_then(|mut child| {
                 if let Some(mut stdin) = child.stdin.take() {
@@ -858,17 +1015,40 @@ fn copy(commands: &mut Commands, text: String) {
                 }
                 child.wait()
             });
-            if let Err(error) = written {
-                warn!("Kopieren fehlgeschlagen: {error}");
-            }
+            *result.lock().unwrap() = Some(match written {
+                Ok(status) if status.success() => Ok("Kopiert.".into()),
+                _ => Err("Einladung konnte nicht in die Zwischenablage kopiert werden.".into()),
+            });
         });
     } else {
         commands.queue(move |world: &mut World| {
-            if let Some(mut clipboard) = world.get_resource_mut::<Clipboard>() {
-                let _ = clipboard.set_text(text);
-            }
+            let copied = world
+                .get_resource_mut::<Clipboard>()
+                .is_some_and(|mut clipboard| clipboard.set_text(text).is_ok());
+            *result.lock().unwrap() = Some(if copied {
+                Ok("Kopiert.".into())
+            } else {
+                Err("Zwischenablage konnte nicht geschrieben werden.".into())
+            });
         });
     }
+    slot
+}
+fn finish_copy(mut state: ResMut<MenuState>, mut signals: ResMut<UiSignals>) {
+    let Some(slot) = &state.copy_pending else {
+        return;
+    };
+    let Some(result) = slot.lock().unwrap().take() else {
+        return;
+    };
+    state.copy_pending = None;
+    state.notice = Some(match result {
+        Ok(text) => text,
+        Err(error) => {
+            signals.emit(UiSignal::Reject);
+            error
+        }
+    });
 }
 
 // ---------------------------------------------------------------- Darstellung
@@ -884,6 +1064,9 @@ struct View {
     tunnel: TunnelStatus,
     notice: Option<String>,
     can_retry: bool,
+    page: HomePage,
+    advanced_host: bool,
+    tunnel_help: bool,
     modal: Modal,
     prefs: Preferences,
     save_preview: Option<String>,
@@ -921,6 +1104,9 @@ fn rebuild(
         tunnel: tunnel.0.status(),
         notice: state.notice.clone().or_else(|| save_notice.0.clone()),
         can_retry: state.last_attempt.is_some(),
+        page: state.page,
+        advanced_host: state.advanced_host,
+        tunnel_help: state.tunnel_help,
         modal: state.modal,
         prefs: prefs.clone(),
         save_preview: state.save_preview.clone(),
@@ -930,7 +1116,9 @@ fn rebuild(
         return;
     }
     let animate = match (shown.as_ref(), view.as_ref()) {
-        (Some(old), Some(next)) => old.modal != next.modal || old.main != next.main,
+        (Some(old), Some(next)) => {
+            old.modal != next.modal || old.main != next.main || old.page != next.page
+        }
         (_, Some(_)) => true,
         _ => false,
     };
@@ -959,19 +1147,30 @@ fn rebuild(
         return;
     };
     let preferred = if view.modal != Modal::None {
-        MenuAction::Back
-    } else if view.main && view.status == NetStatus::Connecting {
-        MenuAction::Leave
-    } else if view.main && view.save_preview.is_some() {
-        MenuAction::LoadSolo
+        action_key(MenuAction::Back)
     } else if view.main {
-        MenuAction::Solo
+        match view.page {
+            HomePage::Join => {
+                if view.status == NetStatus::Connecting {
+                    action_key(MenuAction::Back)
+                } else {
+                    field_key(Field::Address)
+                }
+            }
+            HomePage::Host => action_key(MenuAction::Host),
+            HomePage::Home => action_key(if view.save_preview.is_some() {
+                MenuAction::LoadSolo
+            } else {
+                MenuAction::Solo
+            }),
+        }
     } else {
-        MenuAction::Resume
+        action_key(MenuAction::Resume)
     };
     if state.focus_target.is_none() {
-        state.focus_target = Some(action_key(preferred));
+        state.focus_target = Some(preferred);
     }
+    let dock = view.main && view.modal == Modal::None;
     commands
         .spawn((
             Name::new("Menü"),
@@ -982,18 +1181,35 @@ fn rebuild(
                 position_type: PositionType::Absolute,
                 width: percent(100.),
                 height: percent(100.),
-                justify_content: JustifyContent::Center,
+                justify_content: if dock {
+                    JustifyContent::FlexStart
+                } else {
+                    JustifyContent::Center
+                },
                 align_items: AlignItems::Center,
+                padding: if dock {
+                    UiRect::axes(px(24.), px(10.))
+                } else {
+                    UiRect::default()
+                },
                 ..default()
             },
-            BackgroundColor(SHADE),
+            BackgroundColor(if dock { Color::NONE } else { SHADE }),
         ))
         .with_children(|root| {
+            let (mut shell, fill, border) = theme::surface_node();
+            if dock {
+                shell.max_width = px(535.);
+                shell.padding = px(22.).all();
+                shell.row_gap = px(13.);
+            }
             root.spawn((
                 ShellPanel,
                 ScrollArea,
                 scroll,
-                theme::surface_node(),
+                shell,
+                fill,
+                border,
                 BoxShadow::new(
                     Color::srgba(0., 0., 0., 0.4),
                     px(0.),
@@ -1051,12 +1267,25 @@ fn main_menu(
     focused: Option<Field>,
     animate: bool,
 ) {
+    match view.page {
+        HomePage::Home => home_screen(panel, view, animate),
+        HomePage::Host => host_screen(panel, view, inputs, focused, animate),
+        HomePage::Join => join_screen(panel, view, inputs, focused, animate),
+    }
+}
+fn station_header(
+    panel: &mut ChildSpawnerCommands,
+    animate: bool,
+    heading: &str,
+    sub: &str,
+    caption: &str,
+) {
     stage(
         panel,
         Node {
             width: percent(100.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(3.),
+            row_gap: px(4.),
             padding: UiRect {
                 left: px(16.),
                 ..default()
@@ -1070,7 +1299,6 @@ fn main_menu(
         animate,
         0,
         |hero| {
-            // Four cold telemetry bars and one warm action rail, no downloaded art.
             hero.spawn((
                 Node {
                     column_gap: px(4.),
@@ -1083,7 +1311,7 @@ fn main_menu(
                 for i in 0..4 {
                     line.spawn((
                         Node {
-                            width: px(18.),
+                            width: px(13.),
                             height: px(4.),
                             ..default()
                         },
@@ -1091,33 +1319,25 @@ fn main_menu(
                         Pickable::IGNORE,
                     ));
                 }
-                theme::label(line, "  STATION / MISSIONSLEITUNG", TypeRole::Overline);
+                theme::label(line, caption, TypeRole::Overline);
             });
-            theme::label(hero, "EISPLANET", TypeRole::Display);
-            theme::label(hero, "Aufbrechen. Auftauen. Zusammen.", TypeRole::Body);
+            theme::label(hero, heading, TypeRole::Display);
+            theme::label(hero, sub, TypeRole::Body);
         },
     );
-    // The title rail remains on the screen even while waiting for the host.
-    if view.status == NetStatus::Connecting {
-        theme::status(
-            panel,
-            "VERBINDUNG",
-            "Der Host wird gesucht. Du kannst abbrechen und deine Eingabe behalten.",
-            false,
-        );
-        row(panel, |row| button(row, "Abbrechen", MenuAction::Leave));
-        return;
-    }
-    if let NetStatus::Lost(cause) = &view.status {
-        theme::status(panel, "VERBINDUNG FEHLGESCHLAGEN", cause.clone(), true);
-        if view.can_retry {
-            row(panel, |row| {
-                button(row, "Erneut verbinden", MenuAction::Retry)
-            });
-        }
+}
+fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
+    station_header(
+        panel,
+        animate,
+        "EISPLANET",
+        home::SUBTITLE,
+        "STATION / BEREIT",
+    );
+    if let Some(problem) = &view.save_problem {
+        theme::status(panel, "SPIELSTAND NICHT LADBAR", problem.clone(), true);
     }
     notice(panel, view);
-
     stage(
         panel,
         Node {
@@ -1128,103 +1348,189 @@ fn main_menu(
         },
         animate,
         1,
-        |group| {
-            group.spawn(theme::section_node()).with_children(|card| {
-                theme::label(card, "01  /  EINSATZ", TypeRole::Overline);
-                let can_load = view.save_preview.is_some();
-                if let Some(summary) = &view.save_preview {
-                    theme::label(card, summary.clone(), TypeRole::Metric);
-                } else {
-                    theme::label(
-                        card,
-                        "Eine neue Mission auf dem Eisplaneten beginnen.",
-                        TypeRole::Body,
-                    );
-                }
-                row(card, |row| {
-                    if can_load {
-                        button_with_style(
-                            row,
-                            "Spielstand fortsetzen",
-                            MenuAction::LoadSolo,
-                            ButtonStyle::Primary,
-                        );
-                        button_with_style(
-                            row,
-                            "Neue Solo-Runde",
-                            MenuAction::Solo,
-                            ButtonStyle::Secondary,
-                        );
-                    } else {
-                        button_with_style(
-                            row,
-                            "Solo spielen",
-                            MenuAction::Solo,
-                            ButtonStyle::Primary,
-                        );
-                    }
-                    button(row, "Einstellungen", MenuAction::Options);
-                    button(row, "Beenden", MenuAction::Quit);
-                });
-                if let Some(problem) = &view.save_problem {
-                    theme::status(card, "SPIELSTAND NICHT LADBAR", problem.clone(), true);
-                }
-            });
+        |mission| {
+            theme::label(mission, "01 / MISSION", TypeRole::Overline);
+            if let Some(summary) = &view.save_preview {
+                theme::label(mission, summary.clone(), TypeRole::Metric);
+                wide_button(
+                    mission,
+                    "Spielstand fortsetzen",
+                    MenuAction::LoadSolo,
+                    ButtonStyle::Primary,
+                );
+                wide_button(
+                    mission,
+                    "Neue Solo-Runde",
+                    MenuAction::Solo,
+                    ButtonStyle::Secondary,
+                );
+            } else {
+                wide_button(
+                    mission,
+                    "Solo spielen",
+                    MenuAction::Solo,
+                    ButtonStyle::Primary,
+                );
+            }
         },
     );
-    let mut grid = panel.spawn((ResponsiveGroup::default(), ResponsiveGroup::node()));
-    if animate {
-        grid.insert(Entrance::new(2));
-    }
-    grid.with_children(|grid| {
-        grid.spawn(theme::section_node()).with_children(|card| {
-            theme::label(card, "02  /  KOOP · HOST", TypeRole::Overline);
-            theme::label(card, "Gemeinsam starten", TypeRole::Heading);
-            theme::label(
-                card,
-                "Du bestimmst die Runde. Die Einladung steht danach im Spiel unter Esc.",
-                TypeRole::Caption,
-            );
-            field(card, "Lokaler Port", Field::Port, inputs, focused);
-            row(card, |row| {
-                button(row, "Runde hosten", MenuAction::Host);
-                if view.save_preview.is_some() {
-                    button(row, "Spielstand hosten", MenuAction::LoadHost);
-                }
-            });
-            theme::label(
-                card,
-                "0 wählt automatisch einen freien Port.",
-                TypeRole::Caption,
-            );
-        });
-        grid.spawn(theme::section_node()).with_children(|card| {
-            theme::label(card, "03  /  KOOP · GAST", TypeRole::Overline);
-            theme::label(card, "Einladung einlösen", TypeRole::Heading);
-            field(card, "Adresse", Field::Address, inputs, focused);
-            field(card, "Code", Field::Code, inputs, focused);
-            row(card, |row| button(row, "Beitreten", MenuAction::Join));
-            theme::label(card, JOIN_HELP, TypeRole::Caption);
-        });
-    });
     stage(
         panel,
         Node {
+            width: percent(100.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
+            row_gap: px(8.),
+            ..default()
+        },
+        animate,
+        2,
+        |coop| {
+            theme::label(coop, "02 / KOOP", TypeRole::Overline);
+            wide_button(
+                coop,
+                "Runde hosten",
+                MenuAction::OpenHost,
+                ButtonStyle::Secondary,
+            );
+            wide_button(
+                coop,
+                "Einladung einlösen",
+                MenuAction::OpenJoin,
+                ButtonStyle::Secondary,
+            );
+        },
+    );
+    stage(
+        panel,
+        Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(8.),
             ..default()
         },
         animate,
         3,
         |foot| {
-            theme::label(
-                foot,
-                "TAB  NÄCHSTES FELD     ENTER  BESTÄTIGEN     ESC  ZURÜCK",
-                TypeRole::Overline,
-            );
-            theme::label(foot, TUNNEL_HELP, TypeRole::Caption);
+            theme::label(foot, "03 / KONSOLE", TypeRole::Overline);
+            row(foot, |row| {
+                button(row, "Einstellungen", MenuAction::Options);
+                button(row, "Beenden", MenuAction::Quit);
+            });
+            theme::label(foot, "TAB  NAVIGIEREN   ENTER  WÄHLEN", TypeRole::Overline);
         },
     );
+}
+fn host_screen(
+    panel: &mut ChildSpawnerCommands,
+    view: &View,
+    inputs: &Inputs,
+    focused: Option<Field>,
+    animate: bool,
+) {
+    station_header(
+        panel,
+        animate,
+        "Runde hosten",
+        "Eine Mission für zwei Spieler.",
+        "KOOP / HOST",
+    );
+    if let NetStatus::Lost(cause) = &view.status {
+        theme::status(panel, "HOSTSTART FEHLGESCHLAGEN", cause.clone(), true);
+    }
+    notice(panel, view);
+    theme::label(
+        panel,
+        "Du startest die Runde. Die Einladung öffnet sich anschließend direkt im Spielmenü.",
+        TypeRole::Body,
+    );
+    wide_button(
+        panel,
+        "Neue Runde hosten",
+        MenuAction::Host,
+        ButtonStyle::Primary,
+    );
+    if view.save_preview.is_some() {
+        wide_button(
+            panel,
+            "Spielstand hosten",
+            MenuAction::LoadHost,
+            ButtonStyle::Secondary,
+        );
+    }
+    let advanced = view.advanced_host;
+    button_with_style(
+        panel,
+        if advanced {
+            "Port-Einstellungen"
+        } else {
+            "Port einstellen +"
+        },
+        MenuAction::AdvancedHost,
+        ButtonStyle::Quiet,
+    );
+    if advanced {
+        panel.spawn(theme::section_node()).with_children(|section| {
+            field(section,"Lokaler Port",Field::Port,inputs,focused);
+            theme::label(section,"0 wählt automatisch einen freien Port. Für Online-Koop kannst du später einen Tunnel starten.",TypeRole::Caption);
+        });
+    }
+    button_with_style(panel, "Zurück", MenuAction::Back, ButtonStyle::Quiet);
+}
+fn join_screen(
+    panel: &mut ChildSpawnerCommands,
+    view: &View,
+    inputs: &Inputs,
+    focused: Option<Field>,
+    animate: bool,
+) {
+    station_header(
+        panel,
+        animate,
+        "Einladung",
+        "Mit einem Freund dieselbe Welt auftauen.",
+        "KOOP / GAST",
+    );
+    if view.status == NetStatus::Connecting {
+        theme::status(
+            panel,
+            "VERBINDUNG WIRD AUFGEBAUT",
+            "Die Eingaben bleiben beim Abbrechen und bei einem Fehler erhalten.",
+            false,
+        );
+        wide_button(panel, "Abbrechen", MenuAction::Back, ButtonStyle::Quiet);
+        return;
+    }
+    if let NetStatus::Lost(cause) = &view.status {
+        theme::status(panel, "VERBINDUNG FEHLGESCHLAGEN", cause.clone(), true);
+    }
+    notice(panel, view);
+    theme::label(
+        panel,
+        "Komplette Einladung kopiert? In das Adressfeld klicken und Strg+V drücken. Adresse und Code werden zusammen übernommen.",
+        TypeRole::Caption,
+    );
+    field(
+        panel,
+        "Adresse / komplette Einladung",
+        Field::Address,
+        inputs,
+        focused,
+    );
+    field(panel, "Einladungscode", Field::Code, inputs, focused);
+    wide_button(
+        panel,
+        if matches!(view.status, NetStatus::Lost(_)) {
+            "Erneut verbinden"
+        } else {
+            "Beitreten"
+        },
+        MenuAction::Join,
+        ButtonStyle::Primary,
+    );
+    row(panel, |row| {
+        button_with_style(row, "Zurück", MenuAction::Back, ButtonStyle::Quiet);
+        theme::label(row, "TAB  FELD WECHSELN", TypeRole::Overline);
+    });
 }
 
 fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
@@ -1271,57 +1577,31 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
 }
 
 fn host_section(panel: &mut ChildSpawnerCommands, view: &View) {
-    label(panel, "Einladung", 20., palette::ACCENT_TEAL);
-    let code = view.code.as_deref().unwrap_or("abgelaufen");
-    label(panel, format!("Code: {code}"), 20., Color::WHITE);
-    if let Some(port) = view.port {
-        label(
-            panel,
-            format!("Port {port} · auf diesem Rechner: 127.0.0.1:{port}"),
-            15.,
-            DIM,
-        );
-    }
-    let (text, color) = match &view.tunnel {
-        TunnelStatus::Off => ("Tunnel aus: nur auf diesem Rechner erreichbar".into(), DIM),
-        TunnelStatus::Missing => (
-            "cloudflared fehlt. Installation siehe unten, danach erneut starten.".into(),
-            WARNING,
-        ),
-        TunnelStatus::Starting => ("Tunnel startet …".into(), DIM),
-        TunnelStatus::Running(address) => (format!("Adresse: {address}"), Color::WHITE),
-        TunnelStatus::Failed(cause) => (format!("Tunnel fehlgeschlagen: {cause}"), WARNING),
-        TunnelStatus::Ended(cause) => (
-            format!("Tunnel beendet, die alte Adresse gilt nicht mehr: {cause}"),
-            WARNING,
-        ),
-    };
-    label(panel, text, 16., color);
-    row(panel, |row| {
-        if matches!(
-            view.tunnel,
-            TunnelStatus::Starting | TunnelStatus::Running(_)
-        ) {
-            button(row, "Tunnel stoppen", MenuAction::TunnelStop);
-        } else if view.port.is_some() {
-            button(row, "Tunnel starten", MenuAction::TunnelStart);
+    panel.spawn(theme::section_node()).with_children(|invite| {
+        theme::label(invite,"KOOP / EINLADUNG",TypeRole::Overline);
+        let code=view.code.as_deref().unwrap_or("abgelaufen");
+        theme::label(invite,format!("CODE  {code}"),TypeRole::Metric);
+        let online=matches!(view.tunnel,TunnelStatus::Running(_));
+        match &view.tunnel {
+            TunnelStatus::Running(address)=>{theme::label(invite,"Online-Verbindung bereit",TypeRole::Body);theme::label(invite,address.clone(),TypeRole::Metric);}
+            TunnelStatus::Missing=>theme::status(invite,"CLOUDFLARED FEHLT","Du kannst lokal weiterspielen oder das Hilfsprogramm installieren und erneut starten.",true),
+            TunnelStatus::Failed(cause)|TunnelStatus::Ended(cause)=>theme::status(invite,"TUNNEL NICHT VERFÜGBAR",format!("{cause} · Die alte Online-Adresse gilt nicht mehr."),true),
+            TunnelStatus::Starting=>theme::label(invite,"Tunnel wird gestartet …",TypeRole::Body),
+            TunnelStatus::Off=>theme::label(invite,"Lokal: nur auf diesem Rechner. Für einen zweiten Rechner den Online-Tunnel starten.",TypeRole::Caption),
         }
-        button(row, "Neue Einladung", MenuAction::NewInvite);
-    });
-    row(panel, |row| {
-        if view.port.is_some() {
-            button(row, "Adresse kopieren", MenuAction::CopyAddress);
-        }
-        if view.code.is_some() {
-            button(row, "Code kopieren", MenuAction::CopyCode);
-        } else {
-            disabled_button(row, "Kein gültiger Code");
-        }
-        if view.port.is_some() && view.code.is_some() {
-            button(row, "Beides kopieren", MenuAction::CopyBoth);
+        if view.port.is_some()&&view.code.is_some(){wide_button(invite,if online{"Online-Einladung kopieren"}else{"Lokale Einladung kopieren"},MenuAction::CopyBoth,ButtonStyle::Primary);}else{disabled_button(invite,"Kein gültiger Einladungscode");}
+        row(invite,|row| {
+            if matches!(view.tunnel,TunnelStatus::Starting|TunnelStatus::Running(_)){button(row,"Tunnel stoppen",MenuAction::TunnelStop);}else if view.port.is_some(){button(row,if matches!(view.tunnel,TunnelStatus::Missing|TunnelStatus::Failed(_)|TunnelStatus::Ended(_)){"Tunnel erneut starten"}else{"Online-Tunnel starten"},MenuAction::TunnelStart);}
+            button(row,"Neuen Code erstellen",MenuAction::NewInvite);
+        });
+        let failed=matches!(view.tunnel,TunnelStatus::Missing|TunnelStatus::Failed(_)|TunnelStatus::Ended(_));
+        button_with_style(invite,if view.tunnel_help{"Hilfe ausblenden"}else{"Verbindungshilfe +"},MenuAction::ToggleTunnelHelp,ButtonStyle::Quiet);
+        if view.tunnel_help||failed {
+            if let Some(port)=view.port {theme::label(invite,format!("Lokale Adresse: 127.0.0.1:{port}"),TypeRole::Metric);}
+            theme::label(invite,TUNNEL_HELP,TypeRole::Caption);
+            row(invite,|row| {if view.port.is_some(){button(row,"Nur Adresse kopieren",MenuAction::CopyAddress);}if view.code.is_some(){button(row,"Nur Code kopieren",MenuAction::CopyCode);}});
         }
     });
-    label(panel, TUNNEL_HELP, 14., DIM);
 }
 
 fn confirm_menu(panel: &mut ChildSpawnerCommands, title: &str, text: &str, action: MenuAction) {
@@ -1489,6 +1769,30 @@ fn button_with_style(
         ))
         .with_children(|button| theme::button_content(button, text, glyph, style));
 }
+fn wide_button(
+    parent: &mut ChildSpawnerCommands,
+    text: &str,
+    action: MenuAction,
+    style: ButtonStyle,
+) {
+    let (mut node, fill, border, styled, hovered) = theme::button_node(style);
+    node.width = percent(100.);
+    node.min_height = px(48.);
+    node.flex_shrink = 0.;
+    parent
+        .spawn((
+            Button,
+            action,
+            WidgetKey(action_key(action)),
+            TabIndex(0),
+            node,
+            fill,
+            border,
+            styled,
+            hovered,
+        ))
+        .with_children(|button| theme::button_content(button, text, Some(">"), style));
+}
 fn disabled_button(parent: &mut ChildSpawnerCommands, text: &str) {
     parent
         .spawn((
@@ -1557,6 +1861,8 @@ fn restore_focus(
             .or_else(|| {
                 [
                     MenuAction::Back,
+                    MenuAction::OpenHost,
+                    MenuAction::OpenJoin,
                     MenuAction::LoadSolo,
                     MenuAction::Solo,
                     MenuAction::Resume,
@@ -1584,7 +1890,17 @@ fn update_availability(
     mut fields: Query<(&Field, &mut StyledField)>,
 ) {
     for (field, mut style) in &mut fields {
-        style.invalid = *field == Field::Port && inputs.port().is_err();
+        style.invalid = match field {
+            Field::Port => inputs.port().is_err(),
+            Field::Address => {
+                !inputs.address.trim().is_empty()
+                    && crate::net::transport::checked_address(&inputs.address).is_err()
+            }
+            Field::Code => {
+                !inputs.code.trim().is_empty()
+                    && crate::net::transport::checked_code(&inputs.code).is_err()
+            }
+        };
     }
     for (entity, action, disabled) in &buttons {
         let unavailable = match action {
@@ -1621,6 +1937,56 @@ mod tests {
         }
         assert!(allowed_action(Modal::Settings, MenuAction::Back));
         assert!(allowed_action(Modal::ConfirmSave, MenuAction::SaveNow));
+    }
+    #[test]
+    fn getrennte_routen_lassen_keine_fremde_aktion_durch() {
+        assert!(allowed_page_action(
+            Modal::None,
+            HomePage::Home,
+            GameState::Menu,
+            MenuAction::OpenJoin
+        ));
+        assert!(allowed_page_action(
+            Modal::None,
+            HomePage::Join,
+            GameState::Menu,
+            MenuAction::Back
+        ));
+        assert!(!allowed_page_action(
+            Modal::None,
+            HomePage::Join,
+            GameState::Menu,
+            MenuAction::Host
+        ));
+        assert!(!allowed_page_action(
+            Modal::None,
+            HomePage::Host,
+            GameState::Menu,
+            MenuAction::Join
+        ));
+        assert!(!allowed_page_action(
+            Modal::None,
+            HomePage::Home,
+            GameState::Menu,
+            MenuAction::Back
+        ));
+    }
+    #[test]
+    fn ungueltiger_code_und_reparierte_einladung() {
+        let mut input = Inputs::default();
+        input.address = "localhost:7777".into();
+        input.code = "00000000".into();
+        assert!(input.join().is_err());
+        input.code = "ab-cd efgh".into();
+        assert_eq!(
+            input.join().unwrap(),
+            NetRequest::Join {
+                address: "localhost:7777".into(),
+                code: "ABCDEFGH".into()
+            }
+        );
+        input.address = "ftp://invalid".into();
+        assert!(input.join().is_err());
     }
     #[test]
     fn demo_und_sitzungsargumente_kombinieren() {

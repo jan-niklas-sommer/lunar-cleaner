@@ -382,6 +382,29 @@ fn normalize_code(code: &str) -> String {
         .collect()
 }
 
+/// Syntaxprüfung vor dem Verbindungsversuch; nur der echte Host bestätigt,
+/// dass ein formal korrekter Code gültig ist. Keine Netzwerkaktion.
+pub(crate) fn checked_code(code: &str) -> Result<String, String> {
+    let normalized = normalize_code(code);
+    if normalized.len() != CODE_LEN || !normalized.bytes().all(|c| CODE_ALPHABET.contains(&c)) {
+        return Err(format!(
+            "Der Einladungscode besteht aus {CODE_LEN} Zeichen (ohne 0/O, 1/I/L)."
+        ));
+    }
+    Ok(normalized)
+}
+pub(crate) fn checked_address(address: &str) -> Result<(), String> {
+    let url = websocket_url(address)?;
+    url.as_str()
+        .into_client_request()
+        .map_err(|_| "Die Host-Adresse ist ungültig.".to_string())?;
+    Ok(())
+}
+pub(crate) fn check_join_input(address: &str, code: &str) -> Result<String, String> {
+    let code = checked_code(code)?;
+    checked_address(address)?;
+    Ok(code)
+}
 /// Laufzeit unabhängig davon, an welcher Stelle sich die Codes unterscheiden.
 fn same_code(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());

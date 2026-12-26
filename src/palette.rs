@@ -4,7 +4,7 @@
 use crate::{
     models::{early::EgoToolMount, registry::ModelSlot},
     planet::grid::PlanetGrid,
-    session::RoundSetup,
+    session::{GameState, RoundSetup},
 };
 use bevy::{
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster},
@@ -116,6 +116,24 @@ fn align_sun(grid: Res<PlanetGrid>, mut suns: Query<&mut Transform, With<SunKey>
     }
 }
 
+fn align_menu_sun(
+    grid: Option<Res<PlanetGrid>>,
+    mut suns: Query<&mut Transform, With<SunKey>>,
+    mut last: Local<Option<(f64, usize)>>,
+) {
+    let Some(grid) = grid else {
+        return;
+    };
+    let stamp = (grid.radius(), grid.len());
+    if *last == Some(stamp) {
+        return;
+    }
+    *last = Some(stamp);
+    let direction = key_direction(&grid).as_vec3();
+    for mut sun in &mut suns {
+        *sun = Transform::from_translation(direction * 10.).looking_to(-direction, Vec3::Y);
+    }
+}
 /// Die am Kameraauge montierten Egosicht-Modelle sind keine Körper in der
 /// Spielwelt. Sie empfangen natürliches Licht, werfen aber keine frei
 /// schwebenden Handschuh-/Werkzeug-Schatten auf das Gelände. Die importierte
@@ -144,6 +162,7 @@ impl Plugin for LightingPlugin {
         app.insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(Startup, spawn_sun)
             .add_systems(RoundSetup, align_sun)
+            .add_systems(Update, align_menu_sun.run_if(in_state(GameState::Menu)))
             .add_systems(PostUpdate, suppress_viewmodel_shadows);
     }
 }

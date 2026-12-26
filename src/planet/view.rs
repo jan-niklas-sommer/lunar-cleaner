@@ -123,6 +123,10 @@ impl Plugin for PlanetViewPlugin {
             .init_resource::<Uploads>()
             .add_systems(
                 Update,
+                menu_preview_surface.run_if(in_state(GameState::Menu)),
+            )
+            .add_systems(
+                Update,
                 (update_title, rebuild, update_ice, update_meshes)
                     .chain()
                     .after(super::overlay::aim)
@@ -134,6 +138,83 @@ impl Plugin for PlanetViewPlugin {
                 .add_systems(ExtractSchedule, extract_uploads)
                 .add_systems(Render, upload.in_set(RenderSystems::PrepareResources));
         }
+    }
+}
+
+/// E76 uses the actual E70 surface material on a small geometric cap. An
+/// immutable zero-state GPU buffer represents *only* visual fresh ice. No
+/// IceWorld exists at boot and no game field or progress is touched here.
+#[derive(Component)]
+struct MenuIcePreview;
+fn menu_preview_surface(
+    mut commands: Commands,
+    grid: Option<Res<PlanetGrid>>,
+    values: Res<crate::balancing::Balancing>,
+    existing: Query<Entity, With<MenuIcePreview>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    mut materials: ResMut<Assets<SurfaceMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let Some(grid) = grid else {
+        return;
+    };
+    if !existing.is_empty() {
+        return;
+    }
+    let base = crate::models::home_base::preview_base(&grid, &values.homebase);
+    let (eye, _, _) = crate::models::home_base::menu_view(&base);
+    let radius = grid.radius();
+    let horizon = (eye.length_squared() - radius * radius).max(0.).sqrt();
+    // Include whole neighbouring hexes beyond the visible horizon and derive
+    // exactly the real near-mesh resolution. Same shader, UV, seams and normals.
+    let mut state = vec![0u32; FIELD_HEADER + 2 * grid.len()];
+    state[0] = 4;
+    state[1] = u32::MAX;
+    state[2] = (radius as f32).to_bits();
+    let material = materials.add(SurfaceMaterial {
+        base: StandardMaterial {
+            base_color: palette::ICE,
+            reflectance: 0.35,
+            ..default()
+        },
+        extension: IceExtension {
+            fields: buffers.add(ShaderBuffer::new(state, RenderAssetUsages::default())),
+            pages: buffers.add(ShaderBuffer::new(
+                vec![0u32; 4],
+                RenderAssetUsages::default(),
+            )),
+            cells: buffers.add(ShaderBuffer::new(
+                vec![0u32; 4],
+                RenderAssetUsages::default(),
+            )),
+        },
+    });
+    let eye_dir = eye.normalize_or(base.anchor);
+    for hex in grid.ids() {
+        let center = grid.center(hex);
+        let side = grid
+            .corners(hex)
+            .iter()
+            .map(|p| p.distance(center) * radius)
+            .fold(0., f64::max);
+        if center.angle_between(eye_dir) * radius > horizon + side + 20. {
+            continue;
+        }
+        let error = if center.angle_between(eye_dir) * radius < 70. {
+            NEAR_ERROR_M
+        } else {
+            FAR_ERROR_M
+        };
+        let steps = ((side / (6. * radius * error).sqrt()).ceil() as usize).clamp(2, 64);
+        commands.spawn((
+            Name::new("Menü / echtes Eisfeld"),
+            MenuIcePreview,
+            Mesh3d(meshes.add(field_mesh(&grid, hex, steps))),
+            MeshMaterial3d(material.clone()),
+            AbsolutePosition(center * radius),
+            NotShadowCaster,
+            DespawnOnExit(GameState::Menu),
+        ));
     }
 }
 
