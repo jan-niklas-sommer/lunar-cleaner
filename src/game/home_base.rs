@@ -437,15 +437,29 @@ impl HomeBase {
         new_dir: DVec3,
         previous_height_above_planet_m: f64,
     ) -> f64 {
-        let previous = previous_height_above_planet_m.max(0.);
+        // Preserve the legacy surface-mode floor exactly.
+        self.support_floor_on_terrain(old_dir, new_dir, previous_height_above_planet_m, 0.0, 0.0)
+    }
+
+    /// The eligible slab top, relative to the reference radius. None means
+    /// genuinely no platform. In a crater that is distinct from height 0.
+    /// All input heights are signed; the old terrain is authoritative.
+    pub fn eligible_platform_floor(
+        &self,
+        old_dir: DVec3,
+        new_dir: DVec3,
+        previous_height_m: f64,
+        old_terrain_height_m: f64,
+    ) -> Option<f64> {
+        let previous = previous_height_m.max(old_terrain_height_m);
         let old = self
             .slabs(old_dir)
             .into_iter()
             .flatten()
             .filter(|s| previous >= s.top - 0.015)
             .map(|s| s.top)
-            .fold(0., f64::max);
-        let near_old = previous < 0.03 || (previous - old).abs() < 0.05;
+            .fold(old_terrain_height_m, f64::max);
+        let near_old = previous < old_terrain_height_m + 0.03 || (previous - old).abs() < 0.05;
         let walked = old_dir.angle_between(new_dir) * self.radius_m > 1e-6;
         self.slabs(new_dir)
             .into_iter()
@@ -455,7 +469,19 @@ impl HomeBase {
                     || (near_old && walked && s.top - previous <= self.spec.step_height_m)
             })
             .map(|s| s.top)
-            .fold(0., f64::max)
+            .max_by(f64::total_cmp)
+    }
+
+    pub fn support_floor_on_terrain(
+        &self,
+        old_dir: DVec3,
+        new_dir: DVec3,
+        previous_height_m: f64,
+        old_terrain_height_m: f64,
+        new_terrain_height_m: f64,
+    ) -> f64 {
+        self.eligible_platform_floor(old_dir, new_dir, previous_height_m, old_terrain_height_m)
+            .map_or(new_terrain_height_m, |slab| slab.max(new_terrain_height_m))
     }
     fn local_body(&self, dir: DVec3, feet: f64) -> Option<DVec3> {
         if !self.enabled {
@@ -512,6 +538,17 @@ impl HomeBase {
         feet_height_m: f64,
         body_height_m: f64,
     ) -> bool {
+        self.blocks_horizontal_on_terrain(old_dir, new_dir, feet_height_m, body_height_m, 0.0)
+    }
+
+    pub fn blocks_horizontal_on_terrain(
+        &self,
+        old_dir: DVec3,
+        new_dir: DVec3,
+        feet_height_m: f64,
+        body_height_m: f64,
+        old_terrain_height_m: f64,
+    ) -> bool {
         if !self.enabled {
             return false;
         }
@@ -521,7 +558,13 @@ impl HomeBase {
             {
                 return true;
             }
-            let support = self.support_floor(old_dir, dir, feet_height_m);
+            let support = self.support_floor_on_terrain(
+                old_dir,
+                dir,
+                feet_height_m,
+                old_terrain_height_m,
+                old_terrain_height_m,
+            );
             self.slabs(dir).into_iter().flatten().any(|s| {
                 feet_height_m < s.top - 0.02
                     && feet_height_m + body_height_m > s.underside + 0.03
@@ -554,6 +597,16 @@ impl HomeBase {
         previous_feet_height_m: f64,
         body_height_m: f64,
     ) -> Option<f64> {
+        self.headroom_limit_on_terrain(dir, previous_feet_height_m, body_height_m, 0.0)
+    }
+
+    pub fn headroom_limit_on_terrain(
+        &self,
+        dir: DVec3,
+        previous_feet_height_m: f64,
+        body_height_m: f64,
+        terrain_height_m: f64,
+    ) -> Option<f64> {
         self.slabs(dir)
             .into_iter()
             .flatten()
@@ -561,7 +614,7 @@ impl HomeBase {
                 previous_feet_height_m < s.top - 0.025
                     && previous_feet_height_m < s.underside - 0.015
             })
-            .map(|s| (s.underside - body_height_m).max(0.))
+            .map(|s| (s.underside - body_height_m).max(terrain_height_m))
             .min_by(f64::total_cmp)
     }
     fn deck_pose(&self, x: f64, z: f64) -> PlayerPose {
@@ -618,14 +671,25 @@ impl HomeBase {
     /// Flug-/Eingabereste zurücksetzen, eine sichere Deck-/Bodenposition
     /// bleibt erhalten. Fahrzeugpassagiere behalten ihre Sitzposition.
     pub fn reset_player(&self, p: &mut PlayerState) {
+        self.reset_player_on_terrain(p, self.radius_m);
+    }
+
+    /// Disconnected/on-foot reset uses actual terrain radius (including
+    /// trenches). Platforms retain their existing safe slab/post checks.
+    pub fn reset_player_on_terrain(&self, p: &mut PlayerState, terrain_radius_m: f64) {
         p.motion.reset();
         p.using_tool = false;
         if p.vehicle.is_some() {
             return;
         }
         let dir = p.pose.pos.normalize_or(self.anchor);
-        let previous = (p.pose.pos.length() - self.radius_m).max(0.);
-        let floor = self.support_floor(dir, dir, previous);
+        if !terrain_radius_m.is_finite() || terrain_radius_m <= 0.0 {
+            return; // the caller must supply a valid current terrain sample
+        }
+        let terrain_height = terrain_radius_m - self.radius_m;
+        let previous = (p.pose.pos.length() - self.radius_m).max(terrain_height);
+        let floor =
+            self.support_floor_on_terrain(dir, dir, previous, terrain_height, terrain_height);
         let body = 1.85;
         let unsafe_slab = self
             .slabs(dir)
@@ -817,6 +881,36 @@ mod tests {
         base.reset_player(g);
         assert!(g.pose.pos.distance(guest.pos) < 1e-8);
     }
+    #[test]
+    fn volume_ground_below_reference_radius_and_platform_are_distinct() {
+        let (grid, base) = base();
+        let dir = -base.anchor;
+        assert_eq!(base.eligible_platform_floor(dir, dir, -1.0, -2.0), None);
+        assert_eq!(
+            base.support_floor_on_terrain(dir, dir, -1.0, -2.0, -2.0),
+            -2.0
+        );
+        assert_eq!(base.support_floor(dir, dir, 0.0), 0.0);
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: dir * (grid.radius() - 1.0),
+                look: dir.any_orthonormal_vector(),
+            },
+        );
+        let player = players.get_mut(PlayerId::HOST).unwrap();
+        base.reset_player_on_terrain(player, grid.radius() - 2.0);
+        assert!((player.pose.pos.length() - (grid.radius() - 2.0)).abs() < 1e-8);
+        assert!(player.motion.grounded);
+        let deck = base.deck_pose(0.0, 0.0);
+        let up = deck.pos.normalize();
+        let height = deck.pos.length() - grid.radius();
+        let slab = base.eligible_platform_floor(up, up, height, -2.0).unwrap();
+        assert!((slab - height).abs() < 1e-8);
+        assert!((base.support_floor_on_terrain(up, up, height, -2.0, -2.0) - height).abs() < 1e-8);
+    }
+
     #[test]
     fn rampenaufstieg_und_unterdeck_zugaenglich() {
         let (grid, base) = base();

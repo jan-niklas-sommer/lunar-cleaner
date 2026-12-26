@@ -7,7 +7,7 @@ use crate::{
     balancing::Balancing,
     input::CameraMode,
     models::{player::world_slot, registry::ModelFallback},
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, Players, types::*},
     world_origin::AbsolutePosition,
 };
@@ -53,10 +53,12 @@ fn spawn_avatars(
     mut commands: Commands,
     players: Res<Players>,
     values: Res<Balancing>,
+    ice: Option<Res<IceWorld>>,
     avatars: Query<&Avatar>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let volume_mode = ice.as_deref().and_then(IceWorld::volume).is_some();
     for player in &players.0 {
         if avatars.iter().any(|a| a.player == player.id) {
             continue;
@@ -82,7 +84,10 @@ fn spawn_avatars(
                     player: player.id,
                     view: View::new(player.pose.pos, player.pose.look, DVec3::ZERO),
                     head,
-                    height: (player.pose.pos.length() - values.welt.radius_m as f64).max(0.0),
+                    height: {
+                        let h = player.pose.pos.length() - f64::from(values.welt.radius_m);
+                        if volume_mode { h } else { h.max(0.0) }
+                    },
                     last_pos: player.pose.pos,
                     speed: 0.0,
                     phase: 0.0,
@@ -110,6 +115,7 @@ fn move_avatars(
     body: Res<LocalBody>,
     camera: Res<CameraMode>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut avatars: Query<(
         &mut Avatar,
         &mut AbsolutePosition,
@@ -119,6 +125,7 @@ fn move_avatars(
     mut heads: Query<&mut Transform, Without<Avatar>>,
 ) {
     let blend = 1.0 - (-SMOOTHING * time.delta_secs_f64()).exp();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     for (mut avatar, mut position, mut transform, mut visibility) in &mut avatars {
         let own = avatar.player == local.0;
         let player = players
@@ -134,24 +141,43 @@ fn move_avatars(
             .unwrap_or(player.pose);
         let goal = View::new(pose.pos, pose.look, avatar.view.heading);
         let jump = goal.up.distance(avatar.view.up) * grid.radius() > SNAP_M;
-        let target_height = (pose.pos.length() - grid.radius()).max(0.0);
+        let raw_height = pose.pos.length() - grid.radius();
+        let target_height = if volume.is_some() {
+            raw_height
+        } else {
+            raw_height.max(0.0)
+        };
         let dt = time.delta_secs_f64().max(1e-5);
         let moved = avatar.last_pos.normalize_or(goal.up).distance(goal.up) * grid.radius();
         avatar.last_pos = pose.pos;
         let speed = if jump { 0.0 } else { (moved / dt).min(12.0) };
         avatar.speed += (speed - avatar.speed) * blend;
         avatar.phase += (avatar.speed as f32 * time.delta_secs() * 4.5).min(1.0);
-        avatar.height =
-            if own || jump || target_height <= 0.001 || *visibility == Visibility::Hidden {
-                target_height
-            } else {
-                avatar.height + (target_height - avatar.height) * blend
-            };
+        let ground_snap = if volume.is_some() {
+            player.motion.grounded
+        } else {
+            target_height <= 0.001
+        };
+        avatar.height = if own || jump || ground_snap || *visibility == Visibility::Hidden {
+            target_height
+        } else {
+            avatar.height + (target_height - avatar.height) * blend
+        };
         avatar.view = if own || jump || *visibility == Visibility::Hidden {
             goal
         } else {
             approach(&avatar.view, &goal, blend)
         };
+        if let Some(volume) = volume
+            && volume
+                .outer_radius(&grid, avatar.view.up)
+                .is_none_or(|floor| grid.radius() + avatar.height < floor - 1e-6)
+        {
+            // Replicated avatar/held model must not interpolate through a
+            // cliff while the authorized actor is already on its safe side.
+            avatar.view = goal;
+            avatar.height = target_height;
+        }
         visibility.set_if_neq(Visibility::Inherited);
 
         let upright = View {
