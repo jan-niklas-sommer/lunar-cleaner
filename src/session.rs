@@ -488,6 +488,7 @@ pub fn begin_volume_session(
         volume=crate::planet::volume_round::VolumeRound::new(profile,world.resource::<PlanetGrid>(),actual)?;
     }
     install_prepared_volume(world,volume);
+    crate::supply::gas::prepare_new_volume_fields(world);
     Ok(())
 }
 pub fn install_prepared_volume(world:&mut World, volume:crate::planet::volume_round::VolumeRound) {
