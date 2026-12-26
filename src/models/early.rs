@@ -2,13 +2,13 @@
 
 use super::{
     animation::{ToolAnimationPlugin, ToolMotion},
+    grip::{ego_origin, partner_origin},
     heavy,
     registry::{ModelFallback, ModelSlot},
 };
 use crate::{
-    balancing::Balancing,
-    input::CameraMode,
-    player::controller::View,
+    input::{CameraMode, InputMode},
+    player::{avatar::Avatar, controller::View},
     session::{GameState, LocalPlayer, Players, types::PlayerId},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
@@ -30,7 +30,7 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
         "feuerstock" => (
             "models/early/feuerstock.glb",
             Some(Vec3::new(-0.18, 0.02, -0.04)),
-            [Some(Vec3::new(-0.115, 0.025, -0.03)), None],
+            [Some(Vec3::new(-0.13, 0.022, -0.043)), None],
         ),
         "feuerzeug" => (
             "models/early/feuerzeug.glb",
@@ -74,7 +74,7 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
 pub struct ToolMount {
     pub player: PlayerId,
     pub key: String,
-    ego: bool,
+    pub(super) ego: bool,
 }
 
 #[derive(Component)]
@@ -127,14 +127,16 @@ fn sync_mounts(
     players: Res<Players>,
     me: Res<LocalPlayer>,
     mode: Res<CameraMode>,
-    values: Res<Balancing>,
+    input: Res<InputMode>,
+
     origin: Res<WorldOrigin>,
     camera: Single<&Transform, (With<MainCamera>, Without<ToolMount>)>,
     motion: Res<ToolMotion>,
+    avatars: Query<(&Avatar, &AbsolutePosition, &Transform), Without<ToolMount>>,
     art: Res<FallbackArt>,
     mut existing: Query<
         (Entity, &ToolMount, &mut AbsolutePosition, &mut Transform),
-        Without<MainCamera>,
+        (Without<MainCamera>, Without<Avatar>),
     >,
 ) {
     let wanted = |p: &crate::session::PlayerState| {
@@ -143,19 +145,33 @@ fn sync_mounts(
         }
         let spec = model_spec(&p.tool)?;
         let ego = p.id == me.0 && *mode == CameraMode::Walk;
+        if ego && *input != InputMode::Play {
+            return None;
+        }
         let view = View::new(p.pose.pos, p.pose.look, DVec3::Z);
-        let (eye, rotation) = if ego {
-            (origin.absolute(camera.translation), camera.rotation)
-        } else {
-            (
-                p.pose.pos + view.up * values.bewegung.augenhoehe_m,
-                view.rotation(),
-            )
-        };
         let animation = motion.pose(p.id);
-        let pos = eye + (rotation * (RIGHT_GRIP + animation.offset)).as_dvec3();
-        let transform = Transform::from_translation(render_translation(pos, origin.0))
-            .with_rotation(rotation * animation.rotate);
+        let (pos, rotation) = if ego {
+            (
+                origin.absolute(camera.translation)
+                    + (camera.rotation * ego_origin(&p.tool, animation)).as_dvec3(),
+                camera.rotation * animation.rotate,
+            )
+        } else if let Some((_, avatar_pos, avatar)) =
+            avatars.iter().find(|(a, _, _)| a.player == p.id)
+        {
+            let relative = Quat::from_rotation_x(view.pitch as f32) * animation.rotate;
+            let local = partner_origin(&p.tool, spec, relative, animation);
+            (
+                avatar_pos.0 + (avatar.rotation * local).as_dvec3(),
+                avatar.rotation * relative,
+            )
+        } else {
+            // A visible Avatar normally exists before the world tool. No
+            // floating eye-attached prop while the actor is still loading.
+            return None;
+        };
+        let transform =
+            Transform::from_translation(render_translation(pos, origin.0)).with_rotation(rotation);
         Some((spec, ego, pos, transform))
     };
 

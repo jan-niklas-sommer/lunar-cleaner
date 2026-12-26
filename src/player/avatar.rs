@@ -199,6 +199,8 @@ fn animate_avatars(
         let stride = avatar.phase.sin() * (avatar.speed as f32 / 4.0).clamp(0.0, 1.0) * 0.43;
         let air = !player.motion.grounded;
         let tool = player.tool != "atem";
+        let twohand =
+            crate::models::early::model_spec(&player.tool).is_some_and(|s| s.left_grip.is_some());
         for node in children.iter_descendants(root) {
             let Ok((name, mut tr)) = joints.get_mut(node) else {
                 continue;
@@ -211,9 +213,14 @@ fn animate_avatars(
                 }
                 "Joint_Shoulder_L" => {
                     Quat::from_rotation_z(-0.16)
-                        * Quat::from_rotation_x(if tool { 0.45 } else { -stride })
+                        * Quat::from_rotation_x(if twohand { 0.45 } else { -stride })
                 }
-                "Joint_Elbow_R" | "Joint_Elbow_L" => Quat::from_rotation_x(if tool {
+                "Joint_Elbow_R" => Quat::from_rotation_x(if tool {
+                    0.62
+                } else {
+                    0.23 + stride.abs() * 0.25
+                }),
+                "Joint_Elbow_L" => Quat::from_rotation_x(if twohand {
                     0.62
                 } else {
                     0.23 + stride.abs() * 0.25

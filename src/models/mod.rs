@@ -1,6 +1,7 @@
 pub mod animation;
 pub mod bots;
 pub mod early;
+pub mod grip;
 pub mod heavy;
 pub mod home_base;
 pub mod jetpack;
