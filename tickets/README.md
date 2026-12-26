@@ -1,5 +1,36 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+## Nächster Ausbau E91–E112 · Unter dem Eis
+
+[Recherche, Lizenzgrenzen und Architektur](../docs/eisplanet-ausbau.md). E69–E90 läuft unabhängig weiter. Neue Arbeiten auf den jeweils integrierten Stand setzen. Bei Überschneidungen mit E69–E90 die Zuständigkeit für gemeinsame Dateien vorab klären. Der Hauptagent integriert Cargo, Balancing, Shaderanschlüsse, Save, Netzwerk, Shop und Modulregistrierung. Die Dateiangabe nennt den eigenen Arbeitsbereich.
+
+**Erste Spielprobe** mit `python tools/tickets.py --ziel E105`. Parallel starten E91 Generatorvergleich, E92 freie Assets, E93 Materialwerte und E94 Tiefenspeicher. E106 gehört schon zur ersten Probe. Danach mit `python tools/tickets.py --ziel E112` Biome, Wasser, Flotte, Sound und Balance vervollständigen. Die Gesamtabnahme erfolgt mit dem integrierten E90-Weltprofil.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E91 · Planeten-Engine mit Lunex und Hexraster erproben](E91.md) | - |
+| [E92 · Freie Natur und Eis als gemeinsames Materialset](E92.md) | - |
+| [E93 · Weltprofil und acht Eissorten abstimmbar machen](E93.md) | - |
+| [E94 · Sparsamer Tiefenspeicher für Atem bis Flotte](E94.md) | - |
+| [E95 · Relief aus Seed und gemeinsame Höhenabfrage](E95.md) | E91 E93 |
+| [E96 · Schichten, Adern und erreichbare Startgebiete](E96.md) | E95 |
+| [E97 · Volumenabtrag und Feldabschluss](E97.md) | E94 E96 |
+| [E98 · Begehbare Krater und echte Strahltreffer](E98.md) | E97 |
+| [E99 · Schimmernde Eiswände und Schmelzrand](E99.md) | E97 E92 |
+| [E100 · Werkzeugprofile für Tiefe und Spezialisierung](E100.md) | E97 |
+| [E101 · Teamkonto nach Eisvolumen und Material](E101.md) | E97 |
+| [E102 · Versionierte Saves für veränderte Eissäulen](E102.md) | E97 E101 |
+| [E103 · Host-Deltas und Rejoin im selben Graben](E103.md) | E102 E98 |
+| [E104 · Erste freigelegte Waldlichtung](E104.md) | E99 E98 |
+| [E105 · Spielprobe vom ersten Atemzug zur Waldlichtung](E105.md) | E103 E104 E100 E106 |
+| [E106 · Scanner, Werkzeughilfe und Erlösanzeige](E106.md) | E100 E101 |
+| [E107 · Sechs Biome mit erkennbaren Übergängen](E107.md) | E105 |
+| [E108 · Küsten, Schmelzwasser und Atmosphäre](E108.md) | E107 |
+| [E109 · Fahrzeuge, Helfer und Versorgung auf veränderlichem Boden](E109.md) | E105 |
+| [E110 · Eisbruch, Resonanz und erwachende Natur](E110.md) | E105 |
+| [E111 · Wirtschaft und Spieltempo über mehrere Seeds](E111.md) | E109 E107 |
+| [E112 · Gesamtabnahme des lebendigen Eisplaneten](E112.md) | E108 E110 E111 |
+
 ## Qualitätsrunde E69–E90
 
 **[E88](E88.md) zuerst spielen und beurteilen.** Danach bis [E89](E89.md) ausbauen. Parallel starten E69 Licht, E75 Lunex, E80 Homebase, E83 Jetpack, E85 Antrieb und E90 Weltgröße. Bei vier Plätzen E83 nach dem ersten freien Platz einplanen. Frühe Muster kritisch prüfen, bevor derselbe Stil auf alle Varianten übertragen wird.
