@@ -7,6 +7,7 @@
 - [Game-Design-Spec](GAME_DESIGN.md) für Spielregeln, Geld und Fortschritt.
 - [Ausrüstung](docs/ausruestung.md) für die Leistungskurve, Werkzeuge, Fahrzeuge und Versorgung.
 - [Koop-Plan](docs/koop-test.md) für die erste gemeinsame Runde und die spätere Abnahme.
+- [Ticketplan](tickets/README.md) für parallele Aufträge. Bei Ticketarbeit mit `python tools/tickets.py --ziel E13` die nächste Arbeit für die erste Koop-Runde auswählen. Für den gesamten Funktionsumfang E29 verwenden.
 - Rust und Bevy wie in `Cargo.toml` verwenden. Der technische Ausgangspunkt ist der Eisplanet-Blockout.
 
 ## Sofort anfangen und sinnvoll parallel arbeiten
@@ -14,6 +15,7 @@
 - Direkt nach der kurzen Bestandsaufnahme umsetzen. Routineentscheidungen selbst treffen und unabhängige Arbeiten bei einem Blocker fortsetzen.
 - **Subagenten einsetzen, sobald parallele Arbeit Zeit spart oder die Qualität verbessert.** Gleich zu Beginn unabhängige Aufgaben aufteilen. Bei einem neuen Werkzeug können etwa Auftaulogik und Blockout parallel entstehen.
 - Pro Subagent ein klares Ergebnis, eigene Dateien und die gemeinsame Schnittstelle festlegen. Der Hauptagent arbeitet währenddessen am nächsten notwendigen Schritt und führt die Ergebnisse zusammen. Kleine, eng gekoppelte Änderungen direkt erledigen.
+- Bei parallelen Tickets pro Auftrag einen eigenen Git-Worktree mit Branch `feature/eNN` verwenden. Nur der Hauptagent teilt Arbeit zu, integriert zentrale Dateien, setzt erledigte Tickets im jeweiligen Feature-Commit auf `erledigt` und pusht. Sobald ein Platz frei wird, den nächsten unabhängigen Auftrag innerhalb des vereinbarten Ziels vergeben.
 - Ein gewünschtes Feature so weit durchziehen, dass man es im Spiel benutzen kann. Unabhängige Aufräumarbeiten, vorsorgliche Abstraktionen und Feinschliff verschieben.
 - Online-Koop für zwei von Beginn an mitdenken. Beide Spieler verändern dieselbe Welt. Auftauen, 98-%-Abschluss und Auszahlung haben eine gemeinsame Berechnung, auch für spätere Fahrzeuge und Roboter.
 
