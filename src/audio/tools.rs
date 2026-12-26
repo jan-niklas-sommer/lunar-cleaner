@@ -172,7 +172,7 @@ fn confirmed(
                     );
                 }
                 let v = state.variation();
-                req.one_shot(
+                req.critical_shot(
                     file(&format!("impact_{key}")),
                     Bus::Tools,
                     Some(surface(hit.shape) * grid.radius()),
@@ -186,7 +186,7 @@ fn confirmed(
         {
             if impulses.insert(owner) {
                 let v = state.variation();
-                req.one_shot(file(&p.tool), Bus::Tools, source(owner), 0.76, v);
+                req.critical_shot(file(&p.tool), Bus::Tools, source(owner), 0.76, v);
             }
         }
     }
@@ -252,7 +252,7 @@ fn loops(
     let mut new = BTreeSet::new();
     for (&cause, h) in &state.hiss {
         new.insert(cause);
-        req.looping(
+        req.confirmed_loop(
             format!("ice/{}", cause_key(cause)),
             file("ice_hiss"),
             Bus::Tools,

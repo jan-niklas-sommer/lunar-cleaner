@@ -16,6 +16,7 @@ pub struct Preferences {
     pub fov: f32,
     pub ui_scale: f32,
     pub reduced_motion: bool,
+    pub speed_effects: f32, // 0..1: local speed FOV and secondary motion FX
     pub hints: bool,
 }
 impl Default for Preferences {
@@ -31,6 +32,7 @@ impl Default for Preferences {
             fov: 75.,
             ui_scale: 1.,
             reduced_motion: false,
+            speed_effects: 1.,
             hints: true,
         }
     }
@@ -51,6 +53,7 @@ impl Preferences {
             (&mut self.tools, d.tools),
             (&mut self.machines, d.machines),
             (&mut self.ambience, d.ambience),
+            (&mut self.speed_effects, d.speed_effects),
         ] {
             *f = if f.is_finite() {
                 f.clamp(0., 1.)

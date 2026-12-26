@@ -130,7 +130,7 @@ fn collect(
                 live.insert(key.clone());
                 req.looping(key, path(file), bus, pos, gain, rate);
             };
-        emit("world/wind".into(), "wind", Bus::Ambience, None, 0.30, 1.);
+        // E87 MotionAudio owns speed-dependent airflow. No static loud wind.
         for r in robots.all.values().filter(|r| r.hex.is_some()) {
             emit(
                 format!("robot/{}", r.id.0),

@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     balancing::Balancing,
+    fx::speed::SpeedSample,
     session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::VehicleId},
     vehicles::{
         fleet::{Fleet, VehicleKind},
@@ -94,6 +95,7 @@ fn collect(
             )
         });
         let throttle = v.intent.throttle;
+        let motion = SpeedSample::from_vehicle(v, &bal);
         let max_speed = if v.flying {
             v.settings(&bal)
                 .flugtempo_m_pro_s
@@ -106,13 +108,13 @@ fn collect(
         let shifted = engine.update(
             profile,
             v.kind,
-            v.speed as f32,
+            motion.speed as f32,
             max_speed as f32,
             throttle,
             running,
             has_driver,
             cabin,
-            v.flying || v.intent.fly,
+            v.flying,
             distance,
             config.doppler && !cabin,
             dt,

@@ -88,6 +88,7 @@ struct Spec {
     gain: f32,
     pitch: f32,
     drivetrain: bool,
+    confirmed: bool,
 }
 impl Spec {
     fn new(path: String, bus: Bus, pos: Option<DVec3>, gain: f32, rate: f32) -> Self {
@@ -98,19 +99,21 @@ impl Spec {
             gain: unit(gain),
             pitch: pitch(rate),
             drivetrain: false,
+            confirmed: false,
         }
     }
     fn score(&self, eye: DVec3) -> f32 {
         // Lokale, nicht räumliche Quellen sind vorrangig; entfernte Quellen
         // kosten außerhalb des Hörbereichs keine Stimme.
         let Some(pos) = self.pos else {
-            return self.gain + 2.;
+            return self.gain + 2. + if self.confirmed { 1.0 } else { 0. };
         };
         let distance = pos.distance(eye);
         if distance >= self.bus.range() {
             return 0.;
         }
-        self.gain / (1. + (distance / 15.).powi(2) as f32)
+        (self.gain + if self.confirmed { 0.75 } else { 0. })
+            / (1. + (distance / 15.).powi(2) as f32)
     }
 }
 enum Request {
@@ -138,6 +141,34 @@ impl AudioRequests {
     ) {
         self.0
             .push(Request::Shot(Spec::new(path.into(), bus, pos, gain, rate)));
+    }
+    /// E87: confirmed material impact / reserve warning. Such a short
+    /// signal receives priority before ordinary clicks/long-running layers.
+    pub fn critical_shot(
+        &mut self,
+        path: impl Into<String>,
+        bus: Bus,
+        pos: Option<DVec3>,
+        gain: f32,
+        rate: f32,
+    ) {
+        let mut spec = Spec::new(path.into(), bus, pos, gain, rate);
+        spec.confirmed = true;
+        self.0.push(Request::Shot(spec));
+    }
+    /// Confirmed melt texture is preferred over generic running burners.
+    pub fn confirmed_loop(
+        &mut self,
+        key: impl Into<String>,
+        path: impl Into<String>,
+        bus: Bus,
+        pos: Option<DVec3>,
+        gain: f32,
+        rate: f32,
+    ) {
+        let mut spec = Spec::new(path.into(), bus, pos, gain, rate);
+        spec.confirmed = true;
+        self.0.push(Request::Loop(key.into(), spec));
     }
     pub fn looping(
         &mut self,
@@ -308,6 +339,22 @@ fn mix(
             *n += 1;
         }
     }
+    // Keep each bus independent. A fresh confirmed contact has space in its
+    // own bus and momentarily softens ordinary voices, not the user's volume
+    // or other buses. Continuous confirmed hiss gently outranks burners.
+    let mut urgent = [false; 4];
+    let mut confirmed_texture = [false; 4];
+    for shot in shots.iter().filter(|s| s.confirmed) {
+        urgent[shot.bus.index()] = true;
+    }
+    for spec in desired.values().filter(|s| s.confirmed) {
+        confirmed_texture[spec.bus.index()] = true;
+    }
+    for (_, v, _, _, _, _) in &mut voices {
+        if v.spec.confirmed && !v.looped && !v.retire && now < v.expires - 0.5 {
+            urgent[v.spec.bus.index()] = true;
+        }
+    }
     let mut sum = [0.0f32; 4];
     let mut count = [0usize; 4];
     for (entity, mut v, absolute, transform, _, _) in &mut voices {
@@ -333,7 +380,16 @@ fn mix(
                 v.retire = true;
             }
         }
-        let target = if v.retire { 0. } else { v.spec.gain };
+        let duck = if v.spec.confirmed {
+            1.
+        } else if urgent[v.spec.bus.index()] {
+            0.54
+        } else if v.looped && confirmed_texture[v.spec.bus.index()] {
+            0.75
+        } else {
+            1.
+        };
+        let target = if v.retire { 0. } else { v.spec.gain * duck };
         let blend = 1.
             - (-dt
                 * if v.spec.drivetrain {
@@ -359,7 +415,11 @@ fn mix(
         sum[v.spec.bus.index()] += v.gain;
         count[v.spec.bus.index()] += 1;
     }
-    shots.sort_by(|a, b| b.score(eye).total_cmp(&a.score(eye)));
+    shots.sort_by(|a, b| {
+        b.confirmed
+            .cmp(&a.confirmed)
+            .then(b.score(eye).total_cmp(&a.score(eye)))
+    });
     let mut new = Vec::new();
     for s in shots {
         let i = s.bus.index();
@@ -373,10 +433,22 @@ fn mix(
     // Gealterte Quellen belegen bis zur kurzen Ausblendung weiterhin
     // ihren Platz. Danach kann der nächstgelegene Kandidat übernehmen.
     let mut fresh: Vec<_> = desired.into_iter().collect();
-    fresh.sort_by(|a, b| b.1.score(eye).total_cmp(&a.1.score(eye)));
+    fresh.sort_by(|a, b| {
+        b.1.confirmed
+            .cmp(&a.1.confirmed)
+            .then(b.1.score(eye).total_cmp(&a.1.score(eye)))
+    });
     for (key, s) in fresh {
         let i = s.bus.index();
-        if count[i] >= s.bus.capacity().saturating_sub(2) {
+        // A newly confirmed short hysteresis texture may take a remaining
+        // reserved voice while a generic loop retires. Never exceed the
+        // hard bus capacity; ordinary loops keep the two-shot reserve.
+        let limit = if s.confirmed {
+            s.bus.capacity()
+        } else {
+            s.bus.capacity().saturating_sub(2)
+        };
+        if count[i] >= limit {
             continue;
         }
         count[i] += 1;
@@ -401,7 +473,16 @@ fn mix(
             continue;
         };
         let duration = assets.get(&handle).map_or(1., PcmClip::seconds).max(0.01);
-        let initial = if looped { 0. } else { s.gain };
+        let initial = if looped {
+            0.
+        } else {
+            s.gain
+                * if !s.confirmed && urgent[s.bus.index()] {
+                    0.54
+                } else {
+                    1.
+                }
+        };
         let settings = (if looped {
             PlaybackSettings::LOOP
         } else {
@@ -517,6 +598,104 @@ mod planner_tests {
             .resource_mut::<Time<Real>>()
             .advance_by(Duration::from_secs_f64(1. / 30.));
         app.world_mut().run_schedule(Update);
+    }
+    #[test]
+    fn e87_bestaetigter_treffer_und_warnung_bleiben_im_vollen_mix() {
+        let mut app = App::new();
+        app.insert_resource(State::new(GameState::Playing))
+            .init_resource::<WorldOrigin>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Preferences>()
+            .init_resource::<Assets<PcmClip>>()
+            .init_resource::<ClipBank>()
+            .init_resource::<AudioRequests>()
+            .init_resource::<AudioMeters>()
+            .add_systems(Update, mix);
+        let fill = |a: &mut App| {
+            let mut r = a.world_mut().resource_mut::<AudioRequests>();
+            for i in 0..16 {
+                r.looping(
+                    format!("burner/{i}"),
+                    "audio/world/burner.wav",
+                    Bus::Tools,
+                    Some(DVec3::new(i as f64, 0., 0.)),
+                    0.85,
+                    1.,
+                );
+            }
+            r.looping(
+                "motor",
+                "audio/engines/road/g_klasse_idle_cabin.wav",
+                Bus::Machines,
+                None,
+                0.8,
+                1.,
+            );
+            r.looping(
+                "wind",
+                "audio/world/motion_wind.wav",
+                Bus::Ambience,
+                None,
+                0.4,
+                1.,
+            );
+        };
+        for _ in 0..20 {
+            fill(&mut app);
+            tick(&mut app);
+        }
+        let before = app
+            .world_mut()
+            .query::<&Voice>()
+            .iter(app.world())
+            .filter(|v| v.looped && v.spec.bus == Bus::Tools)
+            .map(|v| v.gain)
+            .sum::<f32>();
+        fill(&mut app);
+        {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            r.confirmed_loop(
+                "confirmed/ice",
+                "audio/tools/ice_hiss.wav",
+                Bus::Tools,
+                Some(DVec3::ZERO),
+                0.7,
+                1.,
+            );
+            r.critical_shot(
+                "audio/tools/impact_lava.wav",
+                Bus::Tools,
+                Some(DVec3::ZERO),
+                0.85,
+                1.,
+            );
+            r.critical_shot("audio/world/motion_empty.wav", Bus::Ui, None, 0.93, 1.);
+        }
+        tick(&mut app);
+        let after = app
+            .world_mut()
+            .query::<&Voice>()
+            .iter(app.world())
+            .filter(|v| v.looped && v.spec.bus == Bus::Tools && !v.spec.confirmed)
+            .map(|v| v.gain)
+            .sum::<f32>();
+        assert!(after < before * 0.9);
+        let mut q = app.world_mut().query::<&Voice>();
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.confirmed && !v.looped && v.spec.bus == Bus::Tools)
+        );
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.confirmed && !v.looped && v.spec.bus == Bus::Ui)
+        );
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.confirmed && v.looped && v.spec.bus == Bus::Tools)
+        );
+        let m = app.world().resource::<AudioMeters>();
+        assert_eq!(m.voices[Bus::Machines.index()], 1);
+        assert!(m.peak_budget.iter().sum::<f32>() < 1.);
     }
     #[test]
     fn volle_szene_reserviert_menu_und_werkzeuge_raeumt_ab() {

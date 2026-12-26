@@ -101,4 +101,6 @@ render("rewards/victory.wav",.92,lambda t,w,l,s,r: math.exp(-t*4.8)*(.42*(w-l)*m
 render("world/cessna_prop.wav",1.20,lambda t,w,l,s,r:
        (.30+.70*(.5+.5*math.sin(TAU*75*t))**3)*(.46*(w-l)+.8*l+.3*s)
        +.18*math.sin(TAU*75*t),True,peak=.58)
+# E87 actual motion and reserve indicators.
+runpy.run_path(str(ROOT / 'world' / 'generate_motion_sfx.py'), run_name='__main__')
 print("Erzeugte eigene SFX-Pakete:", sum(len(list((ROOT/d).glob("*.wav"))) for d in ("menu","tools","world","rewards")))

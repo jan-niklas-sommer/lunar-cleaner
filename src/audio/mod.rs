@@ -5,6 +5,7 @@ pub mod events;
 pub mod jetpack;
 pub mod menu;
 pub mod mixer;
+pub mod motion;
 mod pcm;
 pub mod rewards;
 pub mod tools;
@@ -24,6 +25,7 @@ impl Plugin for GameAudioPlugin {
                 menu::MenuAudioPlugin,
                 tools::ToolAudioPlugin,
                 world::WorldAudioPlugin,
+                motion::MotionAudioPlugin,
                 jetpack::JetpackAudioPlugin,
                 rewards::RewardAudioPlugin,
                 vehicle_mix::VehicleAudioPlugin,
