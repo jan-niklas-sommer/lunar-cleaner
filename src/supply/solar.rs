@@ -7,7 +7,7 @@
 use crate::session::types::*;
 use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::placement::Buildings;
 use crate::{
@@ -33,6 +33,10 @@ pub struct PowerNetwork {
     /// Ladeleistung und zeigt auch dem Gast die Abgabe.
     pub delivered_kwh: BTreeMap<BuildingId, f64>,
 }
+
+/// Zellen, die im letzten Host-Tick tatsächlich Energie in ihren Speicher gegeben haben.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SolarFlow(pub BTreeSet<BuildingId>);
 
 impl PowerNetwork {
     /// Entnimmt höchstens `wanted_kwh` aus einem Speicher in Reichweite und
@@ -93,8 +97,14 @@ impl PowerNetwork {
     }
 
     /// Beginnt den Tick: Budgets zurücksetzen, Zellen laden ihren Speicher.
-    fn charge(&mut self, buildings: &Buildings, values: &Balancing, dt: f64) {
+    fn charge(
+        &mut self,
+        buildings: &Buildings,
+        values: &Balancing,
+        dt: f64,
+    ) -> BTreeSet<BuildingId> {
         self.delivered_kwh.clear();
+        let mut active = BTreeSet::new();
         let supply = &values.versorgung;
         for building in buildings.all.values() {
             if building.kind == BuildKind::Speicher {
@@ -106,9 +116,14 @@ impl PowerNetwork {
                 && let Some(stored) = self.stored_kwh.get_mut(&speicher)
                 && *stored < supply.speicher_kwh
             {
-                *stored = (*stored + supply.solarzelle_kw * dt / 3600.0).min(supply.speicher_kwh);
+                let next = (*stored + supply.solarzelle_kw * dt / 3600.0).min(supply.speicher_kwh);
+                if next > *stored {
+                    active.insert(building.id);
+                    *stored = next;
+                }
             }
         }
+        active
     }
 }
 
@@ -134,6 +149,7 @@ pub struct SolarPlugin;
 impl Plugin for SolarPlugin {
     fn build(&self, app: &mut App) {
         app.replicate::<PowerNetwork>("strom")
+            .replicate_transient::<SolarFlow>("solarfluss")
             .init_resource::<Published>()
             .add_systems(RoundSetup, |mut published: ResMut<Published>| {
                 *published = Published::default();
@@ -174,10 +190,14 @@ fn charge(
     buildings: Res<Buildings>,
     values: Res<Balancing>,
     mut power: ResMut<PowerNetwork>,
+    mut flow: ResMut<SolarFlow>,
 ) {
-    power
+    let active = power
         .bypass_change_detection()
         .charge(&buildings, &values, time.delta_secs_f64());
+    if flow.0 != active {
+        flow.0 = active;
+    }
 }
 
 /// Meldet Änderungen gebündelt an die Replikation.
@@ -236,7 +256,7 @@ struct Cable(BuildingId);
 /// Wandernder Leuchtpunkt von der Zelle zum Speicher.
 #[derive(Component)]
 struct Pulse {
-    storage: BuildingId,
+    cell: BuildingId,
     from: DVec3,
     to: DVec3,
 }
@@ -371,7 +391,7 @@ fn rebuild_view(
                                 continue;
                             }
                             parent.spawn((
-                                Cable(speicher),
+                                Cable(building.id),
                                 Mesh3d(assets.cube.clone()),
                                 MeshMaterial3d(assets.idle.clone()),
                                 Transform::from_translation(((a + b) / 2.0 - from).as_vec3())
@@ -386,7 +406,7 @@ fn rebuild_view(
                         }
                         parent.spawn((
                             Pulse {
-                                storage: speicher,
+                                cell: building.id,
                                 from,
                                 to,
                             },
@@ -422,6 +442,7 @@ fn update_view(
     values: Res<Balancing>,
     buildings: Res<Buildings>,
     power: Res<PowerNetwork>,
+    flow: Res<SolarFlow>,
     assets: Res<SolarAssets>,
     mut bars: Query<(&BarFill, &mut Transform), Without<Pulse>>,
     mut lamps: Query<(&Lamp, &mut MeshMaterial3d<StandardMaterial>), Without<Cable>>,
@@ -430,7 +451,14 @@ fn update_view(
 ) {
     let capacity = values.versorgung.speicher_kwh;
     let stored = |id: &BuildingId| power.stored_kwh.get(id).copied().unwrap_or(0.0);
-    let charging = |id: &BuildingId| stored(id) < capacity;
+    let charging = |id: &BuildingId| {
+        flow.0.iter().any(|cell| {
+            buildings
+                .all
+                .get(cell)
+                .is_some_and(|b| b.kind == BuildKind::Solarzelle { speicher: *id })
+        })
+    };
 
     for (bar, mut transform) in &mut bars {
         let fill = if capacity > 0.0 {
@@ -443,7 +471,7 @@ fn update_view(
     for (lamp, mut material) in &mut lamps {
         let wanted = if power.delivered_kwh.contains_key(&lamp.0) {
             &assets.delivering
-        } else if charging(&lamp.0) && cell_count(&buildings, lamp.0) > 0 {
+        } else if charging(&lamp.0) {
             &assets.charging
         } else {
             &assets.idle
@@ -453,7 +481,7 @@ fn update_view(
         }
     }
     for (cable, mut material) in &mut cables {
-        let wanted = if charging(&cable.0) {
+        let wanted = if flow.0.contains(&cable.0) {
             &assets.charging
         } else {
             &assets.idle
@@ -463,7 +491,7 @@ fn update_view(
         }
     }
     for (pulse, mut transform, mut visibility) in &mut pulses {
-        let active = charging(&pulse.storage);
+        let active = flow.0.contains(&pulse.cell);
         visibility.set_if_neq(if active {
             Visibility::Inherited
         } else {
@@ -556,7 +584,8 @@ mod vehicle_supply_tests {
             point(r, 50.0),
         );
         let mut power = PowerNetwork::default();
-        power.charge(&buildings, &b, 3600.0);
+        let active = power.charge(&buildings, &b, 3600.0);
+        assert_eq!(active, BTreeSet::from([BuildingId(2)]));
         assert_eq!(power.stored_kwh.len(), 1);
         let charged = b.versorgung.solarzelle_kw.min(b.versorgung.speicher_kwh);
         assert_eq!(power.stored_kwh[&store], charged);
@@ -580,6 +609,7 @@ mod vehicle_supply_tests {
         assert!(power.delivered_kwh.is_empty());
         power.charge(&buildings, &b, 36_000.0);
         assert_eq!(power.stored_kwh[&store], b.versorgung.speicher_kwh);
+        assert!(power.charge(&buildings, &b, 3600.0).is_empty());
         assert_eq!(power.request(&buildings, &b, at, budget, 1.0), budget);
     }
 }

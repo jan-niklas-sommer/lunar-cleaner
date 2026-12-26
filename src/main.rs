@@ -3,19 +3,24 @@
 // Schnittstellen werden vor ihren Nutzern angelegt; nach E29 entfernen.
 #![allow(dead_code, clippy::type_complexity, clippy::too_many_arguments)]
 
+mod audio;
 mod automation;
 mod balancing;
 mod economy;
 mod fly_camera;
+mod fx;
 mod game;
 mod heat_tools;
 mod input;
+mod menu;
+mod models;
 mod net;
 mod noise;
 mod palette;
 mod planet;
 mod planet_map;
 mod player;
+mod preferences;
 mod projectiles;
 mod save;
 mod session;
@@ -88,6 +93,15 @@ fn main() {
             automation::AutomationPlugins,
             game::GamePlugins,
         ))
+        .add_plugins(models::ModelsPlugin)
+        .add_plugins(menu::MenuPlugin)
+        .add_plugins(audio::GameAudioPlugin)
+        .add_plugins((
+            fx::ice::IceFxPlugin,
+            fx::rewards::RewardFxPlugin,
+            fx::machines::MachinesFxPlugin,
+        ))
+        .add_plugins(fx::tools::ToolFxPlugin)
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     app.run();

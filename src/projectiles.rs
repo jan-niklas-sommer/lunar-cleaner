@@ -8,6 +8,7 @@ use crate::{
     balancing::{Balancing, ProjectileSettings, ToolSettings},
     input::{CameraMode, HudLines, InputMode},
     planet::grid::PlanetGrid,
+    preferences::Preferences,
     session::{
         GameState, LocalPlayer, Players, ReplicateAppExt, RoundSetup, SimSet, TICK_HZ, TickHits,
         types::*,
@@ -420,8 +421,10 @@ fn track_age(projectiles: Res<Projectiles>, mut age: ResMut<StateAge>) {
 struct Style {
     ball_radius_m: f32,
     ball: Handle<StandardMaterial>,
+    quiet_ball: Handle<StandardMaterial>,
     /// Von kräftig bis fast durchsichtig
     fade: Vec<Handle<StandardMaterial>>,
+    quiet_fade: Vec<Handle<StandardMaterial>>,
 }
 
 #[derive(Resource)]
@@ -472,6 +475,24 @@ fn create_assets(
             unlit: true,
             ..default()
         }),
+        quiet_ball: materials.add(StandardMaterial {
+            base_color: color.with_alpha(1.0).into(),
+            unlit: true,
+            ..default()
+        }),
+        quiet_fade: (0..FADE_STEPS)
+            .map(|i| {
+                materials.add(StandardMaterial {
+                    base_color: color
+                        .with_alpha(0.30 * (1.0 - i as f32 / FADE_STEPS as f32))
+                        .into(),
+                    unlit: true,
+                    alpha_mode: AlphaMode::Blend,
+                    cull_mode: None,
+                    ..default()
+                })
+            })
+            .collect(),
         fade: (0..FADE_STEPS)
             .map(|i| {
                 materials.add(StandardMaterial {
@@ -509,12 +530,15 @@ fn draw_projectiles(
     projectiles: Res<Projectiles>,
     assets: Res<ProjectileAssets>,
     origin: Res<WorldOrigin>,
-    camera: Single<&Transform, With<MainCamera>>,
+    preferences: Option<Res<Preferences>>,
+    camera: Single<&Transform, (With<MainCamera>, Without<ProjectileView>)>,
     mut views: Query<(
         Entity,
         &mut ProjectileView,
         &mut AbsolutePosition,
         &mut Visibility,
+        &mut Transform,
+        &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
     if projectiles.flying.is_empty() && views.is_empty() {
@@ -543,7 +567,8 @@ fn draw_projectiles(
 
     let mut shown = HashSet::new();
     let frame = time.delta_secs_f64();
-    for (entity, mut view, mut absolute, mut visible) in &mut views {
+    let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
+    for (entity, mut view, mut absolute, mut visible, mut transform, mut material) in &mut views {
         let Some(p) = projectiles.flying.iter().find(|p| p.id == view.id) else {
             commands.entity(entity).despawn();
             continue;
@@ -558,6 +583,29 @@ fn draw_projectiles(
             view.pos = target + error * (-12.0 * frame).exp();
             absolute.0 = view.pos;
         }
+        let style = assets.style(&p.key);
+        let wanted = if reduced {
+            &style.quiet_ball
+        } else {
+            &style.ball
+        };
+        if material.0 != *wanted {
+            material.0 = wanted.clone();
+        }
+        transform.rotation =
+            Quat::from_rotation_arc(Vec3::Z, p.velocity.normalize_or(DVec3::Z).as_vec3());
+        let streak = if reduced {
+            1.0
+        } else if p.key == "plasma" {
+            1.6
+        } else {
+            1.22
+        };
+        transform.scale = Vec3::new(
+            style.ball_radius_m,
+            style.ball_radius_m,
+            style.ball_radius_m * streak,
+        );
         visible.set_if_neq(visibility(p, target.map(|_| view.pos)));
     }
     for p in &projectiles.flying {
@@ -572,7 +620,11 @@ fn draw_projectiles(
             ProjectileView { id: p.id, pos },
             AbsolutePosition(pos),
             Mesh3d(assets.sphere.clone()),
-            MeshMaterial3d(style.ball.clone()),
+            MeshMaterial3d(if reduced {
+                style.quiet_ball.clone()
+            } else {
+                style.ball.clone()
+            }),
             Transform::from_scale(Vec3::splat(style.ball_radius_m)),
             visibility(p, target),
             NotShadowCaster,
@@ -596,8 +648,13 @@ fn show_impacts(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     assets: Res<ProjectileAssets>,
+    preferences: Option<Res<Preferences>>,
 ) {
+    let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
     for hit in &hits.0 {
+        if hit.max_area_m2.is_some() {
+            continue;
+        }
         let (Cause::Player(_), HitShape::Disc { center, radius_m }) = (hit.cause, hit.shape) else {
             continue;
         };
@@ -617,9 +674,21 @@ fn show_impacts(
                 age_s: 0.0,
             },
             position,
-            Mesh3d(assets.disc.clone()),
-            MeshMaterial3d(assets.style(key).fade[0].clone()),
-            Transform::from_rotation(rotation).with_scale(Vec3::splat(0.2 * radius_m as f32)),
+            Mesh3d(if reduced {
+                assets.ring.clone()
+            } else {
+                assets.disc.clone()
+            }),
+            MeshMaterial3d(if reduced {
+                assets.style(key).quiet_fade[0].clone()
+            } else {
+                assets.style(key).fade[0].clone()
+            }),
+            Transform::from_rotation(rotation).with_scale(Vec3::splat(if reduced {
+                radius_m as f32
+            } else {
+                0.2 * radius_m as f32
+            })),
             NotShadowCaster,
             DespawnOnExit(GameState::Playing),
         ));
@@ -631,6 +700,7 @@ fn fade_impacts(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<ProjectileAssets>,
+    preferences: Option<Res<Preferences>>,
     mut impacts: Query<(
         Entity,
         &mut Impact,
@@ -638,16 +708,27 @@ fn fade_impacts(
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
+    let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
     for (entity, mut impact, mut transform, mut material) in &mut impacts {
         impact.age_s += time.delta_secs();
         if impact.age_s >= IMPACT_S {
             commands.entity(entity).despawn();
             continue;
         }
-        let growth = (0.2 + impact.age_s / 0.12).min(1.0);
+        let growth = if reduced {
+            1.0
+        } else {
+            (0.2 + impact.age_s / 0.12).min(1.0)
+        };
         transform.scale = Vec3::splat(impact.radius_m * growth);
         let step = (impact.age_s / IMPACT_S * FADE_STEPS as f32) as usize;
-        let wanted = &assets.style(&impact.key).fade[step.min(FADE_STEPS - 1)];
+        let style = assets.style(&impact.key);
+        let fade = if reduced {
+            &style.quiet_fade
+        } else {
+            &style.fade
+        };
+        let wanted = &fade[step.min(FADE_STEPS - 1)];
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }

@@ -97,6 +97,55 @@ pub struct DriveIntent {
     pub fly: bool,
 }
 
+/// Dauerwunsch zu Fuß. Position/Höhe werden niemals vom Client vorgegeben.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WalkIntent {
+    pub forward: f32,
+    pub strafe: f32,
+    pub sprint: bool,
+    pub look: DVec3,
+    /// Falscher Eingabemodus / Fokusverlust: keine gespeicherten Sprungwünsche.
+    pub enabled: bool,
+}
+
+/// Bestätigte Bewegung und monotone Ereigniszähler, auch in Snapshot/Deltas.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MotionState {
+    pub velocity: DVec3,
+    pub vertical_m_s: f64,
+    pub grounded: bool,
+    pub sprinting: bool,
+    pub step_seq: u32,
+    pub jump_seq: u32,
+    pub land_seq: u32,
+    pub land_speed_m_s: f64,
+}
+
+impl Default for MotionState {
+    fn default() -> Self {
+        Self {
+            velocity: DVec3::ZERO,
+            vertical_m_s: 0.0,
+            grounded: true,
+            sprinting: false,
+            step_seq: 0,
+            jump_seq: 0,
+            land_seq: 0,
+            land_speed_m_s: 0.0,
+        }
+    }
+}
+
+impl MotionState {
+    pub fn reset(&mut self) {
+        self.velocity = DVec3::ZERO;
+        self.vertical_m_s = 0.0;
+        self.grounded = true;
+        self.sprinting = false;
+        self.land_speed_m_s = 0.0;
+    }
+}
+
 /// Wunsch eines Spielers. Nur der Host entscheidet über die Wirkung.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Action {
@@ -155,11 +204,22 @@ pub enum ActionKind {
         vehicle: VehicleId,
         hex: Option<HexId>,
     },
+    /// Wunsch für die autoritative Laufsteuerung, neueste Eingabe gewinnt.
+    Walk(WalkIntent),
+    /// Eine Tastendruckflanke, nie ein dauerhaft gehaltener Sprung.
+    Jump,
+    /// Gemeinsame Markierung eines Bodenpunkts.
+    Ping {
+        direction: DVec3,
+    },
 }
 
 impl ActionKind {
     pub fn is_continuous(&self) -> bool {
-        matches!(self, Self::Pose(_) | Self::UseTool { .. } | Self::Drive(_))
+        matches!(
+            self,
+            Self::Pose(_) | Self::UseTool { .. } | Self::Drive(_) | Self::Walk(_)
+        )
     }
 }
 

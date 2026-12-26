@@ -1,9 +1,14 @@
-//! Dauerwerkzeuge vom Feuerstock bis zur Lava-Gun. Treffer und Platzhalter-
+//! Feuerstein und Stahl sowie Dauerwerkzeuge bis zur Lava-Gun. Treffer und Platzhalter-
 //! Flammen entstehen aus derselben Form ([`footprint`]).
 
 use crate::{
     balancing::{Balancing, ToolSettings},
-    planet::grid::PlanetGrid,
+    models::{
+        early::{ToolModelSet, ToolMount, model_spec},
+        registry::ModelReady,
+    },
+    planet::{grid::PlanetGrid, patch::CELL_M},
+    preferences::Preferences,
     session::{types::*, *},
     tools::{breath, use_tool::*},
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
@@ -16,7 +21,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Länge des Flammenflecks einer Bahn im Stand, Anteil der Bahnbreite.
 const NOZZLE_DEPTH: f64 = 0.5;
@@ -48,19 +53,31 @@ fn family(key: &str) -> Option<Family> {
     })
 }
 
+/// Horizontale Reichweite aus tatsächlicher Höhe über dem Eis, nicht Augenhöhe.
+fn horizontal_reach(tool: &ToolSettings, aim: &ToolAim) -> f64 {
+    (tool.reichweite_m * tool.reichweite_m - aim.height_m * aim.height_m)
+        .max(0.0)
+        .sqrt()
+}
+
 /// Fläche, die das Werkzeug im Stand erhitzt. Leer außerhalb der Reichweite.
 /// Breite und Leistung verteilen sich gleichmäßig auf alle Formen.
 fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Vec<HitShape> {
     let (Some(family), Some(width)) = (family(key), tool.breite_m) else {
         return Vec::new();
     };
-    let reach = tool.reichweite_m;
-    let distance = aim.target.map_or(reach, |t| t.distance_m.min(reach));
+    let reach = horizontal_reach(tool, aim);
+    if reach <= 0.0 {
+        return Vec::new();
+    }
+    let distance = aim
+        .target
+        .map_or(reach, |t| t.surface_distance_m.min(reach));
     let ahead = |meters| travel(aim.feet, aim.heading, meters, radius_m);
     match family {
         Family::Point => aim
             .target
-            .filter(|t| t.distance_m <= reach)
+            .filter(|t| t.distance_m <= tool.reichweite_m)
             .map(|t| HitShape::Disc {
                 center: t.point,
                 radius_m: width / 2.0,
@@ -80,9 +97,9 @@ fn footprint(key: &str, tool: &ToolSettings, aim: &ToolAim, radius_m: f64) -> Ve
         Family::Track { nozzles } => {
             // Die Teilbahnen grenzen aneinander: zweimal halbe Breite, kein Zuschlag.
             let single = width / nozzles as f64;
-            let depth = single * NOZZLE_DEPTH;
+            let depth = (single * NOZZLE_DEPTH).min(reach);
             // Der ganze Fleck bleibt innerhalb der Reichweite.
-            let center = distance.min(reach - depth / 2.0);
+            let center = distance.clamp(depth / 2.0, reach - depth / 2.0);
             let (near, far) = (ahead(center - depth / 2.0), ahead(center + depth / 2.0));
             let side = aim.heading.cross(aim.feet);
             (0..nozzles)
@@ -149,12 +166,22 @@ pub fn aim_marker(
     radius_m: f64,
 ) -> Option<AimMarker> {
     let pulse = breath::is_pulse(tool);
-    let marker = if pulse {
+    let marker = if key == "feuerstock" {
+        strike_radius(tool)?
+    } else if pulse {
         breath::pulse_radius_m(tool)
     } else {
         tool.breite_m? / 2.0
     };
     let point_tool = pulse || family(key)? == Family::Point;
+    let reach = horizontal_reach(tool, aim);
+    if reach <= 0.0 {
+        return Some(AimMarker {
+            point: aim.feet,
+            radius_m: marker.min(MAX_MARKER_M),
+            in_reach: false,
+        });
+    }
     let distance = match aim.target {
         Some(target) => target.distance_m,
         None if point_tool => return None,
@@ -163,7 +190,7 @@ pub fn aim_marker(
     let in_reach = distance <= tool.reichweite_m;
     let point = match aim.target {
         Some(target) if in_reach => target.point,
-        _ => travel(aim.feet, aim.heading, tool.reichweite_m, radius_m),
+        _ => travel(aim.feet, aim.heading, reach, radius_m),
     };
     Some(AimMarker {
         point,
@@ -176,15 +203,146 @@ pub fn aim_marker(
 #[derive(Resource, Default)]
 struct Trails(HashMap<PlayerId, (String, Vec<DVec3>)>);
 
+/// Feuerstein und Stahl: bestätigter Schlag des Hosts, auf beiden Rollen aus
+/// demselben TickHits-Strom abgeleitet. Kein Savegame-Zustand, kein Nachspielen
+/// bei einem Snapshot. Darstellung/Ton vergleichen die lokale Seriennummer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StrikeEvent {
+    pub serial: u64,
+    /// Einheitsrichtung zum Auftauziel.
+    pub target: DVec3,
+}
+
+#[derive(Resource, Default)]
+pub struct StrikeEvents {
+    pub latest: BTreeMap<PlayerId, StrikeEvent>,
+}
+
+/// Die Wartezeit läuft auch bei Loslassen und Werkzeugwechsel weiter.
+#[derive(Resource, Default)]
+struct StrikeCooldown(HashMap<PlayerId, f64>);
+
+fn strike_radius(tool: &ToolSettings) -> Option<f64> {
+    let area = tool.m2_pro_s? * tool.intervall_s?;
+    Some(
+        (tool.breite_m? / 2.0)
+            .max((area / std::f64::consts::PI).sqrt() + CELL_M * std::f64::consts::FRAC_1_SQRT_2),
+    )
+}
+
+fn strike(
+    time: Res<Time>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    players: Res<Players>,
+    mut cooldown: ResMut<StrikeCooldown>,
+    mut hits: ResMut<TickHits>,
+) {
+    let dt = time.delta_secs_f64();
+    for player in &players.0 {
+        let left = cooldown.0.entry(player.id).or_default();
+        if *left > 0.0 {
+            *left -= dt;
+        }
+        let Some(tool) =
+            held_tool(player, &values).filter(|_| player.using_tool && player.tool == "feuerstock")
+        else {
+            *left = left.max(0.0);
+            continue;
+        };
+        let (Some(interval), Some(power), Some(radius_m)) =
+            (tool.intervall_s, tool.m2_pro_s, strike_radius(tool))
+        else {
+            continue;
+        };
+        if *left > 1e-9 {
+            continue;
+        }
+        let Some(target) = ground_target(player, &values, grid.radius())
+            .filter(|t| t.distance_m <= tool.reichweite_m)
+        else {
+            *left = 0.0;
+            continue;
+        };
+        // Pro abgelaufenem Schlagintervall genau ein Treffer, kein Nachholen
+        // ausgelassener Schläge beim erneuten Drücken.
+        *left = left.max(-dt) + interval;
+        hits.0.push(SurfaceHit {
+            cause: Cause::Player(player.id),
+            shape: HitShape::Disc {
+                center: target.point,
+                radius_m,
+            },
+            max_area_m2: Some(power * interval),
+        });
+    }
+}
+
+/// Derselbe bestätigte Treffer steuert Ton/Animation auf Host und Gast.
+pub fn record_strikes(
+    values: Res<Balancing>,
+    players: Res<Players>,
+    hits: Res<TickHits>,
+    mut events: ResMut<StrikeEvents>,
+) {
+    let Some(tool) = values.werkzeuge.get("feuerstock") else {
+        return;
+    };
+    let (Some(power), Some(interval), Some(radius)) =
+        (tool.m2_pro_s, tool.intervall_s, strike_radius(tool))
+    else {
+        return;
+    };
+    for hit in &hits.0 {
+        let (Cause::Player(player), HitShape::Disc { center, radius_m }, Some(area)) =
+            (hit.cause, hit.shape, hit.max_area_m2)
+        else {
+            continue;
+        };
+        if !players.get(player).is_some_and(|p| p.tool == "feuerstock")
+            || (area - power * interval).abs() > 1e-10
+            || (radius_m - radius).abs() > 1e-10
+        {
+            continue;
+        }
+        let serial = events
+            .latest
+            .get(&player)
+            .map_or(1, |last| last.serial.wrapping_add(1));
+        events.latest.insert(
+            player,
+            StrikeEvent {
+                serial,
+                target: center,
+            },
+        );
+    }
+}
+
 pub struct HeatToolsPlugin;
 
 impl Plugin for HeatToolsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Trails>()
-            .add_systems(RoundSetup, |mut trails: ResMut<Trails>| trails.0.clear())
+            .init_resource::<StrikeCooldown>()
+            .init_resource::<StrikeEvents>()
+            .add_systems(
+                RoundSetup,
+                |mut trails: ResMut<Trails>,
+                 mut strike: ResMut<StrikeCooldown>,
+                 mut events: ResMut<StrikeEvents>| {
+                    trails.0.clear();
+                    strike.0.clear();
+                    events.latest.clear();
+                },
+            )
             .add_systems(OnEnter(GameState::Playing), spawn_flames)
-            .add_systems(FixedUpdate, heat.in_set(SimSet::Tools))
-            .add_systems(PostUpdate, show_flames.in_set(ToolFrame::View));
+            .add_systems(FixedUpdate, (heat, strike).in_set(SimSet::Tools))
+            .add_systems(FixedUpdate, record_strikes.in_set(SimSet::Output))
+            .add_systems(
+                PostUpdate,
+                show_flames.in_set(ToolFrame::View).after(ToolModelSet),
+            );
     }
 }
 
@@ -372,8 +530,11 @@ fn flame_mesh(
     values: &Balancing,
     radius_m: f64,
     seconds: f64,
+    outlets: [Option<DVec3>; 2],
+    reduced: bool,
 ) -> Option<FlameMesh> {
-    let tool = held_tool(player, values).filter(|_| player.using_tool)?;
+    let tool =
+        held_tool(player, values).filter(|_| player.using_tool && player.tool != "feuerstock")?;
     let aim = tool_aim(player, values, radius_m)?;
     let shapes = footprint(&player.tool, tool, &aim, radius_m);
     if shapes.is_empty() {
@@ -383,7 +544,7 @@ fn flame_mesh(
     let tint = |c: [f32; 3], alpha: f32| [c[0], c[1], c[2], alpha];
     let side = aim.heading.cross(aim.feet);
     // Hand rechts unterhalb der Augen, bei Doppeldüsen beidseitig.
-    let hand_height = values.bewegung.augenhoehe_m * 0.72;
+    let hand_height = aim.height_m + values.bewegung.augenhoehe_m * 0.72;
     let both_hands = shapes.len() > 1;
 
     let mut mesh = FlameMesh {
@@ -391,7 +552,7 @@ fn flame_mesh(
         ..default()
     };
     for (i, shape) in shapes.iter().enumerate() {
-        let ground = tint(edge, 0.35);
+        let ground = tint(edge, if reduced { 0.20 } else { 0.35 });
         // Ende und Breite der Flamme in der Luft kommen aus der Trefferform.
         let (end, end_width) = match *shape {
             HitShape::Disc {
@@ -419,12 +580,28 @@ fn flame_mesh(
         };
         let hand_side = if both_hands && i == 0 { -0.25 } else { 0.25 };
         let hand = (aim.feet * radius_m + aim.heading * 0.3 + side * hand_side).normalize();
-        let start = hand * (radius_m + hand_height);
+        let start = outlets
+            .get(i)
+            .copied()
+            .flatten()
+            .unwrap_or(hand * (radius_m + hand_height));
         let along = (end * radius_m - start).normalize_or(aim.heading);
         let upright = side.cross(along).normalize_or(aim.feet);
-        let flicker = |t: f64| 0.88 + 0.12 * (seconds * 31.0 + t * 9.0 + i as f64).sin();
-        let ends = [(hand, hand_height), (end, GROUND_M * 2.0)];
-        let colors = [tint(core, 0.75), tint(edge, 0.3)];
+        let flicker = |t: f64| {
+            if reduced {
+                1.0
+            } else {
+                0.93 + 0.07 * (seconds * 31.0 + t * 9.0 + i as f64).sin()
+            }
+        };
+        let ends = [
+            (start.normalize(), start.length() - radius_m),
+            (end, GROUND_M * 2.0),
+        ];
+        let colors = [
+            tint(core, if reduced { 0.32 } else { 0.68 }),
+            tint(edge, if reduced { 0.14 } else { 0.30 }),
+        ];
         let muzzle = (end_width * 0.15).min(0.06);
         let wide = |t: f64| (muzzle + (end_width - muzzle) * t) * flicker(t);
         let tall = |t: f64| (muzzle + (end_width.min(0.7) - muzzle) * t) * flicker(t);
@@ -442,6 +619,8 @@ fn show_flames(
     grid: Res<PlanetGrid>,
     players: Res<Players>,
     origin: Res<WorldOrigin>,
+    preferences: Option<Res<Preferences>>,
+    mounts: Query<(&ToolMount, &AbsolutePosition, &Transform), (With<ModelReady>, Without<Flame>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut flames: Query<(
         &Flame,
@@ -455,7 +634,24 @@ fn show_flames(
         let mesh = players.get(flame.0).and_then(|player| {
             let fresh = (flame.0 == me.0).then(|| local.refresh(player));
             let player = fresh.as_ref().unwrap_or(player);
-            flame_mesh(player, &values, grid.radius(), time.elapsed_secs_f64())
+            let outlets = mounts
+                .iter()
+                .find(|(mount, _, _)| mount.player == player.id && mount.key == player.tool)
+                .and_then(|(_, pos, transform)| {
+                    model_spec(&player.tool).map(|spec| {
+                        spec.outlets
+                            .map(|point| point.map(|p| pos.0 + (transform.rotation * p).as_dvec3()))
+                    })
+                })
+                .unwrap_or([None; 2]);
+            flame_mesh(
+                player,
+                &values,
+                grid.radius(),
+                time.elapsed_secs_f64(),
+                outlets,
+                preferences.as_ref().is_some_and(|p| p.reduced_motion),
+            )
         });
         let Some(mesh) = mesh else {
             visibility.set_if_neq(Visibility::Hidden);
@@ -467,5 +663,125 @@ fn show_flames(
         if let Some(mut asset) = meshes.get_mut(&handle.0) {
             *asset = mesh.build();
         }
+    }
+}
+
+#[cfg(test)]
+mod strike_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn fixture() -> App {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let radius = f64::from(values.welt.radius_m);
+        let mut players = Players::default();
+        for (id, up) in [(PlayerId::HOST, DVec3::Y), (PlayerId::GUEST, DVec3::Z)] {
+            players.join(
+                id,
+                PlayerPose {
+                    pos: up * radius,
+                    look: -up,
+                },
+            );
+            let p = players.get_mut(id).unwrap();
+            p.tool = "feuerstock".into();
+            p.aim_from = up * (radius + values.bewegung.augenhoehe_m);
+            p.aim = -up;
+        }
+        let mut app = App::new();
+        app.insert_resource(PlanetGrid::new(radius, values.welt.hex_ziel_m2))
+            .insert_resource(values)
+            .insert_resource(players)
+            .init_resource::<Time>()
+            .init_resource::<TickHits>()
+            .init_resource::<StrikeCooldown>()
+            .init_resource::<StrikeEvents>()
+            .add_systems(FixedUpdate, (strike, record_strikes).chain());
+        app
+    }
+
+    fn tick(app: &mut App, active: bool) -> Vec<SurfaceHit> {
+        let world = app.world_mut();
+        for p in &mut world.resource_mut::<Players>().0 {
+            p.using_tool = active;
+        }
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(1.0 / TICK_HZ));
+        world.resource_mut::<TickHits>().0.clear();
+        world.run_schedule(FixedUpdate);
+        world.resource::<TickHits>().0.clone()
+    }
+
+    #[test]
+    fn schlagserie_hat_feste_kadenz_und_flaechenbudget() {
+        let mut app = fixture();
+        let (interval, power) = {
+            let t = &app.world().resource::<Balancing>().werkzeuge["feuerstock"];
+            (t.intervall_s.unwrap(), t.m2_pro_s.unwrap())
+        };
+        let mut count = 0;
+        for i in 0..30 {
+            let hits = tick(&mut app, true);
+            assert!(hits.len() <= 2);
+            if i == 0 {
+                assert_eq!(hits.len(), 2);
+            }
+            count += hits.len();
+            for hit in hits {
+                assert!((hit.max_area_m2.unwrap() - power * interval).abs() < 1e-12);
+            }
+        }
+        assert_eq!(count, 8);
+        let events = app.world().resource::<StrikeEvents>();
+        for p in [PlayerId::HOST, PlayerId::GUEST] {
+            assert_eq!(events.latest[&p].serial, 4);
+        }
+        for _ in 0..30 {
+            assert!(tick(&mut app, false).is_empty());
+        }
+        assert_eq!(tick(&mut app, true).len(), 2);
+    }
+
+    #[test]
+    fn schnelles_klicken_und_wechsel_beschleunigen_nicht() {
+        let mut app = fixture();
+        assert_eq!(tick(&mut app, true).len(), 2);
+        // Mehrfach sehr schnell loslassen, drücken und wechseln.
+        let mut count = 2;
+        for i in 1..8 {
+            for p in &mut app.world_mut().resource_mut::<Players>().0 {
+                p.tool = if i % 2 == 0 { "feuerstock" } else { "atem" }.into();
+            }
+            count += tick(&mut app, i % 2 == 0).len();
+        }
+        assert_eq!(count, 2);
+        for p in &mut app.world_mut().resource_mut::<Players>().0 {
+            p.tool = "feuerstock".into();
+        }
+        assert_eq!(tick(&mut app, true).len(), 2);
+        assert!(tick(&mut app, false).is_empty());
+    }
+
+    #[test]
+    fn dauerwerkzeuge_begrenzen_bodenform_mit_spielerhoehe() {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let tool = &values.werkzeuge["lava_gun"];
+        let radius = f64::from(values.welt.radius_m);
+        let mut aim = ToolAim {
+            feet: DVec3::Y,
+            heading: DVec3::X,
+            target: None,
+            height_m: 18.0,
+        };
+        let shapes = footprint("lava_gun", tool, &aim, radius);
+        let [HitShape::Lane { from, to, .. }] = &shapes[..] else {
+            panic!("Strahl fehlt");
+        };
+        let horizontal = arc_m(*from, *to, radius);
+        assert!((horizontal.hypot(aim.height_m) - tool.reichweite_m).abs() < 1e-8);
+        aim.height_m = tool.reichweite_m + 0.1;
+        assert!(footprint("lava_gun", tool, &aim, radius).is_empty());
+        assert!(!aim_marker("lava_gun", tool, &aim, radius).unwrap().in_reach);
     }
 }

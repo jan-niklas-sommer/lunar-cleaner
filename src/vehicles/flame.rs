@@ -16,7 +16,7 @@ use crate::{
         gas::GasNetwork,
         placement::{Building, Buildings},
     },
-    world_origin::{AbsolutePosition, WorldOrigin, render_translation},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{math::DVec3, prelude::*};
 use std::collections::BTreeMap;
@@ -163,6 +163,7 @@ fn refuel(
     buildings: Res<Buildings>,
     mut gas: ResMut<GasNetwork>,
     mut fleet: ResMut<Fleet>,
+    mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
 ) {
     let dt = time.delta_secs_f64();
     let mut changed = false;
@@ -180,6 +181,9 @@ fn refuel(
             .min(wanted);
         if got > 0.0 {
             vehicle.energy += got;
+            if let Some(tick) = transfers.as_mut() {
+                tick.record(vehicle.id, got);
+            }
             changed = true;
         }
     }
@@ -362,6 +366,8 @@ struct Fire(VehicleId);
 /// Einzelne züngelnde Flamme mit Grundhöhe und Phase.
 #[derive(Component)]
 struct Tongue {
+    vehicle: VehicleId,
+    index: usize,
     height: f32,
     phase: f32,
 }
@@ -431,77 +437,89 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
     commands
         .spawn((Transform::default(), Visibility::default()))
         .with_children(|body| {
-            let mut part = |mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, t| {
-                body.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), t));
-            };
-            // Quader: Mitte und Kantenlängen
-            let block = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32| {
-                Transform::from_xyz(x, y, z).with_scale(Vec3::new(sx, sy, sz))
-            };
-            // Zylinder längs X oder Z: Mitte, Radius, Länge
-            let along_x = |x: f32, y: f32, z: f32, r: f32, l: f32| {
-                Transform::from_xyz(x, y, z)
-                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-                    .with_scale(Vec3::new(r, l, r))
-            };
-            let along_z = |x: f32, y: f32, z: f32, r: f32, l: f32| {
-                Transform::from_xyz(x, y, z)
-                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-                    .with_scale(Vec3::new(r, l, r))
-            };
-            if vehicle.kind == VehicleKind::Unimog {
-                part(&a.cube, &a.dark, block(0.0, 0.95, 0.0, 1.1, 0.3, 5.2));
-                part(&a.cube, &a.orange, block(0.0, 1.9, -1.5, 2.1, 1.7, 1.8));
-                part(&a.cube, &a.glass, block(0.0, 2.25, -2.41, 1.8, 0.7, 0.06));
-                part(&a.cube, &a.glass, block(0.0, 2.25, -1.6, 2.14, 0.6, 0.9));
-                part(&a.cube, &a.metal, block(0.0, 1.2, 1.1, 2.2, 0.2, 3.0));
-                part(&a.cylinder, &a.tank, along_z(0.0, 2.0, 1.1, 0.75, 2.7));
-                for (x, z) in [(-1.0, -1.6), (1.0, -1.6), (-1.0, 1.6), (1.0, 1.6)] {
-                    part(&a.cylinder, &a.dark, along_x(x, 0.65, z, 0.65, 0.5));
-                    part(&a.cylinder, &a.metal, along_x(x, 0.65, z, 0.28, 0.54));
-                }
-                // Ausleger zum Frontbalken
-                for x in [-0.6, 0.6] {
-                    part(&a.cube, &a.metal, block(x, 0.75, -2.95, 0.15, 0.15, 1.0));
-                }
-            } else {
-                part(&a.cube, &a.dark, block(0.0, 0.1, 0.0, 5.4, 0.9, 8.0));
-                part(&a.cube, &a.blue, block(0.0, 0.7, 0.0, 4.8, 0.4, 7.6));
-                part(&a.cube, &a.blue, block(0.0, 1.6, -1.8, 2.6, 1.5, 2.6));
-                part(&a.cube, &a.glass, block(0.0, 1.85, -3.11, 2.3, 0.7, 0.06));
-                for x in [-1.3, 1.3] {
-                    part(&a.cylinder, &a.tank, along_z(x, 1.35, 1.2, 0.45, 2.4));
-                }
-                part(&a.cube, &a.metal, block(0.0, 1.5, 3.0, 0.4, 1.5, 0.5));
-                part(&a.cylinder, &a.metal, along_z(0.0, 2.2, 3.2, 0.25, 0.7));
-                for x in [-1.0, 1.0] {
-                    part(&a.cube, &a.metal, block(x, 0.75, -4.4, 0.2, 0.2, 1.4));
-                }
-            }
-            // Brennerbalken in echter Auftaubreite
-            part(
-                &a.cube,
-                &a.metal,
-                block(0.0, ground + 0.75, -front, w, 0.2, 0.25),
-            );
+            body.spawn(crate::models::work::slot(vehicle))
+                .with_children(|slot| {
+                    slot.spawn((
+                        crate::models::registry::ModelFallback,
+                        Transform::default(),
+                        Visibility::Inherited,
+                    ))
+                    .with_children(|body| {
+                        let mut part = |mesh: &Handle<Mesh>,
+                                        material: &Handle<StandardMaterial>,
+                                        t| {
+                            body.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), t));
+                        };
+                        // Quader: Mitte und Kantenlängen
+                        let block = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32| {
+                            Transform::from_xyz(x, y, z).with_scale(Vec3::new(sx, sy, sz))
+                        };
+                        // Zylinder längs X oder Z: Mitte, Radius, Länge
+                        let along_x = |x: f32, y: f32, z: f32, r: f32, l: f32| {
+                            Transform::from_xyz(x, y, z)
+                                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                                .with_scale(Vec3::new(r, l, r))
+                        };
+                        let along_z = |x: f32, y: f32, z: f32, r: f32, l: f32| {
+                            Transform::from_xyz(x, y, z)
+                                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                .with_scale(Vec3::new(r, l, r))
+                        };
+                        if vehicle.kind == VehicleKind::Unimog {
+                            part(&a.cube, &a.dark, block(0.0, 0.95, 0.0, 1.1, 0.3, 5.2));
+                            part(&a.cube, &a.orange, block(0.0, 1.9, -1.5, 2.1, 1.7, 1.8));
+                            part(&a.cube, &a.glass, block(0.0, 2.25, -2.41, 1.8, 0.7, 0.06));
+                            part(&a.cube, &a.glass, block(0.0, 2.25, -1.6, 2.14, 0.6, 0.9));
+                            part(&a.cube, &a.metal, block(0.0, 1.2, 1.1, 2.2, 0.2, 3.0));
+                            part(&a.cylinder, &a.tank, along_z(0.0, 2.0, 1.1, 0.75, 2.7));
+                            for (x, z) in [(-1.0, -1.6), (1.0, -1.6), (-1.0, 1.6), (1.0, 1.6)] {
+                                part(&a.cylinder, &a.dark, along_x(x, 0.65, z, 0.65, 0.5));
+                                part(&a.cylinder, &a.metal, along_x(x, 0.65, z, 0.28, 0.54));
+                            }
+                            // Ausleger zum Frontbalken
+                            for x in [-0.6, 0.6] {
+                                part(&a.cube, &a.metal, block(x, 0.75, -2.95, 0.15, 0.15, 1.0));
+                            }
+                        } else {
+                            part(&a.cube, &a.dark, block(0.0, 0.1, 0.0, 5.4, 0.9, 8.0));
+                            part(&a.cube, &a.blue, block(0.0, 0.7, 0.0, 4.8, 0.4, 7.6));
+                            part(&a.cube, &a.blue, block(0.0, 1.6, -1.8, 2.6, 1.5, 2.6));
+                            part(&a.cube, &a.glass, block(0.0, 1.85, -3.11, 2.3, 0.7, 0.06));
+                            for x in [-1.3, 1.3] {
+                                part(&a.cylinder, &a.tank, along_z(x, 1.35, 1.2, 0.45, 2.4));
+                            }
+                            part(&a.cube, &a.metal, block(0.0, 1.5, 3.0, 0.4, 1.5, 0.5));
+                            part(&a.cylinder, &a.metal, along_z(0.0, 2.2, 3.2, 0.25, 0.7));
+                            for x in [-1.0, 1.0] {
+                                part(&a.cube, &a.metal, block(x, 0.75, -4.4, 0.2, 0.2, 1.4));
+                            }
+                        }
+                        // Brennerbalken in echter Auftaubreite
+                        part(
+                            &a.cube,
+                            &a.metal,
+                            block(0.0, ground + 0.75, -front, w, 0.2, 0.25),
+                        );
 
-            if vehicle.kind == VehicleKind::Hovercraft {
-                body.spawn((
-                    Propeller(id),
-                    Transform::from_xyz(0.0, 2.2, 3.65),
-                    Visibility::default(),
-                ))
-                .with_children(|hub| {
-                    for size in [Vec3::new(3.0, 0.25, 0.08), Vec3::new(0.25, 3.0, 0.08)] {
-                        hub.spawn((
-                            Mesh3d(a.cube.clone()),
-                            MeshMaterial3d(a.dark.clone()),
-                            Transform::from_scale(size),
-                        ));
-                    }
+                        if vehicle.kind == VehicleKind::Hovercraft {
+                            body.spawn((
+                                Propeller(id),
+                                Transform::from_xyz(0.0, 2.2, 3.65),
+                                Visibility::default(),
+                            ))
+                            .with_children(|hub| {
+                                for size in [Vec3::new(3.0, 0.25, 0.08), Vec3::new(0.25, 3.0, 0.08)]
+                                {
+                                    hub.spawn((
+                                        Mesh3d(a.cube.clone()),
+                                        MeshMaterial3d(a.dark.clone()),
+                                        Transform::from_scale(size),
+                                    ));
+                                }
+                            });
+                        }
+                    });
                 });
-            }
-
             body.spawn((
                 Fire(id),
                 Transform::from_xyz(0.0, ground, -front),
@@ -520,6 +538,8 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
                     let height = 0.65;
                     fire.spawn((
                         Tongue {
+                            vehicle: id,
+                            index: i,
                             height,
                             phase: i as f32 * 1.7,
                         },
@@ -541,9 +561,19 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
 fn animate(
     time: Res<Time>,
     fleet: Res<Fleet>,
-    mut fires: Query<(&Fire, &mut Visibility)>,
-    mut tongues: Query<(&Tongue, &mut Transform, &InheritedVisibility), Without<Propeller>>,
-    mut propellers: Query<(&Propeller, &mut Transform), Without<Tongue>>,
+    mut fires: Query<(&Fire, &mut Visibility), Without<Tongue>>,
+    origin: Res<WorldOrigin>,
+    camera: Query<&Transform, With<MainCamera>>,
+    mut tongues: Query<
+        (
+            &Tongue,
+            &mut Transform,
+            &InheritedVisibility,
+            &mut Visibility,
+        ),
+        (Without<Propeller>, Without<MainCamera>, Without<Fire>),
+    >,
+    mut propellers: Query<(&Propeller, &mut Transform), (Without<Tongue>, Without<MainCamera>)>,
 ) {
     for (fire, mut visibility) in &mut fires {
         let on = fleet.all.get(&fire.0).is_some_and(|v| v.working);
@@ -554,8 +584,23 @@ fn animate(
         });
     }
     let t = time.elapsed_secs_wrapped();
-    for (tongue, mut transform, visible) in &mut tongues {
-        if visible.get() {
+    let eye = camera
+        .single()
+        .ok()
+        .map(|camera| origin.absolute(camera.translation));
+    for (tongue, mut transform, visible, mut visibility) in &mut tongues {
+        let near = eye.is_none_or(|p| {
+            fleet
+                .all
+                .get(&tongue.vehicle)
+                .is_some_and(|v| p.distance(v.pos) < 125.0)
+        });
+        visibility.set_if_neq(if near || tongue.index % 3 == 0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if visible.get() && (near || tongue.index % 3 == 0) {
             let height = tongue.height * (0.8 + 0.3 * (t * 14.0 + tongue.phase).sin());
             transform.scale.y = height;
             transform.translation.y = 0.15 + height / 2.0;

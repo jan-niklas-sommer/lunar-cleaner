@@ -35,6 +35,17 @@ use std::time::Duration;
 
 #[derive(Resource, Default)]
 struct FixtureHits(Vec<SurfaceHit>);
+fn inject_fixture_pose(actions: Res<crate::session::TickActions>, mut players: ResMut<Players>) {
+    // Teleports gehören nur zur Abnahme-Fixture, nicht zum Netzwerkcode.
+    for a in &actions.0 {
+        if let ActionKind::Pose(pose) = a.kind
+            && let Some(p) = players.get_mut(a.player)
+            && p.vehicle.is_none()
+        {
+            p.pose = pose;
+        }
+    }
+}
 fn inject_fixture_hits(mut pending: ResMut<FixtureHits>, mut hits: ResMut<TickHits>) {
     hits.0.append(&mut pending.0);
 }
@@ -65,6 +76,12 @@ impl Round {
                 GamePlugins,
             ))
             .init_resource::<FixtureHits>()
+            .add_systems(
+                FixedUpdate,
+                inject_fixture_pose
+                    .in_set(SimSet::Input)
+                    .after(crate::session::begin_tick),
+            )
             .add_systems(FixedUpdate, inject_fixture_hits.in_set(SimSet::Tools));
         app.finish();
         app.cleanup();

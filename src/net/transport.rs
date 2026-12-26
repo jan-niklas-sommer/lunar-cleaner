@@ -26,7 +26,7 @@ use tungstenite::{Error as WsError, HandshakeError, Message, WebSocket};
 /// Größte erlaubte Einzelnachricht.
 pub const MAX_MESSAGE: usize = 64 << 20;
 
-const HELLO: &str = "eisplanet/1";
+const HELLO: &str = "eisplanet/2";
 /// Ohne leicht verwechselbare Zeichen (0/O, 1/I/L).
 const CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LEN: usize = 8;

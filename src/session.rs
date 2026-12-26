@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const TICK_HZ: f64 = 30.0;
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GameState {
@@ -45,6 +45,10 @@ pub enum Role {
 /// Eigene Spielerkennung.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct LocalPlayer(pub PlayerId);
+
+/// Lokale Generation: Darstellung und Ton wiederholen nach Snapshot/Laden keine alten Events.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct SnapshotEpoch(pub u64);
 
 /// Reihenfolge eines Ticks.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -134,6 +138,17 @@ pub struct PlayerState {
     pub aim_from: DVec3,
     pub aim: DVec3,
     pub vehicle: Option<VehicleId>,
+    pub motion: MotionState,
+}
+
+impl PlayerState {
+    /// Verbindungen, Sitzwechsel und Spielstand-Neustart löschen alle Flugimpulse.
+    pub fn reset_motion(&mut self, radius: f64) {
+        self.motion.reset();
+        if self.vehicle.is_none() {
+            self.pose.pos = self.pose.pos.normalize_or(DVec3::Y) * radius;
+        }
+    }
 }
 
 use bevy::math::DVec3;
@@ -165,6 +180,7 @@ impl Players {
             aim_from: spawn.pos,
             aim: spawn.look,
             vehicle: None,
+            motion: MotionState::default(),
         });
     }
 }
@@ -177,6 +193,8 @@ pub fn is_authority(role: Res<Role>) -> bool {
 #[derive(Clone, Copy)]
 pub struct ReplicatedState {
     pub key: &'static str,
+    /// Kurzlebige Zustände (z.B. Pings) laufen über das Netz, nicht in Dateien.
+    pub persist: bool,
     pub changed_at: fn(&World) -> Tick,
     pub encode: fn(&World) -> Vec<u8>,
     pub apply: fn(&mut World, &[u8]) -> Result<(), String>,
@@ -200,10 +218,38 @@ impl Replication {
             .collect()
     }
 
+    pub fn encode_persistent(world: &World) -> Vec<StateBlob> {
+        world
+            .resource::<Self>()
+            .0
+            .iter()
+            .filter(|s| s.persist)
+            .map(|s| StateBlob {
+                key: s.key.into(),
+                data: (s.encode)(world),
+            })
+            .collect()
+    }
+
     /// Prüft den kompletten Zustand in einer getrennten World. Kein Fehler
     /// kann die laufende Runde verändern; jeder angemeldete Zustand genau einmal.
     pub fn prepare_all(world: &World, blobs: &[StateBlob]) -> Result<World, String> {
-        let registered = &world.resource::<Self>().0;
+        Self::prepare_filtered(world, blobs, false)
+    }
+    pub fn prepare_persistent(world: &World, blobs: &[StateBlob]) -> Result<World, String> {
+        Self::prepare_filtered(world, blobs, true)
+    }
+    fn prepare_filtered(
+        world: &World,
+        blobs: &[StateBlob],
+        persistent: bool,
+    ) -> Result<World, String> {
+        let registered: Vec<_> = world
+            .resource::<Self>()
+            .0
+            .iter()
+            .filter(|s| !persistent || s.persist)
+            .collect();
         if blobs.len() != registered.len() {
             return Err("Der Spielstand hat nicht alle registrierten Zustände.".into());
         }
@@ -231,6 +277,18 @@ impl Replication {
         }
     }
 
+    pub fn install_persistent(world: &mut World, staging: &mut World) {
+        for state in world
+            .resource::<Self>()
+            .0
+            .clone()
+            .into_iter()
+            .filter(|s| s.persist)
+        {
+            (state.transfer)(staging, world);
+        }
+    }
+
     pub fn apply(world: &mut World, blobs: &[StateBlob]) -> Result<(), String> {
         let registered = world.resource::<Self>().0.clone();
         for blob in blobs {
@@ -247,6 +305,12 @@ impl Replication {
 pub trait ReplicateAppExt {
     /// Meldet einen gemeinsamen Zustand für Snapshot und Delta an.
     fn replicate<T>(&mut self, key: &'static str) -> &mut Self
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + Serialize
+            + DeserializeOwned;
+    fn replicate_transient<T>(&mut self, key: &'static str) -> &mut Self
     where
         T: Resource<Mutability = bevy::ecs::component::Mutable>
             + Default
@@ -270,6 +334,7 @@ impl ReplicateAppExt for App {
         );
         replication.0.push(ReplicatedState {
             key,
+            persist: true,
             changed_at: |world| world.resource_ref::<T>().last_changed(),
             encode: |world| {
                 postcard::to_stdvec(world.resource::<T>()).expect("Zustand nicht serialisierbar")
@@ -288,6 +353,22 @@ impl ReplicateAppExt for App {
                 world.insert_resource(staging.remove_resource::<T>().expect("Zustand vorgeprüft"));
             },
         });
+        self
+    }
+    fn replicate_transient<T>(&mut self, key: &'static str) -> &mut Self
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + Serialize
+            + DeserializeOwned,
+    {
+        self.replicate::<T>(key);
+        self.world_mut()
+            .resource_mut::<Replication>()
+            .0
+            .last_mut()
+            .unwrap()
+            .persist = false;
         self
     }
 }
@@ -320,6 +401,12 @@ pub fn begin_session_with_geometry(
     world.insert_resource(role);
     world.insert_resource(LocalPlayer(player));
     world.insert_resource(Outbox::default());
+    world.insert_resource(crate::player::locomotion::WalkInputs::default());
+    if let Some(mut epoch) = world.get_resource_mut::<SnapshotEpoch>() {
+        epoch.0 = epoch.0.wrapping_add(1);
+    } else {
+        world.insert_resource(SnapshotEpoch(1));
+    }
     world.insert_resource(Inbox::default());
     world.insert_resource(ToHost::default());
     world.insert_resource(NextSeq::default());
@@ -346,6 +433,8 @@ impl Plugin for SessionPlugin {
             .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
             .init_resource::<Role>()
             .init_resource::<LocalPlayer>()
+            .init_resource::<SnapshotEpoch>()
+            .init_resource::<crate::player::locomotion::WalkInputs>()
             .init_resource::<Outbox>()
             .init_resource::<Inbox>()
             .init_resource::<ToHost>()
@@ -375,7 +464,12 @@ impl Plugin for SessionPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
-            .add_systems(FixedUpdate, apply_player_actions.in_set(SimSet::Movement));
+            .add_systems(
+                FixedUpdate,
+                (apply_player_actions, crate::player::locomotion::host_step)
+                    .chain()
+                    .in_set(SimSet::Movement),
+            );
     }
 }
 
@@ -411,7 +505,8 @@ pub fn begin_tick(
     }
 }
 
-/// Übernimmt Position und Werkzeugeinsatz. Mitfahrer folgen ihrem Fahrzeug
+/// Übernimmt Werkzeugwünsche. Position und Blick werden autoritativ bewegt.
+/// Mitfahrer folgen ihrem Fahrzeug
 /// (vehicles::fleet), Werkzeugwahl prüft der Shop.
 fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>) {
     for action in &actions.0 {
@@ -420,12 +515,6 @@ fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>)
         };
         let mut new = old.clone();
         match action.kind {
-            ActionKind::Pose(pose) if pose.pos.is_finite() && pose.look.is_finite() => {
-                if new.vehicle.is_none() {
-                    new.pose.pos = pose.pos;
-                }
-                new.pose.look = pose.look;
-            }
             ActionKind::UseTool { active, from, aim } if from.is_finite() && aim.is_finite() => {
                 new.using_tool = active && new.vehicle.is_none();
                 new.aim_from = from;

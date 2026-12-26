@@ -3,6 +3,10 @@ use super::routes::{SweepRoute, ground_distance};
 use crate::{
     balancing::{Balancing, RobotSettings},
     economy::ledger::Ledger,
+    models::{
+        bots::{RobotModelId, robot_slot},
+        registry::ModelFallback,
+    },
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{
@@ -289,6 +293,8 @@ fn render(
                     "Kleiner Auftauroboter"
                 }),
                 Visual(r.id),
+                RobotModelId(r.id),
+                robot_slot(big, w),
                 AbsolutePosition(r.pos),
                 pose(r),
                 Visibility::Inherited,
@@ -296,7 +302,12 @@ fn render(
             ))
             .with_children(|c| {
                 let part = |tr: Transform, m: &Handle<StandardMaterial>| {
-                    (Mesh3d(assets.cube.clone()), MeshMaterial3d(m.clone()), tr)
+                    (
+                        ModelFallback,
+                        Mesh3d(assets.cube.clone()),
+                        MeshMaterial3d(m.clone()),
+                        tr,
+                    )
                 };
                 c.spawn(part(
                     t(0., w * 0.24, 0., w * 0.7, w * 0.28, w * 0.91),
@@ -324,10 +335,9 @@ fn render(
                     ));
                 }
                 c.spawn((
-                    part(
-                        t(0., w * 0.04, -w * 0.62, w, w * 0.05, w * 0.38),
-                        &assets.light,
-                    ),
+                    Mesh3d(assets.cube.clone()),
+                    MeshMaterial3d(assets.light.clone()),
+                    t(0., w * 0.04, -w * 0.62, w, w * 0.05, w * 0.38),
                     HeatBar(r.id),
                     if r.working {
                         Visibility::Inherited

@@ -17,6 +17,7 @@ use crate::{
     balancing::Balancing,
     game::round::spawn_pose,
     input::Toasts,
+    models::{registry::ModelFallback, supply::gas_field_slot},
     noise::{Rng, hash_u32},
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, ReplicateAppExt, RoundInfo, RoundSetup, SimSet, TickThaw, is_authority},
@@ -48,7 +49,11 @@ pub struct GasNetwork {
 /// Liter, die jeder Anschluss in diesem Tick schon geliefert hat. Nur für den
 /// Host von Bedeutung und deshalb leer übertragen.
 #[derive(Clone, Debug, Default)]
-struct Delivered(BTreeMap<BuildingId, f64>);
+struct Delivered(BTreeMap<BuildingId, f64>, BTreeSet<BuildingId>);
+
+/// Tatsächlich durchströmte Bauten im letzten Host-Tick, nur für Darstellung.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GasFlow(pub BTreeSet<BuildingId>);
 
 impl Serialize for Delivered {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -81,13 +86,26 @@ impl GasNetwork {
         if !wanted_l.is_finite() || wanted_l <= 0.0 || !budget.is_finite() || budget <= 0.0 {
             return 0.0;
         }
-        let Some((source, _)) = self.tap(buildings, pos, values.versorgung.versorgungsradius_m)
+        let Some((source, tap, _)) =
+            self.tap(buildings, pos, values.versorgung.versorgungsradius_m)
         else {
             return 0.0;
         };
         let used = self.delivered.0.entry(source).or_default();
         let litres = wanted_l.min((budget - *used).max(0.0));
         *used += litres;
+        if litres > 0.0 {
+            // Der Verbraucher bestimmt die tatsächlich benutzte Zapfstelle.
+            // Alle Segmente bis zur Quelle markieren; keine Anzeige bei Nullfluss.
+            let mut id = tap;
+            for _ in 0..buildings.all.len() {
+                self.delivered.1.insert(id);
+                match buildings.all.get(&id).map(|building| building.kind) {
+                    Some(BuildKind::Pipeline { from }) => id = from,
+                    _ => break,
+                }
+            }
+        }
         litres
     }
 
@@ -104,11 +122,16 @@ impl GasNetwork {
 
     /// Nächste versorgte Zapfstelle innerhalb von `radius` Metern Bodenabstand.
     pub fn nearest_tap(&self, buildings: &Buildings, pos: DVec3, radius: f64) -> Option<DVec3> {
-        self.tap(buildings, pos, radius).map(|(_, tap)| tap)
+        self.tap(buildings, pos, radius).map(|(_, _, tap)| tap)
     }
 
     /// Speisender Anschluss und Ort der nächsten Zapfstelle.
-    fn tap(&self, buildings: &Buildings, pos: DVec3, radius: f64) -> Option<(BuildingId, DVec3)> {
+    fn tap(
+        &self,
+        buildings: &Buildings,
+        pos: DVec3,
+        radius: f64,
+    ) -> Option<(BuildingId, BuildingId, DVec3)> {
         // Unbegrenzte Suche für Helfer ist erlaubt, NaN und der Ursprung nicht.
         if radius.is_nan() || radius < 0.0 {
             return None;
@@ -127,7 +150,7 @@ impl GasNetwork {
             // Bei Gleichstand gewinnt der ältere Bau.
             let closer = distance < best_distance || (best.is_none() && distance <= best_distance);
             if closer && let Some(source) = self.source(buildings, building.id) {
-                best = Some((source, building.pos));
+                best = Some((source, building.id, building.pos));
                 best_distance = distance;
             }
         }
@@ -164,6 +187,7 @@ pub struct GasPlugin;
 impl Plugin for GasPlugin {
     fn build(&self, app: &mut App) {
         app.replicate::<GasNetwork>("gas")
+            .replicate_transient::<GasFlow>("gasfluss")
             .init_resource::<KnownFields>()
             .init_resource::<ViewDirty>()
             .add_systems(Startup, create_view_assets)
@@ -176,6 +200,7 @@ impl Plugin for GasPlugin {
                         .before(SimSet::Systems)
                         .run_if(in_state(GameState::Playing).and_then(is_authority)),
                     reveal_fields.in_set(SimSet::AfterThaw),
+                    publish_flows.in_set(SimSet::AfterThaw),
                 ),
             )
             .add_systems(OnEnter(GameState::Playing), mark_view_dirty)
@@ -226,6 +251,7 @@ fn place_fields(
     }
     gas.fields = fields;
     gas.delivered.0.clear();
+    gas.delivered.1.clear();
 }
 
 /// Zufälliger Punkt im Feld (lokale Meter) mit Abstand zum Rand.
@@ -255,8 +281,14 @@ fn random_point(grid: &PlanetGrid, hex: HexId, rng: &mut Rng) -> DVec2 {
 }
 
 fn reset_budget(mut gas: ResMut<GasNetwork>) {
-    if !gas.delivered.0.is_empty() {
-        gas.bypass_change_detection().delivered.0.clear();
+    let delivered = &mut gas.bypass_change_detection().delivered;
+    delivered.0.clear();
+    delivered.1.clear();
+}
+
+fn publish_flows(gas: Res<GasNetwork>, mut flow: ResMut<GasFlow>) {
+    if flow.0 != gas.delivered.1 {
+        flow.0.clone_from(&gas.delivered.1);
     }
 }
 
@@ -423,17 +455,22 @@ fn sync_views(
         ));
         match key {
             ViewKey::Field { column, .. } => {
+                let ground_rotation = Quat::from_rotation_arc(Vec3::Y, up.as_vec3().normalize());
                 view.insert((
                     AbsolutePosition(pos + up * LIFT_M),
-                    Transform::from_rotation(rotation),
+                    Transform::from_rotation(ground_rotation),
+                    gas_field_slot(),
+                    Visibility::Inherited,
+                ));
+                view.with_child((
+                    ModelFallback,
+                    Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
                     Mesh3d(assets.disc.clone()),
                     MeshMaterial3d(assets.field_material.clone()),
                 ));
                 if column {
                     view.with_child((
-                        // Zylinder stehen entlang Y, der Fleck zeigt nach Z.
-                        Transform::from_xyz(0.0, 0.0, COLUMN_HEIGHT_M / 2.0)
-                            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                        Transform::from_xyz(0.0, COLUMN_HEIGHT_M / 2.0, 0.0),
                         Mesh3d(assets.column.clone()),
                         MeshMaterial3d(assets.field_material.clone()),
                         NotShadowCaster,
@@ -526,11 +563,24 @@ mod vehicle_supply_tests {
         assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), 0.0);
         assert_eq!(gas.request(&buildings, &b, orphan, rate, 1.0), 0.0);
         assert_eq!(gas.request(&buildings, &b, DVec3::ZERO, rate, 1.0), 0.0);
+        assert_eq!(
+            gas.delivered.1,
+            BTreeSet::from([BuildingId(1), BuildingId(2)])
+        );
         gas.fields[1].revealed = true;
         assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), rate);
+        assert_eq!(
+            gas.delivered.1,
+            BTreeSet::from([BuildingId(1), BuildingId(2), BuildingId(4)])
+        );
         let mut world = World::new();
         world.insert_resource(gas);
+        world.init_resource::<GasFlow>();
+        world.run_system_once(publish_flows).unwrap();
+        assert_eq!(world.resource::<GasFlow>().0.len(), 3);
         world.run_system_once(reset_budget).unwrap();
+        world.run_system_once(publish_flows).unwrap();
+        assert!(world.resource::<GasFlow>().0.is_empty());
         let mut gas = world.resource_mut::<GasNetwork>();
         assert_eq!(gas.request(&buildings, &b, origin, rate, 1.0), rate);
         assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), rate);

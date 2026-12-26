@@ -457,6 +457,16 @@ fn host_receive(world: &mut World) {
 fn guest_joined(world: &mut World, host: &mut HostLink) {
     let spawn = spawn_pose(world.resource::<PlanetGrid>(), PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
+    let radius = world.resource::<PlanetGrid>().radius();
+    if let Some(p) = world.resource_mut::<Players>().get_mut(PlayerId::GUEST) {
+        p.reset_motion(radius);
+    }
+    world
+        .resource_mut::<crate::player::locomotion::WalkInputs>()
+        .remove(PlayerId::GUEST);
+    if let Some(mut f) = world.get_resource_mut::<crate::shop::PurchaseFeedback>() {
+        f.0.remove(&PlayerId::GUEST);
+    }
     // Alte Gast-Aufträge dürfen nicht nach dem Neustart erneut abgerechnet werden.
     // Die synthetische Sitzfreigabe (seq 0) bleibt für den nächsten Tick erhalten.
     world
@@ -479,9 +489,20 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     host.guest_present = false;
     host.wants_snapshot = false;
     release_guest(&mut world.resource_mut::<Inbox>().0);
+    let radius = world.resource::<PlanetGrid>().radius();
     if let Some(guest) = world.resource_mut::<Players>().get_mut(PlayerId::GUEST) {
         guest.connected = false;
         guest.using_tool = false;
+        guest.reset_motion(radius);
+    }
+    world
+        .resource_mut::<crate::player::locomotion::WalkInputs>()
+        .remove(PlayerId::GUEST);
+    if let Some(mut f) = world.get_resource_mut::<crate::shop::PurchaseFeedback>() {
+        f.0.remove(&PlayerId::GUEST);
+    }
+    if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
+        pings.0.remove(&PlayerId::GUEST);
     }
     set_status(world, NetStatus::Waiting);
     toast(world, format!("Mitspieler getrennt: {reason}"));
@@ -609,6 +630,9 @@ fn guest_receive(world: &mut World, in_menu: bool) {
 
 /// Die Welt bleibt sichtbar, aber niemand arbeitet mehr sichtbar weiter.
 fn host_lost(world: &mut World, reason: String) {
+    if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
+        pings.0.clear();
+    }
     if *world.resource::<Role>() == Role::Guest {
         for player in &mut world.resource_mut::<Players>().0 {
             player.using_tool = false;
@@ -683,6 +707,11 @@ fn apply_snapshot(world: &mut World, snapshot: GameSnapshot) -> Result<(), Strin
         .map_err(|e| format!("Der Spielstand des Hosts ist nicht lesbar: {e}"));
     if applied.is_err() && !resumed {
         to_menu(world);
+    }
+    if applied.is_ok()
+        && let Some(mut epoch) = world.get_resource_mut::<SnapshotEpoch>()
+    {
+        epoch.0 = epoch.0.wrapping_add(1);
     }
     applied
 }

@@ -1,0 +1,15 @@
+{
+  "vehicle": "cessna",
+  "engine": "Lunex light aircraft boxer",
+  "state": "start",
+  "perspective": "outside",
+  "target_rpm": 730.0000,
+  "mean_rpm": 442.0538,
+  "mean_throttle": 0.0797,
+  "seconds": 3.5000,
+  "loop": false,
+  "loop_start_frame": 0,
+  "loop_end_frame": 168000,
+  "rms": 0.1100,
+  "render_wall_seconds": 0.2894
+}

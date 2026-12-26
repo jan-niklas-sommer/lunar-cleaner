@@ -15,13 +15,13 @@ use std::{
 use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
     input_focus::{
-        AutoFocus, InputFocus,
+        AutoFocus, FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
     },
     picking::hover::Hovered,
     prelude::*,
     text::{EditableText, TextCursorStyle, TextEdit},
-    ui::Pressed,
+    ui::{InteractionDisabled, Pressed},
     ui_widgets::{Activate, Button, TextInput},
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -29,11 +29,17 @@ use bevy::{
 use crate::{
     balancing::Balancing,
     input::InputMode,
+    menu::{
+        home,
+        options::{self, Setting},
+        widgets::{self, ShellPanel, UiSignal, UiSignals, WidgetKey},
+    },
     net::{
         sync::{HostInfo, NetRequest, NetRequests, NetStatus},
         tunnel::{Tunnel, TunnelStatus, hide_window},
     },
     palette,
+    preferences::Preferences,
     save::SaveNotice,
     session::{GameState, Role, SimSet, begin_session, types::PlayerId},
 };
@@ -44,11 +50,11 @@ const DEFAULT_PORT: u16 = 7777;
 const START_VARIABLE: &str = "EISPLANET_START";
 
 const SHADE: Color = Color::srgba(0.03, 0.04, 0.09, 0.6);
-const PANEL: Color = Color::srgba(0.05, 0.07, 0.14, 0.94);
+const PANEL: Color = widgets::PANEL;
 const FIELD: Color = Color::srgb(0.12, 0.15, 0.26);
-const BUTTON: Color = Color::srgb(0.17, 0.22, 0.38);
-const BUTTON_HOVER: Color = Color::srgb(0.25, 0.32, 0.52);
-const BUTTON_PRESSED: Color = Color::srgb(0.12, 0.5, 0.45);
+const BUTTON: Color = widgets::BUTTON;
+const BUTTON_HOVER: Color = widgets::FOCUS;
+const BUTTON_PRESSED: Color = widgets::WARM;
 const DIM: Color = Color::srgb(0.68, 0.74, 0.86);
 const WARNING: Color = Color::srgb(1.0, 0.62, 0.42);
 
@@ -73,9 +79,13 @@ impl Plugin for SessionMenuPlugin {
         }
         app.init_resource::<Inputs>()
             .init_resource::<MenuState>()
+            .init_resource::<UiSignals>()
             .init_resource::<HostTunnel>()
             .add_observer(on_activate)
-            .add_systems(OnEnter(GameState::Menu), enter_menu)
+            .add_systems(
+                OnEnter(GameState::Menu),
+                (enter_menu, refresh_save_header).chain(),
+            )
             .add_systems(OnEnter(GameState::Playing), enter_round)
             .add_systems(OnExit(GameState::Playing), leave_round)
             .add_systems(First, remember_mode)
@@ -97,6 +107,7 @@ impl Plugin for SessionMenuPlugin {
                     run_commands,
                     log_invite,
                     rebuild,
+                    restore_focus,
                     tint_buttons,
                 )
                     .chain(),
@@ -182,6 +193,12 @@ enum MenuAction {
     Save,
     LoadSolo,
     LoadHost,
+    Options,
+    Change(Setting, i8),
+    SaveNow,
+    LeaveNow,
+    Back,
+    ApplyOptions,
     Retry,
     Leave,
     Quit,
@@ -198,6 +215,11 @@ type Pasted = Arc<Mutex<Option<Result<String, String>>>>;
 
 #[derive(Resource, Default)]
 struct MenuState {
+    modal: Modal,
+    focus_target: Option<String>,
+    save_preview: Option<String>,
+    save_problem: Option<String>,
+    options_before: Option<Preferences>,
     /// Modus am Ende des vorigen Frames. So öffnet das Escape, das einen Shop
     /// oder die Karte schließt, nicht zusätzlich das Pausenmenü.
     previous: InputMode,
@@ -212,6 +234,44 @@ struct MenuState {
     /// Mit `--host` gestartet: Einladungscode ins Log schreiben
     log_code: bool,
     auto_save: Option<(PathBuf, u32)>,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+enum Modal {
+    #[default]
+    None,
+    Settings,
+    ConfirmSave,
+    ConfirmLeave,
+}
+
+fn action_key(action: MenuAction) -> String {
+    format!("menu:{action:?}")
+}
+fn field_key(field: Field) -> String {
+    format!("field:{field:?}")
+}
+
+fn refresh_save_header(world: &mut World) {
+    let path = crate::save::default_path();
+    let preview = path.and_then(|path| {
+        if path.exists() {
+            crate::save::inspect(world, &path).map(Some)
+        } else {
+            Ok(None)
+        }
+    });
+    let mut state = world.resource_mut::<MenuState>();
+    match preview {
+        Ok(label) => {
+            state.save_preview = label;
+            state.save_problem = None;
+        }
+        Err(error) => {
+            state.save_preview = None;
+            state.save_problem = Some(error);
+        }
+    }
 }
 
 /// Tunnel des Hosts. Endet mit der Runde oder dem Spiel.
@@ -230,6 +290,7 @@ fn enter_round(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
     *mode = InputMode::Play;
     state.notice = None;
     state.opened_by_loss = false;
+    state.modal = Modal::None;
 }
 
 fn leave_round(mut tunnel: ResMut<HostTunnel>, mut state: ResMut<MenuState>) {
@@ -249,7 +310,14 @@ fn toggle_pause(
     mut mode: ResMut<InputMode>,
     mut state: ResMut<MenuState>,
 ) {
-    if *game.get() != GameState::Playing || !keys.just_pressed(KeyCode::Escape) {
+    if !keys.just_pressed(KeyCode::Escape) {
+        return;
+    }
+    if state.modal != Modal::None {
+        state.commands.push(MenuAction::Back);
+        return;
+    }
+    if *game.get() != GameState::Playing {
         return;
     }
     let next = match (state.previous, *mode) {
@@ -437,17 +505,45 @@ fn auto_save(role: Res<Role>, mut state: ResMut<MenuState>, mut requests: ResMut
 fn log_invite(state: Res<MenuState>, host: Res<HostInfo>, mut logged: Local<Option<String>>) {
     if state.log_code && *logged != host.code {
         logged.clone_from(&host.code);
-        if let (Some(code), Some(port)) = (&host.code, host.port) {
-            info!("Einladung: Port {port}, Code {code}");
+        if let (Some(_), Some(port)) = (&host.code, host.port) {
+            info!("Einladung bereit: Port {port}. Code im Spielmenü anzeigen.");
         }
     }
 }
 
 // ------------------------------------------------------------------ Bedienung
 
-fn on_activate(event: On<Activate>, buttons: Query<&MenuAction>, mut state: ResMut<MenuState>) {
+fn on_activate(
+    event: On<Activate>,
+    buttons: Query<&MenuAction>,
+    mut state: ResMut<MenuState>,
+    mut signals: ResMut<UiSignals>,
+) {
     if let Ok(action) = buttons.get(event.entity) {
-        state.commands.push(*action);
+        let allowed = match state.modal {
+            Modal::None => !matches!(
+                action,
+                MenuAction::Change(..)
+                    | MenuAction::SaveNow
+                    | MenuAction::LeaveNow
+                    | MenuAction::Back
+                    | MenuAction::ApplyOptions
+            ),
+            Modal::Settings => matches!(
+                action,
+                MenuAction::Change(..) | MenuAction::Back | MenuAction::ApplyOptions
+            ),
+            Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
+            Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
+        };
+        if allowed {
+            state.commands.push(*action);
+            signals.emit(if *action == MenuAction::Back {
+                UiSignal::Back
+            } else {
+                UiSignal::Activate
+            });
+        }
     }
 }
 
@@ -457,7 +553,9 @@ fn submit_with_enter(
     fields: Query<&Field>,
     mut state: ResMut<MenuState>,
 ) {
-    if !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
+    if state.modal != Modal::None
+        || !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
+    {
         return;
     }
     match focus.get().and_then(|entity| fields.get(entity).ok()) {
@@ -477,6 +575,9 @@ fn run_commands(
     inputs: Res<Inputs>,
     host: Res<HostInfo>,
     mut save_notice: ResMut<SaveNotice>,
+    game: Res<State<GameState>>,
+    mut prefs: ResMut<Preferences>,
+    mut signals: ResMut<UiSignals>,
 ) {
     if state.commands.is_empty() {
         return;
@@ -495,10 +596,60 @@ fn run_commands(
                     .map_or(0, |time| time.as_nanos() as u64);
                 begin_session(world, Role::Solo, PlayerId::HOST, Balancing::load(), seed);
             }),
-            MenuAction::Save => requests.0.push(NetRequest::Save {
-                path: None,
-                exit_after: false,
-            }),
+            MenuAction::Save => {
+                if crate::save::default_path().is_ok_and(|p| p.exists()) {
+                    state.modal = Modal::ConfirmSave;
+                    state.focus_target = Some(action_key(MenuAction::Back));
+                } else {
+                    requests.0.push(NetRequest::Save {
+                        path: None,
+                        exit_after: false,
+                    });
+                }
+            }
+            MenuAction::SaveNow => {
+                state.modal = Modal::None;
+                state.focus_target = Some(action_key(MenuAction::Save));
+                requests.0.push(NetRequest::Save {
+                    path: None,
+                    exit_after: false,
+                });
+            }
+            MenuAction::Options => {
+                state.options_before = Some(prefs.clone());
+                state.modal = Modal::Settings;
+                state.focus_target = Some(action_key(MenuAction::Back));
+            }
+            MenuAction::Change(setting, d) => {
+                setting.adjust(&mut prefs, d);
+            }
+            MenuAction::ApplyOptions => match prefs.save() {
+                Ok(()) => {
+                    state.modal = Modal::None;
+                    state.options_before = None;
+                    state.focus_target = Some(action_key(MenuAction::Options));
+                    state.notice = Some("Einstellungen gespeichert.".into());
+                }
+                Err(error) => {
+                    state.notice = Some(format!("Einstellungen: {error}"));
+                    signals.emit(UiSignal::Reject);
+                }
+            },
+            MenuAction::Back => {
+                let old = state.modal;
+                if old == Modal::Settings
+                    && let Some(previous) = state.options_before.take()
+                {
+                    *prefs = previous;
+                }
+                state.modal = Modal::None;
+                state.focus_target = Some(action_key(match old {
+                    Modal::Settings => MenuAction::Options,
+                    Modal::ConfirmSave => MenuAction::Save,
+                    Modal::ConfirmLeave => MenuAction::Leave,
+                    _ => MenuAction::Resume,
+                }));
+            }
             MenuAction::LoadSolo => requests.0.push(NetRequest::Load {
                 path: None,
                 port: None,
@@ -519,10 +670,23 @@ fn run_commands(
                 };
                 match request {
                     Ok(request) => requests.0.push(request),
-                    Err(error) => state.notice = Some(error),
+                    Err(error) => {
+                        state.notice = Some(error);
+                        signals.emit(UiSignal::Reject);
+                    }
                 }
             }
             MenuAction::Leave => {
+                if *game.get() == GameState::Playing {
+                    state.modal = Modal::ConfirmLeave;
+                    state.focus_target = Some(action_key(MenuAction::Back));
+                } else {
+                    tunnel.0.stop();
+                    requests.0.push(NetRequest::Leave);
+                }
+            }
+            MenuAction::LeaveNow => {
+                state.modal = Modal::None;
                 tunnel.0.stop();
                 requests.0.push(NetRequest::Leave);
             }
@@ -689,6 +853,10 @@ struct View {
     tunnel: TunnelStatus,
     notice: Option<String>,
     can_retry: bool,
+    modal: Modal,
+    prefs: Preferences,
+    save_preview: Option<String>,
+    save_problem: Option<String>,
 }
 
 #[derive(Component)]
@@ -703,11 +871,13 @@ fn rebuild(
     status: Res<NetStatus>,
     host: Res<HostInfo>,
     tunnel: Res<HostTunnel>,
-    state: Res<MenuState>,
+    mut state: ResMut<MenuState>,
+    prefs: Res<Preferences>,
     save_notice: Res<SaveNotice>,
     inputs: Res<Inputs>,
     focus: Res<InputFocus>,
     fields: Query<&Field>,
+    widget_keys: Query<&WidgetKey>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     let main = *game.get() == GameState::Menu;
@@ -720,6 +890,10 @@ fn rebuild(
         tunnel: tunnel.0.status(),
         notice: state.notice.clone().or_else(|| save_notice.0.clone()),
         can_retry: state.last_attempt.is_some(),
+        modal: state.modal,
+        prefs: prefs.clone(),
+        save_preview: state.save_preview.clone(),
+        save_problem: state.save_problem.clone(),
     });
     if *shown == view {
         return;
@@ -729,6 +903,12 @@ fn rebuild(
         .get()
         .and_then(|entity| fields.get(entity).ok())
         .copied();
+    if state.focus_target.is_none() {
+        state.focus_target = focus
+            .get()
+            .and_then(|entity| widget_keys.get(entity).ok())
+            .map(|key| key.0.clone());
+    }
     for root in &roots {
         commands.entity(root).despawn();
     }
@@ -753,22 +933,40 @@ fn rebuild(
         ))
         .with_children(|root| {
             root.spawn((
+                ShellPanel,
                 Node {
                     width: px(780.),
                     max_width: percent(96.),
-                    padding: px(24.).all(),
+                    max_height: percent(94.),
+                    padding: px(17.).all(),
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(10.),
+                    row_gap: px(6.),
                     ..default()
                 },
                 BackgroundColor(PANEL),
             ))
-            .with_children(|panel| {
-                if view.main {
-                    main_menu(panel, &view, &inputs, focused);
-                } else {
-                    pause_menu(panel, &view);
-                }
+            .with_children(|panel| match view.modal {
+                Modal::Settings => settings_menu(panel, &view),
+                Modal::ConfirmSave => confirm_menu(
+                    panel,
+                    "Spielstand ersetzen?",
+                    "Der vorhandene lokale Spielstand wird durch den aktuellen Stand ersetzt.",
+                    MenuAction::SaveNow,
+                ),
+                Modal::ConfirmLeave => confirm_menu(
+                    panel,
+                    "Runde verlassen?",
+                    if view.role == Role::Host {
+                        "Der Mitspieler wird getrennt. Nur ein gespeicherter Stand bleibt erhalten."
+                    } else if view.role == Role::Guest {
+                        "Die Runde des Hosts läuft ohne dich weiter."
+                    } else {
+                        "Nicht gespeicherter Fortschritt geht verloren."
+                    },
+                    MenuAction::LeaveNow,
+                ),
+                Modal::None if view.main => main_menu(panel, &view, &inputs, focused),
+                Modal::None => pause_menu(panel, &view),
             });
         });
 }
@@ -779,7 +977,8 @@ fn main_menu(
     inputs: &Inputs,
     focused: Option<Field>,
 ) {
-    label(panel, "Eisplanet", 34., Color::WHITE);
+    label(panel, "EISPLANET", 32., Color::WHITE);
+    label(panel, home::SUBTITLE, 14., widgets::ICE);
     if view.status == NetStatus::Connecting {
         label(
             panel,
@@ -806,15 +1005,31 @@ fn main_menu(
     notice(panel, view);
     row(panel, |row| {
         button(row, "Solo spielen", MenuAction::Solo);
-        button(row, "Spielstand solo laden", MenuAction::LoadSolo);
+        if view.save_preview.is_some() {
+            button(row, "Spielstand solo laden", MenuAction::LoadSolo);
+        }
+        button(row, "Einstellungen", MenuAction::Options);
         button(row, "Beenden", MenuAction::Quit);
     });
 
-    label(panel, "Hosten", 22., palette::ACCENT_TEAL);
+    if let Some(summary) = &view.save_preview {
+        label(panel, summary.clone(), 14., widgets::ICE);
+    }
+    if let Some(problem) = &view.save_problem {
+        label(
+            panel,
+            format!("Spielstand nicht ladbar: {problem}"),
+            14.,
+            WARNING,
+        );
+    }
+    label(panel, "Hosten", 20., widgets::ICE);
     field(panel, "Port", Field::Port, inputs, focused);
     row(panel, |row| {
         button(row, "Runde hosten", MenuAction::Host);
-        button(row, "Spielstand hosten", MenuAction::LoadHost);
+        if view.save_preview.is_some() {
+            button(row, "Spielstand hosten", MenuAction::LoadHost);
+        }
     });
     label(
         panel,
@@ -845,6 +1060,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     label(panel, text, 17., color);
     row(panel, |row| {
         button(row, "Weiter", MenuAction::Resume);
+        button(row, "Einstellungen", MenuAction::Options);
         if view.role == Role::Guest && matches!(view.status, NetStatus::Lost(_)) {
             button(row, "Erneut verbinden", MenuAction::Retry);
         }
@@ -864,8 +1080,11 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     if view.role == Role::Host {
         host_section(panel, view);
     }
+    if view.role != Role::Solo {
+        label(panel, "Koop läuft im Menü weiter.", 14., widgets::WARM);
+    }
     notice(panel, view);
-    label(panel, "Tasten", 20., palette::ACCENT_TEAL);
+    label(panel, "Tasten", 18., widgets::ICE);
     label(panel, KEYS_HELP, 14., DIM);
 }
 
@@ -913,6 +1132,8 @@ fn host_section(panel: &mut ChildSpawnerCommands, view: &View) {
         }
         if view.code.is_some() {
             button(row, "Code kopieren", MenuAction::CopyCode);
+        } else {
+            disabled_button(row, "Kein gültiger Code");
         }
         if view.port.is_some() && view.code.is_some() {
             button(row, "Beides kopieren", MenuAction::CopyBoth);
@@ -921,6 +1142,54 @@ fn host_section(panel: &mut ChildSpawnerCommands, view: &View) {
     label(panel, TUNNEL_HELP, 14., DIM);
 }
 
+fn confirm_menu(panel: &mut ChildSpawnerCommands, title: &str, text: &str, action: MenuAction) {
+    label(panel, title, 30., Color::WHITE);
+    label(panel, text, 16., widgets::WARM);
+    row(panel, |row| {
+        button(row, "Abbrechen", MenuAction::Back);
+        button(row, "Bestätigen", action);
+    });
+}
+fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
+    label(panel, "Einstellungen", 28., Color::WHITE);
+    label(
+        panel,
+        "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her.",
+        14.,
+        DIM,
+    );
+    for chunk in options::SETTINGS.chunks(2) {
+        row(panel, |row| {
+            for (setting, title) in chunk {
+                row.spawn(Node {
+                    width: px(365.),
+                    column_gap: px(4.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|item| {
+                    label(
+                        item,
+                        format!("{} · {}", title, setting.value(&view.prefs)),
+                        15.,
+                        Color::WHITE,
+                    );
+                    if setting.toggle() {
+                        button(item, "Umschalten", MenuAction::Change(*setting, 1));
+                    } else {
+                        button(item, "−", MenuAction::Change(*setting, -1));
+                        button(item, "+", MenuAction::Change(*setting, 1));
+                    }
+                });
+            }
+        });
+    }
+    notice(panel, view);
+    row(panel, |row| {
+        button(row, "Abbrechen", MenuAction::Back);
+        button(row, "Übernehmen", MenuAction::ApplyOptions);
+    });
+}
 fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
     if let Some(text) = &view.notice {
         label(panel, text.clone(), 16., WARNING);
@@ -952,17 +1221,35 @@ fn button(parent: &mut ChildSpawnerCommands, text: &str, action: MenuAction) {
         .spawn((
             Button,
             action,
+            WidgetKey(action_key(action)),
             Hovered::default(),
             TabIndex(0),
             Node {
-                padding: UiRect::axes(px(16.), px(8.)),
+                padding: UiRect::axes(px(13.), px(6.)),
+                border: UiRect::all(px(2.)),
                 ..default()
             },
+            BorderColor::all(Color::NONE),
             BackgroundColor(BUTTON),
         ))
         .with_children(|button| label(button, text, 17., Color::WHITE));
 }
 
+fn disabled_button(parent: &mut ChildSpawnerCommands, text: &str) {
+    parent
+        .spawn((
+            Button,
+            InteractionDisabled,
+            Node {
+                padding: UiRect::axes(px(13.), px(6.)),
+                border: UiRect::all(px(2.)),
+                ..default()
+            },
+            BackgroundColor(FIELD),
+            BorderColor::all(DIM),
+        ))
+        .with_children(|button| label(button, text, 16., DIM));
+}
 fn field(
     parent: &mut ChildSpawnerCommands,
     text: &str,
@@ -996,13 +1283,16 @@ fn field(
             TextFont::from_font_size(17.),
             TextColor(Color::WHITE),
             field,
+            WidgetKey(field_key(field)),
             TabIndex(0),
             Node {
                 width: px(width),
                 padding: px(7.).all(),
                 overflow: Overflow::clip_x(),
+                border: UiRect::all(px(2.)),
                 ..default()
             },
+            BorderColor::all(Color::NONE),
             BackgroundColor(FIELD),
         ));
         if focused == Some(field) {
@@ -1011,10 +1301,29 @@ fn field(
     });
 }
 
+fn restore_focus(
+    mut state: ResMut<MenuState>,
+    mut focus: ResMut<InputFocus>,
+    keys: Query<(Entity, &WidgetKey)>,
+) {
+    if let Some(target) = state.focus_target.take()
+        && let Some((entity, _)) = keys.iter().find(|(_, key)| key.0 == target)
+    {
+        focus.set(entity, FocusCause::Navigated);
+    }
+}
 fn tint_buttons(
     focus: Res<InputFocus>,
     mut buttons: Query<(Entity, &Hovered, Has<Pressed>, &mut BackgroundColor), With<MenuAction>>,
+    mut borders: Query<(Entity, &mut BorderColor), With<WidgetKey>>,
 ) {
+    for (entity, mut border) in &mut borders {
+        border.set_if_neq(BorderColor::all(if focus.get() == Some(entity) {
+            widgets::WARM
+        } else {
+            Color::NONE
+        }));
+    }
     for (entity, hovered, pressed, mut color) in &mut buttons {
         let wanted = if pressed {
             BUTTON_PRESSED
