@@ -1,6 +1,4 @@
-//! Minimale Freiflug-Kamera für die Vorschau (Maus umsehen, WASD fliegen,
-//! Mausrad Geschwindigkeit). Wird später vom echten Spieler-Controller des
-//! Spiels ersetzt.
+//! Freiflug-Kamera für Blockouts (Maus umsehen, WASD fliegen, Mausrad Tempo).
 
 use bevy::camera::Hdr;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
@@ -38,10 +36,8 @@ pub fn spawn_camera(commands: &mut Commands, position: Vec3, looking_at: Vec3) {
         },
         Projection::Perspective(PerspectiveProjection {
             fov: 60.0_f32.to_radians(),
-            // Bevy nutzt eine unendliche umgekehrte Z-Projektion; `far`
-            // begrenzt nur das Culling. Muss die Erde (25 km) umfassen.
-            near: 0.5,
-            far: 50_000.0,
+            near: 0.05,
+            far: (position.distance(looking_at) * 5.0).max(50_000.0),
             ..default()
         }),
         Transform::from_translation(position).looking_at(looking_at, Vec3::Y),

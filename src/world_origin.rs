@@ -15,20 +15,13 @@ use bevy::transform::TransformSystems;
 /// Abstand vom Ursprung, ab dem die Welt auf die Kamera rezentriert wird.
 pub const RECENTER_DISTANCE: f32 = 1_000.0;
 
-/// Ausführung des Rezentrierungs-Systems, damit andere Systeme sich davor-
-/// oder dahinter einordnen können (z. B. der Himmel in `sky`).
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RecenterWorld;
-
 pub struct WorldOriginPlugin;
 
 impl Plugin for WorldOriginPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WorldOrigin>().add_systems(
             PostUpdate,
-            recenter_on_camera
-                .before(TransformSystems::Propagate)
-                .in_set(RecenterWorld),
+            recenter_on_camera.before(TransformSystems::Propagate),
         );
     }
 }

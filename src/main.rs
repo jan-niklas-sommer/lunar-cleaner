@@ -1,64 +1,63 @@
-//! Lunar Cleaner — Mond-Vorschau (Grundgerüst aus spcgame-Technik).
-//!
-//! Zeigt die Startregion auf dem echten Mond (Apollo 11, Mare
-//! Tranquillitatis, echte LRO-LOLA-Höhen + prozedurale Kleinkrater) unter
-//! dem Himmel aus spcgame: Sonne mit Corona, volle Erde, Sternenfeld. Die
-//! eigentlichen Spielsysteme (DustChunks, Putzen, Wirtschaft, Netzwerk)
-//! baut die Spezifikation in `agents_md_lunar_cleaner_bevy_spezifikation.md`
-//! auf dieser Grundlage auf.
+//! Technischer Blockout ohne Spiellogik.
 
+mod balancing;
 mod fly_camera;
-mod height_maps;
-mod moon_data;
-mod moon_surface;
 mod noise;
 mod palette;
-mod sky;
 mod starfield;
 mod world_origin;
 
-use bevy::prelude::*;
-use bevy::window::PresentMode;
+use balancing::Balancing;
+use bevy::{math::DVec3, prelude::*, window::PresentMode};
 
 fn main() {
+    let values = Balancing::load();
+    let radius = values.welt.radius_m;
     App::new()
+        .insert_resource(values)
         .insert_resource(ClearColor(palette::SPACE))
+        .insert_resource(GlobalAmbientLight {
+            color: palette::AMBIENT,
+            brightness: 350.0,
+            ..default()
+        })
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Lunar Cleaner — Mond-Vorschau".into(),
+                title: format!("Eisplanet – Blockout · Radius {radius} m"),
                 resolution: (1600, 900).into(),
                 present_mode: PresentMode::AutoVsync,
                 ..default()
             }),
             ..default()
         }))
-        .insert_resource(moon_surface::PlayRegion(moon_data::apollo_11(
-            moon_surface::REGION_SIZE,
-        )))
         .add_plugins((
             world_origin::WorldOriginPlugin,
             starfield::StarfieldPlugin,
-            sky::SkyPlugin,
-            moon_surface::MoonSurfacePlugin,
             fly_camera::FlyCameraPlugin,
         ))
-        .add_systems(Startup, spawn_preview_camera)
+        .add_systems(Startup, setup)
         .run();
 }
 
-/// Kamera knapp über dem Boden am Regionsrand, Blick zum Mittelpunkt, wo
-/// später das Start-Depot steht.
-fn spawn_preview_camera(mut commands: Commands, region: Res<moon_surface::PlayRegion>) {
-    // Bodenhöhe AN der Kamerastelle messen, nicht am Mittelpunkt (dort ist
-    // sie per Definition 0) — sonst spawnt die Kamera in Kraterwänden.
-    // 250 m Puffer, weil das Vorschau-Mesh die Höhe nur am 16-m-Raster
-    // interpoliert und echte Kraterwände dazwischen höher liegen können.
-    let (x, z) = (-1_200.0, -1_200.0);
-    let ground = moon_surface::ground_height(&region.0, x, z);
-    let center = moon_surface::ground_height(&region.0, 0.0, 0.0);
-    fly_camera::spawn_camera(
-        &mut commands,
-        Vec3::new(x as f32, ground as f32 + 250.0, z as f32),
-        Vec3::new(0.0, center as f32 + 40.0, 0.0),
-    );
+fn setup(
+    mut commands: Commands,
+    values: Res<Balancing>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let radius = values.welt.radius_m;
+    commands.spawn((
+        Name::new("Eisplanet"),
+        world_origin::AbsolutePosition(DVec3::ZERO),
+        Mesh3d(meshes.add(Sphere::new(radius).mesh().uv(96, 48))),
+        MeshMaterial3d(materials.add(palette::ICE)),
+    ));
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 10_000.0,
+            ..default()
+        },
+        Transform::from_xyz(-4.0, 6.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    fly_camera::spawn_camera(&mut commands, Vec3::Z * (3.0 * radius), Vec3::ZERO);
 }
