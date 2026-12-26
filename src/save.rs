@@ -87,7 +87,7 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
     if len != data.len() as u64 || len > MAX_PAYLOAD_BYTES as u64 || checksum(data) != digest {
         return Err("Spielstand beschädigt (Länge oder Prüfsumme falsch).".into());
     }
-    let (snapshot, tail): (GameSnapshot, &[u8]) = if version == 1 {
+    let (mut snapshot, tail): (GameSnapshot, &[u8]) = if version == 1 {
         (legacy::migrate(data)?, &[])
     } else if version == 2 {
         (legacy::migrate_v2(data)?, &[])
@@ -100,6 +100,20 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
         || snapshot.protocol != session::PROTOCOL
     {
         return Err("Dieser Spielstand passt nicht zur Spielversion.".into());
+    }
+    // Only formats 1/2 are permitted to lack these new persistent states.
+    // A version-3 file with missing/duplicate states is still invalid.
+    if version < 3 {
+        use crate::game::home_base::{HomeBase, REPLICA_KEY};
+        for blob in [
+            StateBlob { key: REPLICA_KEY.into(), data: postcard::to_stdvec(&HomeBase::default()).map_err(|e| e.to_string())? },
+            StateBlob { key: "jetpacks".into(), data: postcard::to_stdvec(&crate::player::jetpack::Jetpacks::default()).map_err(|e| e.to_string())? },
+        ] {
+            if snapshot.states.iter().any(|old| old.key == blob.key) {
+                return Err("Altes Spielstandformat enthält unerwarteten neuen Zustand.".into());
+            }
+            snapshot.states.push(blob);
+        }
     }
     Ok(snapshot)
 }
@@ -186,13 +200,16 @@ fn prepare(world: &World, snapshot: GameSnapshot) -> Result<Prepared, String> {
     let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
     ice.decode(&grid, &snapshot.ice)
         .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
+    crate::game::home_base::HomeBase::prepare_loaded(&mut states, &values, &grid)?;
+    crate::player::jetpack::prepare_loaded(&mut states, &values)?;
     validate_states(&states, &values, &grid, &ice)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
+    let base = states.resource::<crate::game::home_base::HomeBase>().clone();
     for player in &mut states.resource_mut::<Players>().0 {
         player.connected = player.id == PlayerId::HOST;
         player.using_tool = false;
-        player.reset_motion(grid.radius());
+        base.reset_player(player);
     }
     for vehicle in states.resource_mut::<Fleet>().all.values_mut() {
         if matches!(vehicle.driver, Some(Driver::Player(_))) {

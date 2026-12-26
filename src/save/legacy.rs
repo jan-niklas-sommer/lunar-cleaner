@@ -125,7 +125,7 @@ pub fn encode_v2(snapshot: &GameSnapshot) -> Vec<u8> {
             automatisierung: b.automatisierung.clone(),
         },
         ice: snapshot.ice.clone(),
-        states: snapshot.states.clone(),
+        states: snapshot.states.iter().filter(|s| s.key != "homebase" && s.key != "jetpacks").cloned().collect(),
     }).unwrap()
 }
 pub fn migrate(data: &[u8]) -> Result<GameSnapshot, String> {
@@ -210,7 +210,7 @@ pub fn encode_legacy(snapshot: &GameSnapshot) -> Vec<u8> {
     let m = &b.bewegung;
     let mut tools = b.werkzeuge.clone();
     tools.get_mut("feuerstock").unwrap().intervall_s = None;
-    let mut states = snapshot.states.clone();
+    let mut states: Vec<_> = snapshot.states.iter().filter(|s| s.key != "homebase" && s.key != "jetpacks").cloned().collect();
     let blob = states.iter_mut().find(|s| s.key == "spieler").unwrap();
     let players: Players = postcard::from_bytes(&blob.data).unwrap();
     blob.data = postcard::to_stdvec(&LegacyPlayers(
