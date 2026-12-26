@@ -146,8 +146,15 @@ fn advance(
     } else {
         held.stride_m = 0.0;
     }
-    player.pose.pos = view.up * (radius + height);
-    player.pose.look = view.look();
+    let pos = view.up * (radius + height);
+    let look = view.look();
+    // Rein numerisches Renormierungsrauschen im Stillstand nicht replizieren.
+    if player.pose.pos.distance_squared(pos) > 1e-18 {
+        player.pose.pos = pos;
+    }
+    if player.pose.look.distance_squared(look) > 1e-18 {
+        player.pose.look = look;
+    }
 }
 
 /// SessionPlugin führt diesen Schritt nach dem Einlesen der Actions und vor
@@ -212,7 +219,18 @@ pub fn host_step(
             } else {
                 input.lease -= dt;
             }
-            advance(player, input, &values.bewegung, grid.radius(), dt);
+            if input.intent.enabled
+                || !player.motion.grounded
+                || player.motion.velocity.length_squared() > 1e-16
+                || input.jump_buffer > 0.0
+            {
+                advance(player, input, &values.bewegung, grid.radius(), dt);
+            } else if player.motion.sprinting
+                || player.motion.vertical_m_s != 0.0
+                || (player.pose.pos.length() - grid.radius()).abs() > 1e-8
+            {
+                player.reset_motion(grid.radius());
+            }
         }
         changed |= *player != previous;
     }
