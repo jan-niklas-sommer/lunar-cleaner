@@ -1,22 +1,32 @@
-//! Freiflug-Kamera für Blockouts (Maus umsehen, WASD fliegen, Mausrad Tempo).
+//! Freiflug-Kamera für die Entwicklung (F9; Maus umsehen, WASD fliegen,
+//! Leertaste/Strg auf und ab, Mausrad Tempo). Mausfang und F9: player::controller.
 
 use bevy::camera::Hdr;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::math::DVec3;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
+use crate::{
+    input::{CameraMode, InputMode},
+    player::controller::{ControllerSet, View},
+    session::GameState,
+    world_origin::{MainCamera, WorldOrigin},
+};
+
 const START_SPEED: f32 = 60.0;
-const SENSITIVITY: f32 = 0.0015;
 const SPEED_STEP: f32 = 1.6;
 const PIXELS_PER_TICK: f32 = 40.0;
-const MAX_PITCH: f32 = 1.55;
 
 pub struct FlyCameraPlugin;
 
 impl Plugin for FlyCameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (toggle_grab, look, fly).chain());
+        app.add_systems(
+            Update,
+            (look, fly).chain().after(ControllerSet).run_if(active),
+        );
     }
 }
 
@@ -29,7 +39,7 @@ pub fn spawn_camera(commands: &mut Commands, position: Vec3, looking_at: Vec3) {
     commands.spawn((
         Name::new("Freiflug-Kamera"),
         Camera3d::default(),
-        crate::world_origin::MainCamera,
+        MainCamera,
         Hdr,
         Bloom {
             intensity: 0.35,
@@ -46,55 +56,34 @@ pub fn spawn_camera(commands: &mut Commands, position: Vec3, looking_at: Vec3) {
     ));
 }
 
-fn toggle_grab(
-    mouse: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
-    window: Single<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
-) {
-    let (mut window, mut cursor) = window.into_inner();
-    if mouse.just_pressed(MouseButton::Left) {
-        set_grab(&mut window, &mut cursor, true);
-    }
-    if keys.just_pressed(KeyCode::Escape) {
-        set_grab(&mut window, &mut cursor, false);
-    }
+fn active(state: Res<State<GameState>>, camera: Res<CameraMode>, mode: Res<InputMode>) -> bool {
+    *state.get() == GameState::Playing && *camera == CameraMode::Fly && *mode == InputMode::Play
 }
 
-fn set_grab(window: &mut Window, cursor: &mut CursorOptions, grab: bool) {
-    if grab {
-        // Ein gelockter Cursor bleibt, wo er ist; außerhalb des Fensters
-        // gingen Klicks an andere Programme. Also: in die Mitte parken.
-        let center = window.size() / 2.0;
-        window.set_cursor_position(Some(center));
-    }
-    cursor.grab_mode = if grab {
-        CursorGrabMode::Locked
-    } else {
-        CursorGrabMode::None
-    };
-    cursor.visible = !grab;
-}
-
+/// Oben ist wie beim Laufen die lokale Kugelnormale.
 fn look(
     motion: Res<AccumulatedMouseMotion>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
-    camera: Single<(&mut Transform, &FlyCam), With<crate::world_origin::MainCamera>>,
+    origin: Res<WorldOrigin>,
+    mut camera: Single<&mut Transform, (With<MainCamera>, With<FlyCam>)>,
 ) {
-    if cursor.grab_mode == CursorGrabMode::None {
-        return;
+    let forward = camera.forward().as_dvec3();
+    let up = origin.absolute(camera.translation);
+    // Beim Blick senkrecht nach unten zeigt der Bildrand oben nach vorn.
+    let edge = camera.up().as_dvec3() * -forward.dot(up).signum();
+    let mut view = View::new(up, forward, edge);
+    if cursor.grab_mode != CursorGrabMode::None {
+        view.turn(motion.delta);
     }
-    let (mut transform, _) = camera.into_inner();
-    let (yaw, pitch, _) = transform.rotation.to_euler(EulerRot::YXZ);
-    let yaw = yaw - motion.delta.x * SENSITIVITY;
-    let pitch = (pitch - motion.delta.y * SENSITIVITY).clamp(-MAX_PITCH, MAX_PITCH);
-    transform.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+    camera.rotation = view.rotation();
 }
 
 fn fly(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     scroll: Res<AccumulatedMouseScroll>,
-    camera: Single<(&mut Transform, &mut FlyCam), With<crate::world_origin::MainCamera>>,
+    origin: Res<WorldOrigin>,
+    camera: Single<(&mut Transform, &mut FlyCam), With<MainCamera>>,
 ) {
     let (mut transform, mut cam) = camera.into_inner();
     let ticks = match scroll.unit {
@@ -107,6 +96,10 @@ fn fly(
     let mut direction = Vec3::ZERO;
     let forward = transform.forward();
     let right = transform.right();
+    let up = origin
+        .absolute(transform.translation)
+        .normalize_or(DVec3::Y)
+        .as_vec3();
     if keys.pressed(KeyCode::KeyW) {
         direction += *forward;
     }
@@ -120,12 +113,12 @@ fn fly(
         direction -= *right;
     }
     if keys.pressed(KeyCode::Space) {
-        direction += Vec3::Y;
+        direction += up;
     }
     if keys.pressed(KeyCode::ControlLeft) {
-        direction -= Vec3::Y;
+        direction -= up;
     }
-    if direction != Vec3::ZERO {
-        transform.translation += direction.normalize() * cam.speed * time.delta_secs();
+    if let Some(direction) = direction.try_normalize() {
+        transform.translation += direction * cam.speed * time.delta_secs();
     }
 }
