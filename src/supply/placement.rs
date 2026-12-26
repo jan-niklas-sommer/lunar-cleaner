@@ -892,7 +892,7 @@ fn spawn_pipe(
                     Name::new("Pipeline / Auflager"),
                     pipe_support_slot(),
                     AbsolutePosition(pos),
-                    surface_rotation(pos, tangent),
+                    Transform::from_rotation(surface_rotation(pos, tangent)),
                     Visibility::Inherited,
                     DespawnOnExit(GameState::Playing),
                 ))
