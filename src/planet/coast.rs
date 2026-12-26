@@ -6,6 +6,9 @@ use super::volume_round::VolumeSurfaceSample;
 use crate::balancing::strata::WorldProfile;
 use bevy::math::DVec3;
 
+mod render;
+pub use render::CoastPlugin;
+
 /// Strictly positive water depth, relative to the *actual* exposed bed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterSample {
