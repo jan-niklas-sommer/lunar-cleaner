@@ -1,0 +1,86 @@
+{
+  "phase": "complete",
+  "passed": true,
+  "failure": null,
+  "head": "e9531f3",
+  "worktree_dirty": false,
+  "exe_sha256": "BCE47045DDD05294E62E19E48C6B37C238BF879E6CF6DE60D5BB4B29F0D993A0",
+  "render_size": "1280x720",
+  "host_frames": 2400,
+  "guest_frames": 420,
+  "host_phases": [
+    "Waiting1",
+    "Connected2",
+    "Connected2",
+    "Connected2",
+    "Waiting1",
+    "Connected2",
+    "Connected2",
+    "Connected2",
+    "Connected2",
+    "Waiting1"
+  ],
+  "processes": {
+    "save-host": {
+      "exit": 0
+    },
+    "guest-first": {
+      "exit": 0,
+      "screenshot_bytes": 1324809
+    },
+    "guest-rejoin": {
+      "exit": 0,
+      "screenshot_bytes": 1254756
+    },
+    "host": {
+      "exit": 0,
+      "screenshot_bytes": 1033034
+    }
+  },
+  "local_config": {
+    "host_radius_toml": "2_000.0",
+    "guest_radius_toml": "1000.0",
+    "guest_hex_goal_m2": 20000,
+    "host_balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+    "guest_balancing_sha256": "3BECBF030148026779328757B5583186411B2878B35748E2CB65B26701FBDEFE"
+  },
+  "save_load_skipped": false,
+  "save_proof": {
+    "format": 4,
+    "bytes": 17320,
+    "sha256": "64F6AB02180C8A4329851CE6463980C13390C6DFB3B55564EB4CD03C02FD9233"
+  },
+  "volume_ready": {
+    "host": [
+      {
+        "epoch": 1,
+        "seq": 1,
+        "payload_wire_bytes": 29249,
+        "seconds": 0.401
+      },
+      {
+        "epoch": 2,
+        "seq": 68,
+        "payload_wire_bytes": 29254,
+        "seconds": 0.4
+      }
+    ],
+    "guest_first": [
+      {
+        "epoch": 1,
+        "seq": 1,
+        "payload_wire_bytes": 29257,
+        "seconds": 0.41
+      }
+    ],
+    "guest_rejoin": [
+      {
+        "epoch": 2,
+        "seq": 68,
+        "payload_wire_bytes": 29262,
+        "seconds": 0.403
+      }
+    ]
+  },
+  "test": "Actual local native Bevy volume host, explicit V4 host save/load unless skipped; two sequential guest process starts with different local config and no volume flag, authoritative control-ready logs and screenshots; host survives both disconnects. Bytes include game message framing but not websocket/TCP overhead. No external tunnel, physical two-PC or audio recording. Actual modified-trench equality covered by the separate E103 CPU socket test."
+}
