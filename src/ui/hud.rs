@@ -74,6 +74,7 @@ impl Plugin for HudPlugin {
                 (
                     (advance_banner, refresh_target, refresh_texts, refresh_nodes).chain(),
                     show_toasts,
+                    sync_toast_visibility,
                     show_popups,
                     fade_notes,
                     hide_world_hud,
@@ -1395,6 +1396,17 @@ fn selected_tool(
     }
 }
 
+/// The full-screen shop already has authoritative inline purchase feedback.
+/// Keep global unlock notices queued rather than draw over the team wallet or
+/// confirmation bar at 720p. Resume their remaining lifetime on return.
+fn sync_toast_visibility(mode: Res<InputMode>, mut list: Single<&mut Visibility, With<ToastList>>) {
+    list.set_if_neq(if *mode == InputMode::Shop {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    });
+}
+
 fn show_toasts(
     mut commands: Commands,
     mut toasts: ResMut<Toasts>,
@@ -1528,8 +1540,11 @@ fn show_popups(
 fn fade_notes(
     mut commands: Commands,
     time: Res<Time>,
+    mode: Res<InputMode>,
+    toast_lists: Query<(), With<ToastList>>,
     mut notes: Query<(
         Entity,
+        Option<&ChildOf>,
         &mut Note,
         &mut Node,
         &mut TextColor,
@@ -1537,7 +1552,12 @@ fn fade_notes(
         Option<&mut BackgroundColor>,
     )>,
 ) {
-    for (entity, mut note, mut node, mut color, shadow, background) in &mut notes {
+    for (entity, parent, mut note, mut node, mut color, shadow, background) in &mut notes {
+        if *mode == InputMode::Shop
+            && parent.is_some_and(|p| toast_lists.contains(p.parent()))
+        {
+            continue;
+        }
         note.age += time.delta_secs();
         if note.age >= note.life {
             commands.entity(entity).try_despawn();
