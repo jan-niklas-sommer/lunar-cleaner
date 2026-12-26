@@ -186,10 +186,11 @@ enum IconKind {
     Marker,
     PingHost,
     PingGuest,
+    Base,
 }
 
 impl IconKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Host,
         Self::Guest,
         Self::Vehicle,
@@ -199,6 +200,7 @@ impl IconKind {
         Self::Marker,
         Self::PingHost,
         Self::PingGuest,
+        Self::Base,
     ];
 
     fn player(id: PlayerId) -> Self {
@@ -220,6 +222,7 @@ impl IconKind {
             Self::Marker => Color::srgb_u8(0x00, 0xD0, 0xFF),
             Self::PingHost => Color::srgb(1., 0.73, 0.28),
             Self::PingGuest => Color::srgb(0.7, 0.95, 1.),
+            Self::Base => Color::srgb(1.0, 0.64, 0.28),
         }
     }
 
@@ -231,6 +234,7 @@ impl IconKind {
             Self::Robot | Self::Storage | Self::Gas => 0.022,
             Self::Marker => 0.014,
             Self::PingHost | Self::PingGuest => 0.04,
+            Self::Base => 0.065,
         }
     }
 
@@ -248,6 +252,7 @@ impl IconKind {
             Self::PingHost => Mesh::from(Cuboid::new(0.65, 0.65, 0.65))
                 .rotated_by(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4)),
             Self::PingGuest => Torus::new(0.25, 0.55).into(),
+            Self::Base => Mesh::from(Cylinder::new(0.5, 0.45)),
         }
     }
 }
@@ -652,6 +657,7 @@ fn place_icons(
     buildings: Res<Buildings>,
     gas: Res<GasNetwork>,
     pings: Option<Res<Pings>>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     mut existing: Query<(
         Entity,
         &mut IconKind,
@@ -727,6 +733,9 @@ fn place_icons(
                 DVec3::ZERO,
             )
         }));
+    }
+    if let Some(base) = base.filter(|b| b.enabled) {
+        icons.push(icon(IconKind::Base, base.origin(), base.forward));
     }
     let transform = |icon: &Icon| {
         let size = icon.kind.size() * view.altitude;
@@ -807,6 +816,7 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
         (IconKind::Marker.color(), "Rest/Markierte Stelle".into()),
         (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into()),
         (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into()),
+        (IconKind::Base.color(), "Homebase (Scheibe)".into()),
     ];
     commands
         .spawn((
@@ -836,6 +846,11 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
                 .with_child(label("Schließen · M / Esc",15.))
                 .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>|{
                     mouse.reset(MouseButton::Left);*mode=InputMode::Play;
+                });
+            panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
+                .with_child(label("Homebase anzeigen",15.))
+                .observe(|_:On<Activate>,base:Res<crate::game::home_base::HomeBase>,grid:Res<PlanetGrid>,mut map:ResMut<PlanetMap>|{
+                    if base.enabled {map.focus_hex(grid.hex_at(base.anchor));}
                 });
             panel.spawn((label("", 16.0), MapText));
             panel.spawn((

@@ -73,6 +73,7 @@ fn orders(
     mut ledger: ResMut<Ledger>,
     mut robots: ResMut<Robots>,
     mut routes: ResMut<Routes>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     mut feedback: Option<ResMut<PurchaseFeedback>>,
 ) {
     for a in &actions.0 {
@@ -97,6 +98,11 @@ fn orders(
                             > b.bewegung.interaktion_m + 1e-6
                     {
                         return Err("Roboter muss in Reichweite aufgestellt werden");
+                    }
+                    if base.as_ref().is_some_and(|base| {
+                        base.reserves_surface(up * grid.radius(), s.breite_m.max(1.0) * 0.5)
+                    }) {
+                        return Err("Roboter außerhalb der Homebase platzieren");
                     }
                     let id = RobotId(robots.next);
                     let next = robots

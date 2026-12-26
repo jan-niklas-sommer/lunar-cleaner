@@ -191,7 +191,13 @@ impl Plugin for GasPlugin {
             .init_resource::<KnownFields>()
             .init_resource::<ViewDirty>()
             .add_systems(Startup, create_view_assets)
-            .add_systems(RoundSetup, (place_fields, forget_known_fields))
+            .add_systems(
+                RoundSetup,
+                (
+                    place_fields.after(crate::game::home_base::setup_base),
+                    forget_known_fields,
+                ),
+            )
             .add_systems(
                 FixedUpdate,
                 (
@@ -216,12 +222,16 @@ fn place_fields(
     grid: Res<PlanetGrid>,
     values: Res<Balancing>,
     round: Res<RoundInfo>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     mut gas: ResMut<GasNetwork>,
 ) {
     let seed = hash_u32(round.seed as u32) ^ hash_u32((round.seed >> 32) as u32 ^ 0x6A5F_E1D0);
 
     let mut rng = Rng::new(seed);
-    let spawn = spawn_pose(&grid, PlayerId::HOST).pos.normalize();
+    let spawn = base.as_ref().filter(|b| b.enabled).map_or_else(
+        || spawn_pose(&grid, PlayerId::HOST).pos.normalize(),
+        |b| b.anchor,
+    );
     let east = spawn.any_orthonormal_vector();
     let north = spawn.cross(east);
     let (sin, cos) = (rng.next_f32() as f64 * std::f64::consts::TAU).sin_cos();
@@ -242,10 +252,19 @@ fn place_fields(
         if rng.next_f32() as f64 >= values.welt.gasfeld_chance_pro_hex {
             continue;
         }
+        let pos = (0..24)
+            .map(|_| grid.from_local(hex, random_point(&grid, hex, &mut rng)) * grid.radius())
+            .find(|pos| {
+                base.as_ref()
+                    .is_none_or(|b| !b.reserves_surface(*pos, values.versorgung.bauabstand_m))
+            });
+        let Some(pos) = pos else {
+            continue;
+        };
         fields.push(GasField {
             id: GasFieldId(fields.len() as u32),
             hex,
-            pos: grid.from_local(hex, random_point(&grid, hex, &mut rng)) * grid.radius(),
+            pos,
             revealed: false,
         });
     }

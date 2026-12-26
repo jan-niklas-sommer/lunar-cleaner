@@ -743,7 +743,7 @@ pub(crate) fn prepare_loaded(
             }));
         }
         if let Some(gas) = states.get_resource::<GasNetwork>() {
-            occupied.extend(gas.fields.iter().filter(|f| f.revealed).map(|f| Occupied {
+            occupied.extend(gas.fields.iter().map(|f| Occupied {
                 pos: f.pos,
                 clearance: 3.,
             }));

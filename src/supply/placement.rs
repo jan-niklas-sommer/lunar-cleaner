@@ -227,6 +227,53 @@ pub fn check_build(
         .ok_or("Kein gültiger Preis")
 }
 
+/// Shared station clearance for host placement and its local preview.
+fn check_station(
+    base: Option<&crate::game::home_base::HomeBase>,
+    values: &Balancing,
+    buildings: &Buildings,
+    gas: &GasNetwork,
+    radius: f64,
+    kind: &BuildKind,
+    at: DVec3,
+) -> Result<(), &'static str> {
+    let Some(base) = base.filter(|b| b.enabled) else {
+        return Ok(());
+    };
+    let pos = build_position(gas, radius, kind, at).ok_or("Ungültiger Bauort")?;
+    if base.reserves_surface(pos, values.versorgung.bauabstand_m) {
+        return Err("Freien Bereich außerhalb der Homebase wählen.");
+    }
+    // A long connection may have safe endpoints but cross the station.
+    if let Some(from) = anchor(kind).and_then(|id| buildings.all.get(&id)) {
+        let start = from.pos.normalize();
+        let end = pos.normalize();
+        let angle = start.angle_between(end);
+        let len = angle * radius;
+        if len > 0.01 {
+            let axis = start.cross(end).normalize_or_zero();
+            if axis.length_squared() > 0.0 {
+                let nearest = (base.anchor - axis * base.anchor.dot(axis)).normalize_or(start);
+                let along = axis.dot(start.cross(nearest)).atan2(start.dot(nearest)) * radius;
+                let near = along.clamp(0.0, len);
+                let half = base
+                    .spec
+                    .deck_width_m
+                    .max(base.spec.deck_length_m + base.spec.ramp_length_m)
+                    + values.versorgung.bauabstand_m;
+                let a = (near - half).max(0.0);
+                let b = (near + half).min(len);
+                for i in 0..=((b - a).ceil() as usize) {
+                    let dist = (a + i as f64).min(b);
+                    if base.reserves_surface(great_circle(start, end, dist / len) * radius, 0.5) {
+                        return Err("Leitung oder Kabel darf nicht durch die Homebase führen.");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
 /// Vorderster Schnittpunkt eines Sehstrahls mit der Planetenoberfläche.
 fn aim_at_ground(eye: DVec3, look: DVec3, radius_m: f64) -> Option<DVec3> {
     let along = eye.dot(look);
@@ -250,6 +297,7 @@ fn place_buildings(
     mut buildings: ResMut<Buildings>,
     mut ledger: ResMut<Ledger>,
     mut toasts: ResMut<Toasts>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     mut feedback: Option<ResMut<crate::shop::PurchaseFeedback>>,
 ) {
     let radius = grid.radius();
@@ -263,15 +311,26 @@ fn place_buildings(
             }
             continue;
         };
-        let result = check_build(
+        let result = check_station(
+            base.as_deref(),
             &values,
             &buildings,
             &gas,
             radius,
-            player.pose.pos,
             kind,
             *at,
         )
+        .and_then(|_| {
+            check_build(
+                &values,
+                &buildings,
+                &gas,
+                radius,
+                player.pose.pos,
+                kind,
+                *at,
+            )
+        })
         .and_then(|price| {
             let pos = build_position(&gas, radius, kind, *at).ok_or("Ungültiger Bauort")?;
             // Vorabvergleich: Ein abgelehnter Kauf soll das Konto nicht als geändert melden.
@@ -385,6 +444,7 @@ fn preview(
         Res<ButtonInput<KeyCode>>,
         Res<WorldOrigin>,
     ),
+    base: Option<Res<crate::game::home_base::HomeBase>>,
     art: Res<BuildingArt>,
     camera: Single<&Transform, (With<MainCamera>, Without<Ghost>)>,
     mut mode: ResMut<BuildMode>,
@@ -421,6 +481,15 @@ fn preview(
             .ok_or("Ungültiger Bauort")
     });
     let verdict = target.and_then(|(kind, pos)| {
+        check_station(
+            base.as_deref(),
+            &values,
+            &buildings,
+            &gas,
+            radius,
+            &kind,
+            pos,
+        )?;
         let price = check_build(&values, &buildings, &gas, radius, player, &kind, pos)?;
         if ledger.money < price {
             return Err("Nicht genug Geld");
