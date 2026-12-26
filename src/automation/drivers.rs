@@ -1,7 +1,7 @@
 //! Helfer kaufen und auf eine Arbeitsmaschine setzen. Nur der Host erzeugt
 //! Fahrwünsche; Bewegung, Versorgung und Auftauen bleiben bei den Fahrzeugen.
 use super::{
-    robots::{Robots, may_assign},
+    robots::{Robots, buy_reason, may_assign},
     routes::{Pilot, SweepRoute, ground_distance, hex_reach_m},
 };
 use crate::{
@@ -13,6 +13,7 @@ use crate::{
         GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
         types::*,
     },
+    shop::PurchaseFeedback,
     vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
 };
 use bevy::prelude::*;
@@ -76,26 +77,32 @@ fn orders(
     mut h: ResMut<Helpers>,
     mut fleet: ResMut<Fleet>,
     mut plans: ResMut<Plans>,
+    mut feedback: Option<ResMut<PurchaseFeedback>>,
 ) {
     for a in &actions.0 {
-        let Some(p) = players.get(a.player).filter(|p| p.connected) else {
-            continue;
-        };
+        let p = players.get(a.player).filter(|p| p.connected);
         match &a.kind {
-            ActionKind::Buy { item, .. }
-                if item.category == Category::Helfer && item.key == "fahrzeughelfer" =>
-            {
-                let Some(next) = h.owned.checked_add(1) else {
-                    continue;
-                };
-                if ledger
-                    .buy(a.order(), b.automatisierung.fahrzeughelfer.preis)
-                    .is_ok()
-                {
+            ActionKind::Buy { item, .. } if item.category == Category::Helfer => {
+                let result = (|| -> Result<(), &'static str> {
+                    p.ok_or("Spieler nicht verbunden")?;
+                    if item.key != "fahrzeughelfer" {
+                        return Err("Unbekannter Helfer");
+                    }
+                    let next = h.owned.checked_add(1).ok_or("Helferlimit erreicht")?;
+                    ledger
+                        .bypass_change_detection()
+                        .buy(a.order(), b.automatisierung.fahrzeughelfer.preis)
+                        .map_err(buy_reason)?;
+                    ledger.set_changed();
                     h.owned = next;
+                    Ok(())
+                })();
+                if let Some(f) = feedback.as_deref_mut() {
+                    f.record(a, &result);
                 }
             }
             ActionKind::AssignDriver { vehicle, hex } => {
+                let Some(p) = p else { continue };
                 let id = *vehicle;
                 match hex {
                     None if h.assigned.contains_key(&id) => {
