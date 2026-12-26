@@ -355,7 +355,6 @@ fn create_assets(
 #[derive(Component)]
 struct FlameModel {
     kind: VehicleKind,
-    width_m: f64,
     body: Entity,
 }
 
@@ -363,11 +362,16 @@ struct FlameModel {
 #[derive(Component)]
 struct Fire(VehicleId);
 
+/// Breitenabhängige echte Spur und Fallbackbalken; ohne Modell-Neuladen.
+#[derive(Component)]
+struct WidthMesh(VehicleId);
+
 /// Einzelne züngelnde Flamme mit Grundhöhe und Phase.
 #[derive(Component)]
 struct Tongue {
     vehicle: VehicleId,
     index: usize,
+    count: usize,
     height: f32,
     phase: f32,
 }
@@ -375,7 +379,7 @@ struct Tongue {
 #[derive(Component)]
 struct Propeller(VehicleId);
 
-/// Legt fehlende Modelle an und baut sie bei geänderter Breite neu.
+/// Legt fehlende Modelle an. Ausbaubreite verändert nur die Bauteile.
 /// Bewegen und Entfernen der Wurzel übernimmt `vehicles::drive`.
 fn update_models(
     mut commands: Commands,
@@ -391,9 +395,9 @@ fn update_models(
             continue;
         };
         let width_m = vehicle.width_m(&values);
-        if front_m(vehicle.kind).is_none()
-            || (model.kind == vehicle.kind && model.width_m == width_m)
-        {
+        // Der ModelSlot bleibt über alle Ausbaustufen erhalten, damit keine
+        // Blockout-Überblendung oder ein erneuter Szenenimport ausgelöst wird.
+        if front_m(vehicle.kind).is_none() || model.kind == vehicle.kind {
             continue;
         }
         commands.entity(model.body).despawn();
@@ -401,7 +405,6 @@ fn update_models(
         commands.entity(root).add_child(body);
         *model = FlameModel {
             kind: vehicle.kind,
-            width_m,
             body,
         };
     }
@@ -416,7 +419,6 @@ fn update_models(
                 VehicleVisual(vehicle.id),
                 FlameModel {
                     kind: vehicle.kind,
-                    width_m,
                     body,
                 },
                 AbsolutePosition(vehicle.pos),
@@ -495,11 +497,12 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
                             }
                         }
                         // Brennerbalken in echter Auftaubreite
-                        part(
-                            &a.cube,
-                            &a.metal,
+                        body.spawn((
+                            WidthMesh(id),
+                            Mesh3d(a.cube.clone()),
+                            MeshMaterial3d(a.metal.clone()),
                             block(0.0, ground + 0.75, -front, w, 0.2, 0.25),
-                        );
+                        ));
 
                         if vehicle.kind == VehicleKind::Hovercraft {
                             body.spawn((
@@ -527,12 +530,13 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
             ))
             .with_children(|fire| {
                 fire.spawn((
+                    WidthMesh(id),
                     Mesh3d(a.cube.clone()),
                     MeshMaterial3d(a.strip.clone()),
                     Transform::from_xyz(0.0, 0.1, 0.0).with_scale(Vec3::new(w, 0.15, 0.8)),
                 ));
                 // Flammen füllen die Breite, ohne über sie hinauszuragen.
-                let count = w.ceil().max(1.0) as usize;
+                let count = 12;
                 let step = w / count as f32;
                 for i in 0..count {
                     let height = 0.65;
@@ -540,6 +544,7 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
                         Tongue {
                             vehicle: id,
                             index: i,
+                            count,
                             height,
                             phase: i as f32 * 1.7,
                         },
@@ -561,6 +566,7 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
 fn animate(
     time: Res<Time>,
     fleet: Res<Fleet>,
+    values: Res<Balancing>,
     mut fires: Query<(&Fire, &mut Visibility), Without<Tongue>>,
     origin: Res<WorldOrigin>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -571,9 +577,21 @@ fn animate(
             &InheritedVisibility,
             &mut Visibility,
         ),
-        (Without<Propeller>, Without<MainCamera>, Without<Fire>),
+        (
+            Without<Propeller>,
+            Without<MainCamera>,
+            Without<Fire>,
+            Without<WidthMesh>,
+        ),
     >,
-    mut propellers: Query<(&Propeller, &mut Transform), (Without<Tongue>, Without<MainCamera>)>,
+    mut propellers: Query<
+        (&Propeller, &mut Transform),
+        (Without<Tongue>, Without<MainCamera>, Without<WidthMesh>),
+    >,
+    mut widths: Query<
+        (&WidthMesh, &mut Transform),
+        (Without<Tongue>, Without<Propeller>, Without<MainCamera>),
+    >,
 ) {
     for (fire, mut visibility) in &mut fires {
         let on = fleet.all.get(&fire.0).is_some_and(|v| v.working);
@@ -588,7 +606,21 @@ fn animate(
         .single()
         .ok()
         .map(|camera| origin.absolute(camera.translation));
+    for (width, mut transform) in &mut widths {
+        if let Some(v) = fleet.all.get(&width.0) {
+            let actual = v.width_m(&values) as f32;
+            if transform.scale.x != actual {
+                transform.scale.x = actual;
+            }
+        }
+    }
     for (tongue, mut transform, visible, mut visibility) in &mut tongues {
+        if let Some(v) = fleet.all.get(&tongue.vehicle) {
+            let width = v.width_m(&values) as f32;
+            let step = width / tongue.count as f32;
+            transform.translation.x = (tongue.index as f32 + 0.5) * step - width * 0.5;
+            transform.scale.x = step * 0.45;
+        }
         let near = eye.is_none_or(|p| {
             fleet
                 .all
@@ -704,6 +736,50 @@ mod vehicle_supply_tests {
         vehicles::fleet::vehicle_supply_tests::{clock, gas_at, point, values, vehicle},
     };
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn width_upgrade_updates_existing_visual_children() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let mut v = vehicle(VehicleKind::Hovercraft, point(r, 0.0));
+        let id = v.id;
+        v.breite_stufe = 3;
+        let width = v.width_m(&b) as f32;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let mut world = World::new();
+        world.insert_resource(b);
+        world.insert_resource(fleet);
+        world.insert_resource(clock());
+        world.init_resource::<WorldOrigin>();
+        let strip = world.spawn((WidthMesh(id), Transform::default())).id();
+        let tongue = world
+            .spawn((
+                Tongue {
+                    vehicle: id,
+                    index: 11,
+                    count: 12,
+                    height: 0.65,
+                    phase: 0.0,
+                },
+                Transform::default(),
+                InheritedVisibility::VISIBLE,
+                Visibility::Inherited,
+            ))
+            .id();
+        world.run_system_once(animate).unwrap();
+        assert_eq!(world.get::<Transform>(strip).unwrap().scale.x, width);
+        let t = world.get::<Transform>(tongue).unwrap();
+        assert!(t.translation.x > width * 0.40 && t.translation.x + t.scale.x < width * 0.50);
+        world
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&id)
+            .unwrap()
+            .breite_stufe = 1;
+        world.run_system_once(animate).unwrap();
+        assert_eq!(world.get::<Transform>(strip).unwrap().scale.x, 12.0);
+    }
 
     #[test]
     fn empty_tank_refuel_and_real_ice_lane() {
