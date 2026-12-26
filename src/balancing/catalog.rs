@@ -37,7 +37,7 @@ pub fn items(values: &Balancing, category: Category) -> Vec<ItemKey> {
 pub fn display_name(key: &str) -> String {
     let name = match key {
         "atem" => "Atem",
-        "feuerstock" => "Feuerstock",
+        "feuerstock" => "Feuerstein und Stahl",
         "feuerzeug" => "Feuerzeug",
         "sturmfeuerzeug" => "Sturmfeuerzeug",
         "bunsenbrenner" => "Bunsenbrenner",
