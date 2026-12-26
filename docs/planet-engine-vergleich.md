@@ -60,3 +60,15 @@ Abhängigkeit einmalig aus crates.io bezogen; keine Downloads zur Laufzeit. Die 
 ## Integration / verbleibende Abnahme
 
 Schritt 1 ist bereits im laufenden Spiel nachgewiesen ([E91-bevy.md](abnahme/E91-bevy.md): unveränderte Lunex-Bedienung, WESL, Host/Gast/Rejoin). Schritt 2 hat echte CPU-Messungen und visuelle technische Nahtbilder, aber das ist noch **kein** Start des neuen E95 Reliefs im realen Spiel. Ausstehend: finaler integrierter `cargo check/test`, tatsächliche Startzeit und normales Lunex/WESL-Laufspiel nach E95/E96 (identische Kamera und ein sichtbarer Startkorridor); integrierter Root prüft. E91 nicht allein aus dieser CPU-Probe auf erledigt setzen.
+
+## Echter Spielstart nach Integration des gewählten Samplers
+
+Normaler Build auf Basis d2fc803, Bevy =0.20.1 und bestehendes Lunex, SHA-256 `BBF854A0D3BE7FC43503AC429B81D2A2261DCADD24A3097EBE4A974D03BE9D6C`. Die optionale Vergleichskompilierung hatte 2/2 Tests bestanden; der integrierte Standard-Cargo-Test lief mit 174 bestandenen, 0 fehlgeschlagenen und 5 ignorierten Tests (vor eng begrenzten E93/E94-Nachträgen). Der gewählte FastNoise-Adapter ist auf 1.1.1 gepinnt und registriert; kein zusätzlicher PlanetPlugin, keine zweite Renderkugel.
+
+| tatsächlicher Lauf | Frames | p50/p95 ms | Ergebnis |
+|---|---:|---|---|
+| [Menü 720p](review/e91/foundation/menu.png) |120|13,362 / 14,471|Start, Solo-Fokus, Exit 0|
+| [Ultrawide native Fehlerbehandlung](review/e91/foundation/join-invalid.png) |150|13,322 / 16,466|Adressfokus, korrigierbare Leereingabe, Exit 0|
+| [WESL-Demomaske](review/e91/foundation/e91-demo.png) |181|13,478 / 17,165|97,99 %, 9.459,0 m², keine sichtbare Shaderregression, Exit 0|
+
+[Gefilterte echte Logs](review/e91/foundation/review.txt). Diese Läufe enthalten noch bewusst die Flächen-Referenzszene; der tatsächliche gerichtete Samplervergleich auf dem E90-Hexraster und die Entscheidung für FastNoise sind oben dokumentiert. Das neue metrische Relief und dessen produktive Nutzung werden separat unter E95–E99 umgesetzt, ohne bestehende Saves rückwirkend umzuwandeln.
