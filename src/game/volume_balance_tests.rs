@@ -176,6 +176,7 @@ struct FirstBuy {
     volume_m3: f64,
     cpu_ms: f64,
     flame_seconds: Option<f64>,
+    purchase_price: f64,
 }
 
 fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
@@ -287,6 +288,7 @@ fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
                 volume_m3: host.removed_m3(),
                 cpu_ms: clock.elapsed().as_secs_f64() * 1000.0,
                 flame_seconds: None,
+                purchase_price: next.1.preis,
             };
             println!(
                 "E111 first-buy seed={seed} grid={} players={players} t_sim={:.3}s pulses={} earned={:.8} direct_m3={:.9} cpu_ms={:.3} patches={} host_guest_equal=true",
@@ -424,7 +426,7 @@ fn tiny_generated_world_solo_and_duo_first_purchase_with_replica() {
     let duo = first_buy(42, true, 2);
     assert!(solo.seconds <= 60.0);
     assert!(duo.seconds <= solo.seconds);
-    assert!(solo.earned >= 0.30 - 1e-9 && duo.earned >= 0.30 - 1e-9);
+    assert!(solo.earned + 1e-9 >= solo.purchase_price && duo.earned + 1e-9 >= duo.purchase_price);
     assert!(solo.volume_m3 > 0.0 && duo.volume_m3 > 0.0);
 }
 

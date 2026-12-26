@@ -260,7 +260,7 @@ def volumen_balance(daten):
     _, deep_g, deep_v = saeulenarbeit(strata["tiefgletscher"], material, "plasma")
     fraction = daten["welt"]["abschluss_prozent"] / 100.0
     # Compare actual mean area (E90 raster) and explicit small test world.
-    for title, w in [("E90", weltzahlen(daten)), ("Kleinprobe", weltzahlen(daten, 12.0, 100.0))]:
+    for title, w in [("Konfiguration", weltzahlen(daten)), ("Kleinprobe", weltzahlen(daten, 12.0, 100.0))]:
         for label, per_area_g, per_area_v in [("Start", start_g, start_v), ("Tiefgletscher", deep_g, deep_v)]:
             max_auto = (1.0-fraction)*per_area_v*w["mittel"]*strata["rest_basis_erloes_pro_m3"] if strata["rest_bezahlen"] else 0.0
             direct_all = per_area_g*w["mittel"]
