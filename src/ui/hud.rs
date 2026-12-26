@@ -7,8 +7,10 @@ use crate::{
     input::{HudLines, InputMode, Toasts},
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
+    preferences::Preferences,
     session::{GameState, LocalPlayer, Players, RoundSetup, SimSet, TickThaw, types::*},
     shop::Inventory,
+    vehicles::fleet::Fleet,
     world_origin::{MainCamera, WorldOrigin},
 };
 use bevy::{
@@ -70,6 +72,7 @@ impl Plugin for HudPlugin {
 struct HudFeed {
     /// Zuletzt gesehene Gesamteinnahmen; `None` direkt nach Rundenbeginn oder Beitritt
     earned: Option<f64>,
+    epoch: Option<u64>,
     recent: VecDeque<(f64, f64)>,
     recent_sum: f64,
     popup_area: f64,
@@ -105,7 +108,18 @@ fn collect(
     ledger: Res<Ledger>,
     values: Res<Balancing>,
     mut feed: ResMut<HudFeed>,
+    epoch: Option<Res<crate::session::SnapshotEpoch>>,
 ) {
+    if let Some(epoch) = epoch
+        && feed.epoch != Some(epoch.0)
+    {
+        *feed = HudFeed {
+            epoch: Some(epoch.0),
+            earned: Some(ledger.earned),
+            ..default()
+        };
+        return;
+    }
     let now = time.elapsed_secs_f64();
     let earned = ledger.earned - feed.earned.unwrap_or(ledger.earned);
     feed.earned = Some(ledger.earned);
@@ -523,6 +537,7 @@ fn refresh_texts(
     lines: Res<HudLines>,
     feed: Res<HudFeed>,
     fonts: Res<Assets<Font>>,
+    fleet: Res<Fleet>,
     camera: Query<&Transform, With<MainCamera>>,
     mut texts: Query<(&HudText, &mut Text)>,
 ) {
@@ -532,7 +547,7 @@ fn refresh_texts(
     let banner = feed.banner.as_ref().map(|b| b.content).unwrap_or_default();
     for (kind, mut text) in &mut texts {
         let new = match kind {
-            HudText::Money => format!("Konto {}", money(ledger.money)),
+            HudText::Money => format!("TEAMGELD  {}", money(ledger.money)),
             HudText::Recent => {
                 format!("+{} in den letzten 10 s", money(feed.recent_sum))
             }
@@ -562,6 +577,10 @@ fn refresh_texts(
             }),
             HudText::TargetHint => match target {
                 Some((hex, _)) if ice.is_complete(hex) => "FERTIG – Bonus ausgezahlt".into(),
+                Some((hex, _)) if ice.progress(hex) > 0.88 => format!(
+                    "FAST FERTIG · Marke bei {} %",
+                    plain(values.welt.abschluss_prozent)
+                ),
                 _ => format!(
                     "Marke: fertig ab {} %",
                     plain(values.welt.abschluss_prozent)
@@ -578,7 +597,7 @@ fn refresh_texts(
                 }
             }),
             HudText::Lines => visible_lines(&lines),
-            HudText::Selected => selected_tool(&players, local.0, &inventory),
+            HudText::Selected => selected_tool(&players, local.0, &inventory, &fleet, &values),
             HudText::BannerTitle => match banner.count {
                 0 => continue,
                 1 => format!("Feld {} fertig!", banner.hex.0),
@@ -611,6 +630,7 @@ fn refresh_nodes(
     lines: Res<HudLines>,
     feed: Res<HudFeed>,
     mode: Res<InputMode>,
+    fleet: Res<Fleet>,
     camera: Query<&Transform, With<MainCamera>>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
@@ -636,7 +656,10 @@ fn refresh_nodes(
                 let mark = values.welt.abschluss_prozent / 100.0 * BAR_WIDTH as f64;
                 left = px(mark.ceil() as f32);
             }
-            HudNode::ToolPanel => visible = tool.is_some(),
+            HudNode::ToolPanel => {
+                visible =
+                    tool.is_some() && players.get(local.0).is_some_and(|p| p.vehicle.is_none())
+            }
             HudNode::ToolFill => {
                 width = filled(tool.as_ref().map_or(0.0, |(_, price)| {
                     if affordable(ledger.money, *price) {
@@ -648,7 +671,7 @@ fn refresh_nodes(
             }
             HudNode::Lines => visible = lines.0.values().any(|l| !l.is_empty()),
             HudNode::Selected => {
-                visible = !selected_tool(&players, local.0, &inventory).is_empty();
+                visible = !selected_tool(&players, local.0, &inventory, &fleet, &values).is_empty();
             }
             HudNode::Banner => visible = feed.banner.is_some(),
             HudNode::Crosshair => visible = *mode == InputMode::Play,
@@ -677,7 +700,54 @@ fn visible_lines(lines: &HudLines) -> String {
 }
 
 /// Leer im Fahrzeug, dort ruhen die Handwerkzeuge.
-fn selected_tool(players: &Players, id: PlayerId, inventory: &Inventory) -> String {
+fn selected_tool(
+    players: &Players,
+    id: PlayerId,
+    inventory: &Inventory,
+    fleet: &Fleet,
+    values: &Balancing,
+) -> String {
+    if let Some(vehicle) = players
+        .get(id)
+        .and_then(|p| p.vehicle)
+        .and_then(|id| fleet.all.get(&id))
+    {
+        let cap = vehicle.capacity(values);
+        let energy = if cap > 0. {
+            format!(
+                "{} / {} {} · {}",
+                number(vehicle.energy, 1),
+                number(cap, 1),
+                if vehicle.settings(values).akku_kwh.is_some() {
+                    "kWh"
+                } else {
+                    "l"
+                },
+                if vehicle.energy <= 0. {
+                    "LEER"
+                } else if vehicle.energy / cap < 0.2 {
+                    "RESERVE"
+                } else {
+                    "VERSORGT"
+                }
+            )
+        } else {
+            "kein Tank erforderlich".into()
+        };
+        return format!(
+            "{} · {} · {} · {:.1} m Spur",
+            catalog::display_name(vehicle.kind.key()),
+            if vehicle.flying {
+                "FLUG"
+            } else if vehicle.working {
+                "AUFTAUEN"
+            } else {
+                "BODEN · GERÄT AUS"
+            },
+            energy,
+            vehicle.width_m(values)
+        );
+    }
     match players.get(id) {
         Some(player) if player.vehicle.is_none() && !player.tool.is_empty() => {
             let name = catalog::display_name(&player.tool);
@@ -762,6 +832,7 @@ fn show_popups(
     mut feed: ResMut<HudFeed>,
     mut since_last: Local<f32>,
     mut waited: Local<f32>,
+    prefs: Option<Res<Preferences>>,
 ) {
     *since_last += time.delta_secs();
     if feed.popup_area <= 0.0 {
@@ -783,7 +854,11 @@ fn show_popups(
         Note {
             age: 0.0,
             life: POPUP_LIFE,
-            rise: POPUP_RISE,
+            rise: if prefs.as_ref().is_some_and(|p| p.reduced_motion) {
+                0.
+            } else {
+                POPUP_RISE
+            },
         },
         Text::new(printable(text, ascii_only(&fonts))),
         TextFont::from_font_size(20.0),
@@ -908,6 +983,9 @@ fn plain(value: f64) -> String {
 /// Abgeschnitten, damit nie mehr angezeigt wird, als da ist.
 /// Vorläufig, bis `economy::ledger::format_money` (E07) vorliegt.
 fn money(value: f64) -> String {
+    if value > 0. && value < 0.01 {
+        return number(value, 4);
+    }
     if value >= 100_000.0 {
         number((value + 1e-6).floor(), 0)
     } else {

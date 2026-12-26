@@ -193,6 +193,8 @@ pub fn is_authority(role: Res<Role>) -> bool {
 #[derive(Clone, Copy)]
 pub struct ReplicatedState {
     pub key: &'static str,
+    /// Kurzlebige Zustände (z.B. Pings) laufen über das Netz, nicht in Dateien.
+    pub persist: bool,
     pub changed_at: fn(&World) -> Tick,
     pub encode: fn(&World) -> Vec<u8>,
     pub apply: fn(&mut World, &[u8]) -> Result<(), String>,
@@ -216,10 +218,38 @@ impl Replication {
             .collect()
     }
 
+    pub fn encode_persistent(world: &World) -> Vec<StateBlob> {
+        world
+            .resource::<Self>()
+            .0
+            .iter()
+            .filter(|s| s.persist)
+            .map(|s| StateBlob {
+                key: s.key.into(),
+                data: (s.encode)(world),
+            })
+            .collect()
+    }
+
     /// Prüft den kompletten Zustand in einer getrennten World. Kein Fehler
     /// kann die laufende Runde verändern; jeder angemeldete Zustand genau einmal.
     pub fn prepare_all(world: &World, blobs: &[StateBlob]) -> Result<World, String> {
-        let registered = &world.resource::<Self>().0;
+        Self::prepare_filtered(world, blobs, false)
+    }
+    pub fn prepare_persistent(world: &World, blobs: &[StateBlob]) -> Result<World, String> {
+        Self::prepare_filtered(world, blobs, true)
+    }
+    fn prepare_filtered(
+        world: &World,
+        blobs: &[StateBlob],
+        persistent: bool,
+    ) -> Result<World, String> {
+        let registered: Vec<_> = world
+            .resource::<Self>()
+            .0
+            .iter()
+            .filter(|s| !persistent || s.persist)
+            .collect();
         if blobs.len() != registered.len() {
             return Err("Der Spielstand hat nicht alle registrierten Zustände.".into());
         }
@@ -247,6 +277,18 @@ impl Replication {
         }
     }
 
+    pub fn install_persistent(world: &mut World, staging: &mut World) {
+        for state in world
+            .resource::<Self>()
+            .0
+            .clone()
+            .into_iter()
+            .filter(|s| s.persist)
+        {
+            (state.transfer)(staging, world);
+        }
+    }
+
     pub fn apply(world: &mut World, blobs: &[StateBlob]) -> Result<(), String> {
         let registered = world.resource::<Self>().0.clone();
         for blob in blobs {
@@ -263,6 +305,12 @@ impl Replication {
 pub trait ReplicateAppExt {
     /// Meldet einen gemeinsamen Zustand für Snapshot und Delta an.
     fn replicate<T>(&mut self, key: &'static str) -> &mut Self
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + Serialize
+            + DeserializeOwned;
+    fn replicate_transient<T>(&mut self, key: &'static str) -> &mut Self
     where
         T: Resource<Mutability = bevy::ecs::component::Mutable>
             + Default
@@ -286,6 +334,7 @@ impl ReplicateAppExt for App {
         );
         replication.0.push(ReplicatedState {
             key,
+            persist: true,
             changed_at: |world| world.resource_ref::<T>().last_changed(),
             encode: |world| {
                 postcard::to_stdvec(world.resource::<T>()).expect("Zustand nicht serialisierbar")
@@ -304,6 +353,22 @@ impl ReplicateAppExt for App {
                 world.insert_resource(staging.remove_resource::<T>().expect("Zustand vorgeprüft"));
             },
         });
+        self
+    }
+    fn replicate_transient<T>(&mut self, key: &'static str) -> &mut Self
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + Serialize
+            + DeserializeOwned,
+    {
+        self.replicate::<T>(key);
+        self.world_mut()
+            .resource_mut::<Replication>()
+            .0
+            .last_mut()
+            .unwrap()
+            .persist = false;
         self
     }
 }

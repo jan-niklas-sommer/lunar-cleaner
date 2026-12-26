@@ -17,7 +17,8 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"EISPLAN1";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+mod legacy;
 const HEADER_BYTES: usize = MAGIC.len() + 4 + 8 + 8;
 const MAX_PAYLOAD_BYTES: usize = 256 << 20;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -75,7 +76,7 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
         return Err("Keine gültige Eisplanet-Spielstanddatei.".into());
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if version != VERSION {
+    if !matches!(version, 1 | VERSION) {
         return Err(format!(
             "Spielstandversion {version} ist inkompatibel (erwartet {VERSION})."
         ));
@@ -86,8 +87,11 @@ fn decode(bytes: &[u8]) -> Result<GameSnapshot, String> {
     if len != data.len() as u64 || len > MAX_PAYLOAD_BYTES as u64 || checksum(data) != digest {
         return Err("Spielstand beschädigt (Länge oder Prüfsumme falsch).".into());
     }
-    let (snapshot, tail): (GameSnapshot, _) =
-        postcard::take_from_bytes(data).map_err(|e| format!("Spielstand beschädigt: {e}"))?;
+    let (snapshot, tail): (GameSnapshot, &[u8]) = if version == 1 {
+        (legacy::migrate(data)?, &[])
+    } else {
+        postcard::take_from_bytes(data).map_err(|e| format!("Spielstand beschädigt: {e}"))?
+    };
     if !tail.is_empty()
         || snapshot.you != PlayerId::HOST
         || snapshot.seq != 0
@@ -110,7 +114,7 @@ fn capture(world: &World) -> Result<GameSnapshot, String> {
         you: PlayerId::HOST,
         balancing: world.resource::<Balancing>().clone(),
         ice: world.resource::<IceWorld>().encode(),
-        states: Replication::encode_all(world),
+        states: Replication::encode_persistent(world),
     })
 }
 
@@ -173,7 +177,7 @@ fn prepare(world: &World, snapshot: GameSnapshot) -> Result<Prepared, String> {
         .balancing
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
-    let mut states = Replication::prepare_all(world, &snapshot.states)?;
+    let mut states = Replication::prepare_persistent(world, &snapshot.states)?;
     let seed = states.resource::<RoundInfo>().seed;
     let values = snapshot.balancing;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
@@ -186,6 +190,7 @@ fn prepare(world: &World, snapshot: GameSnapshot) -> Result<Prepared, String> {
     for player in &mut states.resource_mut::<Players>().0 {
         player.connected = player.id == PlayerId::HOST;
         player.using_tool = false;
+        player.reset_motion(grid.radius());
     }
     for vehicle in states.resource_mut::<Fleet>().all.values_mut() {
         if matches!(vehicle.driver, Some(Driver::Player(_))) {
@@ -242,6 +247,9 @@ fn validate_states(
             || !player.pose.look.is_finite()
             || !player.aim_from.is_finite()
             || !player.aim.is_finite()
+            || !player.motion.velocity.is_finite()
+            || !player.motion.vertical_m_s.is_finite()
+            || !player.motion.land_speed_m_s.is_finite()
             || !inventory.tools.contains(&player.tool)
             || player.vehicle.is_some_and(|id| {
                 fleet
@@ -319,7 +327,10 @@ impl Prepared {
         );
         // RoundSetup nutzt frisch angelegte Ressourcen; danach den Save-Stand übernehmen.
         world.insert_resource(self.ice);
-        Replication::install_prepared(world, &mut self.states);
+        Replication::install_persistent(world, &mut self.states);
+        if let Some(mut epoch) = world.get_resource_mut::<session::SnapshotEpoch>() {
+            epoch.0 = epoch.0.wrapping_add(1);
+        }
     }
 }
 
@@ -340,7 +351,8 @@ mod tests {
             .init_resource::<Toasts>()
             .replicate::<Ledger>("konto")
             .replicate::<Inventory>("bestand")
-            .replicate::<Fleet>("flotte");
+            .replicate::<Fleet>("flotte")
+            .replicate_transient::<crate::game::pings::Pings>("pings");
         app
     }
 
@@ -451,7 +463,18 @@ mod tests {
         let file = TestFile::new();
         let mut app = test_app();
         make_round(&mut app);
+        app.world_mut()
+            .resource_mut::<crate::game::pings::Pings>()
+            .0
+            .insert(
+                PlayerId::HOST,
+                crate::game::pings::Ping {
+                    direction: DVec3::Y,
+                    seconds: 10,
+                },
+            );
         let original = capture(app.world()).unwrap();
+        assert!(!original.states.iter().any(|blob| blob.key == "pings"));
         let bonus = app
             .world()
             .resource::<Ledger>()
@@ -491,6 +514,7 @@ mod tests {
         );
         assert_eq!(world.resource::<PlanetGrid>().radius(), 4.);
         assert_eq!(world.resource::<RoundInfo>().seed, 42);
+        assert!(world.resource::<crate::game::pings::Pings>().0.is_empty());
         assert_eq!(world.resource::<IceWorld>().encode(), original.ice);
         assert_eq!(world.resource::<Ledger>().money, 123.45);
         assert_eq!(world.resource::<Ledger>().earned, 300.);
@@ -563,6 +587,33 @@ mod tests {
             GameState::Menu
         );
         assert_eq!(app.world().resource::<Ledger>().money, 123.45);
+    }
+
+    #[test]
+    fn version_eins_migriert_ohne_neue_weltwerte() {
+        let mut app = test_app();
+        make_round(&mut app);
+        let before = capture(app.world()).unwrap();
+        let data = legacy::encode_legacy(&before);
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&checksum(&data).to_le_bytes());
+        bytes.extend_from_slice(&data);
+        let migrated = decode(&bytes).unwrap();
+        assert_eq!(migrated.protocol, session::PROTOCOL);
+        assert_eq!(
+            migrated.balancing.welt.radius_m,
+            before.balancing.welt.radius_m
+        );
+        assert_eq!(
+            migrated.balancing.werkzeuge["feuerstock"].intervall_s,
+            Some(crate::balancing::LEGACY_STRIKE_INTERVAL_S)
+        );
+        let p = prepare(app.world(), migrated).unwrap();
+        assert_eq!(p.states.resource::<Ledger>().money, 123.45);
+        assert_eq!(p.ice.encode(), before.ice);
     }
 
     #[test]

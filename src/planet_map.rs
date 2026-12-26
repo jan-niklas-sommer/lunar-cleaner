@@ -7,6 +7,7 @@
 
 use crate::{
     automation::robots::Robots,
+    game::pings::Pings,
     input::InputMode,
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
@@ -20,10 +21,12 @@ use bevy::{
     camera::visibility::RenderLayers,
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
+    input_focus::tab_navigation::TabIndex,
     light::Skybox,
     math::DVec3,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
+    ui_widgets::{Activate, Button as WidgetButton},
     window::PrimaryWindow,
 };
 
@@ -167,7 +170,7 @@ impl MapView {
 struct MapEntity;
 
 #[derive(Component)]
-struct MapCamera;
+pub(crate) struct MapCamera;
 
 #[derive(Component)]
 struct MapText;
@@ -181,10 +184,12 @@ enum IconKind {
     Storage,
     Gas,
     Marker,
+    PingHost,
+    PingGuest,
 }
 
 impl IconKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::Host,
         Self::Guest,
         Self::Vehicle,
@@ -192,6 +197,8 @@ impl IconKind {
         Self::Storage,
         Self::Gas,
         Self::Marker,
+        Self::PingHost,
+        Self::PingGuest,
     ];
 
     fn player(id: PlayerId) -> Self {
@@ -211,6 +218,8 @@ impl IconKind {
             Self::Storage => Color::srgb_u8(0x7D, 0xF0, 0x3A),
             Self::Gas => Color::srgb_u8(0xD8, 0x20, 0x20),
             Self::Marker => Color::srgb_u8(0x00, 0xD0, 0xFF),
+            Self::PingHost => Color::srgb(1., 0.73, 0.28),
+            Self::PingGuest => Color::srgb(0.7, 0.95, 1.),
         }
     }
 
@@ -221,6 +230,7 @@ impl IconKind {
             Self::Vehicle => 0.026,
             Self::Robot | Self::Storage | Self::Gas => 0.022,
             Self::Marker => 0.014,
+            Self::PingHost | Self::PingGuest => 0.04,
         }
     }
 
@@ -235,6 +245,9 @@ impl IconKind {
             Self::Storage => Cylinder::new(0.5, 0.8).into(),
             Self::Gas => Torus::new(0.25, 0.55).into(),
             Self::Marker => Sphere::new(0.5).into(),
+            Self::PingHost => Mesh::from(Cuboid::new(0.65, 0.65, 0.65))
+                .rotated_by(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4)),
+            Self::PingGuest => Torus::new(0.25, 0.55).into(),
         }
     }
 }
@@ -294,7 +307,15 @@ fn leave(mut mode: ResMut<InputMode>) {
     }
 }
 
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<InputMode>) {
+fn toggle(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mode: ResMut<InputMode>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    results: Query<(), With<crate::victory::VictoryPanel>>,
+) {
+    if !results.is_empty() {
+        return;
+    }
     let next = match *mode {
         InputMode::Play if keys.just_pressed(KeyCode::KeyM) => InputMode::Map,
         InputMode::Map
@@ -304,6 +325,10 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<InputMode>) {
         }
         _ => return,
     };
+    if next == InputMode::Play {
+        mouse.reset(MouseButton::Left);
+        keys.clear_just_pressed(KeyCode::Escape);
+    }
     *mode = next;
 }
 
@@ -626,6 +651,7 @@ fn place_icons(
     robots: Res<Robots>,
     buildings: Res<Buildings>,
     gas: Res<GasNetwork>,
+    pings: Option<Res<Pings>>,
     mut existing: Query<(
         Entity,
         &mut IconKind,
@@ -689,6 +715,19 @@ fn place_icons(
             .map(|&pos| icon(IconKind::Marker, pos, DVec3::ZERO)),
     );
 
+    if let Some(pings) = pings {
+        icons.extend(pings.0.iter().map(|(id, p)| {
+            icon(
+                if *id == PlayerId::HOST {
+                    IconKind::PingHost
+                } else {
+                    IconKind::PingGuest
+                },
+                p.direction,
+                DVec3::ZERO,
+            )
+        }));
+    }
     let transform = |icon: &Icon| {
         let size = icon.kind.size() * view.altitude;
         // Spieler schweben über ihrem Fahrzeug und bleiben so sichtbar.
@@ -765,7 +804,9 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
         (IconKind::Robot.color(), "Roboter".into()),
         (IconKind::Storage.color(), "Speicher".into()),
         (IconKind::Gas.color(), "Gasfeld".into()),
-        (IconKind::Marker.color(), "Markierte Stelle".into()),
+        (IconKind::Marker.color(), "Rest/Markierte Stelle".into()),
+        (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into()),
+        (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into()),
     ];
     commands
         .spawn((
@@ -790,7 +831,12 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
             },
         ))
         .with_children(|panel| {
-            panel.spawn(label("Planetenkarte", 24.0));
+            panel.spawn(label("Planetenkarte",24.));
+            panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
+                .with_child(label("Schließen · M / Esc",15.))
+                .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>|{
+                    mouse.reset(MouseButton::Left);*mode=InputMode::Play;
+                });
             panel.spawn((label("", 16.0), MapText));
             panel.spawn((
                 label("Legende", 18.0),
@@ -822,7 +868,7 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
             }
             panel.spawn((
                 label(
-                    "Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen\nM oder Esc: Karte verlassen",
+                    "Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen · P: Ping\nM oder Esc: Karte verlassen",
                     14.0,
                 ),
                 Node {
