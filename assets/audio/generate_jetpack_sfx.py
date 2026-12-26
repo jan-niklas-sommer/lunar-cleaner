@@ -9,35 +9,35 @@ def pulse(t, onset, attack, decay):
     return -np.expm1(-age / attack) * np.exp(-age / decay)
 
 
-def valve(rng, t, onset, scale):
-    # The same spool travels in both directions. Its seat and retaining clip
-    # ring at different inharmonic bands, excited again by a weaker rebound.
+def plume(rng, t):
+    # Independent Fourier textures for chamber turbulence, the mixing layer
+    # and hot gas tearing at the nozzle lip. Pressure fluctuations break up
+    # the broadband hiss in short correlated bursts.
     n = len(t)
-    plate = band(rng, n, 723 * scale, .155) + .61 * band(rng, n, 1560 * scale, .078)
-    clip = band(rng, n, 3380 * scale, .066) + .35 * band(rng, n, 5010 * scale, .18)
-    strike = band(rng, n, 3130, .8)
-    contact = strike * pulse(t, onset, .00012, .0023)
-    contact += plate * pulse(t, onset, .0003, .012)
-    contact += .54 * clip * pulse(t, onset + .0007, .00021, .018)
-    contact += .52 * (strike + plate) * pulse(t, onset + .0084, .00024, .0043)
-    return contact
+    chamber = band(rng, n, 88, .61) + .64 * band(rng, n, 196, .56)
+    shear = band(rng, n, 524, .89) + .60 * band(rng, n, 1140, .66)
+    rip = band(rng, n, 2520, .67) + .54 * band(rng, n, 4860, .51)
+    pressure = .62 * band(rng, n, 62, .68) + .38 * band(rng, n, 216, .5)
+    return chamber, shear, rip * (.73 + .59 * np.maximum(pressure, 0.))
 
 
 def ignite():
-    # Thrust is already running. A pilot valve clicks, then two staggered
-    # pressure fronts load the harness and blow through the nozzle throats.
+    # The mixer ramps up sustained thrust over the first few tenths of a
+    # second. Start with a compressive front followed by rapid rarefaction,
+    # then open the exhaust into a dense, widening roar above that loop.
     rng = np.random.default_rng(141)
-    n = round(.28 * SR)
+    n = round(.32 * SR)
     t = np.arange(n) / SR
-    y = 1.14 * valve(rng, t, .001, 1.)
-    y += .42 * band(rng, n, 2640, .55) * pulse(t, .011, .002, .018)
-    for start, weight in ((.033, 1.), (.054, .78)):
-        chamber = band(rng, n, 136, .54) + .57 * band(rng, n, 349, .42)
-        fracture = band(rng, n, 940, .78) + .58 * band(rng, n, 3190, .49)
-        y += weight * chamber * pulse(t, start, .0023, .066)
-        y += weight * fracture * pulse(t, start, .0008, .021)
-    y += .56 * band(rng, n, 620, .87) * pulse(t, .058, .017, .082)
-    y += .22 * band(rng, n, 2210, .58) * pulse(t, .067, .016, .071)
+    chamber, shear, rip = plume(rng, t)
+    age = np.maximum(0., t - .008)
+    front = -np.expm1(-age / .00036) * (1. - age / .0033) * np.exp(-age / .0033)
+    y = 2.8 * front + .26 * rip * pulse(t, 0., .001, .011)
+    y += 1.11 * chamber * pulse(t, .008, .004, .173)
+    y += .75 * band(rng, n, 69, .43) * pulse(t, .014, .014, .091)
+    y += .75 * shear * pulse(t, .009, .019, .222)
+    y += .66 * rip * pulse(t, .014, .034, .198)
+    y += .62 * band(rng, n, 315, .76) * pulse(t, .046, .034, .166)
+    y *= np.clip((.32 - t) / .046, 0., 1.)
     save("jetpack_ignite", y, False, .72, .15941)
 
 
@@ -56,22 +56,18 @@ def thrust():
 
 
 def cool():
+    # The existing thrust loop retires with a 43 ms time constant. Let the
+    # flame collapse on top of it. The bright edge goes first, leaving only
+    # residual chamber turbulence and no second ignition or latch.
     rng = np.random.default_rng(149)
-    n = round(.38 * SR)
+    n = round(.175 * SR)
     t = np.arange(n) / SR
-    # Feed shuts first. Residual gas vents in two stages through the relief
-    # port, the seat snaps shut, then the spring catches against its stop.
-    y = .62 * valve(rng, t, .001, .91)
-    y += .93 * band(rng, n, 172, .57) * pulse(t, .002, .002, .036)
-    y += .66 * band(rng, n, 3420, .55) * pulse(t, .017, .004, .064)
-    y += .53 * band(rng, n, 1650, .48) * pulse(t, .031, .012, .089)
-    y += .50 * band(rng, n, 820, .56) * pulse(t, .095, .005, .051)
-    y += .23 * band(rng, n, 4310, .33) * pulse(t, .104, .003, .042)
-    y *= 1. - .94 * np.clip((t - .181) / .012, 0., 1.)
-    y += .76 * valve(rng, t, .190, 1.)
-    y += .48 * band(rng, n, 335, .36) * pulse(t, .191, .0008, .024)
-    y += .32 * valve(rng, t, .228, 1.11)
-    save("jetpack_cool", y, False, .72, .13933)
+    chamber, shear, rip = plume(rng, t)
+    y = .78 * rip * pulse(t, 0., .003, .031)
+    y += .88 * shear * pulse(t, 0., .004, .048)
+    y += .55 * chamber * pulse(t, 0., .004, .062)
+    y *= np.clip((.175 - t) / .052, 0., 1.)
+    save("jetpack_cool", y, False, .56, .108)
 
 
 if __name__ == "__main__":

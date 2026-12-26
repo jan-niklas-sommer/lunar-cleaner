@@ -94,6 +94,9 @@ struct ToolAudio {
     hiss: BTreeMap<Cause, Hiss>,
     hiss_active: BTreeSet<Cause>,
     looping: BTreeSet<PlayerId>,
+    // Update may precede the next fixed tick after applying a snapshot.
+    lighter_epoch: Option<u64>,
+    lighter_ready: BTreeSet<PlayerId>,
 }
 impl ToolAudio {
     fn breath_due(&mut self, id: PlayerId, now: f64) -> bool {
@@ -241,20 +244,32 @@ fn loops(
     time: Res<Time<Real>>,
     players: Res<Players>,
     local: Res<LocalPlayer>,
+    epoch: Option<Res<SnapshotEpoch>>,
     mut state: ResMut<ToolAudio>,
     mut req: ResMut<AudioRequests>,
 ) {
+    // Only an observed transition starts the wheel. A restored flame or a
+    // newly connected partner can resume the quiet loop without re-igniting.
+    let e = epoch.as_ref().map_or(0, |e| e.0);
+    let same_snapshot = state.lighter_epoch == Some(e);
+    let mut ready = BTreeSet::new();
     let mut live = BTreeSet::new();
     for p in &players.0 {
-        if !p.connected
-            || !p.using_tool
-            || p.vehicle.is_some()
-            || kind(&p.tool) != Some(Kind::Continuous)
-        {
+        if !p.connected || p.vehicle.is_some() {
+            continue;
+        }
+        if !p.using_tool || p.tool != "feuerzeug" {
+            ready.insert(p.id);
+        }
+        if !p.using_tool || kind(&p.tool) != Some(Kind::Continuous) {
             continue;
         }
         live.insert(p.id);
         let pos = (p.id != local.0).then_some(p.pose.pos);
+        if p.tool == "feuerzeug" && same_snapshot && state.lighter_ready.contains(&p.id) {
+            // Mixer starts the shot immediately and fades in the bed from zero.
+            req.one_shot(file("feuerzeug_ignite"), Bus::Tools, pos, 0.65, 1.);
+        }
         req.looping(
             format!("tool/{}", p.id.0),
             file(&p.tool),
@@ -268,6 +283,8 @@ fn loops(
         req.stop(format!("tool/{}", p.0))
     }
     state.looping = live;
+    state.lighter_ready = ready;
+    state.lighter_epoch = Some(e);
     let now = time.elapsed_secs_f64();
     state.hiss.retain(|_, h| now - h.at <= 0.11);
     let mut new = BTreeSet::new();
@@ -315,6 +332,53 @@ impl Plugin for ToolAudioPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lighter_wheel_once_per_press_and_never_on_snapshot() {
+        let mut players = Players::default();
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            players.join(
+                id,
+                PlayerPose {
+                    pos: DVec3::Y,
+                    look: DVec3::Z,
+                },
+            );
+            players.get_mut(id).unwrap().tool = "feuerzeug".into();
+        }
+        let mut app = App::new();
+        app.insert_resource(players)
+            .init_resource::<Time<Real>>()
+            .init_resource::<LocalPlayer>()
+            .init_resource::<SnapshotEpoch>()
+            .init_resource::<ToolAudio>()
+            .add_systems(Update, loops);
+        let tick = |app: &mut App, host, guest| {
+            let mut players = app.world_mut().resource_mut::<Players>();
+            players.get_mut(PlayerId::HOST).unwrap().using_tool = host;
+            players.get_mut(PlayerId::GUEST).unwrap().using_tool = guest;
+            app.insert_resource(AudioRequests::default());
+            app.world_mut().run_schedule(Update);
+            app.world().resource::<AudioRequests>().queued()
+        };
+        assert_eq!(tick(&mut app, false, false), 0);
+        assert_eq!(tick(&mut app, true, false), 2); // wheel + flame
+        assert_eq!(tick(&mut app, true, false), 1);
+        assert_eq!(tick(&mut app, true, true), 3); // only guest ignites
+        assert_eq!(tick(&mut app, false, true), 2); // stop + guest loop
+        app.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;
+        assert_eq!(tick(&mut app, true, true), 2); // two restored loops
+        assert_eq!(tick(&mut app, false, false), 2);
+        assert_eq!(tick(&mut app, true, true), 4);
+        for (tool, count) in [("sturmfeuerzeug", 2), ("feuerzeug", 3)] {
+            app.world_mut()
+                .resource_mut::<Players>()
+                .get_mut(PlayerId::HOST)
+                .unwrap()
+                .tool = tool.into();
+            assert_eq!(tick(&mut app, true, true), count);
+        }
+    }
+
     #[test]
     fn alle_vierzehn_werkzeugtypen_haben_klang() {
         let values = Balancing::load();
