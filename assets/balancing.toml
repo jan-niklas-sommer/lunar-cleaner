@@ -213,6 +213,8 @@ bench_height_m = 1.10
 # Wärmeangaben sind abstrakte Spielwärmeeinheiten (SWE), keine realen Energiedaten.
 [eisschichten]
 generator_version = 1
+rest_bezahlen = true            # Volumenmodus, unabhängig von altem Flächenmodus
+rest_basis_erloes_pro_m3 = 25.0  # Maximaler Tarif automatischer lokaler Restmengen
 # Top -> bottom, einzelne Dicken werden genau einmal auf ganze mm gerundet.
 # Startaußenhaut = Referenzradius; Starterbett liegt 60 mm darunter.
 start = [

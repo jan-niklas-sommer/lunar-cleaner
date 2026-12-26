@@ -208,6 +208,8 @@ const fn mix_seed(seed: u64) -> u64 {
 /// Depth-store protocol uses positive integer millimeters. MAX is reserved
 /// by the depth store; conversion happens once, not once per LOD transition.
 pub const DEPTH_UNITS_PER_M: u32 = 1000;
+/// Stable micro-heat protocol unit, not a balanceable power setting.
+pub const MICRO_HEAT_PER_UNIT: u64 = 1_000_000;
 pub fn quantize_depth_mm(meters: f64) -> Option<u32> {
     let mm = (meters * f64::from(DEPTH_UNITS_PER_M)).round();
     if meters.is_finite()
@@ -314,6 +316,12 @@ const PROJECTILES: [&str; 3] = ["lava", "plasma", "plasmaball"];
 #[serde(deny_unknown_fields)]
 pub struct StrataSettings {
     pub generator_version: GeneratorVersion,
+    /// Optional payout of the local automatically closed remainder in volume
+    /// mode, independent of the legacy surface-mode toggle.
+    pub rest_bezahlen: bool,
+    /// Maximum automatic remainder tariff; E101 additionally caps it at
+    /// each material's own direct payout rate.
+    pub rest_basis_erloes_pro_m3: f64,
     pub relief: ReliefSettings,
     pub verteilung: DistributionSettings,
     pub materialien: BTreeMap<MaterialId, MaterialSettings>,
@@ -436,6 +444,42 @@ impl StrataSettings {
                 );
             }
         }
+        // A mathematically unpayable initial pulse must not be accepted just
+        // because all seven efficiency table entries happen to exist.
+        if let (Some(tool), Some(&depth), Some(reference)) = (
+            values.werkzeuge.get("atem"),
+            self.thermal.handwerkzeug_tiefe_m.get("atem"),
+            self.materialien.get(&self.thermal.referenzmaterial),
+        ) && let (Some(rate), Some(interval)) = (tool.m2_pro_s, tool.intervall_s)
+        {
+            let micro =
+                (rate * interval * depth * reference.waerme_pro_m3 * MICRO_HEAT_PER_UNIT as f64)
+                    .round();
+            if !micro.is_finite() || micro < 1.0 || micro >= u64::MAX as f64 {
+                check.fail(
+                    "eisschichten.thermal.handwerkzeug_tiefe_m.atem",
+                    "Atemimpuls muss mindestens eine darstellbare Mikro-SWE ergeben",
+                );
+            } else {
+                for layer in &self.start {
+                    if let Some(material) = self.materialien.get(&layer.material)
+                        && let Some(&eff) = material.effizienz.get(&ToolFamily::Breath)
+                    {
+                        let pay = micro / MICRO_HEAT_PER_UNIT as f64 * eff / material.waerme_pro_m3
+                            * material.erloes_pro_m3;
+                        if !pay.is_finite() || pay <= 0.0 {
+                            check.fail(
+                                "eisschichten.start",
+                                format!(
+                                    "{} ergibt keinen positiven endlichen Atemerlös",
+                                    layer.material.key()
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        }
         finish(check)
     }
 
@@ -451,6 +495,10 @@ impl StrataSettings {
             );
         }
 
+        check.not_negative(
+            "eisschichten.rest_basis_erloes_pro_m3",
+            self.rest_basis_erloes_pro_m3,
+        );
         let r = &self.relief;
         if !r.hoehe_min_m.is_finite()
             || !r.hoehe_max_m.is_finite()
@@ -569,7 +617,8 @@ impl StrataSettings {
             check.positive(format!("{prefix}.waerme_pro_m3"), m.waerme_pro_m3);
             // Reject implausibly overflowing fixed-point heat even for one m²
             // of an entire column, before simulation/allocation.
-            if !(m.waerme_pro_m3 * d.max_saeule_m * 1_000_000.0 < u64::MAX as f64) {
+            if !(m.waerme_pro_m3 * d.max_saeule_m * (MICRO_HEAT_PER_UNIT as f64) < u64::MAX as f64)
+            {
                 check.fail(
                     format!("{prefix}.waerme_pro_m3"),
                     "Wärmemenge der Maximalsäule überläuft das Mikro-Wärmeraster",
@@ -981,6 +1030,75 @@ mod tests {
                 .validate_homebase(&values.homebase)
                 .unwrap_err()
                 .contains("start_korridor_radius_m")
+        );
+    }
+
+    #[test]
+    fn volume_rest_tariff_and_starter_quantization_are_validated() {
+        let (values, mut strata) = bundle();
+        let profile = strata.freeze(WorldSeed(44), &values.welt).unwrap();
+        assert!(profile.strata.rest_bezahlen);
+        assert!(profile.strata.rest_basis_erloes_pro_m3 > 0.0);
+        strata.rest_basis_erloes_pro_m3 = -1.0;
+        assert!(
+            strata
+                .validate()
+                .unwrap_err()
+                .contains("eisschichten.rest_basis_erloes_pro_m3")
+        );
+        strata
+            .thermal
+            .handwerkzeug_tiefe_m
+            .insert("atem".into(), 1e-15);
+        assert!(
+            strata
+                .validate_catalog(&values)
+                .unwrap_err()
+                .contains("Mikro-SWE")
+        );
+        assert_ne!(
+            profile.strata.rest_basis_erloes_pro_m3,
+            strata.rest_basis_erloes_pro_m3
+        );
+    }
+
+    #[test]
+    fn actual_loader_and_invalid_toml_report_named_keys() {
+        let (values, Some(strata)) = Balancing::load_bundle(super::super::PATH).unwrap() else {
+            panic!("bundled depth section missing");
+        };
+        strata.freeze(WorldSeed(7), &values.welt).unwrap();
+        let bad = TEXT.replacen(
+            "verteilungsgewicht = 0.220",
+            "verteilungsgewicht = -0.220",
+            1,
+        );
+        assert!(
+            Balancing::parse_with_strata(&bad)
+                .unwrap_err()
+                .contains("eisschichten.materialien.schnee.verteilungsgewicht")
+        );
+        let bad = TEXT.replacen("dicke_min_m = 0.020", "dicke_min_m = -0.020", 1);
+        assert!(
+            Balancing::parse_with_strata(&bad)
+                .unwrap_err()
+                .contains("eisschichten.materialien.schnee.dicke_min_m")
+        );
+        let bad = TEXT.replacen("atem = 1.0, funke = 0.75", "funke = 0.75", 1);
+        assert!(
+            Balancing::parse_with_strata(&bad)
+                .unwrap_err()
+                .contains("eisschichten.materialien.schnee.effizienz.atem")
+        );
+        let bad = TEXT.replacen(
+            "referenzmaterial = \"schnee\"",
+            "referenzmaterial = \"unbekannt\"",
+            1,
+        );
+        assert!(
+            Balancing::parse_with_strata(&bad)
+                .unwrap_err()
+                .contains("unbekannt")
         );
     }
 

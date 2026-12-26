@@ -79,6 +79,68 @@ def weltvergleich(daten):
         print(f"{name:22} {radius:7g} {ziel:11g} {w['flaeche']/1e6:10.3f} {w['anzahl']:8d} {w['mittel']:12.1f} {w['bonussumme']:15.0f} {w['gasdichte']:10.2f} {w['ideal_h']:9.2f}")
 
 
+def schichtbericht(daten):
+    """E93: reine Rechenprobe zentraler Werte, keine Welt-/Spielzeitmessung."""
+    schichten = daten.get("eisschichten")
+    if schichten is None:
+        print("\nKein E93-Profil: alte Konfiguration bleibt im Flächenmodus.")
+        return
+    material = schichten["materialien"]
+    ids = {"schnee", "eis", "gletschereis", "blaueis", "schwarzeis",
+           "kristalleis", "uralt_eis", "alien_eis"}
+    if set(material) != ids:
+        raise ValueError("eisschichten.materialien: genau acht stabile Material-IDs benötigt")
+    for name, m in material.items():
+        w = m["verteilungsgewicht"]
+        if not (math.isfinite(w) and 0 <= w <= 1):
+            raise ValueError(f"eisschichten.materialien.{name}.verteilungsgewicht außerhalb 0..1")
+    gewichte = sum(m["verteilungsgewicht"] for m in material.values())
+    if not math.isclose(gewichte, 1.0, rel_tol=0.0, abs_tol=1e-6):
+        raise ValueError(f"eisschichten.materialien.verteilungsgewicht: Summe {gewichte:g} statt 1")
+    print(f"\nE93 Volumenprofil, Generator {schichten['generator_version']} (Rechenprobe)")
+    print(f"Lokaler Automatikrest: {'bezahlt' if schichten['rest_bezahlen'] else 'unbezahlt'}, "
+          f"maximal {schichten['rest_basis_erloes_pro_m3']:g} Geld/m³ (zusätzlich begrenzt auf Materialtarif).")
+    print(f"{'Material-ID':16} {'Gewicht':>8} {'Min m':>8} {'Max m':>8} {'SWE/m³':>9} {'Geld/m³':>10}")
+    for name, m in material.items():
+        print(f"{name:16} {m['verteilungsgewicht']:8.3f} {m['dicke_min_m']:8.3f} {m['dicke_max_m']:8.3f} "
+              f"{m['waerme_pro_m3']:9.2f} {m['erloes_pro_m3']:10.2f}")
+
+    for key in ("start", "tiefgletscher"):
+        total_mm = 0
+        waerme = 0.0
+        erloes = 0.0
+        print(f"\n{key}: pro 1 m² Referenzfläche, oben nach unten")
+        for lage in schichten[key]:
+            name = lage["material"]
+            m = material[name]
+            dicke = lage["dicke_m"]
+            if not (math.isfinite(dicke) and dicke >= .001 and m["dicke_min_m"] <= dicke <= m["dicke_max_m"]):
+                raise ValueError(f"eisschichten.{key}: Dicke {name} außerhalb des gültigen Bereichs")
+            # Wie LayerSpec::depth_mm: jede positive Schicht einmal in mm
+            # runden. Python round() rundet Halbwerte anders als Rust.
+            mm = math.floor(dicke * 1000 + .5)
+            total_mm += mm
+            volumen = mm / 1000
+            waerme += volumen * m["waerme_pro_m3"]
+            erloes += volumen * m["erloes_pro_m3"]
+            print(f"  {name:16} {mm:>6} mm")
+        print(f"  Gesamt {total_mm} mm = {total_mm / 1000:g} m³, "
+              f"Materialwärme {waerme:.4f} SWE, direkter Vollabtrag {erloes:.4f} Geld")
+
+    t = schichten["thermal"]
+    atem = daten["werkzeuge"]["atem"]
+    referenz = material[t["referenzmaterial"]]
+    schnee = material["schnee"]
+    atem_swe = leistung(atem, daten["projektile"]) * t["handwerkzeug_tiefe_m"]["atem"] * referenz["waerme_pro_m3"]
+    geld_s = atem_swe * schnee["effizienz"]["atem"] / schnee["waerme_pro_m3"] * schnee["erloes_pro_m3"]
+    startrest = daten["wirtschaft"]["startgeld"] - atem["preis"]
+    naechster_preis = daten["werkzeuge"]["feuerstock"]["preis"]
+    sekunden = max(0.0, naechster_preis - startrest) / geld_s if geld_s > 0 else math.inf
+    print(f"\nAtem auf frischem Schnee: {atem_swe:.6f} SWE/s, ideal {geld_s:.4f} Geld/s, "
+          f"erster Feuerstein-Kauf nach {sekunden:.1f} s solo / {sekunden / 2:.1f} s zu zweit.")
+    print("Nur Vorschau auf unberührtem Material ohne Laufwege, Überlappungen, Quantisierungsreste, Bonus oder tatsächlichen Weltgenerator.")
+
+
 def bericht(daten):
     welt, geld = daten["welt"], daten["wirtschaft"]
     w = weltzahlen(daten)
@@ -137,15 +199,20 @@ if __name__ == "__main__":
     parser.add_argument("--radius-m", type=float, help="Nur für Bericht: Radius überschreiben")
     parser.add_argument("--hex-ziel-m2", type=float, help="Nur für Bericht: Zielfeldfläche überschreiben")
     parser.add_argument("--weltvergleich", action="store_true", help="Vier E90-Referenzfälle zusätzlich zeigen")
+    parser.add_argument("--schichten", action="store_true", help="E93-Material- und Beispielsäulen-Rechnung statt Flächenreport")
+    parser.add_argument("--datei", type=Path, default=DATEI, help="Alternative TOML nur für Vorschau (Spielwerte unverändert)")
     args = parser.parse_args()
     try:
-        with DATEI.open("rb") as quelle:
+        with args.datei.open("rb") as quelle:
             daten = tomllib.load(quelle)
         if args.radius_m is not None:
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        bericht(daten)
+        if args.schichten:
+            schichtbericht(daten)
+        else:
+            bericht(daten)
         if args.weltvergleich:
             weltvergleich(daten)
     except (OSError, KeyError, TypeError, ValueError, ZeroDivisionError, OverflowError) as fehler:
