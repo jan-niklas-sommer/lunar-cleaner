@@ -1,0 +1,264 @@
+//! Sichtbare, rein dekorative Handwerkzeuge. Modellursprung ist der rechte Griff.
+
+use super::{
+    animation::{ToolAnimationPlugin, ToolMotion},
+    heavy,
+    registry::{ModelFallback, ModelSlot},
+};
+use crate::{
+    balancing::Balancing,
+    input::CameraMode,
+    player::controller::View,
+    session::{GameState, LocalPlayer, Players, types::PlayerId},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
+};
+use bevy::{math::DVec3, prelude::*, transform::TransformSystems};
+
+pub const RIGHT_GRIP: Vec3 = Vec3::new(0.25, -0.28, -0.45);
+
+#[derive(Clone, Copy, Debug)]
+pub struct ToolModelSpec {
+    pub asset: &'static str,
+    pub left_grip: Option<Vec3>,
+    /// Dekorative Austritte in Modellkoordinaten, keine Spielmechanik.
+    pub outlets: [Option<Vec3>; 2],
+}
+
+pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
+    let (asset, left, outlets) = match key {
+        "atem" => return None,
+        "feuerstock" => (
+            "models/early/feuerstock.glb",
+            Some(Vec3::new(-0.18, 0.02, -0.04)),
+            [Some(Vec3::new(-0.115, 0.025, -0.03)), None],
+        ),
+        "feuerzeug" => (
+            "models/early/feuerzeug.glb",
+            None,
+            [Some(Vec3::new(0.0, 0.083, -0.045)), None],
+        ),
+        "sturmfeuerzeug" => (
+            "models/early/sturmfeuerzeug.glb",
+            None,
+            [Some(Vec3::new(0.0, 0.083, -0.045)), None],
+        ),
+        "bunsenbrenner" => (
+            "models/early/bunsenbrenner.glb",
+            None,
+            [Some(Vec3::new(0.0, 0.045, -0.20)), None],
+        ),
+        "unkrautbrenner" => (
+            "models/early/unkrautbrenner.glb",
+            None,
+            [Some(Vec3::new(0.0, 0.04, -0.48)), None],
+        ),
+        "doppel_unkrautbrenner" => (
+            "models/early/doppel_unkrautbrenner.glb",
+            Some(Vec3::new(-0.16, 0.04, -0.25)),
+            [
+                Some(Vec3::new(-0.15, 0.04, -0.48)),
+                Some(Vec3::new(0.15, 0.04, -0.48)),
+            ],
+        ),
+        _ => return heavy::heavy_spec(key),
+    };
+    Some(ToolModelSpec {
+        asset,
+        left_grip: left,
+        outlets,
+    })
+}
+
+/// Das sichtbare Modell im Welt-/Kameraraum, auch für Effekte nutzbar.
+#[derive(Component)]
+pub struct ToolMount {
+    pub player: PlayerId,
+    pub key: String,
+    ego: bool,
+}
+
+#[derive(Component)]
+pub struct EgoToolMount;
+
+/// Nach diesem Set liegen lokale Grifftransformation und Partnerwerkzeug fest.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ToolModelSet;
+
+#[derive(Resource)]
+struct FallbackArt {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+}
+
+pub struct ToolModelsPlugin;
+impl Plugin for ToolModelsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ToolAnimationPlugin)
+            .add_systems(Startup, prepare_fallback)
+            .add_systems(
+                PostUpdate,
+                (sync_mounts, animate_striker)
+                    .chain()
+                    .in_set(ToolModelSet)
+                    .after(super::animation::ToolMotionSet)
+                    .before(TransformSystems::Propagate)
+                    .run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+fn prepare_fallback(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(FallbackArt {
+        mesh: meshes.add(Cuboid::new(0.08, 0.10, 0.18)),
+        material: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.22, 0.31, 0.38),
+            perceptual_roughness: 0.65,
+            ..default()
+        }),
+    });
+}
+
+fn sync_mounts(
+    mut commands: Commands,
+    players: Res<Players>,
+    me: Res<LocalPlayer>,
+    mode: Res<CameraMode>,
+    values: Res<Balancing>,
+    origin: Res<WorldOrigin>,
+    camera: Single<&Transform, (With<MainCamera>, Without<ToolMount>)>,
+    motion: Res<ToolMotion>,
+    art: Res<FallbackArt>,
+    mut existing: Query<
+        (Entity, &ToolMount, &mut AbsolutePosition, &mut Transform),
+        Without<MainCamera>,
+    >,
+) {
+    let wanted = |p: &crate::session::PlayerState| {
+        if !p.connected || p.vehicle.is_some() {
+            return None;
+        }
+        let spec = model_spec(&p.tool)?;
+        let ego = p.id == me.0 && *mode == CameraMode::Walk;
+        let view = View::new(p.pose.pos, p.pose.look, DVec3::Z);
+        let (eye, rotation) = if ego {
+            (origin.absolute(camera.translation), camera.rotation)
+        } else {
+            (
+                p.pose.pos + view.up * values.bewegung.augenhoehe_m,
+                view.rotation(),
+            )
+        };
+        let animation = motion.pose(p.id);
+        let pos = eye + (rotation * (RIGHT_GRIP + animation.offset)).as_dvec3();
+        let transform = Transform::from_translation(render_translation(pos, origin.0))
+            .with_rotation(rotation * animation.rotate);
+        Some((spec, ego, pos, transform))
+    };
+
+    for (entity, tool, mut position, mut transform) in &mut existing {
+        let w = players
+            .get(tool.player)
+            .and_then(|p| (tool.key == p.tool).then(|| wanted(p)).flatten());
+        if let Some((_, _, pos, next)) = w.filter(|x| x.1 == tool.ego) {
+            position.0 = pos;
+            *transform = next;
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+
+    for p in &players.0 {
+        let Some((spec, ego, pos, transform)) = wanted(p) else {
+            continue;
+        };
+        if existing
+            .iter()
+            .any(|(_, model, _, _)| model.player == p.id && model.key == p.tool && model.ego == ego)
+        {
+            continue;
+        }
+        let mut entity = commands.spawn((
+            Name::new(format!("Handmodell {}", p.tool)),
+            ToolMount {
+                player: p.id,
+                key: p.tool.clone(),
+                ego,
+            },
+            ModelSlot::new(
+                spec.asset
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .trim_end_matches(".glb"),
+                spec.asset,
+            ),
+            AbsolutePosition(pos),
+            transform,
+            Visibility::Inherited,
+            DespawnOnExit(GameState::Playing),
+            children![(
+                ModelFallback,
+                Mesh3d(art.mesh.clone()),
+                MeshMaterial3d(art.material.clone()),
+                Transform::from_xyz(0.0, 0.015, -0.06),
+            )],
+        ));
+        if ego {
+            entity.insert(EgoToolMount);
+        }
+    }
+}
+
+/// Der gerenderte Schlagteil, nicht die Spielphysik. Das GLB-Gelenk liegt
+/// im rechten Griffzentrum; nur ein bestätigter Schlag lässt es eintauchen.
+fn animate_striker(
+    motion: Res<ToolMotion>,
+    owners: Query<&ToolMount>,
+    parents: Query<&ChildOf>,
+    mut nodes: Query<(Entity, &Name, &mut Transform), Without<ToolMount>>,
+) {
+    for (entity, name, mut transform) in &mut nodes {
+        if name.as_str() != "Joint_Strike" {
+            continue;
+        }
+        let mut parent = entity;
+        for _ in 0..12 {
+            let Ok(edge) = parents.get(parent) else {
+                break;
+            };
+            parent = edge.parent();
+            if let Ok(tool) = owners.get(parent) {
+                if tool.key == "feuerstock" {
+                    transform.translation = Vec3::new(motion.pose(tool.player).strike_x, 0.0, 0.0);
+                }
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn alle_sichtbaren_werkzeuge_und_anker() {
+        let values =
+            crate::balancing::Balancing::parse(include_str!("../../assets/balancing.toml"))
+                .unwrap();
+        assert_eq!(
+            values
+                .werkzeuge
+                .keys()
+                .filter(|k| model_spec(k).is_some())
+                .count(),
+            13
+        );
+        assert!(model_spec("atem").is_none());
+        let dual = model_spec("doppel_unkrautbrenner").unwrap();
+        assert!(dual.left_grip.is_some() && dual.outlets.iter().all(Option::is_some));
+    }
+}
