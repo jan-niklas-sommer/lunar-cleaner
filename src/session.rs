@@ -278,6 +278,7 @@ pub fn begin_session(
     for state in world.resource::<Replication>().0.clone() {
         (state.reset)(world);
     }
+    world.insert_resource(crate::input::InputMode::Play);
     world.insert_resource(RoundInfo { seed });
     world.run_schedule(RoundSetup);
     world
