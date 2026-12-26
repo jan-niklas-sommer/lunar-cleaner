@@ -16,7 +16,7 @@ use crate::{
         gas::GasNetwork,
         placement::{Building, Buildings},
     },
-    world_origin::{AbsolutePosition, WorldOrigin, render_translation},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{math::DVec3, prelude::*};
 use std::collections::BTreeMap;
@@ -163,6 +163,7 @@ fn refuel(
     buildings: Res<Buildings>,
     mut gas: ResMut<GasNetwork>,
     mut fleet: ResMut<Fleet>,
+    mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
 ) {
     let dt = time.delta_secs_f64();
     let mut changed = false;
@@ -180,6 +181,9 @@ fn refuel(
             .min(wanted);
         if got > 0.0 {
             vehicle.energy += got;
+            if let Some(tick) = transfers.as_mut() {
+                tick.record(vehicle.id, got);
+            }
             changed = true;
         }
     }
@@ -362,6 +366,8 @@ struct Fire(VehicleId);
 /// Einzelne züngelnde Flamme mit Grundhöhe und Phase.
 #[derive(Component)]
 struct Tongue {
+    vehicle: VehicleId,
+    index: usize,
     height: f32,
     phase: f32,
 }
@@ -532,6 +538,8 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
                     let height = 0.65;
                     fire.spawn((
                         Tongue {
+                            vehicle: id,
+                            index: i,
                             height,
                             phase: i as f32 * 1.7,
                         },
@@ -553,9 +561,19 @@ fn spawn_body(commands: &mut Commands, a: &FlameAssets, vehicle: &Vehicle, width
 fn animate(
     time: Res<Time>,
     fleet: Res<Fleet>,
-    mut fires: Query<(&Fire, &mut Visibility)>,
-    mut tongues: Query<(&Tongue, &mut Transform, &InheritedVisibility), Without<Propeller>>,
-    mut propellers: Query<(&Propeller, &mut Transform), Without<Tongue>>,
+    mut fires: Query<(&Fire, &mut Visibility), Without<Tongue>>,
+    origin: Res<WorldOrigin>,
+    camera: Query<&Transform, With<MainCamera>>,
+    mut tongues: Query<
+        (
+            &Tongue,
+            &mut Transform,
+            &InheritedVisibility,
+            &mut Visibility,
+        ),
+        (Without<Propeller>, Without<MainCamera>, Without<Fire>),
+    >,
+    mut propellers: Query<(&Propeller, &mut Transform), (Without<Tongue>, Without<MainCamera>)>,
 ) {
     for (fire, mut visibility) in &mut fires {
         let on = fleet.all.get(&fire.0).is_some_and(|v| v.working);
@@ -566,8 +584,23 @@ fn animate(
         });
     }
     let t = time.elapsed_secs_wrapped();
-    for (tongue, mut transform, visible) in &mut tongues {
-        if visible.get() {
+    let eye = camera
+        .single()
+        .ok()
+        .map(|camera| origin.absolute(camera.translation));
+    for (tongue, mut transform, visible, mut visibility) in &mut tongues {
+        let near = eye.is_none_or(|p| {
+            fleet
+                .all
+                .get(&tongue.vehicle)
+                .is_some_and(|v| p.distance(v.pos) < 125.0)
+        });
+        visibility.set_if_neq(if near || tongue.index % 3 == 0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if visible.get() && (near || tongue.index % 3 == 0) {
             let height = tongue.height * (0.8 + 0.3 * (t * 14.0 + tongue.phase).sin());
             transform.scale.y = height;
             transform.translation.y = 0.15 + height / 2.0;
