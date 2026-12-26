@@ -27,6 +27,7 @@ impl Plugin for PlanetPlugins {
             view::PlanetViewPlugin,
             overlay::OverlayPlugin,
             nature_view::NatureViewPlugin,
+            coast::CoastPlugin,
         ));
     }
 }
