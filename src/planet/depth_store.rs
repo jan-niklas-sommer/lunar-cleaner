@@ -1063,6 +1063,7 @@ mod tests {
                 })
                 .unwrap();
             assert_eq!(r.removed_mm_cells(), [0; MATERIAL_COUNT]);
+            assert!(r.representative_removed.iter().all(Option::is_none));
             assert_eq!(r.changed_cells, 16);
         }
         let r = store

@@ -100,8 +100,11 @@ fn drive(
     mut fleet: ResMut<Fleet>,
     mut drift: ResMut<Drift>,
     mut gearboxes: ResMut<RoadGearboxes>,
+    ice: Option<Res<IceWorld>>,
 ) {
+    use super::terrain_contact::{VolumeContact, constrain_ground};
     let dt = time.delta_secs_f64();
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     if dt <= 0.0 {
         return;
     }
@@ -118,7 +121,7 @@ fn drive(
             && vehicle.intent.steer == 0.0
             && slide == DVec3::ZERO
             && (vehicle.pos.length() - grid.radius() - altitude).abs() < 1e-3;
-        if parked && vehicle.kind != VehicleKind::Unimog {
+        if parked && vehicle.kind != VehicleKind::Unimog && terrain.is_none() {
             continue;
         }
         let before = vehicle.clone();
@@ -140,6 +143,17 @@ fn drive(
                 drift.0.remove(&vehicle.id);
             } else {
                 drift.0.insert(vehicle.id, slide);
+            }
+        }
+        if let Some(contact) = &terrain {
+            let result = constrain_ground(contact, &before, vehicle, dt);
+            if result.blocked.is_some() || !result.supported {
+                drift.0.remove(&vehicle.id);
+            }
+            if vehicle.kind == VehicleKind::Unimog {
+                gearbox_changed |= gearboxes
+                    .bypass_change_detection()
+                    .contact_speed(vehicle, &values);
             }
         }
         changed |= *vehicle != before;
@@ -181,8 +195,13 @@ fn refuel(
     mut gas: ResMut<GasNetwork>,
     mut fleet: ResMut<Fleet>,
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
+    grid: Option<Res<PlanetGrid>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     let dt = time.delta_secs_f64();
+    let contact = grid
+        .as_deref()
+        .and_then(|g| super::terrain_contact::VolumeContact::new(g, ice.as_deref()));
     let mut changed = false;
     for vehicle in fleet.bypass_change_detection().all.values_mut() {
         if front_m(vehicle.kind).is_none() || vehicle.speed.abs() > TANKTEMPO_MAX_M_PRO_S {
@@ -192,9 +211,23 @@ fn refuel(
         if wanted <= 1e-9 {
             continue;
         }
+        let pos = if let Some(t) = contact.as_ref() {
+            if !super::terrain_contact::work_ready(t, vehicle) {
+                continue;
+            }
+            let spec = t.profile().strata.fahrwerk.vehicle(vehicle.kind);
+            let Some(frame) =
+                super::terrain_contact::support_frame(t, spec, vehicle.pos, vehicle.forward)
+            else {
+                continue;
+            };
+            vehicle.pos.normalize() * frame.radius_m
+        } else {
+            vehicle.pos
+        };
         let got = gas
             .bypass_change_detection()
-            .request(&buildings, &values, vehicle.pos, wanted, dt)
+            .request_at(&buildings, &values, pos, wanted, dt, contact.is_some())
             .min(wanted);
         if got > 0.0 {
             vehicle.energy += got;
@@ -277,12 +310,18 @@ fn burn(
 ) {
     let dt = time.delta_secs_f64();
     let volume = ice.as_deref().and_then(IceWorld::volume);
+    let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
     let mut changed = false;
     for vehicle in fleet.bypass_change_detection().all.values_mut() {
         let Some(front) = front_m(vehicle.kind) else {
             continue;
         };
-        let on = vehicle.intent.work && vehicle.driver.is_some() && vehicle.energy > 0.0;
+        let on = vehicle.intent.work
+            && vehicle.driver.is_some()
+            && vehicle.energy > 0.0
+            && contact
+                .as_ref()
+                .is_none_or(|c| super::terrain_contact::work_ready(c, vehicle));
         if on != vehicle.working {
             vehicle.working = on;
             changed = true;
@@ -976,7 +1015,7 @@ mod vehicle_supply_tests {
 #[cfg(test)]
 mod volume_producer_tests {
     use super::*;
-    use crate::vehicles::fleet::vehicle_supply_tests::{clock, point, values, vehicle};
+    use crate::vehicles::fleet::vehicle_supply_tests::{clock, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
@@ -986,8 +1025,19 @@ mod volume_producer_tests {
             let r = b.welt.radius_m as f64;
             let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
             let ice = thermal::fixture_volume_ice(&b, &grid);
-            let mut v = vehicle(kind, point(r, 0.0));
-            v.last_pos = point(r, -2.0);
+            let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+            let heading = up.any_orthonormal_vector();
+            let clearance = ice
+                .volume()
+                .unwrap()
+                .profile
+                .strata
+                .fahrwerk
+                .vehicle(kind)
+                .abstand_m;
+            let mut v = vehicle(kind, up * (r + clearance));
+            v.forward = heading;
+            v.last_pos = crate::tools::use_tool::travel(up, heading, -2.0, r) * (r + clearance);
             v.intent.work = true;
             v.energy = 10.0;
             let id = v.id;
@@ -1014,7 +1064,7 @@ mod volume_producer_tests {
                 v.last_pos = v.pos;
                 let up = v.pos.normalize();
                 let heading = (v.forward * 0.94 + up.cross(v.forward) * 0.34).normalize();
-                v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * r;
+                v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * (r + clearance);
                 v.forward = heading;
                 v.energy = half_need;
             }

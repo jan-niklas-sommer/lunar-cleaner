@@ -39,6 +39,8 @@ const POPUP_GAP: f32 = 0.7;
 /// So lange darf sich weniger als `POPUP_AREA_M2` ansammeln, bevor es erscheint
 const POPUP_WAIT: f32 = 0.5;
 const POPUP_AREA_M2: f64 = 0.0099;
+/// Distinct UI threshold for volume (100 cm³, not square meters).
+const POPUP_VOLUME_M3: f64 = 0.0001;
 const POPUP_LIFE: f32 = 1.4;
 /// Pixel pro Sekunde
 const POPUP_RISE: f32 = 42.0;
@@ -62,6 +64,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HudFeed>()
+            .init_resource::<ScannerFrame>()
             .add_systems(RoundSetup, reset)
             .add_systems(OnEnter(GameState::Playing), spawn_hud)
             .add_systems(FixedUpdate, collect.in_set(SimSet::Output))
@@ -69,8 +72,9 @@ impl Plugin for HudPlugin {
             .add_systems(
                 Update,
                 (
-                    (advance_banner, refresh_texts, refresh_nodes).chain(),
+                    (advance_banner, refresh_target, refresh_texts, refresh_nodes).chain(),
                     show_toasts,
+                    sync_toast_visibility,
                     show_popups,
                     fade_notes,
                     hide_world_hud,
@@ -112,9 +116,10 @@ struct Banner {
     content: Finished,
 }
 
-fn reset(mut feed: ResMut<HudFeed>, mut toasts: ResMut<Toasts>) {
+fn reset(mut feed: ResMut<HudFeed>, mut toasts: ResMut<Toasts>, mut scan: ResMut<ScannerFrame>) {
     *feed = HudFeed::default();
     toasts.0.clear();
+    *scan = ScannerFrame::default();
 }
 
 /// `TickThaw` gilt nur in diesem Tick. Ein Snapshot enthält keine Ereignisse,
@@ -134,6 +139,12 @@ fn collect(
         *feed = HudFeed {
             epoch: Some(epoch.0),
             earned: Some(ledger.earned),
+            last_removed_m3: ice
+                .as_ref()
+                .and_then(|i| i.volume())
+                .map(|v| v.removed_m3()),
+            last_completed: Some(ledger.completed),
+            volume_mode: ice.as_ref().and_then(|i| i.volume()).is_some(),
             ..default()
         };
         return;
@@ -141,13 +152,39 @@ fn collect(
     let now = time.elapsed_secs_f64();
     let earned = ledger.earned - feed.earned.unwrap_or(ledger.earned);
     feed.earned = Some(ledger.earned);
-    if let Some(volume)=ice.as_ref().and_then(|i|i.volume()) {
-        feed.volume_mode=true;
-        let removed=volume.removed_m3();
-        let dv=(removed-feed.last_removed_m3.unwrap_or(removed)).max(0.0);
-        let completed=ledger.completed.saturating_sub(feed.last_completed.unwrap_or(ledger.completed));
-        feed.last_removed_m3=Some(removed);feed.last_completed=Some(ledger.completed);
-        if dv>0.0 || earned>0.0 {let bonus=completed_bonus(&ledger,&values,completed);feed.popup_area+=dv;feed.popup_money+=(earned-bonus).max(0.0);if earned>0.0 {feed.recent.push_back((now,earned));}if completed>0{feed.finished.count+=completed;feed.finished.bonus+=bonus;feed.finished.area_money+=(earned-bonus).max(0.0);feed.finished.hex=ledger.last_bonus.map_or(HexId(0),|v|v.0);feed.finished.next_bonus=ledger.next_bonus(&values);}}
+    let volume = ice.as_ref().and_then(|i| i.volume());
+    // Never mix m² and m³ in a queued visual popup even across a mode
+    // change with absent epoch (headless/system fixtures).
+    if feed.volume_mode != volume.is_some() {
+        feed.popup_area = 0.0;
+        feed.popup_money = 0.0;
+        feed.last_removed_m3 = volume.map(|v| v.removed_m3());
+        feed.last_completed = Some(ledger.completed);
+        feed.volume_mode = volume.is_some();
+    }
+    if let Some(volume) = volume {
+        let removed = volume.removed_m3();
+        let dv = (removed - feed.last_removed_m3.unwrap_or(removed)).max(0.0);
+        let completed = ledger
+            .completed
+            .saturating_sub(feed.last_completed.unwrap_or(ledger.completed));
+        feed.last_removed_m3 = Some(removed);
+        feed.last_completed = Some(ledger.completed);
+        if dv > 0.0 || earned > 0.0 {
+            let bonus = completed_bonus(&ledger, &values, completed);
+            feed.popup_area += dv;
+            feed.popup_money += (earned - bonus).max(0.0);
+            if earned > 0.0 {
+                feed.recent.push_back((now, earned));
+            }
+            if completed > 0 {
+                feed.finished.count += completed;
+                feed.finished.bonus += bonus;
+                feed.finished.area_money += (earned - bonus).max(0.0);
+                feed.finished.hex = ledger.last_bonus.map_or(HexId(0), |v| v.0);
+                feed.finished.next_bonus = ledger.next_bonus(&values);
+            }
+        }
     } else if !thaw.0.is_empty() {
         let completed = thaw.0.iter().filter(|d| d.completed).count() as u32;
         let bonus = completed_bonus(&ledger, &values, completed);
@@ -209,6 +246,7 @@ fn completed_bonus(ledger: &Ledger, values: &Balancing, count: u32) -> f64 {
 enum HudText {
     Money,
     Recent,
+    IncomeBreakdown,
     Planet,
     Area,
     Fields,
@@ -238,6 +276,7 @@ enum HudText {
 #[derive(Component, Clone, Copy)]
 enum HudNode {
     StatsPanel,
+    VolumeIncome,
     TargetFill,
     PlanetFill,
     TargetPanel,
@@ -449,6 +488,10 @@ fn spawn_hud(mut commands: Commands) {
                 status_icons::heading(p, StatusIcon::Money, "TEAMGELD", TypeRole::Overline);
                 p.spawn(label(HudText::Money, 25.0, GOLD));
                 p.spawn(label(HudText::Recent, 14.0, DIM));
+                p.spawn((
+                    label(HudText::IncomeBreakdown, 12.0, DIM),
+                    HudNode::VolumeIncome,
+                ));
                 status_icons::heading(p, StatusIcon::Statistics, "PLANET · FREIGELEGT", TypeRole::Overline);
                 p.spawn(label(HudText::Planet, 18.0, TEXT));
                 bar(p, HudNode::PlanetFill, palette::ACCENT_TEAL, None);
@@ -682,26 +725,151 @@ fn target_hex(grid: &PlanetGrid, eye: DVec3, look: DVec3) -> (HexId, bool) {
     }
 }
 
-fn camera_target(
-    grid: &PlanetGrid,
-    ice: &IceWorld,
-    origin: &WorldOrigin,
-    camera: &Query<&Transform, With<MainCamera>>,
-) -> Option<(HexId, bool)> {
-    let camera = camera.single().ok()?;
-    let eye = origin.absolute(camera.translation);
-    if eye == DVec3::ZERO || !eye.is_finite() {
-        return None;
+/// A single locally cached aim sample shared by text AND progress bar.
+#[derive(Resource, Default)]
+pub(crate) struct ScannerFrame {
+    cache: super::ice_scanner::LocalScanCache,
+    target: Option<(HexId, bool)>,
+    level: usize,
+    epoch: u64,
+    tool: String,
+    output: super::ice_scanner::ScanOutput,
+}
+impl ScannerFrame {
+    /// For local contextual hints only. Compare the new snapshot and current
+    /// held tool so a system executing before refresh_target cannot use old
+    /// unlocked material data across a rejoin or equipment switch.
+    pub(crate) fn reading(&self, epoch: u64, tool: &str) -> Option<&super::ice_scanner::Reading> {
+        if self.epoch == epoch && self.tool == tool {
+            self.output.reading.as_ref()
+        } else {
+            None
+        }
+    }
+}
+
+fn refresh_target(
+    time: Res<Time>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    origin: Res<WorldOrigin>,
+    players: Res<Players>,
+    local: Res<LocalPlayer>,
+    inventory: Res<Inventory>,
+    epoch: Option<Res<crate::session::SnapshotEpoch>>,
+    mode: Res<InputMode>,
+    camera: Query<&Transform, With<MainCamera>>,
+    mut frame: ResMut<ScannerFrame>,
+) {
+    if *mode != InputMode::Play {
+        *frame = ScannerFrame::default();
+        return;
+    }
+    let Ok(cam) = camera.single() else {
+        *frame = ScannerFrame::default();
+        return;
+    };
+    let eye = origin.absolute(cam.translation);
+    let look = cam.forward().as_dvec3();
+    if eye == DVec3::ZERO || !eye.is_finite() || !look.is_finite() {
+        *frame = ScannerFrame::default();
+        return;
     }
     if let Some(volume) = ice.volume() {
-        let dir = super::ice_scanner::direction(grid, volume, eye, camera.forward().as_dvec3());
-        return Some(dir.map_or((grid.hex_at(eye),false),|d|(grid.hex_at(d),true)));
+        let level = super::ice_scanner::level(&inventory);
+        frame.level = level;
+        if let Some(me) = players.get(local.0) {
+            frame.epoch = epoch.as_ref().map_or(0, |e| e.0);
+            if frame.tool != me.tool {
+                frame.tool.clone_from(&me.tool);
+            }
+            let output = frame.cache.update(
+                time.elapsed_secs_f64(),
+                epoch.as_ref().map_or(0, |e| e.0),
+                &grid,
+                volume,
+                eye,
+                look,
+                &me.tool,
+                level,
+            );
+            frame.target = Some(
+                output
+                    .direction
+                    .map_or((grid.hex_at(eye), false), |d| (grid.hex_at(d), true)),
+            );
+            frame.output = output;
+        } else {
+            frame.cache.clear();
+            frame.output = Default::default();
+            frame.target = None;
+        }
+    } else {
+        frame.cache.clear();
+        frame.level = 0;
+        frame.output = Default::default();
+        frame.target = Some(target_hex(&grid, eye, look.normalize()));
     }
-    Some(target_hex(
-        grid,
-        eye,
-        camera.forward().as_dvec3().normalize(),
-    ))
+}
+
+fn scan_text(lvl: usize, output: &super::ice_scanner::ScanOutput) -> String {
+    let Some(r) = &output.reading else {
+        return format!(
+            "SCAN {lvl} | {}",
+            if output.pending {
+                "Zielsuche"
+            } else {
+                "Kein Ziel"
+            }
+        );
+    };
+    let label = r.material.map_or("Freier Boden", |m| m.label());
+    let mut result = format!("SCAN {lvl} | {label}");
+    if let Some(e) = r.efficiency {
+        if e == 0.0 {
+            result.push_str("\nUnwirksam – Werkzeug wechseln");
+        } else {
+            let decimals = usize::from(e < 0.10);
+            result.push_str(&format!("\nWirkung: {} %", number(e * 100.0, decimals)));
+        }
+    }
+    if let Some(t) = r.tariff {
+        result.push_str(&format!(" | {} / m³", money(t)));
+    }
+    // Defense in depth: no formerly permitted deep text can be printed
+    // after a recovery snapshot temporarily reduces the unlocked level.
+    if lvl >= 2 {
+        if let Some(d) = r.remaining {
+            result.push_str(&format!("\nResttiefe: {}", depth_amount(d)));
+        }
+    }
+    if lvl >= 3 && !r.layers.is_empty() {
+        result.push_str("\nSchichten:");
+        for (m, d) in &r.layers {
+            result.push_str(&format!("\n{} {}", m.label(), depth_amount(*d)));
+        }
+    }
+    if lvl >= 4 && r.nearby_samples > 0 {
+        let rare = r
+            .nearby
+            .iter()
+            .filter(|(m, _)| m.index() >= 3)
+            .map(|(m, n)| format!("{} {n}/{}", m.label(), r.nearby_samples))
+            .collect::<Vec<_>>();
+        if !rare.is_empty() {
+            result.push_str(&format!("\nAdern: {}", rare.join(", ")));
+        }
+    }
+    if lvl >= 5 {
+        result.push_str("\nM / V: Vorkommen");
+    }
+    result
+}
+
+fn finish_percent(ice: &IceWorld, values: &Balancing) -> f64 {
+    ice.volume().map_or(values.welt.abschluss_prozent, |v| {
+        v.profile.abschluss_prozent
+    })
 }
 
 /// Nächstes Werkzeug oberhalb des bisher besten, sonst das günstigste ausgelassene.
@@ -753,7 +921,7 @@ fn advance_banner(time: Res<Time>, mut feed: ResMut<HudFeed>) {
 
 fn refresh_texts(
     (ledger, values, inventory): (Res<Ledger>, Res<Balancing>, Res<Inventory>),
-    (grid, ice, origin): (Res<PlanetGrid>, Res<IceWorld>, Res<WorldOrigin>),
+    (grid, ice): (Res<PlanetGrid>, Res<IceWorld>),
     (players, local): (Res<Players>, Res<LocalPlayer>),
     lines: Res<HudLines>,
     feed: Res<HudFeed>,
@@ -762,11 +930,11 @@ fn refresh_texts(
     gears: Option<Res<RoadGearboxes>>,
     jetpacks: Option<Res<Jetpacks>>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
-    camera: Query<&Transform, With<MainCamera>>,
+    scanner: Res<ScannerFrame>,
     mut texts: Query<(&HudText, &mut Text)>,
 ) {
     let ascii = ascii_only(&fonts);
-    let target = camera_target(&grid, &ice, &origin, &camera);
+    let target = scanner.target;
     let tool = next_tool(&values, &inventory);
     let me = players.get(local.0);
     let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
@@ -781,12 +949,27 @@ fn refresh_texts(
             HudText::Recent => {
                 format!("+{} in den letzten 10 s", money(feed.recent_sum))
             }
-            HudText::Planet if ice.volume().is_some() => format!("Feldfortschritt {}",percent_text(ice.total_progress(),ice.all_complete(),4)),
+            HudText::IncomeBreakdown => ice.volume().map_or_else(String::new, |v| {
+                let (direct, auto, bonus) = v.accounting.income_totals();
+                format!(
+                    "Direkt {} | Automatikrest {}\nBonus {}",
+                    money(direct),
+                    money(auto),
+                    money(bonus)
+                )
+            }),
+            HudText::Planet if ice.volume().is_some() => format!(
+                "Feldfortschritt {}",
+                percent_text(ice.total_progress(), ice.all_complete(), 4)
+            ),
             HudText::Planet => format!(
                 "{}",
                 percent_text(ice.total_progress(), ice.all_complete(), 4)
             ),
-            HudText::Area => ice.volume().map_or_else(||format!("Frei {}", area(ice.total_thawed_m2())), |v|format!("Abtrag {} m³",number(v.removed_m3(),3))),
+            HudText::Area => ice.volume().map_or_else(
+                || format!("Frei {}", area(ice.total_thawed_m2())),
+                |v| format!("Abtrag {}", volume_amount(v.removed_m3())),
+            ),
             HudText::Fields => format!(
                 "Felder fertig {} / {}",
                 number(ice.completed_count() as f64, 0),
@@ -798,7 +981,16 @@ fn refresh_texts(
                 Some((hex, false)) => format!("Feld unter dir {}", hex.0),
                 None => "Kein Zielfeld".into(),
             },
-            HudText::TargetProgress if ice.volume().is_some()=>target.map_or_else(String::new,|(hex,_)|{let v=ice.volume().unwrap();format!("{} | {} m³ entfernt",percent_text(ice.progress(hex),ice.is_complete(hex),2),number(v.field_removed_m3(hex),3))}),
+            HudText::TargetProgress if ice.volume().is_some() => {
+                target.map_or_else(String::new, |(hex, _)| {
+                    let v = ice.volume().unwrap();
+                    format!(
+                        "{} | {} entfernt",
+                        percent_text(ice.progress(hex), ice.is_complete(hex), 2),
+                        volume_amount(v.field_removed_m3(hex))
+                    )
+                })
+            }
             HudText::TargetProgress => target.map_or_else(String::new, |(hex, _)| {
                 format!(
                     "{} · {} von {}",
@@ -811,30 +1003,19 @@ fn refresh_texts(
                 Some((hex, _)) if ice.is_complete(hex) => "FERTIG – Bonus ausgezahlt".into(),
                 Some((hex, _)) if ice.progress(hex) > 0.88 => format!(
                     "FAST FERTIG · Marke bei {} %",
-                    plain(values.welt.abschluss_prozent)
+                    plain(finish_percent(&ice, &values))
                 ),
                 _ => format!(
                     "Marke: fertig ab {} %",
-                    plain(values.welt.abschluss_prozent)
+                    plain(finish_percent(&ice, &values))
                 ),
             },
             HudText::Scanner => {
-                use super::ice_scanner as scan;
-                if let (Some(v),Some(player),Ok(cam))=(ice.volume(),me,camera.single()) {
-                    let lvl=scan::level(&inventory);
-                    match scan::direction(&grid,v,origin.absolute(cam.translation),cam.forward().as_dvec3()).and_then(|d|scan::read(&grid,v,d,&player.tool,lvl)){
-                        Some(r)=>{
-                            let label=r.material.map_or("Freier Boden",|m|m.label());
-                            let mut result=format!("SCAN {lvl} | {label}");
-                            if let Some(e)=r.efficiency{result.push_str(&format!("\nWirkung: {:.0}%",e*100.));}
-                            if let Some(t)=r.tariff{result.push_str(&format!(" | {} / m³",money(t)));}
-                            if let Some(d)=r.remaining{result.push_str(&format!("\nResttiefe: {:.2} m",d));}
-                            if !r.layers.is_empty(){result.push_str("\nSchichten:");for (m,d) in &r.layers{result.push_str(&format!("\n{} {:.2} m",m.label(),d));}}
-                            if lvl>=4 && !r.nearby.is_empty(){let rare=r.nearby.iter().filter(|(m,_)|m.index()>=3).map(|(m,n)|format!("{} {n}/25",m.label())).collect::<Vec<_>>();if !rare.is_empty(){result.push_str(&format!("\nAdern: {}",rare.join(", ")));}}
-                            if lvl>=5{result.push_str("\nM / V: Vorkommen");} result
-                        },None=>format!("SCAN {lvl} | Kein Ziel"),
-                    }
-                }else{String::new()}
+                if ice.volume().is_some() && scanner.level > 0 {
+                    scan_text(scanner.level, &scanner.output)
+                } else {
+                    String::new()
+                }
             }
             HudText::ToolTitle => tool.as_ref().map_or_else(String::new, |(key, _)| {
                 format!("Als Nächstes: {}", catalog::display_name(key))
@@ -902,10 +1083,14 @@ fn refresh_texts(
             }),
             HudText::JetHeight => me.map_or_else(String::new, |p| {
                 let up = p.pose.pos.normalize_or(DVec3::Y);
-                let height = (p.pose.pos.length() - grid.radius()).max(0.);
-                let floor = base
-                    .as_ref()
-                    .map_or(0., |b| b.support_floor(up, up, height));
+                let height = p.pose.pos.length() - grid.radius();
+                let terrain = ice
+                    .volume()
+                    .and_then(|v| v.outer_radius(&grid, up))
+                    .map_or(0.0, |r| r - grid.radius());
+                let floor = base.as_ref().map_or(terrain, |b| {
+                    b.support_floor_on_terrain(up, up, height, terrain, terrain)
+                });
                 format!(
                     "HÖHE {:.1} m · VERT {:+.1} m/s",
                     (height - floor).max(0.),
@@ -955,7 +1140,7 @@ fn refresh_texts(
 
 fn refresh_nodes(
     (ledger, values, inventory): (Res<Ledger>, Res<Balancing>, Res<Inventory>),
-    (grid, ice, origin): (Res<PlanetGrid>, Res<IceWorld>, Res<WorldOrigin>),
+    ice: Res<IceWorld>,
     (players, local): (Res<Players>, Res<LocalPlayer>),
     lines: Res<HudLines>,
     feed: Res<HudFeed>,
@@ -963,10 +1148,10 @@ fn refresh_nodes(
     fleet: Res<Fleet>,
     gears: Option<Res<RoadGearboxes>>,
     jetpacks: Option<Res<Jetpacks>>,
-    camera: Query<&Transform, With<MainCamera>>,
+    scanner: Res<ScannerFrame>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
-    let target = camera_target(&grid, &ice, &origin, &camera);
+    let target = scanner.target;
     let tool = next_tool(&values, &inventory);
     let me = players.get(local.0);
     let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
@@ -982,6 +1167,7 @@ fn refresh_nodes(
         let mut visible = true;
         match kind {
             HudNode::StatsPanel => {},
+            HudNode::VolumeIncome => visible = ice.volume().is_some(),
             HudNode::PlanetFill => width = filled(ice.total_progress()),
             HudNode::TargetPanel => visible = vehicle.is_none_or(|v| !v.flying),
             HudNode::VehiclePanel => visible = vehicle.is_some() && *mode == InputMode::Play,
@@ -1018,7 +1204,7 @@ fn refresh_nodes(
                 }));
             }
             HudNode::TargetMark => {
-                let mark = values.welt.abschluss_prozent / 100.0 * BAR_WIDTH as f64;
+                let mark = finish_percent(&ice, &values) / 100.0 * BAR_WIDTH as f64;
                 left = px(mark.ceil() as f32);
             }
             HudNode::ToolPanel => {
@@ -1210,6 +1396,17 @@ fn selected_tool(
     }
 }
 
+/// The full-screen shop already has authoritative inline purchase feedback.
+/// Keep global unlock notices queued rather than draw over the team wallet or
+/// confirmation bar at 720p. Resume their remaining lifetime on return.
+fn sync_toast_visibility(mode: Res<InputMode>, mut list: Single<&mut Visibility, With<ToastList>>) {
+    list.set_if_neq(if *mode == InputMode::Shop {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    });
+}
+
 fn show_toasts(
     mut commands: Commands,
     mut toasts: ResMut<Toasts>,
@@ -1289,14 +1486,24 @@ fn show_popups(
         return;
     }
     *waited += time.delta_secs();
-    if *since_last < POPUP_GAP || (feed.popup_area < POPUP_AREA_M2 && *waited < POPUP_WAIT) {
+    let threshold = if feed.volume_mode {
+        POPUP_VOLUME_M3
+    } else {
+        POPUP_AREA_M2
+    };
+    if *since_last < POPUP_GAP || (feed.popup_area < threshold && *waited < POPUP_WAIT) {
         return;
     }
     *since_last = 0.0;
     *waited = 0.0;
-    let q=std::mem::take(&mut feed.popup_area); let mut text=if feed.volume_mode{format!("+{} m³",number(q,3))}else{format!("+{}",area(q))};
+    let q = std::mem::take(&mut feed.popup_area);
+    let mut text = if feed.volume_mode {
+        format!("+{}", volume_amount(q))
+    } else {
+        format!("+{}", area(q))
+    };
     let earned = std::mem::take(&mut feed.popup_money);
-    if earned >= 0.01 - 1e-6 {
+    if earned >= if feed.volume_mode { 1e-9 } else { 0.01 - 1e-6 } {
         text += &format!("  +{} Geld", money(earned));
     }
     commands.spawn((
@@ -1333,8 +1540,11 @@ fn show_popups(
 fn fade_notes(
     mut commands: Commands,
     time: Res<Time>,
+    mode: Res<InputMode>,
+    toast_lists: Query<(), With<ToastList>>,
     mut notes: Query<(
         Entity,
+        Option<&ChildOf>,
         &mut Note,
         &mut Node,
         &mut TextColor,
@@ -1342,7 +1552,12 @@ fn fade_notes(
         Option<&mut BackgroundColor>,
     )>,
 ) {
-    for (entity, mut note, mut node, mut color, shadow, background) in &mut notes {
+    for (entity, parent, mut note, mut node, mut color, shadow, background) in &mut notes {
+        if *mode == InputMode::Shop
+            && parent.is_some_and(|p| toast_lists.contains(p.parent()))
+        {
+            continue;
+        }
         note.age += time.delta_secs();
         if note.age >= note.life {
             commands.entity(entity).try_despawn();
@@ -1433,12 +1648,52 @@ fn plain(value: f64) -> String {
 /// Vorläufig, bis `economy::ledger::format_money` (E07) vorliegt.
 fn money(value: f64) -> String {
     if value > 0. && value < 0.01 {
-        return number(value, 4);
+        let decimals = ((-value.log10()).ceil() as usize + 1).clamp(4, 10);
+        let scale = 10f64.powi(decimals as i32);
+        return number((value * scale + 1e-9).floor() / scale, decimals);
     }
     if value >= 100_000.0 {
         number((value + 1e-6).floor(), 0)
     } else {
         number((value.max(0.0) * 100.0 + 1e-6).floor() / 100.0, 2)
+    }
+}
+
+/// The first breath is ~200 cm³, not "0.000 m³". Unlike area(), the
+/// units remain cubic (L = dm³) all the way from a single quantized cell.
+pub(crate) fn volume_amount(m3: f64) -> String {
+    if !m3.is_finite() {
+        return "– m³".into();
+    }
+    let m3 = m3.max(0.0);
+    if m3 == 0.0 {
+        return "0 m³".into();
+    }
+    let cm3 = m3 * 1_000_000.0;
+    if cm3 < 1.0 {
+        format!("{} mm³", number(m3 * 1_000_000_000.0, 0))
+    } else if cm3 < 999.5 {
+        format!("{} cm³", number(cm3, usize::from(cm3 < 10.0)))
+    } else if m3 < 1.0 {
+        format!("{} L", number(m3 * 1000.0, if m3 < 0.01 { 2 } else { 1 }))
+    } else if m3 < 1000.0 {
+        format!("{} m³", number(m3, 2))
+    } else {
+        format!("{} m³", number(m3, 0))
+    }
+}
+fn depth_amount(m: f64) -> String {
+    if !m.is_finite() {
+        return "–".into();
+    }
+    if m <= 0.0 {
+        "0 m".into()
+    } else if m < 0.01 {
+        format!("{} mm", number(m * 1000.0, 0))
+    } else if m < 1.0 {
+        format!("{} cm", number(m * 100.0, 1))
+    } else {
+        format!("{} m", number(m, 2))
     }
 }
 
@@ -1482,4 +1737,61 @@ fn percent_text(fraction: f64, complete: bool, min_decimals: usize) -> String {
     let scale = 10f64.powi(decimals as i32);
     let cut = (value * scale).floor().min(100.0 * scale - 1.0) / scale;
     format!("{} %", number(cut, decimals))
+}
+
+#[cfg(test)]
+mod volume_display_tests {
+    use super::*;
+    use crate::{
+        balancing::strata::MaterialId,
+        ui::ice_scanner::{Reading, ScanOutput},
+    };
+    #[test]
+    fn cubic_quantity_and_thin_depth_do_not_round_first_breath_to_zero() {
+        assert_eq!(volume_amount(0.0), "0 m³");
+        assert_eq!(volume_amount(0.0002), "200 cm³");
+        assert_eq!(volume_amount(0.000000625), "625 mm³");
+        assert!(volume_amount(0.005).ends_with(" L"));
+        assert!(volume_amount(1.0).ends_with(" m³"));
+        assert_eq!(depth_amount(0.001), "1 mm");
+        assert!(depth_amount(0.02).ends_with(" cm"));
+        assert_eq!(area(0.01), "100 cm²");
+    }
+    #[test]
+    fn downgraded_scanner_display_cannot_print_cached_deep_information() {
+        let output = ScanOutput {
+            direction: Some(DVec3::Y),
+            pending: false,
+            reading: Some(Reading {
+                material: Some(MaterialId::Snow),
+                efficiency: Some(1.0),
+                tariff: Some(50.0),
+                remaining: Some(0.061),
+                layers: vec![(MaterialId::Snow, 0.001), (MaterialId::Crystal, 0.06)],
+                nearby: vec![(MaterialId::Crystal, 3)],
+                nearby_samples: 25,
+            }),
+        };
+        let first = scan_text(1, &output);
+        assert!(
+            first.contains("Schnee")
+                && !first.contains("Kristall")
+                && !first.contains("Resttiefe")
+                && !first.contains("Adern")
+        );
+        assert!(scan_text(2, &output).contains("Resttiefe"));
+        assert!(scan_text(3, &output).contains("1 mm"));
+        assert!(scan_text(4, &output).contains("3/25"));
+        assert!(scan_text(5, &output).contains("M / V"));
+        assert!(
+            scan_text(
+                5,
+                &ScanOutput {
+                    pending: true,
+                    ..Default::default()
+                }
+            )
+            .contains("Zielsuche")
+        );
+    }
 }

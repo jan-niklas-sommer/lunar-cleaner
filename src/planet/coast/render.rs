@@ -2,8 +2,9 @@
 //! modify the authoritative bed, depth store, or collision. Active terrain
 //! mesh revisions own partial water patches; complete fields own their own
 //! clipped coarse water only when the matching cleared background is visible.
-use super::{CoastSpec, WaterTraversal, water_sample, water_traversal};
+use super::{CoastSpec, WaterTraversal, fx, water_sample, water_traversal};
 use crate::{
+    audio::ice_layers::LayerSet,
     balancing::Balancing,
     input::HudLines,
     planet::{
@@ -11,7 +12,7 @@ use crate::{
         excavation::ExcavationWorld,
         grid::PlanetGrid,
         ice::IceWorld,
-        patch::{CELL_M, PATCH_CELLS, PATCH_M, PatchBits, PatchKey, span_mask},
+        patch::{CELL_M, PATCH_M, PatchBits, PatchKey, span_mask},
         volume_round::VolumeRound,
         volume_view::{VolumeFieldVisible, VolumeFineVisible},
     },
@@ -452,7 +453,7 @@ fn build_complete(grid: &PlanetGrid, volume: &VolumeRound, hex: HexId) -> Option
 }
 
 #[derive(Component)]
-struct WaterSurface;
+pub(super) struct WaterSurface;
 struct Entry {
     owner: Entity,
     entity: Option<Entity>, // empty meshes also memoized for this revision
@@ -670,14 +671,21 @@ impl Plugin for CoastPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CoastViewState>()
             .add_plugins(MaterialPlugin::<CoastMaterial>::default())
-            .add_systems(Startup, setup)
+            .add_systems(Startup, (setup, fx::assets))
+            .add_systems(
+                FixedUpdate,
+                fx::spawn
+                    .in_set(LayerSet::Feedback)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(RoundSetup, clear_water)
             .add_systems(OnExit(GameState::Playing), |mut hud: ResMut<HudLines>| {
                 hud.clear(HUD_KEY)
             })
             .add_systems(
                 Update,
-                (sync_water, animate_material, water_status).run_if(in_state(GameState::Playing)),
+                (sync_water, animate_material, water_status, fx::animate)
+                    .run_if(in_state(GameState::Playing)),
             );
     }
 }

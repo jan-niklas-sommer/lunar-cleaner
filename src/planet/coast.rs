@@ -6,8 +6,11 @@ use super::volume_round::VolumeSurfaceSample;
 use crate::balancing::strata::WorldProfile;
 use bevy::math::DVec3;
 
+mod fx;
 mod render;
+mod review;
 pub use render::CoastPlugin;
+pub(crate) use review::step as review_step;
 
 /// Strictly positive water depth, relative to the *actual* exposed bed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +60,36 @@ pub fn water_sample(
         None
     }
 }
+
+/// Presentation ownership shared by E108/E110. Actual confirmed contact
+/// validation remains with E110; this only chooses the near-shore vapour
+/// variant so a material fracture and a coast steam event cannot double up.
+pub(crate) fn coastal_steam_eligible(
+    profile: &WorldProfile,
+    start_direction: DVec3,
+    direction: DVec3,
+    surface: &VolumeSurfaceSample,
+    patch_m3: f64,
+) -> bool {
+    let Some(spec) = CoastSpec::from_profile(profile, start_direction) else {
+        return false;
+    };
+    let Some(dir) = direction.try_normalize() else {
+        return false;
+    };
+    patch_m3.is_finite()
+        && patch_m3 > 0.0008
+        && surface.removed_m.is_finite()
+        && surface.removed_m > 0.0
+        && surface.ground_radius_m.is_finite()
+        && surface.ground_radius_m > 0.0
+        && surface.outer_radius_m.is_finite()
+        && surface.outer_radius_m >= surface.ground_radius_m
+        && surface.ground_radius_m <= spec.sea_radius_m + 0.55
+        && dir.is_finite()
+        && !spec.protected(dir)
+}
+
 /// No new hazard, buoyancy, drowning, teleport, or tool disable. Walking
 /// characters move on the actual exposed terrain and can walk back ashore.
 /// The local status simply distinguishes feet versus camera immersion.
@@ -168,6 +201,50 @@ mod tests {
         assert!(water_sample(&p, DVec3::Y, DVec3::ZERO, &sample).is_none());
         sample.ground_radius_m = f64::NAN;
         assert!(water_sample(&p, DVec3::Y, DVec3::X, &sample).is_none());
+    }
+
+    #[test]
+    fn coast_variant_only_owns_positive_hot_near_shore_contacts() {
+        let p = profile();
+        let mut sample = released(&p, 0.2);
+        assert!(coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.001
+        ));
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.0007
+        ));
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::Y,
+            &sample,
+            0.001
+        ));
+        sample = released(&p, -0.7);
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.001
+        ));
+        sample = released(&p, 0.2);
+        sample.removed_m = 0.;
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.001
+        ));
     }
 
     #[test]

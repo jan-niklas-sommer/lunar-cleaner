@@ -133,18 +133,31 @@ fn move_ships(
     time: Res<Time>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
 ) {
+    use super::terrain_contact::{VolumeContact, constrain_flight, constrain_ground, flight_floor};
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     let ids: Vec<_> = ship_ids(&fleet);
     for id in ids {
         let mut ship = fleet.all[&id].clone();
         let fly = ship.intent.fly;
-        let current = altitude(&ship, radius);
-        let target = if fly {
-            flight_altitude(&ship, &values)
+        let before = ship.clone();
+        let (floor, hover) = if let Some(contact) = &terrain {
+            let spec = contact.profile().strata.fahrwerk.vehicle(ship.kind);
+            let Some(floor) = flight_floor(contact, spec, ship.pos, ship.forward) else {
+                continue;
+            };
+            (floor, spec.abstand_m)
         } else {
-            HOVER_M
+            (radius, HOVER_M)
+        };
+        let current = altitude(&ship, floor);
+        let target = if fly {
+            flight_altitude(&ship, &values).max(hover)
+        } else {
+            hover
         };
         let parked = ship.speed.abs() < STANDSTILL
             && ship.intent.throttle == 0.0
@@ -163,9 +176,27 @@ fn move_ships(
                 ship.max_speed(&values)
             };
             let height = approach_altitude(current, target, dt);
-            drive::drive_surface(&mut ship, radius, max_speed, height, dt);
-            ship.pos = ship.pos.normalize() * (radius + height);
-            ship.flying = fly || height > HOVER_M + HOVER_TOLERANCE_M;
+            let proposed_altitude = if terrain.is_some() {
+                floor + height - radius
+            } else {
+                height
+            };
+            drive::drive_surface(&mut ship, radius, max_speed, proposed_altitude, dt);
+            ship.pos = ship.pos.normalize() * (floor + height);
+            if let Some(contact) = &terrain {
+                if fly || before.flying || height > hover + HOVER_TOLERANCE_M {
+                    constrain_flight(contact, &before, &mut ship, false);
+                } else {
+                    constrain_ground(contact, &before, &mut ship, dt);
+                }
+                let spec = contact.profile().strata.fahrwerk.vehicle(ship.kind);
+                ship.flying = fly
+                    || flight_floor(contact, spec, ship.pos, ship.forward).is_none_or(|ground| {
+                        ship.pos.length() > ground + hover + HOVER_TOLERANCE_M
+                    });
+            } else {
+                ship.flying = fly || height > HOVER_M + HOVER_TOLERANCE_M;
+            }
         }
         if fleet.all[&id] != ship {
             fleet.all.insert(id, ship);
@@ -190,8 +221,10 @@ fn charge_ships(
     mut power: ResMut<PowerNetwork>,
     mut fleet: ResMut<Fleet>,
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     let dt = time.delta_secs_f64();
+    let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
     for id in ship_ids(&fleet) {
         let ship = &fleet.all[&id];
         let capacity = ship.capacity(&values);
@@ -200,7 +233,20 @@ fn charge_ships(
             continue;
         }
         // Reichweite gilt am Boden, nicht ab der Schwebehöhe.
-        let ground = ship.pos.normalize() * grid.radius();
+        let ground = if let Some(t) = contact.as_ref() {
+            if !super::terrain_contact::work_ready(t, ship) {
+                continue;
+            }
+            let spec = t.profile().strata.fahrwerk.vehicle(ship.kind);
+            let Some(frame) =
+                super::terrain_contact::support_frame(t, spec, ship.pos, ship.forward)
+            else {
+                continue;
+            };
+            ship.pos.normalize() * frame.radius_m
+        } else {
+            ship.pos.normalize() * grid.radius()
+        };
         // Wann der Speicherstand gesendet wird, entscheidet das Stromnetz.
         let got = power
             .bypass_change_detection()
@@ -227,6 +273,7 @@ fn thaw_with_ships(
 ) {
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
     let volume = ice.as_deref().and_then(IceWorld::volume);
+    let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
     tracks.0.retain(|id, _| fleet.all.contains_key(id));
     for id in ship_ids(&fleet) {
         let ship = &fleet.all[&id];
@@ -236,6 +283,7 @@ fn thaw_with_ships(
             && !ship.flying
             && ship.driver.is_some()
             && ship.energy > 0.0
+            && contact.as_ref().is_none_or(|c|super::terrain_contact::work_ready(c,ship))
             // Nach der Landung erst auf Schwebetempo abbremsen.
             && ship.speed.abs() <= max_speed * 1.05;
         if !working {
@@ -641,6 +689,7 @@ fn update_ships(
     assets: Res<ShipAssets>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     fleet: Res<Fleet>,
     mut parts: Query<(
         &ShipPart,
@@ -656,11 +705,22 @@ fn update_ships(
         let mut place = *transform;
         let mut visible = true;
         let mut look = None;
+        let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
+        let (floor, hover) = if let Some(c) = &contact {
+            let spec = c.profile().strata.fahrwerk.vehicle(ship.kind);
+            let Some(floor) = super::terrain_contact::flight_floor(c, spec, ship.pos, ship.forward)
+            else {
+                continue;
+            };
+            (floor, spec.abstand_m)
+        } else {
+            (grid.radius(), HOVER_M)
+        };
         match part.kind {
             PartKind::Engine => {
-                let range = (flight_altitude(ship, &values) - HOVER_M).max(1.0);
+                let range = (flight_altitude(ship, &values) - hover).max(1.0);
                 // Schon im ersten Drittel des Steigflugs ganz geschwenkt
-                let tilt = (altitude(ship, grid.radius()) - HOVER_M) / range * 3.0;
+                let tilt = (altitude(ship, floor) - hover) / range * 3.0;
                 place.rotation = Quat::from_rotation_x(-FRAC_PI_2 * tilt.clamp(0.0, 1.0) as f32);
             }
             PartKind::ModeLight => {
@@ -677,7 +737,7 @@ fn update_ships(
                     // Der Boden fällt zu den Enden hin ab.
                     let width = ship.width_m(&values);
                     let sag = width * width / (8.0 * grid.radius());
-                    let height = (altitude(ship, grid.radius()) + sag).max(0.1) as f32;
+                    let height = (altitude(ship, floor) + sag).max(0.1) as f32;
                     place = placed(
                         0.0,
                         -height * 0.5,
@@ -800,7 +860,7 @@ mod vehicle_supply_tests {
 #[cfg(test)]
 mod volume_producer_tests {
     use super::*;
-    use crate::vehicles::fleet::vehicle_supply_tests::{clock, point, values, vehicle};
+    use crate::vehicles::fleet::vehicle_supply_tests::{clock, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
     #[test]
     fn ship_only_offers_heat_for_actual_powered_hover_segment() {
@@ -808,7 +868,18 @@ mod volume_producer_tests {
         let r = b.welt.radius_m as f64;
         let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
         let ice = thermal::fixture_volume_ice(&b, &grid);
-        let mut v = vehicle(VehicleKind::Raumschiff, point(r + HOVER_M, 0.0));
+        let up = thermal::fixture_work_direction(&ice, &grid, 22.0);
+        let heading = up.any_orthonormal_vector();
+        let hover = ice
+            .volume()
+            .unwrap()
+            .profile
+            .strata
+            .fahrwerk
+            .vehicle(VehicleKind::Raumschiff)
+            .abstand_m;
+        let mut v = vehicle(VehicleKind::Raumschiff, up * (r + hover));
+        v.forward = heading;
         v.energy = 10.0;
         v.intent.work = true;
         let id = v.id;
@@ -832,7 +903,7 @@ mod volume_producer_tests {
         {
             let mut fleet = world.resource_mut::<Fleet>();
             let v = fleet.all.get_mut(&id).unwrap();
-            v.pos = point(r + HOVER_M, 2.0);
+            v.pos = crate::tools::use_tool::travel(up, heading, 2.0, r) * (r + hover);
             v.energy = half_need;
         }
         world.run_system_once(thaw_with_ships).unwrap();

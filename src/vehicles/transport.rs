@@ -12,7 +12,7 @@ use super::{
 use crate::{
     balancing::Balancing,
     input::HudLines,
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, Players, SimSet, types::*},
     world_origin::AbsolutePosition,
 };
@@ -68,10 +68,15 @@ fn move_transports(
     time: Res<Time>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
     mut gearboxes: ResMut<RoadGearboxes>,
 ) {
+    use super::terrain_contact::{
+        VolumeContact, constrain_flight, constrain_ground, flight_floor, support_frame,
+    };
     let dt = time.delta_secs_f64();
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     let mut changed = Vec::new();
     let mut gearbox_changed = false;
     for old in fleet.all.values() {
@@ -86,10 +91,37 @@ fn move_transports(
                     gearboxes.bypass_change_detection(),
                     dt,
                 );
+                if let Some(contact) = &terrain {
+                    constrain_ground(contact, old, &mut new, dt);
+                    gearbox_changed |= gearboxes
+                        .bypass_change_detection()
+                        .contact_speed(&new, &values);
+                }
             }
             VehicleKind::Cessna => {
                 let ceiling = old.settings(&values).flughoehe_m.unwrap_or(0.0);
-                drive_cessna(&mut new, grid.radius(), max_speed, ceiling, dt);
+                if let Some(contact) = &terrain {
+                    let spec = contact.profile().strata.fahrwerk.vehicle(old.kind);
+                    let floor = if old.flying {
+                        flight_floor(contact, spec, old.pos, old.forward)
+                    } else {
+                        support_frame(contact, spec, old.pos, old.forward).map(|p| p.radius_m)
+                    };
+                    if let Some(floor) = floor {
+                        drive_cessna(&mut new, floor, max_speed, ceiling, dt);
+                        if old.flying || new.flying {
+                            let landing = old.flying
+                                && (new.intent.climb < 0.0 || !new.flying || old.driver.is_none());
+                            constrain_flight(contact, old, &mut new, landing);
+                        } else {
+                            constrain_ground(contact, old, &mut new, dt);
+                        }
+                    } else {
+                        new.speed = 0.;
+                    }
+                } else {
+                    drive_cessna(&mut new, grid.radius(), max_speed, ceiling, dt);
+                }
             }
             _ => continue,
         }
@@ -419,6 +451,7 @@ fn show_hint(
     fleet: Res<Fleet>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
     mut lines: ResMut<HudLines>,
 ) {
     let vehicle = players
@@ -431,7 +464,19 @@ fn show_hint(
         }
         Some(v) if v.kind == VehicleKind::Cessna => {
             let hint = if v.flying {
-                let height = (v.pos.length() - grid.radius()).max(0.0);
+                let height = if let Some(contact) =
+                    super::terrain_contact::VolumeContact::new(&grid, ice.as_deref())
+                {
+                    super::terrain_contact::flight_floor(
+                        &contact,
+                        contact.profile().strata.fahrwerk.vehicle(v.kind),
+                        v.pos,
+                        v.forward,
+                    )
+                    .map_or(0.0, |f| (v.pos.length() - f).max(0.0))
+                } else {
+                    (v.pos.length() - grid.radius()).max(0.0)
+                };
                 format!("Höhe {height:.0} m, R steigen, F sinken und landen")
             } else {
                 let lift = v.max_speed(&values) * ABHEBE_ANTEIL;
@@ -453,4 +498,76 @@ fn show_hint(
 
 fn clear_hint(mut lines: ResMut<HudLines>) {
     lines.clear(HUD_KEY);
+}
+
+#[cfg(test)]
+mod volume_traversal_tests {
+    use super::*;
+    use crate::{
+        economy::ledger::Ledger,
+        planet::excavation::VolumeHit,
+        tools::thermal,
+        vehicles::fleet::vehicle_supply_tests::{clock, vehicle},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn real_parked_road_vehicle_resettles_to_confirmed_melted_starter_ground() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let radius = grid.radius();
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let heading = up.any_orthonormal_vector();
+        let mut car = vehicle(VehicleKind::GKlasse, up * radius);
+        car.forward = heading;
+        let id = car.id;
+        let mut ledger = Ledger::default();
+        let volume = ice.volume_mut().unwrap();
+        // Opt-in headless exercise of the real E97 path over a footprint,
+        // with ordinary thermal equipment profile, not an inserted hole or pose.
+        let area = std::f64::consts::PI * 3.0 * 3.0;
+        let thermal = thermal::vehicle_hit(&volume.profile, "raumschiff", area).unwrap();
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::GUEST),
+                shape: HitShape::Disc {
+                    center: up,
+                    radius_m: 3.0,
+                },
+                thermal: Some(thermal),
+                max_area_m2: None,
+            },
+            thermal,
+        };
+        volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+        let actual = volume.outer_radius(&grid, up).unwrap();
+        assert!(actual < radius, "real ice was removed");
+        let contact = super::super::terrain_contact::VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let spec = contact
+            .profile()
+            .strata
+            .fahrwerk
+            .vehicle(VehicleKind::GKlasse);
+        let support =
+            super::super::terrain_contact::support_frame(&contact, spec, up, heading).unwrap();
+        assert!(
+            support.radius_m < radius,
+            "entire wheel footprint was lowered"
+        );
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, car);
+        let mut w = World::new();
+        w.insert_resource(values);
+        w.insert_resource(grid);
+        w.insert_resource(ice);
+        w.insert_resource(fleet);
+        w.insert_resource(clock());
+        w.init_resource::<RoadGearboxes>();
+        w.run_system_once(move_transports).unwrap();
+        let car = &w.resource::<Fleet>().all[&id];
+        assert!(car.pos.normalize().distance(up) < 1e-8);
+        assert!((car.pos.length() - support.radius_m).abs() < 1e-6);
+        assert_eq!(car.speed, 0.0);
+        assert!(!car.working);
+    }
 }

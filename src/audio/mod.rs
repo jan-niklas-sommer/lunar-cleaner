@@ -1,5 +1,6 @@
 //! Lokaler Audiograph. Erzeugt aus bestätigten Weltobjekten Quellen –
 //! keine Audiodaten oder Lautstärkeeinstellungen im Netz.
+pub mod ice_layers;
 pub mod engines;
 pub mod events;
 pub mod jetpack;

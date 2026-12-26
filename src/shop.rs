@@ -146,15 +146,44 @@ fn apply_tool_actions(
         if !players.get(action.player).is_some_and(|p| p.connected) {
             continue;
         }
-        if let ActionKind::Buy { item, .. } = &action.kind && item.category == Category::Ausruestung && let Some(n) = crate::ui::ice_scanner::key_level(&item.key) {
-            let current=crate::ui::ice_scanner::level(&inventory);
-            let result=if n<=current { Ok(()) } else if n!=current+1 { Err("Erst die vorherige Scannerstufe kaufen.") } else if let Some(price)=ice.as_ref().and_then(|ice|ice.volume()).and_then(|volume|crate::ui::ice_scanner::price(volume,&item.key)) {
-                match ledger.bypass_change_detection().buy(action.order(),price) {
-                    Ok(())=>{ledger.set_changed();inventory.tools.insert(item.key.clone());Ok(())},
-                    Err(_)=>Err("Scannerkauf nicht moeglich."),
+        if let ActionKind::Buy { item, .. } = &action.kind
+            && item.category == Category::Ausruestung
+            && let Some(n) = crate::ui::ice_scanner::key_level(&item.key)
+        {
+            let current = crate::ui::ice_scanner::level(&inventory);
+            let result = if let Some(price) = ice
+                .as_ref()
+                .and_then(|ice| ice.volume())
+                .and_then(|volume| crate::ui::ice_scanner::price(volume, &item.key))
+            {
+                if n <= current {
+                    Ok(())
+                } else if n != current + 1 {
+                    Err("Erst die vorherige Scannerstufe kaufen.")
+                } else {
+                    match ledger.bypass_change_detection().buy(action.order(), price) {
+                        Ok(()) => {
+                            ledger.set_changed();
+                            inventory.tools.insert(item.key.clone());
+                            Ok(())
+                        }
+                        Err(crate::economy::ledger::BuyError::Duplicate) => {
+                            Err("Kauf wurde bereits verbucht.")
+                        }
+                        Err(crate::economy::ledger::BuyError::NotEnoughMoney) => {
+                            Err("Nicht genug Teamgeld.")
+                        }
+                        Err(crate::economy::ledger::BuyError::InvalidPrice) => {
+                            Err("Ungültiger Scannerpreis.")
+                        }
+                    }
                 }
-            } else { Err("Scanner nur in Volumenwelten verfuegbar.") };
-            if let Some(f)=feedback.as_deref_mut(){f.record(action,&result);}
+            } else {
+                Err("Scanner nur in Volumenwelten verfügbar.")
+            };
+            if let Some(f) = feedback.as_deref_mut() {
+                f.record(action, &result);
+            }
             continue;
         }
         let key = match &action.kind {
@@ -199,7 +228,11 @@ fn apply_tool_actions(
                 }
                 &item.key
             }
-            ActionKind::SelectTool(key) if inventory.tools.contains(key) && values.werkzeuge.contains_key(key) => key,
+            ActionKind::SelectTool(key)
+                if inventory.tools.contains(key) && values.werkzeuge.contains_key(key) =>
+            {
+                key
+            }
             _ => continue,
         };
         if players.get(action.player).is_some_and(|p| p.tool != *key)
@@ -463,6 +496,35 @@ struct Stock<'w> {
     ice: Option<Res<'w, crate::planet::ice::IceWorld>>,
 }
 
+/// Actual E100 incident game-heat rate from frozen host values; unlike
+/// nominal square meters this is meaningful in a volume world, still not
+/// a promise of removal speed at a particular material.
+fn volume_tool_rate(
+    values: &Balancing,
+    profile: &crate::balancing::strata::WorldProfile,
+    key: &str,
+) -> Option<f64> {
+    use crate::tools::thermal::{self, MICRO_HEAT_PER_UNIT, ToolEmission};
+    let micro_per_s = match thermal::tool_emission(values, profile, key).ok()? {
+        ToolEmission::Continuous(rate) => rate.energy_uj_per_s as f64,
+        ToolEmission::Pulse { hit, interval_s }
+        | ToolEmission::Projectile {
+            hit, interval_s, ..
+        } => hit.energy_uj as f64 / interval_s,
+    };
+    Some(micro_per_s / MICRO_HEAT_PER_UNIT as f64)
+}
+fn heat_number(rate: f64) -> String {
+    if rate > 0.0 && rate < 0.01 {
+        format!("{rate:.6}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .replace('.', ",")
+    } else {
+        number(rate)
+    }
+}
+
 impl Stock<'_> {
     /// Kleine Toleranz: Der Kontostand ist eine Summe vieler Bruchteile.
     fn unaffordable(&self, price: f64) -> Option<&'static str> {
@@ -471,9 +533,17 @@ impl Stock<'_> {
 
     fn quote(&self, click: &Click) -> Option<Quote> {
         let (price, per_meter) = match click {
-            Click::Buy(item) if item.category == Category::Ausruestung && crate::ui::ice_scanner::key_level(&item.key).is_some() => {
-                if self.inventory.tools.contains(&item.key) {return None;}
-                (crate::ui::ice_scanner::price(self.ice.as_ref()?.volume()?,&item.key)?,false)
+            Click::Buy(item)
+                if item.category == Category::Ausruestung
+                    && crate::ui::ice_scanner::key_level(&item.key).is_some() =>
+            {
+                if self.inventory.tools.contains(&item.key) {
+                    return None;
+                }
+                (
+                    crate::ui::ice_scanner::price(self.ice.as_ref()?.volume()?, &item.key)?,
+                    false,
+                )
             }
             Click::Buy(item)
                 if item.category == Category::Ausruestung && self.jetpacks.unlocked =>
@@ -504,12 +574,19 @@ impl Stock<'_> {
             }
             _ => return None,
         };
-        Some(Quote::new(
+        let mut quote = Quote::new(
             price,
             self.ledger.money,
             self.values.wirtschaft.geld_pro_m2,
             per_meter,
-        ))
+        );
+        // No single area tariff exists in a volume world. A current material
+        // estimate belongs to the actual scanner reading, not a catalog
+        // prediction based on legacy m².
+        if self.ice.as_ref().is_some_and(|ice| ice.volume().is_some()) {
+            quote.area_m2 = None;
+        }
+        Some(quote)
     }
     fn preview(&self, row: &Row) -> Option<CatalogPreview> {
         let key = match &row.entries.first()?.click {
@@ -554,9 +631,10 @@ impl Stock<'_> {
                     .filter(|v| v.key == item.key)
                     .count(),
                 Category::Helfer => self.helpers.owned as usize,
-                Category::Ausruestung => {
-                    usize::from((item.key == jetpack::KEY && self.jetpacks.unlocked) || self.inventory.tools.contains(&item.key))
-                }
+                Category::Ausruestung => usize::from(
+                    (item.key == jetpack::KEY && self.jetpacks.unlocked)
+                        || self.inventory.tools.contains(&item.key),
+                ),
             }),
             Click::Upgrade(id, path) => self.fleet.all.get(id).map(|v| match path {
                 UpgradePath::Breite => v.breite_stufe as usize,
@@ -596,21 +674,36 @@ impl Stock<'_> {
                     click: Click::Buy(item.clone()),
                 }
             };
-            let current_rate = self
-                .values
-                .werkzeuge
-                .get(equipped)
-                .map_or(0., |tool| tool_rate(&self.values, tool));
-            let rate = tool_rate(&self.values, settings);
-            let comparison = if current_rate > 0. {
-                format!(
-                    "{} → {} m²/s Nennleistung ({}×)",
-                    number(current_rate),
-                    number(rate),
-                    format!("{:.1}", rate / current_rate).replace('.', ",")
-                )
+            let comparison = if let Some(volume) = self.ice.as_ref().and_then(|ice| ice.volume()) {
+                let offer = volume_tool_rate(&self.values, &volume.profile, &item.key);
+                let current = volume_tool_rate(&self.values, &volume.profile, equipped);
+                match (offer, current) {
+                    (Some(rate), Some(old)) if old > 0.0 => format!(
+                        "{} → {} SWE/s Wärmeangebot ({}×)",
+                        heat_number(old),
+                        heat_number(rate),
+                        format!("{:.1}", rate / old).replace('.', ",")
+                    ),
+                    (Some(rate), _) => format!("{} SWE/s Wärmeangebot", heat_number(rate)),
+                    _ => "Wärmeangebot nicht verfügbar".into(),
+                }
             } else {
-                format!("{} m²/s Nennleistung", number(rate))
+                let current_rate = self
+                    .values
+                    .werkzeuge
+                    .get(equipped)
+                    .map_or(0.0, |tool| tool_rate(&self.values, tool));
+                let rate = tool_rate(&self.values, settings);
+                if current_rate > 0.0 {
+                    format!(
+                        "{} → {} m²/s Nennleistung ({}×)",
+                        number(current_rate),
+                        number(rate),
+                        format!("{:.1}", rate / current_rate).replace('.', ",")
+                    )
+                } else {
+                    format!("{} m²/s Nennleistung", number(rate))
+                }
             };
             rows.push(Row {
                 title: catalog::display_name(&item.key),
@@ -648,12 +741,40 @@ impl Stock<'_> {
                 click: Click::Buy(ItemKey {category:Category::Ausruestung,key:jetpack::KEY.into()}),
             }],
         });
-        if let Some(volume)=self.ice.as_ref().and_then(|ice|ice.volume()) {
+        if let Some(volume) = self.ice.as_ref().and_then(|ice| ice.volume()) {
             use crate::ui::ice_scanner as scan;
-            let current=scan::level(&self.inventory);
-            for (i,key) in scan::KEYS.iter().enumerate(){
-                let n=i+2;let price=scan::price(volume,key).unwrap();
-                rows.push(Row{title:scan::LABELS[i].into(),detail: match n {2=>"Resttiefe am Ziel",3=>"Verbleibendes Schichtprofil",4=>"Adern im lokalen Scan",_=>"Globale Vorkommenskarte"}.into(), entries:vec![Entry{label:if n<=current{"Team freigeschaltet".into()}else{format!("Kaufen - {}", money(price))},blocked:if n<=current{Some("Bereits freigeschaltet.")}else if n!=current+1{Some("Vorherige Stufe erforderlich.")}else{self.unaffordable(price)},click:Click::Buy(ItemKey{category:Category::Ausruestung,key:(*key).into()})}]});
+            let current = scan::level(&self.inventory);
+            for (i, key) in scan::KEYS.iter().enumerate() {
+                let n = i + 2;
+                let price = scan::price(volume, key).unwrap();
+                rows.push(Row {
+                    title: scan::LABELS[i].into(),
+                    detail: match n {
+                        2 => "Resttiefe am Ziel",
+                        3 => "Verbleibendes Schichtprofil",
+                        4 => "Adern im lokalen Scan",
+                        _ => "Globale Vorkommenskarte",
+                    }
+                    .into(),
+                    entries: vec![Entry {
+                        label: if n <= current {
+                            "Team freigeschaltet".into()
+                        } else {
+                            format!("Kaufen - {}", money(price))
+                        },
+                        blocked: if n <= current {
+                            Some("Bereits freigeschaltet.")
+                        } else if n != current + 1 {
+                            Some("Vorherige Stufe erforderlich.")
+                        } else {
+                            self.unaffordable(price)
+                        },
+                        click: Click::Buy(ItemKey {
+                            category: Category::Ausruestung,
+                            key: (*key).into(),
+                        }),
+                    }],
+                });
             }
         }
         rows
@@ -2015,6 +2136,151 @@ mod receipt_tests {
         assert_eq!(
             f.0[&PlayerId::GUEST].reason.as_deref(),
             Some("Nicht genug Teamgeld.")
+        );
+    }
+}
+
+#[cfg(test)]
+mod scanner_purchase_tests {
+    use super::*;
+    use crate::{
+        balancing::strata::WorldSeed,
+        game::home_base::HomeBase,
+        planet::{ice::IceWorld, volume_round::VolumeRound},
+        ui::ice_scanner as scan,
+    };
+
+    fn request(player: PlayerId, seq: u32, key: &str) -> Action {
+        Action {
+            player,
+            seq,
+            kind: ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Ausruestung,
+                    key: key.into(),
+                },
+                at: DVec3::Y,
+            },
+        }
+    }
+    fn tick(app: &mut App, actions: Vec<Action>) {
+        app.world_mut().resource_mut::<TickActions>().0 = actions;
+        app.world_mut().run_schedule(Update);
+    }
+
+    #[test]
+    fn actual_guest_team_scanner_buy_contiguous_duplicate_and_legacy_gates() {
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let prices = profile.strata.scanner_preise;
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+        ice.install_volume(volume);
+        let mut players = Players::default();
+        for (id, dir) in [(PlayerId::HOST, DVec3::Y), (PlayerId::GUEST, DVec3::X)] {
+            players.join(
+                id,
+                PlayerPose {
+                    pos: dir * grid.radius(),
+                    look: -dir,
+                },
+            );
+        }
+        let mut ledger = Ledger::default();
+        // Test-only purchasing budget, no false claim that income was earned.
+        ledger.money = prices.iter().sum::<f64>() + 10.0;
+        let initial = ledger.money;
+        let mut stock = Inventory::default();
+        stock.tools.insert("atem".into());
+        let mut app = App::new();
+        app.insert_resource(values)
+            .insert_resource(grid)
+            .insert_resource(ice)
+            .insert_resource(players)
+            .insert_resource(ledger)
+            .insert_resource(stock)
+            .init_resource::<TickActions>()
+            .init_resource::<PurchaseFeedback>()
+            .add_systems(Update, apply_tool_actions);
+
+        tick(&mut app, vec![request(PlayerId::GUEST, 1, "scanner_3")]);
+        assert_eq!(scan::level(app.world().resource::<Inventory>()), 1);
+        assert!(
+            app.world().resource::<PurchaseFeedback>().0[&PlayerId::GUEST]
+                .reason
+                .is_some()
+        );
+        assert_eq!(app.world().resource::<Ledger>().money, initial);
+
+        tick(
+            &mut app,
+            vec![
+                request(PlayerId::GUEST, 2, "scanner_2"),
+                request(PlayerId::HOST, 1, "scanner_2"),
+            ],
+        );
+        assert_eq!(scan::level(app.world().resource::<Inventory>()), 2);
+        assert_eq!(app.world().resource::<Ledger>().money, initial - prices[0]);
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            assert!(
+                app.world().resource::<PurchaseFeedback>().0[&id]
+                    .reason
+                    .is_none()
+            );
+            assert_eq!(
+                app.world().resource::<Players>().get(id).unwrap().tool,
+                "atem"
+            );
+        }
+        tick(&mut app, vec![request(PlayerId::GUEST, 3, "scanner_5")]);
+        assert_eq!(scan::level(app.world().resource::<Inventory>()), 2);
+        tick(
+            &mut app,
+            vec![
+                request(PlayerId::GUEST, 4, "scanner_3"),
+                request(PlayerId::GUEST, 5, "scanner_4"),
+                request(PlayerId::GUEST, 6, "scanner_5"),
+            ],
+        );
+        let stock = app.world().resource::<Inventory>();
+        assert!(scan::valid_keys(&stock.tools));
+        assert_eq!(scan::level(stock), 5);
+        let bytes = postcard::to_stdvec(stock).unwrap();
+        let received: Inventory = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(scan::level(&received), 5);
+        let money = app.world().resource::<Ledger>().money;
+        assert!((money - 10.0).abs() < 1e-8);
+        tick(
+            &mut app,
+            vec![
+                request(PlayerId::GUEST, 6, "scanner_5"),
+                request(PlayerId::HOST, 2, "scanner_5"),
+            ],
+        );
+        assert_eq!(app.world().resource::<Ledger>().money, money);
+
+        // A genuine old surface-mode world cannot authorize scanner keys.
+        let legacy = IceWorld::new(app.world().resource::<PlanetGrid>(), 98.0);
+        app.world_mut().insert_resource(legacy);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .retain(|k| k == "atem");
+        tick(&mut app, vec![request(PlayerId::GUEST, 7, "scanner_2")]);
+        assert_eq!(scan::level(app.world().resource::<Inventory>()), 1);
+        assert_eq!(app.world().resource::<Ledger>().money, money);
+        assert!(
+            app.world().resource::<PurchaseFeedback>().0[&PlayerId::GUEST]
+                .reason
+                .as_ref()
+                .unwrap()
+                .contains("Volumen")
         );
     }
 }

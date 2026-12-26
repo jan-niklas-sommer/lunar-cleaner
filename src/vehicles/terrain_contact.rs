@@ -559,6 +559,16 @@ pub fn constrain_ground(
     result
 }
 
+/// Actual valid resting support; work/supply must not treat a settling or
+/// embedded body as a fully supported machine.
+pub fn work_ready(contact: &VolumeContact<'_>, vehicle: &Vehicle) -> bool {
+    let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
+    support_frame(contact, spec, vehicle.pos, vehicle.forward).is_some_and(|frame| {
+        frame.obstruction(spec).is_none()
+            && (vehicle.pos.length() - (frame.radius_m + spec.abstand_m)).abs() <= 1e-4
+    })
+}
+
 /// Maximum actual terrain or sea level under the aircraft/hover footprint,
 /// suitable for comparing absolute airborne altitude without claiming a safe landing.
 pub fn flight_floor(
@@ -623,6 +633,16 @@ pub fn constrain_flight(
         if i == count {
             vehicle.pos = last_pos;
             vehicle.forward = last_heading;
+            if vehicle.kind == VehicleKind::Cessna {
+                // A former sphere-relative landing request over a lower valley
+                // must not label a still-airborne plane landed.
+                let landed = landing
+                    && support_frame(contact, spec, dir, heading).is_some_and(|frame| {
+                        frame.obstruction(spec).is_none()
+                            && (altitude - (frame.radius_m + spec.abstand_m)).abs() <= 1e-4
+                    });
+                vehicle.flying = !landed;
+            }
             return true;
         }
     }
@@ -632,6 +652,54 @@ pub fn constrain_flight(
     vehicle.working = false;
     vehicle.flying = before.flying;
     false
+}
+
+/// Small deterministic bypass following local support. This isn't teleportation:
+/// route pilots must physically reach the selected point with work off. Called
+/// only after a blocked real move, not for every terrain cell each tick.
+pub fn detour(
+    contact: &VolumeContact<'_>,
+    spec: &ContactSpec,
+    pos: DVec3,
+    forward: DVec3,
+    goal: DVec3,
+) -> Option<DVec3> {
+    let up = pos.try_normalize()?;
+    let desired = tangent(up, goal).or_else(|| tangent(up, forward))?;
+    let right = desired.cross(up);
+    let distance = contact
+        .profile()
+        .strata
+        .fahrwerk
+        .umweg_m
+        .max(spec.half_extent() * 1.25);
+    let r = contact.reference_radius_m();
+    let (sin, cos) = (distance / r).sin_cos();
+    let settle = contact.profile().strata.fahrwerk.absinken_m_pro_s;
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    let mut best: Option<(f64, DVec3)> = None;
+    for turn in [
+        FRAC_PI_4,
+        -FRAC_PI_4,
+        FRAC_PI_2,
+        -FRAC_PI_2,
+        3. * FRAC_PI_4,
+        -3. * FRAC_PI_4,
+        PI,
+    ] {
+        let heading = desired * turn.cos() + right * turn.sin();
+        let wanted = (up * cos + heading * sin).normalize() * pos.length();
+        let move_result =
+            traverse_ground(contact, spec, pos, forward, wanted, heading, 1.0, settle);
+        if move_result.blocked.is_some() || !move_result.supported || move_result.fraction < 1.0 {
+            continue;
+        }
+        let score = arc(wanted.normalize(), goal.normalize_or(up), r);
+        if best.as_ref().is_none_or(|(old, _)| score < *old) {
+            best = Some((score, wanted.normalize()));
+        }
+    }
+    best.map(|(_, dir)| dir)
 }
 
 /// On a parking/build preview, actual support is determined before booking.

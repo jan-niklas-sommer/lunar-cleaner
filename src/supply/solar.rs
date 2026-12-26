@@ -9,12 +9,13 @@ use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::placement::Buildings;
+use super::placement::{Buildings, connection_ground_path};
+use crate::vehicles::terrain_contact::VolumeContact;
 use crate::{
     balancing::Balancing,
     input::HudLines,
     palette,
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{
         GameState, LocalPlayer, Players, ReplicateAppExt, RoundSetup, SimSet, TICK_HZ, is_authority,
     },
@@ -242,6 +243,8 @@ struct Pulse {
     cell: BuildingId,
     from: DVec3,
     to: DVec3,
+    /// Real cable path in volume rounds, including the small cable lift.
+    route: Option<Vec<DVec3>>,
 }
 
 fn setup_view(
@@ -290,6 +293,7 @@ fn rebuild_view(
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<SolarView>>,
     mut ring: Local<Option<(f64, f64, Handle<Mesh>)>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     // Hier statt als `run_if`: im Menü würde die Bedingung die Änderung verbrauchen.
     if !buildings.is_changed() {
@@ -299,6 +303,7 @@ fn rebuild_view(
         commands.entity(entity).despawn();
     }
     let planet = grid.radius();
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     let reach = values.versorgung.versorgungsradius_m;
     let angle = reach / planet;
     if !matches!(&*ring, Some((r, p, _)) if *r == reach && *p == planet) {
@@ -347,7 +352,25 @@ fn rebuild_view(
                     continue;
                 };
                 let (from, to) = (building.pos, storage.pos);
-                let pieces = (from.distance(to) / CABLE_SEGMENT_M).ceil().max(1.0) as usize;
+                let route = if let Some(t) = terrain.as_ref() {
+                    let Ok(path) = connection_ground_path(t, to, from, true) else {
+                        continue;
+                    };
+                    // Host validates storage→cell; reverse the same path for
+                    // flow/pulse cell→storage, avoiding orientation-dependent support samples.
+                    Some(
+                        path.into_iter()
+                            .rev()
+                            .map(|p| p + p.normalize() * CABLE_LIFT)
+                            .collect::<Vec<_>>(),
+                    )
+                } else {
+                    None
+                };
+                let pieces = route.as_ref().map_or_else(
+                    || (from.distance(to) / CABLE_SEGMENT_M).ceil().max(1.0) as usize,
+                    |p| p.len() - 1,
+                );
                 commands
                     .spawn((
                         SolarView,
@@ -358,8 +381,14 @@ fn rebuild_view(
                     ))
                     .with_children(|parent| {
                         for i in 0..pieces {
-                            let a = cable_point(from, to, i as f64 / pieces as f64);
-                            let b = cable_point(from, to, (i + 1) as f64 / pieces as f64);
+                            let a = route.as_ref().map_or_else(
+                                || cable_point(from, to, i as f64 / pieces as f64),
+                                |p| p[i],
+                            );
+                            let b = route.as_ref().map_or_else(
+                                || cable_point(from, to, (i + 1) as f64 / pieces as f64),
+                                |p| p[i + 1],
+                            );
                             let along = (b - a).as_vec3();
                             if along.length() < 1e-3 {
                                 continue;
@@ -402,6 +431,7 @@ fn rebuild_view(
                                 cell: building.id,
                                 from,
                                 to,
+                                route: route.clone(),
                             },
                             Mesh3d(assets.sphere.clone()),
                             MeshMaterial3d(assets.charging.clone()),
@@ -436,7 +466,14 @@ fn update_view(
         if active {
             let length = pulse.from.distance(pulse.to).max(0.1);
             let t = (time.elapsed_secs_f64() * PULSE_SPEED_M_S / length).fract();
-            let p = cable_point(pulse.from, pulse.to, t);
+            let p = pulse.route.as_ref().map_or_else(
+                || cable_point(pulse.from, pulse.to, t),
+                |path| {
+                    let x = t * (path.len() - 1) as f64;
+                    let i = (x.floor() as usize).min(path.len() - 2);
+                    path[i].lerp(path[i + 1], x - i as f64)
+                },
+            );
             transform.translation = (p + p.normalize() * 0.12 - pulse.from).as_vec3();
         }
     }

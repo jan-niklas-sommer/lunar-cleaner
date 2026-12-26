@@ -7,6 +7,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     forward_io::{VertexOutput, FragmentOutput},
+    mesh_view_bindings::view,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<storage, read> tint_fields: array<u32>;
@@ -33,7 +34,7 @@ fn noise(p: vec3<f32>, seed: u32) -> f32 {
     return mix(mix(a,b,s.y),mix(d,e,s.y),s.z);
 }
 fn grain(p: vec3<f32>, scale: f32, seed: u32, footprint: f32) -> f32 {
-    let fade = 1.0-smoothstep(scale*0.18,scale*0.72,footprint);
+    let fade = 1.0-smoothstep(scale*0.14,scale*0.48,footprint);
     if fade <= 0.0 { return 0.0; }
     return (noise(p/scale,seed)-0.5)*fade;
 }
@@ -92,15 +93,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let packed = u32(round(max(in.uv.x,0.0)));
     let id = packed & 15u;
     let hex = packed >> 4u;
-    let total_m = floor(max(in.uv.y,0.0)) / 1000.0;
-    let wet = clamp(fract(in.uv.y)/0.45,0.0,1.0);
+    // Every face packs integer total mm plus at most 0.45 wetness. A dry
+    // face's interpolated value can round just BELOW the integer, especially
+    // at a grazing angle. Using fract here would then mark random dry pixels
+    // as fully wet (specular/clearcoat sparkle and false tint eligibility).
+    // Decode the reserved [0.45,1.0) gap before taking the bounded residual.
+    let depth_wet = max(in.uv.y,0.0);
+    let total_mm = floor(depth_wet+0.25);
+    let total_m = total_mm/1000.0;
+    let wet = clamp((depth_wet-total_mm)/0.45,0.0,1.0);
     let thickness = max(in.uv_b.x,0.0);
     let depth = max(in.uv_b.y,0.0);
     let p = in.color.xyz;
     let border_dist = max(in.color.a,0.0);
     let dx = dpdx(p);
     let dy = dpdy(p);
-    let footprint = max(max(length(dx),length(dy)),0.00001);
+    // Both screen axes contribute to the conservative sampling footprint.
+    // The world-space distances are invariant across floating-origin rebases.
+    let footprint = max(length(dx)+length(dy),0.00001);
+    let camera_distance = length(in.world_position.xyz-view.world_position.xyz);
     // The color attribute is our physical coordinate channel, not PBR albedo.
     // Reset it before standard-material preparation/SSAO; keep the original p.
     var material_vertex=in;
@@ -121,27 +132,38 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var color = mix(base,pigment(8u)*vec3<f32>(0.65,0.9,1.0),thin*0.30);
     let absorption = 1.0-exp(-max(depth,0.0)*0.45);
     color *= 1.0-0.42*absorption;
-    var roughness = select(select(0.24,0.81,snow),0.89,bed);
+    var roughness = select(select(0.24,0.88,snow),0.89,bed);
     var relief = 0.0;
     var rim = 0.0;
     // Rich path is bounded triplanar body-space noise (no scene-color
     // transmission or per-pixel raymarch). Cheap quality uses the same
     // exact geometry/material IDs, tint, wet edge and Fresnel, fewer samples.
     if params.x > 0.5 {
+        // Preserve broad smooth dunes in flight; retire the sub-decimetre
+        // grains well before grazing pixels or tiny glints can alias. Near
+        // fields retain the same anchored 3D pattern and visible layer color.
+        let distant = grain(p,12.0,19u,footprint);
         let cloud = grain(p,2.4,11u,footprint);
-        let medium = grain(p,0.22,31u,footprint);
-        let frost = grain(p,0.055,41u,footprint);
-        let fine = grain(p,0.023,53u,footprint);
+        let medium = grain(p,0.22,31u,footprint)
+            *(1.0-smoothstep(14.0,55.0,camera_distance));
+        let frost = grain(p,0.055,41u,footprint)
+            *(1.0-smoothstep(5.0,22.0,camera_distance));
+        let fine = grain(p,0.023,53u,footprint)
+            *(1.0-smoothstep(2.5,12.0,camera_distance));
         let density = smoothstep(-0.15,0.25,cloud+frost+0.35*medium);
-        color *= 0.92+0.22*cloud+0.21*medium+select(0.16,0.36,snow)*frost;
+        color *= 0.94+0.16*distant+0.18*cloud+0.14*medium+select(0.13,0.22,snow)*frost;
         // Air bubbles are relatively pale rounded inclusions in clear layers;
         // faded with footprint to avoid moire during flight.
-        let s = p/0.115;
-        let f = fract(s)-vec3<f32>(0.5);
-        let bubble_radius = mix(0.08,0.29,h(vec3<i32>(floor(s)),67u));
-        let bubble = (1.0-smoothstep(bubble_radius,bubble_radius+0.09,length(f)))
-            * smoothstep(0.38,0.77,h(vec3<i32>(floor(s)),71u))
-            * (1.0-smoothstep(0.021,0.085,footprint));
+        var bubble = 0.0;
+        let bubble_fade = (1.0-smoothstep(0.015,0.052,footprint))
+            *(1.0-smoothstep(3.0,17.0,camera_distance));
+        if solid_ice && bubble_fade>0.0 {
+            let s = p/0.115;
+            let f = fract(s)-vec3<f32>(0.5);
+            let bubble_radius = mix(0.08,0.29,h(vec3<i32>(floor(s)),67u));
+            bubble = (1.0-smoothstep(bubble_radius,bubble_radius+0.09,length(f)))
+                * smoothstep(0.38,0.77,h(vec3<i32>(floor(s)),71u))*bubble_fade;
+        }
         let stratum = sin(length(p)*2.1+cloud*2.7+medium*0.35);
         color = mix(color,color*vec3<f32>(0.62,0.87,1.06),0.10*wall*(stratum*0.5+0.5));
         if solid_ice {
@@ -154,7 +176,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             rim = (1.0-smoothstep(0.025,0.09,facet))*wall*(0.1+0.4*grazing);
         }
         relief = select(medium*0.0014+frost*0.0018+fine*0.0004,
-                        medium*0.007+frost*0.004+fine*0.0016,bed || snow);
+                        medium*0.004+frost*0.0025+fine*0.0010,bed || snow);
         relief *= 1.0-0.7*wet;
     }
     color = mix(color,color*vec3<f32>(0.62,0.78,0.9),wet*0.30);
@@ -166,7 +188,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     color=mix(color,tint.rgb,tint.a);
     roughness=mix(roughness,max(roughness,0.78),tint.a);
     roughness = mix(clamp(roughness,0.17,0.96),0.12,wet*0.74);
-    pbr_input.N = fine_normal(n,dx,dy,dpdx(relief),dpdy(relief));
+    // Microrelief changes the surface normal only on resolved foreground
+    // pixels. Blending with the geometric normal is more stable than letting
+    // the screen-space derivative determinant amplify a grazing-view slope.
+    let micro_normal = fine_normal(n,dx,dy,dpdx(relief),dpdy(relief));
+    let micro_fade = (1.0-smoothstep(0.012,0.12,footprint))
+        *(1.0-smoothstep(5.0,25.0,camera_distance))
+        *smoothstep(0.035,0.32,abs(dot(n,pbr_input.V)));
+    pbr_input.N = normalize(mix(n,micro_normal,micro_fade));
     pbr_input.clearcoat_N = pbr_input.N;
     // Same visible field language as the legacy surface, actual material
     // geometry underneath. Selected hex is set by the render adapter.

@@ -18,7 +18,7 @@ use crate::{
         registry::{ModelReady, anchor},
         transport::{VehicleArtSet, VehicleModel},
     },
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld, surface_query::outer_radius_world},
     session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, TICK_HZ, types::*},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
@@ -141,6 +141,7 @@ pub struct VehicleVisual(pub VehicleId);
 pub struct SmoothVehicle {
     pub pos: DVec3,
     pub forward: DVec3,
+    contact_up: DVec3,
     seen: DVec3,
     age: f64,
 }
@@ -150,6 +151,7 @@ impl SmoothVehicle {
         Self {
             pos: vehicle.pos,
             forward: vehicle.forward,
+            contact_up: vehicle.pos.normalize(),
             seen: vehicle.pos,
             age: 0.0,
         }
@@ -173,16 +175,63 @@ impl SmoothVehicle {
         let blend = 1.0 - (-CATCH_UP_PER_S * dt).exp();
         self.pos = self.pos.lerp(target, blend);
         self.forward = turn_towards(self.forward, vehicle.forward, self.up(), blend);
+        self.contact_up = self.up();
+    }
+
+    fn advance_volume(
+        &mut self,
+        vehicle: &Vehicle,
+        contact: &super::terrain_contact::VolumeContact<'_>,
+        dt: f64,
+    ) {
+        let blend = 1.0 - (-CATCH_UP_PER_S * dt).exp();
+        if self.pos.distance(vehicle.pos) > SNAP_M {
+            *self = Self::new(vehicle);
+        } else {
+            // No extrapolation across an unverified wall. Only smooth between
+            // accepted poses; check the intervening display support again.
+            self.pos = self.pos.lerp(vehicle.pos, blend);
+            self.forward = turn_towards(self.forward, vehicle.forward, self.up(), blend);
+        }
+        self.seen = vehicle.pos;
+        self.age = 0.;
+        self.contact_up = self.up();
+        if !vehicle.flying {
+            let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
+            let grounded = super::terrain_contact::work_ready(contact, vehicle);
+            if let Some(frame) =
+                super::terrain_contact::support_frame(contact, spec, self.pos, self.forward)
+                    .filter(|f| f.obstruction(spec).is_none())
+            {
+                self.contact_up = frame.normal;
+                if grounded {
+                    self.pos = self.pos.normalize() * (frame.radius_m + spec.abstand_m);
+                }
+            } else {
+                self.pos = vehicle.pos;
+                self.forward = vehicle.forward;
+                self.contact_up = super::terrain_contact::support_frame(
+                    contact,
+                    spec,
+                    vehicle.pos,
+                    vehicle.forward,
+                )
+                .map_or_else(|| self.up(), |f| f.normal);
+            }
+        }
     }
 
     pub fn up(&self) -> DVec3 {
         self.pos.normalize()
     }
 
-    /// Vorwärts = -Z, oben = Kugelnormale.
+    /// Vorwärts = -Z, oben = tatsächliche Aufstandsebene in Volumenwelten.
     pub fn rotation(&self) -> Quat {
         Transform::default()
-            .looking_to(self.forward.as_vec3(), self.up().as_vec3())
+            .looking_to(
+                tangent(self.forward, self.contact_up).as_vec3(),
+                self.contact_up.as_vec3(),
+            )
             .rotation
     }
 }
@@ -198,14 +247,27 @@ fn turn_towards(from: DVec3, to: DVec3, up: DVec3, blend: f64) -> DVec3 {
 #[derive(Resource, Default)]
 pub struct SmoothFleet(pub BTreeMap<VehicleId, SmoothVehicle>);
 
-fn smooth_fleet(time: Res<Time>, fleet: Res<Fleet>, mut smooth: ResMut<SmoothFleet>) {
+fn smooth_fleet(
+    time: Res<Time>,
+    fleet: Res<Fleet>,
+    grid: Option<Res<PlanetGrid>>,
+    ice: Option<Res<IceWorld>>,
+    mut smooth: ResMut<SmoothFleet>,
+) {
+    let contact = grid
+        .as_deref()
+        .and_then(|grid| super::terrain_contact::VolumeContact::new(grid, ice.as_deref()));
     smooth.0.retain(|id, _| fleet.all.contains_key(id));
     for vehicle in fleet.all.values() {
-        smooth
+        let shown = smooth
             .0
             .entry(vehicle.id)
-            .or_insert_with(|| SmoothVehicle::new(vehicle))
-            .advance(vehicle, time.delta_secs_f64());
+            .or_insert_with(|| SmoothVehicle::new(vehicle));
+        if let Some(contact) = &contact {
+            shown.advance_volume(vehicle, contact, time.delta_secs_f64());
+        } else {
+            shown.advance(vehicle, time.delta_secs_f64());
+        }
     }
 }
 
@@ -596,7 +658,7 @@ fn chase_camera(
     mode: Res<CameraMode>,
     fleet: Res<Fleet>,
     values: Res<Balancing>,
-    grid: Res<PlanetGrid>,
+    (grid, ice): (Res<PlanetGrid>, Option<Res<IceWorld>>),
     origin: Res<WorldOrigin>,
     smooth: Res<SmoothFleet>,
     mut drive: ResMut<LocalDrive>,
@@ -662,7 +724,10 @@ fn chase_camera(
     let (sin, cos) = drive.pitch.sin_cos();
     let anchor = shown.pos + up * height;
     let mut eye = anchor - (heading * cos + up * sin) * drive.distance;
-    let lowest = grid.radius() + MIN_CAMERA_HEIGHT_M;
+    let Some(floor) = outer_radius_world(&grid, ice.as_deref(), eye) else {
+        return;
+    };
+    let lowest = floor + MIN_CAMERA_HEIGHT_M;
     if eye.length() < lowest {
         eye = eye.normalize() * lowest;
     }

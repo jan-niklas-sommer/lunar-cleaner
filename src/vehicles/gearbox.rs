@@ -354,6 +354,25 @@ impl RoadGearboxes {
         self.0.get(&id)
     }
 
+    /// The terrain accepted a shorter/stopped motion after the torque step.
+    /// Keep confirmed road velocity and engaged wheel RPM coherent for UI/audio.
+    pub(crate) fn contact_speed(&mut self, v: &Vehicle, values: &Balancing) -> bool {
+        let Some(state) = self.0.get_mut(&v.id) else {
+            return false;
+        };
+        let speed = v.speed as f32;
+        if state.speed_m_s == speed {
+            return false;
+        }
+        state.speed_m_s = speed;
+        let p = &values.strassenantrieb[v.kind.key()];
+        if !state.shifting() && state.gear != 0 {
+            state.rpm = wheel_rpm(v.speed, state.gear, v.max_speed(values), p)
+                .clamp(p.leerlauf_rpm, p.max_rpm) as f32;
+        }
+        true
+    }
+
     pub(crate) fn step(&mut self, v: &Vehicle, values: &Balancing, dt: f64) -> (f64, f64, bool) {
         let cap = v.max_speed(values);
         let p = &values.strassenantrieb[v.kind.key()];

@@ -1,0 +1,372 @@
+{
+  "license": "CC0-1.0",
+  "creator": "Eisplanet original procedural sound design",
+  "source": "assets/audio/ice_layers/generate_ice_layers.py",
+  "generator_sha256": "5974bee92827daab8dec259747c8e65d3a571c912950b0c074e1159db018635d",
+  "sample_rate_hz": 48000,
+  "channels": 1,
+  "bits": 16,
+  "assets": [
+    {
+      "file": "contact_schnee.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -12.14,
+      "sha256": "cafee5bb2fc177c9cc229f00951f92a09ee708bc349a07b0926cc90a667a9954",
+      "loop": true,
+      "seam_delta_over_typical_delta": 0.283
+    },
+    {
+      "file": "break_schnee_0.wav",
+      "seconds": 0.21,
+      "rms_db": -21.0,
+      "peak_db": -6.0,
+      "sha256": "d4af00253b2b5a9a1a63a5f6ee151ac0186b28af9d926e2e4d40008db2bc0cd9",
+      "loop": false
+    },
+    {
+      "file": "break_schnee_1.wav",
+      "seconds": 0.21,
+      "rms_db": -21.0,
+      "peak_db": -3.65,
+      "sha256": "149bbd531a5eacaf8264233c827edbe10a79b383ef356767d4a3b5e7cdf2d345",
+      "loop": false
+    },
+    {
+      "file": "break_schnee_2.wav",
+      "seconds": 0.21,
+      "rms_db": -21.0,
+      "peak_db": -4.77,
+      "sha256": "a7477f8d13deb41916f9d98c8df92ff98621e8551be46099c192ad2f1ac78084",
+      "loop": false
+    },
+    {
+      "file": "step_schnee.wav",
+      "seconds": 0.22779166666666667,
+      "rms_db": -24.0,
+      "peak_db": -9.41,
+      "sha256": "959779667900124f5e8b9bdf3ca7be3f414d2bb956c89399377e846b5333ef76",
+      "loop": false
+    },
+    {
+      "file": "contact_eis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -10.13,
+      "sha256": "91ea92f1fd46995df64aff0d809c68d22acdd0772871b5e7bbf96ca5aa209264",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.445
+    },
+    {
+      "file": "break_eis_0.wav",
+      "seconds": 0.27,
+      "rms_db": -22.51,
+      "peak_db": -1.94,
+      "sha256": "2ff403d52d4f2ab01eac23fd2cc22cfd2cdeb1f3de09fa19f099a8f0d19c5f8b",
+      "loop": false
+    },
+    {
+      "file": "break_eis_1.wav",
+      "seconds": 0.27,
+      "rms_db": -21.92,
+      "peak_db": -1.94,
+      "sha256": "ecbf0592f3308d98b2ae986362a5bd96219e2052dd5d4d2fe824645d70c25df2",
+      "loop": false
+    },
+    {
+      "file": "break_eis_2.wav",
+      "seconds": 0.27,
+      "rms_db": -24.34,
+      "peak_db": -1.94,
+      "sha256": "a86dab430f1aa1b6d0a0a9a607343d37908739b1e36ec414bc03274e8d1c864a",
+      "loop": false
+    },
+    {
+      "file": "step_eis.wav",
+      "seconds": 0.23860416666666667,
+      "rms_db": -24.0,
+      "peak_db": -3.55,
+      "sha256": "e60d20391211fff7774cfc7e973af342377d3b5041b87809d8749592afedae7c",
+      "loop": false
+    },
+    {
+      "file": "contact_gletschereis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -11.29,
+      "sha256": "34dfd8afc8630fd5320cad850637b13402bb4a530b1d3abc4fcaf6e37db692ee",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.001
+    },
+    {
+      "file": "break_gletschereis_0.wav",
+      "seconds": 0.45,
+      "rms_db": -21.0,
+      "peak_db": -2.13,
+      "sha256": "f0f5ac04514380a3cc77d9cb915f15da8bea80d95130b1413dc9981d48cd9e34",
+      "loop": false
+    },
+    {
+      "file": "break_gletschereis_1.wav",
+      "seconds": 0.45,
+      "rms_db": -22.63,
+      "peak_db": -1.94,
+      "sha256": "7f796dad51541f8b6d8d217276a6284aa2f85caa549a3a8a8716f9df3e31a3bf",
+      "loop": false
+    },
+    {
+      "file": "break_gletschereis_2.wav",
+      "seconds": 0.45,
+      "rms_db": -23.04,
+      "peak_db": -1.94,
+      "sha256": "b45537e26575b7b74a1fd0604301ebe064660612582af524794ffc692b126160",
+      "loop": false
+    },
+    {
+      "file": "step_gletschereis.wav",
+      "seconds": 0.271,
+      "rms_db": -24.0,
+      "peak_db": -4.82,
+      "sha256": "eadd672fd8ee67e87a7b8b8951a67fa375a15f1e8a85e0e58fa1279767669354",
+      "loop": false
+    },
+    {
+      "file": "contact_blaueis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -11.18,
+      "sha256": "1f71656992d0933b270680a2c1c12fa8289bdaf84e166824f38cc856a416fa15",
+      "loop": true,
+      "seam_delta_over_typical_delta": 2.174
+    },
+    {
+      "file": "break_blaueis_0.wav",
+      "seconds": 0.32,
+      "rms_db": -24.87,
+      "peak_db": -1.94,
+      "sha256": "cfa4b7faeee3b40d1c99bf0dcd7994d8d6fe72dffb8e449855f429d73d10a391",
+      "loop": false
+    },
+    {
+      "file": "break_blaueis_1.wav",
+      "seconds": 0.32,
+      "rms_db": -23.89,
+      "peak_db": -1.94,
+      "sha256": "67d1f6a82e7c50e7b0fd84e71717e23046f69f340092e4ea69296f66a4b107c5",
+      "loop": false
+    },
+    {
+      "file": "break_blaueis_2.wav",
+      "seconds": 0.32,
+      "rms_db": -21.44,
+      "peak_db": -1.94,
+      "sha256": "2e3497b96736a8d0793e40c1a861d690406cd774b2371bcd2eb84b4bfefe77ff",
+      "loop": false
+    },
+    {
+      "file": "step_blaueis.wav",
+      "seconds": 0.24760416666666665,
+      "rms_db": -24.0,
+      "peak_db": -4.22,
+      "sha256": "eda747fa5faadf801a664a83bb975f5f0852c9c079aeee243ba7a5b56110ec70",
+      "loop": false
+    },
+    {
+      "file": "contact_schwarzeis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -12.26,
+      "sha256": "8191ebe820c07157f0bd85bda3d353ee58bc3dcb142ae378d8925973a8c962e1",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.312
+    },
+    {
+      "file": "break_schwarzeis_0.wav",
+      "seconds": 0.41,
+      "rms_db": -21.0,
+      "peak_db": -5.23,
+      "sha256": "6b07a1fe3034b3b20b7962524fbb2515ba72852927a59ed9461979ce1aaf0118",
+      "loop": false
+    },
+    {
+      "file": "break_schwarzeis_1.wav",
+      "seconds": 0.41,
+      "rms_db": -21.8,
+      "peak_db": -1.94,
+      "sha256": "492e6748234fb1de2fc3cdfad803d1c65c7787bfb91b91cfccd6a66956e695dc",
+      "loop": false
+    },
+    {
+      "file": "break_schwarzeis_2.wav",
+      "seconds": 0.41,
+      "rms_db": -21.0,
+      "peak_db": -2.9,
+      "sha256": "3c2ef9f6771ab693d4e2c026fb23ae522b64f16f431d5fbdb8a3c905492d3e7d",
+      "loop": false
+    },
+    {
+      "file": "step_schwarzeis.wav",
+      "seconds": 0.26379166666666665,
+      "rms_db": -24.0,
+      "peak_db": -9.38,
+      "sha256": "f1c8dcfb68da7ba99f528bc90c551f1313d390e2e19abaeafaec2996782f9c33",
+      "loop": false
+    },
+    {
+      "file": "contact_kristalleis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -8.23,
+      "sha256": "106af72dfb0df5883b7ecdbf450bc39235ab65ba27a1140edc9fc3936bf272c4",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.2
+    },
+    {
+      "file": "break_kristalleis_0.wav",
+      "seconds": 0.47,
+      "rms_db": -22.46,
+      "peak_db": -1.94,
+      "sha256": "80374efd20ce5ad3a6e64262ede73e82355bba094b2207e65210fc2fcef05574",
+      "loop": false
+    },
+    {
+      "file": "break_kristalleis_1.wav",
+      "seconds": 0.47,
+      "rms_db": -22.04,
+      "peak_db": -1.94,
+      "sha256": "7758b2fa5cdc6d95e6693eb365059b6464e300db253e4614b91dc53f22801d6f",
+      "loop": false
+    },
+    {
+      "file": "break_kristalleis_2.wav",
+      "seconds": 0.47,
+      "rms_db": -24.07,
+      "peak_db": -1.94,
+      "sha256": "3f2ac3ccacb97438edf8f4be07525a29ca3583b2a621f0563910841a59a24a44",
+      "loop": false
+    },
+    {
+      "file": "step_kristalleis.wav",
+      "seconds": 0.27460416666666665,
+      "rms_db": -24.0,
+      "peak_db": -2.67,
+      "sha256": "c780458385e73320a977e9051b4785999375bf7c0d144234309c6258e577d5dc",
+      "loop": false
+    },
+    {
+      "file": "contact_uralt_eis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -11.1,
+      "sha256": "d04f39229ec3acf1f4f41b8a4e7fd46c5b38cd7e5bdd8473f8f8e3e0a1acf522",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.025
+    },
+    {
+      "file": "break_uralt_eis_0.wav",
+      "seconds": 0.4,
+      "rms_db": -21.2,
+      "peak_db": -1.94,
+      "sha256": "b6e851cc37f12236822483412fb3da139934df2ae4c78ba164c8cf374e7ba6a2",
+      "loop": false
+    },
+    {
+      "file": "break_uralt_eis_1.wav",
+      "seconds": 0.4,
+      "rms_db": -21.0,
+      "peak_db": -2.18,
+      "sha256": "82ffc0d683fd048dffeab18bd3ee559c91a7955b6076db5535c2990fff0ec5aa",
+      "loop": false
+    },
+    {
+      "file": "break_uralt_eis_2.wav",
+      "seconds": 0.4,
+      "rms_db": -21.0,
+      "peak_db": -2.76,
+      "sha256": "d34b571a7b08f162f19d61d7d5d7aff7dfc7dcf5fb57cfcfb9fa59d8f9f40c14",
+      "loop": false
+    },
+    {
+      "file": "step_uralt_eis.wav",
+      "seconds": 0.262,
+      "rms_db": -24.0,
+      "peak_db": -8.11,
+      "sha256": "c570c0b941f4b7b0c820602ff7ddf78b22c6d9d83c021658329a883034c111f2",
+      "loop": false
+    },
+    {
+      "file": "contact_alien_eis.wav",
+      "seconds": 1.3653333333333333,
+      "rms_db": -24.0,
+      "peak_db": -9.69,
+      "sha256": "b9cfa5cd9133d25d8083e45aac8228c70fb48d84515eab2a18746f2f9f113cc8",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.214
+    },
+    {
+      "file": "break_alien_eis_0.wav",
+      "seconds": 0.41,
+      "rms_db": -27.81,
+      "peak_db": -1.94,
+      "sha256": "bb8bdbaf6247cac8d3ef14ca33fa5622736ad07bbb34e9f56398dbc0fb53ca0b",
+      "loop": false
+    },
+    {
+      "file": "break_alien_eis_1.wav",
+      "seconds": 0.41,
+      "rms_db": -24.88,
+      "peak_db": -1.94,
+      "sha256": "317f55745470a40c7606c202a0480215944c0e77be8e129ce946fb9ea35b728d",
+      "loop": false
+    },
+    {
+      "file": "break_alien_eis_2.wav",
+      "seconds": 0.41,
+      "rms_db": -24.23,
+      "peak_db": -1.94,
+      "sha256": "00f18bfeb91284a59364b1b09d7b3839a79e4a7c364ad4bd6e7eb0aba0771dd1",
+      "loop": false
+    },
+    {
+      "file": "step_alien_eis.wav",
+      "seconds": 0.26379166666666665,
+      "rms_db": -24.0,
+      "peak_db": -4.6,
+      "sha256": "a2e53511a9f3442749de2cd24ea6fc91f82def6182b0697b808cad06449ae89e",
+      "loop": false
+    },
+    {
+      "file": "forest_wind.wav",
+      "seconds": 2.7306666666666666,
+      "rms_db": -27.0,
+      "peak_db": -13.25,
+      "sha256": "8b4a2947e270c87d4e6d5c7ea85ab0f95c0015f828ca7c9bbf470625ab24e8c6",
+      "loop": true,
+      "seam_delta_over_typical_delta": 1.591
+    },
+    {
+      "file": "forest_call_0.wav",
+      "seconds": 0.4568125,
+      "rms_db": -28.0,
+      "peak_db": -12.25,
+      "sha256": "492d0ec6aeb36cd244be3c81da94d65953140cbe99031c739d18925662e2dba8",
+      "loop": false
+    },
+    {
+      "file": "forest_call_1.wav",
+      "seconds": 0.5396875,
+      "rms_db": -28.0,
+      "peak_db": -9.14,
+      "sha256": "fe0d552deb79679d490475e65cd8abcbbfdc2d8a5387f047a910190b788e1363",
+      "loop": false
+    },
+    {
+      "file": "forest_call_2.wav",
+      "seconds": 0.5502708333333334,
+      "rms_db": -28.0,
+      "peak_db": -11.46,
+      "sha256": "259cb1617b781912fddaa282f1d834b3dd3705d017da7b02d109a04f7f1b6a9f",
+      "loop": false
+    }
+  ]
+}

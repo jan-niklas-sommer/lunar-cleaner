@@ -13,9 +13,16 @@ use crate::{
         supply::{BuildingVisualId, building_slot, pipe_slot, pipe_support_slot},
     },
     palette,
-    planet::grid::PlanetGrid,
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        surface_query::{ContactKind, DepthSurface, raycast, segment_cast},
+    },
     session::{
         GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, SimSet, TickActions, types::*,
+    },
+    vehicles::terrain_contact::{
+        ContactFrame, ContactSpec, ContactSurface, VolumeContact, support_frame,
     },
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
@@ -227,6 +234,160 @@ pub fn check_build(
         .ok_or("Kein gültiger Preis")
 }
 
+/// Volume mode builds only on the real exposed, dry, load-bearing plane.
+/// Legacy pricing, gas/inventory relationships and the position in field
+/// coordinates remain unchanged. No ledger order is attempted before this.
+fn foundation_key(kind: &BuildKind) -> &'static str {
+    match kind {
+        BuildKind::Gasanschluss { .. } => "gasanschluss",
+        BuildKind::Pipeline { .. } => "pipeline",
+        BuildKind::Speicher => "speicher",
+        BuildKind::Solarzelle { .. } => "solarzelle",
+    }
+}
+
+fn foundation_frame(
+    terrain: &impl ContactSurface,
+    spec: &ContactSpec,
+    at: DVec3,
+    heading: DVec3,
+) -> Result<ContactFrame, &'static str> {
+    let up = at.try_normalize().ok_or("Ungültiger Bauort")?;
+    let heading = tangent(up, heading);
+    let frame =
+        support_frame(terrain, spec, up, heading).ok_or("Kein tragfähiger Boden am Bauort")?;
+    if !frame.all_cleared {
+        return Err("Fundament vollständig bis zum Grund freilegen");
+    }
+    if frame.obstruction(spec).is_some() {
+        return Err("Fundament braucht trockenen, ausreichend ebenen Grund");
+    }
+    Ok(frame)
+}
+
+/// The same deterministic support points are used by host, ghost and real
+/// model. They may follow a sloping depression rather than the old sphere.
+/// Bounded even for malicious opposite-pole build requests.
+fn supported_path(
+    terrain: &impl ContactSurface,
+    spec: &ContactSpec,
+    spacing: f64,
+    from: DVec3,
+    to: DVec3,
+) -> Result<Vec<DVec3>, &'static str> {
+    let distance = surface_distance(from, to, terrain.reference_radius_m());
+    if !distance.is_finite() || !(spacing > 0.0 && spacing.is_finite()) {
+        return Err("Ungültiger Leitungsverlauf");
+    }
+    let count = (distance / spacing).ceil().max(1.0);
+    if count > 2048.0 {
+        return Err("Leitung in kürzeren Abschnitten bauen");
+    }
+    let steps = count as usize;
+    let mut points = Vec::with_capacity(steps + 1);
+    points.push(from);
+    for i in 1..steps {
+        let t = i as f64 / steps as f64;
+        let dir = great_circle(from, to, t);
+        let heading = tangent(dir, to - from);
+        let frame = foundation_frame(terrain, spec, dir, heading)?;
+        points.push(dir * frame.radius_m);
+    }
+    points.push(to);
+    for pair in points.windows(2) {
+        let horizontal = surface_distance(pair[0], pair[1], terrain.reference_radius_m());
+        let rise = (pair[0].length() - pair[1].length()).abs();
+        if rise.atan2(horizontal).to_degrees() > spec.neigung_grad {
+            return Err("Leitungsverlauf über zu steile Stufe");
+        }
+    }
+    Ok(points)
+}
+
+/// Immutable bed route, proven clear for the lower surface of the line.
+/// The placed nodes themselves have load-bearing foundations. A narrow ice
+/// ridge between supports cannot be hidden by straight chord interpolation.
+pub(crate) fn connection_ground_path(
+    terrain: &VolumeContact,
+    from: DVec3,
+    to: DVec3,
+    cable: bool,
+) -> Result<Vec<DVec3>, &'static str> {
+    let config = &terrain.profile().strata.fahrwerk;
+    let spacing = if cable {
+        config.leitungsauflager_m.min(1.0)
+    } else {
+        config.leitungsauflager_m
+    };
+    let points = supported_path(terrain, &config.fundamente["pipeline"], spacing, from, to)?;
+    let surface = DepthSurface::new(terrain.grid, terrain.volume);
+    let clearance = if cable {
+        0.045
+    } else {
+        PIPE_HEIGHT_M - f64::from(PIPE_RADIUS_M)
+    };
+    for p in points.windows(2) {
+        let a = p[0] + p[0].normalize() * clearance;
+        let b = p[1] + p[1].normalize() * clearance;
+        if !matches!(segment_cast(&surface, a, b), Ok(None)) {
+            return Err("Leitung/Kabel kreuzt Eis oder eine Bodenstufe");
+        }
+    }
+    Ok(points)
+}
+
+fn position_on_surface(
+    gas: &GasNetwork,
+    radius: f64,
+    kind: &BuildKind,
+    at: DVec3,
+    terrain: Option<&VolumeContact>,
+) -> Option<DVec3> {
+    let reference = build_position(gas, radius, kind, at)?;
+    match terrain {
+        Some(t) => Some(reference.normalize() * t.sample(reference)?.terrain_radius_m),
+        None => Some(reference),
+    }
+}
+
+fn build_pose(
+    values: &Balancing,
+    buildings: &Buildings,
+    gas: &GasNetwork,
+    radius: f64,
+    player: DVec3,
+    kind: &BuildKind,
+    at: DVec3,
+    heading: DVec3,
+    terrain: Option<&VolumeContact>,
+) -> Result<(f64, DVec3, DVec3, Option<Vec<DVec3>>), &'static str> {
+    let price = check_build(values, buildings, gas, radius, player, kind, at)?;
+    let pos = position_on_surface(gas, radius, kind, at, terrain).ok_or("Ungültiger Bauort")?;
+    let Some(terrain) = terrain else {
+        return Ok((price, pos, pos.normalize(), None));
+    };
+    // Reach in this mode also includes real altitude difference; no building
+    // from a remote deck or through an enormously deep shaft.
+    if player.distance(pos) > values.versorgung.baureichweite_m {
+        return Err("Bauort ist zu weit entfernt");
+    }
+    let spec = &terrain.profile().strata.fahrwerk.fundamente[foundation_key(kind)];
+    let frame = foundation_frame(terrain, spec, pos, heading)?;
+    let pos = pos.normalize() * frame.radius_m;
+    let points = anchor(kind)
+        .and_then(|id| buildings.all.get(&id))
+        .map(|from| {
+            connection_ground_path(
+                terrain,
+                from.pos,
+                pos,
+                matches!(kind, BuildKind::Solarzelle { .. }),
+            )
+        })
+        .transpose()?;
+    Ok((price, pos, frame.normal, points))
+}
+
 /// Shared station clearance for host placement and its local preview.
 fn check_station(
     base: Option<&crate::game::home_base::HomeBase>,
@@ -299,8 +460,10 @@ fn place_buildings(
     mut toasts: ResMut<Toasts>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
     mut feedback: Option<ResMut<crate::shop::PurchaseFeedback>>,
+    ice: Option<Res<IceWorld>>,
 ) {
     let radius = grid.radius();
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
     for action in &actions.0 {
         let ActionKind::Place { kind, at, heading } = &action.kind else {
             continue;
@@ -321,7 +484,7 @@ fn place_buildings(
             *at,
         )
         .and_then(|_| {
-            check_build(
+            build_pose(
                 &values,
                 &buildings,
                 &gas,
@@ -329,10 +492,11 @@ fn place_buildings(
                 player.pose.pos,
                 kind,
                 *at,
+                *heading,
+                terrain.as_ref(),
             )
         })
-        .and_then(|price| {
-            let pos = build_position(&gas, radius, kind, *at).ok_or("Ungültiger Bauort")?;
+        .and_then(|(price, pos, _, _)| {
             // Vorabvergleich: Ein abgelehnter Kauf soll das Konto nicht als geändert melden.
             if !heading.is_finite() {
                 return Err("Ungültige Baurichtung");
@@ -406,7 +570,7 @@ fn choose_target(
         BuildMode::Gasanschluss => gas
             .fields
             .iter()
-            .filter(|f| f.revealed && !has_tap(buildings, f.id))
+            .filter(|f| (f.revealed || f.id == GasFieldId(0)) && !has_tap(buildings, f.id))
             .map(|f| (surface_distance(f.pos, aim, radius_m), f.id))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, field)| BuildKind::Gasanschluss { field })
@@ -453,6 +617,7 @@ fn preview(
     mut toasts: ResMut<Toasts>,
     mut ghosts: Query<(Entity, &Ghost, &mut AbsolutePosition, &mut Transform)>,
     mut gizmos: Gizmos,
+    ice: Option<Res<IceWorld>>,
 ) {
     let playing = *input == InputMode::Play;
     if playing && *mode != BuildMode::Off && keys.just_pressed(KeyCode::KeyX) {
@@ -469,14 +634,29 @@ fn preview(
 
     let radius = grid.radius();
     let look = camera.forward().as_dvec3();
-    let aim = aim_at_ground(origin.absolute(camera.translation), look, radius);
+    let terrain = VolumeContact::new(&grid, ice.as_deref());
+    let eye = origin.absolute(camera.translation);
+    let aim = if let Some(t) = terrain.as_ref() {
+        raycast(
+            &DepthSurface::new(&grid, t.volume),
+            eye,
+            look,
+            values.versorgung.baureichweite_m + 10.0,
+        )
+        .ok()
+        .flatten()
+        .filter(|hit| hit.kind == ContactKind::Surface)
+        .map(|hit| hit.point)
+    } else {
+        aim_at_ground(eye, look, radius)
+    };
     // Gasfelder rasten auch ohne Bodenpunkt ein, dann ab dem Standort.
     let target = match aim {
         None if *mode != BuildMode::Gasanschluss => Err("Auf den Boden zielen"),
         _ => choose_target(*mode, &buildings, &gas, radius, aim.unwrap_or(player)),
     }
     .and_then(|kind| {
-        build_position(&gas, radius, &kind, aim.unwrap_or(player))
+        position_on_surface(&gas, radius, &kind, aim.unwrap_or(player), terrain.as_ref())
             .map(|pos| (kind, pos))
             .ok_or("Ungültiger Bauort")
     });
@@ -490,11 +670,26 @@ fn preview(
             &kind,
             pos,
         )?;
-        let price = check_build(&values, &buildings, &gas, radius, player, &kind, pos)?;
-        if ledger.money < price {
+        let heading = if let BuildKind::Pipeline { from } = kind {
+            buildings.all.get(&from).map_or(look, |a| pos - a.pos)
+        } else {
+            look
+        };
+        let pose = build_pose(
+            &values,
+            &buildings,
+            &gas,
+            radius,
+            player,
+            &kind,
+            pos,
+            heading,
+            terrain.as_ref(),
+        )?;
+        if ledger.money < pose.0 {
             return Err("Nicht genug Geld");
         }
-        Ok(())
+        Ok(pose)
     });
     let ok = verdict.is_ok();
 
@@ -503,22 +698,40 @@ fn preview(
     let mut facing = look;
     let mut shown = false;
     if let Ok((kind, pos)) = target {
+        let pos = verdict.as_ref().map_or(pos, |p| p.1);
         if let Some(from) = anchor(&kind).and_then(|id| buildings.all.get(&id)) {
             let distance = surface_distance(from.pos, pos, radius);
             length = Some(distance);
             if matches!(kind, BuildKind::Pipeline { .. }) {
                 facing = pos - from.pos;
             }
+            let ground = verdict.as_ref().ok().and_then(|p| p.3.as_deref());
             let steps = segment_count(distance);
+            let points: Vec<_> = if let Some(path) = ground {
+                let lift = if matches!(kind, BuildKind::Pipeline { .. }) {
+                    PIPE_HEIGHT_M
+                } else {
+                    0.075
+                };
+                path.iter().map(|p| *p + p.normalize() * lift).collect()
+            } else if terrain.is_some() {
+                // Rejected route is only a dashed/red proposal, not support proof.
+                vec![from.pos, pos]
+            } else {
+                (0..=steps)
+                    .map(|i| {
+                        great_circle(from.pos, pos, i as f64 / steps as f64)
+                            * (radius + PIPE_HEIGHT_M)
+                    })
+                    .collect()
+            };
             gizmos.linestrip(
-                (0..=steps).map(|i| {
-                    let dir = great_circle(from.pos, pos, i as f64 / steps as f64);
-                    render_translation(dir * (radius + PIPE_HEIGHT_M), origin.0)
-                }),
+                points.into_iter().map(|p| render_translation(p, origin.0)),
                 if ok { GHOST_OK } else { GHOST_BAD },
             );
         }
-        let rotation = surface_rotation(pos, facing);
+        let up = verdict.as_ref().map_or(pos.normalize(), |p| p.2);
+        let rotation = support_rotation(up, facing);
         for (entity, ghost, mut absolute, mut transform) in &mut ghosts {
             if ghost.mode == *mode && ghost.ok == ok {
                 absolute.0 = pos;
@@ -563,15 +776,15 @@ fn preview(
         (Some(m), _) => title += &format!(" · Länge {m:.0} m"),
         _ => {}
     }
-    let hint = match verdict {
-        Ok(()) => "G · Bauen",
-        Err(reason) => reason,
+    let hint = match &verdict {
+        Ok(_) => "G · Bauen",
+        Err(reason) => *reason,
     };
     show_lines(&mut hud, [title, hint.into(), "X · Abbrechen".into()]);
 
     if keys.just_pressed(KeyCode::KeyG) {
         match (verdict, target) {
-            (Ok(()), Ok((kind, at))) => {
+            (Ok((_, at, _, _)), Ok((kind, _))) => {
                 let heading = tangent(at, facing);
                 outbox.push(ActionKind::Place { kind, at, heading });
                 if !matches!(*mode, BuildMode::Pipeline | BuildMode::Solarzelle) {
@@ -660,8 +873,10 @@ fn load_art(
 
 /// Lokales +Y zeigt vom Planeten weg, -Z entlang `heading`.
 fn surface_rotation(pos: DVec3, heading: DVec3) -> Quat {
-    let up = pos.normalize();
-    let forward = tangent(pos, heading);
+    support_rotation(pos.normalize(), heading)
+}
+fn support_rotation(up: DVec3, heading: DVec3) -> Quat {
+    let forward = tangent(up, heading);
     Quat::from_mat3(&Mat3::from_cols(
         forward.cross(up).as_vec3(),
         up.as_vec3(),
@@ -776,11 +991,19 @@ fn spawn_pipe(
     commands: &mut Commands,
     art: &BuildingArt,
     (from, to): (DVec3, DVec3),
+    path: Option<&[DVec3]>,
 ) -> Vec<Entity> {
     let radius = to.length();
-    let steps = segment_count(surface_distance(from, to, radius));
-    let point =
-        |i: usize| great_circle(from, to, i as f64 / steps as f64) * (radius + PIPE_HEIGHT_M);
+    let steps = path.map_or_else(
+        || segment_count(surface_distance(from, to, radius)),
+        |p| p.len() - 1,
+    );
+    let point = |i: usize| {
+        path.map_or_else(
+            || great_circle(from, to, i as f64 / steps as f64) * (radius + PIPE_HEIGHT_M),
+            |p| p[i] + p[i].normalize() * PIPE_HEIGHT_M,
+        )
+    };
     let mut entities = Vec::with_capacity(2 * steps + 1);
     // Fugen sitzen unter Hülsen. Die Solids enden vor der Segmentmitte;
     // dadurch keine koinzidenten Endflächen, auch bei geknicktem Großkreis.
@@ -854,10 +1077,20 @@ fn spawn_pipe(
     let length = surface_distance(from, to, radius);
     if length > 2.0 {
         for f in [0.44 / length, 1. - 0.42 / length] {
-            let at = great_circle(from, to, f) * (radius + PIPE_HEIGHT_M);
-            let before = great_circle(from, to, (f - 0.0001).max(0.));
-            let after = great_circle(from, to, (f + 0.0001).min(1.));
-            let axis = (after - before).normalize_or(DVec3::Z).as_vec3();
+            let (at, axis) = if path.is_some() {
+                let u = (f * steps as f64).clamp(0.0, steps as f64);
+                let i = (u.floor() as usize).min(steps - 1);
+                let (a, b) = (point(i), point(i + 1));
+                (
+                    a.lerp(b, u - i as f64),
+                    (b - a).normalize_or(DVec3::Z).as_vec3(),
+                )
+            } else {
+                let at = great_circle(from, to, f) * (radius + PIPE_HEIGHT_M);
+                let before = great_circle(from, to, (f - 0.0001).max(0.));
+                let after = great_circle(from, to, (f + 0.0001).min(1.));
+                (at, (after - before).normalize_or(DVec3::Z).as_vec3())
+            };
             entities.push(
                 commands
                     .spawn((
@@ -879,13 +1112,17 @@ fn spawn_pipe(
     // Grounded load saddles at regular half-spans. Pipe axis passes through
     // the open padded cradle. Every support follows the local sphere normal,
     // including the bisector at curved segment junctions.
-    for i in 1..(steps * 2) {
-        let f = i as f64 / (steps * 2) as f64;
-        let up = great_circle(from, to, f);
-        let pos = up * radius;
-        let before = great_circle(from, to, (f - 0.0001).max(0.));
-        let after = great_circle(from, to, (f + 0.0001).min(1.));
-        let tangent = (after - before).normalize_or(DVec3::Z);
+    let support_steps = if path.is_some() { steps } else { steps * 2 };
+    for i in 1..support_steps {
+        let f = i as f64 / support_steps as f64;
+        let (pos, tangent) = if let Some(p) = path {
+            (p[i], (p[i + 1] - p[i - 1]).normalize_or(DVec3::Z))
+        } else {
+            let up = great_circle(from, to, f);
+            let before = great_circle(from, to, (f - 0.0001).max(0.));
+            let after = great_circle(from, to, (f + 0.0001).min(1.));
+            (up * radius, (after - before).normalize_or(DVec3::Z))
+        };
         entities.push(
             commands
                 .spawn((
@@ -907,7 +1144,12 @@ fn draw_buildings(
     buildings: Res<Buildings>,
     art: Res<BuildingArt>,
     mut visuals: ResMut<BuildingVisuals>,
+    grid: Option<Res<PlanetGrid>>,
+    ice: Option<Res<IceWorld>>,
 ) {
+    let terrain = grid
+        .as_deref()
+        .and_then(|g| VolumeContact::new(g, ice.as_deref()));
     if !buildings.is_changed() && !visuals.dirty {
         return;
     }
@@ -940,12 +1182,25 @@ fn draw_buildings(
             BuildKind::Speicher => BuildMode::Speicher,
             BuildKind::Solarzelle { .. } => BuildMode::Solarzelle,
         };
-        let rotation = surface_rotation(pos, building.heading);
+        let up = terrain
+            .as_ref()
+            .and_then(|c| {
+                let spec = &c.profile().strata.fahrwerk.fundamente[foundation_key(&building.kind)];
+                support_frame(c, spec, pos, building.heading).map(|f| f.normal)
+            })
+            .unwrap_or_else(|| pos.normalize());
+        let rotation = support_rotation(up, building.heading);
         let mut entities = vec![spawn_body(&mut commands, &art, mode, pos, rotation, None)];
         commands.entity(entities[0]).insert(BuildingVisualId(id));
         let anchor = anchor_pos(building);
         if let (BuildMode::Pipeline, Some(from)) = (mode, anchor) {
-            entities.extend(spawn_pipe(&mut commands, &art, (from, pos)));
+            if let Some(t) = terrain.as_ref() {
+                if let Ok(path) = connection_ground_path(t, from, pos, false) {
+                    entities.extend(spawn_pipe(&mut commands, &art, (from, pos), Some(&path)));
+                }
+            } else {
+                entities.extend(spawn_pipe(&mut commands, &art, (from, pos), None));
+            }
         }
         let visual = Visual {
             building: building.clone(),
