@@ -27,14 +27,16 @@ pub struct Helpers {
 #[derive(Resource, Default)]
 struct Plans(BTreeMap<VehicleId, WorkPlan>);
 struct WorkPlan {
+    speed: f64,
     route: SweepRoute,
     pilot: Pilot,
     leg: u32,
     since: f64,
 }
 impl WorkPlan {
-    fn new(h: HexId, width: f64, turn: f64) -> Self {
+    fn new(h: HexId, width: f64, speed: f64, turn: f64) -> Self {
         Self {
+            speed,
             route: SweepRoute::for_vehicle(h, width, turn, turn.max(width * 0.5).max(2.0)),
             pilot: Pilot::default(),
             leg: 0,
@@ -154,22 +156,29 @@ fn drive(
             let plan = plans
                 .0
                 .entry(id)
-                .or_insert_with(|| WorkPlan::new(hex, width, turn));
-            if plan.route.hex != hex || plan.route.width_m != width {
-                *plan = WorkPlan::new(hex, width, turn)
+                .or_insert_with(|| WorkPlan::new(hex, width, speed, turn));
+            if plan.route.hex != hex || plan.route.width_m != width || plan.speed != speed {
+                *plan = WorkPlan::new(hex, width, speed, turn)
             }
             let Some((aim, on)) = plan.route.target(&grid, &ice, v.pos) else {
                 release(id, &mut h, &mut fleet, &mut plans);
                 continue;
             };
             let far = ground_distance(v.pos, grid.center(hex), grid.radius());
+            let flight_speed = v.settings(&b).flugtempo_m_pro_s.unwrap_or(speed);
+            // Früher abbremsen, bevor die schnelle Flugmaschine ins Arbeitsfeld
+            // gelangt. Auf der Anfahrt den tatsächlichen Flug-Wendekreis nutzen.
             let fly = v.kind == VehicleKind::Raumschiff
-                && far > hex_reach_m(&grid, hex) + 4.0 * turn + 2.0 * width;
+                && far > hex_reach_m(&grid, hex) + 4.0 * turn + 2.0 * width + 2.0 * flight_speed;
+            let pilot_speed = if fly { flight_speed } else { speed };
+            let pilot_turn = (pilot_speed / 1.2)
+                .max(5.0)
+                .max(pilot_speed * pilot_speed / 20.0);
             let (throttle, steer) = plan.pilot.steer(
                 v.pos,
                 v.forward,
-                speed,
-                turn,
+                pilot_speed,
+                pilot_turn,
                 grid.radius(),
                 aim,
                 plan.route.rest_m(),
