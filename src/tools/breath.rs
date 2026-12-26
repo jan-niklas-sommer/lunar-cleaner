@@ -4,7 +4,7 @@ use super::use_tool::*;
 use crate::{
     balancing::{Balancing, ToolSettings},
     heat_tools, palette,
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, patch::CELL_M},
     session::{types::*, *},
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
 };
@@ -80,7 +80,10 @@ fn breathe(
     let dt = time.delta_secs_f64();
     for player in &players.0 {
         let left = cooldown.0.entry(player.id).or_default();
-        *left -= dt;
+        // Im Ruhezustand wartet ein erster Impuls sofort und nicht einen Tick zu kurz.
+        if *left > 0.0 {
+            *left -= dt;
+        }
         // Drücken und Loslassen können gebündelt im selben Tick ankommen.
         let wants = player.using_tool
             || actions.0.iter().any(|a| {
@@ -105,7 +108,9 @@ fn breathe(
             cause: Cause::Player(player.id),
             shape: HitShape::Disc {
                 center: target.point,
-                radius_m: pulse_radius_m(tool),
+                // Zellmittelpunkte knapp ausserhalb des idealen Kreises mit anbieten.
+                // Die Flaechenobergrenze waehlt nur die naechsten Zellen bis zum Budget.
+                radius_m: pulse_radius_m(tool) + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
             },
             max_area_m2: Some(pulse_area_m2(tool)),
         });
