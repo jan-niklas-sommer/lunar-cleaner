@@ -16,7 +16,7 @@ use bevy::{
     ui_widgets::{Activate, Button as WidgetButton, ScrollArea},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     automation::{drivers::Helpers, robots::Robots},
@@ -46,11 +46,57 @@ pub struct Inventory {
     pub tools: BTreeSet<String>,
 }
 
+/// Hostbestätigte Rückmeldung zu einem Kauf. Kurzlebig, niemals Teil eines Saves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum PurchaseKind {
+    Buy(ItemKey),
+    Upgrade(VehicleId, UpgradePath),
+    Place(BuildKind),
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PurchaseReceipt {
+    pub seq: u32,
+    pub kind: PurchaseKind,
+    pub reason: Option<String>,
+}
+#[derive(Resource, Default, Clone, Debug, Serialize, Deserialize)]
+pub struct PurchaseFeedback(pub BTreeMap<PlayerId, PurchaseReceipt>);
+impl PurchaseFeedback {
+    /// Im zuständigen autoritativen Fachmodul nach der tatsächlichen Prüfung/Buchung aufrufen.
+    pub fn record<T, E: std::fmt::Display>(&mut self, action: &Action, result: &Result<T, E>) {
+        if self
+            .0
+            .get(&action.player)
+            .is_some_and(|receipt| receipt.seq >= action.seq)
+        {
+            return;
+        }
+        let kind = match &action.kind {
+            ActionKind::Buy { item, .. } => PurchaseKind::Buy(item.clone()),
+            ActionKind::Upgrade { vehicle, path } => PurchaseKind::Upgrade(*vehicle, *path),
+            ActionKind::Place { kind, .. } => PurchaseKind::Place(*kind),
+            _ => return,
+        };
+        let reason = result
+            .as_ref()
+            .err()
+            .map(|e| e.to_string().chars().take(240).collect());
+        self.0.insert(
+            action.player,
+            PurchaseReceipt {
+                seq: action.seq,
+                kind,
+                reason,
+            },
+        );
+    }
+}
 pub struct ShopPlugin;
 
 impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         app.replicate::<Inventory>("bestand")
+            .replicate_transient::<PurchaseFeedback>("kauf_resultat")
             .init_resource::<ShopUi>()
             .init_resource::<UiSignals>()
             .init_resource::<ShopFont>()
@@ -65,6 +111,7 @@ impl Plugin for ShopPlugin {
                     announce_unlocks,
                     sync_panel,
                     purchase_status,
+                    placement_feedback,
                     refresh_panel,
                     style_buttons,
                 )
@@ -89,6 +136,7 @@ fn apply_tool_actions(
     mut inventory: ResMut<Inventory>,
     mut ledger: ResMut<Ledger>,
     mut players: ResMut<Players>,
+    mut feedback: ResMut<PurchaseFeedback>,
 ) {
     for action in &actions.0 {
         if !players.get(action.player).is_some_and(|p| p.connected) {
@@ -97,25 +145,36 @@ fn apply_tool_actions(
         let key = match &action.kind {
             ActionKind::Buy { item, .. } if item.category == Category::Werkzeug => {
                 if !values.werkzeuge.contains_key(&item.key) {
+                    feedback.record(action, &Err::<(), _>("Unbekanntes Werkzeug."));
                     continue;
                 }
                 // Beim zweiten von zwei gleichzeitigen Käufen ist das Werkzeug
                 // schon da: nichts abbuchen, nur ausrüsten.
                 if !inventory.tools.contains(&item.key) {
                     let Some(price) = catalog::price(&values, item) else {
+                        feedback
+                            .record(action, &Err::<(), _>("Werkzeug hat keinen gültigen Preis."));
                         continue;
                     };
                     // Abgelehnte Käufe sollen das Konto nicht erneut senden.
-                    if ledger
-                        .bypass_change_detection()
-                        .buy(action.order(), price)
-                        .is_err()
+                    if let Err(error) = ledger.bypass_change_detection().buy(action.order(), price)
                     {
+                        let reason = match error {
+                            crate::economy::ledger::BuyError::Duplicate => {
+                                "Kauf wurde bereits verbucht."
+                            }
+                            crate::economy::ledger::BuyError::NotEnoughMoney => {
+                                "Nicht genug Teamgeld."
+                            }
+                            crate::economy::ledger::BuyError::InvalidPrice => "Ungültiger Preis.",
+                        };
+                        feedback.record(action, &Err::<(), _>(reason));
                         continue;
                     }
                     ledger.set_changed();
                     inventory.tools.insert(item.key.clone());
                 }
+                feedback.record(action, &Ok::<(), &str>(()));
                 &item.key
             }
             ActionKind::SelectTool(key) if inventory.tools.contains(key) => key,
@@ -859,6 +918,7 @@ struct ShopUi {
 }
 struct PendingPurchase {
     click: Click,
+    last_receipt: Option<u32>,
     before: usize,
     title: String,
     since: f32,
@@ -1085,10 +1145,39 @@ fn purchase_status(
     stock: Stock,
     mut ui: ResMut<ShopUi>,
     mut signals: ResMut<UiSignals>,
+    feedback: Res<PurchaseFeedback>,
+    mut toasts: ResMut<Toasts>,
 ) {
     let Some(pending) = ui.pending.as_ref() else {
         return;
     };
+    let receipt = feedback.0.get(&stock.local.0).filter(|r| {
+        Some(r.seq) != pending.last_receipt
+            && match (&pending.click, &r.kind) {
+                (Click::Buy(a), PurchaseKind::Buy(b)) => a == b,
+                (Click::Upgrade(a, p), PurchaseKind::Upgrade(b, q)) => a == b && p == q,
+                _ => false,
+            }
+    });
+    if let Some(receipt) = receipt {
+        let title = pending.title.clone();
+        let success = receipt.reason.is_none();
+        ui.message = match &receipt.reason {
+            None => format!("Bestätigt: {title}"),
+            Some(reason) => format!("{title}: {reason}"),
+        };
+        if ui.panel.is_none() {
+            toasts.0.push(ui.message.clone());
+        }
+        ui.pending = None;
+        signals.emit(if success {
+            UiSignal::Purchase
+        } else {
+            UiSignal::Reject
+        });
+        ui.next_refresh = 0.;
+        return;
+    }
     if stock
         .count(&pending.click)
         .is_some_and(|count| count > pending.before)
@@ -1107,6 +1196,36 @@ fn purchase_status(
         ui.next_refresh = 0.;
     }
 }
+/// Bauten werden außerhalb des Shops bestätigt; Ergebnis ebenfalls lokal sichtbar.
+fn placement_feedback(
+    local: Res<LocalPlayer>,
+    feedback: Res<PurchaseFeedback>,
+    epoch: Option<Res<crate::session::SnapshotEpoch>>,
+    mut seen: Local<(u64, Option<u32>)>,
+    mut signals: ResMut<UiSignals>,
+    mut toasts: ResMut<Toasts>,
+) {
+    let current_epoch = epoch.map_or(0, |e| e.0);
+    if seen.0 != current_epoch {
+        *seen = (current_epoch, None);
+    }
+    let Some(receipt) = feedback.0.get(&local.0) else {
+        return;
+    };
+    if seen.1 == Some(receipt.seq) {
+        return;
+    }
+    seen.1 = Some(receipt.seq);
+    if matches!(receipt.kind, PurchaseKind::Place(_)) {
+        if let Some(reason) = &receipt.reason {
+            toasts.0.push(format!("Bau abgelehnt: {reason}"));
+            signals.emit(UiSignal::Reject);
+        } else {
+            signals.emit(UiSignal::Purchase);
+        }
+    }
+}
+
 fn refresh_panel(
     mut commands: Commands,
     time: Res<Time>,
@@ -1246,6 +1365,7 @@ fn on_activate(
     grid: Option<Res<PlanetGrid>>,
     stock: Stock,
     time: Res<Time>,
+    feedback: Res<PurchaseFeedback>,
     mut signals: ResMut<UiSignals>,
     mut ui: ResMut<ShopUi>,
     mut mode: ResMut<InputMode>,
@@ -1302,6 +1422,7 @@ fn on_activate(
         }
         ui.pending = Some(PendingPurchase {
             click: entry.click.clone(),
+            last_receipt: feedback.0.get(&stock.local.0).map(|r| r.seq),
             before,
             title: title.clone(),
             since: time.elapsed_secs(),

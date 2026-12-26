@@ -464,6 +464,9 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
+    if let Some(mut f) = world.get_resource_mut::<crate::shop::PurchaseFeedback>() {
+        f.0.remove(&PlayerId::GUEST);
+    }
     // Alte Gast-Aufträge dürfen nicht nach dem Neustart erneut abgerechnet werden.
     // Die synthetische Sitzfreigabe (seq 0) bleibt für den nächsten Tick erhalten.
     world
@@ -495,6 +498,9 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
+    if let Some(mut f) = world.get_resource_mut::<crate::shop::PurchaseFeedback>() {
+        f.0.remove(&PlayerId::GUEST);
+    }
     if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
         pings.0.remove(&PlayerId::GUEST);
     }
