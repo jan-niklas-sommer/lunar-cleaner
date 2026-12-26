@@ -5,17 +5,24 @@
 //! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
 use bevy::{
-    input_focus::tab_navigation::{TabGroup, TabIndex},
+    input_focus::{
+        AutoFocus,
+        tab_navigation::{TabGroup, TabIndex},
+    },
     light::NotShadowCaster,
     math::DVec3,
     prelude::*,
-    ui_widgets::{Activate, Button, observe},
+    ui_widgets::{Activate, Button, ScrollArea, observe},
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
     economy::ledger::Ledger,
     input::{HudLines, InputMode},
+    menu::{
+        theme::{self, ButtonCaption, ButtonStyle, TypeRole},
+        widgets::{ShellPanel, UiSignal, UiSignals, WidgetKey},
+    },
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
     planet_map::PlanetMap,
@@ -37,9 +44,8 @@ const PILLAR_HIDE_M: f64 = 2.0;
 
 const HUD_KEY: &str = "eisrest";
 
-const PANEL: Color = Color::srgba(0.03, 0.05, 0.10, 0.85);
-const BUTTON: Color = Color::srgb(0.16, 0.24, 0.36);
-const TEXT: Color = Color::srgb(0.92, 0.95, 1.0);
+const PANEL: Color = theme::SURFACE;
+const TEXT: Color = theme::INK;
 
 /// Repliziert als "sieg".
 #[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
@@ -227,27 +233,28 @@ fn check_victory(
 // --- Karte: Restliches Eis ---
 
 fn label(text: impl Into<String>, size: f32) -> impl Bundle {
+    let role = if size >= 20. {
+        TypeRole::Heading
+    } else if size < 15. {
+        TypeRole::Caption
+    } else {
+        TypeRole::Body
+    };
     (
         Text::new(text),
         TextFont::from_font_size(size),
         TextColor(TEXT),
+        role,
+        Pickable::IGNORE,
     )
 }
-
 fn button_node() -> impl Bundle {
     (
         Button,
         TabIndex(0),
-        Node {
-            padding: UiRect::axes(px(12), px(7)),
-            justify_content: JustifyContent::Center,
-            border_radius: BorderRadius::all(px(4)),
-            ..default()
-        },
-        BackgroundColor(BUTTON),
+        theme::button_node(ButtonStyle::Secondary),
     )
 }
-
 fn toggle_search_panel(
     mut commands: Commands,
     mode: Res<InputMode>,
@@ -290,19 +297,22 @@ fn toggle_search_panel(
                 children![
                     (
                         button_node(),
-                        children![label("< Voriges", 16.0)],
+                        WidgetKey("ice-search:prev".into()),
+                        children![(label("< Voriges", 16.0), ButtonCaption)],
                         observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.step = -1),
                     ),
                     (
                         button_node(),
-                        children![label("Weiter >", 16.0)],
+                        WidgetKey("ice-search:next".into()),
+                        children![(label("Weiter >", 16.0), ButtonCaption)],
                         observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.step = 1),
                     ),
                 ],
             ),
             (
                 button_node(),
-                children![(SortText, label("", 14.0))],
+                WidgetKey("ice-search:sort".into()),
+                children![(SortText, label("", 14.0), ButtonCaption)],
                 observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.toggle_sort = true),
             ),
             label("Pfeiltasten links/rechts: Feld wechseln", 13.0),
@@ -664,86 +674,41 @@ fn show_victory(
         None => "Letzte Auszahlung: -".into(),
     };
     commands.spawn((
-        VictoryPanel,
-        DespawnOnExit(GameState::Playing),
-        UiTargetCamera(camera),
-        TabGroup::modal(),
-        GlobalZIndex(100),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        children![(
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(10),
-                padding: UiRect::all(px(25)),
-                max_width: percent(95),
-                border_radius: BorderRadius::all(px(8)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-            children![
-                (
-                    Text::new("Der Planet ist eisfrei"),
-                    TextFont::from_font_size(37.),
-                    TextColor(palette::ACCENT_TEAL)
-                ),
-                label("100 % · gemeinsame Bilanz", 24.),
-                label(
-                    crate::menu::results::summary(
-                        ice.total_thawed_m2(),
-                        ice.completed_count(),
-                        victory.final_money
-                    ),
-                    18.
-                ),
-                label(payout, 18.),
-                label(
-                    format!("Gesamtertrag: {}", format_money(ledger.earned)),
-                    18.
-                ),
-                (
-                    button_node(),
-                    children![label("Weiter zur Karte", 18.)],
-                    observe(|_: On<Activate>, mut dismissed: ResMut<Dismissed>| {
-                        dismissed.0 = true;
-                    }),
-                ),
-                (
-                    button_node(),
-                    children![label("Weiter im Spiel", 18.)],
-                    observe(
-                        |_: On<Activate>,
-                         mut dismissed: ResMut<Dismissed>,
-                         mut mode: ResMut<InputMode>,
-                         mut mouse: ResMut<ButtonInput<MouseButton>>| {
-                            dismissed.0 = true;
-                            mouse.reset(MouseButton::Left);
-                            *mode = InputMode::Play;
-                        }
-                    ),
-                ),
-                (
-                    button_node(),
-                    children![label("Menü", 18.)],
-                    observe(
-                        |_: On<Activate>,
-                         mut dismissed: ResMut<Dismissed>,
-                         mut mode: ResMut<InputMode>| {
-                            dismissed.0 = true;
-                            *mode = InputMode::Menu;
-                        }
-                    ),
-                ),
-            ],
-        )],
-    ));
+        VictoryPanel,DespawnOnExit(GameState::Playing),UiTargetCamera(camera),TabGroup::modal(),GlobalZIndex(100),
+        Node {position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()},
+    )).with_children(|root| {
+        let (mut shell,fill,border)=theme::surface_node();
+        shell.max_width=px(720.);shell.row_gap=px(14.);
+        root.spawn((ShellPanel,ScrollArea,shell,fill,border,BoxShadow::new(Color::srgba(0.,0.,0.,0.4),px(0.),px(7.),px(1.),px(24.))))
+            .with_children(|panel| {
+                theme::label(panel,"MISSION / ABGESCHLOSSEN",TypeRole::Overline);
+                theme::label_color(panel,"Der Planet ist eisfrei",TypeRole::Display,theme::ICE);
+                theme::label(panel,"Gemeinsame Bilanz · vom Host bestätigt",TypeRole::Body);
+                panel.spawn(theme::row_node()).with_children(|metrics| {
+                    for (title,value) in [
+                        ("FREIGELEGT",format!("{} m²",format_money(ice.total_thawed_m2()))),
+                        ("FELDER",ice.completed_count().to_string()),
+                        ("TEAMKONTO",format_money(victory.final_money)),
+                    ] {
+                        metrics.spawn((Node {flex_grow:1.,flex_basis:px(155.),flex_direction:FlexDirection::Column,row_gap:px(5.),padding:px(12.).all(),border:UiRect::all(px(1.)),border_radius:BorderRadius::all(px(4.)),..default()},BackgroundColor(theme::CARD),BorderColor::all(theme::LINE)))
+                            .with_children(|metric|{theme::label(metric,title,TypeRole::Overline);theme::label(metric,value,TypeRole::Heading);});
+                    }
+                });
+                theme::label(panel,payout,TypeRole::Caption);
+                theme::label(panel,format!("Gesamtertrag: {}",format_money(ledger.earned)),TypeRole::Metric);
+                panel.spawn(theme::row_node()).with_children(|actions| {
+                    actions.spawn((Button,TabIndex(0),AutoFocus,WidgetKey("victory:map".into()),theme::button_node(ButtonStyle::Primary),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut signals:Option<ResMut<UiSignals>>| {
+                        dismissed.0=true;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Activate);}
+                    }))).with_children(|b|theme::button_content(b,"Weiter zur Karte",Some(">"),ButtonStyle::Primary));
+                    actions.spawn((Button,TabIndex(0),WidgetKey("victory:play".into()),theme::button_node(ButtonStyle::Secondary),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>,mut signals:Option<ResMut<UiSignals>>| {
+                        dismissed.0=true;mouse.reset(MouseButton::Left);*mode=InputMode::Play;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Back);}
+                    }))).with_children(|b|theme::button_content(b,"Weiter im Spiel",Some(">"),ButtonStyle::Secondary));
+                    actions.spawn((Button,TabIndex(0),WidgetKey("victory:menu".into()),theme::button_node(ButtonStyle::Quiet),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut mode:ResMut<InputMode>,mut signals:Option<ResMut<UiSignals>>| {
+                        dismissed.0=true;*mode=InputMode::Menu;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Back);}
+                    }))).with_children(|b|theme::button_content(b,"Menü",None,ButtonStyle::Quiet));
+                });
+            });
+    });
 }
 
 /// Deutsche Schreibweise mit Tausenderpunkten und zwei Nachkommastellen.

@@ -113,7 +113,7 @@ pub struct StyledField {
     pub invalid: bool,
 }
 #[derive(Component)]
-struct ButtonCaption;
+pub struct ButtonCaption;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Paint {
@@ -125,7 +125,11 @@ fn paint(style: ButtonStyle, hovered: bool, focused: bool, pressed: bool, disabl
     if disabled {
         return Paint {
             fill: DISABLED_FILL,
-            border: Color::srgb(0.20, 0.27, 0.31),
+            border: if focused {
+                WARM
+            } else {
+                Color::srgb(0.20, 0.27, 0.31)
+            },
             ink: DISABLED_INK,
         };
     }
@@ -451,10 +455,10 @@ mod tests {
         let selected = paint(ButtonStyle::Selected, false, false, false, false);
         assert_ne!(idle.border, selected.border);
         let disabled = paint(ButtonStyle::Primary, true, true, true, true);
-        assert_eq!(
-            disabled,
-            paint(ButtonStyle::Secondary, false, false, false, true)
-        );
+        let idle_disabled = paint(ButtonStyle::Secondary, false, false, false, true);
+        assert_eq!(disabled.fill, idle_disabled.fill);
+        assert_eq!(disabled.ink, idle_disabled.ink);
+        assert_eq!(disabled.border, WARM);
     }
     #[test]
     fn bewegungsreduktion_und_staffelung() {

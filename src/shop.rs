@@ -1,4 +1,4 @@
-//! Textshop, Freischaltungen und Werkzeugwahl.
+//! Werkbank, mobiler Modellkatalog, Freischaltungen und Werkzeugwahl.
 //!
 //! Der Host verarbeitet hier nur Handwerkzeuge und deren Auswahl. Fahrzeuge,
 //! Roboter, Helfer und Bauten bucht der jeweilige Fachbereich; das Fenster
@@ -11,8 +11,8 @@ use bevy::{
         tab_navigation::{TabGroup, TabIndex},
     },
     math::DVec3,
-    picking::hover::Hovered,
     prelude::*,
+    ui::InteractionDisabled,
     ui_widgets::{Activate, Button as WidgetButton, ScrollArea},
 };
 use serde::{Deserialize, Serialize};
@@ -24,10 +24,10 @@ use crate::{
     economy::ledger::Ledger,
     input::{CameraMode, InputMode, Toasts},
     menu::{
-        shop::missing_area,
-        widgets::{UiSignal, UiSignals, WidgetKey},
+        shop::{Quote, preview_path},
+        theme::{self, ButtonCaption, ButtonStyle, StyledButton, TypeRole},
+        widgets::{ShellPanel, UiSignal, UiSignals, WidgetKey},
     },
-    palette,
     planet::grid::PlanetGrid,
     player::jetpack::{self, Jetpacks},
     session::{
@@ -100,8 +100,7 @@ impl Plugin for ShopPlugin {
             .replicate_transient::<PurchaseFeedback>("kauf_resultat")
             .init_resource::<ShopUi>()
             .init_resource::<UiSignals>()
-            .init_resource::<ShopFont>()
-            .add_systems(Startup, load_font)
+            .init_resource::<ShopOrigin>()
             .add_systems(RoundSetup, setup_round)
             .add_systems(FixedUpdate, apply_tool_actions.in_set(SimSet::Systems))
             .add_systems(
@@ -198,16 +197,44 @@ fn apply_tool_actions(
 
 // ---------------------------------------------------------------- Bedienung
 
-/// B öffnet und schließt, Escape schließt. Escape wird verbraucht, damit das
-/// Pausenmenü nicht im selben Bild aufgeht.
-fn toggle_shop(mut keys: ResMut<ButtonInput<KeyCode>>, mut mode: ResMut<InputMode>) {
+/// Nur die lokale Herkunft der Anzeige unterscheidet Werkbank und mobilen
+/// Katalog. Beide benutzen dieselben Stock-Zeilen und Host-Kaufquittungen.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShopOrigin {
+    #[default]
+    Mobile,
+    Workbench,
+}
+/// E82 prüft Nähe, Fahrzeugstatus und Interaktion am echten Werkbank-Anker.
+/// Diese Funktion öffnet ausschließlich denselben Shop wie B.
+pub fn open_workbench(mode: &mut InputMode, origin: &mut ShopOrigin) -> bool {
+    if *mode != InputMode::Play {
+        return false;
+    }
+    *origin = ShopOrigin::Workbench;
+    *mode = InputMode::Shop;
+    true
+}
+fn toggle_shop(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut mode: ResMut<InputMode>,
+    mut origin: ResMut<ShopOrigin>,
+    mut signals: ResMut<UiSignals>,
+) {
     match *mode {
-        InputMode::Play if keys.just_pressed(KeyCode::KeyB) => *mode = InputMode::Shop,
+        InputMode::Play if keys.just_pressed(KeyCode::KeyB) => {
+            *origin = ShopOrigin::Mobile;
+            *mode = InputMode::Shop;
+            signals.emit(UiSignal::Activate);
+        }
         InputMode::Shop
             if keys.just_pressed(KeyCode::KeyB) || keys.just_pressed(KeyCode::Escape) =>
         {
             keys.clear_just_pressed(KeyCode::Escape);
+            mouse.reset(MouseButton::Left);
             *mode = InputMode::Play;
+            signals.emit(UiSignal::Back);
         }
         _ => {}
     }
@@ -322,7 +349,7 @@ fn leave_round(mut mode: ResMut<InputMode>, mut ui: ResMut<ShopUi>) {
 
 // ---------------------------------------------------------------- Inhalt
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Tab {
     #[default]
     Werkzeuge,
@@ -379,7 +406,13 @@ impl Row {
     }
     /// Gleicher Aufbau: Texte lassen sich ohne neue Entities austauschen.
     fn same_layout(&self, other: &Self) -> bool {
-        self.is_heading() == other.is_heading() && self.entries.len() == other.entries.len()
+        self.is_heading() == other.is_heading()
+            && self.entries.len() == other.entries.len()
+            && self
+                .entries
+                .iter()
+                .zip(&other.entries)
+                .all(|(a, b)| entry_key(&a.click) == entry_key(&b.click))
     }
 }
 
@@ -404,6 +437,60 @@ impl Stock<'_> {
         (self.ledger.money + price.abs() * 1e-9 < price).then_some("Dafür reicht das Geld nicht.")
     }
 
+    fn quote(&self, click: &Click) -> Option<Quote> {
+        let (price, per_meter) = match click {
+            Click::Buy(item)
+                if item.category == Category::Ausruestung && self.jetpacks.unlocked =>
+            {
+                return None;
+            }
+            Click::Buy(item) => (catalog::price(&self.values, item)?, false),
+            Click::Upgrade(id, path) => {
+                let v = self.fleet.all.get(id)?;
+                let level = match path {
+                    UpgradePath::Breite => v.breite_stufe,
+                    UpgradePath::Tempo => v.tempo_stufe,
+                };
+                (
+                    catalog::upgrade_price(&self.values, v.kind.key(), *path, level)?,
+                    false,
+                )
+            }
+            Click::Build(mode) => {
+                let v = &self.values.versorgung;
+                match mode {
+                    BuildMode::Gasanschluss => (v.gasanschluss_preis, false),
+                    BuildMode::Pipeline => (v.pipeline_preis_pro_m, true),
+                    BuildMode::Speicher => (v.speicher_preis, false),
+                    BuildMode::Solarzelle => (v.solarzelle_preis, false),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(Quote::new(
+            price,
+            self.ledger.money,
+            self.values.wirtschaft.geld_pro_m2,
+            per_meter,
+        ))
+    }
+    fn preview(&self, row: &Row) -> Option<String> {
+        let key = match &row.entries.first()?.click {
+            Click::Buy(item) => item.key.as_str(),
+            Click::Equip(key) => key.as_str(),
+            Click::Upgrade(id, _) | Click::Driver(id, _) => self.fleet.all.get(id)?.kind.key(),
+            Click::Robot(id, _) => self.robots.all.get(id)?.key.as_str(),
+            Click::Build(mode) => match mode {
+                BuildMode::Gasanschluss => "gasanschluss",
+                BuildMode::Pipeline => "pipeline",
+                BuildMode::Speicher => "speicher",
+                BuildMode::Solarzelle => "solarzelle",
+                _ => return None,
+            },
+        };
+        preview_path(key)
+    }
     fn rows(&self, tab: Tab) -> Vec<Row> {
         match tab {
             Tab::Werkzeuge => self.tools(),
@@ -454,8 +541,8 @@ impl Stock<'_> {
         rows.push(Row {
             title: "Jetpack · Teamausrüstung".into(),
             detail: format!(
-                "{} s eigene Schubreserve je Spieler · regeneriert am Boden · nach erster Werkzeugfreischaltung · Leertaste halten",
-                number(jetpack.reserve_s),
+                "{} → {} s Schubreserve je Spieler · Lufttempo bis {} m/s · keine Auftauwirkung · am Boden aufladen",
+                if self.jetpacks.unlocked {number(jetpack.reserve_s)} else {"0".into()}, number(jetpack.reserve_s),number(jetpack.lufttempo_m_pro_s),
             ),
             entries: vec![Entry {
                 label: if self.jetpacks.unlocked { "Team freigeschaltet".into() } else { format!("Kaufen · {}", money(jetpack.preis)) },
@@ -495,34 +582,19 @@ impl Stock<'_> {
                 .map_or(0., |tool| tool_rate(&self.values, tool));
             let rate = tool_rate(&self.values, settings);
             let comparison = if current_rate > 0. {
-                format!(" · {:.1}× ausgerüstetes Werkzeug", rate / current_rate)
+                format!(
+                    "{} → {} m²/s Nennleistung ({:.1}×)",
+                    number(current_rate),
+                    number(rate),
+                    rate / current_rate
+                )
             } else {
-                String::new()
-            };
-            let missing = if owned {
-                String::new()
-            } else {
-                let price = catalog::price(&self.values, &item).unwrap_or_default();
-                if let Some(area) =
-                    missing_area(price, self.ledger.money, self.values.wirtschaft.geld_pro_m2)
-                {
-                    format!(
-                        " · fehlen {} Geld / {:.3} m² neues Eis",
-                        money((price - self.ledger.money).max(0.)),
-                        area
-                    )
-                } else {
-                    format!(
-                        " · fehlen {} Geld",
-                        money((price - self.ledger.money).max(0.))
-                    )
-                }
+                format!("{} m²/s Nennleistung", number(rate))
             };
             rows.push(Row {
                 title: catalog::display_name(&item.key),
                 detail: format!(
-                    "{} m²/s · Reichweite {} m · {}{comparison}{missing}",
-                    number(tool_rate(&self.values, settings)),
+                    "{comparison} · Reichweite {} m · {}",
                     number(settings.reichweite_m),
                     if owned {
                         "freigeschaltet"
@@ -557,6 +629,18 @@ impl Stock<'_> {
                 continue;
             };
             let mut stats = drive_stats(s.breite_m[0], s.tempo_m_pro_s[0]);
+            if s.breite_m[0] > 0. {
+                stats += &format!(
+                    " · +{} m²/s pro eingesetztem Fahrzeug",
+                    number(s.breite_m[0] * s.tempo_m_pro_s[0])
+                );
+            } else {
+                stats += &format!(
+                    " · zu Fuß {} → {} m/s",
+                    number(self.values.bewegung.sprinttempo_m_pro_s),
+                    number(s.tempo_m_pro_s[0])
+                );
+            }
             if let Some(liters) = s.tank_l {
                 stats += &format!(" · Tank {} l", number(liters));
             }
@@ -622,8 +706,18 @@ impl Stock<'_> {
         } else {
             format!("{} {unit}", number(levels[level.min(3) as usize]))
         };
+        let gain = if price.is_some() && level < 3 && vehicle.width_m(&self.values) > 0. {
+            let before = vehicle.width_m(&self.values) * vehicle.max_speed(&self.values);
+            let after = match path {
+                UpgradePath::Breite => levels[level as usize + 1] * vehicle.max_speed(&self.values),
+                UpgradePath::Tempo => vehicle.width_m(&self.values) * levels[level as usize + 1],
+            };
+            format!(" (+{} m²/s)", number(after - before))
+        } else {
+            String::new()
+        };
         Entry {
-            label: format!("{name} {comparison} · {text}"),
+            label: format!("{name} {comparison}{gain} · {text}"),
             click: Click::Upgrade(vehicle.id, path),
             blocked,
         }
@@ -856,93 +950,119 @@ fn money(value: f64) -> String {
 // ---------------------------------------------------------------- Fenster
 
 const REFRESH_S: f32 = 0.1;
-const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.45);
-const PANEL: Color = Color::srgba(0.05, 0.07, 0.14, 0.96);
-const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.05);
-const READY: Color = Color::srgb(0.11, 0.36, 0.37);
-const READY_HOVER: Color = Color::srgb(0.16, 0.49, 0.49);
-const BLOCKED: Color = Color::srgb(0.17, 0.19, 0.25);
-const TEXT: Color = Color::srgb(0.95, 0.97, 1.0);
-const TEXT_DIM: Color = Color::srgb(0.70, 0.75, 0.84);
+const SHADE: Color = Color::srgba(0.013, 0.035, 0.055, 0.58);
 
-/// Die eingebaute Bevy-Schrift kennt nur ASCII. Deshalb eine Systemschrift;
-/// ohne sie werden Umlaute umschrieben.
-#[derive(Resource, Default)]
-struct ShopFont(Option<Handle<Font>>);
-
-const FONT_PATHS: [&str; 5] = [
-    "C:/Windows/Fonts/segoeui.ttf",
-    "C:/Windows/Fonts/arial.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-];
-
-fn load_font(mut fonts: ResMut<Assets<Font>>, mut font: ResMut<ShopFont>) {
-    font.0 = FONT_PATHS
-        .iter()
-        .find_map(|path| std::fs::read(path).ok())
-        .map(|bytes| fonts.add(Font::from_bytes(bytes)));
+fn text_bundle(text: impl Into<String>, role: TypeRole) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont::from_font_size(role.size()),
+        TextColor(role.color()),
+        role,
+        Pickable::IGNORE,
+    )
 }
-
-impl ShopFont {
-    fn text(&self, text: &str) -> Text {
-        if self.0.is_some() {
-            return Text::new(text);
+/// Stable identity survives a successful one-time tool purchase: the exact
+/// same card becomes Equip rather than using a new entity or losing focus.
+fn entry_key(click: &Click) -> String {
+    match click {
+        Click::Equip(key) => format!("shop:tool:{key}"),
+        Click::Buy(item) if item.category == Category::Werkzeug => {
+            format!("shop:tool:{}", item.key)
         }
-        let mut plain = String::new();
-        for c in text.chars() {
-            match c {
-                'ä' => plain.push_str("ae"),
-                'ö' => plain.push_str("oe"),
-                'ü' => plain.push_str("ue"),
-                'Ä' => plain.push_str("Ae"),
-                'Ö' => plain.push_str("Oe"),
-                'Ü' => plain.push_str("Ue"),
-                'ß' => plain.push_str("ss"),
-                '²' => plain.push('2'),
-                '·' => plain.push('|'),
-                '–' => plain.push('-'),
-                c => plain.push(c),
+        _ => format!("shop-entry:{click:?}"),
+    }
+}
+fn action_caption(entry: &Entry) -> String {
+    match &entry.click {
+        Click::Buy(_) if entry.label.starts_with("Kaufen") => "Kaufen  >".into(),
+        Click::Build(_) => "Bauort wählen  >".into(),
+        Click::Upgrade(..) => entry
+            .label
+            .rsplit_once('·')
+            .map_or_else(|| entry.label.clone(), |(text, _)| text.trim_end().into()),
+        _ => entry.label.clone(),
+    }
+}
+fn exact_money(value: f64) -> String {
+    if value > 0. && value < 0.01 {
+        format!("{value:.4}").replace('.', ",")
+    } else {
+        money(value)
+    }
+}
+fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
+    let mut result = quote
+        .map(|q| {
+            let price = if q.per_meter {
+                format!("{} / m · Endpreis am Bauort", exact_money(q.price))
+            } else {
+                format!("Preis {}", exact_money(q.price))
+            };
+            if q.missing > 1e-9 {
+                let missing = format!("Fehlen {}", exact_money(q.missing));
+                let area = q
+                    .area_m2
+                    .map(|area| format!(" · {:.4} m² frisches Eis", area).replace('.', ","))
+                    .unwrap_or_default();
+                format!("{price}  |  {missing}{area}")
+            } else {
+                format!("{price}  |  gedeckt")
             }
+        })
+        .unwrap_or_default();
+    if let Some(reason) = entry.blocked {
+        if !result.is_empty() {
+            result.push_str("\n");
         }
-        Text::new(plain)
-    }
-
-    fn label(&self, text: &str, size: f32, color: Color) -> impl Bundle + use<> {
-        let mut font = TextFont::from_font_size(FontSize::Px(size));
-        if let Some(handle) = &self.0 {
-            font = font.with_font(handle.clone());
+        result.push_str(reason);
+    } else if pending
+        && matches!(
+            entry.click,
+            Click::Buy(..) | Click::Upgrade(..) | Click::Build(..)
+        )
+    {
+        if !result.is_empty() {
+            result.push_str("\n");
         }
-        (self.text(text), font, TextColor(color))
+        result.push_str("Warte auf vorige Hostquittung.");
     }
+    result
 }
-
 #[derive(Component, Clone, Copy, Debug)]
 enum ShopButton {
     Tab(Tab),
-    /// Zeile und Knopf darin
     Entry(usize, usize),
+    Close,
 }
-
 struct RowView {
     row: Row,
     title: Entity,
     detail: Option<Entity>,
     labels: Vec<Entity>,
+    quotes: Vec<Entity>,
+    preview: Option<String>,
 }
-
-/// Lokaler Fensterzustand. `rows` beschreibt genau die vorhandenen Entities.
+#[derive(Clone, Copy, Debug, Default)]
+enum ShopNotice {
+    #[default]
+    Info,
+    Pending,
+    Error,
+    Confirmed,
+}
 #[derive(Resource, Default)]
 struct ShopUi {
     tab: Tab,
+    visible_tab: Option<Tab>,
     panel: Option<Panel>,
     rows: Vec<RowView>,
-    /// Reiter gewechselt oder Fenster neu: Liste komplett aufbauen
     rebuild: bool,
     message: String,
+    message_kind: ShopNotice,
     next_refresh: f32,
     pending: Option<PendingPurchase>,
+    scroll_by_tab: BTreeMap<Tab, Vec2>,
+    focus_by_tab: BTreeMap<Tab, String>,
 }
 struct PendingPurchase {
     click: Click,
@@ -950,7 +1070,6 @@ struct PendingPurchase {
     title: String,
     since: f32,
 }
-
 #[derive(Clone, Copy)]
 struct Panel {
     root: Entity,
@@ -958,89 +1077,161 @@ struct Panel {
     list: Entity,
     message: Entity,
 }
-
 fn sync_panel(
     mut commands: Commands,
     mode: Res<InputMode>,
-    font: Res<ShopFont>,
+    origin: Res<ShopOrigin>,
     mut ui: ResMut<ShopUi>,
+    focus: Res<InputFocus>,
+    keys: Query<&WidgetKey>,
+    scroll: Query<&ScrollPosition>,
 ) {
     let open = *mode == InputMode::Shop;
     match ui.panel {
         Some(panel) if !open => {
+            let tab = ui.visible_tab.unwrap_or(ui.tab);
+            if let Ok(position) = scroll.get(panel.list) {
+                ui.scroll_by_tab.insert(tab, position.0);
+            }
+            if let Some(key) = focus
+                .get()
+                .and_then(|e| keys.get(e).ok())
+                .filter(|key| key.0.starts_with("shop:tool:") || key.0.starts_with("shop-entry:"))
+            {
+                ui.focus_by_tab.insert(tab, key.0.clone());
+            }
             commands.entity(panel.root).despawn();
             ui.panel = None;
+            ui.visible_tab = None;
             ui.rows.clear();
         }
         None if open => {
-            ui.panel = Some(spawn_panel(&mut commands, &font));
+            ui.panel = Some(spawn_panel(&mut commands, *origin));
             ui.rows.clear();
             ui.rebuild = true;
-            ui.message.clear();
+            ui.next_refresh = 0.;
+        }
+        Some(panel) if ui.visible_tab == Some(ui.tab) => {
+            let tab = ui.tab;
+            if let Ok(position) = scroll.get(panel.list) {
+                ui.scroll_by_tab.insert(tab, position.0);
+            }
+            if let Some(key) = focus
+                .get()
+                .and_then(|e| keys.get(e).ok())
+                .filter(|key| key.0.starts_with("shop:tool:") || key.0.starts_with("shop-entry:"))
+            {
+                ui.focus_by_tab.insert(tab, key.0.clone());
+            }
         }
         _ => {}
     }
 }
-
-fn spawn_panel(commands: &mut Commands, font: &ShopFont) -> Panel {
-    let money = commands
-        .spawn(font.label("", 24.0, palette::ACCENT_TEAL))
-        .id();
+fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
+    let money = commands.spawn(text_bundle("", TypeRole::Metric)).id();
     let message = commands
         .spawn((
-            font.label("", 17.0, palette::ACCENT_TEAL),
+            text_bundle("", TypeRole::Body),
             Node {
-                min_height: px(24),
+                min_height: px(46.),
+                flex_shrink: 0.,
+                padding: px(9.).all(),
+                border: UiRect {
+                    left: px(3.),
+                    ..default()
+                },
                 ..default()
             },
+            BackgroundColor(theme::CARD),
+            BorderColor::all(theme::ICE),
         ))
         .id();
     let header = commands
         .spawn(Node {
+            width: percent(100.),
+            flex_wrap: FlexWrap::Wrap,
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
+            column_gap: px(12.),
+            row_gap: px(6.),
             ..default()
         })
-        .with_child(font.label("Shop · schließen mit B oder Escape", 24.0, TEXT))
+        .id();
+    let title = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2.),
+            ..default()
+        })
+        .with_children(|h| {
+            theme::label(
+                h,
+                if origin == ShopOrigin::Workbench {
+                    "STATION / WERKBANK"
+                } else {
+                    "MISSION / MOBILER KATALOG"
+                },
+                TypeRole::Overline,
+            );
+            theme::label(h, "Ausrüstung", TypeRole::Heading);
+        })
+        .id();
+    let account = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2.),
+            ..default()
+        })
+        .with_child(text_bundle("TEAMKONTO", TypeRole::Overline))
         .add_child(money)
         .id();
-    let tabs = commands
-        .spawn(Node {
-            column_gap: px(8),
-            ..default()
-        })
-        .id();
+    let (close, _) = spawn_button(
+        commands,
+        "<  Schließen  [B / Esc]",
+        ShopButton::Close,
+        ButtonStyle::Quiet,
+    );
+    commands
+        .entity(header)
+        .add_children(&[title, account, close]);
+    let tabs = commands.spawn(theme::row_node()).id();
     for (tab, name) in TABS {
-        let (button, _) = spawn_button(commands, font, name, ShopButton::Tab(tab));
+        let (button, _) =
+            spawn_button(commands, name, ShopButton::Tab(tab), ButtonStyle::Secondary);
         commands.entity(tabs).add_child(button);
     }
     let list = commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6),
-                flex_grow: 1.0,
-                flex_basis: px(0),
-                min_height: px(0),
+                row_gap: px(10.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
             ScrollArea,
         ))
         .id();
+    let (mut shell, fill, border) = theme::surface_node();
+    shell.height = percent(90.);
+    shell.overflow = Overflow::clip();
+    shell.padding = px(16.).all();
+    shell.row_gap = px(10.);
     let window = commands
         .spawn((
-            Node {
-                width: percent(92),
-                max_width: px(1050),
-                height: percent(86),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12),
-                padding: UiRect::all(px(20)),
-                border_radius: BorderRadius::all(px(8)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
+            ShellPanel,
+            shell,
+            fill,
+            border,
+            BoxShadow::new(
+                Color::srgba(0., 0., 0., 0.4),
+                px(0.),
+                px(7.),
+                px(1.),
+                px(24.),
+            ),
         ))
         .add_children(&[header, tabs, list, message])
         .id();
@@ -1051,8 +1242,8 @@ fn spawn_panel(commands: &mut Commands, font: &ShopFont) -> Panel {
             DespawnOnExit(GameState::Playing),
             Node {
                 position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
+                width: percent(100.),
+                height: percent(100.),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -1069,98 +1260,174 @@ fn spawn_panel(commands: &mut Commands, font: &ShopFont) -> Panel {
         message,
     }
 }
-
 fn spawn_button(
     commands: &mut Commands,
-    font: &ShopFont,
     text: &str,
     button: ShopButton,
+    style: ButtonStyle,
 ) -> (Entity, Entity) {
-    let label = commands.spawn(font.label(text, 17.0, TEXT)).id();
+    let label = commands
+        .spawn((
+            text_bundle(text, TypeRole::Body),
+            ButtonCaption,
+            Node {
+                min_width: px(0.),
+                ..default()
+            },
+        ))
+        .id();
     let entity = commands
         .spawn((
             button,
             WidgetButton,
             TabIndex(0),
             WidgetKey(format!("shop:{button:?}")),
-            Hovered::default(),
-            Node {
-                padding: UiRect::axes(px(12), px(7)),
-                justify_content: JustifyContent::Center,
-                flex_shrink: 0.0,
-                border_radius: BorderRadius::all(px(4)),
-                border: UiRect::all(px(2.)),
-                ..default()
-            },
-            BorderColor::all(Color::NONE),
-            BackgroundColor(BLOCKED),
+            theme::button_node(style),
         ))
         .add_child(label)
         .id();
     (entity, label)
 }
-
+fn is_trade(click: &Click) -> bool {
+    matches!(
+        click,
+        Click::Buy(..) | Click::Upgrade(..) | Click::Build(..)
+    )
+}
 fn spawn_row(
     commands: &mut Commands,
-    font: &ShopFont,
+    server: &AssetServer,
+    stock: &Stock,
     list: Entity,
     index: usize,
     row: Row,
+    pending: bool,
 ) -> RowView {
     let heading = row.is_heading();
     let title = commands
-        .spawn(if heading {
-            font.label(&row.title, 16.0, TEXT_DIM)
-        } else {
-            font.label(&row.title, 19.0, TEXT)
-        })
+        .spawn(text_bundle(
+            &row.title,
+            if heading {
+                TypeRole::Overline
+            } else {
+                TypeRole::Heading
+            },
+        ))
         .id();
-    let texts = commands
+    let mut labels = Vec::new();
+    let mut quotes = Vec::new();
+    let preview = stock.preview(&row);
+    let detail = if heading {
+        None
+    } else {
+        Some(
+            commands
+                .spawn(text_bundle(&row.detail, TypeRole::Body))
+                .id(),
+        )
+    };
+    if heading {
+        commands.entity(list).add_child(title);
+        return RowView {
+            row,
+            title,
+            detail,
+            labels,
+            quotes,
+            preview,
+        };
+    }
+    let (mut node, fill, border) = theme::section_node();
+    node.flex_direction = FlexDirection::Row;
+    node.flex_wrap = FlexWrap::Wrap;
+    node.align_items = AlignItems::Center;
+    node.flex_shrink = 0.;
+    node.column_gap = px(16.);
+    node.row_gap = px(10.);
+    node.padding = px(11.).all();
+    let card = commands.spawn((node, fill, border)).id();
+    if let Some(path) = &preview {
+        let image = commands
+            .spawn((
+                ImageNode::new(server.load(path.clone())),
+                Node {
+                    width: px(156.),
+                    height: px(113.),
+                    flex_shrink: 0.,
+                    border_radius: BorderRadius::all(px(5.)),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        commands.entity(card).add_child(image);
+    }
+    let text_column = commands
         .spawn(Node {
+            min_width: px(180.),
+            flex_grow: 1.,
+            flex_basis: px(280.),
             flex_direction: FlexDirection::Column,
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            min_width: px(0),
-            row_gap: px(2),
+            row_gap: px(5.),
             ..default()
         })
         .add_child(title)
         .id();
-    let detail = (!heading).then(|| {
-        let detail = commands.spawn(font.label(&row.detail, 15.0, TEXT_DIM)).id();
-        commands.entity(texts).add_child(detail);
-        detail
-    });
-    let line = commands
-        .spawn((
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(8),
-                flex_shrink: 0.0,
-                padding: UiRect::axes(px(12), px(if heading { 4 } else { 8 })),
-                border_radius: BorderRadius::all(px(4)),
-                ..default()
-            },
-            BackgroundColor(if heading { Color::NONE } else { ROW }),
-        ))
-        .add_child(texts)
+    if let Some(detail) = detail {
+        commands.entity(text_column).add_child(detail);
+    }
+    if preview.is_none() {
+        commands.entity(text_column).with_child(text_bundle(
+            "Modellvorschau noch nicht verfügbar",
+            TypeRole::Caption,
+        ));
+    }
+    let actions = commands
+        .spawn(Node {
+            min_width: px(185.),
+            max_width: percent(100.),
+            flex_basis: px(330.),
+            flex_grow: 0.65,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(7.),
+            ..default()
+        })
         .id();
-    let mut labels = Vec::new();
     for (i, entry) in row.entries.iter().enumerate() {
-        let (button, label) =
-            spawn_button(commands, font, &entry.label, ShopButton::Entry(index, i));
+        let style = if is_trade(&entry.click) {
+            ButtonStyle::Primary
+        } else {
+            ButtonStyle::Secondary
+        };
+        let (button, label) = spawn_button(
+            commands,
+            &action_caption(entry),
+            ShopButton::Entry(index, i),
+            style,
+        );
+        // Same card/action identity before and after authority confirmation.
         commands
             .entity(button)
-            .insert(WidgetKey(format!("shop-entry:{:?}", entry.click)));
-        commands.entity(line).add_child(button);
+            .insert(WidgetKey(entry_key(&entry.click)));
+        let quote = commands
+            .spawn(text_bundle(
+                quote_text(stock.quote(&entry.click), entry, pending),
+                TypeRole::Caption,
+            ))
+            .id();
+        commands.entity(actions).add_children(&[button, quote]);
         labels.push(label);
+        quotes.push(quote);
     }
-    commands.entity(list).add_child(line);
+    commands.entity(card).add_children(&[text_column, actions]);
+    commands.entity(list).add_child(card);
     RowView {
         row,
         title,
         detail,
         labels,
+        quotes,
+        preview,
     }
 }
 
@@ -1189,6 +1456,11 @@ fn purchase_status(
     if let Some(receipt) = receipt {
         let title = pending.title.clone();
         let success = receipt.reason.is_none();
+        ui.message_kind = if success {
+            ShopNotice::Confirmed
+        } else {
+            ShopNotice::Error
+        };
         ui.message = match &receipt.reason {
             None => format!("Bestätigt: {title}"),
             Some(reason) => format!("{title}: {reason}"),
@@ -1206,6 +1478,7 @@ fn purchase_status(
         return;
     }
     if time.elapsed_secs() - pending.since > 4. {
+        ui.message_kind = ShopNotice::Error;
         ui.message = format!(
             "Keine eigene Hostquittung für {} erhalten. Gemeinsamen Bestand prüfen.",
             pending.title
@@ -1249,13 +1522,14 @@ fn refresh_panel(
     mut commands: Commands,
     time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
-    font: Res<ShopFont>,
+    server: Res<AssetServer>,
     stock: Stock,
     mut ui: ResMut<ShopUi>,
     mut texts: Query<&mut Text>,
+    mut colors: Query<&mut TextColor>,
     mut scroll: Query<&mut ScrollPosition>,
-    keys: Query<(&WidgetKey, Entity)>,
-    mut focus: ResMut<InputFocus>,
+    keys: Query<&WidgetKey>,
+    focus: Res<InputFocus>,
 ) {
     let Some(panel) = ui.panel else {
         return;
@@ -1268,14 +1542,28 @@ fn refresh_panel(
     let ui = &mut *ui;
     let mut set = |entity: Entity, text: &str| {
         if let Ok(mut old) = texts.get_mut(entity) {
-            old.set_if_neq(font.text(text));
+            old.set_if_neq(Text::new(text));
         }
     };
-    // Abrunden, damit ein knapp zu teurer Artikel nicht bezahlbar aussieht.
-    let balance = (stock.ledger.money * 100.0 + 1e-6).floor() / 100.0;
-    set(panel.money, &format!("Teamkonto: {}", money(balance)));
-    set(panel.message, &ui.message);
-
+    // Never round up the live budget: the host remains the source of truth.
+    let live = stock.ledger.money;
+    let precision = if live < 0.01 { 10000. } else { 100. };
+    let balance = (live * precision + 1e-8).floor() / precision;
+    set(panel.money, &exact_money(balance));
+    let notice = if ui.message.is_empty() {
+        "Kauf und Ausbau werden vom Host bestätigt."
+    } else {
+        ui.message.as_str()
+    };
+    set(panel.message, notice);
+    if let Ok(mut color) = colors.get_mut(panel.message) {
+        color.set_if_neq(TextColor(match ui.message_kind {
+            ShopNotice::Error => theme::DANGER,
+            ShopNotice::Pending => theme::WARM,
+            ShopNotice::Confirmed => theme::ICE,
+            ShopNotice::Info => theme::MUTED,
+        }));
+    }
     let mut rows = stock.rows(ui.tab);
     if rows.iter().all(|row| row.is_heading()) {
         rows.push(Row::heading("Hier gibt es noch nichts zu kaufen."));
@@ -1285,93 +1573,142 @@ fn refresh_panel(
         && rows
             .iter()
             .zip(&ui.rows)
-            .all(|(new, old)| new.same_layout(&old.row));
+            .all(|(new, old)| new.same_layout(&old.row) && stock.preview(new) == old.preview);
     if same {
         for (new, view) in rows.into_iter().zip(&mut ui.rows) {
-            if new == view.row {
-                continue;
-            }
             set(view.title, &new.title);
             if let Some(detail) = view.detail {
                 set(detail, &new.detail);
             }
-            for (entry, label) in new.entries.iter().zip(&view.labels) {
-                set(*label, &entry.label);
+            for ((entry, label), quote) in new.entries.iter().zip(&view.labels).zip(&view.quotes) {
+                set(*label, &action_caption(entry));
+                set(
+                    *quote,
+                    &quote_text(stock.quote(&entry.click), entry, ui.pending.is_some()),
+                );
+                if let Ok(mut color) = colors.get_mut(*quote) {
+                    color.set_if_neq(TextColor(if entry.blocked.is_some() {
+                        theme::WARM
+                    } else {
+                        theme::MUTED
+                    }));
+                }
             }
             view.row = new;
         }
         return;
     }
     if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
-        // Nach einem Reiterwechsel gleich im nächsten Bild erneut versuchen.
         return;
     }
-    if ui.rebuild
-        && let Ok(mut position) = scroll.get_mut(panel.list)
-    {
-        position.0 = Vec2::ZERO;
-    }
-    let target = focus
+    let focused_key = focus
         .get()
-        .and_then(|entity| keys.get(entity).ok())
-        .map(|(key, _)| key.0.clone());
+        .and_then(|e| keys.get(e).ok())
+        .map(|key| key.0.clone());
+    let switching = ui.visible_tab != Some(ui.tab);
+    if switching {
+        if let Some(old) = ui.visible_tab {
+            if let Ok(position) = scroll.get(panel.list) {
+                ui.scroll_by_tab.insert(old, position.0);
+            }
+            if let Some(key) = focused_key
+                .as_ref()
+                .filter(|key| key.starts_with("shop:tool:") || key.starts_with("shop-entry:"))
+            {
+                ui.focus_by_tab.insert(old, key.clone());
+            }
+        }
+        if let Ok(mut position) = scroll.get_mut(panel.list) {
+            position.0 = ui.scroll_by_tab.get(&ui.tab).copied().unwrap_or_default();
+        }
+    }
+    let target = if switching {
+        ui.focus_by_tab
+            .get(&ui.tab)
+            .cloned()
+            .or_else(|| focused_key.filter(|key| key.starts_with("shop:Tab")))
+    } else {
+        focused_key
+    };
+    let fallback = format!("shop:{:?}", ShopButton::Tab(ui.tab));
+    let pending = ui.pending.is_some();
+    ui.visible_tab = Some(ui.tab);
     ui.rebuild = false;
     commands.entity(panel.list).despawn_children();
     ui.rows = rows
         .into_iter()
         .enumerate()
-        .map(|(i, row)| spawn_row(&mut commands, &font, panel.list, i, row))
+        .map(|(i, row)| spawn_row(&mut commands, &server, &stock, panel.list, i, row, pending))
         .collect();
-    if let Some(target) = target {
-        commands.queue(move |world: &mut World| {
-            let found = world
-                .query::<(Entity, &WidgetKey)>()
-                .iter(world)
-                .find(|(_, key)| key.0 == target)
-                .map(|(e, _)| e);
-            if let Some(e) = found {
-                world
-                    .resource_mut::<InputFocus>()
-                    .set(e, FocusCause::Navigated);
-            }
-        });
-    }
+    // Deferred lookup runs after the cards have been instantiated. If a once
+    // bought item changes action from Buy to Equip, the exact WidgetKey stays.
+    commands.queue(move |world: &mut World| {
+        let mut query = world.query::<(Entity, &WidgetKey)>();
+        let found = target
+            .as_ref()
+            .and_then(|wanted| {
+                query
+                    .iter(world)
+                    .find(|(_, key)| &key.0 == wanted)
+                    .map(|(e, _)| e)
+            })
+            .or_else(|| {
+                query
+                    .iter(world)
+                    .find(|(_, key)| key.0 == fallback)
+                    .map(|(e, _)| e)
+            });
+        if let Some(entity) = found {
+            world
+                .resource_mut::<InputFocus>()
+                .set(entity, FocusCause::Navigated);
+        }
+    });
 }
-
 fn style_buttons(
+    mut commands: Commands,
     ui: Res<ShopUi>,
-    mut buttons: Query<(&ShopButton, &Hovered, &Children, &mut BackgroundColor)>,
-    mut colors: Query<&mut TextColor>,
-    focus: Res<InputFocus>,
-    mut borders: Query<(Entity, &mut BorderColor), With<ShopButton>>,
+    mut buttons: Query<(
+        Entity,
+        &ShopButton,
+        &mut StyledButton,
+        Has<InteractionDisabled>,
+    )>,
 ) {
-    for (entity, mut border) in &mut borders {
-        border.set_if_neq(BorderColor::all(if focus.get() == Some(entity) {
-            crate::menu::widgets::WARM
-        } else {
-            Color::NONE
-        }));
-    }
-    for (button, hovered, children, mut background) in &mut buttons {
-        let active = match *button {
-            ShopButton::Tab(tab) => tab == ui.tab,
-            ShopButton::Entry(row, i) => ui
-                .rows
-                .get(row)
-                .and_then(|view| view.row.entries.get(i))
-                .is_some_and(|entry| entry.blocked.is_none()),
+    for (entity, button, mut style, disabled) in &mut buttons {
+        let (next, blocked) = match *button {
+            ShopButton::Tab(tab) => (
+                if tab == ui.tab {
+                    ButtonStyle::Selected
+                } else {
+                    ButtonStyle::Secondary
+                },
+                false,
+            ),
+            ShopButton::Close => (ButtonStyle::Quiet, false),
+            ShopButton::Entry(row, i) => {
+                match ui.rows.get(row).and_then(|r| r.row.entries.get(i)) {
+                    Some(entry) => (
+                        if is_trade(&entry.click) {
+                            ButtonStyle::Primary
+                        } else {
+                            ButtonStyle::Secondary
+                        },
+                        entry.blocked.is_some() || (ui.pending.is_some() && is_trade(&entry.click)),
+                    ),
+                    None => (ButtonStyle::Secondary, true),
+                }
+            }
         };
-        let clickable = active || matches!(button, ShopButton::Tab(_));
-        background.set_if_neq(BackgroundColor(
-            match (active, hovered.get() && clickable) {
-                (_, true) => READY_HOVER,
-                (true, false) => READY,
-                (false, false) => BLOCKED,
-            },
-        ));
-        for child in children {
-            if let Ok(mut color) = colors.get_mut(*child) {
-                color.set_if_neq(TextColor(if clickable { TEXT } else { TEXT_DIM }));
+        if style.0 != next {
+            style.0 = next;
+        }
+        if blocked != disabled {
+            let mut e = commands.entity(entity);
+            if blocked {
+                e.insert(InteractionDisabled).remove::<TabIndex>();
+            } else {
+                e.remove::<InteractionDisabled>().insert(TabIndex(0));
             }
         }
     }
@@ -1380,7 +1717,7 @@ fn style_buttons(
 /// Knopf ausgelöst: Action losschicken. Ob sie gilt, entscheidet der Host.
 fn on_activate(
     activate: On<Activate>,
-    buttons: Query<&ShopButton>,
+    buttons: Query<&ShopButton, Without<InteractionDisabled>>,
     grid: Option<Res<PlanetGrid>>,
     stock: Stock,
     time: Res<Time>,
@@ -1388,6 +1725,7 @@ fn on_activate(
     mut signals: ResMut<UiSignals>,
     mut ui: ResMut<ShopUi>,
     mut mode: ResMut<InputMode>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut build: ResMut<BuildMode>,
     mut outbox: ResMut<Outbox>,
 ) {
@@ -1398,12 +1736,19 @@ fn on_activate(
         return;
     }
     let (row, i) = match *button {
+        ShopButton::Close => {
+            mouse.reset(MouseButton::Left);
+            *mode = InputMode::Play;
+            signals.emit(UiSignal::Back);
+            return;
+        }
         ShopButton::Tab(tab) => {
             if ui.tab != tab {
                 ui.tab = tab;
                 ui.rebuild = true;
                 if ui.pending.is_none() {
                     ui.message.clear();
+                    ui.message_kind = ShopNotice::Info;
                 }
                 signals.emit(UiSignal::Activate);
             }
@@ -1425,6 +1770,7 @@ fn on_activate(
     ui.next_refresh = 0.0;
     if let Some(reason) = entry.blocked {
         ui.message = reason.into();
+        ui.message_kind = ShopNotice::Error;
         signals.emit(UiSignal::Reject);
         return;
     }
@@ -1437,6 +1783,7 @@ fn on_activate(
     if purchase || matches!(entry.click, Click::Build(_)) {
         if ui.pending.is_some() {
             ui.message = "Vorherigen Auftrag abwarten.".into();
+            ui.message_kind = ShopNotice::Pending;
             signals.emit(UiSignal::Reject);
             return;
         }
@@ -1453,6 +1800,7 @@ fn on_activate(
         Click::Build(kind) => {
             *build = kind;
             *mode = InputMode::Play;
+            mouse.reset(MouseButton::Left);
             signals.emit(UiSignal::Activate);
             return;
         }
@@ -1492,6 +1840,11 @@ fn on_activate(
     };
     outbox.push(kind);
     signals.emit(UiSignal::Activate);
+    ui.message_kind = if purchase {
+        ShopNotice::Pending
+    } else {
+        ShopNotice::Info
+    };
     ui.message = message;
 }
 
@@ -1544,6 +1897,58 @@ mod receipt_tests {
         assert_eq!(
             f.0[&PlayerId::GUEST].reason.as_deref(),
             Some("Nicht genug Teamgeld.")
+        );
+    }
+}
+
+#[cfg(test)]
+mod catalog_ui_tests {
+    use super::*;
+    #[test]
+    fn same_workbench_and_mobile_purchase_state() {
+        let mut mode = InputMode::Play;
+        let mut origin = ShopOrigin::Mobile;
+        assert!(open_workbench(&mut mode, &mut origin));
+        assert_eq!(mode, InputMode::Shop);
+        assert_eq!(origin, ShopOrigin::Workbench);
+        assert!(!open_workbench(&mut mode, &mut origin));
+        mode = InputMode::Map;
+        assert!(!open_workbench(&mut mode, &mut origin));
+    }
+    #[test]
+    fn freigeschaltetes_werkzeug_behaelt_denselben_widget_key() {
+        let buy = Click::Buy(ItemKey {
+            category: Category::Werkzeug,
+            key: "feuerstock".into(),
+        });
+        let equip = Click::Equip("feuerstock".into());
+        assert_eq!(entry_key(&buy), entry_key(&equip));
+        assert_ne!(entry_key(&buy), entry_key(&Click::Equip("atem".into())));
+    }
+    #[test]
+    fn fehlbetrag_aus_quote_und_pipeline_kein_falscher_gesamtpreis() {
+        let buy = Entry {
+            label: "Kaufen".into(),
+            click: Click::Buy(ItemKey {
+                category: Category::Werkzeug,
+                key: "feuerstock".into(),
+            }),
+            blocked: Some("Dafür reicht das Geld nicht."),
+        };
+        let text = quote_text(Some(Quote::new(0.30, 0.12, 2., false)), &buy, false);
+        assert!(
+            text.contains("Preis 0,30")
+                && text.contains("Fehlen 0,18")
+                && text.contains("0,0900 m²")
+        );
+        let line = Entry {
+            label: "Bauen".into(),
+            click: Click::Build(BuildMode::Pipeline),
+            blocked: None,
+        };
+        assert!(
+            quote_text(Some(Quote::new(2., 5., 1., true)), &line, false)
+                .contains("Endpreis am Bauort")
         );
     }
 }
