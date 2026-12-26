@@ -13,75 +13,77 @@ import numpy as np
 SR = 48000
 HERE = Path(__file__).resolve().parent
 
-# Material modes as frequency, amplitude, decay in milliseconds.
-MATERIAL = {
-    "frost": [(695, .45, 6), (1451, .77, 12), (2412, .38, 8), (3937, .12, 4)],
-    "latch": [(242, .65, 10), (539, .85, 15), (1140, .54, 7), (2795, .26, 6)],
-    "spring": [(394, .55, 9), (727, .82, 13), (1475, .35, 7), (3169, .18, 5)],
-    "stop": [(185, .9, 10), (348, .88, 14), (825, .46, 6), (1737, .12, 4)],
-    "glass": [(831, .44, 21), (1582, .64, 40), (1601, .31, 31),
-              (2697, .36, 20), (4371, .13, 9)],
-    "relay": [(317, .65, 8), (921, .76, 8), (1205, .33, 6), (2287, .32, 4)],
-}
-# Duration, seed, original peak and RMS, contacts. Each contact defines
-# time, material, pressure, stiffness, noise centre and friction duration.
+# A small polar station console. The glass cover slides on a notched rail,
+# with a spring underneath and a padded stop. The same parts recur in each cue.
+# name: seconds, seed, peak, RMS, (contact time, part, force, tuning)
 CUES = {
-    "focus": (.064, 7901, .57, .09005, [
-        (0, "frost", 1, 1, 2450, .002)]),
-    "activate": (.112, 7902, .73, .11025, [
-        (0, "latch", 1, 1, 1550, .003),
-        (.015, "frost", .52, .87, 3200, .002)]),
-    "back": (.090, 7903, .65, .08669, [
-        (0, "spring", 1, 1, 2050, .012),
-        (.029, "stop", .36, 1.13, 850, .003)]),
-    "reject": (.145, 7904, .74, .07865, [
-        (0, "stop", 1, 1, 870, .004),
-        (.052, "stop", .68, .94, 750, .003)]),
-    "purchase": (.236, 7905, .78, .09269, [
-        (0, "latch", 1, 1.06, 1700, .003),
-        (.023, "glass", 1.17, 1, 4200, .002)]),
-    "connection_error": (.193, 7906, .72, .06139, [
-        (0, "relay", 1, 1, 3100, .003),
-        (.031, "relay", .64, .97, 2700, .003),
-        (.090, "stop", .48, 1.09, 1050, .005)]),
+    "focus": (.064, 7901, .57, .078, [
+        (0, "rail", .36, 1.2), (.008, "glass", .49, 1.04), (.017, "pin", .28, 1.1)]),
+    "activate": (.112, 7902, .73, .103, [
+        (0, "pin", .73, 1), (.009, "rail", .42, .94), (.024, "pad", 1, 1),
+        (.029, "glass", .67, .92), (.043, "pin", .28, .84)]),
+    "back": (.090, 7903, .65, .086, [
+        (0, "glass", .42, .94), (.004, "rail", .85, .85),
+        (.028, "pin", .55, .81), (.042, "pad", .83, .91)]),
+    "reject": (.145, 7904, .74, .079, [
+        (0, "pad", .93, .78), (.006, "rail", .59, .54),
+        (.048, "pad", .75, .68), (.057, "pin", .38, .52), (.068, "rail", .51, .62)]),
+    "purchase": (.236, 7905, .78, .09, [
+        (0, "rail", .61, .81), (.013, "pin", .68, 1.02), (.031, "pad", .85, 1.2),
+        (.049, "crystal", 1.05, 1), (.067, "glass", .44, 1.22), (.101, "glass", .32, 1.6)]),
+    "connection_error": (.193, 7906, .72, .062, [
+        (0, "pin", .71, .98), (.012, "arc", .84, 1.12),
+        (.056, "pin", .39, .87), (.065, "arc", .72, .67),
+        (.101, "pad", .96, .7), (.125, "rail", .32, .48)]),
+}
+
+# Main resonance, contact texture, ringing time, friction time, texture mix.
+PARTS = {
+    "pad": (179, 630, .014, .009, .52),
+    "pin": (564, 2590, .006, .004, .75),
+    "glass": (1237, 3840, .013, .005, .55),
+    "rail": (448, 1780, .005, .018, .93),
+    "arc": (876, 3410, .009, .014, .89),
+    "crystal": (1062, 3100, .072, .023, .17),
 }
 
 
-def strike(rng, length, material, stiffness, centre, friction):
-    # Evaluate each causal resonator directly on the DFT grid. Zero padding
-    # gives the longest pole at least nine time constants before wraparound.
-    size = 1 << (length + round(.36 * SR) - 1).bit_length()
-    f = np.fft.rfftfreq(size, 1 / SR)
-    delay = np.exp(-2j * np.pi * f / SR)
-    spectrum = np.zeros_like(delay)
-    for hz, amplitude, decay_ms in MATERIAL[material]:
-        pole = np.exp((-1000 / decay_ms + 2j * np.pi * hz * stiffness) / SR)
-        spectrum += amplitude * pole.imag * delay / (
-            (1 - pole * delay) * (1 - pole.conjugate() * delay))
-    ring = np.fft.irfft(spectrum, n=size)[:length]
-    # A separate, broadband surface layer prevents a pitched UI beep.
-    shape = (f / centre) ** 2 * np.exp(-(f / centre) ** 2)
-    phases = rng.uniform(-np.pi, np.pi, len(f))
-    noise = np.fft.irfft(shape * np.exp(1j * phases), n=size)[:length]
-    t = np.arange(length) / SR
-    grain = noise / np.std(noise) * np.exp(-t / friction)
-    if material == "spring":
-        # The returning slide rubs along the guide before the rear stop.
-        grain *= 1 + 3 * np.sin(np.pi * np.minimum(1, t / .026)) ** 2
-    return (ring + .49 * grain) * np.minimum(1, t / .0008)
+def contact(rng, n, part, pitch):
+    base, centre, decay, friction, texture = PARTS[part]
+    t = np.arange(n) / SR
+    f = np.fft.rfftfreq(n, 1 / SR)
+    # A finite cluster of irregular contacts drives the housing. Calculate
+    # the distributed surface texture with random phase on the Fourier grid.
+    z = f / (centre * pitch)
+    spectrum = z**1.5 * np.exp(-z**1.45) * np.exp(2j*np.pi*rng.random(len(f)))
+    noise = np.fft.irfft(spectrum, n=n)
+    grain = noise / noise.std() * np.exp(-t/friction)
+    if part in ("arc", "rail"):
+        teeth = np.zeros(n)
+        for dt in np.cumsum(rng.uniform(.0015, .0047, 10)):
+            teeth += np.exp(-((t-dt)/.00072)**2)
+        grain *= (.16 + teeth) * (1 if part == "arc" else .45 + 45*t)
+    modes = np.zeros(n)
+    for ratio, gain in [(1, 1), (1.037, .39), (1.79, .55), (2.83, .32), (4.11, .13)]:
+        hz = base * pitch * ratio
+        modes += gain*np.exp(-t*np.sqrt(ratio)/decay)*np.sin(2*np.pi*hz*t + rng.uniform(-.6,.6))
+    return (texture*grain + (1-texture)*modes) * (1-np.exp(-t/.00042))
 
 
 def render(duration, seed, peak, rms, contacts):
     rng = np.random.default_rng(seed)
     y = np.zeros(round(duration * SR))
-    for when, material, pressure, stiffness, centre, friction in contacts:
-        start = round((when + .00055) * SR)
-        y[start:] += pressure * strike(rng, len(y) - start, material, stiffness,
-                                       centre, friction)
+    for when, part, force, pitch in contacts:
+        i = round(when * SR)
+        y[i:] += force * contact(rng, len(y)-i, part, pitch)
+    # Reflections inside the shallow enclosure.
+    dry = y.copy()
+    for delay, gain in [(109, -.18), (182, .12), (439, .078)]:
+        y[delay:] += dry[:-delay]*gain
     y[-336:] *= .5 + .5 * np.cos(np.linspace(0, np.pi, 336))
+    y = np.tanh(.235*y/np.std(y))
     y *= min(peak / np.max(np.abs(y)), rms / np.sqrt(np.mean(y ** 2)))
     return np.rint(y * 32767).astype("<i2").tolist()
-
 
 
 def metrics(samples):
