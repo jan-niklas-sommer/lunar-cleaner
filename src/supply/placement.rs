@@ -1392,4 +1392,87 @@ mod volume_foundations {
         }
         assert!(supported_path(&Valley { wet: true }, spec, 3.0, at(-12.), at(12.)).is_err());
     }
+
+    #[test]
+    fn real_generated_dry_depression_pipe_has_supported_uncrossed_chords() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let r = grid.radius();
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        // Search the actual deterministic bed for a gentle local depression;
+        // don't invent a convenient analytic valley for this second test.
+        let v = ice.volume().unwrap();
+        let sea = r + v.profile.strata.relief.kueste_hoehe_m;
+        let mut chosen = None;
+        'site: for hex in grid.ids() {
+            let center = grid.center(hex);
+            let east = center.any_orthonormal_vector();
+            let north = center.cross(east);
+            if v.relief.start_weight(center).unwrap() > 0.0 {
+                continue;
+            }
+            for k in 0..8 {
+                let a = k as f64 * std::f64::consts::TAU / 8.;
+                let heading = east * a.cos() + north * a.sin();
+                let point = |m: f64| crate::tools::use_tool::travel(center, heading, m, r);
+                let heights = (-6..=6)
+                    .map(|m| v.relief.ground_radius(point(f64::from(m))).unwrap())
+                    .collect::<Vec<_>>();
+                if heights.iter().any(|h| *h < sea + 0.4)
+                    || heights.windows(2).any(|p| (p[1] - p[0]).abs() > 0.1)
+                {
+                    continue;
+                }
+                if heights[6] + 0.035 < heights[0].min(heights[12]) {
+                    chosen = Some((point(-6.), point(6.), point(-7.5), point(7.5), heights[6]));
+                    break 'site;
+                }
+            }
+        }
+        let (from, to, work_from, work_to, low) =
+            chosen.expect("seed 42 contains a dry gently sloping local depression");
+        let mut ledger = Ledger::default();
+        let v = ice.volume_mut().unwrap();
+        // Stress setup: same ordinary fictional plasma heat profile, bundled
+        // to expose the full route in one actual E97 transaction instead of
+        // simulating hundreds of repetitive passes through hard materials.
+        let thermal = thermal::vehicle_hit(&v.profile, "raumschiff", 15.0 * 3.0 * 4096.0).unwrap();
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::GUEST),
+                shape: HitShape::Lane {
+                    from: work_from,
+                    to: work_to,
+                    width_m: 3.0,
+                },
+                thermal: Some(thermal),
+                max_area_m2: None,
+            },
+            thermal,
+        };
+        let (report, _) = v.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+        assert!(!report.deltas.is_empty());
+        let contact = VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let spec = &contact.profile().strata.fahrwerk.fundamente["pipeline"];
+        let start = foundation_frame(&contact, spec, from, to - from).unwrap();
+        let end = foundation_frame(&contact, spec, to, to - from).unwrap();
+        let path =
+            connection_ground_path(&contact, from * start.radius_m, to * end.radius_m, false)
+                .unwrap();
+        assert!(
+            path.iter()
+                .any(|p| p.length() + 0.02 < start.radius_m.min(end.radius_m))
+        );
+        assert!(path.iter().any(|p| p.length() < low + 0.025));
+        for p in &path {
+            let bed = contact.volume.sample(&grid, p.normalize()).unwrap();
+            assert_eq!(bed.remaining_m, 0.0);
+            assert!((p.length() - bed.ground_radius_m).abs() < 0.025);
+        }
+        println!(
+            "E109 actual natural pipe: {} grounded nodes, depression {:.3}m",
+            path.len(),
+            start.radius_m.min(end.radius_m) - low
+        );
+    }
 }
