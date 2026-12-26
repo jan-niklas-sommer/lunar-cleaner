@@ -430,11 +430,12 @@ fn tiny_generated_world_solo_and_duo_first_purchase_with_replica() {
 
 /// Measured *coarse generated samples*, explicitly not all planetary mass.
 fn generated_mix(seed: u64, tiny: bool) {
-    let (_, grid, _, world) = fixture(seed, tiny);
+    let (values, grid, home, world) = fixture(seed, tiny);
     let mut by_zone = [[0u128; 8]; 2];
     let mut columns = [0u32; 2];
     let mut max_mm = [0u32; 2];
     let mut rare_columns = [0u32; 2];
+    let mut richest_rare = (0u64, HexId(0));
     for hex in grid.ids().step_by(if tiny { 1 } else { 13 }) {
         let dir = grid.center(hex);
         let zone = usize::from(dir.y.abs() >= world.profile.strata.verteilung.polar_start_abs_y);
@@ -451,6 +452,12 @@ fn generated_mix(seed: u64, tiny: bool) {
         {
             rare_columns[zone] += 1;
         }
+        let rare_mm = mats[MaterialId::Alien.index()]
+            + mats[MaterialId::Ancient.index()]
+            + mats[MaterialId::Crystal.index()];
+        if rare_mm > richest_rare.0 {
+            richest_rare = (rare_mm, hex);
+        }
     }
     for zone in 0..2 {
         assert!(columns[zone] > 0);
@@ -464,6 +471,55 @@ fn generated_mix(seed: u64, tiny: bool) {
             rare_columns[zone],
             by_zone[zone]
         );
+    }
+    // Exact initial field integral (E96 hierarchy; no world scan). This
+    // separates actual sampled fields from the TOML hypothetical column
+    // economics. "Rare" chosen by coarse sample then integrated exactly.
+    let baseline = world.strata.baseline(&grid, &world.relief);
+    let mut seen = std::collections::BTreeSet::new();
+    for (label, hex) in [
+        ("start", grid.hex_at(home.anchor)),
+        ("pole", grid.hex_at(DVec3::Y)),
+        ("rare-rich-sample", richest_rare.1),
+    ] {
+        if !seen.insert(hex) {
+            continue;
+        }
+        let clock = Instant::now();
+        let initial = baseline.initial_field(hex);
+        assert!(initial.cells > 0);
+        let area = grid.area_m2(hex) / initial.cells as f64;
+        let m3: [f64; 8] = std::array::from_fn(|i| initial.mm_cells[i] as f64 * area / 1000.0);
+        let total: f64 = m3.iter().sum();
+        let direct_full: f64 = MaterialId::ALL
+            .into_iter()
+            .map(|mat| m3[mat.index()] * world.profile.material(mat).erloes_pro_m3)
+            .sum();
+        let auto_volume = total * (1.0 - world.profile.abschluss_prozent / 100.0);
+        let auto_cap = if world.profile.strata.rest_bezahlen {
+            auto_volume * world.profile.strata.rest_basis_erloes_pro_m3
+        } else {
+            0.0
+        };
+        let max_tariff = MaterialId::ALL
+            .into_iter()
+            .map(|mat| world.profile.material(mat).erloes_pro_m3)
+            .fold(0.0, f64::max);
+        // Conservative lower bound, even if all automatic volume happens to
+        // be most expensive rare ice. Real actual direct receipt is >= this.
+        let min_direct = (direct_full - auto_volume * max_tariff).max(0.0);
+        let first_bonus = values.wirtschaft.bonus_grundwert;
+        let last_bonus = first_bonus + values.wirtschaft.bonus_anstieg * (grid.len() - 1) as f64;
+        println!(
+            "E111 exact-field seed={seed} grid={} region={label} hex={} cells={} volume_m3={total:.6} full_direct={direct_full:.4} min_direct_bound={min_direct:.4} auto_cap={auto_cap:.4} first_bonus={first_bonus:.2} late_bonus={last_bonus:.2} late_bonus_share_full={:.6} late_bonus_share_upper={:.6} integration_ms={:.3} material_m3={m3:?}",
+            grid.len(),
+            hex.0,
+            initial.cells,
+            last_bonus / (direct_full + last_bonus),
+            last_bonus / (min_direct + last_bonus),
+            clock.elapsed().as_secs_f64() * 1000.0
+        );
+        assert!(total > 0.0 && direct_full > 0.0 && auto_cap <= auto_volume * max_tariff + 1e-8);
     }
 }
 
