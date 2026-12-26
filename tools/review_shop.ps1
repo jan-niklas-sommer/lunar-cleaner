@@ -131,6 +131,14 @@ try {
         [void](Native-Click 'shop:Tab(Werkzeuge)')
         $restored=Wait-Frame {param($a) $a.Hits.ContainsKey('shop:tool:feuerzeug') -and $a.Area -and [math]::Abs($a.Area.Scroll-$priorScroll) -le 3} 'tab scroll restored'
         Record "Wheel and tab restore scroll=$priorScroll->$($restored.Area.Scroll)"; Phase '04-restored' $restored.Frame
+        [void](Native-Click 'shop:Close')
+        $closedScroll=Wait-Frame {param($a) $a.Mode -eq 'Play'} 'close while scrolled'
+        if($Case -eq 'bench'){
+            [void](Wait-Frame {param($a) $a.Mode -eq 'Play' -and $a.Near} 'bench hint after close')
+            Native-Key 0x46
+        } else { Native-Key 0x42 }
+        $reopenScroll=Wait-Frame {param($a) $a.Mode -eq 'Shop' -and $a.Origin -eq $opened.Origin -and $a.Area -and [math]::Abs($a.Area.Scroll-$priorScroll) -le 3} 'close and reopen retains scroll'
+        Record "Close and reopen preserved scroll=$priorScroll->$($reopenScroll.Area.Scroll)"; Phase '04b-reopened-scroll' $reopenScroll.Frame
         for($i=0;$i -lt 12;$i++){ $f=Get-Frame; if($f.Hits.ContainsKey('shop:tool:feuerstock')){break}; [void](Native-Wheel 120) }
     }
     [void](Native-Click 'shop:tool:feuerstock')
