@@ -62,7 +62,8 @@ pub fn home_direction(pose: PlayerPose, base: &HomeBase) -> String {
     if meters < 1.0 {
         return "Homebase · hier".into();
     }
-    let direction = (base.anchor - up * base.anchor.dot(up)).try_normalize();
+    let tangent = base.anchor - up * base.anchor.dot(up);
+    let direction = (tangent.length_squared() > 1e-16).then(|| tangent.normalize());
     let look = (pose.look - up * pose.look.dot(up)).normalize_or(up.any_orthonormal_vector());
     let bearing = direction.map(|dir| dir.dot(look.cross(up)).atan2(dir.dot(look)).to_degrees());
     let side = match bearing {
@@ -141,7 +142,7 @@ mod tests {
     fn station_hint_and_bench_are_layer_aware() {
         let grid = PlanetGrid::new(2000., 10000.);
         let values = HomeBaseSettings::default();
-        let base = HomeBase::preview(&grid, &values).unwrap();
+        let base = HomeBase::preview(&grid, &values);
         let c = base.workbench_center();
         let foot = base.point(DVec3::new(
             c.x,
