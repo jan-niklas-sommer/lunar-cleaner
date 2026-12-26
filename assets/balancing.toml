@@ -5,8 +5,10 @@
 # nennen den Schlüssel. Im Koop gelten die Werte des Hosts.
 
 [welt]
-radius_m = 1_000.0                 # Doppelter Radius ergibt vierfache Oberfläche.
-hex_ziel_m2 = 20_000.0            # Zielgröße eines Feldes. Höchstens 100.000 Felder.
+radius_m = 2_000.0                # Radius in m; Verdopplung = vierfache Oberfläche (4*pi*r²).
+hex_ziel_m2 = 10_000.0            # Unabhängige Zielfläche pro Feld in m²; ändert nur die Rasterfeinheit.
+# Beide Werte direkt hier ändern, ohne Neukompilieren. Wirkung nur in neuen Welten;
+# Saves/Koop-Snapshots behalten ihre Geometrie. Das Raster rundet auf 10*n²+2 (max. 100.000).
 abschluss_prozent = 98.0          # Nur dieses Feld abschließen, niemals Nachbarn.
 gasfeld_chance_pro_hex = 0.08     # 0 bis 1, nur bei der Welterzeugung auswürfeln.
 

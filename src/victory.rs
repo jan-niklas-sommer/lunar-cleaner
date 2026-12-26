@@ -512,15 +512,14 @@ fn find_target(
 ) -> Option<Target> {
     let here = grid.hex_at(up);
     let nearer = |a: &DVec3, b: &DVec3| up.dot(*a).total_cmp(&up.dot(*b));
+    if ice.all_complete() {
+        return None;
+    }
     let hex = [selected, Some(here)]
         .into_iter()
         .flatten()
-        .find(|&hex| !ice.is_complete(hex))
-        .or_else(|| {
-            grid.ids()
-                .filter(|&hex| !ice.is_complete(hex))
-                .max_by(|&a, &b| nearer(&grid.center(a), &grid.center(b)))
-        })?;
+        .find(|&hex| (hex.0 as usize) < grid.len() && !ice.is_complete(hex))
+        .or_else(|| grid.nearest_where(up, |hex| !ice.is_complete(hex)))?;
     let rest = (hex == here)
         .then(|| {
             ice.remaining_ice(grid, hex, BEACON_SPACING_M)
@@ -762,4 +761,94 @@ fn format_money(value: f64) -> String {
         text.push(digit);
     }
     format!("{text},{cents}")
+}
+
+#[cfg(test)]
+mod e90_tests {
+    use super::*;
+
+    #[test]
+    fn e90_restflaeche_und_letzter_abschluss() {
+        let grid = PlanetGrid::new(2000.0, 10_000.0);
+        let mut ice = IceWorld::new(&grid, 98.0);
+        let last = HexId(grid.len() as u32 - 1);
+        // Reproduzierbarer Endspiel-Vorzustand wie nach einem Hostsnapshot,
+        // statt im Test die Fläche des gesamten Planeten wirklich abzuschmelzen.
+        let deltas: Vec<_> = grid
+            .ids()
+            .filter(|&id| id != last)
+            .map(|hex| ThawDelta {
+                hex,
+                cause: Cause::Dev,
+                completed: true,
+                direct_m2: grid.area_m2(hex),
+                auto_m2: 0.0,
+                hex_thawed_m2: grid.area_m2(hex),
+            })
+            .collect();
+        ice.replay(&grid, &[], &deltas);
+        assert_eq!(ice.completed_count(), 4841);
+        let from = -grid.center(last);
+        assert_eq!(
+            find_target(&grid, &ice, Some(HexId(99_999)), from)
+                .unwrap()
+                .hex,
+            last
+        );
+        let target = find_target(&grid, &ice, None, grid.center(last)).unwrap();
+        assert_eq!(target.hex, last);
+        assert!(target.rest && ice.is_ice(&grid, target.dir));
+        let values = crate::balancing::Balancing::load();
+        let mut ledger = Ledger::default();
+        for n in 0..4841 {
+            ledger.money +=
+                values.wirtschaft.bonus_grundwert + n as f64 * values.wirtschaft.bonus_anstieg;
+        }
+        ledger.completed = 4841;
+        let mut world = World::new();
+        world.insert_resource(ice);
+        world.insert_resource(TickThaw(deltas));
+        world.insert_resource(ledger);
+        world.insert_resource(Victory::default());
+        let mut schedule = Schedule::default();
+        schedule.add_systems(check_victory);
+        schedule.run(&mut world);
+        assert!(!world.resource::<Victory>().won);
+        let radius = grid
+            .corners(last)
+            .iter()
+            .map(|&c| grid.to_local(last, c).length())
+            .fold(0.0, f64::max)
+            + 1.0;
+        let hit = SurfaceHit {
+            cause: Cause::Player(PlayerId::HOST),
+            shape: HitShape::Disc {
+                center: grid.center(last),
+                radius_m: radius,
+            },
+            max_area_m2: None,
+        };
+        let deltas = world.resource_mut::<IceWorld>().apply(&grid, &[hit]);
+        assert_eq!(
+            deltas
+                .iter()
+                .filter(|d| d.completed)
+                .map(|d| d.hex)
+                .collect::<Vec<_>>(),
+            vec![last]
+        );
+        assert!(world.resource::<IceWorld>().all_complete());
+        assert!(find_target(&grid, world.resource::<IceWorld>(), None, from).is_none());
+        let final_money = world.resource::<Ledger>().money
+            + values.wirtschaft.bonus_grundwert
+            + 4841.0 * values.wirtschaft.bonus_anstieg;
+        world.resource_mut::<Ledger>().money = final_money;
+        world.resource_mut::<TickThaw>().0 = deltas;
+        schedule.run(&mut world);
+        assert!(world.resource::<Victory>().won);
+        assert_eq!(world.resource::<Victory>().final_money, final_money);
+        world.resource_mut::<TickThaw>().0.clear();
+        schedule.run(&mut world);
+        assert_eq!(world.resource::<Victory>().final_money, final_money);
+    }
 }

@@ -8,6 +8,7 @@
 use crate::session::types::HexId;
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::Resource;
+use std::{cmp::Reverse, collections::BinaryHeap};
 
 /// Die Felder 0 bis 11 sind die Fünfecke an den Ikosaederecken.
 const PENTAGONS: usize = 12;
@@ -138,6 +139,68 @@ impl PlanetGrid {
                 return best;
             }
         }
+    }
+
+    /// Nächstes Feld, das der Filter akzeptiert. Solange die Suche lokal
+    /// bleibt, folgt sie dem Delaunay-Netz vom nächstgelegenen Zentrum.
+    /// Bei einer großen fertiggestellten Region ist der lineare Rückfall
+    /// günstiger als eine globale Heap-Suche und bleibt exakt.
+    pub fn nearest_where(
+        &self,
+        dir: DVec3,
+        mut accepts: impl FnMut(HexId) -> bool,
+    ) -> Option<HexId> {
+        // Monotoner Integer-Schlüssel für endliche f64-Werte; weder
+        // Rundung durch Offsets noch eine nichttotale Heap-Ordnung.
+        let score = |id| {
+            let dot = dir.dot(self.center(id));
+            let bits = if dot == 0.0 {
+                0.0f64.to_bits()
+            } else {
+                dot.to_bits()
+            };
+            if bits >> 63 == 0 {
+                bits ^ (1 << 63)
+            } else {
+                !bits
+            }
+        };
+        let start = self.hex_at(dir);
+        if accepts(start) {
+            return Some(start);
+        }
+        let mut visited = vec![false; self.len()];
+        visited[start.0 as usize] = true;
+        let mut frontier = BinaryHeap::new();
+        let mut expand = |id, frontier: &mut BinaryHeap<_>| {
+            for &n in self.neighbors(id) {
+                if !std::mem::replace(&mut visited[n.0 as usize], true) {
+                    frontier.push((score(n), Reverse(n)));
+                }
+            }
+        };
+        expand(start, &mut frontier);
+        let mut best = None;
+        const LOCAL_LIMIT: usize = 96;
+        for _ in 0..LOCAL_LIMIT {
+            let Some((distance_key, Reverse(id))) = frontier.pop() else {
+                return best.map(|(_, id)| id);
+            };
+            if best.is_some_and(|(key, _)| distance_key < key) {
+                return best.map(|(_, id)| id);
+            }
+            if accepts(id)
+                && best.is_none_or(|(key, prev)| {
+                    distance_key > key || (distance_key == key && id < prev)
+                })
+            {
+                best = Some((distance_key, id));
+            }
+            expand(id, &mut frontier);
+        }
+        self.ids()
+            .filter(|&id| accepts(id))
+            .max_by_key(|&id| (score(id), Reverse(id)))
     }
 
     /// Feldzentrum als Einheitsvektor.
@@ -412,6 +475,69 @@ mod tests {
             PlanetGrid::new(1000.0, 20_000.0),
             PlanetGrid::new(1000.0, 2_000.0),
         ]
+    }
+
+    #[test]
+    fn e90_weltgroesse_unabhaengige_varianten_und_kanten() {
+        for (r, target, n) in [
+            (1000.0, 20_000.0, 642),
+            (2000.0, 20_000.0, 2562),
+            (1000.0, 10_000.0, 1212),
+            (2000.0, 10_000.0, 4842),
+        ] {
+            let grid = PlanetGrid::new(r, target);
+            assert_eq!(grid.len(), n);
+            assert!((grid.total_area_m2() / (4.0 * PI * r * r) - 1.0).abs() < 1e-12);
+            assert_eq!(
+                grid.ids()
+                    .filter(|&id| grid.neighbors(id).len() == 5)
+                    .count(),
+                12
+            );
+            for id in grid.ids() {
+                assert_eq!(grid.hex_at(grid.center(id)), id);
+                let corners = grid.corners(id);
+                for (i, &other) in grid.neighbors(id).iter().enumerate() {
+                    let back = grid.neighbors(other).iter().position(|&n| n == id).unwrap();
+                    let theirs = grid.corners(other);
+                    assert_eq!(theirs[back], corners[(i + 1) % corners.len()]);
+                    assert_eq!(theirs[(back + 1) % theirs.len()], corners[i]);
+                }
+            }
+            for dir in directions(256) {
+                assert_eq!(grid.hex_at(dir), nearest(&grid, dir));
+            }
+        }
+        let settings = crate::balancing::Balancing::load();
+        assert_eq!(settings.welt.radius_m, 2000.0);
+        assert_eq!(settings.welt.hex_ziel_m2, 10_000.0);
+    }
+
+    #[test]
+    fn e90_naechstes_offenes_feld_gegen_vollsuche() {
+        let grid = PlanetGrid::new(2000.0, 10_000.0);
+        for dir in directions(240) {
+            let here = grid.hex_at(dir);
+            let near = grid.neighbors(here);
+            for stride in [1, 2, 17, 137, 2000, 5000] {
+                let open = |id: HexId| id != here && id.0 % stride == 0;
+                let brute = grid.ids().filter(|&id| open(id)).max_by(|&a, &b| {
+                    dir.dot(grid.center(a))
+                        .total_cmp(&dir.dot(grid.center(b)))
+                        .then_with(|| b.cmp(&a))
+                });
+                assert_eq!(grid.nearest_where(dir, open), brute);
+            }
+            assert_eq!(grid.nearest_where(dir, |_| true), Some(here));
+            assert_eq!(
+                grid.nearest_where(dir, |id| near.contains(&id)),
+                near.iter().copied().max_by(|&a, &b| dir
+                    .dot(grid.center(a))
+                    .total_cmp(&dir.dot(grid.center(b)))
+                    .then_with(|| b.cmp(&a)))
+            );
+        }
+        assert_eq!(grid.nearest_where(DVec3::Y, |_| false), None);
     }
 
     #[test]

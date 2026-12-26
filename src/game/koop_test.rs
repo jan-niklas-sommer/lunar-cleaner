@@ -501,3 +501,170 @@ fn gast_springt_hostbestaetigt_und_wiedereintritt_ohne_schwebeeffekt() {
         assert_eq!(p.motion.jump_seq, seq, "kein gespeicherter zweiter Sprung");
     }
 }
+
+/// Reale WebSocket-Verbindung auf dem neuen Raster. Nur das Erzeugen eines
+/// vorbereiteten Felds ist ein Testfixture; die Treffer, Auszahlung, Snapshot,
+/// Replay und der zweite Beitritt laufen in den produktiven Systemen.
+#[test]
+fn e90_gast_uebernimmt_hostgeometrie_abschluss_und_rejoin() {
+    let mut host = app();
+    let mut guest = app();
+    let mut local = Balancing::load();
+    local.welt.radius_m = 1000.0;
+    local.welt.hex_ziel_m2 = 20_000.0;
+    guest.world_mut().insert_resource(local);
+    net(&mut host, NetRequest::Host { port: 0 });
+    step(&mut host);
+    let info = host.world().resource::<HostInfo>().clone();
+    let address = format!("127.0.0.1:{}", info.port.unwrap());
+    let code = info.code.unwrap();
+    let first_join = Instant::now();
+    net(
+        &mut guest,
+        NetRequest::Join {
+            address: address.clone(),
+            code: code.clone(),
+        },
+    );
+    wait_pair(&mut host, &mut guest, "E90 erster Snapshot", |h, g| {
+        [h, g]
+            .iter()
+            .all(|world| *world.world().resource::<NetStatus>() == NetStatus::Connected)
+    });
+    let grid = host.world().resource::<PlanetGrid>().clone();
+    assert_eq!(grid.len(), 4842);
+    assert_eq!(grid.radius(), 2000.0);
+    for instance in [&host, &guest] {
+        let w = instance.world();
+        let geometry = w.resource::<PlanetGrid>();
+        assert_eq!((geometry.len(), geometry.radius()), (4842, 2000.0));
+        assert_eq!(w.resource::<Balancing>().welt.hex_ziel_m2, 10_000.0);
+        for id in grid.ids() {
+            assert_eq!(geometry.center(id), grid.center(id));
+            assert_eq!(geometry.area_m2(id).to_bits(), grid.area_m2(id).to_bits());
+        }
+    }
+    let first_join_ms = first_join.elapsed().as_secs_f64() * 1000.0;
+    let values = host.world().resource::<Balancing>().clone();
+    let a = grid.hex_at(super::spawn_pose(&grid, PlayerId::HOST).pos);
+    let b = grid.neighbors(a)[0];
+    let start = Instant::now();
+    let mut rounds = 0;
+    for _ in 0..180 {
+        let hits = super::demo_hits(&grid, host.world().resource::<IceWorld>(), &values);
+        if hits.is_empty() {
+            break;
+        }
+        host.world_mut().resource_mut::<Fixture>().0 = hits;
+        pair_step(&mut host, &mut guest);
+        rounds += 1;
+    }
+    synchronize(&mut host, &mut guest);
+    let ice = host.world().resource::<IceWorld>();
+    assert!(ice.progress(a) > 0.97 && ice.progress(a) < 0.98);
+    assert_eq!(ice.thawed_m2(b), 0.0);
+    assert_eq!(ice.completed_count(), 0);
+    let before = ice.thawed_m2(a);
+    let money = host.world().resource::<Ledger>().money;
+    let bonus = host.world().resource::<Ledger>().next_bonus(&values);
+    let aim = super::demo_aim(&grid, &values);
+    let advanced = ice.encode();
+    let prep_ms = start.elapsed().as_secs_f64() * 1000.0;
+    // Wiedereintritt mit fortgeschrittener, noch teilweiser Maske.
+    net(&mut guest, NetRequest::Leave);
+    wait_pair(&mut host, &mut guest, "E90 Abbruch", |h, g| {
+        *h.world().resource::<NetStatus>() == NetStatus::Waiting
+            && *g.world().resource::<NetStatus>() == NetStatus::Offline
+    });
+    let rejoin = Instant::now();
+    net(
+        &mut guest,
+        NetRequest::Join {
+            address: address.clone(),
+            code: code.clone(),
+        },
+    );
+    wait_pair(
+        &mut host,
+        &mut guest,
+        "E90 Wiedereintritt Teilmaske",
+        |h, g| {
+            [h, g]
+                .iter()
+                .all(|world| *world.world().resource::<NetStatus>() == NetStatus::Connected)
+        },
+    );
+    synchronize(&mut host, &mut guest);
+    assert_eq!(guest.world().resource::<IceWorld>().encode(), advanced);
+    let rejoin_ms = rejoin.elapsed().as_secs_f64() * 1000.0;
+    let (_, deltas) = mirrored_breath(&mut host, &mut guest, aim);
+    assert_eq!(
+        deltas
+            .iter()
+            .filter(|d| d.completed)
+            .map(|d| d.hex)
+            .collect::<Vec<_>>(),
+        vec![a]
+    );
+    let ice = host.world().resource::<IceWorld>();
+    assert_eq!(ice.completed_count(), 1);
+    assert!(ice.is_complete(a));
+    assert_eq!(ice.thawed_m2(b), 0.0);
+    assert!(!ice.all_complete());
+    let ledger = host.world().resource::<Ledger>();
+    assert_eq!(ledger.completed, 1);
+    assert_eq!(ledger.last_bonus, Some((a, bonus)));
+    let paid: f64 = deltas
+        .iter()
+        .map(|d| {
+            d.direct_m2
+                + if values.wirtschaft.restflaeche_bezahlen {
+                    d.auto_m2
+                } else {
+                    0.0
+                }
+        })
+        .sum();
+    close(
+        ledger.money - money,
+        bonus + paid * values.wirtschaft.geld_pro_m2,
+    );
+    assert!(ice.thawed_m2(a) > before);
+    let after = ledger.money;
+    stop(&mut host, &mut guest, aim);
+    let (_, repeat) = mirrored_breath(&mut host, &mut guest, aim);
+    assert!(repeat.is_empty());
+    close(host.world().resource::<Ledger>().money, after);
+    stop(&mut host, &mut guest, aim);
+    synchronize(&mut host, &mut guest);
+    // Gleiche Geometrie, Geld und bereits bezahlter Bonus auch nach zweitem Rejoin.
+    net(&mut guest, NetRequest::Leave);
+    wait_pair(&mut host, &mut guest, "E90 zweiter Abbruch", |h, g| {
+        *h.world().resource::<NetStatus>() == NetStatus::Waiting
+            && *g.world().resource::<NetStatus>() == NetStatus::Offline
+    });
+    net(&mut guest, NetRequest::Join { address, code });
+    wait_pair(
+        &mut host,
+        &mut guest,
+        "E90 Wiedereintritt nach Abschluss",
+        |h, g| {
+            [h, g]
+                .iter()
+                .all(|world| *world.world().resource::<NetStatus>() == NetStatus::Connected)
+        },
+    );
+    synchronize(&mut host, &mut guest);
+    assert_eq!(
+        guest.world().resource::<Ledger>().last_bonus,
+        Some((a, bonus))
+    );
+    close(guest.world().resource::<Ledger>().money, after);
+    println!(
+        "E90 localhost: erster Join {first_join_ms:.3} ms; {rounds} Vorbereitungsticks {prep_ms:.3} ms; Teilmaske {} bytes, Rejoin {rejoin_ms:.3} ms; Abschluss & zweiter Rejoin exakt einmal",
+        advanced.len()
+    );
+    net(&mut guest, NetRequest::Leave);
+    net(&mut host, NetRequest::Leave);
+    pair_step(&mut host, &mut guest);
+}
