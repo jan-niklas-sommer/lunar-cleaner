@@ -204,6 +204,50 @@ mod tests {
     }
 
     #[test]
+    fn coast_variant_only_owns_positive_hot_near_shore_contacts() {
+        let p = profile();
+        let mut sample = released(&p, 0.2);
+        assert!(coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.001
+        ));
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.0007
+        ));
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::Y,
+            &sample,
+            0.001
+        ));
+        sample = released(&p, -0.7);
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.001
+        ));
+        sample = released(&p, 0.2);
+        sample.removed_m = 0.;
+        assert!(!coastal_steam_eligible(
+            &p,
+            DVec3::Y,
+            DVec3::X,
+            &sample,
+            0.001
+        ));
+    }
+
+    #[test]
     fn underwater_status_has_no_effect_on_bed_or_navigation() {
         let p = profile();
         let sample = released(&p, 2.5);
