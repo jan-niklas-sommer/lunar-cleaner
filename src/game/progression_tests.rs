@@ -387,7 +387,10 @@ fn team_kauft_baut_arbeitet_und_repliziert_maschinen() {
     assert_eq!(host.r::<Robots>().all[&robots[1]].hex, Some(ghex));
     // Erst leere Bestellung am Fahrersitz, dann das freie Arbeitsfahrzeug.
     let hover_pos = host.r::<Fleet>().all[&hover].pos;
-    host.pose(PlayerId::HOST, hover_pos);
+    // Hovercraft origin floats above the ice. The fixture puts feet beside it
+    // on actual ground, never at the unsupported vehicle's origin.
+    let radius = host.r::<PlanetGrid>().radius();
+    host.pose(PlayerId::HOST, hover_pos.normalize() * radius);
     host.tick();
     host.send(PlayerId::HOST, ActionKind::EnterVehicle(hover));
     host.tick();
