@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Doppel-Unkrautbrenner</title>
+<g id="fork">
+<path d="M15 26L18 18L31 10L33 13L22 20L21 23L34 24L35 28L18 28Z" fill="#76D8EB" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M29 9L35 6L38 13L32 16Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M33 9L35 13" fill="none" stroke="#EAF7FA" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M32 22L39 21L40 28L33 30Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M36 23L37 27" fill="none" stroke="#EAF7FA" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="body">
+<path d="M5 27L15 21L20 24L21 30L15 33L13 31L11 39L6 40L6 32Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M6 33L12 31L10 38L7 38Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M8 25L14 22L17 24L11 27Z" fill="#FFB45F" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="twin-heat">
+<path d="M37 7L42 4L39 10Z M41 23L45 22L42 27Z" fill="#FFB45F" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

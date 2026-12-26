@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img">
+<title>Geländewagen</title>
+<g id="trailing-spare">
+<path d="M3 21H8V32H4Q2 32 2 29Z" fill="#396478" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M4 23V29" fill="none" stroke="#76D8EB" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="body">
+<path d="M5 18Q5 15 8 15H27L33 22L40 23Q44 24 44 29V32L39 33L37 29L33 28L30 31L29 34H18Q17 28 13 28Q9 28 8 33L5 32Z" fill="#EAF7FA" stroke="#102737" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M8 17H16V23H8Z M19 17H26L30 23H19Z" fill="#396478" stroke="#102737" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M9 18H14L10 22H9Z M20 18H24L20 22Z" fill="#76D8EB" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7 25L40 25L42 28L36 27L32 27L29 30L23 31L16 29L13 27L7 28Z" fill="#76D8EB" stroke="#102737" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M18 26V29M25 25V29" fill="none" stroke="#396478" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M39 24H43V26H39Z" fill="#FFB45F" stroke="#102737" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="tyres">
+<circle cx="13" cy="32.5" r="4.6" fill="#102737" stroke="#EAF7FA" stroke-width="1.15"/>
+<circle cx="13" cy="32.5" r="2.484" fill="#396478" stroke="#76D8EB" stroke-width="1.2"/>
+<circle cx="13" cy="32.5" r="1.012" fill="#EAF7FA" stroke="none" stroke-width="0"/>
+<circle cx="34.5" cy="32.5" r="4.6" fill="#102737" stroke="#EAF7FA" stroke-width="1.15"/>
+<circle cx="34.5" cy="32.5" r="2.484" fill="#396478" stroke="#76D8EB" stroke-width="1.2"/>
+<circle cx="34.5" cy="32.5" r="1.012" fill="#EAF7FA" stroke="none" stroke-width="0"/>
+</g>
+</svg>
