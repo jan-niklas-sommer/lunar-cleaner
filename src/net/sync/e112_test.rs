@@ -201,6 +201,304 @@ struct FinalField {
     rare: DVec3,
     targets: [DVec3; 2],
 }
+fn all_full_field_totals(
+    grid: &PlanetGrid,
+    profile: &crate::balancing::strata::WorldProfile,
+    relief: &crate::planet::relief::ReliefWorld,
+) -> BTreeMap<HexId, InitialField> {
+    let ids = grid.ids().collect::<Vec<_>>();
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let chunk = ids.len().div_ceil(workers);
+    // Each worker is the same frozen E96 generator with its own local
+    // column cache. No sampled or estimated mass, no global cell matrix.
+    std::thread::scope(|scope| {
+        let jobs = ids
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    let strata = crate::planet::strata::StrataWorld::new(profile).unwrap();
+                    let base = strata.baseline(grid, relief);
+                    part.iter()
+                        .map(|&h| (h, base.initial_field(h)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Vec<_>>();
+        jobs.into_iter()
+            .flat_map(|job| job.join().unwrap())
+            .collect()
+    })
+}
+fn field_masks(grid: &PlanetGrid, last: HexId) -> Vec<(PatchKey, PatchBits)> {
+    let lo = grid
+        .corners(last)
+        .iter()
+        .map(|&d| grid.to_local(last, d))
+        .fold(DVec2::splat(f64::INFINITY), DVec2::min);
+    let hi = grid
+        .corners(last)
+        .iter()
+        .map(|&d| grid.to_local(last, d))
+        .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
+    let mut out = Vec::new();
+    for x in (lo.x / PATCH_M).floor() as i16 - 1..=(hi.x / PATCH_M).ceil() as i16 + 1 {
+        for y in (lo.y / PATCH_M).floor() as i16 - 1..=(hi.y / PATCH_M).ceil() as i16 + 1 {
+            let k = PatchKey { hex: last, x, y };
+            if let Ok(mask) = ExcavationWorld::valid_mask(grid, k) {
+                out.push((k, mask));
+            }
+        }
+    }
+    out
+}
+fn mask_cells(key: PatchKey, mask: &PatchBits, base: &impl Baseline) -> Vec<Cell> {
+    let mut cells = Vec::new();
+    for (y, row) in mask.iter().copied().enumerate() {
+        let mut bits = row;
+        while bits != 0 {
+            let x = bits.trailing_zeros() as u8;
+            bits &= bits - 1;
+            let col = base.column(key, x, y as u8);
+            cells.push(Cell {
+                key,
+                x,
+                y: y as u8,
+                total: col.total_depth_mm(),
+                rare: col
+                    .layers()
+                    .iter()
+                    .any(|l| l.material == MaterialId::Alien as u8),
+            });
+        }
+    }
+    cells
+}
+fn full_patch_cut(
+    grid: &PlanetGrid,
+    last: HexId,
+    initial: &InitialField,
+    base: &impl Baseline,
+    excavation: &mut ExcavationWorld,
+) -> (FinalField, [u128; 8]) {
+    use crate::planet::depth_store::DepthStore;
+    let empty = DepthStore::new();
+    // Exact per-patch clipped masses; bounded by one field's sparse patch
+    // masks (~few MiB on E90), never one record per 16M physical cells.
+    let mut measured = Vec::new();
+    let mut rare_patch = None;
+    for (k, mask) in field_masks(grid, last) {
+        let t = empty.measure_mask(k, &mask, base).unwrap();
+        if rare_patch.is_none()
+            && t.cells > 100
+            && t.initial_mm_cells[MaterialId::Alien.index()] > 0
+        {
+            rare_patch = Some((k, mask));
+        }
+        measured.push((
+            k,
+            mask,
+            t.initial_mm_cells.iter().sum::<u128>(),
+            u64::from(t.cells),
+        ));
+    }
+    assert_eq!(measured.iter().map(|t| t.3).sum::<u64>(), initial.cells);
+    assert_eq!(
+        measured.iter().map(|t| t.2).sum::<u128>(),
+        initial.mm_cells.iter().sum::<u128>()
+    );
+    let (rare_key, rare_mask) = rare_patch.expect("full generator rare patch");
+    let cells = mask_cells(rare_key, &rare_mask, base);
+    let rare = cells
+        .iter()
+        .find(|c| c.rare && c.total > 0)
+        .copied()
+        .unwrap();
+    let rare_dir = rare.direction(grid);
+    let mut targets = Vec::<Cell>::new();
+    for c in cells {
+        if c.total == 0 || c.direction(grid).distance(rare_dir) * grid.radius() < 0.08 {
+            continue;
+        }
+        if targets
+            .first()
+            .is_some_and(|p| p.direction(grid).distance(c.direction(grid)) * grid.radius() < 0.08)
+        {
+            continue;
+        }
+        targets.push(c);
+        if targets.len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(targets.len(), 2);
+    let sum = initial.mm_cells.iter().sum::<u128>();
+    let target_removed = (sum * 98).div_ceil(100) - 1;
+    let preserved = [rare, targets[0], targets[1]];
+    let mut remain =
+        sum - target_removed - preserved.iter().map(|c| u128::from(c.total)).sum::<u128>();
+    let mut removed = [0u128; 8];
+    for (key, mut mask, mut mass, _) in measured {
+        if key == rare_key {
+            for c in preserved {
+                mask[usize::from(c.y)] &= !(1u64 << c.x);
+                mass -= u128::from(c.total);
+            }
+        }
+        if remain >= mass {
+            remain -= mass;
+            continue;
+        }
+        if remain > 0 {
+            // At most one boundary patch needs explicit cell iteration.
+            // Every later patch is bulk FINISHED in the adaptive store.
+            for c in mask_cells(key, &mask, base) {
+                let keep = remain.min(u128::from(c.total)) as u32;
+                if keep == 0 {
+                    continue;
+                }
+                remain -= u128::from(keep);
+                mask[usize::from(c.y)] &= !(1u64 << c.x);
+                if keep < c.total {
+                    let mut part = [0; 64];
+                    part[usize::from(c.y)] = 1u64 << c.x;
+                    let mm = c.total - keep;
+                    let d = excavation
+                        .depth_mut()
+                        .edit_mask(key, &part, base, |_, _, _| DepthCell {
+                            removed_mm: mm,
+                            residual_heat_uj: 0,
+                        })
+                        .unwrap();
+                    for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
+                        *a += b;
+                    }
+                }
+            }
+        }
+        let d = excavation
+            .depth_mut()
+            .edit_mask(key, &mask, base, |_, _, _| DepthCell::FINISHED)
+            .unwrap();
+        for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
+            *a += b;
+        }
+    }
+    assert_eq!(remain, 0);
+    assert_eq!(removed.iter().sum::<u128>(), target_removed);
+    assert!(initial.mm_cells[MaterialId::Alien.index()] > removed[MaterialId::Alien.index()]);
+    (
+        FinalField {
+            last,
+            rare: rare_dir,
+            targets: [targets[0].direction(grid), targets[1].direction(grid)],
+        },
+        removed,
+    )
+}
+fn compact_cut(
+    grid: &PlanetGrid,
+    last: HexId,
+    initial: &InitialField,
+    base: &impl Baseline,
+    excavation: &mut ExcavationWorld,
+) -> (FinalField, [u128; 8]) {
+    let cells = cells_in_field(grid, last, base);
+    assert_eq!(cells.len() as u64, initial.cells);
+    let rare = cells.iter().position(|c| c.rare && c.total > 0).unwrap();
+    let rare_dir = cells[rare].direction(grid);
+    let mut targets = Vec::new();
+    for (i, c) in cells.iter().enumerate() {
+        if i == rare || c.total == 0 || c.direction(grid).distance(rare_dir) * grid.radius() < 0.08
+        {
+            continue;
+        }
+        if targets.first().is_some_and(|&other: &usize| {
+            cells[other].direction(grid).distance(c.direction(grid)) * grid.radius() < 0.08
+        }) {
+            continue;
+        }
+        targets.push(i);
+        if targets.len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(targets.len(), 2);
+    let sum: u128 = initial.mm_cells.iter().sum();
+    let target_removed = (sum * 98).div_ceil(100) - 1;
+    let mut remain = sum - target_removed;
+    let mut keep = BTreeMap::new();
+    // Keep a genuine rare column and two separate physically aimable
+    // columns intact; reserve the exact extra mass to 98%-minus-1 mm.
+    for i in [rare, targets[0], targets[1]] {
+        let n = cells[i].total;
+        remain = remain.checked_sub(u128::from(n)).unwrap();
+        keep.insert(i, n);
+    }
+    for (i, c) in cells.iter().enumerate() {
+        if remain == 0 {
+            break;
+        }
+        if keep.contains_key(&i) || c.total == 0 {
+            continue;
+        }
+        let n = remain.min(u128::from(c.total)) as u32;
+        remain -= u128::from(n);
+        keep.insert(i, n);
+    }
+    assert_eq!(remain, 0);
+    let mut finished = BTreeMap::<PatchKey, PatchBits>::new();
+    let mut cuts = Vec::new();
+    for (i, c) in cells.iter().enumerate() {
+        let kept = keep.get(&i).copied().unwrap_or(0);
+        if c.total == 0 {
+            continue;
+        }
+        if kept == 0 {
+            finished.entry(c.key).or_insert([0; 64])[usize::from(c.y)] |= 1u64 << c.x;
+        } else if kept < c.total {
+            let mut mask = [0; 64];
+            mask[usize::from(c.y)] = 1u64 << c.x;
+            cuts.push((c.key, mask, c.total - kept));
+        }
+    }
+    let mut removed = [0u128; 8];
+    for (key, mask) in finished {
+        let d = excavation
+            .depth_mut()
+            .edit_mask(key, &mask, base, |_, _, _| DepthCell::FINISHED)
+            .unwrap();
+        for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
+            *a += b;
+        }
+    }
+    for (key, mask, mm) in cuts {
+        let d = excavation
+            .depth_mut()
+            .edit_mask(key, &mask, base, |_, _, _| DepthCell {
+                removed_mm: mm,
+                residual_heat_uj: 0,
+            })
+            .unwrap();
+        for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
+            *a += b;
+        }
+    }
+    assert_eq!(removed.iter().sum::<u128>(), target_removed);
+    assert!(initial.mm_cells[MaterialId::Alien.index()] > removed[MaterialId::Alien.index()]);
+
+    (
+        FinalField {
+            last,
+            rare: rare_dir,
+            targets: [
+                cells[targets[0]].direction(grid),
+                cells[targets[1]].direction(grid),
+            ],
+        },
+        removed,
+    )
+}
+
 fn prefill(world: &mut World) -> FinalField {
     let started = Instant::now();
     let result = world.resource_scope(|world, mut ice: Mut<IceWorld>| {
@@ -210,7 +508,16 @@ fn prefill(world: &mut World) -> FinalField {
             assert_eq!(grid.len(), 4842);
             let v = ice.volume_mut().unwrap();
             let base = v.strata.baseline(grid, &v.relief);
-            let fields: BTreeMap<_, _> = grid.ids().map(|h| (h, base.initial_field(h))).collect();
+            let fields: BTreeMap<_, _> = if grid.radius() >= 1000. {
+                all_full_field_totals(grid, &v.profile, &v.relief)
+            } else {
+                grid.ids().map(|h| (h, base.initial_field(h))).collect()
+            };
+            println!(
+                "E112 R{} complete generated initial-field sums {:.3}s",
+                grid.radius(),
+                started.elapsed().as_secs_f64()
+            );
             let last = fields
                 .iter()
                 .find(|(_, f)| f.mm_cells[MaterialId::Alien.index()] > 0 && f.cells > 1000)
@@ -218,95 +525,11 @@ fn prefill(world: &mut World) -> FinalField {
                 .expect("generated world must contain an actual Alien seam");
             let initial = &fields[&last];
             assert!(initial.mm_cells.iter().sum::<u128>() > 0);
-            let cells = cells_in_field(grid, last, &base);
-            assert_eq!(cells.len() as u64, initial.cells);
-            let rare = cells.iter().position(|c| c.rare && c.total > 0).unwrap();
-            let rare_dir = cells[rare].direction(grid);
-            let mut targets = Vec::new();
-            for (i, c) in cells.iter().enumerate() {
-                if i == rare
-                    || c.total == 0
-                    || c.direction(grid).distance(rare_dir) * grid.radius() < 0.08
-                {
-                    continue;
-                }
-                if targets.first().is_some_and(|&other: &usize| {
-                    cells[other].direction(grid).distance(c.direction(grid)) * grid.radius() < 0.08
-                }) {
-                    continue;
-                }
-                targets.push(i);
-                if targets.len() == 2 {
-                    break;
-                }
-            }
-            assert_eq!(targets.len(), 2);
-            let sum: u128 = initial.mm_cells.iter().sum();
-            let target_removed = (sum * 98).div_ceil(100) - 1;
-            let mut remain = sum - target_removed;
-            let mut keep = BTreeMap::new();
-            // Keep a genuine rare column and two separate physically aimable
-            // columns intact; reserve the exact extra mass to 98%-minus-1 mm.
-            for i in [rare, targets[0], targets[1]] {
-                let n = cells[i].total;
-                remain = remain.checked_sub(u128::from(n)).unwrap();
-                keep.insert(i, n);
-            }
-            for (i, c) in cells.iter().enumerate() {
-                if remain == 0 {
-                    break;
-                }
-                if keep.contains_key(&i) || c.total == 0 {
-                    continue;
-                }
-                let n = remain.min(u128::from(c.total)) as u32;
-                remain -= u128::from(n);
-                keep.insert(i, n);
-            }
-            assert_eq!(remain, 0);
-            let mut finished = BTreeMap::<PatchKey, PatchBits>::new();
-            let mut cuts = Vec::new();
-            for (i, c) in cells.iter().enumerate() {
-                let kept = keep.get(&i).copied().unwrap_or(0);
-                if c.total == 0 {
-                    continue;
-                }
-                if kept == 0 {
-                    finished.entry(c.key).or_insert([0; 64])[usize::from(c.y)] |= 1u64 << c.x;
-                } else if kept < c.total {
-                    let mut mask = [0; 64];
-                    mask[usize::from(c.y)] = 1u64 << c.x;
-                    cuts.push((c.key, mask, c.total - kept));
-                }
-            }
-            let mut removed = [0u128; 8];
-            for (key, mask) in finished {
-                let d = v
-                    .excavation
-                    .depth_mut()
-                    .edit_mask(key, &mask, &base, |_, _, _| DepthCell::FINISHED)
-                    .unwrap();
-                for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
-                    *a += b;
-                }
-            }
-            for (key, mask, mm) in cuts {
-                let d = v
-                    .excavation
-                    .depth_mut()
-                    .edit_mask(key, &mask, &base, |_, _, _| DepthCell {
-                        removed_mm: mm,
-                        residual_heat_uj: 0,
-                    })
-                    .unwrap();
-                for (a, b) in removed.iter_mut().zip(d.removed_mm_cells()) {
-                    *a += b;
-                }
-            }
-            assert_eq!(removed.iter().sum::<u128>(), target_removed);
-            assert!(
-                initial.mm_cells[MaterialId::Alien.index()] > removed[MaterialId::Alien.index()]
-            );
+            let (final_field, removed) = if grid.radius() >= 1000. {
+                full_patch_cut(grid, last, initial, &base, &mut v.excavation)
+            } else {
+                compact_cut(grid, last, initial, &base, &mut v.excavation)
+            };
             let exact = ExactTotals {
                 baseline: &base,
                 fields: &fields,
@@ -351,18 +574,11 @@ fn prefill(world: &mut World) -> FinalField {
             drop(base);
             let changed = v.excavation.depth().changed_keys().collect::<Vec<_>>();
             v.mark_received(changed, fields.keys().copied());
-            FinalField {
-                last,
-                rare: rare_dir,
-                targets: [
-                    cells[targets[0]].direction(grid),
-                    cells[targets[1]].direction(grid),
-                ],
-            }
+            final_field
         })
     });
     println!(
-        "E112 compact generated 4841 precompleted + last setup {:.3}s",
+        "E112 generated 4841 precompleted + last setup {:.3}s",
         started.elapsed().as_secs_f64()
     );
     result
@@ -396,9 +612,9 @@ fn compare(host: &World, guest: &World, last: FinalField) {
         guest.resource::<Victory>().final_money.to_bits()
     );
 }
-fn prepare_host() -> (App, FinalField) {
+fn prepare_host(radius: f32, goal: f64) -> (App, FinalField) {
     let mut h = app();
-    let (values, profile) = settings(40., 4.);
+    let (values, profile) = settings(radius, goal);
     begin_volume_session(h.world_mut(), Role::Host, PlayerId::HOST, values, profile).unwrap();
     h.world_mut().run_schedule(StateTransition);
     let spawn = home_base::spawn_for(h.world(), PlayerId::HOST);
@@ -443,11 +659,19 @@ fn pump(h: &mut App, g: &mut App) {
     g.world_mut().run_schedule(StateTransition);
     std::thread::sleep(Duration::from_millis(2));
 }
-fn wait_pair(h: &mut App, g: &mut App, mut done: impl FnMut(&App, &App) -> bool) {
+fn wait_pair(h: &mut App, g: &mut App, done: impl FnMut(&App, &App) -> bool) {
+    wait_pair_for(h, g, Duration::from_secs(90), done)
+}
+fn wait_pair_for(
+    h: &mut App,
+    g: &mut App,
+    limit: Duration,
+    mut done: impl FnMut(&App, &App) -> bool,
+) {
     let start = Instant::now();
     while !done(h, g) {
         assert!(
-            start.elapsed() < Duration::from_secs(90),
+            start.elapsed() < limit,
             "E112 sync timeout: {:?}/{:?}",
             h.world().resource::<NetStatus>(),
             g.world().resource::<NetStatus>()
@@ -624,7 +848,7 @@ fn loaded_app(path: &Path, role: Role) -> App {
 #[ignore = "E112 compact physical radius, same 4842-field count; explicit endgame acceptance"]
 fn e112_last_rare_field_victory_save_rejoin_and_legacy() {
     let start = Instant::now();
-    let (mut host, f) = prepare_host();
+    let (mut host, f) = prepare_host(40., 4.);
     assert_last_reachable(host.world(), f);
     // Construct an independent test save for the rest tariff OFF variant
     // using the exact precompleted direct-only history and same profile
@@ -945,4 +1169,78 @@ fn e112_last_ice_under_station_deck_is_discoverable_and_reachable() {
     assert_eq!(w.resource::<Ledger>().last_bonus, Some((last, bonus)));
     assert_eq!(w.resource::<Ledger>().completed, 1);
     assert!(!w.resource::<Victory>().won);
+}
+
+/// Long, explicit full E90 world-size acceptance. Actual exact generated
+/// 4,841 completed field ledgers and sparse near-last cut, a real TCP guest
+/// semantic staging pass, actual last-field victory. The optional full
+/// V4 save/load/rejoin repeats several minutes of exact field validation.
+#[test]
+#[ignore = "E112 full R2000 near-end stage; deliberate multi-minute run, no global raster"]
+fn e112_e90_full() {
+    let began = Instant::now();
+    let (mut h, f) = prepare_host(2000., 10000.);
+    assert_eq!(h.world().resource::<PlanetGrid>().radius(), 2000.);
+    assert_last_reachable(h.world(), f);
+    let setup_s = began.elapsed().as_secs_f64();
+    let (address, code) = connect_host(&mut h);
+    let mut g = join(address, code);
+    let start = Instant::now();
+    wait_pair_for(&mut h, &mut g, Duration::from_secs(900), |_, g| {
+        g.world().resource::<NetLink>().guest.ready
+    });
+    compare(h.world(), g.world(), f);
+    assert_last_reachable(g.world(), f);
+    let near_s = start.elapsed().as_secs_f64();
+    let near_bytes = h.world().resource::<NetLink>().host.depth.bytes;
+    println!(
+        "E112 FULL R2000/10,000m²/4842 setup {setup_s:.3}s; validated near-end real TCP join {near_s:.3}s/{near_bytes} bytes"
+    );
+    let receipt = finish(&mut h, f);
+    wait_pair_for(&mut h, &mut g, Duration::from_secs(900), |_, g| {
+        g.world().resource::<Victory>().won
+    });
+    let exact = capture(h.world());
+    wait_pair_for(&mut h, &mut g, Duration::from_secs(900), |_, g| {
+        capture(g.world()) == exact
+    });
+    compare(h.world(), g.world(), f);
+    println!(
+        "E112 FULL final victory: direct {:.9}, capped auto {:.9}, last bonus {:.9}, actual rare auto {:.9}m³",
+        receipt.direct_money,
+        receipt.auto_money,
+        receipt.bonus_money,
+        receipt.materials[MaterialId::Alien.index()].auto_m3
+    );
+    if std::env::var("EISPLANET_E112_FULL_ROUNDTRIP").is_ok_and(|v| v == "1") {
+        let file = FixtureFile::new();
+        let start = Instant::now();
+        save::save(h.world(), &file.0).unwrap();
+        let save_s = start.elapsed().as_secs_f64();
+        let bytes = fs::metadata(&file.0).unwrap().len();
+        g.world_mut().resource_mut::<NetLink>().replace(None);
+        h.world_mut().resource_mut::<NetLink>().replace(None);
+        let start = Instant::now();
+        let mut h = loaded_app(&file.0, Role::Host);
+        let load_s = start.elapsed().as_secs_f64();
+        assert_eq!(capture(h.world()), exact);
+        assert!(h.world().resource::<TickVolume>().receipt.is_none());
+        let (addr, code) = connect_host(&mut h);
+        let mut g = join(addr, code);
+        let start = Instant::now();
+        wait_pair_for(&mut h, &mut g, Duration::from_secs(900), |_, g| {
+            g.world().resource::<NetLink>().guest.ready
+        });
+        compare(h.world(), g.world(), f);
+        assert!(g.world().resource::<TickVolume>().receipt.is_none());
+        println!(
+            "E112 FULL save {save_s:.3}s/{bytes} B, load {load_s:.3}s, won rejoin {:.3}s/{} bytes",
+            start.elapsed().as_secs_f64(),
+            h.world().resource::<NetLink>().host.depth.bytes
+        );
+    } else {
+        println!(
+            "E112 FULL optional repeated full-size disk save/load/rejoin not requested; compact test proves same logic, full-size measures near-end stage and final victory"
+        );
+    }
 }
