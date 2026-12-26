@@ -46,6 +46,10 @@ Für E32–E68 ist der Blockout vorhanden. In expliziten Modell-, Menü-, Animat
 - Im Blockout müssen Maßstab, Bedienung und Wirkung stimmen. Beim Unimog reichen ein Kasten, vier Räder und ein farbiger Streifen, der die echte Auftaubreite zeigt.
 - Spiellogik und Darstellung trennen, damit sich Platzhalter später austauschen lassen. Keine Zeit für finale Modelle, Texturen, Animationen oder aufwendige Menüs einplanen, solange die Funktionen noch entstehen.
 
+### Verbindliche Qualität für Modellaufträge
+
+Bei Modell- und Animationsaufträgen zuerst [Modellqualität](docs/modellqualitaet.md) lesen. Für diese Arbeiten haben saubere Konstruktion, integrierte Anschlüsse und Bewegungsfreiheit Vorrang vor Tempo. Der Blockout ist Maßvorlage und Ladefallback. Auch freie Assets anpassen, bis sie diese Kriterien erfüllen. Die kurze Sichtabnahme pro Modell ist ausdrücklich von der Minimaltestregel ausgenommen. Der Hauptagent prüft die Bildnachweise vor dem Abschluss. Bei sichtbarem Z-Fighting, Clipping oder fehlender Prüfung bleibt das Ticket offen.
+
 ## Freie Assets und Open Source bevorzugen
 
 - Zuerst vorhandene Projektmittel und Bevy-Funktionen nutzen. Bei zusätzlichem Bedarf passende freie Assets, Open-Source-Bibliotheken und Plugins gegenüber Eigenentwicklungen bevorzugen.

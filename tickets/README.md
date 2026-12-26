@@ -10,6 +10,8 @@ Der Hauptagent integriert gemeinsame Dateien wie main.rs, Moduldeklarationen, Ho
 
 **Motorensound** · [E63](E63.md) mit [Firing Order](https://github.com/Meenic/firing-order) kann sofort starten. Danach die drei Profilpakete parallel vergeben. E67 verbindet die Wiedergabe mit dem Mixer. Mit `python tools/tickets.py --ziel E68` nur diesen Bereich samt Voraussetzungen abrufen. E62 bleibt die Gesamtabnahme.
 
+**Modellaufträge** · [Konstruktions- und Sichtabnahme](../docs/modellqualitaet.md) bei der Vergabe mitgeben. Pro Modell übernimmt ein Agent die gesamte Baugruppe bis zur geprüften Integration.
+
 ## Auftrag zum Kopieren
 
 > Arbeite nach AGENTS.md bis E61. Nutze python tools/tickets.py --ziel E61 und pro Ticket einen eigenen Worktree. Verteile unabhängige Tickets parallel, integriere laufend und besetze freie Plätze neu. Benenne offene Spieltests ausdrücklich.
