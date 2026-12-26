@@ -1,27 +1,54 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
-**Erstes Ziel ist [E13](E13.md).** Zwei Spieler verbinden sich von unterschiedlichen Rechnern aus, tauen dieselbe Fläche auf und erhalten für dasselbe Hexagon genau einen Abschlussbonus. **[E29](E29.md)** verbindet alle geplanten Mechaniken vom ersten Atemzug bis zum Sieg.
+## Ausbau ab E32
 
-Die einzelnen Markdown-Dateien sind die Tickets. Jedes enthält den Arbeitsauftrag, die erlaubten Dateien, direkte Abhängigkeiten und beobachtbare Kriterien für die Übergabe. Die Reihenfolge unten priorisiert den Koop. Sobald die Voraussetzungen eines Tickets erfüllt sind, kann die Arbeit daran beginnen.
+**[E61](E61.md)** ist die erste gemeinsame Runde mit neuen Menüs, Bewegung, Händen, Funken und Ton. **[E62](E62.md)** umfasst den gesamten Ausbau. E01–E31 bilden den bestehenden Blockout.
 
-## Jetzt starten
+Mit vier Plätzen startet die Integration mit [Lunex](E33.md), parallel laufen [Feuerstein und Stahl](E32.md), [Sprung](E38.md) und [Modellimport](E40.md). Den ersten freien Platz bekommt [Audio](E48.md). [Eis](E52.md) und [Maschineneffekte](E54.md) können bei mehr Plätzen sofort starten. Bei Verzögerungen in Lunex die unabhängigen Pakete weiterziehen.
 
-| Rolle bei vier verfügbaren Agenten | Erstes Ticket | Nächster sinnvoller Auftrag |
-| --- | --- | --- |
-| Hauptagent und Integration | [E01 · Gemeinsame Schnittstellen](E01.md) | [E07 · Teamkonto und Boni](E07.md) |
-| Planet | [E02 · Kugelraster](E02.md) | [E06 · Schmelzfläche](E06.md) |
-| Spielwerte | [E03 · Balancing](E03.md) | [E08 · Atem](E08.md) |
-| Verbindung | [E04 · WebSockets](E04.md) | [E11 · Host und Gast](E11.md) |
-
-Die Rollen sind Startvorschläge. Wenn E02 noch läuft, können E05, E07, E08 und E10 schon mit E01 und E03 arbeiten. Wenn E04 wartet, können die anderen die lokale Runde weiterbauen. Bei knappen Plätzen hat der erste gemeinsame Spielablauf Vorrang.
+Der Hauptagent integriert gemeinsame Dateien wie main.rs, Moduldeklarationen, Host-Protokoll, Balancing und Eventanbindungen bei jeder Übergabe. Fachagenten liefern dafür die benötigten Änderungen als Übergabenotiz. Neue Module gehören in den laufenden Spielablauf. Für Modellaufträge ist der bestehende Blockout die Maßvorlage und der Fallback.
 
 ## Auftrag zum Kopieren
 
-> Arbeite nach AGENTS.md und tickets/README.md bis einschließlich E13. Prüfe mit `python tools/tickets.py --ziel E13` die verfügbaren Tickets. Übernimm selbst die Integration und ein freies Ticket. Verteile weitere unabhängige Tickets auf die verfügbaren Subagenten mit je einem eigenen Worktree. Sobald ein Ticket fertig ist, integriere es, pushe main und besetze den freien Platz neu. Ende mit dem Stand des ersten Koop-Spiels und benenne noch ungeprüfte Fälle.
+> Arbeite nach AGENTS.md bis E61. Nutze python tools/tickets.py --ziel E61 und pro Ticket einen eigenen Worktree. Verteile unabhängige Tickets parallel, integriere laufend und besetze freie Plätze neu. Benenne offene Spieltests ausdrücklich.
 
-Für den ganzen Funktionsumfang das Ziel im Auftrag auf **E29** setzen. E30 beginnt die Stabilisierung. E31 ist eine optionale Erweiterung.
+Für den gesamten Ausbau E61 an beiden Stellen durch E62 ersetzen.
 
-## Ticketübersicht
+| Ticket | Braucht |
+| --- | --- |
+| [E32 · Feuerstein und Stahl statt Feuerstock](E32.md) | E15 |
+| [E33 · Lunex unter Bevy 0.20 und bedienbare Komponenten](E33.md) | E12 |
+| [E34 · Hauptmenü, Fortsetzen und Koop ohne Umwege](E34.md) | E33 E31 |
+| [E35 · Shop mit greifbarem Leistungsgewinn](E35.md) | E33 E32 |
+| [E36 · HUD, Interaktionen und Karte](E36.md) | E33 |
+| [E37 · Pause, Einstellungen und sicheres Verlassen](E37.md) | E33 E48 |
+| [E38 · Springen auf der Kugel im Koop](E38.md) | E29 |
+| [E39 · Präzises Laufen, Sprinten und Landen](E39.md) | E38 |
+| [E40 · Modellstil und Import in Bevy](E40.md) | E29 |
+| [E41 · Spielerfigur und Hände in der Egoperspektive](E41.md) | E40 |
+| [E42 · Vom Atem bis zum Doppelbrenner](E42.md) | E40 E32 |
+| [E43 · Flammenwerfer, Lava und Plasma](E43.md) | E40 |
+| [E44 · Geländewagen und Propellerflugzeug](E44.md) | E40 |
+| [E45 · Unimog, Hovercraft und Plasma-Raumschiff](E45.md) | E40 |
+| [E46 · Roboter und sichtbare Fahrzeughelfer](E46.md) | E40 |
+| [E47 · Gasfelder, Leitungen, Solarzellen und Speicher](E47.md) | E40 |
+| [E48 · Audiomixer und gemeinsame Klangereignisse](E48.md) | E29 |
+| [E49 · Lunex-Menüs hörbar bedienen](E49.md) | E48 E33 |
+| [E50 · Vom Atem bis zum Plasmawerfer hörbar eskalieren](E50.md) | E48 E32 |
+| [E51 · Schritte, Sprünge, Motoren und Versorgung vertonen](E51.md) | E48 E39 |
+| [E52 · Eis bricht auf und dampft an der Schmelzkante](E52.md) | E29 |
+| [E53 · Werkzeuge mit Funken, Flammen und Plasma inszenieren](E53.md) | E29 E32 |
+| [E54 · Maschinen und Versorgungsnetze in Bewegung zeigen](E54.md) | E29 |
+| [E55 · Hexabschluss, steigenden Bonus und Sieg feiern](E55.md) | E48 E52 |
+| [E56 · Planet, Licht und freigelegter Boden](E56.md) | E40 E52 |
+| [E57 · Koop-Pings für Restflächen und Tankstellen](E57.md) | E36 |
+| [E58 · Die erste Minute ohne Tutorialfenster](E58.md) | E35 E36 E49 E50 E52 |
+| [E59 · Animationen und Werkzeuggefühl](E59.md) | E39 E41 E42 E43 E53 |
+| [E60 · Letztes Feld und gemeinsamer Rückblick](E60.md) | E36 E55 |
+| [E61 · Erste spielbare Ausbaurunde](E61.md) | E34 E37 E58 E59 |
+| [E62 · Ausbau gemeinsam abnehmen](E62.md) | E61 E44 E45 E46 E47 E51 E54 E56 E57 E60 E30 |
+
+## Archiv · Blockout E01–E31
 
 | Bereich | Aufträge |
 | --- | --- |

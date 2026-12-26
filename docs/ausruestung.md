@@ -13,7 +13,7 @@ Alle Anschaffungen und Verbesserungen kosten Geld. Die Einnahmen stammen aus neu
 | Stufe | Werkzeug | m²/s | So spielt es sich |
 | ---: | --- | ---: | --- |
 | 1 | Atem | 0,01 | Einen Fleck von 10 × 10 cm freihauchen. |
-| 2 | Feuerstock mit Reibung | 0,06 | Durch Reiben Glut erzeugen und einen Punkt erhitzen. |
+| 2 | Feuerstein und Stahl | 0,06 | Gedrückt halten, um wiederholt Funken auf das Eis zu schlagen. |
 | 3 | Feuerzeug | 0,18 | Eine kleine, gleichmäßige Flamme über das Eis führen. |
 | 4 | Sturmfeuerzeug | 0,45 | Mit einer kurzen, gebündelten Flamme gezielt Eiskanten bearbeiten. |
 | 5 | Bunsenbrenner | 1 | Einen schmalen, längeren Flammenstrahl führen. Eine Sekunde ersetzt 100 Atemzüge. |
@@ -29,7 +29,7 @@ Alle Anschaffungen und Verbesserungen kosten Geld. Die Einnahmen stammen aus neu
 
 Auch Gas-, Lava- und Plasma-Handwerkzeuge brauchen weder Tank noch Ladestation. Die Stärke eines Werkzeugs kann sich über Breite, Reichweite, Flächeneffekt oder Schussfolge verändern.
 
-**Vorschlag für das erste Upgrade** · Der Feuerstock kostet den Erlös aus 0,30 m². Bei einem Flächensatz von 1 Geldeinheit pro m² bringt jeder Atemstoß 0,01 ein und der Stock kostet 0,30. Das Team kann ihn vor dem ersten Hexagonabschluss kaufen. Der erste Bonus bleibt dadurch eine zusätzliche Belohnung.
+**Vorschlag für das erste Upgrade** · Das Set kostet den Erlös aus 0,30 m². Bei einem Flächensatz von 1 Geldeinheit pro m² bringt jeder Atemstoß 0,01 ein und das Set kostet 0,30. Das Team kann ihn vor dem ersten Hexagonabschluss kaufen. Der erste Bonus bleibt dadurch eine zusätzliche Belohnung.
 
 ## 2. Fahrzeuge
 

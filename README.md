@@ -13,7 +13,9 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 | [Erster Koop-Test](docs/koop-test.md) | Umfang, Prüffälle, Cloudflare Tunnel und Umgang mit dem alten Projekt |
 | [Arbeitsweise für die Entwicklung](AGENTS.md) | Blockouts, freie Assets, Open Source und minimale Tests bis kurz vor Feature Complete |
 
-**Stand** - Alle 31 Entwicklungstickets sind implementiert und fachlich geprüft. Der Blockout umfasst Spielsteuerung, Schmelzflächen, Teamkonto, Shop, 14 Werkzeuge, fünf Fahrzeuge, Gas- und Stromversorgung, Roboter und Helfer, Karte, Sieg, Solo-/Koop-Menü und optionalen lokalen Spielstand. Die reguläre vollständige manuelle Spielrunde, das Balancing im langen Spiel und der Test auf zwei physischen Rechnern sind weiterhin separat abzunehmen. Siehe [Spielablauf und Abnahme](docs/spielablauf.md) sowie [Playtest-Bericht](docs/playtest.md).
+**Ausbau** · [E32–E62](tickets/README.md) planen Modelle, Lunex-Menüs, Bewegung, Sound und Effekte. Stufe zwei wird Feuerstein und Stahl. Im aktuellen Build heißt sie noch Feuerstock.
+
+**Blockout** - Alle 31 ursprünglichen Entwicklungstickets sind implementiert und fachlich geprüft. Der Blockout umfasst Spielsteuerung, Schmelzflächen, Teamkonto, Shop, 14 Werkzeuge, fünf Fahrzeuge, Gas- und Stromversorgung, Roboter und Helfer, Karte, Sieg, Solo-/Koop-Menü und optionalen lokalen Spielstand. Die reguläre vollständige manuelle Spielrunde, das Balancing im langen Spiel und der Test auf zwei physischen Rechnern sind weiterhin separat abzunehmen. Siehe [Spielablauf und Abnahme](docs/spielablauf.md) sowie [Playtest-Bericht](docs/playtest.md).
 
 ## Nach einem Playtest
 

@@ -7,7 +7,7 @@
 - [Game-Design-Spec](GAME_DESIGN.md) für Spielregeln, Geld und Fortschritt.
 - [Ausrüstung](docs/ausruestung.md) für die Leistungskurve, Werkzeuge, Fahrzeuge und Versorgung.
 - [Koop-Plan](docs/koop-test.md) für die erste gemeinsame Runde und die spätere Abnahme.
-- [Ticketplan](tickets/README.md) für parallele Aufträge. Bei Ticketarbeit mit `python tools/tickets.py --ziel E13` die nächste Arbeit für die erste Koop-Runde auswählen. Für den gesamten Funktionsumfang E29 verwenden.
+- [Ticketplan](tickets/README.md) für parallele Aufträge. Bei Ticketarbeit mit `python tools/tickets.py --ziel E61` die nächste Arbeit für die erste Ausbaurunde auswählen. Für den gesamten Ausbau E62 verwenden.
 - Rust und Bevy wie in `Cargo.toml` verwenden. Der technische Ausgangspunkt ist der Eisplanet-Blockout.
 
 ## Sofort anfangen und sinnvoll parallel arbeiten
@@ -39,6 +39,8 @@
 - [tools/balancing.py](tools/balancing.py) bei geänderten Formeln und Schlüsseln passend halten. Die Rechenhilfe liest dieselbe Datei und braucht keinen Bevy-Build.
 
 ## Alles zuerst als Blockout
+
+Für E32–E62 ist der Blockout vorhanden. In expliziten Modell-, Menü-, Animations- und Effektaufträgen die Platzhalter wie im Ticket beschrieben ausbauen.
 
 - Welt, Figuren, Werkzeuge, Fahrzeuge, Leitungen, Gebäude, Effekte und UI zunächst mit einfachen Formen, Farben, Text und Platzhaltern bauen.
 - Im Blockout müssen Maßstab, Bedienung und Wirkung stimmen. Beim Unimog reichen ein Kasten, vier Räder und ein farbiger Streifen, der die echte Auftaubreite zeigt.

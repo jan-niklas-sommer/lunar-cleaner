@@ -14,7 +14,7 @@ Ihr landet auf einem komplett vereisten Planeten, schaut auf den Boden und hauch
 
 **Der Maßstab soll am Anfang lächerlich sein. Das erste Upgrade soll schnell kommen.** Jeder Atemstoß legt sofort ein Stück Boden frei und lässt den Kontostand sichtbar steigen. Auf der Planetenkarte kann der Fortschritt noch minutenlang unter 0,01 % liegen. Deshalb zeigt das Spiel vor Ort auch die gerade freigelegten Quadratzentimeter und den Preis des nächsten Werkzeugs.
 
-**Vorschlag für die ersten 60 Sekunden** · Die Taste gedrückt halten genügt. Pro Sekunde taut ihr einen Fleck von 10 × 10 cm auf. Nach 30 solchen Flecken auf frischem Eis reicht das Geld für den Feuerstock. Solo dauert das etwa 30 Sekunden, zu zweit an verschiedenen Stellen 15 Sekunden. Mit dem Feuerstock schafft ihr dieselbe Arbeit in fünf Sekunden. Zum ersten Mal fühlt sich ein Stock nach Hightech an.
+**Vorschlag für die ersten 60 Sekunden** · Die Taste gedrückt halten genügt. Pro Sekunde taut ihr einen Fleck von 10 × 10 cm auf. Nach 30 solchen Flecken auf frischem Eis reicht das Geld für Feuerstein und Stahl. Solo dauert das etwa 30 Sekunden, zu zweit an verschiedenen Stellen 15 Sekunden. Mit Feuerstein und Stahl schafft ihr dieselbe Arbeit in fünf Sekunden. Plötzlich fühlt sich ein Funke nach Hightech an.
 
 Bei jedem großen Sprung verändert sich, worauf ihr achtet. Erst zielt ihr auf einen Fleck, dann geht ihr Bahnen, später wählt ihr die beste Fahrspur. Zum Schluss versorgt ihr mehrere Maschinen gleichzeitig und sucht vom Raumschiff aus die letzten vereisten Regionen.
 
@@ -85,7 +85,7 @@ Schließen beide gleichzeitig verschiedene Felder ab, zählen beide Abschlüsse 
 | Schritt | Entscheidende Frage |
 | --- | --- |
 | [Erster Koop-Test](docs/koop-test.md) | Sehen beide dieselbe Schmelzspur, denselben Feldabschluss und dieselbe Auszahlung? |
-| Erste Käufe | Ist der Wechsel vom Atem zum Feuerstock spürbar und lohnt sich der Abschluss eines fast freien Feldes? |
+| Erste Käufe | Ist der Wechsel vom Atem zu Feuerstein und Stahl spürbar und lohnt sich der Abschluss eines fast freien Feldes? |
 | [Fahrzeuge und Versorgung](docs/ausruestung.md) | Ab welcher Entfernung lohnt sich eine lokale Gasquelle oder eine neue Ladestation? |
 | Automatisierung | Können Helfer bereits erschlossene Gebiete bearbeiten, während die Spieler weiterziehen? |
 
