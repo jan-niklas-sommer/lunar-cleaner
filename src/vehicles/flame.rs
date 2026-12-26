@@ -11,12 +11,13 @@ use super::{
 use crate::{
     balancing::Balancing,
     input::HudLines,
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, RoundSetup, SimSet, TickHits, types::*},
     supply::{
         gas::GasNetwork,
         placement::{Building, Buildings},
     },
+    tools::{thermal, use_tool::arc_m},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{math::DVec3, prelude::*};
@@ -270,10 +271,12 @@ fn burn(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     mut fleet: ResMut<Fleet>,
+    ice: Option<Res<IceWorld>>,
     mut trails: ResMut<Trails>,
     mut hits: ResMut<TickHits>,
 ) {
     let dt = time.delta_secs_f64();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     let mut changed = false;
     for vehicle in fleet.bypass_change_detection().all.values_mut() {
         let Some(front) = front_m(vehicle.kind) else {
@@ -305,13 +308,23 @@ fn burn(
             .entry(vehicle.id)
             .or_insert_with(|| Trail::start(burner_dir(vehicle.last_pos, vehicle.forward, front)));
         let to = burner_dir(vehicle.pos, vehicle.forward, front);
+        let unexpanded_from = trail.from;
         if let Some((from, to)) = trail.advance(to, burning, width_m, grid.radius()) {
-            hits.0.push(SurfaceHit {
-                cause: Cause::Vehicle(vehicle.id),
-                shape: HitShape::Lane { from, to, width_m },
-                thermal: None,
-                max_area_m2: None,
-            });
+            // Wirklicher Weg der Brennerlinie bis zum anteiligen Endpunkt.
+            // Geometrischer Kurvenüberlapp ist keine zusätzliche Leistung.
+            let worked_m2 = width_m * arc_m(unexpanded_from, to, grid.radius());
+            match volume
+                .map(|v| thermal::vehicle_hit(&v.profile, vehicle.kind.key(), worked_m2))
+                .transpose()
+            {
+                Ok(thermal) => hits.0.push(SurfaceHit {
+                    cause: Cause::Vehicle(vehicle.id),
+                    shape: HitShape::Lane { from, to, width_m },
+                    max_area_m2: None,
+                    thermal,
+                }),
+                Err(reason) => error!("Brenner-Wärmeangebot verworfen: {reason}"),
+            }
         }
         if burning < 1.0 {
             trails.0.remove(&vehicle.id);

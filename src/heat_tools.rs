@@ -7,10 +7,10 @@ use crate::{
         early::{ToolModelSet, ToolMount, model_spec},
         registry::ModelReady,
     },
-    planet::{grid::PlanetGrid, patch::CELL_M},
+    planet::{grid::PlanetGrid, ice::IceWorld, patch::CELL_M},
     preferences::Preferences,
     session::{types::*, *},
-    tools::{breath, use_tool::*},
+    tools::{breath, thermal, use_tool::*},
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
 };
 use bevy::{
@@ -235,10 +235,12 @@ fn strike(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     players: Res<Players>,
+    ice: Option<Res<IceWorld>>,
     mut cooldown: ResMut<StrikeCooldown>,
     mut hits: ResMut<TickHits>,
 ) {
     let dt = time.delta_secs_f64();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     for player in &players.0 {
         let left = cooldown.0.entry(player.id).or_default();
         if *left > 0.0 {
@@ -264,6 +266,16 @@ fn strike(
             *left = 0.0;
             continue;
         };
+        let thermal = match volume
+            .map(|v| thermal::pulse_hit(&values, &v.profile, &player.tool))
+            .transpose()
+        {
+            Ok(offer) => offer,
+            Err(reason) => {
+                error!("Feuerstein-Wärmeangebot verworfen: {reason}");
+                continue;
+            }
+        };
         // Pro abgelaufenem Schlagintervall genau ein Treffer, kein Nachholen
         // ausgelassener Schläge beim erneuten Drücken.
         *left = left.max(-dt) + interval;
@@ -273,7 +285,7 @@ fn strike(
                 center: target.point,
                 radius_m,
             },
-            thermal: None,
+            thermal,
             max_area_m2: Some(power * interval),
         });
     }
@@ -352,10 +364,12 @@ fn heat(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     players: Res<Players>,
+    ice: Option<Res<IceWorld>>,
     mut trails: ResMut<Trails>,
     mut hits: ResMut<TickHits>,
 ) {
     let radius = grid.radius();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     for player in &players.0 {
         let last = trails.0.remove(&player.id);
         if !player.using_tool {
@@ -371,6 +385,17 @@ fn heat(
         if shapes.is_empty() {
             continue;
         }
+        let shape_count = shapes.len();
+        let whole_offer = match volume
+            .map(|v| thermal::continuous_hit(&values, &v.profile, &player.tool, v.simulation_tick))
+            .transpose()
+        {
+            Ok(offer) => offer,
+            Err(reason) => {
+                error!("Dauerwärmeangebot verworfen: {reason}");
+                continue;
+            }
+        };
         let budget = power * time.delta_secs_f64() / shapes.len() as f64;
         let drags = matches!(
             family(&player.tool),
@@ -395,7 +420,7 @@ fn heat(
             hits.0.push(SurfaceHit {
                 cause: Cause::Player(player.id),
                 shape,
-                thermal: None,
+                thermal: whole_offer.and_then(|offer| offer.split(i, shape_count)),
                 max_area_m2: Some(budget),
             });
         }

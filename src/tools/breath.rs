@@ -4,9 +4,10 @@ use super::use_tool::*;
 use crate::{
     balancing::{Balancing, ToolSettings},
     heat_tools, palette,
-    planet::{grid::PlanetGrid, patch::CELL_M},
+    planet::{grid::PlanetGrid, ice::IceWorld, patch::CELL_M},
     preferences::Preferences,
     session::{types::*, *},
+    tools::thermal,
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{
@@ -84,10 +85,12 @@ fn breathe(
     grid: Res<PlanetGrid>,
     players: Res<Players>,
     actions: Res<TickActions>,
+    ice: Option<Res<IceWorld>>,
     mut cooldown: ResMut<PulseCooldown>,
     mut hits: ResMut<TickHits>,
 ) {
     let dt = time.delta_secs_f64();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     for player in &players.0 {
         let left = cooldown.0.entry(player.id).or_default();
         // Im Ruhezustand wartet ein erster Impuls sofort und nicht einen Tick zu kurz.
@@ -114,6 +117,16 @@ fn breathe(
             *left = 0.0;
             continue;
         };
+        let thermal = match volume
+            .map(|v| thermal::pulse_hit(&values, &v.profile, &player.tool))
+            .transpose()
+        {
+            Ok(offer) => offer,
+            Err(reason) => {
+                error!("Atem-Wärmeangebot verworfen: {reason}");
+                continue;
+            }
+        };
         // Höchstens einen Tick Verspätung anrechnen, damit der Takt nicht driftet.
         *left = left.max(-dt) + tool.intervall_s.unwrap_or(0.0);
         hits.0.push(SurfaceHit {
@@ -124,7 +137,7 @@ fn breathe(
                 // Die Flaechenobergrenze waehlt nur die naechsten Zellen bis zum Budget.
                 radius_m: pulse_radius_m(tool) + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
             },
-            thermal: None,
+            thermal,
             max_area_m2: Some(pulse_area_m2(tool)),
         });
     }

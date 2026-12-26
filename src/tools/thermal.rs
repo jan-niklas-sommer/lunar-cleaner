@@ -11,7 +11,7 @@ use std::{error::Error, fmt};
 /// Mikroskopische ganzzahlige Spielwärmeeinheit (SWE). Kein physikalischer Joule.
 /// Derselbe Maßstab wie E94 `residual_heat_uj`; grundsätzlich vor Anwendung
 /// der materialspezifischen Effizienz. Gespeicherte Schichtreste sind effektiv.
-pub const MICRO_HEAT_PER_UNIT: u64 = 1_000_000;
+pub use crate::balancing::strata::MICRO_HEAT_PER_UNIT;
 
 /// Das einzige Wärmeangebot eines bestätigten SurfaceHit. Die Familie wird
 /// beim Erzeugen des Treffers bestimmt und nicht aus späterem Spielerzustand
@@ -306,6 +306,52 @@ pub fn tool_emission(
     } else {
         Ok(ToolEmission::Continuous(thermal.rate(area_rate)?))
     }
+}
+
+/// Wärme eines bestätigten Atem- oder Feuersteinimpulses.
+pub fn pulse_hit(
+    values: &Balancing,
+    profile: &WorldProfile,
+    key: &str,
+) -> Result<ThermalHit, ThermalError> {
+    match tool_emission(values, profile, key)? {
+        ToolEmission::Pulse { hit, .. } => Ok(hit),
+        _ => Err(invalid(key, "kein Impulswerkzeug")),
+    }
+}
+
+/// Wärme eines festen, tatsächlich aktiven Dauerwerkzeugticks. Der Aufrufer
+/// teilt die Rückgabe auf seine Teilformen; er darf sie nicht je Düse neu erzeugen.
+pub fn continuous_hit(
+    values: &Balancing,
+    profile: &WorldProfile,
+    key: &str,
+    tick: u64,
+) -> Result<ThermalHit, ThermalError> {
+    match tool_emission(values, profile, key)? {
+        ToolEmission::Continuous(rate) => Ok(rate.at_tick(tick)),
+        _ => Err(invalid(key, "kein Dauerwerkzeug")),
+    }
+}
+
+pub fn vehicle_hit(
+    profile: &WorldProfile,
+    key: &str,
+    worked_m2: f64,
+) -> Result<ThermalHit, ThermalError> {
+    vehicle_profile(profile, key)?
+        .ok_or_else(|| invalid(key, "kein Arbeitsfahrzeug"))?
+        .for_area(worked_m2)
+}
+
+pub fn robot_hit(
+    profile: &WorldProfile,
+    key: &str,
+    worked_m2: f64,
+) -> Result<ThermalHit, ThermalError> {
+    robot_profile(profile, key)?
+        .ok_or_else(|| invalid(key, "kein Arbeitsroboter"))?
+        .for_area(worked_m2)
 }
 
 /// Reiner Vergleich/Hinweis für ein hypothetisch homogenes Material.

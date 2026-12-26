@@ -7,12 +7,13 @@
 use crate::{
     balancing::{Balancing, ProjectileSettings, ToolSettings},
     input::{CameraMode, HudLines, InputMode},
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     preferences::Preferences,
     session::{
         GameState, LocalPlayer, Players, ReplicateAppExt, RoundSetup, SimSet, TICK_HZ, TickHits,
         types::*,
     },
+    tools::thermal,
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
@@ -309,21 +310,35 @@ fn simulate(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     players: Res<Players>,
+    ice: Option<Res<IceWorld>>,
     mut clock: ResMut<FireClock>,
     mut projectiles: ResMut<Projectiles>,
     mut hits: ResMut<TickHits>,
 ) {
     let dt = time.delta_secs_f64();
     let radius = grid.radius();
+    let volume = ice.as_deref().and_then(IceWorld::volume);
     let mut impact = |owner: PlayerId, key: &str, center: DVec3| {
         if let Some(settings) = values.projektile.get(key) {
+            // Das gespeicherte Projektil entscheidet, nicht das inzwischen
+            // gewählte Werkzeug. Keine zusätzliche Wärme aus Flugzeit.
+            let thermal = match volume
+                .map(|v| thermal::projectile_hit(&values, &v.profile, key))
+                .transpose()
+            {
+                Ok(offer) => offer,
+                Err(reason) => {
+                    error!("Projektil-Wärmeangebot verworfen: {reason}");
+                    return;
+                }
+            };
             hits.0.push(SurfaceHit {
                 cause: Cause::Player(owner),
                 shape: HitShape::Disc {
                     center,
                     radius_m: flight::hit_radius(settings.flaeche_m2),
                 },
-                thermal: None,
+                thermal,
                 max_area_m2: None,
             });
         }

@@ -13,6 +13,7 @@ use crate::{
         GameState, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions, TickHits, types::*,
     },
     shop::PurchaseFeedback,
+    tools::thermal,
     world_origin::AbsolutePosition,
 };
 use bevy::{math::DVec3, prelude::*};
@@ -210,16 +211,25 @@ fn move_robots(
         robot.forward = (forward * cos - up * sin).normalize();
         robot.working = work;
         if work {
-            hits.0.push(SurfaceHit {
-                cause: Cause::Robot(id),
-                shape: HitShape::Lane {
-                    from: up,
-                    to: end,
-                    width_m: s.breite_m,
-                },
-                thermal: None,
-                max_area_m2: None,
-            });
+            // Tatsächlich abgefahrener Arbeitsschritt, nie die nominale
+            // Höchstgeschwindigkeit und nie Anfahrt/Leerfahrt.
+            match ice
+                .volume()
+                .map(|v| thermal::robot_hit(&v.profile, &robot.key, s.breite_m * step))
+                .transpose()
+            {
+                Ok(thermal) => hits.0.push(SurfaceHit {
+                    cause: Cause::Robot(id),
+                    shape: HitShape::Lane {
+                        from: up,
+                        to: end,
+                        width_m: s.breite_m,
+                    },
+                    max_area_m2: None,
+                    thermal,
+                }),
+                Err(reason) => error!("Roboter-Wärmeangebot verworfen: {reason}"),
+            }
         }
     }
 }
