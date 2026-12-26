@@ -250,13 +250,17 @@ fn place_buildings(
     mut buildings: ResMut<Buildings>,
     mut ledger: ResMut<Ledger>,
     mut toasts: ResMut<Toasts>,
+    mut feedback: Option<ResMut<crate::shop::PurchaseFeedback>>,
 ) {
     let radius = grid.radius();
     for action in &actions.0 {
         let ActionKind::Place { kind, at, heading } = &action.kind else {
             continue;
         };
-        let Some(player) = players.get(action.player) else {
+        let Some(player) = players.get(action.player).filter(|p| p.connected) else {
+            if let Some(f) = feedback.as_deref_mut() {
+                f.record(action, &Err::<(), _>("Spieler nicht verbunden."));
+            }
             continue;
         };
         let result = check_build(
@@ -271,11 +275,26 @@ fn place_buildings(
         .and_then(|price| {
             let pos = build_position(&gas, radius, kind, *at).ok_or("Ungültiger Bauort")?;
             // Vorabvergleich: Ein abgelehnter Kauf soll das Konto nicht als geändert melden.
-            if ledger.money < price || ledger.buy(action.order(), price).is_err() {
-                return Err("Nicht genug Geld");
+            if !heading.is_finite() {
+                return Err("Ungültige Baurichtung");
             }
+            if buildings.next == u32::MAX {
+                return Err("Keine Gebäudenummer frei");
+            }
+            ledger
+                .bypass_change_detection()
+                .buy(action.order(), price)
+                .map_err(|error| match error {
+                    crate::economy::ledger::BuyError::Duplicate => "Bau bereits verbucht",
+                    crate::economy::ledger::BuyError::NotEnoughMoney => "Nicht genug Teamgeld",
+                    crate::economy::ledger::BuyError::InvalidPrice => "Ungültiger Baupreis",
+                })?;
+            ledger.set_changed();
             Ok(pos)
         });
+        if let Some(f) = feedback.as_deref_mut() {
+            f.record(action, &result);
+        }
         match result {
             Ok(pos) => {
                 let buildings = &mut *buildings;
@@ -289,7 +308,9 @@ fn place_buildings(
                 };
                 buildings.all.insert(id, building);
             }
-            Err(reason) if action.player == local.0 => toasts.0.push(reason.into()),
+            Err(reason) if action.player == local.0 && feedback.is_none() => {
+                toasts.0.push(reason.into())
+            }
             Err(_) => {}
         }
     }
