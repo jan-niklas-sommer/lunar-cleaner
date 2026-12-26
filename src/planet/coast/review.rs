@@ -18,7 +18,10 @@ use crate::{
         volume_round::VolumeRound,
     },
     player::{controller::LocalBody, jetpack::Jetpacks},
-    session::{GameState, LocalPlayer, Outbox, Players, Role, SnapshotEpoch, TickVolume, types::*},
+    session::{
+        GameState, LocalPlayer, Outbox, Players, Role, RoundInfo, SnapshotEpoch, TickVolume,
+        types::*,
+    },
     tools::{
         thermal::ThermalHit,
         use_tool::{ground_target_world, travel},
@@ -404,6 +407,23 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
         return;
     }
     if !world.contains_resource::<CoastReview>() {
+        if !crate::session::volume_requested() {
+            error!("REVIEW E108 coast requires explicitly --volume --solo");
+            world.insert_resource(Failed);
+            return;
+        }
+        let seed = std::env::var("EISPLANET_REVIEW_SEED")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(42);
+        if world.resource::<RoundInfo>().seed != seed {
+            if let Err(e) = crate::session::begin_new_solo(world, seed) {
+                error!("REVIEW E108 seed setup failed: {e}");
+                world.insert_resource(Failed);
+                return;
+            }
+        }
+        info!("REVIEW E108 fixed isolated seed={seed}; accelerated setup only");
         match boot(world, id, case) {
             Ok(s) => {
                 world.insert_resource(s);
