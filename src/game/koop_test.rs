@@ -26,13 +26,14 @@ use std::time::{Duration, Instant};
 /// Der Gast schickt seine tatsächliche Action über den normalen WebSocket.
 #[derive(Resource, Default)]
 struct Mirror(bool);
-fn mirror_guest(mut mirror: ResMut<Mirror>, mut actions: ResMut<TickActions>) {
-    if !mirror.0 {
-        return;
-    }
+fn mirror_guest(
+    mut mirror: ResMut<Mirror>,
+    mut actions: ResMut<TickActions>,
+    mut players: ResMut<Players>,
+) {
     let mut own = Vec::new();
     for a in &actions.0 {
-        if a.player != PlayerId::GUEST {
+        if !mirror.0 || a.player != PlayerId::GUEST {
             continue;
         }
         match a.kind {
@@ -48,6 +49,16 @@ fn mirror_guest(mut mirror: ResMut<Mirror>, mut actions: ResMut<TickActions>) {
         }
     }
     actions.0.extend(own);
+    // Ausschließlich in diesem Testsystem werden Pose-Fixtures eingesetzt.
+    // Die produktive Sitzungslogik nimmt keine Client-Positionen an.
+    for a in &actions.0 {
+        if let ActionKind::Pose(pose) = a.kind
+            && let Some(p) = players.get_mut(a.player)
+            && p.vehicle.is_none()
+        {
+            p.pose = pose;
+        }
+    }
 }
 
 /// Nur im Test: Vorzustand über normale geometrische Treffer herstellen, damit
@@ -387,4 +398,106 @@ fn erster_koop_feldabschluss_und_wiedereinstieg() {
     net(&mut guest, NetRequest::Leave);
     net(&mut host, NetRequest::Leave);
     pair_step(&mut host, &mut guest);
+}
+
+#[test]
+fn gast_springt_hostbestaetigt_und_wiedereintritt_ohne_schwebeeffekt() {
+    let mut host = app();
+    let mut guest = app();
+    net(&mut host, NetRequest::Host { port: 0 });
+    step(&mut host);
+    let info = host.world().resource::<HostInfo>().clone();
+    let address = format!("127.0.0.1:{}", info.port.unwrap());
+    let code = info.code.unwrap();
+    net(
+        &mut guest,
+        NetRequest::Join {
+            address: address.clone(),
+            code: code.clone(),
+        },
+    );
+    wait_pair(&mut host, &mut guest, "Beitritt vor Sprung", |h, g| {
+        *h.world().resource::<NetStatus>() == NetStatus::Connected
+            && *g.world().resource::<NetStatus>() == NetStatus::Connected
+    });
+    let radius = host.world().resource::<PlanetGrid>().radius();
+    let start = host
+        .world()
+        .resource::<Players>()
+        .get(PlayerId::GUEST)
+        .unwrap()
+        .pose;
+    {
+        let mut out = guest.world_mut().resource_mut::<Outbox>();
+        out.push(ActionKind::Walk(WalkIntent {
+            look: start.look,
+            forward: 1.0,
+            strafe: 0.0,
+            sprint: true,
+            enabled: true,
+        }));
+        out.push(ActionKind::Jump);
+    }
+    wait_pair(
+        &mut host,
+        &mut guest,
+        "Host und Gast zeigen bestätigten Sprung",
+        |h, g| {
+            [h, g].iter().all(|world| {
+                let p = world
+                    .world()
+                    .resource::<Players>()
+                    .get(PlayerId::GUEST)
+                    .unwrap();
+                p.motion.jump_seq == 1 && !p.motion.grounded && p.pose.pos.length() > radius + 0.12
+            })
+        },
+    );
+    assert!(
+        host.world()
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .unwrap()
+            .pose
+            .pos
+            .distance(start.pos)
+            > 0.12
+    );
+    net(&mut guest, NetRequest::Leave);
+    wait_pair(&mut host, &mut guest, "Abbruch während Sprung", |h, g| {
+        *h.world().resource::<NetStatus>() == NetStatus::Waiting
+            && *g.world().resource::<NetStatus>() == NetStatus::Offline
+    });
+    let p = host
+        .world()
+        .resource::<Players>()
+        .get(PlayerId::GUEST)
+        .unwrap();
+    assert!(p.motion.grounded);
+    close(p.pose.pos.length(), radius);
+    assert_eq!(p.motion.velocity, DVec3::ZERO);
+    let seq = p.motion.jump_seq;
+    net(&mut guest, NetRequest::Join { address, code });
+    wait_pair(
+        &mut host,
+        &mut guest,
+        "Wiedereintritt nach Sprung",
+        |h, g| {
+            *h.world().resource::<NetStatus>() == NetStatus::Connected
+                && *g.world().resource::<NetStatus>() == NetStatus::Connected
+        },
+    );
+    for _ in 0..45 {
+        pair_step(&mut host, &mut guest);
+    }
+    for world in [&host, &guest] {
+        let p = world
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .unwrap();
+        assert!(p.motion.grounded);
+        close(p.pose.pos.length(), radius);
+        assert_eq!(p.motion.jump_seq, seq, "kein gespeicherter zweiter Sprung");
+    }
 }

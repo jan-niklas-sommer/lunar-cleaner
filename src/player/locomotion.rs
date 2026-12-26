@@ -286,12 +286,15 @@ mod tests {
             ..default()
         };
         advance(&mut p, &mut held, &values, 1000.0, 1.0 / 30.0);
+        let mut queued = false;
         for _ in 0..45 {
-            if !p.motion.grounded
+            if !queued
+                && !p.motion.grounded
                 && p.motion.vertical_m_s < 0.0
                 && p.pose.pos.length() - 1000.0 < 0.12
             {
                 held.jump_buffer = values.sprung_puffer_s;
+                queued = true;
             }
             advance(&mut p, &mut held, &values, 1000.0, 1.0 / 30.0);
             if p.motion.jump_seq == 2 {
@@ -299,5 +302,112 @@ mod tests {
             }
         }
         panic!("gepufferter Sprung nicht ausgelöst");
+    }
+
+    #[test]
+    fn host_verwirft_fremde_position_und_nichtendliche_achsen() {
+        use crate::session::{GameState, Inbox, Role, SessionPlugin, begin_session};
+        use bevy::state::app::StatesPlugin;
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SessionPlugin));
+        app.finish();
+        app.cleanup();
+        let values = Balancing::try_load().unwrap();
+        let radius = values.welt.radius_m as f64;
+        begin_session(app.world_mut(), Role::Host, PlayerId::HOST, values, 1);
+        let spawn = PlayerPose {
+            pos: DVec3::Y * radius,
+            look: DVec3::Z,
+        };
+        app.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::GUEST, spawn);
+        app.world_mut()
+            .insert_resource(State::new(GameState::Playing));
+        let actions = [
+            ActionKind::Pose(PlayerPose {
+                pos: DVec3::X * (radius + 500.0),
+                look: DVec3::Z,
+            }),
+            ActionKind::Walk(WalkIntent {
+                look: DVec3::Z,
+                forward: f32::NAN,
+                strafe: 0.0,
+                sprint: true,
+                enabled: true,
+            }),
+            ActionKind::Jump,
+        ];
+        for (i, kind) in actions.into_iter().enumerate() {
+            app.world_mut().resource_mut::<Inbox>().0.push(Action {
+                player: PlayerId::GUEST,
+                seq: i as u32 + 1,
+                kind,
+            });
+        }
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(1.0 / 30.0));
+        app.world_mut().run_schedule(FixedUpdate);
+        let p = app
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .unwrap();
+        assert!(p.pose.pos.distance(spawn.pos) < 1e-8);
+        assert!(p.motion.grounded);
+        assert_eq!(p.motion.jump_seq, 0);
+    }
+
+    #[test]
+    fn sprung_und_landung_ueber_verschiedene_zeitaufloesungen() {
+        let values = Balancing::try_load().unwrap().bewegung;
+        let mut heights = Vec::new();
+        for rate in [30.0, 60.0, 144.0] {
+            let dt = 1.0 / rate;
+            let mut motion = MotionState::default();
+            let mut height = 0.0;
+            let mut max_height: f64 = 0.0;
+            let mut buffer = values.sprung_puffer_s;
+            let mut elapsed = 0.0;
+            loop {
+                height = jump::step(height, &mut motion, &mut buffer, dt, &values);
+                max_height = max_height.max(height);
+                elapsed += dt;
+                if motion.grounded {
+                    break;
+                }
+                assert!(elapsed < 2.0);
+            }
+            assert_eq!(motion.jump_seq, 1);
+            assert_eq!(motion.land_seq, 1);
+            assert_eq!(height, 0.0);
+            assert!(
+                (elapsed
+                    - 2.0 * (2.0 * values.sprung_hoehe_m / values.schwerkraft_m_pro_s2).sqrt())
+                .abs()
+                    <= dt + 1e-9
+            );
+            heights.push(max_height);
+        }
+        assert!(
+            heights
+                .iter()
+                .all(|h| (h - values.sprung_hoehe_m).abs() < 0.002)
+        );
+    }
+
+    #[test]
+    fn reichweite_beim_sprung_nutzt_fusshoehe() {
+        let values = Balancing::try_load().unwrap();
+        let radius = values.welt.radius_m as f64;
+        let mut p = player(DVec3::Y);
+        p.pose.pos = DVec3::Y * (radius + 0.9);
+        p.aim_from = p.pose.pos + DVec3::Y * values.bewegung.augenhoehe_m;
+        p.aim = DVec3::NEG_Y;
+        let target = crate::tools::use_tool::ground_target(&p, &values, radius).unwrap();
+        assert!((target.distance_m - 0.9).abs() < 1e-8);
+        assert!(target.distance_m > values.werkzeuge["atem"].reichweite_m);
     }
 }
