@@ -2,13 +2,14 @@
 Kein Mitschnitt des laufenden Spiels, keine Menschliche Hörabnahme.
 python assets/audio/engines/probes/render_probe.py [--source /pfad/engines]
 Die gleichen Last-/Schub-/Kabinenebenen und ein definierter Laufweg;
-lineare Interpolation und Pegelbudget wie im Spiel. Standardbibliothek only.
+lineare Interpolation und ähnliche Pegelbudgets, keine exakte Bevy-Laufzeit. Standardbibliothek.
 """
 import argparse, array, math, sys, time, wave
 from pathlib import Path
 ROOT=Path(__file__).parent
 parser=argparse.ArgumentParser()
 parser.add_argument("--source",type=Path,default=ROOT.parent)
+parser.add_argument("--full-only",action="store_true",help="Nur volle Szene neu rendern, alle Hörproben erneut pegeln")
 arg=parser.parse_args()
 RATE=48000
 T=7.0
@@ -83,8 +84,20 @@ def mix_scene(name,profiles,full=False):
         total=max(1.,sum(max(gl,gr) for _,gl,gr in voices))
         # Einblenden/Ausblenden und unabhängiges Maschinenbudget.
         gate=min(1.,t/.10,(T-t)/.17)
-        left.append(sum(x*gl for x,gl,_ in voices)/total*.80*gate)
-        right.append(sum(x*gr for x,_,gr in voices)/total*.80*gate)
+        # In der vollen Szene zusätzlich unabhängige Menü- und Arbeitsklänge.
+        l=sum(x*gl for x,gl,_ in voices)/total*.70
+        r=sum(x*gr for x,_,gr in voices)/total*.70
+        if full:
+            audio_dir=ROOT.parent.parent
+            if 1.8<t<5.4:
+                burner=sample(audio_dir/"world/burner.wav",(t-1.8)*RATE)*.13*min(1,(t-1.8)*8,(5.4-t)*8)
+                l+=burner*.65; r+=burner*.84
+            for cue,at,dur in [("activate",3.1,.082),("reject",5.55,.16)]:
+                if at<=t<at+dur:
+                    ui=sample(audio_dir/f"menu/{cue}.wav",(t-at)*RATE)*.22
+                    l+=ui; r+=ui
+        left.append(l*gate)
+        right.append(r*gate)
     rms=math.sqrt(sum(x*x+y*y for x,y in zip(left,right))/(len(left)*2))
     peak=max(max(map(abs,left)),max(map(abs,right)))
     # Hörvergleich bei gleicher Ziel-RMS, unter sicherer Peakgrenze.
@@ -94,9 +107,34 @@ def mix_scene(name,profiles,full=False):
     with wave.open(str(ROOT/f"{name}.wav"),"wb") as w:
         w.setnchannels(2);w.setframerate(RATE);w.setsampwidth(2);w.writeframes(out.tobytes())
     return f"{name}: {len(left)/RATE:.2f} s, RMS={rms*factor:.4f}, Peak={peak*factor:.4f}, Python-Render {time.perf_counter()-start:.2f} s"
+def level_match():
+    files=[ROOT/f"{p[1]}.wav" for p in PROFILES]+[ROOT/"volle_szene.wav"]
+    samples=[]
+    for f in files:
+        with wave.open(str(f),"rb") as w:
+            x=array.array("h");x.frombytes(w.readframes(w.getnframes()))
+        if sys.byteorder!="little":x.byteswap()
+        rms=math.sqrt(sum((v/32768)**2 for v in x)/len(x))
+        samples.append((f,x,rms))
+    target=min(r for _,_,r in samples)
+    lines=[f"Gemeinsamer RMS-Zielpegel: {target:.5f} (nicht LUFS, keine Gehörkalibrierung)"]
+    for f,x,rms in samples:
+        scale=target/max(rms,1e-8)
+        x=array.array("h",(round(v*scale) for v in x))
+        peak=max(map(abs,x))/32768
+        actual=math.sqrt(sum((v/32768)**2 for v in x)/len(x))
+        if sys.byteorder!="little":x.byteswap()
+        with wave.open(str(f),"wb") as w:
+            w.setnchannels(2);w.setframerate(RATE);w.setsampwidth(2);w.writeframes(x.tobytes())
+        lines.append(f"{f.stem}: RMS={actual:.5f}, Peak={peak:.5f}")
+    return lines
 if __name__=="__main__":
-    lines=[mix_scene(p[1],[p]) for p in PROFILES]
+    if arg.full_only:
+        old=(ROOT/"MESSWERTE.txt").read_text(encoding="utf-8").splitlines()
+        lines=[l for l in old if any(l.startswith(p[1]+": 7.00") for p in PROFILES)]
+    else:
+        lines=[mix_scene(p[1],[p]) for p in PROFILES]
     lines.append(mix_scene("volle_szene",PROFILES,True))
-    text="Offline-Hörproben (nicht Spielmitschnitt, synthetische Fahrkurven)\n"+"\n".join(lines)+"\n"
+    text="Offline-Hörproben (nicht Spielmitschnitt, synthetische Fahrkurven)\n"+"\n".join(lines)+"\n"+"\n".join(level_match())+"\n"
     (ROOT/"MESSWERTE.txt").write_text(text,encoding="utf-8")
     print(text)

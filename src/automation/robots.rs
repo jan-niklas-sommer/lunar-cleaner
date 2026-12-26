@@ -2,7 +2,7 @@
 use super::routes::{SweepRoute, ground_distance};
 use crate::{
     balancing::{Balancing, RobotSettings},
-    economy::ledger::Ledger,
+    economy::ledger::{BuyError, Ledger},
     models::{
         bots::{RobotModelId, robot_slot},
         registry::ModelFallback,
@@ -12,6 +12,7 @@ use crate::{
     session::{
         GameState, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions, TickHits, types::*,
     },
+    shop::PurchaseFeedback,
     world_origin::AbsolutePosition,
 };
 use bevy::{math::DVec3, prelude::*};
@@ -55,6 +56,14 @@ pub(super) fn may_assign(grid: &PlanetGrid, ice: &IceWorld, player: DVec3, hex: 
         && !ice.is_complete(hex)
 }
 
+pub(super) fn buy_reason(error: BuyError) -> &'static str {
+    match error {
+        BuyError::Duplicate => "Kaufauftrag bereits verbucht",
+        BuyError::NotEnoughMoney => "Nicht genug Geld",
+        BuyError::InvalidPrice => "Ungültiger Preis",
+    }
+}
+
 fn orders(
     actions: Res<TickActions>,
     players: Res<Players>,
@@ -64,55 +73,70 @@ fn orders(
     mut ledger: ResMut<Ledger>,
     mut robots: ResMut<Robots>,
     mut routes: ResMut<Routes>,
+    mut feedback: Option<ResMut<PurchaseFeedback>>,
 ) {
     for a in &actions.0 {
-        let Some(p) = players.get(a.player).filter(|p| p.connected) else {
-            continue;
-        };
+        let p = players.get(a.player).filter(|p| p.connected);
         match &a.kind {
             ActionKind::Buy { item, at } if item.category == Category::Roboter => {
-                let Some(s) = settings(&b, &item.key) else {
-                    continue;
-                };
-                let (Some(up), Some(from)) = (at.try_normalize(), p.pose.pos.try_normalize())
-                else {
-                    continue;
-                };
-                // Client wählt den Standort, der Host prüft und projiziert auf den Boden.
-                if !up.is_finite()
-                    || !from.is_finite()
-                    || (at.length() - grid.radius()).abs() > b.bewegung.interaktion_m
-                    || ground_distance(from, up, grid.radius()) > b.bewegung.interaktion_m + 1e-6
-                {
-                    continue;
-                }
-                let id = RobotId(robots.next);
-                let Some(next) = robots.next.checked_add(1) else {
-                    continue;
-                };
-                if robots.all.contains_key(&id) || ledger.buy(a.order(), s.preis).is_err() {
-                    continue;
-                }
-                let forward = p
-                    .pose
-                    .look
-                    .reject_from_normalized(up)
-                    .try_normalize()
-                    .unwrap_or_else(|| up.any_orthonormal_vector());
-                robots.all.insert(
-                    id,
-                    Robot {
+                let result = (|| -> Result<(), &'static str> {
+                    let p = p.ok_or("Spieler nicht verbunden")?;
+                    let s = settings(&b, &item.key).ok_or("Unbekannter Roboter")?;
+                    let up = at
+                        .try_normalize()
+                        .filter(|v| v.is_finite())
+                        .ok_or("Ungültiger Standort")?;
+                    let from = p
+                        .pose
+                        .pos
+                        .try_normalize()
+                        .filter(|v| v.is_finite())
+                        .ok_or("Ungültige Spielerposition")?;
+                    if (at.length() - grid.radius()).abs() > b.bewegung.interaktion_m
+                        || ground_distance(from, up, grid.radius())
+                            > b.bewegung.interaktion_m + 1e-6
+                    {
+                        return Err("Roboter muss in Reichweite aufgestellt werden");
+                    }
+                    let id = RobotId(robots.next);
+                    let next = robots
+                        .next
+                        .checked_add(1)
+                        .ok_or("Keine Roboternummer frei")?;
+                    if robots.all.contains_key(&id) {
+                        return Err("Roboternummer bereits vergeben");
+                    }
+                    let forward = p
+                        .pose
+                        .look
+                        .reject_from_normalized(up)
+                        .try_normalize()
+                        .unwrap_or_else(|| up.any_orthonormal_vector());
+                    ledger
+                        .bypass_change_detection()
+                        .buy(a.order(), s.preis)
+                        .map_err(buy_reason)?;
+                    ledger.set_changed();
+                    robots.all.insert(
                         id,
-                        key: item.key.clone(),
-                        pos: up * grid.radius(),
-                        forward,
-                        hex: None,
-                        working: false,
-                    },
-                );
-                robots.next = next;
+                        Robot {
+                            id,
+                            key: item.key.clone(),
+                            pos: up * grid.radius(),
+                            forward,
+                            hex: None,
+                            working: false,
+                        },
+                    );
+                    robots.next = next;
+                    Ok(())
+                })();
+                if let Some(f) = feedback.as_deref_mut() {
+                    f.record(a, &result);
+                }
             }
             ActionKind::AssignRobot { robot, hex } => {
+                let Some(p) = p else { continue };
                 if hex.is_some_and(|h| !may_assign(&grid, &ice, p.pose.pos, h))
                     || !robots.all.get(robot).is_some_and(|r| r.hex != *hex)
                 {
