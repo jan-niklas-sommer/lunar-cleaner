@@ -8,6 +8,7 @@ pub mod overlay;
 pub mod patch;
 pub mod view;
 pub mod relief;
+pub mod regrowth;
 pub mod strata;
 pub mod volume_round;
 pub mod surface_query;
