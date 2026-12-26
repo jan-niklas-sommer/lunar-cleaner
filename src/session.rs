@@ -113,7 +113,7 @@ pub struct TickHits(pub Vec<SurfaceHit>);
 pub struct TickThaw(pub Vec<ThawDelta>);
 
 #[derive(Resource, Default)]
-struct NextSeq(u32);
+pub struct NextSeq(u32);
 
 /// Kennwerte der Runde.
 #[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]

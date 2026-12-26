@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 bevy = { version = "=0.20.0", features = ["serialize"] }
 serde = { version = "1", features = ["derive"] }
+getrandom = "0.4"
 toml = "1.1"
 postcard = { version = "1", features = ["use-std"] }
 tungstenite = { version = "0.30", features = ["native-tls"] }

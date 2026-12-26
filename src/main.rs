@@ -28,7 +28,7 @@ mod victory;
 mod world_origin;
 
 use balancing::Balancing;
-use bevy::{math::DVec3, prelude::*, window::PresentMode};
+use bevy::{prelude::*, window::PresentMode};
 
 fn main() {
     let values = Balancing::load();
