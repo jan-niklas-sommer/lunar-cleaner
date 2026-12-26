@@ -5,6 +5,7 @@
 //! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
 use bevy::{
+    input_focus::tab_navigation::{TabGroup, TabIndex},
     light::NotShadowCaster,
     math::DVec3,
     prelude::*,
@@ -33,7 +34,7 @@ const PILLAR_RADIUS_M: f32 = 0.4;
 /// Näher dran würde die Säule nur die Sicht versperren.
 const PILLAR_HIDE_M: f64 = 2.0;
 /// Verhindert Wegklicken durch noch laufende Werkzeugklicks.
-const DISMISS_DELAY_S: f32 = 1.0;
+
 const HUD_KEY: &str = "eisrest";
 
 const PANEL: Color = Color::srgba(0.03, 0.05, 0.10, 0.85);
@@ -153,9 +154,7 @@ struct SearchText;
 struct SortText;
 
 #[derive(Component)]
-struct VictoryPanel {
-    shown_at: f32,
-}
+pub(crate) struct VictoryPanel;
 
 #[derive(Component)]
 struct Pillar;
@@ -177,6 +176,7 @@ impl Plugin for VictoryPlugin {
             .add_systems(Startup, create_pillar_assets)
             .add_systems(RoundSetup, reset_local)
             .add_systems(OnExit(GameState::Playing), reset_local)
+            .add_systems(OnEnter(GameState::Playing), baseline_finished)
             .add_systems(FixedUpdate, check_victory.in_set(SimSet::AfterThaw))
             .add_systems(
                 Update,
@@ -205,6 +205,10 @@ fn reset_local(
 }
 
 /// Host: Nur ein Abschluss kann den Sieg bringen. Der Bonus ist hier schon gebucht.
+fn baseline_finished(victory: Res<Victory>, mut dismissed: ResMut<Dismissed>) {
+    dismissed.0 = victory.won;
+}
+
 fn check_victory(
     thaw: Res<TickThaw>,
     ice: Res<IceWorld>,
@@ -233,6 +237,7 @@ fn label(text: impl Into<String>, size: f32) -> impl Bundle {
 fn button_node() -> impl Bundle {
     (
         Button,
+        TabIndex(0),
         Node {
             padding: UiRect::axes(px(12), px(7)),
             justify_content: JustifyContent::Center,
@@ -607,51 +612,64 @@ fn place_pillar(
 
 // --- Sieg ---
 
-/// Erscheint, sobald der Sieg im gemeinsamen Stand steht, also auch nach Beitritt.
+/// Eine Abschlussanzeige pro Runde. Geladene fertige Welten können die
+/// Bilanz über V öffnen, ohne eine neue Feier oder Auszahlung auszulösen.
 fn show_victory(
     mut commands: Commands,
-    time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    mode: Res<InputMode>,
+    mut mode: ResMut<InputMode>,
     victory: Res<Victory>,
     ledger: Res<Ledger>,
+    ice: Res<IceWorld>,
+    mut lines: ResMut<HudLines>,
     mut dismissed: ResMut<Dismissed>,
-    panel: Query<(Entity, &VictoryPanel)>,
+    panel: Query<Entity, With<VictoryPanel>>,
+    map_camera: Query<Entity, With<crate::planet_map::MapCamera>>,
 ) {
-    let now = time.elapsed_secs();
-    if let Some((entity, panel)) = panel.iter().next() {
-        // Im Spiel ist die Maus gefangen, daher zählt dort jeder Klick.
-        if *mode == InputMode::Play
-            && now - panel.shown_at > DISMISS_DELAY_S
-            && (mouse.just_pressed(MouseButton::Left) || keys.just_pressed(KeyCode::Enter))
+    if !victory.won {
+        return;
+    }
+    lines.set("bilanz", "V: Gemeinsame Schlussbilanz");
+    if let Some(entity) = panel.iter().next() {
+        if dismissed.0
+            || *mode != InputMode::Map
+            || keys.just_pressed(KeyCode::Escape)
+            || keys.just_pressed(KeyCode::KeyV)
         {
             dismissed.0 = true;
-        }
-        if dismissed.0 || !victory.won {
             commands.entity(entity).despawn();
         }
         return;
     }
-    if !victory.won || dismissed.0 {
+    if keys.just_pressed(KeyCode::KeyV) && matches!(*mode, InputMode::Play | InputMode::Map) {
+        dismissed.0 = false;
+    }
+    if dismissed.0 || !matches!(*mode, InputMode::Play | InputMode::Map) {
         return;
     }
+    if *mode != InputMode::Map {
+        *mode = InputMode::Map;
+        return;
+    }
+    // Der Globus wird zuerst von PlanetMapPlugin aufgebaut. UI muss auf
+    // derselben Kamera landen, nicht hinter dem Karten-Renderpass.
+    let Ok(camera) = map_camera.single() else {
+        return;
+    };
     let payout = match ledger.last_bonus {
-        Some((hex, bonus)) => {
-            format!(
-                "Letzte Auszahlung: {} (Feld {})",
-                format_money(bonus),
-                hex.0
-            )
-        }
-        None => "Letzte Auszahlung: -".to_string(),
+        Some((hex, bonus)) => format!(
+            "Letzte Auszahlung: {} (Feld {})",
+            format_money(bonus),
+            hex.0
+        ),
+        None => "Letzte Auszahlung: -".into(),
     };
     commands.spawn((
-        VictoryPanel { shown_at: now },
+        VictoryPanel,
         DespawnOnExit(GameState::Playing),
-        GlobalZIndex(50),
-        // Nur die Tafel selbst fängt Klicks ab.
-        Pickable::IGNORE,
+        UiTargetCamera(camera),
+        TabGroup::modal(),
+        GlobalZIndex(100),
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -664,8 +682,9 @@ fn show_victory(
             Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                row_gap: px(14),
-                padding: UiRect::all(px(32)),
+                row_gap: px(10),
+                padding: UiRect::all(px(25)),
+                max_width: percent(95),
                 border_radius: BorderRadius::all(px(8)),
                 ..default()
             },
@@ -673,21 +692,55 @@ fn show_victory(
             children![
                 (
                     Text::new("Der Planet ist eisfrei"),
-                    TextFont::from_font_size(42.0),
-                    TextColor(palette::ACCENT_TEAL),
+                    TextFont::from_font_size(37.),
+                    TextColor(palette::ACCENT_TEAL)
                 ),
-                label("100 %", 34.0),
-                label(payout, 20.0),
+                label("100 % · gemeinsame Bilanz", 24.),
                 label(
-                    format!("Kontostand: {}", format_money(victory.final_money)),
-                    20.0
+                    crate::menu::results::summary(
+                        ice.total_thawed_m2(),
+                        ice.completed_count(),
+                        victory.final_money
+                    ),
+                    18.
+                ),
+                label(payout, 18.),
+                label(
+                    format!("Gesamtertrag: {}", format_money(ledger.earned)),
+                    18.
                 ),
                 (
                     button_node(),
-                    children![label("Weiter umsehen (Klick oder Enter)", 18.0)],
+                    children![label("Weiter zur Karte", 18.)],
                     observe(|_: On<Activate>, mut dismissed: ResMut<Dismissed>| {
-                        dismissed.0 = true
+                        dismissed.0 = true;
                     }),
+                ),
+                (
+                    button_node(),
+                    children![label("Weiter im Spiel", 18.)],
+                    observe(
+                        |_: On<Activate>,
+                         mut dismissed: ResMut<Dismissed>,
+                         mut mode: ResMut<InputMode>,
+                         mut mouse: ResMut<ButtonInput<MouseButton>>| {
+                            dismissed.0 = true;
+                            mouse.reset(MouseButton::Left);
+                            *mode = InputMode::Play;
+                        }
+                    ),
+                ),
+                (
+                    button_node(),
+                    children![label("Menü", 18.)],
+                    observe(
+                        |_: On<Activate>,
+                         mut dismissed: ResMut<Dismissed>,
+                         mut mode: ResMut<InputMode>| {
+                            dismissed.0 = true;
+                            *mode = InputMode::Menu;
+                        }
+                    ),
                 ),
             ],
         )],
