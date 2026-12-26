@@ -29,7 +29,6 @@ use crate::{
     },
 };
 use bevy::math::DVec3;
-use std::collections::BTreeSet;
 use std::time::Instant;
 
 fn values_profile(seed: u64, tiny: bool) -> (Balancing, WorldProfile) {
@@ -77,16 +76,16 @@ fn surface_hit(
 /// Controlled targets, not a simulated walking trajectory; their spacing
 /// is less than ordinary walking distance between breath impulses.
 fn starter_targets(grid: &PlanetGrid, home: &HomeBase, volume: &VolumeRound) -> Vec<DVec3> {
-    let step = 0.18; // fixed test path spacing, not a game setting.
+    let step = if home.enabled { 0.23 } else { 0.18 }; // test path only
     let mut out = Vec::new();
     if home.enabled {
         // Outside the actual ramp, within the frozen flat starter radius.
-        // A 12×12 patch (2m across), two players can work in distinct lanes.
-        for z in 0..12 {
-            for x in 0..12 {
+        // A 24×24 patch (~5m across), both players can work distinct sites.
+        for z in 0..24 {
+            for x in 0..24 {
                 let p = home
                     .point(DVec3::new(
-                        (f64::from(x) - 5.5) * step,
+                        (f64::from(x) - 11.5) * step,
                         0.0,
                         home.ramp_front_z() - 2.0 - f64::from(z) * step,
                     ))
@@ -176,6 +175,7 @@ struct FirstBuy {
     earned: f64,
     volume_m3: f64,
     cpu_ms: f64,
+    flame_seconds: Option<f64>,
 }
 
 fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
@@ -280,12 +280,13 @@ fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
             guest_ledger = synchronize_guest(&mut host, &grid, &mut guest, &ledger);
             assert_guest(&host, &guest, &ledger, &guest_ledger);
             let seconds = (tick + 1) as f64 / TICK_HZ;
-            let result = FirstBuy {
+            let mut result = FirstBuy {
                 seconds,
                 pulses: counter,
                 earned: ledger.earned,
                 volume_m3: host.removed_m3(),
                 cpu_ms: clock.elapsed().as_secs_f64() * 1000.0,
+                flame_seconds: None,
             };
             println!(
                 "E111 first-buy seed={seed} grid={} players={players} t_sim={:.3}s pulses={} earned={:.8} direct_m3={:.9} cpu_ms={:.3} patches={} host_guest_equal=true",
@@ -297,10 +298,124 @@ fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
                 result.cpu_ms,
                 host.excavation.depth().stats().patches
             );
+            if !tiny {
+                result.flame_seconds = Some(unlock_flame(
+                    &values,
+                    &grid,
+                    &mut host,
+                    &mut guest,
+                    &mut ledger,
+                    &targets,
+                    counter,
+                    players,
+                    seed,
+                ));
+            }
             return result;
         }
     }
     panic!("no first purchase within controlled 90 seconds");
+}
+
+/// Continue from the confirmed first purchase, not seeded money. Real
+/// E100 strike interval alternates 7/8 fixed ticks; each target is a fresh
+/// separate disc. Firezeug is the first hand family positive for all eight
+/// materials with this profile.
+fn unlock_flame(
+    values: &Balancing,
+    grid: &PlanetGrid,
+    host: &mut VolumeRound,
+    guest: &mut VolumeRound,
+    ledger: &mut Ledger,
+    targets: &[DVec3],
+    mut counter: usize,
+    players: usize,
+    seed: u64,
+) -> f64 {
+    let tool = &values.werkzeuge["feuerstock"];
+    let next = &values.werkzeuge["feuerzeug"];
+    let ToolEmission::Pulse {
+        hit: offer,
+        interval_s,
+    } = thermal::tool_emission(values, &host.profile, "feuerstock").unwrap()
+    else {
+        panic!("Spark must stay discrete")
+    };
+    let radius = (tool.breite_m.unwrap() / 2.0).max(
+        (tool.m2_pro_s.unwrap() * interval_s / std::f64::consts::PI).sqrt()
+            + CELL_M * std::f64::consts::FRAC_1_SQRT_2,
+    );
+    let mut pulse = 0u64;
+    let mut due = 0u64;
+    let start_earned = ledger.earned;
+    let start_counter = counter;
+    let clock = Instant::now();
+    for tick in 0..(TICK_HZ * 90.0) as u64 {
+        let mut hits = Vec::new();
+        if tick == due {
+            for i in 0..players {
+                let target = *targets
+                    .get(counter)
+                    .expect("fixture fresh spark sites exhausted");
+                assert_eq!(
+                    host.sample(grid, target).unwrap().material,
+                    Some(MaterialId::Snow)
+                );
+                counter += 1;
+                let who = if i == 0 {
+                    PlayerId::HOST
+                } else {
+                    PlayerId::GUEST
+                };
+                hits.push(surface_hit(
+                    target,
+                    radius,
+                    Cause::Player(who),
+                    offer,
+                    Some(tool.m2_pro_s.unwrap() * interval_s),
+                ));
+            }
+            pulse += 1;
+            due = (pulse as f64 * interval_s * TICK_HZ).ceil() as u64;
+        }
+        let (_, receipt) = host.process(grid, values, ledger, &hits).unwrap();
+        if let Some(r) = receipt {
+            assert_eq!(r.auto_money, 0.0);
+            assert_eq!(r.bonus_money, 0.0);
+        }
+        if !hits.is_empty() && (pulse % 5 == 0 || pulse == 1) {
+            let readback = synchronize_guest(host, grid, guest, ledger);
+            assert_guest(host, guest, ledger, &readback);
+        }
+        if ledger.money + 1e-9 >= next.preis {
+            let who = if players == 2 {
+                PlayerId::GUEST
+            } else {
+                PlayerId::HOST
+            };
+            ledger
+                .buy(
+                    OrderId {
+                        player: who,
+                        seq: 3,
+                    },
+                    next.preis,
+                )
+                .unwrap();
+            let readback = synchronize_guest(host, grid, guest, ledger);
+            assert_guest(host, guest, ledger, &readback);
+            let seconds = (tick + 1) as f64 / TICK_HZ;
+            println!(
+                "E111 flame-unlock seed={seed} grid={} players={players} after_first_s={seconds:.3} strike_pulses={} new_income={:.8} cpu_ms={:.3} host_guest_equal=true",
+                grid.len(),
+                counter - start_counter,
+                ledger.earned - start_earned,
+                clock.elapsed().as_secs_f64() * 1000.0
+            );
+            return seconds;
+        }
+    }
+    panic!("failed to reach affordable all-material Flame within 90 controlled seconds");
 }
 
 #[test]
@@ -646,6 +761,10 @@ fn e90_multiseed_balance_probe() {
         assert!(
             duo.seconds >= solo.seconds * 0.40,
             "pair cadence unexpectedly exploits economy"
+        );
+        assert!(
+            solo.flame_seconds.unwrap() <= 90.0
+                && duo.flame_seconds.unwrap() <= solo.flame_seconds.unwrap()
         );
         generated_mix(seed, true);
     }
