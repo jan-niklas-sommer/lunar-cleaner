@@ -7,9 +7,15 @@ use crate::{
     planet::{grid::PlanetGrid, patch::CELL_M},
     preferences::Preferences,
     session::{types::*, *},
-    world_origin::{AbsolutePosition, WorldOrigin, render_translation},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
-use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
+use bevy::{
+    asset::RenderAssetUsages,
+    light::NotShadowCaster,
+    math::DVec3,
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+};
 use std::{collections::HashMap, f64::consts::PI};
 
 const PUFF_S: f32 = 0.6;
@@ -123,6 +129,40 @@ fn breathe(
     }
 }
 
+/// Soft view-facing card for the decorative breath mist; the confirmed pulse
+/// still determines both starting point and exact target. Alpha fades at
+/// the edge instead of the prior opaque-looking sphere silhouette.
+fn puff_card() -> Mesh {
+    let rings = [(0.0, 0.82), (0.28, 0.70), (0.63, 0.30), (1.0, 0.0)];
+    let mut pos = Vec::new();
+    let mut normals = Vec::new();
+    let mut colors = Vec::new();
+    let mut indices = Vec::new();
+    const N: usize = 20;
+    for (r, (radius, alpha)) in rings.into_iter().enumerate() {
+        for i in 0..N {
+            let a = std::f32::consts::TAU * i as f32 / N as f32;
+            let (s, c) = a.sin_cos();
+            pos.push([c * radius, s * radius, 0.0]);
+            normals.push([0.0, 0.0, 1.0]);
+            colors.push([1.0, 1.0, 1.0, alpha]);
+            if r > 0 {
+                let b = ((r - 1) * N + i) as u32;
+                let next = ((r - 1) * N + (i + 1) % N) as u32;
+                indices.extend([b, b + N as u32, next, b + N as u32, next + N as u32, next]);
+            }
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
 fn spawn_view(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -151,7 +191,7 @@ fn spawn_view(
         NotShadowCaster,
         DespawnOnExit(GameState::Playing),
     ));
-    let sphere = meshes.add(Sphere::new(1.0).mesh().uv(16, 10));
+    let sphere = meshes.add(puff_card());
     for player in [PlayerId::HOST, PlayerId::GUEST] {
         for index in 0..3 {
             commands.spawn((
@@ -222,6 +262,7 @@ fn show_puffs(
     time: Res<Time>,
     origin: Res<WorldOrigin>,
     preferences: Option<Res<Preferences>>,
+    camera: Query<&Transform, (With<MainCamera>, Without<Puff>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut puffs: Query<(
         &mut Puff,
@@ -250,7 +291,18 @@ fn show_puffs(
         // Dampf zieht vom sichtbaren Mund zum bestätigten Ziel und verfliegt.
         position.0 = puff.start.lerp(puff.target, advance as f64) + up * (0.06 * t) as f64;
         transform.translation = render_translation(position.0, origin.0);
-        transform.scale = Vec3::splat(puff.radius_m * (0.32 + 0.7 * t));
+        let size = puff.radius_m * (0.32 + 0.7 * t);
+        transform.rotation = Quat::from_rotation_arc(
+            Vec3::Z,
+            camera
+                .single()
+                .ok()
+                .map_or(up, |cam| {
+                    (origin.absolute(cam.translation) - position.0).normalize_or(up)
+                })
+                .as_vec3(),
+        );
+        transform.scale = Vec3::new(size * 1.18, size * 0.86, size);
         if let Some(mut material) = materials.get_mut(&material.0) {
             material.base_color =
                 BREATH_COLOR.with_alpha((if reduced { 0.25 } else { 0.38 }) * (1.0 - t));
