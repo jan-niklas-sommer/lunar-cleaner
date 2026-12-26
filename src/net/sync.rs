@@ -15,6 +15,7 @@ use crate::{
     game::round::spawn_pose,
     input::Toasts,
     planet::{grid::PlanetGrid, ice::IceWorld},
+    save::{self, SaveNotice},
     session::{types::*, *},
 };
 use bevy::prelude::*;
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::VecDeque,
     hash::{BuildHasher, Hasher, RandomState},
+    path::PathBuf,
 };
 
 /// Ohne Änderungen kommt trotzdem jede Sekunde ein leeres Delta.
@@ -61,6 +63,14 @@ pub enum NetRequest {
         code: String,
     },
     NewInvite,
+    Save {
+        path: Option<PathBuf>,
+        exit_after: bool,
+    },
+    Load {
+        path: Option<PathBuf>,
+        port: Option<u16>,
+    },
     /// Verbindung schließen und zurück ins Menü
     Leave,
 }
@@ -319,6 +329,21 @@ fn handle_requests(world: &mut World) {
                     link.replace(Some(Transport::join(&address, &code)));
                     set_status(world, NetStatus::Connecting);
                 }
+                NetRequest::Save { path, exit_after } => {
+                    let result = save::path_or_default(path).and_then(|path| {
+                        save::save(world, &path)?;
+                        Ok(format!("Spielstand gespeichert: {}", path.display()))
+                    });
+                    let successful = result.is_ok();
+                    save_result(world, result);
+                    if successful && exit_after {
+                        world.write_message(AppExit::Success);
+                    }
+                }
+                NetRequest::Load { path, port } => {
+                    let result = load_saved_round(world, &mut link, path, port);
+                    save_result(world, result);
+                }
                 NetRequest::NewInvite => {
                     if let Some(transport) = &mut link.transport {
                         transport.new_invite();
@@ -334,6 +359,61 @@ fn handle_requests(world: &mut World) {
         let info = link.host_info();
         world.resource_mut::<HostInfo>().set_if_neq(info);
     });
+}
+
+fn save_result(world: &mut World, result: Result<String, String>) {
+    let text = match result {
+        Ok(info) => {
+            info!("{info}");
+            info
+        }
+        Err(error) => {
+            warn!("{error}");
+            error
+        }
+    };
+    world.resource_mut::<SaveNotice>().0 = Some(text);
+}
+
+fn load_saved_round(
+    world: &mut World,
+    link: &mut NetLink,
+    path: Option<PathBuf>,
+    port: Option<u16>,
+) -> Result<String, String> {
+    // Ein laufendes Spiel bleibt stets unangetastet. Laden ist bewusst
+    // im Hauptmenü verfügbar (vorher kann die Runde gespeichert werden).
+    if is_playing(world)
+        || *world.resource::<Role>() == Role::Guest
+        || !matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        )
+    {
+        return Err("Zum Laden zuerst ins Hauptmenü zurückkehren.".into());
+    }
+    let path = save::path_or_default(path)?;
+    let prepared = save::load(world, &path)?;
+    // Erst Datei UND Port vollständig prüfen. Dann Verbindung und Runde ersetzen.
+    let transport = port.map(Transport::host).transpose()?;
+    let role = if transport.is_some() {
+        Role::Host
+    } else {
+        Role::Solo
+    };
+    link.replace(transport);
+    prepared.install(world, role);
+    set_status(
+        world,
+        if role == Role::Host {
+            NetStatus::Waiting
+        } else {
+            NetStatus::Offline
+        },
+    );
+    let text = format!("Spielstand geladen: {}", path.display());
+    toast(world, text.clone());
+    Ok(text)
 }
 
 fn start_host(port: u16) -> Result<(Transport, Balancing), String> {
@@ -636,6 +716,7 @@ impl Plugin for SyncPlugin {
             .init_resource::<NetRequests>()
             .init_resource::<HostInfo>()
             .init_resource::<NetLink>()
+            .init_resource::<SaveNotice>()
             .add_systems(Update, (handle_requests, guest_receive_in_menu).chain())
             // `begin_tick` läuft in `SimSet::Input`: Der Host legt vorher in die
             // Inbox, der Gast füllt danach die frisch geleerten Treffer.

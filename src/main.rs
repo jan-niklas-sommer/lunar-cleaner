@@ -17,6 +17,7 @@ mod planet;
 mod planet_map;
 mod player;
 mod projectiles;
+mod save;
 mod session;
 mod shop;
 mod starfield;

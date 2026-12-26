@@ -181,6 +181,7 @@ pub struct ReplicatedState {
     pub encode: fn(&World) -> Vec<u8>,
     pub apply: fn(&mut World, &[u8]) -> Result<(), String>,
     reset: fn(&mut World),
+    transfer: fn(&mut World, &mut World),
 }
 
 #[derive(Resource, Default, Clone)]
@@ -197,6 +198,37 @@ impl Replication {
                 data: (s.encode)(world),
             })
             .collect()
+    }
+
+    /// Prüft den kompletten Zustand in einer getrennten World. Kein Fehler
+    /// kann die laufende Runde verändern; jeder angemeldete Zustand genau einmal.
+    pub fn prepare_all(world: &World, blobs: &[StateBlob]) -> Result<World, String> {
+        let registered = &world.resource::<Self>().0;
+        if blobs.len() != registered.len() {
+            return Err("Der Spielstand hat nicht alle registrierten Zustände.".into());
+        }
+        let mut keys = std::collections::BTreeSet::new();
+        let mut staging = World::new();
+        for blob in blobs {
+            if !keys.insert(blob.key.as_str()) {
+                return Err(format!("Doppelter Zustand {}", blob.key));
+            }
+            let state = registered
+                .iter()
+                .find(|state| state.key == blob.key)
+                .ok_or_else(|| format!("Unbekannter Zustand {}", blob.key))?;
+            (state.apply)(&mut staging, &blob.data)
+                .map_err(|error| format!("Ungültiger Zustand {}: {error}", blob.key))?;
+        }
+        Ok(staging)
+    }
+
+    /// Übernimmt nur bereits vollständig geprüfte Zustände.
+    pub fn install_prepared(world: &mut World, staging: &mut World) {
+        let registered = world.resource::<Self>().0.clone();
+        for state in registered {
+            (state.transfer)(staging, world);
+        }
     }
 
     pub fn apply(world: &mut World, blobs: &[StateBlob]) -> Result<(), String> {
@@ -243,11 +275,18 @@ impl ReplicateAppExt for App {
                 postcard::to_stdvec(world.resource::<T>()).expect("Zustand nicht serialisierbar")
             },
             apply: |world, data| {
-                let value = postcard::from_bytes::<T>(data).map_err(|e| e.to_string())?;
-                *world.resource_mut::<T>() = value;
+                let (value, tail) =
+                    postcard::take_from_bytes::<T>(data).map_err(|e| e.to_string())?;
+                if !tail.is_empty() {
+                    return Err("Überzählige Daten".into());
+                }
+                world.insert_resource(value);
                 Ok(())
             },
             reset: |world| *world.resource_mut::<T>() = T::default(),
+            transfer: |staging, world| {
+                world.insert_resource(staging.remove_resource::<T>().expect("Zustand vorgeprüft"));
+            },
         });
         self
     }
@@ -263,6 +302,18 @@ pub fn begin_session(
     seed: u64,
 ) {
     let grid = PlanetGrid::new(balancing.welt.radius_m as f64, balancing.welt.hex_ziel_m2);
+    begin_session_with_geometry(world, role, player, balancing, seed, grid);
+}
+
+/// Start mit bereits geprüftem Raster, etwa beim Laden eines lokalen Spielstands.
+pub fn begin_session_with_geometry(
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    seed: u64,
+    grid: PlanetGrid,
+) {
     world.insert_resource(IceWorld::new(&grid, balancing.welt.abschluss_prozent));
     world.insert_resource(grid);
     world.insert_resource(balancing);

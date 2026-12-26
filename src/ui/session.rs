@@ -5,6 +5,7 @@
 
 use std::{
     io::Write,
+    path::PathBuf,
     process::{Command, Stdio},
     sync::{Arc, Mutex},
     thread,
@@ -33,7 +34,8 @@ use crate::{
         tunnel::{Tunnel, TunnelStatus, hide_window},
     },
     palette,
-    session::{GameState, Role, begin_session, types::PlayerId},
+    save::SaveNotice,
+    session::{GameState, Role, SimSet, begin_session, types::PlayerId},
 };
 
 /// Vorgeschlagener lokaler Port. 0 nimmt einen freien.
@@ -77,6 +79,12 @@ impl Plugin for SessionMenuPlugin {
             .add_systems(OnEnter(GameState::Playing), enter_round)
             .add_systems(OnExit(GameState::Playing), leave_round)
             .add_systems(First, remember_mode)
+            .add_systems(
+                FixedUpdate,
+                auto_save
+                    .after(SimSet::Output)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 Update,
                 (
@@ -141,14 +149,18 @@ impl Inputs {
         }
     }
 
-    fn host(&self) -> Result<NetRequest, String> {
+    fn port(&self) -> Result<u16, String> {
         let port = match self.port.trim() {
             "" => 0,
             text => text
                 .parse()
                 .map_err(|_| "Der Port muss eine Zahl von 0 bis 65535 sein.".to_string())?,
         };
-        Ok(NetRequest::Host { port })
+        Ok(port)
+    }
+
+    fn host(&self) -> Result<NetRequest, String> {
+        Ok(NetRequest::Host { port: self.port()? })
     }
 
     fn join(&self) -> Result<NetRequest, String> {
@@ -167,6 +179,9 @@ enum MenuAction {
     Solo,
     Host,
     Join,
+    Save,
+    LoadSolo,
+    LoadHost,
     Retry,
     Leave,
     Quit,
@@ -196,6 +211,7 @@ struct MenuState {
     paste: Option<(Field, Pasted)>,
     /// Mit `--host` gestartet: Einladungscode ins Log schreiben
     log_code: bool,
+    auto_save: Option<(PathBuf, u32)>,
 }
 
 /// Tunnel des Hosts. Endet mit der Runde oder dem Spiel.
@@ -292,6 +308,7 @@ enum StartArgs {
     Solo,
     Host(u16),
     Join { address: String, code: String },
+    Load { path: PathBuf, port: Option<u16> },
 }
 
 fn parse_start_args(args: &[String]) -> Result<Option<StartArgs>, String> {
@@ -303,6 +320,16 @@ fn parse_start_args(args: &[String]) -> Result<Option<StartArgs>, String> {
     };
     let value = |offset: usize| args.get(at + offset).filter(|a| !a.starts_with("--"));
     match args[at].as_str() {
+        "--load-save" => {
+            let path = PathBuf::from(value(1).ok_or("--load-save braucht einen Dateipfad.")?);
+            let mode = parse_start_args(&args[at + 2..])?;
+            let port = match mode {
+                Some(StartArgs::Host(port)) => Some(port),
+                None | Some(StartArgs::Solo) => None,
+                _ => return Err("--load-save nur mit --host oder --solo verwenden.".into()),
+            };
+            Ok(Some(StartArgs::Load { path, port }))
+        }
         "--solo" => Ok(Some(StartArgs::Solo)),
         "--host" => match value(1) {
             None => Ok(Some(StartArgs::Host(DEFAULT_PORT))),
@@ -326,6 +353,7 @@ fn apply_start_args(
     mut done: Local<bool>,
     mut inputs: ResMut<Inputs>,
     mut state: ResMut<MenuState>,
+    mut requests: ResMut<NetRequests>,
 ) {
     if std::mem::replace(&mut *done, true) {
         return;
@@ -336,8 +364,41 @@ fn apply_start_args(
     {
         args = text.split_whitespace().map(str::to_string).collect();
     }
-    match parse_start_args(&args) {
+    // Expliziter separater Testpfad; niemals automatisch den persönlichen
+    // Speicherplatz schreiben. Nach 60 tatsächlich simulierten Ticks beenden.
+    let auto = if let Some(at) = args.iter().position(|a| a == "--save-and-exit") {
+        if args.get(at + 1).is_none_or(|a| a.starts_with("--")) {
+            state.notice = Some("--save-and-exit braucht einen Dateipfad.".into());
+            return;
+        }
+        let path = PathBuf::from(args.remove(at + 1));
+        args.remove(at);
+        Some(path)
+    } else {
+        None
+    };
+    let parsed = parse_start_args(&args);
+    if auto.is_some() {
+        if !matches!(
+            &parsed,
+            Ok(Some(
+                StartArgs::Solo | StartArgs::Host(_) | StartArgs::Load { .. }
+            ))
+        ) {
+            state.notice = Some("--save-and-exit braucht eine Solo- oder Hostrunde.".into());
+            return;
+        }
+        state.auto_save = auto.map(|path| (path, 60));
+    }
+    match parsed {
         Ok(None) => {}
+        Ok(Some(StartArgs::Load { path, port })) => {
+            state.log_code = port.is_some();
+            requests.0.push(NetRequest::Load {
+                path: Some(path),
+                port,
+            });
+        }
         Ok(Some(StartArgs::Solo)) => state.commands.push(MenuAction::Solo),
         Ok(Some(StartArgs::Host(port))) => {
             inputs.port = port.to_string();
@@ -353,6 +414,23 @@ fn apply_start_args(
             warn!("{error}");
             state.notice = Some(error);
         }
+    }
+}
+
+fn auto_save(role: Res<Role>, mut state: ResMut<MenuState>, mut requests: ResMut<NetRequests>) {
+    if *role == Role::Guest {
+        return;
+    }
+    let Some((_, ticks)) = &mut state.auto_save else {
+        return;
+    };
+    *ticks = ticks.saturating_sub(1);
+    if *ticks == 0 {
+        let (path, _) = state.auto_save.take().unwrap();
+        requests.0.push(NetRequest::Save {
+            path: Some(path),
+            exit_after: true,
+        });
     }
 }
 
@@ -398,12 +476,14 @@ fn run_commands(
     mut exit: MessageWriter<AppExit>,
     inputs: Res<Inputs>,
     host: Res<HostInfo>,
+    mut save_notice: ResMut<SaveNotice>,
 ) {
     if state.commands.is_empty() {
         return;
     }
     for action in std::mem::take(&mut state.commands) {
         state.notice = None;
+        save_notice.0 = None;
         let action = match action {
             MenuAction::Retry => state.last_attempt.unwrap_or(MenuAction::Join),
             action => action,
@@ -415,6 +495,21 @@ fn run_commands(
                     .map_or(0, |time| time.as_nanos() as u64);
                 begin_session(world, Role::Solo, PlayerId::HOST, Balancing::load(), seed);
             }),
+            MenuAction::Save => requests.0.push(NetRequest::Save {
+                path: None,
+                exit_after: false,
+            }),
+            MenuAction::LoadSolo => requests.0.push(NetRequest::Load {
+                path: None,
+                port: None,
+            }),
+            MenuAction::LoadHost => match inputs.port() {
+                Ok(port) => requests.0.push(NetRequest::Load {
+                    path: None,
+                    port: Some(port),
+                }),
+                Err(error) => state.notice = Some(error),
+            },
             MenuAction::Host | MenuAction::Join => {
                 state.last_attempt = Some(action);
                 let request = if action == MenuAction::Host {
@@ -609,6 +704,7 @@ fn rebuild(
     host: Res<HostInfo>,
     tunnel: Res<HostTunnel>,
     state: Res<MenuState>,
+    save_notice: Res<SaveNotice>,
     inputs: Res<Inputs>,
     focus: Res<InputFocus>,
     fields: Query<&Field>,
@@ -622,7 +718,7 @@ fn rebuild(
         port: host.port,
         code: host.code.clone(),
         tunnel: tunnel.0.status(),
-        notice: state.notice.clone(),
+        notice: state.notice.clone().or_else(|| save_notice.0.clone()),
         can_retry: state.last_attempt.is_some(),
     });
     if *shown == view {
@@ -710,12 +806,16 @@ fn main_menu(
     notice(panel, view);
     row(panel, |row| {
         button(row, "Solo spielen", MenuAction::Solo);
+        button(row, "Spielstand solo laden", MenuAction::LoadSolo);
         button(row, "Beenden", MenuAction::Quit);
     });
 
     label(panel, "Hosten", 22., palette::ACCENT_TEAL);
     field(panel, "Port", Field::Port, inputs, focused);
-    row(panel, |row| button(row, "Runde hosten", MenuAction::Host));
+    row(panel, |row| {
+        button(row, "Runde hosten", MenuAction::Host);
+        button(row, "Spielstand hosten", MenuAction::LoadHost);
+    });
     label(
         panel,
         "Adresse und Einladungscode stehen danach im Spiel unter Escape.",
@@ -750,6 +850,17 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         }
         button(row, "Runde verlassen", MenuAction::Leave);
     });
+    if view.role != Role::Guest {
+        row(panel, |row| {
+            button(row, "Spielstand speichern/ersetzen", MenuAction::Save)
+        });
+        label(
+            panel,
+            "Ein lokaler Speicherplatz. Zum Laden zuerst ins Hauptmenü.",
+            14.,
+            DIM,
+        );
+    }
     if view.role == Role::Host {
         host_section(panel, view);
     }
@@ -932,6 +1043,22 @@ mod tests {
             Ok(Some(StartArgs::Host(DEFAULT_PORT)))
         );
         assert!(parse("--join localhost:7777").is_err());
+        assert_eq!(
+            parse("--load-save test.eis --host 0"),
+            Ok(Some(StartArgs::Load {
+                path: "test.eis".into(),
+                port: Some(0)
+            }))
+        );
+        assert_eq!(
+            parse("--load-save test.eis --solo"),
+            Ok(Some(StartArgs::Load {
+                path: "test.eis".into(),
+                port: None
+            }))
+        );
+        assert!(parse("--load-save").is_err());
+        assert!(parse("--load-save test.eis --join address code").is_err());
     }
 
     #[test]
