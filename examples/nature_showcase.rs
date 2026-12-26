@@ -30,10 +30,12 @@ struct Manifest {
 struct ModelEntry {
     key: String,
     path: String,
+    source_id: String,
 }
 #[derive(Deserialize)]
 struct TextureEntry {
     path: String,
+    source_id: String,
     color_space: String,
     width: u32,
     height: u32,
@@ -65,6 +67,17 @@ fn main() -> AppExit {
     let manifest: Manifest =
         toml::from_str(&std::fs::read_to_string(root.join("nature/manifest.toml")).unwrap())
             .unwrap();
+    // Default is the exact original E92 library review; optional original
+    // E107 region forms use the same metre ruler, camera and sunlight/shadow.
+    let originals = std::env::args().nth(2).as_deref() == Some("biomes");
+    manifest
+        .models
+        .retain(|m| (m.source_id == "E107_original") == originals);
+    if originals {
+        manifest.textures.retain(|t| t.source_id == "Ice002_1K-PNG");
+        manifest.unique_texture_gpu_bytes =
+            manifest.textures.iter().map(|t| t.gpu_rgba8_bytes).sum();
+    }
     let state = Review {
         manifest,
         prefix,
@@ -139,6 +152,13 @@ fn model_location(key: &str) -> (f32, f32, f32) {
         "grass_a" => (-1.0, 4.0, 0.2),
         "grass_sparse" => (-0.2, 4.3, 0.5),
         "moss_patch_a" => (1.1, 4.1, -0.7),
+        "fungus_spire" => (-3.0, -2.0, 0.3),
+        "fungus_canopy" => (2.1, -2.3, -0.5),
+        "fungus_cluster" => (-2.0, 2.2, 0.2),
+        "basalt_spire" => (5.0, -0.7, -0.5),
+        "basalt_cluster" => (3.4, 2.2, -0.8),
+        "dry_tuft" => (-0.8, 4.0, 0.2),
+        "coastal_reed" => (1.0, 4.3, -0.7),
         _ => panic!("New model lacks showcase arrangement: {key}"),
     }
 }

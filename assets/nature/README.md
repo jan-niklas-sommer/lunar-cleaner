@@ -92,3 +92,18 @@ unverändertes Handschuhmodell, 1-m-Lineal, Ice002 mit 1-m-UV-Wiederholung.
 Der Test gibt für alle 13 Texturen die tatsächlichen Image-Deskriptoren
 und Mip-/Memory-Werte aus und verdunkelt dieselbe Szene mit einem echten
 Schattenwerfer. Kein Spielfenster, kein Save, kein Audio.
+
+## E107 regionale Erweiterung (original CC0)
+
+Sieben eigene, untexturierte stilisierte Formen, ergänzt im selben
+`manifest.toml`: `fungus_spire`, `fungus_canopy` (geschwungene sich
+verjüngende Stiele, gewölbte Hüte mit Unterseite und Lamellen), `fungus_cluster`
+(kleinere Bodengruppe), `basalt_spire`, `basalt_cluster` (dunkle gebrochene
+Basaltsäulen), `dry_tuft` (strohiges trockenes Gras) und `coastal_reed` (kühles
+Ufergras). Alle +Y, Metermaß, Ground-Anker, exakte Silhouettenradien und
+Quell-/Asset-Hashes. Keine fremden Vorlagen, keine neuen Texturpuffer.
+Generator `python -B tools/nature/biome_models.py` reproduziert die
+originalen GLBs und die eigene markierte Manifestsektion; voller E92-Import
+ruft denselben Generator am Ende auf. Validiert mit 23 Modellen.
+Originalmodelle separat in Bevy:
+`cargo run --offline --example nature_showcase -- <neuer Präfix> biomes`.

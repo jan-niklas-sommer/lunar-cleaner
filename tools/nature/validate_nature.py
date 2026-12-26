@@ -18,10 +18,13 @@ def audit(assets):
     m=tomllib.loads((assets/"nature"/"manifest.toml").read_text(encoding="utf-8"))
     assert m["schema_version"]==1
     sources={x["id"]:x for x in m["sources"]}
-    assert len(sources)==6 and all(s["license"]=="CC0-1.0" for s in sources.values())
-    assert len({x["key"] for x in m["models"]})==len(m["models"])==16
+    assert len(sources)==7 and all(s["license"]=="CC0-1.0" for s in sources.values())
+    assert len({x["key"] for x in m["models"]})==len(m["models"])==23
     assert {x["kind"] for x in m["models"]}=={"tree","shrub","groundcover","rock"}
-    assert {x["family"] for x in m["models"]}=={"conifer","birch","bush","grass","moss","stone"}
+    assert {x["family"] for x in m["models"]}=={"conifer","birch","bush","grass","moss","stone","fungus_tree","fungus_shrub","basalt","dry_grass","reed"}
+    original=sources["E107_original"]
+    generator=assets.parent/"tools"/"nature"/"biome_models.py"
+    assert sha(generator.read_bytes())==original["sha256"]
     tex_paths={t["path"] for t in m["textures"]}
     refs=set()
     tris=verts=0
