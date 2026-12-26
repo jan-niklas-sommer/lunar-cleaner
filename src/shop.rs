@@ -136,7 +136,7 @@ fn apply_tool_actions(
     mut inventory: ResMut<Inventory>,
     mut ledger: ResMut<Ledger>,
     mut players: ResMut<Players>,
-    mut feedback: ResMut<PurchaseFeedback>,
+    mut feedback: Option<ResMut<PurchaseFeedback>>,
 ) {
     for action in &actions.0 {
         if !players.get(action.player).is_some_and(|p| p.connected) {
@@ -145,15 +145,18 @@ fn apply_tool_actions(
         let key = match &action.kind {
             ActionKind::Buy { item, .. } if item.category == Category::Werkzeug => {
                 if !values.werkzeuge.contains_key(&item.key) {
-                    feedback.record(action, &Err::<(), _>("Unbekanntes Werkzeug."));
+                    if let Some(f) = feedback.as_deref_mut() {
+                        f.record(action, &Err::<(), _>("Unbekanntes Werkzeug."));
+                    }
                     continue;
                 }
                 // Beim zweiten von zwei gleichzeitigen Käufen ist das Werkzeug
                 // schon da: nichts abbuchen, nur ausrüsten.
                 if !inventory.tools.contains(&item.key) {
                     let Some(price) = catalog::price(&values, item) else {
-                        feedback
-                            .record(action, &Err::<(), _>("Werkzeug hat keinen gültigen Preis."));
+                        if let Some(f) = feedback.as_deref_mut() {
+                            f.record(action, &Err::<(), _>("Werkzeug hat keinen gültigen Preis."));
+                        }
                         continue;
                     };
                     // Abgelehnte Käufe sollen das Konto nicht erneut senden.
@@ -168,13 +171,17 @@ fn apply_tool_actions(
                             }
                             crate::economy::ledger::BuyError::InvalidPrice => "Ungültiger Preis.",
                         };
-                        feedback.record(action, &Err::<(), _>(reason));
+                        if let Some(f) = feedback.as_deref_mut() {
+                            f.record(action, &Err::<(), _>(reason));
+                        }
                         continue;
                     }
                     ledger.set_changed();
                     inventory.tools.insert(item.key.clone());
                 }
-                feedback.record(action, &Ok::<(), &str>(()));
+                if let Some(f) = feedback.as_deref_mut() {
+                    f.record(action, &Ok::<(), &str>(()));
+                }
                 &item.key
             }
             ActionKind::SelectTool(key) if inventory.tools.contains(key) => key,
