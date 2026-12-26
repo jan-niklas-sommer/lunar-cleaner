@@ -7,6 +7,7 @@ mod automation;
 mod balancing;
 mod economy;
 mod fly_camera;
+mod fx;
 mod game;
 mod heat_tools;
 mod input;
@@ -93,6 +94,7 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
+        .add_plugins((fx::ice::IceFxPlugin, fx::rewards::RewardFxPlugin))
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     app.run();
