@@ -1,0 +1,70 @@
+{
+  "nozzle": {
+    "box": [
+      765,
+      535,
+      820,
+      590
+    ],
+    "criterion": "R>G+20, R>B+30, R>90",
+    "pixel_count": {
+      "off_cold": 0,
+      "off_release": 0,
+      "off_cooled": 0,
+      "on_cold": 0,
+      "on_release": 107,
+      "on_cooled": 0
+    }
+  },
+  "pipe": {
+    "ROI": "x=480..929, 579-.034*x <= y < 586-.034*x; no couplers or gas markers",
+    "pixel_count": 3150,
+    "phases": {
+      "dry": {
+        "p95_mean_RGB": 212.33333333333334,
+        "fraction_brightness_over_initial_plus_8": 0.0,
+        "pixels_different_from_initial": 0
+      },
+      "flow": {
+        "p95_mean_RGB": 237.0,
+        "fraction_brightness_over_initial_plus_8": 0.36317460317460315,
+        "pixels_different_from_initial": 3150
+      },
+      "flow_end": {
+        "p95_mean_RGB": 237.0,
+        "fraction_brightness_over_initial_plus_8": 0.3619047619047619,
+        "pixels_different_from_initial": 3150
+      },
+      "dry_again": {
+        "p95_mean_RGB": 212.33333333333334,
+        "fraction_brightness_over_initial_plus_8": 0.0,
+        "pixels_different_from_initial": 2
+      }
+    }
+  },
+  "interiors": {
+    "vehicle-cabin": {
+      "box": [
+        660,
+        650,
+        1240,
+        950
+      ],
+      "pixels": 174000,
+      "different_pixels": 6033,
+      "mean_abs_channel_delta": 0.034666666666666665
+    },
+    "station-bench": {
+      "box": [
+        850,
+        350,
+        1450,
+        700
+      ],
+      "pixels": 210000,
+      "different_pixels": 0,
+      "mean_abs_channel_delta": 0.0
+    }
+  },
+  "note": "Raw image check only. Nozzle and pipe use the same camera at all phases. Actual mesh state/real flow/visual judgement are separately required."
+}

@@ -25,6 +25,11 @@ use std::{path::PathBuf, time::Instant};
 mod shop_review;
 #[path = "review_volume.rs"]
 mod volume_review;
+#[path = "review_wear.rs"]
+pub(crate) mod wear_review;
+#[path = "review_wear_gpu.rs"]
+mod wear_gpu;
+pub(crate) fn wear_seed() -> Option<u64> { wear_review::enabled().then_some(20261226) }
 
 #[derive(Resource)]
 struct Capture {
@@ -222,6 +227,7 @@ pub fn install(app: &mut App) {
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, (capture, local_pair_review))
         .add_systems(PostUpdate, fixture_actions);
+        wear_review::install(app);
     }
 }
 /// Synthetic native keyboard messages go through InputSystems, native focus and
@@ -633,6 +639,7 @@ fn scripted_input(
             }
         }
         case if case.starts_with("tool:") => {
+            if wear_review::enabled() { return; }
             if c.frames == 75 {
                 mouse.write(MouseButtonInput {
                     button: MouseButton::Left,
@@ -674,6 +681,7 @@ fn scripted_input(
             }
         }
         case if case.starts_with("vehicle:") => {
+            if wear_review::enabled() { return; }
             if std::env::var("EISPLANET_REVIEW_COCKPIT").is_ok_and(|v| v == "1") {
                 if c.frames == 105 {
                     key(
@@ -860,7 +868,7 @@ fn fixture_actions(world: &mut World) {
         });
         info!("REVIEW: isolated fixture buy {kind}:{key}");
     }
-    if kind == "tool" && frame >= 75 {
+    if kind == "tool" && frame >= 75 && !wear_review::enabled() {
         let switch = {
             let mut s = world.resource_mut::<ToolReview>();
             let switch = tool_timeline()
@@ -903,7 +911,7 @@ fn fixture_actions(world: &mut World) {
                     .push(ActionKind::EnterVehicle(vehicle));
             }
         }
-        if frame >= 90 && frame < end.saturating_sub(1) {
+        if frame >= 90 && frame < end.saturating_sub(1) && !wear_review::enabled() {
             // The very same host drive intent as a local driver's input.
             let throttle = if case.ends_with(":g_klasse") && frame > end.saturating_sub(45) {
                 -1.0
@@ -1007,7 +1015,8 @@ fn partner_tool_fixture(world: &mut World, frame: u32, key: &str) {
             p.pose = host_pose;
             p.reset_motion(radius);
         }
-        let guest = crate::tools::use_tool::travel(target, direction, 3.8, radius);
+        let guest_distance=if wear_review::enabled() { 2.0 } else { 3.8 };
+        let guest = crate::tools::use_tool::travel(target, direction, guest_distance, radius);
         let f =
             (direction - guest * guest.dot(direction)).normalize_or(guest.any_orthonormal_vector());
         let side = guest.cross(f).normalize();
@@ -1050,7 +1059,7 @@ fn partner_tool_fixture(world: &mut World, frame: u32, key: &str) {
             });
         info!("REVIEW: synthetic partner fixture actual purchase/select {key}");
     }
-    if frame < 75 {
+    if frame < 75 || wear_review::enabled() {
         return;
     }
     let Some(p) = world.resource::<Players>().get(PlayerId::GUEST) else {
@@ -1311,6 +1320,7 @@ fn capture(
     first: Res<FirstMinuteReview>,
     mode: Res<crate::input::InputMode>,
     mut last_motion_capture: Local<f64>,
+    wear: Option<Res<wear_review::ReviewState>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
@@ -1321,13 +1331,15 @@ fn capture(
     let toolcase = toolcase(&c.case);
     let sequence = toolcase && tool_timeline();
     let normalcase = c.case == "first-minute";
-    let final_due = (c.frames >= c.target_frames
+    let wear_done=wear.as_ref().is_some_and(|w|w.done);
+    let final_due = (wear_done || c.frames >= c.target_frames
         || (normalcase && c.start.elapsed().as_secs() > 65)
         || (normalcase
             && first
                 .bought
                 .is_some_and(|t| t.elapsed().as_secs_f64() > 0.75)))
         && !c.requested
+        && (wear.is_none() || wear_done)
         && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
         && (!normalcase
             || first
@@ -1344,6 +1356,7 @@ fn capture(
     let motioncase = c.case.starts_with("shop-review:motion");
     let movie_frame = motioncase && *mode == crate::input::InputMode::Shop && time.elapsed_secs_f64() - *last_motion_capture >= 0.030;
     if !final_due
+        && wear.is_none()
         && !c.requested
         && c.frames >= 40
         && (movie_frame || (!motioncase && c.frames % if normalcase || c.case.starts_with("shop-review:") { 24 } else { 8 } == 0))
@@ -1380,7 +1393,7 @@ fn capture(
                 jet.max_height
             );
         }
-        if toolcase {
+        if toolcase && wear.is_none() {
             info!(
                 "REVIEW: tool result active={} confirmed_hit={} new_thaw={} switched={} native_or_synthetic_fixture",
                 tools.saw_active, tools.saw_hit, tools.saw_thaw, tools.switched
@@ -1415,7 +1428,8 @@ fn capture(
         } else {
             exit.write(AppExit::Success);
         }
-    } else if (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
+    } else if (wear.is_some() && (c.start.elapsed().as_secs() > 145 || c.frames > c.target_frames+900))
+        || (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
         || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
         || (normalcase && c.start.elapsed().as_secs() > 95)
     {

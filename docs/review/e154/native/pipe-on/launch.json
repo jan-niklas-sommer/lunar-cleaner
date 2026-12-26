@@ -1,0 +1,26 @@
+{
+  "case": "machines:network",
+  "name": "pipe",
+  "wear": true,
+  "perf": false,
+  "physical_target": [
+    1920,
+    1080
+  ],
+  "logical": "1280x720",
+  "dpi": 1.5,
+  "binary_sha256": "24c8821a558cb46fd5eab933598a0f8b63be260ab522ede36fe369ded80764a5",
+  "cwd": "C:\\dev\\eisplanet-e154",
+  "review_settings": {
+    "EISPLANET_REVIEW_CASE": "machines:network",
+    "EISPLANET_REVIEW_WEAR": "1",
+    "EISPLANET_REVIEW_PNG": "C:\\dev\\eisplanet-graphics-target\\proof-e154-r2-pipe\\02-pipe-on\\final.png",
+    "EISPLANET_REVIEW_SIZE": "1280x720",
+    "EISPLANET_REVIEW_FRAMES": "1800",
+    "EISPLANET_WEAR": "1",
+    "WGPU_BACKEND": "vulkan",
+    "EISPLANET_MACHINE_VIEW": "pipes",
+    "EISPLANET_REVIEW_SEQUENCE": "C:\\dev\\eisplanet-graphics-target\\proof-e154-r2-pipe\\02-pipe-on\\sequence",
+    "EISPLANET_REVIEW_WEAR_STRIDE": "3"
+  }
+}

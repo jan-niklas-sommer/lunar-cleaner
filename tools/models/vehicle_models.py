@@ -5,6 +5,7 @@ from pathlib import Path
 from math import sin, cos, pi, sqrt
 from collections import defaultdict
 from vehicle_trim import TRIM, PAINT, trim_spec, local_chart, strip_chart, tangent, material_texture
+from vehicle_weather import FrostCoat, frost_coat, frost_material, FROST_SUFFIX
 import json, struct, zlib, argparse
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,9 @@ MAT = {
 # Explicit finish IDs separate configurable paint, exterior weathering and cabin.
 for base, key in PAINT.items():
     MAT[key]=MAT[base]
+    # The roof-only weather semantic inherits exactly the authored paint
+    # factors and still participates in the common exterior paint selection.
+    MAT[frost_material(key)]=MAT[base]
 for key,(row,sample,_) in TRIM.items():
     MAT[key]=mat(sample,0.2,0.58)
 EMIT={"warm":.32,"teal":.32,"amber":.32,
@@ -69,6 +73,14 @@ class Model:
     def face(self,points,material,node=None,reverse=False,chart=None):
         if reverse: points=points[::-1];chart=chart[::-1] if chart is not None else None
         node=self.current if node is None else node
+        if isinstance(material,FrostCoat):
+            # Opt-in only at physically outside construction calls. Keep the
+            # old actual triangle order, positions and normals unchanged;
+            # only choose the static material semantic per outward face.
+            for i in range(1,len(points)-1):
+                a,b,c=points[0],points[i],points[i+1];n=norm(cross(sub(b,a),sub(c,a)))
+                if dot(n,n)>.9:self.groups[(node,material.resolve(n))].append((a,b,c,n))
+            return
         # Coating specification is evaluated on actual broad faces, not small curved
         # return bevels. A signed axis picks the physically visible face.
         if isinstance(material,tuple):
@@ -168,7 +180,7 @@ class Model:
                         self.face(seal,"Vehicle Cabin Trim Seal",chart=strip_chart(seal,0))
                         reveals+=1
                 elif kind:
-                    self.face(face(outer),kind)
+                    self.face(face(outer),frost_coat(kind))
                     # Inward-facing solid skin makes nose/deck/side walls
                     # visible from the actual driver eye. Liner and outer
                     # panel have a physical nonzero separation.
@@ -339,7 +351,7 @@ class Model:
         # Raised floor, longitudinal frame, discrete structural pillars, fitted windows
         # and a separate rear cargo panel. All visible body panels have thickness.
         roof_front=zfront+frontslant;roof_back=zback-.07
-        self.box((0,y_roof+.06,(roof_front+roof_back)/2),(2*xw+.04,.14,roof_back-roof_front+.14),mat,bevel=.065)
+        self.box((0,y_roof+.06,(roof_front+roof_back)/2),(2*xw+.04,.14,roof_back-roof_front+.14),frost_coat(mat),bevel=.065)
         floor=y_sill-(.40 if y_sill>1.5 else .46)
         self.box((0,floor-.06,(zfront+zback)/2),(2*xw-.11,.12,zback-zfront+.055),"panel",bevel=.035)
         ymid=y_sill+.105;top=y_roof-.055;xb=xw-.055
@@ -388,7 +400,11 @@ class Model:
         for s in (-1,1):
             self.box((x+s*.115,floor+.12,zfront+.20),(.095,.12,.04),"tread",bevel=.012)
     def export(self,path):
-        data=bytearray();views=[];access=[]; meshes=[];material_keys=list(MAT)
+        data=bytearray();views=[];access=[]; meshes=[]
+        used={mat for _,mat in self.groups}
+        # The old palette remains unchanged; do not emit unused FrostTop
+        # material handles into each GLB's named-material table.
+        material_keys=[key for key in MAT if not key.endswith(FROST_SUFFIX) or key in used]
         def pack(vals,fmt,typ,count,mn=None,mx=None,target=34962):
             while len(data)%4:data.append(0)
             start=len(data); data.extend(struct.pack("<"+fmt*len(vals),*vals))
@@ -420,7 +436,8 @@ class Model:
         for nid,prims in bynode.items():
             self.nodes[nid]["mesh"]=len(meshes);meshes.append({"name":self.nodes[nid]["name"],"primitives":prims})
         materials=[]
-        for key,(rgb,metal,rough,alpha) in MAT.items():
+        for key in material_keys:
+            rgb,metal,rough,alpha=MAT[key]
             m={"name":key,"pbrMetallicRoughness":{"baseColorFactor":[*rgb,alpha],"metallicFactor":metal,"roughnessFactor":rough}}
             if alpha<1:m.update(alphaMode="BLEND",doubleSided=True)
             if key in EMIT:m["emissiveFactor"]=[x*EMIT[key] for x in rgb]
@@ -497,9 +514,9 @@ def offroad(lod):
     m.anchors((-.34,1.26,-.25),(-.34,2.04,-.41),(0,.66,2.38))
     car_fenders(m,.91,1.12,-2.14,2.15,[-1.42,1.42],.56,.43,PAINT["sage"])
     # Raised insulated bonnet with real perimeter and inset intake/cowl.
-    m.box((0,.96,-1.60),(1.75,.29,1.05),PAINT["sage"],bevel=.065)
-    m.box((0,1.119,-1.60),(1.55,.036,1.00),PAINT["olive"],bevel=.014)
-    m.box((0,1.149,-1.60),(1.49,.033,.94),PAINT["sage"],bevel=.012)
+    m.box((0,.96,-1.60),(1.75,.29,1.05),frost_coat(PAINT["sage"]),bevel=.065)
+    m.box((0,1.119,-1.60),(1.55,.036,1.00),frost_coat(PAINT["olive"]),bevel=.014)
+    m.box((0,1.149,-1.60),(1.49,.033,.94),frost_coat(PAINT["sage"]),bevel=.012)
     for x in (-.57,.57):
         m.box((x,1.17,-1.86),(.26,.021,.43),trim_spec("frame","Vehicle Exterior Trim Grille",1),bevel=.009)
         for z in (-2.0,-1.91,-1.82,-1.73):m.box((x,1.182,z),(.23,.015,.035),"steel",bevel=.004)
@@ -524,7 +541,7 @@ def offroad(lod):
     m.cyl((-.52,.46,1.95),(-.52,.48,2.37),.055,.052,"steel")
     m.cyl((-.52,.48,2.37),(-.52,.48,2.383),.043,.043,"black")
     m.box((0,2.385,.45),(1.58,.065,1.65),"frame")
-    m.box((0,2.426,.47),(1.40,.035,1.43),PAINT["olive"],bevel=.012)
+    m.box((0,2.426,.47),(1.40,.035,1.43),frost_coat(PAINT["olive"]),bevel=.012)
     # Back door is a separate metal closure and carry rack, not an all-glass box.
     m.box((0,1.19,2.12),(1.50,.34,.075),"frame",bevel=.018)
     m.box((0,1.19,2.168),(1.42,.27,.040),PAINT["sage"],bevel=.012)
@@ -546,7 +563,9 @@ def wing(m,x0,x1,y,z,chord,thick,mat,tip=False):
     sections=[(x0+(x1-x0)*t,y+.12*t,z+.14*t,1-.30*t) for t in steps]
     rings=[[(x,yy+h*thick*s,zz+q*chord*s) for q,h in profile] for x,yy,zz,s in sections]
     if x1<x0:rings=rings[::-1]
-    m.shells(rings,mat,patch=(lambda k,i: PAINT["red"] if k==(0 if x1<x0 else 1) else mat) if tip else None,caps=False)
+    m.shells(rings,frost_coat(mat),
+             patch=(lambda k,i:frost_coat(PAINT["red"] if k==(0 if x1<x0 else 1) else mat)) if tip else None,
+             caps=False)
     m.face(rings[0] if x1<x0 else rings[-1],PAINT["red"] if tip else mat,reverse=x1<x0)
 def airplane(lod):
     m=Model("cessna","transport",lod);m.anchors((-.12,1.55,-.65),(-.12,2.33,-.81),(0,1.14,2.2))
@@ -635,7 +654,7 @@ def implement_truck(lod):
     m.cabin(1.05,-2.43,-.53,1.63,2.86,PAINT["orange"],[(-.52,1.85,-1.50),(.52,1.85,-1.50)],.23)
     m.box((0,1.39,1.18),(2.27,.20,3.32),"steel")
     # Rounded cargo/energy canister support saddles; distinct straps.
-    m.loft([(-.35,0,1.90,.69,.66),(-.15,0,1.90,.9,.7),(2.15,0,1.90,.9,.7),(2.48,0,1.90,.50,.48)],PAINT["ochre"],n=20 if not lod else 10)
+    m.loft([(-.35,0,1.90,.69,.66),(-.15,0,1.90,.9,.7),(2.15,0,1.90,.9,.7),(2.48,0,1.90,.50,.48)],frost_coat(PAINT["ochre"]),n=20 if not lod else 10)
     for z in (.15,1.87):
         m.loft([(z-.04,0,1.90,.916,.716),(z+.04,0,1.90,.916,.716)],"frame",n=20 if not lod else 10,caps=False)
         for s in (-1,1):m.tube([(s*.7,1.47,z),(s*.81,1.59,z),(s*.88,1.87,z)],.065,"steel")
@@ -676,9 +695,11 @@ def hovercraft(lod):
         for k in range(len(rr)-1):
             q=[rr[k][i],rr[k][j],rr[k+1][j],rr[k+1][i]]
             if k<2:m.face(q,"Vehicle Exterior Trim Seal",chart=strip_chart(q,0,uu,uu+span,cross_width=(.42 if k==0 else .51)))
-            else:m.face(q,PAINT["blue"])
+            else:m.face(q,frost_coat(PAINT["blue"]))
         uu+=span
     m.face(rr[0],PAINT["navy"],reverse=True)
+    # This is the entire deck, including the open driver's footwell.
+    # Conservatively keep it wear-only. Never infer frost from flat +Y alone.
     m.face(rr[-1],PAINT["navy"])
     for i in range(n):
         x0,z0=per[i];x1,z1=per[(i+1)%n];x=(x0+x1)/2;z=(z0+z1)/2
@@ -767,7 +788,7 @@ def spaceship(lod):
     # Load-bearing wing roots and pods intersect the continuous body at the shoulders.
     for side in (-1,1):
         points=[(side*4.0,1.25,-4.5),(side*7.7,1.25,-1.2),(side*9.0,1.25,6.8),(side*5.5,1.25,8.0),(side*4.0,1.25,2.0)]
-        m.plate(points,.83,PAINT["ship"])
+        m.plate(points,.83,frost_coat(PAINT["ship"]))
         m.tube([(side*4.2,1.9,-4),(side*7.4,1.9,-1.2),(side*8.6,1.9,6.2)],.15,"shipdark")
         m.box((side*5.8,2.0,2.4),(1.18,.27,5.3),"frame",bevel=.11)
         m.box((side*5.8,2.17,2.4),(.85,.055,4.9),"teal")

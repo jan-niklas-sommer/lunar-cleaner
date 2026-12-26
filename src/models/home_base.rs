@@ -1047,13 +1047,19 @@ fn sync_station(
         if batch.indices.is_empty() {
             continue;
         }
-        commands.spawn((
+        let mut draw = commands.spawn((
             Name::new(format!("Hangar / {kind:?}")),
             Mesh3d(meshes.add(batch.mesh())),
             MeshMaterial3d(art.0[&kind].clone()),
             Transform::IDENTITY,
             ChildOf(root),
         ));
+        // E154: the exterior roof top is already a distinct planar batch.
+        // Do not infer this marker from shared material or inherited ancestry:
+        // the cached station visual is reused for menu and real gameplay.
+        if kind == Art::RoofExterior {
+            draw.insert(crate::models::wear::WearStationRoof);
+        }
     }
     shutter::attach(&mut commands, root, desired, &art, &mut meshes);
     for lamp in lights {
@@ -1142,6 +1148,32 @@ mod tests {
             let (eye, target, up) = menu_view(&base);
             assert!((eye - target).length() > 10.);
             assert!(up.is_normalized());
+        }
+    }
+
+    #[test]
+    fn station_frost_class_is_actual_roof_only() {
+        for radius in [1000., 2000.] {
+            let grid = PlanetGrid::new(radius, 20_000.);
+            let base = preview_base(&grid, &Default::default());
+            let (g, _) = geometry(&base);
+            let roof = &g.0[&Art::RoofExterior];
+            let edges = &g.0[&Art::Roof];
+            let ceiling = &g.0[&Art::Ceiling];
+            assert!(!roof.indices.is_empty());
+            assert!(roof.n.iter().all(|n| n[1] > 0.999));
+            assert!(edges.n.iter().any(|n| n[1] < -0.999));
+            assert!(edges.n.iter().all(|n| n[1] < 0.95));
+            let roof_y = base.roof_top_y() as f32;
+            assert!(roof.p.iter().all(|p| (p[1] - roof_y).abs() < 1e-4));
+            let lowest_roof = roof.p.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+            let highest_ceiling = ceiling
+                .p
+                .iter()
+                .map(|p| p[1])
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert!(lowest_roof > highest_ceiling);
+            assert!(ceiling.n.iter().any(|n| n[1] < -0.999));
         }
     }
 

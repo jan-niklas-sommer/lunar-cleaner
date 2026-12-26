@@ -250,6 +250,7 @@ fn status(world: &World, l: Layout, frame: u32) {
 fn scenery_camera(world: &mut World, l: Layout, view: &str) {
     let (eye, target) = match view {
         "battery" => (l.point(5., 2.8, 2.4), l.point(4., 8., 1.35)),
+        "pipes" if crate::review_ui::wear_review::enabled() => (l.point(13.5, -1.7, 1.65), l.point(11.9, 2.15, 0.65)),
         "pipes" => (l.point(12., -5., 2.8), l.point(10., 2.5, 0.65)),
         "helper" => world
             .resource::<Fleet>()
@@ -417,7 +418,7 @@ fn review(world: &mut World) {
         }
         _ => {}
     }
-    if frame >= 195
+    if frame >= 195 && !crate::review_ui::wear_review::enabled()
         && world
             .resource::<Players>()
             .get(id)
@@ -434,11 +435,11 @@ fn review(world: &mut World) {
             }),
         );
     }
-    let helper_at = world
+    let helper_at = if crate::review_ui::wear_review::enabled() && std::env::var("EISPLANET_WEAR_PERF").as_deref()==Ok("1") { 210 } else { world
         .resource::<Review>()
         .capture_frames
         .saturating_sub(100)
-        .max(210);
+        .max(210) };
     if frame >= helper_at && !world.resource::<Review>().helper_ordered {
         world.resource_mut::<Review>().helper_ordered = true;
         if let Some(hover) = world
