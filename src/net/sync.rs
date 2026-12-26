@@ -458,6 +458,7 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
     let spawn = home_base::spawn_for(world, PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
     home_base::reset_player(world, PlayerId::GUEST);
+    world.resource_mut::<crate::player::jetpack::Jetpacks>().stop_player(PlayerId::GUEST);
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
@@ -491,6 +492,7 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
         guest.using_tool = false;
     }
     home_base::reset_player(world, PlayerId::GUEST);
+    world.resource_mut::<crate::player::jetpack::Jetpacks>().stop_player(PlayerId::GUEST);
     world
         .resource_mut::<crate::player::locomotion::WalkInputs>()
         .remove(PlayerId::GUEST);
