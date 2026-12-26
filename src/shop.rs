@@ -6,6 +6,10 @@
 
 use bevy::{
     input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
+    input_focus::{
+        FocusCause, InputFocus,
+        tab_navigation::{TabGroup, TabIndex},
+    },
     math::DVec3,
     picking::hover::Hovered,
     prelude::*,
@@ -19,6 +23,10 @@ use crate::{
     balancing::{Balancing, ToolSettings, catalog},
     economy::ledger::Ledger,
     input::{CameraMode, InputMode, Toasts},
+    menu::{
+        shop::missing_area,
+        widgets::{UiSignal, UiSignals, WidgetKey},
+    },
     palette,
     planet::grid::PlanetGrid,
     session::{
@@ -44,6 +52,7 @@ impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         app.replicate::<Inventory>("bestand")
             .init_resource::<ShopUi>()
+            .init_resource::<UiSignals>()
             .init_resource::<ShopFont>()
             .add_systems(Startup, load_font)
             .add_systems(RoundSetup, setup_round)
@@ -55,6 +64,7 @@ impl Plugin for ShopPlugin {
                     choose_tool,
                     announce_unlocks,
                     sync_panel,
+                    purchase_status,
                     refresh_panel,
                     style_buttons,
                 )
@@ -335,6 +345,32 @@ impl Stock<'_> {
         }
     }
 
+    fn count(&self, click: &Click) -> Option<usize> {
+        match click {
+            Click::Buy(item) => Some(match item.category {
+                Category::Werkzeug => usize::from(self.inventory.tools.contains(&item.key)),
+                Category::Fahrzeug => self
+                    .fleet
+                    .all
+                    .values()
+                    .filter(|v| v.kind.key() == item.key)
+                    .count(),
+                Category::Roboter => self
+                    .robots
+                    .all
+                    .values()
+                    .filter(|v| v.key == item.key)
+                    .count(),
+                Category::Helfer => self.helpers.owned as usize,
+            }),
+            Click::Upgrade(id, path) => self.fleet.all.get(id).map(|v| match path {
+                UpgradePath::Breite => v.breite_stufe as usize,
+                UpgradePath::Tempo => v.tempo_stufe as usize,
+            }),
+            _ => None,
+        }
+    }
+
     fn tools(&self) -> Vec<Row> {
         let equipped = self
             .players
@@ -365,10 +401,40 @@ impl Stock<'_> {
                     click: Click::Buy(item.clone()),
                 }
             };
+            let current_rate = self
+                .values
+                .werkzeuge
+                .get(equipped)
+                .map_or(0., |tool| tool_rate(&self.values, tool));
+            let rate = tool_rate(&self.values, settings);
+            let comparison = if current_rate > 0. {
+                format!(" · {:.1}× ausgerüstetes Werkzeug", rate / current_rate)
+            } else {
+                String::new()
+            };
+            let missing = if owned {
+                String::new()
+            } else {
+                let price = catalog::price(&self.values, &item).unwrap_or_default();
+                if let Some(area) =
+                    missing_area(price, self.ledger.money, self.values.wirtschaft.geld_pro_m2)
+                {
+                    format!(
+                        " · fehlen {} Geld / {:.3} m² neues Eis",
+                        money((price - self.ledger.money).max(0.)),
+                        area
+                    )
+                } else {
+                    format!(
+                        " · fehlen {} Geld",
+                        money((price - self.ledger.money).max(0.))
+                    )
+                }
+            };
             rows.push(Row {
                 title: catalog::display_name(&item.key),
                 detail: format!(
-                    "{} m²/s · Reichweite {} m · {}",
+                    "{} m²/s · Reichweite {} m · {}{comparison}{missing}",
                     number(tool_rate(&self.values, settings)),
                     number(settings.reichweite_m),
                     if owned {
@@ -451,8 +517,26 @@ impl Stock<'_> {
             None if level >= 3 => ("voll".into(), Some("Schon voll ausgebaut.")),
             None => ("gesperrt".into(), Some("Bringt diesem Fahrzeug nichts.")),
         };
+        let s = vehicle.settings(&self.values);
+        let levels = match path {
+            UpgradePath::Breite => s.breite_m,
+            UpgradePath::Tempo => s.tempo_m_pro_s,
+        };
+        let unit = match path {
+            UpgradePath::Breite => "m",
+            UpgradePath::Tempo => "m/s",
+        };
+        let comparison = if level < 3 && price.is_some() {
+            format!(
+                "{} → {} {unit}",
+                number(levels[level as usize]),
+                number(levels[level as usize + 1])
+            )
+        } else {
+            format!("{} {unit}", number(levels[level.min(3) as usize]))
+        };
         Entry {
-            label: format!("{name} {level}/3 · {text}"),
+            label: format!("{name} {comparison} · {text}"),
             click: Click::Upgrade(vehicle.id, path),
             blocked,
         }
@@ -747,7 +831,7 @@ impl ShopFont {
     }
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug)]
 enum ShopButton {
     Tab(Tab),
     /// Zeile und Knopf darin
@@ -771,6 +855,13 @@ struct ShopUi {
     rebuild: bool,
     message: String,
     next_refresh: f32,
+    pending: Option<PendingPurchase>,
+}
+struct PendingPurchase {
+    click: Click,
+    before: usize,
+    title: String,
+    since: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -869,6 +960,7 @@ fn spawn_panel(commands: &mut Commands, font: &ShopFont) -> Panel {
     let root = commands
         .spawn((
             Name::new("Shop"),
+            TabGroup::modal(),
             DespawnOnExit(GameState::Playing),
             Node {
                 position_type: PositionType::Absolute,
@@ -902,14 +994,18 @@ fn spawn_button(
         .spawn((
             button,
             WidgetButton,
+            TabIndex(0),
+            WidgetKey(format!("shop:{button:?}")),
             Hovered::default(),
             Node {
                 padding: UiRect::axes(px(12), px(7)),
                 justify_content: JustifyContent::Center,
                 flex_shrink: 0.0,
                 border_radius: BorderRadius::all(px(4)),
+                border: UiRect::all(px(2.)),
                 ..default()
             },
+            BorderColor::all(Color::NONE),
             BackgroundColor(BLOCKED),
         ))
         .add_child(label)
@@ -966,6 +1062,9 @@ fn spawn_row(
     for (i, entry) in row.entries.iter().enumerate() {
         let (button, label) =
             spawn_button(commands, font, &entry.label, ShopButton::Entry(index, i));
+        commands
+            .entity(button)
+            .insert(WidgetKey(format!("shop-entry:{:?}", entry.click)));
         commands.entity(line).add_child(button);
         labels.push(label);
     }
@@ -981,6 +1080,33 @@ fn spawn_row(
 /// Gleicht das offene Fenster mit dem Spielstand ab. Im Normalfall ändern sich
 /// nur Texte; neue Entities gibt es bei anderem Aufbau und nie, solange die
 /// Maustaste unten ist. So geht kein Klick verloren.
+fn purchase_status(
+    time: Res<Time>,
+    stock: Stock,
+    mut ui: ResMut<ShopUi>,
+    mut signals: ResMut<UiSignals>,
+) {
+    let Some(pending) = ui.pending.as_ref() else {
+        return;
+    };
+    if stock
+        .count(&pending.click)
+        .is_some_and(|count| count > pending.before)
+    {
+        ui.message = format!("Bestätigt: {}", pending.title);
+        ui.pending = None;
+        signals.emit(UiSignal::Purchase);
+        ui.next_refresh = 0.;
+    } else if time.elapsed_secs() - pending.since > 4. {
+        ui.message = format!(
+            "Host hat {} nicht bestätigt. Geld, Besitz und freien Platz prüfen.",
+            pending.title
+        );
+        ui.pending = None;
+        signals.emit(UiSignal::Reject);
+        ui.next_refresh = 0.;
+    }
+}
 fn refresh_panel(
     mut commands: Commands,
     time: Res<Time>,
@@ -990,6 +1116,8 @@ fn refresh_panel(
     mut ui: ResMut<ShopUi>,
     mut texts: Query<&mut Text>,
     mut scroll: Query<&mut ScrollPosition>,
+    keys: Query<(&WidgetKey, Entity)>,
+    mut focus: ResMut<InputFocus>,
 ) {
     let Some(panel) = ui.panel else {
         return;
@@ -1045,6 +1173,10 @@ fn refresh_panel(
     {
         position.0 = Vec2::ZERO;
     }
+    let target = focus
+        .get()
+        .and_then(|entity| keys.get(entity).ok())
+        .map(|(key, _)| key.0.clone());
     ui.rebuild = false;
     commands.entity(panel.list).despawn_children();
     ui.rows = rows
@@ -1052,13 +1184,36 @@ fn refresh_panel(
         .enumerate()
         .map(|(i, row)| spawn_row(&mut commands, &font, panel.list, i, row))
         .collect();
+    if let Some(target) = target {
+        commands.queue(move |world: &mut World| {
+            let found = world
+                .query::<(Entity, &WidgetKey)>()
+                .iter(world)
+                .find(|(_, key)| key.0 == target)
+                .map(|(e, _)| e);
+            if let Some(e) = found {
+                world
+                    .resource_mut::<InputFocus>()
+                    .set(e, FocusCause::Navigated);
+            }
+        });
+    }
 }
 
 fn style_buttons(
     ui: Res<ShopUi>,
     mut buttons: Query<(&ShopButton, &Hovered, &Children, &mut BackgroundColor)>,
     mut colors: Query<&mut TextColor>,
+    focus: Res<InputFocus>,
+    mut borders: Query<(Entity, &mut BorderColor), With<ShopButton>>,
 ) {
+    for (entity, mut border) in &mut borders {
+        border.set_if_neq(BorderColor::all(if focus.get() == Some(entity) {
+            crate::menu::widgets::WARM
+        } else {
+            Color::NONE
+        }));
+    }
     for (button, hovered, children, mut background) in &mut buttons {
         let active = match *button {
             ShopButton::Tab(tab) => tab == ui.tab,
@@ -1089,9 +1244,9 @@ fn on_activate(
     activate: On<Activate>,
     buttons: Query<&ShopButton>,
     grid: Option<Res<PlanetGrid>>,
-    values: Res<Balancing>,
-    players: Res<Players>,
-    local: Res<LocalPlayer>,
+    stock: Stock,
+    time: Res<Time>,
+    mut signals: ResMut<UiSignals>,
     mut ui: ResMut<ShopUi>,
     mut mode: ResMut<InputMode>,
     mut build: ResMut<BuildMode>,
@@ -1100,12 +1255,18 @@ fn on_activate(
     let Ok(button) = buttons.get(activate.entity) else {
         return;
     };
+    if *mode != InputMode::Shop {
+        return;
+    }
     let (row, i) = match *button {
         ShopButton::Tab(tab) => {
             if ui.tab != tab {
                 ui.tab = tab;
                 ui.rebuild = true;
-                ui.message.clear();
+                if ui.pending.is_none() {
+                    ui.message.clear();
+                }
+                signals.emit(UiSignal::Activate);
             }
             return;
         }
@@ -1125,30 +1286,52 @@ fn on_activate(
     ui.next_refresh = 0.0;
     if let Some(reason) = entry.blocked {
         ui.message = reason.into();
+        signals.emit(UiSignal::Reject);
         return;
     }
-    let (Some(grid), Some(player)) = (grid, players.get(local.0)) else {
+    let (Some(grid), Some(player)) = (grid, stock.players.get(stock.local.0)) else {
         return;
     };
     let up = player.pose.pos.normalize_or(DVec3::Z);
     let here = grid.hex_at(up);
+    if let Some(before) = stock.count(&entry.click) {
+        if ui.pending.is_some() {
+            ui.message = "Vorherigen Auftrag abwarten.".into();
+            signals.emit(UiSignal::Reject);
+            return;
+        }
+        ui.pending = Some(PendingPurchase {
+            click: entry.click.clone(),
+            before,
+            title: title.clone(),
+            since: time.elapsed_secs(),
+        });
+    }
     let (kind, message) = match entry.click {
         Click::Build(kind) => {
             *build = kind;
             *mode = InputMode::Play;
+            signals.emit(UiSignal::Activate);
             return;
         }
         Click::Buy(item) => (
             ActionKind::Buy {
                 item,
-                at: point_ahead(&player.pose, grid.radius(), values.bewegung.interaktion_m),
+                at: point_ahead(
+                    &player.pose,
+                    grid.radius(),
+                    stock.values.bewegung.interaktion_m,
+                ),
             },
-            format!("Kauf bestellt: {title}"),
+            format!("Kauf angefragt: {title} · warte auf Host"),
         ),
-        Click::Equip(key) => (ActionKind::SelectTool(key), format!("{title} in der Hand.")),
+        Click::Equip(key) => (
+            ActionKind::SelectTool(key),
+            format!("Ausrüsten angefragt: {title}"),
+        ),
         Click::Upgrade(vehicle, path) => (
             ActionKind::Upgrade { vehicle, path },
-            format!("Ausbau bestellt: {title}"),
+            format!("Ausbau angefragt: {title} · warte auf Host"),
         ),
         Click::Robot(robot, assign) => (
             ActionKind::AssignRobot {
@@ -1166,6 +1349,7 @@ fn on_activate(
         ),
     };
     outbox.push(kind);
+    signals.emit(UiSignal::Activate);
     ui.message = message;
 }
 
