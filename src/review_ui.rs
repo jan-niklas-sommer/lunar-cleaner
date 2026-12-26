@@ -25,6 +25,7 @@ use std::{path::PathBuf, time::Instant};
 mod shop_review;
 #[path = "review_volume.rs"]
 mod volume_review;
+#[path="review_surface.rs"] mod surface_review;
 use crate::planet::scanner_review;
 
 #[derive(Resource)]
@@ -199,6 +200,7 @@ pub fn install(app: &mut App) {
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
         shop_review::install(app, &case);
         volume_review::install(app, &case);
+        surface_review::install(app,&case);
         scanner_review::install(app,&case);
         let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES")
             .ok()
@@ -223,7 +225,7 @@ pub fn install(app: &mut App) {
         .init_resource::<FirstMinuteReview>()
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, (capture, local_pair_review))
-        .add_systems(PostUpdate, fixture_actions);
+        .add_systems(PostUpdate, fixture_actions.after(crate::tools::use_tool::ToolFrame::Input));
     }
 }
 /// Synthetic native keyboard messages go through InputSystems, native focus and
@@ -784,6 +786,7 @@ fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
     if case.starts_with("scanner:"){scanner_review::frame(world,frame,&case);return;}
+    if case.starts_with("volume:surface") { surface_review::step(world,frame,&case);return;}
     if case.starts_with("volume:coast") { crate::planet::coast::review_step(world, frame, &case); return; }
     if case.starts_with("volume:") {
         volume_review::frame(world, frame, &case);
