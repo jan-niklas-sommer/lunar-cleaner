@@ -7,6 +7,7 @@ Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut de
 | Dokument | Inhalt |
 | --- | --- |
 | [Game-Design-Spec](GAME_DESIGN.md) | Spielablauf, 98-%-Regel, Flächenvergütung, steigender Bonus und Koop |
+| [Tickets und parallele Entwicklung](tickets/README.md) | Arbeitsaufträge, Abhängigkeiten und Startauftrag für das Agententeam |
 | [Balancing bearbeiten](assets/balancing.toml) | Alle Startwerte und Größen an einer Stelle |
 | [Werkzeuge, Fahrzeuge und Versorgung](docs/ausruestung.md) | Alle 14 Handwerkzeuge, 5 Fahrzeuge, Automatisierung, Gas und Plasma |
 | [Erster Koop-Test](docs/koop-test.md) | Umfang, Prüffälle, Cloudflare Tunnel und Umgang mit dem alten Projekt |
