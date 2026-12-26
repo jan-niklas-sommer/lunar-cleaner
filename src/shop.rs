@@ -81,10 +81,12 @@ fn apply_tool_actions(
     mut players: ResMut<Players>,
 ) {
     for action in &actions.0 {
+        if !players.get(action.player).is_some_and(|p| p.connected) {
+            continue;
+        }
         let key = match &action.kind {
             ActionKind::Buy { item, .. } if item.category == Category::Werkzeug => {
-                if !values.werkzeuge.contains_key(&item.key) || players.get(action.player).is_none()
-                {
+                if !values.werkzeuge.contains_key(&item.key) {
                     continue;
                 }
                 // Beim zweiten von zwei gleichzeitigen Käufen ist das Werkzeug
@@ -1186,3 +1188,7 @@ fn point_ahead(pose: &PlayerPose, radius: f64, distance_m: f64) -> DVec3 {
     let angle = distance_m / radius;
     (up * angle.cos() + forward * angle.sin()) * radius
 }
+
+#[cfg(test)]
+#[path = "shop_progression_tests.rs"]
+mod progression_tests;
