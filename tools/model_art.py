@@ -304,7 +304,7 @@ def astronaut(stem,accent,seated=False):
     # Seated helper origin is the pelvis; free-standing player origin is ground.
     shift=-.92 if seated else 0
     def p(x,y,z=0):return (x,y+shift,z)
-    m.node("Ground" if not seated else "Seat_Helper",(0,0,0))
+    m.node("Ground" if not seated else "Pilot_Pelvis",(0,0,0))
     m.ell("Insulated pelvis",p(0,.91),(.245,.17,.17),"slate",n=18,m=8)
     m.ell("Suit shell",p(0,1.19),(.285,.328,.195),"ivory",n=20,m=10)
     m.box("Chest equipment",p(0,1.28,-.176),(.36,.26,.09),"slate",b=.045)
