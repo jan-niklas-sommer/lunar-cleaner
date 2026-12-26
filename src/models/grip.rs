@@ -37,7 +37,13 @@ pub fn hand_grip(
         spec.left_grip?
     };
     let stone = key == "feuerstock" && !right;
-    let width = if stone { 0.052 } else { 0.039 };
+    let width = if stone {
+        0.052
+    } else if key == "doppel_unkrautbrenner" && !right {
+        0.034
+    } else {
+        0.039
+    };
     let drop = if stone { 0.042 } else { 0.035 };
     let pressure = if key == "feuerstock" {
         (motion.strike_x / STRIKE_CONTACT_X).clamp(0.0, 1.0)
