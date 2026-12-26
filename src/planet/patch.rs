@@ -47,11 +47,7 @@ pub(super) fn count(bits: &PatchBits) -> u64 {
 /// Bits [a, b), beides auf 0..=64 begrenzt.
 pub(super) fn span_mask(a: i32, b: i32) -> u64 {
     let below = |n: i32| {
-        if n >= 64 {
-            !0
-        } else {
-            (1u64 << n.max(0)) - 1
-        }
+        if n >= 64 { !0 } else { (1u64 << n.max(0)) - 1 }
     };
     below(b) & !below(a)
 }
