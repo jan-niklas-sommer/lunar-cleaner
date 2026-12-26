@@ -1140,6 +1140,10 @@ mod tests {
         .unwrap()
     }
     fn volume_heat(app: &mut App, dir: bevy::math::DVec3, energy: u64) {
+        // This fixture calls the same authoritative heat stage directly,
+        // outside FixedUpdate; explicitly advance Bevy's change tick so
+        // StateSender sees the resulting Ledger change just as in gameplay.
+        app.world_mut().increment_change_tick();
         use crate::{
             balancing::strata::ToolFamily, economy::ledger::Ledger, planet::excavation::VolumeHit,
             tools::thermal::ThermalHit,
