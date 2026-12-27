@@ -1334,6 +1334,28 @@ mod tests {
             .expect("real safe field")
     }
     #[test]
+    fn e162_actual_sandbox_catalogue_free_and_guest_permission_both_locales(){
+        let (_f,mut a,_)=fixture(Role::Host,PresetKind::TinyWorld);
+        let w=a.world_mut();
+        let initial=w.resource::<SandboxReplica>().clone();
+        assert_eq!(issue(w,PlayerId::HOST,1,Request::PermitGuest{permission:Permission::Vehicle,allowed:true}).kind,Ok(ReceiptKind::Permissions));
+        let granted=w.resource::<SandboxReplica>().clone();
+        // Install the genuine host-produced state for the local guest view.
+        // No forged right or fake balance policy is introduced to the shop.
+        w.insert_resource(Role::Guest);
+        w.insert_resource(LocalPlayer(PlayerId::GUEST));
+        w.insert_resource(initial);
+        install_checked(w,InstallKind::Guest,TEST).unwrap();
+        w.resource_mut::<Ledger>().money=0.;
+        crate::shop::assert_e162_shop_copy(w,true,false);
+        w.insert_resource(granted);
+        crate::shop::assert_e162_shop_copy(w,true,true);
+        // Same actual catalogue and zero wallet; leaving sandbox immediately
+        // restores normal payable prices and insufficient-funds affordance.
+        clear_round(w);
+        crate::shop::assert_e162_shop_copy(w,false,false);
+    }
+    #[test]
     fn e162_optional_wire_codec_actual_mode_identity_no_normal_bytes(){
         let (_f,mut a,_)=fixture(Role::Host,PresetKind::TinyWorld);
         let w=a.world_mut();

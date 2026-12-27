@@ -254,8 +254,8 @@ fn receipt_text(
         Ok(ReceiptKind::VehicleQueued) => match purchase.filter(|x| x.0 == r.seq) {
             Some((_, None)) => l
                 .text(
-                    "Fahrzeug vom echten Shop bestätigt.",
-                    "Vehicle confirmed by the actual shop.",
+                    "Fahrzeug bestätigt · Sandbox: Abbuchung 0,00",
+                    "Vehicle confirmed · Sandbox: charged 0.00",
                 )
                 .into(),
             Some((_, Some(e))) => format!(

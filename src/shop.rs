@@ -554,6 +554,8 @@ struct Stock<'w> {
     helpers: Res<'w, Helpers>,
     buildings: Res<'w, Buildings>,
     ice: Option<Res<'w, crate::planet::ice::IceWorld>>,
+    sandbox: Option<Res<'w, crate::game::sandbox::SandboxReplica>>,
+    epoch: Option<Res<'w, SnapshotEpoch>>,
 }
 
 /// Actual E100 incident game-heat rate from frozen host values; unlike
@@ -590,6 +592,28 @@ impl Stock<'_> {
         locale::active(self.prefs.as_deref())
     }
 
+    /// The actual Ledger policy is minted only by the validated E162
+    /// session. This is not a local preference or altered catalogue rule.
+    fn sandbox_charge(&self)->bool { self.ledger.sandbox_unlimited() }
+    fn sandbox_vehicle_denial(&self,click:&Click)->Option<&'static str>{
+        if self.sandbox_charge() && self.local.0==PlayerId::GUEST
+            && matches!(click,Click::Buy(item) if item.category==Category::Fahrzeug)
+            && !self.sandbox.as_deref().and_then(|r|r.0.as_ref())
+                .is_some_and(|s|s.guest.allows(crate::game::sandbox::Permission::Vehicle)) {
+            Some(self.language().text("Host hat Fahrzeugkäufe noch nicht freigegeben.","Host has not permitted vehicle purchases."))
+        }else{None}
+    }
+    fn quote_copy(&self,entry:&Entry,pending:bool)->String{
+        quote_text_localized(self.language(),self.quote(&entry.click),entry,pending,self.sandbox_charge())
+    }
+    fn caption(&self,entry:&Entry)->String{
+        let caption=action_caption(self.language(),entry);
+        if self.sandbox_charge()&&self.quote(&entry.click).is_some(){
+            let caption=caption.trim_end_matches("  >");
+            return localized!(self.language(),"{caption} · Sandbox 0,00  >","{caption} · Sandbox 0.00  >")
+        }
+        caption
+    }
     /// Gleiche Geldprüfung wie die tatsächliche Host-Buchung.
     fn unaffordable(&self, price: f64) -> Option<&'static str> {
         let lang = self.language();
@@ -910,6 +934,7 @@ impl Stock<'_> {
         let money = |v| locale::numeric_de(lang, money(v));
 
         let price = catalog::price(&self.values, &item)?;
+        let click=Click::Buy(item.clone());
         Some(Row {
             title: locale::equipment(lang, &item.key),
             detail: localized!(
@@ -919,8 +944,8 @@ impl Stock<'_> {
             ),
             entries: vec![Entry {
                 label: localized!(lang, "Kaufen · {}", "Buy · {}", money(price)),
-                blocked: self.unaffordable(price),
-                click: Click::Buy(item),
+                blocked: self.sandbox_vehicle_denial(&click).or_else(||self.unaffordable(price)),
+                click,
             }],
         })
     }
@@ -1631,19 +1656,68 @@ fn exact_money(value: f64) -> String {
         money(value)
     }
 }
+fn receipt_copy(lang:LocalLanguage,notice:&str,sandbox_zero:bool)->String{
+    let text=locale::legacy_notice(lang,notice);
+    if sandbox_zero {
+        format!("{text} · {}",lang.text("Sandbox: Abbuchung 0,00","Sandbox: charged 0.00"))
+    }else{text}
+}
+#[cfg(test)]
+pub(crate) fn assert_e162_shop_copy(world:&mut World,expected_free:bool,guest_allowed:bool){
+    use bevy::ecs::system::RunSystemOnce;
+    world.init_resource::<Helpers>();
+    world.init_resource::<Preferences>();
+    for lang in [LocalLanguage::De,LocalLanguage::En]{
+        world.resource_mut::<Preferences>().language=lang;
+        let (price,nominal,missing,blocked,quote,caption)=world.run_system_once(|stock:Stock|{
+            let item=ItemKey{category:Category::Fahrzeug,key:crate::vehicles::fleet::VehicleKind::GKlasse.key().into()};
+            let row=stock.repeatable(item.clone(),"actual catalogue".into(),0).unwrap();
+            let entry=&row.entries[0];
+            let q=stock.quote(&entry.click).unwrap();
+            (q.price,catalog::price(&stock.values,&item).unwrap(),q.missing,entry.blocked,
+                stock.quote_copy(entry,false),stock.caption(entry))
+        }).unwrap();
+        assert_eq!(price,nominal);assert!(nominal>0.);
+        if expected_free{
+            assert_eq!(missing,0.);
+            let zero=lang.text("0,00","0.00");
+            assert!(quote.contains("Sandbox")&&quote.contains(zero)&&quote.contains(lang.text("Regulär","Regular")));
+            assert!(caption.contains("Sandbox")&&caption.contains(zero));
+            assert_eq!(blocked.is_none(),guest_allowed);
+            if !guest_allowed {assert!(quote.contains(lang.text("freigegeben","permitted")));}
+            assert!(receipt_copy(lang,"Bestätigt: Geländewagen",true).contains(lang.text("Abbuchung 0,00","charged 0.00")));
+        }else{
+            assert!(missing>0.&&blocked.is_some());
+            assert!(!quote.contains("Sandbox")&&!caption.contains("Sandbox"));
+            assert!(!receipt_copy(lang,"Bestätigt: Geländewagen",false).contains("Sandbox"));
+        }
+    }
+}
 fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
-    quote_text_localized(LocalLanguage::De, quote, entry, pending)
+    quote_text_localized(LocalLanguage::De, quote, entry, pending,false)
 }
 fn quote_text_localized(
     lang: LocalLanguage,
     quote: Option<Quote>,
     entry: &Entry,
     pending: bool,
+    sandbox: bool,
 ) -> String {
     let exact_money = |v| locale::numeric_de(lang, exact_money(v));
     let number = |v| locale::numeric_de(lang, number(v));
     let mut result = quote
         .map(|q| {
+            if sandbox {
+                let payable=if q.per_meter {
+                    lang.text("Sandbox · zahlbar 0,00 gesamt","Sandbox · payable 0.00 total")
+                }else{lang.text("Sandbox · zahlbar 0,00","Sandbox · payable 0.00")};
+                let normal=if q.per_meter{
+                    localized!(lang,"Regulär {} / m · Bauortprüfung bleibt","Regular {} / m · placement rules still apply",exact_money(q.price))
+                }else{
+                    localized!(lang,"Regulär {}","Regular {}",exact_money(q.price))
+                };
+                return format!("{payable}  |  {normal}")
+            }
             let price = if q.per_meter {
                 localized!(
                     lang,
@@ -1738,6 +1812,9 @@ struct ShopUi {
     rebuild: bool,
     message: String,
     message_kind: ShopNotice,
+    /// A zero-debit label belongs only to the exact confirmed receipt and
+    /// snapshot epoch; neither stale tool unlocks nor later worlds inherit it.
+    zero_debit_message: Option<(u64,String)>,
     unlock_notice: Option<String>,
     next_refresh: f32,
     pending: Option<PendingPurchase>,
@@ -2456,7 +2533,7 @@ fn spawn_row(
         let (button, label) = spawn_button(
             commands,
             art,
-            &action_caption(stock.language(), entry),
+            &stock.caption(entry),
             ShopButton::Entry(index, i),
             style,
         );
@@ -2466,7 +2543,7 @@ fn spawn_row(
             .insert(WidgetKey(entry_key(&entry.click)));
         let quote = commands
             .spawn(text_bundle(
-                quote_text_localized(stock.language(), stock.quote(&entry.click), entry, pending),
+                stock.quote_copy(entry,pending),
                 TypeRole::Caption,
             ))
             .insert(TextColor(quote_ink(entry, pending)))
@@ -2500,6 +2577,8 @@ fn purchase_status(
     mut signals: ResMut<UiSignals>,
     feedback: Res<PurchaseFeedback>,
     mut toasts: ResMut<Toasts>,
+    ledger:Option<Res<Ledger>>,
+    prefs:Option<Res<Preferences>>,
 ) {
     let (role, epoch, net) = scope;
     let now = real.elapsed_secs_f64();
@@ -2549,8 +2628,11 @@ fn purchase_status(
                 None => format!("Bestätigt: {title}"),
                 Some(reason) => format!("{title}: {reason}"),
             };
+            let free=success&&ledger.as_deref().is_some_and(Ledger::sandbox_unlimited);
+            ui.zero_debit_message=free.then(||(epoch.0,ui.message.clone()));
             if ui.panel.is_none() {
-                toasts.0.push(ui.message.clone());
+                let lang=locale::active(prefs.as_deref());
+                toasts.0.push(if free{receipt_copy(lang,&ui.message,true)}else{ui.message.clone()});
             }
             signals.emit(if success {
                 UiSignal::Purchase
@@ -2569,6 +2651,8 @@ fn placement_feedback(
     mut seen: Local<(Option<(u64, PlayerId)>, Option<u32>)>,
     mut signals: ResMut<UiSignals>,
     mut toasts: ResMut<Toasts>,
+    ledger:Option<Res<Ledger>>,
+    prefs:Option<Res<Preferences>>,
 ) {
     let current_epoch = epoch.map_or(0, |e| e.0);
     let scope = Some((current_epoch, local.0));
@@ -2588,6 +2672,10 @@ fn placement_feedback(
             toasts.0.push(format!("Bau abgelehnt: {reason}"));
             signals.emit(UiSignal::Reject);
         } else {
+            if ledger.as_deref().is_some_and(Ledger::sandbox_unlimited){
+                let lang=locale::active(prefs.as_deref());
+                toasts.0.push(lang.text("Sandbox: Bau bestätigt · Abbuchung 0,00","Sandbox: construction confirmed · charged 0.00").into());
+            }
             signals.emit(UiSignal::Purchase);
         }
     }
@@ -2750,7 +2838,11 @@ fn refresh_panel(
     let live = stock.ledger.money;
     let precision = if live < 0.01 { 10000. } else { 100. };
     let balance = (live * precision + 1e-8).floor() / precision;
-    set(panel.money, &locale::numeric_de(lang, exact_money(balance)));
+    let balance=locale::numeric_de(lang,exact_money(balance));
+    let balance=if stock.sandbox_charge(){
+        localized!(lang,"Sandbox · frei | Konto {balance}","Sandbox · free | balance {balance}")
+    }else{balance};
+    set(panel.money, &balance);
     if let Ok(mut node) = nodes.get_mut(panel.recovery) {
         let display = if ui
             .pending
@@ -2770,6 +2862,7 @@ fn refresh_panel(
         && let Some(unlock) = ui.unlock_notice.take()
     {
         ui.message = unlock;
+        ui.zero_debit_message=None;
         ui.message_kind = ShopNotice::Confirmed;
     }
     let notice = if ui.message.is_empty() {
@@ -2779,7 +2872,10 @@ fn refresh_panel(
         )
         .to_owned()
     } else {
-        locale::legacy_notice(lang, &ui.message)
+        let free=stock.sandbox_charge()&&ui.message_kind==ShopNotice::Confirmed&&
+            ui.zero_debit_message.as_ref().is_some_and(|(epoch,message)|
+                stock.epoch.as_deref().is_some_and(|e|e.0==*epoch)&&message==&ui.message);
+        receipt_copy(lang,&ui.message,free)
     };
     set(panel.message, &notice);
     let (notice_ink, notice_fill) = notice_colors(ui.message_kind);
@@ -2810,16 +2906,8 @@ fn refresh_panel(
                 set(detail, &new.detail);
             }
             for ((entry, label), quote) in new.entries.iter().zip(&view.labels).zip(&view.quotes) {
-                set(*label, &action_caption(stock.language(), entry));
-                set(
-                    *quote,
-                    &quote_text_localized(
-                        stock.language(),
-                        stock.quote(&entry.click),
-                        entry,
-                        ui.pending.is_some(),
-                    ),
-                );
+                set(*label, &stock.caption(entry));
+                set(*quote,&stock.quote_copy(entry,ui.pending.is_some()));
                 if let Ok(mut color) = colors.get_mut(*quote) {
                     color.set_if_neq(TextColor(quote_ink(entry, ui.pending.is_some())));
                 }
@@ -3072,7 +3160,9 @@ fn on_activate(
         return;
     };
     ui.next_refresh = 0.0;
-    if let Some(reason) = entry.blocked {
+    // A grant can change after the displayed row was built. Re-check the
+    // real replicated guest permission at activation; host validates again.
+    if let Some(reason) = stock.sandbox_vehicle_denial(&entry.click).or(entry.blocked) {
         ui.message = reason.into();
         ui.message_kind = ShopNotice::Error;
         signals.emit(UiSignal::Reject);
@@ -3197,6 +3287,7 @@ fn on_activate(
         outbox.push(kind);
     }
     signals.emit(UiSignal::Activate);
+    ui.zero_debit_message=None;
     ui.message_kind = if purchase {
         ShopNotice::Pending
     } else {
