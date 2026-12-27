@@ -18,13 +18,15 @@ $balanceHash=(Get-FileHash -LiteralPath $balance -Algorithm SHA256).Hash
 if (@(Get-Process -Name eisplanet -ErrorAction SilentlyContinue).Count) { throw 'Game already running; not disturbing it' }
 if (Test-Path -LiteralPath $RunDir) { throw 'Fresh evidence directory required' }
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $roaming=(New-Item -ItemType Directory -Path (Join-Path $root 'appdata')).FullName
 $local=(New-Item -ItemType Directory -Path (Join-Path $root 'localappdata')).FullName
 $evidence=(New-Item -ItemType Directory -Path (Join-Path $root 'evidence')).FullName
 $stdout=Join-Path $root 'game.out'
 $stderr=Join-Path $root 'game.err'
 $keys=@(Get-ChildItem Env: | Where-Object Name -Match '^(EISPLANET_|LUNEX_)' | ForEach-Object Name)
-$envMap=@{APPDATA=$roaming;LOCALAPPDATA=$local;BEVY_ASSET_ROOT=$gameDir;NO_COLOR='1';RUST_LOG='info';EISPLANET_VOLUME='1';EISPLANET_REVIEW_CASE='volume:midgame';EISPLANET_MIDGAME_REVIEW_DIR=$evidence;EISPLANET_REVIEW_SIZE='1280x720'}
+$envMap=@{APPDATA=$roaming;LOCALAPPDATA=$local;XDG_DATA_HOME=$local;EISPLANET_TEST_WORLD=$root;BEVY_ASSET_ROOT=$gameDir;NO_COLOR='1';RUST_LOG='info';EISPLANET_VOLUME='1';EISPLANET_REVIEW_CASE='volume:midgame';EISPLANET_MIDGAME_REVIEW_DIR=$evidence;EISPLANET_REVIEW_SIZE='1280x720'}
 $saved=@{}
 foreach ($k in @($keys + @($envMap.Keys) | Sort-Object -Unique)) { $saved[$k]=[Environment]::GetEnvironmentVariable($k,'Process') }
 $proc=$null
@@ -81,6 +83,13 @@ $artifactResults=@(foreach ($name in $paths) {
                 $valid=$valid -and $read -eq 24 -and $h[0] -eq 137 -and $h[1] -eq 80 -and $width -eq 1280 -and $height -eq 720
             } finally { $f.Dispose() }
         }
+        if ($name.EndsWith('.eisplanet')) {
+            $f=[IO.File]::OpenRead($p)
+            try {
+                $h=[byte[]]::new(28);$read=$f.Read($h,0,28)
+                $valid=$valid -and $read -eq 28 -and [Text.Encoding]::ASCII.GetString($h,0,8) -eq 'EISTEST1' -and [BitConverter]::ToUInt32($h,8) -eq 4 -and [BitConverter]::ToUInt64($h,12) -eq ($f.Length-28)
+            } finally { $f.Dispose() }
+        }
         [pscustomobject]@{name=$name;bytes=$item.Length;sha256=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash;valid=$valid}
     } else { [pscustomobject]@{name=$name;bytes=0;sha256=$null;valid=$false} }
 })
@@ -92,7 +101,7 @@ $result=[ordered]@{
     sampled_peak_working_set_bytes=($samples | Measure-Object working_set_bytes -Maximum).Maximum
     sampled_peak_private_bytes=($samples | Measure-Object private_bytes -Maximum).Maximum
     sampled_max_total_cpu_s=($samples | Measure-Object cpu_s -Maximum).Maximum
-    network='not measured: local Solo';artifacts=$artifactResults
+    network='not measured: local Solo';test_save_envelope='EISTEST1 V4';artifacts=$artifactResults
 }
 $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $root 'result.json') -Encoding utf8
 $result | ConvertTo-Json -Depth 6

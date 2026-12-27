@@ -115,10 +115,10 @@ impl Context {
         if path
             .extension()
             .and_then(|x| x.to_str())
-            .is_none_or(|x| !x.eq_ignore_ascii_case("eis"))
+            .is_none_or(|x| !x.eq_ignore_ascii_case("eis") && !x.eq_ignore_ascii_case("eisplanet"))
         {
             return Err(
-                "Testspielstände müssen eine eigene .eis-Datei im markierten Testordner sein."
+                "Testspielstände müssen eine eigene .eis- oder .eisplanet-Datei im markierten Testordner sein."
                     .into(),
             );
         }
@@ -266,6 +266,7 @@ impl Startup {
                         | "EISPLANET_E69_NO_VIEW_FILL"
                         | "EISPLANET_E99_CHEAP"
                         | "EISPLANET_E112_FULL_ROUNDTRIP"
+                        | "EISPLANET_MIDGAME_REVIEW_DIR"
                         | "EISPLANET_E96_REVIEW_DIR"
                 )
         }) || self.effective_args().iter().any(|a| a == "--save-and-exit")
@@ -679,6 +680,7 @@ fn preflight(s: &Startup) -> Result<Option<Permit>, String> {
         "EISPLANET_E98_PAIR_RAY_FILE",
         "EISPLANET_E191_REVIEW_PROFILE",
         "EISPLANET_E191_REVIEW_PROOF",
+        "EISPLANET_MIDGAME_REVIEW_DIR",
         "EISPLANET_E96_REVIEW_DIR",
     ] {
         if let Some(path) = s.get(key) {
@@ -892,6 +894,17 @@ pub(crate) mod fixture {
         );
         assert!(preflight(&f.startup).is_err());
         f.startup.env.remove("EISPLANET_REVIEW_PNG");
+        f.startup.env.insert(
+            "EISPLANET_MIDGAME_REVIEW_DIR".into(),
+            f.dir.clone().into_os_string(),
+        );
+        assert!(preflight(&f.startup).is_err());
+        f.startup.env.remove("EISPLANET_MIDGAME_REVIEW_DIR");
+        assert!(
+            f.context()
+                .check_save_path(&f.root.join("midgame.eisplanet"), true)
+                .is_ok()
+        );
         f.startup.args = vec![
             "--load-save".into(),
             f.dir.join("official.eis").into_os_string(),

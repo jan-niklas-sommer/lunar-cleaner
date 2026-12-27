@@ -29,12 +29,14 @@ foreach($rel in $required){
 }
 if(@(Get-Process -Name eisplanet -ErrorAction SilentlyContinue).Count){throw 'Existing game detected; no review started.'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 # Hardware names from this same computer, not serial/account/network/device identifiers.
 $cpu=@(Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue|Select-Object -ExpandProperty Name)
 $gpu=@(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue|Select-Object Name,DriverVersion)
 $summary=[ordered]@{commit=$Commit;exe_sha256=$sha;assets_sha256=$assets;seed=$Seed;size=$Size;frames=$Frames;cpu=$cpu;gpu=$gpu;sequence=[bool]$Sequence;abba=[bool]$ABBA;
     note='Identical isolated native executable, seed, camera and real checked preparation. Mechanical validity and measured timings only; inspect pixels and motion separately. CPU/GPU render graph sample absence remains unsupported, not zero. Memory samples are process-scoped.';runs=@();pairs=@()}
-$keys=@('APPDATA','LOCALAPPDATA','RUST_LOG','EISPLANET_VOLUME','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR')
+$keys=@('APPDATA','LOCALAPPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','RUST_LOG','EISPLANET_VOLUME','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR')
 $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})+
     @('EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_SEQUENCE','EISPLANET_E226_ART','EISPLANET_STUDIO_GPU'))|Sort-Object -Unique
 function SaveSummary {$summary|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8}
@@ -72,7 +74,7 @@ function One([string]$shot,[bool]$candidate,[int]$serial){
     $proc=$null;$errorText=$null;$timeout=$false
     try {
         foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$null,'Process')}
-        $env:APPDATA=$profile;$env:LOCALAPPDATA=$profile;$env:BEVY_ASSET_ROOT=$game
+        $env:EISPLANET_TEST_WORLD=$root;$env:APPDATA=$profile;$env:LOCALAPPDATA=$profile;$env:XDG_DATA_HOME=$profile;$env:BEVY_ASSET_ROOT=$game
         $env:RUST_LOG='info';$env:EISPLANET_VOLUME='1'
         $env:EISPLANET_REVIEW_CASE="art:$shot";$env:EISPLANET_REVIEW_PNG=$png
         $env:EISPLANET_REVIEW_SIZE=$Size;$env:EISPLANET_REVIEW_SEED=[string]$Seed

@@ -22,6 +22,8 @@ if (Get-Process -Name 'eisplanet' -ErrorAction SilentlyContinue) {throw 'Another
 $parent=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($root))
 while($null-ne $parent){if($parent.Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Review root parent is a reparse point.'};$parent=$parent.Parent}
 [IO.Directory]::CreateDirectory($root)|Out-Null
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $profile=Join-Path $root 'profile'
 $proof=Join-Path $root 'proof'
 [IO.Directory]::CreateDirectory((Join-Path $profile 'Eisplanet'))|Out-Null
@@ -30,7 +32,7 @@ $proof=Join-Path $root 'proof'
 [IO.File]::WriteAllText((Join-Path $profile 'Eisplanet/einstellungen.toml'),'master = 0.0',[Text.UTF8Encoding]::new($false))
 # Process-local mute only. Remove old native reviews/startup overrides from
 # CHILD environment, never change the user's own environment or volume.
-$child=@{'LOCALAPPDATA'=$profile;'EISPLANET_E191_REVIEW_PROFILE'=$profile;'EISPLANET_E191_REVIEW_PROOF'=$proof;'EISPLANET_REVIEW_SIZE'=$Size;'EISPLANET_DEMO'=$null;'EISPLANET_START'=$null;'EISPLANET_REVIEW_CASE'=$null;'EISPLANET_REVIEW_PNG'=$null;'BEVY_ASSET_ROOT'=$null;'CARGO_MANIFEST_DIR'=$null;'VK_LOADER_LAYERS_DISABLE'='~implicit~'}
+$child=@{'EISPLANET_TEST_WORLD'=$root;'LOCALAPPDATA'=$profile;'APPDATA'=$profile;'XDG_DATA_HOME'=$profile;'EISPLANET_E191_REVIEW_PROFILE'=$profile;'EISPLANET_E191_REVIEW_PROOF'=$proof;'EISPLANET_REVIEW_SIZE'=$Size;'EISPLANET_DEMO'=$null;'EISPLANET_START'=$null;'EISPLANET_REVIEW_CASE'=$null;'EISPLANET_REVIEW_PNG'=$null;'BEVY_ASSET_ROOT'=$null;'CARGO_MANIFEST_DIR'=$null;'VK_LOADER_LAYERS_DISABLE'='~implicit~'}
 foreach($item in Get-ChildItem Env:) {if($item.Name.StartsWith('EISPLANET_REVIEW_') -and $item.Name -ne 'EISPLANET_REVIEW_SIZE'){$child[$item.Name]=$null}}
 function Run-Phase([string]$phase) {
     if(Get-Process -Name 'eisplanet' -ErrorAction SilentlyContinue){throw 'Another Eisplanet process exists; defer review.'}
