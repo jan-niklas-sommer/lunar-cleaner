@@ -163,17 +163,6 @@
   ],
   "claims": [
     {
-      "task": "E227-DOT-MESH",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/planet/volume_view.rs",
-        "docs/abnahme/E227-mesh-doti.md"
-      ],
-      "note": "R2 native raw images show residual coarse sawtooth and ribbed crater walls; pursue actual refined cut-edge ownership and geometry, preserve exact support/contact and budgets",
-      "updated": "2026-12-27T17:56:41+00:00"
-    },
-    {
       "task": "E227-DOT-MATERIAL",
       "slot": null,
       "state": "ready",
@@ -226,21 +215,6 @@
       "updated": "2026-12-27T17:16:07+00:00"
     },
     {
-      "task": "E227-DOT-NATURE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/nature_view.rs",
-        "src/planet/regrowth.rs",
-        "src/planet/e107_nature_regression.rs",
-        "docs/abnahme/E227-nature-doti.md",
-        "src/review_mixed_biomes.rs",
-        "tools/review_e227_mixed.ps1"
-      ],
-      "note": "Second source ad5f96e ready, exact basin CPU and native gates pending",
-      "updated": "2026-12-27T17:45:46+00:00"
-    },
-    {
       "task": "E115-DOT-DEV-CONSOLE",
       "slot": null,
       "state": "ready",
@@ -276,17 +250,6 @@
       "updated": "2026-12-27T17:37:46+00:00"
     },
     {
-      "task": "E116-DOT-STREAM",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/streaming.rs",
-        "docs/abnahme/E116-doti.md"
-      ],
-      "note": "Source 170c32b queued for actual renderer integration after E227",
-      "updated": "2026-12-27T17:48:12+00:00"
-    },
-    {
       "task": "E125-DOT-TIMELAPSE",
       "slot": null,
       "state": "ready",
@@ -299,33 +262,14 @@
     },
     {
       "task": "E117-DOT-INSTANCING",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/instances.rs",
         "docs/abnahme/E117-doti.md"
       ],
-      "note": "Existing Bevy mesh/material batching audit and actual shared group planning, no visual placeholders or duplicate renderer",
-      "updated": "2026-12-27T17:57:33+00:00"
-    },
-    {
-      "task": "E128-DOT-RESEARCH",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/economy/research.rs",
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "src/session.rs",
-        "src/session/types.rs",
-        "src/net/sync.rs",
-        "src/net/depth_sync.rs",
-        "src/net/systems.rs",
-        "docs/abnahme/E114-doti.md",
-        "docs/abnahme/E128-doti.md"
-      ],
-      "note": "Bind research to real frozen campaign host, typed actions and receipts, strictly versioned snapshot/save roundtrip; no legacy behavior change",
-      "updated": "2026-12-27T17:57:33+00:00"
+      "note": "Source 7a7ab5d, actual Bevy headless 5/5, central registration and native comparative performance pending",
+      "updated": "2026-12-27T18:09:00+00:00"
     },
     {
       "task": "E128-DOT-RESEARCH-UI",
@@ -377,6 +321,51 @@
       ],
       "note": "Remaining controller UI actions plus actual Settings deadzone/sensitivity draft apply, coordinate true capture with E128 menu",
       "updated": "2026-12-27T18:02:48+00:00"
+    },
+    {
+      "task": "E116-DOT-STREAM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/streaming.rs",
+        "src/planet/volume_view.rs",
+        "src/planet/nature_view.rs",
+        "docs/abnahme/E116-doti.md",
+        "docs/abnahme/E227-mesh-doti.md"
+      ],
+      "note": "Integrate real existing renderer background priorities/budget, exact R3 geometry candidate base, preserve authority/collision and E227 review. R3 validation root.",
+      "updated": "2026-12-27T18:05:28+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/economy/research.rs",
+        "src/session.rs",
+        "src/ui/ice_scanner.rs",
+        "src/tools/thermal.rs",
+        "src/economy/volume.rs",
+        "src/vehicles/fleet.rs",
+        "src/vehicles/flame.rs",
+        "src/vehicles/ship.rs",
+        "src/vehicles/drive.rs",
+        "src/automation/robots.rs",
+        "docs/abnahme/E128-doti.md"
+      ],
+      "note": "Runtime 4098d9b prepared. Actual campaign research effect consumers including real in-game machine fuel/storage paths with no free fuel; HUD coordinated with E121, legacy bytes unchanged",
+      "updated": "2026-12-27T18:08:30+00:00"
+    },
+    {
+      "task": "E196-DOT-SOAK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/soak",
+        "docs/abnahme/E196-doti.md"
+      ],
+      "note": "Safe repeatable local two-process soak orchestration using existing real game protocol/test routes and actual metrics; no long GPU benchmark now",
+      "updated": "2026-12-27T18:09:00+00:00"
     }
   ],
   "acks": [
@@ -404,5 +393,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:02:48+00:00"
+  "reported_at": "2026-12-27T18:09:00+00:00"
 }
