@@ -166,6 +166,8 @@ struct CampaignContext<'w> {
     cockpit: Option<Res<'w, CockpitView>>,
     fleet: Option<Res<'w, Fleet>>,
     ambient: Option<ResMut<'w, GlobalAmbientLight>>,
+    #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
+    developer_weather: crate::planet::weather::developer::Gate<'w>,
 }
 fn campaign_frame(
     frozen: &FrozenCampaignProfile,
@@ -233,6 +235,8 @@ fn campaign_weather(
     let Some((_, field)) = cache.as_ref() else {
         return Err("E127 missing weather field".into());
     };
+    #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
+    let field = ctx.developer_weather.field(volume).unwrap_or(field);
     let sample = field.sample_at(volume, grid, camera.absolute_position)?;
     let home = ctx.home.as_deref().ok_or("E127 missing actual home")?;
     // A chase camera is outdoors even when its driver is seated. Only the
@@ -885,6 +889,52 @@ mod tests {
         w.resource_mut::<StudioInputs>().camera = Some(feed);
         ArtSkyPreviewPlugin::install(&mut app, Some(StaticSkyMode::OrdinaryVolume));
         (app, sun, camera, original, feed)
+    }
+
+    #[test]
+    fn e115_weather_unauthorized_resource_never_changes_real_campaign_feed() {
+        use crate::{
+            net::sync::{NetRequests, NetStatus},
+            planet::weather::{
+                adapter_front_witness,
+                developer::{Override, Preset},
+            },
+            session::{LocalPlayer, types::PlayerId},
+        };
+        let (grid, mut ice) = volume_world();
+        let (tick, a, _) = adapter_front_witness(ice.volume_mut().unwrap(), &grid);
+        let (mut app, _, _, _, mut camera) = real_campaign_fixture(Role::Solo, tick);
+        camera.absolute_position = a;
+        camera.render_origin = a;
+        app.world_mut().resource_mut::<StudioInputs>().camera = Some(camera);
+        app.insert_resource(LocalPlayer(PlayerId::HOST))
+            .insert_resource(NetStatus::Offline)
+            .init_resource::<NetRequests>()
+            .insert_resource(test_world::Context::default());
+        app.update();
+        let normal = app.world().resource::<CampaignWeather>().sample;
+        assert!(normal.storm > 0.3);
+        let override_ = {
+            let volume = app.world().resource::<IceWorld>().volume().unwrap();
+            let o = Override::new(volume, a, 1, Preset::Clear, 30).unwrap();
+            assert_eq!(
+                o.active_field(volume, 1)
+                    .unwrap()
+                    .sample_at(volume, &grid, a)
+                    .unwrap()
+                    .storm,
+                0.
+            );
+            o
+        };
+        // A forged-in-ECS object and correct epoch cannot authorize the normal
+        // process. Nor can a Host/Guest consume it after a role transition.
+        app.insert_resource(override_);
+        for role in [Role::Solo, Role::Host, Role::Guest] {
+            app.insert_resource(role);
+            app.update();
+            assert_eq!(app.world().resource::<CampaignWeather>().sample, normal);
+        }
     }
 
     #[test]

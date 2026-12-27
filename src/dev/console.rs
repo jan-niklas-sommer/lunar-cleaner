@@ -13,12 +13,19 @@ use crate::{
         grid::PlanetGrid,
         ice::IceWorld,
         surface_query::{DepthSurface, support_radius},
+        weather::{
+            WeatherField,
+            developer::{
+                self as dev_weather, Override as WeatherOverride, Preset as WeatherPreset,
+            },
+        },
     },
     player::{controller::LocalBody, jetpack::Jetpacks, locomotion::WalkInputs},
     session::{
-        self, GameState, LocalPlayer, Outbox, Players, Role, RoundInfo, SimSet, SnapshotEpoch,
-        TickHits, types::*,
+        self, FrozenCampaignProfile, GameState, LocalPlayer, LocalPurchaseToken, Outbox, Players,
+        Role, RoundInfo, SimSet, SnapshotEpoch, TickHits, types::*,
     },
+    shop::{PurchaseFeedback, PurchaseKind},
     supply::placement::{Buildings, surface_distance},
     test_world::{self, Mode},
     tools::{thermal::ThermalHit, use_tool::travel},
@@ -33,9 +40,9 @@ use bevy::{
     prelude::*,
 };
 
-const ENABLE: &str = "EISPLANET_DEV_CONSOLE";
+const ENABLE: &str = dev_weather::ENABLE;
 const STARTUP: &str = "EISPLANET_DEV_SCENARIO";
-const HELP: &str = "TESTWELT / LOCAL DEV   F11    |    help\nseed <u64>  |  scenario start|fleet|near-free <u64>\nstatus  |  teleport <hex>  |  save <name>  |  weather";
+const HELP: &str = "TESTWELT / LOCAL DEV   F11    |    help\nseed <u64>  |  scenario start|fleet|near-free|weather <u64>\nstatus  |  teleport <hex>  |  save <name>\nweather  |  weather auto  |  weather clear|snow|sleet|fog|storm [1-60 sec]";
 const MAX_LINE: usize = 96;
 const FLEET: [VehicleKind; 3] = [
     VehicleKind::GKlasse,
@@ -52,15 +59,35 @@ enum Scenario {
     Start,
     Fleet,
     NearFree,
+    Weather,
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Command {
     Help,
     Status,
-    Weather,
+    Weather(WeatherCommand),
     New(Scenario, u64),
     Teleport(HexId),
     Save(String),
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum WeatherCommand {
+    Read,
+    Auto,
+    Force(WeatherPreset, u16),
+}
+fn weather_force(token: &str, seconds: Option<&str>) -> Result<Command, String> {
+    let preset = WeatherPreset::parse(token).ok_or("Unknown weather preset (help)")?;
+    let seconds = match seconds {
+        None => dev_weather::DEFAULT_SECONDS,
+        Some(value) => token_u64(value)
+            .and_then(|v| u16::try_from(v).ok())
+            .ok_or("Weather duration must be an integer")?,
+    };
+    if !(1..=dev_weather::MAX_SECONDS).contains(&seconds) {
+        return Err("Weather duration must be 1..=60 simulation seconds".into());
+    }
+    Ok(Command::Weather(WeatherCommand::Force(preset, seconds)))
 }
 fn token_u64(s: &str) -> Option<u64> {
     (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
@@ -76,13 +103,17 @@ fn parse(line: &str) -> Result<Command, String> {
     Ok(match parts.as_slice() {
         ["help"] => Command::Help,
         ["status"] => Command::Status,
-        ["weather"] => Command::Weather,
+        ["weather"] => Command::Weather(WeatherCommand::Read),
+        ["weather", "auto"] => Command::Weather(WeatherCommand::Auto),
+        ["weather", preset] => weather_force(preset, None)?,
+        ["weather", preset, seconds] => weather_force(preset, Some(seconds))?,
         ["seed", s] => Command::New(Scenario::Start, number(s)?),
         ["scenario", name, s] => Command::New(
             match *name {
                 "start" => Scenario::Start,
                 "fleet" => Scenario::Fleet,
                 "near-free" => Scenario::NearFree,
+                "weather" => Scenario::Weather,
                 _ => return Err("Unknown scenario".into()),
             },
             number(s)?,
@@ -136,6 +167,7 @@ fn permitted(world: &World) -> bool {
     // leased the actual isolated path before any command can execute.
     test_world::active().mode() == Mode::Sandbox
         && c.root().is_some()
+        && c.root() == test_world::active().root()
         && c.data_root() == test_world::active().data_root()
         && !test_world::official_progress_allowed(world)
         && permit(
@@ -162,6 +194,13 @@ struct Setup {
     epoch: u64,
     step: usize,
     waiting: u16,
+    purchase: Option<FleetPurchase>,
+}
+struct FleetPurchase {
+    token: LocalPurchaseToken,
+    id: VehicleId,
+    before: f64,
+    price: f64,
 }
 
 #[derive(Component)]
@@ -170,7 +209,7 @@ struct Panel;
 struct ConsoleText;
 
 pub fn install(app: &mut App) {
-    if !cfg!(all(feature = "dev", debug_assertions)) || !permitted(app.world()) {
+    if !cfg!(all(feature = "dev-tools", debug_assertions)) || !permitted(app.world()) {
         return;
     }
     let startup = std::env::var(STARTUP).ok();
@@ -179,7 +218,12 @@ pub fn install(app: &mut App) {
         output: HELP.into(),
         ..default()
     })
-    .add_systems(Update, (keyboard, dispatch, draw).chain())
+    .add_systems(
+        Update,
+        (keyboard, dispatch, draw)
+            .chain()
+            .before(crate::e226_sky_preview::CampaignWeatherFeed),
+    )
     .add_systems(
         FixedUpdate,
         fixture_step
@@ -286,14 +330,38 @@ fn dispatch(world: &mut World) {
         let local_offline = *world.resource::<Role>() == Role::Solo
             && *world.resource::<NetStatus>() == NetStatus::Offline
             && world.resource::<NetRequests>().0.is_empty();
+        world.remove_resource::<WeatherOverride>();
+        let pending = world
+            .resource_mut::<Console>()
+            .setup
+            .take()
+            .and_then(|s| s.purchase);
+        if let Some(p) = pending {
+            world.resource_mut::<Outbox>().finish_purchase(p.token);
+        }
         let mut c = world.resource_mut::<Console>();
         c.open = false;
         c.pending = None;
-        c.setup = None;
         if local_offline && open && *world.resource::<InputMode>() == InputMode::Loading {
             *world.resource_mut::<InputMode>() = InputMode::Play;
         }
         return;
+    }
+    if world.contains_resource::<WeatherOverride>() {
+        let valid = *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world.contains_resource::<FrozenCampaignProfile>()
+            && world.resource::<IceWorld>().volume().is_some_and(|v| {
+                world
+                    .resource::<WeatherOverride>()
+                    .active_field(v, world.resource::<SnapshotEpoch>().0)
+                    .is_some()
+            });
+        if !valid {
+            world.remove_resource::<WeatherOverride>();
+            info!(
+                "E115_DEV_WEATHER_END expired or changed world; seeded automatic E127 field restored"
+            );
+        }
     }
     let line = world.resource_mut::<Console>().pending.take();
     if let Some(line) = line {
@@ -310,8 +378,24 @@ fn execute(world: &mut World, command: Command) -> Result<String, String> {
     }
     match command {
         Command::Help => Ok(HELP.into()),
-        Command::Weather => {
-            Err("E127 has no production weather authority yet; no synthetic weather state".into())
+        Command::Weather(weather) => execute_weather(world, weather),
+        Command::New(Scenario::Weather, seed) => {
+            // Exactly the productive E156/E157 frozen standard-mode path.
+            // Marked Sandbox lock and real E126/E127 campaign resources are
+            // installed by the ordinary session constructor, not the console.
+            let ctx = test_world::for_world(world);
+            let plan = session::LocalRoundPlan::prepare_standard_mode(
+                seed,
+                session::mode::WorldMode::Sandbox,
+                ctx,
+            )?;
+            plan.install(world, Role::Solo)?;
+            world.remove_resource::<WeatherOverride>();
+            world.resource_mut::<Console>().open = true;
+            *world.resource_mut::<InputMode>() = InputMode::Loading;
+            Ok(format!(
+                "New marked campaign-weather sandbox seed={seed}; choose weather when ready. F11 closes."
+            ))
         }
         Command::New(kind, seed) => {
             let (mut b, strata) = Balancing::load_bundle(crate::balancing::PATH)?;
@@ -332,6 +416,7 @@ fn execute(world: &mut World, command: Command) -> Result<String, String> {
             b.validate()?;
             let profile = s.freeze(WorldSeed(seed), &b.welt)?;
             session::begin_volume_session(world, Role::Solo, PlayerId::HOST, b, profile)?;
+            world.remove_resource::<WeatherOverride>();
             let epoch = world.resource::<SnapshotEpoch>().0;
             let mut c = world.resource_mut::<Console>();
             c.open = true;
@@ -341,6 +426,7 @@ fn execute(world: &mut World, command: Command) -> Result<String, String> {
                     epoch,
                     step: 0,
                     waiting: 0,
+                    purchase: None,
                 });
             }
             *world.resource_mut::<InputMode>() = InputMode::Loading;
@@ -375,6 +461,94 @@ fn execute(world: &mut World, command: Command) -> Result<String, String> {
         }
     }
 }
+fn weather_context(
+    world: &World,
+) -> Result<
+    (
+        &crate::planet::volume_round::VolumeRound,
+        &PlanetGrid,
+        DVec3,
+        u64,
+    ),
+    String,
+> {
+    require_playing(world)?;
+    if !world.contains_resource::<FrozenCampaignProfile>() {
+        return Err("E127 requires a frozen campaign; use scenario weather <seed>".into());
+    }
+    let volume = world
+        .get_resource::<IceWorld>()
+        .and_then(IceWorld::volume)
+        .ok_or("Missing actual E127 volume world")?;
+    let grid = world
+        .get_resource::<PlanetGrid>()
+        .ok_or("Missing terrain grid")?;
+    let player = world
+        .get_resource::<Players>()
+        .and_then(|p| p.get(PlayerId::HOST))
+        .filter(|p| p.connected)
+        .ok_or("Missing local test player")?;
+    let epoch = world
+        .get_resource::<SnapshotEpoch>()
+        .ok_or("Missing round identity")?
+        .0;
+    Ok((volume, grid, player.pose.pos, epoch))
+}
+fn weather_status(world: &World) -> Result<String, String> {
+    let (volume, grid, pos, epoch) = weather_context(world)?;
+    let selected = world
+        .get_resource::<WeatherOverride>()
+        .and_then(|w| w.active_field(volume, epoch).zip(w.status(volume, epoch)));
+    let (sample, label) = if let Some((field, (preset, remaining))) = selected {
+        (
+            field.sample_at(volume, grid, pos)?,
+            format!("{preset:?} ({} ticks remaining)", remaining),
+        )
+    } else {
+        (
+            WeatherField::from_profile(&volume.profile)?.sample_at(volume, grid, pos)?,
+            "seeded auto".into(),
+        )
+    };
+    // Real sample at the host's actual physical position. The render camera
+    // (e.g. cockpit or orbit) can legitimately receive different local values.
+    Ok(format!(
+        "E127 actual player weather: {label} | tick={} cloud={:.2} fog={:.2} snow={:.2} sleet={:.2} storm={:.2} wind={:.2} visibility={:.2}",
+        sample.tick,
+        sample.cloud_cover,
+        sample.fog,
+        sample.snow,
+        sample.ice_rain,
+        sample.storm,
+        sample.wind,
+        sample.visibility_factor
+    ))
+}
+fn execute_weather(world: &mut World, command: WeatherCommand) -> Result<String, String> {
+    if !permitted(world) {
+        return Err("Not local developer authority".into());
+    }
+    match command {
+        WeatherCommand::Read => weather_status(world),
+        WeatherCommand::Auto => {
+            world.remove_resource::<WeatherOverride>();
+            weather_status(world)
+        }
+        WeatherCommand::Force(preset, seconds) => {
+            let (volume, grid, pos, epoch) = weather_context(world)?;
+            let override_ = WeatherOverride::new(volume, pos, epoch, preset, seconds)?;
+            // Preflight on the same real position and field the console will
+            // report, BEFORE replacing any previous temporary override.
+            override_
+                .active_field(volume, epoch)
+                .ok_or("Inactive E127 override")?
+                .sample_at(volume, grid, pos)?;
+            world.insert_resource(override_);
+            weather_status(world)
+        }
+    }
+}
+
 fn require_playing(world: &World) -> Result<(), String> {
     if *world.resource::<State<GameState>>().get() != GameState::Playing {
         Err("Start a local round first".into())
@@ -499,12 +673,15 @@ pub(super) fn fixture_step(world: &mut World) {
         return;
     };
     if !permitted(world) || setup.epoch != world.resource::<SnapshotEpoch>().0 {
+        if let Some(p) = setup.purchase.take() {
+            world.resource_mut::<Outbox>().finish_purchase(p.token);
+        }
         world.resource_mut::<Console>().output =
             "Setup stopped on authorization/world change".into();
         return;
     }
     let result: Result<bool, String> = match setup.kind {
-        Scenario::Start => Ok(true),
+        Scenario::Start | Scenario::Weather => Ok(true),
         Scenario::Fleet => fleet_step(world, &mut setup),
         Scenario::NearFree => near_free_step(world, &mut setup),
     };
@@ -516,6 +693,9 @@ pub(super) fn fixture_step(world: &mut World) {
             world.resource_mut::<Console>().output = evidence;
         }
         Err(e) => {
+            if let Some(p) = setup.purchase.take() {
+                world.resource_mut::<Outbox>().finish_purchase(p.token);
+            }
             error!("E115_DEV_SETUP_FAILED {e}");
             world.resource_mut::<Console>().output = format!("Setup incomplete: {e}");
         }
@@ -526,38 +706,99 @@ fn fleet_step(world: &mut World, setup: &mut Setup) -> Result<bool, String> {
         return Ok(true);
     }
     let kind = FLEET[setup.step];
-    if world
-        .resource::<Fleet>()
-        .all
-        .values()
-        .any(|v| v.kind == kind)
-    {
-        setup.step += 1;
-        setup.waiting = 0;
-        return Ok(setup.step == FLEET.len());
-    }
-    if setup.waiting > 0 {
+    let item = ItemKey {
+        category: Category::Fahrzeug,
+        key: kind.key().into(),
+    };
+    if let Some(pending) = setup.purchase.as_ref() {
+        let action = world
+            .resource::<Outbox>()
+            .purchase_action(pending.token)
+            .cloned();
+        if let Some(action) = action {
+            let receipt = world.resource::<PurchaseFeedback>().0.get(&PlayerId::HOST);
+            if let Some(receipt) =
+                receipt.filter(|r| r.seq == action.seq && r.kind == PurchaseKind::Buy(item.clone()))
+            {
+                if let Some(reason) = receipt.reason.as_ref() {
+                    return Err(format!(
+                        "Ordinary purchase rejected for {}: {reason}",
+                        kind.key()
+                    ));
+                }
+                let expected_wallet = (pending.before - pending.price).max(0.);
+                let fleet = world.resource::<Fleet>();
+                if !fleet
+                    .all
+                    .get(&pending.id)
+                    .is_some_and(|v| v.kind == kind && v.id == pending.id)
+                    || (world.resource::<Ledger>().money - expected_wallet).abs() > 1e-6
+                {
+                    return Err(format!("Receipt/state/account mismatch for {}", kind.key()));
+                }
+                info!(
+                    "E115_DEV_FLEET_RECEIPT kind={} vehicle={} seq={} price={} wallet={}",
+                    kind.key(),
+                    pending.id.0,
+                    action.seq,
+                    pending.price,
+                    expected_wallet
+                );
+                world
+                    .resource_mut::<Outbox>()
+                    .finish_purchase(pending.token);
+                setup.purchase = None;
+                setup.step += 1;
+                setup.waiting = 0;
+                return Ok(setup.step == FLEET.len());
+            }
+            if receipt.is_some_and(|r| r.seq > action.seq) {
+                return Err("Newer purchase receipt replaced the expected one".into());
+            }
+        }
         setup.waiting += 1;
         if setup.waiting > PREP_LIMIT_TICKS {
             return Err(format!(
-                "Ordinary purchase rejected/not confirmed for {}",
+                "Ordinary purchase not confirmed for {}",
                 kind.key()
             ));
         }
         return Ok(false);
     }
+    let price = crate::balancing::catalog::price(world.resource::<Balancing>(), &item)
+        .ok_or("Missing actual vehicle price")?;
+    let ledger = world.resource::<Ledger>();
+    ledger
+        .affordability(price)
+        .map_err(|e| format!("Actual fleet purchase unaffordable: {e:?}"))?;
+    let before = ledger.money;
+    let fleet = world.resource::<Fleet>();
+    let id = VehicleId(fleet.next);
+    if fleet.all.contains_key(&id) || fleet.all.values().any(|v| v.kind == kind) {
+        return Err("Unexpected existing vehicle during fresh isolated fleet setup".into());
+    }
     let grid = world.resource::<PlanetGrid>();
     let home = world.resource::<HomeBase>();
-    // Three separate flat areas of the preserved starter corridor.
+    // Three separate flat areas of the preserved starter corridor. Real
+    // teleport preflights player support; ordinary Fleet parking checks its
+    // actual hull/contact/nearby player reservations BEFORE the real debit.
     let axis = [home.forward, home.right(), -home.right()][setup.step];
     let dir = travel(home.anchor, axis, 27., grid.radius());
     teleport(world, dir)?;
-    world.resource_mut::<Outbox>().push(ActionKind::Buy {
-        item: ItemKey {
-            category: Category::Fahrzeug,
-            key: kind.key().into(),
-        },
-        at: dir,
+    let token = world
+        .resource_mut::<Outbox>()
+        .push_purchase(
+            ActionKind::Buy { item, at: dir },
+            setup.epoch,
+            PlayerId::HOST,
+            Role::Solo,
+        )
+        .ok_or("Unable to track ordinary purchase")?;
+    setup.purchase = Some(FleetPurchase {
+        token,
+        id,
+        before,
+        price,
     });
     setup.waiting = 1;
     Ok(false)
@@ -614,6 +855,30 @@ mod tests {
         );
         assert_eq!(parse("teleport 4").unwrap(), Command::Teleport(HexId(4)));
         assert_eq!(
+            parse("scenario weather 42").unwrap(),
+            Command::New(Scenario::Weather, 42)
+        );
+        assert_eq!(
+            parse("weather").unwrap(),
+            Command::Weather(WeatherCommand::Read)
+        );
+        assert_eq!(
+            parse("weather auto").unwrap(),
+            Command::Weather(WeatherCommand::Auto)
+        );
+        assert_eq!(
+            parse("weather storm").unwrap(),
+            Command::Weather(WeatherCommand::Force(
+                WeatherPreset::Storm,
+                dev_weather::DEFAULT_SECONDS
+            ))
+        );
+        assert_eq!(
+            parse("weather clear 60").unwrap(),
+            Command::Weather(WeatherCommand::Force(WeatherPreset::Clear, 60))
+        );
+
+        assert_eq!(
             parse("save proof_42").unwrap(),
             Command::Save("proof_42".into())
         );
@@ -627,7 +892,13 @@ mod tests {
             "teleport nan",
             "scenario near-free 5 extra",
             "exec run",
-            "weather storm",
+            "weather storm 0",
+            "weather storm 61",
+            "weather storm -1",
+            "weather storm 1.5",
+            "weather auto 10",
+            "weather weather",
+            "weather fog 1 extra",
             "seed 2;save x",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
