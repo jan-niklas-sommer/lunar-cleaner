@@ -299,6 +299,10 @@ fn remember_mode(mode: Res<InputMode>, mut state: ResMut<MenuState>) {
 
 fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
     state.round_ui_active=false;
+    // End the old dialog transaction on an intentional Menu boundary. Live
+    // preferences remain local; only a deliberate Back cancels them and only
+    // Apply persists them. Do not retain a hidden rollback snapshot.
+    state.options_before=None;
     *mode = InputMode::Menu;
     state.page = HomePage::Home;
     state.modal = Modal::None;
@@ -326,6 +330,7 @@ fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<M
     state.notice = None;
     state.opened_by_loss = false;
     state.modal = Modal::None;
+    state.options_before=None;
     state.page = HomePage::Home;
     if invitation {
         state.focus_target = Some(action_key(MenuAction::CopyBoth));
@@ -2430,13 +2435,18 @@ mod tests {
         let mut app=reconnect_ui();
         press_escape(&mut app);
         activate_action(&mut app,MenuAction::Options);
+        activate_action(&mut app,MenuAction::Change(Setting::Master,-1));
+        let local_live=app.world().resource::<Preferences>().clone();
         assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
+        assert!(app.world().resource::<MenuState>().options_before.is_some());
         // Unlike a replacement snapshot's same-state Playing reentry, an
         // actual menu visit starts a distinct local UI lifecycle.
         app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::Menu);
         app.update();
         assert!(!app.world().resource::<MenuState>().round_ui_active);
         assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+        assert!(app.world().resource::<MenuState>().options_before.is_none());
+        assert_eq!(*app.world().resource::<Preferences>(),local_live);
         app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::Playing);
         app.update();
         assert!(app.world().resource::<MenuState>().round_ui_active);
