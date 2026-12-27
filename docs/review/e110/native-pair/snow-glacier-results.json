@@ -1,0 +1,273 @@
+{
+  "commit": "50b13d4",
+  "exe_sha256": "F9AF78C2F5B63E63E3881FFB5EEFE8C8052FC34029133D381A85E4BA4A36C9F4",
+  "balance_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "layer_manifest_sha256": "0EAEBC873A4EB38EADE873760F47C17D0EFAABCDC56B0B2DF93B41D9B7B9D83F",
+  "test_mode": "Pair",
+  "material_cases": [
+    "snow",
+    "glacier"
+  ],
+  "size": "1280x720",
+  "recording": true,
+  "note": "Actual process-only Windows native mixer capture, not source WAV. Isolated real actions, localhost pair is not two PCs. Technical mix measurements are not listening/visual acceptance.",
+  "runs": [
+    {
+      "name": "guest-snow",
+      "case": "ice-sound:mix-guest:snow",
+      "seconds": 20.11,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "65FE9C446E31A343FFB8334A4C8A803A1C8EAB432957C3A3A7329C1FEF69FA13"
+      },
+      "active": {
+        "name": "view-active.png",
+        "size": "1280x720",
+        "sha256": "97B6AE0DE4951B9AC25B3FE15025C3B20D28DE5DF9DE0AFD87C22B9C69E5E316"
+      },
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 1337156,
+        "sha256": "069E7A0E36A2E00A3E88EBCBE2FAE44F8654B0B1668E4917561FD2646F4A7C41"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "native_confirmed_layer": true,
+        "real_overlap": true,
+        "native_process_pcm": true,
+        "actual_pcm_window": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:53:55.029371Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Guest seq=2 material=schnee direct_m3=0.000194995",
+        "2026-12-27T11:53:55.055998Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=65 time_s=1.356320 role=Guest remote_host_tool=true material=schnee",
+        "2026-12-27T11:53:59.109244Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=371 time_s=5.489261 role=Guest",
+        "2026-12-27T11:54:00.508688Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=schnee contacts=5 break_sink=true contact_sink=true overlap_frames=130 guest_speed=2.575 duplicate_receipts=0 stopped=true role=Guest remote_direct_m3=0.000984973",
+        "2026-12-27T11:54:00.571891Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Guest material=schnee path_bytes=886685"
+      ],
+      "errors": []
+    },
+    {
+      "name": "rejoin-snow",
+      "case": "ice-sound:mix-rejoin:snow",
+      "seconds": 8.09,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "AA29E9CBF37A597FD148E2301374D780FDB916F8C3657EF849539893745A79B9"
+      },
+      "active": null,
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 619208,
+        "sha256": "809698A9FF0FB5CB29A7BD9A6CCBDD103626826B3218DF1771FB16AC7F4311C6"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "no_stale_audio": true,
+        "native_process_pcm": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:54:06.474979Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_GUEST_BASELINE receipt=Some(6) removed_m3=827.965126246 scanner=2",
+        "2026-12-27T11:54:08.482348Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_GUEST_RESULT actual_matching_snapshot=true no_stale_layer_or_engine_sink=true no_history_receipt=true receipt=Some(6)",
+        "2026-12-27T11:54:08.546762Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Rejoin material=schnee path_bytes=886933"
+      ],
+      "errors": []
+    },
+    {
+      "name": "host-snow",
+      "case": "ice-sound:mix-host:snow",
+      "seconds": 25.86,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "980AAA31D4178E37B27ABE74AAA3E3FD5A20C60585C765F2998982856BFCC631"
+      },
+      "active": {
+        "name": "view-active.png",
+        "size": "1280x720",
+        "sha256": "02249A7C19AE1E6632B498B00706431206063659F304CE7E43BEFF1FB86FB7CA"
+      },
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 3074696,
+        "sha256": "F1EA75A7ECA0608FC653C37A6B6F0012E3D58F4A529040423C31DB7635C07959"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "native_confirmed_layer": true,
+        "real_overlap": true,
+        "native_process_pcm": true,
+        "actual_pcm_window": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:53:53.692121Z  INFO eisplanet::planet::ice_review: ICE_REVIEW_PREPARED seed=3038299484234340494 material=schnee hex=1 cells=6658 actual_layers=[Layer { material: 2, depth_mm: 321 }, Layer { material: 1, depth_mm: 838 }, Layer { material: 0, depth_mm: 101 }]",
+        "2026-12-27T11:53:53.773748Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_PREPARED material=schnee seed=3038299484234340494 hex=1 host=DVec3(1052.3388676193226, 1704.4229602230307, -1.959628880943239) guest=DVec3(1048.0253399468531, 1706.7134777061751, 3.6200730166453057) real_scanner_and_tool_orders=true",
+        "2026-12-27T11:53:53.804851Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_VISIBLE_SCAN level=2 actual_hud_reading=Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: Some(1.26), layers: [], nearby: [], nearby_samples: 0 }",
+        "2026-12-27T11:53:54.864083Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=186 time_s=3.021281 tool=atem material=schnee role=Host actual_partner_motor=true",
+        "2026-12-27T11:53:54.941672Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Host seq=2 material=schnee direct_m3=0.000194995",
+        "2026-12-27T11:53:59.068880Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=495 time_s=7.231959 role=Host",
+        "2026-12-27T11:54:00.227958Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=schnee contacts=5 break_sink=true contact_sink=true m3_delta=0.000984973 income_delta=0.049248626 overlap_frames=127 scanner=true guest_speed=2.607 duplicate_receipts=0 stopped=true role=Host",
+        "2026-12-27T11:54:00.616863Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_DISCONNECT confirmed_host_waiting=true",
+        "2026-12-27T11:54:04.135623Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_READY_REJOIN no_stale_layer_or_engine_sink=true receipt=Some(6)",
+        "2026-12-27T11:54:05.658377Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_HOST connected_again=true",
+        "2026-12-27T11:54:08.589411Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_HOST_RESULT stable_receipt=Some(6) no_stale_audio=true second_guest_disconnect=true",
+        "2026-12-27T11:54:08.654304Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Host material=schnee path_bytes=858116"
+      ],
+      "errors": []
+    },
+    {
+      "name": "guest-glacier",
+      "case": "ice-sound:mix-guest:glacier",
+      "seconds": 20.61,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "95753C2571A9CEAF4B34C7FF81AA556006E6EF5FDC22E13DB10216FF4885E2CE"
+      },
+      "active": {
+        "name": "view-active.png",
+        "size": "1280x720",
+        "sha256": "0274499511A51D797C7DB7813EB1EF82DBE3C2666560DCE242652ADE6400BAC2"
+      },
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 1361852,
+        "sha256": "FEA0FAA105707AF51C410B9918A2759BBA6EEC0807AD1703DC07A205CC9D91C1"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "native_confirmed_layer": true,
+        "real_overlap": true,
+        "native_process_pcm": true,
+        "actual_pcm_window": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:54:20.887829Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Guest seq=3 material=gletschereis direct_m3=0.000148121",
+        "2026-12-27T11:54:20.941460Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=63 time_s=1.500536 role=Guest remote_host_tool=true material=gletschereis",
+        "2026-12-27T11:54:25.131205Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=332 time_s=5.693543 role=Guest",
+        "2026-12-27T11:54:26.522222Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=gletschereis contacts=89 break_sink=true contact_sink=true overlap_frames=297 guest_speed=2.568 duplicate_receipts=0 stopped=true role=Guest remote_direct_m3=0.015982054",
+        "2026-12-27T11:54:26.585070Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Guest material=gletschereis path_bytes=872625"
+      ],
+      "errors": []
+    },
+    {
+      "name": "rejoin-glacier",
+      "case": "ice-sound:mix-rejoin:glacier",
+      "seconds": 8.33,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "DD3AF317EBEAC2AA2168294E956564C5CF59C69ADDCB1DD2A681941B2AEB170A"
+      },
+      "active": null,
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 635084,
+        "sha256": "30CE522A8B52BD920EA37FAFFE83E2EE9C36F83F6575B1CEAF35DC122D1E7A02"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "no_stale_audio": true,
+        "native_process_pcm": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:54:32.760442Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_GUEST_BASELINE receipt=Some(128) removed_m3=1091.508483748 scanner=2",
+        "2026-12-27T11:54:34.748533Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_GUEST_RESULT actual_matching_snapshot=true no_stale_layer_or_engine_sink=true no_history_receipt=true receipt=Some(128)",
+        "2026-12-27T11:54:34.812521Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Rejoin material=gletschereis path_bytes=871446"
+      ],
+      "errors": []
+    },
+    {
+      "name": "host-glacier",
+      "case": "ice-sound:mix-host:glacier",
+      "seconds": 25.97,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "1BEC710A7465A6EF93A41FAB34CEA0DAC747013B7D18ADDD925829A8BAAF451D"
+      },
+      "active": {
+        "name": "view-active.png",
+        "size": "1280x720",
+        "sha256": "F715481C116F582C6AFB3D4F79A1EF6AB9278BEFA51920083B11F9FE1A1A2E2D"
+      },
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 3148784,
+        "sha256": "1936AD89BDFB7CACC6C6A7DDC285486C60426A4156E4A1EEEAC6B1255E3381B5"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "native_confirmed_layer": true,
+        "real_overlap": true,
+        "native_process_pcm": true,
+        "actual_pcm_window": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:54:19.539865Z  INFO eisplanet::planet::ice_review: ICE_REVIEW_PREPARED seed=9189790222939224875 material=gletschereis hex=10 cells=6658 actual_layers=[Layer { material: 2, depth_mm: 6733 }, Layer { material: 1, depth_mm: 489 }, Layer { material: 0, depth_mm: 121 }]",
+        "2026-12-27T11:54:19.626389Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_PREPARED material=gletschereis seed=9189790222939224875 hex=10 host=DVec3(-1058.5881561345038, -1710.0856776741523, 2.3351014803521926) guest=DVec3(-1062.9201649147783, -1708.120220078941, -3.28712909258261) real_scanner_and_tool_orders=true",
+        "2026-12-27T11:54:19.687337Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_VISIBLE_SCAN level=2 actual_hud_reading=Reading { material: Some(Glacier), efficiency: Some(0.85), tariff: Some(30.0), remaining: Some(6.733), layers: [], nearby: [], nearby_samples: 0 }",
+        "2026-12-27T11:54:20.817096Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=189 time_s=3.141147 tool=sturmfeuerzeug material=gletschereis role=Host actual_partner_motor=true",
+        "2026-12-27T11:54:20.861319Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Host seq=3 material=gletschereis direct_m3=0.000148121",
+        "2026-12-27T11:54:25.040911Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=456 time_s=7.351061 role=Host",
+        "2026-12-27T11:54:26.176169Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=gletschereis contacts=126 break_sink=true contact_sink=true m3_delta=0.022451874 income_delta=0.673556205 overlap_frames=293 scanner=true guest_speed=2.602 duplicate_receipts=0 stopped=true role=Host",
+        "2026-12-27T11:54:26.656666Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_DISCONNECT confirmed_host_waiting=true",
+        "2026-12-27T11:54:30.186833Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_READY_REJOIN no_stale_layer_or_engine_sink=true receipt=Some(128)",
+        "2026-12-27T11:54:31.817990Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_HOST connected_again=true",
+        "2026-12-27T11:54:34.855017Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_HOST_RESULT stable_receipt=Some(128) no_stale_audio=true second_guest_disconnect=true",
+        "2026-12-27T11:54:34.917877Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Host material=gletschereis path_bytes=865905"
+      ],
+      "errors": []
+    }
+  ],
+  "pairs": [
+    {
+      "material": "snow",
+      "host": true,
+      "guest": true,
+      "rejoin": true,
+      "host_scanner": true,
+      "host_no_history": true
+    },
+    {
+      "material": "glacier",
+      "host": true,
+      "guest": true,
+      "rejoin": true,
+      "host_scanner": true,
+      "host_no_history": true
+    }
+  ],
+  "frozen_unchanged": true
+}

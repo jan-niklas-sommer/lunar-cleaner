@@ -191,6 +191,12 @@ pub trait ContactSurface {
     fn reference_radius_m(&self) -> f64;
     fn sample_step_m(&self) -> f64;
     fn sample(&self, dir: DVec3) -> Option<GroundSample>;
+    /// A positive answer is an exact proof of an untouched uniform starter
+    /// surface over the ENTIRE queried disk, not a few equal point samples.
+    /// Unknown surfaces conservatively require the full contact solver.
+    fn uniform_flat_radius(&self, _direction: DVec3, _extent_m: f64) -> Option<f64> {
+        None
+    }
 }
 /// Existing volume contract, with cheap outer-radius query in the dry hot
 /// path; the E108 hydrology predicate is the only water decision.
@@ -215,6 +221,73 @@ impl ContactSurface for VolumeContact<'_> {
     }
     fn sample_step_m(&self) -> f64 {
         crate::planet::patch::CELL_M * 0.49
+    }
+    fn uniform_flat_radius(&self, direction: DVec3, extent_m: f64) -> Option<f64> {
+        use crate::planet::patch::{CELL_M, PATCH_M, PatchKey};
+        let dir = direction.try_normalize()?;
+        let r = self.grid.radius();
+        if !extent_m.is_finite() || extent_m < 0. || !r.is_finite() || r <= 0. {
+            return None;
+        }
+        // Include cell centers and a margin for the chart conversion. Both
+        // ReliefWorld and StrataWorld use this exact chord-bound starter cap.
+        let extent = extent_m + 4.0 * CELL_M;
+        if dir.distance(self.volume.relief.start_direction()) * r + extent
+            >= self.volume.relief.start_radius_m()
+        {
+            return None;
+        }
+        let hex = self.grid.hex_at(dir);
+        if self.volume.excavation.is_complete(hex) {
+            return None;
+        }
+        let center = self.grid.center(hex);
+        let angle = extent / r;
+        // The spherical Voronoi field is the intersection of great-circle
+        // bisectors with neighbors. A disk entirely inside all half-spaces
+        // cannot sample an adjacent field (including its depth edits).
+        if angle >= std::f64::consts::FRAC_PI_2 || self.grid.neighbors(hex).is_empty() {
+            return None;
+        }
+        let margin = angle.sin() + 1e-10;
+        for &other in self.grid.neighbors(hex) {
+            let normal = (center - self.grid.center(other)).try_normalize()?;
+            if dir.dot(normal) <= margin {
+                return None;
+            }
+        }
+        // Lambert equal-area chart has local metric stretch <= sqrt(2)
+        // when theta <= pi/2. Bound its entire queried disk by 2x extent.
+        // The rectangle includes every patch/cell that could be sampled;
+        // any sparse change (even heat-only) forces the genuine full shell.
+        if dir.angle_between(center) + angle >= std::f64::consts::FRAC_PI_2 {
+            return None;
+        }
+        let depth = self.volume.excavation.depth();
+        if depth.changed_keys_in_hex(hex).next().is_some() {
+            let p = self.grid.to_local(hex, dir);
+            let bound = 2.0 * extent + CELL_M;
+            let lo_x = ((p.x - bound) / PATCH_M).floor();
+            let hi_x = ((p.x + bound) / PATCH_M).floor();
+            let lo_y = ((p.y - bound) / PATCH_M).floor();
+            let hi_y = ((p.y + bound) / PATCH_M).floor();
+            if [lo_x, hi_x, lo_y, hi_y]
+                .iter()
+                .any(|a| !a.is_finite() || *a < i16::MIN as f64 || *a > i16::MAX as f64)
+                || (hi_x - lo_x + 1.) * (hi_y - lo_y + 1.) > 1024.
+            {
+                return None;
+            }
+            for x in lo_x as i16..=hi_x as i16 {
+                for y in lo_y as i16..=hi_y as i16 {
+                    if depth.patch_has_changes(PatchKey { hex, x, y }) {
+                        return None;
+                    }
+                }
+            }
+        }
+        let bed = self.volume.relief.ground_radius(dir)?;
+        Some(bed + f64::from(self.volume.profile.starter_total_mm()) / 1000.0)
     }
     fn sample(&self, dir: DVec3) -> Option<GroundSample> {
         let dir = dir.try_normalize()?;
@@ -494,6 +567,26 @@ fn tire_shell_penetration(
     }
     Some((lift.max(0.), water, cleared))
 }
+fn tire_footprint_extent(spec: &ContactSpec, kind: VehicleKind) -> Option<f64> {
+    let mut extent = 0.0f64;
+    for &p in &spec.aufstand_m {
+        let (radius, width, _) = tire_dimensions(kind, p)?;
+        // Covers any allowed steering rotation and the complete wheel disc.
+        extent = extent.max(p[0].hypot(p[1]) + radius.hypot(width));
+    }
+    (extent > 0.0).then_some(extent + spec.abstand_m)
+}
+fn uniform_frame(direction: DVec3, radius_m: f64) -> Option<ContactFrame> {
+    Some(ContactFrame {
+        radius_m,
+        normal: direction.try_normalize()?,
+        slope_deg: 0.,
+        roughness_m: 0.,
+        water_depth_m: 0.,
+        all_cleared: false,
+    })
+}
+
 /// Contact plane PLUS actual tire shell. A small adjacent rim may support
 /// the tire edge, but a large correction exceeds the configured roughness
 /// and blocks traversal. The same authoritative frame drives rendering,
@@ -506,14 +599,16 @@ pub fn vehicle_support_frame(
     forward: DVec3,
     steer: f64,
 ) -> Option<ContactFrame> {
-    let mut frame = support_frame(surface, spec, direction, forward)?;
-    if !matches!(
-        kind,
-        VehicleKind::GKlasse | VehicleKind::Unimog | VehicleKind::Cessna
-    ) {
-        return Some(frame);
-    }
     let up = direction.try_normalize()?;
+    tangent(up, forward)?;
+    if let Some(extent) = tire_footprint_extent(spec, kind) {
+        if let Some(radius) = surface.uniform_flat_radius(up, extent) {
+            return uniform_frame(direction, radius);
+        }
+    } else {
+        return support_frame(surface, spec, direction, forward);
+    }
+    let mut frame = support_frame(surface, spec, direction, forward)?;
     let mut correction = 0.;
     // Most flat/gradual contacts need no correction. A rim can move a probe
     // onto an adjacent cell after raising the root; bound deterministic
@@ -632,10 +727,6 @@ fn traverse_ground_impl(
     settle_m_s: f64,
     vehicle: Option<(VehicleKind, f64)>,
 ) -> Traversal {
-    let frame_at = |dir, heading| match vehicle {
-        Some((kind, steer)) => vehicle_support_frame(surface, spec, kind, dir, heading, steer),
-        None => support_frame(surface, spec, dir, heading),
-    };
     let (Some(a), Some(b)) = (before.try_normalize(), wanted.try_normalize()) else {
         return stopped(before, old_forward, BlockReason::Invalid);
     };
@@ -644,6 +735,22 @@ fn traverse_ground_impl(
     if !dt.is_finite() || dt <= 0.0 || !step.is_finite() || step <= 0.0 {
         return stopped(before, old_forward, BlockReason::Invalid);
     }
+    // One exact proof for the complete swept footprint (including any
+    // possible steering orientation), reused ONLY inside this unchanged
+    // authoritative move. No persisted cache or stale decision across ticks.
+    let flat = vehicle
+        .and_then(|(kind, _)| tire_footprint_extent(spec, kind))
+        .and_then(|extent| surface.uniform_flat_radius(a, extent + arc(a, b, r)));
+    let frame_at = |dir, heading| {
+        if let Some(radius) = flat {
+            tangent(dir, heading)?;
+            return uniform_frame(dir, radius);
+        }
+        match vehicle {
+            Some((kind, steer)) => vehicle_support_frame(surface, spec, kind, dir, heading, steer),
+            None => support_frame(surface, spec, dir, heading),
+        }
+    };
     let Some(mut old) = frame_at(a, old_forward) else {
         return stopped(before, old_forward, BlockReason::Invalid);
     };
@@ -1258,7 +1365,31 @@ mod tests {
         profile.strata.start[1].dicke_m = 0.8;
         let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
         ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
-        let up = thermal::fixture_work_direction(&ice, &grid, 24.);
+        let up = {
+            let c = VolumeContact::new(&grid, Some(&ice)).unwrap();
+            let spec = c.profile().strata.fahrwerk.vehicle(VehicleKind::Unimog);
+            let extent = tire_footprint_extent(spec, VehicleKind::Unimog).unwrap();
+            let up = uniform_fixture_site(&c, extent)
+                .expect("must start in provably untouched uniform starter disk");
+            let f = up.any_orthonormal_vector();
+            let fast = vehicle_support_frame(&c, spec, VehicleKind::Unimog, up, f, 0.).unwrap();
+            let forced = Counted {
+                surface: &c,
+                calls: std::cell::Cell::new(0),
+                proofs: std::cell::Cell::new(0),
+                allow_uniform: false,
+            };
+            let slow =
+                vehicle_support_frame(&forced, spec, VehicleKind::Unimog, up, f, 0.).unwrap();
+            assert!(
+                (fast.radius_m - slow.radius_m).abs() < 1e-9
+                    && fast.normal.distance(slow.normal) < 1e-10
+            );
+            assert_eq!(fast.all_cleared, slow.all_cleared);
+            assert_eq!(fast.obstruction(spec), slow.obstruction(spec));
+            assert!(forced.calls.get() > 40);
+            up
+        };
         let forward = up.any_orthonormal_vector();
         let mut ledger = Ledger::default();
         let v = ice.volume_mut().unwrap();
@@ -1284,6 +1415,15 @@ mod tests {
             .strata
             .fahrwerk
             .vehicle(VehicleKind::Unimog);
+        let extent = tire_footprint_extent(spec, VehicleKind::Unimog).unwrap();
+        assert!(
+            contact.uniform_flat_radius(up, extent).is_none(),
+            "actual changed groove must disable the entire-footprint shortcut"
+        );
+        assert!(
+            uniform_fixture_site(&contact, extent).is_some(),
+            "unrelated untouched areas still have exact shortcut"
+        );
         let old = support_frame(&contact, spec, up, forward).unwrap();
         assert!(
             old.all_cleared && old.obstruction(spec).is_none(),
@@ -1309,5 +1449,187 @@ mod tests {
             "old embedded pose must not teleport through rim"
         );
         assert_eq!(ledger.money, initial_money);
+    }
+
+    fn uniform_fixture_site(contact: &VolumeContact<'_>, extent: f64) -> Option<DVec3> {
+        let anchor = contact.volume.relief.start_direction();
+        let right = anchor.any_orthonormal_vector();
+        let f = anchor.cross(right);
+        let r = contact.grid.radius();
+        for meters in [20., 24., 30., 40., 55., 70.] {
+            for k in 0..16 {
+                let a = k as f64 * std::f64::consts::TAU / 16.;
+                let heading = right * a.cos() + f * a.sin();
+                let d = crate::tools::use_tool::travel(anchor, heading, meters, r);
+                if contact.uniform_flat_radius(d, extent).is_some() {
+                    return Some(d);
+                }
+            }
+        }
+        None
+    }
+
+    /// Count actual authoritative surface queries without mocking any height
+    /// or bypassing the real E97 generated column provider.
+    struct Counted<'a, S> {
+        surface: &'a S,
+        calls: std::cell::Cell<u64>,
+        proofs: std::cell::Cell<u64>,
+        allow_uniform: bool,
+    }
+    impl<S: ContactSurface> ContactSurface for Counted<'_, S> {
+        fn reference_radius_m(&self) -> f64 {
+            self.surface.reference_radius_m()
+        }
+        fn sample_step_m(&self) -> f64 {
+            self.surface.sample_step_m()
+        }
+        fn sample(&self, dir: DVec3) -> Option<GroundSample> {
+            self.calls.set(self.calls.get() + 1);
+            self.surface.sample(dir)
+        }
+        fn uniform_flat_radius(&self, dir: DVec3, extent: f64) -> Option<f64> {
+            if !self.allow_uniform {
+                return None;
+            }
+            self.proofs.set(self.proofs.get() + 1);
+            self.surface.uniform_flat_radius(dir, extent)
+        }
+    }
+    #[test]
+    fn actual_flat_30hz_vehicle_shell_workload_has_bounded_queries_and_same_travel() {
+        use crate::{
+            balancing::Balancing,
+            planet::volume_round::VolumeRound,
+            tools::{thermal, use_tool::travel},
+            vehicles::fleet::vehicle_supply_tests::vehicle,
+        };
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let r = grid.radius();
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        // Controlled wider flat starter avoids a natural field transition in
+        // this like-for-like query measurement; unchanged ordinary strata,
+        // movement distances, actual model geometry and fixed 30-Hz time.
+        let mut profile = ice.volume().unwrap().profile.clone();
+        profile.strata.relief.start_korridor_radius_m = 250.;
+        let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let contact = VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let start = thermal::fixture_work_direction(&ice, &grid, 24.);
+        let heading = start.any_orthonormal_vector();
+        let mut baseline_total = 0u64;
+        let mut shell_total = 0u64;
+        let mut baseline_ns = 0u128;
+        let mut shell_ns = 0u128;
+        let mut fast_total = 0u64;
+        let mut fast_ns = 0u128;
+        let mut proofs_total = 0u64;
+        for kind in [
+            VehicleKind::GKlasse,
+            VehicleKind::Unimog,
+            VehicleKind::Cessna,
+        ] {
+            let spec = contact.profile().strata.fahrwerk.vehicle(kind);
+            let speed = vehicle(kind, start * r).max_speed(&values);
+            let dt = 1. / 30.;
+            let ds = speed * dt;
+            let run = |shell: bool, fast: bool| {
+                let counted = Counted {
+                    surface: &contact,
+                    calls: std::cell::Cell::new(0),
+                    proofs: std::cell::Cell::new(0),
+                    allow_uniform: fast,
+                };
+                let now = std::time::Instant::now();
+                let mut pos = start * r;
+                let mut f = heading;
+                for _ in 0..90 {
+                    let to = travel(pos.normalize(), f, ds, r);
+                    let ff = tangent(to, f).unwrap();
+                    let got = if shell {
+                        traverse_vehicle_ground(
+                            &counted,
+                            spec,
+                            kind,
+                            0.,
+                            pos,
+                            f,
+                            to * r,
+                            ff,
+                            dt,
+                            2.,
+                        )
+                    } else {
+                        traverse_ground(&counted, spec, pos, f, to * r, ff, dt, 2.)
+                    };
+                    assert!(
+                        got.blocked.is_none() && got.supported && got.fraction == 1.0,
+                        "normal flat road must remain traversable: {:?}",
+                        got.blocked
+                    );
+                    pos = got.pos;
+                    f = got.forward;
+                }
+                (
+                    pos,
+                    counted.calls.get(),
+                    now.elapsed().as_nanos(),
+                    counted.proofs.get(),
+                )
+            };
+            let (old, q0, ns0, _) = run(false, false);
+            let (new, q1, ns1, _) = run(true, false);
+            let (fast, q2, ns2, proofs) = run(true, true);
+            assert!(
+                new.distance(fast) < 0.0001,
+                "proof shortcut matches the complete shell exactly on ordinary flat movement"
+            );
+            assert!(
+                q2 < q1 && proofs > 0,
+                "proven uniform region actually skips expensive shell queries: {q2} vs {q1}, proofs={proofs}"
+            );
+            assert!(
+                old.distance(new) < 0.0001,
+                "flat movement geometry unchanged"
+            );
+            assert!((arc(start, new.normalize(), r) - ds * 90.).abs() < 0.01);
+            // Flat no-correction frame = existing 5 point queries + at most
+            // 4 x 11 finite tire shell probes. Bounded refinement is only
+            // used at actual uneven contact and is separately tested.
+            assert!(
+                q1 <= q0 * 10,
+                "ordinary flat shell query budget bounded {q1} vs {q0}"
+            );
+            baseline_total += q0;
+            shell_total += q1;
+            baseline_ns += ns0;
+            shell_ns += ns1;
+            fast_total += q2;
+            fast_ns += ns2;
+            proofs_total += proofs;
+            println!(
+                "E109 actual flat 30Hz {:?}: 90 ticks {:.3}m, point queries={} {:.3}ms, full tire queries={} {:.3}ms, proof-fast queries={} proofs={} {:.3}ms",
+                kind,
+                ds * 90.,
+                q0,
+                ns0 as f64 / 1e6,
+                q1,
+                ns1 as f64 / 1e6,
+                q2,
+                proofs,
+                ns2 as f64 / 1e6
+            );
+        }
+        println!(
+            "E109 actual flat 270 fixed vehicle ticks: point queries={} {:.3}ms; full tire queries={} {:.3}ms; proof-fast queries={} proofs={} {:.3}ms. CPU-only measured, no FPS claim.",
+            baseline_total,
+            baseline_ns as f64 / 1e6,
+            shell_total,
+            shell_ns as f64 / 1e6,
+            fast_total,
+            proofs_total,
+            fast_ns as f64 / 1e6
+        );
     }
 }

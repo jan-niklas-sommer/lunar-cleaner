@@ -40,6 +40,14 @@ pub(super) struct VolumeReview {
     trench: bool,
     last_scanner: u32,
     last_log: u32,
+    flight_motion: Option<FlightMotion>,
+    motion_last_ownership: std::collections::BTreeSet<crate::planet::patch::PatchKey>,
+}
+#[derive(Clone, Copy, Debug)]
+struct FlightMotion {
+    sunward: DVec3,
+    cross: DVec3,
+    base_radius: f64,
 }
 #[derive(Clone, Copy, Debug)]
 struct GroveTarget {
@@ -137,7 +145,8 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     if explicit && requested_biome(case).is_none() {
         return Err(format!("unknown biome {case}"));
     }
-    let flight = case == "volume:flight" || case.ends_with(":flight");
+    let flight =
+        matches!(case, "volume:flight" | "volume:flight-motion") || case.ends_with(":flight");
     let before = case == "volume:before" || case.ends_with(":before");
     let nature_case = explicit || case.starts_with("volume:grove");
     // Leave the seed42 E99 before/trench/flight/scanner plan byte-for-byte
@@ -469,6 +478,93 @@ fn place_view(world: &mut World, plan: Plan) {
         world.resource_mut::<LocalBody>().review_snap(pose, epoch);
     }
 }
+/// Genuine moving developer-camera review of the same volume scene and
+/// sun. A native frame sequence traverses the actual renderer's changing
+/// projected LOD/ownership; it is not an animated still or fabricated cut.
+fn flight_motion_direction(plan: Plan, motion: FlightMotion, t: f64, r: f64) -> DVec3 {
+    let x = -23.0 + 58.0 * t;
+    let lateral = 3.2 + 1.4 * (t * std::f64::consts::PI).sin();
+    let offset = motion.sunward * x + motion.cross * lateral;
+    travel(plan.center, offset.normalize(), offset.length(), r)
+}
+fn prepare_flight_motion(world: &mut World, plan: Plan) -> Result<FlightMotion, String> {
+    let mut lights = world.query::<(&DirectionalLight, &GlobalTransform)>();
+    let sun = lights
+        .iter(world)
+        .max_by(|a, b| a.0.illuminance.total_cmp(&b.0.illuminance))
+        .map(|(_, x)| (x.rotation() * Vec3::Z).as_dvec3())
+        .ok_or("actual sun missing")?;
+    let sunward = (sun - plan.center * sun.dot(plan.center)).normalize_or(plan.heading);
+    let cross = plan.center.cross(sunward).normalize();
+    let mut motion = FlightMotion {
+        sunward,
+        cross,
+        base_radius: plan.flight_eye.length(),
+    };
+    let grid = world.resource::<PlanetGrid>();
+    let volume = world
+        .resource::<IceWorld>()
+        .volume()
+        .ok_or("flight volume missing")?;
+    // Stay above the actual unthawed travel envelope, not in a reference
+    // sphere. One bounded sample pass before heat establishes safe altitude.
+    for i in 0..=48 {
+        let d = flight_motion_direction(plan, motion, f64::from(i) / 48., grid.radius());
+        let outer = volume
+            .outer_radius(grid, d)
+            .ok_or("flight sample unavailable")?;
+        motion.base_radius = motion.base_radius.max(outer + 6.0);
+    }
+    info!(
+        "REVIEW E99 FLIGHT motion plan real_sun={sun:?} start_opposite_sun={:?} altitude_radius={:.4} frames=240..1050 traverse_m=58",
+        -motion.sunward, motion.base_radius
+    );
+    Ok(motion)
+}
+fn place_flight_motion(world: &mut World, plan: Plan, motion: FlightMotion, frame: u32) {
+    // Camera travels from the sun-opposed rim over the real cleared disc,
+    // then climbs beyond the original near radius to trigger real ownership
+    // updates. Keep the final 50 frames stable for clean final capture.
+    let t = (f64::from(frame.saturating_sub(240)) / 810.0).clamp(0., 1.);
+    let eased = t * t * (3. - 2. * t);
+    let grid = world.resource::<PlanetGrid>();
+    let volume = world.resource::<IceWorld>().volume().unwrap();
+    let d = flight_motion_direction(plan, motion, eased, grid.radius());
+    let outer = volume
+        .outer_radius(grid, d)
+        .unwrap_or(motion.base_radius - 6.0);
+    let height = (motion.base_radius + 8.0 * eased + 2.5 * (eased * std::f64::consts::PI).sin())
+        .max(outer + 6.0);
+    let eye = d * height;
+    let target = plan.flight_target;
+    let origin = *world.resource::<WorldOrigin>();
+    *world.resource_mut::<CameraMode>() = CameraMode::Fly;
+    let mut q = world.query_filtered::<&mut Transform, With<MainCamera>>();
+    if let Ok(mut camera) = q.single_mut(world) {
+        *camera = Transform::from_translation(render_translation(eye, origin.0))
+            .looking_at(render_translation(target, origin.0), d.as_vec3());
+    }
+    if frame % 60 == 0 {
+        use crate::planet::volume_view::VolumeFineVisible;
+        let mut visible = world.query::<(&VolumeFineVisible, &Visibility)>();
+        let keys = visible
+            .iter(world)
+            .filter(|(_, v)| **v != Visibility::Hidden)
+            .map(|(m, _)| m.key)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut review = world.resource_mut::<VolumeReview>();
+        let changed = keys
+            .symmetric_difference(&review.motion_last_ownership)
+            .count();
+        info!(
+            "REVIEW E99 FLIGHT motion frame={frame} t={t:.3} eye={eye:?} altitude_actual_m={:.3} look_sun_dot={:.4} exact_visible={} changed_owners={changed}",
+            height - outer,
+            (target - eye).normalize().dot(motion.sunward),
+            keys.len()
+        );
+        review.motion_last_ownership = keys;
+    }
+}
 fn heat_offer(v: &VolumeRound, area: f64) -> Result<ThermalHit, String> {
     // Abstract test-only accelerator. Calculate a conservative real thermal
     // offer from frozen heat+efficiency so all actual layers under this
@@ -704,7 +800,22 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
     let Some(plan) = world.resource::<VolumeReview>().plan else {
         return;
     };
-    place_view(world, plan);
+    if case == "volume:flight-motion" {
+        if world.resource::<VolumeReview>().flight_motion.is_none() {
+            match prepare_flight_motion(world, plan) {
+                Ok(motion) => world.resource_mut::<VolumeReview>().flight_motion = Some(motion),
+                Err(e) => {
+                    warn!("REVIEW E99 FLIGHT motion setup failed: {e}");
+                    world.resource_mut::<VolumeReview>().failed = true;
+                    return;
+                }
+            }
+        }
+        let motion = world.resource::<VolumeReview>().flight_motion.unwrap();
+        place_flight_motion(world, plan, motion, frame);
+    } else {
+        place_view(world, plan);
+    }
     if !plan.before && frame >= 75 && !world.resource::<VolumeReview>().clearing {
         match actually_heat(world, plan, false) {
             Ok(()) => world.resource_mut::<VolumeReview>().clearing = true,

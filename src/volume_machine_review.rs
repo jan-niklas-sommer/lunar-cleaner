@@ -5,7 +5,7 @@
 //! it is NOT evidence of a separate connected second client.
 use crate::{
     automation::drivers::Helpers,
-    balancing::strata::MaterialId,
+    balancing::{Balancing, strata::MaterialId},
     economy::ledger::Ledger,
     game::home_base::HomeBase,
     input::CameraMode,
@@ -52,6 +52,7 @@ struct Site {
     store: DVec3,
     solar: DVec3,
     heading: DVec3,
+    power_heading: DVec3,
     low: f64,
 }
 #[derive(Clone, Copy, Default, Debug)]
@@ -105,6 +106,8 @@ struct Review {
     machine_forward: DVec3,
     trench: DVec3,
     fuel: f64,
+    budget_cuts: u8,
+    utility_proof: Option<(usize, f64, f64)>,
 }
 impl Review {
     fn next(&mut self, stage: u8) {
@@ -121,7 +124,12 @@ impl Review {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("e109");
-        self.path.with_file_name(format!("{stem}-helper.png"))
+        let suffix = if self.case == Case::Utility {
+            "power"
+        } else {
+            "helper"
+        };
+        self.path.with_file_name(format!("{stem}-{suffix}.png"))
     }
 }
 
@@ -173,8 +181,10 @@ pub(crate) fn install(app: &mut App) {
         machine_forward: DVec3::ZERO,
         trench: DVec3::ZERO,
         fuel: 0.,
+        budget_cuts: 0,
+        utility_proof: None,
     };
-    if case == Case::Machines && review.secondary().exists() {
+    if review.secondary().exists() {
         app.add_systems(Startup, |mut exit: MessageWriter<AppExit>| {
             error!("REVIEW E109 secondary output exists");
             exit.write(AppExit::error());
@@ -393,27 +403,81 @@ fn ground_ready(world: &mut World, at: DVec3) -> bool {
     crate::planet::volume_view::review_volume_surface_ready(world, grid.hex_at(at))
         && crate::planet::volume_view::review_volume_surface_ready(world, grid.hex_at(eye))
 }
-fn buildings_ready(world: &mut World) -> bool {
+fn buildings_ready(world: &mut World, count: usize) -> bool {
     let mut q = world.query_filtered::<&BuildingVisualId, With<ModelReady>>();
-    q.iter(world).count() >= 4
+    q.iter(world).count() >= count
 }
 
-/// Pick actual hidden gas at the end of a generated, dry depression. Confirm
-/// potential bed normals first; no artificial field/source/geometry is added.
+/// Independent power site on actual generated dry starter bed. Do not
+/// require it to share the same tiny, naturally sloping gas-field square;
+/// both sites are bought through the ordinary host placement path.
+fn power_site(world: &World, survey: &VolumeContact) -> Option<(DVec3, DVec3, DVec3)> {
+    let r = survey.grid.radius();
+    let home = world.resource::<HomeBase>();
+    let gas = world.resource::<GasNetwork>();
+    let values = world.resource::<Balancing>();
+    let clearance = values.versorgung.bauabstand_m + 1.0;
+    let safe = |d: DVec3| {
+        !home.reserves_surface(d * r, clearance)
+            && gas
+                .fields
+                .iter()
+                .all(|f| surface_distance(f.pos, d, r) > clearance)
+    };
+    for distance in [18., 22., 26., 30.] {
+        for k in 0..16 {
+            let a = k as f64 * std::f64::consts::TAU / 16.;
+            let heading = home.forward * a.cos() + home.right() * a.sin();
+            let store = travel(home.anchor, heading, distance, r);
+            if !safe(store) {
+                continue;
+            }
+            let right = store.any_orthonormal_vector();
+            let f = store.cross(right);
+            for k in 0..16 {
+                let a = k as f64 * std::f64::consts::TAU / 16.;
+                let heading = f * a.cos() + right * a.sin();
+                let solar = travel(store, heading, 6.0, r);
+                if !safe(solar)
+                    || (0..=12).any(|i| {
+                        home.reserves_surface(great_circle(store, solar, i as f64 / 12.) * r, 0.5)
+                    })
+                {
+                    continue;
+                }
+                if survey_connection(
+                    survey,
+                    store,
+                    solar,
+                    heading,
+                    "speicher",
+                    "solarzelle",
+                    true,
+                )
+                .is_some()
+                {
+                    return Some((store, solar, heading));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Pick a genuine hidden gas field and genuine generated depression. Search
+/// a bounded range of headings and lengths, using the authoritative support
+/// model for every candidate instead of imposing one arbitrary 12m layout.
+/// Longitudinal prefilter is only to avoid expensive surveys where there is
+/// no basin; no slope/roughness/water/placement production rule is relaxed.
 fn utility_site(world: &World) -> Option<Site> {
     let grid = world.resource::<PlanetGrid>();
     let r = grid.radius();
     let ice = world.resource::<IceWorld>();
     let v = ice.volume()?;
     let survey = VolumeContact::new(grid, Some(ice))?;
+    let (store, solar, power_heading) = power_site(world, &survey)?;
     let sea = r + v.profile.strata.relief.kueste_hoehe_m;
     let bed = |d: DVec3| v.relief.ground_radius(d);
-    let safe = |d: DVec3, slope: f64| {
-        v.relief.sample(d).is_some_and(|p| {
-            p.ground_radius_m > sea + 0.4
-                && p.normal.angle_between(d.normalize()).to_degrees() < slope
-        })
-    };
     let mut fields = world
         .resource::<GasNetwork>()
         .fields
@@ -426,106 +490,167 @@ fn utility_site(world: &World) -> Option<Site> {
             .total_cmp(&b.pos.distance(v.relief.start_direction() * r))
             .then(a.id.cmp(&b.id))
     });
+    let mut surveyed = 0u32;
     for f in fields {
         let from = f.pos.normalize();
-        if !safe(from, 6.) || v.relief.start_weight(from).unwrap_or(1.) > 0.0 {
+        let Some(first) = bed(from) else {
+            continue;
+        };
+        if first <= sea + 0.4 || v.relief.start_weight(from).unwrap_or(1.) > 0.0 {
             continue;
         }
         let east = from.any_orthonormal_vector();
         let north = from.cross(east);
-        for k in 0..16 {
-            let a = k as f64 * std::f64::consts::TAU / 16.;
+        for k in 0..32 {
+            let a = k as f64 * std::f64::consts::TAU / 32.;
             let heading = east * a.cos() + north * a.sin();
-            let to = travel(from, heading, 12., r);
-            let heights = (0..=12)
-                .filter_map(|m| bed(travel(from, heading, f64::from(m), r)))
-                .collect::<Vec<_>>();
-            if heights.len() != 13
-                || heights.iter().any(|h| *h < sea + 0.4)
-                || heights.windows(2).any(|p| (p[1] - p[0]).abs() > 0.09)
-                || !safe(to, 12.)
-            {
-                continue;
-            }
-            let low = heights[3..10].iter().copied().fold(f64::INFINITY, f64::min);
-            if low + 0.025 >= heights[0].min(heights[12]) {
-                continue;
-            }
-            let Some(paths) = survey_connection(
-                &survey,
-                from,
-                to,
-                heading,
-                "gasanschluss",
-                "pipeline",
-                false,
-            ) else {
-                continue;
-            };
-            if !paths
-                .iter()
-                .any(|p| p.length() + 0.025 < paths[0].length().min(paths.last().unwrap().length()))
-            {
-                continue;
-            }
-            let side = heading.cross(from);
-            for sign in [1., -1.] {
-                let store = travel(from, side * sign, 6.0, r);
-                let solar = travel(store, heading, 7.0, r);
-                if safe(store, 4.)
-                    && safe(solar, 7.)
-                    && (0..=7).all(|m| safe(great_circle(store, solar, f64::from(m) / 7.), 12.))
-                    && survey_connection(
-                        &survey,
-                        store,
-                        solar,
-                        heading,
-                        "speicher",
-                        "solarzelle",
-                        true,
-                    )
-                    .is_some()
-                {
-                    return Some(Site {
-                        field: f.id,
-                        from,
-                        to,
-                        store,
-                        solar,
-                        heading,
-                        low,
-                    });
+            for length in [9., 12., 15., 18., 24., 30., 36.] {
+                let to = travel(from, heading, length, r);
+                let Some(last) = bed(to) else {
+                    continue;
+                };
+                if last <= sea + 0.4 {
+                    continue;
                 }
+                let heights = (1..8)
+                    .filter_map(|i| bed(travel(from, heading, length * (i as f64 / 8.), r)))
+                    .collect::<Vec<_>>();
+                if heights.len() != 7
+                    || heights.iter().any(|h| *h <= sea + 0.4)
+                    || heights.iter().copied().fold(f64::INFINITY, f64::min) + 0.035
+                        >= first.min(last)
+                {
+                    continue;
+                }
+                surveyed += 1;
+                let Some(path) = survey_connection(
+                    &survey,
+                    from,
+                    to,
+                    heading,
+                    "gasanschluss",
+                    "pipeline",
+                    false,
+                ) else {
+                    continue;
+                };
+                let high = path[0].length().min(path.last()?.length());
+                let low = path
+                    .iter()
+                    .map(|p| p.length())
+                    .fold(f64::INFINITY, f64::min);
+                if high - low <= 0.035 {
+                    continue;
+                }
+                info!(
+                    "REVIEW E109 surveyed genuine field={} pipe_length={length:.1}m predicted_supports={} natural_depression={:.5}m candidates={surveyed}",
+                    f.id.0,
+                    path.len(),
+                    high - low
+                );
+                return Some(Site {
+                    field: f.id,
+                    from,
+                    to,
+                    store,
+                    solar,
+                    heading,
+                    power_heading,
+                    low,
+                });
             }
         }
     }
+    warn!(
+        "REVIEW E109 no viable generated natural gas/depression after {surveyed} full support surveys"
+    );
     None
 }
+
+fn utility_pipe_proof(world: &World, site: Site) -> Option<(usize, f64, f64)> {
+    let ice = world.resource::<IceWorld>();
+    let grid = world.resource::<PlanetGrid>();
+    let contact = VolumeContact::new(grid, Some(ice))?;
+    let buildings = world.resource::<Buildings>();
+    let tap = buildings
+        .all
+        .values()
+        .find(|b| b.kind == BuildKind::Gasanschluss { field: site.field })?;
+    let pipe = buildings
+        .all
+        .values()
+        .find(|b| b.kind == BuildKind::Pipeline { from: tap.id })?;
+    let path = connection_ground_path(&contact, tap.pos, pipe.pos, false).ok()?;
+    let high = path[0].length().min(path.last()?.length());
+    let low = path
+        .iter()
+        .map(|p| p.length())
+        .fold(f64::INFINITY, f64::min);
+    let mut gap = 0.0f64;
+    for p in &path {
+        let bed = contact.volume.sample(grid, p.normalize()).ok()?;
+        if bed.remaining_m > 0.0 {
+            return None;
+        }
+        gap = gap.max((p.length() - bed.ground_radius_m).abs());
+    }
+    Some((path.len(), high - low, gap))
+}
+
+fn utility_setup_hits(world: &World, site: Site) -> Vec<SurfaceHit> {
+    vec![
+        clear_disc(world, site.from, 2.1, 4096.),
+        clear_lane(world, site.from, site.to, 3., 4096.),
+        clear_disc(world, site.to, 2.1, 4096.),
+        clear_disc(world, site.store, 2.5, 4096.),
+        clear_lane(world, site.store, site.solar, 3., 4096.),
+        clear_disc(world, site.solar, 2.5, 4096.),
+    ]
+}
+fn utility_budget_needed(world: &World, site: Site) -> f64 {
+    let v = &world.resource::<Balancing>().versorgung;
+    v.gasanschluss_preis
+        + v.pipeline_preis_pro_m
+            * surface_distance(site.from, site.to, world.resource::<PlanetGrid>().radius())
+        + v.speicher_preis
+        + v.solarzelle_preis
+}
+fn utility_budget_hit(world: &World, site: Site, attempt: u8) -> SurfaceHit {
+    let offset = 15. + 15. * f64::from(attempt);
+    let cut = travel(
+        site.from,
+        site.heading.cross(site.from),
+        offset,
+        world.resource::<PlanetGrid>().radius(),
+    );
+    clear_disc(world, cut, 8., 4096.)
+}
+
 fn utility(world: &mut World, s: &mut Review) {
     if s.stage == 0 {
         let Some(site) = utility_site(world) else {
-            fail(world, s, "no real dry gas/depression layout");
+            fail(
+                world,
+                s,
+                "no real dry gas/depression or independent power layout",
+            );
             return;
         };
         s.site = Some(site);
-        let player = site.from;
-        if !snap(world, player, site.heading) {
+        if !snap(world, site.from, site.heading) {
             fail(world, s, "cannot stand at selected surface");
             return;
         }
-        // Bounded setup pulse aggregation, real material rules/column store.
-        s.hits = vec![
-            clear_disc(world, site.from, 2.1, 4096.),
-            clear_lane(world, site.from, site.to, 3.0, 4096.),
-            clear_disc(world, site.to, 2.1, 4096.),
-            clear_disc(world, site.store, 2.5, 4096.),
-            clear_lane(world, site.store, site.solar, 3.0, 4096.),
-            clear_disc(world, site.solar, 2.5, 4096.),
-        ];
+        // Bounded setup pulse aggregation, real generated material rules and
+        // column store. Utility starts with ordinary team money; if the
+        // cleared site does not earn enough, buy nothing until real extra
+        // setup excavation earns the required budget.
+        s.hits = utility_setup_hits(world, site);
         s.next(1);
         return;
     }
     let site = s.site.unwrap();
+    let r = world.resource::<PlanetGrid>().radius();
     let locate = |w: &World, kind: BuildKind| {
         w.resource::<Buildings>()
             .all
@@ -534,13 +659,20 @@ fn utility(world: &mut World, s: &mut Review) {
             .map(|b| b.id)
     };
     let source = BuildKind::Gasanschluss { field: site.field };
-    let center = sample(world, great_circle(site.from, site.to, 0.5))
-        .map(|p| great_circle(site.from, site.to, 0.5) * p.outer_radius_m);
-    if let Some(center) = center {
+    let (a, b, heading) = if s.stage <= 4 {
+        (site.from, site.to, site.heading)
+    } else {
+        (site.store, site.solar, site.power_heading)
+    };
+    let dir = great_circle(a, b, 0.5);
+    if let Some(at) = sample(world, dir) {
+        let center = dir * at.outer_radius_m;
+        let extent = surface_distance(a, b, r) * 0.5;
         let up = center.normalize();
         camera(
             world,
-            center + up * 10.0 - site.heading * 11.0 + site.heading.cross(up) * 13.0,
+            center + up * (extent * 0.75 + 5.) - heading * (extent * 0.8 + 3.)
+                + heading.cross(up) * (extent * 1.35 + 5.),
             center,
         );
     }
@@ -559,16 +691,39 @@ fn utility(world: &mut World, s: &mut Review) {
                 fail(world, s, "source revealed without local exposed bed");
                 return;
             }
-            // Re-stand on the current real bed after excavation, then native placement.
+            let price = utility_budget_needed(world, site);
+            if world.resource::<Ledger>().money < price {
+                if !s.hits.is_empty() {
+                    return;
+                }
+                if s.budget_cuts >= 4 {
+                    fail(
+                        world,
+                        s,
+                        "real setup excavation did not earn full required utility budget",
+                    );
+                    return;
+                }
+                s.hits.push(utility_budget_hit(world, site, s.budget_cuts));
+                s.budget_cuts += 1;
+                info!(
+                    "REVIEW E109 ordinary budget excavation #{}, actual funds {:.4} vs required {:.4}",
+                    s.budget_cuts,
+                    world.resource::<Ledger>().money,
+                    price
+                );
+                return;
+            }
             if !snap(world, site.from, site.heading) {
                 fail(world, s, "cannot stand at exposed source");
                 return;
             }
             info!(
-                "REVIEW E109 local gas field={} revealed, partner direct {:.4}m3; depressed bed={:.4}m",
+                "REVIEW E109 local gas field={} revealed, partner direct {:.4}m3; depressed bed={:.4}m funds_earned={:.4} required={price:.4}",
                 site.field.0,
                 positive(world, Cause::Player(PlayerId::GUEST)),
-                site.low
+                site.low,
+                world.resource::<Ledger>().money
             );
             place(world, source, site.from, site.heading);
             s.next(2);
@@ -586,24 +741,62 @@ fn utility(world: &mut World, s: &mut Review) {
         }
         3 => {
             if let Some(source) = locate(world, source) {
-                if locate(world, BuildKind::Pipeline { from: source }).is_some() {
-                    place(world, BuildKind::Speicher, site.store, site.heading);
-                    s.next(4);
+                if locate(world, BuildKind::Pipeline { from: source }).is_none()
+                    || s.age() < 2.5
+                    || !buildings_ready(world, 2)
+                    || !ground_ready(world, site.from)
+                    || !ground_ready(world, site.to)
+                {
+                    return;
                 }
+                let Some((supports, depression, max_gap)) = utility_pipe_proof(world, site) else {
+                    fail(
+                        world,
+                        s,
+                        "built pipe no longer has authoritative exposed support path",
+                    );
+                    return;
+                };
+                if supports < 3 || depression <= 0.025 || max_gap > 0.12 {
+                    fail(
+                        world,
+                        s,
+                        "actual pipe did not retain verified depression/support plane",
+                    );
+                    return;
+                }
+                s.utility_proof = Some((supports, depression, max_gap));
+                info!(
+                    "REVIEW E109 UTILITY pipe measured supports={supports} depression={depression:.5}m max_bed_gap={max_gap:.5}m"
+                );
+                shot(world, s.path.clone());
+                s.next(4);
             }
         }
         4 => {
+            if s.path.exists() {
+                // Different legitimate site. Standing on the current actual
+                // exposed bed preserves the ordinary 200m placement reach rule.
+                if !snap(world, site.store, site.power_heading) {
+                    fail(world, s, "cannot stand at exposed power site");
+                    return;
+                }
+                place(world, BuildKind::Speicher, site.store, site.power_heading);
+                s.next(5);
+            }
+        }
+        5 => {
             if let Some(store) = locate(world, BuildKind::Speicher) {
                 place(
                     world,
                     BuildKind::Solarzelle { speicher: store },
                     site.solar,
-                    site.heading,
+                    site.power_heading,
                 );
-                s.next(5);
+                s.next(6);
             }
         }
-        5 => {
+        6 => {
             let building_count = world.resource::<Buildings>().all.len();
             if building_count != 4 || s.age() < 2.5 {
                 return;
@@ -614,59 +807,16 @@ fn utility(world: &mut World, s: &mut Review) {
                 .values()
                 .sum::<f64>();
             if stores <= 0.0
-                || !buildings_ready(world)
-                || !ground_ready(world, site.from)
-                || !ground_ready(world, site.to)
+                || !buildings_ready(world, 4)
+                || !ground_ready(world, site.store)
                 || !ground_ready(world, site.solar)
             {
                 return;
             }
-            let proof = {
-                let ice = world.resource::<IceWorld>();
-                let grid = world.resource::<PlanetGrid>();
-                let contact = VolumeContact::new(grid, Some(ice)).unwrap();
-                let buildings = world.resource::<Buildings>();
-                let tap = buildings.all.values().find(|b| b.kind == source).unwrap();
-                let pipe = buildings
-                    .all
-                    .values()
-                    .find(|b| b.kind == BuildKind::Pipeline { from: tap.id })
-                    .unwrap();
-                connection_ground_path(&contact, tap.pos, pipe.pos, false)
-                    .ok()
-                    .and_then(|path| {
-                        let high = path[0].length().min(path.last()?.length());
-                        let low = path
-                            .iter()
-                            .map(|p| p.length())
-                            .fold(f64::INFINITY, f64::min);
-                        let mut gap = 0.0f64;
-                        for p in &path {
-                            let bed = contact.volume.sample(grid, p.normalize()).ok()?;
-                            if bed.remaining_m > 0.0 {
-                                return None;
-                            }
-                            gap = gap.max((p.length() - bed.ground_radius_m).abs());
-                        }
-                        Some((path.len(), high - low, gap))
-                    })
-            };
-            let Some((supports, depression, max_gap)) = proof else {
-                fail(
-                    world,
-                    s,
-                    "built pipe no longer has the authoritative exposed support path",
-                );
+            let Some((supports, depression, max_gap)) = s.utility_proof else {
+                fail(world, s, "pipe proof missing");
                 return;
             };
-            if supports < 3 || depression <= 0.025 || max_gap > 0.12 {
-                fail(
-                    world,
-                    s,
-                    "actual pipe did not retain the verified depression/support plane",
-                );
-                return;
-            }
             let heights = world
                 .resource::<Buildings>()
                 .all
@@ -674,17 +824,19 @@ fn utility(world: &mut World, s: &mut Review) {
                 .map(|b| (b.kind, b.pos.length()))
                 .collect::<Vec<_>>();
             let dep = sample(world, great_circle(site.from, site.to, 0.5))
-                .map_or(0., |a| a.ground_radius_m);
+                .map_or(0., |p| p.ground_radius_m);
             info!(
                 "REVIEW E109 UTILITY real buildings={building_count} storage_kWh={stores:.6} supports={supports} depression={depression:.5}m max_bed_gap={max_gap:.5}m heights={heights:?} midpoint={dep:.4}m ledger={:.2}",
                 world.resource::<Ledger>().money
             );
-            shot(world, s.path.clone());
-            s.next(6);
+            shot(world, s.secondary());
+            s.next(7);
         }
-        6 => {
-            if s.path.exists() {
-                info!("REVIEW E109 UTILITY success, ordinary Place actions and local reveal");
+        7 => {
+            if s.secondary().exists() {
+                info!(
+                    "REVIEW E109 UTILITY success, ordinary Place actions and local reveal; utility funds earned by actual setup excavation"
+                );
                 world.write_message(AppExit::Success);
                 s.next(99);
             }
@@ -692,6 +844,7 @@ fn utility(world: &mut World, s: &mut Review) {
         _ => {}
     }
 }
+
 fn machines(world: &mut World, s: &mut Review) {
     let r = world.resource::<PlanetGrid>().radius();
     if s.stage == 0 {
@@ -974,9 +1127,113 @@ fn review_main(world: &mut World) {
         if s.frame<30{return;}
         if s.stage==0 {
             if !w.resource::<Fleet>().all.is_empty() || !w.resource::<Buildings>().all.is_empty() || w.resource::<IceWorld>().volume().unwrap().accounting.last_seq().is_some(){fail(w,&s,"not a fresh volume fixture");return;}
-            w.resource_mut::<Ledger>().money=1_000_000_000.;
-            info!("REVIEW E109 isolated fresh test wallet; actual authority actions, guest cause is fixture only");
+            if s.case==Case::Machines {
+                w.resource_mut::<Ledger>().money=1_000_000_000.;
+                info!("REVIEW E109 isolated fresh machine test wallet; actual authority actions, guest cause is fixture only");
+            } else {
+                info!("REVIEW E109 ordinary utility start wallet={:.4}; all later funds actually earned",w.resource::<Ledger>().money);
+            }
         }
         match s.case{Case::Machines=>machines(w,&mut s),Case::Utility=>utility(w,&mut s)}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{planet::excavation::VolumeHit, vehicles::terrain_contact::support_frame};
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn actually_heat_setup(w: &mut World, hits: Vec<SurfaceHit>) {
+        let hits = hits
+            .into_iter()
+            .map(|surface| {
+                let thermal = surface.thermal.unwrap();
+                VolumeHit { surface, thermal }
+            })
+            .collect::<Vec<_>>();
+        w.resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                ice.volume_mut()
+                    .unwrap()
+                    .process(
+                        w.resource::<PlanetGrid>(),
+                        w.resource::<Balancing>(),
+                        &mut ledger,
+                        &hits,
+                    )
+                    .unwrap();
+            })
+        });
+    }
+    #[test]
+    fn utility_seed42_calibration_uses_real_deposits_dry_route_and_earned_funds() {
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut ledger = Ledger::default();
+        ledger.money = values.wirtschaft.startgeld;
+        let mut w = World::new();
+        w.insert_resource(values);
+        w.insert_resource(grid);
+        w.insert_resource(ice);
+        w.insert_resource(home);
+        w.insert_resource(ledger);
+        w.insert_resource(RoundInfo { seed: 42 });
+        w.init_resource::<GasNetwork>();
+        w.run_system_once(crate::supply::gas::place_fields).unwrap();
+        crate::supply::gas::prepare_new_volume_fields(&mut w);
+        let site = utility_site(&w).expect(
+            "deterministic seed42 must choose actual viable source and independent dry power site",
+        );
+        let field = &w.resource::<GasNetwork>().fields[site.field.0 as usize];
+        assert_eq!(field.id, site.field);
+        assert!(!field.revealed);
+        let hits = utility_setup_hits(&w, site);
+        actually_heat_setup(&mut w, hits);
+        let required = utility_budget_needed(&w, site);
+        for attempt in 0..4 {
+            if w.resource::<Ledger>().money >= required {
+                break;
+            }
+            let hit = utility_budget_hit(&w, site, attempt);
+            actually_heat_setup(&mut w, vec![hit]);
+        }
+        assert!(
+            w.resource::<Ledger>().money >= required,
+            "only real earned volume money may fund utility actions"
+        );
+        let ice = w.resource::<IceWorld>();
+        let grid = w.resource::<PlanetGrid>();
+        let c = VolumeContact::new(grid, Some(ice)).unwrap();
+        let config = &c.profile().strata.fahrwerk;
+        let pose = |key: &str, at: DVec3, heading: DVec3| {
+            let spec = &config.fundamente[key];
+            let f = support_frame(&c, spec, at, heading).unwrap();
+            assert!(
+                f.all_cleared && f.obstruction(spec).is_none(),
+                "actual excavated {key} foundation must pass"
+            );
+            at.normalize() * f.radius_m
+        };
+        let a = pose("gasanschluss", site.from, site.heading);
+        let b = pose("pipeline", site.to, site.heading);
+        let path = connection_ground_path(&c, a, b, false).unwrap();
+        let low = path
+            .iter()
+            .map(|p| p.length())
+            .fold(f64::INFINITY, f64::min);
+        assert!(a.length().min(b.length()) - low > 0.025);
+        let store = pose("speicher", site.store, site.power_heading);
+        let solar = pose("solarzelle", site.solar, site.power_heading);
+        assert!(connection_ground_path(&c, store, solar, true).is_ok());
+        println!(
+            "E109 actual utility seed42 field={} supports={} depression={:.5}m earned={:.4} required={required:.4}",
+            site.field.0,
+            path.len(),
+            a.length().min(b.length()) - low,
+            w.resource::<Ledger>().money
+        );
+    }
 }

@@ -1,0 +1,145 @@
+{
+  "commit": "50b13d4",
+  "exe_sha256": "F9AF78C2F5B63E63E3881FFB5EEFE8C8052FC34029133D381A85E4BA4A36C9F4",
+  "balance_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "layer_manifest_sha256": "0EAEBC873A4EB38EADE873760F47C17D0EFAABCDC56B0B2DF93B41D9B7B9D83F",
+  "test_mode": "Pair",
+  "material_cases": [
+    "crystal"
+  ],
+  "size": "1280x720",
+  "recording": true,
+  "note": "Actual process-only Windows native mixer capture, not source WAV. Isolated real actions, localhost pair is not two PCs. Technical mix measurements are not listening/visual acceptance.",
+  "runs": [
+    {
+      "name": "guest-crystal",
+      "case": "ice-sound:mix-guest:crystal",
+      "seconds": 20.48,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "3ED4995AEC68EF5807A1616E9DDFDCCDA86CB5D174BE6D99F7662DEB1C77110F"
+      },
+      "active": {
+        "name": "view-active.png",
+        "size": "1280x720",
+        "sha256": "FCA75879B3761B6648518E6CD1464F96F5E28719B3BEFE66F1561B012D6BDB56"
+      },
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 1300112,
+        "sha256": "9A0C2C96F6FBDE6185EC2F8836FF2FA11DF671789A10E315804627FFC7FC328D"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "native_confirmed_layer": true,
+        "real_overlap": true,
+        "native_process_pcm": true,
+        "actual_pcm_window": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:52:32.801290Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=66 time_s=1.486688 role=Guest remote_host_tool=true material=kristalleis",
+        "2026-12-27T11:52:33.337797Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Guest seq=2 material=kristalleis direct_m3=0.000014375",
+        "2026-12-27T11:52:37.014362Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=323 time_s=5.693535 role=Guest",
+        "2026-12-27T11:52:38.403464Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=kristalleis contacts=13 break_sink=true contact_sink=true overlap_frames=211 guest_speed=2.543 duplicate_receipts=0 stopped=true role=Guest remote_direct_m3=0.000310625",
+        "2026-12-27T11:52:38.471708Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Guest material=kristalleis path_bytes=891008"
+      ],
+      "errors": []
+    },
+    {
+      "name": "rejoin-crystal",
+      "case": "ice-sound:mix-rejoin:crystal",
+      "seconds": 8.32,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "4DF6A6FD71F7AF838DF8DD214F5A353583F376817B1A0B6D5CFE3527D094BC48"
+      },
+      "active": null,
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 564524,
+        "sha256": "2E08ECA20E29EAE8F74B62E5D62CFB010F11AA0A702F02619B23A61C8A2A30DD"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "no_stale_audio": true,
+        "native_process_pcm": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:52:44.452810Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_GUEST_BASELINE receipt=Some(14) removed_m3=27.116130674 scanner=2",
+        "2026-12-27T11:52:46.443669Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_GUEST_RESULT actual_matching_snapshot=true no_stale_layer_or_engine_sink=true no_history_receipt=true receipt=Some(14)",
+        "2026-12-27T11:52:46.509241Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Rejoin material=kristalleis path_bytes=872408"
+      ],
+      "errors": []
+    },
+    {
+      "name": "host-crystal",
+      "case": "ice-sound:mix-host:crystal",
+      "seconds": 25.95,
+      "png": {
+        "name": "view.png",
+        "size": "1280x720",
+        "sha256": "D88C8AE18E4E328DCED0ABAE5BCCF13A32586D49DF2C2D72353C6C244A9AC8D5"
+      },
+      "active": {
+        "name": "view-active.png",
+        "size": "1280x720",
+        "sha256": "32DFA31956DFB2FB873A648CD61D9FE3D3FBA17FE3853A8A62B4418C485E3F80"
+      },
+      "wav": {
+        "name": "game-live.wav",
+        "bytes": 3048236,
+        "sha256": "DB34950B54F52D26692B2F9E034D74D22ADA0D6ABDE5491E974438D0D02B5BFE"
+      },
+      "checks": {
+        "native_final": true,
+        "native_active": true,
+        "exit0": true,
+        "no_errors": true,
+        "native_completed": true,
+        "native_confirmed_layer": true,
+        "real_overlap": true,
+        "native_process_pcm": true,
+        "actual_pcm_window": true
+      },
+      "pass": true,
+      "fixture": [
+        "2026-12-27T11:52:31.431624Z  INFO eisplanet::planet::ice_review: ICE_REVIEW_PREPARED seed=13084167400828202280 material=kristalleis hex=39 cells=6644 actual_layers=[Layer { material: 5, depth_mm: 400 }, Layer { material: 4, depth_mm: 338 }, Layer { material: 2, depth_mm: 4983 }, Layer { material: 1, depth_mm: 1091 }, Layer { material: 0, depth_mm: 118 }]",
+        "2026-12-27T11:52:31.431794Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_PREPARED material=kristalleis seed=13084167400828202280 hex=39 host=DVec3(659.604184408831, 805.8295299307781, 1712.2598585730773) guest=DVec3(656.8012593873149, 812.5201271159123, 1715.2674974364163) real_scanner_and_tool_orders=true",
+        "2026-12-27T11:52:31.494117Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_VISIBLE_SCAN level=2 actual_hud_reading=Reading { material: Some(Crystal), efficiency: Some(0.05), tariff: Some(220.0), remaining: Some(0.4), layers: [], nearby: [], nearby_samples: 0 }",
+        "2026-12-27T11:52:32.698278Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=190 time_s=3.102626 tool=sturmfeuerzeug material=kristalleis role=Host actual_partner_motor=true",
+        "2026-12-27T11:52:33.308746Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Host seq=2 material=kristalleis direct_m3=0.000014375",
+        "2026-12-27T11:52:36.923279Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=451 time_s=7.310872 role=Host",
+        "2026-12-27T11:52:38.056530Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=kristalleis contacts=13 break_sink=true contact_sink=true m3_delta=0.000310625 income_delta=0.068337488 overlap_frames=215 scanner=true guest_speed=2.574 duplicate_receipts=0 stopped=true role=Host",
+        "2026-12-27T11:52:38.525565Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_DISCONNECT confirmed_host_waiting=true",
+        "2026-12-27T11:52:42.055547Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_READY_REJOIN no_stale_layer_or_engine_sink=true receipt=Some(14)",
+        "2026-12-27T11:52:43.605689Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_HOST connected_again=true",
+        "2026-12-27T11:52:46.562805Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_REJOIN_HOST_RESULT stable_receipt=Some(14) no_stale_audio=true second_guest_disconnect=true",
+        "2026-12-27T11:52:46.627729Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_NATIVE_COMPLETE kind=Host material=kristalleis path_bytes=875084"
+      ],
+      "errors": []
+    }
+  ],
+  "pairs": [
+    {
+      "material": "crystal",
+      "host": true,
+      "guest": true,
+      "rejoin": true,
+      "host_scanner": true,
+      "host_no_history": true
+    }
+  ],
+  "frozen_unchanged": true
+}
