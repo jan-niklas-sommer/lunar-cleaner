@@ -1,11 +1,13 @@
 //! E44: import original transport models; joints follow the replicated fleet.
 use crate::{
     balancing::Balancing,
+    economy::research::ResearchState,
     models::registry::{ModelReady, ModelSlot, anchor},
-    planet::grid::PlanetGrid,
+    planet::{grid::PlanetGrid, ice::IceWorld},
     session::types::{PlayerId, VehicleId},
     session::{GameState, LocalPlayer},
     vehicles::{
+        cockpit::{self, CockpitSample},
         drive::{CockpitView, DriveCameraSet},
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
         gearbox::RoadGearboxes,
@@ -65,7 +67,7 @@ pub(super) fn animate_cabin(
     v: &Vehicle,
     values: &Balancing,
     road: &RoadGearboxes,
-    grid: &PlanetGrid,
+    _grid: &PlanetGrid,
     dt: f32,
 ) -> bool {
     let fraction = (v.speed.abs() / v.max_speed(values).max(0.001)).clamp(0.0, 1.0) as f32;
@@ -84,42 +86,67 @@ pub(super) fn animate_cabin(
         let target = Quat::from_rotation_z(lean) * Quat::from_rotation_x(pitch);
         transform.rotation = transform.rotation.slerp(target, 1.0 - (-8.0 * dt).exp());
         true
-    } else if name == "Joint_Control" {
-        let target = Quat::from_rotation_z(-v.intent.steer * 1.05);
-        transform.rotation = transform.rotation.slerp(target, 1.0 - (-14.0 * dt).exp());
-        true
-    } else if let Some(kind) = name.strip_prefix("Joint_Gauge_") {
-        let ratio = match kind {
-            "Speed" => fraction,
-            "Load" => road
-                .get(v.id)
-                .and_then(|t| {
-                    values
-                        .strassenantrieb
-                        .get(v.kind.key())
-                        .map(|p| t.rpm / p.max_rpm as f32)
-                })
-                .unwrap_or(0.0),
-            "Energy" => (v.energy / v.capacity(values).max(0.001)).clamp(0.0, 1.0) as f32,
-            "Height" => ((v.pos.length() - grid.radius()).max(0.0)
-                / v.settings(values).flughoehe_m.unwrap_or(1.0).max(1.0))
-            .clamp(0.0, 1.0) as f32,
-            "Work" => {
-                if v.working {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            _ => return false,
-        }
-        .clamp(0.0, 1.0);
-        let target = Quat::from_rotation_z((0.5 - ratio) * 1.5 * std::f32::consts::PI);
-        // Initial orientation is neutral (0); the needle rapidly converges to actual state.
-        transform.rotation = transform.rotation.slerp(target, 1.0 - (-14.0 * dt).exp());
-        true
     } else {
-        false
+        // Both existing transport/work articulation callers stop here for
+        // actual gauges/steering. The common system below is their sole owner.
+        name == "Joint_Control" || name.starts_with("Joint_Gauge_")
+    }
+}
+
+/// One confirmed E134 telemetry sample per vehicle that actually has a
+/// loaded gauge/control node. No per-node terrain/research/gearbox queries.
+/// Can also be read by existing HUD later; no second presentation or renderer.
+#[derive(Resource, Default)]
+pub(crate) struct InstrumentSamples {
+    values: BTreeMap<VehicleId, Option<CockpitSample>>,
+    floor_queries: usize,
+}
+fn animate_instruments(
+    time: Res<Time>,
+    fleet: Res<Fleet>,
+    values: Res<Balancing>,
+    grid: Res<PlanetGrid>,
+    ice: Option<Res<IceWorld>>,
+    research: Option<Res<ResearchState>>,
+    road: Res<RoadGearboxes>,
+    (parents, models, ready): (
+        Query<&ChildOf>,
+        Query<&VehicleModel>,
+        Query<(Entity, &VehicleModel), With<ModelReady>>,
+    ),
+    mut joints: Query<(Entity, &Name, &mut Transform)>,
+    mut samples: ResMut<InstrumentSamples>,
+) {
+    samples.values.clear();
+    samples.floor_queries = 0;
+    // Gate on a truly imported drawable model. Hidden pending LOD nodes may
+    // receive the same cached real instrument pose before atomic activation.
+    let loaded: BTreeSet<_> = ready.iter().map(|(_, m)| m.0).collect();
+    let samples = &mut *samples;
+    for (entity, name, mut transform) in &mut joints {
+        let name = name.as_str();
+        if name != "Joint_Control" && !name.starts_with("Joint_Gauge_") {
+            continue;
+        }
+        let Some(id) = vehicle_id(entity, &parents, &models).filter(|id| loaded.contains(id))
+        else {
+            continue;
+        };
+        let Some(v) = fleet.all.get(&id) else {
+            continue;
+        };
+        let sample = samples.values.entry(id).or_insert_with(|| {
+            let floor = if matches!(v.kind, VehicleKind::Cessna | VehicleKind::Raumschiff) {
+                samples.floor_queries += 1;
+                cockpit::sample_ground_radius(v, &grid, ice.as_deref())
+            } else {
+                None
+            };
+            CockpitSample::from_vehicle(v, &values, &road, research.as_deref(), floor)
+        });
+        if let Some(sample) = sample.as_ref() {
+            cockpit::animate_joint(name, &mut transform, sample, time.delta_secs());
+        }
     }
 }
 
@@ -288,19 +315,20 @@ fn animate_seated_arms(
 pub struct TransportModelsPlugin;
 impl Plugin for TransportModelsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            animate
-                .in_set(VehicleArtSet)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            Update,
-            (sync_drivers, animate_seated_arms)
-                .chain()
-                .after(DriveCameraSet)
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.init_resource::<InstrumentSamples>()
+            .add_systems(
+                Update,
+                (animate, animate_instruments)
+                    .in_set(VehicleArtSet)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                (sync_drivers, animate_seated_arms)
+                    .chain()
+                    .after(DriveCameraSet)
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
 }
 
@@ -382,6 +410,117 @@ mod cockpit_tests {
             ),
         );
         assert_eq!(entity.get::<VehicleModel>().unwrap().0, airplane.id);
+    }
+
+    #[test]
+    fn e134_live_shared_five_vehicle_instruments_confirmed_once_per_aircraft() {
+        use crate::{
+            balancing::strata::WorldSeed, game::home_base::HomeBase,
+            planet::volume_round::VolumeRound,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = strata.unwrap().freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let round = VolumeRound::new(profile, &grid, &home).unwrap();
+        let up = round.relief.start_direction();
+        let r = round.outer_radius(&grid, up).unwrap();
+        let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+        ice.install_volume(round);
+        let mut world = World::new();
+        let mut fleet = Fleet::default();
+        let mut road = RoadGearboxes::default();
+        let mut entities = Vec::new();
+        for (i, kind) in cockpit::ALL_COCKPITS.into_iter().enumerate() {
+            let id = VehicleId(i as u32 + 1);
+            let mut v = vehicle(kind, up * r);
+            v.id = id;
+            v.forward = up.any_orthonormal_vector();
+            v.intent.steer = 0.6;
+            v.energy = v.capacity(&values) * 0.4;
+            v.working = kind.is_worker();
+            v.speed = v.max_speed(&values) * 0.49;
+            if matches!(kind, VehicleKind::GKlasse | VehicleKind::Unimog) {
+                v.intent.throttle = 1.;
+                let _ = road.step(&v, &values, 0.1);
+            }
+            if matches!(kind, VehicleKind::Cessna | VehicleKind::Raumschiff) {
+                v.pos = up * (r + 8.);
+                v.flying = true;
+                if kind == VehicleKind::Raumschiff {
+                    v.intent.fly = true;
+                    v.working = false;
+                }
+            }
+            fleet.all.insert(id, v);
+            let root = world
+                .spawn((VehicleModel(id), ModelReady, Transform::default()))
+                .id();
+            // Same two drawable/pending representation hierarchies. Duplicate
+            // gauge nodes deliberately stress the once-per-vehicle sample.
+            for _ in 0..2 {
+                let container = world
+                    .spawn((Name::new("LOD container"), ChildOf(root)))
+                    .id();
+                let control = world
+                    .spawn((
+                        Name::new("Joint_Control"),
+                        Transform::default(),
+                        ChildOf(container),
+                    ))
+                    .id();
+                entities.push((id, "Joint_Control", control));
+                for gauge in cockpit::spec(kind).gauges {
+                    let name = gauge.gauge.node();
+                    let e = world
+                        .spawn((Name::new(name), Transform::default(), ChildOf(container)))
+                        .id();
+                    entities.push((id, name, e));
+                }
+            }
+        }
+        let stray = world
+            .spawn((Name::new("Joint_Gauge_Speed"), Transform::default()))
+            .id();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f32(0.25));
+        world.insert_resource(time);
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.insert_resource(fleet);
+        world.insert_resource(road);
+        world.init_resource::<InstrumentSamples>();
+        world.run_system_once(animate_instruments).unwrap();
+        let samples = world.resource::<InstrumentSamples>();
+        assert_eq!(samples.values.len(), 5);
+        assert_eq!(samples.floor_queries, 2);
+        for (id, name, e) in entities {
+            let sample = samples.values[&id].as_ref().unwrap();
+            let mut expected = Transform::default();
+            assert!(cockpit::animate_joint(name, &mut expected, sample, 0.25));
+            let actual = world.get::<Transform>(e).unwrap();
+            assert!(
+                actual.rotation.dot(expected.rotation).abs() > 1. - 1e-6,
+                "{id:?}/{name}"
+            );
+        }
+        assert_eq!(
+            world.get::<Transform>(stray).unwrap().rotation,
+            Quat::IDENTITY
+        );
+        for id in [VehicleId(2), VehicleId(5)] {
+            let sample = samples.values[&id].unwrap();
+            let actual = world.resource::<Fleet>().all[&id].pos.length();
+            let floor = cockpit::sample_ground_radius(
+                &world.resource::<Fleet>().all[&id],
+                world.resource::<PlanetGrid>(),
+                Some(world.resource::<IceWorld>()),
+            )
+            .unwrap();
+            assert_eq!(sample.altitude_m, Some((actual - floor).max(0.)));
+        }
     }
 
     #[test]

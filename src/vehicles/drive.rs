@@ -8,6 +8,7 @@
 
 pub use super::fleet::begin_vehicle_tick;
 use super::{
+    cockpit::{self, CockpitLens, CockpitSettings},
     fleet::{Driver, Fleet, Vehicle, VehicleKind, tangent},
     gearbox::RoadGearboxes,
 };
@@ -358,14 +359,31 @@ fn camera_size(vehicle: &Vehicle, values: &Balancing) -> (f64, f64) {
 pub struct CockpitView {
     requested: bool,
     pub active: bool,
+    confirmed_lens: Option<CockpitLens>,
+    epoch: Option<u64>,
     vehicle: Option<VehicleId>,
     yaw: f64,
     pitch: f64,
 }
 
+impl CockpitView {
+    fn clear_active(&mut self) {
+        self.active = false;
+        self.confirmed_lens = None;
+    }
+    pub(crate) fn lens_for(&self, id: VehicleId) -> Option<CockpitLens> {
+        if self.active && self.vehicle == Some(id) {
+            self.confirmed_lens
+        } else {
+            None
+        }
+    }
+}
+
 /// Bedienung des eigenen Fahrzeugs.
 #[derive(Resource, Default)]
 struct LocalDrive {
+    epoch: Option<u64>,
     vehicle: Option<VehicleId>,
     work: bool,
     fly: bool,
@@ -374,6 +392,7 @@ struct LocalDrive {
     pitch: f64,
     distance: f64,
     mouse_idle_s: f64,
+    last_exterior: Option<(DVec3, Quat)>,
 }
 
 const LINE_HINT: &str = "fahrzeug_1_hinweis";
@@ -392,12 +411,32 @@ impl Plugin for DrivePlugin {
         app.init_resource::<LocalDrive>()
             .init_resource::<SmoothFleet>()
             .init_resource::<CockpitView>()
+            .init_resource::<CockpitSettings>()
+            // F9/mouse-mode changes from the existing ControllerSet settle first.
+            // Only the controller module writes the actual lens after camera pose.
+            .configure_sets(
+                Update,
+                DriveCameraSet.after(crate::player::controller::ControllerSet),
+            )
+            .add_systems(
+                Update,
+                crate::player::camera_motion::apply_lens
+                    .in_set(crate::player::camera_motion::CameraLensSet)
+                    .after(DriveCameraSet)
+                    .after(crate::player::controller::ControllerSet)
+                    .before(crate::local_presentation::LocalPresentationSet::Feed)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                OnExit(GameState::Playing),
+                crate::player::camera_motion::restore_exterior_near,
+            )
             .add_systems(RoundSetup, reset_local)
             .add_systems(OnExit(GameState::Playing), reset_local)
             .add_systems(
                 Update,
                 (
-                    follow_seat,
+                    follow_seat.before(crate::player::controller::ControllerSet),
                     toggle_cockpit,
                     enter_or_exit,
                     send_drive,
@@ -436,17 +475,22 @@ fn follow_seat(
     players: Res<Players>,
     fleet: Res<Fleet>,
     values: Res<Balancing>,
+    epoch: Option<Res<SnapshotEpoch>>,
     mut drive: ResMut<LocalDrive>,
     mut camera: ResMut<CameraMode>,
 ) {
     let vehicle = players
         .get(local.0)
+        .filter(|p| p.connected)
         .and_then(|p| p.vehicle)
-        .and_then(|id| fleet.all.get(&id));
+        .and_then(|id| fleet.all.get(&id))
+        .filter(|v| v.driver == Some(Driver::Player(local.0)));
     let id = vehicle.map(|v| v.id);
-    if drive.vehicle != id {
+    let epoch = epoch.as_ref().map(|e| e.0);
+    if drive.vehicle != id || drive.epoch != epoch {
         *drive = match vehicle {
             Some(v) => LocalDrive {
+                epoch,
                 vehicle: id,
                 work: v.intent.work,
                 fly: v.intent.fly,
@@ -455,7 +499,7 @@ fn follow_seat(
                 distance: camera_size(v, &values).0,
                 ..default()
             },
-            None => LocalDrive::default(),
+            None => LocalDrive { epoch, ..default() },
         };
     }
     // Der Freiflug bleibt, bis er selbst zurückschaltet.
@@ -481,15 +525,16 @@ fn toggle_cockpit(
     drive: Res<LocalDrive>,
     mut cockpit: ResMut<CockpitView>,
 ) {
-    if cockpit.vehicle != drive.vehicle {
+    if cockpit.vehicle != drive.vehicle || cockpit.epoch != drive.epoch {
         *cockpit = CockpitView {
+            epoch: drive.epoch,
             vehicle: drive.vehicle,
             pitch: -0.32,
             ..default()
         };
     }
     if !matches!(*mode, CameraMode::Vehicle(_)) {
-        cockpit.active = false;
+        cockpit.clear_active();
         return;
     }
     let requested = controller.as_deref().is_some_and(|frame| {
@@ -501,6 +546,7 @@ fn toggle_cockpit(
     });
     if *input == InputMode::Play && (keys.just_pressed(KeyCode::KeyC) || requested) {
         cockpit.requested = !cockpit.requested;
+        cockpit.clear_active();
         cockpit.yaw = 0.0;
         cockpit.pitch = -0.32;
     }
@@ -715,26 +761,103 @@ fn cockpit_anchor(
     models: &Query<(Entity, &VehicleModel), With<ModelReady>>,
     children: &Query<&Children>,
     names: &Query<(&Name, &InheritedVisibility)>,
-    transforms: &Query<(&Transform, Option<&ChildOf>), Without<MainCamera>>,
+    transforms: &Query<(&Transform, Option<&ChildOf>, Option<&Visibility>), Without<MainCamera>>,
 ) -> Option<(Vec3, Quat)> {
-    let (slot, _) = models.iter().find(|(_, model)| model.0 == id)?;
-    let mut node = children.iter_descendants(slot).find(|node| {
-        names
-            .get(*node)
-            .is_ok_and(|(name, visible)| visible.get() && name.as_str() == anchor::CAMERA)
-    })?;
-    let mut point = Vec3::ZERO;
-    let mut orientation = Quat::IDENTITY;
-    for _ in 0..24 {
-        let (transform, parent) = transforms.get(node).ok()?;
-        point = transform.transform_point(point);
-        orientation = transform.rotation * orientation;
-        if node == slot {
-            return Some((point, orientation));
-        }
-        node = parent?.parent();
+    let mut slots = models.iter().filter(|(_, m)| m.0 == id);
+    let (slot, _) = slots.next()?;
+    if slots.next().is_some() {
+        return None;
     }
-    None
+    let compose = |mut node: Entity| {
+        let mut point = Vec3::ZERO;
+        let mut orientation = Quat::IDENTITY;
+        for _ in 0..24 {
+            let (t, parent, visible) = transforms.get(node).ok()?;
+            // Local Visibility is checked too: hidden pending/replaced LOD can
+            // retain last frame's inherited state until PostUpdate propagation.
+            if visible == Some(&Visibility::Hidden)
+                || !t.translation.is_finite()
+                || !t.rotation.is_finite()
+                || (t.rotation.length_squared() - 1.).abs() > 0.01
+                || (t.scale - Vec3::ONE).abs().max_element() > 0.001
+            {
+                return None;
+            }
+            point = t.transform_point(point);
+            orientation = t.rotation * orientation;
+            if node == slot {
+                return Some((point, orientation));
+            }
+            node = parent?.parent();
+        }
+        None
+    };
+    let mut anchors = children
+        .iter_descendants(slot)
+        .filter(|node| {
+            names
+                .get(*node)
+                .is_ok_and(|(name, visible)| visible.get() && name.as_str() == anchor::CAMERA)
+        })
+        .filter_map(compose);
+    let anchor = anchors.next()?;
+    if anchors.next().is_some() {
+        return None;
+    }
+    Some(anchor)
+}
+
+/// Use the widest currently known viewport (including a freshly resized
+/// primary window) when sizing the entire clipping plane. Never accept a
+/// malformed projection or let last frame's narrow aspect clip this frame.
+fn cockpit_aspect(
+    projection: &Projection,
+    camera: Option<&Camera>,
+    window: Option<&bevy::window::Window>,
+) -> Option<f32> {
+    let Projection::Perspective(lens) = projection else {
+        return None;
+    };
+    let mut aspect = lens.aspect_ratio;
+    if !aspect.is_finite() || aspect <= 0. {
+        return None;
+    }
+    if let Some(size) = camera
+        .and_then(Camera::physical_viewport_size)
+        .filter(|s| s.y > 0)
+    {
+        aspect = aspect.max(size.x as f32 / size.y as f32);
+    }
+    if let Some(w) = window.filter(|w| w.physical_height() > 0) {
+        aspect = aspect.max(w.physical_width() as f32 / w.physical_height() as f32);
+    }
+    Some(aspect)
+}
+
+/// Absolute, support-checked chase pose. Retain the latest exterior pose
+/// while inside so a failed/removed LOD or missing surface cannot leave the
+/// camera stranded at an interior position with exterior optics.
+fn exterior_pose(
+    shown: &SmoothVehicle,
+    drive: &LocalDrive,
+    height: f64,
+    grid: &PlanetGrid,
+    ice: Option<&IceWorld>,
+) -> Option<(DVec3, Quat)> {
+    let up = shown.up();
+    let (sin, cos) = drive.yaw.sin_cos();
+    let heading = drive.heading * cos + drive.heading.cross(up) * sin;
+    let (sin, cos) = drive.pitch.sin_cos();
+    let anchor = shown.pos + up * height;
+    let mut eye = anchor - (heading * cos + up * sin) * drive.distance;
+    let lowest = outer_radius_world(grid, ice, eye)? + MIN_CAMERA_HEIGHT_M;
+    if eye.length() < lowest {
+        eye = eye.normalize() * lowest;
+    }
+    let rotation = Transform::IDENTITY
+        .looking_to((anchor - eye).as_vec3(), up.as_vec3())
+        .rotation;
+    (eye.is_finite() && rotation.is_finite()).then_some((eye, rotation))
 }
 
 fn chase_camera(
@@ -750,22 +873,43 @@ fn chase_camera(
     fleet: Res<Fleet>,
     values: Res<Balancing>,
     (grid, ice): (Res<PlanetGrid>, Option<Res<IceWorld>>),
+    (players, prefs, settings): (
+        Res<Players>,
+        Option<Res<crate::preferences::Preferences>>,
+        Option<Res<CockpitSettings>>,
+    ),
     origin: Res<WorldOrigin>,
     smooth: Res<SmoothFleet>,
     mut drive: ResMut<LocalDrive>,
     mut cockpit: ResMut<CockpitView>,
-    models: Query<(Entity, &VehicleModel), With<ModelReady>>,
-    children: Query<&Children>,
-    names: Query<(&Name, &InheritedVisibility)>,
-    transforms: Query<(&Transform, Option<&ChildOf>), Without<MainCamera>>,
+    (models, children, names, transforms): (
+        Query<(Entity, &VehicleModel), With<ModelReady>>,
+        Query<&Children>,
+        Query<(&Name, &InheritedVisibility)>,
+        Query<(&Transform, Option<&ChildOf>, Option<&Visibility>), Without<MainCamera>>,
+    ),
+    (projection, window): (
+        Query<(&Projection, Option<&Camera>), With<MainCamera>>,
+        Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
+    ),
     mut camera: Single<&mut Transform, With<MainCamera>>,
 ) {
+    cockpit.clear_active();
     let CameraMode::Vehicle(id) = *mode else {
         return;
     };
     let (Some(vehicle), Some(shown)) = (fleet.all.get(&id), smooth.0.get(&id)) else {
         return;
     };
+    let confirmed_driver = local.as_ref().is_some_and(|p| {
+        vehicle.driver == Some(Driver::Player(p.0))
+            && players
+                .get(p.0)
+                .is_some_and(|s| s.connected && s.vehicle == Some(id))
+    });
+    if !confirmed_driver {
+        return;
+    }
     let dt = time.delta_secs_f64();
     let blend = |rate: f64| 1.0 - (-rate * dt).exp();
 
@@ -791,24 +935,60 @@ fn chase_camera(
         })
     }
     .as_dvec2();
-    if cockpit.requested
-        && let Some((point, orientation)) =
-            cockpit_anchor(id, &models, &children, &names, &transforms)
-    {
-        if *input == InputMode::Play && delta != bevy::math::DVec2::ZERO {
-            cockpit.yaw = (cockpit.yaw + delta.x * LOOK_SENSITIVITY).clamp(-1.45, 1.45);
-            cockpit.pitch = (cockpit.pitch - delta.y * LOOK_SENSITIVITY).clamp(-1.0, 0.65);
+    let defaults = CockpitSettings::default();
+    let settings = settings.as_deref().unwrap_or(&defaults);
+    let aspect = projection
+        .single()
+        .ok()
+        .and_then(|(p, c)| cockpit_aspect(p, c, window.single().ok()));
+    if cockpit.requested && cockpit.vehicle == Some(id) {
+        let mut look = (cockpit.yaw, cockpit.pitch);
+        if *input == InputMode::Play {
+            // Analog look already includes its controller sensitivity. Apply
+            // the persisted mouse sensitivity only for actual mouse events.
+            let rate = if motion.delta != Vec2::ZERO {
+                LOOK_SENSITIVITY * f64::from(prefs.as_ref().map_or(1., |p| p.mouse_sensitivity))
+            } else {
+                LOOK_SENSITIVITY
+            };
+            look = cockpit::adjust_look(
+                vehicle.kind,
+                settings,
+                cockpit.yaw,
+                cockpit.pitch,
+                delta,
+                rate,
+            );
         }
-        let rotation = shown.rotation() * orientation;
-        let look = rotation
-            * Quat::from_rotation_y(-cockpit.yaw as f32)
-            * Quat::from_rotation_x(cockpit.pitch as f32);
-        camera.translation = (shown.pos - origin.0).as_vec3() + shown.rotation() * point;
-        camera.rotation = look;
-        cockpit.active = true;
-        return;
+        if let Some((point, orientation)) =
+            cockpit_anchor(id, &models, &children, &names, &transforms)
+            && let Some(pose) =
+                cockpit::resolved_pose(vehicle.kind, point, orientation, look.0, look.1, settings)
+            && let Some(lens) = aspect.and_then(|a| {
+                cockpit::lens(
+                    vehicle.kind,
+                    settings.requested_fov_deg(vehicle.kind, prefs.as_ref().map_or(60., |p| p.fov)),
+                    a,
+                    pose.trim_m,
+                )
+            })
+        {
+            if let Some(exterior) = exterior_pose(shown, &drive, height, &grid, ice.as_deref()) {
+                drive.last_exterior = Some(exterior);
+            }
+            // No safe confirmed exit camera yet: stay outside until support
+            // is available, even if the authored cockpit itself is valid.
+            if drive.last_exterior.is_some() {
+                camera.translation =
+                    (shown.pos - origin.0).as_vec3() + shown.rotation() * pose.body_position;
+                camera.rotation = shown.rotation() * pose.body_rotation;
+                (cockpit.yaw, cockpit.pitch) = look;
+                cockpit.confirmed_lens = Some(lens);
+                cockpit.active = true;
+                return;
+            }
+        }
     }
-    cockpit.active = false;
     // Until the real scene is ready the chase camera remains usable (no inside
     // opaque blockout, no camera jump when the asset fails to load).
     if *input == InputMode::Play && delta != bevy::math::DVec2::ZERO {
@@ -825,20 +1005,13 @@ fn chase_camera(
         }
     }
 
-    let (sin, cos) = drive.yaw.sin_cos();
-    let heading = drive.heading * cos + drive.heading.cross(up) * sin;
-    let (sin, cos) = drive.pitch.sin_cos();
-    let anchor = shown.pos + up * height;
-    let mut eye = anchor - (heading * cos + up * sin) * drive.distance;
-    let Some(floor) = outer_radius_world(&grid, ice.as_deref(), eye) else {
-        return;
-    };
-    let lowest = floor + MIN_CAMERA_HEIGHT_M;
-    if eye.length() < lowest {
-        eye = eye.normalize() * lowest;
+    if let Some(exterior) = exterior_pose(shown, &drive, height, &grid, ice.as_deref()) {
+        drive.last_exterior = Some(exterior);
     }
-    camera.translation = (eye - origin.0).as_vec3();
-    camera.look_to((anchor - eye).as_vec3(), up.as_vec3());
+    if let Some((eye, rotation)) = drive.last_exterior {
+        camera.translation = (eye - origin.0).as_vec3();
+        camera.rotation = rotation;
+    }
 }
 
 #[cfg(test)]
@@ -956,6 +1129,138 @@ mod controller_vehicle_producer_tests {
             "held input must not toggle twice"
         );
         assert!(f::actions(&mut a).is_empty());
+    }
+
+    #[test]
+    fn e134_live_anchor_lens_all_five_and_missing_hidden_duplicate_fallback() {
+        use crate::player::camera_motion::{self, CameraMotion};
+        for kind in cockpit::ALL_COCKPITS {
+            let mut a = f::app(Role::Host);
+            let id = VehicleId(31);
+            f::vehicle(&mut a, id, kind, true);
+            let w = a.world_mut();
+            w.init_resource::<LocalDrive>();
+            w.init_resource::<CockpitView>();
+            w.init_resource::<SmoothFleet>();
+            w.init_resource::<CockpitSettings>();
+            w.init_resource::<CameraMotion>();
+            w.insert_resource(PlanetGrid::new(300., 1000.));
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_secs_f32(0.05));
+            w.insert_resource(time);
+            let camera = w
+                .query_filtered::<Entity, With<MainCamera>>()
+                .single(w)
+                .unwrap();
+            w.entity_mut(camera)
+                .insert(Projection::Perspective(PerspectiveProjection {
+                    aspect_ratio: 32. / 9.,
+                    ..default()
+                }));
+            w.run_system_once(follow_seat).unwrap();
+            let v = w.resource::<Fleet>().all[&id].clone();
+            w.resource_mut::<SmoothFleet>()
+                .0
+                .insert(id, SmoothVehicle::new(&v));
+            let q = if kind == VehicleKind::Cessna {
+                Quat::from_rotation_x(0.2) * Quat::from_rotation_z(-0.45)
+            } else {
+                Quat::IDENTITY
+            };
+            let root = w
+                .spawn((
+                    VehicleModel(id),
+                    ModelReady,
+                    Transform::from_rotation(q),
+                    Visibility::Inherited,
+                    InheritedVisibility::VISIBLE,
+                ))
+                .id();
+            let point = cockpit::spec(kind).camera_m;
+            let anchor = w
+                .spawn((
+                    Name::new(anchor::CAMERA),
+                    Transform::from_translation(point),
+                    Visibility::Inherited,
+                    InheritedVisibility::VISIBLE,
+                    ChildOf(root),
+                ))
+                .id();
+            let trim = Vec3::new(0.01, 0.01, 0.01);
+            w.resource_mut::<CockpitSettings>().set_trim_m(kind, trim);
+            w.resource_mut::<CockpitSettings>()
+                .set_fov_deg(kind, Some(105.));
+            {
+                let mut c = w.resource_mut::<CockpitView>();
+                c.vehicle = Some(id);
+                c.requested = true;
+                c.pitch = -0.32;
+            }
+            w.run_system_once(chase_camera).unwrap();
+            w.run_system_once(camera_motion::apply_lens).unwrap();
+            let c = w.resource::<CockpitView>();
+            assert!(c.active, "{kind:?}");
+            let lens = c.lens_for(id).unwrap();
+            assert!(
+                lens.near_corner_radius_m + trim.length() + 0.030
+                    <= cockpit::spec(kind).clearance_m + 1e-5
+            );
+            let shown = w.resource::<SmoothFleet>().0[&id];
+            let actual = w.get::<Transform>(camera).unwrap().translation;
+            let expected = shown.pos.as_vec3() + shown.rotation() * q * (point + trim);
+            assert!(actual.distance(expected) < 1e-4);
+            if let Projection::Perspective(l) = w.get::<Projection>(camera).unwrap() {
+                assert_eq!(l.near, lens.near_m);
+                assert_eq!(l.fov, lens.fov_rad);
+            } else {
+                panic!("Perspective")
+            }
+            let duplicate = w
+                .spawn((
+                    Name::new(anchor::CAMERA),
+                    Transform::from_translation(point),
+                    Visibility::Inherited,
+                    InheritedVisibility::VISIBLE,
+                    ChildOf(root),
+                ))
+                .id();
+            w.run_system_once(chase_camera).unwrap();
+            w.run_system_once(camera_motion::apply_lens).unwrap();
+            assert!(!w.resource::<CockpitView>().active);
+            if let Projection::Perspective(l) = w.get::<Projection>(camera).unwrap() {
+                assert_eq!(l.near, cockpit::CHASE_NEAR_M);
+            }
+            w.entity_mut(duplicate).insert(Visibility::Hidden);
+            w.run_system_once(chase_camera).unwrap();
+            assert!(
+                w.resource::<CockpitView>().active,
+                "hidden duplicate must not block visible LOD"
+            );
+            w.get_mut::<Transform>(anchor).unwrap().translation += Vec3::X * 0.2;
+            w.run_system_once(chase_camera).unwrap();
+            assert!(!w.resource::<CockpitView>().active);
+            w.get_mut::<Transform>(anchor).unwrap().translation = point;
+            w.run_system_once(chase_camera).unwrap();
+            assert!(w.resource::<CockpitView>().active);
+            w.insert_resource(CameraMode::Fly);
+            w.run_system_once(chase_camera).unwrap();
+            w.run_system_once(camera_motion::apply_lens).unwrap();
+            assert!(!w.resource::<CockpitView>().active);
+            if let Projection::Perspective(l) = w.get::<Projection>(camera).unwrap() {
+                assert_eq!(l.near, cockpit::CHASE_NEAR_M);
+            }
+            // Explicit existing photo ownership retains its chosen lens.
+            w.insert_resource(InputMode::Photo);
+            if let Projection::Perspective(l) = &mut *w.get_mut::<Projection>(camera).unwrap() {
+                l.fov = 1.1;
+                l.near = 0.12;
+            }
+            w.run_system_once(camera_motion::apply_lens).unwrap();
+            if let Projection::Perspective(l) = w.get::<Projection>(camera).unwrap() {
+                assert_eq!(l.fov, 1.1);
+                assert_eq!(l.near, 0.12);
+            }
+        }
     }
 
     #[test]

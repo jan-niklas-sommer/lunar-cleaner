@@ -6,10 +6,20 @@ use crate::{
     player::jetpack::Jetpacks,
     preferences::Preferences,
     session::{LocalPlayer, Players, SnapshotEpoch},
-    vehicles::fleet::Fleet,
+    vehicles::{
+        cockpit::CHASE_NEAR_M,
+        drive::CockpitView,
+        fleet::{Driver, Fleet},
+    },
     world_origin::MainCamera,
 };
 use bevy::prelude::*;
+
+/// Actual ordinary gameplay lens is current after this set. A deliberately
+/// owned transactional strategy/photo view may take over later, never during
+/// this set or by borrowing stale previous projection values.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CameraLensSet;
 
 #[derive(Resource, Default)]
 pub struct CameraMotion {
@@ -35,7 +45,6 @@ pub fn update(
     packs: Option<Res<Jetpacks>>,
     fleet: Option<Res<Fleet>>,
     mut state: ResMut<CameraMotion>,
-    mut projection: Query<&mut Projection, With<MainCamera>>,
 ) {
     let base = prefs
         .as_ref()
@@ -135,9 +144,69 @@ pub fn update(
             );
         }
     }
+}
+
+/// Only gameplay projection writer, deliberately scheduled AFTER the real
+/// controller, F9/seat changes and DriveCameraSet. Walk bob stays in `update`.
+/// Photo mode owns its separately gated local camera transaction; no fight.
+pub(crate) fn apply_lens(
+    state: Res<CameraMotion>,
+    mode: Res<CameraMode>,
+    input: Res<InputMode>,
+    local: Res<LocalPlayer>,
+    players: Res<Players>,
+    fleet: Option<Res<Fleet>>,
+    cockpit: Option<Res<CockpitView>>,
+    prefs: Option<Res<Preferences>>,
+    mut projection: Query<&mut Projection, With<MainCamera>>,
+) {
+    if *input == InputMode::Photo {
+        return;
+    }
+    let Ok(mut p) = projection.single_mut() else {
+        return;
+    };
+    let Projection::Perspective(value) = &mut *p else {
+        return;
+    };
+    // Lens was verified against the actual loaded anchor and viewport this
+    // frame. Do not retain near/FOV from an earlier owner or older snapshot.
+    let lens = if let CameraMode::Vehicle(id) = *mode
+        && players
+            .get(local.0)
+            .is_some_and(|s| s.connected && s.vehicle == Some(id))
+        && fleet
+            .as_ref()
+            .and_then(|f| f.all.get(&id))
+            .is_some_and(|v| v.driver == Some(Driver::Player(local.0)))
+    {
+        cockpit.as_ref().and_then(|c| c.lens_for(id))
+    } else {
+        None
+    };
+    if let Some(lens) = lens {
+        value.fov = lens.fov_rad;
+        value.near = lens.near_m;
+    } else {
+        let base = prefs
+            .as_ref()
+            .map_or(60., |p| p.fov)
+            .clamp(50., 110.)
+            .to_radians();
+        value.fov = if state.mode == Some(*mode) && state.fov.is_finite() && state.fov > 0. {
+            state.fov
+        } else {
+            base
+        };
+        value.near = CHASE_NEAR_M;
+    }
+}
+/// Menu owns its preview FOV; only restore gameplay near-plane upon exit so
+/// a previous cockpit cannot leak its close lens into the title scene.
+pub(crate) fn restore_exterior_near(mut projection: Query<&mut Projection, With<MainCamera>>) {
     if let Ok(mut p) = projection.single_mut()
         && let Projection::Perspective(value) = &mut *p
     {
-        value.fov = state.fov;
+        value.near = CHASE_NEAR_M;
     }
 }
