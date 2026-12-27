@@ -130,6 +130,7 @@ fn main() {
         })
         .add_plugins(local_presentation::LocalPresentationPlugin)
         .add_plugins(e226_sky_preview::ArtSkyPreviewPlugin)
+        .add_plugins(planet::daylight::review::DaylightNativeReviewPlugin)
         .add_plugins(studio_core::StudioCorePlugin)
         .add_plugins(playtest_report::PlaytestReportPlugin)
         .add_plugins(fx::studio_bridge::StudioConfirmedFxPlugin)
