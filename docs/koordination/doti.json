@@ -181,17 +181,6 @@
       "updated": "2026-12-27T16:06:32+00:00"
     },
     {
-      "task": "E236-DOT-QA",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E236-qa-doti.md",
-        "tools/studio/e236_model_review.py"
-      ],
-      "note": "18/18 CPU model matrix, 54/54 files, 678 local/global anchor matches. Waiting for frozen native build to run 15 isolated cases.",
-      "updated": "2026-12-27T16:06:32+00:00"
-    },
-    {
       "task": "E236-DOT-WORK",
       "slot": null,
       "state": "ready",
@@ -246,6 +235,18 @@
       ],
       "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
       "updated": "2026-12-27T16:06:32+00:00"
+    },
+    {
+      "task": "E236-DOT-QA",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E236-qa-doti.md",
+        "tools/studio/e236_model_review.py",
+        "docs/abnahme/E236-doti-native"
+      ],
+      "note": "Native selection receipts 15/15, focused synthetic partner glb visibility and contact sheet evidence, original/raw captures retained outside repo, no gameplay edits.",
+      "updated": "2026-12-27T16:15:20+00:00"
     }
   ],
   "acks": [
@@ -273,5 +274,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:06:32+00:00"
+  "reported_at": "2026-12-27T16:15:20+00:00"
 }
