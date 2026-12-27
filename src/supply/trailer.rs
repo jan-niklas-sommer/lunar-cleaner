@@ -1656,10 +1656,11 @@ mod tests {
         let asset = assets.get().unwrap();
         let along = tangent(f, trench);
         let across = trench.cross(along).normalize();
+        let planet_radius = grid.radius();
         let rim = (0..8).flat_map(|sector| {
             let a = sector as f64 * std::f64::consts::TAU / 8.;
             let h = along * a.cos() + across * a.sin();
-            (0..41).map(move |i| travel(trench, h, 1.0 + i as f64 * 0.075, grid.radius()))
+            (0..41).map(move |i| travel(trench, h, 1.0 + i as f64 * 0.075, planet_radius))
         })
             .find(|&dir| parking_pose(&c, &asset.contact, dir, tangent(f, dir)).is_none())
             .expect("actual E97 altered rim contains a nontraversable support");
