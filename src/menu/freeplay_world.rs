@@ -40,6 +40,7 @@ use bevy::{
         SliderStep, SliderThumb, SliderValue, SliderValueChange, TextInput, ValueChange,
     },
 };
+use crate::{menu::freeplay_rules::{self,FutureRulePlan,ComfortOption},save::presets::{self,PresetKind}};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -257,6 +258,10 @@ struct Worker {
     version: Version,
     rx: Mutex<mpsc::Receiver<Result<Option<PlanetPreview>, String>>>,
 }
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+enum EditorPage{#[default] World,Rules,Presets}
+#[derive(Clone)]
+struct FutureSession{record:crate::session::mode::ModeRecord,epoch:u64,tick:u64}
 #[derive(Resource)]
 pub struct FreeplayEditor {
     draft: Option<FreeplayDraft>,
@@ -278,6 +283,13 @@ pub struct FreeplayEditor {
     layer: MapLayer,
     language: LocalLanguage,
     focus_target: Option<String>,
+    editor_page:EditorPage,
+    preset_preview:Option<(String,FreeplayDraft)>,
+    preset_name:Option<String>,
+    file_path:String,
+    status:Option<String>,
+    future:Option<FutureSession>,
+    future_plan:Option<FutureRulePlan>,
 }
 impl Default for FreeplayEditor {
     fn default() -> Self {
@@ -301,6 +313,7 @@ impl Default for FreeplayEditor {
             layer: MapLayer::Land,
             language: LocalLanguage::De,
             focus_target: None,
+            editor_page:EditorPage::World,preset_preview:None,preset_name:None,file_path:String::new(),status:None,future:None,future_plan:None,
         }
     }
 }
@@ -340,6 +353,7 @@ impl FreeplayEditor {
         self.intent = intent;
         self.readonly = readonly;
         self.outcome = None;
+        self.editor_page=EditorPage::World;self.preset_preview=None;self.preset_name=None;self.file_path.clear();self.status=None;self.future=None;self.future_plan=None;
         self.search.clear();
         self.category = Some("planet");
         self.selected = Some("welt.radius_m".into());
@@ -364,6 +378,7 @@ impl FreeplayEditor {
         );
         Ok(())
     }
+    pub fn take_future_plan(&mut self)->Option<FutureRulePlan>{self.future_plan.take()}
     pub fn take_outcome(&mut self) -> Option<EditorOutcome> {
         self.outcome.take()
     }
@@ -375,6 +390,7 @@ impl FreeplayEditor {
     }
     fn close(&mut self) {
         self.draft = None;
+        self.preset_preview=None;self.future=None;self.future_plan=None;
         self.staged.clear();
         self.invalidate();
     }
@@ -405,8 +421,15 @@ impl FreeplayEditor {
         self.close();
         Ok(())
     }
+    fn can_edit(&self,p:&Parameter)->bool{p.editable()&&(!self.readonly||(self.future.is_some()&&freeplay_rules::future_candidate(p)))}
+    fn back_page(&mut self){
+        if self.editor_page==EditorPage::World&&self.future.is_none(){self.cancel();return}
+        self.editor_page=EditorPage::World;self.preset_preview=None;
+        if self.future.take().is_some(){self.future_plan=None;self.staged.clear();}
+        self.error=None;self.status=None;self.dirty=true;
+    }
     fn stage(&mut self, key: &str, v: ParameterValue) -> Result<(), String> {
-        if self.readonly {
+        if self.readonly&&self.future.is_none() {
             return Err("existing world is locked".into());
         }
         let entry = self
@@ -416,9 +439,10 @@ impl FreeplayEditor {
             .catalog()
             .remove(key)
             .ok_or("unknown parameter")?;
-        if !entry.editable() {
+        if !self.can_edit(&entry) {
             return Err("parameter is locked".into());
         }
+        self.future_plan=None;
         if entry.value == v {
             self.staged.remove(key);
         } else {
@@ -426,13 +450,7 @@ impl FreeplayEditor {
         }
         Ok(())
     }
-    fn apply(&mut self) -> Result<(), String> {
-        if self.readonly {
-            return Err("existing world is locked".into());
-        }
-        if self.staged.is_empty() {
-            return Ok(());
-        }
+    fn reviewed_candidate(&self)->Result<FreeplayDraft,String>{
         let mut next = self.draft.as_ref().ok_or("editor closed")?.clone();
         let mut edits = self.staged.clone();
         let weights = MaterialId::ALL
@@ -471,10 +489,35 @@ impl FreeplayEditor {
         if !batch.is_empty() {
             next.edit_batch(next.revision(), &batch)?;
         }
-        self.draft = Some(next);
-        self.staged.clear();
-        self.error = None;
-        self.invalidate();
+        Ok(next)
+    }
+    fn apply(&mut self)->Result<(),String>{
+        if self.readonly{return Err("existing world is locked".into())}
+        if self.staged.is_empty(){return Ok(())}
+        self.draft=Some(self.reviewed_candidate()?);self.staged.clear();self.error=None;self.invalidate();Ok(())
+    }
+    fn choose_preset(&mut self,kind:PresetKind)->Result<(),String>{
+        if self.readonly||!self.staged.is_empty(){return Err("apply or discard staged values before choosing a new-world preset".into())}
+        let seed=self.draft.as_ref().ok_or("editor closed")?.seed();
+        self.preset_preview=Some((kind.name().into(),presets::build(kind,seed)?));
+        self.editor_page=EditorPage::Presets;Ok(())
+    }
+    fn accept_preset(&mut self)->Result<(),String>{
+        if self.readonly||!self.staged.is_empty(){return Err("active world is locked or staged edits remain".into())}
+        let (name,candidate)=self.preset_preview.take().ok_or("preview a preset first")?;
+        let frozen=candidate.freeze();
+        // Profile/category/field reset now restores the selected template,
+        // not an unrelated compiled standard profile.
+        self.draft=Some(FreeplayDraft::from_frozen_copy(frozen.balancing(),frozen.volume(),frozen.campaign())?);
+        self.preset_name=Some(name);self.editor_page=EditorPage::World;self.search.clear();self.category=Some("planet");self.selected=Some("welt.radius_m".into());self.page=0;self.invalidate();Ok(())
+    }
+    fn confirm_future(&mut self)->Result<(),String>{
+        let live=self.future.as_ref().ok_or("no verified host rule proposal context")?;
+        let old=self.draft.as_ref().ok_or("editor closed")?;
+        let edits=self.staged.iter().map(|(key,value)|Edit{key:key.clone(),value:value.clone()}).collect::<Vec<_>>();
+        let plan=freeplay_rules::prepare_checked(&live.record,live.epoch,live.tick,old,&edits)?;
+        self.future_plan=Some(plan);
+        self.status=Some(self.language.text("Host-Vorschlag vorbereitet. Noch keine Spieländerung: E161 muss ihn am gemeinsamen Tick validieren.","Host proposal prepared. No live change: E161 must validate it at a shared tick.").into());
         Ok(())
     }
     fn reset(&mut self, reset: Reset) -> Result<(), String> {
@@ -862,7 +905,7 @@ fn stage_visible(
         .catalog()
         .remove(&key)
         .ok_or("unknown parameter")?;
-    if e.readonly || !p.editable() {
+    if !e.can_edit(&p) {
         return Ok(());
     }
     let text = input.value().to_string();
@@ -896,6 +939,8 @@ struct SearchField;
 #[derive(Component)]
 struct ExactField;
 #[derive(Component)]
+struct FileField;
+#[derive(Component)]
 struct EditorSlider;
 #[derive(Component)]
 struct EditorThumb;
@@ -903,6 +948,7 @@ struct EditorThumb;
 struct EditorSkin(bool);
 #[derive(Component, Clone, Debug)]
 enum EditorAction {
+    EditorPage(EditorPage),ChoosePreset(PresetKind),AcceptPreset,DiscardPreset,ImportPreset,ExportPreset,StartFuture,ConfirmFuture,
     Search,
     Category(Option<&'static str>),
     Page(i32),
@@ -1074,6 +1120,13 @@ fn input(p: &mut ChildSpawnerCommands, value: &str, search: bool, key: &str) {
         b.insert(ExactField);
     }
 }
+fn file_input(p:&mut ChildSpawnerCommands,value:&str){
+    p.spawn((TextInput,EditableText{max_characters:Some(2048),..EditableText::new(value)},TextCursorStyle::default(),TextLayout::no_wrap(),
+        TextFont::from_font_size(17.),TextColor(INK),TypeRole::Metric,FileField,WidgetKey("freeplay:file-path".into()),TabIndex(0),
+        Node{min_width:px(100.),width:percent(100.),min_height:px(36.),border:UiRect::all(px(2.)),padding:px(7.).all(),overflow:Overflow::clip_x(),
+        border_radius:BorderRadius::all(px(5.)),..default()},BorderColor::all(INK),BackgroundColor(PAPER)));
+}
+
 fn slider(p: &mut ChildSpawnerCommands, param: &Parameter, value: &ParameterValue) {
     p.spawn((
         EditorSlider,
@@ -1134,6 +1187,8 @@ fn act(
     actions: Query<(&EditorAction, &WidgetKey), Without<InteractionDisabled>>,
     search: Query<&EditableText, With<SearchField>>,
     fields: Query<&EditableText, With<ExactField>>,
+    path: Query<&EditableText,With<FileField>>,
+    (ctx,role,record,epoch,ice):(Option<Res<crate::test_world::Context>>,Option<Res<crate::session::Role>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::session::SnapshotEpoch>>,Option<Res<crate::planet::ice::IceWorld>>),
     mut e: ResMut<FreeplayEditor>,
     mut signals: Option<ResMut<UiSignals>>,
 ) {
@@ -1148,10 +1203,47 @@ fn act(
     let mut back = false;
     let result = (|| -> Result<(), String> {
         match a {
-            EditorAction::Cancel => {
-                e.cancel();
-                back = true;
+            EditorAction::Cancel=>{e.back_page();back=true;}
+            EditorAction::EditorPage(page)=>{
+                stage_visible(&mut e,&fields)?;
+                if page==EditorPage::Presets&&(e.readonly||!e.staged.is_empty()){return Err("apply/discard edits before opening new-world presets".into())}
+                e.editor_page=page;e.preset_preview=None;
+                e.category=Some(if page==EditorPage::Rules{"economy"}else{"planet"});
+                e.search.clear();e.page=0;
             }
+            EditorAction::ChoosePreset(kind)=>e.choose_preset(kind)?,
+            EditorAction::AcceptPreset=>e.accept_preset()?,
+            EditorAction::DiscardPreset=>{e.preset_preview=None;}
+            EditorAction::ImportPreset=>{
+                if e.readonly||!e.staged.is_empty(){return Err("import only into an unmodified new-world draft".into())}
+                let value=path.single().map(|t|t.value().to_string()).unwrap_or_default();
+                if value.trim().is_empty(){return Err("choose an explicit .toml path".into())}
+                e.file_path=value;
+                e.preset_preview=None;
+                let candidate=presets::read_preview(std::path::Path::new(e.file_path.trim()),ctx.as_deref().unwrap_or_else(||crate::test_world::active()))?;
+                e.preset_preview=Some((e.language.text("Importierte Regeln","Imported rules").into(),candidate));
+            }
+            EditorAction::ExportPreset=>{
+                if e.readonly||!e.staged.is_empty(){return Err("apply all pending rules before exporting new-world parameters".into())}
+                let value=path.single().map(|t|t.value().to_string()).unwrap_or_default();
+                if value.trim().is_empty(){return Err("choose an explicit new .toml path".into())}
+                e.file_path=value;
+                presets::write_new(std::path::Path::new(e.file_path.trim()),ctx.as_deref().unwrap_or_else(||crate::test_world::active()),e.draft.as_ref().ok_or("editor closed")?)?;
+                e.status=Some(e.language.text("Parameter lokal exportiert (keine Spielstände).","Parameters exported locally (no saves).").into());
+            }
+            EditorAction::StartFuture=>{
+                use crate::session::{Role,mode::{WorldMode,Rules}};
+                if !e.readonly||!matches!(role.as_deref(),Some(Role::Host|Role::Solo)){return Err("only active solo/host may stage future rules".into())}
+                let r=record.as_deref().ok_or("missing verified mode")?;
+                if !matches!(r.mode(),WorldMode::Freeplay|WorldMode::Sandbox)||r.prospectively_eligible(){return Err("campaign rules immutable".into())}
+                let frozen=e.draft.as_ref().ok_or("editor closed")?.freeze();
+                r.encode_for_snapshot(Rules{seed:frozen.seed(),balancing:frozen.balancing(),volume:Some(frozen.volume()),campaign:frozen.campaign()},ctx.as_deref().unwrap_or_else(||crate::test_world::active()))?;
+                let tick=ice.as_deref().and_then(|i|i.volume()).ok_or("actual volume required")?.simulation_tick;
+                let epoch=epoch.as_deref().ok_or("mode epoch unavailable")?.0;
+                e.future=Some(FutureSession{record:r.clone(),epoch,tick});e.editor_page=EditorPage::Rules;e.category=Some("economy");e.search.clear();e.page=0;
+            }
+            EditorAction::ConfirmFuture=>{let before=e.staged.clone();stage_visible(&mut e,&fields)?;if before!=e.staged{e.status=Some(e.language.text("Prüfe zuerst die Änderungen.","Review the changes first.").into());}else{e.confirm_future()?;}}
+
             EditorAction::Search => {
                 stage_visible(&mut e, &fields)?;
                 e.search = search
@@ -1176,9 +1268,11 @@ fn act(
                 e.selected = Some(k);
             }
             EditorAction::Stage => stage_visible(&mut e, &fields)?,
-            EditorAction::Apply => {
-                stage_visible(&mut e, &fields)?;
-                e.apply()?;
+            EditorAction::Apply=>{
+                let before=e.staged.clone();
+                stage_visible(&mut e,&fields)?;
+                if before!=e.staged{e.status=Some(e.language.text("Prüfe die Änderungen vor der Übernahme.","Review the changes before applying.").into());}
+                else{e.apply()?;e.status=None;}
             }
             EditorAction::Toggle(k) => {
                 let p = e
@@ -1199,6 +1293,7 @@ fn act(
             EditorAction::ResetAll => e.reset(Reset::All)?,
             EditorAction::Discard => {
                 e.staged.clear();
+                e.future_plan=None;e.status=None;
                 e.error = None;
             }
             EditorAction::Layer(layer) => {
@@ -1240,7 +1335,7 @@ fn slider_change(
     e: Res<FreeplayEditor>,
     mut fields: Query<&mut EditableText, With<ExactField>>,
 ) {
-    if !sliders.contains(event.source) || e.readonly {
+    if !sliders.contains(event.source) {
         return;
     }
     let Some(p) = e
@@ -1250,7 +1345,7 @@ fn slider_change(
     else {
         return;
     };
-    if !p.editable() {
+    if !e.can_edit(&p) {
         return;
     }
     let Ok(v) = from_fraction(&p, event.value) else {
@@ -1275,6 +1370,7 @@ fn editor_controls(
     sliders: Query<(), With<EditorSlider>>,
     mut search: Query<&mut EditableText, (With<SearchField>, Without<ExactField>)>,
     mut number: Query<&mut EditableText, With<ExactField>>,
+    mut path:Query<&mut EditableText,(With<FileField>,Without<SearchField>,Without<ExactField>)>,
     mut scroll: Query<(&ComputedNode, &mut ScrollPosition), With<EditorScroll>>,
 ) {
     if !e.is_open() {
@@ -1288,7 +1384,7 @@ fn editor_controls(
         .is_some_and(|k| k.just_pressed(KeyCode::Escape))
         || pad.is_some_and(|f| f.pressed(ControlAction::Back))
     {
-        e.cancel();
+        e.back_page();
         return;
     }
     let Some(pad) = pad else { return };
@@ -1311,7 +1407,7 @@ fn editor_controls(
             text.queue_edit(TextEdit::Paste);
         } else if let Ok(mut text) = number.get_mut(entity) {
             text.queue_edit(TextEdit::Paste);
-        }
+        }else if let Ok(mut text)=path.get_mut(entity){text.queue_edit(TextEdit::Paste);}
     }
     let down = pad.pressed(ControlAction::PageDown);
     let up = pad.pressed(ControlAction::PageUp);
@@ -1338,7 +1434,7 @@ fn paint(
     mut fields: Query<
         (Entity, &mut BorderColor),
         (
-            Or<(With<SearchField>, With<ExactField>, With<EditorSlider>)>,
+            Or<(With<SearchField>, With<ExactField>, With<EditorSlider>,With<FileField>)>,
             Without<EditorSkin>,
         ),
     >,
@@ -1605,7 +1701,7 @@ fn detail(
         label(c,label_key(param,l),TypeRole::Heading);label(c,&param.key,TypeRole::Caption);
         let value=entry_value(e,param);
         label(c,format!("{} {}",exact(value,l),param.unit),TypeRole::Metric);
-        if e.readonly||!param.editable(){
+        if !e.can_edit(param){
             label(c,if e.readonly{l.text("Bestehende Welt · unveränderlich","Existing world · read-only")}else{param.reason_text(l).unwrap_or(l.text("Gesperrt","Locked"))},TypeRole::Body);
             return
         }
@@ -1625,15 +1721,85 @@ fn detail(
             }
             Range::Fixed=>()
         }
-        button(c,l.text("Diesen Wert zurücksetzen","Reset this field"),EditorAction::ResetField(param.key.clone()),"reset-field",false,false,art);
+        if !e.readonly{button(c,l.text("Diesen Wert zurücksetzen","Reset this field"),EditorAction::ResetField(param.key.clone()),"reset-field",false,false,art);}
         if param.key.contains("verteilungsgewicht")||param.key.contains("habitat_gewichte"){
             label(c,l.text("Ein einzelnes Gewicht normiert den Rest proportional. Mehrere Gewichte müssen zusammen 1 ergeben.","One changed weight normalizes the others proportionally. Multiple changed weights must sum to 1."),TypeRole::Caption);
         }
         if param.key.starts_with("eisschichten.biome."){label(c,l.text("Klima ist normiert (0–1), keine globale Kelvin-Temperatur.","Climate uses normalized values (0–1), not a global Kelvin temperature."),TypeRole::Caption);}
+        label(c,freeplay_rules::impact(param).label(l),TypeRole::Caption);
+        if e.future.is_some(){label(c,l.text("Nur zukünftige Aktionen, nach echter Host-Bestätigung am gemeinsamen Tick.","Future actions only, after real host authorization at a shared tick."),TypeRole::Caption);}
         if !param.dependencies.is_empty(){
             label(c,l.text("Abhängige Regeln (Schema-IDs):","Dependent rules (schema IDs):"),TypeRole::Caption);
             label(c,param.dependencies.join(" · "),TypeRole::Caption);
         }
+    });
+}
+
+fn rule_review_card(p:&mut ChildSpawnerCommands,review:&freeplay_rules::RuleReview,l:LocalLanguage){
+    p.spawn(section()).with_children(|c|{
+        label(c,l.text("VORHER → NACHHER · VALIDIERTE REGELN","BEFORE → AFTER · VALIDATED RULES"),TypeRole::Overline);
+        let b=&review.before;let a=&review.after;
+        label(c,format!("{}: {} → {} m · {}: {} → {}",l.text("Radius","Radius"),fmt(b.radius_m,l,1),fmt(a.radius_m,l,1),l.text("Felder","Fields"),b.field_count,a.field_count),TypeRole::Metric);
+        label(c,format!("{}: {} → {} m²",l.text("Fläche","Area"),fmt(b.area_m2,l,1),fmt(a.area_m2,l,1)),TypeRole::Caption);
+        label(c,format!("{}: {} → {} · {}: {} → {}",l.text("Startkonto nach Atemkauf","Starting wallet after Breath"),fmt(b.initial_wallet,l,2),fmt(a.initial_wallet,l,2),l.text("Erster Hexbonus","First field bonus"),fmt(b.next_bonus_at_start,l,2),fmt(a.next_bonus_at_start,l,2)),TypeRole::Caption);
+        label(c,format!("{}: {} → {} · {}: {} → {} m",l.text("Bonus je weiterem Feld","Bonus increase per field"),fmt(b.bonus_increment,l,2),fmt(a.bonus_increment,l,2),l.text("Max. Eissäule","Max ice column"),fmt(b.max_ice_m,l,3),fmt(a.max_ice_m,l,3)),TypeRole::Caption);
+        if a.breath_only{theme::label_color(c,l.text("Nur Atem hat echte thermische Wirkung; alle anderen Familien = 0.","Only Breath has actual thermal effect; every other family = 0."),TypeRole::Body,RUST);}
+        label(c,format!("{} {}",review.changes.len(),l.text("geänderte effektive Werte","changed effective values")),TypeRole::Heading);
+        for change in &review.changes{
+            c.spawn((Node{width:percent(100.),flex_direction:FlexDirection::Column,row_gap:px(2.),border:UiRect{bottom:px(1.),..default()},padding:px(4.).all(),..default()},BorderColor::all(INK.with_alpha(0.18)))).with_children(|item|{
+                label(item,&change.key,TypeRole::Caption);
+                label(item,format!("{} → {} {}",exact(&change.before,l),exact(&change.after,l),change.unit),TypeRole::Metric);
+                label(item,format!("{} · {}",change.impact.label(l),match change.timing{crate::balancing::freeplay::Timing::BeforeCreation=>l.text("Vor Erstellung","Before creation"),crate::balancing::freeplay::Timing::FutureHostActionCandidate=>l.text("Künftiger Host-Vorschlag möglich","Future host proposal possible"),_=>l.text("Gesperrt","Locked")}),TypeRole::Caption);
+            });
+        }
+    });
+}
+fn comfort_card(p:&mut ChildSpawnerCommands,l:LocalLanguage,art:&EditorArt){
+    p.spawn(section()).with_children(|c|{
+        label(c,l.text("KOMFORT · ECHTE FUNKTIONSGRENZEN","COMFORT · VERIFIED CAPABILITY LIMITS"),TypeRole::Overline);
+        for kind in ComfortOption::ALL{
+            // The individual choices are explicitly disabled, not editable
+            // placeholder flags that would silently have no game effect.
+            button(c,format!("[-] {}",kind.label(l)),EditorAction::Retry,&format!("comfort:{kind:?}"),false,true,art);
+            label(c,kind.locked_reason(l),TypeRole::Caption);
+        }
+    });
+}
+fn preset_page(p:&mut ChildSpawnerCommands,e:&FreeplayEditor,art:&EditorArt,old_path:Option<&str>){
+    let l=e.language;
+    p.spawn((ResponsiveGroup{min_column_width:405.},ResponsiveGroup::node())).with_children(|group|{
+        group.spawn(section()).with_children(|left|{
+            label(left,l.text("ACHT VORLAGEN · NEUE WELT","EIGHT PRESETS · NEW WORLD"),TypeRole::Overline);
+            for kind in PresetKind::ALL{
+                button(left,kind.name(),EditorAction::ChoosePreset(kind),&format!("preset:{}",kind.key()),e.preset_preview.as_ref().is_some_and(|(name,_)|name==kind.name()),false,art);
+                label(left,kind.description(l),TypeRole::Caption);
+            }
+        });
+        group.spawn(Node{min_width:px(0.),flex_direction:FlexDirection::Column,row_gap:px(8.),..default()}).with_children(|right|{
+            right.spawn(section()).with_children(|c|{
+                label(c,l.text("LOKALER PARAMETER-AUSTAUSCH","LOCAL PARAMETER EXCHANGE"),TypeRole::Overline);
+                label(c,l.text("Vollständiger versionierter UTF-8 TOML-Parametersatz. Keine Spielstände, Rechte, Konten oder Spielerprofile. Export überschreibt nie eine vorhandene Datei.","Complete versioned UTF-8 TOML parameter set. No saves, permissions, accounts or player profiles. Export never overwrites an existing file."),TypeRole::Caption);
+                label(c,l.text("Dateipfad (.toml, vorhandener Ordner)","File path (.toml, existing directory)"),TypeRole::Caption);
+                file_input(c,old_path.unwrap_or(&e.file_path));
+                c.spawn(row()).with_children(|r|{
+                    button(r,l.text("Import prüfen","Preview import"),EditorAction::ImportPreset,"import",false,false,art);
+                    button(r,l.text("Gültigen Entwurf exportieren","Export valid draft"),EditorAction::ExportPreset,"export",false,false,art);
+                });
+            });
+            if let Some((name,candidate))=&e.preset_preview{
+                right.spawn(section()).with_children(|c|{
+                    label(c,name,TypeRole::Heading);
+                    label(c,l.text("Nur Vorschau. Der aktuelle neue Weltentwurf bleibt unverändert bis zur Übernahme.","Preview only. Current new-world draft remains unchanged until accepted."),TypeRole::Caption);
+                    c.spawn(row()).with_children(|r|{
+                        button(r,l.text("Vorschau verwerfen","Discard preview"),EditorAction::DiscardPreset,"discard-preset",false,false,art);
+                        button(r,l.text("Geprüfte Vorlage übernehmen","Use validated preset"),EditorAction::AcceptPreset,"accept-preset",true,false,art);
+                    });
+                });
+                if let Some(old)=e.draft.as_ref(){rule_review_card(right,&freeplay_rules::review(old,candidate),l);}
+            }else{
+                label(right,l.text("Wähle eine Vorlage oder prüfe eine Datei. Erst danach erscheinen die exakten Änderungen.","Choose a preset or preview a file to see the exact changes."),TypeRole::Caption);
+            }
+        });
     });
 }
 
@@ -1648,6 +1814,8 @@ fn render(
     keys: Query<&WidgetKey>,
     fields: Query<&EditableText, With<ExactField>>,
     search: Query<&EditableText, With<SearchField>>,
+    path:Query<&EditableText,With<FileField>>,
+    (role,record):(Option<Res<crate::session::Role>>,Option<Res<crate::session::mode::ModeRecord>>),
 ) {
     let lang = prefs.as_deref().map_or(LocalLanguage::De, |p| p.language);
     if e.language != lang {
@@ -1673,6 +1841,7 @@ fn render(
     let old_search = preserve
         .then(|| search.single().ok().map(|t| t.value().to_string()))
         .flatten();
+    let old_path=preserve.then(||path.single().ok().map(|t|t.value().to_string())).flatten();
     if e.focus_target.is_none() {
         e.focus_target = focused;
     }
@@ -1706,6 +1875,7 @@ fn render(
         .collect::<Vec<_>>();
     let l = e.language;
     let chosen = e.category;
+    let future_available=e.readonly&&e.future.is_none()&&matches!(role.as_deref(),Some(crate::session::Role::Host|crate::session::Role::Solo))&&record.as_deref().is_some_and(|r|!r.prospectively_eligible()&&matches!(r.mode(),crate::session::mode::WorldMode::Freeplay|crate::session::mode::WorldMode::Sandbox));
     let ci = chosen
         .and_then(|c| categories.iter().position(|v| *v == c))
         .unwrap_or(0);
@@ -1723,15 +1893,27 @@ fn render(
         .with_children(|book|{
             label(book,l.text("NEUE WELT · FELDBUCH","NEW WORLD · FIELD BOOK"),TypeRole::Overline);
             label(book,if e.readonly{l.text("Gespeichertes Weltprofil","Saved world profile")}else{l.text("Dein Eisplanet","Your ice planet")},TypeRole::Heading);
+            if let Some(name)=&e.preset_name{label(book,format!("{}: {name}",l.text("Profilbasis","Profile baseline")),TypeRole::Caption);}
             label(book,if e.readonly{l.text("Seed, Geometrie, Schichten und Profil bleiben unveränderlich.","Seed, geometry, layers and profile remain immutable.")}else{l.text("Freies Spiel · kein Kampagnenfortschritt oder Erfolge. Werte gelten nur für diese neue Welt.","Freeplay · no campaign progress or achievements. Rules apply only to this new world.")},TypeRole::Caption);
             book.spawn(row()).with_children(|r|{
+                button(r,l.text("Welt","World"),EditorAction::EditorPage(EditorPage::World),"page-world",e.editor_page==EditorPage::World,false,&art);
+                button(r,l.text("Regeln & Wirtschaft","Rules & economy"),EditorAction::EditorPage(EditorPage::Rules),"page-rules",e.editor_page==EditorPage::Rules,false,&art);
+                if !e.readonly{button(r,l.text("Vorlagen & Dateien","Presets & files"),EditorAction::EditorPage(EditorPage::Presets),"page-presets",e.editor_page==EditorPage::Presets,!e.staged.is_empty(),&art);}
+                if future_available{button(r,l.text("Künftige Regeln vorschlagen","Propose future rules"),EditorAction::StartFuture,"start-future",false,false,&art);}
+            });
+            if e.future.is_some(){
+                theme::label_color(book,l.text("Host-Vorschau · nur zukünftige Aktionen; keine laufende Weltänderung.","Host preview · future actions only; no live rule mutation."),TypeRole::Caption,RUST);
+            }
+            if e.editor_page!=EditorPage::Presets{book.spawn(row()).with_children(|r|{
                 input(r,old_search.as_deref().unwrap_or(&e.search),true,"search");
                 button(r,l.text("Suchen","Search"),EditorAction::Search,"search-submit",false,false,&art);
                 button(r,l.text("Alle Kategorien","All categories"),EditorAction::Category(None),"all",false,false,&art);
-            });
+            });}
             book.spawn((EditorScroll,ScrollArea,ScrollPosition::default(),
                 Node{width:percent(100.),min_height:px(0.),min_width:px(0.),flex_grow:1.,flex_basis:px(0.),flex_shrink:1.,flex_direction:FlexDirection::Column,
                     overflow:Overflow::scroll_y(),row_gap:px(8.),padding:px(2.).all(),..default()})).with_children(|body|{
+                if e.editor_page==EditorPage::Presets{preset_page(body,&e,&art,old_path.as_deref());return}
+                if !e.staged.is_empty(){if let Some(old)=e.draft.as_ref(){match e.reviewed_candidate(){Ok(next)=>rule_review_card(body,&freeplay_rules::review(old,&next),l),Err(err)=>theme::label_color(body,format!("{}: {err}",l.text("Ungültige Kombination","Invalid combination")),TypeRole::Body,RUST)}}}
                 body.spawn((ResponsiveGroup{min_column_width:405.},ResponsiveGroup::node())).with_children(|group|{
                     group.spawn(Node{min_width:px(0.),flex_direction:FlexDirection::Column,row_gap:px(8.),..default()}).with_children(|left|{
                         preview_card(left,&e,&art);
@@ -1743,7 +1925,8 @@ fn render(
                         right.spawn(row()).with_children(|r|{
                             button(r,"‹",EditorAction::Category(prev),"category-prev",false,false,&art);
                             button(r,"›",EditorAction::Category(next),"category-next",false,false,&art);
-                            for c in ["planet","climate","ice","movement"]{
+                            let quick:&[&str]=if e.editor_page==EditorPage::Rules{&["economy","tools","research","automation","movement","jetpack","vehicles","supply","daynight","climate"]}else{&["planet","climate","ice","movement"]};
+                            for &c in quick{
                                 button(r,category_label(c,l),EditorAction::Category(Some(c)),&format!("cat-{c}"),chosen==Some(c),false,&art);
                             }
                         });
@@ -1755,7 +1938,7 @@ fn render(
                             let name=label_key(param,l);
                             let value=exact(entry_value(&e,param),l);
                             let value=if value.chars().count()>40{format!("{}…",value.chars().take(40).collect::<String>())}else{value};
-                            button(right,format!("{}{}\n{} {}",if staged{"* "}else if !param.editable()||e.readonly{"[–] "}else{""},name,value,param.unit),
+                            button(right,format!("{}{}\n{} {}",if staged{"* "}else if !e.can_edit(param){"[–] "}else{""},name,value,param.unit),
                                 EditorAction::Select(param.key.clone()),&format!("value:{}",param.key),selected,false,&art);
                         }
                         right.spawn(row()).with_children(|r|{
@@ -1764,17 +1947,20 @@ fn render(
                         });
                     });
                 });
+                if e.editor_page==EditorPage::Rules{comfort_card(body,l,&art);}
             });
             if let Some(err)=&e.error {
                 // Canonical technical errors retain the exact offending key.
                 theme::label_color(book,format!("{}: {err}",l.text("Nicht übernommen","Not applied")),TypeRole::Caption,RUST);
             }
+            if let Some(msg)=&e.status{label(book,msg,TypeRole::Caption);}
             if !e.staged.is_empty(){
                 label(book,format!("{} {} · {}",e.staged.len(),l.text("vorgemerkte Werte","staged values"),l.text("Vorschau zeigt bis zur Übernahme den gültigen Stand","Preview still shows the last valid draft")),TypeRole::Caption);
             }
             book.spawn(row()).with_children(|r|{
-                button(r,if e.readonly{l.text("Schließen","Close")}else{l.text("Abbrechen","Cancel")},EditorAction::Cancel,"cancel",false,false,&art);
-                if !e.readonly{
+                button(r,if e.editor_page!=EditorPage::World||e.future.is_some(){l.text("Zurück","Back")}else if e.readonly{l.text("Schließen","Close")}else{l.text("Abbrechen","Cancel")},EditorAction::Cancel,"cancel",false,false,&art);
+                if e.future.is_some(){button(r,l.text("Vorschlag verwerfen","Discard proposal"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);button(r,l.text("Host-Vorschlag vorbereiten","Prepare host proposal"),EditorAction::ConfirmFuture,"confirm-future",true,e.staged.is_empty(),&art);}
+                if !e.readonly&&e.editor_page!=EditorPage::Presets{
                     button(r,l.text("Profil zurücksetzen","Reset profile"),EditorAction::ResetAll,"reset-all",false,false,&art);
                     button(r,l.text("Vormerkungen verwerfen","Discard staged"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);
                     button(r,l.text("Änderungen übernehmen","Apply edits"),EditorAction::Apply,"apply",false,false,&art);
@@ -2047,4 +2233,36 @@ mod tests {
         app.update();
         assert!(!app.world().resource::<FreeplayEditor>().is_open());
     }
+    #[test]
+    fn e160_native_preset_preview_and_accept_remain_detached_until_confirmation(){
+        let mut app=App::new();
+        app.init_resource::<FreeplayEditor>().init_resource::<EditorArt>().init_resource::<Preferences>()
+            .init_resource::<InputFocus>().init_resource::<UiSignals>().add_observer(act).add_systems(Update,(render,restore).chain());
+        let d=small();let seed=d.seed();
+        app.world_mut().resource_mut::<FreeplayEditor>().begin(d,EditorIntent::SoloFreeplay,false);
+        app.update();
+        let fire=|app:&mut App,key:&str|{
+            let world=app.world_mut();
+            let id={let mut q=world.query::<(Entity,&WidgetKey)>();q.iter(world).find(|(_,k)|k.0==key).map(|(id,_)|id).unwrap()};
+            world.trigger(Activate{entity:id});app.update();
+        };
+        fire(&mut app,"freeplay:page-presets");
+        fire(&mut app,"freeplay:preset:millionaire");
+        {
+            let e=app.world().resource::<FreeplayEditor>();
+            assert_eq!(e.draft.as_ref().unwrap().freeze().balancing().wirtschaft.startgeld,0.01);
+            assert_eq!(e.preset_preview.as_ref().unwrap().1.freeze().balancing().wirtschaft.startgeld,1_000_000.);
+            assert!(e.is_open()&&e.outcome.is_none());
+        }
+        fire(&mut app,"freeplay:accept-preset");
+        let mut e=app.world_mut().resource_mut::<FreeplayEditor>();
+        let frozen=e.draft.as_ref().unwrap().freeze();
+        assert_eq!(frozen.seed(),seed);
+        assert_eq!(frozen.balancing().wirtschaft.startgeld,1_000_000.);
+        assert!(e.current_preview().is_none()&&e.commit().is_err());
+        e.stage("wirtschaft.startgeld",ParameterValue::Number(12.)).unwrap();
+        e.apply().unwrap();e.reset(Reset::All).unwrap();
+        assert_eq!(e.draft.as_ref().unwrap().freeze().balancing().wirtschaft.startgeld,1_000_000.);
+    }
+
 }
