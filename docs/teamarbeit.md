@@ -47,3 +47,7 @@ Doti besitzt die isolierten Teile von E232–E234: `tools/simulation/`, Studio-V
 ## Git-Auftragskanal fuer beide Dots
 
 Der abgestimmte [Koordinationskanal](koordination/README.md) mit getrennten Teamdateien und Konfliktpruefung ist vor neuen Agentenstarts, bei Blockern und nach jedem Paketabschluss zu lesen. Ticketstatus/Abnahme und Zustandsbereiche bleiben wie oben definiert.
+
+## Doti: Cozy-Artstyle-Pass (27.12.2026, 14:52)
+
+Doti uebernimmt isoliert Lunex-Menuedesign, HUD-Gestaltung, UI-Icons/Illustrationen sowie Tech-, Fahrzeug- und Homebase-Trim-Sheets und Decals nach der abgenommenen handgezeichneten Gluetchen-Feldbuch-Probe. Lieferpfade: assets/studio/, src/studio/, docs/studio/, examples/studio*.rs. Stabile UV-Vertraege, Asset-IDs und Schnittstellen erhalten. Keine parallele Neugestaltung durch das Kernteam. Produktive Menues, HUD-Anbindung, Materialregistrierung und E226/E191 bleiben beim Kernteam, Gameplay und Simulation unveraendert. Claude behaelt die Fahrzeug- und Werkzeugmodelle. Doti meldet gepruefte Uebergabe mit Commit und Assetpfaden; unabhaengige Kernarbeit laeuft weiter.

@@ -119,6 +119,10 @@ pub trait MeshSource {
     fn changed_patches(&self, _hex: HexId) -> BTreeSet<PatchKey> {
         BTreeSet::new()
     }
+    fn contact_depth_stamp(&self, _key: PatchKey) -> Option<u64> {
+        None
+    }
+
     // E96 natural baseline uses global Cartesian macro columns. Generic
     // fixtures, edited cells, and the smooth starter corridor have no such
     // contour contract; their actual local rectangular geometry is unchanged.
@@ -197,6 +201,21 @@ impl MeshSource for ExcavationSource<'_> {
             &self.strata.macro_column(self.relief, key),
             DepthCell::UNCHANGED,
         ))
+    }
+    fn contact_depth_stamp(&self, key: PatchKey) -> Option<u64> {
+        if self.excavation.is_complete(key.hex) {
+            return Some(u64::MAX);
+        }
+        // Removal is monotone within a snapshot epoch; the exact summed
+        // removed millimetres detect a geometry change irrespective of the
+        // adaptive node split/coalesce or residual heat. Not an estimate.
+        let mut removed = 0u64;
+        self.excavation
+            .depth()
+            .visit_changed_regions(key, |region, cell| {
+                removed += u64::from(region.cells()) * u64::from(cell.removed_mm)
+            });
+        Some(removed)
     }
     fn changed_patches(&self, hex: HexId) -> BTreeSet<PatchKey> {
         if self.excavation.is_complete(hex) {
@@ -1122,6 +1141,9 @@ struct CoarsePlan {
     // Real piecewise representative columns for the published background.
     // Frozen once with interfaces, not recomputed across an upload swap.
     tiles: std::sync::Arc<Vec<CoarseTile>>,
+    // Exact removal revision of every refined coarse patch at the snapshot
+    // used to build this mesh. Staging keeps its old stamp until publish.
+    contact_stamps: std::sync::Arc<BTreeMap<PatchKey, u64>>,
 }
 impl PartialEq for CoarsePlan {
     fn eq(&self, other: &Self) -> bool {
@@ -1135,6 +1157,7 @@ impl Default for CoarsePlan {
             divisions: 8,
             interfaces: Default::default(),
             tiles: Default::default(),
+            contact_stamps: Default::default(),
         }
     }
 }
@@ -2572,6 +2595,7 @@ fn coarse_refinements_prioritized(
         divisions,
         interfaces: Default::default(),
         tiles: Default::default(),
+        contact_stamps: Default::default(),
     }
 }
 /// Capture the *same* displayed neighboring profiles in the immutable
@@ -2623,6 +2647,12 @@ fn freeze_coarse_interfaces(
     }
     plan.tiles = std::sync::Arc::new(tiles);
     plan.interfaces = std::sync::Arc::new(interfaces);
+    plan.contact_stamps = std::sync::Arc::new(
+        plan.keys
+            .iter()
+            .filter_map(|&k| source.contact_depth_stamp(k).map(|rev| (k, rev)))
+            .collect(),
+    );
     Ok(plan)
 }
 /// Coarse ownership mesh for a field with fine patches. Each 6.4m group is
@@ -3709,6 +3739,7 @@ mod tests {
             },
         );
         state.primary_contact_targets = keys.into_iter().collect();
+        state.primary_current_targets = state.primary_contact_targets.clone();
         state.contact_targets = keys.into_iter().chain([secondary]).collect();
         state.field_swap = Some(FieldSwap {
             hex: secondary.hex,
@@ -3837,6 +3868,376 @@ mod tests {
         );
         eprintln!(
             "E109 actual rear stale-coarse publication before={before:?} refreshed={refreshed:?} physical={physical:?} no duplicate ownership actual_m3={}",
+            volume.removed_m3()
+        );
+    }
+    #[test]
+    fn actual_moving_rear_support_sweep_refreshes_new_dirty_patch_before_crossing() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let h = HexId(0);
+        let dt = 0.23;
+        let speed = 6.43;
+        let travel = speed * dt;
+        // Actual dfd7769 native rear probes, now in y12/y11. Translate along
+        // the observed chart-y advance for 0.23s at the measured 6.43m/s.
+        let end = [
+            DVec3::new(0.027667290795478746, 0.5340801829479217, 0.8449809933971018),
+            DVec3::new(0.026509384069924577, 0.5335830985583818, 0.8453320823729983),
+        ]
+        .map(DVec3::normalize);
+        let ends = end.map(|d| grid.to_local(h, d));
+        let starts = ends.map(|p| p + DVec2::Y * travel);
+        let at = |wheel: usize, m: f64| grid.from_local(h, starts[wheel] - DVec2::Y * m);
+        let end_keys = end.map(|d| owner_patch(&grid, d).unwrap());
+        assert_eq!(
+            end_keys,
+            [
+                PatchKey {
+                    hex: h,
+                    x: 34,
+                    y: 12
+                },
+                PatchKey {
+                    hex: h,
+                    x: 33,
+                    y: 11
+                }
+            ]
+        );
+        let start_keys = [
+            owner_patch(&grid, at(0, 0.)).unwrap(),
+            owner_patch(&grid, at(1, 0.)).unwrap(),
+        ];
+        assert_ne!(start_keys, end_keys);
+        let mut envelope = BTreeMap::new();
+        for wheel in 0..2 {
+            let start = at(wheel, 0.);
+            let forward = (at(wheel, travel) - start).normalize();
+            let forward = crate::vehicles::fleet::tangent(forward, start);
+            contact_patch_samples(
+                &grid,
+                start * grid.radius(),
+                forward,
+                forward.cross(start),
+                &[[0., 0.]],
+                speed * 0.75,
+                &mut envelope,
+            );
+        }
+        assert!(
+            end_keys.iter().all(|k| envelope.contains_key(k)),
+            "swept support must include actual upcoming patches"
+        );
+        let envelope = envelope.into_iter().collect::<Vec<_>>();
+        let mut envelope = envelope;
+        envelope.sort_by_key(|(k, r)| (*r, *k));
+        let primary = envelope
+            .iter()
+            .take(16)
+            .map(|(k, _)| *k)
+            .collect::<BTreeSet<_>>();
+        assert!(end_keys.iter().all(|k| primary.contains(k)));
+        let empty = BTreeSet::new();
+        let (old_coarse, old_mesh) = {
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            let coarse = freeze_coarse_interfaces(
+                &source,
+                h,
+                &empty,
+                coarse_refinements(&source, h, &empty),
+            )
+            .unwrap();
+            let mesh = partitioned_field_mesh_with_plan(&source, h, &empty, &coarse).unwrap();
+            (coarse, mesh)
+        };
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let material = Handle::<VolumeMaterial>::default();
+        let origin = WorldOrigin(DVec3::ZERO);
+        let old = spawn_mesh(
+            &mut world.commands(),
+            &mut meshes,
+            &material,
+            old_mesh,
+            &origin,
+            "old actual field0".into(),
+            false,
+        );
+        world.flush();
+        world.entity_mut(old).insert(VolumeFieldVisible {
+            hex: h,
+            complete: false,
+        });
+        let mut state = VolumeViewState::default();
+        state.frame = 100;
+        state.fields.insert(
+            h,
+            FieldVisual {
+                entity: old,
+                detail: true,
+                owned: empty.clone(),
+                coarse: old_coarse,
+                complete: false,
+            },
+        );
+        state.primary_contact_targets = primary.clone();
+        state.primary_current_targets = start_keys.into_iter().collect();
+        state.contact_targets = primary.iter().copied().collect();
+        let sec = PatchKey {
+            hex: HexId(12),
+            x: -5,
+            y: -34,
+        };
+        let hidden = world
+            .spawn((
+                VolumeFieldVisible {
+                    hex: sec.hex,
+                    complete: false,
+                },
+                Visibility::Hidden,
+            ))
+            .id();
+        state.field_swap = Some(FieldSwap {
+            hex: sec.hex,
+            target_detail: true,
+            target: BTreeSet::from([sec]),
+            coarse: CoarsePlan::default(),
+            complete: false,
+            background: hidden,
+            pending: VecDeque::from([sec]),
+            new_patches: BTreeMap::new(),
+            ready_at: None,
+        });
+        let hot = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 1_000_000_000_000,
+        };
+        let mut ledger = Ledger::default();
+        let lane = |from: f64, to: f64| {
+            (0..2)
+                .map(|i| VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Lane {
+                            from: at(i, from),
+                            to: at(i, to),
+                            width_m: 1.0,
+                        },
+                        max_area_m2: None,
+                        thermal: Some(hot),
+                    },
+                    thermal: hot,
+                })
+                .collect::<Vec<_>>()
+        };
+        // The front working tool has already cleared the support lane ahead
+        // by 0.9m. The upcoming rear endpoint still has its genuine 60mm.
+        volume
+            .process(&grid, &values, &mut ledger, &lane(-0.4, 0.9))
+            .unwrap();
+        let publish_ready = |world: &mut World, state: &mut VolumeViewState, grid: &PlanetGrid| {
+            let swap = state.contact_coarse_swap.take().unwrap();
+            assert!(swap.ready_at.is_some_and(|t| t <= state.frame));
+            commit_field_swap(&mut world.commands(), state, grid, swap);
+            world.flush();
+        };
+        let stage_current = |volume: &VolumeRound,
+                             world: &mut World,
+                             meshes: &mut Assets<Mesh>,
+                             state: &mut VolumeViewState| {
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            assert_eq!(
+                primary_coarse_refresh_field(&source, state, at(0, 0.) * (grid.radius() + 2.)),
+                Some(h)
+            );
+            let (data, coarse, rebuild) =
+                prepare_contact_coarse_refresh(&source, state, h).unwrap();
+            assert!(rebuild.is_empty());
+            let entity = spawn_mesh(
+                &mut world.commands(),
+                meshes,
+                &material,
+                data,
+                &origin,
+                "actual staged contact field".into(),
+                true,
+            );
+            world.flush();
+            world.entity_mut(entity).insert(VolumeFieldVisible {
+                hex: h,
+                complete: false,
+            });
+            state.contact_coarse_swap = Some(FieldSwap {
+                hex: h,
+                target_detail: true,
+                target: empty.clone(),
+                coarse,
+                complete: false,
+                background: entity,
+                pending: VecDeque::new(),
+                new_patches: BTreeMap::new(),
+                ready_at: Some(state.frame + STAGE_FRAMES),
+            });
+        };
+        stage_current(&volume, &mut world, &mut meshes, &mut state);
+        state.frame += STAGE_FRAMES;
+        publish_ready(&mut world, &mut state, &grid);
+        let start_frame = state.frame;
+        let old_revisions = state.fields[&h].coarse.contact_stamps.clone();
+        {
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            assert!(end.iter().all(|d| source.at(*d).unwrap().total_mm == 60));
+            assert!(pending_contact_stamps(&source, &state, h).is_empty());
+        }
+        let mut max_error = 0.0f64;
+        let mut probes = 0;
+        let mut active_probe: Option<(Entity, ProbeMesh)> = None;
+        // New actual lane becomes available ahead of moving rear contacts.
+        // Frames 0..4 retain the existing safe old lane; frame5 atomically
+        // publishes latest actual background before crossing the new patch.
+        for step in 0..=14u64 {
+            state.frame = start_frame + step;
+            if step == 2 {
+                volume
+                    .process(&grid, &values, &mut ledger, &lane(0.5, travel + 0.4))
+                    .unwrap();
+                let source = ExcavationSource {
+                    grid: &grid,
+                    relief: &volume.relief,
+                    strata: &volume.strata,
+                    excavation: &volume.excavation,
+                };
+                assert!(end.iter().all(|d| source.at(*d).unwrap().total_mm == 0));
+                assert!(
+                    end_keys
+                        .iter()
+                        .any(|k| source.contact_depth_stamp(*k) != old_revisions.get(k).copied())
+                );
+                assert!(
+                    pending_contact_stamps(&source, &state, h)
+                        .keys()
+                        .any(|k| end_keys.contains(k)),
+                    "new dirty lookahead triggers immediately, not after 30-frame cooldown"
+                );
+                stage_current(&volume, &mut world, &mut meshes, &mut state);
+            }
+            if step == 5 {
+                publish_ready(&mut world, &mut state, &grid);
+            }
+            let m = (speed * step as f64 / 60.).min(travel);
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            let e = state.fields[&h].entity;
+            assert_eq!(*world.get::<Visibility>(e).unwrap(), Visibility::Inherited);
+            if active_probe.as_ref().is_none_or(|(owner, _)| *owner != e) {
+                let mesh = meshes
+                    .get(&world.get::<Mesh3d>(e).unwrap().0)
+                    .unwrap()
+                    .clone();
+                let anchor = world.get::<AbsolutePosition>(e).unwrap().0;
+                active_probe = Some((
+                    e,
+                    ProbeMesh::new(RenderedMesh {
+                        anchor,
+                        mesh,
+                        stats: MeshStats::default(),
+                    }),
+                ));
+            }
+            let probe = &active_probe.as_ref().unwrap().1;
+            for i in 0..2 {
+                let d = at(i, m);
+                assert_eq!(
+                    source.at(d).unwrap().total_mm,
+                    0,
+                    "actual cleared support frame{step} wheel{i}"
+                );
+                let actual = grid.radius() + 5. - volume.outer_radius(&grid, d).unwrap();
+                let rendered = probe.first_hit(d * (grid.radius() + 5.), -d, 10.);
+                let error = (actual - rendered).abs();
+                max_error = max_error.max(error);
+                probes += 1;
+                assert!(
+                    error < 0.004,
+                    "no stale60mm or missing ground at frame{step} wheel{i}: mesh={rendered} actual={actual}"
+                );
+            }
+            assert_eq!(state.field_swap.as_ref().unwrap().hex, sec.hex);
+            assert_eq!(
+                *world.get::<Visibility>(hidden).unwrap(),
+                Visibility::Hidden
+            );
+        }
+        {
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            assert!(pending_contact_stamps(&source, &state, h).is_empty());
+            state.dirty_fields.insert(h);
+            assert!(
+                primary_coarse_refresh_field(&source, &state, at(0, travel) * grid.radius())
+                    .is_none(),
+                "unchanged removal geometry never blindly refreshes"
+            );
+        }
+        state.field_swap = None;
+        state.primary_current_targets = end_keys.into_iter().collect();
+        state.wanted.insert(h, primary);
+        assert!(
+            primary_ownership_urgent(&state),
+            "continuous secondary dirty work may not consume the next primary field ownership turn"
+        );
+        assert!(state.patches.len() <= MAX_FINE_PATCHES);
+        let mut q = world.query::<(&VolumeFieldVisible, &Visibility)>();
+        assert_eq!(
+            q.iter(&world)
+                .filter(|(f, v)| f.hex == h && **v != Visibility::Hidden)
+                .count(),
+            1
+        );
+        eprintln!(
+            "E109 actual moving rear contact {speed:.2}m/s {dt:.2}s travel={travel:.4}m frames=15 probes={probes} max_gap_error_m={max_error:.9} actual_m3={}",
             volume.removed_m3()
         );
     }
@@ -5414,7 +5815,13 @@ struct VolumeViewState {
     wanted: BTreeMap<HexId, BTreeSet<PatchKey>>,
     contact_targets: Vec<PatchKey>,
     primary_contact_targets: BTreeSet<PatchKey>,
-    last_contact_coarse: BTreeMap<HexId, u64>,
+    primary_current_targets: BTreeSet<PatchKey>,
+    // Only failed/blocked staging attempts are memoized; a fresh actual
+    // removal or changed support coverage is always eligible immediately.
+    blocked_contact_refresh: Option<(HexId, Option<Entity>, BTreeMap<PatchKey, u64>)>,
+    // Coalesced current coarse update must hand a turn back to exact
+    // ownership; continuous real heat must not starve that handover.
+    contact_ownership_due: BTreeSet<HexId>,
     missing: VecDeque<HexId>,
     dirty_fields: BTreeSet<HexId>,
     dirty_patches: BTreeSet<PatchKey>,
@@ -6077,10 +6484,12 @@ fn contact_patch_samples(
             }
         }
         if advance_m.abs() > 0.1 {
-            for t in [0.5, 1.0] {
-                sample(origin + forward * (advance_m * t), 2);
+            let steps = (advance_m.abs() / (PATCH_M * 0.5)).ceil().max(1.) as usize;
+            for i in 1..=steps {
+                let offset = advance_m * i as f64 / steps as f64;
+                sample(origin + forward * offset, 2);
                 for dx in [-0.4, 0.4] {
-                    sample(origin + forward * (advance_m * t) + right * dx, 3);
+                    sample(origin + forward * offset + right * dx, 3);
                 }
             }
         }
@@ -6090,6 +6499,7 @@ fn contact_patch_samples(
 struct ContactSelection {
     keys: Vec<PatchKey>,
     primary: BTreeSet<PatchKey>,
+    current: BTreeSet<PatchKey>,
 }
 fn ground_contact_targets(
     grid: &PlanetGrid,
@@ -6123,6 +6533,7 @@ fn ground_contact_targets(
     });
     let mut targets = BTreeMap::<PatchKey, (u8, usize)>::new();
     let mut primary_raw = BTreeSet::new();
+    let mut primary_current = BTreeSet::new();
     for (priority, (v, spec, _)) in nearby.into_iter().take(2).enumerate() {
         let up = v.pos.normalize();
         let forward = crate::vehicles::fleet::tangent(v.forward, up);
@@ -6153,8 +6564,11 @@ fn ground_contact_targets(
         }
         for (k, rank) in candidates {
             if !volume.excavation.is_complete(k.hex) && intersects_field(grid, k) {
-                if priority == 0 && rank <= 1 {
+                if priority == 0 {
                     primary_raw.insert(k);
+                    if rank <= 1 {
+                        primary_current.insert(k);
+                    }
                 }
                 let score = (rank, priority);
                 targets
@@ -6174,18 +6588,37 @@ fn ground_contact_targets(
             })
             .then_with(|| a.cmp(b))
     });
-    let selected = targets
-        .into_iter()
-        .take(MAX_CONTACT_PATCHES)
-        .collect::<Vec<_>>();
-    let primary = selected
+    // Current physical supports of the closest visible machine and its
+    // swept next few metres own most of this existing 20-slot reservation.
+    // Do not let a secondary helper consume the lookahead before the
+    // visible vehicle reaches the next patch at working velocity.
+    let mut selected = targets
         .iter()
         .filter(|(k, _)| primary_raw.contains(k))
+        .take(16)
         .map(|(k, _)| *k)
-        .collect::<BTreeSet<_>>();
+        .collect::<Vec<_>>();
+    let extra = targets
+        .iter()
+        .filter(|(k, _)| !selected.contains(k))
+        .take(MAX_CONTACT_PATCHES - selected.len())
+        .map(|(k, _)| *k)
+        .collect::<Vec<_>>();
+    selected.extend(extra);
+    let primary = selected
+        .iter()
+        .filter(|k| primary_raw.contains(k))
+        .copied()
+        .collect();
+    let current = selected
+        .iter()
+        .filter(|k| primary_current.contains(k))
+        .copied()
+        .collect();
     ContactSelection {
-        keys: selected.into_iter().map(|(k, _)| k).collect(),
+        keys: selected,
         primary,
+        current,
     }
 }
 /// Separate CPU-tested selection input; production uses actual Fleet poses.
@@ -6318,7 +6751,7 @@ fn unrelated_swap_blocks_contact(state: &VolumeViewState) -> bool {
         || swap
             .target
             .iter()
-            .any(|k| state.primary_contact_targets.contains(k))
+            .any(|k| state.primary_current_targets.contains(k))
     {
         return false;
     }
@@ -6326,7 +6759,7 @@ fn unrelated_swap_blocks_contact(state: &VolumeViewState) -> bool {
     if swap.target.len() < previous {
         return false;
     }
-    state.primary_contact_targets.iter().any(|k| {
+    state.primary_current_targets.iter().any(|k| {
         k.hex != swap.hex
             && state
                 .fields
@@ -6334,10 +6767,32 @@ fn unrelated_swap_blocks_contact(state: &VolumeViewState) -> bool {
                 .is_some_and(|f| !f.owned.contains(k))
     })
 }
-/// A dirty unowned primary wheel patch must receive a current real coarse
-/// shell before a potentially long ownership expansion. Do not repeatedly
-/// interrupt a contact field already staged; one refresh per short bounded
-/// interval, then normal exact ownership can progress.
+/// Current changed unowned support and swept lookahead against the *visible*
+/// coarse snapshot, not against a last-refresh wall clock. New real removal
+/// or a newly relevant already-changed patch is immediately eligible. A
+/// staged background's stamps are only installed when it actually publishes.
+fn pending_contact_stamps(
+    source: &impl MeshSource,
+    state: &VolumeViewState,
+    h: HexId,
+) -> BTreeMap<PatchKey, u64> {
+    let Some(field) = state.fields.get(&h) else {
+        return BTreeMap::new();
+    };
+    if !field.detail || field.complete {
+        return BTreeMap::new();
+    }
+    state
+        .primary_contact_targets
+        .iter()
+        .copied()
+        .filter(|k| k.hex == h && !field.owned.contains(k))
+        .filter_map(|k| {
+            let rev = source.contact_depth_stamp(k)?;
+            (rev != 0 && field.coarse.contact_stamps.get(&k) != Some(&rev)).then_some((k, rev))
+        })
+        .collect()
+}
 fn primary_coarse_refresh_field(
     source: &impl MeshSource,
     state: &VolumeViewState,
@@ -6346,39 +6801,59 @@ fn primary_coarse_refresh_field(
     let fields = state
         .primary_contact_targets
         .iter()
-        .filter(|k| {
-            state.dirty_fields.contains(&k.hex)
-                && state
-                    .fields
-                    .get(&k.hex)
-                    .is_some_and(|f| f.detail && !f.complete && !f.owned.contains(k))
-                && state
-                    .last_contact_coarse
-                    .get(&k.hex)
-                    .is_none_or(|last| state.frame.saturating_sub(*last) >= 30)
-                && state.field_swap.as_ref().is_none_or(|s| s.hex != k.hex)
-        })
         .map(|k| k.hex)
         .collect::<BTreeSet<_>>();
     fields
         .into_iter()
-        .filter(|h| {
-            let changed = source.changed_patches(*h);
-            state
-                .primary_contact_targets
-                .iter()
-                .any(|k| k.hex == *h && changed.contains(k) && !state.fields[h].owned.contains(k))
+        .filter(|h| state.field_swap.as_ref().is_none_or(|s| s.hex != *h))
+        .filter(|h| state.field_swap.is_some() || !state.contact_ownership_due.contains(h))
+        .filter(|&h| {
+            let pending = pending_contact_stamps(source, state, h);
+            if pending.is_empty() {
+                return false;
+            }
+            let blocking = state.field_swap.as_ref().map(|s| s.background);
+            !state
+                .blocked_contact_refresh
+                .as_ref()
+                .is_some_and(|(blocked, owner, stamps)| {
+                    *blocked == h && *owner == blocking && *stamps == pending
+                })
         })
         .min_by(|a, b| {
-            let dist = |h| {
-                state
-                    .primary_contact_targets
-                    .iter()
-                    .filter(|k| k.hex == h)
+            let score = |h| {
+                let pending = pending_contact_stamps(source, state, h);
+                let current = pending
+                    .keys()
+                    .any(|k| state.primary_current_targets.contains(k));
+                let distance = pending
+                    .keys()
                     .map(|k| patch_centre(source.grid(), *k).distance_squared(eye))
-                    .fold(f64::INFINITY, f64::min)
+                    .fold(f64::INFINITY, f64::min);
+                (!current, distance)
             };
-            dist(*a).total_cmp(&dist(*b)).then_with(|| a.cmp(b))
+            let (ar, ad) = score(*a);
+            let (br, bd) = score(*b);
+            ar.cmp(&br)
+                .then_with(|| ad.total_cmp(&bd))
+                .then_with(|| a.cmp(b))
+        })
+}
+/// A reserved scheduling turn when the observed actual tyres need an
+/// exact owner. Secondary dirty meshes and optional far streaming must
+/// not repeatedly consume the one available field-build turn.
+fn primary_ownership_urgent(state: &VolumeViewState) -> bool {
+    state.field_swap.is_none()
+        && state.contact_coarse_swap.is_none()
+        && state.primary_current_targets.iter().any(|k| {
+            state
+                .fields
+                .get(&k.hex)
+                .is_some_and(|f| !f.complete && !f.owned.contains(k))
+                && state
+                    .wanted
+                    .get(&k.hex)
+                    .is_some_and(|keys| keys.contains(k))
         })
 }
 /// Current authoritative columns, identical old ownership mask. Rebuild
@@ -6669,6 +7144,17 @@ fn update_volume_view(
         ground_contact_targets(&grid, volume, eye, fleet.as_deref(), smooth.as_deref());
     let contact_targets = contact_selection.keys;
     state.primary_contact_targets = contact_selection.primary;
+    state.primary_current_targets = contact_selection.current;
+    {
+        let current_fields = state
+            .primary_current_targets
+            .iter()
+            .map(|k| k.hex)
+            .collect::<BTreeSet<_>>();
+        state
+            .contact_ownership_due
+            .retain(|h| current_fields.contains(h));
+    }
     let contacts_changed = state.contact_targets.len() != contact_targets.len()
         || contact_targets
             .iter()
@@ -6707,6 +7193,14 @@ fn update_volume_view(
             .as_ref()
             .is_none_or(|s| s.hex != refresh.hex);
         if valid {
+            let h = refresh.hex;
+            if state
+                .primary_current_targets
+                .iter()
+                .any(|k| k.hex == h && !refresh.target.contains(k))
+            {
+                state.contact_ownership_due.insert(h);
+            }
             commit_field_swap(&mut commands, &mut state, &grid, refresh);
         } else {
             state.dirty_fields.insert(refresh.hex);
@@ -6887,7 +7381,7 @@ fn update_volume_view(
                         commands
                             .entity(bg)
                             .insert(VolumeFieldVisible { hex: h, complete });
-                        state.last_contact_coarse.insert(h, frame);
+                        state.blocked_contact_refresh = None;
                         state.dirty_fields.remove(&h);
                         let mut pending = rebuild.into_iter().collect::<Vec<_>>();
                         pending.sort_by(|a, b| {
@@ -6920,6 +7414,13 @@ fn update_volume_view(
                         if independent {
                             state.contact_coarse_swap = Some(swap);
                         } else {
+                            if state
+                                .primary_current_targets
+                                .iter()
+                                .any(|k| k.hex == h && !swap.target.contains(k))
+                            {
+                                state.contact_ownership_due.insert(h);
+                            }
                             state.field_swap = Some(swap);
                         }
                         return;
@@ -6927,12 +7428,18 @@ fn update_volume_view(
                     // A non-independent seam rebuild may wait for a primary
                     // exchange already in progress. Do not rebuild its full
                     // candidate every frame while that legal owner finishes.
-                    state
-                        .last_contact_coarse
-                        .insert(h, frame.saturating_sub(24));
+                    state.blocked_contact_refresh = Some((
+                        h,
+                        state.field_swap.as_ref().map(|s| s.background),
+                        pending_contact_stamps(&source, &state, h),
+                    ));
                 }
                 Err(error) => {
-                    state.last_contact_coarse.insert(h, frame);
+                    state.blocked_contact_refresh = Some((
+                        h,
+                        state.field_swap.as_ref().map(|s| s.background),
+                        pending_contact_stamps(&source, &state, h),
+                    ));
                     warn!("E109 Kontaktfeld {}: {error}", h.0);
                 }
             }
@@ -6957,7 +7464,10 @@ fn update_volume_view(
         .fields
         .iter()
         .any(|(&h, f)| !f.detail && desired_detail(&grid, h, eye, false, false));
-    let far_limit = if near_upgrade || state.field_swap.is_some() || !state.wanted.is_empty() {
+    let critical_ownership = primary_ownership_urgent(&state);
+    let far_limit = if critical_ownership {
+        0
+    } else if near_upgrade || state.field_swap.is_some() || !state.wanted.is_empty() {
         2
     } else {
         MAX_FAR_FIELDS_PER_FRAME
@@ -7060,11 +7570,16 @@ fn update_volume_view(
                 .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
         })
     });
-    if let Some(k) = exact_candidates
-        .first()
-        .copied()
-        .filter(|_| state.field_swap.is_none() || frame % 2 == 0)
-    {
+    if let Some(k) = exact_candidates.first().copied().filter(|k| {
+        !critical_ownership
+            && (state.field_swap.is_none() || frame % 2 == 0)
+            && state.field_swap.as_ref().is_none_or(|s| {
+                !s.target
+                    .iter()
+                    .any(|p| state.primary_current_targets.contains(p))
+                    || state.primary_current_targets.contains(k)
+            })
+    }) {
         // No point updating patches whose field was completed in this tick;
         // publish the whole exposed bed first.
         if !volume.excavation.is_complete(k.hex) {
@@ -7150,7 +7665,10 @@ fn update_volume_view(
         state.field_swap = Some(swap);
         return;
     }
-    if built_exact || frame_start.elapsed().as_secs_f64() * 1000. > FRAME_MESH_BUDGET_MS * 1.5 {
+    if built_exact
+        || (!critical_ownership
+            && frame_start.elapsed().as_secs_f64() * 1000. > FRAME_MESH_BUDGET_MS * 1.5)
+    {
         return;
     }
 
@@ -7178,7 +7696,7 @@ fn update_volume_view(
                 continue;
             }
             let primary_missing = state
-                .primary_contact_targets
+                .primary_current_targets
                 .iter()
                 .any(|k| k.hex == h && !f.owned.contains(k));
             let support_missing = state
@@ -7324,6 +7842,7 @@ fn update_volume_view(
                     }
                 }
                 state.dirty_fields.remove(&h);
+                state.contact_ownership_due.remove(&h);
                 let ready_at = if pending.is_empty() {
                     Some(frame + STAGE_FRAMES)
                 } else {
