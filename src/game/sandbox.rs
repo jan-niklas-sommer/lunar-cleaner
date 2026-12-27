@@ -1354,8 +1354,13 @@ mod tests {
         assert!(w.resource::<Jetpacks>().unlocked);
         let prior=w.resource::<SandboxReplica>().clone();
         assert!(prior.0.as_ref().unwrap().guest.allows(Permission::Vehicle));
+        // The real campaign E199 preflight requires the persisted gas registry.
+        // Keep the actual registry/placement gate; this fixture previously only
+        // created tiny sandbox worlds without expedition or gas reservations.
         let ctx=Context::default();
-        w.insert_resource(ctx.clone());
+        a.insert_resource(ctx.clone())
+            .replicate::<crate::supply::gas::GasNetwork>("gas");
+        let w=a.world_mut();
         let plan=LocalRoundPlan::prepare_standard_mode(42,WorldMode::Campaign,&ctx).unwrap();
         plan.install(w,Role::Solo).unwrap();
         w.run_schedule(StateTransition);
