@@ -1,0 +1,44 @@
+{
+  "commit": "326bfc4faaa30b0b0c72defae9e278d84d8490ec",
+  "exe_sha256": "F5DF7B232F026C4FBC556ACCDC4595E70B5F9C861AE1774DC8591E07B11F2074",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "nature_sha256": "0BD420BFF1D96538E9CA1F754087C121A9B12A5137909B34C90FD316C02123C9",
+  "seed": 42,
+  "size": "1280x720",
+  "frames": 720,
+  "runs": [
+    {
+      "name": "ground",
+      "case": "volume:mixed",
+      "before": false,
+      "exit": 0,
+      "timeout": false,
+      "failure": null,
+      "mechanical_ok": true,
+      "png_size": "1280x720",
+      "png_sha256": "0CD29038D85F2FB63899CCE683E510635B5926BFC5F2D3C817E6EF48FC2CDEDE",
+      "plan": [
+        "2026-12-27T14:11:48.569963Z  INFO eisplanet::review_ui::volume_review::mixed_review: REVIEW MIX PLAN i=0 id=CandidateId { face: 2, x: 1030, y: 822 } hex=899 biome=nadelwald kind=Tree model=birch_a weights=[0.41935942377030605, 0.0, 0.115632653031604, 0.4650079231980899, 0.0, 0.0] ground=DVec3(402.39000552662384, 1723.3990306578335, 939.6234793595262) clearance_m=2.0678 scale=1.19555",
+        "2026-12-27T14:11:48.570187Z  INFO eisplanet::review_ui::volume_review::mixed_review: REVIEW MIX PLAN i=1 id=CandidateId { face: 2, x: 1032, y: 824 } hex=881 biome=hochgebirge kind=Rock model=stone_cluster weights=[0.41954788038473984, 0.0, 0.12459563207002566, 0.45585648754523445, 0.0, 0.0] ground=DVec3(405.9529280500445, 1720.5526031103816, 942.6271052646626) clearance_m=1.4897 scale=1.18983"
+      ],
+      "edge": "2026-12-27T14:11:48.570430Z  INFO eisplanet::review_ui::volume_review::mixed_review: REVIEW MIX EDGE a=899 b=881 distance_m=5.441719 disc_m=7.245405 max_sample_l1=0.000487523 boundary_l1=0.000000001090 boundary_width_m=0.000000324352 center=DVec3(0.20172624326661615, 0.859455942222168, 0.4697254582801995)",
+      "actual": [
+        "2026-12-27T14:12:00.065791Z  INFO eisplanet::review_ui::volume_review::mixed_review: REVIEW MIX ACTUAL frame=720 i=0 id=CandidateId { face: 2, x: 1030, y: 822 } hex=899 biome=nadelwald model=birch_a stage=Released ground=DVec3(402.39000552662384, 1723.3990306578335, 939.6234793595262) match=true ground_delta_m=0.000000000 scale=1.19555 mesh_parts=2 visible=true",
+        "2026-12-27T14:12:00.066006Z  INFO eisplanet::review_ui::volume_review::mixed_review: REVIEW MIX ACTUAL frame=720 i=1 id=CandidateId { face: 2, x: 1032, y: 824 } hex=881 biome=hochgebirge model=stone_cluster stage=Released ground=DVec3(405.9529280500445, 1720.5526031103816, 942.6271052646626) match=true ground_delta_m=0.000000000 scale=1.18983 mesh_parts=1 visible=true"
+      ],
+      "identity": [
+        "id=CandidateId { face: 2, x: 1030, y: 822 } hex=899 biome=nadelwald model=birch_a stage=Released ground=DVec3(402.39000552662384, 1723.3990306578335, 939.6234793595262) match=true ground_delta_m=0.000000000 scale=1.19555",
+        "id=CandidateId { face: 2, x: 1032, y: 824 } hex=881 biome=hochgebirge model=stone_cluster stage=Released ground=DVec3(405.9529280500445, 1720.5526031103816, 942.6271052646626) match=true ground_delta_m=0.000000000 scale=1.18983"
+      ],
+      "last": "2026-12-27T14:12:00.066109Z  INFO eisplanet::review_ui::volume_review::mixed_review: REVIEW MIX FRAME frame=720 removed_m3=1446.628330 earned=43906.288400 money=43906.288400 distance_m=5.441719 max_sample_l1=0.000487523 boundary_l1=0.000000001090 boundary_width_m=0.000000324352 nature=Some(NatureViewStats { cached_fields: 2, queued_fields: 0, job_in_progress: false, tint_candidates: 3, released_candidates: 6, spawned_instances: 6, groups: 4, assets_ready: 5, released_biome_counts: [3, 0, 0, 3, 0, 0], spawned_biome_counts: [3, 0, 0, 3, 0, 0] })",
+      "perf": "2026-12-27T14:12:00.063435Z  INFO eisplanet::review_ui: REVIEW: case=volume:mixed frames=720 p50_ms=13.383 p95_ms=25.716 elapsed_s=15.947 focus=None",
+      "errors": []
+    }
+  ],
+  "same_pair": null,
+  "frozen_unchanged": true,
+  "ground_only": true,
+  "reference_commit": "16009ac",
+  "reference_ground_png_sha256": "C0E7731653099EF5A0156567846506158CF09262083C1B77EA622F2FCB24D616",
+  "reference_pair_match": true
+}
