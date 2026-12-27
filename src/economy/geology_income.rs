@@ -133,9 +133,26 @@ impl Mass {
         self.mm_cells == other.mm_cells && near(self.volume.value(), other.volume.value())
     }
     fn grows_from(self, old: Self) -> bool {
-        self.mm_cells >= old.mm_cells
-            && at_least(self.volume.value(), old.volume.value())
-            && (self.mm_cells != old.mm_cells || self.same(old))
+        // New integer cell mass requires actual positive physical volume;
+        // compare the compensated parts, not a rounded f64 total that can
+        // hide a tiny valid increment after a large cumulative receipt.
+        if self.mm_cells == old.mm_cells {
+            return self.same(old);
+        }
+        if self.mm_cells < old.mm_cells {
+            return false;
+        }
+        let mut delta = Sum::default();
+        [
+            self.volume.sum,
+            -old.volume.sum,
+            self.volume.correction,
+            -old.volume.correction,
+        ]
+        .into_iter()
+        .try_for_each(|x| delta.add(x))
+        .is_ok()
+            && delta.value() > 0.
     }
     fn within(self, other: Self) -> bool {
         other.grows_from(self)
@@ -593,6 +610,24 @@ impl GeologyIncome {
             for j in 0..3 {
                 let n = self.ranks[j][i];
                 let o = old.ranks[j][i];
+                // A consecutive confirmed E101 receipt proves exactly what
+                // changed, including the formerly current rank when a
+                // purchase advanced it between these receipts. Coalesced
+                // receipts may genuinely have added work to that old rank.
+                if old.last.seq.checked_add(1) == Some(self.last.seq) {
+                    let mut expected = o;
+                    if j + 1 == usize::from(self.last.rank) {
+                        let m = self.last.materials[i];
+                        expected.eligible.add(m.eligible_mm_cells, m.eligible_m3)?;
+                        expected.base.add(m.eligible_base)?;
+                        expected.premium.add(m.premium)?;
+                    }
+                    if n != expected {
+                        return Err(
+                            "E128 rank history differs from exact consecutive receipt".into()
+                        );
+                    }
+                }
                 if !n.eligible.grows_from(o.eligible)
                     || !at_least(n.base.value(), o.base.value())
                     || !at_least(n.premium.value(), o.premium.value())
