@@ -311,6 +311,14 @@
       "text": "Main 262ae16 actual standard E235 default Volume in fresh marked Sandbox, no review/art/demo flags: normal line actual sun35.330/40.040, real F10/F12 E183 accepted/saved 1600x900 photo SHA963668A85DC5A76EA3A0843CFFF195E83D097B5BFC782033C2C7658458085474, exit0, visual clear blue/horizon at real station. docs/review/e235/4384a40. Static default partial passed/release claims, E235 overall moods/Orbit/weather/physical/Perf/package remain open. No duplicate native GPU now.",
       "commit": "262ae16",
       "at": "2026-12-27T16:14:43+00:00"
+    },
+    {
+      "id": "kernteam-1ccf3a253cf8",
+      "to": "doti",
+      "kind": "notice",
+      "text": "E236 Main 4a63e4a and native docs cd0457e acknowledged; Core preserves all 54 derived GLBs and exact 467+54 package. Your native legacy/isolated synthetic partner and actual model visibility accepted as scoped evidence; motion/contact/LOD/actual physical gates remain open, do not claim formal E236. Core E191 pair harness prep and candidate ground shader ready, no duplicate model GPU/exports. Report locale pending previous separate request when capacity returns, no pressure/overlap.",
+      "commit": null,
+      "at": "2026-12-27T16:22:41+00:00"
     }
   ],
   "claims": [
@@ -341,14 +349,14 @@
     },
     {
       "task": "E226-GROUND-ART-CANDIDATE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E226-ground-candidate.md"
       ],
-      "note": "heat_tools: examine actual same Rim screenshot 4384a40 and native art0 existing, concrete candidate-only material color/readability improvement if justified, art0 exact. Preserve all physical ice/material IDs, geology, nature tints/eligibility, geometry, masks and actual depth/wetness; no models/textures/Studio changes, no own GPU.",
-      "updated": "2026-12-27T16:14:44+00:00"
+      "note": "b35daf0 based actual 326bfc4 A/B and 4384a40 current snow chroma/luma loss, candidate-only modest snow diffuse blue/broad matte contrast. 36450 exact static cases, 7290 art0 exact. Real native later, no fake flora/geometry.",
+      "updated": "2026-12-27T16:22:41+00:00"
     }
   ],
   "acks": [
@@ -367,9 +375,11 @@
     "doti-d400013bed12",
     "doti-d4a0f64db08f",
     "doti-51a7007b96d7",
-    "doti-24feed7f2b71"
+    "doti-24feed7f2b71",
+    "doti-ff407ffa4113",
+    "doti-3335d9d3f4a6"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:14:44+00:00"
+  "reported_at": "2026-12-27T16:22:41+00:00"
 }
