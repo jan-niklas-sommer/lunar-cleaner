@@ -291,25 +291,11 @@ impl StrataWorld {
                 z += thickness;
             }
         }
-        if settings.generator_version == GeneratorVersion::RADIAL_SHELL {
-            // Frozen V2 only. The bed stays continuous and the exact 8m
-            // macrocell is still shared by the denominator, hits and saves.
-            // Common ice fills depressions toward a spherical level above
-            // the coast. On ridges a mantle remains; pre-existing deep
-            // mineral/glacier layers need no extra infill. No second mass.
-            let ice = &settings.materialien[&MaterialId::Ice];
-            if ice.verteilungsgewicht > 0.0 {
-                let i = MaterialId::Ice.index();
-                let others = natural.iter().enumerate()
-                    .filter(|(index, _)| *index != i)
-                    .map(|(_, m)| *m)
-                    .sum::<f64>();
-                let bed_above_reference = ground - relief.radius_m();
-                let mantle = f64::midpoint(ice.dicke_min_m, ice.dicke_max_m);
-                let basin = settings.relief.kueste_hoehe_m + ice.dicke_max_m - bed_above_reference;
-                natural[i] = (mantle.max(basin) - others)
-                    .clamp(ice.dicke_min_m, ice.dicke_max_m);
-            }
+        let shell = settings.generator_version == GeneratorVersion::RADIAL_SHELL;
+        if shell {
+            // Reserve the ordinary ice layer, but don't crowd out seeded veins:
+            // first find the ACTUAL layers that fit the depth/slot budget.
+            natural[MaterialId::Ice.index()] = settings.materialien[&MaterialId::Ice].dicke_min_m;
         }
         // An intentionally sparse custom weighting must still provide a
         // reachable column even if every gated vein is absent at this point.
@@ -357,6 +343,26 @@ impl StrataWorld {
                     depth_mm: mm,
                 });
                 available -= mm;
+            }
+        }
+        if shell {
+            // Frozen V2. Valleys fill toward a spherical level above the
+            // coast, ridges retain a mantle, and deeper pre-existing deposits
+            // need no infill. Work on actual committed integer millimetres;
+            // otherwise a vein discarded by max_schichten could leave a hole.
+            let ice = &settings.materialien[&MaterialId::Ice];
+            let mantle = f64::midpoint(ice.dicke_min_m, ice.dicke_max_m);
+            let basin = settings.relief.kueste_hoehe_m + ice.dicke_max_m
+                - (ground - relief.radius_m());
+            let target_m = mantle.max(basin) * (1.0 - weight)
+                + f64::from(self.starter.total_depth_mm()) / 1000. * weight;
+            let target = (target_m * 1000.).round() as u32;
+            let total = layers.iter().map(|l| l.depth_mm).sum::<u32>();
+            if let Some(common) = layers.iter_mut().find(|l| l.material == MaterialId::Ice as u8) {
+                let max = quantize_depth_mm(ice.dicke_max_m).expect("validated ice cap");
+                common.depth_mm += target.saturating_sub(total)
+                    .min(available)
+                    .min(max.saturating_sub(common.depth_mm));
             }
         }
         layers.reverse();
@@ -562,8 +568,13 @@ mod tests {
         use crate::planet::biomes::NatureManifest;
         let manifest = NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
         for seed in [42, 43, 44] {
-            let (g, home, r1, base) = fixture(seed, false);
-            let mut profile = base.profile.clone();
+            let (g, home, r1, current) = fixture(seed, false);
+            let mut profile = current.profile.clone();
+            // The comparison remains V1 even if a future new-game profile
+            // selects V2 by default; neither test migrates the V4 fixture.
+            profile.strata.generator_version = GeneratorVersion::DEPOSITION;
+            profile.strata.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 1.6;
+            let base = StrataWorld::new(&profile).unwrap();
             profile.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
             profile.strata.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 6.0;
             let r2 = ReliefWorld::new(&profile, &g, &home).unwrap();
@@ -589,9 +600,9 @@ mod tests {
                 let c = shell.column_at(&r2, dir);
                 assert_eq!(c, remote.column_at(&r2, dir));
                 // Test the *natural macro sampling point* outside the ramp
-                // transition. The final per-cell depths round once per layer.
+                // transition. The V2 target is rounded after the material slot/depth budget.
                 if r2.start_weight(cube_direction(cube(dir * g.radius()))).unwrap() == 0.0 {
-                    assert!(c.total_depth_mm() >= 3016, "seed {seed}: {c:?}");
+                    assert!(c.total_depth_mm() >= 3020, "seed {seed}: {c:?}");
                 }
                 for (v, column) in [base.column_at(&r1, dir), c].iter().enumerate() {
                     let mm = column.total_depth_mm();
@@ -613,7 +624,7 @@ mod tests {
                 thickness[v].sort_unstable();
                 envelopes[v].sort_by(f64::total_cmp);
                 let m: u64 = sums[v].iter().sum();
-                println!("E227 seed={seed} v={} thickness_mm[min/p10/median/p90/max]={:?}                           top_offset_m[p05/p95]={:?} mean_m={:.4} coverage_of_4096[rock/sapling/pine]={:?} material_mm={:?}",
+                println!("E227 seed={seed} v={} thickness_mm[min/p10/median/p90/max]={:?} top_offset_m[p05/p95]={:?} mean_m={:.4} coverage_of_4096[rock/sapling/pine]={:?} material_mm={:?}",
                     v+1, [0,409,2048,3686,4095].map(|i| thickness[v][i]),
                     [204,3891].map(|i| envelopes[v][i]), m as f64 / 4_096_000., counts[v], sums[v]);
             }

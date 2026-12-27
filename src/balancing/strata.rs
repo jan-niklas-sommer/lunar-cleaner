@@ -510,6 +510,13 @@ impl StrataSettings {
             );
         }
 
+        if self.generator_version == GeneratorVersion::RADIAL_SHELL
+            && self.materialien.get(&MaterialId::Ice).is_some_and(|ice| ice.verteilungsgewicht <= 0.0)
+        {
+            check.fail("eisschichten.materialien.eis.verteilungsgewicht",
+                "Version 2 benoetigt gewoehnliches Eis fuer die geschlossene Schale");
+        }
+
         check.not_negative(
             "eisschichten.rest_basis_erloes_pro_m3",
             self.rest_basis_erloes_pro_m3,
