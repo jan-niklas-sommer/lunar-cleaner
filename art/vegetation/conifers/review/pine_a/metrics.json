@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/conifers/pine_a_lod0.glb",
+    "triangles": 9932,
+    "vertices": 14255,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.6033693552017212,
+      0.0,
+      -1.4552030563354492
+    ],
+    "bounds_max_m": [
+      1.7251733541488647,
+      4.505099773406982,
+      1.7737847566604614
+    ],
+    "height_m": 4.505099773406982,
+    "radius_m": 1.8001000190731304,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/conifers/pine_a_lod1.glb",
+    "triangles": 6126,
+    "vertices": 8738,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.6032594442367554,
+      0.0,
+      -1.4587628841400146
+    ],
+    "bounds_max_m": [
+      1.7117878198623657,
+      4.505099773406982,
+      1.7069032192230225
+    ],
+    "height_m": 4.505099773406982,
+    "radius_m": 1.8003976640288215,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/conifers/pine_a_lod2.glb",
+    "triangles": 2272,
+    "vertices": 3566,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -1.6025152206420898,
+      0.0,
+      -1.3700791597366333
+    ],
+    "bounds_max_m": [
+      1.7127143144607544,
+      4.505070209503174,
+      1.7069032192230225
+    ],
+    "height_m": 4.505070209503174,
+    "radius_m": 1.8005163991229791,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/conifers/pine_sapling_lod0.glb",
+    "triangles": 8920,
+    "vertices": 12807,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -0.8813982605934143,
+      0.0,
+      -0.7626071572303772
+    ],
+    "bounds_max_m": [
+      0.806475043296814,
+      2.348599910736084,
+      0.9168605208396912
+    ],
+    "height_m": 2.348599910736084,
+    "radius_m": 0.9261999827197529,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/conifers/pine_sapling_lod1.glb",
+    "triangles": 5664,
+    "vertices": 8103,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -0.8725705742835999,
+      0.0,
+      -0.7626023888587952
+    ],
+    "bounds_max_m": [
+      0.7766629457473755,
+      2.348599910736084,
+      0.9166290760040283
+    ],
+    "height_m": 2.348599910736084,
+    "radius_m": 0.917607302350076,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/conifers/pine_sapling_lod2.glb",
+    "triangles": 2140,
+    "vertices": 3344,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -0.8571755886077881,
+      0.0,
+      -0.7623388171195984
+    ],
+    "bounds_max_m": [
+      0.7629666924476624,
+      2.3485896587371826,
+      0.9165272116661072
+    ],
+    "height_m": 2.3485896587371826,
+    "radius_m": 0.917732805129097,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

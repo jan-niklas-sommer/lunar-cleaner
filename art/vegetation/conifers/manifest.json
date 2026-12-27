@@ -1,0 +1,460 @@
+{
+  "package": "E226-VEG-CONIFERS",
+  "license": "CC0-1.0",
+  "generator": "build.py (stdlib Python, repository art/meshkit.py)",
+  "reference": "Existing E92/E107 assets + actual docs/review/e92/sun-overview.png and shade-overview.png; new candidate authored independently",
+  "runtime_activation": false,
+  "materials_srgb": {
+    "bark": "795747",
+    "bark_light": "936b51",
+    "bark_shadow": "59443b",
+    "needle_shadow": "4c7768",
+    "needle_deep": "578571",
+    "needle_mid": "63917d",
+    "needle_light": "74a28d",
+    "needle_tip": "86b39a",
+    "needle_warm": "7da083"
+  },
+  "models": [
+    {
+      "key": "pine_a",
+      "lod": 0,
+      "file": "pine_a_lod0.glb",
+      "source_reference": "assets/nature/models/pine_a.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 9932,
+      "bounds_min_m": [
+        -1.603369,
+        0.0,
+        -1.455203
+      ],
+      "bounds_max_m": [
+        1.725173,
+        4.5051,
+        1.773785
+      ],
+      "height_m": 4.5051,
+      "footprint_radius_m": 1.8001,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "301860328a0ab71fd147a96bd22d16e4b67c656a2d284abd8cba730ab38281e4"
+    },
+    {
+      "key": "pine_a",
+      "lod": 1,
+      "file": "pine_a_lod1.glb",
+      "source_reference": "assets/nature/models/pine_a.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 6126,
+      "bounds_min_m": [
+        -1.603259,
+        0.0,
+        -1.458763
+      ],
+      "bounds_max_m": [
+        1.711788,
+        4.5051,
+        1.706903
+      ],
+      "height_m": 4.5051,
+      "footprint_radius_m": 1.800398,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "001660813d248a0d9a09995577bf14f43f5ae12070b730266745307152dee4f5"
+    },
+    {
+      "key": "pine_a",
+      "lod": 2,
+      "file": "pine_a_lod2.glb",
+      "source_reference": "assets/nature/models/pine_a.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 2272,
+      "bounds_min_m": [
+        -1.602515,
+        0.0,
+        -1.370079
+      ],
+      "bounds_max_m": [
+        1.712714,
+        4.50507,
+        1.706903
+      ],
+      "height_m": 4.50507,
+      "footprint_radius_m": 1.800516,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "abd6ef2bc6839da87f6be315907d7ece17a3da89cae95e3872b15f462cc6424f"
+    },
+    {
+      "key": "pine_b",
+      "lod": 0,
+      "file": "pine_b_lod0.glb",
+      "source_reference": "assets/nature/models/pine_b.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 10296,
+      "bounds_min_m": [
+        -1.92085,
+        0.0,
+        -1.736827
+      ],
+      "bounds_max_m": [
+        1.965043,
+        6.9129,
+        1.947929
+      ],
+      "height_m": 6.9129,
+      "footprint_radius_m": 1.9737,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "fbb8c412de491962a9125a08e371d89eaca98e534fe3b8bcafca48f94879689c"
+    },
+    {
+      "key": "pine_b",
+      "lod": 1,
+      "file": "pine_b_lod1.glb",
+      "source_reference": "assets/nature/models/pine_b.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 6280,
+      "bounds_min_m": [
+        -1.920609,
+        0.0,
+        -1.608565
+      ],
+      "bounds_max_m": [
+        1.954677,
+        6.9129,
+        1.852332
+      ],
+      "height_m": 6.9129,
+      "footprint_radius_m": 1.961293,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "30d5226b49980ba9b5e999c48c3f839e261ac073890dc68186da8b8d948b0c9e"
+    },
+    {
+      "key": "pine_b",
+      "lod": 2,
+      "file": "pine_b_lod2.glb",
+      "source_reference": "assets/nature/models/pine_b.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 2316,
+      "bounds_min_m": [
+        -1.919502,
+        0.0,
+        -1.608565
+      ],
+      "bounds_max_m": [
+        1.953311,
+        6.912891,
+        1.849552
+      ],
+      "height_m": 6.912891,
+      "footprint_radius_m": 1.961068,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "0d50a965a0130e874b35965d6ada5746441822d7d69d1ffd5eae559b93c675b8"
+    },
+    {
+      "key": "pine_sapling",
+      "lod": 0,
+      "file": "pine_sapling_lod0.glb",
+      "source_reference": "assets/nature/models/pine_sapling.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 8920,
+      "bounds_min_m": [
+        -0.881398,
+        0.0,
+        -0.762607
+      ],
+      "bounds_max_m": [
+        0.806475,
+        2.3486,
+        0.916861
+      ],
+      "height_m": 2.3486,
+      "footprint_radius_m": 0.9262,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "4ee4e066c5110242c7b620c8fc0bde64a608548c25b5f49f38f9764b94928ff4"
+    },
+    {
+      "key": "pine_sapling",
+      "lod": 1,
+      "file": "pine_sapling_lod1.glb",
+      "source_reference": "assets/nature/models/pine_sapling.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 5664,
+      "bounds_min_m": [
+        -0.872571,
+        0.0,
+        -0.762602
+      ],
+      "bounds_max_m": [
+        0.776663,
+        2.3486,
+        0.916629
+      ],
+      "height_m": 2.3486,
+      "footprint_radius_m": 0.917607,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "3672a0f679075fd3594265dd015465059ee5b3d3c5914bf0c4ec5e224e6aa98c"
+    },
+    {
+      "key": "pine_sapling",
+      "lod": 2,
+      "file": "pine_sapling_lod2.glb",
+      "source_reference": "assets/nature/models/pine_sapling.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 2140,
+      "bounds_min_m": [
+        -0.857176,
+        0.0,
+        -0.762339
+      ],
+      "bounds_max_m": [
+        0.762967,
+        2.34859,
+        0.916527
+      ],
+      "height_m": 2.34859,
+      "footprint_radius_m": 0.917733,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "f41fb4fbc1700afde9430e275f16d94990f469b389c4aa3c8cfc3cca193307be"
+    },
+    {
+      "key": "pine_sparse",
+      "lod": 0,
+      "file": "pine_sparse_lod0.glb",
+      "source_reference": "assets/nature/models/pine_sparse.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 5576,
+      "bounds_min_m": [
+        -1.421473,
+        0.0,
+        -1.192303
+      ],
+      "bounds_max_m": [
+        1.63104,
+        4.3008,
+        1.521645
+      ],
+      "height_m": 4.3008,
+      "footprint_radius_m": 1.7275,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "f1f7dfac87d94eb34a9e63453bd5a7445a9ecb8e7eeb256bf2a27ab54960abc1"
+    },
+    {
+      "key": "pine_sparse",
+      "lod": 1,
+      "file": "pine_sparse_lod1.glb",
+      "source_reference": "assets/nature/models/pine_sparse.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 3492,
+      "bounds_min_m": [
+        -1.404794,
+        0.0,
+        -1.120648
+      ],
+      "bounds_max_m": [
+        1.617077,
+        4.3008,
+        1.521493
+      ],
+      "height_m": 4.3008,
+      "footprint_radius_m": 1.727714,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "2e61a0e0dd2a2a4ec3ad98f9e5f4873e0c923decc0b5205524d1ad2a09c6c2dc"
+    },
+    {
+      "key": "pine_sparse",
+      "lod": 2,
+      "file": "pine_sparse_lod2.glb",
+      "source_reference": "assets/nature/models/pine_sparse.glb",
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 1342,
+      "bounds_min_m": [
+        -1.381316,
+        0.0,
+        -1.117778
+      ],
+      "bounds_max_m": [
+        1.613547,
+        4.300749,
+        1.521493
+      ],
+      "height_m": 4.300749,
+      "footprint_radius_m": 1.727575,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "0d9c95c1b1cdccd892ce1ab8b4d346d30b09062a63089eda32cec4f500cc7fc2"
+    }
+  ]
+}
