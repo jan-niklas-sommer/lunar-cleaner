@@ -35,6 +35,14 @@ use std::collections::BTreeSet;
 #[path = "review_ice_mix.rs"]
 mod pair;
 
+// Optional process-capture handshake. A native review without external
+// capture remains usable, but a requested PCM run never starts the measured
+// actions before the exact game-process loopback stream is recording.
+fn capture_ready() -> bool {
+    std::env::var_os("EISPLANET_REVIEW_AUDIO_READY")
+        .is_none_or(|path| std::path::Path::new(&path).is_file())
+}
+
 const RADIUS: f64 = 1.15;
 #[derive(Clone, Debug)]
 struct Plan {
@@ -482,7 +490,7 @@ pub(crate) fn frame(world: &mut World, frame: u32, case: &str) {
             }
             let p=r.plan.clone().unwrap();
             let key=tool(material);
-            if frame<r.ready_frame+30 || now-r.ready_at<0.9 {return Ok(());}
+            if frame<r.ready_frame+30 || now-r.ready_at<0.9 || !capture_ready() {return Ok(());}
             if !r.sent_buy{
                 r.sent_buy=true;
                 let at=world.resource::<Players>().get(world.resource::<LocalPlayer>().0).ok_or("player missing")?.pose.pos;

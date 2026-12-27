@@ -82,9 +82,12 @@ def main():
         return timestamp(stamp.group())
     begin=event("ICE_REVIEW_ACTUAL_BEGIN")
     finish=event("ICE_REVIEW_ACTUAL_END")
-    event("ICE_REVIEW_ACTUAL_CONTACT")
+    if "ICE_REVIEW_ACTUAL_CONTACT" in game:
+        event("ICE_REVIEW_ACTUAL_CONTACT")
+    else:
+        event("ICE_MIX_RECEIPT")
     event("ICE_REVIEW_RESULT")
-    if "ICE_REVIEW_FAILED" in game:raise ValueError("Native fixture failed")
+    if "ICE_REVIEW_FAILED" in game or "ICE_MIX_FAILED" in game:raise ValueError("Native fixture failed")
     start_time=timestamp(start.group(1))
     with wave.open(str(args.wav),"rb") as wav:
         if (wav.getnchannels(),wav.getsampwidth(),wav.getcomptype())!=(2,2,"NONE"):

@@ -855,6 +855,9 @@ pub(super) fn frame(world: &mut World, frame: u32) {
             world.write_message(AppExit::error());
             return;
         }
+        if !super::capture_ready() {
+            return;
+        }
         let now = world.resource::<Time<Real>>().elapsed_secs_f64();
         observe(world, &mut r);
         let result = match r.kind {
