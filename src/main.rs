@@ -36,6 +36,7 @@ mod studio_core;
 mod studio_weather_adapter;
 mod supply;
 mod surface_tracks;
+mod test_world;
 mod tools;
 mod ui;
 mod vehicles;
@@ -47,10 +48,21 @@ use balancing::Balancing;
 use bevy::{prelude::*, window::PresentMode};
 
 fn main() {
+    let context = match test_world::bootstrap() {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    let test_label = context
+        .label()
+        .map_or_else(String::new, |s| format!(" | {s}"));
     let values = Balancing::load();
     let radius = values.welt.radius_m;
     let mut app = App::new();
-    app.insert_resource(values)
+    app.insert_resource(context.clone())
+        .insert_resource(values)
         .insert_resource(ClearColor(palette::SPACE))
         .insert_resource(palette::ambient_light())
         .add_plugins(
