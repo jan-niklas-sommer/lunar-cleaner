@@ -925,10 +925,11 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
         // image. Each failed screenshot remains as a diagnostic; subsequent
         // attempts use new real frames only while material+motor overlap.
         world.spawn(Screenshot::primary_window()).observe(
-            move |shot: On<ScreenshotCaptured>, mut pair: ResMut<Pair>| {
+            move |shot: On<ScreenshotCaptured>, mut pair: ResMut<Pair>, mut exit: MessageWriter<AppExit>| {
                 pair.active_pending = false;
                 let Ok(dynamic) = shot.image.clone().try_into_dynamic() else {
                     error!("ICE_MIX_FAILED cannot decode actual active screenshot");
+                    exit.write(AppExit::error());
                     pair.failed = true;
                     return;
                 };
@@ -942,6 +943,7 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
                 if path.exists() || rgb.save(path).is_err() {
                     pair.failed = true;
                     error!("ICE_MIX_FAILED actual overlap screenshot could not be written");
+                    exit.write(AppExit::error());
                     return;
                 }
                 info!("ICE_MIX_RENDERED_FRAME kind=Guest request_frame={frame} attempt={attempt} left_ground={left:.4} right_ground={right:.4} actual_overlap={overlap} accepted={pass}");
