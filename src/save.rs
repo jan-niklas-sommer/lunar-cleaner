@@ -1,9 +1,14 @@
 //! Lokaler, versionierter Spielstand. Nur Solo und Host schreiben; eine
 //! gespeicherte Runde enthält keine Verbindung, Einladung oder Tunneladresse.
 use crate::{
-    balancing::Balancing,
-    economy::ledger::Ledger,
-    planet::{grid::PlanetGrid, ice::IceWorld, volume_round::VolumeRound},
+    balancing::{Balancing, strata::WorldProfile},
+    economy::{ledger::Ledger, volume::VolumeAccounting},
+    planet::{
+        depth_store::{DepthStore, PatchCheckpoint},
+        grid::PlanetGrid,
+        ice::IceWorld,
+        volume_round::VolumeRound,
+    },
     session::{self, GameState, Players, Replication, Role, RoundInfo, types::*},
     shop::Inventory,
     vehicles::fleet::{Driver, Fleet},
@@ -13,7 +18,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 pub(crate) mod depth;
@@ -22,7 +27,7 @@ mod legacy;
 use depth::{Envelope, SaveKind};
 #[cfg(test)]
 use depth::{SAVE_HEADER_BYTES as HEADER_BYTES, SAVE_MAGIC as MAGIC, checksum};
-use format_v4::{SaveSnapshot, SavedWorld, VolumeSave};
+use format_v4::{DepthFieldV1, SaveSnapshot, SavedWorld, VolumeSave};
 const VERSION: u32 = 4;
 const SUPPORTED: &[u32] = &[1, 2, 3, VERSION];
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -131,6 +136,7 @@ fn decode_payload(version: u32, data: &[u8]) -> Result<SaveSnapshot, String> {
     Ok(snapshot)
 }
 
+#[cfg(test)]
 fn capture(world: &World) -> Result<SaveSnapshot, String> {
     if *world.resource::<Role>() == Role::Guest
         || *world.resource::<State<GameState>>().get() != GameState::Playing
@@ -157,57 +163,299 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     }
 }
 
-/// Daten erst vollständig in eine neue Datei neben dem Ziel schreiben.
-/// Umbenennen ersetzt die alte Datei erst NACH erfolgreichem Flush; bei
-/// Schreibfehler bleibt der vorherige Stand unangetastet.
-#[cfg(test)]
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    atomic_write_sections(path, &[bytes])
+fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), String> {
+    if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
+        return Err("Speichervorgang abgebrochen.".into());
+    }
+    Ok(())
 }
-fn atomic_write_sections(path: &Path, sections: &[&[u8]]) -> Result<(), String> {
+
+/// One authoritative tick-edge capture. The registry must encode ordinary
+/// persistent resources against the live World here; no live World, resource
+/// reference, generator cache or transport leaves this function. Volume
+/// roots use E94's existing shallow COW checkpoints. Host edits after capture
+/// copy changed Arc branches, leaving these exact roots immutable.
+struct CapturedRound {
+    balancing: Balancing,
+    states: Vec<StateBlob>,
+    world: CapturedWorld,
+}
+enum CapturedWorld {
+    Surface(Vec<u8>),
+    Volume {
+        profile: WorldProfile,
+        fields: Vec<DepthFieldV1>,
+        patches: Vec<PatchCheckpoint>,
+        accounting: VolumeAccounting,
+        simulation_tick: u64,
+    },
+}
+impl CapturedRound {
+    fn capture(world: &World) -> Result<Self, String> {
+        if *world.resource::<Role>() == Role::Guest
+            || *world.resource::<State<GameState>>().get() != GameState::Playing
+        {
+            return Err(
+                "Nur der Host oder Solo-Spieler kann eine laufende Runde speichern.".into(),
+            );
+        }
+        let ice = world.resource::<IceWorld>();
+        let balancing = world.resource::<Balancing>().clone();
+        let states = Replication::encode_persistent(world);
+        let stored = if let Some(volume) = ice.volume() {
+            let depth = volume.excavation.depth();
+            // DPT1 uses an 8-byte batch header plus a 28-byte record
+            // header and at least one payload byte per changed key. This
+            // lower bound cannot reject a valid file from the existing
+            // encoder and avoids an unbounded pre-encode checkpoint list.
+            const MAX_CAPTURE_PATCHES: usize = (depth::MAX_SAVE_PAYLOAD - 8) / 29;
+            let keys = depth.changed_keys();
+            let count = keys.size_hint().0;
+            if count > MAX_CAPTURE_PATCHES {
+                return Err("Zu viele Tiefenkacheln für Spielstand.".into());
+            }
+            let mut patches = Vec::new();
+            patches
+                .try_reserve_exact(count)
+                .map_err(|_| "Zu wenig Speicher für Tiefenkachel-Snapshot.")?;
+            for key in keys {
+                if patches.len() >= MAX_CAPTURE_PATCHES {
+                    return Err("Zu viele Tiefenkacheln für Spielstand.".into());
+                }
+                patches.push(depth.checkpoint_patch(key));
+            }
+            let fields = volume
+                .excavation
+                .field_ledgers()
+                .map(|(hex, field)| DepthFieldV1 {
+                    hex,
+                    initial_mm_cells: field.initial_mm_cells,
+                    removed_mm_cells: field.removed_mm_cells,
+                    reference_cell_area_m2: field.reference_cell_area_m2,
+                    valid_count: field.valid_count,
+                    completed: field.completed,
+                })
+                .collect();
+            CapturedWorld::Volume {
+                profile: volume.profile.clone(),
+                fields,
+                patches,
+                accounting: volume.accounting.clone(),
+                simulation_tick: volume.simulation_tick,
+            }
+        } else {
+            // Historical area state is already a bounded canonical byte copy.
+            CapturedWorld::Surface(ice.encode())
+        };
+        Ok(Self {
+            balancing,
+            states,
+            world: stored,
+        })
+    }
+
+    fn materialize(self, cancel: Option<&AtomicBool>) -> Result<SaveSnapshot, String> {
+        check_cancel(cancel)?;
+        let world = match self.world {
+            CapturedWorld::Surface(ice) => SavedWorld::SurfaceLegacy { ice },
+            CapturedWorld::Volume {
+                profile,
+                fields,
+                patches,
+                accounting,
+                simulation_tick,
+            } => {
+                let mut store = DepthStore::new();
+                for patch in patches {
+                    check_cancel(cancel)?;
+                    store.restore_patch(patch);
+                }
+                // Canonical existing encoder, including bounded DPT1 and exact
+                // structural checks. No change to on-disk bytes or schema.
+                let saved =
+                    VolumeSave::from_store(profile, fields, &store, accounting, simulation_tick)?;
+                SavedWorld::Volume(saved)
+            }
+        };
+        check_cancel(cancel)?;
+        Ok(SaveSnapshot {
+            balancing: self.balancing,
+            states: self.states,
+            world,
+        })
+    }
+}
+
+/// A durable but unpublished sibling file. A worker cannot publish it: only
+/// its owner may rename after a final current-round and path validation. On
+/// any failure/cancel/drop the previous target remains untouched.
+struct PendingFile {
+    target: PathBuf,
+    temporary: Option<PathBuf>,
+}
+impl Drop for PendingFile {
+    fn drop(&mut self) {
+        if let Some(path) = self.temporary.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+impl PendingFile {
+    fn publish(mut self) -> Result<PathBuf, String> {
+        let temporary = self
+            .temporary
+            .as_ref()
+            .expect("only a fully staged file can publish");
+        fs::rename(temporary, &self.target)
+            .map_err(|e| format!("Speichern fehlgeschlagen: {e}"))?;
+        self.temporary = None;
+        Ok(self.target.clone())
+    }
+}
+fn stage_sections(
+    path: &Path,
+    sections: &[&[u8]],
+    recheck: impl Fn() -> Result<(), String>,
+    cancel: Option<&AtomicBool>,
+) -> Result<PendingFile, String> {
+    check_cancel(cancel)?;
+    recheck()?;
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let name = path.file_name().ok_or("Ungültiger Spielstandpfad.")?;
     fs::create_dir_all(parent).map_err(|e| format!("Speicherordner: {e}"))?;
-    let mut file_name = name.to_os_string();
-    file_name.push(format!(
+    // In particular, revalidate E234 containment after creating ancestors;
+    // never create a sibling temporary beside an unapproved target.
+    check_cancel(cancel)?;
+    recheck()?;
+    let mut name = name.to_os_string();
+    name.push(format!(
         ".{}-{}.tmp",
         std::process::id(),
         TEMP_ID.fetch_add(1, Ordering::Relaxed)
     ));
-    let temporary = parent.join(file_name);
+    let temporary = parent.join(name);
+    // Declare the guard before the handle so Windows closes the file first
+    // even during unwinding. Do not remove any pre-existing temp on open error.
+    let mut staged = PendingFile {
+        target: path.to_path_buf(),
+        temporary: None,
+    };
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)
         .map_err(|e| format!("Temporäre Spielstanddatei: {e}"))?;
+    staged.temporary = Some(temporary);
     let written = (|| {
         for section in sections {
-            file.write_all(section)?;
+            for chunk in section.chunks(1 << 20) {
+                check_cancel(cancel)?;
+                file.write_all(chunk)
+                    .map_err(|e| format!("Speichern fehlgeschlagen: {e}"))?;
+            }
         }
+        check_cancel(cancel)?;
         file.sync_all()
+            .map_err(|e| format!("Speichern fehlgeschlagen: {e}"))?;
+        check_cancel(cancel)
     })();
     drop(file);
-    let result = written.and_then(|_| fs::rename(&temporary, path));
-    if let Err(error) = result {
-        let _ = fs::remove_file(temporary);
-        return Err(format!("Speichern fehlgeschlagen: {error}"));
-    }
-    Ok(())
+    written?;
+    Ok(staged)
 }
 
+#[cfg(test)]
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    stage_sections(path, &[bytes], || Ok(()), None)?
+        .publish()
+        .map(|_| ())
+}
+
+/// The complete owned input to one save worker. The registry is just the
+/// existing copyable callback table (same contract as E112 guest staging).
+/// It is inserted into a new local World solely for exact validation.
+pub(crate) struct SaveWork {
+    captured: CapturedRound,
+    registry: Replication,
+    path: PathBuf,
+    ctx: crate::test_world::Context,
+}
+pub(crate) struct StagedSave {
+    file: PendingFile,
+    ctx: crate::test_world::Context,
+}
+impl SaveWork {
+    pub(crate) fn capture(world: &World, path: &Path) -> Result<Self, String> {
+        let ctx = crate::test_world::for_world(world).clone();
+        if path.file_name().is_none() {
+            return Err("Ungültiger Spielstandpfad.".into());
+        }
+        ctx.check_save_path(path, true)?;
+        // Freeze a normal relative CLI target against the current working
+        // directory without relaxing E234's original absolute-path check.
+        let path = if path.is_absolute() {
+            path.to_owned()
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("Speicherordner: {e}"))?
+                .join(path)
+        };
+        ctx.check_save_path(&path, true)?;
+        let captured = CapturedRound::capture(world)?;
+        Ok(Self {
+            captured,
+            registry: world.resource::<Replication>().clone(),
+            path,
+            ctx,
+        })
+    }
+    pub(crate) fn stage(self, cancel: Option<&AtomicBool>) -> Result<StagedSave, String> {
+        let Self {
+            captured,
+            registry,
+            path,
+            ctx,
+        } = self;
+        check_cancel(cancel)?;
+        let snapshot = captured.materialize(cancel)?;
+        let body = format_v4::encode_payload(&snapshot)?;
+        check_cancel(cancel)?;
+        let header = Envelope::for_payload(VERSION, &body)?.header_kind(kind(&ctx));
+        let mut registry_only = World::new();
+        registry_only.insert_resource(registry);
+        // Exact same semantic validation as load; validates original encoded
+        // state before any write, including independent generator field sums.
+        // The sanitized Prepared value is discarded, never installed or encoded.
+        prepare_cancellable(&registry_only, snapshot, cancel)?;
+        check_cancel(cancel)?;
+        let file = stage_sections(
+            &path,
+            &[&header, &body],
+            || ctx.check_save_path(&path, true),
+            cancel,
+        )?;
+        Ok(StagedSave { file, ctx })
+    }
+}
+impl StagedSave {
+    /// Call only after the coordinator checked the live save generation and
+    /// cancellation token. The worker never calls this or owns the live World.
+    pub(crate) fn commit(self) -> Result<PathBuf, String> {
+        self.ctx.check_save_path(&self.file.target, true)?;
+        self.file.publish()
+    }
+}
+
+/// Explicit synchronous API for local CPU/review fixtures. Both this and the
+/// ordinary background game save share the byte/validation/publication path.
 pub fn save(world: &World, path: &Path) -> Result<(), String> {
-    let ctx = crate::test_world::for_world(world);
-    ctx.check_save_path(path, true)?;
-    let snapshot = capture(world)?;
-    let body = format_v4::encode_payload(&snapshot)?;
-    let header = Envelope::for_payload(VERSION, &body)?.header_kind(kind(ctx));
-    // Auch beim Speichern nicht einen gültigen älteren Stand durch eine
-    // unvollständige Runde ersetzen (etwa bei einem Modulintegrationsfehler).
-    prepare(world, snapshot)?;
-    atomic_write_sections(path, &[&header, &body])
+    SaveWork::capture(world, path)?
+        .stage(None)?
+        .commit()
+        .map(|_| ())
 }
 
 /// Vollständig geprüfter Spielstand; noch nicht in die laufende App übernommen.
@@ -221,6 +469,14 @@ pub struct Prepared {
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
+    prepare_cancellable(world, snapshot, None)
+}
+fn prepare_cancellable(
+    world: &World,
+    snapshot: SaveSnapshot,
+    cancel: Option<&AtomicBool>,
+) -> Result<Prepared, String> {
+    check_cancel(cancel)?;
     let SaveSnapshot {
         balancing: values,
         states: blobs,
@@ -230,6 +486,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
     let mut states = Replication::prepare_persistent(world, &blobs)?;
+    check_cancel(cancel)?;
     let seed = states.resource::<RoundInfo>().seed;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     // A real volume world's starter-zone generator is bound to the saved base
@@ -264,7 +521,9 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
                 return Err("Volumenprofil passt nicht zur gespeicherten Runde.".into());
             }
             let mut volume = VolumeRound::new(saved.profile.clone(), &grid, &base)?;
-            volume.excavation = saved.stage_generated_excavation(&grid, &volume)?;
+            volume.excavation =
+                saved.stage_generated_excavation_cancellable(&grid, &volume, cancel)?;
+            check_cancel(cancel)?;
             saved.validate_accounting(states.resource::<Ledger>(), &values, grid.len())?;
             validate_states(
                 &states,
@@ -287,6 +546,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
             Some(volume)
         }
     };
+    check_cancel(cancel)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
     for player in &mut states.resource_mut::<Players>().0 {
@@ -327,6 +587,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
             vehicle.working = false;
         }
     }
+    check_cancel(cancel)?;
     Ok(Prepared {
         values,
         grid,
@@ -700,7 +961,25 @@ mod tests {
                 exit_after: false,
             },
         );
-        assert!(file.0.exists());
+        // Save is now the actual asynchronous menu request, not the direct
+        // fixture API. Wait for its current generation's success, not a temp.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !file.0.exists() {
+            assert!(
+                std::time::Instant::now() < until,
+                "{:?}",
+                app.world().resource::<SaveNotice>().0
+            );
+            app.world_mut().run_schedule(Update);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(
+            app.world()
+                .resource::<SaveNotice>()
+                .0
+                .as_ref()
+                .is_some_and(|s| s.starts_with("Spielstand gespeichert:"))
+        );
         request(&mut app, NetRequest::Leave);
         // Neustart der App mit abweichenden konfigurierten Werten.
         let mut app = test_app();
