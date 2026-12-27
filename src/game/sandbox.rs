@@ -1258,6 +1258,13 @@ mod tests {
         role: Role,
         kind: PresetKind,
     ) -> (crate::test_world::fixture::Fixture, App, Vec<u8>) {
+        fixture_seed(role,kind,162)
+    }
+    fn fixture_seed(
+        role:Role,
+        kind:PresetKind,
+        seed:u64,
+    )->(crate::test_world::fixture::Fixture,App,Vec<u8>){
         let f = crate::test_world::fixture::Fixture::new(TestMode::Sandbox);
         let ctx = f.context();
         let mut a = App::new();
@@ -1284,7 +1291,7 @@ mod tests {
         .init_resource::<crate::shop::PurchaseFeedback>()
         .init_resource::<CameraMode>()
         .init_resource::<LocalBody>();
-        let frozen = presets::build(kind, WorldSeed(162)).unwrap().freeze();
+        let frozen = presets::build(kind, WorldSeed(seed)).unwrap().freeze();
         LocalRoundPlan::prepare_mode(frozen, WorldMode::Sandbox, &ctx)
             .unwrap()
             .install(a.world_mut(), role)
@@ -1334,6 +1341,47 @@ mod tests {
             .ids()
             .find(|&h| safe_target(w, id, w.resource::<PlanetGrid>().center(h), 2.).is_ok())
             .expect("real safe field")
+    }
+    #[test]
+    fn e162_same_seed_actual_campaign_discards_sandbox_rights_budget_and_unlocks(){
+        // Same seed does NOT grant identity, achievements or sandbox rights.
+        // Transition in the actual game ECS, no access/write to normal saves.
+        let (_f,mut a,_)=fixture_seed(Role::Host,PresetKind::TinyWorld,42);
+        let w=a.world_mut();
+        let sandbox_id=w.resource::<ModeRecord>().id();
+        assert_eq!(issue(w,PlayerId::HOST,1,Request::PermitGuest{permission:Permission::Vehicle,allowed:true}).kind,Ok(ReceiptKind::Permissions));
+        assert!(w.resource::<Ledger>().sandbox_unlimited());
+        assert!(w.resource::<Jetpacks>().unlocked);
+        let prior=w.resource::<SandboxReplica>().clone();
+        assert!(prior.0.as_ref().unwrap().guest.allows(Permission::Vehicle));
+        let ctx=Context::default();
+        w.insert_resource(ctx.clone());
+        let plan=LocalRoundPlan::prepare_standard_mode(42,WorldMode::Campaign,&ctx).unwrap();
+        plan.install(w,Role::Solo).unwrap();
+        w.run_schedule(StateTransition);
+        w.insert_resource(NetStatus::Offline);
+        let normal=w.resource::<ModeRecord>().clone();
+        assert_eq!(w.resource::<RoundInfo>().seed,42);
+        assert_ne!(normal.id(),sandbox_id);
+        assert_eq!(normal.mode(),WorldMode::Campaign);
+        assert_eq!(normal.origin(),Origin::OfficialCampaign);
+        assert!(normal.prospectively_eligible());
+        assert!(test_world::official_progress_allowed(w));
+        assert!(!w.resource::<Ledger>().sandbox_unlimited());
+        assert!(!w.resource::<Jetpacks>().unlocked);
+        assert!(!all_nodes().all(|n|w.resource::<ResearchState>().owns(n)));
+        assert!(w.resource::<SandboxReplica>().0.is_none());
+        assert!(!w.contains_resource::<ResetCapability>());
+        assert!(!active(w));
+        assert!(!crate::menu::sandbox::available(w));
+        assert!(command(w,Request::Reset).is_err());
+        assert!(prior.validate_for(Some(&normal),0).is_err());
+        let mut blobs=Vec::new();
+        assert!(append_host(w,&mut blobs,0).unwrap().is_none()&&blobs.is_empty());
+        w.resource_mut::<Ledger>().money=0.;
+        let order=OrderId{player:PlayerId::HOST,seq:1};
+        assert_eq!(w.resource_mut::<Ledger>().buy(order,100.),Err(BuyError::NotEnoughMoney));
+        crate::shop::assert_e162_shop_copy(w,false,false);
     }
     #[test]
     fn e162_actual_sandbox_catalogue_free_and_guest_permission_both_locales(){
