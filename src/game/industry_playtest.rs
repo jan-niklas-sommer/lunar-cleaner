@@ -669,7 +669,19 @@ fn e137_controlled_two_paid_research_paths_and_true_garage_night_supply_gates() 
         .first()
         .unwrap()
         .clone();
-    assert!(field.revealed);
+    // Volume starters begin as known but still physically ice-covered.
+    // Their location is supplied by GasPlugin/RoundSetup, not a free tap.
+    let before_field = {
+        let w = geo.world();
+        w.resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .sample(w.resource::<PlanetGrid>(), field.pos.normalize())
+            .unwrap()
+    };
+    assert_eq!(field.id.0, 0);
+    assert!(!field.revealed && before_field.remaining_m > 0.);
+    assert!((field.pos.length() - before_field.outer_radius_m).abs() < 1e-8);
     let p = {
         let w = geo.world();
         let v = w.resource::<IceWorld>().volume().unwrap();
@@ -688,18 +700,74 @@ fn e137_controlled_two_paid_research_paths_and_true_garage_night_supply_gates() 
     let key = "doppel_unkrautbrenner";
     let mut seq = 10;
     select_both(&mut geo, key, &mut seq);
-    for i in 0..8 {
-        let hits = vec![offer(
-            &geo,
-            key,
-            PlayerId::HOST,
-            field.pos.normalize(),
-            120.,
-            1.4,
-            i * 3600,
-        )];
-        work(&mut geo, hits);
+    let locked_money = geo.world().resource::<Ledger>().money;
+    action(
+        &mut geo,
+        ActionKind::Place {
+            kind: BuildKind::Gasanschluss { field: field.id },
+            at: field.pos,
+            heading: p.look,
+        },
+    );
+    assert_eq!(geo.world().resource::<Ledger>().money, locked_money);
+    assert!(geo.world().resource::<Buildings>().all.is_empty());
+
+    // Real E97/E101 receipt drives GasPlugin::reveal_fields in AfterThaw.
+    // Continue actual owned-tool work for the larger contact footprint too,
+    // rather than mistaking a clear centre column for a clear foundation.
+    let d = field.pos.normalize();
+    let mut supplied_seconds = 0.;
+    let mut confirmed_m3 = 0.;
+    let mut foundation = None;
+    for i in 0..16 {
+        let hits = vec![offer(&geo, key, PlayerId::HOST, d, 120., 1.4, i * 3600)];
+        supplied_seconds += 120.;
+        confirmed_m3 += work(&mut geo, hits).0;
+        let w = geo.world();
+        let current = &w.resource::<GasNetwork>().fields[0];
+        assert_eq!((current.id, current.hex), (field.id, field.hex));
+        assert!(current.pos.normalize().distance(d) < 1e-8);
+        let contact = crate::vehicles::terrain_contact::VolumeContact::new(
+            w.resource::<PlanetGrid>(),
+            Some(w.resource::<IceWorld>()),
+        )
+        .unwrap();
+        let spec = &contact.profile().strata.fahrwerk.fundamente["gasanschluss"];
+        foundation = crate::vehicles::terrain_contact::support_frame(&contact, spec, d, p.look);
+        if current.revealed
+            && foundation.is_some_and(|f| f.all_cleared && f.obstruction(spec).is_none())
+        {
+            break;
+        }
     }
+    let w = geo.world();
+    let field = w.resource::<GasNetwork>().fields[0].clone();
+    let after_field = w
+        .resource::<IceWorld>()
+        .volume()
+        .unwrap()
+        .sample(w.resource::<PlanetGrid>(), d)
+        .unwrap();
+    assert!(confirmed_m3 > 0.);
+    assert!(
+        field.revealed && after_field.remaining_m == 0.,
+        "actual gas reveal after {supplied_seconds:.0} controlled E100 seconds; before={before_field:?} after={after_field:?} field={field:?}"
+    );
+    assert!((field.pos.length() - after_field.ground_radius_m).abs() < 1e-8);
+    println!(
+        "E137 actual locked-to-revealed starter gas: initial ice={:.6} m, final={:.6} m, E97 confirmed={confirmed_m3:.6} m3 / represented {supplied_seconds:.0} seconds, support={foundation:?}",
+        before_field.remaining_m, after_field.remaining_m
+    );
+    // Controlled fixture positioning on the actual newly exposed floor avoids
+    // claiming the keyboard walk from the preceding night-drive location.
+    let actor = geo
+        .world_mut()
+        .resource_mut::<Players>()
+        .into_inner()
+        .get_mut(PlayerId::HOST)
+        .unwrap();
+    actor.pose.pos = field.pos;
+    actor.reset_motion(field.pos.length());
     let money = geo.world().resource::<Ledger>().money;
     action(
         &mut geo,

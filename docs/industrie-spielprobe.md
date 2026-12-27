@@ -35,3 +35,23 @@ Die zweite, bewusst isoliert anzustoßende CPU-Probe ist eine größere kontroll
 [E111 Volumenbalance](volumen-balance.md) und dessen native Kaufbelege vom 26./27.12. zeigen bereits zwei tatsächlich bezahlte Startwerkzeuge aus dem normalen Konto (Feuerstein 0,30, Feuerzeug 2,40, native Solo-Starterprobe). E137 verwendet diese Erkenntnisse, behauptet aber keine neue gemessene volle Industrietime ohne echten kombinierten Lauf. Die unabhängigen bestehenden E128/E129/E132/E133/E135/E136/E203 Kernprüfungen bleiben gültig nur in ihren jeweils dokumentierten Grenzen.
 
 **Neu:** Git-diff und Rustfmt der isolierten Testdatei geprüft. Kein eigener paralleler Cargo/GPU-Lauf; tatsächliche neue Logs/Messwerte erst nach zentralem Build hier ergänzen. Das gemeinsame Ticket bleibt offen bis die relevanten produktiven Art-/Regelanschlüsse und tatsächliche 2-Rechner-Spielprobe vorhanden sind. Keine falsche Abnahme.
+
+## R30b-Folgeprüfung: reale Startgasfreilegung
+
+Der gezielte echte CPU-Lauf auf `1c8cd139` erreichte die tatsächlich bezahlte
+Werkzeugleiter bis Doppel-Unkrautbrenner (1560 kontrollierte repräsentierte
+Arbeitssekunden), den echten CP02-A/B-Vergleich (Thermodynamik 0,033927602 m³/s
+und 1,130920050 Geld/s; Geologie gleiche Masse, 1,221393654 Geld/s), die
+finanzierbare gesperrte Werkstatt ohne Abbuchung und die tatsächliche negative
+Sonnenhöhe/Nachtfahrt (-87,25°, 2,083531 m). Der anschließende alte Test
+verlangte fälschlich das bereits freigelegte Startgas _vor_ dem Schmelzpfad.
+
+Korrektur ausschließlich am Fixture: Die genuine Seed-42-Startquelle ist
+bekannt, aber vom echten Profil noch eisbedeckt (kein Gratisanschluss). Erst
+echter `Place`-Fehlversuch ohne Debet, dann vorhandenes bezahltes E100-Budget
+über E97/E101 und den tatsächlichen `GasPlugin`-AfterThaw-Owner. Stabile
+Feld-ID/Position, tatsächliche Null-Resttiefe und Bett-Radius sind zwingend;
+auch das echte Fundament-Kontaktprofil wird geprüft. Kein Feld-/Ledger-Setzen,
+keine angenommene Werkstatt. Die erneute CPU-Ausführung und der reale
+Versorgungsnachweis sind zentral offen; der vorherige Lauf gilt nur bis zur
+Nachtfahrt als tatsächlich belegt.
