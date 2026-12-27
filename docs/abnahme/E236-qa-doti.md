@@ -2,6 +2,8 @@
 
 **Befund vor dem gemeinsamen nativen Lauf:** Auf den vier Integrations-Worktrees bestanden 4/4 frühe und 7/7 spätere Werkzeuge sowie 1/1 Transport- und 3/3 Arbeitsfahrzeuge die unabhängige CPU-Prüfung. Bei jedem der 45 Laufzeit-GLBs blieb der ursprüngliche Szenen-/Knoten-/Materialvertrag erhalten. Es wurden für diese Aussage weder der Renderer noch Cargo gestartet. Sie ist **kein Sichtnachweis**. Die älteren Bilder [aus E236](E236/) gelten nur für G-Klasse, Feuerstock und Feuerzeug.
 
+**Gemeinsamer Gegenlauf auf `7f99403`** (Git-Stand vor und nach dem Durchlauf gleich): 18/18 Modelle, 54/54 LOD-Dateien, 678 Vergleiche der ursprünglichen lokalen und global zusammengesetzten Anker-/Gelenkmatrizen über alle drei Stufen, keine Abweichung. Der absichtlich nur verschobene Fahrzeug-Elternknoten ergab 19 erkannte Weltmatrix-Abweichungen bei unveränderter lokaler Seat_Driver-Matrix. Auch der Elternpfad-Wechsel bei gleicher Weltposition wurde erkannt; 8/8 bestehende Lint-Tests bestanden. Kein Render- oder Koop-Urteil.
+
 ## Wiederholen, ohne Spielstart
 
 Aus dem integrierten Checkout (Python 3 + Git, offline):
