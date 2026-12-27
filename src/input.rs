@@ -1,5 +1,6 @@
 //! Lokale Bedienung: wer bekommt gerade Maus und Tastatur, welche Kamera gilt.
 
+pub mod gamepad;
 use crate::session::types::VehicleId;
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -61,7 +62,8 @@ impl Plugin for InputPlugin {
         app.init_resource::<InputMode>()
             .init_resource::<CameraMode>()
             .init_resource::<Toasts>()
-            .init_resource::<HudLines>();
+            .init_resource::<HudLines>()
+            .add_plugins(gamepad::ControllerInputPlugin);
     }
 }
 
@@ -82,27 +84,9 @@ pub fn movement_axes(keys: &ButtonInput<KeyCode>, layout: crate::preferences::Wa
     Vec2::new(axis(right, left), axis(forward, back))
 }
 
-/// One local pad, deterministic device selection, radial deadzone and finite
-/// normalized axes. Do not mix multiple player's devices or accumulate drift.
-pub fn primary_pad<'a>(
-    pads: &'a Query<(Entity, &Gamepad)>,
-    enabled: bool,
-) -> Option<(Entity, &'a Gamepad)> {
-    enabled
-        .then(|| pads.iter().min_by_key(|(id, _)| id.to_bits()))
-        .flatten()
-}
+/// Compatibility math helper uses the same default as the single controller adapter.
 pub fn pad_axes(raw: Vec2) -> Vec2 {
-    if !raw.is_finite() {
-        return Vec2::ZERO;
-    }
-    let len = raw.length();
-    const DEADZONE: f32 = 0.18;
-    if len <= DEADZONE {
-        Vec2::ZERO
-    } else {
-        raw / len * ((len.min(1.) - DEADZONE) / (1. - DEADZONE))
-    }
+    gamepad::radial(raw, gamepad::DEFAULT_DEADZONE)
 }
 /// Keyboard takes precedence when pressed; analog never adds on top of it.
 pub fn select_axes(keys: Vec2, pad: Vec2) -> Vec2 {

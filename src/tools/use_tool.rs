@@ -2,7 +2,10 @@
 
 use crate::{
     balancing::{Balancing, ToolSettings},
-    input::{CameraMode, InputMode},
+    input::{
+        CameraMode, InputMode,
+        gamepad::{ControlAction, ControllerFrame},
+    },
     planet::{
         grid::PlanetGrid,
         ice::IceWorld,
@@ -221,6 +224,9 @@ pub struct LocalAim {
     eye_height_m: f64,
     /// Maus noch gehalten
     held: bool,
+    // Last controller owner of the actual local heat input. A hot disconnect
+    // cancels immediately rather than letting an old brief pulse linger.
+    controller_owner: Option<Entity>,
     /// Ein Tick hat den Einsatz übernommen, Loslassen darf gesendet werden
     ticked: bool,
     last: Option<(DVec3, DVec3)>,
@@ -277,6 +283,8 @@ fn reset(mut local: ResMut<LocalAim>) {
 
 fn read_input(
     mouse: Res<ButtonInput<MouseButton>>,
+    controller: Option<Res<ControllerFrame>>,
+    epoch: Option<Res<crate::session::SnapshotEpoch>>,
     values: Res<Balancing>,
     mode: Res<InputMode>,
     camera_mode: Res<CameraMode>,
@@ -304,7 +312,23 @@ fn read_input(
         && mouse.pressed(MouseButton::Left)
         && (local.held || mouse.just_pressed(MouseButton::Left));
 
-    if local.held {
+    let pad = controller.as_deref().filter(|frame| {
+        allowed
+            && frame.context == crate::input::gamepad::ControllerContext::Walk
+            && frame.current_for(me.0, epoch.as_ref().map_or(0, |e| e.0))
+    });
+    let pad_held =
+        pad.is_some_and(|p| p.held(ControlAction::Tool) || p.pressed(ControlAction::Tool));
+    let interrupted =
+        local.controller_owner.is_some() && pad.and_then(|p| p.device) != local.controller_owner;
+    if pad_held {
+        local.controller_owner = pad.and_then(|p| p.device);
+    } else if local.held {
+        local.controller_owner = None;
+    }
+    // Existing one command producer, including a press and release between
+    // rendered frames. Keyboard/mouse and controller heat cannot double-book.
+    if local.held || pad_held {
         let (from, aim) = local.view.unwrap();
         if !local.active {
             local.active = true;
@@ -316,9 +340,10 @@ fn read_input(
             from,
             aim,
         });
-    } else if local.active && (!allowed || local.ticked) {
+    } else if local.active && (!allowed || interrupted || local.ticked) {
         // Kurze Klicks bleiben einen Tick aktiv, Fokus-/Modusverlust stoppt sofort.
         local.active = false;
+        local.controller_owner = None;
         if let Some((from, aim)) = local.last {
             outbox.push(ActionKind::UseTool {
                 active: false,
@@ -412,5 +437,63 @@ mod surface_tests {
         assert!(current.point.dot(home.anchor) > 0.999999);
         assert!(current.distance_m < 0.001);
         assert_eq!(current.contact, ContactKind::Surface);
+    }
+}
+
+#[cfg(test)]
+mod controller_tool_producer_tests {
+    use super::*;
+    use crate::{
+        input::gamepad::{PadControl, producer_fixture as f},
+        session::Role,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn e121_real_heat_producer_releases_on_disconnect_and_does_not_duplicate() {
+        let mut a = f::app(Role::Guest);
+        a.world_mut().init_resource::<LocalAim>();
+        let first = f::connect(&mut a);
+        let second = f::connect(&mut a);
+        f::button(&mut a, first, PadControl::Rt, 1.0);
+        a.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        a.world_mut().run_system_once(read_input).unwrap();
+        let actions = f::actions(&mut a);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(
+            actions[0],
+            ActionKind::UseTool { active: true, .. }
+        ));
+        a.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        f::button(&mut a, second, PadControl::Rt, 1.0);
+        f::disconnect(&mut a, first);
+        // No mark_ticked yet: old owner's active input must stop immediately.
+        a.world_mut().run_system_once(read_input).unwrap();
+        let actions = f::actions(&mut a);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(
+            actions[0],
+            ActionKind::UseTool { active: false, .. }
+        ));
+        f::button(&mut a, second, PadControl::Rt, 0.0);
+        a.update();
+        f::button(&mut a, second, PadControl::Rt, 1.0);
+        a.world_mut().run_system_once(read_input).unwrap();
+        assert!(matches!(
+            f::actions(&mut a).as_slice(),
+            [ActionKind::UseTool { active: true, .. }]
+        ));
+        let mut prefs = crate::preferences::Preferences::default();
+        prefs.gamepad = false;
+        a.world_mut().insert_resource(prefs);
+        a.update();
+        a.world_mut().run_system_once(read_input).unwrap();
+        assert!(matches!(
+            f::actions(&mut a).as_slice(),
+            [ActionKind::UseTool { active: false, .. }]
+        ));
     }
 }

@@ -37,4 +37,25 @@ Vollständiges Spiel + Tests mit temporärem Crate-Root, allen tatsächlichen Or
 
 Reproduktion im zentral angebundenen Spiel: \`cargo test --locked --offline --bin eisplanet input::gamepad::tests::\`.
 
-**Noch offene Abnahme:** Diese isolierte Eingabeschicht enthält keine zweite Spiellogik; produktive Registrierung der fachlichen Aufrufstellen, Editier-/Prefs-Verknüpfung und Symbolanzeige liegen beim Hauptagenten. Vollständige 1280×800 Runde ohne Maus inkl. Einladung/Paste, Bauen, Shop, Kamera und allen realen Fahrzeugmodi, Trennen/Reconnect und Einstellungen nach Neustart nativ prüfen. Physischer Controller und Steam Deck Hardwaretest sind nicht vorhanden; separat offen lassen, keine Hardwarezertifizierung aus Bevy-Eventtests ableiten. Kein Ticketabschluss allein aufgrund dieser CPU-Tests.
+## Zweite Lieferwelle (4a0c533 + Adapter)
+
+**Produktive Einbindung im Spielpfad** in \`src/input.rs\`, \`src/player/controller.rs\`, \`src/tools/use_tool.rs\`, \`src/vehicles/drive.rs\`, \`src/fly_camera.rs\`:
+
+- ControllerInputPlugin im vorhandenen InputPlugin registriert; alte direkte Primary-Pad-Abfragen in Walk/Drive entfernt. Die Kompatibilitätstotzone delegiert an dieselbe radiale Funktion. ControllerFrame-Auswertung bleibt optional in isolierten vorhandenen Fachtests, die keinen physischen Input registrieren.
+- Walk/Jetpack/Jump: reale ActionKind::Walk, Jump und JetpackHeld aus dem **ursprünglichen** Producer. Gemeinsame Hold-Flanke gegen zwei gleichzeitige Eingaben. Tastaturbewegung hat Vorrang, Mouse-Look wie bisher; Right-Stick-Winkel pro Sekunde, einmalige Empfindlichkeit.
+- Werkzeug (fiktive Spiel-Wärmeinteraktion): derselbe bestehende lokale Producer und exakt die ursprüngliche Kameraquelle; eine UseTool-Action, auch wenn Maus und Pad gleichzeitig halten. Bestehende kurze Pulse bleiben erhalten. Geräte-/Fokus-/Epoch-/Modalwechsel beendet alten Controller-Einsatz sofort, solange keine gültige Mausaktion trägt.
+- Fahrzeuge: bestehender Ein-/Aussteigen-, WorkToggle-/FlightToggle-, DriveIntent-, Kamera- und Cockpitpfad; keine zweite Fahr-Outbox. Analoge Höhe bei neutraler Tastatur. Persistente gewünschte Work-/Fly-Umschalter bleiben wie vorher; ein Gerätewechsel erzeugt keinen weiteren Umschaltimpuls. ControllerFrame übergibt zusätzlich Snapshot-Epoch, lokalen Spieler, genaue VehicleId und Fahrzeugkontext. Die tatsächlichen Producer prüfen diese unmittelbar erneut, weil zwischen PreUpdate und Update ein Host-Tick Sitz/Snapshot ändern kann.
+- Bestehende chase-/cockpit-Kamera verwendet denselben Winkel-/Pitch-/Yaw-Pfad mit mausbasiertem Vorrang; beim Entwicklungs-F9-Freiflug LS/RS, Trigger Höhe, LB/RB Geschwindigkeit. Der Dev-Modus bleibt ausschließlich über die bestehende F9-Taste zugänglich, erzeugt aus Pad-Freiflug keine Gameplay-/Hostaktionen. Keine Spielregeln verändert.
+
+**Neue CPU-Regressionen am echten fachlichen Producer** (vollständiges Spiel+Tests via Rust-Metadata-Check erfolgreich, keine neue zentrale Testbinary in diesem Worktree gelinkt):
+
+1. \`e121_real_walk_producer_queues_one_jump_and_neutralizes_device_swap\`.
+2. \`e121_real_heat_producer_releases_on_disconnect_and_does_not_duplicate\`.
+3. \`e121_actual_vehicle_intents_and_stale_seat_reject_duplicate_controls\` (alle fünf echten Fahrzeugtypen, neuer gleichartiger Sitz nach Frame).
+4. \`e121_existing_interaction_producer_combines_controller_and_keyboard_once\`.
+5. \`e121_existing_chase_camera_accepts_real_right_stick_and_camera_toggle\`.
+6. \`e121_existing_development_camera_uses_real_pad_without_host_intents\`.
+
+Alle nutzen echte RawGamepadEvent-/ConnectionEvent-Eingabe und InputPlugin; die fachlichen Producer und \`begin_tick\` nummerieren die echten Actions in der vorhandenen Guest-ToHost-Queue. Die Tests verändern nur Fixture-Spielzustand. Zentral ausführen: \`cargo test --locked --offline --bin eisplanet e121_\`. Adapter-Beweis aus erster Welle 4/4 tatsächlich gelaufen; neue Produzententests müssen im zusammengeführten Build noch tatsächlich laufen.
+
+**Noch offene Abnahme:** vollständige produktive Anbindung der übrigen, separat reservierten Menü/Shop/Map/Build/Paste/Prefs-/Symbolaufrufstellen; 1280×800 Runde ohne Maus inkl. Einladung/Paste, Bauen, Shop, Kamera und allen realen Fahrzeugmodi, Trennen/Reconnect und Einstellungen nach Neustart nativ prüfen. Physischer Controller und Steam Deck Hardwaretest sind nicht vorhanden; separat offen lassen. Kein Ticketabschluss allein aufgrund der CPU-/Typprüfungen.
