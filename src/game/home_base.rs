@@ -133,6 +133,10 @@ pub struct HomeBase {
     pub forward: DVec3, // unit tangent, towards -Z exit
     pub radius_m: f64,
     pub spec: HomeBaseSettings,
+    /// Reconstructed from the validated paid stage and exact native layout.
+    /// Never change the historic HomeBase wire/save fields.
+    #[serde(skip)]
+    expansion: StationCollision,
 }
 impl Default for HomeBase {
     fn default() -> Self {
@@ -143,7 +147,167 @@ impl Default for HomeBase {
             forward: DVec3::NEG_Z,
             radius_m: 1_000.,
             spec: Default::default(),
+            expansion: StationCollision::default(),
         }
+    }
+}
+/// Canonical collision contract for the paid module. It is installed only
+/// after native imported collider verification; never a polygonal envelope
+/// substituted for a building or a persistent independent world owner.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StationCollision {
+    pub shapes: Vec<StationShape>,
+    pub reservations: Vec<crate::models::base_workshop::LocalBounds>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct StationShape {
+    pub collider: String,
+    pub bounds: crate::models::base_workshop::LocalBounds,
+    /// y(z)=intercept+slope*z for the actual upper ramp surface, thickness.
+    pub ramp: Option<(f64, f64, f64)>,
+    pub wall: bool,
+}
+impl StationShape {
+    pub fn top(&self, z: f64) -> f64 {
+        self.ramp.map_or(self.bounds.max.y, |(s, i, _)| i + s * z)
+    }
+    pub fn bottom(&self, z: f64) -> f64 {
+        self.ramp
+            .map_or(self.bounds.min.y, |(_, _, t)| self.top(z) - t)
+    }
+    fn slab(&self, base: &HomeBase, dir: DVec3) -> Option<Slab> {
+        let up = dir.try_normalize()?;
+        let dy = up.dot(base.anchor);
+        if dy < 0.7 {
+            return None;
+        }
+        let x = up.dot(base.right());
+        let z = up.dot(base.back());
+        let r = base.radius_m;
+        let (s, i, t) =
+            self.ramp
+                .unwrap_or((0., self.bounds.max.y, self.bounds.max.y - self.bounds.min.y));
+        let den = dy - s * z;
+        if den <= 0.05 {
+            return None;
+        }
+        let top = (r + i) / den;
+        let lx = x * top;
+        let lz = z * top;
+        if lx >= self.bounds.min.x - 1e-8
+            && lx <= self.bounds.max.x + 1e-8
+            && lz >= self.bounds.min.z - 1e-8
+            && lz <= self.bounds.max.z + 1e-8
+        {
+            Some(Slab {
+                top: top - r,
+                underside: (r + i - t) / den - r,
+            })
+        } else {
+            None
+        }
+    }
+}
+impl StationCollision {
+    fn flat(
+        name: impl Into<String>,
+        bounds: crate::models::base_workshop::LocalBounds,
+        wall: bool,
+    ) -> StationShape {
+        StationShape {
+            collider: name.into(),
+            bounds,
+            ramp: None,
+            wall,
+        }
+    }
+    fn post(name: String, a: DVec3, b: DVec3, width: f64) -> StationShape {
+        let d = DVec3::new(width * 0.5, 0., width * 0.5);
+        Self::flat(
+            name,
+            crate::models::base_workshop::LocalBounds {
+                min: a.min(b) - d,
+                max: a.max(b) + d,
+            },
+            true,
+        )
+    }
+    pub fn workshop(plan: &crate::models::base_workshop::WorkshopPlan) -> Self {
+        use crate::models::base_workshop::{LocalBounds, WorkshopZone};
+        let spec = &plan.identity().spec;
+        let toe = plan.anchors["Ramp_Toe"].y;
+        let slope = (toe - plan.deck.max.y) / (plan.ramp.max.z - plan.ramp.min.z);
+        let intercept = plan.deck.max.y - slope * plan.ramp.min.z;
+        let roof = LocalBounds {
+            min: DVec3::new(plan.deck.min.x, plan.roof_y, plan.deck.min.z),
+            max: DVec3::new(
+                plan.deck.max.x,
+                plan.roof_y + spec.roof_thickness_m,
+                plan.deck.max.z,
+            ),
+        };
+        let mut shapes = vec![
+            Self::flat("COL_Deck", plan.deck, false),
+            StationShape {
+                collider: "COL_Ramp".into(),
+                bounds: plan.ramp,
+                ramp: Some((slope, intercept, spec.deck_thickness_m)),
+                wall: false,
+            },
+            Self::flat("COL_Roof", roof, false),
+        ];
+        if let Some(bench) = plan
+            .zones
+            .iter()
+            .find(|z| z.kind == WorkshopZone::Workbench)
+        {
+            shapes.push(Self::flat("COL_Workbench", bench.bounds, true));
+        }
+        for (i, (a, b)) in plan.post_feet.iter().zip(plan.post_tops).enumerate() {
+            shapes.push(Self::post(
+                format!("COL_Post_{i}"),
+                *a,
+                b,
+                spec.post_width_m,
+            ));
+        }
+        // Both actual parking/deck and underside stay passable; swept zones
+        // only reserve placement space and are NOT room-sized colliders.
+        Self {
+            shapes,
+            reservations: plan.zones.iter().map(|z| z.bounds).collect(),
+        }
+    }
+    pub fn hangar(plan: &crate::game::base_hangar::HangarPlan) -> Self {
+        use crate::models::base_workshop::LocalBounds;
+        let spec = &plan.identity().workshop.spec;
+        let roof = LocalBounds {
+            min: DVec3::new(
+                plan.roof.min.x,
+                plan.roof.max.y - spec.roof_thickness_m,
+                plan.roof.min.z,
+            ),
+            max: plan.roof.max,
+        };
+        let mut shapes = vec![Self::flat("COL_Roof", roof, false)];
+        for (i, (a, b)) in plan.posts.iter().enumerate() {
+            shapes.push(Self::post(
+                format!("COL_Post_{i}"),
+                *a,
+                *b,
+                spec.post_width_m,
+            ));
+        }
+        Self {
+            shapes,
+            reservations: std::iter::once(plan.roof)
+                .chain(plan.bays.values().map(|b| b.corridor))
+                .collect(),
+        }
+    }
+    pub fn append(&mut self, other: Self) {
+        self.shapes.extend(other.shapes);
+        self.reservations.extend(other.reservations);
     }
 }
 #[derive(Clone, Copy)]
@@ -242,6 +406,7 @@ impl HomeBase {
             forward,
             radius_m,
             spec,
+            expansion: StationCollision::default(),
         }
     }
     fn canonical(grid: &PlanetGrid, spec: &HomeBaseSettings) -> (DVec3, DVec3) {
@@ -313,6 +478,101 @@ impl HomeBase {
     /// Vollständiger reservierter Stationsgrundriss inkl. Rampe. Neue Bauten
     /// und Fahrzeug-Stellplätze sollen hier nicht ins Modell schneiden.
     /// Der Boden selbst bleibt zum Auftauen und Begehen frei.
+    pub(crate) fn set_station_collision(&mut self, next: StationCollision) {
+        self.expansion = next;
+    }
+    pub(crate) fn station_collision(&self) -> &StationCollision {
+        &self.expansion
+    }
+    /// Existing E109 wheel/contact owner can query the paid actual platform
+    /// at each existing contact sample, using *its* step allowance and current
+    /// contact elevation. A roof above an actor cannot become the road floor.
+    pub fn station_vehicle_floor(
+        &self,
+        dir: DVec3,
+        previous_contact_height_m: f64,
+        terrain_height_m: f64,
+        max_step_m: f64,
+    ) -> f64 {
+        if !self.enabled
+            || !previous_contact_height_m.is_finite()
+            || !terrain_height_m.is_finite()
+            || !max_step_m.is_finite()
+            || max_step_m < 0.
+        {
+            return terrain_height_m;
+        }
+        self.expansion
+            .shapes
+            .iter()
+            .filter(|s| !s.wall)
+            .filter_map(|s| s.slab(self, dir))
+            .filter(|surface| surface.top <= previous_contact_height_m + max_step_m + 0.001)
+            .map(|surface| surface.top)
+            .fold(terrain_height_m, f64::max)
+    }
+    /// Preserve real swept vehicle obstruction from actual imported, paid
+    /// posts/workbench/roof/ramp. Inputs are existing actor root path and
+    /// measured hull envelope from the real vehicle controller; no invented
+    /// fleet coordinate or teleport. Conservative on huge invalid leaps.
+    pub fn station_vehicle_clearance(
+        &self,
+        from: DVec3,
+        to: DVec3,
+        hull_radius_m: f64,
+        height_m: f64,
+    ) -> bool {
+        if !self.enabled || self.expansion.shapes.is_empty() {
+            return true;
+        }
+        if !from.is_finite()
+            || !to.is_finite()
+            || !hull_radius_m.is_finite()
+            || hull_radius_m < 0.
+            || !height_m.is_finite()
+            || height_m <= 0.
+        {
+            return false;
+        }
+        let a = self.local(from);
+        let b = self.local(to);
+        if from.normalize_or_zero().dot(self.anchor) < 0.7
+            && to.normalize_or_zero().dot(self.anchor) < 0.7
+        {
+            return true;
+        }
+        let steps = ((b - a).length() / 0.14).ceil().max(1.) as usize;
+        if steps > 256 {
+            return false;
+        }
+        let blocked = |p: DVec3| {
+            self.expansion.shapes.iter().any(|s| {
+                let q = s.bounds;
+                if p.x + hull_radius_m <= q.min.x + 0.001
+                    || p.x - hull_radius_m >= q.max.x - 0.001
+                    || p.z + hull_radius_m <= q.min.z + 0.001
+                    || p.z - hull_radius_m >= q.max.z - 0.001
+                {
+                    return false;
+                }
+                let z = p.z.clamp(q.min.z, q.max.z);
+                let bottom = s.bottom(z);
+                let top = s.top(z);
+                p.y < top - 0.025 && p.y + height_m > bottom + 0.025
+            })
+        };
+        let mut clear = !blocked(a);
+        for i in 1..=steps {
+            if blocked(a.lerp(b, i as f64 / steps as f64)) {
+                if clear {
+                    return false;
+                }
+            } else {
+                clear = true;
+            }
+        }
+        true
+    }
     pub fn reserves_surface(&self, pos: DVec3, clearance_m: f64) -> bool {
         if !self.enabled || !pos.is_finite() || !clearance_m.is_finite() {
             return false;
@@ -320,6 +580,16 @@ impl HomeBase {
         let Some(up) = pos.try_normalize() else {
             return false;
         };
+        // Expansion zones are actual purchased reservations, not solid rooms.
+        if up.dot(self.anchor) >= 0.7 {
+            let p = self.local(up * self.radius_m);
+            let c = clearance_m.max(0.);
+            if self.expansion.reservations.iter().any(|b| {
+                p.x >= b.min.x - c && p.x <= b.max.x + c && p.z >= b.min.z - c && p.z <= b.max.z + c
+            }) {
+                return true;
+            }
+        }
         // Ferne Gegenpolpunkte projizieren sich nicht ins Stationsrechteck.
         let max = self.spec.span() + clearance_m.max(0.) * 2. + 4.;
         if up.angle_between(self.anchor) * self.radius_m > max {
@@ -409,7 +679,7 @@ impl HomeBase {
             None
         }
     }
-    fn slabs(&self, dir: DVec3) -> [Option<Slab>; 3] {
+    fn slabs(&self, dir: DVec3) -> impl Iterator<Item = Option<Slab>> + '_ {
         [
             self.base_slab(dir),
             self.planar_slab(
@@ -427,6 +697,8 @@ impl HomeBase {
                 DVec2::new(self.spec.bench_width_m * 0.5, self.spec.bench_depth_m * 0.5),
             ),
         ]
+        .into_iter()
+        .chain(self.expansion.shapes.iter().map(move |s| s.slab(self, dir)))
     }
     /// E83 Fußunterstützung in Metern ÜBER der Planetenkugel.
     /// Landung oberhalb, kleine stetige Rampenschritte; niemals vom
@@ -497,6 +769,18 @@ impl HomeBase {
         let Some(p) = self.local_body(dir, feet) else {
             return false;
         };
+        let c = self.spec.collision_radius_m;
+        if self.expansion.shapes.iter().any(|s| {
+            s.wall
+                && p.x > s.bounds.min.x - c
+                && p.x < s.bounds.max.x + c
+                && p.z > s.bounds.min.z - c
+                && p.z < s.bounds.max.z + c
+                && p.y < s.bounds.max.y - 0.02
+                && p.y + body > s.bounds.min.y + 0.03
+        }) {
+            return true;
+        }
         if p.y >= self.roof_top_y() - 0.02 || p.y + body <= 0. {
             return false;
         }
