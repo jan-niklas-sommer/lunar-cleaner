@@ -37,7 +37,7 @@ $results=[ordered]@{
  test_mode=$Mode; material_cases=$Materials; size=$Size
  recording=(!$WithoutCapture);note='Actual process-only Windows native mixer capture, not source WAV. Isolated real actions, localhost pair is not two PCs. Technical mix measurements are not listening/visual acceptance.';runs=@();pairs=@()
 }
-$started=@()
+$started=@();$processIdentity=[ordered]@{}
 $secret=$null;$address=$null;$invite=$null
 function Save-Results {
  $results|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8
@@ -45,12 +45,20 @@ function Save-Results {
 function Safe([string]$line){
  if($secret){$line=$line.Replace($secret,'[REDACTED INVITE]')}
  if($address){$line=$line.Replace($address,'[LOOPBACK]')}
- $line=$line -replace '127\.0\.0\.1:\d{1,5}','[LOOPBACK]' -replace '(?<![A-Z0-9])[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}(?![A-Z0-9])','[REDACTED TOKEN]'
+ $line=$line -replace '127\.0\.0\.1:\d{1,5}','[LOOPBACK]' -creplace '(?<![A-Z0-9_])[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}(?![A-Z0-9_])','[REDACTED TOKEN]'
  return ($line -replace [regex]::Escape($gameDir),'<frozen-game>' -replace [regex]::Escape($root),'<review-root>' -replace '(?i)[a-z]:\\users\\[^\\\s]+','<user-home>')
 }
 function Assert-Exclusive {
- $ids=@($started|Where-Object {$_.game -and !$_.game.HasExited}|ForEach-Object {$_.game.Id})
- if(@(Get-Process -Name eisplanet -ErrorAction SilentlyContinue | Where-Object {$_.Id -notin $ids}).Count){throw 'Another Eisplanet process appeared; stopping our review only.'}
+ foreach($game in @(Get-Process -Name eisplanet -ErrorAction SilentlyContinue)){
+  # Windows briefly enumerates a just-terminated process. Keep every owned
+  # PID/start timestamp even after HasExited, never accept a recycled PID.
+  try{$ticks=$game.StartTime.ToUniversalTime().Ticks}catch{try{if($game.HasExited){continue}}catch{};$ticks=$null}
+  $key=[string]$game.Id
+  if($ticks -and $processIdentity.Contains($key) -and $processIdentity[$key] -eq $ticks){continue}
+  try{if($game.HasExited){continue}}catch{}
+  $results['foreign_game_observation']=[ordered]@{pid=$game.Id;classification=if($processIdentity.Contains($key)){'same_pid_different_or_unavailable_start_time'}else{'unrecognized_live_game_pid'};observed_utc=[DateTime]::UtcNow.ToString('o')}
+  throw 'Another live Eisplanet process appeared; stopping our review only.'
+ }
 }
 function Read-Shared([string]$path,[switch]$Partial){
  if(!(Test-Path -LiteralPath $path -PathType Leaf)){return ''}
@@ -126,6 +134,7 @@ function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[s
   if(!$WithoutCapture){$env:EISPLANET_REVIEW_AUDIO_READY=$r.ready}
   if($inviteFile){$env:EISPLANET_REVIEW_INVITE_FILE=$inviteFile}
   $r.game=Start-Process -FilePath $exe -WorkingDirectory $gameDir -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $r.out -RedirectStandardError $r.err -PassThru
+  $processIdentity[[string]$r.game.Id]=$r.game.StartTime.ToUniversalTime().Ticks
  }finally{foreach($k in $keys){if($null -eq $old[$k]){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}}}
  if(!$WithoutCapture){
    $cmd="& "+(Q $recorder)+" -TargetProcessId "+$r.game.Id+" -ExpectedExe "+(Q $exe)+" -OutputWav "+(Q $r.wav)+" -Seconds "+($TimeoutSeconds+10)
