@@ -13,6 +13,7 @@ pub mod navigation;
 pub mod overlay;
 pub mod results;
 pub mod shop;
+pub mod sandbox;
 pub mod widgets;
 pub mod theme;
 
@@ -34,5 +35,6 @@ impl Plugin for MenuPlugin {
             freeplay_world::FreeplayWorldPlugin,
             heater::HeaterPlugin,
         ));
+        sandbox::install(app);
     }
 }

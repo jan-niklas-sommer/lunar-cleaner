@@ -39,7 +39,9 @@ use bevy::{ecs::system::SystemParam, math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const REPLICA_KEY: &str = "sandbox_transient";
+const WIRE_PREFIX: &str = "__sandbox_";
+pub const REPLICA_KEY: &str = "__sandbox_v1";
+const MAX_WIRE_BYTES: usize = 1024;
 const SCHEMA: u8 = 1;
 const MAX_WEATHER_SECONDS: u16 = 60;
 const MELT_COOLDOWN_TICKS: u64 = 30;
@@ -316,6 +318,74 @@ impl SandboxReplica {
         }
     }
 }
+/// Only an actual leased, explicitly Sandbox-origin mode can carry these
+/// transient privileges. Reviews/demos and older mode fixtures are not E162.
+pub fn creation_available(ctx:&Context)->bool{real_lease(ctx)}
+pub(crate) fn validate_context(mode: Option<&ModeRecord>, ctx: &Context) -> Result<(), String> {
+    if mode.is_some_and(is_sandbox_mode) && !real_lease(ctx) {
+        #[cfg(not(test))]
+        return Err("sandbox requires a real leased E234 context".into());
+    }
+    Ok(())
+}
+pub(crate) fn append_host(world: &World, blobs: &mut Vec<StateBlob>, tick: u64) -> Result<Option<Snapshot>, String> {
+    if blobs.iter().any(|b| b.key.starts_with(WIRE_PREFIX)) {
+        return Err("duplicate sandbox metadata".into());
+    }
+    let mode=world.get_resource::<ModeRecord>();
+    validate_context(mode,test_world::for_world(world))?;
+    let snapshot=world.get_resource::<SandboxReplica>().and_then(|r|r.0.as_ref());
+    let replica=SandboxReplica(snapshot.cloned());
+    validate_wire(&replica,mode,test_world::for_world(world),tick)?;
+    append_wire(snapshot,blobs)?;
+    Ok(snapshot.cloned())
+}
+fn append_wire(snapshot:Option<&Snapshot>,blobs:&mut Vec<StateBlob>)->Result<(),String>{
+    if blobs.iter().any(|b|b.key.starts_with(WIRE_PREFIX)){return Err("duplicate sandbox metadata".into())}
+    if let Some(s)=snapshot{
+        let data=postcard::to_stdvec(s).map_err(|e|e.to_string())?;
+        if data.len()>MAX_WIRE_BYTES{return Err("sandbox metadata too large".into())}
+        blobs.push(StateBlob{key:REPLICA_KEY.into(),data});
+    }
+    Ok(())
+}
+pub(crate) fn take_wire(blobs: &mut Vec<StateBlob>) -> Result<SandboxReplica,String> {
+    let mut found=blobs.iter().filter(|b|b.key.starts_with(WIRE_PREFIX));
+    let Some(blob)=found.next() else{return Ok(SandboxReplica::default())};
+    if found.next().is_some()||blob.key!=REPLICA_KEY||blob.data.len()>MAX_WIRE_BYTES {
+        return Err("invalid/duplicate sandbox metadata".into());
+    }
+    let (state,tail)=postcard::take_from_bytes::<Snapshot>(&blob.data).map_err(|e|e.to_string())?;
+    if !tail.is_empty(){return Err("trailing sandbox metadata".into())}
+    blobs.retain(|b|b.key!=REPLICA_KEY);
+    Ok(SandboxReplica(Some(state)))
+}
+pub(crate) fn validate_wire(replica:&SandboxReplica,mode:Option<&ModeRecord>,ctx:&Context,tick:u64)->Result<(),String>{
+    validate_context(mode,ctx)?;
+    // Older detached test fixtures intentionally have no E162 runtime lease.
+    // They exercise E156 mode encoding, not granting sandbox privileges.
+    #[cfg(test)]
+    if !real_lease(ctx)&&replica.0.is_none(){return Ok(())}
+    if replica.0.is_some()&&!real_lease(ctx){return Err("sandbox privileges outside actual E234 lease".into())}
+    replica.validate_for(mode,tick)
+}
+pub(crate) fn validate_delta(world:&World,next:&SandboxReplica,tick:u64)->Result<(),String>{
+    validate_wire(next,world.get_resource::<ModeRecord>(),test_world::for_world(world),tick)?;
+    if let (Some(old),Some(new))=(world.get_resource::<SandboxReplica>().and_then(|r|r.0.as_ref()),next.0.as_ref()){
+        if new.rights_revision<old.rights_revision || (new.rights_revision==old.rights_revision&&new.guest!=old.guest)
+            || old.host_receipt.is_some_and(|a|new.host_receipt.is_none_or(|b|a.seq>b.seq))
+            || old.guest_receipt.is_some_and(|a|new.guest_receipt.is_none_or(|b|a.seq>b.seq)){
+            return Err("stale sandbox authority delta".into());
+        }
+    }
+    Ok(())
+}
+pub(crate) fn install_guest_delta(world:&mut World,replica:SandboxReplica){
+    if world.contains_resource::<Authority>(){
+        if world.get_resource::<SandboxReplica>()!=Some(&replica){world.insert_resource(replica);}
+        sync_ledger_policy(world);
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstallKind {
     Fresh,
@@ -448,6 +518,7 @@ fn install_checked(world: &mut World, kind: InstallKind, access: Access) -> Resu
     // authoritative replica before this call, do not overwrite that snapshot.
     world.remove_resource::<Binding>();
     world.remove_resource::<ResetIntent>();
+    world.remove_resource::<ResetCapability>();
     world.insert_resource(Authority::default());
     world.insert_resource(LocalQueue::default());
     if let Some(mut l) = world.get_resource_mut::<Ledger>() {
@@ -510,7 +581,10 @@ fn install_checked(world: &mut World, kind: InstallKind, access: Access) -> Resu
             .get_resource::<FrozenCampaignProfile>()
             .map(|f| {
                 let config = f.settings();
-                let state = ResearchState::from_frozen(config)?;
+                let state = match world.get_resource::<ResearchState>() {
+                    Some(existing) if kind==InstallKind::Loaded => ResearchState::restore(config,existing.snapshot())?,
+                    _=>ResearchState::from_frozen(config)?,
+                };
                 let mut snapshot = state.snapshot();
                 for node in all_nodes() {
                     snapshot.levels[node.track.index()] =
@@ -531,14 +605,19 @@ fn install_checked(world: &mut World, kind: InstallKind, access: Access) -> Resu
         epoch,
         role,
     });
+    // Live multiplayer replacement requires a new transport/peer consent.
+    // Only the isolated Solo lane can reset in-place safely.
+    if role==Role::Solo {world.insert_resource(ResetCapability);}
     if let Some(mut l) = world.get_resource_mut::<Ledger>() {
         l.set_sandbox_policy(BudgetPolicy(true));
     }
     Ok(())
 }
 pub fn clear_round(world: &mut World) {
+    if !world.contains_resource::<Authority>() {return;}
     world.remove_resource::<Binding>();
     world.remove_resource::<ResetIntent>();
+    world.remove_resource::<ResetCapability>();
     world.insert_resource(Authority::default());
     world.insert_resource(LocalQueue::default());
     world.insert_resource(SandboxReplica::default());
@@ -1141,7 +1220,7 @@ fn guest_local_pose(world: &mut World) {
 pub struct SandboxPlugin;
 impl Plugin for SandboxPlugin {
     fn build(&self, app: &mut App) {
-        app.replicate_transient::<SandboxReplica>(REPLICA_KEY)
+        app.init_resource::<SandboxReplica>()
             .init_resource::<Authority>()
             .init_resource::<GuestSnap>()
             .init_resource::<LocalQueue>()
@@ -1191,7 +1270,7 @@ mod tests {
         .replicate::<Inventory>("bestand")
         .replicate::<Buildings>("bauten")
         .replicate::<Robots>("roboter")
-        .replicate_transient::<SandboxReplica>(REPLICA_KEY)
+        .init_resource::<SandboxReplica>()
         .init_resource::<NetRequests>()
         .insert_resource(if role == Role::Host {
             NetStatus::Connected
@@ -1253,6 +1332,41 @@ mod tests {
             .ids()
             .find(|&h| safe_target(w, id, w.resource::<PlanetGrid>().center(h), 2.).is_ok())
             .expect("real safe field")
+    }
+    #[test]
+    fn e162_optional_wire_codec_actual_mode_identity_no_normal_bytes(){
+        let (_f,mut a,_)=fixture(Role::Host,PresetKind::TinyWorld);
+        let w=a.world_mut();
+        let seed=w.resource::<RoundInfo>().seed;
+        let mode=w.resource::<ModeRecord>().clone();
+        let snap=w.resource::<SandboxReplica>().0.clone().unwrap();
+        let mut ordinary=vec![StateBlob{key:"konto".into(),data:vec![1,2]}];
+        let before=ordinary.clone();
+        append_wire(None,&mut ordinary).unwrap();
+        assert_eq!(ordinary,before);
+        append_wire(Some(&snap),&mut ordinary).unwrap();
+        let forged=ordinary.last().unwrap().clone();
+        assert!(append_wire(Some(&snap),&mut ordinary).is_err());
+        let verified=take_wire(&mut ordinary).unwrap();
+        assert_eq!(ordinary,before);
+        assert_eq!(verified.0.as_ref(),Some(&snap));
+        verified.validate_for(Some(&mode),0).unwrap();
+        assert!(verified.validate_for(None,0).is_err());
+        assert!(SandboxReplica::default().validate_for(Some(&mode),0).is_err());
+        let mut duplicate=vec![forged.clone(),forged.clone()];
+        assert!(take_wire(&mut duplicate).is_err());
+        let mut trailing=vec![forged.clone()];trailing[0].data.push(0);
+        assert!(take_wire(&mut trailing).is_err());
+        let mut unknown=vec![forged];unknown[0].key="__sandbox_v2".into();
+        assert!(take_wire(&mut unknown).is_err());
+        let next=mode.reset(session::mode::active_rules(w).unwrap(),test_world::for_world(w)).unwrap();
+        assert_ne!(next.id(),mode.id());assert_eq!(next.parent(),Some(mode.id()));
+        assert_eq!(next.lineage_root(),mode.lineage_root());assert!(!next.prospectively_eligible());
+        assert!(verified.validate_for(Some(&next),0).is_err());
+        assert_eq!(w.resource::<RoundInfo>().seed,seed);
+        assert!(!w.contains_resource::<ResetCapability>(),"host reset requires new peer consent");
+        forget_guest(w);
+        assert_eq!(w.resource::<SandboxReplica>().0.as_ref().unwrap().guest,GuestRights::default());
     }
     #[test]
     fn e162_actual_marked_mode_zero_debit_once_and_normal_ledger_bytes_unchanged() {

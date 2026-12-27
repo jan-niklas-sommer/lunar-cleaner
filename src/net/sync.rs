@@ -356,6 +356,7 @@ fn to_menu(world: &mut World) {
         // Eine eben begonnene Runde zurücknehmen
         next.reset();
     }
+    crate::game::sandbox::clear_round(world);
     world.remove_resource::<crate::session::mode::ModeRecord>();
     super::mode_sync::clear_join_offer(world);
     crate::session::rules::clear_pending(world);
@@ -365,6 +366,18 @@ fn to_menu(world: &mut World) {
 // ------------------------------------------------------ Aufträge vom Menü
 
 fn handle_requests(world: &mut World) {
+    if let Some(intent)=world.remove_resource::<crate::game::sandbox::ResetIntent>(){
+        if world.resource::<NetRequests>().0.is_empty() {
+            let result=LocalRoundPlan::prepare_sandbox_reset(world,intent).and_then(|plan|{
+                save_worker::cancel(world);
+                plan.install(world,Role::Solo)?;
+                Ok("Sandbox: fresh isolated world created; previous saved slot retained.".to_owned())
+            });
+            save_result(world,result);
+            return;
+        }
+        toast(world,"Sandbox reset cancelled: another session action is pending.");
+    }
     if world.resource::<NetRequests>().0.is_empty() {
         return;
     }
@@ -580,6 +593,7 @@ fn stop_guest_input(world: &mut World) {
 }
 
 fn guest_joined(world: &mut World, host: &mut HostLink) {
+    crate::game::sandbox::forget_guest(world);
     let spawn = home_base::spawn_for(world, PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
     reset_guest_pose(world);
@@ -619,6 +633,7 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
 }
 
 fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
+    crate::game::sandbox::forget_guest(world);
     host.guest_present = false;
     host.wants_snapshot = false;
     host.depth.reset();
@@ -738,7 +753,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
             .changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
-    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
+    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && !host.depth.sandbox_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
         return;
     }
     host.idle_ticks = 0;
@@ -918,6 +933,7 @@ fn host_lost(world: &mut World, reason: String) {
         pings.0.clear();
     }
     if *world.resource::<Role>() == Role::Guest {
+        crate::game::sandbox::clear_round(world);
         for player in &mut world.resource_mut::<Players>().0 {
             player.using_tool = false;
             player.connected = false;
