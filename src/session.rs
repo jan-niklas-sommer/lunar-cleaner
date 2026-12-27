@@ -690,6 +690,7 @@ pub(crate) fn begin_session_with_research_geometry(
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
 ) {
+    world.remove_resource::<mode::ModeRecord>();
     world.remove_resource::<FrozenCampaignProfile>();
     world.remove_resource::<crate::economy::research::ResearchState>();
     world.insert_resource(crate::economy::research::ResearchFeedback::default());
@@ -850,6 +851,7 @@ pub(crate) struct LocalRoundPlan {
     seed: u64,
     volume: Option<crate::balancing::strata::WorldProfile>,
     campaign: Option<FrozenCampaignProfile>,
+    mode: Option<mode::ModeRecord>,
 }
 impl LocalRoundPlan {
     pub(crate) fn prepare(seed: u64) -> Result<Self, String> {
@@ -880,12 +882,38 @@ impl LocalRoundPlan {
             seed,
             volume,
             campaign,
+            mode: None,
         })
     }
+    /// The native mode selector supplies only an E157-frozen, validated candidate.
+    /// Create and revalidate the irreversible identity before touching the world
+    /// or replacing a host transport. Existing CLI and golden fixtures retain
+    /// their old explicit paths and have no achievement-eligible mode tag.
+    pub(crate) fn prepare_mode(
+        candidate:crate::balancing::freeplay::FrozenFreeplayProfile,
+        requested:mode::WorldMode,
+        ctx:&crate::test_world::Context,
+    )->Result<Self,String>{
+        let rules=mode::Rules{seed:candidate.seed(),balancing:candidate.balancing(),volume:Some(candidate.volume()),campaign:candidate.campaign()};
+        let preview=mode::ModePreview::inspect(requested,rules,ctx)?;
+        let record=mode::ModeRecord::create(&preview,rules,ctx)?;
+        let seed=candidate.seed().0;
+        let (values,volume,campaign)=candidate.into_parts();
+        Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record)})
+    }
+    pub(crate) fn prepare_standard_mode(seed:u64,requested:mode::WorldMode,ctx:&crate::test_world::Context)->Result<Self,String>{
+        let candidate=crate::balancing::freeplay::FreeplayDraft::standard(crate::balancing::strata::WorldSeed(seed))?.freeze();
+        Self::prepare_mode(candidate,requested,ctx)
+    }
+    pub(crate) fn mode_id(&self)->Option<mode::WorldId>{self.mode.as_ref().map(mode::ModeRecord::id)}
     pub(crate) fn install(self, world: &mut World, role: Role) -> Result<(), String> {
         if role == Role::Guest {
             return Err("Gast muss den Host-Snapshot laden.".into());
         }
+        let checked_mode=if let Some(record)=self.mode.as_ref(){
+            let rules=mode::Rules{seed:crate::balancing::strata::WorldSeed(self.seed),balancing:&self.values,volume:self.volume.as_ref(),campaign:self.campaign.as_ref()};
+            Some(mode::ModeRecord::restore_snapshot(&record.encode_snapshot()?,rules,crate::test_world::for_world(world))?)
+        }else{None};
         if let Some(profile) = self.volume {
             begin_volume_session_inner(
                 world,
@@ -894,7 +922,9 @@ impl LocalRoundPlan {
                 self.values,
                 profile,
                 self.campaign,
-            )
+            )?;
+            if let Some(record)=checked_mode{world.insert_resource(record);}
+            Ok(())
         } else {
             begin_session(world, role, PlayerId::HOST, self.values, self.seed);
             Ok(())
