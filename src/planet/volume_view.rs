@@ -6788,7 +6788,7 @@ mod tests {
 
     /// Real immutable source, with the explicit R4 preview forced locally
     /// for tests instead of mutating the process-wide environment.
-    struct R4Source<'a>(ExcavationSource<'a>);
+    struct R4Source<'a>(ExcavationSource<'a>, bool); // explicit R7 natural-shape toggle
     impl MeshSource for R4Source<'_> {
         fn grid(&self) -> &PlanetGrid {
             self.0.grid()
@@ -6821,7 +6821,11 @@ mod tests {
             true
         }
         fn shape_depth_m(&self, d: DVec3, c: &VisualColumn) -> f64 {
-            self.0.shape_depth_m(d, c)
+            if self.1 {
+                self.0.shape_depth_m(d, c)
+            } else {
+                f64::from(c.total_mm) / 1000.
+            }
         }
     }
     #[test]
@@ -6882,12 +6886,15 @@ mod tests {
             v.net_dirty.clone(),
             v.render_dirty.clone(),
         );
-        let src = R4Source(ExcavationSource {
-            grid: &grid,
-            relief: &v.relief,
-            strata: &v.strata,
-            excavation: &v.excavation,
-        });
+        let src = R4Source(
+            ExcavationSource {
+                grid: &grid,
+                relief: &v.relief,
+                strata: &v.strata,
+                excavation: &v.excavation,
+            },
+            true,
+        );
         let mut found = None;
         'search: for y in 1..63 {
             for x in 1..63 {
@@ -7018,12 +7025,15 @@ mod tests {
             .1
             .is_some()
         );
-        let src = R4Source(ExcavationSource {
-            grid: &grid,
-            relief: &v.relief,
-            strata: &v.strata,
-            excavation: &v.excavation,
-        });
+        let src = R4Source(
+            ExcavationSource {
+                grid: &grid,
+                relief: &v.relief,
+                strata: &v.strata,
+                excavation: &v.excavation,
+            },
+            true,
+        );
         let left = refined_edge_intervals(&src, h, a, b);
         let right = refined_edge_intervals(&src, n, b, a);
         let combined_left = canonical_boundary_refinements(&src, h, a, b);
@@ -7036,40 +7046,79 @@ mod tests {
         );
         assert!(!left.is_empty() && left.len() <= R4_EDGE_REFINED_INTERVALS);
         assert_eq!(left, right.iter().map(|i| EDGE_STEPS - 1 - i).collect());
-        let mut ca = FieldContext::new(&src, h);
-        let mut cb = FieldContext::new(&src, n);
-        ca.prepare_boundary().unwrap();
-        cb.prepare_boundary().unwrap();
-        let mut samples = 0;
-        let mut max_err: f64 = 0.;
-        for j in left {
-            let da = edge_direction(a, b, j, EDGE_STEPS);
-            let db = edge_direction(a, b, j + 1, EDGE_STEPS);
-            let ax = [grid.to_local(h, da), grid.to_local(h, db)];
-            let bx = [grid.to_local(n, da), grid.to_local(n, db)];
-            for i in 0..=R4_EDGE_SUBDIVISIONS {
-                let t = i as f64 / R4_EDGE_SUBDIVISIONS as f64;
-                let p = ca.boundary_body(ax[0].lerp(ax[1], t)).unwrap();
-                let q = cb.boundary_body(bx[0].lerp(bx[1], t)).unwrap();
-                let d = edge_direction(
-                    a,
-                    b,
-                    j * R4_EDGE_SUBDIVISIONS + i,
-                    EDGE_STEPS * R4_EDGE_SUBDIVISIONS,
-                );
-                let expected = v.outer_radius(&grid, d).unwrap();
-                max_err = max_err
-                    .max(p.distance(q))
-                    .max((p.length() - expected).abs());
-                samples += 1;
+        // Preserve the original raw-R4 exact seam regression and test the
+        // actual new R7 physics profile independently. A/B identity is not
+        // conflated with the intended raw-to-reconstructed geometric change.
+        use super::super::surface_query::{DepthSurface, RadialSurface};
+        let smooth = DepthSurface::with_smoothing(&grid, &v, true);
+        let mut changed_samples = 0;
+        for natural in [false, true] {
+            let src = R4Source(
+                ExcavationSource {
+                    grid: &grid,
+                    relief: &v.relief,
+                    strata: &v.strata,
+                    excavation: &v.excavation,
+                },
+                natural,
+            );
+            let mut ca = FieldContext::new(&src, h);
+            let mut cb = FieldContext::new(&src, n);
+            ca.prepare_boundary().unwrap();
+            cb.prepare_boundary().unwrap();
+            let mut samples = 0;
+            let mut max_seam: f64 = 0.;
+            let mut max_query: f64 = 0.;
+            let mut max_raw_delta: f64 = 0.;
+            for &j in &left {
+                let da = edge_direction(a, b, j, EDGE_STEPS);
+                let db = edge_direction(a, b, j + 1, EDGE_STEPS);
+                let ax = [grid.to_local(h, da), grid.to_local(h, db)];
+                let bx = [grid.to_local(n, da), grid.to_local(n, db)];
+                for i in 0..=R4_EDGE_SUBDIVISIONS {
+                    let t = i as f64 / R4_EDGE_SUBDIVISIONS as f64;
+                    let p = ca.boundary_body(ax[0].lerp(ax[1], t)).unwrap();
+                    let q = cb.boundary_body(bx[0].lerp(bx[1], t)).unwrap();
+                    let d = edge_direction(
+                        a,
+                        b,
+                        j * R4_EDGE_SUBDIVISIONS + i,
+                        EDGE_STEPS * R4_EDGE_SUBDIVISIONS,
+                    );
+                    let raw = v.outer_radius(&grid, d).unwrap();
+                    let expected = if natural {
+                        smooth.outer_radius_m(d).unwrap()
+                    } else {
+                        raw
+                    };
+                    let bed = v.relief.ground_radius(d).unwrap();
+                    assert!(p.length() <= raw + 0.0001 && q.length() <= raw + 0.0001);
+                    assert!(p.length() >= bed - 0.0001 && q.length() >= bed - 0.0001);
+                    if raw - bed > 0.01 {
+                        assert!(expected > bed);
+                    }
+                    if natural && (raw - expected).abs() > 0.001 {
+                        changed_samples += 1;
+                    }
+                    max_seam = max_seam.max(p.distance(q));
+                    max_query = max_query
+                        .max((p.length() - expected).abs())
+                        .max((q.length() - expected).abs());
+                    max_raw_delta = max_raw_delta.max((raw - expected).abs());
+                    samples += 1;
+                }
             }
+            assert!(
+                samples >= R4_EDGE_SUBDIVISIONS + 1 && max_seam < 0.0001 && max_query < 0.0001,
+                "R7={natural} {samples} samples seam {max_seam}m, actual query {max_query}m, intended raw displacement {max_raw_delta}m"
+            );
+            eprintln!(
+                "E227 R4/R7 H881/899 chart seam: R7={natural} {samples} real samples, A/B {max_seam:.9}m, matching actual physical radius {max_query:.9}m, raw displacement {max_raw_delta:.6}m"
+            );
         }
         assert!(
-            samples >= R4_EDGE_SUBDIVISIONS + 1 && max_err < 0.0001,
-            "{samples} matched profile samples, max_err {max_err}"
-        );
-        eprintln!(
-            "E227 R4 native Hex881/899 chart seam: {samples} real canonical body-edge samples, maximum distance/actual radius error {max_err:.9}m"
+            changed_samples > 0,
+            "real R7 seam must exercise changed physical contour"
         );
     }
     #[test]
@@ -7090,12 +7139,15 @@ mod tests {
         let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
         let home = HomeBase::preview(&grid, &values.homebase);
         let v = VolumeRound::new(profile, &grid, &home).unwrap();
-        let src = R4Source(ExcavationSource {
-            grid: &grid,
-            relief: &v.relief,
-            strata: &v.strata,
-            excavation: &v.excavation,
-        });
+        let src = R4Source(
+            ExcavationSource {
+                grid: &grid,
+                relief: &v.relief,
+                strata: &v.strata,
+                excavation: &v.excavation,
+            },
+            false,
+        );
         let h = HexId(881);
         let n = HexId(899);
         let before = (v.removed_m3(), v.net_dirty.clone(), v.simulation_tick);
@@ -7206,6 +7258,65 @@ mod tests {
             (new_span - physical).abs() < 0.00015,
             "new wall must preserve actual complete height"
         );
+        // R7 geometrically rounds real retained material, so a rendered
+        // wall span is the difference of the two shared derived profiles,
+        // not an additional raw wall behind that shoulder. Keep original
+        // raw R5 assertion above, with its original tolerance, and require
+        // the rounded endpoint to agree equally tightly with both profiles.
+        let rounded = R4Source(
+            ExcavationSource {
+                grid: &grid,
+                relief: &v.relief,
+                strata: &v.strata,
+                excavation: &v.excavation,
+            },
+            true,
+        );
+        let mut rounded_ctx = FieldContext::new(&rounded, h);
+        rounded_ctx.prepare_boundary().unwrap();
+        let dir = grid.from_local(h, cut);
+        let high_shape = rounded.shape_depth_m(dir, &high);
+        let low_shape = rounded.shape_depth_m(dir, &low);
+        assert!(high_shape > 0. && high_shape <= f64::from(high.total_mm) / 1000. + 1e-10);
+        assert!(low_shape >= 0. && low_shape <= f64::from(low.total_mm) / 1000. + 1e-10);
+        if low.total_mm > 0 {
+            assert!(low_shape > 0.);
+        }
+        let expected_span = (high_shape - low_shape).abs();
+        let mut curved = MeshBuilder::default();
+        coarse_block_wall_outward(
+            &mut rounded_ctx,
+            &mut curved,
+            anchor,
+            cut,
+            c,
+            &high,
+            &low,
+            outward,
+        )
+        .unwrap();
+        // When the two physical sides meet at the rounded edge there must be
+        // no duplicate raw wall (the degenerate endpoint can be omitted).
+        let at_cut = curved
+            .positions
+            .iter()
+            .filter(|xyz| {
+                let body = anchor + Vec3::from_array(**xyz).as_dvec3();
+                grid.to_local(h, body.normalize()).distance(cut) < 0.00015
+            })
+            .count();
+        let curved_span = if at_cut < 2 {
+            0.
+        } else {
+            endpoint_span(&curved, cut)
+        };
+        assert!(
+            (curved_span - expected_span).abs() < 0.00015,
+            "R7 endpoint {curved_span}m must match actual retained-profile separation {expected_span}m (original raw wall {physical}m)"
+        );
+        eprintln!(
+            "R7 same actual H881 chart-collar pair: raw wall {physical:.5}m, derived endpoints {high_shape:.5}/{low_shape:.5}m, mesh/physical span {curved_span:.7}/{expected_span:.7}m"
+        );
         assert_eq!(
             before,
             (v.removed_m3(), v.net_dirty.clone(), v.simulation_tick)
@@ -7214,13 +7325,16 @@ mod tests {
             "E227 R5 actual native H881 macro: old endpoint {old_span:.7}m, new physical {new_span:.5}m ({physical:.5}m actual), only {:.5}m chart closure; area preserved {area:.7}m2",
             R5_CHART_COLLAR_M
         );
-        for field in [h, n] {
-            let m = partitioned_field_mesh(&src, field, &BTreeSet::new()).unwrap();
-            assert!(
-                m.stats.macro_max_open_m < 1e-4 && m.stats.macro_overlaps == 0,
-                "R5 actual published graph {:?}",
-                m.stats
-            );
+        for source in [&src, &rounded] {
+            for field in [h, n] {
+                let m = partitioned_field_mesh(source, field, &BTreeSet::new()).unwrap();
+                assert!(
+                    m.stats.macro_max_open_m < 1e-4 && m.stats.macro_overlaps == 0,
+                    "R7={} actual published graph {:?}",
+                    source.1,
+                    m.stats
+                );
+            }
         }
     }
     #[test]
