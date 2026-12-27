@@ -156,43 +156,30 @@
   "claims": [
     {
       "task": "E227-DOT-MESH",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Smooth actual geometry/normals, seams and bounded incremental publication; no simulation change.",
-      "updated": "2026-12-27T17:06:29+00:00"
+      "note": "Source ready, central validation underway; independent agent slot released.",
+      "updated": "2026-12-27T17:16:06+00:00"
     },
     {
       "task": "E227-DOT-MATERIAL",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E227-material-doti.md"
       ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Cozy ice material, bounded depth-aware visibility and wet rim, coordinate exact existing tint contract.",
-      "updated": "2026-12-27T17:06:29+00:00"
-    },
-    {
-      "task": "E227-DOT-NATURE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/planet/nature_view.rs",
-        "src/planet/regrowth.rs",
-        "src/planet/e107_nature_regression.rs",
-        "docs/abnahme/E227-nature-doti.md"
-      ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Stable existing nature identities and bounded near-ice silhouette/reveal, no duplication/pop-in.",
-      "updated": "2026-12-27T17:06:29+00:00"
+      "note": "Source ready, central validation underway; independent agent slot released.",
+      "updated": "2026-12-27T17:16:07+00:00"
     },
     {
       "task": "E227-DOT-SHELL",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/strata.rs",
         "src/planet/relief.rs",
@@ -201,25 +188,25 @@
         "assets/balancing.toml",
         "docs/abnahme/E227-shell-doti.md"
       ],
-      "note": "Owner explicitly transferred Core work while colleague offline. New-world thick closed shell, preserve frozen save/profile and old world compatibility; test budget.",
-      "updated": "2026-12-27T17:06:29+00:00"
+      "note": "Source ready, central validation underway; independent agent slot released.",
+      "updated": "2026-12-27T17:16:07+00:00"
     },
     {
       "task": "E227-DOT-FX",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/fx/ice_layers.rs",
         "src/planet/coast/fx.rs",
         "docs/abnahme/E227-fx-doti.md"
       ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Confirmed melt visual effects (wet/drops/steam) physically plausible and bounded, no audio or sim changes.",
-      "updated": "2026-12-27T17:06:29+00:00"
+      "note": "Source complete c8e0c98 and cherry-picked; waiting combined CPU/native validation, no active agent.",
+      "updated": "2026-12-27T17:13:53+00:00"
     },
     {
       "task": "E191-DOT-REPORT-LOCALE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/report/ui.rs",
         "src/studio/report/mod.rs",
@@ -227,8 +214,112 @@
         "docs/abnahme/E191-report-locale-doti.md",
         "src/e191_local_review.rs"
       ],
-      "note": "Owner assigned Core+Studio locale presentation and actual native report gate; preserve all privacy, data/export, other E191 gates.",
-      "updated": "2026-12-27T17:10:02+00:00"
+      "note": "Source ready, central validation underway; independent agent slot released.",
+      "updated": "2026-12-27T17:16:07+00:00"
+    },
+    {
+      "task": "E227-DOT-NATURE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/planet/nature_view.rs",
+        "src/planet/regrowth.rs",
+        "src/planet/e107_nature_regression.rs",
+        "docs/abnahme/E227-nature-doti.md",
+        "src/review_mixed_biomes.rs",
+        "tools/review_e227_mixed.ps1"
+      ],
+      "note": "Source and test-only mixed fixture ready; combined tests/native proof pending.",
+      "updated": "2026-12-27T17:19:13+00:00"
+    },
+    {
+      "task": "E114-DOT-CAMPAIGN-SAVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "docs/abnahme/E114-doti.md"
+      ],
+      "note": "Explicit owner Core takeover. Prepare actual versioned campaign/planet persistence independently of formal physical E112 gate; preserve V1-V4 and isolated test-world guards. No overwrite normal saves, no other files.",
+      "updated": "2026-12-27T17:13:53+00:00"
+    },
+    {
+      "task": "E113-DOT-CAMPAIGN-BALANCE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/balancing/campaign.rs",
+        "src/balancing.rs",
+        "tools/balancing.py",
+        "docs/abnahme/E113-doti.md",
+        "assets/campaign-profiles"
+      ],
+      "note": "Owner Core takeover; production typed campaign balancing and reusable profiles, preserve legacy serialized Balancing bytes; central TOML proposal coordinated separately with E227-SHELL.",
+      "updated": "2026-12-27T17:16:06+00:00"
+    },
+    {
+      "task": "E118-DOT-VOICE-VIRTUAL",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/audio/virtualization.rs",
+        "src/audio/mod.rs",
+        "src/audio/vehicle_mix.rs",
+        "src/audio/world.rs",
+        "src/audio/mixer.rs",
+        "docs/abnahme/E118-doti.md"
+      ],
+      "note": "Owner Core takeover; bounded logical motor/machine voices, preserve phases and priority, no ice audio edit, no unsupported listening verdict.",
+      "updated": "2026-12-27T17:16:07+00:00"
+    },
+    {
+      "task": "E115-DOT-DEV-CONSOLE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/dev.rs",
+        "src/dev/console.rs",
+        "src/main.rs",
+        "docs/abnahme/E115-doti.md"
+      ],
+      "note": "Owner Core takeover; dev-only isolated test-world commands, preserve normal saves and actual host authority, no networking/production cheating.",
+      "updated": "2026-12-27T17:16:07+00:00"
+    },
+    {
+      "task": "E120-DOT-LOCALE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/ui.rs",
+        "src/ui/locale.rs",
+        "src/ui/hud.rs",
+        "src/ui/ice_scanner.rs",
+        "src/ui/session.rs",
+        "src/ui/join_ready.rs",
+        "src/shop.rs",
+        "src/preferences.rs",
+        "src/planet_map.rs",
+        "src/menu",
+        "docs/abnahme/E120-doti.md"
+      ],
+      "note": "Owner Core takeover; continue production EN/DE runtime locale; retain exact shop/host semantics, report gate and raw codes; no unrelated UI redesign.",
+      "updated": "2026-12-27T17:16:07+00:00"
+    },
+    {
+      "task": "E119-DOT-FX-POOL",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/fx/pool.rs",
+        "src/fx/mod.rs",
+        "src/fx/ice.rs",
+        "src/fx/tools.rs",
+        "src/projectiles.rs",
+        "docs/abnahme/E119-doti.md"
+      ],
+      "note": "Explicit owner Core takeover. Fictional in-game visual pooling only, preserve all game simulation state and effects behavior. No audio or actual device/weapon function changes.",
+      "updated": "2026-12-27T17:19:13+00:00"
     }
   ],
   "acks": [
@@ -256,5 +347,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:10:02+00:00"
+  "reported_at": "2026-12-27T17:19:13+00:00"
 }
