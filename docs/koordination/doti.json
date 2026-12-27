@@ -308,8 +308,8 @@
     },
     {
       "task": "E119-DOT-FX-POOL",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/fx/pool.rs",
         "src/fx/mod.rs",
@@ -318,8 +318,8 @@
         "src/projectiles.rs",
         "docs/abnahme/E119-doti.md"
       ],
-      "note": "Explicit owner Core takeover. Fictional in-game visual pooling only, preserve all game simulation state and effects behavior. No audio or actual device/weapon function changes.",
-      "updated": "2026-12-27T17:19:13+00:00"
+      "note": "1c7fcdd source ready; central actual ECS tests queued",
+      "updated": "2026-12-27T17:27:05+00:00"
     },
     {
       "task": "E123-DOT-PRODUCTION",
@@ -367,6 +367,17 @@
       ],
       "note": "Explicit isolated local diagnostic replay, real validated commands and checkpoint comparison; registration centrally after E115, no personal saves/network",
       "updated": "2026-12-27T17:25:52+00:00"
+    },
+    {
+      "task": "E199-DOT-DISCOVERIES",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/discoveries.rs",
+        "docs/abnahme/E199-doti.md"
+      ],
+      "note": "Deterministic discovery placement, frozen existing assets and stable IDs, confirmed reveal semantics; no Claude art asset changes; runtime integration centrally",
+      "updated": "2026-12-27T17:27:05+00:00"
     }
   ],
   "acks": [
@@ -394,5 +405,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:25:52+00:00"
+  "reported_at": "2026-12-27T17:27:05+00:00"
 }
