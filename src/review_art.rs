@@ -28,6 +28,7 @@ use crate::{
     tools::thermal::{MICRO_HEAT_PER_UNIT, ThermalHit},
     world_origin::{MainCamera, WorldOrigin, render_translation},
 };
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::{math::DVec3, prelude::*};
 
 const POND_R: f64 = 4.8;
@@ -93,6 +94,83 @@ struct ArtReview {
     plan: Option<Plan>,
     prepared: usize,
     last_log: u32,
+    perf: ArtPerf,
+}
+#[derive(Default)]
+struct ArtPerf {
+    frame_ms: Vec<f64>,
+    render_cpu_ms: Vec<f64>,
+    render_gpu_ms: Vec<f64>,
+    last_cpu: Option<std::time::Instant>,
+    last_gpu: Option<std::time::Instant>,
+}
+fn percentiles(values: &[f64]) -> Option<[f64; 3]> {
+    let mut sorted: Vec<_> = values
+        .iter()
+        .copied()
+        .filter(|x| x.is_finite() && *x > 0.)
+        .collect();
+    if sorted.is_empty() {
+        return None;
+    }
+    sorted.sort_by(f64::total_cmp);
+    let at = |q: f64| sorted[((q * sorted.len() as f64).ceil() as usize).saturating_sub(1)];
+    Some([at(0.50), at(0.95), at(0.99)])
+}
+/// Sample the genuine Bevy E172 render-span CPU/GPU measurements (unique
+/// timestamps) plus full frame wall time, never label the latter CPU time.
+/// Unsupported hardware/absent diagnostics remain None. Fixed tail window
+/// excludes actual heat preparation/asset startup; motion capture is
+/// separately labeled because screenshot readback can affect frame times.
+fn perf_sample(world: &mut World, frame: u32, end: u32) {
+    if frame < end.saturating_sub(300).max(300) {
+        return;
+    }
+    let wall = world.resource::<Time<Real>>().delta_secs_f64() * 1000.;
+    let measurements = world.get_resource::<DiagnosticsStore>().map(|store| {
+        let get = |name: &str| {
+            store
+                .iter()
+                .find(|d| d.path().as_str() == name)
+                .and_then(|d| d.measurement())
+                .and_then(|m| {
+                    (m.value.is_finite() && m.value > 0. && m.time.elapsed().as_secs_f64() < 2.)
+                        .then_some((m.time, m.value))
+                })
+        };
+        (
+            get("render/e172_render_graph/elapsed_cpu"),
+            get("render/e172_render_graph/elapsed_gpu"),
+        )
+    });
+    let mut state = world.resource_mut::<ArtReview>();
+    let perf = &mut state.perf;
+    if wall.is_finite() && wall > 0. {
+        perf.frame_ms.push(wall);
+    }
+    if let Some((cpu, gpu)) = measurements {
+        if let Some((stamp, ms)) = cpu.filter(|(stamp, _)| perf.last_cpu != Some(*stamp)) {
+            perf.last_cpu = Some(stamp);
+            perf.render_cpu_ms.push(ms);
+        }
+        if let Some((stamp, ms)) = gpu.filter(|(stamp, _)| perf.last_gpu != Some(*stamp)) {
+            perf.last_gpu = Some(stamp);
+            perf.render_gpu_ms.push(ms);
+        }
+    }
+    if frame == end.saturating_sub(2) {
+        info!(
+            "REVIEW E226 PERF candidate={} screenshot_sequence={} wall_n={} wall_p50_p95_p99_ms={:?} render_cpu_n={} render_cpu_p50_p95_p99_ms={:?} render_gpu_n={} render_gpu_p50_p95_p99_ms={:?}",
+            crate::palette::e226_preview_enabled(),
+            std::env::var_os("EISPLANET_REVIEW_SEQUENCE").is_some(),
+            perf.frame_ms.len(),
+            percentiles(&perf.frame_ms),
+            perf.render_cpu_ms.len(),
+            percentiles(&perf.render_cpu_ms),
+            perf.render_gpu_ms.len(),
+            percentiles(&perf.render_gpu_ms)
+        );
+    }
 }
 pub(super) fn install(app: &mut App, case: &str) {
     if Shot::parse(case).is_some() {
@@ -683,6 +761,9 @@ pub(super) fn frame(world: &mut World, frame: u32, end: u32, case: &str) {
         }
         let prep = world.resource::<ArtReview>().prepared;
         place(world, &plan, shot, frame, end, prep)?;
+        if shot == Shot::Before || prep == 3 {
+            perf_sample(world, frame, end);
+        }
         if frame.saturating_sub(world.resource::<ArtReview>().last_log) >= 60 {
             world.resource_mut::<ArtReview>().last_log = frame;
             report(world, &plan, shot, frame);
