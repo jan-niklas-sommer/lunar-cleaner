@@ -4065,6 +4065,10 @@ mod purchase_identity_tests {
         let canonical=w.resource::<ShopUi>().message.clone();
         assert_eq!(canonical,"Bestätigt: Feuerstein und Stahl");
         w.resource_mut::<Preferences>().language=LocalLanguage::En;
+        // The real sync_panel despawns the old-language panel this update;
+        // on the next update it mounts the replacement, preserving receipt.
+        render_actual_shop(w);
+        assert!(w.resource::<ShopUi>().panel.is_none());
         render_actual_shop(w);
         let panel=w.resource::<ShopUi>().panel.unwrap();
         assert_eq!(w.get::<Text>(panel.message).unwrap().0,"Confirmed: Flint and steel");
@@ -4072,6 +4076,10 @@ mod purchase_identity_tests {
         assert!(w.resource::<ShopUi>().pending.is_none());
         assert_eq!(w.resource::<Ledger>().money,budget-price);
         w.resource_mut::<Preferences>().language=LocalLanguage::De;
+        // The real sync_panel despawns the old-language panel this update;
+        // on the next update it mounts the replacement, preserving receipt.
+        render_actual_shop(w);
+        assert!(w.resource::<ShopUi>().panel.is_none());
         render_actual_shop(w);
         let panel=w.resource::<ShopUi>().panel.unwrap();
         assert_eq!(w.get::<Text>(panel.message).unwrap().0,canonical);
