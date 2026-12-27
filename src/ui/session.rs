@@ -296,7 +296,7 @@ fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
     state.modal = Modal::None;
     state.focus_target = None;
 }
-fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
+pub(crate) fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
     let invitation = std::mem::take(&mut state.invite_on_entry) && *role == Role::Host;
     *mode = if invitation {
         InputMode::Menu

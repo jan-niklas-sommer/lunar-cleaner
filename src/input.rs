@@ -17,6 +17,9 @@ pub enum InputMode {
     Shop,
     /// Planetenkarte (M), E17
     Map,
+    /// Kurze lokale Gast-Darstellung nach einem geprüften Snapshot. Kein
+    /// neuer Netzwerkzustand; normale lokale Eingaben bleiben bis Play aus.
+    Loading,
 }
 
 /// Welche Steuerung die `MainCamera` führt.
