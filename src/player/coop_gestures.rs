@@ -144,12 +144,42 @@ pub struct Wave {
 /// Publish with the existing `replicate_transient`, never persist in V4/save.
 /// No per-frame tick replication; consumes the existing host fixed tick.
 #[derive(Resource, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "CoopSnapshotWire")]
 pub struct CoopSnapshot {
     pub revision: u64,
+    /// Authoritative observation tick, only published with a changed value.
+    pub sample_tick: u64,
     pub tasks: BTreeMap<PlayerId, TaskMarker>,
     pub offer: Option<HighFiveOffer>,
     pub high_five: Option<HighFive>,
     pub waves: BTreeMap<PlayerId, Wave>,
+    pub feedback: BTreeMap<PlayerId, CoopFeedback>,
+}
+#[derive(Deserialize)]
+struct CoopSnapshotWire {
+    revision: u64,
+    sample_tick: u64,
+    tasks: BTreeMap<PlayerId, TaskMarker>,
+    offer: Option<HighFiveOffer>,
+    high_five: Option<HighFive>,
+    waves: BTreeMap<PlayerId, Wave>,
+    feedback: BTreeMap<PlayerId, CoopFeedback>,
+}
+impl TryFrom<CoopSnapshotWire> for CoopSnapshot {
+    type Error = String;
+    fn try_from(w: CoopSnapshotWire) -> Result<Self, Self::Error> {
+        let s = Self {
+            revision: w.revision,
+            sample_tick: w.sample_tick,
+            tasks: w.tasks,
+            offer: w.offer,
+            high_five: w.high_five,
+            waves: w.waves,
+            feedback: w.feedback,
+        };
+        s.validate()?;
+        Ok(s)
+    }
 }
 impl CoopSnapshot {
     pub fn validate(&self) -> Result<(), String> {
@@ -158,8 +188,16 @@ impl CoopSnapshot {
         let unit = |v: DVec3| v.is_finite() && (v.length_squared() - 1.).abs() < 1e-6;
         let stationary =
             |p: StationaryPose| p.pos.is_finite() && p.pos.length_squared() > 0. && unit(p.heading);
-        if self.tasks.len() > 2 || self.waves.len() > 2 {
+        if self.tasks.len() > 2 || self.waves.len() > 2 || self.feedback.len() > 2 {
             return Err("E208 invalid transient count".into());
+        }
+        for (id, f) in &self.feedback {
+            if *id != f.receipt.request.order.player
+                || !order(f.receipt.request.order)
+                || f.tick > self.sample_tick
+            {
+                return Err("E208 invalid feedback".into());
+            }
         }
         for (id, m) in &self.tasks {
             if *id != m.id.player
@@ -250,6 +288,12 @@ pub struct CoopReceipt {
 
 /// The same real fixed-tick resources that already own gameplay. Authority
 /// transport supplies accepted OrderId and accepted E57 replacement actors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoopFeedback {
+    pub receipt: CoopReceipt,
+    pub tick: u64,
+}
+
 pub struct CoopContext<'a> {
     pub tick: u64,
     pub grid: &'a PlanetGrid,
@@ -277,10 +321,12 @@ fn meter_distance(a: DVec3, b: DVec3, r: f64) -> f64 {
         _ => f64::INFINITY,
     }
 }
-fn stationary(p: &PlayerState) -> Option<StationaryPose> {
+pub(crate) fn stationary(p: &PlayerState) -> Option<StationaryPose> {
     if !p.connected
         || p.vehicle.is_some()
         || p.using_tool
+        // A selected held prop would otherwise intersect the open glove.
+        || p.tool != "atem"
         || !p.motion.grounded
         || p.motion.sprinting
         || !p.motion.velocity.is_finite()
@@ -342,7 +388,7 @@ pub struct RenderBody {
     pub rotation: Quat,
 }
 impl RenderBody {
-    fn from_stationary(p: StationaryPose) -> Self {
+    pub(crate) fn from_stationary(p: StationaryPose) -> Self {
         Self {
             absolute_position: p.pos,
             rotation: body_rotation(p).as_quat(),
@@ -686,6 +732,7 @@ impl CoopAuthority {
     }
     pub fn forget_player(&mut self, id: PlayerId) {
         self.last.remove(&id);
+        self.view.feedback.remove(&id);
         self.view.tasks.remove(&id);
         self.view
             .tasks
@@ -710,6 +757,7 @@ impl CoopAuthority {
     fn changed(&mut self, old: CoopSnapshot) {
         if old != self.view {
             self.view.revision = old.revision.wrapping_add(1);
+            self.view.sample_tick = self.last_tick.unwrap_or(0);
         }
     }
     /// Call once after E57 accepted the real ping batch and authoritative
@@ -724,6 +772,7 @@ impl CoopAuthority {
             self.reset();
         }
         self.last_tick = Some(ctx.tick);
+        self.last.retain(|id, _| connected(ctx, *id));
         let old = self.view.clone();
         self.view.tasks.retain(|id, m| {
             if !connected(ctx, *id)
@@ -743,6 +792,9 @@ impl CoopAuthority {
             }
             true
         });
+        self.view
+            .feedback
+            .retain(|id, f| connected(ctx, *id) && ctx.tick.saturating_sub(f.tick) < 90);
         self.view.waves.retain(|id, w| {
             ctx.tick < w.end_tick
                 && ctx
@@ -802,8 +854,15 @@ impl CoopAuthority {
         }
         let old = self.view.clone();
         let result = self.command(ctx, id, request);
-        self.changed(old);
         let r = reply(result);
+        self.view.feedback.insert(
+            id,
+            CoopFeedback {
+                receipt: r,
+                tick: ctx.tick,
+            },
+        );
+        self.changed(old);
         self.last.insert(id, r);
         r
     }
@@ -885,6 +944,7 @@ impl CoopAuthority {
                 if self.view.tasks.get(&id).is_none_or(|m| m.id != marker) {
                     return ResultCode::MissingTask;
                 }
+                self.view.feedback.remove(&id);
                 self.view.tasks.remove(&id);
                 ResultCode::Accepted
             }
@@ -1086,7 +1146,20 @@ impl WheelChoice {
                         CoopCommand::AcceptHighFive(o.id)
                     }),
             ),
-            Self::Cancel => Some(CoopCommand::CancelGesture),
+            Self::Ping => s
+                .tasks
+                .values()
+                .find(|m| m.id.player != actor && m.phase == TaskPhase::Offered)
+                .map(|m| CoopCommand::Acknowledge(m.id)),
+            Self::Cancel => Some(
+                if s.offer.is_some() || s.high_five.is_some() || s.waves.contains_key(&actor) {
+                    CoopCommand::CancelGesture
+                } else if let Some(task) = s.tasks.get(&actor) {
+                    CoopCommand::CancelTask(task.id)
+                } else {
+                    CoopCommand::CancelGesture
+                },
+            ),
             _ => None,
         }
     }
@@ -1123,7 +1196,7 @@ impl GestureWheel {
     pub fn selection(&self) -> Option<WheelChoice> {
         self.selection
     }
-    fn cancel(&mut self) -> WheelOutput {
+    pub(crate) fn cancel(&mut self) -> WheelOutput {
         let was = self.source.take().is_some() || self.open;
         self.open = false;
         self.selection = None;
@@ -1246,7 +1319,13 @@ impl GestureWheel {
 /// Mount only in the active shared HUD/overlay owner. No new camera, screen
 /// root, gamepad handler or gameplay resource. Rebuild when wheel opens or
 /// changes selected sector. Design uses actual Cozy palette, bilingual text.
-pub fn build_wheel(parent: &mut ChildSpawnerCommands, wheel: &GestureWheel, l: LocalLanguage) {
+pub fn build_wheel(
+    parent: &mut ChildSpawnerCommands,
+    wheel: &GestureWheel,
+    l: LocalLanguage,
+    actor: PlayerId,
+    snapshot: &CoopSnapshot,
+) {
     if !wheel.is_open() {
         return;
     }
@@ -1257,7 +1336,7 @@ pub fn build_wheel(parent: &mut ChildSpawnerCommands, wheel: &GestureWheel, l: L
     parent
         .spawn((
             Node {
-                width: px(438.),
+                width: px(490.),
                 height: px(360.),
                 position_type: PositionType::Absolute,
                 align_self: AlignSelf::Center,
@@ -1271,7 +1350,7 @@ pub fn build_wheel(parent: &mut ChildSpawnerCommands, wheel: &GestureWheel, l: L
                 Node {
                     width: px(170.),
                     height: px(90.),
-                    left: px(134.),
+                    left: px(160.),
                     top: px(135.),
                     position_type: PositionType::Absolute,
                     border: UiRect::all(px(2.)),
@@ -1292,8 +1371,8 @@ pub fn build_wheel(parent: &mut ChildSpawnerCommands, wheel: &GestureWheel, l: L
             ));
             for (i, choice) in WheelChoice::ALL.into_iter().enumerate() {
                 let t = i as f32 * std::f32::consts::FRAC_PI_4;
-                let x = 219. + 145. * t.cos() - 57.;
-                let y = 180. - 130. * t.sin() - 23.;
+                let x = 245. + 167. * t.cos() - 57.;
+                let y = 180. - 145. * t.sin() - 23.;
                 let selected = wheel.selection() == Some(choice);
                 c.spawn((
                     Node {
@@ -1313,7 +1392,14 @@ pub fn build_wheel(parent: &mut ChildSpawnerCommands, wheel: &GestureWheel, l: L
                     Pickable::IGNORE,
                 ))
                 .with_child((
-                    Text::new(choice.label(l)),
+                    Text::new(match choice.gesture(actor, snapshot) {
+                        Some(CoopCommand::Acknowledge(_)) => l.text("Bestätigen", "Acknowledge"),
+                        Some(CoopCommand::AcceptHighFive(_)) => {
+                            l.text("Abklatschen", "Accept five")
+                        }
+                        Some(CoopCommand::CancelTask(_)) => l.text("Marke löschen", "Clear task"),
+                        _ => choice.label(l),
+                    }),
                     TextFont::from_font_size(15.),
                     TextColor(ink),
                     Pickable::IGNORE,
