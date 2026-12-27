@@ -4,6 +4,7 @@ pub mod home_intro;
 pub mod pings;
 pub mod progression;
 pub mod round;
+pub mod station_runtime;
 
 use bevy::prelude::*;
 
@@ -16,6 +17,7 @@ impl Plugin for GamePlugins {
             progression::ProgressionPlugin,
             pings::PingPlugin,
             home_intro::HomeIntroPlugin,
+            station_runtime::StationRuntimePlugin,
         ));
     }
 }

@@ -261,6 +261,7 @@ pub(crate) struct HostDepth {
     started: Option<Instant>,
     pose: HostPose,
     last_rule_head: Option<session::mode::RuleRevisionHead>,
+    last_station:Option<crate::game::station_runtime::StationWire>,
 }
 impl HostDepth {
     pub fn reset(&mut self) {
@@ -271,6 +272,10 @@ impl HostDepth {
         self.started = None;
         self.pose = HostPose::default();
         self.last_rule_head = None;
+        self.last_station=None;
+    }
+    pub(super) fn station_changed(&self,world:&World)->bool{
+        crate::game::station_runtime::host_station_changed(world,self.last_station.as_ref())
     }
     pub(super) fn rule_revision_changed(&self, world:&World)->bool {
         session::rules::revision_head(world).is_some_and(|head|head.revision>0&&Some(head)!=self.last_rule_head)
@@ -335,6 +340,7 @@ impl HostDepth {
         session::append_campaign_snapshot(world, &mut states)?;
         session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
+        let station=crate::game::station_runtime::append_host_station(world,&mut states,None,true)?;
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
                 states.push(research);
@@ -365,6 +371,7 @@ impl HostDepth {
             staging_since: None,
         });
         self.last_rule_head=session::rules::revision_head(world);
+        self.last_station=station;
         clear_dirty(world);
         Ok(HostFrame::Snapshot(offer))
     }
@@ -378,6 +385,7 @@ impl HostDepth {
         seq: u64,
     ) -> Result<HostFrame, String> {
         session::append_expedition_delta(world,&mut states)?;
+        let station=crate::game::station_runtime::append_host_station(world,&mut states,self.last_station.as_ref(),false)?;
         let rule_head=super::mode_sync::append_delta(world,&mut states,self.last_rule_head)?;
         let id = TransferId {
             epoch: self.epoch,
@@ -448,6 +456,7 @@ impl HostDepth {
             staging_since: None,
         });
         self.last_rule_head=rule_head;
+        self.last_station=station;
         clear_dirty(world);
         Ok(HostFrame::Delta(DeltaOffer {
             meta,
@@ -1059,6 +1068,10 @@ impl GuestDepth {
                             }
                         }
                     }
+                    if self.verified_mode.is_some(){
+                        let old=crate::game::station_runtime::StationSave::capture(world);
+                        crate::game::station_runtime::validate_station_successor(old.as_ref(),prepared.station.as_ref())?;
+                    }
                     // Initial interactive explicit-mode join: authentic host
                     // offer is fully checked; no local world installed and no
                     // Complete credit until deliberate menu confirmation.
@@ -1278,6 +1291,7 @@ impl GuestDepth {
 struct PreparedVolumeSnapshot {
     mode:Option<session::mode::ModeRecord>,
     expedition: Option<session::PreparedExpedition>,
+    station:Option<crate::game::station_runtime::PreparedStation>,
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
@@ -1308,6 +1322,7 @@ fn prepare_volume_snapshot(
     let campaign = session::take_campaign_snapshot(&mut blobs)?;
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     let expedition_archive=session::take_expedition(&mut blobs)?;
+    let station_wire=crate::game::station_runtime::take_host_station(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
         campaign.as_ref().map(|p| p.settings()),
@@ -1363,10 +1378,12 @@ fn prepare_volume_snapshot(
     }
     let expedition=session::prepare_expedition(expedition_archive,mode.as_ref(),crate::test_world::for_world(world),
         Some(&volume),&grid,&states,&values)?;
+    let station=crate::game::station_runtime::prepare_host_station(station_wire,campaign.as_ref(),research.as_ref(),Some(&volume),&grid,&values,&states,None)?;
     if let Some(cancel)=cancel { ensure_not_canceled(cancel)?; }
     Ok(PreparedVolumeSnapshot {
         mode,
         expedition,
+        station,
         campaign,
         research,
         values,
@@ -1383,6 +1400,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     let PreparedVolumeSnapshot {
         mode,
         expedition,
+        station,
         campaign,
         research,
         values,
@@ -1439,6 +1457,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     }
     session::install_expedition(world,expedition)
         .expect("exact expedition prepared and validated before host snapshot publication");
+    crate::game::station_runtime::install_prepared_station(world,station,true);
 }
 
 pub(crate) fn validate_core_changes(
@@ -1470,6 +1489,8 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     let IncomingDelta { mut meta, tiles } = delta;
     let rule_change=super::mode_sync::prepare_delta(world,&mut meta.states,meta.simulation_tick)?;
     let expedition=session::take_expedition_delta(&mut meta.states)?;
+    let station_wire=crate::game::station_runtime::take_host_station(&mut meta.states)?;
+    let station_before=crate::game::station_runtime::StationSave::capture(world);
     let floor=meta.accounting.last_seq();
     let research = crate::economy::research::take_replica(
         &mut meta.states,
@@ -1544,7 +1565,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         .collect();
     // E97's touched-field checkpoint is itself atomic: any bad mask,
     // residual, ledger sum or reopened completed field rolls back all tiles.
-    let staged_expedition=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+    let (staged_expedition,staged_station)=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
         let grid = world.resource::<PlanetGrid>();
         let v = ice.volume_mut().ok_or("Volumenrunde fehlt.")?;
         let baseline = v.strata.baseline(grid, &v.relief);
@@ -1560,6 +1581,16 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
                 return Err(e);
             }
         };
+        // A station update must be validated against candidate registry,
+        // actual candidate volume terrain and confirmed prospective rules/
+        // research inside the very same reversible E199/E97 checkpoint.
+        let station=match (||->Result<_,String>{
+            let station=crate::game::station_runtime::prepare_host_station(station_wire,
+                world.get_resource::<FrozenCampaignProfile>(),research.as_ref().map(|(r,_)|r).or_else(||world.get_resource::<crate::economy::research::ResearchState>()),
+                Some(v),grid,rule_change.as_ref().map_or_else(||world.resource::<Balancing>(),|p|p.values()),&prepared.states,Some(world))?;
+            if station.is_some(){crate::game::station_runtime::validate_station_successor(station_before.as_ref(),station.as_ref())?;}
+            Ok(station)
+        })(){Ok(p)=>p,Err(e)=>{v.excavation.rollback_replica_update(checkpoint);return Err(e);}};
         v.excavation.commit_replica_update(checkpoint);
         v.accounting.install_update(account);
         v.simulation_tick = meta.simulation_tick;
@@ -1567,7 +1598,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
             tiles.iter().map(|(k, _)| *k),
             meta.fields.iter().map(|(h, _)| *h),
         );
-        Ok::<_, String>(extension)
+        Ok::<_, String>((extension,station))
     })?;
     Replication::install_changes(world, prepared);
     session::install_expedition_delta(world,staged_expedition);
@@ -1576,6 +1607,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         world.insert_resource(state);
         world.insert_resource(feedback);
     }
+    crate::game::station_runtime::install_prepared_station(world,staged_station,false);
     if let Some(receipt) = receipt {
         world.resource_mut::<TickVolume>().receipt = Some(receipt);
     }
@@ -1842,6 +1874,69 @@ mod tests {
         let foreign=ModeRecord::create(&preview,rules,crate::test_world::for_world(guest.world())).unwrap();
         assert!(mode.restore_rejoin(&foreign.encode_snapshot().unwrap(),rules,crate::test_world::for_world(guest.world())).is_err());
         assert_eq!(guest.world().resource::<ModeRecord>(),&mode);
+    }
+    #[test]
+    fn e129_e130_actual_depth_station_snapshot_and_atomic_bad_route_rejection(){
+        use crate::{game::station_runtime::{self,StationRuntimePlugin,StationView,StationSave},models::base_workshop::{StationStage,WorkshopState},automation::robots::Robots,supply::{gas::GasNetwork,placement::Buildings,solar::PowerNetwork},economy::{ledger::LedgerPlugin,research::{ResearchState,ResearchNode,ResearchTrack,ResearchRequest,PurchaseStatus}},balancing::{campaign::CampaignSettings,strata::{WorldSeed,ToolFamily}},tools::thermal::ThermalHit,planet::excavation::VolumeHit};
+        fn station_app()->App{
+            let mut a=App::new();
+            a.add_plugins((MinimalPlugins,bevy::state::app::StatesPlugin,SessionPlugin,crate::net::sync::SyncPlugin,LedgerPlugin,StationRuntimePlugin))
+                .init_resource::<crate::input::Toasts>()
+                .replicate::<Inventory>("bestand").replicate::<Fleet>("flotte").replicate::<Robots>("roboter")
+                .replicate::<GasNetwork>("gas").replicate::<Buildings>("bauten").replicate::<PowerNetwork>("strom")
+                .add_systems(crate::session::RoundSetup,crate::supply::gas::place_fields.after(crate::game::home_base::setup_base));
+            a
+        }
+        let cfg=CampaignSettings::parse_fragment(include_str!("../../assets/campaign-profiles/standard.toml")).unwrap();
+        let (mut values,strata)=Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.wirtschaft.startgeld=20_000.+values.werkzeuge["atem"].preis;
+        let profile=strata.unwrap().freeze(WorldSeed(42),&values.welt).unwrap();
+        let mut host=station_app();
+        session::begin_campaign_volume_session(host.world_mut(),Role::Host,PlayerId::HOST,values,profile,cfg).unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        host.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        for id in [PlayerId::HOST,PlayerId::GUEST]{let pose=crate::game::home_base::spawn_for(host.world(),id);host.world_mut().resource_mut::<Players>().join(id,pose);}
+        host.world_mut().resource_scope(|w,mut r:Mut<ResearchState>|w.resource_scope(|w,mut l:Mut<Ledger>|{
+            let proof=r.purchase(&mut l,Role::Host,w.resource::<Players>(),ResearchRequest{order:OrderId{player:PlayerId::HOST,seq:1},target:ResearchNode::new(ResearchTrack::Engineering,1)});assert_eq!(proof.status,PurchaseStatus::Purchased);
+        }));
+        station_runtime::install_stations(host.world_mut(),None).unwrap();station_runtime::refresh(host.world_mut());
+        assert_eq!(host.world().resource::<WorkshopState>().stage(),StationStage::Base);
+        let before_money=host.world().resource::<Ledger>().money;
+        let states=Replication::encode_all(host.world());let mut out=HostDepth::default();out.start_snapshot(host.world_mut(),states,1).unwrap();
+        let Outgoing::Snapshot{bytes:Some(raw),..}=&out.pending.as_ref().unwrap().body else{panic!("actual snapshot missing")};
+        let snapshot=format_v4::decode_payload(raw).unwrap();
+        assert!(snapshot.states.iter().any(|b|b.key=="__station_host_v1"));assert!(!snapshot.states.iter().any(|b|b.key=="station_view"));
+        let mut guest=station_app();
+        let staged=prepare_volume_snapshot(guest.world(),snapshot.clone(),None).unwrap();install_volume_snapshot(guest.world_mut(),staged);guest.world_mut().run_schedule(StateTransition);
+        assert_eq!(StationSave::capture(guest.world()),StationSave::capture(host.world()));
+        assert_eq!(guest.world().resource::<StationView>(),host.world().resource::<StationView>());
+        assert!(!guest.world().resource::<StationView>().workshop_enabled());
+        let mut duplicate=snapshot.clone();duplicate.states.push(snapshot.states.iter().find(|b|b.key=="__station_host_v1").unwrap().clone());
+        assert!(prepare_volume_snapshot(guest.world(),duplicate,None).is_err());
+        // Genuine typed host action after actual research/quote: missing art
+        // means no debit, then a different real E97 melt creates depth tiles.
+        host.world_mut().resource_mut::<TickActions>().0.push(Action{player:PlayerId::GUEST,seq:1,kind:ActionKind::WorkshopPurchase{target:StationStage::Workshop}});
+        station_runtime::apply_commands(host.world_mut());station_runtime::refresh(host.world_mut());
+        assert_eq!(host.world().resource::<Ledger>().money,before_money);
+        let base=host.world().resource::<HomeBase>();let radius=host.world().resource::<PlanetGrid>().radius();
+        let dir=crate::tools::use_tool::travel(base.anchor,base.forward,24.,radius);let thermal=ThermalHit{family:ToolFamily::Flame,energy_uj:100_000};
+        let hit=VolumeHit{thermal,surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),shape:HitShape::Disc{center:dir,radius_m:0.2},max_area_m2:None,thermal:Some(thermal)}};
+        host.world_mut().resource_scope(|w,mut ice:Mut<IceWorld>|w.resource_scope(|w,mut l:Mut<Ledger>|ice.volume_mut().unwrap().process(w.resource::<PlanetGrid>(),w.resource::<Balancing>(),&mut l,&[hit]))).unwrap();
+        assert!(host.world().resource::<IceWorld>().volume().unwrap().removed_m3()>0.);
+        station_runtime::refresh(host.world_mut());let states=Replication::encode_all(host.world());
+        let HostFrame::Delta(offer)=out.start_delta(host.world_mut(),states,2).unwrap() else{panic!("actual depth delta missing")};
+        let Outgoing::Delta(tiles)=&out.pending.as_ref().unwrap().body else{panic!("actual depth tiles missing")};
+        let old_view=guest.world().resource::<StationView>().clone();let old_ledger=postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap();
+        let mut bad=offer.meta.clone();let slot=bad.states.iter_mut().find(|b|b.key=="__station_host_v1").unwrap();
+        let mut forged:station_runtime::StationWire=postcard::from_bytes(&slot.data).unwrap();forged.view.workshop_route_ready=true;slot.data=postcard::to_stdvec(&forged).unwrap();
+        assert!(apply_delta(guest.world_mut(),IncomingDelta{meta:bad,tiles:tiles.clone()},true).is_err());
+        assert_eq!(guest.world().resource::<IceWorld>().volume().unwrap().removed_m3(),0.);
+        assert_eq!(postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap(),old_ledger);
+        assert_eq!(*guest.world().resource::<StationView>(),old_view);
+        apply_delta(guest.world_mut(),IncomingDelta{meta:offer.meta,tiles:tiles.clone()},true).unwrap();
+        assert_eq!(guest.world().resource::<IceWorld>().volume().unwrap().removed_m3(),host.world().resource::<IceWorld>().volume().unwrap().removed_m3());
+        assert_eq!(guest.world().resource::<StationView>(),host.world().resource::<StationView>());
+        assert!(guest.world().resource::<HomeBase>().station_collision().shapes.is_empty());
     }
     #[test]
     fn e199_e163_live_host_snapshot_sparse_delta_and_real_receipt_rollback() {

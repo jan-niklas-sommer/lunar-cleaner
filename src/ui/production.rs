@@ -1069,6 +1069,7 @@ struct GuestTabs { visible:bool }
 pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLanguage) {
     heading(p, l);
     mount_garage(p);
+    crate::ui::workshop::mount_station(p);
     if role==Role::Guest{
         p.spawn((GuestTabs::default(),Node{width:percent(100.),flex_direction:FlexDirection::Column,..default()}));
     }else{
@@ -1092,6 +1093,7 @@ pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLangu
 /// same entities while new confirmed values refresh at a completed second.
 pub(super) fn refresh_page(world: &mut World) {
     refresh_garage(world);
+    crate::ui::workshop::refresh_station(world);
     let targets: Vec<_> = world
         .query::<(Entity, &LiveBody, Option<&ComputedNode>)>()
         .iter(world)

@@ -599,6 +599,7 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
         f.forget_player(PlayerId::GUEST);
     }
     crate::automation::dispatch::forget_player(world,PlayerId::GUEST);
+    crate::game::station_runtime::forget_player(world,PlayerId::GUEST);
     // Alte Gast-Aufträge dürfen nicht nach dem Neustart erneut abgerechnet werden.
     // Die synthetische Sitzfreigabe (seq 0) bleibt für den nächsten Tick erhalten.
     world
@@ -645,6 +646,7 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
         f.forget_player(PlayerId::GUEST);
     }
     crate::automation::dispatch::forget_player(world,PlayerId::GUEST);
+    crate::game::station_runtime::forget_player(world,PlayerId::GUEST);
     if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
         pings.0.remove(&PlayerId::GUEST);
     }
@@ -738,7 +740,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
             .changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
-    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
+    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && !host.depth.station_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
         return;
     }
     host.idle_ticks = 0;
@@ -1172,7 +1174,7 @@ impl Plugin for SyncPlugin {
                 )
                     .run_if(in_state(GameState::Playing)),
             )
-            .add_systems(FixedUpdate, (host_send, guest_send).in_set(SimSet::Output));
+            .add_systems(FixedUpdate, (host_send.after(crate::game::station_runtime::refresh), guest_send).in_set(SimSet::Output));
     }
 }
 
