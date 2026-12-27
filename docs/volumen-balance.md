@@ -56,4 +56,42 @@ Alle sechs Host-/Gast-Simulationen exakt gleich; 5 geänderte Kacheln zum ersten
 
 ## E111 native zweite Pflicht-Werkzeugfamilie
 
-Mit Feuerzeug (2,40) ist in der aktuellen zentralen Konfiguration jede der acht Schichten mit positiver Wirkung erreichbar. Der kontrollierte echte Mehrseed-Kauf oben hat den Pfad bereits nachgewiesen; `src/review_progression.rs` ergänzt bewusst dieselbe normale native Route bis zur zweiten tatsächlich bezahlten Freischaltung. Keine Testwärme/Spielgeld/Teleports, sondern reale Bewegung und Spark-Impulse nach erstem Kauf, neuer Arbeitsstreifen, nativer Shop und Enter. Vor Auszahlung wird geprüft, dass ohne Feldbonus tatsächlich neues Volumen und Einkommen entstanden sind und das Teamkonto exakt um den konfigurierten Preis belastet wurde. Dieser zweite native Lauf ist zum Zeitpunkt des Commits noch nicht durchgeführt. Maschinen, Fahrzeuge und Scanner sind Spezialisierungs-/Komfortfortschritt, keine Materialzugangsschranke für den bereits nachgewiesenen günstigen Hand-Wärmepfad. Ihre reale Erreichbarkeit und Zusammenspiel in E109/E107 bleiben zu prüfen. E111 bleibt wegen E109/E107 und tatsächlicher zweiter Spielprogression offen; kein persönliches Feedback als Abschlussblocker.
+Mit Feuerzeug (2,40) ist in der aktuellen zentralen Konfiguration jede der acht Schichten mit positiver Wirkung erreichbar. Der kontrollierte echte Mehrseed-Kauf oben hat den Pfad bereits nachgewiesen; `src/review_progression.rs` ergänzt bewusst dieselbe normale native Route bis zur zweiten tatsächlich bezahlten Freischaltung. Keine Testwärme/Spielgeld/Teleports, sondern reale Bewegung und Spark-Impulse nach erstem Kauf, neuer Arbeitsstreifen, nativer Shop und Enter. Vor Auszahlung wird geprüft, dass ohne Feldbonus tatsächlich neues Volumen und Einkommen entstanden sind und das Teamkonto exakt um den konfigurierten Preis belastet wurde. Der [native Prüflauf a1fe00d](review/e111/a1fe00d/README.md) hat beide Käufe in derselben frischen Solo-Runde bestätigt: erster Kauf nach 36,390 s; danach 33,215 s bis zur Bezahlbarkeit und 33,584 s bis zum im Shop bestätigten zweiten Kauf. Die [Quittung mit Log und Bild-Hash](review/e111/a1fe00d/results.json) weist 0,048103102 m³ zusätzlich abgetragenes Eis und 2,40515511 neu verdientes Geld aus. Kassensturz: 0,00224978 + 2,40515511 − 2,40000000 = 0,00740489. Das sind gemessene Zeiten dieses automatisierten Solo-Laufs, keine menschlichen Spielzeiten.
+
+## Was belegt den Zugang zu den weiteren Schichten?
+
+- **Pflicht für den Materialzugang:** Atem → Feuerstein → Feuerzeug. Alle drei Anschaffungen müssen aus dem normalen Startbestand und normalem Direktabtrag bezahlbar sein, ohne zuvor vom Verkauf von Kristall-, Uralt- oder Alien-Eis, Feldbonus oder automatischem Rest zu profitieren. Der E90-Test versucht den Kauf in jedem Festschritt mit `Ledger::buy` und demselben Auftrag bis zum ersten Erfolg. Das übernimmt die echte Preis-/Rundungsregel des Hosts; fehlgeschlagene Käufe dürfen kein Geld ändern.
+- **Was der Mehrseed-Test zusätzlich prüft:** Auf dem so erwirtschafteten Solo-Konto prüft er pro Weltseed je eine tatsächlich generierte, zunächst verdeckte Ader von Kristall-, Uralt- und Alien-Eis. Das bezahlte Feuerzeug öffnet konzentrierte Abtragsstellen, bis der Host für die jeweilige Sorte erstmals direkt m³ und Geld zum konfigurierten Tarif quittiert. Die normale Werkzeugbreite, Anreise und Nutzungsdauer werden hierbei bewusst *nicht* nachgestellt: gebündelte Wärme eines echten E100-Werkzeugs, kontrollierter Testpunkt, keine Behauptung über Stundenlohn. Der getrennte 98-%-Test prüft am Zielfeld in ganzen mm×Zellen, dass der automatische Rest höchstens 2 % seiner eigenen Anfangsmasse ausmacht.
+- **Maschinen sind keine weitere Materialschranke:** Der [bestandene Flotten-/V4-Nachweis](e112-midgame.md) belastete 44.418 für die tatsächlich gekauften Geräte und Bauten, vier Arbeiter bauten neues Volumen ab, und der autoritative Zustand blieb nach V4-Load erhalten. Die 57.272,523909 Gesamteinnahme enthält beschleunigte Vorbereitung. Deshalb belegt diese Szene weder die normale Zeit zur Flotte noch die gesamte Kampagnenbalance. Der [separate Nachweis des letzten Felds mit 4.842 Feldern](review/e112/full-r2000-async-34df669/README.md) nutzt einen vorbereiteten Nahendstand, keinen vollständigen Spieldurchlauf.
+- **Python-Modell und Grenzen:** [E111-Rechenhilfe und eigenständige Prüfungen](abnahme/E111-tools.md). Diese Idealwerte sind weder reale Kaufquittungen noch gemessene Feldanteile.
+
+E111 bleibt offen, solange E107 und E109 (ihrerseits abhängig von E105) nicht abgenommen sind. Native Duo-Spielzeit ist mit den vorliegenden E111-Daten nicht gemessen; die kontrollierte Zweispielersimulation und der separate echte V4-Funktionspfad sind kein Ersatz.
+
+## Integrierte Nachprüfung am 27.12.2026
+
+Basis `195e2ef` mit gemeinsamem E107/E108/E111-Prüfstand (diese Regressionen, keine Änderung an Spielpreisen). Derselbe isolierte Build, kein nativer Grafiklauf. Reproduktion mit dem fest gepinnten Cargo-Stand:
+
+~~~powershell
+cargo test --locked --offline --bin eisplanet game::volume_balance_tests -- --nocapture
+cargo test --locked --offline --bin eisplanet game::volume_balance_tests::e90_multiseed_balance_probe -- --exact --ignored --nocapture
+~~~
+
+**Bestanden:** 3/3 normale Tests (0,05 s), 1/1 separater E90-Mehrseed-Test (1,70 s), jeweils 0 Fehler. Kaufzeiten und Einkünfte des E90-Prüfpfads blieben für Seeds 42/43/44 gegenüber der Tabelle vom 26.12. unverändert, sämtliche geprüften Gastzustände entsprachen dem Host. In der kleinen Welt erreichte Solo 30,033 s (0,30226793 Geld aus 0,006045359 m³), Duo 15,033 s (0,31201851 aus 0,006240370 m³).
+
+Neun tatsächlich bestätigte Direktlohnbelege aus zuvor verdeckten, natürlich generierten seltenen Adern mit dem bezahlten Feuerzeug (je erste positive Quittung; konzentrierte Wärmestichprobe, **kein** Durchsatz pro Sekunde):
+
+| Seed | Hex | Material | Direkt m³ | Direktlohn |
+| ---: | ---: | --- | ---: | ---: |
+| 42 | 40 | Kristall | 0,000051250 | 0,011275005 |
+| 42 | 90 | Uralt | 0,000169367 | 0,064359270 |
+| 42 | 182 | Alien | 0,000041875 | 0,037687503 |
+| 43 | 8 | Kristall | 0,000051874 | 0,011412182 |
+| 43 | 50 | Uralt | 0,000137500 | 0,052249955 |
+| 43 | 72 | Alien | 0,000107500 | 0,096750096 |
+| 44 | 13 | Kristall | 0,000282500 | 0,062149967 |
+| 44 | 5 | Uralt | 0,000064998 | 0,024699311 |
+| 44 | 8 | Alien | 0,000033749 | 0,030374152 |
+
+Die 98-%-Regression erreicht mit und ohne Restzahlung denselben Abschluss bei 6,500 Simulationssekunden (Tick 194), gleichen Direktlohn 145,42520283 und genau einmal 100,00000000 Bonus. Der tatsächlich automatisch freigelegte Alien-Anteil beträgt jeweils 0,041887902 m³; gesamte gedeckelte Restzahlung 1,46168208 gegenüber 0,00000000 bei deaktivierter Zahlung. Die neue exakte feldbezogene 2-%-Obergrenze bestand; beide Wiederholungsversuche blieben ohne zusätzliche Gutschrift.
+
+Damit sind die unabhängigen CPU-Pfade und ihre gezielte Wiederprüfung nach E232 belegt. Offene Abnahme: E107/E109 abhängig von E105, insbesondere nativer Duo-/Koop-Ablauf und die noch nicht vollständige regulär gespielte Gesamtprogression. Die hohe relative Wärmeeffizienz der spezialisierten Werkzeugfamilien erleichtert den Abtrag der seltenen Materialien; aus dem konzentrierten Schichtnachweis folgt keine garantierte gute normale Abbaugeschwindigkeit. Keine Preisänderung und kein neuer Flächensimulator.
