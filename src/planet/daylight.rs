@@ -52,6 +52,16 @@ pub struct DaylightObserver {
     pub target_ev100_offset: f32,
 }
 
+/// Latest local sample of the ONE campaign sun. This is presentation only,
+/// not a second world clock. HUD/real station-lamp adapters may read it.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct CampaignDaylight {
+    pub instant: SolarInstant,
+    pub observer: DaylightObserver,
+    /// Distinct tagged station fixtures can apply this to authored intensity.
+    pub station_factor: f32,
+}
+
 fn checked_unit(v: DVec3) -> Option<DVec3> {
     let len = v.length_squared();
     if len.is_finite() && len > 1e-20 {
