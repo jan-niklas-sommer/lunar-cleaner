@@ -1,0 +1,101 @@
+{
+  "build_sha256": "1ed9d32b3369675f9ee108734dad212d4126f04a0e55d1b4a5af157bcd8d935d",
+  "size": "1280x720",
+  "actions": [
+    [
+      "click",
+      270,
+      448
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "key",
+      "0x41"
+    ],
+    [
+      "key",
+      "0x42"
+    ],
+    [
+      "key",
+      "0x43"
+    ],
+    [
+      "key",
+      "0x44"
+    ]
+  ],
+  "checks": {
+    "join_opens_two_fields_and_disabled_action": true,
+    "address_visible_focus": true,
+    "tab_moves_ring_to_code": true,
+    "incomplete_input_stays_red": true,
+    "invalid_field_has_distinct_focus_outline": true,
+    "native_exit_zero": true,
+    "logical_focus_is_invalid_field": true
+  },
+  "images": {
+    "01-pointer-join": {
+      "frame": 168,
+      "sha256": "f83deba2438427aa3e01cc564fed6652edcc0cf379ff79cbd480c1dc07f56fc3"
+    },
+    "02-tab-code": {
+      "frame": 224,
+      "sha256": "f0138b45331c5fde8d58540ebaf903a2b96f4a81ee12e9bdfc227d4627b3b6d6"
+    },
+    "02b-invalid-focus": {
+      "frame": 336,
+      "sha256": "618b0ca2421a46ce0bf6a2744a716960acef399a6c2feab1f7e0f63d6e255344"
+    }
+  },
+  "observations": {
+    "invalid_field_outer_rgb": [
+      [
+        19,
+        27,
+        35
+      ],
+      [
+        19,
+        27,
+        35
+      ],
+      [
+        19,
+        27,
+        35
+      ],
+      [
+        19,
+        27,
+        35
+      ],
+      [
+        19,
+        27,
+        35
+      ],
+      [
+        19,
+        27,
+        35
+      ],
+      [
+        255,
+        176,
+        87
+      ],
+      [
+        255,
+        176,
+        87
+      ]
+    ]
+  },
+  "final_focus": [
+    "2026-12-27T13:32:43.622487Z  INFO eisplanet::review_ui: REVIEW: case=e33-native-manual frames=450 p50_ms=2.869 p95_ms=13.845 elapsed_s=2.426 focus=Some(\"field:Code\")"
+  ]
+}

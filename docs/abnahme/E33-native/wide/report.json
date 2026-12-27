@@ -1,0 +1,175 @@
+{
+  "build_sha256": "1ed9d32b3369675f9ee108734dad212d4126f04a0e55d1b4a5af157bcd8d935d",
+  "size": "2560x1080",
+  "actions": [
+    [
+      "click",
+      270,
+      628
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "key",
+      "0x41"
+    ],
+    [
+      "key",
+      "0x42"
+    ],
+    [
+      "key",
+      "0x43"
+    ],
+    [
+      "key",
+      "0x44"
+    ],
+    [
+      "key",
+      "0x45"
+    ],
+    [
+      "key",
+      "0x46"
+    ],
+    [
+      "key",
+      "0x47"
+    ],
+    [
+      "key",
+      "0x48"
+    ],
+    [
+      "click",
+      270,
+      691
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "click",
+      150,
+      623
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "key",
+      "0xd"
+    ],
+    [
+      "click",
+      100,
+      710
+    ]
+  ],
+  "checks": {
+    "join_opens_two_fields_and_disabled_action": true,
+    "address_visible_focus": true,
+    "tab_moves_ring_to_code": true,
+    "incomplete_input_stays_red": true,
+    "invalid_field_has_distinct_focus_outline": true,
+    "typed_marker_visible": true,
+    "disabled_click_stays_in_form": true,
+    "tab_after_disabled_does_not_escape": true,
+    "pointer_focus_ring": true,
+    "tab_skips_disabled_and_reaches_back": true,
+    "keyboard_back_restores_home": true,
+    "modal_replaces_home": false
+  },
+  "images": {
+    "01-pointer-join": {
+      "frame": 128,
+      "sha256": "04528c1832e11255f1d2698924e8d157c4c37842c73a8726b27878f88e80bedc"
+    },
+    "02-tab-code": {
+      "frame": 168,
+      "sha256": "95462c18889cd8e54612c8ef2ad8ab8c5601419342421cb7afc5b640c22e3941"
+    },
+    "02b-invalid-focus": {
+      "frame": 248,
+      "sha256": "f6c0cfba2ed02d1f651aba9fe7a49431c97e4c0afd68853f0aae691de49500d7"
+    },
+    "03-field-text": {
+      "frame": 336,
+      "sha256": "46607dec3be0e2da61fe4c52bcff1f5304d685454cc8fb408d292f66a8091bc6"
+    },
+    "04-disabled-click": {
+      "frame": 392,
+      "sha256": "ead7cd9427f21b61969fb04fb3ea844fe878c26aed6f91d2561751ea55f5d2ce"
+    },
+    "05-after-disabled-tab": {
+      "frame": 440,
+      "sha256": "3fb5582bd750db7ff6c8e5c233511e95070a511e7cbca07494f2bcda9b00a4c6"
+    },
+    "05b-pointer-code": {
+      "frame": 496,
+      "sha256": "46607dec3be0e2da61fe4c52bcff1f5304d685454cc8fb408d292f66a8091bc6"
+    },
+    "06-back-ring": {
+      "frame": 520,
+      "sha256": "3fb5582bd750db7ff6c8e5c233511e95070a511e7cbca07494f2bcda9b00a4c6"
+    },
+    "07-keyboard-back": {
+      "frame": 560,
+      "sha256": "43f120279bf1990d6602786f032190afefe132b2464dda90a8335305acb194e9"
+    },
+    "08-options-modal": {
+      "frame": 616,
+      "sha256": "398a8395aeac82c8b1f18e0bab068f36c916969b07f6e0853a803194fb57d063"
+    }
+  },
+  "observations": {
+    "invalid_field_outer_rgb": [
+      [
+        17,
+        26,
+        34
+      ],
+      [
+        17,
+        26,
+        34
+      ],
+      [
+        17,
+        26,
+        34
+      ],
+      [
+        17,
+        26,
+        34
+      ],
+      [
+        18,
+        26,
+        34
+      ],
+      [
+        18,
+        26,
+        34
+      ],
+      [
+        255,
+        176,
+        87
+      ],
+      [
+        255,
+        176,
+        87
+      ]
+    ]
+  },
+  "failure": "modal_replaces_home"
+}
