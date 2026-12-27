@@ -3,7 +3,7 @@ from dataclasses import replace
 import unittest
 import tomllib
 
-from progression import Assumptions, DATEI, ProfileError, load_profile, parse_profile, simulate
+from progression import Assumptions, DATEI, Product, ProfileError, _purchase_net, load_profile, parse_profile, simulate
 
 
 def ideal(**overrides):
@@ -128,6 +128,73 @@ class ProgressionTests(unittest.TestCase):
         a = simulate(self.profile, Assumptions(strategy="automation"))
         b = simulate(self.profile, Assumptions(strategy="instant"))
         self.assertLess(a["buy_time_s"]["kleiner_roboter"], b["buy_time_s"]["kleiner_roboter"])
+
+    def counterfactual_profile(self, human_rate, bot_price, cash):
+        # One unbroken field: no bonuses or travel. money_per_m2=2 checks
+        # that the planner values both human and robot output in money, not area.
+        return replace(self.profile, field_count=1, field_area=1e6, direct_per_field=1e6,
+                       money_per_m2=2., start_money=1. + cash, base_bonus=0., bonus_step=0.,
+                       tools=(Product("atem", 1., human_rate, "tool"),),
+                       robots=(Product("bot", bot_price, 5., "robot"),))
+
+    def test_net_purchase_matches_counterfactual_run_cash(self):
+        # Compare actual account balances in paired buy / no-buy event runs.
+        # (window, cash, price, shopping, assignment, expected net)
+        cases = [(10, 20, 20, 1, 1, -140),   # old marginal-only answer: +60
+                 (10, 20, 20, 0, 0, 80),     # identical to marginal gain less price
+                 (10, 20, 320, 1, 1, -470),  # earns 300 during the wait in both runs
+                 (2, 20, 20, 3, 0, -200),    # window ends mid-shopping; no charge
+                 (2, 20, 20, 2, 1, -220),    # charged at exact shopping end
+                 (2, 20, 20, 1, 8, -220),    # charged, but still assigning
+                 (2, 20, 320, 1, 1, 0),      # never reaches the price
+                 (2, 20, 220, 0, 0, -220)]   # free-duration shop at exact horizon
+        for players in (1, 2):
+            for duration, cash, price, shopping, assignment, expected in cases:
+                with self.subTest(players=players, case=(duration, cash, price, shopping, assignment)):
+                    profile = self.counterfactual_profile(50. / players, price, cash)
+                    cfg = ideal(players=players, duration_s=duration, strategy="automation",
+                                robot_limit_per_kind=1, purchase_delay_s=shopping,
+                                robot_assignment_s=assignment)
+                    buy = simulate(profile, cfg)
+                    skip = simulate(profile, replace(cfg, robot_limit_per_kind=0))
+                    wait = max(0., (price - cash) / 100.)
+                    score = _purchase_net(baseline=100., gain=10., price=price, window=duration,
+                                          wait=wait, shopping=shopping, assignment=assignment)
+                    self.assertAlmostEqual(score, expected)
+                    self.assertAlmostEqual(buy["cash"] - skip["cash"], score)
+                    self.check_ledger(buy)
+                    self.check_ledger(skip)
+        self.assertEqual(_purchase_net(baseline=0., gain=10., price=20., window=10.,
+                                       wait=float("inf"), shopping=1., assignment=1.), 0.)
+
+    def test_save_uses_whole_team_rate_including_existing_robot(self):
+        # A first robot lifts baseline revenue from 10/s to 100/s. From then on
+        # a second robot's +10/s cannot repay a 2s all-team pause; buy the tool.
+        profile = self.counterfactual_profile(5., 20., 100.)
+        profile = replace(profile, tools=profile.tools + (Product("hand", 12., 6.5, "tool"),),
+                          robots=(Product("first_bot", 0., 45., "robot"),) + profile.robots)
+        def orders(strategy, assignment):
+            r = simulate(profile, ideal(duration_s=12., strategy=strategy, robot_limit_per_kind=1,
+                                        robot_assignment_s=assignment))
+            return [p["key"] for p in r["purchases"]]
+        self.assertEqual(orders("save", 2.)[:2], ["first_bot", "hand"])
+        self.assertEqual(orders("save", 0.)[:2], ["first_bot", "bot"])
+        # Explicit priorities of the other strategies are deliberately unchanged.
+        self.assertEqual(orders("automation", 2.)[:2], ["first_bot", "bot"])
+        self.assertEqual(orders("instant", 2.)[0], "hand")
+
+    def test_disabled_robot_status_precedes_affordability(self):
+        for cash in (0., 1000.):
+            p = self.counterfactual_profile(50., 20., cash)
+            for strategy in ("save", "instant", "automation"):
+                r = simulate(p, ideal(duration_s=.01, strategy=strategy))
+                self.assertEqual(r["candidate_status"]["bot"], "disabled_by_assumption")
+                self.assertIn("bot", r["never_selected"])
+                self.assertNotIn("bot", r["never_affordable"])
+        enabled = simulate(self.counterfactual_profile(50., 20., 0.),
+                           ideal(duration_s=.01, robot_limit_per_kind=1))
+        self.assertEqual(enabled["candidate_status"]["bot"], "not_affordable")
+        self.assertIn("bot", enabled["never_affordable"])
 
     def test_invalid_profiles_report_path(self):
         cases = [

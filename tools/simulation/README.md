@@ -47,3 +47,9 @@ E193-Schnittstelle: `from progression import load_profile, Assumptions, simulate
 [Offline-Balance-Lab öffnen](out/e193/E193-Report.html) · [CSV](out/e193/E193-Runs.csv) · [Methodik und Abnahme](E193-acceptance.md).
 
 `python -B tools/simulation/sweep.py` vergleicht 2.976 Szenarien aus den beiden eingefrorenen Profilen unter `profiles/`, darunter 96 klar getrennte Stressläufe. Der Report filtert alle Charts und Kaufstatistiken, zeigt Zeitachsen, gepaarte Einkommensdifferenzen, Einzellauf-Replay und kann die Auswahl als CSV herunterladen. E193 bleibt das Flächenmodell: neue `eisschichten`-/Volumenabschnitte sind ausdrücklich nicht modelliert. `--sample-times 0,60,120` in `progression.py` ergänzt exakte beobachtete Kontostände, ohne Szenariobuchungen zu verändern.
+
+## E232: Korrigierter Simulatorbericht
+
+[Aktueller Bericht](out/e232/E193-Report.html) · [Änderungen, A/B-Belege und Prüfkommandos](E232-acceptance.md). Neue Ausgaben landen standardmäßig in `out/e232/`, nicht im historischen E193-Ordner. Für eigene Parameter `--out <eigener-ordner>` verwenden.
+
+Während einer Kauf-/Zuweisungspause entfällt im Modell der Umsatz des **gesamten Teams**, inklusive bereits aktiver Roboter. Für eine Kaufentscheidung zählt deshalb der Kontounterschied zum unveränderten Weiterarbeiten. Ein Roboter ist bei `--robot-limit-per-kind 0` durch Annahme deaktiviert; ein nicht erreichter Preis ist ein eigener Status, ebenso ein in diesem Profil nicht modellierter Artikel. Der Sweep übernimmt den Einzelstatus ohne Nachkorrektur. Damit bleibt die Bedeutung im Einzelreplay, CSV und HTML gleich.
