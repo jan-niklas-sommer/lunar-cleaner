@@ -371,6 +371,26 @@ impl ResearchState {
             .effect(self.rank(t))
             .expect("validated research rank and curve")
     }
+    /// One authoritative typed, frozen E128 resource-yield rank. The economy
+    /// sidecar never trusts a bare caller-selected multiplier or local TOML.
+    pub(crate) fn confirmed_geology_rank(
+        &self,
+        frozen: &CampaignSettings,
+    ) -> Result<super::geology_income::GeologyRank, String> {
+        if self.profile_id != frozen.profil_id || self.rules != frozen.forschung {
+            return Err("E128 geology research does not match frozen campaign".into());
+        }
+        let level = self.rank(ResearchTrack::Geology);
+        let factor = frozen
+            .forschung
+            .geologie
+            .effect(level)
+            .ok_or("E128 unknown geology rank")?;
+        if !factor.is_finite() || factor < 1. || (level == 0 && factor != 1.) {
+            return Err("E128 invalid frozen geology factor".into());
+        }
+        Ok(super::geology_income::GeologyRank { level, factor })
+    }
     pub fn effects(&self) -> ResearchEffects {
         use ResearchTrack::*;
         let geo = self.factor(Geology);
