@@ -827,6 +827,13 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
     };
     place_view(world, plan.review);
     if !plan.review.before && frame >= 75 && !world.resource::<MixedReview>().cut {
+        // This capture deliberately calls E97/E101 directly rather than
+        // emitting ordinary fixed-tick deltas. Do not record a fake history.
+        if let Err(e) = crate::victory::timelapse::HistoryRuntime::suspend_synthetic_review(world) {
+            warn!("REVIEW MIX FAILED history isolation {e}");
+            world.resource_mut::<MixedReview>().failed = true;
+            return;
+        }
         let action = if e227_basin(case) {
             prepare_basin(world, plan)
                 .and_then(|_| thin_pair(world, plan, true))

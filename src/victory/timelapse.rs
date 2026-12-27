@@ -712,8 +712,29 @@ pub struct HistoryRuntime {
     epoch: Option<u64>,
     recorder: Option<HistoryRecorder>,
     error: Option<String>,
+    synthetic_review: bool,
 }
 impl HistoryRuntime {
+    /// Direct excavation fixtures bypass the fixed-tick reporting stream.
+    /// They are not a campaign time-lapse. Mark only an explicitly isolated
+    /// Review/Solo world, immediately before its synthetic mutation.
+    pub(crate) fn suspend_synthetic_review(world: &mut World) -> Result<(), String> {
+        if crate::test_world::for_world(world).mode() != crate::test_world::Mode::Review
+            || world.get_resource::<Role>() != Some(&Role::Solo)
+        {
+            return Err("E125 synthetic fixture requires a marked Solo Review world".into());
+        }
+        let epoch = world.resource::<SnapshotEpoch>().0;
+        if let Some(mut runtime) = world.get_resource_mut::<Self>() {
+            *runtime = Self {
+                epoch: Some(epoch),
+                synthetic_review: true,
+                ..default()
+            };
+        }
+        Ok(())
+    }
+
     pub fn archive(&self, epoch: u64) -> Option<&HistoryArchive> {
         (self.epoch == Some(epoch) && self.error.is_none())
             .then(|| self.recorder.as_ref().map(HistoryRecorder::archive))
@@ -729,6 +750,7 @@ impl HistoryRuntime {
             epoch: recorder.as_ref().map(|_| epoch),
             recorder,
             error: None,
+            synthetic_review: false,
         }
     }
     /// Call from a save capture on the main world. Non-recording legacy
@@ -745,6 +767,12 @@ impl HistoryRuntime {
             return Err("E125 history capture belongs to the host".into());
         }
         let epoch = world.resource::<SnapshotEpoch>().0;
+        if runtime.epoch == Some(epoch) && runtime.synthetic_review {
+            if crate::test_world::for_world(world).mode() != crate::test_world::Mode::Review {
+                return Err("E125 synthetic fixture history cannot enter a normal save".into());
+            }
+            return Ok(None);
+        }
         if let Some(error) = runtime.error(epoch) {
             return Err(error.into());
         }
