@@ -202,6 +202,13 @@ pub struct PaintVariants {
     variants: HashMap<(AssetId<StandardMaterial>, Paint), Handle<StandardMaterial>>,
 }
 impl PaintVariants {
+    /// Release cached variants for source assets no longer present, e.g.
+    /// deliberate asset reload. Original Paint handles stay immutable.
+    pub(crate) fn prune(&mut self, assets: &Assets<StandardMaterial>) {
+        self.variants.retain(|(source, _), variant| {
+            assets.get(*source).is_some() && assets.get(variant).is_some()
+        });
+    }
     pub fn variant(
         &mut self,
         kind: VehicleKind,
@@ -483,7 +490,7 @@ pub struct UpgradeRequest {
     pub order: OrderId,
     pub target: UpgradeTarget,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Ready,
     Purchased,

@@ -1191,6 +1191,7 @@ pub(super) struct LiveBody {
 /// the noninteractive report body will be replaced by refresh_page.
 pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLanguage) {
     heading(p, l);
+    mount_garage(p);
     if role != Role::Guest {
         let selectors = if role == Role::Host {
             vec![PlayerId::HOST, PlayerId::GUEST]
@@ -1215,6 +1216,7 @@ pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLangu
 /// scope buttons/Back, InputFocus, the scroll owner and book remain the exact
 /// same entities while new confirmed values refresh at a completed second.
 pub(super) fn refresh_page(world: &mut World) {
+    refresh_garage(world);
     let targets: Vec<_> = world
         .query::<(Entity, &LiveBody, Option<&ComputedNode>)>()
         .iter(world)
@@ -1283,7 +1285,9 @@ impl Plugin for ProductionUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProductionSelection>()
             .init_resource::<ProductionMarkers>()
+            .init_resource::<GarageSelection>()
             .add_observer(select)
+            .add_observer(garage_activate)
             .add_systems(
                 FixedUpdate,
                 observe_markers
@@ -1476,5 +1480,843 @@ mod tests {
             );
             assert!(!labels.iter().any(|t| t.contains("NaN")));
         }
+    }
+}
+
+// E132/E133 campaign-only garage book. Same actual native widget/focus and
+// existing UI shell; separate controls from the once-per-second report body.
+use crate::vehicles::{
+    attachments::{self, AttachmentState, Paint},
+    powertrain_parts::{self, Part, PowertrainState, Preview, Quote, Status, Target},
+    upgrade_runtime::{
+        self, GarageBlock, GarageGate, LocalOutcome, LocalPaintPreview, UpgradeStatus,
+        VehicleCustomizationCommand, VehicleUpgradeIntent, VehicleUpgradeOutcomes,
+    },
+};
+#[derive(Resource, Default)]
+struct GarageSelection {
+    epoch: Option<u64>,
+    vehicle: Option<VehicleId>,
+    draft: Option<Paint>,
+    pending: Option<u64>,
+    next_token: u64,
+    last: Option<LocalOutcome>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct GarageKey {
+    epoch: u64,
+    vehicle: Option<VehicleId>,
+    previous: Option<VehicleId>,
+    next: Option<VehicleId>,
+    block: GarageBlock,
+    rows: Vec<(Target, Status, u8, Option<u64>)>,
+    applied: Paint,
+    draft: Paint,
+    busy: bool,
+    ready: bool,
+    last: Option<String>,
+    lang: LocalLanguage,
+}
+#[derive(Component, Default)]
+struct GarageBody {
+    key: Option<GarageKey>,
+}
+#[derive(Component, Clone, Copy)]
+enum GarageButton {
+    Select(VehicleId),
+    Preview(Paint),
+    Buy(Target),
+    Apply(VehicleId, Paint),
+}
+#[derive(Component, Clone, Copy)]
+enum GarageMetric {
+    Overview,
+    Part(Part),
+}
+struct GarageReport {
+    key: GarageKey,
+    kind: Option<VehicleKind>,
+    current: Option<Preview>,
+    quotes: Vec<Quote>,
+}
+fn pic_name(l: LocalLanguage, p: Paint) -> &'static str {
+    match p {
+        Paint::Factory => tr(l, "Werk", "Factory"),
+        Paint::MineralMint => tr(l, "Minze", "Mint"),
+        Paint::Apricot => tr(l, "Aprikose", "Apricot"),
+        Paint::Petrol => tr(l, "Petrol", "Petrol"),
+        Paint::Glacier => tr(l, "Gletscher", "Glacier"),
+        Paint::Plum => tr(l, "Pflaume", "Plum"),
+    }
+}
+fn part_name(l: LocalLanguage, p: Part) -> &'static str {
+    match p {
+        Part::Motor => tr(l, "Antrieb", "Motor"),
+        Part::Turbo => tr(l, "Turbo", "Turbo"),
+        Part::Tank => tr(l, "Speicher", "Storage"),
+    }
+}
+fn lock_reason(l: LocalLanguage, b: GarageBlock) -> &'static str {
+    match b {
+        GarageBlock::Available => tr(
+            l,
+            "Abgestellt · Werkstatt bereit",
+            "Parked · workshop ready",
+        ),
+        GarageBlock::NotUnlocked => tr(
+            l,
+            "Werkstatt zuerst freischalten.",
+            "Unlock the workshop first.",
+        ),
+        GarageBlock::ProofMissing => tr(
+            l,
+            "Werkstattmodell/Kollision noch nicht bestätigt.",
+            "Workshop model/collision not verified yet.",
+        ),
+        GarageBlock::UnknownVehicle => tr(l, "Kein Fahrzeug ausgewählt.", "No vehicle selected."),
+        GarageBlock::OutsideBay => tr(
+            l,
+            "Fahrzeug passt nicht oder steht nicht im Stellplatz.",
+            "Vehicle does not fit or is not in the service bay.",
+        ),
+        GarageBlock::Unsafe => tr(
+            l,
+            "Abstellen, aussteigen und den Stellplatz freihalten.",
+            "Park, exit and clear the bay.",
+        ),
+        GarageBlock::TooFar => tr(
+            l,
+            "Geh zu Fuß zum Fahrzeug.",
+            "Approach the vehicle on foot.",
+        ),
+        GarageBlock::MissingState => tr(
+            l,
+            "Werkstattdaten noch nicht verfügbar.",
+            "Workshop data not available yet.",
+        ),
+    }
+}
+fn part_status(l: LocalLanguage, s: Status) -> &'static str {
+    match s {
+        Status::Ready => tr(l, "Bereit", "Ready"),
+        Status::Purchased => tr(l, "Gekauft", "Purchased"),
+        Status::AlreadyOwned => tr(l, "Maximal / installiert", "Max / installed"),
+        Status::PreviousRank => tr(l, "Vorherige Stufe nötig", "Previous rank required"),
+        Status::InvalidRank => tr(l, "Ungültige Stufe", "Invalid rank"),
+        Status::UnknownVehicle => tr(l, "Fahrzeug fehlt", "Vehicle missing"),
+        Status::Incompatible => tr(
+            l,
+            "Für diesen Fahrzeugtyp nicht verfügbar",
+            "Not compatible with this vehicle",
+        ),
+        Status::GarageLocked | Status::NotInBay | Status::Unsafe => {
+            tr(l, "Werkstatt nicht bereit", "Workshop not ready")
+        }
+        Status::InvalidState | Status::InvalidPrice => tr(
+            l,
+            "Profil oder Zustand ungültig",
+            "Invalid profile or state",
+        ),
+        Status::InsufficientFunds => tr(l, "Nicht genug Geld", "Not enough money"),
+        Status::DuplicateOrder => tr(l, "Auftrag schon verbucht", "Order already booked"),
+        Status::Unauthorized => tr(l, "Nicht berechtigt", "Not authorized"),
+        Status::CapacityLimit => tr(l, "Speichergrenze erreicht", "Storage limit reached"),
+    }
+}
+fn receipt_text(l: LocalLanguage, out: LocalOutcome) -> String {
+    match out {
+        LocalOutcome::Rejected => tr(
+            l,
+            "Auftrag konnte nicht übermittelt werden.",
+            "Request could not be submitted.",
+        )
+        .into(),
+        LocalOutcome::Confirmed(r) => match r.status {
+            UpgradeStatus::Part(s) => format!(
+                "{}{}",
+                part_status(l, s),
+                if s == Status::Purchased {
+                    format!(" · −{}", number(l, r.charged))
+                } else {
+                    String::new()
+                }
+            ),
+            UpgradeStatus::Paint(attachments::Status::Applied) => {
+                tr(l, "Lackierung bestätigt.", "Paint confirmed.").into()
+            }
+            UpgradeStatus::Paint(attachments::Status::AlreadySelected) => tr(
+                l,
+                "Lackierung bereits installiert.",
+                "Paint already installed.",
+            )
+            .into(),
+            UpgradeStatus::Paint(_) => tr(
+                l,
+                "Lackierung nicht angewendet. Prüfe Werkstattstatus.",
+                "Paint not applied. Check workshop status.",
+            )
+            .into(),
+            UpgradeStatus::ServiceUnavailable => tr(
+                l,
+                "Werkstattdaten nicht verfügbar.",
+                "Workshop data unavailable.",
+            )
+            .into(),
+            UpgradeStatus::Unauthorized | UpgradeStatus::OrderConflict => {
+                tr(l, "Auftrag abgelehnt.", "Request rejected.").into()
+            }
+        },
+    }
+}
+fn garage_capture(world: &World, s: &GarageSelection, l: LocalLanguage) -> GarageReport {
+    let epoch = world.get_resource::<SnapshotEpoch>().map_or(0, |e| e.0);
+    let fleet = world.get_resource::<Fleet>();
+    let vehicle = s
+        .vehicle
+        .and_then(|id| fleet?.all.get(&id))
+        .or_else(|| fleet?.all.values().next());
+    let id = vehicle.map(|v| v.id);
+    let previous = id.and_then(|id| fleet?.all.range(..id).next_back().map(|(i, _)| *i));
+    let next = id.and_then(|id| {
+        fleet?
+            .all
+            .range((std::ops::Bound::Excluded(id), std::ops::Bound::Unbounded))
+            .next()
+            .map(|(i, _)| *i)
+    });
+    let gate = id.map_or(
+        GarageGate {
+            readiness: powertrain_parts::GarageReadiness::GarageLocked,
+            block: GarageBlock::UnknownVehicle,
+        },
+        |id| {
+            upgrade_runtime::garage_gate(
+                world,
+                id,
+                world
+                    .get_resource::<crate::session::LocalPlayer>()
+                    .map_or(PlayerId::HOST, |p| p.0),
+            )
+        },
+    );
+    let state = world.get_resource::<PowertrainState>();
+    let values = world.get_resource::<crate::balancing::Balancing>();
+    let ledger = world.get_resource::<crate::economy::ledger::Ledger>();
+    let research = upgrade_runtime::machine_factors(
+        world.get_resource::<crate::economy::research::ResearchState>(),
+    );
+    let current = vehicle
+        .zip(state)
+        .zip(values)
+        .and_then(|((v, p), values)| p.preview(v, values, research).ok());
+    let mut quotes = Vec::new();
+    if let (Some(v), Some(state), Some(values), Some(fleet), Some(ledger)) =
+        (vehicle, state, values, fleet, ledger)
+    {
+        for part in Part::ALL {
+            let rank = state.ranks(v.id).rank(part);
+            let target = Target {
+                vehicle: v.id,
+                part,
+                rank: (rank + 1).min(3),
+            };
+            quotes.push(state.quote(target, gate.readiness, fleet, ledger, values, research));
+        }
+    }
+    let applied = id
+        .and_then(|id| {
+            world
+                .get_resource::<AttachmentState>()
+                .map(|a| a.selection(id).paint)
+        })
+        .unwrap_or_default();
+    let draft = if s.vehicle == id {
+        s.draft.unwrap_or(applied)
+    } else {
+        applied
+    };
+    let ready = upgrade_runtime::ready(world)
+        && world.contains_resource::<VehicleUpgradeOutcomes>()
+        && world.contains_resource::<Messages<VehicleUpgradeIntent>>()
+        && world.get_resource::<Role>().is_some_and(|role| {
+            *role != Role::Guest
+                || world.get_resource::<crate::net::sync::NetStatus>()
+                    == Some(&crate::net::sync::NetStatus::Connected)
+        });
+    let key = GarageKey {
+        epoch,
+        vehicle: id,
+        previous,
+        next,
+        block: gate.block,
+        rows: quotes
+            .iter()
+            .map(|q| {
+                (
+                    q.target,
+                    q.status,
+                    q.current_rank,
+                    q.price.map(f64::to_bits),
+                )
+            })
+            .collect(),
+        applied,
+        draft,
+        busy: s.pending.is_some(),
+        ready,
+        last: s.last.map(|o| receipt_text(l, o)),
+        lang: l,
+    };
+    GarageReport {
+        key,
+        kind: vehicle.map(|v| v.kind),
+        current,
+        quotes,
+    }
+}
+fn overview_text(l: LocalLanguage, p: Option<Preview>) -> String {
+    let Some(p) = p else {
+        return tr(l, "Keine verifizierte Vorschau.", "No verified preview.").into();
+    };
+    let mut text = format!(
+        "{} {} km/h · {} {} / 3 · {} {} / 3",
+        tr(l, "Tempo", "Speed"),
+        number(l, p.max_speed_m_s * 3.6),
+        tr(l, "Tempo-Stufe", "Speed rank"),
+        p.existing_tempo_rank,
+        tr(l, "Breiten-Stufe", "Width rank"),
+        p.existing_width_rank
+    );
+    if let Some(f) = p.special_flight_speed_m_s {
+        text.push_str(&format!(
+            "\n{} {} km/h",
+            tr(l, "Flug", "Flight"),
+            number(l, f * 3.6)
+        ));
+    }
+    if let Some(s) = p.storage {
+        let u = match s.kind {
+            powertrain_parts::StorageKind::GasLiters => "L",
+            powertrain_parts::StorageKind::BatteryKwh => "kWh",
+        };
+        text.push_str(&format!(
+            "\n{} {} / {} {u} · {} {}",
+            tr(l, "Speicher", "Store"),
+            number(l, s.remaining),
+            number(l, s.capacity),
+            tr(
+                l,
+                "Arbeitszeit bei voller Füllung",
+                "Full-store operating time"
+            ),
+            duration(l, s.full_work_seconds)
+        ));
+    }
+    text.push_str(match p.compatibility.acoustic {
+        powertrain_parts::AcousticKind::RoadFiringOrder => "\nFiring Order (RPM / load)",
+        powertrain_parts::AcousticKind::Hover => "\nHover",
+        powertrain_parts::AcousticKind::Propeller => "\nPropeller",
+        powertrain_parts::AcousticKind::ElectricShip => "\nElectric",
+    });
+    text
+}
+fn quote_text(l: LocalLanguage, q: &Quote) -> String {
+    let mut line = format!(
+        "{} {}/3 · {}",
+        tr(l, "Stufe", "Rank"),
+        q.current_rank,
+        part_status(l, q.status)
+    );
+    if let Some(price) = q.price {
+        line.push_str(&format!(" · {}", number(l, price)));
+    }
+    if let Some((before, after)) = q.current.zip(q.proposed) {
+        if q.target.part != Part::Tank {
+            line.push_str(&format!(
+                "\n{} → {} km/h",
+                number(l, before.max_speed_m_s * 3.6),
+                number(l, after.max_speed_m_s * 3.6)
+            ));
+        } else if let Some((b, a)) = before.storage.zip(after.storage) {
+            let u = match a.kind {
+                powertrain_parts::StorageKind::GasLiters => "L",
+                powertrain_parts::StorageKind::BatteryKwh => "kWh",
+            };
+            line.push_str(&format!(
+                "\n{} → {} {u} · {} {} {u}\n{} → {}",
+                number(l, b.capacity),
+                number(l, a.capacity),
+                tr(l, "Rest unverändert", "Remaining unchanged"),
+                number(l, a.remaining),
+                duration(l, b.full_work_seconds),
+                duration(l, a.full_work_seconds)
+            ));
+        }
+    }
+    line
+}
+fn garage_button(
+    p: &mut ChildSpawnerCommands,
+    key: String,
+    text: String,
+    act: GarageButton,
+    enabled: bool,
+    selected: bool,
+    swatch: Option<Paint>,
+) {
+    let style = if selected {
+        ButtonStyle::Selected
+    } else {
+        ButtonStyle::Secondary
+    };
+    let mut button = p.spawn((
+        Button,
+        act,
+        WidgetKey(key),
+        TabIndex(0),
+        theme::button_node(style),
+    ));
+    if !enabled {
+        button.insert(bevy::ui::InteractionDisabled);
+    }
+    button.with_children(|c| {
+        if let Some(p) = swatch {
+            let rgb = p.rgb().unwrap_or([225, 223, 214]);
+            c.spawn((
+                Node {
+                    width: px(18.),
+                    height: px(18.),
+                    flex_shrink: 0.,
+                    border: UiRect::all(px(1.)),
+                    border_radius: BorderRadius::all(px(3.)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(rgb[0], rgb[1], rgb[2])),
+                BorderColor::all(INK),
+            ));
+        }
+        theme::button_content(c, text, None, style);
+    });
+}
+fn render_garage(p: &mut ChildSpawnerCommands, r: &GarageReport, l: LocalLanguage) {
+    let k = &r.key;
+    section_title(p, tr(l, "Fahrzeugwerkstatt", "Vehicle workshop"));
+    card(p, |c| {
+        theme::label_color(
+            c,
+            lock_reason(l, k.block),
+            TypeRole::Caption,
+            if k.block == GarageBlock::Available {
+                INK
+            } else {
+                RUST
+            },
+        );
+        if !k.ready {
+            soft(
+                c,
+                tr(
+                    l,
+                    "Kaufdienst wartet auf die bestätigten Kampagnendaten.",
+                    "Purchase service awaits confirmed campaign data.",
+                ),
+            );
+        }
+        let Some(id) = k.vehicle else {
+            soft(
+                c,
+                tr(l, "Kaufe zuerst ein Fahrzeug.", "Buy a vehicle first."),
+            );
+            return;
+        };
+        c.spawn((Node {
+            width: percent(100.),
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(5.),
+            row_gap: px(5.),
+            align_items: AlignItems::Center,
+            ..default()
+        },))
+            .with_children(|row| {
+                if let Some(prev) = k.previous {
+                    garage_button(
+                        row,
+                        "garage:prev".into(),
+                        "<".into(),
+                        GarageButton::Select(prev),
+                        !k.busy,
+                        false,
+                        None,
+                    );
+                }
+                label(
+                    row,
+                    format!("{} #{}", r.kind.map_or("?", VehicleKind::key), id.0),
+                    TypeRole::Heading,
+                );
+                if let Some(next) = k.next {
+                    garage_button(
+                        row,
+                        "garage:next".into(),
+                        ">".into(),
+                        GarageButton::Select(next),
+                        !k.busy,
+                        false,
+                        None,
+                    );
+                }
+            });
+        c.spawn((
+            Text::new(overview_text(l, r.current)),
+            TextFont::from_font_size(15.),
+            TextColor(INK),
+            GarageMetric::Overview,
+        ));
+        if k.busy {
+            soft(
+                c,
+                tr(
+                    l,
+                    "Warte auf Host-Bestätigung. Im Solo-Pausenmenü: Spiel fortsetzen.",
+                    "Waiting for host confirmation. In solo pause: resume play.",
+                ),
+            );
+        }
+        if let Some(last) = &k.last {
+            soft(c, last.clone());
+        }
+    });
+    for q in &r.quotes {
+        card(p, |c| {
+            section_title(c, part_name(l, q.target.part));
+            c.spawn((
+                Text::new(quote_text(l, q)),
+                TextFont::from_font_size(15.),
+                TextColor(INK),
+                GarageMetric::Part(q.target.part),
+            ));
+            garage_button(
+                c,
+                format!("garage:part:{:?}", q.target.part),
+                tr(l, "Kaufen", "Purchase").into(),
+                GarageButton::Buy(q.target),
+                !k.busy && k.ready && q.status == Status::Ready,
+                false,
+                None,
+            );
+        });
+    }
+    let Some(id) = k.vehicle else {
+        return;
+    };
+    card(p, |c| {
+        section_title(c, tr(l, "Lackierung", "Paint"));
+        soft(
+            c,
+            format!(
+                "{}: {} · {}: {}",
+                tr(l, "Installiert", "Installed"),
+                pic_name(l, k.applied),
+                tr(l, "Vorschau", "Preview"),
+                pic_name(l, k.draft)
+            ),
+        );
+        c.spawn((
+            ResponsiveGroup {
+                min_column_width: 105.,
+            },
+            ResponsiveGroup::node(),
+        ))
+        .with_children(|row| {
+            for p in Paint::ALL {
+                garage_button(
+                    row,
+                    format!("garage:paint:{p:?}"),
+                    pic_name(l, p).into(),
+                    GarageButton::Preview(p),
+                    !k.busy,
+                    p == k.draft,
+                    Some(p),
+                );
+            }
+        });
+        soft(
+            c,
+            tr(
+                l,
+                "Lokale Vorschau auf dem echten Fahrzeug; keine Modell- oder Spielwertänderung.",
+                "Local preview on the actual vehicle; no change to model or stats.",
+            ),
+        );
+        garage_button(
+            c,
+            "garage:apply-paint".into(),
+            tr(l, "Lackierung anwenden · gratis", "Apply paint · free").into(),
+            GarageButton::Apply(id, k.draft),
+            !k.busy && k.ready && k.block == GarageBlock::Available && k.applied != k.draft,
+            false,
+            None,
+        );
+        if r.kind.is_some_and(VehicleKind::is_worker) {
+            soft(
+                c,
+                tr(
+                    l,
+                    "Wechselköpfe: separate Originalmodelle und Spielintegration ausstehend; kein Kauf.",
+                    "Interchangeable heads: original art and game integration pending; no purchase.",
+                ),
+            );
+        }
+    });
+}
+pub(super) fn mount_garage(p: &mut ChildSpawnerCommands) {
+    p.spawn((
+        GarageBody::default(),
+        Node {
+            display: Display::None,
+            width: percent(100.),
+            min_width: px(0.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(8.),
+            ..default()
+        },
+    ));
+}
+fn garage_activate(
+    event: On<Activate>,
+    buttons: Query<&GarageButton, Without<bevy::ui::InteractionDisabled>>,
+    mode: Option<Res<InputMode>>,
+    game: Option<Res<State<GameState>>>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    mut state: ResMut<GarageSelection>,
+    preview: Option<ResMut<LocalPaintPreview>>,
+    writer: Option<MessageWriter<VehicleUpgradeIntent>>,
+    mut signals: ResMut<UiSignals>,
+) {
+    if mode
+        .as_deref()
+        .is_none_or(|m| !matches!(*m, InputMode::Menu | InputMode::Shop))
+        || game.as_ref().is_none_or(|s| *s.get() != GameState::Playing)
+        || state.pending.is_some()
+    {
+        return;
+    }
+    let (Ok(button), Some(epoch)) = (buttons.get(event.entity), epoch) else {
+        return;
+    };
+    if state.epoch != Some(epoch.0) {
+        return;
+    }
+    let Some(mut preview) = preview else {
+        return;
+    };
+    let command = match *button {
+        GarageButton::Select(id) => {
+            state.vehicle = Some(id);
+            state.draft = None;
+            state.last = None;
+            preview.choice = None;
+            signals.emit(UiSignal::Activate);
+            return;
+        }
+        GarageButton::Preview(p) => {
+            if let Some(id) = state.vehicle {
+                state.draft = Some(p);
+                preview.choice = Some((epoch.0, id, p));
+                signals.emit(UiSignal::Activate);
+            }
+            return;
+        }
+        GarageButton::Buy(t) if state.vehicle == Some(t.vehicle) => {
+            VehicleCustomizationCommand::BuyPart(t)
+        }
+        GarageButton::Apply(id, p) if state.vehicle == Some(id) && state.draft == Some(p) => {
+            VehicleCustomizationCommand::Paint {
+                vehicle: id,
+                paint: p,
+            }
+        }
+        _ => return,
+    };
+    if let Some(mut writer) = writer {
+        state.next_token = state.next_token.wrapping_add(1).max(1);
+        let token = state.next_token;
+        state.pending = Some(token);
+        state.last = None;
+        writer.write(VehicleUpgradeIntent {
+            command,
+            epoch: epoch.0,
+            token,
+        });
+        signals.emit(UiSignal::Activate);
+    }
+}
+/// Maintains a separate stable native workshop subtree. Only meaningful quote,
+/// status, selection or receipt changes remount controls; numeric labels update
+/// in place. The pending token outlives the Pause page (Solo runs next on resume).
+pub(super) fn refresh_garage(world: &mut World) {
+    let targets = world
+        .query::<(Entity, &GarageBody)>()
+        .iter(world)
+        .map(|(e, b)| (e, b.key.clone()))
+        .collect::<Vec<_>>();
+    let epoch = world.get_resource::<SnapshotEpoch>().map_or(0, |e| e.0);
+    let campaign = world.contains_resource::<crate::session::FrozenCampaignProfile>();
+    let open = !targets.is_empty()
+        && campaign
+        && world
+            .get_resource::<InputMode>()
+            .is_some_and(|m| matches!(*m, InputMode::Menu | InputMode::Shop));
+    let Some(mut selection) = world.remove_resource::<GarageSelection>() else {
+        return;
+    };
+    if selection.epoch != Some(epoch) {
+        selection.epoch = Some(epoch);
+        selection.vehicle = None;
+        selection.draft = None;
+        selection.pending = None;
+        selection.last = None;
+    }
+    if let Some(token) = selection.pending
+        && let Some(result) = world
+            .get_resource_mut::<VehicleUpgradeOutcomes>()
+            .and_then(|mut o| o.take(token, epoch))
+    {
+        selection.pending = None;
+        selection.last = Some(result);
+        selection.draft = None;
+        if let Some(mut p) = world.get_resource_mut::<LocalPaintPreview>() {
+            p.choice = None;
+        }
+    }
+    if !open {
+        // A profile/snapshot or menu departure must not leave interactive old
+        // campaign controls in a surviving root UI subtree.
+        for (entity, old) in &targets {
+            if old.is_some() {
+                let mut queue = CommandQueue::default();
+                {
+                    let mut cmd = Commands::new(&mut queue, world);
+                    cmd.entity(*entity)
+                        .despawn_children()
+                        .insert(GarageBody::default());
+                }
+                queue.apply(world);
+                if let Some(mut n) = world.get_mut::<Node>(*entity) {
+                    n.display = Display::None;
+                }
+            }
+        }
+        if let Some(mut p) = world.get_resource_mut::<LocalPaintPreview>() {
+            p.choice = None;
+        }
+        selection.draft = None;
+        world.insert_resource(selection);
+        return;
+    }
+    let lang = world
+        .get_resource::<Preferences>()
+        .map_or(LocalLanguage::default(), |p| p.language);
+    let report = garage_capture(world, &selection, lang);
+    if selection.vehicle != report.key.vehicle {
+        selection.vehicle = report.key.vehicle;
+        selection.draft = None;
+        if let Some(mut p) = world.get_resource_mut::<LocalPaintPreview>() {
+            p.choice = None;
+        }
+    }
+    world.insert_resource(selection);
+    for (entity, old) in targets {
+        if old.as_ref() != Some(&report.key) {
+            let mut queue = CommandQueue::default();
+            {
+                let mut cmd = Commands::new(&mut queue, world);
+                cmd.entity(entity)
+                    .despawn_children()
+                    .insert(GarageBody {
+                        key: Some(report.key.clone()),
+                    })
+                    .with_children(|p| render_garage(p, &report, lang));
+            }
+            queue.apply(world);
+            if let Some(mut n) = world.get_mut::<Node>(entity) {
+                n.display = Display::Flex;
+            }
+        }
+    }
+    let mut labels = world.query::<(&GarageMetric, &mut Text)>();
+    for (metric, mut text) in labels.iter_mut(world) {
+        let next = match *metric {
+            GarageMetric::Overview => overview_text(lang, report.current),
+            GarageMetric::Part(p) => report
+                .quotes
+                .iter()
+                .find(|q| q.target.part == p)
+                .map_or_else(String::new, |q| quote_text(lang, q)),
+        };
+        if text.0 != next {
+            text.0 = next;
+        }
+    }
+}
+
+#[cfg(test)]
+mod garage_ui_tests {
+    use super::*;
+    #[test]
+    fn e132_e133_garage_native_ui_exact_quotes_and_disabled_real_missing_proof() {
+        let (mut a, _cfg, id, _measurement) = upgrade_runtime::tests::scenario();
+        let w = a.world_mut();
+        let epoch = w.resource::<SnapshotEpoch>().0;
+        let state = GarageSelection {
+            epoch: Some(epoch),
+            vehicle: Some(id),
+            ..default()
+        };
+        let report = garage_capture(w, &state, LocalLanguage::De);
+        assert_eq!(report.key.block, GarageBlock::ProofMissing);
+        assert!(report.current.is_some());
+        assert_eq!(report.quotes.len(), 3);
+        let q = report
+            .quotes
+            .iter()
+            .find(|q| q.target.part == Part::Motor)
+            .unwrap();
+        assert_eq!(q.status, Status::GarageLocked);
+        assert!(q.price.is_some_and(|p| p > 0.));
+        assert!(q.proposed.is_some());
+        assert_eq!(
+            report
+                .quotes
+                .iter()
+                .find(|q| q.target.part == Part::Tank)
+                .unwrap()
+                .status,
+            Status::Incompatible
+        );
+        // Actual native button/entity hierarchy; no render/GPU claim.
+        let mut queue = CommandQueue::default();
+        {
+            let mut cmd = Commands::new(&mut queue, w);
+            cmd.spawn(Node::default())
+                .with_children(|c| render_garage(c, &report, LocalLanguage::De));
+        }
+        queue.apply(w);
+        let q = w
+            .query::<(&GarageButton, Has<bevy::ui::InteractionDisabled>)>()
+            .iter(w)
+            .filter(|(b, _)| matches!(b, GarageButton::Buy(_) | GarageButton::Apply(..)))
+            .map(|(_, disabled)| disabled)
+            .collect::<Vec<_>>();
+        assert_eq!(q.len(), 4);
+        assert!(q.iter().all(|d| *d));
+        assert!(w.query::<&Text>().iter(w).any(|t| {
+            t.0.contains("Werkstattmodell/Kollision noch nicht bestätigt")
+        }));
+        assert_eq!(
+            lock_reason(LocalLanguage::En, report.key.block),
+            "Workshop model/collision not verified yet."
+        );
     }
 }

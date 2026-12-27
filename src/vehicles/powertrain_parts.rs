@@ -327,7 +327,10 @@ pub fn firing_order_input(
         shift_remaining_s: t.shift_remaining_s,
     })
 }
-fn finite_scaled(base: f64, factor: f64) -> Result<f64, String> {
+pub(crate) fn finite_scaled(base: f64, factor: f64) -> Result<f64, String> {
+    if factor == 1. && base.is_finite() && base >= 0. {
+        return Ok(base);
+    }
     let v = base * factor;
     if base.is_finite()
         && base >= 0.
@@ -459,7 +462,7 @@ pub struct PurchaseRequest {
     pub order: OrderId,
     pub target: Target,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Ready,
     Purchased,
@@ -566,6 +569,11 @@ impl PowertrainState {
         } else {
             Ok(PartRanks::default())
         }
+    }
+    /// One checked movement multiplier from frozen component ranks. The real
+    /// simulation's existing Tempo rank and road settings remain the base.
+    pub fn drive_factor(&self, vehicle: &Vehicle) -> Result<f64, String> {
+        Ok(self.factors(vehicle)?.drive)
     }
     pub fn factors(&self, vehicle: &Vehicle) -> Result<Factors, String> {
         self.rules.effects(self.valid_ranks(vehicle)?)

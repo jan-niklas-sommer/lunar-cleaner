@@ -108,6 +108,68 @@ impl Vehicle {
     pub fn max_speed(&self, values: &Balancing) -> f64 {
         self.settings(values).tempo_m_pro_s[self.tempo_stufe.min(3) as usize]
     }
+    /// The one actual virtual movement cap with E132 applied to the original
+    /// E28 rank, never a modified Balancing resource. Legacy/no campaign paths
+    /// return the same old value. Invalid paid state is reported, not clamped.
+    pub fn max_speed_upgraded(
+        &self,
+        values: &Balancing,
+        parts: Option<&super::powertrain_parts::PowertrainState>,
+    ) -> Result<f64, String> {
+        let base = self.max_speed(values);
+        let factor = parts.map_or(Ok(1.), |p| p.drive_factor(self))?;
+        super::powertrain_parts::finite_scaled(base, factor)
+    }
+    pub fn flight_speed_upgraded(
+        &self,
+        values: &Balancing,
+        parts: Option<&super::powertrain_parts::PowertrainState>,
+    ) -> Result<Option<f64>, String> {
+        let factor = parts.map_or(Ok(1.), |p| p.drive_factor(self))?;
+        self.settings(values)
+            .flugtempo_m_pro_s
+            .map(|base| super::powertrain_parts::finite_scaled(base, factor))
+            .transpose()
+    }
+    pub fn road_settings_upgraded<'a>(
+        &self,
+        values: &'a Balancing,
+        parts: Option<&super::powertrain_parts::PowertrainState>,
+    ) -> Result<Option<std::borrow::Cow<'a, crate::balancing::RoadSettings>>, String> {
+        let Some(base) = values.strassenantrieb.get(self.kind.key()) else {
+            return Ok(None);
+        };
+        let factor = parts.map_or(Ok(1.), |p| p.drive_factor(self))?;
+        if factor == 1. {
+            return Ok(Some(std::borrow::Cow::Borrowed(base)));
+        }
+        let mut next = base.clone();
+        for n in &mut next.drehmoment_nm {
+            *n = super::powertrain_parts::finite_scaled(*n, factor)?;
+        }
+        Ok(Some(std::borrow::Cow::Owned(next)))
+    }
+    /// Absolute stored energy is untouched. Only available capacity changes.
+    /// The new caller must use this value for genuine supply transfers, not
+    /// fill/clamp existing fuel during a part purchase or restore.
+    pub fn capacity_upgraded(
+        &self,
+        values: &Balancing,
+        research: Option<&crate::economy::research::ResearchState>,
+        parts: Option<&super::powertrain_parts::PowertrainState>,
+    ) -> Result<f64, String> {
+        match parts {
+            Some(parts) => Ok(parts
+                .preview(
+                    self,
+                    values,
+                    super::upgrade_runtime::machine_factors(research),
+                )?
+                .storage
+                .map_or(0., |s| s.capacity)),
+            None => Ok(self.capacity_researched(values, research)),
+        }
+    }
     /// Tank oder Akku voll: Liter oder kWh, 0 ohne Energiebedarf
     pub fn capacity(&self, values: &Balancing) -> f64 {
         let s = self.settings(values);
@@ -309,7 +371,11 @@ impl Plugin for FleetPlugin {
             FixedUpdate,
             (
                 begin_vehicle_tick.in_set(SimSet::Movement),
-                (apply_fleet_actions, seat_poses)
+                (
+                    apply_fleet_actions,
+                    super::upgrade_runtime::apply_actions,
+                    seat_poses,
+                )
                     .chain()
                     .in_set(SimSet::Systems),
             ),
