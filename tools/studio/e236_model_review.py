@@ -212,7 +212,7 @@ def png_dimensions(data):
     raise ValueError("incomplete PNG")
 
 
-def read_receipt(root, row):
+def read_receipt(root, row, allow_eos=False):
     """Inspect an isolated capture produced with the protocol in E236-qa-doti.md."""
     case = row["case"]
     folder = root/case.replace(":", "-")
@@ -225,9 +225,28 @@ def read_receipt(root, row):
         log = "\n".join((folder/f).read_text(encoding="utf-8", errors="replace") for f in ("stdout.log","stderr.log"))
         log = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log)
         key = re.escape(row["key"])
-        s = fr"REVIEW: player tool={key}\s" if case.startswith("tool:") else fr"REVIEW: vehicle={key}\s"
+        if case.startswith("tool-partner:"):
+            s = fr"REVIEW: tool frame=\d+ actor=PlayerId\(1\) equipped={key}\s"
+        else:
+            s = fr"REVIEW: player tool={key}\s" if case.startswith("tool:") else fr"REVIEW: vehicle={key}\s"
         if not re.search(fr"REVIEW: case={re.escape(case)}\s+frames=\d+\b",log) or not re.search(s,log):
             raise ValueError("wrong/missing case or final player/fleet receipt")
+        # On the Windows review host only, an installed but missing Epic EOS
+        # implicit-overlay JSON emits this exact startup block before successful
+        # Vulkan adapter initialization. Retain the raw log; never hide another
+        # graphics, asset, or runtime error and never classify it automatically.
+        if allow_eos:
+            pattern = (r"(?m)^[^\n]*\bERROR wgpu_hal::vulkan::instance: GENERAL \[Loader Message \(0x0\)\]\r?\n"
+                       r"\s*loader_get_json: Failed to open JSON file [A-Z]:\\Program Files \(x86\)\\Epic Games\\"
+                       r"Epic Online Services\\managedArtifacts\\[0-9a-f]{24,64}\\EOSOverlayVkLayer-Win64\.json\r?\n"
+                       r"^[^\n]*\bERROR wgpu_hal::vulkan::instance:\s+objects: \(type: INSTANCE, hndl: 0x[0-9a-f]+, name: \?\)\r?$")
+            adapter = log.find("bevy_render::renderer: AdapterInfo")
+            if adapter >= 0:
+                # Only a preceding startup message is ignorable, not a later GPU error.
+                prefix, count = re.subn(pattern, "", log[:adapter])
+                log = prefix + log[adapter:]
+                if count:
+                    row["environmental_warning"] = "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
         if re.search(r"\bERROR\b|panicked at|retaining fallback|failed to load|unable to load", log, re.I):
             raise ValueError("error/fallback in log; inspect before accepting")
         row["capture_sha256"] = SHA(image)
@@ -244,6 +263,8 @@ def main():
     parser.add_argument("--frozen-assets", type=Path, help="byte-compare deployed assets/ against checkout")
     parser.add_argument("--self-test", action="store_true", help="real vehicle attachment regression, no writes")
     parser.add_argument("--cases", action="store_true", help="only list native cases; no checks")
+    parser.add_argument("--allow-eos-overlay-warning", action="store_true", help="explicitly acknowledge exact pre-render Windows EOS loader block only")
+    parser.add_argument("--partner",action="store_true",help="interpret tool receipts as synthetic partner views, not real co-op")
     parser.add_argument("--receipts", type=Path, help="optionally check previously captured native PNG/log triplets")
     parser.add_argument("--json", action="store_true", help="full provenance, level hashes and anchor names")
     opt = parser.parse_args()
@@ -270,7 +291,9 @@ def main():
                     row["errors"].append(f'frozen {level["path"]}: {exc}')
     if opt.receipts:
         for row in rows:
-            read_receipt(opt.receipts.resolve(), row)
+            if opt.partner and row["case"].startswith("tool:"):
+                row["case"] = row["case"].replace("tool:","tool-partner:",1)
+            read_receipt(opt.receipts.resolve(), row, opt.allow_eos_overlay_warning)
         observed = [r.get("capture_sha256") for r in rows if "capture_sha256" in r]
         for row in rows:
             if row.get("capture_sha256") and observed.count(row["capture_sha256"]) > 1:
