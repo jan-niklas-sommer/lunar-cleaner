@@ -446,8 +446,8 @@
     },
     {
       "task": "E237-DOT-MENU-HIERARCHY",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu.rs",
         "src/menu/home.rs",
@@ -456,8 +456,8 @@
         "src/ui/session.rs",
         "docs/abnahme/E237-menu-navigation.md"
       ],
-      "note": "Owner-requested mandatory Minecraft-inspired intuitive menu architecture with existing Cozy Lunex and actual world/coop/save paths; no duplicate menus or copied assets",
-      "updated": "2026-12-27T19:33:47+00:00"
+      "note": "Source 7a35835 real menu hierarchy complete, central/native gates pending",
+      "updated": "2026-12-27T19:47:17+00:00"
     },
     {
       "task": "E227-DOT-R6-DIAGNOSTIC",
@@ -508,6 +508,16 @@
       ],
       "note": "Actual strategy camera selection and bounded authoritative robot/vehicle work assignment, no parallel shared files or fake native proof",
       "updated": "2026-12-27T19:45:53+00:00"
+    },
+    {
+      "task": "E238-DOT-ACCEPTANCE-AUDIT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E238-evidence-audit.md"
+      ],
+      "note": "Read-only existing Main actual evidence audit, distinguish genuinely closed from feature-complete shared acceptance and incomplete; no status inflation",
+      "updated": "2026-12-27T19:47:18+00:00"
     }
   ],
   "acks": [
@@ -535,5 +545,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:45:53+00:00"
+  "reported_at": "2026-12-27T19:47:18+00:00"
 }
