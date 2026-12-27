@@ -408,6 +408,144 @@ fn support_frame_mode(
     })
 }
 
+/// Dimensions are geometry, not balancing: measured from the exact authored
+/// GLB tire meshes and wheel anchors (both detailed and LOD variants).
+/// At a depth discontinuity the tire occupies a real cylindrical volume,
+/// not a mathematical point at its axle center. Positive z is forward.
+fn tire_dimensions(kind: VehicleKind, p: [f64; 2]) -> Option<(f64, f64, bool)> {
+    match kind {
+        VehicleKind::GKlasse => Some((0.43, 0.14, p[1] > 0.0)),
+        VehicleKind::Unimog => Some((0.62, 0.20, p[1] > 0.0)),
+        VehicleKind::Cessna if p[1] > 0.0 => Some((0.23, 0.075, true)),
+        VehicleKind::Cessna => Some((0.26, 0.09, false)),
+        _ => None,
+    }
+}
+/// Lower cylindrical tire shell transformed exactly as the rendered rigid
+/// vehicle root. Include both lateral tread edges, center and fore/aft arcs;
+/// the circular cross-section raises probes away from its contact patch.
+/// No extra suspension, clipping mask, or model scaling is introduced.
+fn tire_shell_penetration(
+    surface: &impl ContactSurface,
+    spec: &ContactSpec,
+    kind: VehicleKind,
+    up: DVec3,
+    forward: DVec3,
+    frame: &ContactFrame,
+    steer: f64,
+) -> Option<(f64, f64, bool)> {
+    let normal = frame.normal;
+    let f = tangent(normal, forward)?;
+    let right = f.cross(normal);
+    let origin = up * (frame.radius_m + spec.abstand_m);
+    let mut lift = 0.0f64;
+    let mut water = frame.water_depth_m;
+    let mut cleared = frame.all_cleared;
+    for &p in &spec.aufstand_m {
+        let Some((radius, half_width, steering)) = tire_dimensions(kind, p) else {
+            continue;
+        };
+        // Match authored wheel-steer joints. The front axle's cylinder
+        // turns with its steering input while the chassis plane stays rigid.
+        let max_angle = match kind {
+            VehicleKind::Unimog => 0.42,
+            VehicleKind::GKlasse => 0.42,
+            VehicleKind::Cessna => 0.42,
+            _ => 0.,
+        };
+        let angle = if steering {
+            steer.clamp(-1., 1.) * max_angle
+        } else {
+            0.
+        };
+        let (sin, cos) = angle.sin_cos();
+        let tire_right = right * cos - f * sin;
+        let tire_forward = f * cos + right * sin;
+        let foot = origin + right * p[0] + f * p[1];
+        // Nine lower tread samples plus two axial near-rim points per tire.
+        // This bounded shell is resolved on every authoritative swept step.
+        for (x, z) in [
+            (-1., -0.7),
+            (-1., 0.),
+            (-1., 0.7),
+            (0., -0.7),
+            (0., 0.),
+            (0., 0.7),
+            (1., -0.7),
+            (1., 0.),
+            (1., 0.7),
+            (0., -0.97),
+            (0., 0.97),
+        ] {
+            let y = radius * (1.0 - (1.0_f64 - z * z).max(0.0_f64).sqrt());
+            let p = foot + tire_right * (x * half_width) + tire_forward * (z * radius) + normal * y;
+            let dir = p.try_normalize()?;
+            let sample = surface.sample(dir)?;
+            if !sample.valid() {
+                return None;
+            }
+            // Radius correction along the authoritative radial axis, not a
+            // local visual-only translation. Re-evaluated after a correction.
+            let projection = up.dot(dir).max(0.5);
+            lift = lift.max((sample.terrain_radius_m - p.length()) / projection);
+            water = water.max(sample.water_depth());
+            cleared &= sample.cleared;
+        }
+    }
+    Some((lift.max(0.), water, cleared))
+}
+/// Contact plane PLUS actual tire shell. A small adjacent rim may support
+/// the tire edge, but a large correction exceeds the configured roughness
+/// and blocks traversal. The same authoritative frame drives rendering,
+/// work readiness, parking, fuel and movement; no cosmetic lift is applied.
+pub fn vehicle_support_frame(
+    surface: &impl ContactSurface,
+    spec: &ContactSpec,
+    kind: VehicleKind,
+    direction: DVec3,
+    forward: DVec3,
+    steer: f64,
+) -> Option<ContactFrame> {
+    let mut frame = support_frame(surface, spec, direction, forward)?;
+    if !matches!(
+        kind,
+        VehicleKind::GKlasse | VehicleKind::Unimog | VehicleKind::Cessna
+    ) {
+        return Some(frame);
+    }
+    let up = direction.try_normalize()?;
+    let mut correction = 0.;
+    // Most flat/gradual contacts need no correction. A rim can move a probe
+    // onto an adjacent cell after raising the root; bound deterministic
+    // refinement without allowing a hidden collision to become a safe pose.
+    for _ in 0..3 {
+        let (lift, water, cleared) =
+            tire_shell_penetration(surface, spec, kind, up, forward, &frame, steer)?;
+        frame.water_depth_m = water;
+        frame.all_cleared = cleared;
+        if lift <= 1e-5 {
+            frame.roughness_m += correction;
+            return Some(frame);
+        }
+        let amount = lift + 1e-5;
+        frame.radius_m += amount;
+        correction += amount;
+        if correction > spec.unebenheit_m {
+            // Report the excessive true support discontinuity before any
+            // move accepts it. The proposed pose is not teleported onto it.
+            frame.roughness_m += correction;
+            return Some(frame);
+        }
+    }
+    let (left, _, _) = tire_shell_penetration(surface, spec, kind, up, forward, &frame, steer)?;
+    if left > 1e-5 {
+        frame.roughness_m = spec.unebenheit_m + left + 1e-5;
+    } else {
+        frame.roughness_m += correction;
+    }
+    Some(frame)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Traversal {
     pub pos: DVec3,
@@ -446,6 +584,58 @@ pub fn traverse_ground(
     dt: f64,
     settle_m_s: f64,
 ) -> Traversal {
+    traverse_ground_impl(
+        surface,
+        spec,
+        before,
+        old_forward,
+        wanted,
+        wanted_forward,
+        dt,
+        settle_m_s,
+        None,
+    )
+}
+pub(crate) fn traverse_vehicle_ground(
+    surface: &impl ContactSurface,
+    spec: &ContactSpec,
+    kind: VehicleKind,
+    steer: f64,
+    before: DVec3,
+    old_forward: DVec3,
+    wanted: DVec3,
+    wanted_forward: DVec3,
+    dt: f64,
+    settle_m_s: f64,
+) -> Traversal {
+    traverse_ground_impl(
+        surface,
+        spec,
+        before,
+        old_forward,
+        wanted,
+        wanted_forward,
+        dt,
+        settle_m_s,
+        Some((kind, steer)),
+    )
+}
+
+fn traverse_ground_impl(
+    surface: &impl ContactSurface,
+    spec: &ContactSpec,
+    before: DVec3,
+    old_forward: DVec3,
+    wanted: DVec3,
+    wanted_forward: DVec3,
+    dt: f64,
+    settle_m_s: f64,
+    vehicle: Option<(VehicleKind, f64)>,
+) -> Traversal {
+    let frame_at = |dir, heading| match vehicle {
+        Some((kind, steer)) => vehicle_support_frame(surface, spec, kind, dir, heading, steer),
+        None => support_frame(surface, spec, dir, heading),
+    };
     let (Some(a), Some(b)) = (before.try_normalize(), wanted.try_normalize()) else {
         return stopped(before, old_forward, BlockReason::Invalid);
     };
@@ -454,13 +644,18 @@ pub fn traverse_ground(
     if !dt.is_finite() || dt <= 0.0 || !step.is_finite() || step <= 0.0 {
         return stopped(before, old_forward, BlockReason::Invalid);
     }
-    let Some(mut old) = support_frame(surface, spec, a, old_forward) else {
+    let Some(mut old) = frame_at(a, old_forward) else {
         return stopped(before, old_forward, BlockReason::Invalid);
     };
     let target_radius = old.radius_m + spec.abstand_m;
     // Partner's excavation under a parked vehicle is a genuine descent,
     // never a horizontal teleport. During settling it cannot emit work.
     let gap = before.length() - target_radius;
+    // A newly measured unsafe rim cannot teleport a rigid vehicle up
+    // onto a high edge, even if its raw height lies under the step limit.
+    if gap < 0.0 && old.obstruction(spec).is_some() && vehicle.is_some() {
+        return stopped(before, old_forward, old.obstruction(spec).unwrap());
+    }
     if gap.abs() > spec.stufe_m {
         let y = if gap > 0.0 {
             (before.length() - settle_m_s * dt).max(target_radius)
@@ -497,7 +692,7 @@ pub fn traverse_ground(
             result.blocked = Some(BlockReason::Invalid);
             break;
         };
-        let Some(frame) = support_frame(surface, spec, dir, heading) else {
+        let Some(frame) = frame_at(dir, heading) else {
             result.blocked = Some(BlockReason::Invalid);
             break;
         };
@@ -540,9 +735,11 @@ pub fn constrain_ground(
 ) -> Traversal {
     let settings = &contact.profile().strata.fahrwerk;
     let spec = settings.vehicle(vehicle.kind);
-    let result = traverse_ground(
+    let result = traverse_vehicle_ground(
         contact,
         spec,
+        vehicle.kind,
+        f64::from(vehicle.intent.steer),
         before.pos,
         before.forward,
         vehicle.pos,
@@ -563,7 +760,15 @@ pub fn constrain_ground(
 /// embedded body as a fully supported machine.
 pub fn work_ready(contact: &VolumeContact<'_>, vehicle: &Vehicle) -> bool {
     let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
-    support_frame(contact, spec, vehicle.pos, vehicle.forward).is_some_and(|frame| {
+    vehicle_support_frame(
+        contact,
+        spec,
+        vehicle.kind,
+        vehicle.pos,
+        vehicle.forward,
+        f64::from(vehicle.intent.steer),
+    )
+    .is_some_and(|frame| {
         frame.obstruction(spec).is_none()
             && (vehicle.pos.length() - (frame.radius_m + spec.abstand_m)).abs() <= 1e-4
     })
@@ -611,14 +816,28 @@ pub fn constrain_flight(
         let Some(heading) = tangent(dir, before.forward.lerp(vehicle.forward, t)) else {
             break;
         };
-        let Some(floor) = flight_floor(contact, spec, dir, heading) else {
+        let Some(mut floor) = flight_floor(contact, spec, dir, heading) else {
             break;
         };
         let altitude = before.pos.length() + (vehicle.pos.length() - before.pos.length()) * t;
+        if vehicle.kind == VehicleKind::Cessna && altitude - floor < 2.0 {
+            let Some(frame) = vehicle_support_frame(contact, spec, vehicle.kind, dir, heading, 0.0)
+            else {
+                break;
+            };
+            floor = floor.max(frame.radius_m);
+        }
         if altitude < floor + spec.abstand_m - EPS {
             if landing && !spec.schwebend && vehicle.pos.length() <= before.pos.length() {
-                if let Some(frame) = support_frame(contact, spec, dir, heading)
-                    .filter(|frame| frame.obstruction(spec).is_none())
+                if let Some(frame) = vehicle_support_frame(
+                    contact,
+                    spec,
+                    vehicle.kind,
+                    dir,
+                    heading,
+                    f64::from(vehicle.intent.steer),
+                )
+                .filter(|frame| frame.obstruction(spec).is_none())
                 {
                     vehicle.pos = dir * (frame.radius_m + spec.abstand_m);
                     vehicle.forward = heading;
@@ -637,7 +856,15 @@ pub fn constrain_flight(
                 // A former sphere-relative landing request over a lower valley
                 // must not label a still-airborne plane landed.
                 let landed = landing
-                    && support_frame(contact, spec, dir, heading).is_some_and(|frame| {
+                    && vehicle_support_frame(
+                        contact,
+                        spec,
+                        vehicle.kind,
+                        dir,
+                        heading,
+                        f64::from(vehicle.intent.steer),
+                    )
+                    .is_some_and(|frame| {
                         frame.obstruction(spec).is_none()
                             && (altitude - (frame.radius_m + spec.abstand_m)).abs() <= 1e-4
                     });
@@ -666,7 +893,7 @@ pub(crate) fn road_command_blocked(contact: &VolumeContact<'_>, vehicle: &Vehicl
     let candidate =
         crate::vehicles::drive::probe_road_motion(vehicle, contact.reference_radius_m());
     let settings = &contact.profile().strata.fahrwerk;
-    let result = traverse_ground(
+    let result = traverse_ground_impl(
         contact,
         settings.vehicle(vehicle.kind),
         vehicle.pos,
@@ -675,6 +902,7 @@ pub(crate) fn road_command_blocked(contact: &VolumeContact<'_>, vehicle: &Vehicl
         candidate.forward,
         0.25,
         settings.absinken_m_pro_s,
+        Some((vehicle.kind, f64::from(vehicle.intent.steer))),
     );
     matches!(
         result.blocked,
@@ -702,7 +930,7 @@ pub fn reverse_escape(
     // Parallel-transport the heading along the backward arc. Do not rotate
     // the whole vehicle by 180 degrees just to ask whether it can reverse.
     let wanted_forward = (heading * cos + up * sin).normalize();
-    let result = traverse_ground(
+    let result = traverse_ground_impl(
         contact,
         spec,
         pos,
@@ -711,6 +939,7 @@ pub fn reverse_escape(
         wanted_forward,
         1.0,
         settings.absinken_m_pro_s,
+        Some((VehicleKind::Unimog, 0.0)),
     );
     let accepted = arc(up, result.pos.normalize(), r);
     if !result.supported || accepted < spec.half_extent().max(1.0) {
@@ -782,6 +1011,20 @@ pub fn parking_pose(
     forward: DVec3,
 ) -> Option<DVec3> {
     let frame = support_frame(contact, spec, direction, forward)?;
+    frame
+        .obstruction(spec)
+        .is_none()
+        .then(|| direction.normalize() * (frame.radius_m + spec.abstand_m))
+}
+
+pub fn vehicle_parking_pose(
+    contact: &VolumeContact<'_>,
+    kind: VehicleKind,
+    direction: DVec3,
+    forward: DVec3,
+) -> Option<DVec3> {
+    let spec = contact.profile().strata.fahrwerk.vehicle(kind);
+    let frame = vehicle_support_frame(contact, spec, kind, direction, forward, 0.0)?;
     frame
         .obstruction(spec)
         .is_none()
@@ -908,5 +1151,163 @@ mod tests {
         assert_eq!(result.fraction, 0.);
         assert!((result.pos.length() - 1001.5).abs() < 1e-8);
         assert!(!result.supported);
+    }
+
+    struct SideTireRim {
+        height: f64,
+    }
+    impl ContactSurface for SideTireRim {
+        fn reference_radius_m(&self) -> f64 {
+            1000.
+        }
+        fn sample_step_m(&self) -> f64 {
+            0.0125
+        }
+        fn sample(&self, dir: DVec3) -> Option<GroundSample> {
+            // Vehicle faces +Z, up +Y, local right -X. Rim lies under the
+            // OUTER tread of the right rear tire, not its center point.
+            let x = -dir.x * 1000.;
+            let z = dir.z * 1000.;
+            let raised = (x - 1.49).abs() < 0.065 && (z + 1.55).abs() < 0.16;
+            Some(GroundSample {
+                terrain_radius_m: 1000. + if raised { self.height } else { 0. },
+                water_radius_m: None,
+                cleared: true,
+            })
+        }
+    }
+    #[test]
+    fn finite_unimog_tire_shell_checks_lateral_rim_missed_by_four_center_points() {
+        let mut spec = spec();
+        spec.aufstand_m = vec![[-1.29, -1.55], [1.29, -1.55], [-1.29, 1.55], [1.29, 1.55]];
+        spec.stufe_m = 0.42;
+        spec.unebenheit_m = 0.32;
+        spec.neigung_grad = 34.;
+        spec.modell_breite_m = 2.58;
+        let shallow = SideTireRim { height: 0.06 };
+        let center = support_frame(&shallow, &spec, DVec3::Y, DVec3::Z).unwrap();
+        assert_eq!(center.radius_m, 1000.0);
+        assert!(center.obstruction(&spec).is_none());
+        let corrected =
+            vehicle_support_frame(&shallow, &spec, VehicleKind::Unimog, DVec3::Y, DVec3::Z, 0.)
+                .unwrap();
+        assert!(corrected.obstruction(&spec).is_none());
+        assert!(
+            corrected.radius_m > 1000.055 && corrected.radius_m < 1000.07,
+            "actual tread edge supports safe small rigid rise, not visual clipping"
+        );
+        let (remaining, _, _) = tire_shell_penetration(
+            &shallow,
+            &spec,
+            VehicleKind::Unimog,
+            DVec3::Y,
+            DVec3::Z,
+            &corrected,
+            0.,
+        )
+        .unwrap();
+        assert!(
+            remaining <= 1e-5,
+            "shell points must be no deeper than actual ground"
+        );
+        let tall = SideTireRim { height: 0.6 };
+        let unsafe_frame =
+            vehicle_support_frame(&tall, &spec, VehicleKind::Unimog, DVec3::Y, DVec3::Z, 0.)
+                .unwrap();
+        assert_eq!(
+            unsafe_frame.obstruction(&spec),
+            Some(BlockReason::Rough),
+            "high adjacent rim is not teleportable"
+        );
+        let before = DVec3::Y * 1000.;
+        let rejected = traverse_vehicle_ground(
+            &tall,
+            &spec,
+            VehicleKind::Unimog,
+            0.,
+            before,
+            DVec3::Z,
+            before,
+            DVec3::Z,
+            1. / 30.,
+            2.,
+        );
+        assert!(rejected.blocked.is_some());
+        assert_eq!(
+            rejected.pos, before,
+            "unsafe initial rim must not teleport vehicle up"
+        );
+    }
+
+    #[test]
+    fn actual_partner_groove_four_axle_centers_clear_but_finite_tires_block() {
+        use crate::{
+            balancing::Balancing,
+            economy::ledger::Ledger,
+            planet::{excavation::VolumeHit, volume_round::VolumeRound},
+            session::types::*,
+            tools::{thermal, use_tool::travel},
+            vehicles::fleet::vehicle_supply_tests::vehicle,
+        };
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let r = grid.radius();
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        let mut profile = ice.volume().unwrap().profile.clone();
+        profile.strata.relief.start_korridor_radius_m = 100.;
+        profile.strata.start[1].dicke_m = 0.8;
+        let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let up = thermal::fixture_work_direction(&ice, &grid, 24.);
+        let forward = up.any_orthonormal_vector();
+        let mut ledger = Ledger::default();
+        let v = ice.volume_mut().unwrap();
+        let thermal = thermal::vehicle_hit(&v.profile, "raumschiff", 8.0 * 2.7 * 20.).unwrap();
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::GUEST),
+                shape: HitShape::Lane {
+                    from: travel(up, forward, -4., r),
+                    to: travel(up, forward, 4., r),
+                    width_m: 2.7,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        let (report, _) = v.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+        assert!(!report.deltas.is_empty());
+        let contact = VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let spec = contact
+            .profile()
+            .strata
+            .fahrwerk
+            .vehicle(VehicleKind::Unimog);
+        let old = support_frame(&contact, spec, up, forward).unwrap();
+        assert!(
+            old.all_cleared && old.obstruction(spec).is_none(),
+            "all four point-only supports are actually excavated"
+        );
+        let frame =
+            vehicle_support_frame(&contact, spec, VehicleKind::Unimog, up, forward, 0.).unwrap();
+        assert_eq!(
+            frame.obstruction(spec),
+            Some(BlockReason::Rough),
+            "real unexcavated rim intersects finite tires"
+        );
+        assert!(frame.radius_m - old.radius_m > 0.5);
+        assert!(vehicle_parking_pose(&contact, VehicleKind::Unimog, up, forward).is_none());
+        let mut car = vehicle(VehicleKind::Unimog, up * old.radius_m);
+        car.forward = forward;
+        assert!(!work_ready(&contact, &car));
+        let initial_money = ledger.money;
+        let before = car.clone();
+        constrain_ground(&contact, &before, &mut car, 1. / 30.);
+        assert_eq!(
+            car.pos, before.pos,
+            "old embedded pose must not teleport through rim"
+        );
+        assert_eq!(ledger.money, initial_money);
     }
 }

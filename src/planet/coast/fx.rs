@@ -132,9 +132,9 @@ pub(super) fn assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
 ) {
-    let steam_material = [0.48, 0.39, 0.30, 0.19, 0.09, 0.025].map(|a| {
+    let steam_material = [0.64, 0.54, 0.42, 0.28, 0.14, 0.035].map(|a| {
         mats.add(StandardMaterial {
-            base_color: Color::srgba(0.87, 0.94, 0.96, a),
+            base_color: Color::srgba(0.91, 0.96, 0.98, a),
             alpha_mode: AlphaMode::Blend,
             cull_mode: None,
             unlit: true,
@@ -159,6 +159,17 @@ pub(super) fn assets(
     });
 }
 
+/// The center of a soft vapour card must sit above the contact by its
+/// vertical radius, not just a tiny fixed offset. The initial visible
+/// plume starts at the *actual* confirmed contact surface; otherwise the
+/// billboard's lower half is embedded in the ice/transparent water.
+/// Units and growth are cosmetic only, no displacement of the contact,
+/// depth-test bypass, change in melting, or extra effect entities.
+fn steam_shape(patch_m3: f64) -> (Vec3, f64) {
+    let puff_radius = (0.17 + patch_m3.sqrt() * 0.35).clamp(0.17, 0.28) as f32;
+    let scale = Vec3::new(puff_radius, puff_radius * 1.25, 1.0);
+    (scale, f64::from(scale.y) + 0.015)
+}
 fn clear(s: &VolumeSurfaceSample) -> bool {
     s.material.is_none() && s.remaining_m == 0.0
 }
@@ -289,15 +300,16 @@ pub(super) fn spawn(
         }
         let radius = water_sample(&v.profile, v.relief.start_direction(), dir, &col)
             .map_or(col.outer_radius_m, |water| water.water_radius_m);
-        let at = dir * (radius + 0.05);
-        if at.distance(eye) > COAST_FX_RANGE_M {
+        // Test the same true hot contact/range before deriving the
+        // cosmetic plume center. Its soft card now sits above the real
+        // contact instead of intersecting it during the early pulse.
+        let contact_surface = dir * radius;
+        if contact_surface.distance(eye) > COAST_FX_RANGE_M {
             continue;
         }
         emitted.insert(contact.cause);
-        // Pure cosmetic size from the confirmed amount; still one
-        // soft card per emitted cause and the same burst/entity caps.
-        let puff_radius = (0.17 + contact.patch_m3.sqrt() * 0.35).clamp(0.17, 0.28) as f32;
-        let scale = Vec3::new(puff_radius, puff_radius * 1.25, 1.0);
+        let (scale, center_height) = steam_shape(contact.patch_m3);
+        let at = contact_surface + dir * center_height;
         commands.spawn((
             Name::new("Bestätigter Küstendampf"),
             CoastEffect {
@@ -408,6 +420,24 @@ pub(super) fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn steam_card_base_stays_at_or_above_actual_contact_as_it_rises() {
+        for amount in [0.00081, 0.01, 0.1, 1., 100.] {
+            let (scale, height) = steam_shape(amount);
+            assert!((0.17..=0.28).contains(&scale.x));
+            assert!(height >= f64::from(scale.y) && height <= 0.37);
+            // Same lifetime/rise/vertical expansion as the renderer.
+            // Test the worst case radial extent; any camera facing
+            // direction projects a smaller vertical radius.
+            for i in 0..=96 {
+                let fraction = f64::from(i) / 96.;
+                let center = height + 0.65 * 0.96 * fraction;
+                let extent = f64::from(scale.y) * (1. + 1.45 * fraction);
+                assert!(center - extent >= 0.0, "steam card embedded in contact");
+            }
+        }
+    }
+
     #[test]
     fn tapered_runoff_card_stays_inside_checked_wet_trace_rails() {
         use bevy::mesh::VertexAttributeValues;

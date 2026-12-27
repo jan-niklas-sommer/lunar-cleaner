@@ -216,9 +216,14 @@ fn refuel(
                 continue;
             }
             let spec = t.profile().strata.fahrwerk.vehicle(vehicle.kind);
-            let Some(frame) =
-                super::terrain_contact::support_frame(t, spec, vehicle.pos, vehicle.forward)
-            else {
+            let Some(frame) = super::terrain_contact::vehicle_support_frame(
+                t,
+                spec,
+                vehicle.kind,
+                vehicle.pos,
+                vehicle.forward,
+                f64::from(vehicle.intent.steer),
+            ) else {
                 continue;
             };
             vehicle.pos.normalize() * frame.radius_m

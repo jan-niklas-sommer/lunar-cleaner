@@ -4,7 +4,7 @@
 //! Danach bewegen die Fahrzeugmodule ihre Typen (`.after(begin_vehicle_tick)`),
 //! in `SimSet::Systems` folgen Käufe, Sitzwechsel und die Pose der Fahrer.
 
-use super::terrain_contact::{ContactSurface, VolumeContact, parking_pose};
+use super::terrain_contact::{ContactSurface, VolumeContact, vehicle_parking_pose};
 use crate::{
     balancing::{Balancing, VehicleSettings, catalog},
     economy::ledger::{BuyError, Ledger},
@@ -203,12 +203,9 @@ impl Fleet {
                     })
             })
             .find_map(|spot| match terrain {
-                Some(c) => parking_pose(
-                    c,
-                    c.profile().strata.fahrwerk.vehicle(kind),
-                    spot,
-                    tangent(buyer.pose.look, spot.normalize()),
-                ),
+                Some(c) => {
+                    vehicle_parking_pose(c, kind, spot, tangent(buyer.pose.look, spot.normalize()))
+                }
                 None => Some(spot),
             })
     }

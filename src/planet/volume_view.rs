@@ -232,6 +232,7 @@ impl SurfacePoint {
         self.dir * (self.ground + f64::from(mm) / 1000.)
     }
 }
+#[derive(Clone, Copy)]
 struct Vertex {
     body: DVec3,
     normal: DVec3,
@@ -1137,9 +1138,9 @@ fn block_top<S: MeshSource>(ctx: &mut FieldContext<S>, p: DVec2, column: &Visual
     let physical = ctx.local_point(p).at_mm(column.total_mm);
     coarse_boundary(ctx, p).unwrap_or(physical)
 }
-/// Piecewise *actual* coarse block's edge (one line per 0.2/0.4m
-/// representative column), not a 1.6m interpolation through mixed solid
-/// and cleared columns. The exact mesh owns the single bridging face.
+/// Actual representative block column at the same 2.5cm edge vertices
+/// emitted by its fine-adjacent background top. A real depth transition
+/// retains a vertical layered wall; identical depth needs no curvature skirt.
 fn block_profile<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     block: &CoarseBlock,
@@ -1150,12 +1151,63 @@ fn block_profile<S: MeshSource>(
     let corners = rectangle(block.lo, block.hi);
     let i = (side + 2) % 4;
     let xy = clipped_edge(&block.poly, corners[i], corners[(i + 1) % 4])?;
-    let body = [
-        block_top(ctx, xy[0], &block.column),
-        block_top(ctx, xy[1], &block.column),
-    ];
-    let chord = EdgeChord { xy, body };
-    chord.at(a).zip(chord.at(b)).map(|(a, b)| [a, b])
+    let edge = xy[1] - xy[0];
+    let on = |p: DVec2| {
+        let t = (p - xy[0]).dot(edge) / edge.length_squared();
+        (-1e-8..=1.0 + 1e-8).contains(&t) && cross(edge, p - xy[0]).abs() / edge.length() < 1e-8
+    };
+    if on(a) && on(b) {
+        Some([
+            block_top(ctx, a, &block.column),
+            block_top(ctx, b, &block.column),
+        ])
+    } else {
+        None
+    }
+}
+/// Subdivide only an actual shared rectilinear edge. Integer reference-cell
+/// coordinates (also negative) agree exactly with the fine cell lattice.
+fn fine_edge_points(a: DVec2, b: DVec2, side: usize) -> Vec<DVec2> {
+    let axis = side % 2;
+    let qa = a[axis];
+    let qb = b[axis];
+    let lo = qa.min(qb);
+    let hi = qa.max(qb);
+    let first = (lo / CELL_M).floor() as i32 + 1;
+    let last = (hi / CELL_M).ceil() as i32;
+    let mut interior = (first..last)
+        .filter_map(|i| {
+            let t = f64::from(i) * CELL_M;
+            if t <= lo + 1e-9 || t >= hi - 1e-9 {
+                return None;
+            }
+            let mut p = a;
+            p[axis] = t;
+            Some(p)
+        })
+        .collect::<Vec<_>>();
+    if qb < qa {
+        interior.reverse();
+    }
+    let mut out = Vec::with_capacity(interior.len() + 2);
+    out.push(a);
+    out.extend(interior);
+    out.push(b);
+    out
+}
+fn rect_edge_side(a: DVec2, b: DVec2, lo: DVec2, hi: DVec2) -> Option<usize> {
+    let near = |p: f64, v: f64| (p - v).abs() < 1e-8;
+    if near(a.y, lo.y) && near(b.y, lo.y) {
+        Some(0)
+    } else if near(a.x, hi.x) && near(b.x, hi.x) {
+        Some(1)
+    } else if near(a.y, hi.y) && near(b.y, hi.y) {
+        Some(2)
+    } else if near(a.x, lo.x) && near(b.x, lo.x) {
+        Some(3)
+    } else {
+        None
+    }
 }
 /// Edited coarse patches retain actual representative column tops and real
 /// vertical layer walls. All same-resolution and mixed fine/coarse edges
@@ -1208,8 +1260,28 @@ fn coarse_edited_patch<S: MeshSource>(
                 continue;
             };
             let c = &b.column;
-            let mut verts = Vec::with_capacity(b.poly.len());
-            for &p in &b.poly {
+            let at_outer = |side| match side {
+                0 => y == 0,
+                1 => x == divisions - 1,
+                2 => y == divisions - 1,
+                _ => x == 0,
+            };
+            let mut top_edge = Vec::with_capacity(b.poly.len());
+            for (i, &a) in b.poly.iter().enumerate() {
+                let q = b.poly[(i + 1) % b.poly.len()];
+                if let Some(side) = rect_edge_side(a, q, b.lo, b.hi)
+                    && at_outer(side)
+                    && patch_neighbor(key, side).is_some_and(|k| fine.contains(&k))
+                {
+                    let mut edge = fine_edge_points(a, q, side);
+                    edge.pop();
+                    top_edge.extend(edge);
+                } else {
+                    top_edge.push(a);
+                }
+            }
+            let mut verts = Vec::with_capacity(top_edge.len());
+            for &p in &top_edge {
                 let mut v = top_vertex(ctx.local_point(p), c);
                 if let Some(at) = coarse_boundary(ctx, p) {
                     v.body = at;
@@ -1217,16 +1289,19 @@ fn coarse_edited_patch<S: MeshSource>(
                 verts.push(v);
             }
             let (m, t) = c.top();
-            mesh.face(
-                ctx.hex,
-                anchor,
-                &verts,
-                m,
-                if c.edited { 0.15 } else { 0. },
-                t,
-                c.total_mm,
-                Face::Top,
-            );
+            let wet = if c.edited { 0.15 } else { 0. };
+            if top_edge.len() > b.poly.len() {
+                // Fan from actual block interior so all fine-edge segments
+                // survive triangulation even on nearly planar terrain.
+                let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
+                let middle = top_vertex(ctx.local_point(centre), c);
+                for i in 0..verts.len() {
+                    let v = [middle, verts[i], verts[(i + 1) % verts.len()]];
+                    mesh.face(ctx.hex, anchor, &v, m, wet, t, c.total_mm, Face::Top);
+                }
+            } else {
+                mesh.face(ctx.hex, anchor, &verts, m, wet, t, c.total_mm, Face::Top);
+            }
             let ns = [
                 block(x, y - 1),
                 block(x + 1, y),
@@ -1235,18 +1310,7 @@ fn coarse_edited_patch<S: MeshSource>(
             ];
             for (i, &a) in b.poly.iter().enumerate() {
                 let q = b.poly[(i + 1) % b.poly.len()];
-                let near = |p: f64, v: f64| (p - v).abs() < 1e-8;
-                let side = if near(a.y, b.lo.y) && near(q.y, b.lo.y) {
-                    Some(0)
-                } else if near(a.x, b.hi.x) && near(q.x, b.hi.x) {
-                    Some(1)
-                } else if near(a.y, b.hi.y) && near(q.y, b.hi.y) {
-                    Some(2)
-                } else if near(a.x, b.lo.x) && near(q.x, b.lo.x) {
-                    Some(3)
-                } else {
-                    None
-                };
+                let side = rect_edge_side(a, q, b.lo, b.hi);
                 let Some(side) = side else {
                     boundary_skirt(ctx, mesh, anchor, a, q, c, c, true);
                     continue;
@@ -1255,13 +1319,7 @@ fn coarse_edited_patch<S: MeshSource>(
                     coarse_block_wall(ctx, mesh, anchor, a, q, c, &low.column, side)?;
                     continue;
                 }
-                let at_outer = match side {
-                    0 => y == 0,
-                    1 => x == divisions - 1,
-                    2 => y == divisions - 1,
-                    _ => x == 0,
-                };
-                if !at_outer {
+                if !at_outer(side) {
                     continue;
                 } // clipped field boundary already shares canonical edge
                 let Some(k) = patch_neighbor(key, side) else {
@@ -1321,6 +1379,7 @@ fn coarse_edited_patch<S: MeshSource>(
                     c,
                     Some(&neighbor),
                     shades,
+                    false,
                 );
             }
         }
@@ -1416,8 +1475,67 @@ fn coarse_refinements(
         .take(MAX_COARSE_CHANGED)
         .copied()
         .collect::<BTreeSet<_>>();
+    // Every visible exact patch may meet an untouched natural stratum
+    // boundary. A coarse parent chord crossing that boundary used to draw
+    // a fake 428mm mixed-snow curtain at scanner x=27.2m. Reserve bounded
+    // stepped neighbors first, ahead of the generic changed-patch halo.
+    let mut perimeter = BTreeMap::<PatchKey, bool>::new();
+    let n = PATCH_CELLS as i32;
+    for &k in fine.iter().filter(|k| k.hex == hex) {
+        let gx = i32::from(k.x) * n;
+        let gy = i32::from(k.y) * n;
+        for side in 0..4 {
+            let Some(other) = patch_neighbor(k, side) else {
+                continue;
+            };
+            if fine.contains(&other)
+                || keys.contains(&other)
+                || !intersects_field(source.grid(), other)
+            {
+                continue;
+            }
+            let mut prior = None;
+            let mut varied = false;
+            for i in (0..n).step_by(8).chain(std::iter::once(n - 1)) {
+                let (x, y) = match side {
+                    0 => (gx + i, gy - 1),
+                    1 => (gx + n, gy + i),
+                    2 => (gx + i, gy + n),
+                    _ => (gx - 1, gy + i),
+                };
+                let (dx, dy) = SIDES[side];
+                let Ok(outside) = source.cell_at(hex, x, y) else {
+                    varied = true;
+                    break;
+                };
+                let Ok(inside) = source.cell_at(hex, x - i32::from(dx), y - i32::from(dy)) else {
+                    varied = true;
+                    break;
+                };
+                let signature = (outside.total_mm, outside.top());
+                if signature != (inside.total_mm, inside.top())
+                    || prior.is_some_and(|p| p != signature)
+                {
+                    varied = true;
+                    break;
+                }
+                prior = Some(signature);
+            }
+            perimeter
+                .entry(other)
+                .and_modify(|v| *v |= varied)
+                .or_insert(varied);
+        }
+    }
+    let mut near = perimeter.into_iter().collect::<Vec<_>>();
+    near.sort_by_key(|&(k, varied)| (!varied, dist(k), k));
+    keys.extend(
+        near.into_iter()
+            .take(MAX_COARSE_CHANGED - keys.len())
+            .map(|(k, _)| k),
+    );
     // One bounded same-chart coarse halo moves any remaining parent chord
-    // away from an actually excavated edge. Preserve edited patches first.
+    // away from an actually excavated edge. Preserve edited/perimeter first.
     let mut halos = BTreeSet::new();
     for &k in &keys {
         for side in 0..4 {
@@ -1660,7 +1778,13 @@ fn wall_gradient_world<S: MeshSource>(
     let (x, _) = ctx.source.grid().basis(ctx.hex);
     let tx = (x - p.dir * x.dot(p.dir)).normalize_or(p.dir.any_orthonormal_vector());
     let ty = p.dir.cross(tx).normalize();
-    (tx * g.x + ty * g.y).try_normalize()
+    // Each half-box has 2*r*r physical cells; their centers are r cells
+    // apart. Convert mean millimetre difference to an actual unitless
+    // slope instead of turning every 2cm/428mm step into a vertical mirror.
+    // A multi-metre cut has a very large slope and remains nearly vertical.
+    let r = f64::from(WALL_NORMAL_HALO);
+    let slope_scale = 1.0 / (2.0 * r * r * 1000.0 * r * CELL_M);
+    (p.normal + (tx * g.x + ty * g.y) * slope_scale).try_normalize()
 }
 /// A visual normal can be nearly tangent to a narrow real stair riser. Do
 /// not switch it abruptly back to the cardinal geometric normal when the
@@ -1767,6 +1891,7 @@ fn stitch_profiles(
     own: &VisualColumn,
     neighbor: Option<&VisualColumn>,
     shades: [Option<DVec3>; 2],
+    physical_step: bool,
 ) {
     if f[0].distance(c[0]) < 0.00005 && f[1].distance(c[1]) < 0.00005 {
         return;
@@ -1809,10 +1934,21 @@ fn stitch_profiles(
             [None, Some(b)] if t >= 1.0 - 1e-8 => Some(b),
             _ => None,
         };
-        let shading = [
-            wall_shade_in_hemisphere(n, shade_at(t0)),
-            wall_shade_in_hemisphere(n, shade_at(t1)),
-        ];
+        let tiny_equal_depth =
+            h.total_mm == l.total_mm && hi[0].distance(lo[0]).max(hi[1].distance(lo[1])) < 0.005;
+        let shading = if tiny_equal_depth {
+            // Sub-millimetre/curvature-only seams on the same real layer
+            // have the host surface's optical normal, not cardinal glare.
+            [
+                pa.normal.lerp(pb.normal, t0).normalize(),
+                pa.normal.lerp(pb.normal, t1).normalize(),
+            ]
+        } else {
+            [
+                wall_shade_in_hemisphere(n, shade_at(t0)),
+                wall_shade_in_hemisphere(n, shade_at(t1)),
+            ]
+        };
         let vertex = |i: usize, t: f64, depth: f64| Vertex {
             body: lo[i].lerp(hi[i], t),
             normal: shading[i],
@@ -1852,8 +1988,12 @@ fn stitch_profiles(
                     seg.material,
                     if h.edited || l.edited { 1. } else { 0. },
                     seg.layer_thickness_mm,
-                    1_000_000,
-                    Face::Skirt,
+                    if physical_step { h.total_mm } else { 1_000_000 },
+                    if physical_step {
+                        Face::Wall
+                    } else {
+                        Face::Skirt
+                    },
                     Some(n),
                 );
             }
@@ -1870,6 +2010,7 @@ fn stitch_edge<S: MeshSource>(
     neighbor: Option<&VisualColumn>,
     coarse: [DVec3; 2],
     gradients: [DVec2; 2],
+    physical_step: bool,
 ) {
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
@@ -1879,7 +2020,17 @@ fn stitch_edge<S: MeshSource>(
         wall_gradient_world(ctx, pb, gradients[1]),
     ];
     stitch_profiles(
-        mesh, ctx.hex, anchor, pa, pb, fine, coarse, own, neighbor, shades,
+        mesh,
+        ctx.hex,
+        anchor,
+        pa,
+        pb,
+        fine,
+        coarse,
+        own,
+        neighbor,
+        shades,
+        physical_step,
     );
 }
 fn shared_edge_stitch<S: MeshSource>(
@@ -1913,6 +2064,7 @@ fn shared_edge_stitch<S: MeshSource>(
         c,
         None,
         shades,
+        false,
     );
     true
 }
@@ -2071,6 +2223,7 @@ fn exact_patch_mesh_with_plan(
                                             Some(&block.column),
                                             profile,
                                             [gradients.at(a), gradients.at(b)],
+                                            true,
                                         );
                                         continue;
                                     }
@@ -2088,6 +2241,7 @@ fn exact_patch_mesh_with_plan(
                                         neighbour,
                                         [ca, cb],
                                         [gradients.at(a), gradients.at(b)],
+                                        false,
                                     );
                                     continue;
                                 }
@@ -2534,6 +2688,111 @@ mod tests {
         );
     }
     #[test]
+    fn equal_depth_curved_shared_fine_edge_needs_no_artificial_curtain() {
+        struct Curved {
+            grid: PlanetGrid,
+            hex: HexId,
+        }
+        impl MeshSource for Curved {
+            fn grid(&self) -> &PlanetGrid {
+                &self.grid
+            }
+            fn bed(&self, d: DVec3) -> (f64, DVec3) {
+                let p = self.grid.to_local(self.hex, d);
+                (self.grid.radius() + 0.070 * (p.y * 9.0).sin(), d)
+            }
+            fn at(&self, _d: DVec3) -> Result<VisualColumn, String> {
+                Ok(col(&[(2, 4984), (0, 428)], false))
+            }
+            fn cell_at(&self, _h: HexId, _x: i32, _y: i32) -> Result<VisualColumn, String> {
+                self.at(DVec3::Y)
+            }
+        }
+        let source = Curved {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let key = PatchKey {
+            hex: source.hex,
+            x: 0,
+            y: 0,
+        };
+        let neighbor = PatchKey {
+            hex: source.hex,
+            x: 1,
+            y: 0,
+        };
+        let fine = BTreeSet::from([key]);
+        let plan = freeze_coarse_interfaces(
+            &source,
+            source.hex,
+            &fine,
+            coarse_refinements(&source, source.hex, &fine),
+        )
+        .unwrap();
+        assert!(plan.keys.contains(&neighbor));
+        assert!(plan.keys.len() <= MAX_COARSE_CHANGED);
+        let exact = exact_patch_mesh_with_plan(&source, key, &fine, &plan, true).unwrap();
+        let coarse = partitioned_field_mesh_with_plan(&source, source.hex, &fine, &plan).unwrap();
+        assert_eq!(exact.stats.wall_triangles, 0);
+        assert_eq!(
+            exact.stats.skirt_triangles, 0,
+            "equal physical depth at refined shared edge should meet exactly, not draw a vertical glare strip"
+        );
+        let vertex_positions = |m: &RenderedMesh| {
+            let bevy::mesh::VertexAttributeValues::Float32x3(p) =
+                m.mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+            else {
+                panic!("positions")
+            };
+            p.iter()
+                .map(|p| m.anchor + DVec3::from_array(p.map(f64::from)))
+                .collect::<Vec<_>>()
+        };
+        let exact_vertices = vertex_positions(&exact);
+        let coarse_vertices = vertex_positions(&coarse);
+        for i in 0..=PATCH_CELLS {
+            let dir = source
+                .grid
+                .from_local(source.hex, DVec2::new(PATCH_M, i as f64 * CELL_M));
+            let body = dir * (source.bed(dir).0 + 5.412);
+            let near = |points: &[DVec3]| {
+                points
+                    .iter()
+                    .map(|p| p.distance(body))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            assert!(
+                near(&exact_vertices) < 1e-4 && near(&coarse_vertices) < 1e-4,
+                "actual edge vertex {i} missing from one owner: {} / {}",
+                near(&exact_vertices),
+                near(&coarse_vertices)
+            );
+        }
+        println!(
+            "E99 equal-depth curved fine/coarse boundary exact shared vertices={} technical curtains={}",
+            PATCH_CELLS + 1,
+            exact.stats.skirt_triangles
+        );
+    }
+    #[test]
+    fn physical_slope_normal_keeps_shallow_riser_soft_and_deep_wall_vertical() {
+        let source = Flat {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let mut ctx = FieldContext::new(&source, source.hex);
+        let p = ctx.local_point(DVec2::ZERO);
+        let r = f64::from(WALL_NORMAL_HALO);
+        let g = |step_mm| DVec2::new(step_mm * 2. * r * r, 0.);
+        let shallow = wall_gradient_world(&ctx, p, g(428.)).unwrap();
+        let deep = wall_gradient_world(&ctx, p, g(6000.)).unwrap();
+        assert!(
+            (shallow.dot(p.dir) - 1. / (1. + (0.428 / (r * CELL_M)).powi(2)).sqrt()).abs() < 1e-9
+        );
+        assert!(shallow.dot(p.dir) > 0.4 && deep.dot(p.dir) < 0.04);
+    }
+    #[test]
     fn grazing_riser_uses_continuous_shade_not_cardinal_fallback() {
         // A 1:12 staircase produces many x-facing strips and occasional
         // short y-facing risers. Their shared gradient is nearly x-facing.
@@ -2695,6 +2954,7 @@ mod tests {
             &own,
             Some(&neighbor),
             [None; 2],
+            false,
         );
         let data = mesh.finish(anchor);
         assert!(data.stats.skirt_triangles >= 2);
@@ -2794,7 +3054,7 @@ mod tests {
             }
         }
         assert!(bare > 0);
-        assert!(coarse.stats.wall_triangles > 0 && fine.stats.skirt_triangles > 0);
+        assert!(coarse.stats.wall_triangles > 0 && fine.stats.wall_triangles > 0);
         let meshes = [ProbeMesh::new(coarse), ProbeMesh::new(fine)];
         let point = |xy: DVec2| source.grid.from_local(h, xy) * (source.grid.radius() + 1.5);
         // Actual fine air meets coarse retained ice at x=1.6m. No stretched
@@ -3179,6 +3439,15 @@ mod tests {
             let plan =
                 freeze_coarse_interfaces(&source, h, &keys, coarse_refinements(&source, h, &keys))
                     .unwrap();
+            if h == HexId(642) {
+                for y in [-7, -8] {
+                    let k = PatchKey { hex: h, x: 17, y };
+                    assert!(
+                        keys.contains(&k) || plan.keys.contains(&k),
+                        "actual scanner x27.2m neighbor {k:?} must have represented physical stepped profile"
+                    );
+                }
+            }
             let background = if desired_detail(&grid, h, scanner_eye, false, !keys.is_empty()) {
                 partitioned_field_mesh_with_plan(&source, h, &keys, &plan).unwrap()
             } else {
