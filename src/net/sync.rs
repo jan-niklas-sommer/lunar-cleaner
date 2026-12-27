@@ -27,10 +27,10 @@ use std::{
     path::PathBuf,
 };
 
-#[path = "sync/save_worker.rs"]
-mod save_worker;
 #[path = "sync/pose.rs"]
 pub(super) mod pose;
+#[path = "sync/save_worker.rs"]
+mod save_worker;
 use pose::{PoseFrame, PoseId};
 
 /// Ohne Änderungen kommt trotzdem jede Sekunde ein leeres Delta.
@@ -302,7 +302,9 @@ impl NetLink {
             self.host.depth.pose_ack(id);
             return;
         }
-        if let Some(transport) = &self.transport { transport.send(bytes); }
+        if let Some(transport) = &self.transport {
+            transport.send(bytes);
+        }
     }
 
     fn host_info(&self) -> HostInfo {
@@ -366,8 +368,8 @@ fn handle_requests(world: &mut World) {
                         Ok(())
                     });
                     match result {
-                        Ok(()) => set_status(world,NetStatus::Waiting),
-                        Err(reason) => set_status(world,NetStatus::Lost(reason)),
+                        Ok(()) => set_status(world, NetStatus::Waiting),
+                        Err(reason) => set_status(world, NetStatus::Lost(reason)),
                     }
                 }
                 NetRequest::Join { address, code } => {
@@ -549,6 +551,12 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
     if let Some(mut f) = world.get_resource_mut::<crate::shop::PurchaseFeedback>() {
         f.0.remove(&PlayerId::GUEST);
     }
+    if let Some(mut state) = world.get_resource_mut::<crate::economy::research::ResearchState>() {
+        state.forget_player_orders(PlayerId::GUEST);
+    }
+    if let Some(mut f) = world.get_resource_mut::<crate::economy::research::ResearchFeedback>() {
+        f.forget_player(PlayerId::GUEST);
+    }
     // Alte Gast-Aufträge dürfen nicht nach dem Neustart erneut abgerechnet werden.
     // Die synthetische Sitzfreigabe (seq 0) bleibt für den nächsten Tick erhalten.
     world
@@ -587,6 +595,12 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
         .remove(PlayerId::GUEST);
     if let Some(mut f) = world.get_resource_mut::<crate::shop::PurchaseFeedback>() {
         f.0.remove(&PlayerId::GUEST);
+    }
+    if let Some(mut state) = world.get_resource_mut::<crate::economy::research::ResearchState>() {
+        state.forget_player_orders(PlayerId::GUEST);
+    }
+    if let Some(mut f) = world.get_resource_mut::<crate::economy::research::ResearchFeedback>() {
+        f.forget_player(PlayerId::GUEST);
     }
     if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
         pings.0.remove(&PlayerId::GUEST);
@@ -664,7 +678,9 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
         return;
     }
     if host.depth.pending() {
-        if let Some(frame) = host.depth.next_pose(world) { link.send_pose(frame); }
+        if let Some(frame) = host.depth.next_pose(world) {
+            link.send_pose(frame);
+        }
         return;
     }
     let dirty = world
@@ -675,7 +691,8 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
     let states = if catchup {
         host.states.snapshot(world)
     } else {
-        host.states.changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
+        host.states
+            .changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
     if !dirty && states.is_empty() && !catchup && host.idle_ticks < HEARTBEAT_TICKS {
@@ -901,7 +918,7 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
             // actual Ready gate. Bad optional data changes no state.
             match link.guest.depth.receive_pose(world, frame, data.len()) {
                 Ok(Some(id)) => link.send(&GuestMessage::PoseAck(id)),
-                Ok(None) => {},
+                Ok(None) => {}
                 Err(reason) => debug!("Positionsstrom verworfen: {reason}"),
             }
         }
@@ -1305,6 +1322,258 @@ mod tests {
             h.resource::<PlanetGrid>().radius()
         );
         assert_eq!(*g.resource::<Role>(), Role::Guest);
+    }
+
+    #[test]
+    fn e128_real_localhost_exact_race_receipts_and_rejoin() {
+        use crate::{
+            balancing::{campaign::CampaignSettings, strata::WorldSeed},
+            economy::{ledger::Ledger, research::*},
+        };
+        let mut host = volume_net_app();
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        values.wirtschaft.startgeld = 1000.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        let compact = CampaignSettings::parse_fragment(include_str!(
+            "../../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let local = FrozenCampaignProfile::freeze(
+            CampaignSettings::parse_fragment(include_str!(
+                "../../assets/campaign-profiles/standard.toml"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        begin_campaign_volume_session(
+            host.world_mut(),
+            Role::Host,
+            PlayerId::HOST,
+            values,
+            profile,
+            compact,
+        )
+        .unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        host.world_mut()
+            .resource_mut::<crate::shop::Inventory>()
+            .tools
+            .insert("atem".into());
+        host.world_mut().resource_mut::<Ledger>().money = 1000.;
+        let spawn = home_base::spawn_for(host.world(), PlayerId::HOST);
+        host.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::HOST, spawn);
+        let transport = Transport::host(0).unwrap();
+        let address = format!("127.0.0.1:{}", transport.local_port().unwrap());
+        let code = transport.invite_code().unwrap();
+        host.world_mut()
+            .resource_mut::<NetLink>()
+            .replace(Some(transport));
+        let connect = || {
+            let mut g = guest_app(address.clone(), code.clone(), 74.);
+            g.insert_resource(local.clone());
+            g
+        };
+        let mut guest = connect();
+        await_network(&mut host, &mut guest, |h, g| {
+            h.world().resource::<NetLink>().host.depth.ready
+                && g.world().resource::<NetLink>().guest.ready
+        });
+        let h_epoch = host.world().resource::<SnapshotEpoch>().0;
+        let g_epoch = guest.world().resource::<SnapshotEpoch>().0;
+        let node = ResearchNode::new(ResearchTrack::Thermodynamics, 1);
+        let price = host
+            .world()
+            .resource::<ResearchState>()
+            .quote(host.world().resource::<Ledger>(), node)
+            .price
+            .unwrap();
+        let send = |a: &mut App, target, epoch, token| {
+            a.world_mut().write_message(ResearchPurchaseIntent {
+                target,
+                epoch,
+                token,
+            });
+            a.world_mut().run_schedule(Update);
+        };
+        send(&mut host, node, h_epoch, 11);
+        send(&mut guest, node, g_epoch, 22);
+        // Force both real local intents into the same authority Systems tick.
+        // Guest FixedUpdate sends its numbered Action; wait for its actual
+        // WebSocket arrival without advancing the authority simulation.
+        guest.world_mut().run_schedule(FixedUpdate);
+        let start = std::time::Instant::now();
+        while !host
+            .world()
+            .resource::<Inbox>()
+            .0
+            .iter()
+            .any(|a| matches!(a.kind,ActionKind::ResearchPurchase{target} if target==node))
+        {
+            host_receive(host.world_mut());
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            guest.world().resource::<Ledger>().money,
+            1000.,
+            "guest click cannot prepay"
+        );
+        host.world_mut().run_schedule(FixedUpdate);
+        host.world_mut().run_schedule(Update);
+        assert_eq!(host.world().resource::<ResearchState>().rank(node.track), 1);
+        assert_eq!(host.world().resource::<Ledger>().money, 1000. - price);
+        let first = *host
+            .world()
+            .resource::<ResearchPurchaseOutcomes>()
+            .get(11, h_epoch)
+            .unwrap();
+        assert_eq!(first.status, PurchaseStatus::Purchased);
+        await_network(&mut host, &mut guest, |h, g| {
+            h.world().resource::<NetLink>().host.depth.ready
+                && g.world().resource::<ResearchState>().owns(node)
+        });
+        guest.world_mut().run_schedule(Update);
+        let second = *guest
+            .world()
+            .resource::<ResearchPurchaseOutcomes>()
+            .get(22, g_epoch)
+            .unwrap();
+        assert_eq!(second.status, PurchaseStatus::AlreadyOwned);
+        assert_eq!(second.request.order.player, PlayerId::GUEST);
+        assert_eq!(guest.world().resource::<Ledger>().money, 1000. - price);
+        // Inject a byte-identical repeated authenticated guest order (the
+        // network highwater gate rejects). Then request an actual fresh,
+        // invalid typed rank via the same UI and observe the precise receipt.
+        guest
+            .world()
+            .resource::<NetLink>()
+            .send(&GuestMessage::Actions(vec![Action {
+                player: PlayerId::HOST,
+                seq: second.request.order.seq,
+                kind: ActionKind::ResearchPurchase { target: node },
+            }]));
+        let invalid = ResearchNode::new(ResearchTrack::Thermodynamics, 99);
+        send(&mut guest, invalid, g_epoch, 23);
+        guest.world_mut().run_schedule(FixedUpdate);
+        let start = std::time::Instant::now();
+        while !host
+            .world()
+            .resource::<Inbox>()
+            .0
+            .iter()
+            .any(|a| matches!(a.kind,ActionKind::ResearchPurchase{target} if target==invalid))
+        {
+            host_receive(host.world_mut());
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(
+            !host
+                .world()
+                .resource::<Inbox>()
+                .0
+                .iter()
+                .any(|a| matches!(a.kind,ActionKind::ResearchPurchase{target} if target==node))
+        );
+        host.world_mut().run_schedule(FixedUpdate);
+        let start = std::time::Instant::now();
+        loop {
+            network_pump(&mut host, &mut guest);
+            guest.world_mut().run_schedule(Update);
+            if guest
+                .world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(23, g_epoch)
+                .is_some()
+            {
+                break;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(12));
+        }
+        assert_eq!(
+            guest
+                .world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(23, g_epoch)
+                .unwrap()
+                .status,
+            PurchaseStatus::InvalidTarget
+        );
+        assert_eq!(host.world().resource::<Ledger>().money, 1000. - price);
+        // Real disconnect plus new local guest with divergent profile: all
+        // levels survive, latest receipt and connection orders do not replay.
+        guest.world_mut().resource_mut::<NetLink>().replace(None);
+        let start = std::time::Instant::now();
+        while host.world().resource::<NetLink>().host.guest_present {
+            host_receive(host.world_mut());
+            host_send(host.world_mut());
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        drop(guest);
+        let mut again = connect();
+        await_network(&mut host, &mut again, |h, g| {
+            h.world().resource::<NetLink>().host.depth.ready
+                && g.world().resource::<NetLink>().guest.ready
+        });
+        assert_eq!(
+            again.world().resource::<ResearchState>().snapshot(),
+            host.world().resource::<ResearchState>().snapshot()
+        );
+        assert_eq!(again.world().resource::<Ledger>().money, 1000. - price);
+        let epoch = again.world().resource::<SnapshotEpoch>().0;
+        assert!(
+            again
+                .world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(22, epoch)
+                .is_none()
+        );
+        // Fresh connection starts sequence at 1 but must not be rejected by
+        // the previous connection's highwater; rank 2 is a new real purchase.
+        let next = ResearchNode::new(node.track, 2);
+        let p2 = host
+            .world()
+            .resource::<ResearchState>()
+            .quote(host.world().resource::<Ledger>(), next)
+            .price
+            .unwrap();
+        send(&mut again, next, epoch, 24);
+        again.world_mut().run_schedule(FixedUpdate);
+        let start = std::time::Instant::now();
+        loop {
+            host.world_mut().run_schedule(FixedUpdate);
+            again.world_mut().run_schedule(FixedUpdate);
+            again.world_mut().run_schedule(Update);
+            if again
+                .world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(24, epoch)
+                .is_some()
+            {
+                break;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(12));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            again
+                .world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(24, epoch)
+                .unwrap()
+                .status,
+            PurchaseStatus::Purchased
+        );
+        assert_eq!(again.world().resource::<Ledger>().money, 1000. - price - p2);
+        println!(
+            "E128 real localhost same-tick purchase charged {price} once; duplicate ignored, typed invalid rejected, rejoin rank 2 charged {p2}"
+        );
     }
 
     #[test]
@@ -2209,8 +2478,14 @@ mod tests {
         let atomic_fleet = host.world().resource::<Fleet>().clone();
         let before_volume = volume_fingerprint(guest.world());
         let before_wallet = postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap();
-        assert_ne!(before_volume.tiles, captured.tiles, "must withhold a genuine terrain change");
-        assert_ne!(before_wallet, captured_wallet, "must withhold a genuine paid receipt");
+        assert_ne!(
+            before_volume.tiles, captured.tiles,
+            "must withhold a genuine terrain change"
+        );
+        assert_ne!(
+            before_wallet, captured_wallet,
+            "must withhold a genuine paid receipt"
+        );
         let prior_players = guest.world().resource::<Players>().clone();
         let prior_fleet = guest.world().resource::<Fleet>().clone();
         // Withhold the actual real socket DeltaOffer from guest processing,
@@ -2336,8 +2611,14 @@ mod tests {
         host.world_mut().insert_resource(atomic_players.clone());
         host.world_mut().insert_resource(atomic_fleet.clone());
         let latest_volume = volume_fingerprint(host.world());
-        assert_ne!(latest_volume.tiles, captured.tiles, "later authoritative heat while ACK pending");
-        assert_ne!(postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap(), captured_wallet);
+        assert_ne!(
+            latest_volume.tiles, captured.tiles,
+            "later authoritative heat while ACK pending"
+        );
+        assert_ne!(
+            postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap(),
+            captured_wallet
+        );
         await_network(&mut host, &mut guest, |h, g| {
             settled(h, g)
                 && g.world()
