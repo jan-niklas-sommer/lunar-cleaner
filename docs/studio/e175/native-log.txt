@@ -1,0 +1,221 @@
+test-r3
+   Compiling eisplanet v0.1.0 (C:\dev\eisplanet-e175)
+    Finished `test` profile [optimized] target(s) in 6.65s
+     Running unittests examples\studio_e175.rs (C:\dev\eisplanet-graphics-target\debug\examples\studio_e175-d46c87dfcedf19f4.exe)
+
+running 8 tests
+test trim_mips::tests::material_filters_are_not_interchangeable ... ok
+test preview::tests::orbit_fits_and_never_hits_poles ... ok
+test preview::tests::scalar_channels_keep_alpha_data_not_opacity ... ok
+test preview::tests::catalog_and_compatible_lod_paths ... ok
+test nature::tests::up_axis_tracks_planet_normal ... ok
+test nature::tests::recipes_reuse_catalog_and_are_deterministic ... ok
+test trim_mips::tests::isolated_rows_to_last_mip ... ok
+test nature::tests::stable_spacing_covers_all_weighted_alternatives ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+build-r3
+   Compiling eisplanet v0.1.0 (C:\dev\eisplanet-e175)
+    Finished `dev` profile [optimized] target(s) in 13.84s
+
+
+native-r2-720-stdout
+E175 ready common-burner coarse=false meshes=11 dimensions Vec3(0.128, 0.2205, 0.2687553)
+E175 capture common-burner-hero | common-burner Beauty yaw=4.013186 pitch=0.400000 distance=0.500108 target=Vec3(0.0, 0.011249997, -0.07037763) coarse=false lights=0 tangents=0
+E175 ready tech-plasma coarse=false meshes=32 dimensions Vec3(0.2816, 0.2502, 0.6316085)
+E175 capture tech-plasma-hero | tech-plasma Beauty yaw=4.013186 pitch=0.400000 distance=0.992803 target=Vec3(-0.026699994, 0.026099995, -0.25180423) coarse=false lights=0 tangents=0
+E175 ready tech-worker coarse=false meshes=66 dimensions Vec3(1.074, 0.59449995, 1.3100001)
+E175 capture tech-worker-hero | tech-worker Beauty yaw=4.013186 pitch=0.400000 distance=2.423619 target=Vec3(0.0, 0.31024998, -0.19500001) coarse=false lights=0 tangents=0
+E175 ready tech-pipe coarse=false meshes=2 dimensions Vec3(2.0, 1.0, 2.0)
+E175 capture tech-pipe-hero | tech-pipe Beauty yaw=4.013186 pitch=0.400000 distance=4.050000 target=Vec3(0.0, 0.0, 0.0) coarse=false lights=0 tangents=0
+E175 ready vehicle-g coarse=false meshes=56 dimensions Vec3(2.4, 2.4975586, 4.84)
+E175 capture vehicle-g-hero | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-front | vehicle-g Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-rear | vehicle-g Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-under | vehicle-g Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-hero-restored | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-orbit-input | vehicle-g Beauty yaw=3.869185 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-mouse-orbit | vehicle-g Beauty yaw=3.353185 pitch=0.568000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-mouse-pan | vehicle-g Beauty yaw=3.353185 pitch=0.568000 distance=8.034871 target=Vec3(0.41322947, 1.038088, -0.21374035) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-wheel-zoom | vehicle-g Beauty yaw=3.353185 pitch=0.568000 distance=6.195300 target=Vec3(0.41322947, 1.038088, -0.21374035) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-fit | vehicle-g Beauty yaw=3.353185 pitch=0.568000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-fixed-angle | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-grazing | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-base | vehicle-g Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-normal | vehicle-g Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-ao | vehicle-g Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-roughness | vehicle-g Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-metallic | vehicle-g Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-emission | vehicle-g Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-beauty | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-tangents | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=137
+E175 capture vehicle-g-before-lod | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 ready vehicle-g coarse=true meshes=45 dimensions Vec3(2.316, 2.4435, 4.84)
+E175 capture vehicle-g-lod | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=7.959295 target=Vec3(0.0, 1.22175, 0.0050001144) coarse=true lights=1 tangents=0
+E175 ready vehicle-unimog coarse=false meshes=88 dimensions Vec3(5.0, 3.1413665, 6.4)
+E175 capture vehicle-unimog-hero | vehicle-unimog Beauty yaw=4.013186 pitch=0.400000 distance=11.755716 target=Vec3(0.0, 1.5593169, -0.32500005) coarse=false lights=0 tangents=0
+E175 ready station-metal coarse=false meshes=2 dimensions Vec3(1.7, 1.7, 0.12300004)
+E175 capture station-metal-hero | station-metal Beauty yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 ready station-decals coarse=false meshes=2 dimensions Vec3(1.7, 1.7, 0.12300004)
+E175 capture station-decals-hero | station-decals Beauty yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 capture station-decals-grazing | station-decals Beauty yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=1 tangents=0
+E175 ready wear coarse=false meshes=2 dimensions Vec3(1.7, 1.7, 0.12300004)
+E175 capture wear-hero | wear WearR yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 capture wear-g | wear WearG yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 capture wear-b | wear WearB yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 capture wear-a | wear WearA yaw=4.013186 pitch=0.400000 distance=3.249865 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 ready forest coarse=false meshes=142 dimensions Vec3(32.29808, 6.6913247, 28.73596)
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E175 ready coast coarse=false meshes=99 dimensions Vec3(19.358643, 6.712748, 26.95257)
+E175 capture coast-hero | coast Beauty yaw=4.013186 pitch=0.400000 distance=45.706207 target=Vec3(-6.444832, 3.1545012, -0.8185749) coarse=false lights=0 tangents=0
+E175 native capture complete: 36 frames
+
+
+native-r2-uw-stdout
+E175 ready vehicle-g coarse=false meshes=56 dimensions Vec3(2.4, 2.4975586, 4.84)
+E175 capture vehicle-g-hero | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-front | vehicle-g Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-rear | vehicle-g Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-side | vehicle-g Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-underside | vehicle-g Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-hero-restored | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-g-grazing | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-base | vehicle-g Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-normal | vehicle-g Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-ao | vehicle-g Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-roughness | vehicle-g Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-metallic | vehicle-g Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-g-emission | vehicle-g Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 ready vehicle-g coarse=true meshes=45 dimensions Vec3(2.316, 2.4435, 4.84)
+E175 capture vehicle-g-lod | vehicle-g Emission yaw=4.013186 pitch=0.400000 distance=7.959295 target=Vec3(0.0, 1.22175, 0.0050001144) coarse=true lights=1 tangents=0
+E175 native capture complete: 14 frames
+
+
+native-r3-common-burner-stdout
+E175 ready common-burner coarse=false meshes=11 dimensions Vec3(0.128, 0.2205, 0.2687553)
+E175 capture common-burner-hero | common-burner Beauty yaw=4.013186 pitch=0.400000 distance=0.500108 target=Vec3(0.0, 0.011249997, -0.07037763) coarse=false lights=0 tangents=0
+E175 native capture complete: 1 frames
+
+
+native-r3-station-decals-stdout
+E175 ready station-decals coarse=false meshes=2 dimensions Vec3(1.7, 1.7, 0.12300004)
+E175 capture station-decals-hero | station-decals Beauty yaw=4.013186 pitch=0.400000 distance=3.802342 target=Vec3(0.0, 0.86, -0.0015000235) coarse=false lights=0 tangents=0
+E175 native capture complete: 1 frames
+
+
+native-r3-vehicle-g-stdout
+E175 ready vehicle-g coarse=false meshes=56 dimensions Vec3(2.4, 2.4975586, 4.84)
+E175 capture vehicle-g-hero | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 ready vehicle-g coarse=true meshes=45 dimensions Vec3(2.316, 2.4435, 4.84)
+E175 capture vehicle-g-lod | vehicle-g Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=true lights=0 tangents=0
+E175 native capture complete: 2 frames
+
+
+native-missing-stderr
+E175: GLB fehlt oder Pfad unzulässig: models/never-existed.glb (relativ zu \\?\C:\dev\eisplanet-e175\assets)
+
+
+native-r2-720-stderr
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:17:39.435340Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:17:39.669745Z  INFO studio_e175::trim_mips: Trim materials\trims\common\normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:17:39.671556Z  INFO studio_e175::trim_mips: Trim materials\trims\common\orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:17:39.676407Z  INFO studio_e175::trim_mips: Trim materials\trims\common\base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:17:40.837335Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\00-common-burner-hero.png
+2026-12-27T10:17:40.879517Z  INFO studio_e175::trim_mips: Trim materials\trims\tech\emissive.png: 5 mip levels (512..32), Color
+2026-12-27T10:17:40.882428Z  INFO studio_e175::trim_mips: Trim materials\trims\tech\normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:17:40.887704Z  INFO studio_e175::trim_mips: Trim materials\trims\tech\base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:17:40.889217Z  INFO studio_e175::trim_mips: Trim materials\trims\tech\orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:17:42.050289Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\01-tech-plasma-hero.png
+2026-12-27T10:17:43.261388Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\02-tech-worker-hero.png
+2026-12-27T10:17:44.470954Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\03-tech-pipe-hero.png
+2026-12-27T10:17:44.509696Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:17:44.514363Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:17:44.516099Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:17:45.679523Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\04-vehicle-g-hero.png
+2026-12-27T10:17:46.223386Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\05-vehicle-g-front.png
+2026-12-27T10:17:46.766549Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\06-vehicle-g-rear.png
+2026-12-27T10:17:47.313006Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\07-vehicle-g-under.png
+2026-12-27T10:17:47.860092Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\08-vehicle-g-hero-restored.png
+2026-12-27T10:17:48.407678Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\09-vehicle-g-orbit-input.png
+2026-12-27T10:17:48.953555Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\10-vehicle-g-mouse-orbit.png
+2026-12-27T10:17:49.501879Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\11-vehicle-g-mouse-pan.png
+2026-12-27T10:17:50.046050Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\12-vehicle-g-wheel-zoom.png
+2026-12-27T10:17:50.594110Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\13-vehicle-g-fit.png
+2026-12-27T10:17:51.137381Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\14-vehicle-g-fixed-angle.png
+2026-12-27T10:17:51.682520Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\15-vehicle-g-grazing.png
+2026-12-27T10:17:52.228810Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\16-vehicle-g-base.png
+2026-12-27T10:17:52.774546Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\17-vehicle-g-normal.png
+2026-12-27T10:17:53.322749Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\18-vehicle-g-ao.png
+2026-12-27T10:17:53.867918Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\19-vehicle-g-roughness.png
+2026-12-27T10:17:54.415953Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\20-vehicle-g-metallic.png
+2026-12-27T10:17:54.961756Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\21-vehicle-g-emission.png
+2026-12-27T10:17:55.513175Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\22-vehicle-g-beauty.png
+2026-12-27T10:17:56.056745Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\23-vehicle-g-tangents.png
+2026-12-27T10:17:56.604584Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\24-vehicle-g-before-lod.png
+2026-12-27T10:17:57.818885Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\25-vehicle-g-lod.png
+2026-12-27T10:17:59.031962Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\26-vehicle-unimog-hero.png
+2026-12-27T10:17:59.072475Z  INFO studio_e175::trim_mips: Trim materials/trims/station/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:17:59.076419Z  INFO studio_e175::trim_mips: Trim materials/trims/station/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:17:59.078099Z  INFO studio_e175::trim_mips: Trim materials/trims/station/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:18:00.209979Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\27-station-metal-hero.png
+2026-12-27T10:18:00.247309Z  INFO studio_e175::trim_mips: Trim materials/trims/station/decals/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:18:00.249241Z  INFO studio_e175::trim_mips: Trim materials/trims/station/decals/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:18:00.253628Z  INFO studio_e175::trim_mips: Trim materials/trims/station/decals/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:18:01.386382Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\28-station-decals-hero.png
+2026-12-27T10:18:01.935044Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\29-station-decals-grazing.png
+2026-12-27T10:18:03.111911Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\30-wear-hero.png
+2026-12-27T10:18:03.657199Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\31-wear-g.png
+2026-12-27T10:18:04.205048Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\32-wear-b.png
+2026-12-27T10:18:04.753466Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\33-wear-a.png
+2026-12-27T10:18:05.997505Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\34-forest-hero.png
+2026-12-27T10:18:07.208784Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-720\35-coast-hero.png
+
+native-r2-uw-stderr
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:18:07.600268Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:18:07.797678Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:18:07.800398Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:18:07.802005Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:18:08.983173Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\00-vehicle-g-hero.png
+2026-12-27T10:18:09.546125Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\01-vehicle-g-front.png
+2026-12-27T10:18:10.110396Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\02-vehicle-g-rear.png
+2026-12-27T10:18:10.669287Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\03-vehicle-g-side.png
+2026-12-27T10:18:11.227516Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\04-vehicle-g-underside.png
+2026-12-27T10:18:11.793894Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\05-vehicle-g-hero-restored.png
+2026-12-27T10:18:12.362439Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\06-vehicle-g-grazing.png
+2026-12-27T10:18:12.927236Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\07-vehicle-g-base.png
+2026-12-27T10:18:13.489971Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\08-vehicle-g-normal.png
+2026-12-27T10:18:14.061416Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\09-vehicle-g-ao.png
+2026-12-27T10:18:14.628682Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\10-vehicle-g-roughness.png
+2026-12-27T10:18:15.193785Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\11-vehicle-g-metallic.png
+2026-12-27T10:18:15.756694Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\12-vehicle-g-emission.png
+2026-12-27T10:18:16.985292Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r2-uw\13-vehicle-g-lod.png
+
+native-r3-common-burner-stderr
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:20:55.916901Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:20:56.200896Z  INFO studio_e175::trim_mips: Trim materials\trims\common\normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:20:56.206703Z  INFO studio_e175::trim_mips: Trim materials\trims\common\base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:20:56.208557Z  INFO studio_e175::trim_mips: Trim materials\trims\common\orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:20:57.372684Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r3-common-burner\00-common-burner-hero.png
+
+native-r3-station-decals-stderr
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:20:57.719882Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:20:57.907281Z  INFO studio_e175::trim_mips: Trim materials/trims/station/decals/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:20:57.909982Z  INFO studio_e175::trim_mips: Trim materials/trims/station/decals/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:20:57.914988Z  INFO studio_e175::trim_mips: Trim materials/trims/station/decals/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:20:59.041374Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r3-station-decals\00-station-decals-hero.png
+
+native-r3-vehicle-g-stderr
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:20:59.358751Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:20:59.547948Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\normal.png: 5 mip levels (512..32), Normal
+2026-12-27T10:20:59.549613Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\orm.png: 5 mip levels (512..32), Orm
+2026-12-27T10:20:59.553870Z  INFO studio_e175::trim_mips: Trim materials\trims\vehicles\base_color.png: 5 mip levels (512..32), Color
+2026-12-27T10:21:00.714863Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r3-vehicle-g\00-vehicle-g-hero.png
+2026-12-27T10:21:01.927590Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e175-r3-vehicle-g\01-vehicle-g-lod.png

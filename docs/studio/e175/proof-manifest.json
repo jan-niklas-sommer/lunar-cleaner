@@ -1,0 +1,450 @@
+{
+  "binary_sha256": {
+    "r2": "d20dffc479d684195ae5eb80b0d5506b759211bb4dbf05adcfd4003195912003",
+    "r3": "136e05e8981eedb6e5ef7b7531e9aeb4d601396d680753230e552b3b7b36c413"
+  },
+  "raw_pngs": {
+    "proof-e175-r2-720/00-common-burner-hero.png": {
+      "sha256": "ce5443c7b435295c3f6b99ec9b592e99d3628637300220369504b38b188dcdc3",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/01-tech-plasma-hero.png": {
+      "sha256": "df1c53da522b2cf7648c145ef2f51e8f7f675f645c7f2b883044c36fa54b1f9c",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/02-tech-worker-hero.png": {
+      "sha256": "9cfa188b99597368cbf1405b75a8b6a58518b8e4da1177f147b646f854ede004",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/03-tech-pipe-hero.png": {
+      "sha256": "5d595f76db36e57d36f07d03a998ed01a2cc0812d9f771e324f90454a615c093",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/04-vehicle-g-hero.png": {
+      "sha256": "2feafc966f1e8dd8586a6db9ad53e7efde6b492357f8def1766efbd838ddb562",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/05-vehicle-g-front.png": {
+      "sha256": "a62835589e7633f1ae7fcc8839de14743eb24fde073ee5886bab004fcf93cabf",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/06-vehicle-g-rear.png": {
+      "sha256": "c769f1cfc1610350a52718cc6f23e61a0bcee35424bd34536eb3b303d2a7967a",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/07-vehicle-g-under.png": {
+      "sha256": "643a70e0152adabb47ed921f93fb19c8a153efb5a755eeb7b64e1831a74c716f",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/08-vehicle-g-hero-restored.png": {
+      "sha256": "2feafc966f1e8dd8586a6db9ad53e7efde6b492357f8def1766efbd838ddb562",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/09-vehicle-g-orbit-input.png": {
+      "sha256": "c27fab636cca5a2a9e3cdd9d9b62c15b06b52279c9f2d612f3b60ff81a14b6cd",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/10-vehicle-g-mouse-orbit.png": {
+      "sha256": "f58dcaec8fd288831dd7b8dd972b3037d059c76df023dd228add2c4efd315235",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/11-vehicle-g-mouse-pan.png": {
+      "sha256": "05d47dba6f49c7f02403162038cfeb85d977f92c9b6c9270a1047b4fb2cb4daa",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/12-vehicle-g-wheel-zoom.png": {
+      "sha256": "e471a733eb31a8353d522ba3b8e36e52dcb7fe4f1b033073439ab6c9467b7085",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/13-vehicle-g-fit.png": {
+      "sha256": "f58dcaec8fd288831dd7b8dd972b3037d059c76df023dd228add2c4efd315235",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/14-vehicle-g-fixed-angle.png": {
+      "sha256": "2feafc966f1e8dd8586a6db9ad53e7efde6b492357f8def1766efbd838ddb562",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/15-vehicle-g-grazing.png": {
+      "sha256": "bf35ac5e418f20140a63774a7d24023ad6535bf780b0dd22037781bd746a5566",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/16-vehicle-g-base.png": {
+      "sha256": "960c978e21db41be9c130c7cc3872c282933ff6906047e770ebd717bf7cdb7d5",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/17-vehicle-g-normal.png": {
+      "sha256": "4f2e0ada5d1112bbf94b2e3f11a7f3d49fef450be85ca10e19e616a2053087b9",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/18-vehicle-g-ao.png": {
+      "sha256": "f4745b09869251969a75c2f1ee201006cc4d3301649dbdf194f59e53b1da0a00",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/19-vehicle-g-roughness.png": {
+      "sha256": "6c7f65ed0e7afd6cf638dda31dfa8b5f8a6b071512c628739e4e173946c68555",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/20-vehicle-g-metallic.png": {
+      "sha256": "0d6c1f06a2c22cdd91b2b11867177d6d6070bc20a0a3e22077357ca71d4d447f",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/21-vehicle-g-emission.png": {
+      "sha256": "b28dc6bd3cfb6262b1af30b7b88785c58a0f281a1f66a02519e2e5321544507c",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/22-vehicle-g-beauty.png": {
+      "sha256": "bf35ac5e418f20140a63774a7d24023ad6535bf780b0dd22037781bd746a5566",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/23-vehicle-g-tangents.png": {
+      "sha256": "dd17404595b9842fe7ee10818e5ef2cc252c17dce06dd7703165ec91ac1a3deb",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/24-vehicle-g-before-lod.png": {
+      "sha256": "bf35ac5e418f20140a63774a7d24023ad6535bf780b0dd22037781bd746a5566",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/25-vehicle-g-lod.png": {
+      "sha256": "fbf9d5c634eae7e11c8c98bd3983be1d28ffc58c41f8782c7dde4118ae05834a",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/26-vehicle-unimog-hero.png": {
+      "sha256": "872c8f04cfc0f293aebc1303d843e1d14c01f8f6a53bfa20020aa5a0a953f952",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/27-station-metal-hero.png": {
+      "sha256": "30d91f33e15b3b9c68120df811d78979e5c8b304626e3a6da25e29dea7bb250f",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/28-station-decals-hero.png": {
+      "sha256": "d369682e807f46d0c50bcb09bd00d710407783809f96993815617b7c2348009d",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/29-station-decals-grazing.png": {
+      "sha256": "f46c0d8b554eef195a511865e41210f3089786e257fd1c4d62da431ac6c63f50",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/30-wear-hero.png": {
+      "sha256": "f5eb8d0b7341f8c8b9c5a7d52f14210a8ecd7cd8b3f52c8cc2ed6ca1c2d14f9a",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/31-wear-g.png": {
+      "sha256": "48280b5c8ade9d2fbdb9b8531cc7fec929cb35b6f31efea93187b2cb8c975e5f",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/32-wear-b.png": {
+      "sha256": "1e7fa6f50fe994613bad4051f3419bfa219ac4af93d3ebc6e6cab7a2c8ee907c",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/33-wear-a.png": {
+      "sha256": "7d9b7d0bdce5e638a79c7ce4c7075e50e84535e81f759c0dccbee0ae395212bc",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/34-forest-hero.png": {
+      "sha256": "e9a178a33c2fdcc400ad7ab3786225baefc2164764ca6538da1978d8e89f3ab4",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-720/35-coast-hero.png": {
+      "sha256": "e8f3175d1a7633159aa38abfc0590541ea8798764acdad98657a3d9a03d06b2b",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/00-vehicle-g-hero.png": {
+      "sha256": "c0594f032778e760b5d57b171b9f11fd7ed076f3840271f1322e5070abe968b2",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/01-vehicle-g-front.png": {
+      "sha256": "71b888f0751b03640118d4c126958dd18e7b3b27a6c640e6f09cb247135dd9a1",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/02-vehicle-g-rear.png": {
+      "sha256": "92fcd90f1d61364a742754ba3d6c55d4c9fd6174d652bb4121142770255c5aa7",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/03-vehicle-g-side.png": {
+      "sha256": "63d1aad4de65d2f776953e14d108aef4c26e4252ecea34aef559759abc47da31",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/04-vehicle-g-underside.png": {
+      "sha256": "eae8338dd27b2f3e317fc8a3f5a0b7aac6b45d47594cfe65a512f5af80fcea80",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/05-vehicle-g-hero-restored.png": {
+      "sha256": "c0594f032778e760b5d57b171b9f11fd7ed076f3840271f1322e5070abe968b2",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/06-vehicle-g-grazing.png": {
+      "sha256": "231ff25a00306794b4f094e4ba5f5e2d004315bfc1a37e5060d98783fbaa832f",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/07-vehicle-g-base.png": {
+      "sha256": "0afd9a3eb4941c213363a4bf839f1a99721eef626ba59d08efa2bbbfdc6dfc44",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/08-vehicle-g-normal.png": {
+      "sha256": "97118593368e085f640401adb86449ba8ec73abdc512f183b7f5d1b36842940b",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/09-vehicle-g-ao.png": {
+      "sha256": "805205a64e936c8b63aaeb267af5725fd378965f7f6e472d05bdcdc7c985f636",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/10-vehicle-g-roughness.png": {
+      "sha256": "caf5431dc78291525bbb2dae5f908cf842f88041a3da0cf0cc1221a501757e46",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/11-vehicle-g-metallic.png": {
+      "sha256": "e05b2b4d5fc9aaaf7e59096f419ebc2f21edefcaaebabce70df8c744b4219b48",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/12-vehicle-g-emission.png": {
+      "sha256": "1ec0fd7f73b6e404031cdd3468d237529d1312d76798325fced48e22ddc42625",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r2-uw/13-vehicle-g-lod.png": {
+      "sha256": "3390c48dba1842f143ca4858bfec25492d2b52d853e4dff60681936fcbd52708",
+      "dimensions": [
+        2520,
+        1080
+      ],
+      "binary": "r2"
+    },
+    "proof-e175-r3-common-burner/00-common-burner-hero.png": {
+      "sha256": "e6414adf6135820e98095ac4236d784f157720cf4d7c98e21abbe2b1e93415eb",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r3"
+    },
+    "proof-e175-r3-station-decals/00-station-decals-hero.png": {
+      "sha256": "febfd7e5d85de30aa48c89696e90a13b6fd06e05ca4e9e382470048cd72b9b65",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r3"
+    },
+    "proof-e175-r3-vehicle-g/00-vehicle-g-hero.png": {
+      "sha256": "5defaec3f9ad55ee063ba609e60ffbbdf757a23670e6ac6cbedcf4ff09f2ffec",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r3"
+    },
+    "proof-e175-r3-vehicle-g/01-vehicle-g-lod.png": {
+      "sha256": "376db92519b0cb52408740e3fe8c7a377437d523997438a4613a5e28b715e324",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "binary": "r3"
+    }
+  },
+  "legacy_r1_before": {
+    "common-burner-hero": {
+      "name": "00-common-burner-hero.png",
+      "sha256": "24ed66740271f670bbcd674e4ca29b0806d93da41f2bb467b6dc187f072c4b07"
+    },
+    "station-decals-hero": {
+      "name": "22-station-decals-hero.png",
+      "sha256": "776926ba8c5170d7b01d5a550175595ae36201a06553011092a63ef069eb4bf9"
+    }
+  }
+}
