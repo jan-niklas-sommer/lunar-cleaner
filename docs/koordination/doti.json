@@ -186,8 +186,8 @@
     },
     {
       "task": "E227-DOT-SHELL",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/strata.rs",
         "src/planet/relief.rs",
@@ -196,8 +196,8 @@
         "assets/balancing.toml",
         "docs/abnahme/E227-shell-doti.md"
       ],
-      "note": "Strengthen opt-in V2 continuous round ice shell based on genuine high nature coverage; preserve V1 and save compatibility, independently test true frozen assets",
-      "updated": "2026-12-27T17:40:00+00:00"
+      "note": "V3 continuous shell opt-in 2304841 source ready; exact coverage and V1/V2 compatibility CPU gate pending",
+      "updated": "2026-12-27T17:49:10+00:00"
     },
     {
       "task": "E227-DOT-FX",
@@ -252,17 +252,6 @@
       ],
       "note": "Source 1c9be74 ready, central CPU and isolated dev-only native gate queued",
       "updated": "2026-12-27T17:25:51+00:00"
-    },
-    {
-      "task": "E126-DOT-DAYLIGHT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/daylight.rs",
-        "docs/abnahme/E126-doti.md"
-      ],
-      "note": "Source dc82b8b ready for actual host tick/sky adapter; integration and native gate pending",
-      "updated": "2026-12-27T17:30:40+00:00"
     },
     {
       "task": "E195-DOT-REPLAY",
@@ -393,6 +382,19 @@
       ],
       "note": "Integrate actual real controller into existing local movement/tool/vehicle actions; no menu/Prefs edits until separate handoff",
       "updated": "2026-12-27T17:48:13+00:00"
+    },
+    {
+      "task": "E126-DOT-DAYLIGHT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/planet/daylight.rs",
+        "src/e226_sky_preview.rs",
+        "src/palette.rs",
+        "docs/abnahme/E126-doti.md"
+      ],
+      "note": "Attach actual host-frozen profile and existing volume tick to one E235 sky/SunKey/exposure pass; legacy unchanged; coordinate E114",
+      "updated": "2026-12-27T17:49:11+00:00"
     }
   ],
   "acks": [
@@ -420,5 +422,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:48:13+00:00"
+  "reported_at": "2026-12-27T17:49:11+00:00"
 }
