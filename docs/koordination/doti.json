@@ -472,17 +472,6 @@
       "updated": "2026-12-27T18:56:06+00:00"
     },
     {
-      "task": "E210-DOT-STRATEGY-CAMERA",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/planet/strategy_camera.rs",
-        "docs/abnahme/E210-doti.md"
-      ],
-      "note": "Continuous local camera travel from actual ego/cockpit to globe, stable body-frame focus and streaming; no simulation/input duplication",
-      "updated": "2026-12-27T18:57:17+00:00"
-    },
-    {
       "task": "E134-DOT-LIVE-COCKPIT",
       "slot": 2,
       "state": "working",
@@ -514,10 +503,25 @@
         "src/planet/discoveries.rs",
         "src/planet/discovery_runtime.rs",
         "src/models/discoveries.rs",
+        "src/planet/nature_view.rs",
         "docs/abnahme/E199-E200-live-doti.md"
       ],
-      "note": "Productive actual frozen discovery placement and confirmed journal, native original model import and root lifecycle; no fake recovery payout or original asset mutation",
-      "updated": "2026-12-27T19:04:45+00:00"
+      "note": "Productive actual frozen discovery placement and confirmed journal, native original model import and root lifecycle, protect frozen discovery footprint from existing nature; no fake recovery payout or original asset mutation",
+      "updated": "2026-12-27T19:07:54+00:00"
+    },
+    {
+      "task": "E210-DOT-LIVE-CAMERA",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/strategy_camera.rs",
+        "src/planet/strategy_camera_runtime.rs",
+        "src/planet_map.rs",
+        "src/planet/streaming.rs",
+        "docs/abnahme/E210-live-doti.md"
+      ],
+      "note": "Productive local camera integration and actual E116 streaming, preserve existing control/seat/partner and exclusive input owner; coordinate cockpit camera writer",
+      "updated": "2026-12-27T19:07:54+00:00"
     }
   ],
   "acks": [
@@ -545,5 +549,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:04:45+00:00"
+  "reported_at": "2026-12-27T19:07:54+00:00"
 }
