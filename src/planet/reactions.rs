@@ -129,7 +129,7 @@ pub struct ReactionLayout {
     sites: Vec<RegionSite>,
     sources: BTreeMap<SourceId, Source>,
     by_hex: BTreeMap<HexId, Vec<SourceId>>,
-    reveal_footprints: BTreeMap<SourceId, u32>,
+    reveal_support: BTreeMap<SourceId, Vec<DVec3>>,
 }
 fn mix(mut x: u64) -> u64 {
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -151,6 +151,30 @@ fn unit(d: DVec3) -> bool {
 }
 fn arc(a: DVec3, b: DVec3, r: f64) -> f64 {
     a.angle_between(b) * r
+}
+/// Exact authored rigid-source support in reference body coordinates.
+/// Both frozen ground-fit validation and current confirmed reveal must use
+/// these same 33 directions; legacy test-only layouts retain centre-only.
+pub(crate) fn authored_support_directions(
+    center: DVec3,
+    ground_radius: f64,
+    radius_mm: u32,
+) -> Vec<DVec3> {
+    let x = center.any_orthonormal_vector();
+    let z = center.cross(x).normalize();
+    let radius = f64::from(radius_mm) / 1000.;
+    let mut support = Vec::with_capacity(33);
+    support.push(center);
+    for ring in [radius * 0.5, radius] {
+        let angle = ring / ground_radius;
+        for i in 0..16 {
+            let a = std::f64::consts::TAU * f64::from(i) / 16.;
+            support.push(
+                (center * angle.cos() + (x * a.cos() + z * a.sin()) * angle.sin()).normalize(),
+            );
+        }
+    }
+    support
 }
 impl ReactionLayout {
     /// A deterministic candidate layout from the actual frozen E107 volcanic
@@ -317,7 +341,7 @@ impl ReactionLayout {
             sites,
             sources,
             by_hex,
-            reveal_footprints: BTreeMap::new(),
+            reveal_support: BTreeMap::new(),
         })
     }
     pub fn config(&self) -> &ReactionConfig {
@@ -344,11 +368,12 @@ impl ReactionLayout {
     /// original center witness and identity.
     pub(crate) fn bind_reveal_footprints(
         mut self,
+        round: &VolumeRound,
         grid: &PlanetGrid,
         footprints: BTreeMap<SourceId, u32>,
     ) -> Result<Self, String> {
         if footprints.len() != self.sources.len()
-            || self.radius_bits != grid.radius().to_bits()
+            || !self.verified_world(round, grid)
             || footprints.iter().any(|(id, &r)| {
                 !self.sources.contains_key(id)
                     || r == 0
@@ -357,7 +382,19 @@ impl ReactionLayout {
         {
             return Err("E202 invalid actual source reveal footprints".into());
         }
-        self.reveal_footprints = footprints;
+        let mut support = BTreeMap::new();
+        for src in self.sources() {
+            let ground = round
+                .relief
+                .ground_radius(src.center)
+                .filter(|r| r.is_finite() && *r > 0.)
+                .ok_or("E202 missing actual model ground support")?;
+            support.insert(
+                src.id,
+                authored_support_directions(src.center, ground, footprints[&src.id]),
+            );
+        }
+        self.reveal_support = support;
         let mut by_hex: BTreeMap<HexId, Vec<SourceId>> = BTreeMap::new();
         for src in self.sources() {
             for hex in self.cover_hexes(grid, src) {
@@ -370,27 +407,21 @@ impl ReactionLayout {
         }
         self.by_hex = by_hex;
         self.identity = hash_bytes(
-            &postcard::to_stdvec(&(self.identity, &self.reveal_footprints))
+            &postcard::to_stdvec(&(self.identity, 2_u16, &footprints))
                 .map_err(|e| e.to_string())?,
         );
         Ok(self)
     }
-    fn cover_directions(&self, grid: &PlanetGrid, src: &Source) -> Vec<DVec3> {
-        let Some(&radius_mm) = self.reveal_footprints.get(&src.id) else {
-            return vec![src.center];
-        };
-        let angle = f64::from(radius_mm) / 1000. / grid.radius();
-        let x = src.center.any_orthonormal_vector();
-        let z = src.center.cross(x).normalize();
-        let mut dirs = vec![src.center];
-        for tangent in [x, -x, z, -z] {
-            dirs.push((src.center * angle.cos() + tangent * angle.sin()).normalize());
-        }
-        dirs
+    pub(crate) fn cover_directions<'a>(&'a self, src: &'a Source) -> &'a [DVec3] {
+        self.reveal_support
+            .get(&src.id)
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(&src.center))
     }
     fn cover_hexes(&self, grid: &PlanetGrid, src: &Source) -> BTreeSet<HexId> {
-        self.cover_directions(grid, src)
-            .into_iter()
+        self.cover_directions(src)
+            .iter()
+            .copied()
             .map(|d| grid.hex_at(d))
             .collect()
     }
@@ -415,14 +446,33 @@ fn cover(
     source: &Source,
 ) -> Result<u32, String> {
     let mut remaining = 0_f64;
-    for direction in layout.cover_directions(grid, source) {
-        let sample = round.sample(grid, direction)?.remaining_m;
+    let baseline = round.strata.baseline(grid, &round.relief);
+    for &direction in layout.cover_directions(source) {
+        // Read exact confirmed depth, not a graphics sample. Avoid computing
+        // 33 unnecessary relief normals per actual touched source.
+        let sample = round
+            .excavation
+            .sample_at(grid, &baseline, direction)?
+            .remaining_m();
         if !sample.is_finite() || sample < 0. {
             return Err("E202 invalid observed cover sample".into());
         }
         remaining = remaining.max(sample);
     }
-    let mm = (remaining * 1000.).round();
+    let mm = if layout.reveal_support.contains_key(&source.id) {
+        // Any actual positive remaining thickness keeps a new source covered.
+        // Integer cells may round-trip through metres with a tiny fp error;
+        // the authoritative depth is quantized to mm, round only numerical
+        // noise at integral mm, not a physically positive fractional mm.
+        let mm = remaining * 1000.;
+        if remaining > 0. {
+            (mm - 1e-8).ceil().max(1.)
+        } else {
+            0.
+        }
+    } else {
+        (remaining * 1000.).round()
+    };
     if !mm.is_finite() || mm < 0. || mm > u32::MAX as f64 {
         return Err("E202 invalid observed cover".into());
     }
@@ -1614,6 +1664,82 @@ mod tests {
         assert!(
             ReactionLayout::from_sites(&f.world, &f.grid, c.clone(), sites(center, Some(outside)))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn e202_authored_support_partial_real_removal_is_not_full_source_reveal() {
+        let mut f = fixture();
+        let h = f.grid.hex_at(f.home.anchor);
+        let center = f.grid.center(h);
+        let border = (f.grid.corners(h)[0] + f.grid.corners(h)[1]).normalize();
+        let anchor = border.lerp(center, 0.12).normalize();
+        let layout = ReactionLayout::from_sites(&f.world, &f.grid, config(0), sites(anchor, None))
+            .unwrap()
+            .bind_reveal_footprints(&f.world, &f.grid, BTreeMap::from([(A, 285)]))
+            .unwrap();
+        let source = layout.source(A).unwrap();
+        let dirs = layout.cover_directions(source);
+        assert_eq!(dirs.len(), 33);
+        assert_eq!(dirs[0], anchor);
+        let ground = f.world.relief.ground_radius(anchor).unwrap();
+        assert_eq!(dirs, authored_support_directions(anchor, ground, 285));
+        assert_eq!(
+            layout.cover_hexes(&f.grid, source),
+            dirs.iter().map(|&d| f.grid.hex_at(d)).collect()
+        );
+        let before = initial_cover(&f.world, &f.grid, anchor);
+        assert!(before > 1);
+        let old_max = cover(&layout, &f.world, &f.grid, source).unwrap();
+        let mut queue = ReactionQueue::begin(&layout, &f.world, &f.grid).unwrap();
+        let mut wallet = Ledger::default();
+        let bound = queue
+            .prepare(Role::Host, &layout, &f.world, &f.grid)
+            .unwrap()
+            .bind_fixture()
+            .unwrap();
+        let (report, paid) = f
+            .world
+            .process(
+                &f.grid,
+                &f.values,
+                &mut wallet,
+                &[work(anchor, 0.07, PlayerId::HOST, 1_000_000_000_000)],
+            )
+            .unwrap();
+        assert!(paid.is_some() && !report.deltas.iter().any(|d| d.completed));
+        assert!(initial_cover(&f.world, &f.grid, anchor) < before);
+        let max = dirs
+            .iter()
+            .map(|&d| initial_cover(&f.world, &f.grid, d))
+            .max()
+            .unwrap();
+        assert!(max > 0 && max <= old_max);
+        queue
+            .finish_confirmed(
+                Role::Host,
+                &layout,
+                &f.world,
+                &f.grid,
+                &bound,
+                &report,
+                paid.as_ref(),
+            )
+            .unwrap();
+        assert_eq!(queue.state(A).unwrap().observed_cover_mm, max);
+        assert_eq!(queue.state(A).unwrap().status, SourceStatus::Dormant);
+        assert!(
+            queue
+                .prepare(Role::Host, &layout, &f.world, &f.grid)
+                .unwrap()
+                .offers()
+                .is_empty()
+        );
+        eprintln!(
+            "E202 confirmed partial centre {} -> {}mm; original 33-point cover remains {}mm, no queue activation",
+            before,
+            initial_cover(&f.world, &f.grid, anchor),
+            max
         );
     }
 
