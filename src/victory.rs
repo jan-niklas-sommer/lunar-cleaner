@@ -5,6 +5,8 @@
 //! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
 pub mod timelapse;
+#[path = "ui/timelapse.rs"]
+mod playback_ui;
 use crate::preferences::{LocalLanguage, Preferences};
 use crate::ui::locale::{self, localized};
 use bevy::{
@@ -186,6 +188,7 @@ impl Plugin for VictoryPlugin {
             .init_resource::<IceSearch>()
             .init_resource::<Compass>()
             .init_resource::<Dismissed>()
+            .init_resource::<playback_ui::PlaybackUi>()
             .add_systems(Startup, create_pillar_assets)
             .add_systems(RoundSetup, reset_local)
             .add_systems(OnExit(GameState::Playing), reset_local)
@@ -196,7 +199,7 @@ impl Plugin for VictoryPlugin {
                 (
                     (toggle_search_panel, search_on_map).chain(),
                     (update_compass, place_pillar).chain(),
-                    show_victory,
+                    (show_victory,playback_ui::refresh).chain(),
                 )
                     .run_if(in_state(GameState::Playing)),
             );
@@ -207,12 +210,14 @@ fn reset_local(
     mut search: ResMut<IceSearch>,
     mut compass: ResMut<Compass>,
     mut dismissed: ResMut<Dismissed>,
+    mut playback: Option<ResMut<playback_ui::PlaybackUi>>,
     mut map: ResMut<PlanetMap>,
     mut lines: ResMut<HudLines>,
 ) {
     *search = default();
     *compass = default();
     dismissed.0 = false;
+    if let Some(p)=playback.as_deref_mut(){p.close();}
     map.markers.clear();
     lines.clear(HUD_KEY);
 }
@@ -693,10 +698,15 @@ fn show_victory(
     ice: Res<IceWorld>,
     mut lines: ResMut<HudLines>,
     mut dismissed: ResMut<Dismissed>,
-    panel: Query<Entity, With<VictoryPanel>>,
+    panel: Query<(Entity,Has<playback_ui::ReplayWindow>), With<VictoryPanel>>,
     map_camera: Query<Entity, With<crate::planet_map::MapCamera>>,
+    (grid,epoch,role,history,frame):(Res<PlanetGrid>,Res<SnapshotEpoch>,Res<Role>,Res<timelapse::HistoryRuntime>,Option<Res<ControllerFrame>>),
+    mut playback:ResMut<playback_ui::PlaybackUi>,
+    mut images:Option<ResMut<Assets<Image>>>,
 ) {
     if !victory.won {
+        if playback.requested{playback.close();}
+        for (entity,_) in &panel {commands.entity(entity).despawn();}
         return;
     }
     let lang = locale::active(prefs.as_deref());
@@ -705,14 +715,21 @@ fn show_victory(
         "bilanz",
         lang.text("V: Gemeinsame Schlussbilanz", "V: Shared final results"),
     );
-    if let Some(entity) = panel.iter().next() {
-        if dismissed.0
-            || *mode != InputMode::Map
-            || keys.just_pressed(KeyCode::Escape)
-            || keys.just_pressed(KeyCode::KeyV)
-        {
-            dismissed.0 = true;
+    let back=keys.just_pressed(KeyCode::Escape)||keys.just_pressed(KeyCode::KeyV)
+        ||frame.as_ref().is_some_and(|f|f.context==ControllerContext::Map&&f.pressed(ControlAction::Back));
+    let archive=(*role!=Role::Guest).then(||history.archive(epoch.0)).flatten();
+    if archive.is_none() && playback.requested { playback.close(); }
+    if let Some((entity,replay_panel)) = panel.iter().next() {
+        if dismissed.0 || *mode != InputMode::Map {
+            dismissed.0 = true;playback.close();commands.entity(entity).despawn();
+        } else if replay_panel && back {
+            // Return to the results panel with native Back/Escape, not to
+            // gameplay or a new simulation. No duplicate panel owner.
+            playback.close();commands.entity(entity).despawn();
+        } else if replay_panel != playback.requested {
             commands.entity(entity).despawn();
+        } else if back {
+            dismissed.0=true;playback.close();commands.entity(entity).despawn();
         }
         return;
     }
@@ -731,6 +748,16 @@ fn show_victory(
     let Ok(camera) = map_camera.single() else {
         return;
     };
+    if playback.requested {
+        if let (Some(a),Some(images))=(archive,images.as_deref_mut()){
+            match playback.begin(epoch.0,a.clone(),&grid,images){
+                Ok(())=>{playback_ui::spawn(&mut commands,camera,lang,&playback);return;}
+                Err(e)=>error!("Zeitraffer-Ansicht: {e}"),
+            }
+        }
+        playback.close();
+    }
+    let can_replay=archive.is_some()&&images.is_some();
     let payout = match ledger.last_bonus {
         Some((hex, bonus)) => localized!(
             lang,
@@ -764,6 +791,13 @@ fn show_victory(
                 });
                 theme::label(panel,payout,TypeRole::Caption);
                 theme::label(panel,localized!(lang,"Gesamtertrag: {}","Total earnings: {}",format_money(ledger.earned)),TypeRole::Metric);
+                if can_replay {
+                    panel.spawn((Button,TabIndex(0),WidgetKey("victory:replay".into()),theme::button_node(ButtonStyle::Secondary),observe(|_:On<Activate>,mut playback:ResMut<playback_ui::PlaybackUi>,mut signals:Option<ResMut<UiSignals>>|{
+                        playback.requested=true;if let Some(s)=signals.as_deref_mut(){s.emit(UiSignal::Activate);}
+                    }))).with_children(|b|theme::button_content(b,lang.text("Planeten-Zeitraffer ansehen","Watch planetary timelapse"),Some(">"),ButtonStyle::Secondary));
+                } else if *role==Role::Guest && ice.volume().is_some(){
+                    theme::label(panel,lang.text("Der bestätigte Zeitraffer bleibt beim Host.","The confirmed timeline is stored by the host."),TypeRole::Caption);
+                }
                 panel.spawn(theme::row_node()).with_children(|actions| {
                     actions.spawn((Button,TabIndex(0),AutoFocus,WidgetKey("victory:map".into()),theme::button_node(ButtonStyle::Primary),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut signals:Option<ResMut<UiSignals>>| {
                         dismissed.0=true;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Activate);}

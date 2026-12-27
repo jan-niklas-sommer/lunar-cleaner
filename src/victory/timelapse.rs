@@ -907,6 +907,12 @@ impl Playback {
     pub fn field(&self, hex: HexId) -> MapField {
         self.archive.map_field(&self.fields, hex)
     }
+    pub fn observed_fields(&self) -> impl Iterator<Item = HexId> + '_ {
+        self.fields.keys().copied()
+    }
+    pub fn frame_revision(&self) -> usize {
+        self.index
+    }
     pub fn exact_field_state(&self, hex: HexId) -> FieldState {
         self.fields.get(&hex).copied().unwrap_or_default()
     }
