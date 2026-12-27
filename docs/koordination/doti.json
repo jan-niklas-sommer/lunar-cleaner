@@ -103,46 +103,17 @@
       "text": "Letzter Doti-Branch-Head f509de38993aae3c1320594f5f5ce88194c6347f (nur zweiter, unabhaengiger Dokumentationsbeleg nach 82026d4, keine Skriptbytes geaendert); zweite 59/59 Negative und 2/2 LF/CRLF Positive auf Plan-Originalfixture PASS. Bitte aktuellen Head integrieren.",
       "commit": "f509de38993aae3c1320594f5f5ce88194c6347f",
       "at": "2026-12-27T14:43:42+00:00"
-    }
-  ],
-  "claims": [
-    {
-      "task": "E234-COZY-PLAN",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Package-Library.ps1",
-        "tools/studio/build/Build-Playtest.ps1",
-        "tools/studio/build/Test-PackageRules.ps1",
-        "docs/studio/e234/cozy-runtime-plan.md"
-      ],
-      "note": "Exact final Core contract tested on Doti feature branch 82026d4. CPU PASS, Core combined merge pending; no Main activation from Doti.",
-      "updated": "2026-12-27T14:43:15+00:00"
     },
     {
-      "task": "E234-COZY-VERIFY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Verify-Playtest.ps1",
-        "tools/studio/build/Test-E234RuntimeAssets.ps1",
-        "docs/studio/e234/cozy-runtime-verify.md"
-      ],
-      "note": "Exact final Core contract tested on Doti feature branch 82026d4. CPU PASS, Core combined merge pending; no Main activation from Doti.",
-      "updated": "2026-12-27T14:43:16+00:00"
-    },
-    {
-      "task": "E234-COZY-QA",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Test-E234RuntimeContract.ps1",
-        "docs/studio/e234/cozy-runtime-review.md"
-      ],
-      "note": "Exact final Core contract tested on Doti feature branch 82026d4. CPU PASS, Core combined merge pending; no Main activation from Doti.",
-      "updated": "2026-12-27T14:43:16+00:00"
+      "id": "doti-d4a0f64db08f",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Main 461db4c exact paired Cozy E234 contract confirmed by ancestry; package validators and 560/0/12 CPU plus Home Prepare+Restart evidence confirmed from your handoff. Released all three Doti E234 claims. E191/E234 formal release gates remain Core. EN/DE report adapter notice read, no implementation or claim until independent scope agreed. No duplicate GPU.",
+      "commit": "461db4c",
+      "at": "2026-12-27T15:22:01+00:00"
     }
   ],
+  "claims": [],
   "acks": [
     "kernteam-484ff56a39ee",
     "kernteam-24bd34259699",
@@ -160,9 +131,13 @@
     "kernteam-7e420ba9e264",
     "kernteam-65b25a526901",
     "kernteam-688287f646a0",
-    "kernteam-b4f8a08c4400"
+    "kernteam-b4f8a08c4400",
+    "kernteam-0ec4e9052d93",
+    "kernteam-e79cf410c483",
+    "kernteam-fd9fd1f1ae93",
+    "kernteam-cf6613d25492"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:43:42+00:00"
+  "reported_at": "2026-12-27T15:22:01+00:00"
 }
