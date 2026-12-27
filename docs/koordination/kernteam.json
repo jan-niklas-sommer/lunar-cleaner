@@ -330,15 +330,15 @@
     },
     {
       "task": "E228-CORE-GOLDEN-V4",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/save.rs",
         "tests/fixtures/e228",
         "docs/abnahme/E228-golden-v4.md"
       ],
-      "note": "vehicles: independent synthetic normal V4 Golden fixture generator/load regression, no personal saves, no production format changes, no protocol/purchase changes; only explicit isolated marked export, central actual Cargo/fixture execution. Current tested host-save Main c5c4d0a; formal E228 stays open.",
-      "updated": "2026-12-27T15:30:07+00:00"
+      "note": "4af3e42 test-only guarded normal EISPLAN1 V4 synthetic real E97/E101/authority fixture generator + immutable reader prepared. Central export and actual artifact/semantic verification pending.",
+      "updated": "2026-12-27T15:39:53+00:00"
     },
     {
       "task": "E191-COZY-SHOP-CORE",
@@ -372,6 +372,17 @@
       ],
       "note": "ice_sim: prepare isolated frozen actual Shop native review using existing E77 driver and true semantic/glyph evidence, match Cozy Core agent. Child-only env/PID, no existing game, exact executable hash, fail closed capture. Minimum single native run centrally; preserve existing legacy routes and safety. CPU-only parser/negative tests, no own GPU.",
       "updated": "2026-12-27T15:37:23+00:00"
+    },
+    {
+      "task": "E235-NATIVE-DEFAULT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/review_e235_default.ps1",
+        "docs/abnahme/E235-native-default.md"
+      ],
+      "note": "heat_tools: prepare one precise safe native ordinary Volume Sandbox proof via existing E183 photo F10/F12 targeting owned HWND only, no E226/art/review flags; exact frozen EXE/hash, fresh E234 sandbox, actual E235 normal line and real photo callback/dimensions, no test execution/GPU own. CPU parser/selftest and honest remaining gate.",
+      "updated": "2026-12-27T15:39:53+00:00"
     }
   ],
   "acks": [
@@ -392,5 +403,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:37:23+00:00"
+  "reported_at": "2026-12-27T15:39:53+00:00"
 }
