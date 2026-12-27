@@ -3868,9 +3868,82 @@ pub(crate) fn review_volume_surface_ready(world: &World, hex: HexId) -> bool {
 /// No production use, asset mutation or GPU readback.
 pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
     use bevy::mesh::VertexAttributeValues;
-    if std::env::var_os("EISPLANET_REVIEW_PNG").is_none()
-        || std::env::var("EISPLANET_REVIEW_CASE").ok().as_deref() != Some("volume:scanner")
-    {
+    if std::env::var_os("EISPLANET_REVIEW_PNG").is_none() {
+        return;
+    }
+    let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
+    let scanner = case == "volume:scanner";
+    let limit = if scanner { 12.0 } else { 110.0 };
+    // Native d0aaec9 captured feature pixels, not a synthetic shape; probe
+    // both disconnected plates and genuine wall / ordinary snow controls.
+    let flight_pixels: Vec<(f32, f32)> = match case.as_str() {
+        "volume:grove:flight" | "volume:biome:nadelwald:flight" => vec![
+            (982., 433.),
+            (965., 438.),
+            (872., 426.),
+            (842., 282.),
+            (455., 300.),
+            (578., 541.),
+            (602., 600.),
+            (658., 646.),
+            (309., 545.),
+            (829., 203.),
+            (960., 600.),
+            (640., 360.),
+        ],
+        "volume:biome:kuesteninseln:flight" => vec![
+            (470., 320.),
+            (515., 339.),
+            (550., 276.),
+            (853., 400.),
+            (770., 280.),
+            (937., 551.),
+            (959., 669.),
+            (754., 341.),
+            (1089., 501.),
+            (451., 575.),
+            (915., 234.),
+            (494., 407.),
+            (640., 360.),
+        ],
+        "volume:biome:trockenland:flight" => vec![
+            (443., 170.),
+            (450., 185.),
+            (550., 170.),
+            (620., 220.),
+            (859., 204.),
+            (630., 555.),
+            (680., 575.),
+            (230., 515.),
+            (865., 287.),
+            (1000., 500.),
+            (640., 360.),
+        ],
+        "volume:biome:pilzwald:flight" => vec![
+            (840., 302.),
+            (863., 317.),
+            (790., 284.),
+            (497., 277.),
+            (400., 366.),
+            (968., 433.),
+            (764., 359.),
+            (799., 640.),
+            (730., 593.),
+            (940., 570.),
+            (640., 360.),
+        ],
+        "volume:biome:hochgebirge:flight" | "volume:biome:vulkanregion:flight" => vec![
+            (400., 300.),
+            (480., 380.),
+            (600., 450.),
+            (800., 380.),
+            (880., 450.),
+            (1000., 550.),
+            (640., 360.),
+        ],
+        _ => Vec::new(),
+    };
+    if !scanner && flight_pixels.is_empty() {
         return;
     }
     let (active_fields, active_patches, staging, dirty) = {
@@ -3894,26 +3967,30 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
     let camera_global = *camera_global;
     let eye = camera_global.translation().as_dvec3() + origin;
     let local_eye = camera_local.translation.as_dvec3() + origin;
-    let pixels = [
-        (1057., 90.),
-        (1054., 99.),
-        (1029., 172.),
-        (1021., 210.),
-        (1003., 254.),
-        (996., 273.),
-        (981., 322.),
-        (968., 355.),
-        (961., 376.),
-        (954., 404.),
-        (936., 440.),
-        (904., 544.),
-        (310., 382.),
-        (305., 381.),
-        (815., 573.),
-        (817., 573.),
-        (869., 593.),
-        (640., 360.),
-    ];
+    let pixels: Vec<(f32, f32)> = if scanner {
+        vec![
+            (1057., 90.),
+            (1054., 99.),
+            (1029., 172.),
+            (1021., 210.),
+            (1003., 254.),
+            (996., 273.),
+            (981., 322.),
+            (968., 355.),
+            (961., 376.),
+            (954., 404.),
+            (936., 440.),
+            (904., 544.),
+            (310., 382.),
+            (305., 381.),
+            (815., 573.),
+            (817., 573.),
+            (869., 593.),
+            (640., 360.),
+        ]
+    } else {
+        flight_pixels
+    };
     let rays = pixels
         .into_iter()
         .filter_map(|(x, y)| {
@@ -3968,7 +4045,7 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
             && t.translation()
                 .as_dvec3()
                 .distance(camera_global.translation().as_dvec3())
-                > 120.
+                > limit + 100.0
         {
             continue;
         }
@@ -3985,7 +4062,7 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
     let duplicate_patches = counts.values().filter(|&&n| n != 1).count();
     let duplicate_fields = field_counts.values().filter(|&&n| n != 1).count();
     info!(
-        "REVIEW E99 LIVE scanner frame={frame} eye={eye:?} local_eye={local_eye:?} viewport={size:?} origin={origin:?} active_fields={active_fields} active_patches={active_patches} visible_unique_fields={} visible_unique_patches={} duplicate_fields={duplicate_fields} duplicate_patches={duplicate_patches} hidden={hidden} staging={staging} dirty={dirty} max_anchor_error_m={max_anchor_error:.7} other_mesh_candidates={}",
+        "REVIEW E99 LIVE scene={case} frame={frame} eye={eye:?} local_eye={local_eye:?} viewport={size:?} origin={origin:?} active_fields={active_fields} active_patches={active_patches} visible_unique_fields={} visible_unique_patches={} duplicate_fields={duplicate_fields} duplicate_patches={duplicate_patches} hidden={hidden} staging={staging} dirty={dirty} max_anchor_error_m={max_anchor_error:.7} other_mesh_candidates={}",
         field_counts.len(),
         counts.len(),
         raw.iter().filter(|r| !r.4).count()
@@ -3993,6 +4070,7 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
     let assets = world.resource::<Assets<Mesh>>();
     let grid = world.resource::<PlanetGrid>();
     let volume = world.resource::<IceWorld>().volume().unwrap();
+    let physical_surface = super::surface_query::DepthSurface::new(grid, volume);
     #[derive(Debug)]
     struct Hit {
         t: f64,
@@ -4047,7 +4125,7 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
         };
         for (i, (_, from, ray)) in rays.iter().enumerate() {
             // Quick real transformed bounding-box rejection.
-            let end = *from + *ray * 12.;
+            let end = *from + *ray * limit;
             let rlo = from.min(end);
             let rhi = from.max(end);
             if (rhi.cmplt(lo)).any() || (rlo.cmpgt(hi)).any() {
@@ -4076,7 +4154,7 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
                     continue;
                 }
                 let t = e2.dot(q) / det;
-                if t <= 1e-6 || t > 12. || best.as_ref().is_some_and(|h: &Hit| h.t <= t) {
+                if t <= 1e-6 || t > limit || best.as_ref().is_some_and(|h: &Hit| h.t <= t) {
                     continue;
                 }
                 let shade = normals.map(|n| {
@@ -4121,8 +4199,13 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
                 b.shade.map(|n| n.dot(p.normalize())),
             )
         });
+        let actual = super::surface_query::raycast(&physical_surface, origin + from, ray, limit);
+        let error = match (&actual, best) {
+            (Ok(Some(real)), Some(rendered)) => Some(rendered.t - real.distance_m),
+            _ => None,
+        };
         info!(
-            "REVIEW E99 LIVE scanner pixel={pixel:?} ray={ray:?} terrain={detail:?} nearest={:?}",
+            "REVIEW E99 LIVE scene={case} pixel={pixel:?} ray={ray:?} terrain={detail:?} actual_contact={actual:?} rendered_minus_physical_m={error:?} nearest={:?}",
             h.iter().take(3).collect::<Vec<_>>()
         );
     }
