@@ -67,17 +67,6 @@
       "updated": "2026-12-27T14:02:49+00:00"
     },
     {
-      "task": "E191-E234-CORE-PACKAGE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "docs/abnahme/E191-E234-paketvorbereitung.md",
-        "docs/review/E191-E234-package-fileproof-932d401"
-      ],
-      "note": "automation_game fertig cd6db1e; 850 Assets Bytegleich, 834 Plan/183 GLB, Lizenz/ZIP/Marker-Tests gruen, Doti-Packager-Restgates",
-      "updated": "2026-12-27T14:02:49+00:00"
-    },
-    {
       "task": "E109-CORE",
       "slot": null,
       "state": "ready",
@@ -101,6 +90,17 @@
       ],
       "note": "vehicles fertig; Snow 3/3 technisch, reale Bewegung/PCM/Receipts, E105 lokal erledigt; verpflichtendes Gegenhoeren/Blindvergleich nicht vorgetaeuscht",
       "updated": "2026-12-27T14:02:50+00:00"
+    },
+    {
+      "task": "E191-E234-CORE-PACKAGE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E191-E234-paketvorbereitung.md",
+        "docs/abnahme/E191-E234-package-fileproof-932d401"
+      ],
+      "note": "automation_game fertig cd6db1e; 850 Assets Bytegleich, 834 Plan/183 GLB, Lizenz/ZIP/Marker-Tests gruen, Doti-Packager-Restgates",
+      "updated": "2026-12-27T14:03:17+00:00"
     }
   ],
   "acks": [
@@ -109,5 +109,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:02:51+00:00"
+  "reported_at": "2026-12-27T14:03:17+00:00"
 }
