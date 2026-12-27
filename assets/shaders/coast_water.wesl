@@ -36,8 +36,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let art=clamp(params.z,0.0,1.0);
     // Warm-shore contrast with clearer turquoise water; the actual depth,
     // small normal waves, clipping, alpha and underwater fog are untouched.
-    let shallow_tint = mix(vec3<f32>(0.075,0.32,0.37),vec3<f32>(0.055,0.48,0.49),art);
-    let deep_tint = mix(vec3<f32>(0.018,0.14,0.22),vec3<f32>(0.016,0.25,0.40),art);
+    let shallow_tint = mix(vec3<f32>(0.075,0.32,0.37),vec3<f32>(0.040,0.46,0.62),art);
+    let deep_tint = mix(vec3<f32>(0.018,0.14,0.22),vec3<f32>(0.014,0.23,0.49),art);
     var color = mix(shallow_tint,deep_tint,deep);
     // Wet shoreline and broken small foam crests; strictly optical,
     // restrained away from the shallows and reduced at grazing distance.
