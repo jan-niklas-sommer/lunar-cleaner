@@ -303,15 +303,15 @@
     },
     {
       "task": "E123-DOT-PRODUCTION",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/stats",
         "src/stats.rs",
         "docs/abnahme/E123-doti.md"
       ],
-      "note": "Production telemetry, rolling statistics, exact confirmed host accounting, stage integration contract; main.rs centrally coordinated with E115",
-      "updated": "2026-12-27T17:24:20+00:00"
+      "note": "Source 420f9d7 ready; actual receipt tests and main registration queued",
+      "updated": "2026-12-27T17:32:52+00:00"
     },
     {
       "task": "E126-DOT-DAYLIGHT",
@@ -379,6 +379,17 @@
       ],
       "note": "Runtime EN/DE actual UI across game including victory presentation only; existing purchase keys/raw input preserved",
       "updated": "2026-12-27T17:29:01+00:00"
+    },
+    {
+      "task": "E124-DOT-PRODUCTION-UI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/production.rs",
+        "docs/abnahme/E124-doti.md"
+      ],
+      "note": "Production telemetry Lunex view, reliable estimates and localized responsive labels; use E123 and E120, central registration after locale",
+      "updated": "2026-12-27T17:32:52+00:00"
     }
   ],
   "acks": [
@@ -406,5 +417,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:30:40+00:00"
+  "reported_at": "2026-12-27T17:32:52+00:00"
 }
