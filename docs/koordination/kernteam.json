@@ -128,8 +128,8 @@
     },
     {
       "task": "E235-CORE",
-      "slot": null,
-      "state": "blocked",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/e226_sky_preview.rs",
         "src/starfield.rs",
@@ -139,8 +139,8 @@
         "tickets/E235.md",
         "docs/review/e226/326bfc4"
       ],
-      "note": "Teilnachweis ist Main 7d94db7; Bodenhimmel real sichtbar, weitere reale Orbit/Fahrt/Station/Wetter/Perf erst integrierte spaetere Nachweise, keine parallele Studio-Art",
-      "updated": "2026-12-27T14:26:27+00:00"
+      "note": "heat_tools: nach echter Rim-Bodenprobe statischen klaren E235-Standardhimmel fuer normale Volume-Spielrunden ueber bestehenden einzigen Pass aktivieren, alte Legacy und explizite Review-Baselines unveraendert, keine Wetter/Uhr/Palette/Studio-Edits; CPU-Gates, native spaeter kombiniert",
+      "updated": "2026-12-27T14:31:01+00:00"
     },
     {
       "task": "E191-COZY-ICONS-CORE",
@@ -188,14 +188,14 @@
     },
     {
       "task": "E226-COAST-ART-CANDIDATE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/shaders/coast_water.wesl",
         "docs/abnahme/E226-coast-candidate.md"
       ],
-      "note": "heat_tools: nach konkretem Rim B muted graugruenem Wasser lokale art-only optische Farbkorrektur, Baseline art0 exakt, alpha/depth/physics/clipping unveraendert; CPU/Qa only, kein Assetmodell/GPU",
-      "updated": "2026-12-27T14:26:27+00:00"
+      "note": "heat_tools 654ff50: nur 2 RGB-Endpoints art1, 17550 statische Tupel/3510 act0 exakt, keine Alpha/Geometrie/Physik; realer Sichttest erst spaeter kombiniert",
+      "updated": "2026-12-27T14:31:01+00:00"
     }
   ],
   "acks": [
@@ -211,5 +211,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:29:11+00:00"
+  "reported_at": "2026-12-27T14:31:01+00:00"
 }
