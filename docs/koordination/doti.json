@@ -414,8 +414,8 @@
     },
     {
       "task": "E199-E163-DOT-EXPEDITION-CONFIG",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/balancing/campaign.rs",
         "src/balancing.rs",
@@ -424,8 +424,8 @@
         "tools/balancing.py",
         "docs/abnahme/E199-E163-expedition-config.md"
       ],
-      "note": "Explicit typed new expedition settings in canonical balancing TOML parsed separately, preserve old positional campaign profile bytes, update complete catalog and validators; no unrelated prices or values changed",
-      "updated": "2026-12-27T19:24:31+00:00"
+      "note": "Source 35830aa actual typed optional config and Python validators, central execution pending",
+      "updated": "2026-12-27T19:33:46+00:00"
     },
     {
       "task": "E129-E130-DOT-LIVE-STATION",
@@ -455,6 +455,21 @@
       ],
       "note": "Actual typed Freeplay rules editor and eight validated profiles import/export, safe future-only pending authority plan; no hidden personal info or campaign mutation",
       "updated": "2026-12-27T19:30:05+00:00"
+    },
+    {
+      "task": "E237-DOT-MENU-HIERARCHY",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/menu.rs",
+        "src/menu/home.rs",
+        "src/menu/options.rs",
+        "src/menu/navigation.rs",
+        "src/ui/session.rs",
+        "docs/abnahme/E237-menu-navigation.md"
+      ],
+      "note": "Owner-requested mandatory Minecraft-inspired intuitive menu architecture with existing Cozy Lunex and actual world/coop/save paths; no duplicate menus or copied assets",
+      "updated": "2026-12-27T19:33:47+00:00"
     }
   ],
   "acks": [
@@ -482,5 +497,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:30:05+00:00"
+  "reported_at": "2026-12-27T19:33:47+00:00"
 }
