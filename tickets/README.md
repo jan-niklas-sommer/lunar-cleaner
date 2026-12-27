@@ -2,6 +2,20 @@
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
+## E228–E234 · Unabhängiger Architektur- und Bug-Audit
+
+Sieben gebündelte Folgeaufträge aus dem rein lesenden Sechs-Agenten-Audit auf 519e355 vom 27.12.2026. **Nur nach ausdrücklicher Zuteilung beginnen; keine Änderung bestehender Teamziele und keine Doppelarbeit an laufenden Tickets.** Originalbefunde, konkrete Regressionen und Bezug auf die künftigen Tickets stehen in den Einzelaufträgen. Vor Beginn aktuelle Codepfade prüfen; bereits behobene Punkte nachweisen. E228 zuerst für den Kampagnenausbau priorisieren; E229/E230 vor der breiten Welt-/Flottenskalierung, E232 vor E194, E233/E234 vor bzw. gemeinsam mit E191 und dem nächsten Release. Die genannten späteren Tickets sind Koordinationshinweise, keine automatisch geänderten Abhängigkeiten.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E228 · Koop unter Last: Save, Rejoin, Posen und Kaufquittungen](E228.md) | E112 |
+| [E229 · Eis- und Wassergeometrie: Nachbarinvalidierung und Renderbudget](E229.md) | E99 E108 |
+| [E230 · Skalierung: Flora, geparkte Roboter und Statistik ohne Dauerarbeit](E230.md) | E104 E109 |
+| [E231 · Gameplay-Randfälle: freie Stellplätze, Versorgung und sichtbare Rückmeldung](E231.md) | E109 |
+| [E232 · Balancing-Simulator und konsistente Preis-/Profilprüfung](E232.md) | E193 |
+| [E233 · Studio- und UI-Integration: Audio, Reconnect, Visor und Overlay](E233.md) | E190 |
+| [E234 · Release- und Test-Sicherheit: Lizenzbeilagen und isolierte Testwelten](E234.md) | E190 |
+
 ## Visuelles Zielbild und durchgehende Eiswelt
 
 Neue Aufträge erst nach ausdrücklicher Zuteilung beginnen; laufende Teamziele und Worktrees bleiben unverändert. E226 enthält die vom Auftraggeber festgelegte Art-Direction-Referenz für neue visuelle Arbeiten. E227 ergänzt die vorhandenen Eis-, Natur- und Fundsysteme gezielt.
