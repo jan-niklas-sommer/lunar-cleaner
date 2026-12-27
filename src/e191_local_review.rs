@@ -12,7 +12,7 @@ use crate::{
         display::Profile,
         report::{
             ImageState, MetricGroup, Scene, ViewClass,
-            ui::{ReportAction, ReportActionTag, ReportPanel},
+            ui::{ReportAction, ReportActionTag, ReportLanguage, ReportPanel},
         },
     },
 };
@@ -1217,6 +1217,54 @@ fn blocked_report(world: &mut World) -> bool {
     let blocked = q.iter(world).any(|a| a.0 == ReportAction::OfferImage);
     blocked && menu_entity(world, "menu:Report").is_none()
 }
+/// Check actual laid-out labels. An English preference or panel resource alone
+/// previously passed while the entire rendered report remained German.
+fn english_review_controls(world: &mut World) -> bool {
+    if !world.get_resource::<ReportPanel>().is_some_and(|p| {
+        p.language() == ReportLanguage::En
+            && p.session.reviewing()
+            && !p.editing()
+            && !p.export_succeeded
+            && p.capture_requests == 0
+            && p.captures_accepted == 0
+    }) {
+        return false;
+    }
+    let mut buttons = world.query::<(
+        &ReportActionTag,
+        &bevy::ui::prelude::AccessibleLabel,
+        &ComputedNode,
+        Option<&InteractionDisabled>,
+    )>();
+    let mut controls = |action, name: &str, disabled| {
+        buttons.iter(world).any(|(tag, label, node, off)| {
+            tag.0 == action
+                && label.0 == name
+                && node.size().x > 0.
+                && node.size().y > 0.
+                && off.is_some() == disabled
+        })
+    };
+    controls(ReportAction::OfferImage, "Screenshot blocked", true)
+        && controls(ReportAction::ConfirmExport, "Confirm local save", false)
+        && controls(
+            ReportAction::Toggle(MetricGroup::Frame),
+            "Frame: selected",
+            false,
+        )
+        && [
+            "Bug report",
+            "Steps to reproduce",
+            "Confirm local save",
+            "Screenshot blocked",
+            "Frames in window:",
+            "Main menu",
+            "Check the preview. No files are written until you confirm.",
+        ]
+        .into_iter()
+        .all(|expected| visible_text(world, expected))
+}
+
 fn fresh_report(world: &mut World) -> bool {
     blocked_report(world)
         && world.get_resource::<ReportPanel>().is_some_and(|p| {
@@ -1478,9 +1526,7 @@ fn frame(world: &mut World) {
                 report(world, &mut r, w, ReportAction::Review, 22)
             }
             22 if blocked_report(world)
-                && world
-                    .get_resource::<ReportPanel>()
-                    .is_some_and(|p| p.session.reviewing())
+                && english_review_controls(world)
                 && count == Some(0) =>
             {
                 if photo(world, &mut r, "report-review.png") {
