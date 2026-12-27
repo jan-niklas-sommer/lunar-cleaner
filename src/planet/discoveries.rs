@@ -455,7 +455,16 @@ impl DiscoveryLayout {
         }
         Ok(layout)
     }
-    fn same_world(&self, round: &VolumeRound, grid: &PlanetGrid) -> bool {
+    pub(crate) fn matches_frozen_inputs(
+        &self,
+        round: &VolumeRound,
+        config: &DiscoveryConfig,
+        home: &HomeBase,
+        reserved: &[ReservedDisk],
+    ) -> Result<bool, String> {
+        Ok(self.world == signature(round, config, home, reserved)?)
+    }
+    pub(crate) fn same_world(&self, round: &VolumeRound, grid: &PlanetGrid) -> bool {
         self.profile == round.profile
             && self.grid_len == grid.len()
             && grid.radius() == self.profile.radius_m
@@ -540,7 +549,11 @@ pub enum RevealStage {
     Exposed,
 }
 impl DiscoverySite {
-    fn fully_clear(&self, round: &VolumeRound, grid: &PlanetGrid) -> Result<bool, String> {
+    pub(crate) fn fully_clear(
+        &self,
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+    ) -> Result<bool, String> {
         if round.sample(grid, self.direction)?.remaining_m != 0. {
             return Ok(false);
         }
@@ -582,6 +595,20 @@ impl DiscoverySite {
             Ok(RevealStage::Buried)
         }
     }
+    /// Dynamic clearance only. A matching confirmed journal entry already
+    /// proves full E97 release; the volume never refreezes that footprint.
+    pub(crate) fn visual_clear_of(
+        &self,
+        grid: &PlanetGrid,
+        occupied: &[ReservedDisk],
+    ) -> Result<bool, String> {
+        if occupied.iter().any(|d| !d.valid(grid.radius())) {
+            return Err("E199 invalid dynamic occupancy".into());
+        }
+        Ok(!occupied
+            .iter()
+            .any(|d| d.overlaps(self.disk(), 0., grid.radius())))
+    }
     /// A cosmetic full model is still suppressed where a current actor or
     /// building would intersect it. This never undoes exposure or the log.
     pub fn display_full(
@@ -590,13 +617,8 @@ impl DiscoverySite {
         grid: &PlanetGrid,
         occupied: &[ReservedDisk],
     ) -> Result<bool, String> {
-        if occupied.iter().any(|d| !d.valid(grid.radius())) {
-            return Err("E199 invalid dynamic occupancy".into());
-        }
         Ok(self.stage(round, grid)? == RevealStage::Exposed
-            && !occupied
-                .iter()
-                .any(|d| d.overlaps(self.disk(), 0., grid.radius())))
+            && self.visual_clear_of(grid, occupied)?)
     }
     /// Bounded local proxy; only after actual confirmed thaw. This is
     /// metadata for E227 material + E200 authored visual adapter, not a
@@ -649,6 +671,12 @@ impl DiscoveryJournal {
     }
     pub fn entries(&self) -> impl Iterator<Item = &DiscoveryEntry> {
         self.entries.values()
+    }
+    pub fn entry(&self, id: DiscoveryId) -> Option<&DiscoveryEntry> {
+        self.entries.get(&id)
+    }
+    pub fn last_seen_seq(&self) -> Option<u64> {
+        self.last_seen_seq
     }
     pub fn snapshot(&self) -> DiscoverySnapshot {
         DiscoverySnapshot {
@@ -704,6 +732,19 @@ impl DiscoveryJournal {
         report: &ExcavationReport,
         receipt: &VolumeReceipt,
     ) -> Result<Vec<DiscoveryEntry>, String> {
+        self.observe_confirmed_deltas(role, layout, round, grid, &report.deltas, receipt)
+    }
+    /// Real FixedUpdate TickVolume adapter: no fabricated heat report, no copy
+    /// of the mass ledger. The original slice and receipt are the committed ones.
+    pub fn observe_confirmed_deltas(
+        &mut self,
+        role: Role,
+        layout: &DiscoveryLayout,
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+        deltas: &[super::excavation::VolumeDelta],
+        receipt: &VolumeReceipt,
+    ) -> Result<Vec<DiscoveryEntry>, String> {
         if role == Role::Guest || self.world != layout.world || !layout.same_world(round, grid) {
             return Err("E199 only host of matching world may originate discovery".into());
         }
@@ -712,14 +753,14 @@ impl DiscoveryJournal {
         }
         if round.accounting.last_seq() != Some(receipt.seq)
             || round.accounting.last_receipt.as_ref() != Some(receipt)
-            || report.deltas.is_empty()
+            || deltas.is_empty()
         {
             return Err(
                 "E199 discovery observation requires actual current committed receipt".into(),
             );
         }
         let mut touched = BTreeMap::<HexId, BTreeSet<Cause>>::new();
-        for delta in &report.deltas {
+        for delta in deltas {
             let f = round
                 .excavation
                 .field(delta.hex)
@@ -814,6 +855,9 @@ impl DiscoveryArt {
     }
     pub fn model(&self, family: DiscoveryFamily) -> Option<ModelSlot> {
         self.approved.get(&family).copied()
+    }
+    pub(crate) fn revoke(&mut self, family: DiscoveryFamily) {
+        self.approved.remove(&family);
     }
 }
 
