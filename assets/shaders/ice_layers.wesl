@@ -147,16 +147,6 @@ fn nature_tint(p:vec3<f32>,hex:u32,total_m:f32,wall:f32,released_only:bool)->vec
     return result;
 }
 
-// A finite line segment through a soft ellipsoid, not a raymarch. Its unit
-// axes and segment limits are in actual metres. No proxy above the ice.
-fn lens_lobe(ro:vec3<f32>,rd:vec3<f32>,reach:f32,center:vec3<f32>,axes:vec3<f32>,blur:f32)->f32 {
-    let inv=1.0/max(axes,vec3<f32>(0.001));
-    let o=(ro-center)*inv;
-    let d=rd*inv;
-    let t=clamp(-dot(o,d)/max(dot(d,d),0.00001),0.0,reach);
-    let at=o+d*t;
-    return 1.0-smoothstep(1.0-blur,1.0+blur,dot(at,at));
-}
 // Transform back to the same local axes as candidate_transform:
 // shortest arc +Y -> archived ground normal, then the authored local yaw.
 fn lens_local(v:vec3<f32>,up:vec3<f32>,cs:f32,sn:f32)->vec3<f32>{
@@ -169,12 +159,66 @@ fn lens_local(v:vec3<f32>,up:vec3<f32>,cs:f32,sn:f32)->vec3<f32>{
     }
     return vec3<f32>(cs*b.x-sn*b.z,b.y,sn*b.x+cs*b.z);
 }
+// One additional immutable tail in the existing E200 static storage buffer:
+// seven original 256x256 discovery alpha images are unchanged. The tail has
+// 23 actual selected nature models, 6 height bands, 48x48 texels per band.
+// Each texel = real original masked geometry alpha + conservative actual
+// normalized height, both bytes. No fake canopy lobes or second visible mesh.
+fn authored_nature_texel(slot:u32,band:u32,uv:vec2<f32>)->vec2<f32>{
+    if slot>=23u || band>=6u || any(uv<vec2<f32>(0.0)) || any(uv>=vec2<f32>(1.0)){return vec2<f32>(0.0);}
+    let xy=vec2<u32>(floor(uv*48.0));
+    let pixel=(slot*6u+band)*2304u+xy.y*48u+xy.x;
+    let word=114688u+pixel/2u; // 7*256*256 bytes / 4
+    if word>=arrayLength(&discovery_masks){return vec2<f32>(0.0);}
+    let pair=(discovery_masks[word]>>((pixel%2u)*16u))&65535u;
+    return vec2<f32>(f32(pair&255u),f32(pair>>8u))/255.0;
+}
+fn finite_nature_plane(ro:vec3<f32>,rd:vec3<f32>,h:f32,max_t:f32,radial_step:f32,total:f32)->f32{
+    let t=(h-ro.y)/rd.y;
+    let margin=min(0.004,total*0.15);
+    let inside=t*radial_step;
+    return select(-1.0,t,t>0.0 && t<=max_t && inside>margin && inside<total-margin);
+}
+fn authored_nature_shape(ro:vec3<f32>,rd:vec3<f32>,max_t:f32,radial_step:f32,total:f32,hgt:f32,radius:f32,slot:u32,tier:f32)->f32{
+    if rd.y>=-0.045 || radial_step<=0.045 || max_t<=0.0 || hgt<=0.0 {return 0.0;}
+    var result=0.0;
+    // Fixed bounded samples on actual model-height bands, not a 3D raymarch.
+    // Low 3 bands, mid 4, high 6. At most two packed texels per band.
+    for (var index=0u;index<6u;index=index+1u){
+        let band=5u-index;
+        if tier<1.0 && !(band==5u || band==3u || band==0u){continue;}
+        if tier>=1.0 && tier<2.0 && !(band==5u || band==4u || band==2u || band==0u){continue;}
+        let mid=hgt*(f32(band)+0.5)/6.0;
+        let probe_t=clamp((mid-ro.y)/rd.y,0.0,max_t);
+        let probe=ro+rd*probe_t;
+        let uv=0.5+probe.xz/(2.0*radius);
+        let first=authored_nature_texel(slot,band,uv);
+        if first.x<=0.0 || first.y<=0.0{continue;}
+        // Height comes from occupied original geometry, not the band centre.
+        // Reproject once in true local normal/yaw space. A crown above the
+        // actual retained surface is rejected rather than squashed inside it.
+        let hit=finite_nature_plane(ro,rd,first.y*hgt,max_t,radial_step,total);
+        if hit<=0.0{continue;}
+        let refined_uv=0.5+(ro+rd*hit).xz/(2.0*radius);
+        let exact=authored_nature_texel(slot,band,refined_uv);
+        if exact.x<=0.0 || exact.y<=0.0{continue;}
+        let actual_hit=finite_nature_plane(ro,rd,exact.y*hgt,max_t,radial_step,total);
+        if actual_hit<=0.0{continue;}
+        let actual_uv=0.5+(ro+rd*actual_hit).xz/(2.0*radius);
+        // Reject unrelated adjacent texels instead of inventing opaque depth.
+        // The small tolerance is one original 48x48 impostor texel.
+        if any(abs(actual_uv-refined_uv)>vec2<f32>(1.0/48.0)){continue;}
+        result=max(result,smoothstep(0.035,0.92,exact.x));
+        if result>=0.985{break;}
+    }
+    return result;
+}
 fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_m:f32,footprint:f32,snow:bool)->vec4<f32>{
     let limit=max(params.z,0.0);
     let range=ice_optics.x;
-    // Opaque distant hemisphere: skip even the field lookup. Never show a
-    // remotely discovered object or a hint from a different field/column.
-    if total_m<0.0005 || total_m>max(limit,ice_optics.w+min(ice_optics.w*0.30,0.8)) || range<=0.0 || distance_m>=range {
+    // Same exact old permitted local cover and distance envelope. Thick or
+    // remote ice never even reads an authored object pixel.
+    if total_m<0.0005 || total_m>max(limit,ice_optics.w+min(ice_optics.w*0.30,0.8)) || range<=0.0 || distance_m>=range || arrayLength(&discovery_masks)<273664u {
         return vec4<f32>(0.0);
     }
     let field_offset=hex*2u;
@@ -184,15 +228,18 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
     if start>=avail {return vec4<f32>(0.0);}
     let count=min(32u,min(tint_fields[field_offset+1u],avail-start));
     let near=1.0-smoothstep(range*0.62,range,distance_m);
-    // Bend inward, avoiding an unbounded line of sight along a grazing face.
     let ray=normalize(-v*0.55-n*0.72);
+    let radial_step=max(-dot(ray,n),0.0);
     var result=vec4<f32>(0.0);
     for (var j=0u;j<count;j=j+1u) {
         let i=(start+j)*4u;
         let tint=tint_data[i+1u];
-        if tint.a<=0.0 || tint.a>=0.6 {continue;} // existing mesh covers Released
+        if tint.a<=0.0 || tint.a>=0.6 {continue;} // existing Released mesh owns real art
         let sh=tint_data[i+2u];
-        let kind=u32(round(sh.x));
+        let packed=u32(round(max(sh.x,0.0)));
+        let kind=packed&7u;
+        let source=(packed>>3u);
+        if source==0u || source>23u {continue;} // no invented substitute
         let hgt=sh.z;
         let radius=sh.y;
         let cap_margin=min(hgt*0.30,0.8);
@@ -208,47 +255,14 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
         let rd=lens_local(ray,axis.xyz,sh.w,axis.w);
         let above=max(0.0,total_m-hgt);
         let cover=clamp(select(total_m/max(limit,0.001),above/max(cap_margin,0.001),kind>=2u),0.0,1.0);
-        let blur=clamp(0.105+0.29*cover+footprint/max(radius,0.01),0.105,0.77);
-        // A retained model may be taller than the last ice remnants. The
-        // earlier full-height crown sat ABOVE the residual surface, never
-        // intersecting the inward sight ray. Project its authored footprint
-        // into the *remaining* local layer; every proxy lobe stays below it.
-        // This is a soft subsurface shape cue, NOT a physically exposed GLB.
-        let proxy_h=min(hgt,total_m*0.96);
-        var center=vec3<f32>(0.0,proxy_h*0.48,0.0);
-        var axes=vec3<f32>(radius*0.78,proxy_h*0.39,radius*0.65);
-        if kind==3u {
-            // Broad irregular canopy silhouette, stable in the actual yaw.
-            center.x=-radius*0.12;
-            center.y=proxy_h*0.61;
-            axes=vec3<f32>(radius*0.65,proxy_h*0.31,radius*0.58);
-        } else if kind==2u {
-            center.x=radius*0.12;
-            axes=vec3<f32>(radius*0.73,proxy_h*0.39,radius*0.53);
-        }
-        var shape=lens_lobe(ro,rd,reach,center,axes,blur);
-        if kind==3u && ice_optics.y>=1.0 {
-            shape=max(shape,lens_lobe(ro,rd,reach,
-                vec3<f32>(radius*0.33,proxy_h*0.69,radius*0.15),
-                vec3<f32>(radius*0.47,proxy_h*0.25,radius*0.40),blur));
-        }
-        if kind==3u && ice_optics.y>=2.0 {
-            shape=max(shape,lens_lobe(ro,rd,reach,
-                vec3<f32>(-radius*0.25,proxy_h*0.72,-radius*0.39),
-                vec3<f32>(radius*0.39,proxy_h*0.22,radius*0.37),blur));
-        }
-        if kind==2u && ice_optics.y>=1.0 {
-            shape=max(shape,lens_lobe(ro,rd,reach,
-                vec3<f32>(-radius*0.37,proxy_h*0.39,-radius*0.15),
-                vec3<f32>(radius*0.36,proxy_h*0.29,radius*0.38),blur));
-        }
-        let strength=near*shape*(1.0-smoothstep(0.20,1.0,cover))*select(0.90,0.70,snow);
+        let shape=authored_nature_shape(ro,rd,reach,radial_step,total_m,hgt,radius,source-1u,ice_optics.y);
+        // Same absolute cut-off; modestly more contrast already inside the
+        // authorized cap (e.g. original R30b rock has only 0.416m above it).
+        // Distance and real screen footprint still soften the optical cue.
+        let resolved=1.0-smoothstep(radius*0.18,radius*0.65,footprint);
+        let strength=near*shape*(1.0-smoothstep(0.33,1.0,cover))*resolved*select(0.90,0.70,snow);
         if strength>result.a {
-            // Different real biome data gives different dark material
-            // pigment. A shallow lens resolves against the lighter ice;
-            // it does not draw a picture on the unedited thick shell.
-            let ink=mix(tint.rgb*vec3<f32>(0.47,0.68,0.73),
-                         vec3<f32>(0.11,0.23,0.32),cover*0.62);
+            let ink=mix(tint.rgb*vec3<f32>(0.40,0.61,0.70),vec3<f32>(0.075,0.15,0.22),cover*0.62);
             result=vec4<f32>(ink,strength);
         }
     }

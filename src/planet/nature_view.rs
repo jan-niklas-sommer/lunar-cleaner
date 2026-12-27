@@ -27,6 +27,8 @@ use crate::{
     vehicles::fleet::Fleet,
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
+#[path = "nature_masks.rs"]
+pub(super) mod nature_masks;
 use bevy::{
     gltf::{Gltf, GltfMaterial, GltfMesh},
     math::DVec3,
@@ -72,6 +74,8 @@ pub struct NatureTint {
     pub clearance_radius_m: f64,
     pub biome: Biome,
     pub kind: super::regrowth::GrowthKind,
+    /// Immutable actual selected GLB projection slot; None is fail-closed.
+    pub mask_slot: Option<u8>,
     pub stage: GrowthStage,
 }
 impl NatureTint {
@@ -90,6 +94,7 @@ impl NatureTint {
             clearance_radius_m: g.clearance_radius_m,
             biome: r.biome,
             kind: g.kind,
+            mask_slot: nature_masks::model_slot(m),
             stage: g.stage,
         }
     }
@@ -1349,6 +1354,42 @@ mod tests {
             .freeze(crate::balancing::strata::WorldSeed(42), &values.welt)
             .unwrap();
         (values, profile)
+    }
+    #[test]
+    fn e227_r30b_real_seed_candidates_keep_exact_original_mask_slot() {
+        // Both actual R30b native source IDs, not generated test-only trees.
+        let (values, profile) = profile();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+        let sampler = RegrowthSampler::new(profile.seed.decoration(), grid.radius(), profile.strata.bewuchs.clone()).unwrap();
+        let evaluator = RegrowthEvaluator::new(&grid, &volume, Some(&home), &sampler);
+        let manifest = NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+        for (hex, x, y, biome, key, slot, expected_kind, archived_h, archived_rest) in [
+            (HexId(899), 1030, 822, Biome::Conifer, "birch_a", 2, GrowthKind::Tree, 5.024173, 5.389),
+            (HexId(881), 1032, 824, Biome::Mountain, "stone_cluster", 21, GrowthKind::Rock, 1.895275, 2.311),
+        ] {
+            let id = CandidateId { face: 2, x, y };
+            let c = sampler.candidates(&grid, hex).unwrap().into_iter().find(|c|c.id == id).unwrap();
+            let relief = volume.relief.sample(c.direction).unwrap();
+            let weights = volume.biome.weights(&relief);
+            let region = weights.choose(c.selector);
+            assert_eq!(region, biome);
+            let hw=volume.biome.habitat(&weights);
+            let variant=|k|manifest.variant(k,region,c.selector);
+            let habitat=Habitat{weights:hw.kinds,density:hw.density,clear_radius_m:std::array::from_fn(|i|variant(i).footprint_radius_m),heights_m:std::array::from_fn(|i|variant(i).height_m)};
+            let site=evaluator.review_site(c,habitat,&ExclusionZones::default()).unwrap().unwrap();
+            assert_eq!(site.kind,expected_kind);
+            assert!((site.model_height_m-archived_h).abs()<2e-6);
+            let selected=variant(site.kind.index());
+            assert_eq!(selected.key,key);
+            assert_eq!(nature_masks::model_slot(selected),Some(slot));
+            // Actual unedited seeded cover is not eligible. The archived
+            // R30b measured residuals are inside exactly the old true cap.
+            let cap=site.model_height_m+(site.model_height_m*0.30).min(0.8);
+            assert!(volume.sample(&grid,c.direction).unwrap().remaining_m>=cap);
+            assert!(archived_rest>site.model_height_m && archived_rest<cap);
+        }
     }
     fn test_record(n: u32, kind: GrowthKind, stage: GrowthStage, offset: f64) -> CandidateView {
         let hex = HexId(2);
