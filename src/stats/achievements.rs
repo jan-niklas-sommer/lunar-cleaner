@@ -2,20 +2,27 @@
 //! No heat/hit logic, money, simulated achievements, account/Steam writes.
 use crate::{
     balancing::strata::{MaterialId, ToolFamily},
-    economy::volume::VolumeReceipt,
+    economy::{
+        research::{PurchaseStatus, ResearchFeedback, ResearchState, ResearchTrack},
+        volume::VolumeReceipt,
+    },
     planet::{ice::IceWorld, volume_round::VolumeRound},
     session::{
-        Players, Role, SimSet, SnapshotEpoch, TickHits, TickVolume,
+        Players, Role, SimSet, SnapshotEpoch, TickActions, TickHits, TickVolume,
         mode::{ModeRecord, WorldMode},
-        types::{Cause, PlayerId},
+        types::{ActionKind, Category, Cause, OrderId, PlayerId, VehicleId},
     },
+    shop::{PurchaseFeedback, PurchaseKind},
     test_world::Context,
+    vehicles::fleet::{Fleet, VehicleKind},
 };
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const VERSION: u16 = 1;
+const MILESTONE_VERSION: u16 = 2;
+const MAX_AWARDS: usize = AchievementId::ALL.len() * 2;
 const MAX_BYTES: usize = 16 * 1024;
 /// Supplied only by validated frozen expedition settings, not the current
 /// local TOML on rejoin. Separate DTO preserves prior positional save bytes.
@@ -77,7 +84,15 @@ impl AchievementId {
         }
     }
     pub const fn live_supported(self) -> bool {
-        matches!(self, Self::Mundgeruch)
+        matches!(
+            self,
+            Self::Mundgeruch
+                | Self::Breath
+                | Self::FirstVein
+                | Self::Coop
+                | Self::Fleet
+                | Self::Research
+        )
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -121,6 +136,82 @@ pub struct AwardReceipt {
     pub serial: u64,
     pub volume_receipt: u64,
 }
+/// Explicit confirmed milestone witness. E101-only achievements keep an
+/// actual positive volume receipt. Purchases NEVER invent an E101 sequence:
+/// their AwardReceipt has volume_receipt=0, linked to this separate real
+/// order/owner state and the actual optional volume high-water at award time.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Milestone {
+    Breath {
+        direct_m3: f64,
+    },
+    Crystal {
+        direct_m3: f64,
+    },
+    Coop {
+        host_m3: f64,
+        guest_m3: f64,
+    },
+    Fleet {
+        order: OrderId,
+        vehicle: VehicleId,
+        kind: VehicleKind,
+        before: u32,
+        after: u32,
+    },
+    Research {
+        order: OrderId,
+        track: ResearchTrack,
+        before: u8,
+        resulting: u8,
+        charged: f64,
+    },
+}
+impl Milestone {
+    fn id(self) -> AchievementId {
+        match self {
+            Self::Breath { .. } => AchievementId::Breath,
+            Self::Crystal { .. } => AchievementId::FirstVein,
+            Self::Coop { .. } => AchievementId::Coop,
+            Self::Fleet { .. } => AchievementId::Fleet,
+            Self::Research { .. } => AchievementId::Research,
+        }
+    }
+    fn needs_volume(self) -> bool {
+        matches!(
+            self,
+            Self::Breath { .. } | Self::Crystal { .. } | Self::Coop { .. }
+        )
+    }
+    fn valid(self) -> bool {
+        let positive = |x: f64| x.is_finite() && x > 0.;
+        let auth = |o: OrderId| o.seq > 0 && player_index(o.player).is_some();
+        match self {
+            Self::Breath { direct_m3 } | Self::Crystal { direct_m3 } => positive(direct_m3),
+            Self::Coop { host_m3, guest_m3 } => positive(host_m3) && positive(guest_m3),
+            Self::Fleet {
+                order,
+                before,
+                after,
+                ..
+            } => auth(order) && after >= 3 && after > before,
+            Self::Research {
+                order,
+                before,
+                resulting,
+                charged,
+                ..
+            } => auth(order) && resulting > before && resulting <= 3 && positive(charged),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Witness {
+    serial: u64,
+    at_floor: Option<u64>,
+    event: Milestone,
+}
+
 /// Closed, bounded authoritative per-world archive. Includes the threshold
 /// values used by the host and the already consumed E101 receipt high-water.
 /// Only trusted central save/host snapshot installation should decode this.
@@ -133,6 +224,10 @@ pub struct AchievementSnapshot {
     revision: u64,
     breath: [StableAmount; 2],
     awards: Vec<AwardReceipt>,
+    // V1 bytes retain their positional schema. V2 alone adds a mandatory
+    // separately encoded bounded typed event witness suffix.
+    #[serde(skip)]
+    witnesses: Vec<Witness>,
 }
 fn player_index(p: PlayerId) -> Option<usize> {
     match p {
@@ -151,6 +246,7 @@ impl AchievementSnapshot {
             revision: 0,
             breath: [StableAmount::default(); 2],
             awards: Vec::new(),
+            witnesses: Vec::new(),
         })
     }
     pub fn world(&self) -> [u8; 16] {
@@ -177,17 +273,132 @@ impl AchievementSnapshot {
     pub fn earned(&self, p: PlayerId, id: AchievementId) -> bool {
         self.awards.iter().any(|r| r.player == p && r.id == id)
     }
+    /// Actual host-only observer uses the existing confirmed event source.
+    /// No award derives from a UI state, restored count, or snapshot arrival.
+    fn grant(
+        &mut self,
+        player: PlayerId,
+        id: AchievementId,
+        floor: Option<u64>,
+        event: Option<Milestone>,
+    ) -> Result<Option<AwardReceipt>, String> {
+        if self.earned(player, id) {
+            return Ok(None);
+        }
+        if player_index(player).is_none() || floor != self.receipt_floor || !id.live_supported() {
+            return Err("E163 invalid milestone authority scope".into());
+        }
+        let volume_receipt = match event {
+            Some(e) if e.id() == id && e.valid() => {
+                if e.needs_volume() {
+                    floor.ok_or("E163 actual E101 receipt required")?
+                } else {
+                    0
+                }
+            }
+            None if id == AchievementId::Mundgeruch => {
+                floor.ok_or("E163 actual breath receipt required")?
+            }
+            _ => return Err("E163 unsupported/missing milestone witness".into()),
+        };
+        let serial = self
+            .unlock_floor()
+            .checked_add(1)
+            .ok_or("E163 award serial overflow")?;
+        let award = AwardReceipt {
+            world: self.world,
+            player,
+            id,
+            serial,
+            volume_receipt,
+        };
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or("E163 revision overflow")?;
+        if let Some(e) = event {
+            self.version = MILESTONE_VERSION;
+            self.witnesses.push(Witness {
+                serial,
+                at_floor: floor,
+                event: e,
+            });
+        }
+        self.awards.push(award);
+        Ok(Some(award))
+    }
+    /// Same-world snapshots may only extend independently confirmed event
+    /// provenance. Old V1 is admitted and may prospectively upgrade once.
+    pub(crate) fn extends(&self, old: &Self) -> Result<(), String> {
+        if self.version < old.version
+            || self.world != old.world
+            || self.thresholds != old.thresholds
+            || self.receipt_floor < old.receipt_floor
+            || self.revision < old.revision
+            || (self.revision == old.revision && self != old)
+            || !self.awards.starts_with(&old.awards)
+            || !self.witnesses.starts_with(&old.witnesses)
+            || [0, 1]
+                .into_iter()
+                .any(|i| self.breath[i].value() < old.breath[i].value())
+        {
+            return Err("E163 stale or rewritten achievement provenance".into());
+        }
+        Ok(())
+    }
+    /// Optional central detached-source validation after actual Registry and
+    /// E114 research staging, before publication. Owned vehicle identities and
+    /// research ranks are monotone in this campaign. Do not compare against
+    /// a guest's old state, or synthesize an award from restored inventory.
+    pub(crate) fn validate_purchase_sources(
+        &self,
+        fleet: Option<&Fleet>,
+        research: Option<&ResearchState>,
+    ) -> Result<(), String> {
+        for w in &self.witnesses {
+            match w.event {
+                Milestone::Fleet {
+                    vehicle,
+                    kind,
+                    after,
+                    ..
+                } => {
+                    let f = fleet.ok_or("E163 missing actual fleet for purchase witness")?;
+                    if f.all.len() < after as usize
+                        || !f
+                            .all
+                            .get(&vehicle)
+                            .is_some_and(|v| v.kind == kind && v.id == vehicle)
+                    {
+                        return Err("E163 fleet witness not in actual owned fleet".into());
+                    }
+                }
+                Milestone::Research {
+                    track, resulting, ..
+                } => {
+                    if research.is_none_or(|r| r.rank(track) < resulting) {
+                        return Err("E163 research witness beyond actual confirmed rank".into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
     fn validate(
         &self,
         record: &ModeRecord,
         thresholds: AchievementThresholds,
         receipt_floor: Option<u64>,
     ) -> Result<(), String> {
-        if self.version != VERSION
-            || self.world != record.id().bytes()
+        if !matches!(
+            (self.version, self.witnesses.is_empty()),
+            (VERSION, true) | (MILESTONE_VERSION, false)
+        ) || self.world != record.id().bytes()
             || self.thresholds != thresholds.validate()?
             || self.receipt_floor != receipt_floor
-            || self.awards.len() > 2
+            || self.awards.len() > MAX_AWARDS
+            || self.witnesses.len() > MAX_AWARDS
             || self.revision < self.awards.len() as u64
             || (self.receipt_floor.is_some() && self.revision == 0)
             || self.breath.iter().any(|b| !b.valid())
@@ -198,16 +409,70 @@ impl AchievementSnapshot {
             );
         }
         let mut ids = BTreeSet::new();
+        let mut previous_floor = None;
+        let mut witness_index = 0usize;
         for (i, r) in self.awards.iter().enumerate() {
             if r.world != self.world
-                || r.id != AchievementId::Mundgeruch
+                || !r.id.live_supported()
                 || player_index(r.player).is_none()
                 || r.serial != (i + 1) as u64
-                || Some(r.volume_receipt) > receipt_floor
-                || !ids.insert(r.player)
-                || i > 0 && r.volume_receipt < self.awards[i - 1].volume_receipt
+                || !ids.insert((r.player, r.id))
             {
-                return Err("E163 duplicate, unconfirmed or invalid award receipt".into());
+                return Err("E163 duplicate/unconfirmed award".into());
+            }
+            let at_floor = if r.id == AchievementId::Mundgeruch {
+                if r.volume_receipt == 0 {
+                    return Err("E163 missing Mundgeruch receipt".into());
+                }
+                Some(r.volume_receipt)
+            } else {
+                let w = self
+                    .witnesses
+                    .get(witness_index)
+                    .ok_or("E163 missing milestone witness")?;
+                witness_index += 1;
+                if w.serial != r.serial
+                    || w.event.id() != r.id
+                    || !w.event.valid()
+                    || if w.event.needs_volume() {
+                        r.volume_receipt == 0 || w.at_floor != Some(r.volume_receipt)
+                    } else {
+                        r.volume_receipt != 0
+                    }
+                {
+                    return Err("E163 milestone witness disagrees with award".into());
+                }
+                w.at_floor
+            };
+            if at_floor < previous_floor || at_floor > receipt_floor {
+                return Err("E163 event beyond confirmed volume high-water".into());
+            }
+            previous_floor = at_floor;
+        }
+        if witness_index != self.witnesses.len() {
+            return Err("E163 unmatched milestone witness".into());
+        }
+        let coop = self
+            .awards
+            .iter()
+            .filter(|r| r.id == AchievementId::Coop)
+            .collect::<Vec<_>>();
+        if !coop.is_empty() {
+            if coop.len() != 2
+                || coop[0].player == coop[1].player
+                || coop[0].volume_receipt != coop[1].volume_receipt
+                || self
+                    .witnesses
+                    .iter()
+                    .find(|w| w.serial == coop[0].serial)
+                    .map(|w| w.event)
+                    != self
+                        .witnesses
+                        .iter()
+                        .find(|w| w.serial == coop[1].serial)
+                        .map(|w| w.event)
+            {
+                return Err("E163 incomplete shared coop receipt".into());
             }
         }
         for (i, p) in [PlayerId::HOST, PlayerId::GUEST].into_iter().enumerate() {
@@ -218,16 +483,19 @@ impl AchievementSnapshot {
             }
         }
         if self.receipt_floor.is_none()
-            && (self.revision != 0
-                || self.breath.iter().any(|b| b.value() != 0.)
-                || !self.awards.is_empty())
+            && (self.breath.iter().any(|b| b.value() != 0.)
+                || self.awards.iter().any(|r| r.volume_receipt != 0)
+                || (self.awards.is_empty() && self.revision != 0))
         {
             return Err("E163 progress without committed baseline".into());
         }
         Ok(())
     }
     pub fn encode(&self) -> Result<Vec<u8>, String> {
-        let b = postcard::to_stdvec(self).map_err(|e| e.to_string())?;
+        let mut b = postcard::to_stdvec(self).map_err(|e| e.to_string())?;
+        if self.version == MILESTONE_VERSION {
+            b.extend(postcard::to_stdvec(&self.witnesses).map_err(|e| e.to_string())?);
+        }
         if b.len() > MAX_BYTES {
             return Err("E163 snapshot too large".into());
         }
@@ -242,9 +510,24 @@ impl AchievementSnapshot {
         if bytes.len() > MAX_BYTES {
             return Err("E163 snapshot too large".into());
         }
-        let (s, tail) = postcard::take_from_bytes::<Self>(bytes).map_err(|e| e.to_string())?;
-        if !tail.is_empty() {
-            return Err("E163 trailing snapshot bytes".into());
+        let (mut s, tail) = postcard::take_from_bytes::<Self>(bytes).map_err(|e| e.to_string())?;
+        match s.version {
+            VERSION if tail.is_empty() => {}
+            MILESTONE_VERSION => {
+                // Explicit bounded suffix count before decoding allocation.
+                let (count, _) =
+                    postcard::take_from_bytes::<usize>(tail).map_err(|e| e.to_string())?;
+                if count == 0 || count > MAX_AWARDS {
+                    return Err("E163 invalid witness count".into());
+                }
+                let (witnesses, rest) =
+                    postcard::take_from_bytes::<Vec<Witness>>(tail).map_err(|e| e.to_string())?;
+                if !rest.is_empty() {
+                    return Err("E163 trailing witness bytes".into());
+                }
+                s.witnesses = witnesses;
+            }
+            _ => return Err("E163 unsupported/trailing snapshot bytes".into()),
         }
         s.validate(record, thresholds, receipt_floor)?;
         Ok(s)
@@ -302,6 +585,13 @@ struct Before {
     binding: Binding,
     receipt_floor: Option<u64>,
 }
+#[derive(Clone, Debug)]
+struct PurchaseBefore {
+    binding: Binding,
+    receipt_floor: Option<u64>,
+    fleet: Option<BTreeSet<VehicleId>>,
+    research: Option<[u8; 5]>,
+}
 /// One archive for this actual validated world; no parallel gameplay clock,
 /// personal wallet, account-level assumptions, or startup unlocks.
 #[derive(Resource, Default, Debug, Clone)]
@@ -310,6 +600,7 @@ pub struct AchievementState {
     status: AchievementEligibility,
     archive: Option<AchievementSnapshot>,
     before: Option<Before>,
+    purchase_before: Option<PurchaseBefore>,
     live_awards: Vec<AwardReceipt>,
     pub rejected_receipts: u64,
 }
@@ -327,7 +618,7 @@ impl AchievementState {
         self.binding.map(|b| b.epoch)
     }
     /// Ephemeral genuine awards from this live authority epoch ONLY, bounded
-    /// to two; save/rejoin installs clear this list and never synthesize one.
+    /// to supported unique catalog awards; save/rejoin installs clear this list and never synthesize one.
     pub fn live_awards(&self) -> &[AwardReceipt] {
         &self.live_awards
     }
@@ -380,6 +671,7 @@ impl AchievementState {
         });
         self.archive = Some(snapshot);
         self.before = None;
+        self.purchase_before = None;
         self.live_awards.clear();
         self.status = eligibility(Some(record), Some(ctx), Some(thresholds));
         Ok(())
@@ -413,16 +705,9 @@ impl AchievementState {
             .archive
             .as_ref()
             .ok_or("E163 no confirmed guest archive")?;
-        if snapshot.receipt_floor < old.receipt_floor
-            || snapshot.revision < old.revision
-            || snapshot.revision == old.revision && snapshot != *old
-            || !snapshot.awards.starts_with(&old.awards)
-            || [0, 1]
-                .into_iter()
-                .any(|i| snapshot.breath[i].value() < old.breath[i].value())
-            || notices.len() > 2
-        {
-            return Err("E163 stale guest archive".into());
+        snapshot.extends(old)?;
+        if notices.len() > MAX_AWARDS {
+            return Err("E163 too many notices".into());
         }
         let mut seen = BTreeSet::new();
         for r in notices {
@@ -460,6 +745,7 @@ impl AchievementState {
             self.binding = None;
             self.archive = None;
             self.before = None;
+            self.purchase_before = None;
             self.live_awards.clear();
             self.status = if has_volume {
                 if status == AchievementEligibility::Eligible {
@@ -481,6 +767,7 @@ impl AchievementState {
             self.binding = Some(next);
             self.archive = None;
             self.before = None;
+            self.purchase_before = None;
             self.live_awards.clear();
         }
         self.status = status;
@@ -587,7 +874,7 @@ impl AchievementState {
             .ok_or("E163 revision overflow")?;
         // Validation failure does not count or later replay mass. E101 has
         // confirmed this high-water; consume it even if metadata is ambiguous.
-        let counts = accepted_breath(round, tick, hits, players, r);
+        let counts = confirmed_personal(round, tick, hits, players, r);
         let counts = match counts {
             Ok(v) => v,
             Err(e) => {
@@ -597,22 +884,59 @@ impl AchievementState {
             }
         };
         let mut new = Vec::new();
-        for (p, value) in counts {
+        for (&p, values) in &counts {
             let i = player_index(p).ok_or("E163 invalid player")?;
-            if next.earned(p, AchievementId::Mundgeruch) {
-                continue;
+            if values.breath.value() > 0. {
+                if let Some(a) = next.grant(
+                    p,
+                    AchievementId::Breath,
+                    Some(r.seq),
+                    Some(Milestone::Breath {
+                        direct_m3: values.breath.value(),
+                    }),
+                )? {
+                    new.push(a);
+                }
+                if !next.earned(p, AchievementId::Mundgeruch) {
+                    next.breath[i].add(values.breath.value())?;
+                    if next.breath[i].value() >= thresholds.mundgeruch_direct_m3 {
+                        if let Some(a) =
+                            next.grant(p, AchievementId::Mundgeruch, Some(r.seq), None)?
+                        {
+                            new.push(a);
+                        }
+                    }
+                }
             }
-            next.breath[i].add(value)?;
-            if next.breath[i].value() >= thresholds.mundgeruch_direct_m3 {
-                let award = AwardReceipt {
-                    world: next.world,
-                    player: p,
-                    id: AchievementId::Mundgeruch,
-                    serial: next.unlock_floor() + 1,
-                    volume_receipt: r.seq,
+            if values.crystal.value() > 0. {
+                if let Some(a) = next.grant(
+                    p,
+                    AchievementId::FirstVein,
+                    Some(r.seq),
+                    Some(Milestone::Crystal {
+                        direct_m3: values.crystal.value(),
+                    }),
+                )? {
+                    new.push(a);
+                }
+            }
+        }
+        // Both actual connected people must contribute positive direct
+        // confirmed material to the SAME E101 receipt. Joining, observing,
+        // automatic remainder, bots, debugging and environment never count.
+        if let (Some(host), Some(guest)) =
+            (counts.get(&PlayerId::HOST), counts.get(&PlayerId::GUEST))
+        {
+            if role == Role::Host && host.direct.value() > 0. && guest.direct.value() > 0. {
+                let event = Milestone::Coop {
+                    host_m3: host.direct.value(),
+                    guest_m3: guest.direct.value(),
                 };
-                next.awards.push(award);
-                new.push(award);
+                for p in [PlayerId::HOST, PlayerId::GUEST] {
+                    if let Some(a) = next.grant(p, AchievementId::Coop, Some(r.seq), Some(event))? {
+                        new.push(a);
+                    }
+                }
             }
         }
         next.validate(record, thresholds, Some(r.seq))?;
@@ -628,19 +952,25 @@ fn close(a: f64, b: f64) -> bool {
 /// does not attribute mixed tool families to individual mm-cells; count a
 /// player's positive direct mass ONLY when every actual offer is unanimously
 /// breath. Unknown/mixed offers and automation/Dev never become personal mass.
-fn accepted_breath(
+#[derive(Clone, Copy, Debug, Default)]
+struct PersonalConfirmed {
+    direct: StableAmount,
+    breath: StableAmount,
+    crystal: StableAmount,
+}
+fn confirmed_personal(
     round: &VolumeRound,
     tick: &TickVolume,
     hits: &TickHits,
     players: &Players,
     r: &VolumeReceipt,
-) -> Result<BTreeMap<PlayerId, f64>, String> {
+) -> Result<BTreeMap<PlayerId, PersonalConfirmed>, String> {
     if tick.deltas.is_empty() {
         return Err("E163 receipt has no actual deltas".into());
     }
     let mut keys = BTreeSet::new();
     let mut total = [[0.; 2]; MaterialId::ALL.len()];
-    let mut per = BTreeMap::<PlayerId, StableAmount>::new();
+    let mut per = BTreeMap::<PlayerId, PersonalConfirmed>::new();
     let dev = hits.0.iter().any(|h| h.cause == Cause::Dev)
         || tick.deltas.iter().any(|d| d.cause == Cause::Dev);
     for d in &tick.deltas {
@@ -672,14 +1002,27 @@ fn accepted_breath(
         if dev || player_index(p).is_none() || !players.get(p).is_some_and(|p| p.connected) {
             continue;
         }
-        let mut offers = hits.0.iter().filter(|h| h.cause == d.cause).peekable();
-        if offers.peek().is_none()
-            || !offers.all(|h| h.thermal.is_some_and(|t| t.family == ToolFamily::Breath))
-        {
+        let offers = hits
+            .0
+            .iter()
+            .filter(|h| h.cause == d.cause)
+            .collect::<Vec<_>>();
+        if offers.is_empty() || offers.iter().any(|h| h.thermal.is_none()) {
             continue;
         }
+        let breath = offers
+            .iter()
+            .all(|h| h.thermal.is_some_and(|t| t.family == ToolFamily::Breath));
         for m in MaterialId::ALL {
-            per.entry(p).or_default().add(d.direct_m3(m))?;
+            let value = d.direct_m3(m);
+            let row = per.entry(p).or_default();
+            row.direct.add(value)?;
+            if breath {
+                row.breath.add(value)?;
+            }
+            if m == MaterialId::Crystal {
+                row.crystal.add(value)?;
+            }
         }
     }
     for m in MaterialId::ALL {
@@ -690,9 +1033,20 @@ fn accepted_breath(
             return Err("E163 material receipt/delta mismatch".into());
         }
     }
-    Ok(per
+    per.retain(|_, a| a.direct.value() > 0.);
+    Ok(per)
+}
+#[cfg(test)]
+fn accepted_breath(
+    round: &VolumeRound,
+    tick: &TickVolume,
+    hits: &TickHits,
+    players: &Players,
+    r: &VolumeReceipt,
+) -> Result<BTreeMap<PlayerId, f64>, String> {
+    Ok(confirmed_personal(round, tick, hits, players, r)?
         .into_iter()
-        .filter_map(|(p, a)| (a.value() > 0.).then_some((p, a.value())))
+        .filter_map(|(p, a)| (a.breath.value() > 0.).then_some((p, a.breath.value())))
         .collect())
 }
 fn refresh_binding(
@@ -714,6 +1068,275 @@ fn refresh_binding(
         role.as_deref().copied(),
         volume.is_some(),
     );
+}
+/// Capture actual old owner state only on a relevant authenticated action
+/// tick. No scan every normal frame, no stale state after a world switch.
+fn before_purchases(
+    record: Option<Res<ModeRecord>>,
+    ctx: Option<Res<Context>>,
+    thresholds: Option<Res<AchievementThresholds>>,
+    ice: Option<Res<IceWorld>>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    role: Option<Res<Role>>,
+    actions: Option<Res<TickActions>>,
+    fleet: Option<Res<Fleet>>,
+    research: Option<Res<ResearchState>>,
+    mut state: ResMut<AchievementState>,
+) {
+    state.purchase_before = None;
+    let Some(actions) = actions else {
+        return;
+    };
+    let has_fleet = actions
+        .0
+        .iter()
+        .any(|a| matches!(&a.kind,ActionKind::Buy{item,..} if item.category==Category::Fahrzeug));
+    let has_research = actions
+        .0
+        .iter()
+        .any(|a| matches!(&a.kind, ActionKind::ResearchPurchase { .. }));
+    if !(has_fleet || has_research) {
+        return;
+    }
+    let volume = ice.as_deref().and_then(IceWorld::volume);
+    let floor = volume.and_then(|v| v.accounting.last_seq());
+    state.synchronize(
+        record.as_deref(),
+        ctx.as_deref(),
+        thresholds.as_deref().copied(),
+        floor,
+        epoch.as_deref().map(|e| e.0),
+        role.as_deref().copied(),
+        volume.is_some(),
+    );
+    if state.status != AchievementEligibility::Eligible {
+        return;
+    }
+    let Some(binding) = state.binding.filter(|b| b.role != Role::Guest) else {
+        return;
+    };
+    state.purchase_before = Some(PurchaseBefore {
+        binding,
+        receipt_floor: floor,
+        fleet: fleet
+            .filter(|_| has_fleet)
+            .map(|f| f.all.keys().copied().collect()),
+        research: research
+            .filter(|_| has_research)
+            .map(|r| ResearchTrack::ALL.map(|t| r.rank(t))),
+    });
+}
+/// Real post-owner confirmation; never treats existing inventory/ranks,
+/// failed orders or replayed feedback as an event. Multiple ambiguous new
+/// vehicle identities of a type are resolved only when the actual positive
+/// order count matches the actual new fleet IDs for that same type.
+fn confirmed_purchases(
+    before: &PurchaseBefore,
+    actions: &TickActions,
+    players: &Players,
+    fleet: Option<&Fleet>,
+    feedback: Option<&PurchaseFeedback>,
+    research: Option<&ResearchState>,
+    research_feedback: Option<&ResearchFeedback>,
+) -> Vec<Milestone> {
+    let connected = |p| {
+        player_index(p).is_some()
+            && players.get(p).is_some_and(|p| p.connected)
+            && (before.binding.role == Role::Host || p == PlayerId::HOST)
+    };
+    let mut result = Vec::new();
+    if let (Some(old), Some(now), Some(feedback)) = (&before.fleet, fleet, feedback) {
+        if now.all.len() >= 3
+            && now.all.len() > old.len()
+            && old.iter().all(|id| now.all.contains_key(id))
+        {
+            let new = now
+                .all
+                .iter()
+                .filter(|(id, _)| !old.contains(id))
+                .collect::<Vec<_>>();
+            // Actual Fleet::buy assigns sequential IDs in TickActions order;
+            // if a feedback slot was overwritten or ownership is ambiguous,
+            // do not attribute an unproven order. Shared threshold requires
+            // at least one uniquely witnessed positive purchase.
+            for kind in [
+                VehicleKind::GKlasse,
+                VehicleKind::Cessna,
+                VehicleKind::Unimog,
+                VehicleKind::Hovercraft,
+                VehicleKind::Raumschiff,
+            ] {
+                let same = new
+                    .iter()
+                    .filter(|(_, v)| v.kind == kind)
+                    .collect::<Vec<_>>();
+                let good = actions
+                    .0
+                    .iter()
+                    .filter(|a| {
+                        if a.seq == 0 || !connected(a.player) {
+                            return false;
+                        }
+                        let ActionKind::Buy { item, .. } = &a.kind else {
+                            return false;
+                        };
+                        item.category == Category::Fahrzeug
+                            && VehicleKind::from_key(&item.key) == Some(kind)
+                            && feedback.0.get(&a.player).is_some_and(|r| {
+                                r.seq == a.seq
+                                    && r.reason.is_none()
+                                    && r.kind == PurchaseKind::Buy(item.clone())
+                            })
+                    })
+                    .collect::<Vec<_>>();
+                if !good.is_empty() && good.len() == same.len() {
+                    if let (Ok(before), Ok(after)) =
+                        (u32::try_from(old.len()), u32::try_from(now.all.len()))
+                    {
+                        result.push(Milestone::Fleet {
+                            order: good[0].order(),
+                            vehicle: *same[0].0,
+                            kind,
+                            before,
+                            after,
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if let (Some(old), Some(now), Some(feedback)) = (before.research, research, research_feedback) {
+        for action in &actions.0 {
+            if action.seq == 0 || !connected(action.player) {
+                continue;
+            }
+            let ActionKind::ResearchPurchase { target } = action.kind else {
+                continue;
+            };
+            let Some(r) = feedback.confirmed(action.order()) else {
+                continue;
+            };
+            if r.request.order == action.order()
+                && r.request.target == target
+                && r.status == PurchaseStatus::Purchased
+                && !r.replayed
+                && r.charged.is_finite()
+                && r.charged > 0.
+                && r.resulting_rank == target.level
+                && target.level > old[target.track.index()]
+                && now.rank(target.track) >= target.level
+            {
+                result.push(Milestone::Research {
+                    order: action.order(),
+                    track: target.track,
+                    before: old[target.track.index()],
+                    resulting: r.resulting_rank,
+                    charged: r.charged,
+                });
+                break;
+            }
+        }
+    }
+    result
+}
+fn after_purchases(
+    record: Option<Res<ModeRecord>>,
+    ctx: Option<Res<Context>>,
+    thresholds: Option<Res<AchievementThresholds>>,
+    ice: Option<Res<IceWorld>>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    role: Option<Res<Role>>,
+    actions: Option<Res<TickActions>>,
+    players: Option<Res<Players>>,
+    fleet: Option<Res<Fleet>>,
+    feedback: Option<Res<PurchaseFeedback>>,
+    research: Option<Res<ResearchState>>,
+    research_feedback: Option<Res<ResearchFeedback>>,
+    mut state: ResMut<AchievementState>,
+) {
+    let Some(before) = state.purchase_before.take() else {
+        return;
+    };
+    let (
+        Some(record),
+        Some(ctx),
+        Some(thresholds),
+        Some(round),
+        Some(epoch),
+        Some(role),
+        Some(actions),
+        Some(players),
+    ) = (
+        record.as_deref(),
+        ctx.as_deref(),
+        thresholds.as_deref().copied(),
+        ice.as_deref().and_then(IceWorld::volume),
+        epoch.as_deref(),
+        role.as_deref().copied(),
+        actions.as_deref(),
+        players.as_deref(),
+    )
+    else {
+        return;
+    };
+    if role == Role::Guest
+        || state.binding != Some(before.binding)
+        || before.binding.role != role
+        || before.binding.epoch != epoch.0
+        || before.binding.world != record.id().bytes()
+        || round.accounting.last_seq() != before.receipt_floor
+        || record.rules().seed() != round.profile.seed
+        || record.rules().generator() != Some(round.profile.strata.generator_version)
+        || eligibility(Some(record), Some(ctx), Some(thresholds))
+            != AchievementEligibility::Eligible
+    {
+        return;
+    }
+    let Some(old) = state
+        .archive
+        .as_ref()
+        .filter(|a| a.receipt_floor == before.receipt_floor && a.thresholds == thresholds)
+    else {
+        return;
+    };
+    let events = confirmed_purchases(
+        &before,
+        actions,
+        players,
+        fleet.as_deref(),
+        feedback.as_deref(),
+        research.as_deref(),
+        research_feedback.as_deref(),
+    );
+    if events.is_empty() {
+        return;
+    }
+    let mut next = old.clone();
+    let mut new = Vec::new();
+    let grants = (|| -> Result<(), String> {
+        for event in events {
+            for p in [PlayerId::HOST, PlayerId::GUEST] {
+                if players.get(p).is_some_and(|p| p.connected)
+                    && (role == Role::Host || p == PlayerId::HOST)
+                {
+                    if let Some(a) = next.grant(p, event.id(), before.receipt_floor, Some(event))? {
+                        new.push(a);
+                    }
+                }
+            }
+        }
+        next.validate(record, thresholds, before.receipt_floor)?;
+        next.validate_purchase_sources(fleet.as_deref(), research.as_deref())
+    })();
+    if let Err(e) = grants {
+        debug!("{e}");
+        return;
+    }
+    if !new.is_empty() {
+        state.archive = Some(next);
+        state.live_awards.extend(new);
+    }
 }
 fn before_tick(
     record: Option<Res<ModeRecord>>,
@@ -793,7 +1416,17 @@ impl Plugin for AchievementPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AchievementState>()
             .add_systems(PreUpdate, refresh_binding)
-            .add_systems(FixedUpdate, before_tick.in_set(SimSet::Tools))
+            .add_systems(
+                FixedUpdate,
+                before_purchases
+                    .after(SimSet::Movement)
+                    .before(SimSet::Systems)
+                    .run_if(in_state(crate::session::GameState::Playing)),
+            )
+            .add_systems(
+                FixedUpdate,
+                (after_purchases, before_tick).chain().in_set(SimSet::Tools),
+            )
             .add_systems(FixedUpdate, after_tick.in_set(SimSet::AfterThaw));
     }
 }
@@ -969,7 +1602,9 @@ mod tests {
         assert!(credited > 0.);
         assert!(close(snap.breath_m3(PlayerId::HOST).unwrap(), credited));
         assert_eq!(snap.breath_m3(PlayerId::GUEST), Some(0.));
-        assert_eq!(awards.len(), 1);
+        assert_eq!(awards.len(), 2);
+        assert!(snap.earned(PlayerId::HOST, AchievementId::Breath));
+        assert!(!snap.earned(PlayerId::GUEST, AchievementId::Breath));
         assert!(snap.earned(PlayerId::HOST, AchievementId::Mundgeruch));
         assert!(!snap.earned(PlayerId::GUEST, AchievementId::Mundgeruch));
         // Unknown/mixed offers, disconnects and dev action are conservative.
@@ -1087,14 +1722,432 @@ mod tests {
         guest
             .apply_guest_live(decoded.clone(), &awards, &normal, &ctx, t, floor, 3)
             .unwrap();
-        assert_eq!(guest.live_awards().len(), 1);
+        assert_eq!(guest.live_awards().len(), 2);
         guest
             .install_confirmed(decoded, &normal, &ctx, t, floor, 4, Role::Guest)
             .unwrap();
         assert!(guest.live_awards().is_empty());
         eprintln!(
-            "E163 actual E101 seq {:?} credited direct personal breath {:.9}m3; one receipt; no guest/local replay",
+            "E163 actual E101 seq {:?} credited direct personal breath {:.9}m3; two awards from one receipt; no guest/local replay",
             floor, credited
+        );
+    }
+
+    #[test]
+    fn e163_real_crystal_and_coop_receipt_no_dev_or_repeat() {
+        use crate::{session::types::HexId, tools::thermal::ThermalHit};
+        let bundle =
+            Balancing::parse_campaign_bundle(include_str!("../../assets/balancing.toml")).unwrap();
+        let frozen =
+            FrozenCampaignProfile::freeze(bundle.require_campaign().unwrap().clone()).unwrap();
+        let profile = bundle
+            .strata
+            .as_ref()
+            .unwrap()
+            .freeze(WorldSeed(42), &bundle.values.welt)
+            .unwrap();
+        let ctx = Context::default();
+        let rules = Rules {
+            seed: profile.seed,
+            balancing: &bundle.values,
+            volume: Some(&profile),
+            campaign: Some(&frozen),
+        };
+        let mode = ModeRecord::create(
+            &ModePreview::inspect(WorldMode::Campaign, rules, &ctx).unwrap(),
+            rules,
+            &ctx,
+        )
+        .unwrap();
+        let t = AchievementThresholds {
+            mundgeruch_direct_m3: 1000.,
+            final_max_covered_m2: 1.,
+        };
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &bundle.values.homebase);
+        let mut round = VolumeRound::new(profile, &grid, &home).unwrap();
+        // Sample actual deterministic generated columns (not fabricated vein
+        // counters). Use one real existing Crystal-bearing lattice column.
+        let vein = (0..grid.len())
+            .step_by(2)
+            .map(|i| grid.center(HexId(i as u32)))
+            .find(|&dir| {
+                round
+                    .strata
+                    .column_at(&round.relief, dir)
+                    .layers()
+                    .iter()
+                    .any(|l| l.material == MaterialId::Crystal as u8)
+            })
+            .expect("seed42 natural Crystal column");
+        let ordinary = round.relief.start_direction();
+        let mut players = Players::default();
+        for (p, dir) in [(PlayerId::HOST, vein), (PlayerId::GUEST, ordinary)] {
+            players.join(
+                p,
+                PlayerPose {
+                    pos: dir * grid.radius(),
+                    look: dir.any_orthonormal_vector(),
+                },
+            );
+        }
+        let make = |cause, center, family| {
+            let thermal = ThermalHit {
+                family,
+                energy_uj: 10_000_000,
+            };
+            SurfaceHit {
+                cause,
+                shape: HitShape::Disc {
+                    center,
+                    radius_m: 0.07,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            }
+        };
+        let mut wallet = Ledger::default();
+        let mut state = AchievementState::default();
+        state
+            .start_fresh(&mode, &ctx, t, None, 1, Role::Host)
+            .unwrap();
+        let work = [
+            make(Cause::Player(PlayerId::HOST), vein, ToolFamily::Plasma),
+            make(Cause::Player(PlayerId::GUEST), ordinary, ToolFamily::Breath),
+        ];
+        let mut confirmed = None;
+        for _ in 0..8 {
+            let floor = round.accounting.last_seq();
+            state.begin(floor);
+            let offers = work.map(|surface| VolumeHit {
+                surface,
+                thermal: surface.thermal.unwrap(),
+            });
+            let (report, receipt) = round
+                .process(&grid, &bundle.values, &mut wallet, &offers)
+                .unwrap();
+            let tick = TickVolume {
+                deltas: report.deltas,
+                receipt,
+                contacts: report.contacts,
+            };
+            let hits = TickHits(work.to_vec());
+            let awards = state
+                .observe(
+                    &mode,
+                    &ctx,
+                    t,
+                    &round,
+                    &tick,
+                    &hits,
+                    &players,
+                    1,
+                    Role::Host,
+                )
+                .unwrap();
+            if state
+                .snapshot()
+                .unwrap()
+                .earned(PlayerId::HOST, AchievementId::FirstVein)
+            {
+                confirmed = Some((tick, hits, awards));
+                break;
+            }
+        }
+        let (tick, hits, _) = confirmed.expect("actual confirmed direct Crystal material");
+        let snapshot = state.snapshot().unwrap().clone();
+        assert!(snapshot.earned(PlayerId::HOST, AchievementId::FirstVein));
+        assert!(!snapshot.earned(PlayerId::GUEST, AchievementId::FirstVein));
+        assert!(snapshot.earned(PlayerId::HOST, AchievementId::Coop));
+        assert!(snapshot.earned(PlayerId::GUEST, AchievementId::Coop));
+        assert!(snapshot.earned(PlayerId::GUEST, AchievementId::Breath));
+        assert!(!snapshot.earned(PlayerId::HOST, AchievementId::Breath));
+        assert!(
+            snapshot
+                .witnesses
+                .iter()
+                .any(|w| matches!(w.event,Milestone::Crystal{direct_m3} if direct_m3>0.))
+        );
+        assert!(snapshot.witnesses.iter().any(
+            |w| matches!(w.event,Milestone::Coop{host_m3,guest_m3} if host_m3>0.&&guest_m3>0.)
+        ));
+        let actual = tick.receipt.as_ref().unwrap();
+        let mut dev = hits.0.clone();
+        dev.push(make(Cause::Dev, ordinary, ToolFamily::Breath));
+        assert!(
+            confirmed_personal(&round, &tick, &TickHits(dev), &players, actual)
+                .unwrap()
+                .is_empty()
+        );
+        state.begin(round.accounting.last_seq());
+        assert!(
+            state
+                .observe(
+                    &mode,
+                    &ctx,
+                    t,
+                    &round,
+                    &tick,
+                    &hits,
+                    &players,
+                    1,
+                    Role::Host
+                )
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(state.snapshot(), Some(&snapshot));
+        let bytes = snapshot.encode().unwrap();
+        assert_eq!(
+            AchievementSnapshot::decode(&bytes, &mode, t, round.accounting.last_seq()).unwrap(),
+            snapshot
+        );
+        let mut false_proof = snapshot.clone();
+        let seen = false_proof
+            .witnesses
+            .iter_mut()
+            .find(|w| matches!(w.event, Milestone::Crystal { .. }))
+            .unwrap();
+        seen.event = Milestone::Crystal { direct_m3: 0. };
+        assert!(
+            false_proof
+                .validate(&mode, t, round.accounting.last_seq())
+                .is_err()
+        );
+        let mut altered = snapshot.clone();
+        altered.revision += 1;
+        let seen = altered
+            .witnesses
+            .iter_mut()
+            .find(|w| matches!(w.event, Milestone::Crystal { .. }))
+            .unwrap();
+        seen.event = Milestone::Crystal { direct_m3: 0.1 };
+        assert!(altered.extends(&snapshot).is_err());
+        // Rejoin projection carries genuine earned art but never notices.
+        let mut guest = AchievementState::default();
+        guest
+            .install_confirmed(
+                snapshot,
+                &mode,
+                &ctx,
+                t,
+                round.accounting.last_seq(),
+                2,
+                Role::Guest,
+            )
+            .unwrap();
+        assert!(guest.live_awards().is_empty());
+    }
+
+    #[test]
+    fn e163_actual_systems_purchase_milestones_no_e101_or_rejoin_credit() {
+        use crate::{
+            economy::{ledger::LedgerPlugin, research::ResearchNode},
+            input::Toasts,
+            session::types::ItemKey,
+            session::{Outbox, SessionPlugin},
+            vehicles::fleet::FleetPlugin,
+        };
+        use bevy::state::app::StatesPlugin;
+        let bundle =
+            Balancing::parse_campaign_bundle(include_str!("../../assets/balancing.toml")).unwrap();
+        let config = bundle.require_campaign().unwrap().clone();
+        let frozen = FrozenCampaignProfile::freeze(config.clone()).unwrap();
+        let profile = bundle
+            .strata
+            .as_ref()
+            .unwrap()
+            .freeze(WorldSeed(42), &bundle.values.welt)
+            .unwrap();
+        let ctx = Context::default();
+        let rules = Rules {
+            seed: profile.seed,
+            balancing: &bundle.values,
+            volume: Some(&profile),
+            campaign: Some(&frozen),
+        };
+        let mode = ModeRecord::create(
+            &ModePreview::inspect(WorldMode::Campaign, rules, &ctx).unwrap(),
+            rules,
+            &ctx,
+        )
+        .unwrap();
+        let t = AchievementThresholds {
+            mundgeruch_direct_m3: 1000.,
+            final_max_covered_m2: 1.,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SessionPlugin,
+            LedgerPlugin,
+            FleetPlugin,
+            AchievementPlugin,
+        ))
+        .init_resource::<Toasts>()
+        .init_resource::<PurchaseFeedback>();
+        crate::session::begin_campaign_volume_session(
+            app.world_mut(),
+            Role::Solo,
+            PlayerId::HOST,
+            bundle.values.clone(),
+            profile,
+            config,
+        )
+        .unwrap();
+        app.world_mut().run_schedule(StateTransition);
+        app.insert_resource(ctx.clone())
+            .insert_resource(mode.clone())
+            .insert_resource(t);
+        let spawn = crate::game::home_base::spawn_for(app.world(), PlayerId::HOST);
+        app.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::HOST, spawn);
+        // Actual owner pricing/placement/paid research transaction. The
+        // test funds this isolated CPU fixture; no production wallet is set.
+        app.world_mut().resource_mut::<Ledger>().money = 1_000_000.;
+        let research = ActionKind::ResearchPurchase {
+            target: ResearchNode::new(ResearchTrack::Geology, 1),
+        };
+        app.world_mut()
+            .resource_mut::<Outbox>()
+            .push(research.clone());
+        app.world_mut().run_schedule(FixedUpdate);
+        let state = app.world().resource::<AchievementState>();
+        assert!(
+            state
+                .snapshot()
+                .unwrap()
+                .earned(PlayerId::HOST, AchievementId::Research)
+        );
+        assert_eq!(state.snapshot().unwrap().receipt_floor(), None);
+        assert_eq!(state.live_awards()[0].volume_receipt, 0);
+        assert!(
+            !state
+                .snapshot()
+                .unwrap()
+                .earned(PlayerId::HOST, AchievementId::Fleet)
+        );
+        let before = state.snapshot().unwrap().clone();
+        app.world_mut().resource_mut::<Outbox>().push(research);
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(
+            app.world().resource::<AchievementState>().snapshot(),
+            Some(&before)
+        );
+        // Put the actual fixture actor outside the reserved station so each
+        // normal owner purchase can allocate its real collision-safe bay.
+        let at = {
+            let w = app.world();
+            let g = w.resource::<PlanetGrid>();
+            let v = w.resource::<IceWorld>().volume().unwrap();
+            let b = w.resource::<HomeBase>();
+            let dir = crate::tools::use_tool::travel(b.anchor, b.forward, 30., g.radius());
+            PlayerPose {
+                pos: dir * v.outer_radius(g, dir).unwrap(),
+                look: dir.any_orthonormal_vector(),
+            }
+        };
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .pose = at;
+        for i in 1..=3 {
+            app.world_mut()
+                .resource_mut::<Outbox>()
+                .push(ActionKind::Buy {
+                    item: ItemKey {
+                        category: Category::Fahrzeug,
+                        key: "g_klasse".into(),
+                    },
+                    at: at.pos,
+                });
+            app.world_mut().run_schedule(FixedUpdate);
+            let w = app.world();
+            assert_eq!(
+                w.resource::<Fleet>().all.len(),
+                i,
+                "actual Fleet owner purchase {:?}",
+                w.resource::<PurchaseFeedback>().0.get(&PlayerId::HOST)
+            );
+            assert_eq!(
+                w.resource::<AchievementState>()
+                    .snapshot()
+                    .unwrap()
+                    .earned(PlayerId::HOST, AchievementId::Fleet),
+                i == 3
+            );
+        }
+        let w = app.world();
+        let state = w.resource::<AchievementState>();
+        let saved = state.snapshot().unwrap().clone();
+        assert_eq!(saved.receipt_floor(), None);
+        assert_eq!(saved.awards().len(), 2);
+        assert!(saved.awards().iter().all(|r| r.volume_receipt == 0));
+        assert_eq!(
+            w.resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .accounting
+                .last_seq(),
+            None
+        );
+        assert!(
+            saved
+                .witnesses
+                .iter()
+                .any(|w| matches!(w.event, Milestone::Fleet { after: 3, .. }))
+        );
+        assert!(
+            saved.witnesses.iter().any(
+                |w| matches!(w.event,Milestone::Research{resulting:1,charged,..} if charged>0.)
+            )
+        );
+        saved
+            .validate_purchase_sources(
+                Some(w.resource::<Fleet>()),
+                Some(w.resource::<ResearchState>()),
+            )
+            .unwrap();
+        assert!(
+            saved
+                .validate_purchase_sources(None, Some(w.resource::<ResearchState>()))
+                .is_err()
+        );
+        assert!(
+            saved
+                .validate_purchase_sources(Some(w.resource::<Fleet>()), None)
+                .is_err()
+        );
+        let bytes = saved.encode().unwrap();
+        let decoded = AchievementSnapshot::decode(&bytes, &mode, t, None).unwrap();
+        assert_eq!(decoded, saved);
+        let mut restored = AchievementState::default();
+        restored
+            .install_confirmed(decoded, &mode, &ctx, t, None, 2, Role::Solo)
+            .unwrap();
+        assert!(restored.live_awards().is_empty());
+        let rows = crate::ui::achievement_runtime::entries(
+            Some(&saved),
+            Some(PlayerId::HOST),
+            AchievementEligibility::Eligible,
+        );
+        assert!(rows.iter().any(|e| e.id == AchievementId::Fleet.key()
+            && e.state == crate::ui::achievement_gallery::BadgeVisual::Earned));
+        assert!(
+            rows.iter()
+                .filter(|e| [
+                    AchievementId::Orbit.key(),
+                    AchievementId::Prestige.key(),
+                    AchievementId::LeichtUebertrieben.key()
+                ]
+                .contains(&e.id.as_str()))
+                .all(
+                    |e| e.state == crate::ui::achievement_gallery::BadgeVisual::Locked
+                        && e.progress.is_none()
+                )
         );
     }
 }

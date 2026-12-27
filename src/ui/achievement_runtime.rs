@@ -50,10 +50,6 @@ fn reason(e: AchievementEligibility) -> GalleryEligibility {
 }
 fn badge_info(id: AchievementId) -> (BadgeArt, BadgeText, BadgeText) {
     use AchievementId::*;
-    let pending = text(
-        "Noch gesperrt: bestätigtes Kriterium und Ereignisquelle fehlen.",
-        "Still locked: confirmed criteria and event source are unavailable.",
-    );
     match id {
         Mundgeruch => (
             BadgeArt::Mundgeruch,
@@ -71,21 +67,62 @@ fn badge_info(id: AchievementId) -> (BadgeArt, BadgeText, BadgeText) {
                 "Locked until the final direct action and actual remaining reference ice area can be confirmed.",
             ),
         ),
-        Breath => (BadgeArt::Breath, text("Atem", "Breath"), pending),
+        Breath => (
+            BadgeArt::Breath,
+            text("Atem", "Breath"),
+            text(
+                "Entferne erstmals selbst eine tatsächlich bestätigte direkte Eismenge mit Atem. Kein Automatikrest.",
+                "Remove your first confirmed direct ice with breath. Automatic remainder does not count.",
+            ),
+        ),
         FirstVein => (
             BadgeArt::FirstVein,
             text("Erste Ader", "First Vein"),
-            pending,
+            text(
+                "Entferne selbst erstmals bestätigtes Kristalleis direkt.",
+                "Personally remove your first confirmed crystal ice directly.",
+            ),
         ),
         Coop => (
             BadgeArt::Coop,
             text("Zusammen auftauen", "Better Together"),
-            pending,
+            text(
+                "Host und Gast tragen in derselben bestätigten Quittung jeweils direkt Eis ab. Beide verdienen das Abzeichen.",
+                "Host and guest each directly clear ice in the same confirmed receipt. Both earn the badge.",
+            ),
         ),
-        Fleet => (BadgeArt::Fleet, text("Flotte", "Fleet"), pending),
-        Research => (BadgeArt::Research, text("Forschung", "Research"), pending),
-        Orbit => (BadgeArt::Orbit, text("Orbit", "Orbit"), pending),
-        Prestige => (BadgeArt::Prestige, text("Prestige", "Prestige"), pending),
+        Fleet => (
+            BadgeArt::Fleet,
+            text("Flotte", "Fleet"),
+            text(
+                "Vergrößere die gemeinsame Flotte mit einem bestätigten Kauf auf mindestens drei eigene Fahrzeuge.",
+                "Expand the shared fleet to at least three owned vehicles with a confirmed purchase.",
+            ),
+        ),
+        Research => (
+            BadgeArt::Research,
+            text("Forschung", "Research"),
+            text(
+                "Schließe im Team einen tatsächlich bezahlten Forschungsfortschritt ab.",
+                "Complete a genuinely paid team research upgrade.",
+            ),
+        ),
+        Orbit => (
+            BadgeArt::Orbit,
+            text("Orbit", "Orbit"),
+            text(
+                "Gesperrt bis bestätigte Orbitalreise-Ereignisse verfügbar sind.",
+                "Locked until confirmed orbital travel events are available.",
+            ),
+        ),
+        Prestige => (
+            BadgeArt::Prestige,
+            text("Prestige", "Prestige"),
+            text(
+                "Gesperrt bis ein vollständig bestätigter offizieller Prestige-Übergang verfügbar ist.",
+                "Locked until a fully confirmed official prestige transition is available.",
+            ),
+        ),
     }
 }
 /// Stable actual source projection. Unsupported data does not become zero

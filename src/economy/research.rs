@@ -552,6 +552,9 @@ const RESEARCH_WIRE_KEY: &str = "__campaign_research_v1";
 #[derive(Resource, Clone, Debug, Default)]
 pub(crate) struct ResearchFeedback(BTreeMap<OrderId, ResearchReceipt>);
 impl ResearchFeedback {
+    /// Read-only authenticated result from the actual authority Systems
+    /// transaction. Observers cannot create or mutate payment feedback.
+    pub(crate) fn confirmed(&self,order:OrderId)->Option<ResearchReceipt>{self.0.get(&order).copied()}
     fn add(&mut self, receipt: ResearchReceipt) {
         let player = receipt.request.order.player;
         let order = receipt.request.order;
