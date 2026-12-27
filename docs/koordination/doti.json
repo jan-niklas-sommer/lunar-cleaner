@@ -416,15 +416,15 @@
     },
     {
       "task": "E164-DOT-BADGES",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/ui/svg/badges",
         "src/ui/achievement_gallery.rs",
         "docs/abnahme/E164-doti.md"
       ],
-      "note": "Cozy illustrated achievement icons and gallery presentation; no unlock authority or false claims",
-      "updated": "2026-12-27T18:42:35+00:00"
+      "note": "Source 0a081a1 27 SVG +108 raster, visual proof; E163 native gallery gates pending",
+      "updated": "2026-12-27T18:54:55+00:00"
     },
     {
       "task": "E136-DOT-TRAILER",
@@ -471,6 +471,17 @@
       ],
       "note": "Bounded deterministic fictional planet environmental thermal reactions, no real-world weapon or combustion detail, existing volume accounting",
       "updated": "2026-12-27T18:48:03+00:00"
+    },
+    {
+      "task": "E208-DOT-GESTURES",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/player/coop_gestures.rs",
+        "docs/abnahme/E208-doti.md"
+      ],
+      "note": "Cozy player emotes and contextual tasks using actual game pings, stable mutual consent and host state; no fabricated animation assets",
+      "updated": "2026-12-27T18:54:55+00:00"
     }
   ],
   "acks": [
@@ -498,5 +509,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:48:03+00:00"
+  "reported_at": "2026-12-27T18:54:56+00:00"
 }
