@@ -1,0 +1,10 @@
+2026-12-27T13:49:03.705830Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_BEGIN frame=65 time_s=6.049406 role=Guest remote_host_tool=true material=schnee
+2026-12-27T13:49:07.753339Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_ACTUAL_END frame=153 time_s=10.369728 role=Guest
+2026-12-27T13:49:03.458200Z  INFO eisplanet::planet::ice_review::pair: ICE_MIX_RECEIPT kind=Guest seq=2 material=schnee direct_m3=0.000194995
+2026-12-27T13:49:09.271779Z  INFO eisplanet::planet::ice_review::pair: ICE_REVIEW_RESULT material=schnee contacts=5 break_sink=true contact_sink=true overlap_frames=35 guest_speed=2.099 duplicate_receipts=0 stopped=true role=Guest remote_direct_m3=0.000919974
+WASAPI native 44.1k/16bit stereo; discontinuities=0 UTC-to-packet alignment approximate: compare action window, not subframe onset.
+full process mix: 13.550s nonzero=77.93% RMS=-50.13dBFS peak=-31.30dBFS clipped=0 stereo-side=-86.64dBFS centroid=115Hz <500Hz=96.6% >2500Hz=0.3%
+real tool action: 4.048s nonzero=99.60% RMS=-50.05dBFS peak=-36.26dBFS clipped=0 stereo-side=-83.72dBFS centroid=161Hz <500Hz=95.1% >2500Hz=0.4%
+0.5s before action: 0.500s nonzero=99.75% RMS=-45.84dBFS peak=-35.36dBFS clipped=0 stereo-side=-99.35dBFS centroid=81Hz <500Hz=99.1% >2500Hz=0.0%
+0.5s after release: 0.500s nonzero=99.69% RMS=-49.61dBFS peak=-37.44dBFS clipped=0 stereo-side=-76.50dBFS centroid=153Hz <500Hz=95.1% >2500Hz=0.3%
+Objective captured actual action / mix levels verified. No claim of listening quality.
