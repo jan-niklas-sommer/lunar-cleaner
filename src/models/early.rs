@@ -66,22 +66,22 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
             [Some(Vec3::new(0.0, 0.083, -0.045)), None],
         ),
         "sturmfeuerzeug" => (
-            "models/early/sturmfeuerzeug.glb",
+            "models/e226/sturmfeuerzeug_lod0.glb",
             None,
             [Some(Vec3::new(0.0, 0.083, -0.045)), None],
         ),
         "bunsenbrenner" => (
-            "models/early/bunsenbrenner.glb",
+            "models/e226/bunsenbrenner_lod0.glb",
             None,
             [Some(Vec3::new(0.0, 0.045, -0.20)), None],
         ),
         "unkrautbrenner" => (
-            "models/early/unkrautbrenner.glb",
+            "models/e226/unkrautbrenner_lod0.glb",
             None,
             [Some(Vec3::new(0.0, 0.04, -0.48)), None],
         ),
         "doppel_unkrautbrenner" => (
-            "models/early/doppel_unkrautbrenner.glb",
+            "models/e226/doppel_unkrautbrenner_lod0.glb",
             Some(Vec3::new(-0.16, 0.04, -0.25)),
             [
                 Some(Vec3::new(-0.15, 0.04, -0.48)),
@@ -100,6 +100,22 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
             "feuerzeug" => Some([
                 ("models/e226/feuerzeug_lod1.glb", 4.),
                 ("models/e226/feuerzeug_lod2.glb", 12.),
+            ]),
+            "sturmfeuerzeug" => Some([
+                ("models/e226/sturmfeuerzeug_lod1.glb", 5.),
+                ("models/e226/sturmfeuerzeug_lod2.glb", 16.),
+            ]),
+            "bunsenbrenner" => Some([
+                ("models/e226/bunsenbrenner_lod1.glb", 6.),
+                ("models/e226/bunsenbrenner_lod2.glb", 20.),
+            ]),
+            "unkrautbrenner" => Some([
+                ("models/e226/unkrautbrenner_lod1.glb", 10.),
+                ("models/e226/unkrautbrenner_lod2.glb", 32.),
+            ]),
+            "doppel_unkrautbrenner" => Some([
+                ("models/e226/doppel_unkrautbrenner_lod1.glb", 10.),
+                ("models/e226/doppel_unkrautbrenner_lod2.glb", 32.),
             ]),
             _ => None,
         },
@@ -321,6 +337,30 @@ mod tests {
             spec.slot(false),
             base.with_lod(lod1, 5.0).with_lod(lod2, 15.0)
         );
+    }
+
+    #[test]
+    fn echte_fruehe_modelle_binden_stabile_ids_und_nur_partner_lods() {
+        for key in [
+            "sturmfeuerzeug",
+            "bunsenbrenner",
+            "unkrautbrenner",
+            "doppel_unkrautbrenner",
+        ] {
+            let spec = model_spec(key).expect("registriertes Handmodell");
+            let [(medium, near), (far, distant)] =
+                spec.partner_lods.expect("zwei Distanzwechsel am Partner");
+            assert!(near > 0. && distant > near);
+            for (i, path) in [spec.asset, medium, far].into_iter().enumerate() {
+                assert_eq!(path, format!("models/e226/{key}_lod{i}.glb"));
+            }
+            let local = ModelSlot::new(key, spec.asset);
+            assert_eq!(spec.slot(true), local);
+            assert_eq!(
+                spec.slot(false),
+                local.with_lod(medium, near).with_lod(far, distant)
+            );
+        }
     }
 
     #[test]
