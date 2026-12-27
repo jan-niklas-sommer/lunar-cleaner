@@ -428,14 +428,14 @@
     },
     {
       "task": "E136-DOT-TRAILER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/supply/trailer.rs",
         "docs/abnahme/E136-doti.md"
       ],
-      "note": "Game-only mobile supply trailer state and virtual terrain support, no real-world engineering; preserve actual in-game resource accounting and existing asset gating",
-      "updated": "2026-12-27T18:43:31+00:00"
+      "note": "Source d31a736 safe virtual trailer and actual accounting, model and productive host integration gates pending",
+      "updated": "2026-12-27T18:55:42+00:00"
     },
     {
       "task": "E200-DOT-DISCOVERIES",
@@ -482,6 +482,18 @@
       ],
       "note": "Cozy player emotes and contextual tasks using actual game pings, stable mutual consent and host state; no fabricated animation assets",
       "updated": "2026-12-27T18:54:55+00:00"
+    },
+    {
+      "task": "E227-DOT-R4-MOTION",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/review_volume.rs",
+        "src/review_r4_motion.rs",
+        "docs/abnahme/E227-r4-motion.md"
+      ],
+      "note": "One focused genuine small-lip / true barrier player and vehicle movement review; reuse already-green hard rim regression, no simulation tuning or extra GPU runs",
+      "updated": "2026-12-27T18:55:42+00:00"
     }
   ],
   "acks": [
@@ -509,5 +521,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:54:56+00:00"
+  "reported_at": "2026-12-27T18:55:42+00:00"
 }
