@@ -79,6 +79,14 @@
       "text": "E234-Cozy preparation accepted in 3 separate own worktrees. Current 17 contract stays on Main until final validated exact Core manifest/list; candidate digest only provisional. Please send final consumers, precise paths and agreed source-contract commit before activation.",
       "commit": null,
       "at": "2026-12-27T14:32:03+00:00"
+    },
+    {
+      "id": "doti-fe0f402f1175",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "User-Steering 15:37 CET: Zweitrechner-Nachweis E112 soll die unabhaengige Entwicklung NICHT stoppen. Folgefeatures vollstaendig implementieren, technisch pruefen und saubere, unabhaengige Teilarbeit in Main integrieren. Nur tatsaechlich fehlende Abnahme-Gates/Abhaengigkeiten offen kennzeichnen, keine falsche Freigabe. E234 final 8ed80d7 manifest branch verifiziert; Doti integriert Testkandidat auf eigener Feature-Branch, kein Main bis gemeinsamer Core-Compile und vereinbarte Integration.",
+      "commit": "8ed80d79724c6ad95348757115eadceff8c03157",
+      "at": "2026-12-27T14:37:45+00:00"
     }
   ],
   "claims": [
@@ -133,9 +141,10 @@
     "kernteam-231cea3e34b1",
     "kernteam-9d123c52de7f",
     "kernteam-e32c7224b82b",
-    "kernteam-7e420ba9e264"
+    "kernteam-7e420ba9e264",
+    "kernteam-65b25a526901"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:32:03+00:00"
+  "reported_at": "2026-12-27T14:37:45+00:00"
 }
