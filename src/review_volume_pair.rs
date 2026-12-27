@@ -195,6 +195,7 @@ struct Pair {
     last_scan: u32,
     last_log: u32,
     stable: u8,
+    stable_since: Option<Instant>,
     fingerprint: Option<String>,
     failed: bool,
 }
@@ -202,6 +203,7 @@ impl Pair {
     fn go(&mut self, phase: Phase) {
         self.phase = phase;
         self.stable = 0;
+        self.stable_since = None;
     }
     fn file(&self, name: &str) -> PathBuf {
         self.root.join(name)
@@ -314,6 +316,7 @@ pub(super) fn install(app: &mut App, case: &str) -> bool {
         last_scan: 0,
         last_log: 0,
         stable: 0,
+        stable_since: None,
         fingerprint: None,
         failed: false,
     });
@@ -758,6 +761,7 @@ fn observe(world: &mut World, p: &mut Pair, frame: u32, flight: bool) -> Result<
     }) && ready_camera(world, site);
     if !ready {
         p.stable = 0;
+        p.stable_since = None;
         if frame.saturating_sub(p.last_log) >= 90 {
             p.last_log = frame;
             info!(
@@ -771,7 +775,13 @@ fn observe(world: &mut World, p: &mut Pair, frame: u32, flight: bool) -> Result<
         return Ok(());
     }
     p.stable = p.stable.saturating_add(1);
-    if p.stable < 6 {
+    if p.stable < 12
+        || p.stable_since
+            .get_or_insert_with(Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            < 0.6
+    {
         return Ok(());
     }
     let actual = model.unwrap();
@@ -923,6 +933,14 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) -> bool {
         if frame < 20
             || *world.resource::<State<GameState>>().get() != GameState::Playing
             || *world.resource::<Role>() != p.kind.role()
+        {
+            return;
+        }
+        // Optional recorder handshake is only for the exact isolated process.
+        // No fixture actions or captures before its native loopback is ready.
+        if p.kind != Kind::Seed
+            && std::env::var_os("EISPLANET_REVIEW_AUDIO_READY")
+                .is_some_and(|path| !PathBuf::from(path).is_file())
         {
             return;
         }
