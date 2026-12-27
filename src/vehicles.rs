@@ -26,6 +26,7 @@ impl Plugin for VehiclePlugins {
             flame::FlameVehiclesPlugin,
             ship::ShipPlugin,
             upgrade_runtime::VehicleUpgradeRuntimePlugin,
+            recovery::RecoveryRuntimePlugin,
         ));
     }
 }

@@ -24,3 +24,63 @@ Die neutrale Zugkorrektur ist ausschließlich ein begrenzter Bewegungswunsch des
 ## Reproduzierbare QA (zentral; explizite Fixtures)
 
 `cargo test e135_ -- --nocapture`: fehlende Produktionsanker/default verweigern, LOD-Abweichung abweisen, ungültige Regeln und Gast-Mutation verweigern; **synthetische, nur für Test sichtbar deklarierte Anchor-Koordinaten** auf tatsächlicher E97-Welt und tatsächlichen G-Klasse-Fahrzeugen. Echte Seed42-Schmelze eines flachen, tatsächlich mit E101 bezahlten Starter-Grabens, reale E109-Stützpose beider Fahrzeuge, vorhandener swept contact für legitime Zugfahrzeugbewegung, bestätigter Partner, doppelte/fremde Zustimmung/alte Epoch ohne doppelte Kopplung, tatsächliche neutrale Zugkorrektur aus Graben auf höhere Stützfläche, pro Tick Weg-/Tempo-Obergrenze, unveränderte Energie und E97-Masse/Income, Bit-genau serialisierte RopeView + Prüfung verweigerter gefälschter Seilpunkt, reales Disconnect und stale Rejoin. Weitere Fixtures: auslaufendes Angebot ohne Abstimmung, tatsächlich leeres Fahrzeug ohne fingierte Zustimmung, idempotentes Lösen, Flug- und Überlast-Trennung ohne Zielbewegung. Diese CPU-Proben sind keine Abnahme realer authored Modellanker oder GPU-/echter physischer Zweitrechnerprüfung. Rustfmt/Diff lokal grün, keine eigene Cargo-/GPU-Welle; zentralen Testausgang vor Ticketabschluss verifizieren.
+
+## Zweite Prüfung / Fail-closed-Live-Vertrag (6187aa18, Doti)
+
+Die 15 unveränderten tatsächlichen fünf Fahrzeugfamilien, jeweils LOD0–2,
+wurden erneut aus der binären originalen GLB-JSON-Knotentabelle gelesen.
+G-Klasse 19/LOD, Buschflugzeug 17/LOD, Unimog 30/LOD, Hovercraft 25/LOD,
+Raumschiff 31/LOD: **0 tatsächliche Tow/Winch/Hook/Hitch/Shackle/Recovery/
+Zugpunkt-Knoten**. Keine Claude-Datei geändert. Ebenfalls keine typisierten
+RecoveryRules im aktuellen eingefrorenen Kampagnenprofil und keine
+entsprechende ActionKind-Route in Protokoll 7. Deshalb gibt es keine ehrliche
+aktive Bergungsmöglichkeit, keine automatische Rettung und keinen neuen
+Ersatz-Zugpunkt. Der bestehende Fixturentest ist keine Abnahme des Spielinhalts.
+
+Neu ist der echte lokale LOD-Importvertrag `TowAnchorRegistry::verify_reviewed_lods`:
+ausschließlich tatsächlicher AssetServer-Handle des exakt vorgesehenen GLB-
+Scene(0), bekannte bytegenaue Dateilänge/Prüfsumme des zuvor nativ abgenommenen
+Originals, tatsächlich geladene WorldAsset-Knotenhierarchie, eindeutiger
+Ground-Knoten/kanonische Basis, starre Transformketten, Front/Rear-Position und
+benannter gleicher LOD-Ankerpfad. Doppelte Knoten, bewegliche Verdachts-Pfade,
+nicht starre Transformation, verwaiste Anker oder LOD-Abweichung verweigern;
+alter Typ-Registry-Eintrag wird bei Fehlprüfung entfernt. Die explizite
+APPROVED_TOW_CONTENT-Liste bleibt leer. Die alte strukturelle Registrierung
+ist auf die private Implementierung begrenzt; ein UI-/Netz-DTO kann keine
+Zugpunktberechtigung herstellen. Eine positive Originalmodell-Abnahme muss
+Controller-/sichtbare Mechanik zuerst wirklich belegen. Die aktuelle
+gewöhnliche Werkstatt-/Produktionsseite zeigt in Deutsch und Englisch nur
+den gesperrten Recovery-Status (kein Button, kein Request). RecoveryRig und
+AnchorRegistry sind lokale Ressourcen mit RoundSetup-/OnExit-/Epoch-
+Bereinigung und derselben authentifizierten hostseitigen Join/Left-Freigabe
+für den Gast. Kein Save-/Wire-/ActionKind-Format verändert.
+
+Tatsächlich ausgeführt: Python-Leseaudit aller 15 originalen GLBs wie oben;
+kleiner isolierter rustc-Test mit den bereits gepinnten Bevy-Bibliotheken,
+echtem WorldAsset-Importbaum und exakt extrahiertem neuem Loader (nur
+VehicleKind/Checksum structurally reproduced, kein tatsächliches
+Spiel- oder Original-Asset-Import): `e135_imported_scene_tow_hierarchy_exact_and_never_approved_by_name`
+1/1 grün. Valide verschachtelte Ground→Chassis→Tow-Koordinaten gemessen;
+animierter, doppelter, skalierter und verwaister Anker abgelehnt. Neue zentrale
+Tests `e135_actual_fifteen_shipped_lods_and_read_only_gate` sowie
+`e135_actual_workshop_read_only_recovery_status_has_no_action` prüfen echte
+eingelagerte Originalbytes, lokale Lifecycle-Grenzen, vorhandenen UI-Baum,
+beide Sprachen und kein interaktives Bedienelement. Zentrale Cargo-Abnahme
+noch durch Hauptagent; keine parallele GPU-/Cargo-Reihe.
+
+**Verbleibender expliziter Anschluss, kein Feature-complete:** echte Original-
+Zugpunkte mit sichtbarer Befestigung plus native E129-Abnahme, exakt typisierte
+frozen RecoveryRules (kein fest verdrahteter spielbarer Ersatz), abgestimmte
+Protokollmigration nach aktuellem Sandbox-Tag, authentifizierte konkrete
+Offer/Accept/Release-Aktion mit tatsächlichem Host-Tick, gebundene read-only
+RopeView-/Receipt-Übertragung ausschließlich im selben atomaren Fleet/E97-
+Stand, echte UI-Auswahl/Fremdzustimmung und automatische Trennung.
+Vor aktivem Ziehen muss die reale E205-Besetzung mit
+PassengerSeats::recovery_voters berücksichtigt sein (zusätzliche besetzte
+oder reservierte Sitze derzeit ablehnen, bis alle Zustimmungen möglich sind)
+sowie die gemeinsame echte Gebäude-/Roboter-/Pipeline-Hüllenprüfung
+(der jetzige isolierte E135-Sweep schützt Fleet/Spieler/Stationsreservierungen
+und E109-Boden, nicht alle zusätzlichen vorhandenen Occupancy-Hüllen).
+Der tatsächliche Test verlangt sichtbare reale mechanische Anker,
+reale Schmelzgraben-Fahrt, partnerbestätigte Kopplung, keine unkontrollierte
+Beschleunigung/Teleportation sowie Trennung/Rejoin. Bis dahin Ticket offen.

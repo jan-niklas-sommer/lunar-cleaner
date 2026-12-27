@@ -594,6 +594,7 @@ fn stop_guest_input(world: &mut World) {
 
 fn guest_joined(world: &mut World, host: &mut HostLink) {
     crate::game::sandbox::forget_guest(world);
+    crate::vehicles::recovery::forget_player(world,PlayerId::GUEST);
     let spawn = home_base::spawn_for(world, PlayerId::GUEST);
     world.resource_mut::<Players>().join(PlayerId::GUEST, spawn);
     reset_guest_pose(world);
@@ -635,6 +636,7 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
 
 fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     crate::game::sandbox::forget_guest(world);
+    crate::vehicles::recovery::forget_player(world,PlayerId::GUEST);
     host.guest_present = false;
     host.wants_snapshot = false;
     host.depth.reset();
