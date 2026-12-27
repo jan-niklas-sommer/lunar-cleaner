@@ -897,6 +897,10 @@ fn ensure_not_canceled(cancel: &AtomicBool) -> Result<(), String> {
         Ok(())
     }
 }
+struct PendingJoinReview {
+    prepared:PreparedVolumeSnapshot,id:TransferId,guard:StageGuard,since:Instant,token:u64,
+    polls:u64,max_poll_ms:f64,
+}
 #[derive(Default)]
 pub(crate) struct GuestDepth {
     epoch: Option<u64>,
@@ -904,6 +908,7 @@ pub(crate) struct GuestDepth {
     incoming: Option<Incoming>,
     staging: Option<PendingStage>,
     stage_lease: Option<StageLease>,
+    join_review: Option<PendingJoinReview>,
     requested: Option<Instant>,
     retries: u8,
     bad_chunks: u8,
@@ -927,6 +932,7 @@ impl GuestDepth {
         self.incoming = None;
         self.staging = None;
         self.stage_lease = None;
+        self.join_review = None;
         self.requested = None;
         self.retries = 0;
         self.bad_chunks = 0;
@@ -948,12 +954,45 @@ impl GuestDepth {
         self.epoch.is_some()
     }
     pub fn has_staging(&self) -> bool {
-        self.staging.is_some() || self.stage_lease.is_some()
+        self.staging.is_some() || self.stage_lease.is_some() || self.join_review.is_some()
+    }
+    /// A retry from the still-active confirmed guest round retains world/mode
+    /// provenance across transport replacement; explicit main-menu joins are
+    /// new rounds and never inherit the old profile or eligibility.
+    pub(super) fn remember_current_round(&mut self,world:&World){
+        if *world.resource::<State<GameState>>().get()==GameState::Playing&&*world.resource::<Role>()==Role::Guest{
+            self.verified_mode=Some(world.get_resource::<session::mode::ModeRecord>().cloned());
+            self.verified_expedition=Some(world.get_resource::<crate::balancing::campaign::ExpeditionSettings>().cloned());
+        }
+    }
+    fn finish_prepared(&mut self,world:&mut World,prepared:PreparedVolumeSnapshot,id:TransferId,since:Instant,polls:u64,max_poll_ms:f64)->Result<Option<TransferId>,String>{
+        self.verified_mode=Some(prepared.mode.clone());
+        self.verified_expedition=Some(prepared.expedition.as_ref().map(|p|p.settings.clone()));
+        super::mode_sync::clear_join_offer(world);
+        let install_start=Instant::now();
+        install_volume_snapshot(world,prepared);
+        let install_ms=install_start.elapsed().as_secs_f64()*1000.;
+        self.last=Some(id);
+        info!("Koop-Volumen-Snapshot vollständig und atomar übernommen ({:.3}s Validierung)",since.elapsed().as_secs_f64());
+        info!("Koop-Volumen-Snapshot asynchron polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3}");
+        #[cfg(test)]
+        println!("E112 guest async exact staging polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3} total_s={:.3}",since.elapsed().as_secs_f64());
+        Ok(Some(id))
     }
     /// A complete checksum ACK was sent already. Start/poll the bounded
     /// worker without waiting for it, and install only on the owning live
     /// connection's current generation, immediately before Complete credit.
     pub fn stage_snapshot(&mut self, world: &mut World) -> Result<Option<TransferId>, String> {
+        if let Some(pending)=self.join_review.take(){
+            if !pending.guard.current(world)||self.epoch!=Some(pending.id.epoch)||pending.since.elapsed()>=STAGING_HARD_TIMEOUT
+                ||world.get_resource::<super::mode_sync::JoinOffer>().is_none_or(|o|o.token!=pending.token){
+                super::mode_sync::clear_join_offer(world);return Err("Hostregel-Angebot ist abgelaufen oder nicht mehr aktuell.".into());
+            }
+            if world.get_resource::<super::mode_sync::JoinAccepted>().is_some_and(|a|a.0==pending.token){
+                return self.finish_prepared(world,pending.prepared,pending.id,pending.since,pending.polls,pending.max_poll_ms);
+            }
+            self.join_review=Some(pending);return Ok(None);
+        }
         if let Some(lease) = self.stage_lease.as_mut() {
             if !lease.guard.current(world)
                 || self.epoch != Some(lease.id.epoch)
@@ -964,6 +1003,7 @@ impl GuestDepth {
             }
             let id = lease.id;
             let since = lease.since;
+            let guard=lease.guard;
             let serial = lease.serial;
             let poll_start = Instant::now();
             let polled = world.resource_mut::<SnapshotWorkers>().poll(serial);
@@ -1019,25 +1059,21 @@ impl GuestDepth {
                             }
                         }
                     }
-                    self.verified_mode=Some(prepared.mode.clone());
-                    self.verified_expedition=Some(incoming);
-                    let install_start = Instant::now();
-                    install_volume_snapshot(world, prepared);
-                    let install_ms = install_start.elapsed().as_secs_f64() * 1000.;
-                    self.last = Some(id);
-                    info!(
-                        "Koop-Volumen-Snapshot vollständig und atomar übernommen ({:.3}s Validierung)",
-                        since.elapsed().as_secs_f64()
-                    );
-                    info!(
-                        "Koop-Volumen-Snapshot asynchron polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3}"
-                    );
-                    #[cfg(test)]
-                    println!(
-                        "E112 guest async exact staging polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3} total_s={:.3}",
-                        since.elapsed().as_secs_f64()
-                    );
-                    return Ok(Some(id));
+                    // Initial interactive explicit-mode join: authentic host
+                    // offer is fully checked; no local world installed and no
+                    // Complete credit until deliberate menu confirmation.
+                    if self.verified_mode.is_none()&&*world.resource::<State<GameState>>().get()==GameState::Menu
+                        && world.contains_resource::<super::mode_sync::InteractiveJoinReview>(){
+                        if let Some(mode)=prepared.mode.as_ref(){
+                            let offer=super::mode_sync::JoinOffer::new(serial,&prepared.values,mode,&prepared.volume.profile,
+                                prepared.campaign.as_ref(),incoming.as_ref())?;
+                            super::mode_sync::clear_join_offer(world);
+                            world.insert_resource(offer);
+                            self.join_review=Some(PendingJoinReview{prepared,id,guard,since,token:serial,polls,max_poll_ms});
+                            return Ok(None);
+                        }
+                    }
+                    return self.finish_prepared(world,prepared,id,since,polls,max_poll_ms);
                 }
             }
         }
@@ -1106,6 +1142,7 @@ impl GuestDepth {
                 // A corrupt first page is retrievable by its exact index.
                 let good = s.add(offer.first).is_ok();
                 self.reset();
+                super::mode_sync::clear_join_offer(world);
                 self.bad_chunks = u8::from(!good);
                 self.epoch = Some(id.epoch);
                 self.received = wire_bytes;
@@ -1836,6 +1873,7 @@ mod tests {
         guest.insert_resource(ctx.clone()).replicate::<GasNetwork>("gas");
         let prepared=prepare_volume_snapshot(guest.world(),snapshot.clone(),None).unwrap();
         install_volume_snapshot(guest.world_mut(),prepared);
+        guest.world_mut().run_schedule(StateTransition);
         assert_eq!(guest.world().resource::<ExpeditionSettings>(),&config);
         assert_eq!(guest.world().resource::<DiscoveryJournal>().snapshot(),host.world().resource::<DiscoveryJournal>().snapshot());
         assert!(guest.world().get_resource::<AchievementThresholds>().is_none());
@@ -1843,6 +1881,13 @@ mod tests {
         let extra=bad.states.iter().find(|b|b.key=="__expedition_v1").unwrap().clone();
         bad.states.push(extra);
         assert!(prepare_volume_snapshot(guest.world(),bad,None).is_err());
+        // A real E161 revision and E199 discovery share this same upcoming
+        // confirmed E97 tick. Malformed expedition must roll back both.
+        let old_mode=guest.world().resource::<session::mode::ModeRecord>().clone();
+        let old_price=guest.world().resource::<Balancing>().werkzeuge["feuerzeug"].preis;
+        let change=crate::menu::freeplay_rules::prepare_future(host.world(),&[crate::balancing::freeplay::Edit::number("werkzeuge.feuerzeug.preis",2.)]).unwrap().confirm(host.world()).unwrap();
+        session::rules::queue_confirmed(host.world_mut(),&change).unwrap();
+        session::rules::apply_confirmed(host.world_mut());
         let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:8_000_000_000};
         let hit=VolumeHit{thermal,surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),
             shape:HitShape::Disc{center:site.direction,radius_m:site.footprint_ref_m+0.2},max_area_m2:None,thermal:Some(thermal)}};
@@ -1871,7 +1916,11 @@ mod tests {
         assert!(original.accounting.last_seq().is_none());
         assert_eq!(postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap(),postcard::to_stdvec(&original_wallet).unwrap());
         assert_eq!(guest.world().resource::<DiscoveryJournal>().snapshot(),original_journal);
+        assert_eq!(guest.world().resource::<session::mode::ModeRecord>(),&old_mode);
+        assert_eq!(guest.world().resource::<Balancing>().werkzeuge["feuerzeug"].preis,old_price);
         apply_delta(guest.world_mut(),IncomingDelta{meta:offer.meta,tiles:tiles.clone()},true).unwrap();
+        assert_eq!(guest.world().resource::<session::mode::ModeRecord>(),host.world().resource::<session::mode::ModeRecord>());
+        assert_eq!(guest.world().resource::<Balancing>().werkzeuge["feuerzeug"].preis,2.);
         let expected=discovery_runtime::capture(host.world()).unwrap().unwrap();
         assert_eq!(discovery_runtime::capture(guest.world()).unwrap(),Some(expected.clone()));
         assert_eq!(guest.world().resource::<IceWorld>().volume().unwrap().accounting.last_seq(),Some(receipt.seq));
@@ -1961,6 +2010,46 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(1));
         }
+    }
+    #[test]
+    fn e161_interactive_join_requires_exact_current_offer_before_world_install(){
+        use crate::session::mode::{ModeRecord,ModePreview,WorldMode,Rules};
+        use super::super::mode_sync::{InteractiveJoinReview,JoinOffer,JoinAccepted};
+        let (raw,_,ledger)=actual_snapshot(77);
+        let mut snapshot=format_v4::decode_payload(&raw).unwrap();
+        let SavedWorld::Volume(v)=&snapshot.world else{panic!("actual volume missing")};
+        let facts=Rules{seed:v.profile.seed,balancing:&snapshot.balancing,volume:Some(&v.profile),campaign:None};
+        let ctx=crate::test_world::Context::default();
+        let preview=ModePreview::inspect(WorldMode::Freeplay,facts,&ctx).unwrap();
+        let record=ModeRecord::create(&preview,facts,&ctx).unwrap();
+        snapshot.states.push(StateBlob{key:"__world_mode_v1".into(),data:record.encode_for_snapshot(facts,&ctx).unwrap()});
+        let raw=format_v4::encode_payload(&snapshot).unwrap();
+        let mut a=stage_app();a.insert_resource(ctx).insert_resource(InteractiveJoinReview);
+        let w=a.world_mut();let old_epoch=w.resource::<SnapshotEpoch>().0;
+        let mut depth=GuestDepth::default();let id=TransferId{epoch:3,seq:7};
+        offer(&mut depth,w,id,&raw);
+        fn await_offer(depth:&mut GuestDepth,w:&mut World)->u64{
+            let start=Instant::now();loop{
+                assert_eq!(depth.stage_snapshot(w).unwrap(),None);
+                if let Some(o)=w.get_resource::<JoinOffer>(){return o.token;}
+                assert!(start.elapsed()<Duration::from_secs(8));thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let initial=await_offer(&mut depth,w);
+        assert!(depth.has_staging()&&depth.last.is_none());assert_eq!(*w.resource::<Role>(),Role::Solo);
+        assert_eq!(w.resource::<SnapshotEpoch>().0,old_epoch);assert!(w.get_resource::<ModeRecord>().is_none());
+        let review=w.resource::<JoinOffer>();assert_eq!(review.review.head,Some(record.revision_head()));assert!(!review.review.eligible);
+        // A newer authenticated offer invalidates even a just-clicked old
+        // approval. No stale confirmation can install the new object.
+        w.insert_resource(JoinAccepted(initial));let newer=TransferId{epoch:4,seq:8};offer(&mut depth,w,newer,&raw);
+        assert!(w.get_resource::<JoinAccepted>().is_none()&&w.get_resource::<JoinOffer>().is_none());
+        let token=await_offer(&mut depth,w);assert_ne!(token,initial);
+        w.insert_resource(JoinAccepted(initial));assert_eq!(depth.stage_snapshot(w).unwrap(),None);
+        assert_eq!(*w.resource::<Role>(),Role::Solo);assert!(depth.last.is_none());
+        w.insert_resource(JoinAccepted(token));assert_eq!(depth.stage_snapshot(w).unwrap(),Some(newer));
+        assert_eq!(w.resource::<ModeRecord>(),&record);assert_eq!(*w.resource::<Role>(),Role::Guest);
+        assert_eq!(postcard::to_stdvec(w.resource::<Ledger>()).unwrap(),ledger);
+        assert!(w.get_resource::<JoinOffer>().is_none()&&w.get_resource::<JoinAccepted>().is_none());
     }
     #[test]
     fn real_snapshot_worker_ack_install_only_after_exact_result_then_ready() {

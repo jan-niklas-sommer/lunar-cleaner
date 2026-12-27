@@ -1208,6 +1208,35 @@ mod tests {
         assert!(save(b.world(),&slot).is_err());assert_eq!(fs::read(&slot).unwrap(),old);
     }
     #[test]
+    fn e161_real_v4_and_cp02_same_slot_revision_and_old_revision_rejected(){
+        use crate::{balancing::{freeplay::{FreeplayDraft,Edit},strata::WorldSeed},session::mode::{ModeRecord,WorldMode}};
+        for with_campaign in [false,true]{
+            let fixture=crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Sandbox);
+            let ctx=fixture.context();let mut a=test_app();a.insert_resource(ctx.clone());
+            let bundle=Balancing::parse_campaign_bundle(include_str!("../assets/balancing.toml")).unwrap();
+            let campaign=with_campaign.then(||session::FrozenCampaignProfile::freeze(bundle.require_campaign().unwrap().clone()).unwrap());
+            let mut values=bundle.values;values.welt.radius_m=100.;values.welt.hex_ziel_m2=500.;
+            let volume=bundle.strata.as_ref().unwrap().freeze(WorldSeed(0x161),&values.welt).unwrap();
+            let frozen=FreeplayDraft::from_frozen_copy(&values,&volume,campaign.as_ref()).unwrap().freeze();
+            session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Sandbox,&ctx).unwrap().install(a.world_mut(),Role::Solo).unwrap();
+            a.world_mut().run_schedule(StateTransition);
+            a.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+            let spawn=crate::game::home_base::spawn_for(a.world(),PlayerId::HOST);a.world_mut().resource_mut::<Players>().join(PlayerId::HOST,spawn);
+            let slot=default_path_for_world(a.world()).unwrap();let old=a.world().resource::<ModeRecord>().clone();save(a.world(),&slot).unwrap();
+            let mut prior=test_app();prior.insert_resource(ctx.clone());load(prior.world(),&slot).unwrap().install(prior.world_mut(),Role::Solo);prior.world_mut().run_schedule(StateTransition);
+            let proposal=crate::menu::freeplay_rules::prepare_future(a.world(),&[Edit::number("werkzeuge.feuerzeug.preis",2.)]).unwrap().confirm(a.world()).unwrap();
+            session::rules::queue_confirmed(a.world_mut(),&proposal).unwrap();session::rules::apply_confirmed(a.world_mut());
+            a.world_mut().resource_scope(|w,mut i:Mut<IceWorld>|w.resource_scope(|w,mut l:Mut<Ledger>|i.volume_mut().unwrap().process(w.resource::<PlanetGrid>(),w.resource::<Balancing>(),&mut l,&[]))).unwrap();
+            let current=a.world().resource::<ModeRecord>().clone();assert_eq!(current.id(),old.id());assert_eq!(current.revision_head().revision,1);
+            save(a.world(),&slot).unwrap();let preserved=fs::read(&slot).unwrap();
+            assert!(save(prior.world(),&slot).is_err());assert_eq!(fs::read(&slot).unwrap(),preserved);
+            let mut restored=test_app();restored.insert_resource(ctx.clone());load(restored.world(),&slot).unwrap().install(restored.world_mut(),Role::Solo);restored.world_mut().run_schedule(StateTransition);
+            assert_eq!(restored.world().resource::<ModeRecord>(),&current);assert_eq!(restored.world().resource::<Balancing>().werkzeuge["feuerzeug"].preis,2.);
+            assert_eq!(restored.world().resource::<IceWorld>().volume().unwrap().profile,volume);
+            assert_eq!(default_path_for_world(restored.world()).unwrap(),slot);
+        }
+    }
+    #[test]
     fn e199_e163_actual_explicit_world_save_restore_and_no_legacy_upgrade() {
         use crate::{balancing::{campaign::ExpeditionSettings,freeplay::FreeplayDraft,strata::WorldSeed},
             planet::discovery_runtime, session::mode::WorldMode, stats::achievements::{AchievementState,AchievementThresholds},

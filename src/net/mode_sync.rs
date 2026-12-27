@@ -290,7 +290,7 @@ pub struct JoinRuleDifference {
     pub local: String,
     pub host: String,
 }
-#[derive(Resource, Clone, Debug)]
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct JoinRuleReview {
     pub mode: Option<WorldMode>,
     pub head: Option<RuleRevisionHead>,
@@ -368,6 +368,51 @@ impl JoinRuleReview {
                 .unwrap_or_default(),
             differences,
         })
+    }
+}
+
+/// Interactive menu capability. CPU/headless transport clients explicitly
+/// run without that UI and retain their existing automated acceptance path.
+#[derive(Resource, Default)]
+pub(crate) struct InteractiveJoinReview;
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct JoinOffer {
+    pub token:u64,
+    pub review:JoinRuleReview,
+    pub seed:u64,
+    pub generator:String,
+    pub radius:String,
+    pub comparison_available:bool,
+}
+#[derive(Resource)]
+pub(crate) struct JoinAccepted(pub u64);
+pub(crate) fn clear_join_offer(world:&mut World){world.remove_resource::<JoinOffer>();world.remove_resource::<JoinAccepted>();}
+fn optional_diff<T:Serialize>(label:&str,local:Option<&T>,host:Option<&T>)->Result<Vec<JoinRuleDifference>,String>{
+    let (mut a,mut b)=(BTreeMap::new(),BTreeMap::new());
+    if let Some(v)=local{flatten(label,&toml::Value::try_from(v).map_err(|e|e.to_string())?,&mut a);}
+    if let Some(v)=host{flatten(label,&toml::Value::try_from(v).map_err(|e|e.to_string())?,&mut b);}
+    let keys=a.keys().chain(b.keys()).cloned().collect::<std::collections::BTreeSet<_>>();
+    Ok(keys.into_iter().filter_map(|key|{
+        let local=a.remove(&key);let host=b.remove(&key);
+        (local!=host).then(||JoinRuleDifference{key,local:local.unwrap_or_else(||"—".into()),host:host.unwrap_or_else(||"—".into())})
+    }).collect())
+}
+impl JoinOffer {
+    pub(crate) fn new(token:u64,host:&Balancing,mode:&ModeRecord,volume:&WorldProfile,campaign:Option<&FrozenCampaignProfile>,expedition:Option<&ExpeditionSettings>)->Result<Self,String>{
+        // Actual local disk profile is a *comparison* only. The already
+        // validated remote offer stays the only gameplay source. An invalid
+        // local comparison never makes a valid host profile inadmissible.
+        let comparison=(||->Result<JoinRuleReview,String>{
+            let local=Balancing::load_campaign_bundle(crate::balancing::PATH)?;
+            let mut r=JoinRuleReview::from_verified(&local.values,host,Some(mode))?;
+            r.differences.extend(optional_diff("eisschichten",local.strata.as_ref(),Some(&volume.strata))?);
+            r.differences.extend(optional_diff("kampagne",local.campaign.as_ref(),campaign.map(|c|c.settings()))?);
+            r.differences.extend(optional_diff("expedition",local.expedition.as_ref(),expedition)?);
+            Ok(r)
+        })();
+        let available=comparison.is_ok();
+        let review=match comparison {Ok(r)=>r,Err(_)=>JoinRuleReview::from_verified(host,host,Some(mode))?};
+        Ok(Self{token,review,seed:volume.seed.0,generator:format!("{:?}",volume.strata.generator_version),radius:format!("{:.1} m",volume.radius_m),comparison_available:available})
     }
 }
 
