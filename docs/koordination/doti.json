@@ -596,15 +596,15 @@
     },
     {
       "task": "E126-DOT-STATION-LIGHT",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/daylight.rs",
         "src/models/home_base/daylight.rs",
         "docs/abnahme/E126-station-light-doti.md"
       ],
-      "note": "Actual original station lamp ownership and world-clock night/day visual lighting, reuse existing palette, no separate clock or changed original assets",
-      "updated": "2026-12-27T19:56:53+00:00"
+      "note": "Source ceb0d94 exact seven original spots, true world-clock factor; central and native gates pending",
+      "updated": "2026-12-27T20:02:47+00:00"
     },
     {
       "task": "E124-DOT-FULL-REPORT",
@@ -626,6 +626,19 @@
       ],
       "note": "Previously reserved Doti console source reused; actual safe isolated weather command, real developer test fixture and compile gate, no normal saves",
       "updated": "2026-12-27T19:59:55+00:00"
+    },
+    {
+      "task": "E125-DOT-GUEST-TIMELAPSE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/victory/timelapse.rs",
+        "src/victory/guest_timelapse.rs",
+        "src/victory.rs",
+        "docs/abnahme/E125-guest-timelapse-doti.md"
+      ],
+      "note": "Bounded authentic confirmed host archive for guest playback, no simulated replacement history, real existing victory UI; no central transport changes without coordination",
+      "updated": "2026-12-27T20:02:47+00:00"
     }
   ],
   "acks": [
@@ -653,5 +666,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:59:55+00:00"
+  "reported_at": "2026-12-27T20:02:48+00:00"
 }
