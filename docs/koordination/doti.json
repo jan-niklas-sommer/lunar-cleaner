@@ -513,8 +513,8 @@
     },
     {
       "task": "E199-E163-DOT-LIVE-PERSISTENCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/save/campaign.rs",
         "src/save/depth.rs",
@@ -525,8 +525,8 @@
         "src/planet/excavation.rs",
         "docs/abnahme/E199-E163-persistence-doti.md"
       ],
-      "note": "Optional actual save/host start, staged checked prepublication replica callback, preserve old formats",
-      "updated": "2026-12-27T19:48:20+00:00"
+      "note": "Source 09b4f57 actual optional preflight/save/snapshot/sparse atomic delta, central/native gates pending",
+      "updated": "2026-12-27T19:58:41+00:00"
     },
     {
       "task": "E238-DOT-CAMPAIGN-AUDIT",
@@ -605,6 +605,17 @@
       ],
       "note": "Actual original station lamp ownership and world-clock night/day visual lighting, reuse existing palette, no separate clock or changed original assets",
       "updated": "2026-12-27T19:56:53+00:00"
+    },
+    {
+      "task": "E124-DOT-FULL-REPORT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/stats/production.rs",
+        "docs/abnahme/E124-live-report-doti.md"
+      ],
+      "note": "Actual bounded full-world remaining volume and personal/guest confirmed production report. Existing Doti ready src/ui/production.rs scope reused, no persistent mass override",
+      "updated": "2026-12-27T19:58:41+00:00"
     }
   ],
   "acks": [
@@ -632,5 +643,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:56:53+00:00"
+  "reported_at": "2026-12-27T19:58:41+00:00"
 }
