@@ -3604,6 +3604,27 @@ mod tests {
         assert!(data[2][3].abs() < 1e-6);
         assert_eq!(data[3], [0., 0., 1., 1.]);
         assert_eq!(max_height, 2.);
+        // The same authored object straddles the actual first edge of the
+        // pentagon. Both fields receive identical optics, with no second ID.
+        let h = HexId(0);
+        let adjacent = grid.neighbors(h)[0];
+        let edge = grid.corners(h)[0] + grid.corners(h)[1];
+        let d = edge.normalize().lerp(grid.center(h), 0.0001).normalize();
+        let mut crossing = make(2.0, GrowthStage::Tint);
+        crossing.direction = d;
+        crossing.ground_pos = d * grid.radius();
+        crossing.ground_normal = d;
+        let mut across = NatureTints::default();
+        across.fields.insert(h, vec![crossing]);
+        let (f, packed, _) = tint_buffers(&grid, Some(&across));
+        let record = |k: HexId| {
+            let off = f[2 * k.0 as usize] as usize * TINT_STRIDE;
+            assert_eq!(f[2 * k.0 as usize + 1], 1);
+            &packed[off..off + TINT_STRIDE]
+        };
+        assert_eq!(record(h), record(adjacent));
+        assert_eq!(packed.len(), 2 * TINT_STRIDE);
+
         let (fields, blank, empty) = tint_buffers(&grid, None);
         assert!(fields.iter().all(|n| *n == 0));
         assert_eq!(blank.len(), TINT_STRIDE);
@@ -7727,23 +7748,33 @@ fn tint_buffers(
     tints: Option<&super::nature_view::NatureTints>,
 ) -> (Vec<u32>, Vec<[f32; 4]>, f32) {
     use super::regrowth::GrowthStage;
+    // A native marker owns one gameplay object. Adjacent polygons may need
+    // the same optical descriptor, never a second object or rendered mesh.
+    // Allocate every native record first so shadows on an adjacent field can
+    // never evict a real candidate from the global GPU budget.
+    let mut grouped: BTreeMap<HexId, Vec<&super::nature_view::NatureTint>> = BTreeMap::new();
+    let mut overflow = Vec::new();
+    let mut occupied = 0usize;
     let mut max_height = 0.0_f32;
     let mut fields = vec![0u32; grid.len() * 2];
     let mut data = Vec::new();
     if let Some(tints) = tints {
         for (&hex, entries) in &tints.fields {
-            if hex.0 as usize >= grid.len() || data.len() / TINT_STRIDE >= MAX_TINTS_TOTAL {
+            if hex.0 as usize >= grid.len() || occupied >= MAX_TINTS_TOTAL {
                 continue;
             }
-            let start = data.len() / TINT_STRIDE;
-            let limit = MAX_TINTS_PER_FIELD.min(MAX_TINTS_TOTAL - start);
+            let limit = MAX_TINTS_PER_FIELD.min(MAX_TINTS_TOTAL - occupied);
             // Stable presentation order. Prioritize still-covered changes;
             // released GLBs already carry their own authored colors.
             let candidates = entries
                 .iter()
                 .filter(|e| e.stage == GrowthStage::Tint)
                 .chain(entries.iter().filter(|e| e.stage == GrowthStage::Released));
-            for e in candidates.take(limit) {
+            let records = grouped.entry(hex).or_default();
+            for e in candidates {
+                if records.len() >= limit {
+                    break;
+                }
                 if !e.ground_pos.is_finite()
                     || !e.ground_normal.is_finite()
                     || e.ground_normal.length_squared() < 1e-12
@@ -7757,6 +7788,49 @@ fn tint_buffers(
                 {
                     continue;
                 }
+                records.push(e);
+                occupied += 1;
+                // Ground ring plus the lateral component of a leaning object.
+                // Conservative even for a warped terrain normal. The nearest
+                // point must lie on the finite great-circle edge, not just
+                // anywhere on its extended plane.
+                let dir = e.ground_pos.normalize_or(e.direction);
+                let normal = e.ground_normal.normalize();
+                let reach = (e.footprint_radius_m.max(e.clearance_radius_m)
+                    + e.model_height_m * normal.cross(dir).length())
+                    / e.ground_pos.length().max(1.);
+                let corners = grid.corners(hex);
+                for (i, &neighbor) in grid.neighbors(hex).iter().enumerate() {
+                    let a = corners[i];
+                    let b = corners[(i + 1) % corners.len()];
+                    let n = a.cross(b).normalize();
+                    let signed = dir.dot(n);
+                    if signed.abs() > reach {
+                        continue;
+                    }
+                    // Chord bound is conservative (d_chord <= d_arc).
+                    let proj = (dir - n * signed).normalize_or(dir);
+                    if (a.cross(proj).dot(n) >= 0. && proj.cross(b).dot(n) >= 0.)
+                        || dir.distance_squared(a).min(dir.distance_squared(b)) <= reach * reach
+                    {
+                        overflow.push((neighbor, e));
+                    }
+                }
+            }
+        }
+        for (h, e) in overflow {
+            if occupied == MAX_TINTS_TOTAL {
+                break;
+            }
+            let out = grouped.entry(h).or_default();
+            if out.len() < MAX_TINTS_PER_FIELD && !out.iter().any(|old| old.id == e.id) {
+                out.push(e);
+                occupied += 1;
+            }
+        }
+        for (hex, records) in grouped {
+            let start = data.len() / TINT_STRIDE;
+            for e in records {
                 let color = nature_tint_rgb(e.biome.index());
                 data.push([
                     e.ground_pos.x as f32,
