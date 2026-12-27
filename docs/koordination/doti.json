@@ -350,25 +350,25 @@
     },
     {
       "task": "E130-DOT-HANGAR",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/game/base_hangar.rs",
         "docs/abnahme/E130-doti.md"
       ],
-      "note": "Actual hangar/storage/robot dispatch stage using stable existing fleet/robot ownership and true safe geometry; no duplicate inventory or fabricated model readiness",
-      "updated": "2026-12-27T18:30:41+00:00"
+      "note": "Source 0099b88 actual Ledger and occupancy, native asset stage pending",
+      "updated": "2026-12-27T18:42:35+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/cockpit.rs",
         "docs/abnahme/E134-doti.md"
       ],
-      "note": "Use real authored vehicle anchors and true simulation instrument values, useful cockpit camera/input contract; no replacement Claude models",
-      "updated": "2026-12-27T18:32:18+00:00"
+      "note": "Source f935903 actual 15 GLB anchors and pose, integration and native mirror gate pending",
+      "updated": "2026-12-27T18:42:34+00:00"
     },
     {
       "task": "E132-DOT-POWERTRAIN",
@@ -413,6 +413,30 @@
       ],
       "note": "Fictional work-vehicle attachment and paint compatibility, actual existing asset anchors and authoritative state; no original art replacement",
       "updated": "2026-12-27T18:39:19+00:00"
+    },
+    {
+      "task": "E200-DOT-DISCOVERIES",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/models/discoveries.rs",
+        "assets/studio/discoveries",
+        "docs/abnahme/E200-doti.md"
+      ],
+      "note": "Original find silhouettes and real E199 recovery presentation, no Claude vehicles/tools/buildings",
+      "updated": "2026-12-27T18:42:35+00:00"
+    },
+    {
+      "task": "E164-DOT-BADGES",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "assets/ui/svg/badges",
+        "src/ui/achievement_gallery.rs",
+        "docs/abnahme/E164-doti.md"
+      ],
+      "note": "Cozy illustrated achievement icons and gallery presentation; no unlock authority or false claims",
+      "updated": "2026-12-27T18:42:35+00:00"
     }
   ],
   "acks": [
@@ -440,5 +464,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:39:19+00:00"
+  "reported_at": "2026-12-27T18:42:35+00:00"
 }
