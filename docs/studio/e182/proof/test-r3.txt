@@ -1,0 +1,14 @@
+running 12 tests
+test display::tests::custom_graphics_change_individual_fields ... ok
+test display::tests::reduced_effects_are_static ... ok
+test display::tests::risk_explicit_keep_cancel_reject_and_expired_confirm ... ok
+test display::tests::risk_has_one_deadline_and_timeout_restores_everything ... ok
+test display::tests::draft_preview_apply_cancel ... ok
+test metrics::tests::net_clears_and_expires ... ok
+test metrics::tests::rejects_nonfinite_and_negative_network_values ... ok
+test metrics::tests::percentiles_and_bad_samples ... ok
+test locale::tests::plurals_and_unit_semantics ... ok
+test locale::tests::exact_missing_extra_duplicate_and_type ... ok
+test locale::tests::all_keys_and_placeholders ... ok
+test metrics::tests::native_panel_visibility_tracks_settings ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
