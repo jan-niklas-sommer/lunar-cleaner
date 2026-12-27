@@ -30,6 +30,7 @@ mod progression;
 #[path = "review_volume.rs"]
 mod volume_review;
 #[path="review_surface.rs"] mod surface_review;
+#[path="review_breath.rs"] mod breath_review;
 use crate::planet::scanner_review;
 #[path = "review_wear.rs"]
 pub(crate) mod wear_review;
@@ -214,6 +215,7 @@ pub fn install(app: &mut App) {
         let progression = progression::make(&case, &path);
         volume_review::install(app, &case);
         surface_review::install(app,&case);
+        breath_review::install(app,&case);
         scanner_review::install(app,&case);
         crate::planet::ice_review::install(app,&case);
         let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES")
@@ -819,6 +821,7 @@ fn fixture_actions(world: &mut World) {
     if case.starts_with("ice-sound:"){crate::planet::ice_review::frame(world,frame,&case);return;}
     if case.starts_with("scanner:"){scanner_review::frame(world,frame,&case);return;}
     if case.starts_with("volume:surface") { surface_review::step(world,frame,&case);return;}
+    if case == "volume:breath" { breath_review::frame(world,frame);return; }
     if case == "first-minute" {
         world.resource_scope(|world, mut first: Mut<FirstMinuteReview>| {
             let ready = first.bought.is_some() && first.affordable.is_some();
@@ -1359,6 +1362,7 @@ fn capture(
     mode: Res<crate::input::InputMode>,
     mut last_motion_capture: Local<f64>,
     wear: Option<Res<wear_review::ReviewState>>,
+    breath: Option<Res<breath_review::BreathReview>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
@@ -1475,6 +1479,9 @@ fn capture(
             exit.write(AppExit::error());
         } else if route_case && !first.gate.as_ref().is_some_and(|r| r.done()) {
             eprintln!("E155 continuous gate route failed: native purchase/entry/moving gate view not confirmed");
+            exit.write(AppExit::error());
+        } else if c.case == "volume:breath" && !breath.as_ref().is_some_and(|r| r.done) {
+            eprintln!("E99 breath review failed: actual native normal tool melt/visual ownership not proven");
             exit.write(AppExit::error());
         } else if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
             eprintln!("First-minute review failed: native purchase not confirmed");
