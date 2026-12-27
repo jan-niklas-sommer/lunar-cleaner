@@ -560,15 +560,15 @@
     },
     {
       "task": "E197-DOT-LIVE-BALANCE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/dev/live_balance.rs",
         "src/ui/live_balance.rs",
         "docs/abnahme/E197-live-doti.md"
       ],
-      "note": "Isolated existing test-world context, strict typed prospective development balance proposal now/apply/rollback; central host/net hooks explicit, no regular TOML changes",
-      "updated": "2026-12-27T19:54:06+00:00"
+      "note": "Source 4807ca9 + guards and type fix + explicit TinyWorld/OnlyBreath db31a56 integrated; actual native dev-tools gates pending",
+      "updated": "2026-12-27T20:16:50+00:00"
     },
     {
       "task": "E237-DOT-NATIVE-REVIEW",
@@ -642,8 +642,8 @@
     },
     {
       "task": "E211-DOT-CENTRAL-HOOKS",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/automation.rs",
         "src/automation/drivers.rs",
@@ -652,8 +652,8 @@
         "src/net/systems.rs",
         "docs/abnahme/E211-central-doti.md"
       ],
-      "note": "Actual owner integration following delivered fa846d0; existing Doti-ready strategy runtime, robots.rs and dispatch paths reused, no session/depth/save overlap",
-      "updated": "2026-12-27T20:09:42+00:00"
+      "note": "Source 0921472 central actual owner, R24 CPU/native gates pending",
+      "updated": "2026-12-27T20:16:51+00:00"
     },
     {
       "task": "E120-DOT-LOCALE-FINAL",
@@ -690,6 +690,30 @@
       ],
       "note": "Actual natural environment heat source lifecycle and precise confirmed receipts, existing Doti-ready reactions.rs reused; no artificial sources, no payment duplicate",
       "updated": "2026-12-27T20:12:15+00:00"
+    },
+    {
+      "task": "E162-DOT-SANDBOX-TOOLS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/menu/sandbox.rs",
+        "src/game/sandbox.rs",
+        "docs/abnahme/E162-live-doti.md"
+      ],
+      "note": "Actual marked sandbox host policy and safe native tools, no Infinity or regular campaign mutation, central existing real paths only",
+      "updated": "2026-12-27T20:16:51+00:00"
+    },
+    {
+      "task": "E128-DOT-GEOLOGY-REVENUE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/economy/geology_income.rs",
+        "src/economy/research.rs",
+        "docs/abnahme/E128-geology-live-doti.md"
+      ],
+      "note": "Actual prospective confirmed geology research revenue using exact E101 receipt accounting without retroactive payout or old-save corruption; coordinate shared economy and persistence",
+      "updated": "2026-12-27T20:16:51+00:00"
     }
   ],
   "acks": [
@@ -717,5 +741,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:12:16+00:00"
+  "reported_at": "2026-12-27T20:16:51+00:00"
 }
