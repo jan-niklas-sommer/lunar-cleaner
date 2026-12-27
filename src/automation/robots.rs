@@ -1886,50 +1886,66 @@ mod placement_tests {
         // A later R9-opt-in trace depends on actual half-patch shoulder
         // sources beyond the old four-cell fan. Real ordinary E97 edit of
         // one such different cell must invalidate only broader certification.
-        let (broader, far_neighbor) = {
+        let (broader, far_neighbor, far_cell, far_before) = {
             let mut probe = TracedSupport::with_smoothing(&c, true);
             probe.shoulder = true;
             support_frame(&probe, &spec, robot.pos, robot.forward).unwrap();
             let broader = probe.finish().unwrap();
             assert!(!broader.shoulder_patches.is_empty());
             let baseline = c.volume.strata.baseline(c.grid, &c.volume.relief);
+            // The real starter plane can be less than 10cm thick. A valid
+            // dependency is any still-occupied, previously untraced cell
+            // inside an actual surveyed support cell's cache halo. It does
+            // not have to belong to an entirely untraced patch: R9 records
+            // patch COW stamps while R4 records precise cell depths.
             let mut found = None;
-            'outer: for &key in broader.shoulder_patches.keys() {
-                // Prefer a true neighboring patch that was not read by the
-                // ordinary exact/four-cell fan support in any point query.
-                if updated.keys().any(|cell| cell.key == key) {
-                    continue;
-                }
-                for y in [4, 16, 32, 48, 59] {
-                    for x in [4, 16, 32, 48, 59] {
+            let mut found_other_patch = None;
+            'outer: for cell in updated.keys() {
+                let gx = i32::from(cell.key.x) * PATCH_CELLS as i32 + i32::from(cell.x);
+                let gy = i32::from(cell.key.y) * PATCH_CELLS as i32 + i32::from(cell.y);
+                for distance in [2, 3, 4, 8, 16, 24, 31] {
+                    for (dx, dy) in [(-distance, 0), (distance, 0), (0, -distance), (0, distance)] {
+                        let (x, y) = (gx + dx, gy + dy);
                         let q = c.grid.from_local(
-                            key.hex,
-                            (DVec2::new(f64::from(key.x), f64::from(key.y)) * PATCH_CELLS as f64
-                                + DVec2::new(x as f64 + 0.5, y as f64 + 0.5))
-                                * CELL_M,
+                            cell.key.hex,
+                            DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5) * CELL_M,
                         );
-                        if let Ok(actual) = c.volume.excavation.sample_at(c.grid, &baseline, q) {
-                            if actual.key == key
-                                && actual.x == x
-                                && actual.y == y
-                                && actual.remaining_m() > 0.1
-                            {
-                                found = Some(q);
-                                break 'outer;
-                            }
+                        let Ok(actual) = c.volume.excavation.sample_at(c.grid, &baseline, q) else {
+                            continue;
+                        };
+                        let candidate = SupportCell { key: actual.key, x: actual.x, y: actual.y };
+                        if actual.key.hex != cell.key.hex
+                            || i32::from(actual.key.x) * PATCH_CELLS as i32 + i32::from(actual.x) != x
+                            || i32::from(actual.key.y) * PATCH_CELLS as i32 + i32::from(actual.y) != y
+                            || actual.remaining_m() <= 0.
+                            || updated.contains_key(&candidate)
+                            || !broader.shoulder_patches.contains_key(&actual.key)
+                        {
+                            continue;
+                        }
+                        let witness = (q, candidate, actual.cell.removed_mm);
+                        found.get_or_insert(witness);
+                        if !updated.keys().any(|old| old.key == actual.key) {
+                            found_other_patch = Some(witness);
+                            break 'outer;
                         }
                     }
                 }
             }
-            (
-                broader,
-                found.expect("actual R9 potential neighboring patch beyond all R4 trace cells"),
-            )
+            let (q, cell, before) = found_other_patch.or(found)
+                .expect("actual occupied R9 cache-halo cell beyond all R4 trace cells");
+            (broader, q, cell, before)
         };
         actual_heat(&mut a, far_neighbor, CELL_M * 0.19, 100_000_000);
         let w = a.world();
         let c =
             VolumeContact::new(w.resource::<PlanetGrid>(), Some(w.resource::<IceWorld>())).unwrap();
+        assert_ne!(
+            far_before,
+            c.volume.excavation.depth().cell_at(far_cell.key, far_cell.x, far_cell.y)
+                .unwrap().removed_mm,
+            "real isolated heat actually changed the selected independent halo cell"
+        );
         assert!(
             reads_current(&c, &updated),
             "original actual R4 trace unaffected by farther real cell edit"
