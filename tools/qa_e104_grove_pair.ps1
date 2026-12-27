@@ -7,6 +7,7 @@ param(
  [Parameter(Mandatory=$true)][string]$ExpectedSha256,
  [ValidateSet('1280x720','1600x900','1920x1080','2560x1080')][string]$Size='1280x720',
  [ValidateRange(90,140)][int]$TimeoutSeconds=105,
+ [ValidateSet('Grove','Ordinary','Both')][string]$Mode='Grove',
  [switch]$WithoutCapture
 )
 # E104/E105: isolated real Bevy seed42 grove, Host/Gast, actual V4 Save/Load,
@@ -52,7 +53,7 @@ $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -
  @('EISPLANET_VOLUME','EISPLANET_ICE_REVIEW','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_AUDIO_READY','EISPLANET_REVIEW_INVITE_FILE','EISPLANET_REVIEW_SEED','EISPLANET_GROVE_PAIR_ROOT')|Sort-Object -Unique)
 $results=[ordered]@{
  commit=$commit;exe_sha256=$sha;balance_sha256=(Get-FileHash -LiteralPath $balance).Hash;nature_manifest_sha256=(Get-FileHash -LiteralPath $nature).Hash;guest_balance_sha256=(Get-FileHash -LiteralPath $guestBalance).Hash;
- guest_local_radius_m=1000;guest_local_hex_goal_m2=20000;size=$Size;recording=(!$WithoutCapture);passed=$false;physical_second_pc=$false;public_tunnel=$false;
+ guest_local_radius_m=1000;guest_local_hex_goal_m2=20000;size=$Size;recording=(!$WithoutCapture);mode=$Mode;passed=$false;physical_second_pc=$false;public_tunnel=$false;
  note='Actual native localhost pair and replacement guest, real V4 Save/Load; accelerated checked heat fixture, not ordinary duo first purchase or held-tool audio acceptance. Actual screenshots/PCM require visual/listening review.';runs=@()
 }
 $started=@();$processIdentity=[ordered]@{};$secrets=@();$invites=@();$secret=$null;$address=$null;$invite=$null
@@ -201,7 +202,7 @@ function Png([string]$file){
 function Sanitize-Run([object]$r){
  # A failed pair capture might be the local code menu, not a played scene.
  # Remove only its exact freshly created PNGs if native completion is absent.
- if($r.name -ne 'seed' -and @((Log-Lines $r -Complete)|Where-Object {$_ -match 'GROVE_PAIR_COMPLETE'}).Count -eq 0){
+ if($r.name -ne 'seed' -and @((Log-Lines $r -Complete)|Where-Object {$_ -match 'GROVE_PAIR_COMPLETE|NORMAL_PAIR_COMPLETE'}).Count -eq 0){
   foreach($image in @($r.png,(Join-Path $r.dir 'view-ground.png'))){Remove-Owned $image}
  }
  foreach($p in @($r.out,$r.err)){
@@ -289,10 +290,71 @@ function Proof([object]$r,[string]$kind){
  $results.runs+=@($proof);Save-Results;Sanitize-Run $r
  return $proof
 }
+# Foreground ONLY the exact owned guest game window to use real native input.
+# No cross-process thread attach, fake focus, or foreign app interaction.
+function Focus-NativeGuest([object]$r){
+ if(!('GroveReviewFocus' -as [type])){
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class GroveReviewFocus {
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);
+}
+"@
+ }
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ while($clock.Elapsed.TotalSeconds-lt15){
+  Assert-Exclusive
+  if($r.game.HasExited){throw 'Guest exited before native focus.'}
+  $r.game.Refresh();$h=$r.game.MainWindowHandle
+  if($h-ne[IntPtr]::Zero){
+   [uint32]$owner=0;$null=[GroveReviewFocus]::GetWindowThreadProcessId($h,[ref]$owner)
+   if($owner-ne$r.game.Id -or $processIdentity[[string]$r.game.Id]-ne$r.game.StartTime.ToUniversalTime().Ticks){throw 'Foreign window identity.'}
+   [uint32]$foregroundOwner=0;$null=[GroveReviewFocus]::GetWindowThreadProcessId([GroveReviewFocus]::GetForegroundWindow(),[ref]$foregroundOwner)
+   if($foregroundOwner-eq$owner){return}
+   $null=[GroveReviewFocus]::ShowWindowAsync($h,9);$null=[GroveReviewFocus]::SetForegroundWindow($h)
+  }
+  Start-Sleep -Milliseconds 150
+ }
+ throw 'Exact guest native focus could not be established; no fake focus.'
+}
+function Ordinary-Proof([object]$r,[string]$role){
+ $lines=@(Log-Lines $r -Complete)
+ if(!$r.game.HasExited -or $r.game.ExitCode-ne0 -or @($lines|Where-Object {$_ -match '\bERROR\b|panicked at|NORMAL_PAIR_FAILED|DeviceLost|shader.*(failed|invalid)|validation error'}).Count){throw "Ordinary native $role process failed."}
+ if(@($lines|Where-Object {$_ -match "NORMAL_PAIR_BEGIN role=$role seed=42 real_initial_ledger=true no_test_money=true guest_native_input_only=true"}).Count-ne1 -or @($lines|Where-Object {$_ -match "NORMAL_PAIR_COMPLETE role=$role"}).Count-ne1){throw "Ordinary $role incomplete actual state evidence."}
+ $obs=@($lines|Where-Object {$_ -match "NORMAL_PAIR_PURCHASE role=$role fingerprint=(\S+).*actual_guest_receipt=true"})
+ if($obs.Count-ne1){throw "Ordinary $role missing actual authoritative accepted guest purchase."}
+ $null=$obs[0]-match 'fingerprint=(\S+)';$fp=$Matches[1]
+ if($role-eq'guest' -and @($lines|Where-Object {$_ -match 'REVIEW: first tool purchase confirmed from normal income'}).Count-ne1){throw 'Ordinary guest native first-minute route did not confirm purchase.'}
+ $png=Png $r.png;if(!$png -or $png.size-ne$Size){throw "Ordinary actual $role PNG missing."}
+ $wav=$null
+ if(!$WithoutCapture){
+  if(!$r.capture -or !$r.capture.HasExited -or $r.capture.ExitCode-ne0 -or !(Test-Path -LiteralPath $r.wav -PathType Leaf) -or (Read-Shared $r.cout)-notmatch 'GAME_CAPTURE END .*frames=[1-9]\d*'){throw "Missing exact native process PCM ($role)."}
+  $wav=[ordered]@{name='game-live.wav';bytes=(Get-Item -LiteralPath $r.wav).Length;sha256=(Get-FileHash -LiteralPath $r.wav).Hash;recording_log=Safe (Read-Shared $r.cout)}
+  if($wav.bytes-le44){throw "No actual PCM frames ($role)."}
+ }
+ $proof=[ordered]@{kind="Ordinary-$role";name=$r.name;exit_code=$r.game.ExitCode;seconds=[math]::Round($r.wall.Elapsed.TotalSeconds,2);png=$png;fingerprint=$fp;wav=$wav;markers=@($lines|Where-Object {$_-match 'NORMAL_PAIR_|REVIEW: normal |REVIEW: first tool purchase|Koop-Volumen (Steuerung bereit|Gast steuerbar)'}|ForEach-Object{Safe $_})}
+ $results.runs+=@($proof);Save-Results;Sanitize-Run $r;return $proof
+}
 try{
  $seedPath=Join-Path $root 'seed42-empty.eis';$clearedPath=Join-Path $root 'cleared-grove.eis'
  $seed=Launch 'seed' 'volume:grove-pair:seed' @('--solo','--volume') 6000 (Join-Path $root 'seed')
  Await $seed 30;$null=Proof $seed 'Seed';$results['seed_save']=Save-Proof $seedPath;Save-Results
+ if($Mode-in@('Ordinary','Both')){
+  $invite=Join-Path $root 'invite-normal.private';$invites+=@($invite)
+  $normalHost=Launch 'normal-host' 'first-minute-host' @('--load-save',('"'+$seedPath+'"'),'--host','0') 6000 (Join-Path $root 'normal-host') $invite
+  Wait-Invite $normalHost $invite
+  $normalGuest=Launch 'normal-guest' 'first-minute-guest' @('--join',$address,$secret) 6000 (Join-Path $root 'normal-guest') '' $guestDir
+  Focus-NativeGuest $normalGuest
+  Await $normalGuest;Await $normalHost
+  $normalGuestProof=Ordinary-Proof $normalGuest 'guest';$normalHostProof=Ordinary-Proof $normalHost 'host'
+  if($normalGuestProof.fingerprint-ne$normalHostProof.fingerprint){throw 'Real guest and host first purchase receipts/wallet/volume differ.'}
+  $results['ordinary_duo_first_purchase']=$true;$results['ordinary_fingerprint']=$normalGuestProof.fingerprint;Remove-Owned $invite;Save-Results
+ }
+ if($Mode-in@('Grove','Both')){
  $invite=Join-Path $root 'invite-first.private';$invites+=@($invite)
  $hostRun=Launch 'host' 'volume:grove-pair:host' @('--load-save',('"'+$seedPath+'"'),'--host','0') 6000 (Join-Path $root 'host') $invite
  Wait-Invite $hostRun $invite
@@ -309,6 +371,10 @@ try{
  $results['same_real_fingerprint']=$fps[0];$results['all_eight_observations_equal']=$true
  $results['save_files_unchanged']=((Save-Proof $seedPath).sha256-eq$results.seed_save.sha256 -and (Save-Proof $clearedPath).sha256-eq$results.cleared_save.sha256)
  if(!$results.save_files_unchanged){throw 'Previously captured V4 save files changed unexpectedly.'}
+ }else{
+  $results['save_files_unchanged']=((Save-Proof $seedPath).sha256-eq$results.seed_save.sha256)
+  if(!$results.save_files_unchanged){throw 'Ordinary first purchase altered original empty seed file.'}
+ }
  $results['passed']=$true
 }catch{$results['failure']=Safe $_.Exception.Message;Save-Results;throw}
 finally{
@@ -319,4 +385,4 @@ finally{
  Save-Results
 }
 if(!$results.passed){throw 'Technical native E104 pair acceptance failed; see results.json.'}
-'Actual E104 native state/renderer evidence complete; inspect all eight actual screenshots and captured PCM. No two-physical-PC/tunnel or ordinary first-purchase claim.'
+'Actual native E104/E105 configured cases complete. Inspect actual screenshots/PCM. No claim beyond selected mode, or of two physical PCs/public tunnel.'
