@@ -416,7 +416,7 @@ pub(super) fn refresh_model(world: &mut World, visible: bool) {
     }
 }
 #[derive(Component)]
-struct WalletText;
+pub(super) struct WalletText;
 pub(super) fn refresh_wallet(
     display: Option<Res<ResearchDisplay>>,
     prefs: Res<Preferences>,
