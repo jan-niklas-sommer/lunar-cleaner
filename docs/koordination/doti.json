@@ -313,19 +313,6 @@
       "updated": "2026-12-27T18:17:57+00:00"
     },
     {
-      "task": "E227-DOT-R4-SURFACE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/planet/smooth_surface.rs",
-        "src/planet/surface_query.rs",
-        "src/vehicles/terrain_contact.rs",
-        "docs/abnahme/E227-smooth-surface-doti.md"
-      ],
-      "note": "User approves small class-bounded step-assist; shared explicit opt-in smooth contour applies both ray/surface and real vehicle contact, existing exact starter and cliffs preserved",
-      "updated": "2026-12-27T18:22:01+00:00"
-    },
-    {
       "task": "E198-DOT-FEEDBACK",
       "slot": 2,
       "state": "working",
@@ -335,6 +322,20 @@
       ],
       "note": "Extend existing E187 local report with deliberate typed location/category/bounded annotation and no private data leakage; no automatic sending",
       "updated": "2026-12-27T18:23:43+00:00"
+    },
+    {
+      "task": "E227-DOT-R4-SURFACE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/smooth_surface.rs",
+        "src/planet/surface_query.rs",
+        "src/vehicles/terrain_contact.rs",
+        "src/automation/robots.rs",
+        "docs/abnahme/E227-smooth-surface-doti.md"
+      ],
+      "note": "User approves small class-bounded step-assist; shared explicit opt-in continuous contour queries incl exact vehicle and parked robot cache dependencies, existing exact starter and cliffs preserved",
+      "updated": "2026-12-27T18:24:57+00:00"
     }
   ],
   "acks": [
@@ -362,5 +363,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:23:43+00:00"
+  "reported_at": "2026-12-27T18:24:57+00:00"
 }
