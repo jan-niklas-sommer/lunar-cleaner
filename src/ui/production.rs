@@ -4,12 +4,15 @@ use crate::{
     automation::robots::Robots,
     input::InputMode,
     menu::{
-        theme::{self, ButtonStyle, TypeRole},
+        theme::{self, ButtonCaption, ButtonStyle, StyledButton, TypeRole},
         widgets::{ResponsiveGroup, UiSignal, UiSignals, WidgetKey},
     },
     preferences::{LocalLanguage, Preferences},
     session::{GameState, Players, Role, SnapshotEpoch, TICK_HZ, types::*},
-    stats::production::{self, ActorStats, Amounts, HistorySpan, ProductionStats, Unit, Marker, MarkerKind, ProductionMarkers, ProductionReportWire},
+    stats::production::{
+        self, ActorStats, Amounts, HistorySpan, Marker, MarkerKind, ProductionMarkers,
+        ProductionReportWire, ProductionStats, Unit,
+    },
     vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
 };
 use bevy::{
@@ -29,6 +32,9 @@ const SECONDARY: Color = Color::srgb_u8(54, 85, 81);
 const MINT: Color = Color::srgb_u8(213, 232, 217);
 const APRICOT: Color = Color::srgb_u8(245, 178, 114);
 const RUST: Color = Color::srgb_u8(131, 57, 38);
+const GRID_RULE: Color = Color::srgb_u8(199, 195, 163);
+const UNOBSERVED: Color = Color::srgb_u8(219, 219, 196);
+const FIELD_PAPER: Color = Color::srgb_u8(255, 247, 226);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scope {
@@ -38,6 +44,38 @@ pub enum Scope {
 }
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProductionSelection(pub Scope);
+/// Independent chart time window. ETA always uses fresh Team history.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum HistoryRange {
+    #[default]
+    Recent,
+    Archive,
+}
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+struct HistorySelection(HistoryRange);
+#[derive(Component, Clone, Copy)]
+struct SelectHistory(HistoryRange);
+fn select_history(
+    event: On<Activate>,
+    buttons: Query<&SelectHistory, Without<bevy::ui::InteractionDisabled>>,
+    mode: Option<Res<InputMode>>,
+    game: Option<Res<State<GameState>>>,
+    mut selected: ResMut<HistorySelection>,
+    mut signals: ResMut<UiSignals>,
+) {
+    if mode.as_deref() != Some(&InputMode::Menu)
+        || game.as_ref().is_none_or(|g| *g.get() != GameState::Playing)
+    {
+        return;
+    }
+    let Ok(button) = buttons.get(event.entity) else {
+        return;
+    };
+    if selected.0 != button.0 {
+        selected.0 = button.0;
+        signals.emit(UiSignal::Activate);
+    }
+}
 #[derive(Component, Clone, Copy)]
 pub(super) struct Select(pub Scope);
 fn select(
@@ -163,6 +201,7 @@ impl Metric {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MachineState {
     Unassigned,
+    TransportOnly,
     Empty,
     Confirming,
     NoConfirmedWork,
@@ -181,6 +220,8 @@ struct Machine {
 fn vehicle_state(v: &Vehicle) -> MachineState {
     if v.driver.is_none() {
         MachineState::Unassigned
+    } else if matches!(v.kind, VehicleKind::GKlasse | VehicleKind::Cessna) {
+        MachineState::TransportOnly
     } else if v.energy <= 0. {
         MachineState::Empty
     } else if v.working {
@@ -191,49 +232,112 @@ fn vehicle_state(v: &Vehicle) -> MachineState {
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bar {
+    from_tick: u64,
+    to_tick: u64,
     direct: f64,
     rest: f64,
+    /// A gap or invalid span is visibly unobserved, never imputed zero.
+    known: bool,
     tool: bool,
     expansion: bool,
 }
+fn compact_chart(width: Option<f32>) -> bool {
+    width.filter(|w| w.is_finite() && *w > 0.).unwrap_or(320.) < 420.
+}
 fn chart_columns(width: Option<f32>) -> usize {
     let valid = width.filter(|w| w.is_finite() && *w > 0.).unwrap_or(320.);
-    (valid / 16.).floor().clamp(1., 30.) as usize
+    // Reserve real axis/legend space rather than overpacking the plotting area.
+    ((valid - if compact_chart(width) { 68. } else { 84. }) / 15.)
+        .floor()
+        .clamp(1., 30.) as usize
 }
 fn chart(history: &VecDeque<HistorySpan>, marks: &[Marker], width: Option<f32>) -> Vec<Bar> {
-    let columns = chart_columns(width);
-    let n = history.len().div_ceil(columns).max(1);
+    let n = history.len().div_ceil(chart_columns(width)).max(1);
     let samples: Vec<_> = history.iter().collect();
+    // True chronological spans, not equal synthetic bars. Any overlap is
+    // corrupt; do not silently relabel it as a valid timeline.
+    if samples.iter().any(|s| s.to_tick <= s.from_tick)
+        || samples.windows(2).any(|p| p[1].from_tick < p[0].to_tick)
+    {
+        return Vec::new();
+    }
+    let mut previous_end = None;
     samples
         .chunks(n)
         .filter_map(|chunk| {
             let first = chunk.first()?;
             let last = chunk.last()?;
-            let seconds = (last.to_tick.checked_sub(first.from_tick)? as f64) / HZ as f64;
+            let from_tick = previous_end.unwrap_or(first.from_tick);
+            let to_tick = last.to_tick;
+            previous_end = Some(to_tick);
+            let seconds = (to_tick.checked_sub(from_tick)? as f64) / HZ as f64;
             if seconds <= 0. {
                 return None;
             }
             let direct = chunk.iter().map(|s| s.amounts.direct).sum::<f64>() / seconds;
             let rest = chunk.iter().map(|s| s.amounts.remainder).sum::<f64>() / seconds;
-            if !direct.is_finite() || direct < 0. || !rest.is_finite() || rest < 0. {
-                return None;
-            }
+            let known = first.from_tick == from_tick
+                && chunk.windows(2).all(|p| p[0].to_tick == p[1].from_tick)
+                && direct.is_finite()
+                && direct >= 0.
+                && rest.is_finite()
+                && rest >= 0.
+                && (direct + rest).is_finite();
             Some(Bar {
-                direct,
-                rest,
-                tool: marks.iter().any(|m| {
-                    m.kind == MarkerKind::Tool && m.tick >= first.from_tick && m.tick < last.to_tick
-                }),
+                from_tick,
+                to_tick,
+                direct: if known { direct } else { 0. },
+                rest: if known { rest } else { 0. },
+                known,
+                tool: marks
+                    .iter()
+                    .any(|m| m.kind == MarkerKind::Tool && m.tick >= from_tick && m.tick < to_tick),
                 expansion: marks.iter().any(|m| {
-                    m.kind == MarkerKind::Expansion
-                        && m.tick >= first.from_tick
-                        && m.tick < last.to_tick
+                    m.kind == MarkerKind::Expansion && m.tick >= from_tick && m.tick < to_tick
                 }),
             })
         })
         .collect()
 }
-
+/// Readable finite scale, always includes the actual observed maximum.
+fn nice_scale(peak: f64) -> f64 {
+    if !peak.is_finite() || peak <= 0. {
+        return 0.;
+    }
+    let ten = 10f64.powf(peak.log10().floor());
+    if !ten.is_finite() || ten <= 0. {
+        return peak;
+    }
+    [1., 2., 2.5, 5., 10.]
+        .into_iter()
+        .map(|x| x * ten)
+        .find(|&v| v.is_finite() && v >= peak)
+        .unwrap_or(peak)
+}
+fn chart_peak(bars: &[Bar]) -> f64 {
+    bars.iter()
+        .filter(|b| b.known)
+        .map(|b| b.direct + b.rest)
+        .fold(0., f64::max)
+}
+fn chart_time(bars: &[Bar]) -> Option<(u64, u64)> {
+    Some((bars.first()?.from_tick, bars.last()?.to_tick))
+}
+#[derive(Component)]
+struct ProductionPlot {
+    compact: bool,
+}
+#[derive(Component)]
+struct PlotColumn {
+    from_tick: u64,
+    to_tick: u64,
+    known: bool,
+}
+#[derive(Component)]
+struct PlotMarker(MarkerKind);
+fn bar_weight(bar: &Bar) -> f32 {
+    (bar.to_tick - bar.from_tick) as f32
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     available: bool,
@@ -248,7 +352,11 @@ pub struct Report {
     rejected: u64,
     rate: Rate,
     eta: Eta,
+    remaining: Option<f64>,
+    range: HistoryRange,
     bars: Vec<Bar>,
+    compact: bool,
+    history_samples: usize,
     history_seconds: usize,
     old_minutes: usize,
     machines: Vec<Machine>,
@@ -269,6 +377,31 @@ impl Report {
         marks: Option<&ProductionMarkers>,
         remaining: Option<f64>,
         width: Option<f32>,
+    ) -> Self {
+        Self::capture_range(
+            role,
+            stats,
+            selected,
+            players,
+            fleet,
+            robots,
+            marks,
+            remaining,
+            width,
+            HistoryRange::Recent,
+        )
+    }
+    fn capture_range(
+        role: Role,
+        stats: Option<&ProductionStats>,
+        selected: Scope,
+        players: Option<&Players>,
+        fleet: Option<&Fleet>,
+        robots: Option<&Robots>,
+        marks: Option<&ProductionMarkers>,
+        remaining: Option<f64>,
+        width: Option<f32>,
+        range: HistoryRange,
     ) -> Self {
         let mut selectors = Vec::new();
         selectors.push(PlayerId::HOST);
@@ -302,7 +435,11 @@ impl Report {
             rejected: 0,
             rate: Rate::Learning { seconds: 0 },
             eta: Eta::Waiting,
+            remaining: None,
+            range,
             bars: Vec::new(),
+            compact: compact_chart(width),
+            history_samples: 0,
             history_seconds: 0,
             old_minutes: 0,
             machines: Vec::new(),
@@ -323,16 +460,26 @@ impl Report {
         result.discrepancy = s.account_difference();
         result.rejected = s.rejected_ticks;
         result.rate = stable_rate(s.recent_history());
-        result.eta = estimate(result.rate, remaining);
+        result.remaining = remaining.filter(|r| r.is_finite() && *r >= 0.);
+        result.eta = estimate(result.rate, result.remaining);
         let recent = marks
             .map(|m| m.recent.iter().copied().collect::<Vec<_>>())
             .unwrap_or_default();
-        let player=match scope{Scope::Team=>None,Scope::Player(p)=>Some(p)};
-        if let Some(history)=s.recent_for(player){
-            result.bars=chart(history,&recent,width);
-            result.history_seconds=history.len();
+        let player = match scope {
+            Scope::Team => None,
+            Scope::Player(p) => Some(p),
+        };
+        let history = match range {
+            HistoryRange::Recent => s.recent_for(player),
+            HistoryRange::Archive => s.minute_history_for(player),
+        };
+        if let Some(history) = history {
+            result.history_samples = history.len();
+            result.bars = chart(history, &recent, width);
+            result.history_seconds = chart_time(&result.bars)
+                .map_or(0, |(a, b)| ((b - a) as f64 / HZ as f64).ceil() as usize);
         }
-        result.old_minutes=s.minute_count_for(player);
+        result.old_minutes = s.minute_count_for(player);
         if let Some(f) = fleet {
             // Exact tracked rows first; for the remainder show the number
             // outside this bounded display instead of inventing utilization.
@@ -374,6 +521,51 @@ impl Report {
                 .total_cmp(&a.metric.map_or(0., |m| m.amounts.removed()))
         });
         result.machines.truncate(MACHINE_ROWS);
+        // Clearly show actual owned but not individually measured machines
+        // when there is room. No fabricated zero utilisation for missing rows.
+        if let Some(f) = fleet {
+            for (&id, v) in &f.all {
+                if result.machines.len() >= MACHINE_ROWS {
+                    break;
+                }
+                if !result
+                    .machines
+                    .iter()
+                    .any(|m| matches!(m.name,MachineName::Vehicle(_,i) if i==id))
+                {
+                    result.machines.push(Machine {
+                        name: MachineName::Vehicle(v.kind, id),
+                        metric: None,
+                        state: vehicle_state(v),
+                    });
+                }
+            }
+        }
+        if let Some(robots) = robots {
+            for (&id, b) in &robots.all {
+                if result.machines.len() >= MACHINE_ROWS {
+                    break;
+                }
+                if !result
+                    .machines
+                    .iter()
+                    .any(|m| matches!(m.name,MachineName::Robot(i) if i==id))
+                {
+                    let state = if b.hex.is_none() {
+                        MachineState::Unassigned
+                    } else if b.working {
+                        MachineState::Confirming
+                    } else {
+                        MachineState::NoConfirmedWork
+                    };
+                    result.machines.push(Machine {
+                        name: MachineName::Robot(id),
+                        metric: None,
+                        state,
+                    });
+                }
+            }
+        }
         result.omitted_machines = fleet
             .map_or(0, |f| f.all.len())
             .saturating_add(robots.map_or(0, |r| r.all.len()))
@@ -387,17 +579,29 @@ impl Report {
 pub fn capture_world(world: &World, width: Option<f32>) -> Report {
     let role = world.get_resource::<Role>().copied().unwrap_or_default();
     let epoch = world.get_resource::<SnapshotEpoch>().map(|e| e.0);
-    let received=world.get_resource::<ProductionReportWire>().and_then(|wire|wire.report(world));
-    let stats=if role==Role::Guest{received.as_ref().map(|r|r.0)}else{
-        world.get_resource::<ProductionStats>().filter(|s|epoch.is_some()&&s.observed_epoch()==epoch)
+    let received = world
+        .get_resource::<ProductionReportWire>()
+        .and_then(|wire| wire.report(world));
+    let stats = if role == Role::Guest {
+        received.as_ref().map(|r| r.0)
+    } else {
+        world
+            .get_resource::<ProductionStats>()
+            .filter(|s| epoch.is_some() && s.observed_epoch() == epoch)
     };
-    let remaining=if role==Role::Guest{received.as_ref().and_then(|r|r.1)}else{
-        stats.and_then(|_|production::remaining_world(world))
+    let remaining = if role == Role::Guest {
+        received.as_ref().and_then(|r| r.1)
+    } else {
+        stats.and_then(|_| production::remaining_world(world))
     };
-    let marks=if role==Role::Guest{received.as_ref().map(|r|&r.2)}else{
-        world.get_resource::<ProductionMarkers>().filter(|m|m.epoch==epoch)
+    let marks = if role == Role::Guest {
+        received.as_ref().map(|r| &r.2)
+    } else {
+        world
+            .get_resource::<ProductionMarkers>()
+            .filter(|m| m.epoch == epoch)
     };
-    Report::capture(
+    Report::capture_range(
         role,
         stats,
         world
@@ -411,6 +615,11 @@ pub fn capture_world(world: &World, width: Option<f32>) -> Report {
         marks,
         remaining,
         width,
+        world
+            .get_resource::<HistorySelection>()
+            .copied()
+            .unwrap_or_default()
+            .0,
     )
 }
 fn tr(l: LocalLanguage, de: &'static str, en: &'static str) -> &'static str {
@@ -426,22 +635,48 @@ fn number(l: LocalLanguage, n: f64) -> String {
     if !n.is_finite() {
         return "–".into();
     }
-    let s = if n.abs() >= 10000. {
-        format!("{n:.0}")
-    } else if n.abs() >= 1. {
-        format!("{n:.2}")
-    } else if n.abs() >= 0.001 {
-        format!("{n:.4}")
-    } else if n == 0. {
-        "0".into()
-    } else {
-        "<0.001".into()
-    };
-    if l == LocalLanguage::De {
-        s.replace('.', ",")
-    } else {
-        s
+    if n != 0. && n.abs() < 0.001 {
+        let text = if n < 0. {
+            if l == LocalLanguage::De {
+                "−<0,001"
+            } else {
+                "−<0.001"
+            }
+        } else if l == LocalLanguage::De {
+            "<0,001"
+        } else {
+            "<0.001"
+        };
+        return text.into();
     }
+    let sign = if n < 0. { "−" } else { "" };
+    let v = n.abs();
+    let s = if v >= 10000. {
+        format!("{v:.0}")
+    } else if v >= 1. {
+        format!("{v:.2}")
+    } else if v > 0. {
+        format!("{v:.4}")
+    } else {
+        "0".into()
+    };
+    let (whole, decimal) = s
+        .split_once('.')
+        .map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
+    let thousand = if l == LocalLanguage::De { '.' } else { ',' };
+    let point = if l == LocalLanguage::De { ',' } else { '.' };
+    let mut out = String::from(sign);
+    for (i, d) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            out.push(thousand);
+        }
+        out.push(d);
+    }
+    if let Some(d) = decimal {
+        out.push(point);
+        out.push_str(d);
+    }
+    out
 }
 fn duration(l: LocalLanguage, s: f64) -> String {
     if !s.is_finite() || s < 0. {
@@ -542,6 +777,72 @@ fn button(parent: &mut ChildSpawnerCommands, label: String, choice: Scope, activ
         ))
         .with_children(|c| theme::button_content(c, label, None, style));
 }
+fn scope_title(l: LocalLanguage, choice: Scope) -> String {
+    match choice {
+        Scope::Team => tr(l, "Team", "Team").into(),
+        Scope::Player(p) => player_name(l, p),
+    }
+}
+fn history_title(l: LocalLanguage, range: HistoryRange) -> &'static str {
+    match range {
+        HistoryRange::Recent => tr(l, "Letzte 2 min", "Last 2 min"),
+        HistoryRange::Archive => tr(l, "Archiv", "Archive"),
+    }
+}
+fn history_button(
+    p: &mut ChildSpawnerCommands,
+    choice: HistoryRange,
+    current: HistoryRange,
+    l: LocalLanguage,
+) {
+    let style = if choice == current {
+        ButtonStyle::Selected
+    } else {
+        ButtonStyle::Quiet
+    };
+    p.spawn((
+        Button,
+        SelectHistory(choice),
+        WidgetKey(format!("production:history:{choice:?}")),
+        TabIndex(0),
+        theme::button_node(style),
+    ))
+    .with_children(|c| theme::button_content(c, history_title(l, choice), None, style));
+}
+/// Keep real focused native buttons and caption children alive when a report
+/// updates or language/scope selection changes. Theme owns paint/focus states.
+fn sync_filter_controls(world: &mut World, scope: Scope, range: HistoryRange, lang: LocalLanguage) {
+    let buttons=world.query_filtered::<(Entity,Option<&Select>,Option<&SelectHistory>),Or<(With<Select>,With<SelectHistory>)>>().iter(world).filter_map(|(e,s,r)|{
+        if let Some(s)=s{Some((e,s.0==scope,scope_title(lang,s.0)))}else{r.map(|r|(e,r.0==range,history_title(lang,r.0).into()))}
+    }).collect::<Vec<_>>();
+    for (entity, selected, text) in buttons {
+        if let Some(mut style) = world.get_mut::<StyledButton>(entity) {
+            let wanted = if selected {
+                ButtonStyle::Selected
+            } else {
+                ButtonStyle::Quiet
+            };
+            if style.0 != wanted {
+                style.0 = wanted;
+            }
+        }
+        let caption = world.get::<Children>(entity).and_then(|c| {
+            c.iter()
+                .find(|&child| world.get::<ButtonCaption>(child).is_some())
+        });
+        if let Some(caption) = caption {
+            let changed = world.get::<Text>(caption).is_some_and(|t| t.0 != text);
+            if changed {
+                if let Some(mut t) = world.get_mut::<Text>(caption) {
+                    t.0 = text.clone();
+                }
+                if let Some(mut layout) = world.get_mut::<TextLayout>(caption) {
+                    *layout = theme::button_caption_layout(&text);
+                }
+            }
+        }
+    }
+}
 fn card(parent: &mut ChildSpawnerCommands, content: impl FnOnce(&mut ChildSpawnerCommands)) {
     parent
         .spawn((
@@ -577,135 +878,119 @@ fn metric(p: &mut ChildSpawnerCommands, title: &str, v: String, detail: String) 
 fn section_title(p: &mut ChildSpawnerCommands, title: &str) {
     label(p, title, TypeRole::Heading);
 }
-fn render_chart(p: &mut ChildSpawnerCommands, report: &Report, l: LocalLanguage) {
-    section_title(p,match report.scope{
-        Scope::Team=>tr(l,"Gemeinsamer Verlauf","Team history"),
-        Scope::Player(_)=>tr(l,"Persönlicher Verlauf","Personal history"),
-    });
-    if report.bars.is_empty() {
-        soft(
-            p,
-            tr(
-                l,
-                "Noch keine vollständige Messsekunde.",
-                "No complete measurement second yet.",
-            ),
-        );
-        return;
+fn axis_number(l: LocalLanguage, n: f64) -> String {
+    if n > 0. && (n < 0.001 || n >= 100_000.) {
+        let n = format!("{n:.1e}");
+        if l == LocalLanguage::De {
+            n.replace('.', ",")
+        } else {
+            n
+        }
+    } else {
+        number(l, n)
     }
-    let peak = report
-        .bars
-        .iter()
-        .map(|b| b.direct + b.rest)
-        .fold(0., f64::max);
-    soft(
-        p,
-        format!(
-            "{} {} {}/s",
-            tr(l, "Achse: 0 bis", "Scale: 0 to"),
-            number(l, peak),
-            unit(report.unit)
-        ),
-    );
+}
+fn elapsed_ago(l: LocalLanguage, tick: u64, point: u64) -> String {
+    let age = tick.saturating_sub(point) as f64 / HZ as f64;
+    if age < 1. {
+        tr(l, "zuletzt bestätigt", "last confirmed").into()
+    } else {
+        format!("−{}", duration(l, age))
+    }
+}
+fn legend_mark(p: &mut ChildSpawnerCommands, fill: Color, text: &str) {
+    p.spawn(Node {
+        align_items: AlignItems::Center,
+        column_gap: px(5.),
+        flex_shrink: 0.,
+        ..default()
+    })
+    .with_children(|c| {
+        c.spawn((
+            Node {
+                width: px(11.),
+                height: px(11.),
+                border_radius: BorderRadius::px(2., 2., 2., 2.),
+                border: UiRect::all(px(1.)),
+                ..default()
+            },
+            BackgroundColor(fill),
+            BorderColor::all(SECONDARY),
+            Pickable::IGNORE,
+        ));
+        soft(c, text);
+    });
+}
+fn axis_caption(p: &mut ChildSpawnerCommands, value: String, top: f32) {
     p.spawn((
         Node {
-            width: percent(100.),
-            min_width: px(0.),
-            height: px(116.),
-            padding: px(4.).all(),
-            align_items: AlignItems::FlexEnd,
-            column_gap: px(2.),
-            border: UiRect::all(px(1.)),
-            border_radius: BorderRadius::px(4., 4., 4., 4.),
-            overflow: Overflow::clip(),
+            position_type: PositionType::Absolute,
+            top: percent(top),
+            right: px(5.),
+            max_width: percent(100.),
             ..default()
         },
-        BackgroundColor(PAPER),
-        BorderColor::all(SECONDARY),
         Pickable::IGNORE,
     ))
-    .with_children(|chart| {
-        for bar in &report.bars {
-            chart
-                .spawn((
-                    Node {
-                        height: percent(100.),
-                        min_width: px(0.),
-                        flex_basis: px(0.),
-                        flex_grow: 1.,
-                        flex_direction: FlexDirection::ColumnReverse,
-                        justify_content: JustifyContent::FlexStart,
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ))
-                .with_children(|column| {
-                    if peak > 0. && bar.direct > 0. {
-                        column.spawn((
-                            Node {
-                                height: percent((100. * bar.direct / peak) as f32),
-                                width: percent(100.),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                            BackgroundColor(SECONDARY),
-                            Pickable::IGNORE,
-                        ));
-                    }
-                    if peak > 0. && bar.rest > 0. {
-                        column.spawn((
-                            Node {
-                                height: percent((100. * bar.rest / peak) as f32),
-                                width: percent(100.),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                            BackgroundColor(APRICOT),
-                            Pickable::IGNORE,
-                        ));
-                    }
-                    if bar.tool || bar.expansion {
-                        column.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                top: px(0.),
-                                width: percent(100.),
-                                height: px(4.),
-                                ..default()
-                            },
-                            BackgroundColor(if bar.expansion { RUST } else { INK }),
-                            Pickable::IGNORE,
-                        ));
+    .with_children(|x| soft(x, value));
+}
+fn render_chart(p: &mut ChildSpawnerCommands, report: &Report, l: LocalLanguage) {
+    let name = match report.scope {
+        Scope::Team => tr(l, "Gemeinsamer Verlauf", "Team history"),
+        Scope::Player(_) => tr(l, "Persönlicher Verlauf", "Personal history"),
+    };
+    p.spawn((Node{width:percent(100.),min_width:px(0.),padding:px(10.).all(),border:UiRect::all(px(1.)),border_radius:BorderRadius::px(7.,7.,7.,7.),flex_direction:FlexDirection::Column,row_gap:px(7.),..default()},BackgroundColor(FIELD_PAPER),BorderColor::all(SECONDARY))).with_children(|p|{
+        section_title(p,name);
+        soft(p,match report.range{HistoryRange::Recent=>tr(l,"Letzte bestätigte Sekunden · Abtrag pro Sekunde","Recent confirmed seconds · removal per second"),HistoryRange::Archive=>tr(l,"Ältere bestätigte Minuten · durchschnittlicher Abtrag pro Sekunde","Earlier confirmed minutes · average removal per second")});
+        if report.bars.is_empty(){
+            soft(p,if report.history_samples>0{tr(l,"Messverlauf widersprüchlich oder lückenhaft – kein verlässliches Diagramm.","Inconsistent observation sequence – chart unavailable.")}else{match report.range{HistoryRange::Recent=>tr(l,"Noch keine vollständige Messsekunde.","No complete measurement second yet."),HistoryRange::Archive=>tr(l,"Noch keine älteren bestätigten Minuten.","No earlier confirmed minutes yet.")}});return;
+        }
+        let peak=chart_peak(&report.bars);let scale=nice_scale(peak);let gaps=report.bars.iter().filter(|b|!b.known).count();
+
+        // Clear axis captions use the true observed scale and remain readable
+        // for tiny breath amounts (scientific notation rather than all <0.001).
+        p.spawn((ProductionPlot{compact:report.compact},Node{width:percent(100.),min_width:px(0.),column_gap:px(4.),align_items:AlignItems::Stretch,height:px(if report.compact{142.}else{194.}),..default()})).with_children(|row|{
+            row.spawn((Node{width:px(if report.compact{62.}else{78.}),flex_shrink:0.,height:percent(100.),position_type:PositionType::Relative,..default()},Pickable::IGNORE)).with_children(|axis|{
+                if scale>0.{axis_caption(axis,axis_number(l,scale),0.);axis_caption(axis,axis_number(l,scale/2.),45.);}
+                axis_caption(axis,"0".into(),88.);
+            });
+            row.spawn((Node{min_width:px(0.),flex_grow:1.,height:percent(100.),position_type:PositionType::Relative,border:UiRect::all(px(1.)),border_radius:BorderRadius::px(3.,3.,3.,3.),overflow:Overflow::clip(),..default()},BackgroundColor(PAPER),BorderColor::all(SECONDARY),Pickable::IGNORE)).with_children(|plot|{
+                for y in [0.,50.,99.]{plot.spawn((Node{position_type:PositionType::Absolute,top:percent(y),left:px(0.),width:percent(100.),height:px(1.),..default()},BackgroundColor(GRID_RULE),Pickable::IGNORE));}
+                // Width reflects actual elapsed ticks, including partial last
+                // bucket and gaps. No stretching a one-second bar into five.
+                plot.spawn((Node{position_type:PositionType::Absolute,left:px(1.),right:px(1.),top:px(0.),bottom:px(1.),align_items:AlignItems::FlexEnd,column_gap:px(1.),..default()},Pickable::IGNORE)).with_children(|bars|{
+                    for bar in &report.bars{
+                        bars.spawn((PlotColumn{from_tick:bar.from_tick,to_tick:bar.to_tick,known:bar.known},Node{height:percent(100.),min_width:px(0.),flex_basis:px(0.),flex_grow:bar_weight(bar),flex_shrink:1.,position_type:PositionType::Relative,flex_direction:FlexDirection::ColumnReverse,justify_content:JustifyContent::FlexStart,overflow:Overflow::clip(),..default()},Pickable::IGNORE)).with_children(|c|{
+                            if !bar.known{
+                                c.spawn((Node{height:percent(100.),width:percent(100.),flex_shrink:0.,flex_direction:FlexDirection::Column,justify_content:JustifyContent::SpaceEvenly,..default()},BackgroundColor(UNOBSERVED),Pickable::IGNORE)).with_children(|hatch|{
+                                    for _ in 0..5{hatch.spawn((Node{height:px(1.),width:percent(100.),..default()},BackgroundColor(SECONDARY),Pickable::IGNORE));}
+                                });
+                            }else if scale>0.{
+                                for(value,color) in [(bar.direct,SECONDARY),(bar.rest,APRICOT)]{if value>0.{c.spawn((Node{height:percent((100.*value/scale).clamp(0.,100.) as f32),width:percent(100.),flex_shrink:0.,..default()},BackgroundColor(color),Pickable::IGNORE));}}
+                            }
+                            // Individual simultaneously confirmed changes keep
+                            // BOTH marks; they are not mutually exclusive colors.
+                            if bar.tool{c.spawn((PlotMarker(MarkerKind::Tool),Node{position_type:PositionType::Absolute,top:px(0.),left:px(0.),width:percent(100.),height:px(4.),..default()},BackgroundColor(INK),Pickable::IGNORE));}
+                            if bar.expansion{c.spawn((PlotMarker(MarkerKind::Expansion),Node{position_type:PositionType::Absolute,top:px(if bar.tool{5.}else{0.}),left:px(0.),width:percent(100.),height:px(4.),..default()},BackgroundColor(RUST),Pickable::IGNORE));}
+                        });
                     }
                 });
-        }
+            });
+        });
+        let (start,end)=chart_time(&report.bars).unwrap();
+        p.spawn(Node{width:percent(100.),justify_content:JustifyContent::SpaceBetween,align_items:AlignItems::Start,flex_wrap:FlexWrap::Wrap,column_gap:px(7.),row_gap:px(2.),..default()}).with_children(|axis|{
+            soft(axis,elapsed_ago(l,report.tick,start));soft(axis,format!("{}/s",unit(report.unit)));soft(axis,elapsed_ago(l,report.tick,end));
+        });
+        p.spawn(theme::row_node()).with_children(|legend|{
+            legend_mark(legend,SECONDARY,tr(l,"Direkt","Direct"));legend_mark(legend,APRICOT,tr(l,"Automatikrest","Automatic remainder"));legend_mark(legend,INK,tr(l,"Werkzeugwechsel · Team","Tool change · team"));legend_mark(legend,RUST,tr(l,"Ausbau · Team","Expansion · team"));
+            if gaps>0{legend_mark(legend,UNOBSERVED,tr(l,"Messlücke","Unobserved interval"));}
+        });
+        if peak==0.&&gaps==0{soft(p,tr(l,"Im angezeigten Intervall kein bestätigter Abtrag.","No confirmed removal in this interval."));}
+        if gaps>0{soft(p,tr(l,"Schraffierte Abschnitte haben keine vollständigen Belege; kein Nullwert unterstellt.","Striped intervals lack complete receipts; zero is not assumed."));}
+        soft(p,format!("{} {}",tr(l,"Beobachtetes Zeitfenster:","Observed time window:"),duration(l,report.history_seconds as f64)));
+        if report.range==HistoryRange::Recent&&report.old_minutes>0{soft(p,format!("{}: {}",tr(l,"Ältere verdichtete Minuten im Archiv","Earlier compacted minutes in archive"),report.old_minutes));}
+        if report.range==HistoryRange::Archive{soft(p,tr(l,"Teammarker werden nur im begrenzten bestätigten Verlauf gespeichert. Fehlende ältere Marker bedeuten nicht, dass kein Wechsel stattfand.","Team markers are retained only in the bounded confirmed history. Missing older marks do not prove that no change occurred."));}
     });
-    soft(
-        p,
-        format!(
-            "-{} s  ·  {}",
-            report.history_seconds,
-            tr(l, "jetzt", "now")
-        ),
-    );
-    soft(
-        p,
-        tr(
-            l,
-            "Dunkelgrün: direkt · Apricot: Rest · obere Markierung: Team-Werkzeug / Ausbau",
-            "Dark green: direct · Apricot: remainder · top marks: team tool / expansion",
-        ),
-    );
-    if report.old_minutes > 0 {
-        soft(
-            p,
-            format!(
-                "{}: {}",
-                tr(l, "Verdichtete ältere Minuten", "Compacted earlier minutes"),
-                report.old_minutes
-            ),
-        );
-    }
 }
 fn machine_name(l: LocalLanguage, m: MachineName) -> String {
     match m {
@@ -725,6 +1010,11 @@ fn machine_name(l: LocalLanguage, m: MachineName) -> String {
 fn machine_state(l: LocalLanguage, m: MachineState) -> &'static str {
     match m {
         MachineState::Unassigned => tr(l, "Kein Fahrer / Auftrag", "No driver / assignment"),
+        MachineState::TransportOnly => tr(
+            l,
+            "Transportfahrzeug · kein direkter Abtrag",
+            "Transport vehicle · no direct removal",
+        ),
         MachineState::Empty => tr(l, "Energie leer", "No energy"),
         MachineState::Confirming => tr(l, "Arbeitsgerät aktiv", "Tool active"),
         MachineState::NoConfirmedWork => tr(
@@ -739,7 +1029,10 @@ fn utilization(m: Metric) -> Option<f32> {
     (elapsed.is_finite() && elapsed > 0.).then(|| (m.work / elapsed * 100.).clamp(0., 100.) as f32)
 }
 fn render_machines(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
-    section_title(p, tr(l, "Maschinen & Stillstand", "Machines & downtime"));
+    section_title(
+        p,
+        tr(l, "Teammaschinen & Stillstand", "Team machines & downtime"),
+    );
     if r.machines.is_empty() {
         soft(
             p,
@@ -754,6 +1047,20 @@ fn render_machines(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
         card(p, |c| {
             label(c, machine_name(l, m.name), TypeRole::Body);
             soft(c, machine_state(l, m.state));
+            if matches!(
+                m.name,
+                MachineName::Vehicle(VehicleKind::GKlasse | VehicleKind::Cessna, _)
+            ) {
+                soft(
+                    c,
+                    tr(
+                        l,
+                        "Fahrzeit ist hier keine Abtragsleistung.",
+                        "Travel time is not removal output here.",
+                    ),
+                );
+                return;
+            }
             if let Some(q) = m.metric {
                 let use_pct = utilization(q);
                 if let Some(percent_value) = use_pct {
@@ -854,22 +1161,28 @@ fn heading(p: &mut ChildSpawnerCommands, l: LocalLanguage) {
         ),
     );
 }
-fn tabs(p: &mut ChildSpawnerCommands, selectors: &[PlayerId], scope: Scope, l: LocalLanguage) {
+fn tabs(
+    p: &mut ChildSpawnerCommands,
+    selectors: &[PlayerId],
+    scope: Scope,
+    range: HistoryRange,
+    l: LocalLanguage,
+) {
     p.spawn(theme::row_node()).with_children(|row| {
         button(
             row,
-            tr(l, "Team", "Team").into(),
+            scope_title(l, Scope::Team),
             Scope::Team,
             scope == Scope::Team,
         );
         for id in selectors {
-            button(
-                row,
-                player_name(l, *id),
-                Scope::Player(*id),
-                scope == Scope::Player(*id),
-            );
+            let choice = Scope::Player(*id);
+            button(row, scope_title(l, choice), choice, scope == choice);
         }
+        // Independent, native focusable time-range controls. Archival view
+        // honestly remains empty until the host has compacted old minutes.
+        history_button(row, HistoryRange::Recent, range, l);
+        history_button(row, HistoryRange::Archive, range, l);
     });
 }
 /// One static native-control tree, used for the CPU page proof.
@@ -877,7 +1190,7 @@ fn tabs(p: &mut ChildSpawnerCommands, selectors: &[PlayerId], scope: Scope, l: L
 pub fn build_page(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
     heading(p, l);
     if r.available {
-        tabs(p, &r.selectors, r.scope, l);
+        tabs(p, &r.selectors, r.scope, r.range, l);
     }
     render_body(p, r, l);
 }
@@ -895,7 +1208,66 @@ fn render_body(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
         });
         return;
     }
-    soft(p,format!("{} {}",tr(l,"Bestätigte Messdauer","Confirmed observation"),duration(l,r.tick as f64/HZ as f64)));
+    soft(
+        p,
+        format!(
+            "{} {}",
+            tr(l, "Bestätigte Messdauer", "Confirmed observation"),
+            duration(l, r.tick as f64 / HZ as f64)
+        ),
+    );
+    // Real target denominator and team-only, guarded ETA at the top, then the
+    // chart. Readers at 720p see the journal rather than a locked workshop.
+    card(p, |c| {
+        soft(
+            c,
+            tr(l, "Freilegung · Teamprognose", "Clearing · team estimate"),
+        );
+        label(c, eta_label(l, r.eta), TypeRole::Heading);
+        soft(c, rate_label(l, r.rate, r.unit));
+        if let Some(remaining) = r.remaining {
+            label(
+                c,
+                format!(
+                    "{} {} {}",
+                    tr(l, "Exakter Rest:", "Exact remaining:"),
+                    number(l, remaining),
+                    unit(r.unit)
+                ),
+                TypeRole::Metric,
+            );
+            if matches!(r.eta, Eta::Estimate { .. }) {
+                soft(
+                    c,
+                    tr(
+                        l,
+                        "Bei gleichbleibender geglätteter Leistung; keine garantierte Zielzeit.",
+                        "At the same smoothed output; not a guaranteed finish time.",
+                    ),
+                );
+            }
+        } else {
+            soft(
+                c,
+                tr(
+                    l,
+                    "Die Weltbilanz wird geprüft. Kein Restwert aus Prozenten oder Hochrechnung.",
+                    "The world balance is being verified. No remaining estimate from percentages or extrapolation.",
+                ),
+            );
+        }
+        if matches!(r.scope, Scope::Player(_)) {
+            soft(
+                c,
+                tr(
+                    l,
+                    "Prognose und Restmenge gelten für das gesamte Team.",
+                    "Estimate and remaining amount are for the whole team.",
+                ),
+            );
+        }
+    });
+    render_chart(p, r, l);
     let selected_title = match r.scope {
         Scope::Team => tr(l, "Teamwerte", "Team metrics").into(),
         Scope::Player(id) => player_name(l, id),
@@ -1020,27 +1392,6 @@ fn render_body(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
             );
         }
     });
-    render_chart(p, r, l);
-    card(p, |c| {
-        soft(
-            c,
-            tr(
-                l,
-                "Zeit bis zur vollständigen Freilegung · Team",
-                "Estimated time to clear · Team",
-            ),
-        );
-        label(c, eta_label(l, r.eta), TypeRole::Heading);
-        soft(c, rate_label(l, r.rate, r.unit));
-        soft(
-            c,
-            tr(
-                l,
-                "Schätzung, keine garantierte Zielzeit.",
-                "Estimate, not a guaranteed finish time.",
-            ),
-        );
-    });
     render_machines(p, r, l);
 }
 
@@ -1049,11 +1400,13 @@ struct RefreshKey {
     epoch: u64,
     full_second: u64,
     available: bool,
-    remaining_revision:u64,
+    remaining_revision: u64,
     role: Role,
     selected: Scope,
+    range: HistoryRange,
     lang: LocalLanguage,
     columns: usize,
+    compact: bool,
 }
 #[derive(Component, Default)]
 pub(super) struct LiveBody {
@@ -1062,19 +1415,30 @@ pub(super) struct LiveBody {
 /// Guest scope buttons are mounted exactly once when a verified report first
 /// arrives, and retained across periodic body refreshes. Missing/stale data
 /// keeps controls absent rather than implying personal numbers exist.
-#[derive(Component,Default)]
-struct GuestTabs { visible:bool }
+#[derive(Component, Default)]
+struct GuestTabs {
+    visible: bool,
+}
 /// Static section controls are mounted once per actual menu lifecycle. Only
 /// the noninteractive report body will be replaced by refresh_page.
 pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLanguage) {
     heading(p, l);
-    mount_garage(p);
-    crate::ui::workshop::mount_station(p);
-    if role==Role::Guest{
-        p.spawn((GuestTabs::default(),Node{width:percent(100.),flex_direction:FlexDirection::Column,..default()}));
-    }else{
-        let selectors=if role==Role::Solo{vec![PlayerId::HOST]}else{vec![PlayerId::HOST,PlayerId::GUEST]};
-        tabs(p,&selectors,Scope::Team,l);
+    if role == Role::Guest {
+        p.spawn((
+            GuestTabs::default(),
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ));
+    } else {
+        let selectors = if role == Role::Solo {
+            vec![PlayerId::HOST]
+        } else {
+            vec![PlayerId::HOST, PlayerId::GUEST]
+        };
+        tabs(p, &selectors, Scope::Team, HistoryRange::Recent, l);
     }
     p.spawn((
         LiveBody::default(),
@@ -1087,6 +1451,10 @@ pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLangu
             ..default()
         },
     ));
+    // Production journal first. Existing garage and station control trees
+    // remain genuine, independent, and mounted below the report.
+    mount_garage(p);
+    crate::ui::workshop::mount_station(p);
 }
 /// Runs between the existing menu rebuild and its Cozy decoration. Native
 /// scope buttons/Back, InputFocus, the scroll owner and book remain the exact
@@ -1126,27 +1494,50 @@ pub(super) fn refresh_page(world: &mut World) {
         .copied()
         .unwrap_or_default()
         .0;
+    let range = world
+        .get_resource::<HistorySelection>()
+        .copied()
+        .unwrap_or_default()
+        .0;
     let epoch = world.get_resource::<SnapshotEpoch>().map_or(0, |e| e.0);
-    let wire=world.get_resource::<ProductionReportWire>();
-    let elapsed=if role==Role::Guest{wire.and_then(|w|w.elapsed_for(world)).unwrap_or(0)}else{
-        world.get_resource::<ProductionStats>().filter(|p|p.observed_epoch()==Some(epoch)).map_or(0,|p|p.elapsed_ticks)
+    let wire = world.get_resource::<ProductionReportWire>();
+    let elapsed = if role == Role::Guest {
+        wire.and_then(|w| w.elapsed_for(world)).unwrap_or(0)
+    } else {
+        world
+            .get_resource::<ProductionStats>()
+            .filter(|p| p.observed_epoch() == Some(epoch))
+            .map_or(0, |p| p.elapsed_ticks)
     };
-    let remaining_revision=if role==Role::Guest{u64::from(wire.is_some_and(|w|w.ready_remaining(world)))}else{production::remaining_revision(world)};
-    if role==Role::Guest {
-        let visible=elapsed>0;
-        let changes=world.query::<(Entity,&GuestTabs)>().iter(world)
-            .filter(|(_,t)|t.visible!=visible).map(|(e,_)|e).collect::<Vec<_>>();
-        let mut queue=CommandQueue::default();
+    let remaining_revision = if role == Role::Guest {
+        u64::from(wire.is_some_and(|w| w.ready_remaining(world)))
+    } else {
+        production::remaining_revision(world)
+    };
+    if role == Role::Guest {
+        let visible = elapsed > 0;
+        let changes = world
+            .query::<(Entity, &GuestTabs)>()
+            .iter(world)
+            .filter(|(_, t)| t.visible != visible)
+            .map(|(e, _)| e)
+            .collect::<Vec<_>>();
+        let mut queue = CommandQueue::default();
         {
-            let mut commands=Commands::new(&mut queue,world);
-            for entity in changes{
-                let mut e=commands.entity(entity);
-                e.despawn_children().insert(GuestTabs{visible});
-                if visible{e.with_children(|p|tabs(p,&[PlayerId::HOST,PlayerId::GUEST],selected,lang));}
+            let mut commands = Commands::new(&mut queue, world);
+            for entity in changes {
+                let mut e = commands.entity(entity);
+                e.despawn_children().insert(GuestTabs { visible });
+                if visible {
+                    e.with_children(|p| {
+                        tabs(p, &[PlayerId::HOST, PlayerId::GUEST], selected, range, lang)
+                    });
+                }
             }
         }
         queue.apply(world);
     }
+    sync_filter_controls(world, selected, range, lang);
     for (entity, old, width) in targets {
         let key = RefreshKey {
             epoch,
@@ -1155,8 +1546,10 @@ pub(super) fn refresh_page(world: &mut World) {
             remaining_revision,
             role,
             selected,
+            range,
             lang,
             columns: chart_columns(width),
+            compact: compact_chart(width),
         };
         if old == Some(key) {
             continue;
@@ -1178,8 +1571,10 @@ pub struct ProductionUiPlugin;
 impl Plugin for ProductionUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProductionSelection>()
+            .init_resource::<HistorySelection>()
             .init_resource::<GarageSelection>()
             .add_observer(select)
+            .add_observer(select_history)
             .add_observer(garage_activate);
     }
 }
@@ -1274,6 +1669,238 @@ mod tests {
             }),
             Some(25.)
         );
+    }
+    #[test]
+    fn e124_real_chart_gap_width_axis_markers_and_archive_minutes() {
+        let mut h = samples(&[2., 0., 4., 8.]);
+        for s in h.iter_mut().skip(2) {
+            s.from_tick += 2 * HZ;
+            s.to_tick += 2 * HZ;
+        }
+        let marks = [
+            Marker {
+                tick: 3 * HZ,
+                kind: MarkerKind::Tool,
+            },
+            Marker {
+                tick: 3 * HZ,
+                kind: MarkerKind::Expansion,
+            },
+        ];
+        let bars = chart(&h, &marks, Some(1200.));
+        assert_eq!(bars.len(), 4);
+        assert_eq!(chart_time(&bars), Some((0, 6 * HZ)));
+        assert!(bars[1].known && bars[1].direct == 0.);
+        assert!(!bars[2].known);
+        assert!(bars[2].tool && bars[2].expansion);
+        assert_eq!(bar_weight(&bars[2]), 3. * HZ as f32);
+        assert_eq!(bars[3].direct, 8.);
+        assert_eq!(chart_peak(&bars), 8.);
+        assert_eq!(nice_scale(8.), 10.);
+        assert_eq!(nice_scale(0.), 0.);
+        assert!(nice_scale(0.00017) >= 0.00017);
+        let tiny = chart(&h, &marks, Some(82.));
+        assert_eq!(tiny.len(), 1);
+        assert!(!tiny[0].known);
+        assert_eq!(chart_time(&tiny), Some((0, 6 * HZ)));
+        let mut overlap = h.clone();
+        overlap[2].from_tick = HZ;
+        assert!(chart(&overlap, &marks, None).is_empty());
+        // Actual aggregate minute receipts remain per-second rates; a short
+        // last bucket has its exact elapsed width, not an invented minute.
+        let mut archive = VecDeque::new();
+        archive.push_back(HistorySpan {
+            from_tick: 0,
+            to_tick: 60 * HZ,
+            amounts: Amounts {
+                direct: 120.,
+                ..default()
+            },
+            credited_income: 120.,
+            productive_ticks: 60 * HZ,
+        });
+        archive.push_back(HistorySpan {
+            from_tick: 60 * HZ,
+            to_tick: 70 * HZ,
+            amounts: Amounts {
+                direct: 10.,
+                remainder: 5.,
+                ..default()
+            },
+            credited_income: 10.,
+            productive_ticks: 10 * HZ,
+        });
+        let b = chart(&archive, &[], Some(2200.));
+        assert_eq!(b[0].direct, 2.);
+        assert_eq!(b[1].direct, 1.);
+        assert_eq!(b[1].rest, 0.5);
+        assert_eq!(bar_weight(&b[0]) / bar_weight(&b[1]), 6.);
+        assert_eq!(axis_number(LocalLanguage::De, 0.), "0");
+        assert_ne!(
+            axis_number(LocalLanguage::En, 0.0001),
+            axis_number(LocalLanguage::En, 0.00005)
+        );
+        assert_eq!(number(LocalLanguage::De, 12345.), "12.345");
+        assert_eq!(number(LocalLanguage::En, 12345.), "12,345");
+    }
+    #[test]
+    fn e124_native_filter_focus_language_and_chart_nodes_at_narrow_and_ultrawide() {
+        use bevy::input_focus::{FocusCause, InputFocus};
+        let mut s = ProductionStats::default();
+        s.elapsed_ticks = 6 * HZ;
+        s.unit = Unit::CubicMetres;
+        s.team.amounts = Amounts {
+            direct: 3.,
+            ..default()
+        };
+        let mut h = samples(&[2., 0., 4., 8.]);
+        for b in h.iter_mut().skip(2) {
+            b.from_tick += 2 * HZ;
+            b.to_tick += 2 * HZ;
+        }
+        let marks = [
+            Marker {
+                tick: 3 * HZ,
+                kind: MarkerKind::Tool,
+            },
+            Marker {
+                tick: 3 * HZ,
+                kind: MarkerKind::Expansion,
+            },
+        ];
+        for (width, lang) in [(300., LocalLanguage::De), (1100., LocalLanguage::En)] {
+            let mut r = Report::capture(
+                Role::Host,
+                Some(&s),
+                Scope::Team,
+                None,
+                None,
+                None,
+                None,
+                Some(12345.),
+                Some(width),
+            );
+            r.bars = chart(&h, &marks, Some(width));
+            r.history_samples = h.len();
+            r.history_seconds = 6;
+            let mut world = World::new();
+            world
+                .run_system_once(move |mut commands: Commands| {
+                    commands
+                        .spawn(Node::default())
+                        .with_children(|p| build_page(p, &r, lang));
+                })
+                .unwrap();
+            let (plot, node) = world
+                .query::<(&ProductionPlot, &Node)>()
+                .single(&world)
+                .unwrap();
+            assert_eq!(plot.compact, width < 420.);
+            assert_eq!(node.height, px(if width < 420. { 142. } else { 194. }));
+            let mut widths = world
+                .query::<(&PlotColumn, &Node)>()
+                .iter(&world)
+                .map(|(c, n)| (c.from_tick, c.to_tick, c.known, n.flex_grow))
+                .collect::<Vec<_>>();
+            widths.sort_by_key(|x| x.0);
+            assert_eq!(widths[2], (2 * HZ, 5 * HZ, false, 3. * HZ as f32));
+            let kinds = world
+                .query::<&PlotMarker>()
+                .iter(&world)
+                .map(|p| p.0)
+                .collect::<Vec<_>>();
+            assert!(kinds.contains(&MarkerKind::Tool) && kinds.contains(&MarkerKind::Expansion));
+            let selected = world
+                .query::<(Entity, &Select)>()
+                .iter(&world)
+                .find(|(_, s)| s.0 == Scope::Player(PlayerId::GUEST))
+                .unwrap()
+                .0;
+            let archive = world
+                .query::<(Entity, &SelectHistory)>()
+                .iter(&world)
+                .find(|(_, s)| s.0 == HistoryRange::Archive)
+                .unwrap()
+                .0;
+            world.insert_resource(InputFocus::default());
+            world
+                .resource_mut::<InputFocus>()
+                .set(selected, FocusCause::Navigated);
+            let next = if lang == LocalLanguage::De {
+                LocalLanguage::En
+            } else {
+                LocalLanguage::De
+            };
+            sync_filter_controls(
+                &mut world,
+                Scope::Player(PlayerId::GUEST),
+                HistoryRange::Archive,
+                next,
+            );
+            assert_eq!(world.resource::<InputFocus>().get(), Some(selected));
+            assert_eq!(
+                world.get::<StyledButton>(selected).unwrap().0,
+                ButtonStyle::Selected
+            );
+            assert_eq!(
+                world.get::<StyledButton>(archive).unwrap().0,
+                ButtonStyle::Selected
+            );
+            assert_eq!(world.get::<TabIndex>(archive).unwrap().0, 0);
+            let child = world
+                .get::<Children>(selected)
+                .unwrap()
+                .iter()
+                .next()
+                .unwrap();
+            assert_eq!(
+                world.get::<Text>(child).unwrap().0,
+                scope_title(next, Scope::Player(PlayerId::GUEST))
+            );
+            assert_eq!(world.query::<&SelectHistory>().iter(&world).count(), 2);
+            let labels = world
+                .query::<&Text>()
+                .iter(&world)
+                .map(|t| t.0.as_str())
+                .collect::<Vec<_>>();
+            assert!(
+                labels
+                    .iter()
+                    .any(|t| t.contains(if lang == LocalLanguage::De {
+                        "12.345 m³"
+                    } else {
+                        "12,345 m³"
+                    }))
+            );
+            assert!(labels.iter().any(|t| t.contains(tr(
+                lang,
+                "Messlücke",
+                "Unobserved interval"
+            ))));
+        }
+    }
+    #[test]
+    fn e124_transport_vehicle_is_not_mislabeled_as_empty_melter() {
+        let mut v = Vehicle {
+            id: VehicleId(1),
+            kind: VehicleKind::GKlasse,
+            pos: bevy::math::DVec3::Y,
+            last_pos: bevy::math::DVec3::Y,
+            forward: bevy::math::DVec3::Z,
+            speed: 0.,
+            breite_stufe: 0,
+            tempo_stufe: 0,
+            driver: Some(Driver::Player(PlayerId::HOST)),
+            intent: DriveIntent::default(),
+            energy: 0.,
+            working: false,
+            flying: false,
+        };
+        assert_eq!(vehicle_state(&v), MachineState::TransportOnly);
+        v.kind = VehicleKind::Cessna;
+        assert_eq!(vehicle_state(&v), MachineState::TransportOnly);
+        v.kind = VehicleKind::Unimog;
+        assert_eq!(vehicle_state(&v), MachineState::Empty);
     }
     #[test]
     fn e124_real_page_nodes_empty_locale_and_compact_tabs() {

@@ -286,6 +286,11 @@ impl ProductionStats {
     pub fn recent_for(&self, player:Option<PlayerId>)->Option<&VecDeque<HistorySpan>>{
         match player{None=>Some(&self.history.recent),Some(p)=>self.personal_history.get(&p).map(|h|&h.recent)}
     }
+    /// Same bounded existing compacted history for either confirmed scope.
+    /// Presentation-only read accessor; no extra recording or wire data.
+    pub fn minute_history_for(&self,player:Option<PlayerId>)->Option<&VecDeque<HistorySpan>>{
+        match player{None=>Some(&self.history.archive),Some(p)=>self.personal_history.get(&p).map(|h|&h.archive)}
+    }
     pub fn minute_count_for(&self, player:Option<PlayerId>)->usize{
         match player{None=>self.history.archive.len(),Some(p)=>self.personal_history.get(&p).map_or(0,|h|h.archive.len())}
     }
