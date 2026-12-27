@@ -417,6 +417,535 @@ pub fn presentation(
     }
 }
 
+/// E200 actual native importer and bounded presentation. No proxy mesh is
+/// drawn into an opaque ice field. The typed mask descriptions are available
+/// to the future E227 terrain-mask adapter; no fake trees or overlay cards.
+#[derive(Clone, Debug)]
+struct ImportRecord {
+    scene: AssetId<bevy::world_serialization::WorldAsset>,
+    meshes: Vec<AssetId<Mesh>>,
+    materials: Vec<AssetId<StandardMaterial>>,
+}
+#[derive(Resource, Default)]
+struct DiscoveryImportAudit {
+    checked: std::collections::BTreeMap<DiscoveryFamily, ImportRecord>,
+}
+fn changed_ids<T: Asset>(
+    events: Option<Res<bevy::ecs::message::Messages<AssetEvent<T>>>>,
+    cursor: &mut bevy::ecs::message::MessageCursor<AssetEvent<T>>,
+) -> Vec<AssetId<T>> {
+    events.map_or_else(Vec::new, |events| {
+        cursor
+            .read(&events)
+            .filter_map(|e| match *e {
+                AssetEvent::Modified { id }
+                | AssetEvent::Removed { id }
+                | AssetEvent::LoadedWithDependencies { id } => Some(id),
+                _ => None,
+            })
+            .collect()
+    })
+}
+fn imported_dependencies(
+    scene: &bevy::world_serialization::WorldAsset,
+    handle: AssetId<bevy::world_serialization::WorldAsset>,
+) -> ImportRecord {
+    let mut record = ImportRecord {
+        scene: handle,
+        meshes: Vec::new(),
+        materials: Vec::new(),
+    };
+    if let Some(mut q) = scene
+        .world
+        .try_query::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>()
+    {
+        for (m, mat) in q.iter(&scene.world) {
+            record.meshes.push(m.0.id());
+            record.materials.push(mat.0.id());
+        }
+    }
+    record
+}
+#[derive(Resource, Clone, Debug, Default)]
+pub struct DiscoveryVisualState {
+    pub confirmed_local_roots: usize,
+    pub imported_local_roots: usize,
+    pub near_mask_requests: Vec<DiscoveryProxy>,
+    /// Mask requests are deliberately unrendered until the real terrain
+    /// shader consumes the actual authored masks.
+    pub mask_rendering_connected: bool,
+    pub approved_art_families: usize,
+}
+const MAX_LOCAL_DISCOVERY_ROOTS: usize = 32;
+const MAX_NEAR_DISCOVERY_MASKS: usize = 32;
+fn scene_matrix(world: &World, mut e: Entity, ground: Entity) -> Option<(Mat4, bool)> {
+    let mut m = Mat4::IDENTITY;
+    let mut has_ground = false;
+    let mut seen = BTreeSet::new();
+    for _ in 0..64 {
+        if !seen.insert(e) {
+            return None;
+        }
+        has_ground |= e == ground;
+        // A glTF scene may contain an unnamed identity wrapper, but the
+        // actual Ground node and drawable nodes must have transforms.
+        if let Some(t) = world.get::<Transform>(e) {
+            m = t.to_matrix() * m;
+        } else if e == ground || world.get::<Mesh3d>(e).is_some() {
+            return None;
+        }
+        if let Some(parent) = world.get::<ChildOf>(e) {
+            e = parent.parent();
+        } else {
+            return m
+                .to_cols_array()
+                .iter()
+                .all(|v| v.is_finite())
+                .then_some((m, has_ground));
+        }
+    }
+    None
+}
+fn validate_imported_scene(
+    scene: &bevy::world_serialization::WorldAsset,
+    meshes: &Assets<Mesh>,
+    materials: &Assets<StandardMaterial>,
+    spec: &DiscoveryAssetSpec,
+) -> Result<(), String> {
+    let w = &scene.world;
+    let mut names = w
+        .try_query::<(Entity, &Name)>()
+        .ok_or("E200 imported scene has no named Ground")?;
+    let mut found = names
+        .iter(w)
+        .filter(|(_, name)| name.as_str() == crate::models::registry::anchor::GROUND)
+        .map(|(e, _)| e);
+    let g = found.next().ok_or("E200 imported scene has no Ground")?;
+    if found.next().is_some() {
+        return Err("E200 imported scene has multiple Ground anchors".into());
+    }
+    let (ground, _) = scene_matrix(w, g, g).ok_or("E200 invalid imported Ground transform")?;
+    if ground
+        .to_cols_array()
+        .into_iter()
+        .zip(Mat4::IDENTITY.to_cols_array())
+        .any(|(a, b)| (a - b).abs() > 1e-4)
+    {
+        return Err("E200 imported Ground is not the measured origin/scale".into());
+    }
+    let mut draw = w
+        .try_query::<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>()
+        .ok_or("E200 scene has no drawable GLB mesh/material pair")?;
+    let mut vertices = 0usize;
+    for (entity, mesh, mat) in draw.iter(w) {
+        if materials.get(&mat.0).is_none() {
+            return Err("E200 imported material not loaded".into());
+        }
+        let (m, under_ground) =
+            scene_matrix(w, entity, g).ok_or("E200 invalid imported drawable transform")?;
+        if !under_ground {
+            return Err("E200 drawable displaced from unique Ground hierarchy".into());
+        }
+        let mesh = meshes.get(&mesh.0).ok_or("E200 imported mesh missing")?;
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            return Err("E200 actual imported vertex positions unavailable".into());
+        };
+        for p in positions {
+            let v = m.transform_point3(Vec3::from_array(*p));
+            if !v.is_finite()
+                || f64::from(v.x.hypot(v.z)) > spec.footprint_radius_m + 0.002
+                || f64::from(v.y) > spec.model_height_m + 0.002
+                || v.y < -0.02
+            {
+                return Err(format!(
+                    "E200 actual imported {} vertex outside authored envelope: {:?}",
+                    spec.family.key(),
+                    v
+                ));
+            }
+        }
+        vertices = vertices.saturating_add(positions.len());
+    }
+    if vertices == 0 {
+        return Err("E200 actual imported scene contains no drawable vertices".into());
+    }
+    Ok(())
+}
+fn verify_imports(
+    runtime: Option<Res<crate::planet::discovery_runtime::DiscoveryRuntime>>,
+    server: Option<Res<AssetServer>>,
+    scenes: Option<Res<Assets<bevy::world_serialization::WorldAsset>>>,
+    meshes: Option<Res<Assets<Mesh>>>,
+    materials: Option<Res<Assets<StandardMaterial>>>,
+    registry: Option<ResMut<crate::models::registry::ModelRegistry>>,
+    mut cache: ResMut<DiscoveryImportAudit>,
+    mut art: ResMut<DiscoveryArt>,
+    scene_events: Option<
+        Res<bevy::ecs::message::Messages<AssetEvent<bevy::world_serialization::WorldAsset>>>,
+    >,
+    mesh_events: Option<Res<bevy::ecs::message::Messages<AssetEvent<Mesh>>>>,
+    material_events: Option<Res<bevy::ecs::message::Messages<AssetEvent<StandardMaterial>>>>,
+    mut scene_cursor: Local<
+        bevy::ecs::message::MessageCursor<AssetEvent<bevy::world_serialization::WorldAsset>>,
+    >,
+    mut mesh_cursor: Local<bevy::ecs::message::MessageCursor<AssetEvent<Mesh>>>,
+    mut material_cursor: Local<bevy::ecs::message::MessageCursor<AssetEvent<StandardMaterial>>>,
+) {
+    // Filter only actual dependencies. Terrain streaming modifies unrelated
+    // mesh assets continuously; never re-scan all seven source models for it.
+    let scene_changed = changed_ids(scene_events, &mut scene_cursor);
+    let mesh_changed = changed_ids(mesh_events, &mut mesh_cursor);
+    let mat_changed = changed_ids(material_events, &mut material_cursor);
+    cache.checked.retain(|family, record| {
+        let valid = !scene_changed.contains(&record.scene)
+            && !record.meshes.iter().any(|id| mesh_changed.contains(id))
+            && !record.materials.iter().any(|id| mat_changed.contains(id));
+        if !valid {
+            art.revoke(*family);
+        }
+        valid
+    });
+    if runtime.is_none_or(|r| !r.active()) {
+        return;
+    }
+    let (Some(server), Some(scenes), Some(meshes), Some(materials), Some(mut registry)) =
+        (server, scenes, meshes, materials, registry)
+    else {
+        return;
+    };
+    for spec in DISCOVERY_ASSETS {
+        let handle = registry.scene(&server, spec.model);
+        if !server.is_loaded_with_dependencies(handle.id()) {
+            art.revoke(spec.family);
+            cache.checked.remove(&spec.family);
+            continue;
+        }
+        if cache
+            .checked
+            .get(&spec.family)
+            .is_some_and(|record| record.scene == handle.id())
+        {
+            continue;
+        }
+        let Some(scene) = scenes.get(&handle) else {
+            art.revoke(spec.family);
+            continue;
+        };
+        let result = validate_imported_scene(scene, &meshes, &materials, &spec);
+        let deps = imported_dependencies(scene, handle.id());
+        cache.checked.insert(spec.family, deps);
+        match result {
+            Ok(()) => {
+                if let Err(e) = art.install_approved(spec.family, spec.model_slot()) {
+                    warn!("{e}");
+                    continue;
+                }
+                info!(
+                    "DISCOVERY_ART_IMPORTED family={} actual_ground_envelope=true model={}",
+                    spec.family.key(),
+                    spec.model
+                );
+            }
+            Err(e) => {
+                art.revoke(spec.family);
+                warn!(
+                    "DISCOVERY_ART_REJECTED family={} reason={e}",
+                    spec.family.key()
+                );
+            }
+        }
+    }
+}
+#[derive(Resource, Default)]
+struct DiscoveryBuildingDisks(Vec<ReservedDisk>);
+fn cache_building_disks(
+    runtime: Option<Res<crate::planet::discovery_runtime::DiscoveryRuntime>>,
+    buildings: Option<Res<crate::supply::placement::Buildings>>,
+    grid: Option<Res<PlanetGrid>>,
+    values: Option<Res<crate::balancing::Balancing>>,
+    mut out: ResMut<DiscoveryBuildingDisks>,
+) {
+    let (Some(runtime), Some(b), Some(grid), Some(values)) = (runtime, buildings, grid, values)
+    else {
+        if !out.0.is_empty() {
+            out.0.clear();
+        }
+        return;
+    };
+    if !runtime.active() {
+        if !out.0.is_empty() {
+            out.0.clear();
+        }
+        return;
+    }
+    if b.is_changed() || grid.is_changed() || values.is_changed() || runtime.is_added() {
+        out.0 = crate::planet::nature_view::build_protected(&b, &values, grid.radius())
+            .into_iter()
+            .map(|z| ReservedDisk {
+                direction: z.direction,
+                radius_ref_m: z.radius_m,
+            })
+            .collect();
+    }
+}
+/// Dynamic real actor/building reservations. The discovery itself has no
+/// invisible collider and cannot block the last ice rest or thaw receipt.
+fn occupied_near_site(
+    world: &World,
+    round: &VolumeRound,
+    grid: &PlanetGrid,
+    site: &DiscoverySite,
+    static_disks: &[ReservedDisk],
+) -> Option<Vec<ReservedDisk>> {
+    let values = world.get_resource::<crate::balancing::Balancing>()?;
+    let mut occupied = static_disks
+        .iter()
+        .copied()
+        .filter(|d| {
+            d.direction.distance(site.direction) * grid.radius()
+                < site.footprint_ref_m + d.radius_ref_m + 1.
+        })
+        .collect::<Vec<_>>();
+    let mut actor = |pos: DVec3, radius_m: f64| {
+        let Some(d) = pos.try_normalize() else {
+            return;
+        };
+        if !pos.is_finite() || !radius_m.is_finite() || radius_m <= 0. {
+            return;
+        }
+        if d.distance(site.direction) * grid.radius() > site.footprint_ref_m + radius_m + 1. {
+            return;
+        }
+        // A high airborne vehicle has no intersection with the grounded
+        // art envelope. Existing grounded actors remain unblocked.
+        let Some(bed) = round.relief.ground_radius(d) else {
+            return;
+        };
+        if pos.length() - bed > site.height_m + radius_m + 0.2 {
+            return;
+        }
+        occupied.push(ReservedDisk {
+            direction: d,
+            radius_ref_m: radius_m * grid.radius() / bed,
+        });
+    };
+    if let Some(ps) = world.get_resource::<crate::session::Players>() {
+        for p in ps.0.iter().filter(|p| p.connected && p.vehicle.is_none()) {
+            actor(p.pose.pos, values.homebase.collision_radius_m);
+        }
+    }
+    if let Some(fleet) = world.get_resource::<crate::vehicles::fleet::Fleet>() {
+        for v in fleet.all.values() {
+            actor(v.pos, v.kind.hull_radius_m());
+        }
+    }
+    if let Some(robots) = world.get_resource::<crate::automation::robots::Robots>() {
+        for r in robots.all.values() {
+            if let Some(spec) = round.profile.strata.fahrwerk.roboter.get(&r.key) {
+                actor(r.pos, spec.half_extent());
+            }
+        }
+    }
+    Some(occupied)
+}
+fn wanted_views(
+    world: &World,
+    eye: DVec3,
+    origin: WorldOrigin,
+) -> (
+    Vec<(DiscoveryVisualRoot, AbsolutePosition, Transform, ModelSlot)>,
+    DiscoveryVisualState,
+) {
+    use crate::planet::discovery_runtime::DiscoveryRuntime;
+    let mut stats = DiscoveryVisualState::default();
+    let (
+        Some(runtime),
+        Some(layout),
+        Some(journal),
+        Some(art),
+        Some(ice),
+        Some(grid),
+        Some(prefs),
+        Some(values),
+    ) = (
+        world.get_resource::<DiscoveryRuntime>(),
+        world.get_resource::<crate::planet::discoveries::DiscoveryLayout>(),
+        world.get_resource::<DiscoveryJournal>(),
+        world.get_resource::<DiscoveryArt>(),
+        world.get_resource::<crate::planet::ice::IceWorld>(),
+        world.get_resource::<PlanetGrid>(),
+        world.get_resource::<crate::preferences::Preferences>(),
+        world.get_resource::<crate::balancing::Balancing>(),
+    )
+    else {
+        return (Vec::new(), stats);
+    };
+    let Some(round) = ice.volume() else {
+        return (Vec::new(), stats);
+    };
+    if !runtime.active()
+        || !layout.same_world(round, grid)
+        || journal.last_seen_seq() != round.accounting.last_seq()
+    {
+        return (Vec::new(), stats);
+    }
+    stats.approved_art_families = DiscoveryFamily::ALL
+        .into_iter()
+        .filter(|&f| art.model(f).is_some())
+        .count();
+    let sight = f64::from(prefs.graphics.sight_m);
+    if !eye.is_finite() || sight <= 0. {
+        return (Vec::new(), stats);
+    }
+    // Match the existing bounded E227 quality-distance envelope for mask
+    // requests. This is a rendering work bound, not a discovery rule.
+    let near = (sight * 0.22).clamp(8., 26.);
+    let static_disks = world
+        .get_resource::<DiscoveryBuildingDisks>()
+        .map_or(&[] as &[ReservedDisk], |d| d.0.as_slice());
+    let mut local = layout
+        .sites()
+        .filter_map(|s| {
+            let d = eye.distance(s.ground_pos);
+            (d <= sight + s.height_m).then_some((d, s))
+        })
+        .collect::<Vec<_>>();
+    local.sort_by(|(a, s), (b, t)| a.total_cmp(b).then(s.id.cmp(&t.id)));
+    let mut desired = Vec::new();
+    for (distance, site) in local {
+        let Some(model) = art.model(site.id.family) else {
+            continue;
+        };
+        let Ok(placement) = DiscoveryPlacement::at(site) else {
+            continue;
+        };
+        if let Some(e) = journal.entry(site.id) {
+            // Only confirmed, matching, monotonic journal records can enter
+            // this path. E97 never refreezes the already cleared footprint.
+            if desired.len() >= MAX_LOCAL_DISCOVERY_ROOTS {
+                continue;
+            }
+            let Some(occupied) = occupied_near_site(world, round, grid, site, static_disks) else {
+                continue;
+            };
+            if !site.visual_clear_of(grid, &occupied).unwrap_or(false) {
+                continue;
+            }
+            let Ok(frame) = RecoveryFrame::sample(
+                asset_spec(site.id.family),
+                e.confirmed_seq,
+                RecoveryState::Idle,
+            ) else {
+                continue;
+            };
+            if let Ok(Some(bundle)) = (DiscoveryPresentation::Exposed {
+                placement,
+                model,
+                frame,
+            })
+            .model_bundle(origin)
+            {
+                desired.push(bundle);
+            }
+        } else if distance <= near
+            && stats.near_mask_requests.len() < MAX_NEAR_DISCOVERY_MASKS
+            && site.outline_at(round, grid, eye, near).unwrap_or(false)
+        {
+            // True authored mask/position/height, retained only as a request.
+            // No current shader can sample these seven mask textures; do not
+            // substitute another nature family or spawn a solid GLB inside ice.
+            stats.near_mask_requests.push(DiscoveryProxy {
+                placement,
+                mask: asset_spec(site.id.family).mask,
+            });
+        }
+    }
+    stats.confirmed_local_roots = desired.len();
+    (desired, stats)
+}
+fn sync_native_views(world: &mut World) {
+    let origin = world.get_resource::<WorldOrigin>().copied();
+    let eye = origin.and_then(|o| {
+        let mut q = world.query_filtered::<&Transform, With<crate::world_origin::MainCamera>>();
+        q.iter(world).next().map(|t| o.absolute(t.translation))
+    });
+    let (desired, mut stats) = match (eye, origin) {
+        (Some(eye), Some(origin)) => wanted_views(world, eye, origin),
+        _ => (Vec::new(), DiscoveryVisualState::default()),
+    };
+    let mut existing = {
+        let mut q = world.query::<(
+            Entity,
+            &DiscoveryVisualRoot,
+            Option<&crate::models::registry::ModelReady>,
+        )>();
+        q.iter(world)
+            .map(|(e, id, ready)| (e, id.0, ready.is_some()))
+            .collect::<Vec<_>>()
+    };
+    existing.sort_by_key(|(e, id, _)| (*id, e.to_bits()));
+    let mut wanted = desired
+        .into_iter()
+        .map(|b| (b.0.0, b))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for (entity, id, ready) in existing {
+        if let Some((_, absolute, transform, slot)) = wanted.remove(&id) {
+            // Same root and real imported handles for the life of this stable
+            // discovery. Update only differing state (FloatingOrigin handles
+            // normal camera recentering). No simultaneous duplicate roots.
+            if world.get::<ModelSlot>(entity).copied() != Some(slot) {
+                world.despawn(entity);
+                world.spawn((DiscoveryVisualRoot(id), absolute, transform, slot));
+            } else {
+                if world
+                    .get::<AbsolutePosition>(entity)
+                    .is_none_or(|p| p.0 != absolute.0)
+                {
+                    world.entity_mut(entity).insert(absolute);
+                }
+                stats.imported_local_roots += usize::from(ready);
+            }
+        } else {
+            world.despawn(entity);
+        }
+    }
+    for (_, bundle) in wanted {
+        world.spawn(bundle);
+    }
+    world.insert_resource(stats);
+}
+fn clear_native_views(
+    mut commands: Commands,
+    roots: Query<Entity, With<DiscoveryVisualRoot>>,
+    mut stats: ResMut<DiscoveryVisualState>,
+) {
+    for e in &roots {
+        commands.entity(e).try_despawn();
+    }
+    *stats = DiscoveryVisualState::default();
+}
+pub struct DiscoveryModelsPlugin;
+impl Plugin for DiscoveryModelsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<DiscoveryArt>()
+            .init_resource::<DiscoveryImportAudit>()
+            .init_resource::<DiscoveryVisualState>()
+            .init_resource::<DiscoveryBuildingDisks>()
+            .add_systems(
+                Update,
+                (verify_imports, cache_building_disks, sync_native_views)
+                    .chain()
+                    .run_if(in_state(crate::session::GameState::Playing)),
+            )
+            .add_systems(
+                OnExit(crate::session::GameState::Playing),
+                clear_native_views,
+            );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

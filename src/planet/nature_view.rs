@@ -164,6 +164,7 @@ struct Cache {
     groups: BTreeMap<GrowthGroup, GroupView>,
     zones: ExclusionZones,
     protected_gap: Option<f64>,
+    discovery_world: Option<u64>,
     warned: BTreeSet<HexId>,
     selection_eye: Option<DVec3>,
     selection_dirty: bool,
@@ -423,7 +424,7 @@ fn nearby_fields(grid: &PlanetGrid, direction: DVec3, distance_m: f64) -> BTreeS
     inside
 }
 
-fn build_protected(buildings: &Buildings, values: &Balancing, radius_m: f64) -> Vec<ExclusionZone> {
+pub(crate) fn build_protected(buildings: &Buildings, values: &Balancing, radius_m: f64) -> Vec<ExclusionZone> {
     let mut out = Vec::new();
     // Same physical placement clearance as supply system; include continuous
     // pipeline/cable routes, not just endpoint towers.
@@ -684,6 +685,7 @@ fn refresh_fields(
     players: Option<Res<Players>>,
     fleet: Option<Res<Fleet>>,
     buildings: Option<Res<Buildings>>,
+    discoveries: Option<Res<super::discoveries::DiscoveryLayout>>,
     values: Res<Balancing>,
     epoch: Option<Res<SnapshotEpoch>>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -756,14 +758,20 @@ fn refresh_fields(
     // Static protected areas only rebuild when their input could change.
     // Replicated identical buildings must not restart the candidate jobs.
     let gap = values.versorgung.bauabstand_m;
+    let discovery_world=discoveries.as_ref().filter(|l|l.same_world(volume,&grid)).map(|l|l.world);
     if cache.protected_gap != Some(gap)
+        || cache.discovery_world!=discovery_world
         || buildings.as_ref().is_some_and(|b| b.is_changed())
-        || (buildings.is_none() && !cache.zones.protected.is_empty())
+        || (buildings.is_none() && discovery_world.is_none() && !cache.zones.protected.is_empty())
     {
-        let next = buildings
+        let mut next = buildings
             .as_deref()
             .map_or_else(Vec::new, |b| build_protected(b, &values, grid.radius()));
+        if let Some(layout)=discoveries.as_ref().filter(|l|Some(l.world)==discovery_world){
+            next.extend(layout.nature_exclusions());
+        }
         cache.protected_gap = Some(gap);
+        cache.discovery_world=discovery_world;
         let old = &cache.zones.protected;
         if old.len() != next.len()
             || !old
