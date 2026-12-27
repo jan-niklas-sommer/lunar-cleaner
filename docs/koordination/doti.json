@@ -262,14 +262,14 @@
     },
     {
       "task": "E117-DOT-INSTANCING",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/instances.rs",
         "docs/abnahme/E117-doti.md"
       ],
-      "note": "Existing Bevy mesh/material batching audit and actual shared group planning, no visual placeholders or duplicate renderer",
-      "updated": "2026-12-27T17:57:33+00:00"
+      "note": "Source 7a7ab5d, actual Bevy headless 5/5, central registration and native comparative performance pending",
+      "updated": "2026-12-27T18:09:00+00:00"
     },
     {
       "task": "E128-DOT-RESEARCH-UI",
@@ -355,6 +355,17 @@
       ],
       "note": "Runtime 4098d9b prepared. Actual campaign research effect consumers including real in-game machine fuel/storage paths with no free fuel; HUD coordinated with E121, legacy bytes unchanged",
       "updated": "2026-12-27T18:08:30+00:00"
+    },
+    {
+      "task": "E196-DOT-SOAK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/soak",
+        "docs/abnahme/E196-doti.md"
+      ],
+      "note": "Safe repeatable local two-process soak orchestration using existing real game protocol/test routes and actual metrics; no long GPU benchmark now",
+      "updated": "2026-12-27T18:09:00+00:00"
     }
   ],
   "acks": [
@@ -382,5 +393,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:08:30+00:00"
+  "reported_at": "2026-12-27T18:09:00+00:00"
 }
