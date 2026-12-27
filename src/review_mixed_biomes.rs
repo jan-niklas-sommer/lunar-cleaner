@@ -1101,4 +1101,110 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn e227_r7_actual_native_macro_wall_rays_round_without_paid_volume_or_inaccessible_ice() {
+        use crate::planet::surface_query::{ContactKind,DepthSurface,RadialSurface,raycast,walk_support};
+        use crate::planet::smooth_surface::reconstruct;
+        use crate::save::format_v4::VolumeSave;
+        let mut world=seed42_world();
+        let thin=choose(&world,"volume:mixed:e227-basin-thin").unwrap();
+        // Same immutable actual R25 review sequence/camera and candidate IDs.
+        prepare_basin(&mut world,thin).unwrap();
+        thin_pair(&mut world,thin,true).unwrap();
+        let grid=world.resource::<PlanetGrid>();
+        let v=world.resource::<IceWorld>().volume().unwrap();
+        let exact=DepthSurface::with_smoothing(grid,v,false);
+        let smooth=DepthSurface::with_smoothing(grid,v,true);
+        let vehicle=crate::vehicles::terrain_contact::VolumeContact{grid,volume:v};
+        let before=VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap();
+        let money=world.resource::<Ledger>().earned.to_bits();
+        let dirty=(v.net_dirty.clone(),v.render_dirty.clone());
+        let eye=thin.review.flight_eye;
+        let directions=[
+            ((638,100),DVec3::new(0.22161629796028137,-0.6116532683372498,-0.7594513893127441)),
+            ((655,64),DVec3::new(0.28207477927207947,-0.5889633297920227,-0.7573348879814148)),
+            ((734,42),DVec3::new(0.3919776380062103,-0.6238982677459717,-0.6760950088500977)),
+            ((676,107),DVec3::new(0.2602532207965851,-0.6510400772094727,-0.7130323052406311)),
+        ];
+        // These are actual R25 Native diagnostics from the matched 1920x1080
+        // thin image, not fabricated rays or a lower-depth synthetic scene.
+        let mut reduced=0;
+        let mut receipt_dir=None;
+        let mut max_displacement=0_f64;
+        for (i,(pixel,axis)) in directions.into_iter().enumerate(){
+            let old=raycast(&exact,eye,axis,48.).unwrap().expect("actual raw native ray");
+            let new=raycast(&smooth,eye,axis,48.).unwrap().expect("actual shared shaped ray");
+            if i<3 {assert_eq!(old.kind,ContactKind::Wall);assert!((old.direction.z*grid.radius()-936.).abs()<0.04,"must reproduce genuine 8m E96 global z=936 macro edge");}
+            assert_ne!(new.kind,ContactKind::StartsInside);
+            assert!(new.distance_m+0.002>=old.distance_m,"cannot invent exterior solid contact");
+            assert!(new.outer_radius_m<=exact.outer_radius_m(new.direction).unwrap()+0.002);
+            assert!((new.point.length()-new.outer_radius_m).abs()<0.002 || new.kind==ContactKind::Wall);
+            let tangent=DVec3::Z.reject_from_normalized(old.direction).normalize();
+            let mut last=None::<(f64,f64)>;
+            let (mut original_jump,mut shaped_jump)=(0_f64,0_f64);
+            // Dense real local scan across the recorded macro border plus a
+            // sparse wider shoulder to document the actual peak displacement.
+            for k in -20..=20 {
+                let m=k as f64*0.01;
+                let dir=travel(old.direction,tangent,m,grid.radius());
+                let raw=v.sample(grid,dir).unwrap();
+                let shaped=reconstruct(grid,v,dir).unwrap();
+                assert!(shaped.outer_radius_m<=raw.outer_radius_m+1e-8);
+                assert!(shaped.outer_radius_m>=raw.ground_radius_m-1e-8);
+                assert_eq!(shaped.material,raw.material);
+                if raw.remaining_m==0. {assert!((shaped.outer_radius_m-raw.ground_radius_m).abs()<1e-8);}
+                max_displacement=max_displacement.max(raw.outer_radius_m-shaped.outer_radius_m);
+                if let Some((a,b))=last {original_jump=original_jump.max((a-raw.outer_radius_m).abs());shaped_jump=shaped_jump.max((b-shaped.outer_radius_m).abs());}
+                last=Some((raw.outer_radius_m,shaped.outer_radius_m));
+            }
+            for k in -16..=16 {
+                let dir=travel(old.direction,tangent,k as f64*0.20,grid.radius());
+                let raw=v.sample(grid,dir).unwrap();let derived=reconstruct(grid,v,dir).unwrap();
+                max_displacement=max_displacement.max(raw.outer_radius_m-derived.outer_radius_m);
+            }
+            // The first two rays land inside the already prepared basin;
+            // the third also touches the true heat disc boundary and may
+            // retain a real edited slope. Reject a merely recolored wall.
+            if i<3&&(old.distance_m+0.03<new.distance_m)&&(shaped_jump<original_jump*0.60){reduced+=1;}
+            println!("E227-R7 native pixel={pixel:?} raw={:?}/{:.6} shape={:?}/{:.6} 1cm jump raw={:.4} shape={:.4}",old.kind,old.distance_m,new.kind,new.distance_m,original_jump,shaped_jump);
+            // Exact shared radial contact at actual matching 12/24/48m
+            // observations independent of any camera/streamed visual LOD.
+            let d=new.direction;
+            let r=smooth.outer_radius_m(d).unwrap();
+            let ground=vehicle.sample_continuous(d).unwrap();
+            assert_eq!(r.to_bits(),ground.terrain_radius_m.to_bits());
+            for distance in [12.,24.,48.] {
+                let hit=raycast(&smooth,d*(r+distance),-d,distance+2.).unwrap().expect("bounded real radial contact");
+                assert_eq!(hit.kind,ContactKind::Surface);
+                assert!((hit.distance_m-distance).abs()<0.002);
+            }
+            if receipt_dir.is_none()&&v.sample(grid,d).unwrap().remaining_m>0.1 {receipt_dir=Some(d);}
+        }
+        assert!(reduced>=2,"R7 must substantially round at least two of three actual native macro wedges");
+        // Fixed real large slope remains a physically constrained traverse.
+        // Check a short path crossing the recorded macro plane if the
+        // measured radius rises beyond the unchanged 0.25m allowed step.
+        let dir=receipt_dir.unwrap();
+        let tangent=DVec3::Z.reject_from_normalized(dir).normalize();
+        let a=travel(dir,tangent,-0.45,grid.radius());let b=travel(dir,tangent,0.45,grid.radius());
+        let lo=smooth.outer_radius_m(a).unwrap();let hi=smooth.outer_radius_m(b).unwrap();
+        let (low,high,lr,hr)=if lo<=hi{(a,b,lo,hi)}else{(b,a,hi,lo)};
+        if hr-lr>0.26 {assert!(walk_support(&smooth,low*lr,high,true,0.25,0.,0.05).unwrap().blocked);}
+        for s in thin.pair {let raw=v.sample(grid,s.candidate.direction).unwrap();let derived=reconstruct(grid,v,s.candidate.direction).unwrap();assert!(derived.outer_radius_m>raw.ground_radius_m+0.10);println!("E227-R7 covered {:?}: raw {:.3}m derived {:.3}m actual model {:.3}m",s.candidate.id,raw.remaining_m,derived.outer_radius_m-raw.ground_radius_m,s.geometry.model_height_m);}
+        assert_eq!(VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap(),before);
+        assert_eq!(world.resource::<Ledger>().earned.to_bits(),money);
+        assert_eq!((v.net_dirty.clone(),v.render_dirty.clone()),dirty);
+        println!("E227-R7 real max raw-derived displacement={max_displacement:.6}m; paid state identical before authorized follow-up melt");
+        // Actual game virtual melt along the derived hit direction must still
+        // reach genuine positive E97 mass and confirm the ordinary receipt.
+        world.resource_scope(|world,mut ice:Mut<IceWorld>|world.resource_scope(|world,mut ledger:Mut<Ledger>|{
+            let grid=world.resource::<PlanetGrid>();let values=world.resource::<Balancing>();let v=ice.volume_mut().unwrap();
+            let original=v.sample(grid,dir).unwrap().remaining_m;
+            let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:8_000_000_000};
+            let (report,receipt)=v.process(grid,values,&mut ledger,&[VolumeHit{surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),shape:HitShape::Disc{center:dir,radius_m:0.065},max_area_m2:None,thermal:Some(thermal)},thermal}]).unwrap();
+            assert!(receipt.is_some()&&!report.deltas.is_empty());
+            assert!(v.sample(grid,dir).unwrap().remaining_m<original);
+        }));
+    }
+
 }

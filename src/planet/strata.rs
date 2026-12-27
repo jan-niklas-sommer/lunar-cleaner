@@ -184,6 +184,11 @@ impl StrataWorld {
     }
     /// Immutable E96 column for an actual Cartesian macro region identified
     /// by the terrain tessellator. Same cached generation as cell queries.
+    /// Common frozen upper bound for the derived E227 geometric shoulder;
+    /// the generator, column keys and accounted integer depths are unchanged.
+    pub(crate) fn max_column_depth_m(&self) -> f64 {
+        self.profile.strata.verteilung.max_saeule_m
+    }
     pub(crate) fn macro_column(&self, relief: &ReliefWorld, key: [i64; 3]) -> Column {
         self.column_for_key(relief, Key::Cube(key))
     }

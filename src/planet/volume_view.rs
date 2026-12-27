@@ -104,6 +104,8 @@ pub struct VisualColumn {
     pub layers: Vec<Layer>,
     pub edited: bool,
     pub total_mm: u32,
+    /// Original immutable generator depth; raw remaining layers stay exact.
+    pub initial_mm: u32,
 }
 impl VisualColumn {
     pub fn from_state(column: &Column, state: DepthCell) -> Self {
@@ -111,6 +113,7 @@ impl VisualColumn {
             layers: column.remaining_layers(state),
             edited: state.removed_mm != 0,
             total_mm: column.remaining_mm(state),
+            initial_mm: column.total_depth_mm(),
         }
     }
     fn top(&self) -> (u8, u32) {
@@ -142,6 +145,12 @@ pub trait MeshSource {
     /// column contract. Production uses the same switch as SurfaceQuery.
     fn continuous_fan(&self) -> bool {
         false
+    }
+    /// Derived E227 radial depth for this real source column at a direction.
+    /// Never change actual wetness/material/paid volume. Generic fixtures and
+    /// legacy rendering remain byte-for-byte on the old column heights.
+    fn shape_depth_m(&self, _dir: DVec3, column: &VisualColumn) -> f64 {
+        f64::from(column.total_mm) / 1000.
     }
 
     // E96 natural baseline uses global Cartesian macro columns. Generic
@@ -226,6 +235,18 @@ impl MeshSource for ExcavationSource<'_> {
     fn continuous_fan(&self) -> bool {
         smooth_surface::enabled()
     }
+    fn shape_depth_m(&self, dir: DVec3, column: &VisualColumn) -> f64 {
+        // Call sites gate this on continuous_fan(); explicit CPU fixtures can
+        // invoke exactly this immutable implementation independently of env.
+        smooth_surface::macro_rounding_depth(
+            self.strata,
+            self.relief,
+            dir,
+            column.initial_mm,
+            column.total_mm,
+        )
+    }
+
     fn contact_depth_stamp(&self, key: PatchKey) -> Option<u64> {
         if self.excavation.is_complete(key.hex) {
             return Some(u64::MAX);
@@ -459,7 +480,7 @@ fn prepare_melt_lip<S: MeshSource>(
 }
 fn lip_vertex<S: MeshSource>(ctx: &mut FieldContext<S>, at: DVec2, c: &VisualColumn) -> Vertex {
     let p = ctx.local_point(at);
-    let mut v = top_vertex(p, c);
+    let mut v = shaped_top_vertex(ctx.source, p, c);
     if let Some(l) = ctx.melt_lips.get(&local_node(at)) {
         v.body = l.body(p, c.total_mm);
         v.normal = p
@@ -668,7 +689,7 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
                 for k in 0..=sub {
                     let d = edge_direction(a, b, j * sub + k, EDGE_STEPS * sub);
                     let (p, column) = self.vertex_sample(d)?;
-                    body.push(p.at_mm(column.total_mm));
+                    body.push(shaped_top_vertex(self.source, p, &column).body);
                 }
                 self.boundary.push(BoundaryProfile {
                     a: xy[0],
@@ -995,14 +1016,30 @@ impl MeshBuilder {
 // The shared E98 fan uses depth differences at real canonical E97 cell
 // centres. Ground radius here is a neutral exact body radius (the physical
 // bed is evaluated at every rendered vertex); no arbitrary depth samples.
-fn fan_column_point(radius: f64, c: &VisualColumn) -> ColumnPoint {
+fn fan_column_point<S: MeshSource>(
+    source: &S,
+    hex: HexId,
+    x: i32,
+    y: i32,
+    c: &VisualColumn,
+) -> ColumnPoint {
+    let radius = source.grid().radius();
+    let dir = source.grid().from_local(hex, cell_center(x, y));
+    let raw = f64::from(c.total_mm) / 1000.;
+    let depth = if source.continuous_fan() {
+        source.shape_depth_m(dir, c)
+    } else {
+        raw
+    };
     ColumnPoint {
         ground_radius_m: radius,
-        outer_radius_m: radius + f64::from(c.total_mm) / 1000.,
+        outer_radius_m: radius + depth,
+        raw_outer_radius_m: radius + raw,
         material: crate::balancing::strata::MaterialId::ALL
             .get(c.top().0 as usize)
             .copied(),
         edited: c.edited,
+        macro_rounded: (raw - depth).abs() > 1e-8,
     }
 }
 const FAN_UV: [DVec2; 9] = [
@@ -1032,7 +1069,14 @@ fn fan_depth<S: MeshSource>(
             let uv = (p - lattice_corner(key.0, key.1)) / CELL_M;
             fan.depth_at(uv.clamp(DVec2::ZERO, DVec2::ONE))
         })
-        .unwrap_or(f64::from(col.total_mm) / 1000.)
+        .unwrap_or_else(|| {
+            if ctx.source.continuous_fan() {
+                ctx.source
+                    .shape_depth_m(ctx.source.grid().from_local(ctx.hex, p), col)
+            } else {
+                f64::from(col.total_mm) / 1000.
+            }
+        })
 }
 fn fan_body<S: MeshSource>(
     ctx: &mut FieldContext<S>,
@@ -1101,6 +1145,7 @@ fn fan_emit_triangle<S: MeshSource>(
         .iter()
         .map(|v| v.depth_m)
         .fold(f64::NEG_INFINITY, f64::max);
+    let natural = ctx.fan_cells.get(&key).is_some_and(|f| f.macro_rounded);
     let mut normal = DVec3::ZERO;
     if tri.len() >= 3 {
         let body = |ctx: &mut FieldContext<S>, v: FanVertex| {
@@ -1130,7 +1175,11 @@ fn fan_emit_triangle<S: MeshSource>(
             .iter()
             .map(|v| {
                 let p = ctx.local_point(v.p);
-                let shade = if max - min > 0.001 {
+                let shade = if natural {
+                    // Real R7 slope: do not darken it with the old vertical
+                    // discontinuity from the raw macro cube lattice.
+                    normal.normalize_or(p.normal)
+                } else if max - min > 0.001 {
                     let g = ctx.wall_gradient(v.p)?;
                     let n = wall_gradient_world(ctx, p, g).unwrap_or(p.normal);
                     normal
@@ -1165,7 +1214,11 @@ fn fan_emit_triangle<S: MeshSource>(
     }
     // Flat patch uses the upper actual material once (also exact layer
     // boundary). Non-flat bands are disjoint except shared zero-area edges.
-    if max - min < 1e-10 {
+    if max - min < 1e-10 || natural {
+        // The natural shoulder scales the whole actual remaining fraction,
+        // not an excavation into lower material. Preserve the real top skin;
+        // zero raw corners still render real bed. Outside this collar the
+        // existing fine layered cut remains unchanged.
         let (mat, thick) = col.top();
         return emit(ctx, mesh, &tri, mat, thick, max);
     }
@@ -1279,6 +1332,13 @@ fn top_vertex(p: SurfacePoint, column: &VisualColumn) -> Vertex {
         depth_m: 0.,
     }
 }
+fn shaped_top_vertex<S: MeshSource>(source: &S, p: SurfacePoint, column: &VisualColumn) -> Vertex {
+    let mut v = top_vertex(p, column);
+    if source.continuous_fan() {
+        v.body = p.dir * (p.ground + source.shape_depth_m(p.dir, column));
+    }
+    v
+}
 fn top_polygon<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -1297,7 +1357,7 @@ fn top_polygon<S: MeshSource>(
         })
     {
         let centre = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
-        let middle = top_vertex(ctx.local_point(centre), column);
+        let middle = shaped_top_vertex(ctx.source, ctx.local_point(centre), column);
         let (mat, t) = column.top();
         let first = lip_vertex(ctx, poly[0], column);
         let mut last = first;
@@ -1358,7 +1418,7 @@ fn coarse_triangle<S: MeshSource>(
         .into_iter()
         .map(|dir| {
             let (p, col) = ctx.vertex_sample(dir)?;
-            Ok::<Vertex, String>(top_vertex(p, &col))
+            Ok::<Vertex, String>(shaped_top_vertex(ctx.source, p, &col))
         })
         .collect::<Result<_, _>>()?;
     mesh.face(
@@ -1648,8 +1708,8 @@ fn coarse_rect_with_edge<S: MeshSource>(
         let (pa, ca) = ctx.local_sample(a)?;
         let (pb, cb) = ctx.local_sample(b)?;
         vertices.clear();
-        vertices.push(top_vertex(p, &c));
-        let mut va = top_vertex(pa, &ca);
+        vertices.push(shaped_top_vertex(ctx.source, p, &c));
+        let mut va = shaped_top_vertex(ctx.source, pa, &ca);
         if let Some(body) = ctx.boundary_body(a) {
             va.body = body;
             va.border = 0.;
@@ -1657,7 +1717,7 @@ fn coarse_rect_with_edge<S: MeshSource>(
             va.body = body;
         }
         vertices.push(va);
-        let mut vb = top_vertex(pb, &cb);
+        let mut vb = shaped_top_vertex(ctx.source, pb, &cb);
         if let Some(body) = ctx.boundary_body(b) {
             vb.body = body;
             vb.border = 0.;
@@ -1691,7 +1751,7 @@ fn sampled_chord<S: MeshSource>(
         body[i] = ctx
             .boundary_body(p)
             .or_else(|| parent.and_then(|e| e.at(p)))
-            .unwrap_or(at.at_mm(c.total_mm));
+            .unwrap_or(shaped_top_vertex(ctx.source, at, &c).body);
     }
     Ok(EdgeChord { xy, body })
 }
@@ -1861,7 +1921,7 @@ fn block_at<S: MeshSource>(
                 ctx.source
                     .cell_at(ctx.hex, x, y)
                     .ok()
-                    .map(|c| fan_column_point(ctx.source.grid().radius(), &c))
+                    .map(|c| fan_column_point(ctx.source, ctx.hex, x, y, &c))
             },
         )
         .filter(|f| f.smoothed)
@@ -1951,6 +2011,15 @@ fn tile_varies<S: MeshSource>(
     t: &CoarseTile,
 ) -> Result<bool, String> {
     let c = &t.block.column;
+    let d = ctx.source.grid().from_local(
+        ctx.hex,
+        t.block.poly.iter().copied().sum::<DVec2>() / t.block.poly.len() as f64,
+    );
+    let center_depth = if ctx.source.continuous_fan() {
+        ctx.source.shape_depth_m(d, c)
+    } else {
+        f64::from(c.total_mm) / 1000.
+    };
     for dy in [0, t.size / 2, t.size - 1] {
         for dx in [0, t.size / 2, t.size - 1] {
             let p = cell_center(t.gx + dx, t.gy + dy);
@@ -1958,7 +2027,14 @@ fn tile_varies<S: MeshSource>(
                 continue;
             }
             let v = ctx.source.cell_at(ctx.hex, t.gx + dx, t.gy + dy)?;
-            if v.total_mm.abs_diff(c.total_mm) >= (2. * CELL_M * 1000.) as u32
+            if (ctx.source.continuous_fan()
+                && (ctx
+                    .source
+                    .shape_depth_m(ctx.source.grid().from_local(ctx.hex, p), &v)
+                    - center_depth)
+                    .abs()
+                    >= 2. * CELL_M)
+                || v.total_mm.abs_diff(c.total_mm) >= (2. * CELL_M * 1000.) as u32
                 || v.top().0 != c.top().0
                 || v.edited != c.edited
             {
@@ -2139,6 +2215,9 @@ fn refine_actual_rim_leaves<S: MeshSource>(
         let mut min = t.block.column.total_mm;
         let mut max = min;
         let mut edited = t.block.column.edited;
+        let mut shape_min = f64::INFINITY;
+        let mut shape_max = f64::NEG_INFINITY;
+        let mut natural = false;
         // For each level, sample corners and center on the *true reference
         // cell lattice*. Include one cell on either side of the block's
         // closed edge to refine a contour which lands exactly at that edge.
@@ -2161,8 +2240,21 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             min = min.min(c.total_mm);
             max = max.max(c.total_mm);
             edited |= c.edited;
+            if ctx.source.continuous_fan() && t.size > 4 {
+                let m = ctx
+                    .source
+                    .shape_depth_m(ctx.source.grid().from_local(ctx.hex, at), &c);
+                shape_min = shape_min.min(m);
+                shape_max = shape_max.max(m);
+                natural |= (m - f64::from(c.total_mm) / 1000.).abs() > 1e-8;
+            }
         }
-        if edited && max - min >= DEEP_RIM_MM {
+        // Existing fine budget and real edited-rim precedence stay intact;
+        // a genuinely curved macro shoulder gets <=10cm coarse sampling
+        // only when its measured span merits it, no global full raster.
+        if (edited && max - min >= DEEP_RIM_MM)
+            || (natural && t.size > 4 && shape_max - shape_min > 0.08)
+        {
             let half = t.size / 2;
             let mut children = Vec::new();
             for dy in [0, half] {
@@ -2792,15 +2884,36 @@ fn render_natural_pieces<S: MeshSource>(
                 )?;
             }
         } else {
-            let vertices = piece
+            let mut natural = false;
+            let mut vertices = piece
                 .poly
                 .iter()
                 .map(|v| {
+                    let at = ctx.local_point(v.p);
                     let mut p = lip_vertex(ctx, v.p, col);
                     p.body = block_top(ctx, v.p, col);
+                    natural |= ctx.source.continuous_fan()
+                        && (ctx.source.shape_depth_m(at.dir, col)
+                            - f64::from(col.total_mm) / 1000.)
+                            .abs()
+                            > 1e-8;
                     p
                 })
                 .collect::<Vec<_>>();
+            if natural && vertices.len() >= 3 {
+                let a = vertices[0].body;
+                let mut n = vertices[1..]
+                    .windows(2)
+                    .map(|p| (p[0].body - a).cross(p[1].body - a))
+                    .sum::<DVec3>()
+                    .normalize_or(vertices[0].normal);
+                if n.dot(a) < 0. {
+                    n = -n;
+                }
+                for v in &mut vertices {
+                    v.normal = n;
+                }
+            }
             mesh.face(
                 ctx.hex,
                 anchor,
@@ -2858,7 +2971,9 @@ fn render_natural_pieces<S: MeshSource>(
         } else {
             (&pieces[j].column, &pieces[i].column, c, d)
         };
-        if high.total_mm > low.total_mm {
+        if high.total_mm > low.total_mm
+            || (ctx.source.continuous_fan() && high.initial_mm != low.initial_mm)
+        {
             let edge = b - a;
             coarse_block_wall_outward(
                 ctx,
@@ -3165,7 +3280,7 @@ fn render_background_tiles<S: MeshSource>(
         let b = &tile.block;
         let c = &b.column;
         let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
-        let middle = top_vertex(ctx.local_point(centre), c);
+        let middle = shaped_top_vertex(ctx.source, ctx.local_point(centre), c);
         let (m, thickness) = c.top();
         let wet = if c.edited { 0.15 } else { 0. };
         for (a, q, side, neighbor) in edges {
@@ -3419,7 +3534,7 @@ fn coarse_edited_patch<S: MeshSource>(
                 // Fan from actual block interior so all fine-edge segments
                 // survive triangulation even on nearly planar terrain.
                 let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
-                let middle = top_vertex(ctx.local_point(centre), c);
+                let middle = shaped_top_vertex(ctx.source, ctx.local_point(centre), c);
                 for i in 0..verts.len() {
                     let v = [middle, verts[i], verts[(i + 1) % verts.len()]];
                     mesh.face(ctx.hex, anchor, &v, m, wet, t, c.total_mm, Face::Top);
@@ -3542,11 +3657,41 @@ fn coarse_block_wall_outward<S: MeshSource>(
     low: &VisualColumn,
     outward: DVec2,
 ) -> Result<(), String> {
-    if high.total_mm <= low.total_mm || a.distance_squared(b) < 1e-18 {
+    if a.distance_squared(b) < 1e-18
+        || (high.total_mm <= low.total_mm && !ctx.source.continuous_fan())
+    {
         return Ok(());
     }
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
+    if ctx.source.continuous_fan()
+        && [pa, pb].into_iter().any(|p| {
+            [high, low].into_iter().any(|col| {
+                (ctx.source.shape_depth_m(p.dir, col) - f64::from(col.total_mm) / 1000.).abs()
+                    > 1e-8
+            })
+        })
+    {
+        let f = [block_top(ctx, a, high), block_top(ctx, b, high)];
+        let c = [block_top(ctx, a, low), block_top(ctx, b, low)];
+        stitch_profiles(
+            mesh,
+            ctx.hex,
+            anchor,
+            pa,
+            pb,
+            f,
+            c,
+            high,
+            Some(low),
+            [Some(pa.normal), Some(pb.normal)],
+            true,
+        );
+        return Ok(());
+    }
+    if high.total_mm <= low.total_mm {
+        return Ok(());
+    }
     let la = ctx.melt_lips.get(&local_node(a)).copied();
     let lb = ctx.melt_lips.get(&local_node(b)).copied();
     let ea = coarse_boundary(ctx, a);
@@ -4083,6 +4228,43 @@ fn wall<S: MeshSource>(
     }
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
+    if ctx.source.continuous_fan()
+        && [pa, pb].into_iter().any(|p| {
+            [high, low].into_iter().any(|col| {
+                (ctx.source.shape_depth_m(p.dir, col) - f64::from(col.total_mm) / 1000.).abs()
+                    > 1e-8
+            })
+        })
+    {
+        let f = [
+            shaped_top_vertex(ctx.source, pa, high).body,
+            shaped_top_vertex(ctx.source, pb, high).body,
+        ];
+        let c = [
+            shaped_top_vertex(ctx.source, pa, low).body,
+            shaped_top_vertex(ctx.source, pb, low).body,
+        ];
+        let normals = gradients.map_or([None, None], |g| {
+            [
+                wall_gradient_world(ctx, pa, g[0]),
+                wall_gradient_world(ctx, pb, g[1]),
+            ]
+        });
+        stitch_profiles(
+            mesh,
+            ctx.hex,
+            anchor,
+            pa,
+            pb,
+            f,
+            c,
+            high,
+            Some(low),
+            normals,
+            true,
+        );
+        return;
+    }
     let la = ctx.melt_lips.get(&local_node(a)).copied();
     let lb = ctx.melt_lips.get(&local_node(b)).copied();
     let body =
@@ -4443,19 +4625,29 @@ fn exact_patch_mesh_with_plan(
     }
     let col = |x: i32, y: i32| &cols[(y + halo) as usize * n + (x + halo) as usize];
     let gradients = WallGradients::new(&cols, n, gx, gy);
-    if source.continuous_fan() && cols.iter().any(|c| c.edited) {
+    if source.continuous_fan() {
+        // Cache the shared derived natural shoulder once over the existing
+        // small exact patch halo; no world-scale raster or repeated per-node
+        // macro generation. Source depth and layer identities stay untouched.
+        let points = (-halo..PATCH_CELLS as i32 + halo)
+            .flat_map(|y| (-halo..PATCH_CELLS as i32 + halo).map(move |x| (x, y)))
+            .map(|(x, y)| fan_column_point(source, hex, gx + x, gy + y, col(x, y)))
+            .collect::<Vec<_>>();
+        let shaped_col = |x: i32, y: i32| points[(y + halo) as usize * n + (x + halo) as usize];
         for y in -1..=PATCH_CELLS as i32 {
             for x in -1..=PATCH_CELLS as i32 {
                 let c = col(x, y);
                 let lower =
                     (-1..=1).any(|dy| (-1..=1).any(|dx| col(x + dx, y + dy).total_mm < c.total_mm));
                 let touched = (-1..=1).any(|dy| (-1..=1).any(|dx| col(x + dx, y + dy).edited));
-                if c.total_mm == 0 || !lower || !touched {
+                let natural =
+                    (-1..=1).any(|dy| (-1..=1).any(|dx| shaped_col(x + dx, y + dy).macro_rounded));
+                if c.total_mm == 0 || (!natural && (!lower || !touched)) {
                     continue;
                 }
                 if let Some(fan) =
                     smooth_surface::fan_cell_with(g, hex, gx + x, gy + y, |xx, yy| {
-                        Some(fan_column_point(g.radius(), col(xx - gx, yy - gy)))
+                        Some(shaped_col(xx - gx, yy - gy))
                     })
                     .filter(|f| f.smoothed)
                 {
@@ -4979,6 +5171,7 @@ mod tests {
                 .collect(),
             edited,
             total_mm: layers.iter().map(|p| p.1).sum(),
+            initial_mm: layers.iter().map(|p| p.1).sum(),
         }
     }
     #[test]
@@ -6627,6 +6820,9 @@ mod tests {
         fn continuous_fan(&self) -> bool {
             true
         }
+        fn shape_depth_m(&self, d: DVec3, c: &VisualColumn) -> f64 {
+            self.0.shape_depth_m(d, c)
+        }
     }
     #[test]
     fn e227_r4_actual_deep_rim_zero_corner_matches_shared_fan_and_both_lods() {
@@ -6698,7 +6894,7 @@ mod tests {
                 let f = smooth_surface::fan_cell_with(&grid, h, x, y, |a, b| {
                     src.cell_at(h, a, b)
                         .ok()
-                        .map(|c| fan_column_point(grid.radius(), &c))
+                        .map(|c| fan_column_point(&src, h, a, b, &c))
                 })
                 .unwrap();
                 if f.depths_m[0] > 0.25 {
@@ -10996,8 +11192,18 @@ fn update_volume_view(
         ResMut<DiscoveryMaskRenderStatus>,
     ),
 ) {
-    let (prefs, local, players, strategy, discovery_runtime, discovery_layout,
-        discovery_journal, discovery_visual, atlas, mut mask_status) = stream_inputs;
+    let (
+        prefs,
+        local,
+        players,
+        strategy,
+        discovery_runtime,
+        discovery_layout,
+        discovery_journal,
+        discovery_visual,
+        atlas,
+        mut mask_status,
+    ) = stream_inputs;
     let sight = prefs.as_ref().map_or(35, |p| p.graphics.sight_m);
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
         return;
@@ -11059,7 +11265,9 @@ fn update_volume_view(
         local.as_deref().map_or(PlayerId::HOST, |p| p.0),
         players.as_deref(),
         fleet.as_deref(),
-        f64::from(sight.max(35)), epoch.0, strategy.as_deref(),
+        f64::from(sight.max(35)),
+        epoch.0,
+        strategy.as_deref(),
     );
     let stream_changed = state
         .stream
