@@ -1,0 +1,16 @@
+Eisplanet | Lokaler Playtestbericht
+Build 0.1.0 / 57ec2905f47f4baf9ccdb1997b5e4f278360f689
+Szene: Fahrzeug
+
+Reproduzierbare Schritte
+1. Solo starten.
+2. Fahrzeug besteigen. Kamera drehen.
+
+Freigegebene Messwerte
+Frames im Fenster: 61
+Frame-Durchschnitt: 8.30 ms
+Frame P95: 8.58 ms
+FPS: 120.42 FPS
+GPU Rendergraph (nicht Auslastung): 0.16 ms
+
+Bild: screenshot.png (separat freigegeben)
