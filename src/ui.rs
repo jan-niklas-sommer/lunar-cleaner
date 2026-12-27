@@ -2,6 +2,7 @@ pub mod hud;
 pub mod ice_scanner;
 pub mod join_ready;
 pub mod locale;
+pub mod production;
 pub mod session;
 pub mod status_icons;
 
@@ -15,6 +16,7 @@ impl Plugin for UiPlugins {
             hud::HudPlugin,
             session::SessionMenuPlugin,
             status_icons::StatusIconsPlugin,
+            production::ProductionUiPlugin,
             join_ready::GuestPresentationPlugin,
         ));
     }
