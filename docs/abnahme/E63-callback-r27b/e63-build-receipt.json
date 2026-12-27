@@ -1,0 +1,12 @@
+﻿{
+    "result":  "callback-shaped CPU benchmark only; not Bevy/audio-device measurement or hearing",
+    "checked_at_utc":  "2026-12-27T21:17:26.1012084Z",
+    "compiler":  "MSVC x64 /O2 /std:c++17 /EHsc /utf-8",
+    "compiler_version":  "14.44.35229.0",
+    "code_sha256":  "0f6092eba87640b11397a8a3902f54102fe18dfd6baa02d1ff3020e4b2db1569",
+    "upstream_sha256":  "cab082b93660486dd4369fee69344d07895a116872954907fe380e1b3a93b049",
+    "offline_profile_sha256":  "01c7172f59ae170d340002839477ff55da1027187e7cb844b4e7333e6048d072",
+    "source_revision":  "1ac83c18551f7cf099feefebb1ff24f5e97ce1d9",
+    "processor":  "AMD Ryzen 7 9800X3D 8-Core Processor           ",
+    "capture":  true
+}
