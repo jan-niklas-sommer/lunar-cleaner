@@ -2,6 +2,7 @@
 //! flag; no production network/menu/storage state is manufactured here.
 //! Native keyboard events drive real WidgetKey/Focus/Activate handlers.
 use super::build_id;
+#[path="e191_locale_purchase.rs"] mod locale_purchase;
 use crate::{
     economy::ledger::Ledger,
     input::InputMode,
@@ -44,6 +45,7 @@ use std::{
 };
 const FLAG: &str = "EISPLANET_E191_REVIEW_PAIR";
 const CONSENT_CANCEL_FLAG:&str="EISPLANET_E191_REVIEW_PAIR_CONSENT_CANCEL";
+const LOCALE_PURCHASE_FLAG:&str="EISPLANET_E191_REVIEW_PAIR_LOCALE_PURCHASE";
 const MARKER: &str = "EISPLANET-E191-PAIR-REVIEW-V1";
 const SIZE: (u32, u32) = (1280, 720); // existing production Cozy controls verified at this size
 const INVITE: &str = "invite.private";
@@ -826,6 +828,7 @@ struct Review {
     cancel_verified:bool,
     stale_rejected:bool,
     stale_frames:u8,
+    locale_purchase: Option<locale_purchase::LocalePurchase>,
 }
 impl Review {
     fn next(&mut self, step: u8) {
@@ -863,7 +866,7 @@ fn allowed_env(key: &str) -> bool {
     (!key.starts_with("EISPLANET_") && !key.starts_with("LUNEX_"))
         || matches!(
             key,
-            FLAG | CONSENT_CANCEL_FLAG | "EISPLANET_E191_REVIEW_PAIR_COMMIT"
+            FLAG | CONSENT_CANCEL_FLAG | LOCALE_PURCHASE_FLAG | "EISPLANET_E191_REVIEW_PAIR_COMMIT"
                 | "EISPLANET_TEST_WORLD"
                 | "EISPLANET_REVIEW_SIZE"
                 | "EISPLANET_VOLUME"
@@ -878,6 +881,7 @@ fn prepare(peer: Peer) -> Option<Review> {
         return None;
     }
     let consent_cancel=match std::env::var_os(CONSENT_CANCEL_FLAG){None=>false,Some(v)if v=="1"=>true,_=>return None};
+    let locale_purchase=match std::env::var_os(LOCALE_PURCHASE_FLAG){None=>None,Some(v)if v=="1"=>Some(locale_purchase::LocalePurchase::default()),_=>return None};
     let id = build_id()?;
     let expected = std::env::var("EISPLANET_E191_REVIEW_PAIR_COMMIT").ok()?;
     if id.commit() != expected || id.version().contains("dirty") {
@@ -954,6 +958,7 @@ fn prepare(peer: Peer) -> Option<Review> {
         host_epoch: None,
         host_tick: None,
         consent_cancel,prejoin:None,cancelled_token:None,current_offer:None,accepted_offer:None,consent_verified:false,cancel_verified:false,stale_rejected:false,stale_frames:0,
+        locale_purchase,
     })
 }
 
@@ -1274,7 +1279,8 @@ fn finish(world: &mut World, r: &mut Review, success: bool, reason: &'static str
         return;
     }
     r.done = true;
-    let pass = success && r.captures == r.peer.expected_captures() && r.no_save()
+    let pass = success && r.captures == r.peer.expected_captures() + (if r.locale_purchase.is_some(){2}else{0}) && r.no_save()
+        &&r.locale_purchase.as_ref().is_none_or(|p|p.complete())
         &&(r.peer==Peer::Host||(!r.consent_cancel||r.consent_verified&&r.cancel_verified&&r.stale_rejected));
     let reason = if success && !pass {
         "incomplete actual capture count or unexpected save"
@@ -1290,16 +1296,18 @@ fn finish(world: &mut World, r: &mut Review, success: bool, reason: &'static str
             id.commit(),
             r.captures
         );
-        if r.peer == Peer::Host {
+        let base=if r.peer == Peer::Host {
+            let phase=if r.locale_purchase.is_some(){"host_round_unchanged_during_rejoins"}else{"host_round_unchanged"};
             format!(
-                "{common}actual_host_ui=true\nreal_departures=2\nreal_reconnections=2\nhost_round_unchanged=true\nhost_preferences_unchanged=true\n"
+                "{common}actual_host_ui=true\nreal_departures=2\nreal_reconnections=2\n{phase}=true\nhost_preferences_unchanged=true\n"
             )
         } else {
             format!(
                 "{common}actual_join_ui=true\nactual_loss_twice=true\nconscious_modal_transport_rejoin=true\nactual_cancel=true\nactual_apply=true\nactual_retry_ui=true\nlocal_epochs={},{},{}\nrelay_connections={}\nverified_host_rules_accepted={}\nconsent_cancel_verified={}\nstale_offer_rejected={}\n",
                 r.epochs[0], r.epochs[1], r.epochs[2],r.relay_generation(3),r.consent_verified,r.cancel_verified,r.stale_rejected
             )
-        }
+        };
+        match &r.locale_purchase {Some(p)=>format!("{base}{}",p.receipt_lines(r.peer)),None=>base}
     } else {
         format!(
             "peer={}\nstatus=fail\nstage={}\nreason={}\n",
@@ -1417,7 +1425,7 @@ fn host_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'stat
             }
         }
         10 => {
-            if saw(r, "guest-finished")
+            if saw(r, if r.locale_purchase.is_some(){"guest-locale-ready"}else{"guest-finished"})
                 && connected(world, Peer::Host)
                 && *world.resource::<InputMode>() == InputMode::Play
             {
@@ -1429,6 +1437,9 @@ fn host_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'stat
                 if r.host_tick.is_none_or(|old| tick <= old) {
                     return Err("host did not advance after second rejoin");
                 }
+                if r.locale_purchase.is_some(){
+                    mark(r,"host-locale-ready")?;r.next(26);return Ok(());
+                }
                 mark(r, "host-finished")?;
                 finish(
                     world,
@@ -1438,6 +1449,7 @@ fn host_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'stat
                 );
             }
         }
+        26..=32 if r.locale_purchase.is_some()=>locale_purchase::frame(world,r,w)?,
         _ => return Err("bad host review stage"),
     }
     Ok(())
@@ -1466,7 +1478,8 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
         return Err("same-round rejoin unexpectedly requires a new rules approval or retained token");
     }
     if let Some(relay) = &r.relay {
-        if !relay.healthy() {
+        let locale_final=r.step==31&&r.locale_purchase.as_ref().is_some_and(|p|p.complete())&&saw(r,"host-locale-finished");
+        if !relay.healthy()&&!locale_final {
             return Err("unscheduled local TCP fault or failed relay");
         }
     }
@@ -1685,8 +1698,8 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                 }
                 if photo(world, r, "guest-pause-rejoined.png", PAUSE_EN, false)? {
                     r.epochs.push(world.resource::<SnapshotEpoch>().0);
-                    mark(r, "guest-finished")?;
-                    r.next(19);
+                    if r.locale_purchase.is_some(){mark(r,"guest-locale-ready")?;r.next(25);}
+                    else {mark(r, "guest-finished")?;r.next(19);}
                 }
             }
         }
@@ -1703,6 +1716,7 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                 );
             }
         }
+        25..=32 if r.locale_purchase.is_some()=>locale_purchase::frame(world,r,w)?,
         _ => return Err("bad guest review stage"),
     }
     Ok(())
@@ -1712,7 +1726,7 @@ fn frame(world: &mut World) {
         if r.done {
             return;
         }
-        let (time_limit,step_limit)=if r.consent_cancel{(Duration::from_secs(220),Duration::from_secs(80))}else{(TIME_LIMIT,STEP_LIMIT)};
+        let (time_limit,step_limit)=if r.locale_purchase.is_some(){(Duration::from_secs(340),Duration::from_secs(150))}else if r.consent_cancel{(Duration::from_secs(220),Duration::from_secs(80))}else{(TIME_LIMIT,STEP_LIMIT)};
         if r.from.elapsed() > time_limit || r.age() > step_limit {
             finish(world, &mut r, false, "bounded condition timeout");
             return;
@@ -1994,6 +2008,7 @@ mod tests {
         assert!(
             allowed_env(FLAG)
                 && allowed_env(CONSENT_CANCEL_FLAG)
+                && allowed_env(LOCALE_PURCHASE_FLAG)
                 && allowed_env("EISPLANET_TEST_WORLD")
                 && allowed_env("EISPLANET_VOLUME")
         );
