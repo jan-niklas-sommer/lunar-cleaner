@@ -47,3 +47,15 @@ waveform steps. Coast/load RMS contrast 1.86–2.67x, cabin/outside RMS
 0.65–0.93x, 0.039–0.167 RMS over all working points. 0.37–0.64s CPU/wall
 per 2.7s band render on this Windows machine. This is objective bench
 validation, not subjective hearing or in-game frame-time measurement.
+## E63 actual callback benchmark (CPU only)
+
+Run `powershell -NoProfile -File tools/firing_order/bench_live.ps1 -Capture`
+from the repository root. Uses existing MinGW g++ or Visual Studio 2022
+MSVC x64 Release; outputs into a fresh separate temp/result directory. The
+actual pinned Engine/Studio 512-frame callback and the genuine shipped PCM
+bank reference use the same acoustic profile family. It measures block
+wall deadlines and thread CPU/cycles, with real live hold-telemetry response,
+four invalid-input negatives and optional raw/level-matched short SFX probes.
+See [R27 genuine result/limits](../../docs/abnahme/E63-live-callback-doti.md).
+This does not install a live backend or change game assets. The game still
+uses the offline PCM path; no game-device or human hearing claim.
