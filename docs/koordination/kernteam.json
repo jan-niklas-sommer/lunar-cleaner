@@ -331,14 +331,14 @@
     },
     {
       "task": "E191-COZY-HUD-READABILITY",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/hud.rs",
         "docs/abnahme/E191-cozy-hud-readability.md"
       ],
-      "note": "Actual e3b4204 rim at 720p rejected: new row labels TEAMKASSE, PLANET/FREIGELEGT, Zielfeld 33 wrap character by character, huge stretched wallet and overlaps lower dock. Root visually inspected; targeted native layout correction on same claim, preserve undo-safe prior a494da9 layout and new hint/radio fix.",
-      "updated": "2026-12-27T15:53:17+00:00"
+      "note": "6f3ded8 scoped actual HUD fix, local integrated 6369821. Five nonshrinking 155/205/203/205/203 lanes plus static header NoWrap; retain actual radio stitch. Real CPU+native required, no false reacceptance.",
+      "updated": "2026-12-27T15:59:28+00:00"
     },
     {
       "task": "E191-COZY-SETTINGS-GATE",
@@ -431,5 +431,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:57:28+00:00"
+  "reported_at": "2026-12-27T15:59:28+00:00"
 }
