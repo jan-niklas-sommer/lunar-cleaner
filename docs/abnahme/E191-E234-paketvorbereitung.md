@@ -68,3 +68,11 @@ python -B (Join-Path $repo 'tools/verify_e191_package.py') --verify $extract --a
 ### Finaler exakter Cozy-Vertrag auf Kandidaten-Featurebranches, zentrale CPU-Nachpruefung
 
 Core 8ed80d79724c6ad95348757115eadceff8c03157, Doti f509de38993aae3c1320594f5f5ce88194c6347f, gemeinsamer lokaler d8ad913 und spaeterer aafa60f. Vertrag LF-SHA b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659; exakt 467 Studio-Pfade (17 bestehende, 450 neue tatsaechlich verwendete Cozy PNGs) plus eigener Vertragsdatei; 1.302 Planpfade. Root fuehrte die tatsaechlichen Test-PackageRules.ps1 und Test-E234RuntimeContract.ps1 mit frischer synthetischer Test-ZIP erfolgreich aus: 490 Payload-Dateien, 491 ZIP inklusive Manifest, vollstaendig SHA256-geprueft. Exact E191/E235 runtime closure, original contract/notices, unsafe paths, byte mutation, missing/extra/duplicate Studio files, ZIP PASS; independent actual Git/source/plan/archive bytes, missing E235, excluded proposals, verifier and marked smoke recipe PASS. Python Core self-test 467 echte nonempty Dateien PASS. Doti's eigenstaendige 59/59 Negative und 2/2 LF/CRLF, 9 Notice-Faelle vorher ebenfalls positiv. Dieses Ergebnis ist **kein** produziertes/spielfertiges Release, no native packaged smoke; E234 final release build/save/normal proof weiterhin offen.
+
+### Unabhängige tatsächliche Paket-Gegenprüfung vollständiger E236-Stand
+33425b0 mit 18 Modellen /54 exakten GLBs und 467 Studio-Runtimepfaden:
+beide vorhandenen PowerShell CPU-Prüfungen Exit0, 545 Payload/
+546 ZIP-Einträge, echte frische Extraktion und 468 Quell-/Archivbytes,
+5+7 E236 und 22 vorherige Negativfälle. [Originalsummaries](../review/e234/33425b0/README.md).
+Kein echtes Release, keine Native-Smokebehauptung. Paket-/Modellpfade
+Doti unverändert übernommen.
