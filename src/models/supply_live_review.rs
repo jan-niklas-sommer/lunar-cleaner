@@ -67,7 +67,9 @@ enum Step {
     Setup,
     BuySmall,
     BuyLarge,
+    PrepareSmall,
     AssignSmall,
+    PrepareLarge,
     AssignLarge,
     CaptureSmall,
     CaptureLarge,
@@ -192,7 +194,7 @@ pub(super) fn install(app: &mut App, case: &str) {
         clock_speed: 1.,
     };
     let children = if case == Case::Robots {
-        vec![live.path_for("small")]
+        vec![live.path_for("small"), live.path_for("large-idle")]
     } else {
         vec![live.path_for("medium"), live.path_for("full")]
     };
@@ -397,6 +399,28 @@ fn log_bots(world: &World, caption: &str) {
         );
     }
 }
+fn robot_view_ready(world: &mut World, viewed: &Robot) -> bool {
+    robot_camera(world, viewed);
+    let grid = world.resource::<PlanetGrid>();
+    let hex = grid.hex_at(viewed.pos);
+    let up = viewed.pos.normalize();
+    let right = viewed
+        .forward
+        .cross(up)
+        .normalize_or(up.any_orthonormal_vector());
+    let scale = if viewed.key == "grosser_roboter" {
+        2.1
+    } else {
+        0.72
+    };
+    let camera_hex = grid.hex_at(
+        viewed.pos + viewed.forward * (4. * scale) + right * (3.1 * scale) + up * (2.45 * scale),
+    );
+    robot_ready(world, viewed.id)
+        && crate::planet::view::review_near_surface_ready(world, hex)
+        && crate::planet::view::review_near_surface_ready(world, camera_hex)
+}
+
 fn robots(world: &mut World, s: &mut Live, l: Layout) {
     let Some([small, big]) = s.sites else {
         fail(world, s, "robot sites missing");
@@ -410,63 +434,84 @@ fn robots(world: &mut World, s: &mut Live, l: Layout) {
             }
         }
         Step::BuyLarge => {
-            if let Some(r) = robot(world, false)
-                && robot(world, true).is_some()
-            {
-                assign_bot(world, l, small, &r);
-                s.next(Step::AssignSmall);
+            if robot(world, false).is_some() && robot(world, true).is_some() {
+                // Both were bought through real orders. Warm the camera and
+                // visible terrain BEFORE assigning each separate real task.
+                s.next(Step::PrepareSmall);
+            }
+        }
+        Step::PrepareSmall => {
+            if let Some(r) = robot(world, false) {
+                if robot_view_ready(world, &r)
+                    && r.hex.is_none()
+                    && s.step_started.elapsed().as_secs_f64() >= 3.0
+                {
+                    info!("REVIEW E74 LIVE small ground/model ready before real assignment");
+                    assign_bot(world, l, small, &r);
+                    s.next(Step::AssignSmall);
+                }
             }
         }
         Step::AssignSmall => {
-            if robot(world, false).is_some_and(|r| r.hex == Some(small.hex))
-                && let Some(r) = robot(world, true)
-            {
-                assign_bot(world, l, big, &r);
-                s.next(Step::AssignLarge);
+            if let Some(r) = robot(world, false) {
+                robot_camera(world, &r);
+                if r.hex == Some(small.hex) {
+                    log_bots(world, "small assigned (large idle)");
+                    s.next(Step::CaptureSmall);
+                }
+            }
+        }
+        Step::PrepareLarge => {
+            if let Some(r) = robot(world, true) {
+                if robot_view_ready(world, &r)
+                    && r.hex.is_none()
+                    && !r.working
+                    && s.step_started.elapsed().as_secs_f64() >= 3.0
+                    && world
+                        .resource::<Evidence>()
+                        .robot_m2
+                        .get(&r.id)
+                        .copied()
+                        .unwrap_or(0.0)
+                        == 0.0
+                {
+                    // Same actual camera/robot before and after the assignment.
+                    // Keep the unassigned state of the large robot as evidence.
+                    log_bots(world, "large idle screenshot");
+                    shot(world, s, "large-idle", Step::AssignLarge);
+                }
             }
         }
         Step::AssignLarge => {
-            if robot(world, true).is_some_and(|r| r.hex == Some(big.hex)) {
-                log_bots(world, "assigned");
-                s.next(Step::CaptureSmall);
+            if let Some(r) = robot(world, true) {
+                robot_camera(world, &r);
+                if s.age() == 1 && r.hex.is_none() {
+                    assign_bot(world, l, big, &r);
+                    info!(
+                        "REVIEW E74 LIVE staggered large assignment after small/idle PNG persisted"
+                    );
+                } else if r.hex == Some(big.hex) {
+                    log_bots(world, "large assigned");
+                    s.next(Step::CaptureLarge);
+                }
             }
         }
         Step::CaptureSmall | Step::CaptureLarge => {
             if let Some((a, b, aa, bb)) = bot_status(world) {
                 let big_view = s.step == Step::CaptureLarge;
                 let viewed = if big_view { &b } else { &a };
-                robot_camera(world, viewed);
-                let grid = world.resource::<PlanetGrid>();
-                let hex = grid.hex_at(viewed.pos);
-                let up = viewed.pos.normalize();
-                let right = viewed
-                    .forward
-                    .cross(up)
-                    .normalize_or(up.any_orthonormal_vector());
-                let scale = if viewed.key == "grosser_roboter" {
-                    2.1
-                } else {
-                    0.72
-                };
-                let camera_hex = grid.hex_at(
-                    viewed.pos
-                        + viewed.forward * (4. * scale)
-                        + right * (3.1 * scale)
-                        + up * (2.45 * scale),
-                );
-                let ground_ready = crate::planet::view::review_near_surface_ready(world, hex)
-                    && crate::planet::view::review_near_surface_ready(world, camera_hex);
-                if aa > 0.1
-                    && bb > 0.1
-                    && viewed.working
-                    && robot_ready(world, a.id)
-                    && robot_ready(world, b.id)
-                    && ground_ready
-                    && s.step_started.elapsed().as_secs_f64() >= 3.0
+                let actual = if big_view { bb } else { aa };
+                // The three-second render dwell has already happened on the
+                // stationary, unassigned robot. Require current near terrain,
+                // real work and direct removal again at the actual screenshot,
+                // without missing the large robot's initial active segment.
+                if robot_view_ready(world, viewed) && actual > 0.1 && viewed.working && s.age() >= 3
                 {
+                    let grid = world.resource::<PlanetGrid>();
                     info!(
-                        "REVIEW E74 LIVE robot near terrain ready hex={hex:?} camera_hex={camera_hex:?}, camera dwell={:.3}s",
-                        s.step_started.elapsed().as_secs_f64()
+                        "REVIEW E74 LIVE robot loaded, near terrain ready hex={:?} active_frames={}",
+                        grid.hex_at(viewed.pos),
+                        s.age()
                     );
                     log_bots(
                         world,
@@ -483,7 +528,7 @@ fn robots(world: &mut World, s: &mut Live, l: Layout) {
                         if big_view {
                             Step::Complete
                         } else {
-                            Step::CaptureLarge
+                            Step::PrepareLarge
                         },
                     );
                 }
@@ -499,7 +544,6 @@ fn robots(world: &mut World, s: &mut Live, l: Layout) {
         fail(world, s, "real robot buy/assign did not confirm");
     }
 }
-
 fn layout_battery(world: &World) -> Option<Layout> {
     let grid = world.resource::<PlanetGrid>();
     let base = world.resource::<HomeBase>();
@@ -803,7 +847,10 @@ fn review(world: &mut World) {
                 if s.step == Step::ShipWork {
                     do_ship_work(world);
                 }
-            } else if let Some(r) = robot(world, s.step == Step::CaptureLarge) {
+            } else if let Some(r) = robot(
+                world,
+                matches!(s.step, Step::CaptureLarge | Step::PrepareLarge),
+            ) {
                 robot_camera(world, &r);
             }
             if path.metadata().is_ok_and(|m| m.len() > 1024) {
