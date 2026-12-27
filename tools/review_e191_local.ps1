@@ -74,7 +74,7 @@ function Run-Phase([string]$phase) {
     if(Get-Process -Name 'eisplanet' -ErrorAction SilentlyContinue){throw 'Another Eisplanet process exists; defer review.'}
     $child['EISPLANET_E191_REVIEW']=$phase
     $timer=[Diagnostics.Stopwatch]::StartNew()
-    $p=Invoke-ReviewEnvironment $child {Start-Process -FilePath $exe -WorkingDirectory $wd -WindowStyle Hidden -PassThru}
+    $p=Invoke-ReviewEnvironment $child {Start-Process -FilePath $exe -WorkingDirectory $wd -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $proof "$phase.stdout.log") -RedirectStandardError (Join-Path $proof "$phase.stderr.log")}
     if(!$p.WaitForExit($TimeoutSeconds*1000)){
         # Only the PID this call launched. Never a user game or process group.
         if(!$p.HasExited){$p.Kill();$p.WaitForExit()}
