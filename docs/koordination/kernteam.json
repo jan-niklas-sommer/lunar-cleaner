@@ -332,8 +332,8 @@
     },
     {
       "task": "E228-CORE-POSE-INDEPENDENT",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/net/sync.rs",
         "src/net/depth_sync.rs",
@@ -341,8 +341,8 @@
         "src/net/sync/pose.rs",
         "docs/abnahme/E228-pose-stream.md"
       ],
-      "note": "coop_session: after tested Host Save on Main c5c4d0a, decouple/prioritize ONLY volatile player/vehicle motion while terrain ACK outstanding; preserve atomic economy/terrain/ownership, epoch/tick/snapshot ordering, exact host/guest/rejoin. No persisted schema changes, src/session.rs/protocol bump Root after purchase merge, source CPU tests central, no GPU/perf claim. E228 stays open.",
-      "updated": "2026-12-27T15:28:07+00:00"
+      "note": "0a11f29+b39e754 bounded actual pose stream, 4 real/guard regressions including withheld actual E97 tile and paid wallet. Root protocol6 integrated locally, central compile/test pending. No new durable state.",
+      "updated": "2026-12-27T15:47:07+00:00"
     },
     {
       "task": "E228-CORE-GOLDEN-V4",
@@ -409,5 +409,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:44:37+00:00"
+  "reported_at": "2026-12-27T15:47:07+00:00"
 }
