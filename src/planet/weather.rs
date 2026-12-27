@@ -493,6 +493,183 @@ impl WeatherField {
         }
     }
 }
+/// Only compiled for tests and explicitly selected debug developer builds.
+/// The dev console does not create weather samples of its own: a temporary
+/// copy of the real E127 field contains one genuine seeded front, rephased
+/// to the test player at the current confirmed tick. All terrain, altitude,
+/// temperature and storm/precipitation/audio formulas remain the same.
+#[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
+pub(crate) mod developer {
+    use super::*;
+    use crate::{
+        net::sync::{NetRequests, NetStatus},
+        session::{LocalPlayer, Role, SnapshotEpoch, types::PlayerId},
+        test_world::{self, Context, Mode},
+    };
+    use bevy::{ecs::system::SystemParam, prelude::*};
+
+    pub const DEFAULT_SECONDS: u16 = 30;
+    pub const MAX_SECONDS: u16 = 60;
+    pub const ENABLE: &str = "EISPLANET_DEV_CONSOLE";
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Preset {
+        Clear,
+        Snow,
+        Sleet,
+        Fog,
+        Storm,
+    }
+    impl Preset {
+        pub fn parse(token: &str) -> Option<Self> {
+            match token {
+                "clear" => Some(Self::Clear),
+                "snow" => Some(Self::Snow),
+                "sleet" => Some(Self::Sleet),
+                "fog" => Some(Self::Fog),
+                "storm" => Some(Self::Storm),
+                _ => None,
+            }
+        }
+        fn kind(self) -> Option<FrontKind> {
+            match self {
+                Self::Clear => None,
+                Self::Snow => Some(FrontKind::Snow),
+                Self::Sleet => Some(FrontKind::Sleet),
+                Self::Fog => Some(FrontKind::Fog),
+                Self::Storm => Some(FrontKind::Storm),
+            }
+        }
+    }
+
+    /// Separate transient developer-only resource. Never registered for
+    /// replication, never included in the world/profile or ordinary save.
+    #[derive(Resource)]
+    pub struct Override {
+        profile: WorldProfile,
+        epoch: u64,
+        start_tick: u64,
+        end_tick: u64,
+        preset: Preset,
+        field: WeatherField,
+    }
+    impl Override {
+        pub fn new(
+            volume: &VolumeRound,
+            anchor: DVec3,
+            epoch: u64,
+            preset: Preset,
+            seconds: u16,
+        ) -> Result<Self, String> {
+            if !(1..=MAX_SECONDS).contains(&seconds) {
+                return Err(format!(
+                    "Weather duration must be 1..={MAX_SECONDS} seconds"
+                ));
+            }
+            let radial = valid_unit(anchor).ok_or("Missing valid actual player anchor")?;
+            let start_tick = volume.simulation_tick;
+            let end_tick = start_tick
+                .checked_add((f64::from(seconds) * TICK_HZ).round() as u64)
+                .ok_or("Weather duration exceeds authoritative tick range")?;
+            let mut field = WeatherField::from_profile(&volume.profile)?;
+            if let Some(kind) = preset.kind() {
+                // Preserve genuine front amplitude, speed/period, edge,
+                // lightning period/phase and seed-specific prevailing wind.
+                let mut front = field
+                    .fronts
+                    .iter()
+                    .copied()
+                    .find(|f| f.kind == kind)
+                    .ok_or("Missing E127 seeded front kind")?;
+                let tangent = valid_unit(front.axis.cross(radial))
+                    .unwrap_or_else(|| radial.any_orthonormal_vector());
+                let phase = TAU
+                    * phase_tick(start_tick, front.period_ticks, front.phase_ticks) as f64
+                    / front.period_ticks as f64;
+                let (sin, cos) = phase.sin_cos();
+                front.radial0 = radial * cos - tangent * sin;
+                front.tangent0 = radial * sin + tangent * cos;
+                front.axis = radial.cross(tangent);
+                field.fronts = vec![front];
+            } else {
+                field.fronts.clear();
+            }
+            Ok(Self {
+                profile: volume.profile.clone(),
+                epoch,
+                start_tick,
+                end_tick,
+                preset,
+                field,
+            })
+        }
+        pub fn active_field(&self, round: &VolumeRound, epoch: u64) -> Option<&WeatherField> {
+            (self.epoch == epoch
+                && self.profile == round.profile
+                && (self.start_tick..self.end_tick).contains(&round.simulation_tick))
+            .then_some(&self.field)
+        }
+        pub fn status(&self, round: &VolumeRound, epoch: u64) -> Option<(Preset, u64)> {
+            self.active_field(round, epoch)?;
+            Some((self.preset, self.end_tick - round.simulation_tick))
+        }
+    }
+
+    pub fn authority(
+        explicit: bool,
+        leased_sandbox: bool,
+        role: Option<Role>,
+        local: Option<PlayerId>,
+        status: Option<&NetStatus>,
+        requests: Option<&NetRequests>,
+    ) -> bool {
+        explicit
+            && leased_sandbox
+            && role == Some(Role::Solo)
+            && local == Some(PlayerId::HOST)
+            && status == Some(&NetStatus::Offline)
+            && requests.is_some_and(|r| r.0.is_empty())
+    }
+
+    #[derive(SystemParam)]
+    pub(crate) struct Gate<'w> {
+        override_: Option<Res<'w, Override>>,
+        context: Option<Res<'w, Context>>,
+        role: Option<Res<'w, Role>>,
+        local: Option<Res<'w, LocalPlayer>>,
+        status: Option<Res<'w, NetStatus>>,
+        requests: Option<Res<'w, NetRequests>>,
+        epoch: Option<Res<'w, SnapshotEpoch>>,
+    }
+    impl Gate<'_> {
+        /// Guard at the actual consumer as well as command dispatch: no stale
+        /// override survives even a same-frame networking or round transition.
+        pub(crate) fn field(&self, round: &VolumeRound) -> Option<&WeatherField> {
+            let active = test_world::active();
+            let leased = self.context.as_deref().is_some_and(|ctx| {
+                ctx.mode() == Mode::Sandbox
+                    && active.mode() == Mode::Sandbox
+                    && ctx.root().is_some()
+                    && ctx.root() == active.root()
+                    && ctx.data_root() == active.data_root()
+            });
+            if !authority(
+                std::env::var(ENABLE).is_ok_and(|s| s == "1"),
+                leased,
+                self.role.as_deref().copied(),
+                self.local.as_deref().map(|p| p.0),
+                self.status.as_deref(),
+                self.requests.as_deref(),
+            ) {
+                return None;
+            }
+            self.override_
+                .as_deref()?
+                .active_field(round, self.epoch.as_deref()?.0)
+        }
+    }
+}
+
 impl WeatherSample {
     /// Existing E191/E176 adapter contract; graphics caps and optical
     /// multipliers remain with E176. Reduced flashes are local only.
@@ -895,6 +1072,142 @@ mod tests {
                 assert!(DVec3::from_array(after.absolute_position_m.unwrap()).distance(p) < 57.);
             } else {
                 assert_eq!(before.absolute_position_m, after.absolute_position_m);
+            }
+        }
+    }
+
+    #[test]
+    fn e115_weather_actual_fronts_are_transient_and_preserve_frozen_world() {
+        use super::developer::{Override, Preset};
+        let (_, grid, home, mut host, mut other, normal) = fixture();
+        host.simulation_tick = 1234;
+        let tick = host.simulation_tick;
+        let pos = eye(&host, &grid, home.anchor, 2.);
+        let saved_profile = postcard::to_stdvec(&host.profile).unwrap();
+        let before = (
+            host.removed_m3().to_bits(),
+            host.excavation.depth().stats().patches,
+            host.net_dirty.clone(),
+            host.render_dirty.clone(),
+            host.net_dirty_fields.clone(),
+        );
+        let ordinary = normal.sample_at(&host, &grid, pos).unwrap();
+        let ordinary_fronts = normal.fronts.clone();
+        for (preset, min_cloud) in [
+            (Preset::Clear, 0.),
+            (Preset::Snow, 0.50),
+            (Preset::Sleet, 0.50),
+            (Preset::Fog, 0.25),
+            (Preset::Storm, 0.60),
+        ] {
+            let o = Override::new(&host, pos, 9, preset, 30).unwrap();
+            assert_eq!(o.status(&host, 9), Some((preset, 900)));
+            let field = o.active_field(&host, 9).unwrap();
+            let sample = field.sample_at(&host, &grid, pos).unwrap();
+            valid(sample);
+            assert_eq!(sample.tick, tick);
+            assert!(sample.cloud_cover >= min_cloud);
+            assert_eq!(field.sample_at(&host, &grid, pos).unwrap(), sample);
+            assert_eq!(sample.ground_absolute, ordinary.ground_absolute);
+            assert_eq!(sample.wind_world_mps, ordinary.wind_world_mps);
+            if preset == Preset::Clear {
+                assert_eq!(sample.cloud_cover, 0.);
+                assert_eq!(
+                    sample.fog + sample.snow + sample.ice_rain + sample.storm,
+                    0.
+                );
+                assert_eq!(sample.visibility_factor, 1.);
+            }
+            if preset == Preset::Storm {
+                assert!(sample.storm > 0.2 && sample.visibility_factor < 1.);
+                let mut sound = AmbienceInput::default();
+                sample.apply_ambience(&mut sound);
+                assert_eq!(sound.storm, sample.storm);
+                assert_eq!(sample.presentation(true, vec![], true).thunder_flash, 0.);
+                let opposite = eye(&host, &grid, -home.anchor, 2.);
+                assert_eq!(field.sample_at(&host, &grid, opposite).unwrap().storm, 0.);
+                let high = eye(&host, &grid, home.anchor, grid.radius() * 0.13);
+                assert_eq!(field.sample_at(&host, &grid, high).unwrap().storm, 0.);
+            }
+            assert!(o.active_field(&host, 10).is_none());
+            other.profile.seed = WorldSeed(43);
+            other.simulation_tick = tick;
+            assert!(o.active_field(&other, 9).is_none());
+            host.simulation_tick = tick - 1;
+            assert!(o.active_field(&host, 9).is_none());
+            host.simulation_tick = tick + 899;
+            assert!(o.active_field(&host, 9).is_some());
+            host.simulation_tick = tick + 900;
+            assert!(o.active_field(&host, 9).is_none());
+            host.simulation_tick = tick;
+            println!(
+                "E115 real E127 {preset:?} tick={} cloud={:.4} fog={:.4} snow={:.4} ice_rain={:.4} storm={:.4} vis={:.4}",
+                sample.tick,
+                sample.cloud_cover,
+                sample.fog,
+                sample.snow,
+                sample.ice_rain,
+                sample.storm,
+                sample.visibility_factor
+            );
+        }
+        assert_eq!(postcard::to_stdvec(&host.profile).unwrap(), saved_profile);
+        assert_eq!(
+            before,
+            (
+                host.removed_m3().to_bits(),
+                host.excavation.depth().stats().patches,
+                host.net_dirty.clone(),
+                host.render_dirty.clone(),
+                host.net_dirty_fields.clone()
+            )
+        );
+        assert_eq!(normal.fronts, ordinary_fronts);
+        assert_eq!(normal.sample_at(&host, &grid, pos).unwrap(), ordinary);
+        assert!(Override::new(&host, DVec3::splat(f64::NAN), 9, Preset::Clear, 30).is_err());
+        assert!(Override::new(&host, pos, 9, Preset::Clear, 0).is_err());
+        assert!(Override::new(&host, pos, 9, Preset::Clear, 61).is_err());
+        host.simulation_tick = u64::MAX - 10;
+        assert!(Override::new(&host, pos, 9, Preset::Clear, 1).is_err());
+    }
+
+    #[test]
+    fn e115_weather_consumer_authority_requires_actual_local_offline_lease() {
+        use super::developer::authority;
+        use crate::{
+            net::sync::{NetRequest, NetRequests, NetStatus},
+            session::Role,
+        };
+        let empty = NetRequests::default();
+        let pending = NetRequests(vec![NetRequest::Leave]);
+        let allowed = |explicit, leased, role, local, status, req| {
+            authority(explicit, leased, role, local, status, req)
+        };
+        for explicit in [false, true] {
+            for lease in [false, true] {
+                for role in [None, Some(Role::Solo), Some(Role::Host), Some(Role::Guest)] {
+                    for local in [None, Some(PlayerId::HOST), Some(PlayerId::GUEST)] {
+                        for status in [
+                            None,
+                            Some(&NetStatus::Offline),
+                            Some(&NetStatus::Connected),
+                            Some(&NetStatus::Connecting),
+                            Some(&NetStatus::Waiting),
+                        ] {
+                            for req in [None, Some(&empty), Some(&pending)] {
+                                assert_eq!(
+                                    allowed(explicit, lease, role, local, status, req),
+                                    explicit
+                                        && lease
+                                        && role == Some(Role::Solo)
+                                        && local == Some(PlayerId::HOST)
+                                        && status == Some(&NetStatus::Offline)
+                                        && req.is_some_and(|r| r.0.is_empty())
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }
