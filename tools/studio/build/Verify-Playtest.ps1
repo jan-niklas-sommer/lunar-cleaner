@@ -9,11 +9,17 @@ if($manifest.schema -ne 'eisplanet.local-playtest/v1' -or $manifest.locked -ne $
     throw 'Unerwartetes Versionsmanifest.'
 }
 $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$canonical=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($f in $manifest.files){
     $rel=[string]$f.path
-    if([IO.Path]::IsPathRooted($rel) -or $rel -match '(^|[/\\])\.\.($|[/\\])|[:\x00-\x1f]' -or !$seen.Add($rel)){
+    # Paths in the package contract are literal, slash-separated relative names.
+    # Reject aliases (including Win32 trailing spaces/dots and case duplicates)
+    # before doing any filesystem lookup or evaluating the Studio allowlist.
+    if($f.path -isnot [string] -or !$rel -or [IO.Path]::IsPathRooted($rel) -or
+       $rel -match '^[\/]|\/$|//|[\\:\x00-\x1f<>|?*]|[. ](/|$)' -or !$seen.Add($rel)){
         throw "Ungültiger oder doppelter Manifestpfad: $rel"
     }
+    [void]$canonical.Add($rel)
     $full=[IO.Path]::GetFullPath([IO.Path]::Combine($root,$rel))
     $prefix=[IO.Path]::TrimEndingDirectorySeparator($root)+[IO.Path]::DirectorySeparatorChar
     if(!$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw "Pfad außerhalb: $rel"}
@@ -31,7 +37,7 @@ foreach($f in $manifest.files){
 }
 foreach($f in Get-ChildItem -LiteralPath $root -File -Recurse -Force){
     $rel=[IO.Path]::GetRelativePath($root,$f.FullName).Replace('\','/')
-    if($rel -ne 'manifest.json' -and !$seen.Contains($rel)){throw "Nicht inventarisierte Datei: $rel"}
+    if($rel -cne 'manifest.json' -and !$canonical.Contains($rel)){throw "Nicht inventarisierte Datei (exakter Pfad): $rel"}
 }
 foreach($p in @('eisplanet.exe','Play-Eisplanet.cmd','assets/balancing.toml','assets/fonts/FiraSans-Regular.ttf',
     'assets/shaders/planet_surface.wesl','assets/shaders/e154_wear_surface.wesl','LICENSES/INDEX.json')){
@@ -51,7 +57,7 @@ function Require-Reference([string]$From,[string]$Literal,[string]$Dest) {
     }
     Require-File $Dest
 }
-function Require-Original([string]$Path,[string]$Expected) {
+function Require-Original([string]$Path,[string]$Expected,[string]$Kind='Original-Lizenztext') {
     Require-File $Path
     # Compare complete original texts, ignoring Windows vs. Git line endings only.
     $bytes=[IO.File]::ReadAllBytes((Join-Path $root $Path))
@@ -60,7 +66,7 @@ function Require-Original([string]$Path,[string]$Expected) {
     $sha=[Security.Cryptography.SHA256]::Create()
     try {$actual=([BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($text)))).Replace('-','')}
     finally {$sha.Dispose()}
-    if ($actual -ne $Expected) {throw "Original-Lizenztext abweichend: $Path"}
+    if ($actual -ne $Expected) {throw "${Kind} abweichend: $Path"}
 }
 Require-File 'assets/fonts/FiraSans-Bold.ttf'
 Require-File 'assets/fonts/FiraMono-Medium.ttf'
@@ -95,6 +101,41 @@ if ($seen.Contains('assets/audio/engines/CREDITS.md')) {
 }
 if ($seen.Contains('assets/audio/CREDITS.md')) {Require-Reference 'assets/audio/CREDITS.md' 'engines/CREDITS.md' 'assets/audio/engines/CREDITS.md'}
 if ($seen.Contains('assets/nature/README.md')) {Require-Reference 'assets/nature/README.md' 'manifest.toml' 'assets/nature/manifest.toml'}
+
+# E191/E235 runtime contract. The packaged source metadata is NOT derived from
+# the payload inventory. The trusted verifier pins its original Git-LF bytes
+# (CRLF tolerated for Windows checkout) independently of both packaged manifests.
+# Any deliberate contract change must update this pin in the same source commit
+# as tools/e191_runtime_assets.json and the corresponding packager/tests.
+$contractPath='tools/e191_runtime_assets.json'
+if (!$canonical.Contains($contractPath)) {throw "Runtime-Vertrag nicht exakt inventarisiert: $contractPath"}
+Require-Original $contractPath '392B32F08D307C3FFC5F801FFBA0624E51F04781087EEDB99CD6745BE3413395' 'Runtime-Vertrag'
+$contract=[IO.File]::ReadAllText((Join-Path $root $contractPath))|ConvertFrom-Json -AsHashtable
+if ($contract.Count -ne 3 -or $contract.schema -cne 'eisplanet.e191-runtime-assets/v1' -or
+    $contract.base -isnot [array] -or $contract.ambience -isnot [array] -or
+    $contract.base.Count -ne 11 -or $contract.ambience.Count -ne 6) {
+    throw 'Unerwartete Struktur des Runtime-Vertrags.'
+}
+$runtime=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach ($p in @($contract.base)+@($contract.ambience)) {
+    if ($p -isnot [string] -or $p -cnotmatch '^assets/studio/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+$' -or
+        $p -match '[. ](/|$)' -or !$runtime.Add($p)) {throw "Ungueltiger oder doppelter Runtime-Vertrags-Pfad: $p"}
+    if (!$canonical.Contains($p)) {throw "Runtime-Pflichtasset nicht exakt inventarisiert: $p"}
+    Require-File $p
+}
+foreach ($p in $canonical) {
+    if ($p.StartsWith('assets/studio/',[StringComparison]::OrdinalIgnoreCase) -and !$runtime.Contains($p)) {
+        throw "Nicht freigegebene Studio-Datei: $p"
+    }
+}
+# E169/E176/E179 and E180 source documents are mandatory in the exact contract.
+# E180 names additional retained project credits; keep them even if a future
+# inventory omits the corresponding ordinary audio asset family.
+$ambienceCredits='assets/studio/ambience/CREDITS.md'
+Require-Reference $ambienceCredits '../../audio/world/CREDITS.md' 'assets/audio/world/CREDITS.md'
+Require-Reference $ambienceCredits '../../audio/ice_layers/README.md' 'assets/audio/ice_layers/README.md'
+Require-Reference $ambienceCredits '../../audio/engines/CREDITS.md' 'assets/audio/engines/CREDITS.md'
+Require-Reference $ambienceCredits 'tools/firing_order/upstream/LICENSE' 'tools/firing_order/upstream/LICENSE'
 
 # The Cargo index points to per-component notices and their original or explicitly labeled
 # substitute files. Manifest membership alone did not catch a missing notice with a fresh manifest.
