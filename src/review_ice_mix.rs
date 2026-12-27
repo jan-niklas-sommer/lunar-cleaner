@@ -15,7 +15,16 @@ use crate::{
     },
     economy::ledger::Ledger,
     game::home_base::HomeBase,
-    planet::{excavation::VolumeHit, grid::PlanetGrid, ice::IceWorld},
+    input::CameraMode,
+    models::{registry::ModelReady, transport::VehicleModel},
+    planet::{
+        excavation::VolumeHit,
+        grid::PlanetGrid,
+        ice::IceWorld,
+        patch::PATCH_M,
+        surface_query::outer_radius_world,
+        volume_view::{VolumeFieldVisible, VolumeFineVisible, review_volume_surface_ready},
+    },
     session::{GameState, Outbox, Players, Role, SimSet, SnapshotEpoch, types::*},
     shop::Inventory,
     tools::{
@@ -24,13 +33,17 @@ use crate::{
     },
     ui::{hud::ScannerFrame, ice_scanner as scan},
     vehicles::{
+        drive::{CockpitView, SmoothFleet},
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
         terrain_contact::{VolumeContact, parking_pose},
     },
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{
     audio::{AudioSink, AudioSinkPlayback, SpatialAudioSink},
+    camera::visibility::{InheritedVisibility, ViewVisibility},
     math::DVec3,
+    mesh::VertexAttributeValues,
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
 };
@@ -81,6 +94,7 @@ struct Pair {
     live_layer_any: bool,
     audio_entities: BTreeSet<Entity>,
     active_png: bool,
+    view_gate: GuestViewGate,
     final_png: bool,
     result: bool,
     failed: bool,
@@ -168,6 +182,7 @@ pub(super) fn install(app: &mut App, case: &str) {
         live_layer_any: false,
         audio_entities: BTreeSet::new(),
         active_png: false,
+        view_gate: GuestViewGate::default(),
         final_png: false,
         result: false,
         failed: false,
@@ -496,16 +511,351 @@ fn observe(world: &mut World, r: &mut Pair) {
         }
     }
 }
-fn active_picture(world: &mut World, r: &mut Pair) -> Result<(), String> {
-    if r.active_png {
-        return Ok(());
+// Native review only: a contact receipt and a positive motor speed cannot
+// establish that the player actually sees the road, model or valid camera.
+// This also catches short real render-startup holes after fixture relocation.
+#[derive(Default)]
+struct GuestViewGate {
+    since: Option<f64>,
+    last_log: Option<f64>,
+    last_mesh_probe: Option<f64>,
+    blocked_frames: u32,
+    stable_frames: u8,
+    unready_png: bool,
+}
+#[derive(Debug)]
+#[allow(dead_code)] // epoch/mode/hex diagnostics are emitted through Debug
+struct GuestCameraProbe {
+    epoch: u64,
+    origin: DVec3,
+    eye: DVec3,
+    local_eye: DVec3,
+    vehicle: DVec3,
+    shown: DVec3,
+    camera_mode: CameraMode,
+    speed_m_s: f64,
+    distance_m: f64,
+    aim_dot: f64,
+    physical_clearance_m: Option<f64>,
+    camera_hex: HexId,
+    vehicle_hex: HexId,
+    camera_detail: bool,
+    vehicle_detail: bool,
+    model_ready: bool,
+    visible_mesh: bool,
+    projected: bool,
+    outside_seat: bool,
+}
+impl GuestCameraProbe {
+    fn ready(&self) -> bool {
+        self.outside_seat
+            && self.speed_m_s.abs() > 0.12
+            && self.eye.distance(self.local_eye) < 0.5
+            && self.shown.distance(self.vehicle) < 3.0
+            && (3.0..=24.0).contains(&self.distance_m)
+            && self.aim_dot > 0.8
+            && self.physical_clearance_m.is_some_and(|h| h > 0.25)
+            && self.camera_detail
+            && self.vehicle_detail
+            && self.model_ready
+            && self.visible_mesh
+            && self.projected
     }
+}
+fn vehicle_mesh_visible(world: &World, root: Entity) -> bool {
+    let mut stack = vec![root];
+    let mut seen = 0;
+    while let Some(entity) = stack.pop() {
+        seen += 1;
+        if seen > 2048 {
+            return false;
+        }
+        if world.get::<Mesh3d>(entity).is_some()
+            && world.get::<ViewVisibility>(entity).is_some_and(|v| v.get())
+            && world
+                .get::<InheritedVisibility>(entity)
+                .is_some_and(|v| v.get())
+        {
+            return true;
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            stack.extend(children.iter());
+        }
+    }
+    false
+}
+fn guest_camera_probe(world: &mut World) -> Option<GuestCameraProbe> {
+    let vehicle = car(world)?;
+    let shown = *world.resource::<SmoothFleet>().0.get(&vehicle.id)?;
+    let mode = *world.resource::<CameraMode>();
+    let origin = world.resource::<WorldOrigin>().0;
+    let epoch = world.resource::<SnapshotEpoch>().0;
+    let target = shown.pos + shown.pos.normalize() * 1.5;
+    let (eye, local_eye, distance_m, aim_dot, projected) = {
+        let mut q =
+            world.query_filtered::<(&Camera, &Transform, &GlobalTransform), With<MainCamera>>();
+        let (camera, local, global) = q.single(world).ok()?;
+        let eye = origin + global.translation().as_dvec3();
+        let local_eye = origin + local.translation.as_dvec3();
+        let offset = target - eye;
+        let distance_m = offset.length();
+        let aim_dot = (global.rotation().as_dquat() * -DVec3::Z).dot(offset.normalize_or_zero());
+        let projected = camera.logical_viewport_size().is_some_and(|size| {
+            camera
+                .world_to_viewport(global, (target - origin).as_vec3())
+                .is_ok_and(|p| {
+                    p.is_finite()
+                        && p.x >= size.x * 0.03
+                        && p.x <= size.x * 0.97
+                        && p.y >= size.y * 0.03
+                        && p.y <= size.y * 0.97
+                })
+        });
+        (eye, local_eye, distance_m, aim_dot, projected)
+    };
+    if !eye.is_finite() || eye.length_squared() <= 0.0 || !local_eye.is_finite() {
+        return None;
+    }
+    let (camera_hex, vehicle_hex, physical_clearance_m) = {
+        let grid = world.resource::<PlanetGrid>();
+        let surface = outer_radius_world(grid, Some(world.resource::<IceWorld>()), eye);
+        (
+            grid.hex_at(eye),
+            grid.hex_at(shown.pos),
+            surface.map(|r| eye.length() - r),
+        )
+    };
+    let model = {
+        let mut q = world.query_filtered::<(Entity, &VehicleModel, Option<&InheritedVisibility>), With<ModelReady>>();
+        q.iter(world)
+            .find_map(|(e, m, vis)| (m.0 == vehicle.id && vis.is_none_or(|v| v.get())).then_some(e))
+    };
+    let visible_mesh = model.is_some_and(|entity| vehicle_mesh_visible(world, entity));
+    let outside_seat = vehicle.driver == Some(Driver::Player(PlayerId::GUEST))
+        && world
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .is_some_and(|p| p.vehicle == Some(vehicle.id))
+        && mode == CameraMode::Vehicle(vehicle.id)
+        && !world.resource::<CockpitView>().active;
+    Some(GuestCameraProbe {
+        epoch,
+        origin,
+        eye,
+        local_eye,
+        vehicle: vehicle.pos,
+        shown: shown.pos,
+        camera_mode: mode,
+        speed_m_s: vehicle.speed,
+        distance_m,
+        aim_dot,
+        physical_clearance_m,
+        camera_hex,
+        vehicle_hex,
+        camera_detail: review_volume_surface_ready(world, camera_hex),
+        vehicle_detail: review_volume_surface_ready(world, vehicle_hex),
+        model_ready: model.is_some(),
+        visible_mesh,
+        projected,
+        outside_seat,
+    })
+}
+/// A radial ray against the actual, visible mesh submitted by E99. Cull back
+/// faces like the surface material and use the mesh's propagated transform,
+/// not a generated/expected height. Only the field and the exact local patch
+/// (plus shared-boundary neighbors) are considered; cap diagnostic work.
+fn front_hit_distance(from: DVec3, dir: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<f64> {
+    let e1 = b - a;
+    let e2 = c - a;
+    let p = dir.cross(e2);
+    let det = e1.dot(p);
+    if det <= 1e-12 {
+        return None;
+    }
+    let off = from - a;
+    let u = off.dot(p) / det;
+    let q = off.cross(e1);
+    let v = dir.dot(q) / det;
+    let t = e2.dot(q) / det;
+    ((-1e-7..=1.0 + 1e-7).contains(&u)
+        && v >= -1e-7
+        && u + v <= 1.0 + 1e-7
+        && t.is_finite()
+        && t > 1e-6
+        && t <= 200.0)
+        .then_some(t)
+}
+#[derive(Debug, Default)]
+struct PublishedEyeSurface {
+    clearance_m: Option<f64>,
+    visible_meshes: usize,
+    triangles: usize,
+    anchor_error_m: f64,
+    exhausted: bool,
+}
+fn published_eye_surface(world: &mut World, probe: &GuestCameraProbe) -> PublishedEyeSurface {
+    let up = probe.eye.normalize();
+    let local = world
+        .resource::<PlanetGrid>()
+        .to_local(probe.camera_hex, up)
+        / PATCH_M;
+    let x = local.x.floor();
+    let y = local.y.floor();
+    let near = |value: f64, index: f64, coord: i16| {
+        let coord = f64::from(coord);
+        coord == index
+            || (value - index < 1e-4 && coord == index - 1.0)
+            || (index + 1.0 - value < 1e-4 && coord == index + 1.0)
+    };
+    let mut out = PublishedEyeSurface::default();
+    let visible = {
+        let mut q = world.query::<(
+            &Mesh3d,
+            &GlobalTransform,
+            &Visibility,
+            Option<&InheritedVisibility>,
+            Option<&VolumeFieldVisible>,
+            Option<&VolumeFineVisible>,
+            Option<&AbsolutePosition>,
+        )>();
+        q.iter(world)
+            .filter_map(|(mesh, transform, vis, inherited, field, patch, anchor)| {
+                let relevant = field.is_some_and(|f| f.hex == probe.camera_hex)
+                    || patch.is_some_and(|p| {
+                        p.key.hex == probe.camera_hex
+                            && near(local.x, x, p.key.x)
+                            && near(local.y, y, p.key.y)
+                    });
+                if !relevant || *vis == Visibility::Hidden || inherited.is_some_and(|v| !v.get()) {
+                    return None;
+                }
+                if let Some(anchor) = anchor {
+                    out.anchor_error_m = out.anchor_error_m.max(
+                        (probe.origin + transform.translation().as_dvec3() - anchor.0).length(),
+                    );
+                }
+                Some((mesh.0.clone(), *transform))
+            })
+            .collect::<Vec<_>>()
+    };
+    out.visible_meshes = visible.len();
+    let from = probe.eye - probe.origin + up * 100.0;
+    let dir = -up;
+    let assets = world.resource::<Assets<Mesh>>();
+    let mut first = f64::INFINITY;
+    const MAX_TRIANGLES: usize = 250_000;
+    for (id, transform) in visible {
+        let Some(mesh) = assets.get(&id) else {
+            continue;
+        };
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            continue;
+        };
+        let ids = mesh.indices().map_or_else(
+            || (0..positions.len()).collect::<Vec<_>>(),
+            |i| i.iter().collect(),
+        );
+        if out.triangles + ids.len() / 3 > MAX_TRIANGLES {
+            out.exhausted = true;
+            return out;
+        }
+        let affine = transform.affine();
+        let point = |i: usize| {
+            affine
+                .transform_point3(Vec3::from_array(positions[i]))
+                .as_dvec3()
+        };
+        for tri in ids.chunks_exact(3) {
+            out.triangles += 1;
+            if tri.iter().any(|&i| i >= positions.len()) {
+                out.exhausted = true;
+                return out;
+            }
+            if let Some(t) =
+                front_hit_distance(from, dir, point(tri[0]), point(tri[1]), point(tri[2]))
+            {
+                first = first.min(t);
+            }
+        }
+    }
+    if first.is_finite() {
+        out.clearance_m = Some(first - 100.0);
+    }
+    out
+}
+fn picture_path(r: &Pair, suffix: &str) -> Result<PathBuf, String> {
     let stem = r
         .path
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or("invalid review path")?;
-    let path = r.path.with_file_name(format!("{stem}-active.png"));
+    Ok(r.path.with_file_name(format!("{stem}-{suffix}.png")))
+}
+fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), String> {
+    if r.active_png {
+        return Ok(());
+    }
+    if r.kind == Kind::Guest {
+        let since = *r.view_gate.since.get_or_insert(now);
+        let probe = guest_camera_probe(world);
+        let basic = probe.as_ref().is_some_and(GuestCameraProbe::ready);
+        let report_due = r.view_gate.last_log.is_none_or(|t| now - t >= 0.5);
+        // Do not repeatedly walk actual triangles for every unready/audio
+        // frame. On first attempt and recovery, use bounded actual mesh data.
+        if basic {
+            r.view_gate.stable_frames = r.view_gate.stable_frames.saturating_add(1);
+        } else {
+            r.view_gate.stable_frames = 0;
+        }
+        let mesh_due = r.view_gate.last_mesh_probe.is_none_or(|t| now - t >= 0.15);
+        let inspect_mesh = report_due || (r.view_gate.stable_frames >= 3 && mesh_due);
+        let rendered = if inspect_mesh {
+            r.view_gate.last_mesh_probe = Some(now);
+            probe.as_ref().map(|p| published_eye_surface(world, p))
+        } else {
+            None
+        };
+        let visible_surface = rendered.as_ref().is_some_and(|m| {
+            !m.exhausted && m.anchor_error_m < 0.05 && m.clearance_m.is_some_and(|h| h > 0.05)
+        });
+        let ready = basic && r.view_gate.stable_frames >= 3 && visible_surface;
+        let visual_failure = !basic || (inspect_mesh && !visible_surface);
+        if !ready {
+            r.view_gate.blocked_frames += 1;
+            if visual_failure {
+                r.view_gate.stable_frames = 0;
+            }
+            if report_due {
+                r.view_gate.last_log = Some(now);
+                info!(
+                    "ICE_MIX_CAMERA_WAIT frame={frame} wait_s={:.4} blocked_frames={} stable_frames={} probe={probe:?} published_eye_surface={rendered:?}",
+                    now - since,
+                    r.view_gate.blocked_frames,
+                    r.view_gate.stable_frames
+                );
+            }
+            if visual_failure && !r.view_gate.unready_png {
+                let path = picture_path(r, "active-unready")?;
+                if path.exists() {
+                    return Err("unready diagnostic PNG already exists".into());
+                }
+                world
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(path));
+                r.view_gate.unready_png = true;
+            }
+            return Ok(());
+        }
+        info!(
+            "ICE_MIX_CAMERA_READY frame={frame} wait_s={:.4} blocked_frames={} stable_frames={} probe={probe:?} published_eye_surface={rendered:?}",
+            now - since,
+            r.view_gate.blocked_frames,
+            r.view_gate.stable_frames
+        );
+    }
+    let path = picture_path(r, "active")?;
     if path.exists() {
         return Err("active PNG already exists".into());
     }
@@ -514,6 +864,13 @@ fn active_picture(world: &mut World, r: &mut Pair) -> Result<(), String> {
         .observe(save_to_disk(path));
     r.active_png = true;
     Ok(())
+}
+fn active_picture_written(r: &Pair) -> bool {
+    r.active_png
+        && picture_path(r, "active")
+            .ok()
+            .and_then(|p| p.metadata().ok())
+            .is_some_and(|m| m.len() > 1024)
 }
 fn finish(world: &mut World, r: &mut Pair, now: f64) {
     if !r.final_png {
@@ -577,7 +934,7 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
         Phase::Active => {
             let p = r.plan.as_ref().ok_or("missing plan")?.clone();
             if !r.events.is_empty() && r.live_motor && r.live_material && r.scanner {
-                active_picture(world, r)?;
+                active_picture(world, r, now, frame)?;
             }
             if now - r.since < 4.2 {
                 actual_action(world, &p, true)?;
@@ -597,7 +954,7 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
                     && r.material_break
                     && r.material_loop
                     && r.overlap_frames > 0
-                    && r.active_png
+                    && active_picture_written(r)
                     && r.scanner
                     && delta > 0.
                     && income > 0.;
@@ -748,7 +1105,7 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
                     ..default()
                 }));
             if r.phase == Phase::Active && !r.events.is_empty() && r.live_material && r.live_motor {
-                active_picture(world, r)?;
+                active_picture(world, r, now, frame)?;
             }
             if r.phase == Phase::Tail && now - r.since >= 1.4 && !r.live_layer_any {
                 let good = !r.events.is_empty()
@@ -757,7 +1114,7 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
                     && r.material_loop
                     && r.overlap_frames > 0
                     && r.max_speed > 0.12
-                    && r.active_png;
+                    && active_picture_written(r);
                 info!(
                     "ICE_REVIEW_RESULT material={} contacts={} break_sink={} contact_sink={} overlap_frames={} guest_speed={:.3} duplicate_receipts={} stopped=true role=Guest remote_direct_m3={:.9}",
                     r.material.key(),
@@ -770,7 +1127,7 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
                     r.direct_m3
                 );
                 if !good {
-                    return Err("guest mix missing real remote contacts, vehicle/mixer overlap, or stop proof".into());
+                    return Err("guest mix missing real remote contacts, vehicle/mixer overlap, valid moving camera/ground image, or stop proof".into());
                 }
                 r.result = true;
                 info!("ICE_MIX_AUDIO_METERS {:?}", world.resource::<AudioMeters>());
@@ -871,4 +1228,67 @@ pub(super) fn frame(world: &mut World, frame: u32) {
             world.write_message(AppExit::error());
         }
     });
+}
+#[cfg(test)]
+mod camera_readiness_tests {
+    use super::*;
+
+    #[test]
+    fn active_picture_gate_rejects_missing_ground_stale_camera_model_or_stationary_car() {
+        let pos = DVec3::new(0.0, 2000.0, 0.0);
+        let mut sample = GuestCameraProbe {
+            epoch: 1,
+            origin: pos,
+            eye: pos + DVec3::new(0.0, 4.0, 9.0),
+            local_eye: pos + DVec3::new(0.0, 4.0, 9.0),
+            vehicle: pos,
+            shown: pos,
+            camera_mode: CameraMode::Vehicle(VehicleId(0)),
+            speed_m_s: 1.0,
+            distance_m: 9.0,
+            aim_dot: 0.99,
+            physical_clearance_m: Some(4.0),
+            camera_hex: HexId(0),
+            vehicle_hex: HexId(0),
+            camera_detail: true,
+            vehicle_detail: true,
+            model_ready: true,
+            visible_mesh: true,
+            projected: true,
+            outside_seat: true,
+        };
+        assert!(sample.ready());
+        sample.camera_detail = false;
+        assert!(!sample.ready());
+        sample.camera_detail = true;
+        sample.local_eye += DVec3::X * 100.0;
+        assert!(!sample.ready());
+        sample.local_eye = sample.eye;
+        sample.physical_clearance_m = Some(-0.02);
+        assert!(!sample.ready());
+        sample.physical_clearance_m = Some(4.0);
+        sample.visible_mesh = false;
+        assert!(!sample.ready());
+        sample.visible_mesh = true;
+        sample.projected = false;
+        assert!(!sample.ready());
+        sample.projected = true;
+        sample.speed_m_s = 0.0;
+        assert!(!sample.ready());
+    }
+
+    #[test]
+    fn mesh_ray_detects_camera_inside_actual_published_shell_and_culls_backface() {
+        let a = DVec3::new(-1.0, 0.0, -1.0);
+        let b = DVec3::new(-1.0, 0.0, 1.0);
+        let c = DVec3::new(1.0, 0.0, -1.0);
+        let above = DVec3::new(-0.25, 100.6, -0.25);
+        let below = DVec3::new(-0.25, 98.0, -0.25);
+        let outward = front_hit_distance(above, -DVec3::Y, a, b, c).unwrap();
+        let inside = front_hit_distance(below, -DVec3::Y, a, b, c).unwrap();
+        assert!((outward - 100.0 - 0.6).abs() < 1e-10);
+        assert!((inside - 100.0 + 2.0).abs() < 1e-10);
+        assert!(front_hit_distance(above, -DVec3::Y, a, c, b).is_none());
+        assert!(front_hit_distance(above + DVec3::X * 10.0, -DVec3::Y, a, b, c).is_none());
+    }
 }
