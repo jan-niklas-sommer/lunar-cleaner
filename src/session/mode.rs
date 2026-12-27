@@ -16,6 +16,7 @@ use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 
 const MAGIC: &[u8; 4] = b"WM01";
+const REVISION_MAGIC: &[u8; 4] = b"RV01";
 pub const MAX_MODE_BYTES: usize = 1024;
 /// Version of the official *rules profile*, separate from this DTO version,
 /// the save format and the geometry algorithm. Keep prior official reference
@@ -452,11 +453,36 @@ impl ModeWire {
     }
 }
 
+/// Monotone same-world authority head, independent of local SnapshotEpoch and
+/// of the official rules-format version. Revision zero preserves WM01 bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRevisionHead {
+    pub world_id: WorldId,
+    pub revision: u64,
+    pub effective_tick: u64,
+    pub profile_hash: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct RuleRevision {
+    serial: u64,
+    effective_tick: u64,
+    previous_balance: Digest,
+}
+impl RuleIdentity {
+    fn same_frozen_world(&self, other: &Self) -> bool {
+        self.profile_version == other.profile_version
+            && self.seed == other.seed
+            && self.generator == other.generator
+            && self.volume == other.volume
+            && self.campaign == other.campaign
+    }
+}
+
 /// Sole authoritative eligibility provenance. Do not construct by deserializing
 /// a Resource directly: use restore_snapshot to validate against the actual
 /// frozen world and marked context before commit / RoundSetup.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
-pub struct ModeRecord(ModeWire);
+pub struct ModeRecord(ModeWire, Option<RuleRevision>);
 impl ModeRecord {
     pub fn create(preview: &ModePreview, rules: Rules<'_>, ctx: &Context) -> Result<Self, String> {
         let checked = ModePreview::inspect(preview.requested, rules, ctx)?;
@@ -489,7 +515,7 @@ impl ModeRecord {
     }
     fn checked(wire: ModeWire) -> Result<Self, String> {
         wire.validate_shape()?;
-        Ok(Self(wire))
+        Ok(Self(wire, None))
     }
     pub fn from_legacy(
         source: LegacySource,
@@ -546,6 +572,79 @@ impl ModeRecord {
     pub fn locks(&self) -> Locks {
         self.0.locks
     }
+    pub fn revision_head(&self) -> RuleRevisionHead {
+        RuleRevisionHead {
+            world_id: self.id(),
+            revision: self.1.map_or(0, |r| r.serial),
+            effective_tick: self.1.map_or(0, |r| r.effective_tick),
+            profile_hash: self.0.rules.balance.checksum,
+        }
+    }
+    pub fn validate_revision_tick(&self, volume_tick: u64) -> Result<(), String> {
+        if self.revision_head().effective_tick > volume_tick {
+            return Err("Regelrevision liegt nach dem bestätigten Welt-Tick.".into());
+        }
+        Ok(())
+    }
+    fn validate_revision(&self) -> Result<(), String> {
+        if let Some(revision) = self.1 {
+            if !matches!(self.mode(), WorldMode::Freeplay | WorldMode::Sandbox)
+                || self.0.rules.profile_version != PROFILE_VERSION
+                || !self.0.locks.contains(LockReason::CustomRules)
+                || revision.serial == 0
+                || revision.effective_tick < revision.serial
+                || revision.previous_balance.len == 0
+                || revision.previous_balance == self.0.rules.balance
+            {
+                return Err("Ungültiger Regelrevisionskopf.".into());
+            }
+        }
+        Ok(())
+    }
+    /// Only the checked E159/E161 session authority calls this. It preserves
+    /// origin, stable ID, parent and all old locks. No edit to immutable volume
+    /// or campaign facts can enter a same-world revision.
+    pub(super) fn revise_validated(
+        &self,
+        previous: Rules<'_>,
+        next: Rules<'_>,
+        tick: u64,
+        ctx: &Context,
+    ) -> Result<Self, String> {
+        if Self::restore_snapshot(&self.encode_snapshot()?, previous, ctx)? != *self
+            || !matches!(self.mode(), WorldMode::Freeplay | WorldMode::Sandbox)
+            || self.prospectively_eligible()
+            || self.0.rules.profile_version != PROFILE_VERSION
+        {
+            return Err(
+                "Nur aktive gesperrte Freeplay-/Sandbox-Welt mit bekannter Herkunft änderbar."
+                    .into(),
+            );
+        }
+        let identity = next.canonical()?.identity;
+        if !self.0.rules.same_frozen_world(&identity)
+            || identity.balance == self.0.rules.balance
+            || tick <= self.revision_head().effective_tick
+        {
+            return Err(
+                "Regeländerung leer, veraltet oder verändert eingefrorene Weltmerkmale.".into(),
+            );
+        }
+        let mut next_record = self.clone();
+        next_record.1 = Some(RuleRevision {
+            serial: self
+                .revision_head()
+                .revision
+                .checked_add(1)
+                .ok_or("Regelrevision erschöpft.")?,
+            effective_tick: tick,
+            previous_balance: self.0.rules.balance,
+        });
+        next_record.0.rules = identity;
+        next_record.0.locks.insert(LockReason::CustomRules);
+        next_record.validate_revision()?;
+        Ok(next_record)
+    }
     /// Prospective only. The actual achievement consumer must also check this
     /// active record at event creation, host/guest authority and the E157+
     /// deduplication/baseline. Merely loading a record can never grant awards.
@@ -564,12 +663,16 @@ impl ModeRecord {
 
     pub fn encode_snapshot(&self) -> Result<Vec<u8>, String> {
         self.0.validate_shape()?;
-        let body = postcard::to_stdvec(&self.0).map_err(|e| e.to_string())?;
-        if body.len() > MAX_MODE_BYTES - MAGIC.len() {
+        self.validate_revision()?;
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend(postcard::to_stdvec(&self.0).map_err(|e| e.to_string())?);
+        if let Some(revision) = self.1 {
+            bytes.extend_from_slice(REVISION_MAGIC);
+            bytes.extend(postcard::to_stdvec(&revision).map_err(|e| e.to_string())?);
+        }
+        if bytes.len() > MAX_MODE_BYTES {
             return Err("Weltmodus-Metadaten zu groß.".into());
         }
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend(body);
         Ok(bytes)
     }
     /// Authoritative save/network writer can validate against the exact
@@ -583,9 +686,22 @@ impl ModeRecord {
         }
         let (mut wire, tail) = postcard::take_from_bytes::<ModeWire>(&bytes[MAGIC.len()..])
             .map_err(|e| format!("Weltmodus: {e}"))?;
-        if !tail.is_empty() {
-            return Err("Überzählige Weltmodus-Daten.".into());
-        }
+        let revision = if tail.is_empty() {
+            None
+        } else {
+            let body = tail
+                .strip_prefix(REVISION_MAGIC)
+                .ok_or("Überzählige Weltmodus-Daten.")?;
+            let (r, rest) = postcard::take_from_bytes::<RuleRevision>(body)
+                .map_err(|e| format!("Regelrevision: {e}"))?;
+            if !rest.is_empty() {
+                return Err("Überzählige Regelrevisionsdaten.".into());
+            }
+            Some(r)
+        };
+        // Validate the encoded revision against its encoded mode/locks before
+        // local marked-context policy can add any extra sandbox locks.
+        Self(wire.clone(), revision).validate_revision()?;
         wire.validate_shape()?;
         let actual = rules.canonical()?;
         let mut identity = actual.identity.clone();
@@ -609,7 +725,10 @@ impl ModeRecord {
             // The real E234 filesystem/network isolation is not optional.
             return Err("Sandbox-Snapshot gehört ausschließlich in markierte Testwelt.".into());
         }
-        Self::checked(wire)
+        let mut record = Self::checked(wire)?;
+        record.1 = revision;
+        record.validate_revision()?;
+        Ok(record)
     }
     /// Call on replacement snapshots of the same round. A different world's
     /// initial join uses restore_snapshot, not this exact identity check.
@@ -628,8 +747,9 @@ impl ModeRecord {
             || old.origin != new.origin
             || old.mode != new.mode
             || old.transition != new.transition
-            || old.rules != new.rules
+            || !old.rules.same_frozen_world(&new.rules)
             || !new.locks.includes(old.locks)
+            || !self.accepts_revision(&incoming)
         {
             return Err(
                 "Rejoin darf Welt-ID, Herkunft, Regeln oder Erfolgssperre nicht austauschen."
@@ -637,6 +757,31 @@ impl ModeRecord {
             );
         }
         Ok(incoming)
+    }
+    // For changed heads the network owner additionally compares the actual old
+    // and incoming canonical profiles through E159's safe allowlist, and
+    // verifies the enclosing accepted volume tick. No standalone caller of
+    // restore_rejoin installs a modified balance from an unverified peer.
+    fn accepts_revision(&self, incoming: &Self) -> bool {
+        let old = self.revision_head();
+        let next = incoming.revision_head();
+        if old.revision == next.revision {
+            return self.0.rules == incoming.0.rules && self.1 == incoming.1;
+        }
+        if next.revision < old.revision
+            || next.effective_tick <= old.effective_tick
+            || !matches!(self.mode(), WorldMode::Freeplay | WorldMode::Sandbox)
+            || self.prospectively_eligible()
+        {
+            return false;
+        }
+        // Adjacent revisions bind exact predecessor. A missed intermediate
+        // revision after reconnect may legitimately return to the old values;
+        // never mistake that for lower rule authority or a new world.
+        incoming.1.is_some_and(|r| {
+            old.revision.checked_add(1) != Some(next.revision)
+                || r.previous_balance == self.0.rules.balance
+        })
     }
     pub fn copy_freeplay(&self, rules: Rules<'_>, ctx: &Context) -> Result<Self, String> {
         self.derive(Transition::Copy, rules, ctx)
@@ -696,40 +841,79 @@ impl ModeRecord {
 
 /// Optional bounded metadata outside the frozen replicated registry. Existing
 /// V4/CP02/legacy files with no tag retain their exact historical byte layout.
-/// Modes are never added to tick deltas or the persistent state registry.
-const MODE_WIRE_PREFIX:&str="__world_mode_";
-const MODE_WIRE_KEY:&str="__world_mode_v1";
-pub(crate) fn append_active(world:&bevy::prelude::World,blobs:&mut Vec<crate::session::types::StateBlob>)->Result<(),String>{
-    if blobs.iter().any(|b|b.key.starts_with(MODE_WIRE_PREFIX)){return Err("duplicate world mode metadata".into())}
-    let Some(record)=world.get_resource::<ModeRecord>()else{return Ok(())};
-    let rules=active_rules(world).ok_or("world mode without actual frozen round")?;
-    let data=record.encode_for_snapshot(rules,crate::test_world::for_world(world))?;
-    blobs.push(crate::session::types::StateBlob{key:MODE_WIRE_KEY.into(),data});
+/// This full mode blob uses the existing save/snapshot path, outside the
+/// normal persistent registry. E161 has a separately bounded authenticated
+/// revision extension of the existing depth delta.
+const MODE_WIRE_PREFIX: &str = "__world_mode_";
+const MODE_WIRE_KEY: &str = "__world_mode_v1";
+pub(crate) fn append_active(
+    world: &bevy::prelude::World,
+    blobs: &mut Vec<crate::session::types::StateBlob>,
+) -> Result<(), String> {
+    if blobs.iter().any(|b| b.key.starts_with(MODE_WIRE_PREFIX)) {
+        return Err("duplicate world mode metadata".into());
+    }
+    let Some(record) = world.get_resource::<ModeRecord>() else {
+        return Ok(());
+    };
+    let rules = active_rules(world).ok_or("world mode without actual frozen round")?;
+    if let Some(volume) = world
+        .get_resource::<crate::planet::ice::IceWorld>()
+        .and_then(|i| i.volume())
+    {
+        record.validate_revision_tick(volume.simulation_tick)?;
+    } else if record.revision_head().revision != 0 {
+        return Err("Regelrevision ohne echte Volumenrunde.".into());
+    }
+    let data = record.encode_for_snapshot(rules, crate::test_world::for_world(world))?;
+    blobs.push(crate::session::types::StateBlob {
+        key: MODE_WIRE_KEY.into(),
+        data,
+    });
     Ok(())
 }
-pub(crate) fn active_rules(world:&bevy::prelude::World)->Option<Rules<'_>>{
-    let seed=WorldSeed(world.get_resource::<crate::session::RoundInfo>()?.seed);
-    let balancing=world.get_resource::<Balancing>()?;
-    let ice=world.get_resource::<crate::planet::ice::IceWorld>()?;
-    Some(Rules{seed,balancing,volume:ice.volume().map(|v|&v.profile),
-        campaign:world.get_resource::<FrozenCampaignProfile>()})
+pub(crate) fn active_rules(world: &bevy::prelude::World) -> Option<Rules<'_>> {
+    let seed = WorldSeed(world.get_resource::<crate::session::RoundInfo>()?.seed);
+    let balancing = world.get_resource::<Balancing>()?;
+    let ice = world.get_resource::<crate::planet::ice::IceWorld>()?;
+    Some(Rules {
+        seed,
+        balancing,
+        volume: ice.volume().map(|v| &v.profile),
+        campaign: world.get_resource::<FrozenCampaignProfile>(),
+    })
 }
-pub(crate) fn mode_blob(blobs:&[crate::session::types::StateBlob])->Result<Option<&[u8]>,String>{
-    let mut modes=blobs.iter().filter(|b|b.key.starts_with(MODE_WIRE_PREFIX));
-    let Some(blob)=modes.next()else{return Ok(None)};
-    if modes.next().is_some()||blob.key!=MODE_WIRE_KEY||blob.data.len()>MAX_MODE_BYTES{
-        return Err("unsupported or duplicate world mode metadata".into())
+pub(crate) fn mode_blob(
+    blobs: &[crate::session::types::StateBlob],
+) -> Result<Option<&[u8]>, String> {
+    let mut modes = blobs.iter().filter(|b| b.key.starts_with(MODE_WIRE_PREFIX));
+    let Some(blob) = modes.next() else {
+        return Ok(None);
+    };
+    if modes.next().is_some() || blob.key != MODE_WIRE_KEY || blob.data.len() > MAX_MODE_BYTES {
+        return Err("unsupported or duplicate world mode metadata".into());
     }
     Ok(Some(&blob.data))
 }
-pub(crate) fn take_mode_blob(blobs:&mut Vec<crate::session::types::StateBlob>)->Result<Option<Vec<u8>>,String>{
-    let value=mode_blob(blobs)?.map(<[u8]>::to_vec);
-    if value.is_some(){blobs.retain(|b|b.key!=MODE_WIRE_KEY);}
+pub(crate) fn take_mode_blob(
+    blobs: &mut Vec<crate::session::types::StateBlob>,
+) -> Result<Option<Vec<u8>>, String> {
+    let value = mode_blob(blobs)?.map(<[u8]>::to_vec);
+    if value.is_some() {
+        blobs.retain(|b| b.key != MODE_WIRE_KEY);
+    }
     Ok(value)
 }
-pub(crate) fn validate_mode_blob(raw:Option<&[u8]>,rules:Rules<'_>,ctx:&Context)->Result<Option<ModeRecord>,String>{
-    if raw.is_some()&&rules.volume.is_none(){return Err("explicit world mode requires actual volume profile".into())}
-    raw.map(|bytes|ModeRecord::restore_snapshot(bytes,rules,ctx)).transpose()
+pub(crate) fn validate_mode_blob(
+    raw: Option<&[u8]>,
+    rules: Rules<'_>,
+    ctx: &Context,
+) -> Result<Option<ModeRecord>, String> {
+    if raw.is_some() && rules.volume.is_none() {
+        return Err("explicit world mode requires actual volume profile".into());
+    }
+    raw.map(|bytes| ModeRecord::restore_snapshot(bytes, rules, ctx))
+        .transpose()
 }
 
 #[cfg(test)]
