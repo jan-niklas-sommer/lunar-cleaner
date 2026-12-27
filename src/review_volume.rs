@@ -31,6 +31,9 @@ use crate::{
 };
 use bevy::{math::DVec3, prelude::*};
 
+#[path = "review_volume_pair.rs"]
+mod grove_pair;
+
 #[derive(Resource, Default)]
 pub(super) struct VolumeReview {
     started: bool,
@@ -74,6 +77,7 @@ struct Plan {
     grove: Option<GroveTarget>,
 }
 pub(super) fn install(app: &mut App, case: &str) {
+    if grove_pair::install(app, case) { return; }
     if case.starts_with("volume:") && !case.starts_with("volume:coast") {
         app.init_resource::<VolumeReview>();
     }
@@ -755,6 +759,7 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
     );
 }
 pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
+    if grove_pair::frame(world, frame, case) { return; }
     if *world.resource::<Role>() != Role::Solo
         || *world.resource::<State<GameState>>().get() != GameState::Playing
     {
@@ -844,7 +849,11 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
         world.resource_mut::<VolumeReview>().last_scanner = frame;
         scanner_buy(world, frame);
     }
-    if case == "volume:scanner" && frame == 720 {
+    if (case == "volume:scanner"
+        || case == "volume:grove:flight"
+        || (case.starts_with("volume:biome:") && case.ends_with(":flight")))
+        && frame == 720
+    {
         crate::planet::volume_view::review_scanner_meshes(world, frame);
     }
     if frame.saturating_sub(world.resource::<VolumeReview>().last_log) >= 60 {

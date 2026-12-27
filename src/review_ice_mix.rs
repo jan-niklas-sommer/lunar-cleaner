@@ -45,7 +45,7 @@ use bevy::{
     math::DVec3,
     mesh::VertexAttributeValues,
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
 };
 use std::{collections::BTreeSet, path::PathBuf, time::Instant};
 
@@ -94,6 +94,9 @@ struct Pair {
     live_layer_any: bool,
     audio_entities: BTreeSet<Entity>,
     active_png: bool,
+    active_pending: bool,
+    active_attempts: u8,
+    motor_ready_since: Option<f64>,
     view_gate: GuestViewGate,
     final_png: bool,
     result: bool,
@@ -182,6 +185,9 @@ pub(super) fn install(app: &mut App, case: &str) {
         live_layer_any: false,
         audio_entities: BTreeSet::new(),
         active_png: false,
+        active_pending: false,
+        active_attempts: 0,
+        motor_ready_since: None,
         view_gate: GuestViewGate::default(),
         final_png: false,
         result: false,
@@ -521,6 +527,8 @@ struct GuestViewGate {
     last_mesh_probe: Option<f64>,
     blocked_frames: u32,
     stable_frames: u8,
+    stable_since: Option<f64>,
+    last_capture: Option<f64>,
     unready_png: bool,
 }
 #[derive(Debug)]
@@ -793,8 +801,39 @@ fn picture_path(r: &Pair, suffix: &str) -> Result<PathBuf, String> {
         .ok_or("invalid review path")?;
     Ok(r.path.with_file_name(format!("{stem}-{suffix}.png")))
 }
+// Fixture-specific lower side strips deliberately exclude the HUD, toast and
+// central vehicle. Previously captured bright snow/crystal AND dark glacier
+// terrain have contiguous gray/blue ground; navy/starfield-only views do not.
+// This is only a conservative review guard, never a game shader/color rule or
+// a substitute for inspecting the accepted actual PNG.
+fn ground_pixel_coverage(
+    w: u32,
+    h: u32,
+    mut sample: impl FnMut(u32, u32) -> [u8; 3],
+) -> (f64, f64) {
+    if w < 320 || h < 180 {
+        return (0., 0.);
+    }
+    let mut total = [0u32; 2];
+    let mut ground = [0u32; 2];
+    for (i, (a, b)) in [(32, 45), (55, 68)].into_iter().enumerate() {
+        for y in (h * 56 / 100..h * 79 / 100).step_by(4) {
+            for x in (w * a / 100..w * b / 100).step_by(4) {
+                let [r, g, b] = sample(x, y);
+                total[i] += 1;
+                if r >= 21 && g >= 31 && b.saturating_sub(r) <= 28 && b.saturating_sub(g) <= 21 {
+                    ground[i] += 1;
+                }
+            }
+        }
+    }
+    (
+        ground[0] as f64 / total[0].max(1) as f64,
+        ground[1] as f64 / total[1].max(1) as f64,
+    )
+}
 fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), String> {
-    if r.active_png {
+    if r.active_png || r.active_pending {
         return Ok(());
     }
     if r.kind == Kind::Guest {
@@ -806,8 +845,10 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
         // frame. On first attempt and recovery, use bounded actual mesh data.
         if basic {
             r.view_gate.stable_frames = r.view_gate.stable_frames.saturating_add(1);
+            r.view_gate.stable_since.get_or_insert(now);
         } else {
             r.view_gate.stable_frames = 0;
+            r.view_gate.stable_since = None;
         }
         let mesh_due = r.view_gate.last_mesh_probe.is_none_or(|t| now - t >= 0.15);
         let inspect_mesh = report_due || (r.view_gate.stable_frames >= 3 && mesh_due);
@@ -820,12 +861,20 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
         let visible_surface = rendered.as_ref().is_some_and(|m| {
             !m.exhausted && m.anchor_error_m < 0.05 && m.clearance_m.is_some_and(|h| h > 0.05)
         });
-        let ready = basic && r.view_gate.stable_frames >= 3 && visible_surface;
+        // CPU visibility/geometry readiness is NOT a submitted GPU frame.
+        // An actual 0.1515s-ready run still produced a uniform navy viewport.
+        // Require sustained geometry readiness before checking actual world pixels.
+        let settled = r.view_gate.stable_frames >= 12
+            && r.view_gate
+                .stable_since
+                .is_some_and(|start| now - start >= 0.8);
+        let ready = basic && settled && visible_surface;
         let visual_failure = !basic || (inspect_mesh && !visible_surface);
         if !ready {
             r.view_gate.blocked_frames += 1;
             if visual_failure {
                 r.view_gate.stable_frames = 0;
+                r.view_gate.stable_since = None;
             }
             if report_due {
                 r.view_gate.last_log = Some(now);
@@ -854,6 +903,53 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
             r.view_gate.blocked_frames,
             r.view_gate.stable_frames
         );
+    }
+    if r.kind == Kind::Guest {
+        if r.active_attempts >= 5
+            || r.view_gate
+                .last_capture
+                .is_some_and(|time| now - time < 0.6)
+        {
+            return Ok(());
+        }
+        r.active_attempts += 1;
+        let attempt = r.active_attempts;
+        r.active_pending = true;
+        r.view_gate.last_capture = Some(now);
+        let accepted = picture_path(r, "active")?;
+        let rejected = picture_path(r, &format!("active-rejected-{attempt}"))?;
+        if accepted.exists() || rejected.exists() {
+            return Err("active screenshot path already exists".into());
+        }
+        // Check the actual renderer result, not a model handle or synthetic
+        // image. Each failed screenshot remains as a diagnostic; subsequent
+        // attempts use new real frames only while material+motor overlap.
+        world.spawn(Screenshot::primary_window()).observe(
+            move |shot: On<ScreenshotCaptured>, mut pair: ResMut<Pair>, mut exit: MessageWriter<AppExit>| {
+                pair.active_pending = false;
+                let Ok(dynamic) = shot.image.clone().try_into_dynamic() else {
+                    error!("ICE_MIX_FAILED cannot decode actual active screenshot");
+                    exit.write(AppExit::error());
+                    pair.failed = true;
+                    return;
+                };
+                let rgb = dynamic.to_rgb8();
+                let (w,h) = rgb.dimensions();
+                let (left,right) = ground_pixel_coverage(w,h,|x,y| rgb.get_pixel(x,y).0);
+                let visible = left >= 0.35 && right >= 0.35;
+                let overlap = pair.phase == Phase::Active && pair.live_material && pair.live_motor;
+                let pass = visible && overlap;
+                let path = if pass { &accepted } else { &rejected };
+                if path.exists() || rgb.save(path).is_err() {
+                    pair.failed = true;
+                    error!("ICE_MIX_FAILED actual overlap screenshot could not be written");
+                    exit.write(AppExit::error());
+                    return;
+                }
+                info!("ICE_MIX_RENDERED_FRAME kind=Guest request_frame={frame} attempt={attempt} left_ground={left:.4} right_ground={right:.4} actual_overlap={overlap} accepted={pass}");
+                pair.active_png = pass;
+            });
+        return Ok(());
     }
     let path = picture_path(r, "active")?;
     if path.exists() {
@@ -918,7 +1014,14 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
                 && car(world).is_some_and(|v| v.driver == Some(Driver::Player(PlayerId::GUEST)))
                 && r.live_motor
                 && r.max_speed > 0.12;
-            if ready {
+            let motor_ready = if ready {
+                let start = *r.motor_ready_since.get_or_insert(now);
+                now - start >= 1.5
+            } else {
+                r.motor_ready_since = None;
+                false
+            };
+            if motor_ready {
                 let v = world.resource::<IceWorld>().volume().unwrap();
                 r.before_m3 = v.removed_m3();
                 r.before_earned = world.resource::<Ledger>().earned;
@@ -1233,6 +1336,33 @@ pub(super) fn frame(world: &mut World, frame: u32) {
 mod camera_readiness_tests {
     use super::*;
 
+    #[test]
+    fn actual_scene_pixel_guard_rejects_navy_and_accepts_dark_and_bright_terrain() {
+        assert_eq!(
+            ground_pixel_coverage(1280, 720, |_, _| [11, 19, 39]),
+            (0., 0.)
+        );
+        assert_eq!(
+            ground_pixel_coverage(1280, 720, |_, _| [38, 40, 68]),
+            (0., 0.)
+        );
+        assert_eq!(
+            ground_pixel_coverage(1280, 720, |_, _| [35, 46, 61]),
+            (1., 1.)
+        );
+        assert_eq!(
+            ground_pixel_coverage(1280, 720, |_, _| [205, 214, 223]),
+            (1., 1.)
+        );
+        assert_eq!(
+            ground_pixel_coverage(1280, 720, |x, _| if x < 640 {
+                [35, 46, 61]
+            } else {
+                [11, 19, 39]
+            }),
+            (1., 0.)
+        );
+    }
     #[test]
     fn active_picture_gate_rejects_missing_ground_stale_camera_model_or_stationary_car() {
         let pos = DVec3::new(0.0, 2000.0, 0.0);

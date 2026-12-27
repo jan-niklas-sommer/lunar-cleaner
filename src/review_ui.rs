@@ -165,7 +165,7 @@ fn local_pair_review(
     players: Res<Players>,
     mut invite_written: Local<bool>,
 ) {
-    if (c.case == "koop-host" || c.case == "scanner:host" || c.case.starts_with("ice-sound:mix-host:")) && *role == Role::Host && !*invite_written {
+    if (c.case == "koop-host" || c.case == "scanner:host" || c.case.starts_with("ice-sound:mix-host:") || matches!(c.case.as_str(), "volume:grove-pair:host" | "volume:grove-pair:resume-host")) && *role == Role::Host && !*invite_written {
         if let (Some(port), Some(code), Some(path)) = (
             host.port,
             host.code.as_ref(),
@@ -184,7 +184,7 @@ fn local_pair_review(
             }
         }
     }
-    if (c.case.starts_with("koop-")||c.case=="scanner:host"||c.case=="scanner:guest"||c.case.starts_with("ice-sound:mix-")) && c.frames % 120 == 0 {
+    if (c.case.starts_with("koop-")||c.case=="scanner:host"||c.case=="scanner:guest"||c.case.starts_with("ice-sound:mix-")||c.case.starts_with("volume:grove-pair:")) && c.frames % 120 == 0 {
         info!(
             "REVIEW: local pair role={:?} state={:?} status={:?} connected_players={}",
             *role,
