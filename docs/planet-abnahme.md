@@ -1,5 +1,15 @@
 # E112 · Abnahme des lebendigen Eisplaneten
 
+## Aktualisierung 27.12.2026, 14:58 CET - 16/22, E112 offen
+
+- **E105 erledigt**: [echter regulaerer Seed42-Duo-Erstkauf](eis-spielprobe.md) im integrierten CPU-Lauf a9d55cd 1/1 tatsaechlich bestanden, lokale TCP-Session, 35,700 simulierte Sekunden, natuerlicher positiver Abtrag/31 Receipt-Batches, bezahlter Kauf und identische Profile/Tiles/Konten; keinerlei Testgeld. Getrennte native Solo-Erstkauf-/Grove-Host/Gast-Rejoin-Bild- und PCM-Belege ergaenzen diesen echten headless Normalpfad ohne neuen GPU-Lauf.
+- **E107/E108/E111 offen**: Doti-Teilabnahmen Main `932d401`, 24 gezielte Pruefungen gruen. E107 sechs reale Biombildpaare, 3 reale historische Mischszenen und aktuelle echte TCP-Live-Delta-/Rejoin-Prueba 39 Records/18 Gruppen; eine minimale erneute Mischzonen-Sichtprobe Hex899/881 nach aktueller Terrain-Korrektur. E108 vorhandene echte Kuesten-/Dampf-/Waten-/Lichtbilder plus aktuelle 13 Wasser-Owner-Regressionen, E107-Gate. E111 echte neun seltene Materialbelege, drei Seeds Solo/Duo, Auto-Restgrenzen; E107/E109-Gates.
+- **E109 offen**: dfd7769 [echte native Maschinenprobe](review/e99/dfd7769/README.md) mechanisch bestanden, aber zwei Hinterraeder weiterhin 60 mm abweichendes sichtbares Restschnee-Mesh. Neue ereignisgesteuerte priorisierte Kontaktpublikation `54a7e44` im kombinierten Branch, CPU-Test und eine echte native Restabnahme ausstehend.
+- **E110 offen**: [echte native Snow-Host/Gast/Rejoin-Belege dfd7769](review/e110/native-pair/snow-dfd7769/README.md), 3/3 technisch bestanden; aktive bewegte Perspektive, 5 reale Materialkontakte, echte prozessgebundene PCM und keine alten Rejoin-Sinks. Blindvergleich/Gegenhoeren weiterhin nicht als erledigt ausgeben.
+- E112 physischer zweiter PC/autorisiertes Tunnel-Review und vergleichbare Langzeit-/Performance-Gesamtmessung spaeter; explizite GPU-Minimierung. Doti Cozy-Artstyle-Pass und Claude-Modelle siehe [Teamarbeit](teamarbeit.md).
+
+Die nachfolgende 15/22-Matrix ist der historische Stand vor dieser Aktualisierung, nicht der heutige Status.
+
 **Bestandsaufnahme 27.12.2026:** Verifiziertes `origin/main` **`195e2ef`**, kombinierter Integrations-/Übergabestand **`ba98e42`**, Bevy 0.20.1. Die zuletzt dokumentierte reguläre CPU-Suite auf `7ec1fa3` hatte **504 bestanden, 0 fehlgeschlagen, 11 ignoriert** ([E232-Abnahme](abnahme/E232.md)); spätere Übergabe-Commits werden nicht automatisch als neu getestete Buildstände ausgegeben. Belege unten tragen ihren tatsächlichen Stand.
 
 ## 0. Aktuelle Abnahmematrix: 15/22, E112 offen
