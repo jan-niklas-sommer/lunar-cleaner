@@ -1,0 +1,23 @@
+2026-12-27T12:57:01.596568Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T12:57:01.712443Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T12:57:01.712477Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x1f38394d5c0, name: ?)
+2026-12-27T12:57:02.156980Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T12:57:02.273976Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T12:57:02.274019Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T12:57:02.667950Z  INFO studio_skybox_probe: Sky probe_GPU_CAPS Vulkan "NVIDIA GeForce RTX 5080" timestamps=true
+2026-12-27T12:57:04.797171Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\00-game-starfield.png
+2026-12-27T12:57:06.930292Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\01-studio-e169.png
+2026-12-27T12:57:09.060976Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\02-packed-ice-day.png
+2026-12-27T12:57:09.252063Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\03-apricot-hour.png
+2026-12-27T12:57:09.442900Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\04-snow-bearing.png
+2026-12-27T12:57:09.628906Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\05-polar-veil.png
+2026-12-27T12:57:09.815904Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\06-wrap-minus.png
+2026-12-27T12:57:10.000911Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\07-wrap-plus.png
+2026-12-27T12:57:10.185601Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\08-cycle-zero.png
+2026-12-27T12:57:10.369713Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\09-cycle-one.png
+2026-12-27T12:57:10.551841Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\10-pan-minus.png
+2026-12-27T12:57:10.734326Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\11-pan-cross.png
+2026-12-27T12:57:10.925739Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\12-pan-plus.png
+2026-12-27T12:57:11.110305Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\13-drift-a.png
+2026-12-27T12:57:11.291910Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-skybox-probe\docs\studio\skybox-probe\proof-r3\14-drift-b.png

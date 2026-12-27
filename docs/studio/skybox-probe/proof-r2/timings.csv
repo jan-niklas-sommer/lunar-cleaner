@@ -1,0 +1,5 @@
+test,count_frames,frame_p50_ms,frame_p95_ms,count_gpu,gpu_scene_p50_ms,gpu_scene_p95_ms
+bench-e169-a,220,2.4824,2.9440,220,0.5281,0.7821
+bench-painted-a,220,2.4092,3.0562,206,0.5796,0.7869
+bench-painted-b,220,2.3590,3.1266,207,0.5804,0.8241
+bench-e169-b,220,2.4347,3.2658,193,0.5816,0.8079
