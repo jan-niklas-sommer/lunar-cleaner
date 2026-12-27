@@ -494,6 +494,20 @@ fn tire_dimensions(kind: VehicleKind, p: [f64; 2]) -> Option<(f64, f64, bool)> {
         _ => None,
     }
 }
+const TIRE_PROBES: [(f64, f64); 11] = [
+    (-1., -0.7),
+    (-1., 0.),
+    (-1., 0.7),
+    (0., -0.7),
+    (0., 0.),
+    (0., 0.7),
+    (1., -0.7),
+    (1., 0.),
+    (1., 0.7),
+    (0., -0.97),
+    (0., 0.97),
+];
+
 /// Lower cylindrical tire shell transformed exactly as the rendered rigid
 /// vehicle root. Include both lateral tread edges, center and fore/aft arcs;
 /// the circular cross-section raises probes away from its contact patch.
@@ -537,19 +551,7 @@ fn tire_shell_penetration(
         let foot = origin + right * p[0] + f * p[1];
         // Nine lower tread samples plus two axial near-rim points per tire.
         // This bounded shell is resolved on every authoritative swept step.
-        for (x, z) in [
-            (-1., -0.7),
-            (-1., 0.),
-            (-1., 0.7),
-            (0., -0.7),
-            (0., 0.),
-            (0., 0.7),
-            (1., -0.7),
-            (1., 0.),
-            (1., 0.7),
-            (0., -0.97),
-            (0., 0.97),
-        ] {
+        for (x, z) in TIRE_PROBES {
             let y = radius * (1.0 - (1.0_f64 - z * z).max(0.0_f64).sqrt());
             let p = foot + tire_right * (x * half_width) + tire_forward * (z * radius) + normal * y;
             let dir = p.try_normalize()?;
@@ -567,6 +569,41 @@ fn tire_shell_penetration(
     }
     Some((lift.max(0.), water, cleared))
 }
+/// Native-review-only diagnostic of the same real wheel geometry used by
+/// the authoritative solver. Basis can be the resolved contact frame or
+/// actual rendered root quaternion; points are not collision responses.
+pub(crate) fn review_tire_points(
+    spec: &ContactSpec,
+    kind: VehicleKind,
+    origin: DVec3,
+    right: DVec3,
+    forward: DVec3,
+    normal: DVec3,
+    steer: f64,
+) -> Vec<(usize, DVec3)> {
+    let mut result = Vec::with_capacity(spec.aufstand_m.len() * TIRE_PROBES.len());
+    for (wheel, &p) in spec.aufstand_m.iter().enumerate() {
+        let Some((radius, width, steering)) = tire_dimensions(kind, p) else {
+            continue;
+        };
+        let angle = if steering {
+            steer.clamp(-1., 1.) * 0.42
+        } else {
+            0.
+        };
+        let (sin, cos) = angle.sin_cos();
+        let tire_right = right * cos - forward * sin;
+        let tire_forward = forward * cos + right * sin;
+        let foot = origin + right * p[0] + forward * p[1];
+        for (x, z) in TIRE_PROBES {
+            let y = radius * (1.0 - (1.0_f64 - z * z).max(0.).sqrt());
+            let point = foot + tire_right * (x * width) + tire_forward * (z * radius) + normal * y;
+            result.push((wheel, point));
+        }
+    }
+    result
+}
+
 fn tire_footprint_extent(spec: &ContactSpec, kind: VehicleKind) -> Option<f64> {
     let mut extent = 0.0f64;
     for &p in &spec.aufstand_m {

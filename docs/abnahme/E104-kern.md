@@ -19,3 +19,7 @@ Im integrierten Cargo-Lauf am 26.12.2026 laut Hauptagent **230 aktive Tests best
 ## Offen bis integrierter Sichtprüfung
 
 E107-/E99-Modelle und gruppierte Darstellung einkoppeln, tatsächliche Boden-/Nahaufnahme eines nach Spielerabtrag freigelegten Bodens und Überflug im selben Seed aufnehmen; Randkronen, Wurzelkontakt, Figuren/Fahrweg, Wiederbeitrag und Bildzeit beurteilen. Technische Modulprüfung ist erfolgt, visuelle E104-Abnahme noch nicht. Ticket bleibt bis dahin offen.
+
+## Native Lichtungs- und Biom-Nachweise, 27.12.2026
+
+[Native E104/E107-Abnahme d0aaec9](../review/e104/d0aaec9/NATIVE.md): echte 15/15 mechanische Windows-Bevy-Reviews (Exit 0), sieben exakte Boden-/Luft-Identitätspaare. Vorher kein Bewuchs/Abtrag; nach realem thermischem Angebot 320,040947 m³ Lichtung mit tatsächlich freigegebener und geladener Kiefer `pine_b`, sichtbarem niedrigem Grün/Fels, sechs ECS-Instanzen in zwei Gruppen. Alle sechs Biome mit tatsächlichen charakteristischen GLB-Modellen in Boden-/Luftbildern. Die zentralen Modelle stehen sichtbar auf freiem Boden; verbleibende Eiswand-/Chart-/LOD-Artefakte sind als E99-Mängel dokumentiert. Rejoin desselben Baums auf tatsächlichem lokalem Host/Gast und E99-Abhängigkeit weiterhin offen; keine falsche Fertigmeldung aus Solo-Kamerapaaren.
