@@ -385,14 +385,27 @@ fn choose_plan(world: &World) -> Result<Plan, String> {
         .ok_or("E226 no safe unchanged rim view")?;
     // Close view lies on a real cleared dry point to the side of the tree,
     // beyond its actual clearance. It is not used for the intact A/B shot.
-    let close_distance = (site.clearance_radius_m + 1.1).max(2.6).min(grove_r - 0.8);
+    // E104 hides even a released tree when a real actor stands within
+    // clearance + player collision radius + configured player spacing.
+    // Keep the eye on real free ground outside that actual zone instead
+    // of artificially disabling the suppression for a pretty picture.
+    let close_limit = site.clearance_radius_m
+        + home.spec.collision_radius_m
+        + profile.strata.bewuchs.spieler_abstand_m;
+    let close_distance = ((close_limit + 0.55) * r / site.ground_pos.length()).max(2.6);
+    if close_distance > grove_r - 0.4 {
+        return Err("E226 candidate has no clear close view outside actual actor zone".into());
+    }
     let close_dir = [side, -side, -toward]
         .into_iter()
         .find_map(|t| {
             let direction = travel(d, t, close_distance, r);
             v.relief
                 .ground_radius(direction)
-                .filter(|z| *z > sea + 0.15)
+                .filter(|z| {
+                    *z > sea + 0.15
+                        && (direction * *z).distance(site.ground_pos) > close_limit + 0.20
+                })
                 .map(|_| direction)
         })
         .ok_or("E226 no dry close camera")?;
@@ -869,6 +882,15 @@ mod tests {
         assert!(
             water_sample(&v.profile, v.relief.start_direction(), p.close_dir, &close).is_none()
         );
+        let close_actor = crate::planet::regrowth::ActorZone {
+            position: p.close_dir * close.outer_radius_m,
+            radius_m: home.spec.collision_radius_m,
+        };
+        let close_zones = ExclusionZones {
+            players: vec![close_actor],
+            ..default()
+        };
+        assert!(actual.visible(&v.profile.strata.bewuchs, &close_zones));
         assert!(w.resource::<Ledger>().earned > 0.);
         eprintln!(
             "E226 real seed42 tree={:?} model={} home_span={:.4} initial_depth={:.4} pond={:.4} removed={:.6}",
