@@ -137,26 +137,6 @@
       "updated": "2026-12-27T15:54:08+00:00"
     },
     {
-      "task": "E236-DOT-WORK",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/models/work.rs",
-        "docs/abnahme/E236-work-doti.md",
-        "assets/models/e226/unimog_lod0.glb",
-        "assets/models/e226/unimog_lod1.glb",
-        "assets/models/e226/unimog_lod2.glb",
-        "assets/models/e226/hovercraft_lod0.glb",
-        "assets/models/e226/hovercraft_lod1.glb",
-        "assets/models/e226/hovercraft_lod2.glb",
-        "assets/models/e226/raumschiff_lod0.glb",
-        "assets/models/e226/raumschiff_lod1.glb",
-        "assets/models/e226/raumschiff_lod2.glb"
-      ],
-      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
-      "updated": "2026-12-27T15:54:08+00:00"
-    },
-    {
       "task": "E236-DOT-EARLY",
       "slot": 3,
       "state": "working",
@@ -234,6 +214,28 @@
       ],
       "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
       "updated": "2026-12-27T15:54:08+00:00"
+    },
+    {
+      "task": "E236-DOT-WORK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/models/work.rs",
+        "docs/abnahme/E236-work-doti.md",
+        "assets/models/e226/unimog_lod0.glb",
+        "assets/models/e226/unimog_lod1.glb",
+        "assets/models/e226/unimog_lod2.glb",
+        "assets/models/e226/hovercraft_lod0.glb",
+        "assets/models/e226/hovercraft_lod1.glb",
+        "assets/models/e226/hovercraft_lod2.glb",
+        "assets/models/e226/raumschiff_lod0.glb",
+        "assets/models/e226/raumschiff_lod1.glb",
+        "assets/models/e226/raumschiff_lod2.glb",
+        "src/fx/machines.rs",
+        "src/fx/speed.rs"
+      ],
+      "note": "Owner assigned visual-only model integration plus presentation alignment in machines/speed FX; unchanged physics and source art. Coordinate Cessna visual attachment with transport agent.",
+      "updated": "2026-12-27T15:56:44+00:00"
     }
   ],
   "acks": [
@@ -261,5 +263,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:54:09+00:00"
+  "reported_at": "2026-12-27T15:56:44+00:00"
 }
