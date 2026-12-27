@@ -1,0 +1,101 @@
+{
+  "messages": [
+    {
+      "id": "doti-5acf328bd84c",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E107/E108/E111 isolated tests and fixes on main. E105/E109 and final native/coop acceptance remain core; no price change.",
+      "commit": "932d401",
+      "at": "2026-12-27T13:59:24+00:00"
+    },
+    {
+      "id": "doti-4b868b8b81ec",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Cozy art pass reserved; do not touch these Studio paths in parallel. Claude retains vehicle and tool models. Core retains productive integration.",
+      "commit": null,
+      "at": "2026-12-27T13:59:24+00:00"
+    }
+  ],
+  "claims": [
+    {
+      "note": "8 native Bevy proof screens and 3 CPU tests; central review pending",
+      "scopes": [
+        "assets/studio/cozy/menus",
+        "src/studio/cozy_menu",
+        "docs/studio/cozy/menus",
+        "examples/studio_cozy_menu.rs"
+      ],
+      "slot": null,
+      "task": "COZY-MENU",
+      "updated": "2026-12-27T13:59:42+00:00",
+      "state": "ready"
+    },
+    {
+      "note": "Compact HUD skin and isolated example",
+      "scopes": [
+        "assets/studio/cozy/hud",
+        "src/studio/cozy_hud",
+        "docs/studio/cozy/hud",
+        "examples/studio_cozy_hud.rs"
+      ],
+      "slot": 2,
+      "task": "COZY-HUD",
+      "updated": "2026-12-27T13:59:24Z",
+      "state": "working"
+    },
+    {
+      "note": "SVG and raster identity, stable icon mapping",
+      "scopes": [
+        "assets/studio/cozy/icons",
+        "tools/studio/cozy_icons",
+        "docs/studio/cozy/icons"
+      ],
+      "slot": 3,
+      "task": "COZY-ICONS",
+      "updated": "2026-12-27T13:59:24Z",
+      "state": "working"
+    },
+    {
+      "note": "UV-compatible PBR variants, existing GLBs read-only",
+      "scopes": [
+        "assets/studio/cozy/trims/tech",
+        "assets/studio/cozy/trims/common",
+        "tools/studio/cozy_trims_tech",
+        "docs/studio/cozy/trims-tech"
+      ],
+      "slot": 4,
+      "task": "COZY-TECH",
+      "updated": "2026-12-27T13:59:24Z",
+      "state": "working"
+    },
+    {
+      "note": "CPU proof ready; central review and merge pending",
+      "scopes": [
+        "assets/studio/cozy/trims/vehicles",
+        "tools/studio/cozy_trims_vehicles",
+        "docs/studio/cozy/trims-vehicles"
+      ],
+      "slot": null,
+      "task": "COZY-VEHICLES",
+      "updated": "2026-12-27T13:59:24Z",
+      "state": "ready"
+    },
+    {
+      "note": "CPU proof ready; central review and merge pending",
+      "scopes": [
+        "assets/studio/cozy/trims/station",
+        "tools/studio/cozy_trims_station",
+        "docs/studio/cozy/trims-station"
+      ],
+      "slot": null,
+      "task": "COZY-STATION",
+      "updated": "2026-12-27T13:59:24Z",
+      "state": "ready"
+    }
+  ],
+  "acks": [],
+  "team": "doti",
+  "capacity": 6,
+  "reported_at": "2026-12-27T13:59:42+00:00"
+}
