@@ -71,8 +71,9 @@ fn move_transports(
     ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
     mut gearboxes: ResMut<RoadGearboxes>,
+    home:Option<Res<crate::game::home_base::HomeBase>>,
 ) {
-    use super::terrain_contact::{VolumeContact, constrain_flight, constrain_ground, flight_floor};
+    use super::terrain_contact::{VolumeContact,constrain_flight_station,constrain_ground_station,station_flight_floor,station_vehicle_frame};
     let dt = time.delta_secs_f64();
     let terrain = VolumeContact::new(&grid, ice.as_deref());
     let mut changed = Vec::new();
@@ -90,7 +91,7 @@ fn move_transports(
                     dt,
                 );
                 if let Some(contact) = &terrain {
-                    constrain_ground(contact, old, &mut new, dt);
+                    constrain_ground_station(contact,home.as_deref(),old,&mut new,dt);
                     gearbox_changed |= gearboxes
                         .bypass_change_detection()
                         .contact_speed(&new, &values);
@@ -99,28 +100,19 @@ fn move_transports(
             VehicleKind::Cessna => {
                 let ceiling = old.settings(&values).flughoehe_m.unwrap_or(0.0);
                 if let Some(contact) = &terrain {
-                    let spec = contact.profile().strata.fahrwerk.vehicle(old.kind);
-                    let floor = if old.flying {
-                        flight_floor(contact, spec, old.pos, old.forward)
-                    } else {
-                        super::terrain_contact::vehicle_support_frame(
-                            contact,
-                            spec,
-                            old.kind,
-                            old.pos,
-                            old.forward,
-                            f64::from(old.intent.steer),
-                        )
-                        .map(|p| p.radius_m)
+                    let floor=if old.flying{
+                        station_flight_floor(contact,home.as_deref(),old)
+                    }else{
+                        station_vehicle_frame(contact,home.as_deref(),old).map(|p|p.radius_m)
                     };
                     if let Some(floor) = floor {
                         drive_cessna(&mut new, floor, max_speed, ceiling, dt);
                         if old.flying || new.flying {
                             let landing = old.flying
                                 && (new.intent.climb < 0.0 || !new.flying || old.driver.is_none());
-                            constrain_flight(contact, old, &mut new, landing);
+                            constrain_flight_station(contact,home.as_deref(),old,&mut new,landing);
                         } else {
-                            constrain_ground(contact, old, &mut new, dt);
+                            constrain_ground_station(contact,home.as_deref(),old,&mut new,dt);
                         }
                     } else {
                         new.speed = 0.;

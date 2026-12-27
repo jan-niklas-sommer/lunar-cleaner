@@ -101,8 +101,9 @@ fn drive(
     mut drift: ResMut<Drift>,
     mut gearboxes: ResMut<RoadGearboxes>,
     ice: Option<Res<IceWorld>>,
+    home: Option<Res<crate::game::home_base::HomeBase>>,
 ) {
-    use super::terrain_contact::{VolumeContact, constrain_ground};
+    use super::terrain_contact::{VolumeContact, constrain_ground_station};
     let dt = time.delta_secs_f64();
     let terrain = VolumeContact::new(&grid, ice.as_deref());
     if dt <= 0.0 {
@@ -146,7 +147,7 @@ fn drive(
             }
         }
         if let Some(contact) = &terrain {
-            let result = constrain_ground(contact, &before, vehicle, dt);
+            let result = constrain_ground_station(contact,home.as_deref(),&before,vehicle,dt);
             if result.blocked.is_some() || !result.supported {
                 drift.0.remove(&vehicle.id);
             }
