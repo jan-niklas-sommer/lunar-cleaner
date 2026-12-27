@@ -1,6 +1,0 @@
-kind = "machine"
-span = 3.055000066757202
-center = [0.0, 0.9950000035762787, -0.03600001335144043]
-stages = ["full/asset.glb", "lod1/asset.glb", "lod2/asset.glb"]
-switch_px = [170, 65]
-return_px = [212.5, 81.25]

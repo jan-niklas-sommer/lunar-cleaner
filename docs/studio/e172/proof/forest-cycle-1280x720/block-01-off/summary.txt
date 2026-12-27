@@ -1,1 +1,0 @@
-scene=forest visible=false imported=400 resolution=1280x720 seed=172 warmup=120 samples=600 cycle=true block=1 vsync=off mean_ms=2.7173 p50_ms=2.5989 p95_ms=3.4885 p99_ms=4.5554

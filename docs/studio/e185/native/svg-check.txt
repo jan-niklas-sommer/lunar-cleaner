@@ -1,1 +1,0 @@
-E185 7 original motifs / 3 states / 4 raster sizes; 106 hashed files; deterministic PASS

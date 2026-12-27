@@ -1,1 +1,0 @@
-100000 updates elapsed=0.870s, CPU cursor+stamp p50=0.0001ms p95=0.0093ms, batch mesh build p50=0.1122ms p95=0.3800ms, max_retained_bytes=9696828, final=PoolStats { active: 384, capacity: 384, vertices: 35712, triangles: 50496, accepted: 40724, rejected: 0, overwritten: 40340, invalidated: 0, retained_bytes: 9683712 }

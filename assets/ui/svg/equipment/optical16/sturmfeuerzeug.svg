@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img">
-<title>Sturmfeuerzeug · optisch 16 px</title>
-<path d="M4.5 7.5L12 6.5L13 8L13 13L6 14L5 13Z" fill="#76D8EB" stroke="#102737" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M2 7L1.5 5L3 3L6 5L5 8Z" fill="#EAF7FA" stroke="#102737" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M7 7V5L10 4.5L11 7Z" fill="#EAF7FA" stroke="#102737" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="9.2" cy="5.7" r="0.45" fill="#102737" stroke="#102737" stroke-width="0.6"/>
-<path d="M8 4Q7 2.5 10 1Q11 2.5 9 4Z" fill="#76D8EB" stroke="#102737" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M8 10L11.8 9.5L11.8 11.5L8 12Z" fill="#FFB45F" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>

@@ -1,1 +1,0 @@
-E185 CPU PASS: 7 motifs / 21 SVG / 84 PNG / valid manifest and DE-EN catalog; delivery fixtures only

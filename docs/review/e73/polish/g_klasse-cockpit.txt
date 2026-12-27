@@ -1,6 +1,0 @@
- REVIEW: isolated fixture buy vehicle:g_klasse
- REVIEW: frame=315 speed_m_s=6.255 flying=false working=false
- REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.000m money=999999700.00
- REVIEW: vehicle=g_klasse speed_m_s=4.797, pos=DVec3(87.772618076288, 1039.887096119141, 1706.1450099100412)
- REVIEW: case=vehicle:g_klasse frames=330 p50_ms=13.310 p95_ms=14.403 elapsed_s=5.779 focus=None
- REVIEW: frame=330 speed_m_s=4.506 flying=false working=false

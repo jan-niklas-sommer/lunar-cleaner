@@ -1,1 +1,0 @@
-1280x720; 17 real repository GLB instances; accepted 15, early rejects 0.

@@ -1,2 +1,0 @@
-E167_BEVY_READY asset=asset.glb anchors=5 max_matrix_error=0e0 materials=9 texture_roles=18 warm_frames=35
-E167_NATIVE_PASS asset.glb

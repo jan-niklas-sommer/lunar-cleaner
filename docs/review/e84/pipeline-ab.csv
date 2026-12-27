@@ -1,5 +1,0 @@
-"run","first_active","first_four_ready","last_active","active_frames","four_ready_frames","initial_missing_frames","active_state_counts","geometry_hidden_items","idle_queued_items","warmup_frames","warmup_ready_frames","warmup_pipeline","actual_pipeline","min_reserve_s","max_height_m"
-"cold1","91","114","140","50","27","23","creating:92,ready:108","0","0","0","0","","Some(CachedRenderPipelineId(61))","4.333","6.333"
-"warm1","92","92","140","49","49","0","ready:196","0","0","45","21","Some(CachedRenderPipelineId(55))","Some(CachedRenderPipelineId(55))","4.333","6.333"
-"cold2","93","114","139","47","26","21","creating:84,ready:104","0","0","0","0","","Some(CachedRenderPipelineId(60))","4.367","6.100"
-"warm2","93","93","139","47","47","0","ready:188","0","0","45","21","Some(CachedRenderPipelineId(56))","Some(CachedRenderPipelineId(56))","4.367","6.100"

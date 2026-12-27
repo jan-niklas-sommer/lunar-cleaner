@@ -1,5 +1,0 @@
- REVIEW: isolated fixture buy vehicle:cessna
- REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2001.000m money=999999000.00
- REVIEW: vehicle=cessna speed_m_s=19.200, pos=DVec3(90.9137714789989, 1025.9445780414987, 1715.5679551981323)
- REVIEW: case=vehicle:cessna frames=330 p50_ms=13.237 p95_ms=15.485 elapsed_s=5.353 focus=None
- REVIEW: frame=330 speed_m_s=19.400 flying=true working=false

@@ -1,6 +1,0 @@
-{
-  "source": "anim-fixture.blend",
-  "exit": 3,
-  "error": "Required anchors missing: ['NOT_AN_ANCHOR']",
-  "source_unchanged": true
-}

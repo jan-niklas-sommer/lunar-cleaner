@@ -1,1 +1,0 @@
-E170 Rust catalog self-test: all keys, exact missing/extra/duplicate/type, plural/quantity/number invariants passed

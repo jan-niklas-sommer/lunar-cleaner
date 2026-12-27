@@ -1,6 +1,0 @@
-sinks=6
-scene=30/30
-warning=4
-forest_calls=2
-shots=8
-source_errors=0

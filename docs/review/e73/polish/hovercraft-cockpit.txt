@@ -1,6 +1,0 @@
- REVIEW: isolated fixture buy vehicle:hovercraft
- REVIEW: frame=315 speed_m_s=16.000 flying=false working=true
- REVIEW: player tool=atem active=false vehicle=Some(VehicleId(0)), radial_pos=2000.500m money=999990372.95
- REVIEW: vehicle=hovercraft speed_m_s=16.000, pos=DVec3(89.78511537883288, 1020.4246158186808, 1718.3342185057327)
- REVIEW: case=vehicle:hovercraft frames=330 p50_ms=13.327 p95_ms=14.001 elapsed_s=5.138 focus=None
- REVIEW: frame=330 speed_m_s=16.000 flying=false working=true

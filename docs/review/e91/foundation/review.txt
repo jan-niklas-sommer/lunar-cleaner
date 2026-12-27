@@ -1,7 +1,0 @@
-[menu]
-2026-12-26T20:24:28.609487Z  INFO eisplanet::review_ui: REVIEW: case=menu frames=120 p50_ms=13.362 p95_ms=14.471 elapsed_s=2.853 focus=Some("menu:Solo")
-[join-invalid]
-2026-12-26T20:24:31.423222Z  INFO eisplanet::review_ui: REVIEW: invalid join submitted through native Enter
-2026-12-26T20:24:32.743272Z  INFO eisplanet::review_ui: REVIEW: case=join-invalid frames=150 p50_ms=13.322 p95_ms=16.466 elapsed_s=2.783 focus=Some("field:Address")
-[e91-demo]
-2026-12-26T20:24:37.540351Z  INFO eisplanet::review_ui: REVIEW: case=e91-demo frames=181 p50_ms=13.478 p95_ms=17.165 elapsed_s=3.465 focus=None

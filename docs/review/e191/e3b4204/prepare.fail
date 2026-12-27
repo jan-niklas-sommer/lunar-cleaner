@@ -1,4 +1,0 @@
-phase=Prepare
-status=fail
-stage=4
-reason=no visible rendered UI in bounded screenshot attempts

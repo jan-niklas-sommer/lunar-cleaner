@@ -1,6 +1,0 @@
-kind = "tree"
-span = 6.908610809594393
-center = [0.08443081378936768, 3.458565955981612, 0.07193249464035034]
-stages = ["full/asset.glb", "lod1/asset.glb"]
-switch_px = [170]
-return_px = [212.5]
