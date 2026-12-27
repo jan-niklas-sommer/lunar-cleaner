@@ -123,7 +123,7 @@ pub fn station_work_lamp() -> PointLight {
 }
 
 #[derive(Component)]
-struct SunKey;
+pub(crate) struct SunKey;
 
 /// Aus dem stabilen ersten Sechseck abgeleitete feste Richtung, nie aus der
 /// aktuellen Kameraposition. Host/Gast und spätere Welten erhalten dasselbe
@@ -147,8 +147,7 @@ fn key_direction_for_art(grid: &PlanetGrid, candidate: bool) -> DVec3 {
         // Higher but still directional daylight; same world-fixed azimuth.
         // Existing cascade count, shadow map, and warm station lights stay.
         let tangent = (-right * 0.68 - forward * 0.45).normalize_or_zero();
-        (up * 48_f64.to_radians().sin() + tangent * 48_f64.to_radians().cos())
-            .normalize_or(up)
+        (up * 48_f64.to_radians().sin() + tangent * 48_f64.to_radians().cos()).normalize_or(up)
     } else {
         (up * 0.57 - right * 0.68 - forward * 0.45).normalize_or(up)
     }
@@ -175,6 +174,56 @@ fn spawn_sun(mut commands: Commands) {
         .build(),
         Transform::from_xyz(-4.0, 6.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+}
+
+/// The one existing SunKey consumes E126's agreed planet-body vector.
+/// Keep the existing cascade, shadow settings, render layers and entity.
+/// No other DirectionalLight or PointLight is created or modified.
+pub(crate) fn apply_campaign_light(
+    sample: &crate::studio::sky::SkyLightSample,
+    sun: &mut DirectionalLight,
+    transform: &mut Transform,
+    ambient: &mut GlobalAmbientLight,
+) {
+    let dir = sample.direction_to_sun.normalize_or(Vec3::Y);
+    // Bevy looking_to's normal up axis is singular at an exact pole sun.
+    let up = if dir.dot(Vec3::Y).abs() > 0.99 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
+    *transform = Transform::from_translation(dir * 10.).looking_to(-dir, up);
+    sun.color = Color::LinearRgba(sample.sun_color);
+    sun.illuminance = SUN_LUX * sample.sun_multiplier;
+    ambient.color = Color::LinearRgba(sample.ambient_color);
+    ambient.brightness = AMBIENT_FILL * sample.ambient_multiplier;
+}
+/// Release only the dynamic fields we own. Existing graphic-quality shadow
+/// policy and the sole sun entity remain untouched.
+pub(crate) fn restore_campaign_light(
+    grid: Option<&PlanetGrid>,
+    sun: &mut DirectionalLight,
+    transform: &mut Transform,
+    ambient: &mut GlobalAmbientLight,
+) {
+    let art = art_lighting(e226_preview_enabled());
+    sun.color = art.sun;
+    sun.illuminance = art.lux;
+    ambient.color = art.ambient;
+    ambient.brightness = art.fill;
+    if let Some(grid) = grid {
+        let d = key_direction(grid).as_vec3();
+        *transform = Transform::from_translation(d * 10.).looking_to(-d, Vec3::Y);
+    }
+}
+/// Future real station fixture adapter. There is not yet a uniquely tagged
+/// production HomeBase lamp, so never tint unrelated tool/machine FX lights.
+pub fn station_work_lamp_at_daylight(
+    sample: &crate::planet::daylight::CampaignDaylight,
+) -> PointLight {
+    let mut lamp = station_work_lamp();
+    lamp.intensity *= sample.station_factor;
+    lamp
 }
 
 fn align_sun(grid: Res<PlanetGrid>, mut suns: Query<&mut Transform, With<SunKey>>) {
@@ -569,7 +618,10 @@ mod tests {
     #[test]
     fn e226_direction_changes_elevation_not_world_anchor_azimuth() {
         let grid = PlanetGrid::new(1_000., 20_000.);
-        let home = grid.ids().find(|&id| grid.neighbors(id).len() == 6).unwrap();
+        let home = grid
+            .ids()
+            .find(|&id| grid.neighbors(id).len() == 6)
+            .unwrap();
         let up = (grid.corners(home)[0] + grid.corners(home)[1]).normalize();
         let old = key_direction_for_art(&grid, false);
         let new = key_direction_for_art(&grid, true);
