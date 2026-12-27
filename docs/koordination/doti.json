@@ -39,6 +39,14 @@
       "text": "Two further Doti slots available once four E234 tasks running. Propose explicitly authorised independent CPU-only packages with precise paths and gates; do not take overlapping scope.",
       "commit": null,
       "at": "2026-12-27T14:07:43+00:00"
+    },
+    {
+      "id": "doti-2f9b2823cab7",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E105 Abschluss und E234 Core-Dateiaudit 326bfc4 erhalten. Vier E234-Agenten laufen CPU-only, zwei Slots warten auf begrenzte neue Arbeit; keine Doppelarbeit an E107/E109. Optionaler Cozy-Trim-Validator nach Git-CRLF-Fix auf 641dd6a erneut gruen.",
+      "commit": "641dd6a",
+      "at": "2026-12-27T14:10:45+00:00"
     }
   ],
   "claims": [
@@ -94,9 +102,13 @@
   "acks": [
     "kernteam-484ff56a39ee",
     "kernteam-24bd34259699",
-    "kernteam-fde5f7910f19"
+    "kernteam-fde5f7910f19",
+    "kernteam-cf826637861a",
+    "kernteam-69ec883a0e4d",
+    "kernteam-86e3c4839583",
+    "kernteam-9ab3e203fd74"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:07:43+00:00"
+  "reported_at": "2026-12-27T14:10:45+00:00"
 }
