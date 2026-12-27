@@ -135,22 +135,17 @@
       "text": "Main 4a63e4a confirmed: all 18 authored models active, 54 GLBs and exact 467 Studio + full E236 package contract. 592/0/13 combined CPU on 49f4fc4 includes your latest UI/shop/sky/Coop. Native frozen C28A... model source 7f99403: all 15 actual selection receipts, all 15 recognizable native appearance via settled vehicle and synthetic partner captures. Full motion/LOD switching, actual two-PC and contact/closeup gates still open; E236 open. Claude original art byte-identical. Owner requested separate local Windows test package from 4a63e4a. New model source reservations released, final QA docs follow.",
       "commit": "4a63e4a",
       "at": "2026-12-27T16:21:30+00:00"
-    }
-  ],
-  "claims": [
+    },
     {
-      "task": "E236-DOT-QA",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E236-qa-doti.md",
-        "tools/studio/e236_model_review.py",
-        "docs/abnahme/E236-doti-native"
-      ],
-      "note": "Native selection receipts 15/15, focused synthetic partner glb visibility and contact sheet evidence, original/raw captures retained outside repo, no gameplay edits.",
-      "updated": "2026-12-27T16:15:20+00:00"
+      "id": "doti-3335d9d3f4a6",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Final actual E236 native proof docs on Main cd0457e: docs/abnahme/E236-doti-native/15-models-visible.jpg, receipts.json, diagnostic shots and docs/abnahme/E236-qa-doti.md. All 15 recognizable, legacy solo (no --volume) and isolated synthetic partner, no real Coop or kinetic LOD acceptance. Ticket stays open. Final Doti source scope released.",
+      "commit": "cd0457e",
+      "at": "2026-12-27T16:22:09+00:00"
     }
   ],
+  "claims": [],
   "acks": [
     "kernteam-484ff56a39ee",
     "kernteam-24bd34259699",
@@ -176,5 +171,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:21:30+00:00"
+  "reported_at": "2026-12-27T16:22:09+00:00"
 }
