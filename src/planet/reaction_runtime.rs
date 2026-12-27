@@ -697,7 +697,7 @@ impl ReactionRuntime {
         if role == Role::Guest || !self.active(epoch) {
             return Err("E202 stale/non-authoritative runtime".into());
         }
-        let result = (|| {
+        let result: Result<(), String> = (|| {
             let i = self.installed.as_mut().unwrap();
             let batch = i
                 .pending
