@@ -15,6 +15,9 @@ import bevy_pbr::render::{
 // x: max local silhouette distance (m), y: local quality tier 0..2,
 // z: material optics enabled, w: max authored height of uploaded covered markers.
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> ice_optics: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var<storage, read> discovery_records: array<u32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var<storage, read> discovery_masks: array<u32>;
+
 
 fn h(p: vec3<i32>, seed: u32) -> f32 {
     let a = bitcast<u32>(p.x) * 0x9E3779B1u;
@@ -252,6 +255,127 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
     return result;
 }
 
+// E200 authored 256x256 top silhouettes. Four actual PNG alpha bytes share
+// one u32, uploaded once for seven families; dynamic marker words are
+// independent. No extra model, screen-space card, texture pass or fake crown.
+fn discovery_alpha_byte(slot:u32,x:u32,y:u32)->f32{
+    let index=slot*65536u+y*256u+x;
+    let word=index/4u;
+    if slot>=7u || x>=256u || y>=256u || word>=arrayLength(&discovery_masks){return 0.0;}
+    return f32((discovery_masks[word]>>((index%4u)*8u))&255u)/255.0;
+}
+fn discovery_alpha_sample(slot:u32,uv:vec2<f32>)->f32{
+    // Match the exact authored Blender top projection: the exported glTF
+    // local X is horizontal and local +Z is PNG-down (Blender -Y).
+    if any(uv<vec2<f32>(0.0)) || any(uv>vec2<f32>(1.0)){return 0.0;}
+    let p=uv*255.0;
+    let lo=vec2<u32>(floor(p));
+    let hi=min(lo+vec2<u32>(1u),vec2<u32>(255u));
+    let frac=fract(p);
+    let a=mix(discovery_alpha_byte(slot,lo.x,lo.y),discovery_alpha_byte(slot,hi.x,lo.y),frac.x);
+    let b=mix(discovery_alpha_byte(slot,lo.x,hi.y),discovery_alpha_byte(slot,hi.x,hi.y),frac.x);
+    return mix(a,b,frac.y);
+}
+fn discovery_f(i:u32)->f32{return bitcast<f32>(discovery_records[i]);}
+fn discovery_v3(i:u32)->vec3<f32>{return vec3<f32>(discovery_f(i),discovery_f(i+1u),discovery_f(i+2u));}
+fn discovery_local(q:vec4<f32>,v:vec3<f32>)->vec3<f32>{
+    // CPU uploads the exact inverse of the actual GLB's frozen ground/yaw
+    // orientation, not a second hand-authored orientation for the mask.
+    let t=2.0*cross(q.xyz,v);
+    return v+q.w*t+cross(q.xyz,t);
+}
+fn discovery_hint(p:vec3<f32>,view_dir:vec3<f32>,radial:vec3<f32>,hex:u32,total_m:f32,wall:f32,
+               distance_m:f32,footprint:f32,snow:bool)->vec4<f32>{
+    let range=ice_optics.x;
+    // The actual edited ice *top* face alone may show a local footprint.
+    // Vertical walls, side faces, dry/unmodified ice, cleared bed, grazing
+    // silhouettes, near-zero residual slivers and distant deposits never do.
+    if arrayLength(&discovery_records)<4u || range<=0.0 || distance_m>=range ||
+        total_m<0.010 || wall>=0.26 || dot(view_dir,radial)<=0.18 {
+        return vec4<f32>(0.0);
+    }
+    let field_count=discovery_records[0u];
+    let base=discovery_records[1u];
+    let ready=discovery_records[2u];
+    let total=discovery_records[3u];
+    if hex>=field_count || ready==0u || total==0u || base>=arrayLength(&discovery_records){return vec4<f32>(0.0);}
+    let field_at=4u+hex*2u;
+    if field_at+1u>=base || field_at+1u>=arrayLength(&discovery_records){return vec4<f32>(0.0);}
+    let start=discovery_records[field_at];
+    let available=min(total,(arrayLength(&discovery_records)-base)/24u);
+    if start>=available{return vec4<f32>(0.0);}
+    let count=min(4u,min(discovery_records[field_at+1u],available-start));
+    let near=1.0-smoothstep(range*0.60,range,distance_m);
+    let near_wall=1.0-smoothstep(0.10,0.26,wall);
+    var result=vec4<f32>(0.0);
+    for(var j=0u;j<count;j=j+1u){
+        let i=base+(start+j)*24u;
+        let slot=discovery_records[i+13u];
+        if slot>=7u || (ready&(1u<<slot))==0u{continue;}
+        let anchor=discovery_v3(i);
+        let radius=discovery_f(i+3u);
+        let up=discovery_v3(i+4u);
+        let height=discovery_f(i+7u);
+        let inv=vec4<f32>(discovery_f(i+8u),discovery_f(i+9u),discovery_f(i+10u),discovery_f(i+11u));
+        let margin=discovery_f(i+12u);
+        if radius<=0.0 || height<=0.0 || margin<=0.0 || total_m>=height+margin{continue;}
+        let offset=p-anchor;
+        // Project strictly down this fragment's own actual radial column.
+        // In particular, do not bend a ray through a taller neighbouring
+        // column to the marker or make a silhouette across a closed wall.
+        let den=dot(radial,up);
+        if den<0.70{continue;}
+        let top=dot(offset,up);
+        let bed=top-total_m*den;
+        let low=max(0.0,bed);
+        let high=min(height,top);
+        // Same ground-relative plane whose actual E97 bed/top support was
+        // validated at the CPU's footprint tile corners and centre. A fixed
+        // plane per live marker avoids shearing the authored silhouette.
+        let plane=discovery_f(i+14u);
+        if top>height+margin || plane<=low+0.003 || plane>=high-0.003{continue;}
+        let ray_m=(top-plane)/den;
+        // The entire optical cue point must be truly INSIDE this fragment's
+        // retained ice and the authored height, never above or below ground.
+        if ray_m<=0.003 || ray_m>=total_m-0.003{continue;}
+        let local=discovery_local(inv,offset-radial*ray_m);
+        let uv=0.5+local.xz/(radius*2.0);
+        if any(uv<vec2<f32>(0.0)) || any(uv>vec2<f32>(1.0)){continue;}
+        // This bitmap was generated from actual edited E97 columns under
+        // the authored footprint at this same plane, including real bed and
+        // top bounds at every sampled corner and centre.
+        // Wetness is a material-edge tag, not a certificate of real thinning.
+        let tile=min(vec2<u32>(floor(uv*16.0)),vec2<u32>(15u));
+        let bit=tile.y*16u+tile.x;
+        if (discovery_records[i+16u+bit/32u]&(1u<<(bit%32u)))==0u{continue;}
+        let cover=clamp(max(total_m-height,max(top-height,0.0))/margin,0.0,1.0);
+        let cap_fade=1.0-smoothstep(0.08,1.0,cover);
+        if cap_fade<=0.0{continue;}
+        let a=discovery_alpha_sample(slot,uv);
+        // Modest meter/footprint-aware optical softness. Only real alpha is
+        // sampled; no procedural object shape replaces the authored mask.
+        let blur_px=clamp(0.45+cover*3.4+footprint/max(radius,0.01)*85.0,0.45,5.0);
+        let b=vec2<f32>(blur_px/255.0);
+        var blurred=0.5*(discovery_alpha_sample(slot,uv-b)+discovery_alpha_sample(slot,uv+b));
+        if ice_optics.y>=1.0{
+            blurred=0.5*blurred+0.25*(discovery_alpha_sample(slot,uv+vec2<f32>(b.x,-b.y))
+                         +discovery_alpha_sample(slot,uv+vec2<f32>(-b.x,b.y)));
+        }
+        let silhouette=smoothstep(0.035,0.92,mix(a,blurred,0.46));
+        let thin_edge=smoothstep(0.010,0.040,total_m);
+        let strength=near*near_wall*cap_fade*thin_edge*silhouette*select(0.82,0.67,snow);
+        if strength>result.a{
+            // A cold dark impression beneath the frosted top, softened by
+            // actual cover. No emission or transmission beyond its column.
+            let cold=mix(vec3<f32>(0.022,0.041,0.064),vec3<f32>(0.082,0.165,0.216),cover*0.65);
+            let mottled=cold*(0.92+0.16*noise(p/0.145,91u));
+            result=vec4<f32>(mottled,strength);
+        }
+    }
+    return result;
+}
+
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let packed = u32(round(max(in.uv.x,0.0)));
@@ -444,6 +568,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     color=mix(color,tint.rgb,tint.a*select(1.0,0.82,bed && optics));
     roughness=mix(roughness,max(roughness,0.78),tint.a);
+    if optics && !bed {
+        let find=discovery_hint(p,pbr_input.V,radial,hex,total_m,wall,camera_distance,footprint,snow);
+        color=mix(color,find.rgb,find.a);
+        roughness=mix(roughness,max(roughness,0.82),find.a);
+    }
     // Wet material remains visibly slick, but an entire deep cut must not
     // become a mirror of every 2.5cm stair face. The actual wet mask remains.
     // Slightly softer broad readable glints; snow, bed and wet-mask

@@ -418,8 +418,8 @@ pub fn presentation(
 }
 
 /// E200 actual native importer and bounded presentation. No proxy mesh is
-/// drawn into an opaque ice field. The typed mask descriptions are available
-/// to the future E227 terrain-mask adapter; no fake trees or overlay cards.
+/// drawn into opaque ice. The E227 material consumes actual authored mask
+/// requests from matching live sites; no duplicate model or overlay cards.
 #[derive(Clone, Debug)]
 struct ImportRecord {
     scene: AssetId<bevy::world_serialization::WorldAsset>,
@@ -471,8 +471,8 @@ pub struct DiscoveryVisualState {
     pub confirmed_local_roots: usize,
     pub imported_local_roots: usize,
     pub near_mask_requests: Vec<DiscoveryProxy>,
-    /// Mask requests are deliberately unrendered until the real terrain
-    /// shader consumes the actual authored masks.
+    /// True only when the actual E227 material producer has published a
+    /// validated mask slot for this live world. Not a GPU screenshot proof.
     pub mask_rendering_connected: bool,
     pub approved_art_families: usize,
 }
@@ -853,9 +853,8 @@ fn wanted_views(
             && stats.near_mask_requests.len() < MAX_NEAR_DISCOVERY_MASKS
             && site.outline_at(round, grid, eye, near).unwrap_or(false)
         {
-            // True authored mask/position/height, retained only as a request.
-            // No current shader can sample these seven mask textures; do not
-            // substitute another nature family or spawn a solid GLB inside ice.
+            // True authored mask/position/height, handed only to the E227
+            // near-ice material. Never spawn the solid GLB inside ice.
             stats.near_mask_requests.push(DiscoveryProxy {
                 placement,
                 mask: asset_spec(site.id.family).mask,
@@ -863,6 +862,9 @@ fn wanted_views(
         }
     }
     stats.confirmed_local_roots = desired.len();
+    stats.mask_rendering_connected = world
+        .get_resource::<crate::planet::volume_view::DiscoveryMaskRenderStatus>()
+        .is_some_and(|s| s.world == Some(layout.world) && s.published_markers > 0);
     (desired, stats)
 }
 fn sync_native_views(world: &mut World) {
