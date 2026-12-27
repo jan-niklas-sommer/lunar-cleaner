@@ -352,23 +352,6 @@
       "updated": "2026-12-27T17:57:33+00:00"
     },
     {
-      "task": "E121-DOT-CONTROLLER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/input.rs",
-        "src/input/gamepad.rs",
-        "src/preferences.rs",
-        "src/shop.rs",
-        "src/planet_map.rs",
-        "src/ui/hud.rs",
-        "src/menu/widgets.rs",
-        "docs/abnahme/E121-doti.md"
-      ],
-      "note": "Remaining actual controller UI/map/shop/prefs and dynamic prompts, stage cleanly after live controls, coordinate pause menu with E128 UI",
-      "updated": "2026-12-27T17:58:49+00:00"
-    },
-    {
       "task": "E128-DOT-RESEARCH-UI",
       "slot": 5,
       "state": "working",
@@ -380,6 +363,28 @@
       ],
       "note": "Live reachability of existing Cozy research menu, actual correlated host intent, Controller Back/Pause/Value/Paste integration with E121",
       "updated": "2026-12-27T17:58:49+00:00"
+    },
+    {
+      "task": "E121-DOT-CONTROLLER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/input.rs",
+        "src/input/gamepad.rs",
+        "src/preferences.rs",
+        "src/shop.rs",
+        "src/planet_map.rs",
+        "src/ui/hud.rs",
+        "src/menu/widgets.rs",
+        "src/game/pings.rs",
+        "src/victory.rs",
+        "src/game/home_intro.rs",
+        "src/automation/drivers.rs",
+        "src/supply/placement.rs",
+        "docs/abnahme/E121-doti.md"
+      ],
+      "note": "Remaining actual controller shop/map/prefs/HUD plus single existing ping/remaining field/workbench/helper/build action producers; no duplicate input",
+      "updated": "2026-12-27T18:01:39+00:00"
     }
   ],
   "acks": [
@@ -407,5 +412,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:58:50+00:00"
+  "reported_at": "2026-12-27T18:01:39+00:00"
 }
