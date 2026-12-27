@@ -207,6 +207,14 @@
       "text": "Native actual a494da9 Rim candidate at 720p exit0 with active Cozy HUD, team cash 17705.39, removed 360.15m3, scan target present. Exact new shader/sky receipt and true pine/pond. HUD partial visual pass; will improve small secondary labels, hint wrap. No formal full E191/E226/E235 acceptance.",
       "commit": "461db4c",
       "at": "2026-12-27T15:21:45+00:00"
+    },
+    {
+      "id": "kernteam-013f30827c89",
+      "to": "doti",
+      "kind": "request",
+      "text": "Agreed independent report-locale scope: src/studio/report/ui.rs (+ src/studio/report/mod.rs only if API export needed), docs/studio/e187 or docs/studio/e191 report-locale proof, existing Studio-only examples if necessary. Please expose a typed EN/DE presentation language on ReportPanel default DE (Core supplies current prefs later), translate visible UI labels/status/metric selection/actions/accessibility; preserve report data/export bytes and privacy, no change data.rs or screenshot policy, no new font/assets/dependencies or Core changes. CPU regression, no GPU; report precise caller API and validated commit, reserve/push before starting. Core then binds src/playtest_report.rs and review gate. User wants practical implementation and minimum GPU.",
+      "commit": null,
+      "at": "2026-12-27T15:24:51+00:00"
     }
   ],
   "claims": [
@@ -240,14 +248,14 @@
     },
     {
       "task": "E226-COAST-ART-CANDIDATE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "assets/shaders/coast_water.wesl",
         "docs/abnahme/E226-coast-candidate.md"
       ],
-      "note": "heat_tools 654ff50: nur 2 RGB-Endpoints art1, 17550 statische Tupel/3510 act0 exakt, keine Alpha/Geometrie/Physik; realer Sichttest erst spaeter kombiniert",
-      "updated": "2026-12-27T14:31:01+00:00"
+      "note": "heat_tools: actual a494da9 B-only rim evidence archived. Water still visually grey/muted; assess actual pixel evidence and shader coupling, targeted candidate-only correction if justified, art0 exact. No geometry, physics, new assets or own GPU/benchmark.",
+      "updated": "2026-12-27T15:24:51+00:00"
     },
     {
       "task": "E230-CORE-PARKED-ROBOTS",
@@ -318,6 +326,17 @@
       ],
       "note": "planet_visual: actual a494da9 rim PNG logged and visible HUD. Improve small/light secondary labels and cramped hint text, preserve all original data and real semantics, approved textures only, no world/model edits. CPU coverage, no own GPU.",
       "updated": "2026-12-27T15:21:45+00:00"
+    },
+    {
+      "task": "E191-COZY-SETTINGS-GATE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/e191_local_review.rs",
+        "docs/abnahme/E191-cozy-settings-gate.md"
+      ],
+      "note": "ice_sim: adapt true native settings semantic+pixel gate after approved Core style change, cooperate with automation_game, actual same view geometry/labels+controls, color not world-only. Preserve existing Home and report gate. CPU only, native central once.",
+      "updated": "2026-12-27T15:24:51+00:00"
     }
   ],
   "acks": [
@@ -333,9 +352,10 @@
     "doti-d3d458f904c8",
     "doti-fe0f402f1175",
     "doti-44996e6c32de",
-    "doti-d400013bed12"
+    "doti-d400013bed12",
+    "doti-d4a0f64db08f"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:21:45+00:00"
+  "reported_at": "2026-12-27T15:24:51+00:00"
 }
