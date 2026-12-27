@@ -448,20 +448,37 @@ impl RegrowthSampler {
     }
 }
 
-/// Local production adapter. Reuse its bounded raster cache for a refreshed
-/// hex/group instead of constructing a raster for every candidate root.
-/// Read-only geometric plan for an isolated native review. Selection and
-/// bed checks are the same as the real evaluator, but no release is claimed
-/// until `evaluate` sees the actual fully cleared authoritative depth mask.
+/// Frozen seed-selected visual placement, computed on demand. No ECS object,
+/// GLB, collider, saved record, or growth stage exists just by inspecting it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ReviewGrowthSite {
     pub kind: GrowthKind,
     pub ground_pos: DVec3,
+    pub normal: DVec3,
+    pub yaw_rad: f64,
     pub scale: f64,
     pub model_height_m: f64,
     pub clearance_radius_m: f64,
     pub required_clear_ref_m: f64,
+    root_radius_m: f64,
+    clear_ref_m: f64,
 }
+impl ReviewGrowthSite {
+    fn record(self, candidate: Candidate, stage: GrowthStage) -> ReleasedGrowth {
+        ReleasedGrowth {
+            candidate,
+            kind: self.kind,
+            stage,
+            ground_pos: self.ground_pos,
+            normal: self.normal,
+            yaw_rad: self.yaw_rad,
+            scale: self.scale,
+            clearance_radius_m: self.clearance_radius_m,
+        }
+    }
+}
+
+/// Local production adapter. Reuse its bounded raster cache for a refreshed hex.
 pub struct RegrowthEvaluator<'a> {
     grid: &'a PlanetGrid,
     volume: &'a VolumeRound,
@@ -596,9 +613,57 @@ impl<'a> RegrowthEvaluator<'a> {
         true
     }
 
-    /// Native review chooses an existing seed candidate with a genuine
-    /// usable model/bed, not a synthetic tree injection. It plans how much
-    /// ice must be removed but never changes depth, exclusion or release.
+    /// One model envelope and transform for the frozen seed, the marker, and
+    /// the released GLB. Does not read remaining ice or acquire an asset.
+    fn bed_site(
+        &self,
+        candidate: Candidate,
+        kind: GrowthKind,
+        habitat: Habitat,
+        sample: &VolumeSurfaceSample,
+        zones: &ExclusionZones,
+    ) -> Option<ReviewGrowthSite> {
+        let settings = self.sampler.settings();
+        let dir = candidate.direction;
+        if sample.ground_radius_m <= 0. {
+            return None;
+        }
+        let slope = sample.normal.dot(dir).clamp(-1., 1.);
+        let scale = settings.skala_min
+            + (settings.skala_max - settings.skala_min)
+                * unit_hash(mix(candidate.selector ^ 0xffd8_2112_399d_3777));
+        let root_radius_m = habitat.clear_radius_m[kind.index()] * scale;
+        let model_height_m = habitat.heights_m[kind.index()] * scale;
+        let clearance_radius_m =
+            root_radius_m + model_height_m * (1. - slope * slope).max(0.).sqrt();
+        let extra = if kind.upright() {
+            settings.fahrweg_reserve_m
+        } else {
+            0.
+        };
+        let clear_ref_m =
+            (clearance_radius_m + extra) * (self.grid.radius() / sample.ground_radius_m);
+        (!self.protected(dir, clear_ref_m, zones)).then(|| ReviewGrowthSite {
+            kind,
+            ground_pos: dir * sample.ground_radius_m,
+            normal: sample.normal,
+            yaw_rad: std::f64::consts::TAU
+                * unit_hash(mix(candidate.selector ^ 0x66ce_1c18_d4d3_4dcb)),
+            scale,
+            model_height_m,
+            clearance_radius_m,
+            root_radius_m,
+            clear_ref_m,
+            required_clear_ref_m: clear_ref_m * 1.05 + CELL_M * std::f64::consts::SQRT_2,
+        })
+    }
+
+    fn supported(&self, site: ReviewGrowthSite, sample: &VolumeSurfaceSample, dir: DVec3) -> bool {
+        sample.normal.dot(dir) >= self.sampler.settings().max_steigung_grad.to_radians().cos()
+            && self.stable_anchor(sample, dir, site.root_radius_m)
+    }
+
+    /// Native review resolves exactly the same seeded bed site as production.
     pub(crate) fn review_site(
         &self,
         candidate: Candidate,
@@ -608,96 +673,72 @@ impl<'a> RegrowthEvaluator<'a> {
         let Some(kind) = habitat.choose(candidate)? else {
             return Ok(None);
         };
-        let dir = candidate.direction;
-        let settings = self.sampler.settings();
-        let sample = self.volume.sample(self.grid, dir)?;
-        let slope = sample.normal.dot(dir).clamp(-1., 1.);
-        if sample.ground_radius_m <= 0. || slope < settings.max_steigung_grad.to_radians().cos() {
-            return Ok(None);
-        }
-        let scale = settings.skala_min
-            + (settings.skala_max - settings.skala_min)
-                * unit_hash(mix(candidate.selector ^ 0xffd8_2112_399d_3777));
-        let root_radius = habitat.clear_radius_m[kind.index()] * scale;
-        let model_height_m = habitat.heights_m[kind.index()] * scale;
-        let clearance_radius_m = root_radius + model_height_m * (1. - slope * slope).max(0.).sqrt();
-        let extra = if kind.upright() {
-            settings.fahrweg_reserve_m
-        } else {
-            0.
-        };
-        let ref_radius =
-            (clearance_radius_m + extra) * (self.grid.radius() / sample.ground_radius_m);
-        if self.protected(dir, ref_radius, zones) || !self.stable_anchor(&sample, dir, root_radius)
-        {
-            return Ok(None);
-        }
-        Ok(Some(ReviewGrowthSite {
-            kind,
-            ground_pos: dir * sample.ground_radius_m,
-            scale,
-            model_height_m,
-            clearance_radius_m,
-            required_clear_ref_m: ref_radius * 1.05 + CELL_M * std::f64::consts::SQRT_2,
-        }))
+        let sample = self.volume.sample(self.grid, candidate.direction)?;
+        Ok(self
+            .bed_site(candidate, kind, habitat, &sample, zones)
+            .filter(|s| self.supported(*s, &sample, candidate.direction)))
     }
-    /// None means no change/model candidate here; Tint is a near-bare bed
-    /// indication only, never a GLB. Static release is independent of actor
-    /// positions; use ReleasedGrowth::visible for dynamic actor suppression.
+
+    /// The E104 release/physics contract stays unchanged. Native reviews may
+    /// use this legacy view: thin-bed pigment is not early GLB release.
     pub fn evaluate(
         &mut self,
         candidate: Candidate,
         habitat: Habitat,
         zones: &ExclusionZones,
     ) -> Result<Option<ReleasedGrowth>, String> {
+        self.evaluate_coverage(candidate, habitat, zones, false)
+    }
+    /// A preview of an actual, eligible upright model may be carried by the
+    /// ice material before the legacy bed tint is reached. Only the local
+    /// thinned footprint, never a new entity or a globally transparent shell.
+    pub(crate) fn evaluate_for_view(
+        &mut self,
+        candidate: Candidate,
+        habitat: Habitat,
+        zones: &ExclusionZones,
+    ) -> Result<Option<ReleasedGrowth>, String> {
+        self.evaluate_coverage(candidate, habitat, zones, true)
+    }
+    fn evaluate_coverage(
+        &mut self,
+        candidate: Candidate,
+        habitat: Habitat,
+        zones: &ExclusionZones,
+        preview: bool,
+    ) -> Result<Option<ReleasedGrowth>, String> {
         let Some(kind) = habitat.choose(candidate)? else {
             return Ok(None);
         };
         let dir = candidate.direction;
-        let settings = self.sampler.settings();
         let sample = self.volume.sample(self.grid, dir)?;
-        if sample.remaining_m > settings.toenung_rest_m || sample.ground_radius_m <= 0.0 {
+        if preview && kind.upright() && sample.remaining_m > 0. && sample.removed_m <= 0. {
+            return Ok(None); // A touched neighbour alone must never expose an untouched candidate.
+        }
+        let thin_bed = sample.remaining_m <= self.sampler.settings().toenung_rest_m;
+        // No cache population or neighborhood support/raster probes for opaque untouched ice.
+        if !thin_bed && !(preview && kind.upright() && sample.removed_m > 0.) {
             return Ok(None);
         }
-        let slope = sample.normal.dot(dir).clamp(-1.0, 1.0);
-        let scale = settings.skala_min
-            + (settings.skala_max - settings.skala_min)
-                * unit_hash(mix(candidate.selector ^ 0xffd8_2112_399d_3777));
-        let yaw_rad =
-            std::f64::consts::TAU * unit_hash(mix(candidate.selector ^ 0x66ce_1c18_d4d3_4dcb));
-        let model_radius = habitat.clear_radius_m[kind.index()] * scale;
-        let model_height = habitat.heights_m[kind.index()] * scale;
-        let clearance_radius_m =
-            model_radius + model_height * (1.0 - slope * slope).max(0.0).sqrt();
-        let extra = if kind.upright() {
-            settings.fahrweg_reserve_m
-        } else {
-            0.0
+        let Some(site) = self.bed_site(candidate, kind, habitat, &sample, zones) else {
+            return Ok(None);
         };
-        let ref_radius =
-            (clearance_radius_m + extra) * (self.grid.radius() / sample.ground_radius_m);
-        if self.protected(dir, ref_radius, zones) {
+        if !thin_bed && sample.remaining_m >= site.model_height_m {
             return Ok(None);
         }
-        let mut result = ReleasedGrowth {
-            candidate,
-            kind,
-            stage: GrowthStage::Tint,
-            ground_pos: dir * sample.ground_radius_m,
-            normal: sample.normal,
-            yaw_rad,
-            scale,
-            clearance_radius_m,
-        };
-        if sample.remaining_m != 0.0
-            || slope < settings.max_steigung_grad.to_radians().cos()
-            || !self.stable_anchor(&sample, dir, model_radius)
-            || !self.all_clear(dir, ref_radius)?
-        {
-            return Ok(Some(result));
+        let needs_support = sample.remaining_m == 0. || (preview && kind.upright());
+        let supported = needs_support && self.supported(site, &sample, dir);
+        // No tree/rock silhouettes on slopes that could never support their GLB.
+        if preview && kind.upright() && !supported {
+            return Ok(None);
         }
-        result.stage = GrowthStage::Released;
-        Ok(Some(result))
+        let stage =
+            if sample.remaining_m == 0. && supported && self.all_clear(dir, site.clear_ref_m)? {
+                GrowthStage::Released
+            } else {
+                GrowthStage::Tint
+            };
+        Ok(Some(site.record(candidate, stage)))
     }
 }
 

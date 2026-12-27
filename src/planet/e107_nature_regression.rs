@@ -155,8 +155,7 @@ fn records(world: &World) -> Groups {
     for (hex, _) in v.excavation.field_ledgers() {
         for c in generator.candidates(g, hex).unwrap() {
             if let Some(record) =
-                view_candidate(v, g, &v.biome, &m, &mut eval, c, &ExclusionZones::default())
-                    .unwrap()
+                view_candidate(v, &v.biome, &m, &mut eval, c, &ExclusionZones::default()).unwrap()
                 && record.growth.stage == GrowthStage::Released
             {
                 let sample = v.sample(g, c.direction).unwrap();
@@ -288,8 +287,7 @@ fn same_edges(w: &World, edges: &[(DVec3, crate::planet::biomes::BiomeWeights)])
     }
 }
 
-#[test]
-fn e107_six_native_regions_and_ecotone_survive_host_guest_delta_and_fresh_rejoin() {
+fn seeded_host() -> App {
     let mut host = headless();
     // Use public UI/plugin APIs. Host(0) binds an ephemeral port; replace its
     // random round by the known native seed before any guest has connected.
@@ -317,6 +315,12 @@ fn e107_six_native_regions_and_ecotone_survive_host_guest_delta_and_fresh_rejoin
     host.world_mut()
         .resource_mut::<Players>()
         .join(PlayerId::HOST, spawn);
+    host
+}
+
+#[test]
+fn e107_six_native_regions_and_ecotone_survive_host_guest_delta_and_fresh_rejoin() {
+    let mut host = seeded_host();
     let mut guest = join(&mut host);
     assert!(records(guest.world()).is_empty());
     let epoch = guest.world().resource::<SnapshotEpoch>().0;
@@ -361,4 +365,194 @@ fn e107_six_native_regions_and_ecotone_survive_host_guest_delta_and_fresh_rejoin
         truth.values().map(BTreeMap::len).sum::<usize>(),
         truth.len()
     );
+}
+
+/// Same two actual archived models: no proxy entity, fake seed, edited depth,
+/// or hand-injected candidate. Partial removal is one small confirmed E97
+/// raster hit per real root; release later uses the ordinary full clearing.
+#[test]
+fn e227_real_birch_and_rock_frozen_thinned_released_and_rejoined() {
+    use crate::planet::regrowth::ReviewGrowthSite;
+    use crate::planet::{excavation::melt_cell, patch};
+    let mut host = seeded_host();
+    let mut peer = join(&mut host);
+    let epoch = peer.world().resource::<SnapshotEpoch>().0;
+    let manifest =
+        NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+    let sites = [SITES[6], SITES[7]];
+    let anchors = [
+        DVec3::new(402.39000552662384, 1723.3990306578335, 939.6234793595262),
+        DVec3::new(405.9529280500445, 1720.5526031103816, 942.6271052646626),
+    ];
+    let inspect = |world: &World, wanted: Option<GrowthStage>| {
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let sampler = sampler(v, grid);
+        let zones = ExclusionZones::default();
+        let mut eval =
+            RegrowthEvaluator::new(grid, v, Some(world.resource::<HomeBase>()), &sampler);
+        std::array::from_fn::<_, 2, _>(|i| {
+            let site = sites[i];
+            let c = regenerated(site, &sampler, grid);
+            let weights = v.biome.weights(&v.relief.sample(c.direction).unwrap());
+            let region = weights.choose(c.selector);
+            let h = v.biome.habitat(&weights);
+            let habitat = Habitat {
+                weights: h.kinds,
+                density: h.density,
+                clear_radius_m: manifest.habitat_radii(region, c.selector),
+                heights_m: std::array::from_fn(|k| {
+                    manifest.variant(k, region, c.selector).height_m
+                }),
+            };
+            let frozen: ReviewGrowthSite = eval.review_site(c, habitat, &zones).unwrap().unwrap();
+            let model = manifest.variant(frozen.kind.index(), region, c.selector);
+            assert_eq!(model.key, site.5);
+            assert!(anchors[i].distance(frozen.ground_pos) < 1e-8);
+            let view = view_candidate(v, &v.biome, &manifest, &mut eval, c, &zones).unwrap();
+            assert_eq!(view.as_ref().map(|r| r.growth.stage), wanted);
+            if let Some(record) = view {
+                let t = NatureTint::from_record(&record, &manifest);
+                assert_eq!(
+                    (t.id, t.kind, t.ground_pos, t.ground_normal, t.yaw_rad),
+                    (
+                        c.id,
+                        frozen.kind,
+                        frozen.ground_pos,
+                        frozen.normal,
+                        frozen.yaw_rad
+                    )
+                );
+                assert_eq!(t.model_height_m, frozen.model_height_m);
+                assert_eq!(
+                    t.footprint_radius_m,
+                    model.footprint_radius_m * frozen.scale
+                );
+                assert_eq!(
+                    record.growth.visible(sampler.settings(), &zones),
+                    wanted == Some(GrowthStage::Released)
+                );
+            }
+            // Same complete placement/actual model even before any GLB is streamed.
+            (
+                c.id,
+                model.key.clone(),
+                frozen.ground_pos,
+                frozen.normal,
+                frozen.yaw_rad,
+                frozen.scale,
+            )
+        })
+    };
+    let frozen = inspect(host.world(), None);
+    assert_eq!(inspect(peer.world(), None), frozen);
+    host.world_mut().increment_change_tick();
+    host.world_mut()
+        .resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                let grid = w.resource::<PlanetGrid>();
+                let v = ice.volume_mut().unwrap();
+                let sampler = sampler(v, grid);
+                for site in sites {
+                    let c = regenerated(site, &sampler, grid);
+                    let baseline = v.strata.baseline(grid, &v.relief);
+                    let col = v
+                        .excavation
+                        .sample_at(grid, &baseline, c.direction)
+                        .unwrap();
+                    let area =
+                        grid.area_m2(c.hex) / patch::Rows::of_hex(grid, c.hex).cells() as f64;
+                    let rules = v.rules.for_cell_area(area).unwrap();
+                    let target = col
+                        .baseline
+                        .total_depth_mm()
+                        .checked_sub(250)
+                        .expect("native site thicker than 25cm");
+                    // Binary search only computes test dose. The deposit and all
+                    // state changes still go through normal rasterizing process().
+                    let (mut lo, mut hi) = (0u64, 1_000_000_000u64);
+                    while lo < hi {
+                        let mid = lo + (hi - lo) / 2;
+                        let result =
+                            melt_cell(&col.baseline, col.cell, ToolFamily::Plasma, mid, &rules)
+                                .unwrap();
+                        if result.next.removed_mm >= target {
+                            hi = mid
+                        } else {
+                            lo = mid + 1
+                        }
+                    }
+                    let gx = i32::from(col.key.x) * 64 + i32::from(col.x);
+                    let gy = i32::from(col.key.y) * 64 + i32::from(col.y);
+                    let center = grid.from_local(c.hex, patch::cell_center(gx, gy));
+                    let thermal = ThermalHit {
+                        family: ToolFamily::Plasma,
+                        energy_uj: lo,
+                    };
+                    let (_, r) = v
+                        .process(
+                            grid,
+                            w.resource::<Balancing>(),
+                            &mut ledger,
+                            &[VolumeHit {
+                                surface: SurfaceHit {
+                                    cause: Cause::Player(PlayerId::HOST),
+                                    shape: HitShape::Disc {
+                                        center,
+                                        radius_m: patch::CELL_M * 0.4,
+                                    },
+                                    max_area_m2: None,
+                                    thermal: Some(thermal),
+                                },
+                                thermal,
+                            }],
+                        )
+                        .unwrap();
+                    assert!(r.is_some());
+                    let under = v.sample(grid, c.direction).unwrap();
+                    assert!(
+                        (under.remaining_m - 0.250).abs() < 0.002 && under.removed_m > 0.,
+                        "{under:?}"
+                    );
+                    assert!(under.remaining_m > v.profile.strata.bewuchs.toenung_rest_m);
+                }
+            })
+        });
+    let tick = host
+        .world()
+        .resource::<IceWorld>()
+        .volume()
+        .unwrap()
+        .simulation_tick;
+    pump_until(
+        &mut host,
+        &mut peer,
+        "E227 partial hit replicated",
+        |_, g| g.resource::<IceWorld>().volume().unwrap().simulation_tick == tick,
+    );
+    assert_eq!(inspect(host.world(), Some(GrowthStage::Tint)), frozen);
+    assert_eq!(inspect(peer.world(), Some(GrowthStage::Tint)), frozen);
+    assert_eq!(peer.world().resource::<SnapshotEpoch>().0, epoch);
+    request(&mut peer, NetRequest::Leave);
+    pump_until(&mut host, &mut peer, "E227 peer disconnected", |h, _| {
+        *h.resource::<NetStatus>() == NetStatus::Waiting
+    });
+    drop(peer);
+    let mut fresh = join(&mut host);
+    assert_eq!(inspect(fresh.world(), Some(GrowthStage::Tint)), frozen);
+    clear_sites(host.world_mut());
+    let tick = host
+        .world()
+        .resource::<IceWorld>()
+        .volume()
+        .unwrap()
+        .simulation_tick;
+    pump_until(
+        &mut host,
+        &mut fresh,
+        "E227 broad release replicated",
+        |_, g| g.resource::<IceWorld>().volume().unwrap().simulation_tick == tick,
+    );
+    assert_eq!(inspect(host.world(), Some(GrowthStage::Released)), frozen);
+    assert_eq!(inspect(fresh.world(), Some(GrowthStage::Released)), frozen);
 }
