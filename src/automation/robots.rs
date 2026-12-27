@@ -90,12 +90,17 @@ fn reads_current(terrain: &VolumeContact<'_>, reads: &SupportReads) -> bool {
 struct TracedSupport<'a, 'world> {
     terrain: &'a VolumeContact<'world>,
     reads: RefCell<Option<SupportReads>>,
+    smoothing: bool,
 }
 impl<'a, 'world> TracedSupport<'a, 'world> {
     fn new(terrain: &'a VolumeContact<'world>) -> Self {
+        Self::with_smoothing(terrain, crate::planet::smooth_surface::enabled())
+    }
+    fn with_smoothing(terrain: &'a VolumeContact<'world>, smoothing: bool) -> Self {
         Self {
             terrain,
             reads: RefCell::new(Some(BTreeMap::new())),
+            smoothing,
         }
     }
     fn finish(self) -> Option<SupportReads> {
@@ -109,8 +114,19 @@ impl ContactSurface for TracedSupport<'_, '_> {
     fn sample_step_m(&self) -> f64 {
         self.terrain.sample_step_m()
     }
+    fn step_assist_m(&self, class_step_m: f64) -> f64 {
+        if self.smoothing {
+            crate::planet::smooth_surface::step_assist_m(class_step_m)
+        } else {
+            0.
+        }
+    }
     fn sample(&self, dir: DVec3) -> Option<GroundSample> {
-        let sample = self.terrain.sample(dir);
+        let sample = if self.smoothing {
+            self.terrain.sample_continuous(dir)
+        } else {
+            self.terrain.sample_exact(dir)
+        };
         let volume = self.terrain.volume;
         let mut reads = self.reads.borrow_mut();
         if let Some(trace) = reads.as_mut() {
@@ -122,15 +138,44 @@ impl ContactSurface for TracedSupport<'_, '_> {
                     .excavation
                     .sample_at(self.terrain.grid, &baseline, dir)
                 {
-                    trace.insert(
-                        SupportCell {
-                            key: actual.key,
-                            x: actual.x,
-                            y: actual.y,
-                        },
-                        actual.cell.removed_mm,
-                    );
-                    return sample;
+                    let mut record = |c: &crate::planet::excavation::SurfaceColumn| {
+                        trace.insert(
+                            SupportCell {
+                                key: c.key,
+                                x: c.x,
+                                y: c.y,
+                            },
+                            c.cell.removed_mm,
+                        );
+                    };
+                    record(&actual);
+                    // A neighboring edit can change the shared radial fan
+                    // even with the true footprint column unchanged. Record
+                    // only its possible quadrant samples (including future
+                    // edits to currently pristine cells), not entire patches.
+                    let mut valid = true;
+                    if self.smoothing && actual.remaining_m() > 0. {
+                        if let Some(neighbors) =
+                            crate::planet::smooth_surface::fan_dependency_directions(
+                                self.terrain.grid,
+                                dir,
+                            )
+                        {
+                            for d in neighbors {
+                                if let Ok(c) =
+                                    volume.excavation.sample_at(self.terrain.grid, &baseline, d)
+                                {
+                                    record(&c);
+                                } else {
+                                    valid = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if valid {
+                        return sample;
+                    }
                 }
             }
             // Failed/invalid support is never certified by an incomplete
@@ -1656,6 +1701,131 @@ mod placement_tests {
         eprintln!(
             "E230 actual eight parked robots 12 idle ticks: zero refits/Robots change ticks; same-patch non-support heat zero refits; real rim only Robot0, full support settle_m={:.9}; Host/Gast real E97+Robots replica pose equal, epoch/assignment/config invalidation verified",
             old_pos.length() - new_pos.length()
+        );
+    }
+
+    #[test]
+    fn e227_r4_robot_same_patch_neighbor_edit_invalidates_only_smooth_parked_trace() {
+        use crate::planet::patch::{CELL_M, PATCH_CELLS};
+        use bevy::math::DVec2;
+        let mut a = fixture(true);
+        let (robot, legacy, smooth, neighbor_dir, neighbor) = {
+            let w = a.world();
+            let g = w.resource::<PlanetGrid>();
+            let c = VolumeContact::new(g, Some(w.resource::<IceWorld>())).unwrap();
+            let key = "kleiner_roboter";
+            let config = settings(w.resource::<Balancing>(), key).unwrap();
+            let spec = c
+                .profile()
+                .strata
+                .fahrwerk
+                .robot(key, config.breite_m)
+                .unwrap();
+            // Actual flat starter support, no synthetic ContactFrame. Pick a
+            // real pose whose exact sample coordinates include interior cell
+            // quadrants (and therefore potential fan dependencies).
+            let d = thermal::fixture_work_direction(w.resource::<IceWorld>(), g, 26.);
+            let f = d.any_orthonormal_vector();
+            let p = parking_pose(&c, &spec, d, f).expect("actual parked support");
+            let robot = Robot {
+                id: RobotId(77),
+                key: key.into(),
+                pos: p,
+                forward: f,
+                hex: None,
+                working: false,
+            };
+            let legacy_trace = TracedSupport::with_smoothing(&c, false);
+            let smooth_trace = TracedSupport::with_smoothing(&c, true);
+            support_frame(&legacy_trace, &spec, p, f).unwrap();
+            support_frame(&smooth_trace, &spec, p, f).unwrap();
+            let legacy = legacy_trace.finish().unwrap();
+            let smooth = smooth_trace.finish().unwrap();
+            assert!(reads_current(&c, &legacy) && reads_current(&c, &smooth));
+            let to_dir = |s: &SupportCell| {
+                let x = i32::from(s.key.x) * PATCH_CELLS as i32 + i32::from(s.x);
+                let y = i32::from(s.key.y) * PATCH_CELLS as i32 + i32::from(s.y);
+                g.from_local(
+                    s.key.hex,
+                    DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5) * CELL_M,
+                )
+            };
+            let neighbor = *smooth
+                .keys()
+                .find(|s| {
+                    !legacy.contains_key(*s)
+                        && legacy.keys().any(|o| o.key == s.key)
+                        && c.volume
+                            .sample(g, to_dir(s))
+                            .is_ok_and(|v| v.remaining_m > 0.)
+                })
+                .expect("neighbor-only cell in actual existing footprint patch");
+            (robot, legacy, smooth, to_dir(&neighbor), neighbor)
+        };
+        let old_neighbor = smooth[&neighbor];
+        // Real single-cell heat centered on the *neighbor only*, not a
+        // mutation of the cache or an approximate whole-patch revision.
+        actual_heat(&mut a, neighbor_dir, CELL_M * 0.19, 100_000_000);
+        let w = a.world();
+        let c =
+            VolumeContact::new(w.resource::<PlanetGrid>(), Some(w.resource::<IceWorld>())).unwrap();
+        assert_eq!(
+            legacy.keys().filter(|s| s.key == neighbor.key).count() > 0,
+            true
+        );
+        assert_ne!(
+            c.volume
+                .excavation
+                .depth()
+                .cell_at(neighbor.key, neighbor.x, neighbor.y)
+                .unwrap()
+                .removed_mm,
+            old_neighbor
+        );
+        assert!(
+            reads_current(&c, &legacy),
+            "old exact footprint remains unchanged"
+        );
+        let cached = ParkedSupport {
+            pose: SupportPose::new(
+                &robot,
+                settings(w.resource::<Balancing>(), &robot.key)
+                    .unwrap()
+                    .breite_m,
+            ),
+            reads: smooth,
+        };
+        assert!(
+            !reads_current(&c, &cached.reads),
+            "actual adjacent edit must invalidate R4 parked cache"
+        );
+        // The identical normal/terrain probe can refit and immediately
+        // cache the new real local dependency stamps, not a forever-dirty
+        // preview. No fake rendered support data enters the cache.
+        let config = settings(w.resource::<Balancing>(), &robot.key).unwrap();
+        let spec = c
+            .profile()
+            .strata
+            .fahrwerk
+            .robot(&robot.key, config.breite_m)
+            .unwrap();
+        let refit = TracedSupport::with_smoothing(&c, true);
+        support_frame(&refit, &spec, robot.pos, robot.forward).unwrap();
+        let updated = refit.finish().unwrap();
+        assert!(reads_current(&c, &updated));
+        assert_eq!(
+            updated[&neighbor],
+            c.volume
+                .excavation
+                .depth()
+                .cell_at(neighbor.key, neighbor.x, neighbor.y)
+                .unwrap()
+                .removed_mm
+        );
+        println!(
+            "E227-R4 real parked support: exact trace {} cells unchanged; actual neighboring edit invalidated {} fan-dependent cells, refit valid",
+            legacy.len(),
+            cached.reads.len()
         );
     }
 

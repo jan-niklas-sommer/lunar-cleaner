@@ -217,6 +217,35 @@ impl<'a> VolumeContact<'a> {
     pub fn profile(&self) -> &WorldProfile {
         &self.volume.profile
     }
+    /// Legacy exact-column adapter, explicit for pure trace regressions.
+    pub(crate) fn sample_exact(&self, dir: DVec3) -> Option<GroundSample> {
+        let dir = dir.try_normalize()?;
+        let outer = self.volume.outer_radius(self.grid, dir)?;
+        let sea = self.grid.radius() + self.volume.profile.strata.relief.kueste_hoehe_m;
+        // E108 water exists only on actually cleared bed; no inferred water
+        // under remaining ice, including cases with low ice surface.
+        if outer < sea {
+            let surface = self.volume.sample(self.grid, dir).ok()?;
+            let water = crate::planet::coast::water_sample(
+                &self.volume.profile,
+                self.volume.relief.start_direction(),
+                dir,
+                &surface,
+            );
+            Some(GroundSample {
+                terrain_radius_m: outer,
+                water_radius_m: water.map(|s| s.water_radius_m),
+                cleared: surface.remaining_m <= 0.0,
+            })
+        } else {
+            let bed = self.volume.relief.ground_radius(dir)?;
+            Some(GroundSample {
+                terrain_radius_m: outer,
+                water_radius_m: None,
+                cleared: (outer - bed).abs() < 0.0001,
+            })
+        }
+    }
     /// Explicit pure E227 test/adapter, same actual radius used by DepthSurface.
     pub(crate) fn sample_continuous(&self, dir: DVec3) -> Option<GroundSample> {
         let dir = dir.try_normalize()?;
@@ -331,31 +360,7 @@ impl ContactSurface for VolumeContact<'_> {
         if crate::planet::smooth_surface::enabled() {
             return self.sample_continuous(dir);
         }
-        let outer = self.volume.outer_radius(self.grid, dir)?;
-        let sea = self.grid.radius() + self.volume.profile.strata.relief.kueste_hoehe_m;
-        // E108 water exists only on actually cleared bed; no inferred water
-        // under remaining ice, including cases with low ice surface.
-        if outer < sea {
-            let surface = self.volume.sample(self.grid, dir).ok()?;
-            let water = crate::planet::coast::water_sample(
-                &self.volume.profile,
-                self.volume.relief.start_direction(),
-                dir,
-                &surface,
-            );
-            Some(GroundSample {
-                terrain_radius_m: outer,
-                water_radius_m: water.map(|s| s.water_radius_m),
-                cleared: surface.remaining_m <= 0.0,
-            })
-        } else {
-            let bed = self.volume.relief.ground_radius(dir)?;
-            Some(GroundSample {
-                terrain_radius_m: outer,
-                water_radius_m: None,
-                cleared: (outer - bed).abs() < 0.0001,
-            })
-        }
+        self.sample_exact(dir)
     }
 }
 

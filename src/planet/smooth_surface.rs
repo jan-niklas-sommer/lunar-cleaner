@@ -292,6 +292,37 @@ pub fn reconstruct_with(
     let (corner, edge, a, b) = fan_weights(xy - base)?;
     eligible_with(grid, hex, x, y, corner, edge, a, b, actual, sample)
 }
+/// Potential actual E97 samples of the selected fan quadrant. Even if the
+/// current quadrant is still flat and the sparse fast path skipped sampling,
+/// a future edit to one of these exact cells can change its support. A traced
+/// parked-contact cache records these local stamps, not an entire field.
+pub(crate) fn fan_dependency_directions(grid: &PlanetGrid, dir: DVec3) -> Option<[DVec3; 4]> {
+    let dir = dir.try_normalize()?;
+    let hex = grid.hex_at(dir);
+    let xy = grid.to_local(hex, dir) / CELL_M;
+    if !xy.is_finite() || xy.abs().max_element() > f64::from(i32::MAX - 2) {
+        return None;
+    }
+    let base = xy.floor();
+    let (x, y) = (base.x as i32, base.y as i32);
+    if !is_fan_cell(grid, hex, x, y) {
+        return None;
+    }
+    let (corner, edge, a, _) = fan_weights(xy - base)?;
+    if a == 0. {
+        return None;
+    }
+    let (ex, ey) = OFFSETS[edge];
+    let (cx, cy) = OFFSETS[corner];
+    let opposite = OFFSETS
+        .iter()
+        .position(|&(dx, dy)| dx == cx - ex && dy == cy - ey)?;
+    Some([0, edge, opposite, corner].map(|i| {
+        let (dx, dy) = OFFSETS[i];
+        grid.from_local(hex, cell_center(x + dx, y + dy))
+    }))
+}
+
 fn actual_point(grid: &PlanetGrid, volume: &VolumeRound, dir: DVec3) -> Option<ColumnPoint> {
     let bed = volume.relief.ground_radius(dir)?;
     let base = volume.strata.baseline(grid, &volume.relief);
