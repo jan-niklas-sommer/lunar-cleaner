@@ -31,3 +31,12 @@ cargo test --locked --offline --bin eisplanet ui::hud:: -- --nocapture
 ```
 
 **Noch ausstehend:** zentrale CPU-Ausführung und erneuter nativer A/B-Blick auf dieselbe tatsächliche Rim-Szene (`a494da9` als funktionierendes Vorher, `e3b4204` als abgelehnte Regression), bei 720p horizontale vollständig lesbare Rubriken/Ziel und kein Überlappen der Docks, echte Volltextwerte, Schriften/Funk (verbesserter Funkstich bleibt), echter Fortschritt/Retikel/Glütchen; anschließend möglichst in ohnehin geplanter kombinierter Prüfung UiScale1,3/kurze und Ultrawide-Ansicht mit den langen echten Scanner-/Fahrzeug-/Hinweiswerten, Foto/Shop/Pause sowie Host/Gast/Rejoin. Ergebnis und echte PNG-Hash-/Logpfade nachtragen. Kein separater Performance-GPU-Dauerlauf und kein voreiliger E191-Abschluss.
+
+### Reale korrigierte HUD-Teilabnahme 4384a40
+589/0/13 CPU, tatsächliche Row-Lane-Regression 1/1. Echte identische
+Rim-Szene 1280x720, frame900, Exit0, 360.152527 m3 Abtrag. Jetzt
+TEAMKASSE/PLANET/Zielfeld horizontal, keine Überdeckung oder verzerrte
+Karten; klare stärkere Schrift und vollständiger Funktext.
+[Originalbild und Szenenbeleg](../review/e226/4384a40/README.md).
+Vorher verworfenes e3b4204 nicht als positiv gewertet. Native Fahrzeug-
+HUD/Coop/Ultrawide weiterhin offen.
