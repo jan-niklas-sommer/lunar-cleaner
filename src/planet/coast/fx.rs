@@ -125,7 +125,7 @@ fn clear(s: &VolumeSurfaceSample) -> bool {
 /// A tiny existing wet-bed path may glint briefly downhill. All three
 /// samples and both narrow side rails must already be cleared: the visual
 /// strip cannot cross the last ice or act as a hydrology simulation.
-fn runoff_segment(
+pub(super) fn runoff_segment(
     grid: &PlanetGrid,
     v: &VolumeRound,
     dir: DVec3,

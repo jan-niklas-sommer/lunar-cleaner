@@ -669,6 +669,7 @@ fn water_status(
 pub struct CoastPlugin;
 impl Plugin for CoastPlugin {
     fn build(&self, app: &mut App) {
+        super::runoff_review::install(app);
         app.init_resource::<CoastViewState>()
             .add_plugins(MaterialPlugin::<CoastMaterial>::default())
             .add_systems(Startup, (setup, fx::assets))

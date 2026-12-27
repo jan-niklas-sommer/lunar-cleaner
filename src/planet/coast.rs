@@ -9,6 +9,7 @@ use bevy::math::DVec3;
 mod fx;
 mod render;
 mod review;
+mod runoff_review;
 pub use render::CoastPlugin;
 pub(crate) use review::step as review_step;
 

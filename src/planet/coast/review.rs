@@ -36,17 +36,17 @@ use std::time::Instant;
 const CLEAR_R: f64 = 6.2;
 
 #[derive(Clone, Copy, Debug)]
-struct Shore {
-    center: DVec3,
-    downhill: DVec3,
-    dry: DVec3,
-    wade: DVec3,
-    deep: DVec3,
-    rim: DVec3,
+pub(super) struct Shore {
+    pub(super) center: DVec3,
+    pub(super) downhill: DVec3,
+    pub(super) dry: DVec3,
+    pub(super) wade: DVec3,
+    pub(super) deep: DVec3,
+    pub(super) rim: DVec3,
 }
 /// Choose the crossing from the real seed/profile, not a pre-painted shore.
 /// The whole walk is a moderately inclined, monotonically cleared route.
-fn find_shore(grid: &PlanetGrid, v: &VolumeRound, eyes: f64) -> Result<Shore, String> {
+pub(super) fn find_shore(grid: &PlanetGrid, v: &VolumeRound, eyes: f64) -> Result<Shore, String> {
     let sea = v.profile.radius_m + v.profile.strata.relief.kueste_hoehe_m;
     let start = v.relief.start_direction();
     let protected = v.profile.strata.relief.start_korridor_radius_m
@@ -184,7 +184,7 @@ fn sample_state(
         p.motion.grounded,
     ))
 }
-fn snap(world: &mut World, id: PlayerId, pos: DVec3, look: DVec3) {
+pub(super) fn snap(world: &mut World, id: PlayerId, pos: DVec3, look: DVec3) {
     let look = look.normalize_or(pos.normalize().any_orthonormal_vector());
     let pose = PlayerPose { pos, look };
     let eye = pos + pos.normalize() * world.resource::<Balancing>().bewegung.augenhoehe_m;
@@ -209,7 +209,7 @@ fn snap(world: &mut World, id: PlayerId, pos: DVec3, look: DVec3) {
             ..default()
         }));
 }
-fn configure_light(world: &mut World, shore: Shore, low: bool) {
+pub(super) fn configure_light(world: &mut World, shore: Shore, low: bool) {
     // Isolated fixture light, same water/ground and camera in both cases.
     let up = shore.center;
     let side = shore
@@ -400,6 +400,10 @@ fn boot(world: &mut World, id: PlayerId, case: &str) -> Result<CoastReview, Stri
 /// Called only from the opt-in review dispatcher. A failed scene is logged
 /// once, never "fixed" by painting water or bypassing the physics.
 pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
+    if case == "volume:coast:runoff" {
+        super::runoff_review::step(world, frame);
+        return;
+    }
     if *world.resource::<State<GameState>>().get() != GameState::Playing
         || *world.resource::<Role>() != Role::Solo
         || frame < 30
