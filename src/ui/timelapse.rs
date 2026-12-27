@@ -412,7 +412,7 @@ pub(super) fn refresh(
     }
     v.update_accum = 0.;
     if v.last_revision != v.replay.frame_revision() {
-        if let Some(image) = images.as_deref_mut().and_then(|i| i.get_mut(&v.image)) {
+        if let Some(mut image) = images.as_deref_mut().and_then(|i| i.get_mut(&v.image)) {
             image.data = Some(v.projection.paint(&v.replay));
             v.last_revision = v.replay.frame_revision();
         }
