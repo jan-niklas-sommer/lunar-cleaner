@@ -76,6 +76,7 @@ fn cause_key(c: Cause) -> String {
         Cause::Player(p) => format!("p{}", p.0),
         Cause::Vehicle(v) => format!("v{}", v.0),
         Cause::Robot(r) => format!("r{}", r.0),
+        Cause::Natural(id) => format!("nature_{}_{}",id.region.0,id.slot),
         Cause::Dev => "dev".into(),
     }
 }

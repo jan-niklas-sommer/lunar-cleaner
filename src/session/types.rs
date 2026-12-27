@@ -261,6 +261,9 @@ pub enum Cause {
     Robot(RobotId),
     /// Entwicklungsoption
     Dev,
+    /// A genuine, frozen host-owned fictional geological source. Appended;
+    /// never a client action, player alias or developer probe.
+    Natural(crate::planet::reactions::SourceId),
 }
 
 /// Form auf der Oberfläche; alle Punkte sind Einheitsvektoren.

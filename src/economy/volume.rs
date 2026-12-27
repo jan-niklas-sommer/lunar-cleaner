@@ -201,6 +201,11 @@ struct BatchField {
     state: PaidField,
     direct: MaterialQty,
     auto: MaterialQty,
+    // All confirmed physical amounts remain in the canonical field/receipt;
+    // only direct and automatic work attributed to actual actors is credited.
+    billable_direct: MaterialQty,
+    billable_auto: MaterialQty,
+    completion_billable: bool,
     causes: BTreeSet<Cause>,
 }
 
@@ -289,6 +294,9 @@ fn make_batch(deltas: &[VolumeDelta]) -> Result<BTreeMap<HexId, BatchField>, Str
             },
             direct: [0; MATERIALS],
             auto: [0; MATERIALS],
+            billable_direct: [0; MATERIALS],
+            billable_auto: [0; MATERIALS],
+            completion_billable: false,
             causes: BTreeSet::new(),
         });
         if field.state.initial_mm_cells != state.initial_mm_cells
@@ -303,9 +311,17 @@ fn make_batch(deltas: &[VolumeDelta]) -> Result<BTreeMap<HexId, BatchField>, Str
             ));
         }
         field.state.completed |= d.completed;
+        let billable = !matches!(d.cause, Cause::Natural(_));
+        if d.completed {
+            field.completion_billable = billable;
+        }
         for i in 0..MATERIALS {
             field.direct[i] = qty_add(field.direct[i], d.direct_mm_cells[i])?;
             field.auto[i] = qty_add(field.auto[i], d.auto_mm_cells[i])?;
+            if billable {
+                field.billable_direct[i] = qty_add(field.billable_direct[i], d.direct_mm_cells[i])?;
+                field.billable_auto[i] = qty_add(field.billable_auto[i], d.auto_mm_cells[i])?;
+            }
         }
     }
     for (hex, field) in &batch {
@@ -610,6 +626,11 @@ impl VolumeAccounting {
         frozen: Option<&crate::balancing::campaign::CampaignSettings>,
         research: Option<&super::research::ResearchState>,
     ) -> Result<Option<VolumeReceipt>, String> {
+        if deltas.iter().any(|d| matches!(d.cause, Cause::Natural(_)))
+            && (frozen.is_none() || research.is_none())
+        {
+            return Err("E202 natural amount lacks frozen campaign authority".into());
+        }
         if geology.is_some() && (frozen.is_none() || research.is_none()) {
             return Err("E128 active geology audit requires frozen research authority".into());
         }
@@ -666,9 +687,13 @@ impl VolumeAccounting {
                 if !rate.is_finite() || rate < 0.0 {
                     return Err(format!("Ungültiger Materialerlös {}", material.key()));
                 }
-                let direct_money = m3_direct * rate;
+                let billable_direct_m3 =
+                    material_m3(field.billable_direct[i], field.state.reference_cell_area_m2);
+                let billable_auto_m3 =
+                    material_m3(field.billable_auto[i], field.state.reference_cell_area_m2);
+                let direct_money = billable_direct_m3 * rate;
                 let auto_money = if profile.strata.rest_bezahlen {
-                    m3_auto * rate.min(rest_cap)
+                    billable_auto_m3 * rate.min(rest_cap)
                 } else {
                     0.0
                 };
@@ -678,8 +703,12 @@ impl VolumeAccounting {
                 sums[i].auto_money.add(auto_money)?;
             }
             if field.state.completed {
-                let bonus = values.wirtschaft.bonus_grundwert
-                    + completed as f64 * values.wirtschaft.bonus_anstieg;
+                let bonus = if field.completion_billable {
+                    values.wirtschaft.bonus_grundwert
+                        + completed as f64 * values.wirtschaft.bonus_anstieg
+                } else {
+                    0.
+                };
                 if !bonus.is_finite() || bonus < 0.0 {
                     return Err("Ungültiger Feldbonus".into());
                 }
