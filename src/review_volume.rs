@@ -31,6 +31,9 @@ use crate::{
 };
 use bevy::{math::DVec3, prelude::*};
 
+#[path = "review_volume_pair.rs"]
+mod grove_pair;
+
 #[derive(Resource, Default)]
 pub(super) struct VolumeReview {
     started: bool,
@@ -74,6 +77,7 @@ struct Plan {
     grove: Option<GroveTarget>,
 }
 pub(super) fn install(app: &mut App, case: &str) {
+    if grove_pair::install(app, case) { return; }
     if case.starts_with("volume:") && !case.starts_with("volume:coast") {
         app.init_resource::<VolumeReview>();
     }
@@ -755,6 +759,7 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
     );
 }
 pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
+    if grove_pair::frame(world, frame, case) { return; }
     if *world.resource::<Role>() != Role::Solo
         || *world.resource::<State<GameState>>().get() != GameState::Playing
     {
