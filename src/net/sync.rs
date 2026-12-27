@@ -2046,7 +2046,10 @@ mod tests {
                 0.3 * tick as f64,
                 radius,
             );
-            volume_heat(host, heat, 321);
+            // Exact small-disc E97 heat at fresh nearby material ensures
+            // this is a real dirty-tile/paid-volume transfer, not a pure
+            // pose-only heartbeat accidentally held by the test adapter.
+            volume_heat(host, heat, 10_000);
         }
         // The normal sender streams whole typed Players/Fleet every second
         // atomic send. Find one real offer carrying both to exercise the
@@ -2067,7 +2070,7 @@ mod tests {
                                 if let HostMessage::Volume(HostFrame::Delta(offer)) =
                                     decode::<HostMessage>(&data).unwrap()
                                 {
-                                    received = Some((offer.has_pose_states(), data));
+                                    received = Some((offer.has_pose_states_and_tiles(), data));
                                     break;
                                 }
                                 host_message(w, &mut link, &data).unwrap();
@@ -2096,6 +2099,8 @@ mod tests {
         let atomic_fleet = host.world().resource::<Fleet>().clone();
         let before_volume = volume_fingerprint(guest.world());
         let before_wallet = postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap();
+        assert_ne!(before_volume.tiles, captured.tiles, "must withhold a genuine terrain change");
+        assert_ne!(before_wallet, captured_wallet, "must withhold a genuine paid receipt");
         let prior_players = guest.world().resource::<Players>().clone();
         let prior_fleet = guest.world().resource::<Fleet>().clone();
         // Withhold the actual real socket DeltaOffer from guest processing,
@@ -2221,6 +2226,8 @@ mod tests {
         host.world_mut().insert_resource(atomic_players.clone());
         host.world_mut().insert_resource(atomic_fleet.clone());
         let latest_volume = volume_fingerprint(host.world());
+        assert_ne!(latest_volume.tiles, captured.tiles, "later authoritative heat while ACK pending");
+        assert_ne!(postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap(), captured_wallet);
         await_network(&mut host, &mut guest, |h, g| {
             settled(h, g)
                 && g.world()
