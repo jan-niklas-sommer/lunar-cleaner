@@ -286,18 +286,6 @@
       "updated": "2026-12-27T18:15:59+00:00"
     },
     {
-      "task": "E227-DOT-R4-SURFACE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/planet/smooth_surface.rs",
-        "src/planet/surface_query.rs",
-        "docs/abnahme/E227-smooth-surface-doti.md"
-      ],
-      "note": "User requests genuinely smooth round shape; design shared continuous contour reconstruction/ray/contact from actual voxel state, preserve exact mass and bounded displacement, coordinate renderer API",
-      "updated": "2026-12-27T18:17:01+00:00"
-    },
-    {
       "task": "E227-DOT-R4-MESH",
       "slot": 1,
       "state": "working",
@@ -323,6 +311,19 @@
       ],
       "note": "Runtime authoritative record and separate bounded campaign persistence first, real orbital/playback UI if feasible; research save base 4098d9b; user priority R4 other agents",
       "updated": "2026-12-27T18:17:57+00:00"
+    },
+    {
+      "task": "E227-DOT-R4-SURFACE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/smooth_surface.rs",
+        "src/planet/surface_query.rs",
+        "src/vehicles/terrain_contact.rs",
+        "docs/abnahme/E227-smooth-surface-doti.md"
+      ],
+      "note": "User approves small class-bounded step-assist; shared explicit opt-in smooth contour applies both ray/surface and real vehicle contact, existing exact starter and cliffs preserved",
+      "updated": "2026-12-27T18:22:01+00:00"
     }
   ],
   "acks": [
@@ -350,5 +351,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:17:57+00:00"
+  "reported_at": "2026-12-27T18:22:01+00:00"
 }
