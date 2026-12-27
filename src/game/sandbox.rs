@@ -489,6 +489,7 @@ struct Authority {
 pub struct ResetIntent {
     pub world_id: WorldId,
     pub epoch: u64,
+    pub role: Role,
 }
 #[derive(Resource, Clone, Copy)]
 pub struct ResetCapability;
@@ -605,9 +606,9 @@ fn install_checked(world: &mut World, kind: InstallKind, access: Access) -> Resu
         epoch,
         role,
     });
-    // Live multiplayer replacement requires a new transport/peer consent.
-    // Only the isolated Solo lane can reset in-place safely.
-    if role==Role::Solo {world.insert_resource(ResetCapability);}
+    // Host reset always creates a fresh transport and invite, never an
+    // implicit world-ID replacement on an existing guest connection.
+    if matches!(role,Role::Solo|Role::Host) {world.insert_resource(ResetCapability);}
     if let Some(mut l) = world.get_resource_mut::<Ledger>() {
         l.set_sandbox_policy(BudgetPolicy(true));
     }
@@ -1032,6 +1033,7 @@ fn run_request(
             world.insert_resource(ResetIntent {
                 world_id: b.world_id,
                 epoch: b.epoch,
+                role: b.role,
             });
             Ok(ReceiptKind::ResetQueued)
         }
@@ -1386,7 +1388,7 @@ mod tests {
         assert_eq!(next.lineage_root(),mode.lineage_root());assert!(!next.prospectively_eligible());
         assert!(verified.validate_for(Some(&next),0).is_err());
         assert_eq!(w.resource::<RoundInfo>().seed,seed);
-        assert!(!w.contains_resource::<ResetCapability>(),"host reset requires new peer consent");
+        assert!(w.contains_resource::<ResetCapability>(),"host reset uses a new invitation, not an in-place guest swap");
         forget_guest(w);
         assert_eq!(w.resource::<SandboxReplica>().0.as_ref().unwrap().guest,GuestRights::default());
     }

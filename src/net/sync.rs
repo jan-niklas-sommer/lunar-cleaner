@@ -365,14 +365,61 @@ fn to_menu(world: &mut World) {
 
 // ------------------------------------------------------ Aufträge vom Menü
 
+/// A second real listener is staged before touching the current connection.
+/// The old port remains bound, guaranteeing a distinct port. A distinct
+/// random invite is also mandatory; no old code/auto-retry can open the new
+/// world. Transport owns the ordinary loopback handshake and close.
+fn prebind_sandbox_reset(old:&Transport)->Result<Transport,String>{
+    if !old.is_host(){return Err("sandbox reset requires the actual host listener".into())}
+    let old_port=old.local_port().ok_or("sandbox host port unavailable")?;
+    let old_code=old.invite_code();
+    let mut fresh=Transport::host(0)?;
+    if fresh.local_port().is_none_or(|p|p==old_port){
+        return Err("sandbox reset did not get a fresh listener".into())
+    }
+    for _ in 0..4{
+        if fresh.invite_code().is_some_and(|c|Some(&c)!=old_code.as_ref()){return Ok(fresh)}
+        fresh.new_invite();
+    }
+    Err("sandbox reset could not generate a fresh invitation".into())
+}
+fn reset_sandbox(world:&mut World,intent:crate::game::sandbox::ResetIntent)->Result<String,String>{
+    // Exact active lease, identity, epoch, mode, role and original frozen
+    // profile are checked before allocations. The old listener remains usable
+    // if validation or the new listener bind fails.
+    let plan=LocalRoundPlan::prepare_sandbox_reset(world,intent)?;
+    let replacement={
+        let link=world.resource::<NetLink>();
+        match intent.role{
+            Role::Solo if link.transport.is_none()=>None,
+            Role::Host=>Some(prebind_sandbox_reset(link.transport.as_ref().ok_or("sandbox host listener unavailable")?)?),
+            _=>return Err("sandbox reset requires a confirmed local owner".into()),
+        }
+    };
+    save_worker::cancel(world);
+    // Publish the prepared real world. This is exclusive: old transport
+    // messages cannot enter the new simulation before replace clears all
+    // connection queues; the session reset also rejects old world commands.
+    plan.install(world,intent.role)?;
+    world.resource_scope(|world,mut link:Mut<NetLink>|{
+        link.replace(replacement); // real close of the old peer/listener
+        let info=link.host_info();
+        world.resource_mut::<HostInfo>().set_if_neq(info);
+    });
+    let host=intent.role==Role::Host;
+    set_status(world,if host{NetStatus::Waiting}else{NetStatus::Offline});
+    crate::ui::session::sandbox_reset_presentation(world,host);
+    Ok(if host{
+        "Neue Sandbox-Welt bereit. Gast getrennt; neue Einladung verwenden. Vorheriger Spielstand bleibt erhalten.".into()
+    }else{
+        "Neue Sandbox-Welt bereit. Vorheriger Spielstand bleibt erhalten.".into()
+    })
+}
+
 fn handle_requests(world: &mut World) {
     if let Some(intent)=world.remove_resource::<crate::game::sandbox::ResetIntent>(){
         if world.resource::<NetRequests>().0.is_empty() {
-            let result=LocalRoundPlan::prepare_sandbox_reset(world,intent).and_then(|plan|{
-                save_worker::cancel(world);
-                plan.install(world,Role::Solo)?;
-                Ok("Sandbox: fresh isolated world created; previous saved slot retained.".to_owned())
-            });
+            let result=reset_sandbox(world,intent);
             save_result(world,result);
             return;
         }
@@ -1257,6 +1304,52 @@ mod tests {
         let mut junk = PROTOCOL.to_le_bytes().to_vec();
         junk.extend([0xff; 40]);
         assert!(decode::<HostMessage>(&junk).is_err());
+    }
+    #[test]
+    fn e162_reset_transport_prebind_disconnect_and_explicit_new_invitation(){
+        use std::{thread,time::{Duration,Instant}};
+        fn wait_event(t:&mut Transport,mut pred:impl FnMut(&TransportEvent)->bool){
+            let start=Instant::now();
+            loop{
+                if t.poll().iter().any(&mut pred){return}
+                assert!(start.elapsed()<Duration::from_secs(8),"real reset transport event timeout");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let mut old=Transport::host(0).unwrap();
+        let old_port=old.local_port().unwrap();
+        let old_code=old.invite_code().unwrap();
+        let mut peer=Transport::join(&format!("127.0.0.1:{old_port}"),&old_code);
+        wait_event(&mut old,|e|matches!(e,TransportEvent::Connected));
+        wait_event(&mut peer,|e|matches!(e,TransportEvent::Connected));
+        let fresh=prebind_sandbox_reset(&old).unwrap();
+        let fresh_port=fresh.local_port().unwrap();
+        let fresh_code=fresh.invite_code().unwrap();
+        assert_ne!(fresh_port,old_port);
+        assert_ne!(fresh_code,old_code);
+        assert!(old.is_connected()&&peer.is_connected(),"preflight must not disconnect the current guest");
+        assert!(!fresh.is_connected());
+        let mut link=NetLink::default();
+        link.replace(Some(old));
+        link.host.guest_present=true;
+        link.host.guest_seq=84;
+        link.events.push_back(TransportEvent::Message(vec![1]));
+        link.replace(Some(fresh));
+        assert!(!link.host.guest_present&&!link.host.depth.ready);
+        assert_eq!(link.host.guest_seq,0);assert!(link.events.is_empty());
+        wait_event(&mut peer,|e|matches!(e,TransportEvent::Disconnected{..}));
+        let t=link.transport.as_mut().unwrap();
+        let address=format!("127.0.0.1:{fresh_port}");
+        let mut wrong=Transport::join(&address,&old_code);
+        wait_event(&mut wrong,|e|matches!(e,TransportEvent::Error(_)));
+        assert!(!t.is_connected(),"old invitation did not open the new listener");
+        let mut accepted=Transport::join(&address,&fresh_code);
+        wait_event(t,|e|matches!(e,TransportEvent::Connected));
+        wait_event(&mut accepted,|e|matches!(e,TransportEvent::Connected));
+        assert!(t.is_connected()&&accepted.is_connected());
+        // The socket only permits the normal subsequent E161 snapshot
+        // review. No old ready flag or auto-accepted world identity exists.
+        assert!(!link.host.depth.ready);
     }
     // Real localhost WebSocket, actual E102/E97/E101 volume world and
     // production sync entry points. CPU-only (not a physical two-PC test).

@@ -1151,18 +1151,29 @@ impl LocalRoundPlan {
         let expedition=expedition.map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx)).transpose()?;
         Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record),expedition})
     }
-    /// Recreate the same genuinely isolated solo world under a new ID and
-    /// irreversible lineage lock. Validation and all expensive placement
+    /// Recreate the same genuinely isolated Solo/Host world under a new ID
+    /// and irreversible lineage lock. Validation and all expensive placement
     /// happen before the old round or its save namespace is touched.
     pub(crate) fn prepare_sandbox_reset(world:&World,intent:crate::game::sandbox::ResetIntent)->Result<Self,String>{
         let ctx=crate::test_world::for_world(world);
         let old=world.get_resource::<mode::ModeRecord>().ok_or("no current sandbox mode")?;
-        if !crate::game::sandbox::active(world)||world.get_resource::<Role>()!=Some(&Role::Solo)
+        use crate::net::sync::NetStatus;
+        let status=world.get_resource::<NetStatus>();
+        let correct_lane=matches!((intent.role,status),
+            (Role::Solo,Some(NetStatus::Offline))|(Role::Host,Some(NetStatus::Waiting|NetStatus::Connected)));
+        if !crate::game::sandbox::active(world)||!correct_lane
+            ||world.get_resource::<Role>()!=Some(&intent.role)
             ||world.get_resource::<LocalPlayer>().map(|p|p.0)!=Some(PlayerId::HOST)
             ||world.get_resource::<SnapshotEpoch>().map(|e|e.0)!=Some(intent.epoch)
-            ||old.id()!=intent.world_id||world.get_resource::<crate::net::sync::NetStatus>()!=Some(&crate::net::sync::NetStatus::Offline){
-            return Err("sandbox reset no longer matches an isolated solo round".into())
+            ||!matches!(world.get_resource::<NextState<GameState>>(),Some(NextState::Unchanged))
+            ||old.id()!=intent.world_id{
+            return Err("sandbox reset no longer matches the confirmed isolated Solo/Host round".into())
         }
+        Self::prepare_sandbox_reset_profile(world,old,ctx)
+    }
+    // Shared substantive preparation, called only after the actual session
+    // owner/lease/epoch gate above. It never writes to the live ECS.
+    fn prepare_sandbox_reset_profile(world:&World,old:&mode::ModeRecord,ctx:&crate::test_world::Context)->Result<Self,String>{
         let rules=mode::active_rules(world).ok_or("sandbox rules missing")?;
         let seed=rules.seed.0;
         let values=rules.balancing.clone();
@@ -1479,5 +1490,58 @@ fn apply_player_actions(actions: Res<TickActions>, mut players: ResMut<Players>)
         if *old != new {
             *players.get_mut(action.player).unwrap() = new;
         }
+    }
+}
+
+#[cfg(test)]
+mod sandbox_reset_tests{
+    use super::*;
+    #[test]
+    fn e162_reset_actual_frozen_world_new_slot_keeps_saved_predecessor_bytes(){
+        use crate::{balancing::strata::WorldSeed,economy::ledger::Ledger,shop::Inventory,vehicles::fleet::Fleet};
+        let fixture=crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Sandbox);
+        let ctx=fixture.context();
+        let mut a=App::new();
+        a.add_plugins((MinimalPlugins,bevy::state::app::StatesPlugin,SessionPlugin,crate::net::sync::SyncPlugin))
+            .insert_resource(ctx.clone()).init_resource::<crate::input::Toasts>()
+            .replicate::<Ledger>("konto").replicate::<Inventory>("bestand").replicate::<Fleet>("flotte");
+        let frozen=crate::save::presets::build(crate::save::presets::PresetKind::TinyWorld,WorldSeed(162)).unwrap().freeze();
+        LocalRoundPlan::prepare_mode(frozen,mode::WorldMode::Sandbox,&ctx).unwrap().install(a.world_mut(),Role::Host).unwrap();
+        a.world_mut().run_schedule(StateTransition);
+        let w=a.world_mut();
+        w.resource_mut::<Inventory>().tools.insert("atem".into());
+        let spawn=crate::game::home_base::spawn_for(w,PlayerId::HOST);
+        w.resource_mut::<Players>().join(PlayerId::HOST,spawn);
+        let old=w.resource::<mode::ModeRecord>().clone();
+        let epoch=w.resource::<SnapshotEpoch>().0;
+        let old_profile=w.resource::<IceWorld>().volume().unwrap().profile.clone();
+        let old_values=postcard::to_stdvec(w.resource::<Balancing>()).unwrap();
+        let old_path=crate::save::default_path_for_world(w).unwrap();
+        // Actual save container in the isolated test profile, never a user save.
+        crate::save::save(w,&old_path).unwrap();
+        let old_bytes=std::fs::read(&old_path).unwrap();
+        w.insert_resource(crate::net::sync::NetStatus::Waiting);
+        // No real process lease is active in this shared unit-test process.
+        // Production must reject access; test the same deterministic plan
+        // generation separately and the actual new-world publication.
+        let intent=crate::game::sandbox::ResetIntent{world_id:old.id(),epoch,role:Role::Host};
+        assert!(LocalRoundPlan::prepare_sandbox_reset(w,intent).is_err());
+        let fresh=LocalRoundPlan::prepare_sandbox_reset_profile(w,&old,&ctx).unwrap();
+        assert_ne!(fresh.mode_id(),Some(old.id()));
+        assert_eq!(std::fs::read(&old_path).unwrap(),old_bytes);
+        fresh.install(w,Role::Host).unwrap();
+        w.run_schedule(StateTransition);
+        let next=w.resource::<mode::ModeRecord>();
+        assert_ne!(next.id(),old.id());
+        assert_eq!(next.parent(),Some(old.id()));
+        assert_eq!(next.lineage_root(),old.lineage_root());
+        assert!(!next.prospectively_eligible());
+        assert!(w.resource::<SnapshotEpoch>().0>epoch);
+        assert_eq!(w.resource::<IceWorld>().volume().unwrap().profile,old_profile);
+        assert_eq!(w.resource::<IceWorld>().volume().unwrap().simulation_tick,0);
+        assert_eq!(postcard::to_stdvec(w.resource::<Balancing>()).unwrap(),old_values);
+        assert_eq!(std::fs::read(&old_path).unwrap(),old_bytes);
+        let new_path=crate::save::default_path_for_world(w).unwrap();
+        assert_ne!(old_path,new_path);assert!(!new_path.exists());
     }
 }
