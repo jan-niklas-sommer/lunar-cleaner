@@ -244,8 +244,8 @@
     },
     {
       "task": "E227-DOT-R4-SURFACE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/planet/smooth_surface.rs",
         "src/planet/surface_query.rs",
@@ -253,8 +253,8 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
-      "updated": "2026-12-27T18:33:15+00:00"
+      "note": "R7 now focused on confirmed natural Cartesian 8m macro-column boundary; conservative continuous shared rendering/support, actual R25 native ray proof, retain E97 mass and contact",
+      "updated": "2026-12-27T20:35:43+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
@@ -700,8 +700,8 @@
         "src/game/sandbox.rs",
         "docs/abnahme/E162-live-doti.md"
       ],
-      "note": "Actual marked sandbox host policy and safe native tools, no Infinity or regular campaign mutation, central existing real paths only",
-      "updated": "2026-12-27T20:16:51+00:00"
+      "note": "Source b86d434 ready; actual typed sandbox registration, authorized local mode and atomic optional replica in progress",
+      "updated": "2026-12-27T20:35:43+00:00"
     },
     {
       "task": "E128-DOT-GEOLOGY-REVENUE",
@@ -728,15 +728,15 @@
     },
     {
       "task": "E134-DOT-COCKPIT-COMFORT",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/cockpit_settings.rs",
         "src/preferences.rs",
         "docs/abnahme/E134-cockpit-comfort-doti.md"
       ],
-      "note": "Actual local per-vehicle camera trim/preferences and safe original anchor constraints; existing cockpit ready scope reused; no fake mirrors",
-      "updated": "2026-12-27T20:23:44+00:00"
+      "note": "Source 76e7c25 actual local cockpit settings; central registration and native settings evidence pending",
+      "updated": "2026-12-27T20:34:29+00:00"
     },
     {
       "task": "E51-DOT-LIVE-WORLD-AUDIO",
@@ -776,5 +776,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:29:46+00:00"
+  "reported_at": "2026-12-27T20:35:44+00:00"
 }
