@@ -91,7 +91,8 @@ fn read_basic(
     let c = column(volume, grid, dir)?;
     let material = c.exposed();
     let spec = material.and_then(|m| volume.profile.strata.materialien.get(&m));
-    let efficiency = ToolFamily::for_tool_key(tool).and_then(|f| spec.map(|m| m.efficiency(f)));
+    let family = ToolFamily::for_tool_key(tool).or_else(|| ToolFamily::for_vehicle_key(tool));
+    let efficiency = family.and_then(|f| spec.map(|m| m.efficiency(f)));
     let tariff = spec.map(|v| v.erloes_pro_m3);
     let remaining = (level >= 2).then(|| c.remaining_m());
     let mut layers = Vec::new();
@@ -457,6 +458,48 @@ mod tests {
         let home = HomeBase::preview(&grid, &values.homebase);
         let volume = VolumeRound::new(profile, &grid, &home).unwrap();
         (values, grid, volume)
+    }
+
+    #[test]
+    fn scanner_uses_vehicle_heat_not_holstered_hand_tool_and_transport_has_no_heat() {
+        let (_, grid, volume) = fixture();
+        let dir = volume.relief.start_direction();
+        let snow = volume.profile.material(MaterialId::Snow);
+        let breath = read(&grid, &volume, dir, "atem", 1).unwrap();
+        assert_eq!(breath.material, Some(MaterialId::Snow));
+        assert_eq!(breath.efficiency, Some(snow.efficiency(ToolFamily::Breath)));
+        for (key, family) in [
+            ("unimog", ToolFamily::GasMachine),
+            ("hovercraft", ToolFamily::GasMachine),
+            ("raumschiff", ToolFamily::Plasma),
+        ] {
+            let reading = read(&grid, &volume, dir, key, 1).unwrap();
+            assert_eq!(reading.material, breath.material);
+            assert_eq!(reading.tariff, breath.tariff);
+            assert_eq!(reading.efficiency, Some(snow.efficiency(family)));
+            assert!(reading.layers.is_empty() && reading.nearby.is_empty());
+        }
+        for key in ["g_klasse", "cessna", ""] {
+            let reading = read(&grid, &volume, dir, key, 1).unwrap();
+            assert_eq!(reading.efficiency, None);
+            assert_eq!(reading.material, breath.material);
+            assert_eq!(reading.tariff, breath.tariff);
+        }
+        let eye = dir * (volume.outer_radius(&grid, dir).unwrap() + 1.5);
+        let mut cache = LocalScanCache::default();
+        for (i, key, eff) in [
+            (0, "atem", breath.efficiency),
+            (1, "unimog", Some(snow.efficiency(ToolFamily::GasMachine))),
+            (2, "g_klasse", None),
+            (3, "atem", breath.efficiency),
+        ] {
+            let result = cache.update(f64::from(i) * 0.001, 1, &grid, &volume, eye, -dir, key, 1);
+            assert_eq!(result.reading.unwrap().efficiency, eff);
+        }
+        assert_eq!(
+            cache.rays, 4,
+            "seat changes invalidate prior cached heat source immediately"
+        );
     }
 
     #[test]

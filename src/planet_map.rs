@@ -132,6 +132,13 @@ struct Globe {
     material_revision: Option<(u64, u64, Option<u64>)>,
 }
 
+/// Read-only native review telemetry of the actual open globe's material
+/// overlay. No map state is set by this accessor; keyboard V must toggle it.
+pub(crate) fn review_material_overlay(world: &World) -> Option<(bool, usize)> {
+    let globe = world.get_resource::<MapView>()?.globe.as_ref()?;
+    Some((globe.material_map, globe.material_samples.len()))
+}
+
 impl Default for MapView {
     fn default() -> Self {
         Self {

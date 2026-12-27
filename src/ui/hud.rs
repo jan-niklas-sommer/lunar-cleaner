@@ -754,6 +754,7 @@ fn refresh_target(
     ice: Res<IceWorld>,
     origin: Res<WorldOrigin>,
     players: Res<Players>,
+    fleet: Res<Fleet>,
     local: Res<LocalPlayer>,
     inventory: Res<Inventory>,
     epoch: Option<Res<crate::session::SnapshotEpoch>>,
@@ -780,8 +781,15 @@ fn refresh_target(
         frame.level = level;
         if let Some(me) = players.get(local.0) {
             frame.epoch = epoch.as_ref().map_or(0, |e| e.0);
-            if frame.tool != me.tool {
-                frame.tool.clone_from(&me.tool);
+            // The hand tool is holstered in a seat. Use the actual machine
+            // profile (or no heat source for a missing/transport vehicle).
+            let source = if let Some(id) = me.vehicle {
+                fleet.all.get(&id).map_or("", |v| v.kind.key())
+            } else {
+                me.tool.as_str()
+            };
+            if frame.tool != source {
+                frame.tool = source.to_owned();
             }
             let output = frame.cache.update(
                 time.elapsed_secs_f64(),
@@ -790,7 +798,7 @@ fn refresh_target(
                 volume,
                 eye,
                 look,
-                &me.tool,
+                source,
                 level,
             );
             frame.target = Some(

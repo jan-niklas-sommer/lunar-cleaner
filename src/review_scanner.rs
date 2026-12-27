@@ -491,14 +491,15 @@ fn log(world: &mut World, frame: u32, target: Option<DVec3>, case: &str) {
     });
     let aimed_gap = aim.zip(target).map(|(a, t)| a.distance(t) * grid.radius());
     info!(
-        "REVIEW SCANNER frame={frame} case={case} role={role:?} mode={:?} level={level} money={:.8} earned={:.8} volume_m3={:?} legacy={} aim_gap_m={aimed_gap:?} actual_reading={current:?} using_tool={} wallet_receipts={:?}",
+        "REVIEW SCANNER frame={frame} case={case} role={role:?} mode={:?} level={level} money={:.8} earned={:.8} volume_m3={:?} legacy={} aim_gap_m={aimed_gap:?} actual_reading={current:?} using_tool={} wallet_receipts={:?} map_overlay={:?}",
         world.resource::<InputMode>(),
         ledger.money,
         ledger.earned,
         v.map(|v| v.removed_m3()),
         v.is_none(),
         players.get(id).is_some_and(|p| p.using_tool),
-        world.resource::<PurchaseFeedback>().0
+        world.resource::<PurchaseFeedback>().0,
+        crate::planet_map::review_material_overlay(world)
     );
 }
 fn run(world: &mut World, r: &mut ScannerReview, frame: u32, case: &str) -> Result<(), String> {
