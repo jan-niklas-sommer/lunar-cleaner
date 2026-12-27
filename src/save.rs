@@ -1694,4 +1694,730 @@ mod tests {
             5.
         );
     }
+
+    // E228: an explicit synthetic historical *normal-format* fixture. This
+    // entire module is unit-test-only; no CLI, game save, profile or dispatcher
+    // can use the normal-envelope exporter below.
+    mod golden_v4 {
+        use super::*;
+        use crate::{
+            automation::{
+                drivers::Helpers,
+                robots::{Robots, RobotsPlugin},
+            },
+            balancing::{
+                catalog,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::LedgerPlugin,
+            game::{
+                home_base::HomeBase,
+                pings::{Ping, Pings},
+            },
+            planet::ice::IcePlugin,
+            projectiles::Projectiles,
+            session::{Inbox, Outbox, SimSet, TickHits, TickThaw, TickVolume},
+            shop::{PurchaseFeedback, ShopPlugin, point_ahead},
+            supply::{
+                gas::{GasNetwork, GasPlugin},
+                placement::Buildings,
+                solar::PowerNetwork,
+            },
+            tools::{thermal::ThermalHit, use_tool::travel},
+            vehicles::fleet::FleetPlugin,
+            victory::Victory,
+        };
+        use serde::{Deserialize, Serialize};
+        use std::{collections::BTreeMap, io::ErrorKind};
+
+        const SEED: u64 = 77;
+        const RADIUS: f64 = 100.;
+        const HEX_GOAL: f64 = 25.;
+        const FILE: &str = "golden-v4.eis";
+        const PROOF: &str = "golden-v4-proof.toml";
+        const EXPORT: &str = "EISPLANET_REVIEW_E228_GOLDEN_EXPORT";
+
+        #[derive(Resource, Default)]
+        struct FixtureHeat(Option<SurfaceHit>);
+        fn offer_fixture_heat(mut source: ResMut<FixtureHeat>, mut hits: ResMut<TickHits>) {
+            if let Some(hit) = source.0.take() {
+                hits.0.push(hit);
+            }
+        }
+        // Full current permanent registry in actual main registration order;
+        // headless systems necessary for genuine purchases, heat and gas
+        // finds. No startup renderer, real socket, preferences or default save.
+        fn app() -> App {
+            let mut a = App::new();
+            a.add_plugins((
+                MinimalPlugins,
+                StatesPlugin,
+                SessionPlugin,
+                IcePlugin,
+                LedgerPlugin,
+            ))
+            .init_resource::<Toasts>()
+            .replicate::<Projectiles>("projektile")
+            .add_plugins(ShopPlugin)
+            .replicate::<Victory>("sieg")
+            .replicate::<Buildings>("bauten")
+            .add_plugins(GasPlugin)
+            .replicate::<PowerNetwork>("strom")
+            .add_plugins(FleetPlugin)
+            .add_plugins(RobotsPlugin)
+            .replicate::<Helpers>("helfer")
+            .replicate_transient::<Pings>("pings")
+            .init_resource::<FixtureHeat>()
+            .add_systems(FixedUpdate, offer_fixture_heat.in_set(SimSet::Tools));
+            a
+        }
+        fn hit(w: &mut World, dir: DVec3, radius_m: f64, family: ToolFamily, energy_uj: u64) {
+            // Accelerated deterministic *synthetic setup*, not gameplay-rate
+            // balance evidence. Actual IcePlugin -> E97 -> E101 -> GasPlugin
+            // processes physical columns, cumulative receipts and income.
+            w.resource_mut::<FixtureHeat>().0 = Some(SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m,
+                },
+                max_area_m2: None,
+                thermal: Some(ThermalHit { family, energy_uj }),
+            });
+            w.run_schedule(FixedUpdate);
+            assert!(w.resource::<FixtureHeat>().0.is_none());
+        }
+        fn tick_action(w: &mut World, kind: ActionKind) {
+            w.resource_mut::<Outbox>().push(kind);
+            w.run_schedule(FixedUpdate);
+        }
+        fn ask_buy(w: &World, player: PlayerId, category: Category, key: &str) -> ActionKind {
+            let p = w
+                .resource::<Players>()
+                .get(player)
+                .expect("synthetic player");
+            ActionKind::Buy {
+                item: ItemKey {
+                    category,
+                    key: key.into(),
+                },
+                at: point_ahead(
+                    &p.pose,
+                    w.resource::<PlanetGrid>().radius(),
+                    w.resource::<Balancing>().bewegung.interaktion_m,
+                ),
+            }
+        }
+        fn check_purchase(w: &World, player: PlayerId) {
+            let receipt = &w.resource::<PurchaseFeedback>().0[&player];
+            assert!(
+                receipt.reason.is_none(),
+                "actual purchase rejected: {receipt:?}"
+            );
+        }
+        fn spent(profile: &WorldProfile, values: &Balancing) -> f64 {
+            // All prices from stored/frozen values, not today's TOML
+            values.werkzeuge["feuerstock"].preis
+                + values.fahrzeuge["g_klasse"].preis
+                + catalog::upgrade_price(values, "g_klasse", UpgradePath::Tempo, 0).unwrap()
+                + values.automatisierung.kleiner_roboter.preis
+                + profile.strata.scanner_preise[0]
+        }
+        fn fixture(ctx: &crate::test_world::Context) -> App {
+            let mut a = app();
+            a.insert_resource(ctx.clone());
+            let (mut values, strata) =
+                Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+            // Explicit small synthetic world, identical generator/ledger/format.
+            values.welt.radius_m = RADIUS as f32;
+            values.welt.hex_ziel_m2 = HEX_GOAL;
+            let profile = strata
+                .unwrap()
+                .freeze(WorldSeed(SEED), &values.welt)
+                .unwrap();
+            let w = a.world_mut();
+            session::begin_volume_session(w, Role::Host, PlayerId::HOST, values, profile.clone())
+                .unwrap();
+            w.run_schedule(StateTransition);
+            assert_eq!(w.resource::<PlanetGrid>().radius(), RADIUS);
+            assert!(!crate::test_world::official_progress_allowed(w));
+            let (root, forward, right, partial, partial_hex, mut cuts, host_pose, guest_pose) = {
+                let base = w.resource::<HomeBase>();
+                let grid = w.resource::<PlanetGrid>();
+                let volume = w.resource::<IceWorld>().volume().unwrap();
+                let root = base.anchor;
+                let forward = base.forward;
+                let right = base.right();
+                let partial = travel(root, forward, 24., RADIUS);
+                let partial_hex = grid.hex_at(partial);
+                let partial_center = grid.center(partial_hex);
+                let partial_radius = grid
+                    .corners(partial_hex)
+                    .iter()
+                    .map(|dir| partial_center.angle_between(*dir) * RADIUS)
+                    .fold(0., f64::max);
+                let pose = |dir: DVec3, look: DVec3| PlayerPose {
+                    pos: dir * volume.outer_radius(grid, dir).unwrap(),
+                    look: crate::vehicles::fleet::tangent(look, dir),
+                };
+                let host_pose = pose(travel(root, -forward, 26., RADIUS), -forward);
+                let guest_pose = pose(travel(root, -right, 26., RADIUS), -right);
+                // Close naturally generated starter-cap fields, but never
+                // touch the tiny trench and leave both parking sectors clear.
+                let cuts = grid
+                    .ids()
+                    .filter_map(|hex| {
+                        let center = grid.center(hex);
+                        let r = grid
+                            .corners(hex)
+                            .iter()
+                            .map(|dir| center.angle_between(*dir) * RADIUS)
+                            .fold(0., f64::max)
+                            + 0.25;
+                        let d = root.angle_between(center) * RADIUS;
+                        (hex != partial_hex
+                            && d >= 17.
+                            && d + r <= 39.
+                            && center.angle_between(partial_center) * RADIUS
+                                > r + partial_radius + 0.25
+                            && center.angle_between(host_pose.pos) * RADIUS > r + 7.
+                            && center.angle_between(guest_pose.pos) * RADIUS > r + 5.)
+                            .then_some((hex, center, r))
+                    })
+                    .collect::<Vec<_>>();
+                (
+                    root,
+                    forward,
+                    right,
+                    partial,
+                    partial_hex,
+                    cuts,
+                    host_pose,
+                    guest_pose,
+                )
+            };
+            w.resource_mut::<Players>().join(PlayerId::HOST, host_pose);
+            w.resource_mut::<Players>()
+                .join(PlayerId::GUEST, guest_pose);
+            let need = spent(&profile, w.resource::<Balancing>());
+            let initial = w.resource::<Ledger>().money;
+            assert_eq!(
+                initial,
+                (w.resource::<Balancing>().wirtschaft.startgeld
+                    - w.resource::<Balancing>().werkzeuge["atem"].preis)
+                    .max(0.)
+            );
+            // Prioritize the existing tested complete-field direction, then
+            // stable HexId order. Bounded actual setup; never change wallet.
+            let first = w
+                .resource::<PlanetGrid>()
+                .hex_at(travel(root, right, 25., RADIUS));
+            cuts.sort_by_key(|(hex, _, _)| (*hex != first, *hex));
+            for (hex, center, r) in cuts.into_iter().take(24) {
+                if w.resource::<IceWorld>()
+                    .volume()
+                    .unwrap()
+                    .excavation
+                    .is_complete(hex)
+                {
+                    continue;
+                }
+                hit(w, center, r, ToolFamily::Plasma, 500_000_000);
+                if w.resource::<Ledger>().money >= need + 10. {
+                    break;
+                }
+            }
+            assert!(
+                w.resource::<Ledger>().money >= need + 10.,
+                "real synthetic setup insufficient: {:.8} / {need}",
+                w.resource::<Ledger>().money
+            );
+            // Known E102 sub-mm residual heat scenario on untouched cap.
+            hit(w, partial, 0.07, ToolFamily::Flame, 317);
+            hit(w, partial, 0.07, ToolFamily::Flame, 1);
+            {
+                let volume = w.resource::<IceWorld>().volume().unwrap();
+                assert!(!volume.excavation.is_complete(partial_hex));
+                let mut residual = false;
+                for key in volume.excavation.depth().changed_keys_in_hex(partial_hex) {
+                    volume
+                        .excavation
+                        .depth()
+                        .visit_changed_regions(key, |_, cell| {
+                            residual |= cell.residual_heat_uj > 0
+                        });
+                }
+                assert!(
+                    residual,
+                    "historical fixture must retain sub-mm effective heat"
+                );
+                assert!(
+                    volume
+                        .outer_radius(
+                            w.resource::<PlanetGrid>(),
+                            travel(root, forward, 24., RADIUS)
+                        )
+                        .unwrap()
+                        < RADIUS
+                );
+            }
+            for (category, key) in [
+                (Category::Werkzeug, "feuerstock"),
+                (Category::Ausruestung, "scanner_2"),
+                (Category::Fahrzeug, "g_klasse"),
+            ] {
+                let action = ask_buy(w, PlayerId::HOST, category, key);
+                tick_action(w, action);
+                check_purchase(w, PlayerId::HOST);
+            }
+            let id = VehicleId(0);
+            tick_action(
+                w,
+                ActionKind::Upgrade {
+                    vehicle: id,
+                    path: UpgradePath::Tempo,
+                },
+            );
+            check_purchase(w, PlayerId::HOST);
+            tick_action(w, ActionKind::EnterVehicle(id));
+            assert_eq!(
+                w.resource::<Players>().get(PlayerId::HOST).unwrap().vehicle,
+                Some(id)
+            );
+            // Real host authority receives a second player's ordinary numbered
+            // order from Inbox, not a fictional network transport or free bot.
+            let robot = ask_buy(w, PlayerId::GUEST, Category::Roboter, "kleiner_roboter");
+            w.resource_mut::<Inbox>().0.push(Action {
+                player: PlayerId::GUEST,
+                seq: 1,
+                kind: robot,
+            });
+            w.run_schedule(FixedUpdate);
+            check_purchase(w, PlayerId::GUEST);
+            let p = w.resource::<Players>().get(PlayerId::GUEST).unwrap().pose;
+            w.resource_mut::<Inbox>().0.push(Action {
+                player: PlayerId::GUEST,
+                seq: 2,
+                kind: ActionKind::UseTool {
+                    active: true,
+                    from: p.pos + p.pos.normalize() * 1.7,
+                    aim: p.look,
+                },
+            });
+            tick_action(
+                w,
+                ActionKind::Drive(DriveIntent {
+                    throttle: 0.5,
+                    ..default()
+                }),
+            );
+            assert!(
+                w.resource::<Players>()
+                    .get(PlayerId::GUEST)
+                    .unwrap()
+                    .using_tool
+            );
+            assert_eq!(w.resource::<Fleet>().all[&id].intent.throttle, 0.5);
+            // Transient markers/receipts are intentionally non-empty and must
+            // not be present in the historical persistent artifact.
+            w.resource_mut::<Pings>().0.insert(
+                PlayerId::GUEST,
+                Ping {
+                    direction: partial,
+                    seconds: 10,
+                },
+            );
+            assert!(!w.resource::<PurchaseFeedback>().0.is_empty());
+            let ledger = w.resource::<Ledger>();
+            assert!(ledger.completed > 0 && ledger.last_bonus.is_some() && ledger.earned > 0.);
+            assert!((ledger.money - (initial + ledger.earned - need)).abs() < 1e-7);
+            a
+        }
+
+        // File hash is the existing complete-file FNV-1a checksum, corruption
+        // detection only. The coordinator additionally records the observed
+        // SHA-256 in the committed provenance; no new dependency/crypto claim.
+        fn fingerprint(bytes: &[u8]) -> String {
+            format!("{:016x}", checksum(bytes))
+        }
+        fn bits(v: f64) -> String {
+            format!("{:016x}", v.to_bits())
+        }
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct GoldenProof {
+            envelope_version: u32,
+            bytes: usize,
+            file_fnv: String,
+            payload_fnv: String,
+            profile_fnv: String,
+            seed: u64,
+            radius_m: f64,
+            grid_fields: usize,
+            simulation_tick: u64,
+            receipt_seq: u64,
+            fields: usize,
+            completed: u32,
+            changed_patches: usize,
+            residual_regions: usize,
+            tile_bytes: usize,
+            tile_fnv: String,
+            removed_m3_bits: String,
+            money_bits: String,
+            earned_bits: String,
+            bonus_hex: u32,
+            bonus_money_bits: String,
+            accounting_fnv: String,
+            state_fnv: BTreeMap<String, String>,
+        }
+        fn inspect(bytes: &[u8], snapshot: &SaveSnapshot, prepared: &Prepared) -> GoldenProof {
+            assert_eq!(&bytes[..8], MAGIC);
+            assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
+            let SavedWorld::Volume(v) = &snapshot.world else {
+                panic!("fixture lost volume world")
+            };
+            let restored = prepared.volume.as_ref().unwrap();
+            let grid = &prepared.grid;
+            assert_eq!(v.profile.seed.0, SEED);
+            assert_eq!(grid.radius(), RADIUS);
+            assert_eq!(prepared.seed, SEED);
+            assert_eq!(restored.accounting, v.accounting);
+            assert_eq!(restored.simulation_tick, v.simulation_tick);
+            assert!(restored.removed_m3() > 0.);
+            let mut residual_regions = 0;
+            let mut changed_patches = 0;
+            for key in restored.excavation.depth().changed_keys() {
+                changed_patches += 1;
+                restored
+                    .excavation
+                    .depth()
+                    .visit_changed_regions(key, |_, cell| {
+                        if cell.residual_heat_uj > 0 {
+                            residual_regions += 1;
+                        }
+                    });
+            }
+            assert!(
+                changed_patches > 0
+                    && residual_regions > 0
+                    && !v.fields.is_empty()
+                    && !v.tiles.is_empty()
+            );
+            let ledger = prepared.states.resource::<Ledger>();
+            let bonus = ledger.last_bonus.expect("genuine completed field bonus");
+            assert!(ledger.completed > 0 && ledger.earned > 0. && ledger.money > 0.);
+            let paid = spent(&v.profile, &prepared.values);
+            let initial = (prepared.values.wirtschaft.startgeld
+                - prepared.values.werkzeuge["atem"].preis)
+                .max(0.);
+            assert!((ledger.money - (initial + ledger.earned - paid)).abs() < 1e-7);
+            let fleet = prepared.states.resource::<Fleet>();
+            let car = &fleet.all[&VehicleId(0)];
+            assert_eq!(fleet.all.len(), 1);
+            assert_eq!(fleet.next, 1);
+            assert_eq!(car.kind, VehicleKind::GKlasse);
+            assert_eq!(car.tempo_stufe, 1);
+            assert_eq!(car.driver, Some(Driver::Player(PlayerId::HOST)));
+            assert_eq!(car.intent, DriveIntent::default());
+            assert!(!car.working);
+            let robots = prepared.states.resource::<Robots>();
+            assert_eq!(robots.next, 1);
+            assert_eq!(robots.all.len(), 1);
+            assert_eq!(robots.all[&RobotId(0)].key, "kleiner_roboter");
+            assert!(
+                prepared
+                    .states
+                    .resource::<Inventory>()
+                    .tools
+                    .iter()
+                    .map(String::as_str)
+                    .eq(["atem", "feuerstock", "scanner_2"])
+            );
+            let players = prepared.states.resource::<Players>();
+            assert_eq!(players.0.len(), 2);
+            let host = players.get(PlayerId::HOST).unwrap();
+            let guest = players.get(PlayerId::GUEST).unwrap();
+            assert!(host.connected && !guest.connected && !host.using_tool && !guest.using_tool);
+            assert_eq!(host.vehicle, Some(VehicleId(0)));
+            assert_eq!(host.pose.pos, car.pos);
+            assert!(guest.vehicle.is_none());
+            assert!(prepared.states.resource::<HomeBase>().initialized);
+            assert!(!prepared.states.resource::<GasNetwork>().fields.is_empty());
+            // Raw bytes contain the intentionally active pre-load player and
+            // vehicle; the canonical Prepared loader drops stale input/online
+            // status without destroying inventory, seating or paid terrain.
+            let blob = |key: &str| {
+                snapshot
+                    .states
+                    .iter()
+                    .find(|b| b.key == key)
+                    .unwrap()
+                    .data
+                    .as_slice()
+            };
+            let raw_players: Players = postcard::from_bytes(blob("spieler")).unwrap();
+            let raw_fleet: Fleet = postcard::from_bytes(blob("flotte")).unwrap();
+            assert!(raw_players.get(PlayerId::GUEST).unwrap().using_tool);
+            assert!(raw_players.get(PlayerId::GUEST).unwrap().connected);
+            assert_eq!(raw_fleet.all[&VehicleId(0)].intent.throttle, 0.5);
+            let state_fnv = snapshot
+                .states
+                .iter()
+                .map(|b| (b.key.clone(), fingerprint(&b.data)))
+                .collect::<BTreeMap<_, _>>();
+            assert_eq!(state_fnv.len(), 14);
+            for key in [
+                "runde",
+                "spieler",
+                "jetpacks",
+                crate::game::home_base::REPLICA_KEY,
+                "konto",
+                "projektile",
+                "bestand",
+                "sieg",
+                "bauten",
+                "gas",
+                "strom",
+                "flotte",
+                "roboter",
+                "helfer",
+            ] {
+                assert!(
+                    state_fnv.contains_key(key),
+                    "missing V4 persistent key {key}"
+                );
+            }
+            for key in [
+                "pings",
+                "kauf_resultat",
+                "gasfluss",
+                "solarfluss",
+                "strassenantrieb",
+            ] {
+                assert!(!state_fnv.contains_key(key));
+            }
+            GoldenProof {
+                envelope_version: 4,
+                bytes: bytes.len(),
+                file_fnv: fingerprint(bytes),
+                payload_fnv: fingerprint(&bytes[HEADER_BYTES..]),
+                profile_fnv: fingerprint(&postcard::to_stdvec(&v.profile).unwrap()),
+                seed: prepared.seed,
+                radius_m: grid.radius(),
+                grid_fields: grid.len(),
+                simulation_tick: v.simulation_tick,
+                receipt_seq: v.accounting.last_seq().unwrap(),
+                fields: v.fields.len(),
+                completed: ledger.completed,
+                changed_patches,
+                residual_regions,
+                tile_bytes: v.tiles.len(),
+                tile_fnv: fingerprint(&v.tiles),
+                removed_m3_bits: bits(restored.removed_m3()),
+                money_bits: bits(ledger.money),
+                earned_bits: bits(ledger.earned),
+                bonus_hex: bonus.0.0,
+                bonus_money_bits: bits(bonus.1),
+                accounting_fnv: fingerprint(&postcard::to_stdvec(&v.accounting).unwrap()),
+                state_fnv,
+            }
+        }
+
+        fn new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+            let mut f = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(path)
+                .map_err(|e| format!("Golden artifact must not exist: {e}"))?;
+            f.write_all(bytes)
+                .and_then(|_| f.sync_all())
+                .map_err(|e| format!("Golden artifact incomplete; discard this isolated run: {e}"))
+        }
+        fn fresh_root(ctx: &crate::test_world::Context) -> PathBuf {
+            assert_eq!(ctx.mode(), crate::test_world::Mode::Review);
+            let root = ctx.root().expect("marked review root").to_path_buf();
+            let profile = ctx.data_root().expect("isolated review profile");
+            assert_eq!(
+                profile.canonicalize().unwrap(),
+                root.join("profile").canonicalize().unwrap()
+            );
+            // Bootstrap has safely acquired its E234 lease/claim. Require a
+            // dedicated empty review root/profile with no other artifacts.
+            let names = |dir: &Path| {
+                fs::read_dir(dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            assert_eq!(
+                names(&root),
+                std::collections::BTreeSet::from([
+                    crate::test_world::ROOT_MARKER.to_owned(),
+                    "profile".to_owned()
+                ])
+            );
+            assert_eq!(
+                names(profile),
+                [
+                    ".eisplanet-test-profile".into(),
+                    ".eisplanet-test-lock".into()
+                ]
+                .into_iter()
+                .collect()
+            );
+            root
+        }
+        #[test]
+        #[ignore = "manual one-time immutable E228 fixture export; requires E234 review marker and explicit export env"]
+        fn e228_export_golden_v4_once() {
+            assert_eq!(
+                std::env::var(EXPORT).ok().as_deref(),
+                Some("1"),
+                "explicit export opt-in required"
+            );
+            assert!(std::env::var_os(crate::test_world::ROOT_ENV).is_some());
+            let ctx = crate::test_world::bootstrap().expect("valid E234 review root/profile/lease");
+            let root = fresh_root(&ctx);
+            let out = root.join(FILE);
+            let proof_path = root.join(PROOF);
+            ctx.check_save_path(&out, true)
+                .expect("fresh bounded E234 artifact path");
+            let a = fixture(&ctx);
+            let w = a.world();
+            let snapshot = CapturedRound::capture(w)
+                .unwrap()
+                .materialize(None)
+                .unwrap();
+            // Test-only normal canonical envelope directly over canonical V4
+            // payload. Never convert/relabel a test-world save or call the
+            // production normal save writer inside the marked review root.
+            let bytes = encode(&snapshot).unwrap();
+            let decoded = decode(&bytes).unwrap();
+            let validated = prepare(w, decoded.clone()).unwrap();
+            assert_eq!(encode(&decoded).unwrap(), bytes);
+            let proof = inspect(&bytes, &decoded, &validated);
+            let text = toml::to_string_pretty(&proof).unwrap();
+            ctx.check_save_path(&out, true).unwrap();
+            assert!(fs::symlink_metadata(&out).is_err_and(|e| e.kind() == ErrorKind::NotFound));
+            assert!(
+                fs::symlink_metadata(&proof_path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+            );
+            // Both paths are fixed inside the validated fresh root; create_new
+            // guarantees nothing existing can be overwritten. Proof is emitted
+            // only after the actual durable canonical byte file exists.
+            new_file(&out, &bytes).unwrap();
+            new_file(&proof_path, text.as_bytes()).unwrap();
+            println!(
+                "E228_GOLDEN_V4_EXPORT actual canonical bytes={} FNV={}\n{}",
+                bytes.len(),
+                proof.file_fnv,
+                text
+            );
+        }
+
+        #[test]
+        fn e228_golden_v4_frozen_fixture_loads_without_rebooking() {
+            // Runtime path intentionally fails if the checked-in artifact or
+            // proof is absent; the exporter can still be compiled/run first.
+            // The final ordinary test never regenerates the historical file.
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/e228");
+            let path = dir.join(FILE);
+            let len = fs::metadata(&path)
+                .expect("missing immutable E228 V4 fixture")
+                .len();
+            assert!(len <= depth::MAX_SAVE_PAYLOAD as u64 + HEADER_BYTES as u64);
+            let bytes = fs::read(&path).unwrap();
+            let proof: GoldenProof = toml::from_str(
+                &fs::read_to_string(dir.join(PROOF)).expect("missing immutable E228 V4 proof"),
+            )
+            .unwrap();
+            assert_eq!(bytes.len(), proof.bytes);
+            assert_eq!(fingerprint(&bytes), proof.file_fnv);
+            let decoded = decode(&bytes).unwrap();
+            assert_eq!(
+                encode(&decoded).unwrap(),
+                bytes,
+                "canonical current normal V4 decode/reencode"
+            );
+            let mut a = app();
+            // Explicit repository fixture path only, never any normal user's
+            // profile/default slot. This actual normal-format load validates
+            // envelope, checksum, state registry and generated fields.
+            a.insert_resource(crate::test_world::Context::default());
+            let mut different = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+            different.welt.radius_m = 777.;
+            a.insert_resource(different);
+            let p = load(a.world(), &path).unwrap();
+            assert_eq!(inspect(&bytes, &decoded, &p), proof);
+            let SavedWorld::Volume(before) = &decoded.world else {
+                panic!()
+            };
+            p.install(a.world_mut(), Role::Solo);
+            a.world_mut().run_schedule(StateTransition);
+            let w = a.world();
+            let after = CapturedRound::capture(w)
+                .unwrap()
+                .materialize(None)
+                .unwrap();
+            let SavedWorld::Volume(after_depth) = &after.world else {
+                panic!()
+            };
+            assert_eq!(
+                after_depth, before,
+                "exact profile, sparse depth, residual heat, field totals, accounting, tick"
+            );
+            for blob in &decoded.states {
+                if blob.key != "spieler" && blob.key != "flotte" {
+                    assert_eq!(
+                        after.states.iter().find(|b| b.key == blob.key),
+                        Some(blob),
+                        "persisted resource changed: {}",
+                        blob.key
+                    );
+                }
+            }
+            assert!(w.resource::<Pings>().0.is_empty());
+            assert!(w.resource::<PurchaseFeedback>().0.is_empty());
+            assert!(w.resource::<TickThaw>().0.is_empty());
+            assert!(w.resource::<TickHits>().0.is_empty());
+            let tick = w.resource::<TickVolume>();
+            assert!(tick.receipt.is_none() && tick.deltas.is_empty() && tick.contacts.is_empty());
+            assert_eq!(
+                w.resource::<Ledger>().money.to_bits(),
+                u64::from_str_radix(&proof.money_bits, 16).unwrap()
+            );
+            // Next ordinary empty authoritative tick cannot rebill historical
+            // excavation, unlocks, vehicles or bonuses.
+            a.world_mut().run_schedule(FixedUpdate);
+            let w = a.world();
+            assert_eq!(
+                w.resource::<Ledger>().money.to_bits(),
+                u64::from_str_radix(&proof.money_bits, 16).unwrap()
+            );
+            assert_eq!(
+                w.resource::<Ledger>().earned.to_bits(),
+                u64::from_str_radix(&proof.earned_bits, 16).unwrap()
+            );
+            assert_eq!(w.resource::<Ledger>().completed, proof.completed);
+            assert!(w.resource::<TickVolume>().receipt.is_none());
+            assert_eq!(
+                w.resource::<IceWorld>().volume().unwrap().accounting,
+                before.accounting
+            );
+            assert_eq!(
+                fs::read(&path).unwrap(),
+                bytes,
+                "immutable fixture never written"
+            );
+            println!(
+                "E228_GOLDEN_V4_LOAD actual bytes={} FNV={} fields={} completed={} residual_regions={} money={:.9} earned={:.9}",
+                proof.bytes,
+                proof.file_fnv,
+                proof.fields,
+                proof.completed,
+                proof.residual_regions,
+                w.resource::<Ledger>().money,
+                w.resource::<Ledger>().earned
+            );
+        }
+    }
 }
