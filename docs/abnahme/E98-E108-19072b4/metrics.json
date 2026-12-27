@@ -1,0 +1,446 @@
+{
+  "commit": "19072b4",
+  "exe_sha256": "33D642CE7D72ACD0DAD14DCB46E4D95A37118F64D7E66989812055E2A3795626",
+  "seed": 42,
+  "size": "1280x720",
+  "visual_gate": "open: inspect native evidence; known E99/E108 issues",
+  "runs": [
+    {
+      "batch": "primary",
+      "coast_shader_sha256": "9948964D5683C28A635EA97F907CE7CBF6B7D6F177B56BB72346D4EA7246395D",
+      "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+      "results": [
+        {
+          "case": "coast",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "seed": 42.0,
+            "deltas": 1.0,
+            "removed": 176.5002,
+            "shallow": 0.395,
+            "deep": 2.165,
+            "retained_rim": 1.377,
+            "center": [
+              -0.5257759313364351,
+              0.8505441574782765,
+              -0.011589055478048553
+            ],
+            "elevation": 46.0,
+            "frame": 171.0,
+            "water_mesh_peak": 40.0,
+            "fx_peak": 0.0,
+            "new_gameplay_volume": 0.0,
+            "wading": true
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 180,
+            "duration_s": 4.9,
+            "sequence_frames": 0,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "coast:light",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "seed": 42.0,
+            "deltas": 1.0,
+            "removed": 176.5002,
+            "shallow": 0.395,
+            "deep": 2.165,
+            "retained_rim": 1.377,
+            "center": [
+              -0.5257759313364351,
+              0.8505441574782765,
+              -0.011589055478048553
+            ],
+            "elevation": 12.0,
+            "frame": 171.0,
+            "water_mesh_peak": 40.0,
+            "fx_peak": 0.0,
+            "new_gameplay_volume": 0.0,
+            "wading": true
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 180,
+            "duration_s": 5.24,
+            "sequence_frames": 0,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "surface:fall",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "deltas": 1.0,
+            "removed_total_m3": 293.971435,
+            "actual_center_drop_m": 7.9251,
+            "clear_radius": 3.45,
+            "signed_bed": -0.8058,
+            "frame": 171.0,
+            "active_ticks": 55.0,
+            "air_ticks": 38.0,
+            "min_center_gap": 0.022117,
+            "min_footprint_gap": 0.0,
+            "thrust": false,
+            "max_fall_speed": 12.426,
+            "max_travel": 0.0,
+            "max_support_gap": 7.8976,
+            "landed": true
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 180,
+            "duration_s": 5.13,
+            "sequence_frames": 18,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "surface:wall",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "deltas": 1.0,
+            "removed_total_m3": 293.971435,
+            "actual_center_drop_m": 7.9251,
+            "clear_radius": 3.45,
+            "signed_bed": -0.8058,
+            "frame": 351.0,
+            "active_ticks": 128.0,
+            "air_ticks": 63.0,
+            "min_center_gap": 0.016526,
+            "min_footprint_gap": -0.0,
+            "thrust": false,
+            "max_fall_speed": 12.426,
+            "max_travel": 3.108,
+            "max_support_gap": 7.8976,
+            "landed": true,
+            "distance_m": 3.1,
+            "actual_speed_m_s": 0.0,
+            "jump": true,
+            "jump_land": true
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 360,
+            "duration_s": 7.42,
+            "sequence_frames": 40,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "surface:projectile",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "deltas": 1.0,
+            "removed_total_m3": 293.971435,
+            "actual_center_drop_m": 7.9251,
+            "clear_radius": 3.45,
+            "signed_bed": -0.8058,
+            "frame": 231.0,
+            "active_ticks": 83.0,
+            "air_ticks": 38.0,
+            "min_center_gap": 0.022117,
+            "min_footprint_gap": 0.0,
+            "thrust": false,
+            "max_fall_speed": 12.426,
+            "max_travel": 0.0,
+            "max_support_gap": 7.8976,
+            "landed": true,
+            "dist": 3.480092,
+            "impacts": 1.0,
+            "receipt": true,
+            "impact_error_m": 3.449252582932632e-08
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 230,
+            "duration_s": 5.49,
+            "sequence_frames": 24,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "surface:starter",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "deltas": 1.0,
+            "removed_total_m3": 0.343462,
+            "actual_center_drop_m": 0.06,
+            "clear_radius": 1.35,
+            "signed_bed": -0.06,
+            "frame": 211.0,
+            "active_ticks": 72.0,
+            "air_ticks": 3.0,
+            "min_center_gap": -0.0,
+            "min_footprint_gap": -0.0,
+            "thrust": false,
+            "max_fall_speed": 0.981,
+            "max_travel": 5.533,
+            "max_support_gap": 0.0546,
+            "landed": true,
+            "starter_exit_ice": true,
+            "jump": false
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 210,
+            "duration_s": 5.22,
+            "sequence_frames": 22,
+            "png": true,
+            "timeout": false
+          }
+        }
+      ]
+    },
+    {
+      "batch": "secondary",
+      "coast_shader_sha256": "9948964D5683C28A635EA97F907CE7CBF6B7D6F177B56BB72346D4EA7246395D",
+      "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+      "results": [
+        {
+          "case": "surface:starter-jump",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "deltas": 1.0,
+            "removed_total_m3": 0.343462,
+            "actual_center_drop_m": 0.06,
+            "clear_radius": 1.35,
+            "signed_bed": -0.06,
+            "frame": 231.0,
+            "active_ticks": 97.0,
+            "air_ticks": 28.0,
+            "min_center_gap": -0.0,
+            "min_footprint_gap": -0.0,
+            "thrust": false,
+            "max_fall_speed": 3.973,
+            "max_travel": 5.533,
+            "max_support_gap": 0.8399,
+            "landed": true,
+            "starter_exit_ice": true,
+            "jump": true,
+            "jump_land": true
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 240,
+            "duration_s": 6.58,
+            "sequence_frames": 25,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "surface:deck",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "deltas": 1.0,
+            "removed_total_m3": 0.34365,
+            "actual_center_drop_m": 0.06,
+            "clear_radius": 1.35,
+            "signed_bed": -0.06,
+            "frame": 671.0,
+            "active_ticks": 256.0,
+            "air_ticks": 0.0,
+            "min_center_gap": -0.0,
+            "min_footprint_gap": -0.0,
+            "thrust": false,
+            "max_fall_speed": -0.0,
+            "max_travel": 23.187,
+            "max_support_gap": 0.0,
+            "platform": true,
+            "terrain": true
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 680,
+            "duration_s": 12.23,
+            "sequence_frames": 80,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "coast:walk",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "seed": 42.0,
+            "deltas": 1.0,
+            "removed": 176.5002,
+            "shallow": 0.395,
+            "deep": 2.165,
+            "retained_rim": 1.377,
+            "center": [
+              -0.5257759313364351,
+              0.8505441574782765,
+              -0.011589055478048553
+            ],
+            "elevation": 46.0,
+            "frame": 491.0,
+            "water_mesh_peak": 41.0,
+            "fx_peak": 0.0,
+            "new_gameplay_volume": 0.0,
+            "submerged": true,
+            "wading": true,
+            "dry": true,
+            "traversal_order": [
+              "Submerged",
+              "Wading",
+              "Dry"
+            ]
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 500,
+            "duration_s": 9.75,
+            "sequence_frames": 58,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "coast:flight",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "seed": 42.0,
+            "deltas": 1.0,
+            "removed": 176.5002,
+            "shallow": 0.395,
+            "deep": 2.165,
+            "retained_rim": 1.377,
+            "center": [
+              -0.5257759313364351,
+              0.8505441574782765,
+              -0.011589055478048553
+            ],
+            "elevation": 46.0,
+            "frame": 251.0,
+            "water_mesh_peak": 31.0,
+            "fx_peak": 0.0,
+            "new_gameplay_volume": 0.0,
+            "thrust": true,
+            "max_above_bed": 13.655,
+            "water_airborne_peak": 31.0
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 260,
+            "duration_s": 6.15,
+            "sequence_frames": 28,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "coast:steam",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "seed": 42.0,
+            "deltas": 1.0,
+            "removed": 176.5002,
+            "shallow": 0.395,
+            "deep": 2.165,
+            "retained_rim": 1.377,
+            "center": [
+              -0.5257759313364351,
+              0.8505441574782765,
+              -0.011589055478048553
+            ],
+            "elevation": 46.0,
+            "frame": 251.0,
+            "water_mesh_peak": 40.0,
+            "fx_peak": 2.0,
+            "new_gameplay_volume": 0.136532,
+            "steam_peak": 2.0,
+            "runoff_peak": 0.0
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 250,
+            "duration_s": 6.42,
+            "sequence_frames": 27,
+            "png": true,
+            "timeout": false
+          }
+        },
+        {
+          "case": "coast:runoff",
+          "technical_pass": true,
+          "visual_gate": "pending independent human/agent inspection of actual native captures",
+          "errors": [],
+          "notes": [],
+          "metrics": {
+            "seed": 42.0,
+            "deltas": 1.0,
+            "removed": 32.653,
+            "shallow": 0.395,
+            "deep": 2.165,
+            "retained_rim": 1.377,
+            "center": [
+              -0.5257759313364351,
+              0.8505441574782765,
+              -0.011589055478048553
+            ],
+            "elevation": 46.0,
+            "frame": 231.0,
+            "water_mesh_peak": 15.0,
+            "fx_peak": 2.0,
+            "new_gameplay_volume": 0.017625,
+            "runoff_peak": 1.0,
+            "actual_hot_receipt": 2.0,
+            "island_remaining_m": 0.0,
+            "confirmed_contacts": 2.0
+          },
+          "native_run": {
+            "exit": 0,
+            "frames": 240,
+            "duration_s": 5.49,
+            "sequence_frames": 25,
+            "png": true,
+            "timeout": false
+          }
+        }
+      ]
+    }
+  ]
+}
