@@ -189,6 +189,60 @@ fn actual_sites(
     }
     Ok(sites)
 }
+/// Explicit opt-in; the original ground/flight/before cases are unchanged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum E227Phase {
+    Frozen,
+    Thin,
+    Released,
+}
+fn e227_phase(case: &str) -> Option<E227Phase> {
+    match case {
+        "volume:mixed:e227-before" => Some(E227Phase::Frozen),
+        "volume:mixed:e227-thin" => Some(E227Phase::Thin),
+        "volume:mixed:e227-released" => Some(E227Phase::Released),
+        _ => None,
+    }
+}
+/// Lock the independently native-reviewed E107 pair, not a new successful
+/// pair chosen after changes to shell generation or model availability.
+fn e227_pair(
+    grid: &PlanetGrid,
+    home: &HomeBase,
+    v: &VolumeRound,
+    manifest: &NatureManifest,
+    climate: &BiomeSampler,
+    sampler: &RegrowthSampler,
+) -> Result<(f64, Site, Site, DVec3, f64, f64, f64, f64, f64), String> {
+    if v.profile.seed.0 != 42 || grid.radius() != 2000. {
+        return Err("E227 mixed comparison requires archived seed 42, R2000".into());
+    }
+    let find = |hex: HexId, x, y, key: &str| -> Result<Site, String> {
+        let s = actual_sites(grid, home, v, manifest, climate, sampler, hex)?
+            .into_iter()
+            .find(|s| s.candidate.id.face == 2 && s.candidate.id.x == x && s.candidate.id.y == y)
+            .ok_or("E227 archived candidate changed or no longer supports a real model")?;
+        if manifest
+            .variant(s.geometry.kind.index(), s.actual, s.candidate.selector)
+            .key
+            != key
+        {
+            return Err("E227 archived model variant changed".into());
+        }
+        Ok(s)
+    };
+    let a = find(HexId(899), 1030, 822, "birch_a")?;
+    let b = find(HexId(881), 1032, 824, "stone_cluster")?;
+    let center = (a.candidate.direction + b.candidate.direction).normalize();
+    let r = grid.radius();
+    let disc = (center.angle_between(a.candidate.direction) * r + a.geometry.required_clear_ref_m)
+        .max(center.angle_between(b.candidate.direction) * r + b.geometry.required_clear_ref_m)
+        + 0.75;
+    let distance = a.candidate.direction.angle_between(b.candidate.direction) * r;
+    let (step, boundary, width) =
+        continuity(grid, v, climate, a, b).ok_or("E227 pair lost its true climate edge")?;
+    Ok((0., a, b, center, disc, distance, step, boundary, width))
+}
 fn choose(world: &World, case: &str) -> Result<MixedPlan, String> {
     let grid = world.resource::<PlanetGrid>();
     let home = world.resource::<HomeBase>();
@@ -205,101 +259,111 @@ fn choose(world: &World, case: &str) -> Result<MixedPlan, String> {
     // Bounded search over coarse field centres, then only candidate lists for
     // up to 48 promising fields and their actual neighboring hexes. No global
     // per-cell sampling/placement or world-profile modifications.
-    let mut ranked = Vec::new();
-    for h in grid.ids() {
-        let d = grid.center(h);
-        let Some(w) = weights_at(v, &climate, d) else {
-            continue;
-        };
-        let mut ws = w.weights;
-        ws.sort_by(|a, b| b.total_cmp(a));
-        if ws[1] >= 0.14 {
-            ranked.push((-ws[1] + home.anchor.distance(d) * 0.004, h));
-        }
-    }
-    ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    let mut cache = BTreeMap::<HexId, Vec<Site>>::new();
-    let mut best: Option<(f64, Site, Site, DVec3, f64, f64, f64, f64, f64)> = None;
-    let chord_max = (8.0 / r).powi(2);
-    for (rank, (_, h)) in ranked.into_iter().take(48).enumerate() {
-        if !cache.contains_key(&h) {
-            cache.insert(
-                h,
-                actual_sites(grid, home, v, manifest, &climate, &sampler, h)?,
-            );
-        }
-        for &n in grid.neighbors(h) {
-            if !cache.contains_key(&n) {
-                cache.insert(
-                    n,
-                    actual_sites(grid, home, v, manifest, &climate, &sampler, n)?,
-                );
-            }
-            for &a in &cache[&h] {
-                for &b in &cache[&n] {
-                    if a.actual == b.actual
-                        || a.candidate
-                            .direction
-                            .distance_squared(b.candidate.direction)
-                            > chord_max
-                        || a.weights.weight(b.actual) < 0.09
-                        || b.weights.weight(a.actual) < 0.09
-                    {
-                        continue;
-                    }
-                    let ga = a.geometry;
-                    let gb = b.geometry;
-                    if !(ga.kind.upright() || gb.kind.upright()) {
-                        continue;
-                    }
-                    let ma = manifest.variant(ga.kind.index(), a.actual, a.candidate.selector);
-                    let mb = manifest.variant(gb.kind.index(), b.actual, b.candidate.selector);
-                    if ma.key == mb.key {
-                        continue;
-                    }
-                    let distance = a.candidate.direction.angle_between(b.candidate.direction) * r;
-                    // No canopy/footprint overlap even if both candidates clear.
-                    if distance < ga.clearance_radius_m + gb.clearance_radius_m + 0.30 {
-                        continue;
-                    }
-                    let center = (a.candidate.direction + b.candidate.direction).normalize();
-                    let disc = (center.angle_between(a.candidate.direction) * r
-                        + ga.required_clear_ref_m)
-                        .max(
-                            center.angle_between(b.candidate.direction) * r
-                                + gb.required_clear_ref_m,
-                        )
-                        + 0.75;
-                    if disc > 9.0 || disc < 2.8 {
-                        continue;
-                    }
-                    let stature = ga.model_height_m.min(5.) + gb.model_height_m.min(5.);
-                    let distinct = if ga.kind != gb.kind { 2. } else { 1. };
-                    let shared = a.weights.weight(b.actual).min(b.weights.weight(a.actual));
-                    let score = stature + distinct + shared * 6. - disc * 0.35 - rank as f64 * 0.02;
-                    if best.is_some_and(|q| q.0 >= score) {
-                        continue;
-                    }
-                    let Some((maxstep, boundary, width)) = continuity(grid, v, &climate, a, b)
-                    else {
-                        continue;
-                    };
-                    best = Some((
-                        score, a, b, center, disc, distance, maxstep, boundary, width,
-                    ));
+    let (_, a, b, center, clearing_radius, distance_m, max_l1_step, boundary_l1, boundary_width_m) =
+        if e227_phase(case).is_some() {
+            e227_pair(grid, home, v, manifest, &climate, &sampler)?
+        } else {
+            let mut ranked = Vec::new();
+            for h in grid.ids() {
+                let d = grid.center(h);
+                let Some(w) = weights_at(v, &climate, d) else {
+                    continue;
+                };
+                let mut ws = w.weights;
+                ws.sort_by(|a, b| b.total_cmp(a));
+                if ws[1] >= 0.14 {
+                    ranked.push((-ws[1] + home.anchor.distance(d) * 0.004, h));
                 }
             }
-        }
-        if rank >= 3
-            && best
-                .as_ref()
-                .is_some_and(|q| q.1.geometry.model_height_m.max(q.2.geometry.model_height_m) > 1.0)
-        {
-            break;
-        }
-    }
-    let (_, a, b, center, clearing_radius, distance_m, max_l1_step, boundary_l1, boundary_width_m) =
-        best.ok_or("no bounded real mixed-biome neighbor pair")?;
+            ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let mut cache = BTreeMap::<HexId, Vec<Site>>::new();
+            let mut best: Option<(f64, Site, Site, DVec3, f64, f64, f64, f64, f64)> = None;
+            let chord_max = (8.0 / r).powi(2);
+            for (rank, (_, h)) in ranked.into_iter().take(48).enumerate() {
+                if !cache.contains_key(&h) {
+                    cache.insert(
+                        h,
+                        actual_sites(grid, home, v, manifest, &climate, &sampler, h)?,
+                    );
+                }
+                for &n in grid.neighbors(h) {
+                    if !cache.contains_key(&n) {
+                        cache.insert(
+                            n,
+                            actual_sites(grid, home, v, manifest, &climate, &sampler, n)?,
+                        );
+                    }
+                    for &a in &cache[&h] {
+                        for &b in &cache[&n] {
+                            if a.actual == b.actual
+                                || a.candidate
+                                    .direction
+                                    .distance_squared(b.candidate.direction)
+                                    > chord_max
+                                || a.weights.weight(b.actual) < 0.09
+                                || b.weights.weight(a.actual) < 0.09
+                            {
+                                continue;
+                            }
+                            let ga = a.geometry;
+                            let gb = b.geometry;
+                            if !(ga.kind.upright() || gb.kind.upright()) {
+                                continue;
+                            }
+                            let ma =
+                                manifest.variant(ga.kind.index(), a.actual, a.candidate.selector);
+                            let mb =
+                                manifest.variant(gb.kind.index(), b.actual, b.candidate.selector);
+                            if ma.key == mb.key {
+                                continue;
+                            }
+                            let distance =
+                                a.candidate.direction.angle_between(b.candidate.direction) * r;
+                            // No canopy/footprint overlap even if both candidates clear.
+                            if distance < ga.clearance_radius_m + gb.clearance_radius_m + 0.30 {
+                                continue;
+                            }
+                            let center =
+                                (a.candidate.direction + b.candidate.direction).normalize();
+                            let disc = (center.angle_between(a.candidate.direction) * r
+                                + ga.required_clear_ref_m)
+                                .max(
+                                    center.angle_between(b.candidate.direction) * r
+                                        + gb.required_clear_ref_m,
+                                )
+                                + 0.75;
+                            if disc > 9.0 || disc < 2.8 {
+                                continue;
+                            }
+                            let stature = ga.model_height_m.min(5.) + gb.model_height_m.min(5.);
+                            let distinct = if ga.kind != gb.kind { 2. } else { 1. };
+                            let shared = a.weights.weight(b.actual).min(b.weights.weight(a.actual));
+                            let score =
+                                stature + distinct + shared * 6. - disc * 0.35 - rank as f64 * 0.02;
+                            if best.is_some_and(|q| q.0 >= score) {
+                                continue;
+                            }
+                            let Some((maxstep, boundary, width)) =
+                                continuity(grid, v, &climate, a, b)
+                            else {
+                                continue;
+                            };
+                            best = Some((
+                                score, a, b, center, disc, distance, maxstep, boundary, width,
+                            ));
+                        }
+                    }
+                }
+                if rank >= 3
+                    && best.as_ref().is_some_and(|q| {
+                        q.1.geometry.model_height_m.max(q.2.geometry.model_height_m) > 1.0
+                    })
+                {
+                    break;
+                }
+            }
+            best.ok_or("no bounded real mixed-biome neighbor pair")?
+        };
     // Two cameras face the same pair from a tangent perpendicular to the
     // line between candidates. Pick the higher untouched rim to see both.
     let heading = (b.candidate.direction - a.candidate.direction)
@@ -320,7 +384,7 @@ fn choose(world: &World, case: &str) -> Result<MixedPlan, String> {
         + center * (0.38 * a.geometry.model_height_m.max(b.geometry.model_height_m)).max(0.35);
     let fly_dir = travel(center, approach, clearing_radius + 12.0, r);
     let fly_outer = v.sample(grid, fly_dir)?.outer_radius_m;
-    let review = Plan {
+    let mut review = Plan {
         center,
         heading,
         trench_from: center,
@@ -337,6 +401,19 @@ fn choose(world: &World, case: &str) -> Result<MixedPlan, String> {
         trench_width: 0.,
         grove: None,
     };
+    if let Some(phase) = e227_phase(case) {
+        // Fixed real developer camera, from the high untouched rim. Flight
+        // avoids thickness-dependent walking/collision camera repositioning.
+        // Each phase independently builds this pose on the untouched seed.
+        review.flight = true;
+        review.before = phase == E227Phase::Frozen;
+        review.flight_eye = cam_dir * (cam_outer + 2.6);
+        review.flight_target = (a.geometry.ground_pos + b.geometry.ground_pos) * 0.5 + center * 0.9;
+        info!(
+            "REVIEW E227 PAIR CAMERA eye={:?} target={:?}",
+            review.flight_eye, review.flight_target
+        );
+    }
     for (i, site) in [a, b].into_iter().enumerate() {
         let model = manifest.variant(
             site.geometry.kind.index(),
@@ -368,6 +445,153 @@ fn choose(world: &World, case: &str) -> Result<MixedPlan, String> {
         boundary_l1,
         boundary_width_m,
     })
+}
+
+/// Plan an incident dose for the real root column. The final dose acts on
+/// a meter-scale disc via E97/E101, not on this isolated planner sample.
+fn target_dose(
+    v: &VolumeRound,
+    column: &crate::planet::excavation::SurfaceColumn,
+    radius: f64,
+    cell_area: f64,
+    target_mm: u32,
+) -> Result<u64, String> {
+    use crate::planet::excavation::melt_cell;
+    let rules = v.rules.for_cell_area(cell_area)?;
+    let needed = |e: u64| -> Result<bool, String> {
+        let result = melt_cell(&column.baseline, column.cell, ToolFamily::Plasma, e, &rules)
+            .map_err(|e| e.to_string())?;
+        Ok(column.baseline.remaining_mm(result.next) <= target_mm)
+    };
+    let (mut lo, mut hi) = (0u64, 1_000_000_000u64);
+    if !needed(hi)? {
+        return Err("E227 bounded test dose too small for generated column".into());
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if needed(mid)? {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let estimate = lo as f64 / cell_area * std::f64::consts::PI * radius * radius;
+    if !(estimate.is_finite() && estimate >= 1. && estimate < 1.0e14) {
+        return Err("E227 disc dose outside review bounds".into());
+    }
+    // Stop safely short of the desired residual thickness: chart/raster
+    // area varies slightly. Actual residual is checked before next dose.
+    Ok((estimate * 0.80).ceil() as u64)
+}
+
+fn thin_pair(world: &mut World, plan: MixedPlan) -> Result<(), String> {
+    const TARGET_MM: u32 = 300;
+    const MAX_ROUNDS: usize = 7;
+    let id = world.resource::<LocalPlayer>().0;
+    world.resource_scope(|world,mut ice:Mut<IceWorld>|{
+       world.resource_scope(|world,mut ledger:Mut<Ledger>|{
+           let grid=world.resource::<PlanetGrid>();
+           let values=world.resource::<Balancing>();
+           let v=ice.volume_mut().ok_or("E227 fixture requires volume")?;
+           for s in plan.pair {
+               let d=s.candidate.direction;
+               // Meter-scale disc wide enough for the actual authored
+               // silhouette. No overlap between the two independent sites.
+               let radius=(s.geometry.clearance_radius_m*grid.radius()/s.geometry.ground_pos.length()+0.20).min(2.5);
+               let mut pulses=0;
+               let mut final_mm=0;
+               for _ in 0..=MAX_ROUNDS {
+                   let (column,area) = {
+                       let baseline=v.strata.baseline(grid,&v.relief);
+                       let column=v.excavation.sample_at(grid,&baseline,d)?;
+                       let area=v.excavation.field(column.key.hex)
+                           .map_or(crate::planet::patch::CELL_M.powi(2),|f|f.reference_cell_area_m2);
+                       (column,area)
+                   };
+                   final_mm=column.baseline.remaining_mm(column.cell);
+                   if (180..=500).contains(&final_mm) && column.removed_m()>0. {break;}
+                   if final_mm<180 || pulses==MAX_ROUNDS {
+                       return Err(format!("E227 root {:?} did not retain bounded ice: {final_mm}mm",s.candidate.id));
+                   }
+                   let energy=target_dose(v,&column,radius,area,TARGET_MM)?;
+                   let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:energy};
+                   let (report,receipt)=v.process(grid,values,&mut ledger,&[VolumeHit{
+                        surface:SurfaceHit{cause:Cause::Player(id),shape:HitShape::Disc{center:d,radius_m:radius},max_area_m2:None,thermal:Some(thermal)},thermal
+                   }])?;
+                   if receipt.is_none()||report.deltas.is_empty(){
+                       return Err("E227 disc pulse did not commit actual depth".into());
+                   }
+                   pulses+=1;
+               }
+               let u=d.any_orthonormal_vector(); let w=d.cross(u).normalize();
+               let mut ring=[(0.,0.);8];
+               for (i,point) in ring.iter_mut().enumerate() {
+                   let a=i as f64*std::f64::consts::TAU/8.;
+                   let sample=v.sample(grid,travel(d,u*a.cos()+w*a.sin(),radius*0.65,grid.radius()))?;
+                   *point=(sample.remaining_m,sample.removed_m);
+               }
+               if ring.iter().any(|&(_,removed)|removed<=0.) || final_mm==0 || pulses==0 {
+                   return Err("E227 meter-scale thinning failed: no actual removed volume at ring/root".into());
+               }
+               // Some neighbouring cells may already be bare or retain
+               // thicker material: never call that uniform transplantation
+               // or a shader proof. Report actual surviving cover samples.
+               let covered=ring.iter().filter(|&&(remaining,_)|remaining>0. && remaining<s.geometry.model_height_m).count();
+               info!("REVIEW E227 THIN id={:?} radius_m={radius:.3} root_mm={final_mm} pulses={pulses} ring_covered={covered} ring={ring:?}",s.candidate.id);
+           }
+           Ok(())
+       })
+    })
+}
+
+fn e227_observed(world: &mut World, plan: MixedPlan, phase: E227Phase, frame: u32) {
+    use crate::planet::nature_view::NatureTints;
+    let profile = world
+        .get_resource::<crate::preferences::Preferences>()
+        .map(|p| p.graphics.profile);
+    {
+        let origin = *world.resource::<WorldOrigin>();
+        let mut query = world.query_filtered::<&Transform, With<MainCamera>>();
+        if let Ok(camera) = query.single(world) {
+            let eye = origin.absolute(camera.translation);
+            let d = eye.distance(plan.review.flight_eye);
+            info!(
+                "REVIEW E227 CAMERA frame={frame} exact_delta_m={d:.6} eye={eye:?} profile={profile:?}"
+            );
+        }
+    }
+    let grid = world.resource::<PlanetGrid>();
+    let v = world.resource::<IceWorld>().volume().unwrap();
+    let manifest = world.resource::<NatureManifest>();
+    for (i, s) in plan.pair.into_iter().enumerate() {
+        let sample = v.sample(grid, s.candidate.direction).unwrap();
+        let marker = world
+            .get_resource::<NatureTints>()
+            .and_then(|r| r.fields.get(&s.candidate.hex))
+            .and_then(|entries| entries.iter().find(|m| m.id == s.candidate.id));
+        let m = manifest.variant(s.geometry.kind.index(), s.actual, s.candidate.selector);
+        let matching_marker = marker.is_some_and(|t| {
+            t.ground_pos == s.geometry.ground_pos
+                && t.ground_normal == s.geometry.normal
+                && t.yaw_rad == s.geometry.yaw_rad
+                && t.model_height_m == s.geometry.model_height_m
+                && t.footprint_radius_m == m.footprint_radius_m * s.geometry.scale
+                && match phase {
+                    E227Phase::Thin => t.stage == GrowthStage::Tint,
+                    E227Phase::Released => t.stage == GrowthStage::Released,
+                    _ => false,
+                }
+        });
+        info!(
+            "REVIEW E227 COVER frame={frame} i={i} id={:?} remaining_m={:.6} removed_m={:.6} marker_present={} marker_match={matching_marker} normal={:?} yaw_rad={:.12}",
+            s.candidate.id,
+            sample.remaining_m,
+            sample.removed_m,
+            marker.is_some(),
+            s.geometry.normal,
+            s.geometry.yaw_rad
+        );
+    }
 }
 
 fn observed(world: &World, p: MixedPlan, frame: u32) {
@@ -449,7 +673,12 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
     };
     place_view(world, plan.review);
     if !plan.review.before && frame >= 75 && !world.resource::<MixedReview>().cut {
-        match actually_heat(world, plan.review, false) {
+        let action = if e227_phase(case) == Some(E227Phase::Thin) {
+            thin_pair(world, plan)
+        } else {
+            actually_heat(world, plan.review, false)
+        };
+        match action {
             Ok(()) => world.resource_mut::<MixedReview>().cut = true,
             Err(e) => {
                 warn!("REVIEW MIX FAILED cut {e}");
@@ -460,6 +689,9 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
     }
     if frame % 60 == 0 {
         observed(world, plan, frame);
+        if let Some(phase) = e227_phase(case) {
+            e227_observed(world, plan, phase, frame);
+        }
     }
 }
 
@@ -467,8 +699,7 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
 mod tests {
     use super::*;
     use crate::balancing::strata::WorldSeed;
-    #[test]
-    fn real_seed42_cross_hex_ecotone_raster_free_climate_and_both_released() {
+    fn seed42_world() -> World {
         let (values, settings) =
             Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
         let profile = settings
@@ -489,6 +720,12 @@ mod tests {
         world.insert_resource(manifest);
         world.insert_resource(Ledger::default());
         world.insert_resource(LocalPlayer(PlayerId::HOST));
+        world
+    }
+
+    #[test]
+    fn real_seed42_cross_hex_ecotone_raster_free_climate_and_both_released() {
+        let mut world = seed42_world();
         let plan = choose(&world, "volume:mixed").unwrap();
         let other = choose(&world, "volume:mixed:flight").unwrap();
         assert_eq!(
@@ -545,5 +782,65 @@ mod tests {
             v.removed_m3(),
             world.resource::<Ledger>().earned
         );
+    }
+    #[test]
+    fn e227_native_review_true_meter_scale_disc_preserves_pair() {
+        let mut world = seed42_world();
+        let before = choose(&world, "volume:mixed:e227-before").unwrap();
+        let thin = choose(&world, "volume:mixed:e227-thin").unwrap();
+        let released = choose(&world, "volume:mixed:e227-released").unwrap();
+        for other in [thin, released] {
+            assert_eq!(
+                before.pair.map(|s| s.candidate),
+                other.pair.map(|s| s.candidate)
+            );
+            assert_eq!(before.review.flight_eye, other.review.flight_eye);
+            assert_eq!(before.review.flight_target, other.review.flight_target);
+        }
+        thin_pair(&mut world, thin).unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let home = world.resource::<HomeBase>();
+        let sampler = RegrowthSampler::new(
+            v.profile.seed.decoration(),
+            grid.radius(),
+            v.profile.strata.bewuchs.clone(),
+        )
+        .unwrap();
+        let mut eval = RegrowthEvaluator::new(grid, v, Some(home), &sampler);
+        for s in before.pair {
+            let partial = eval
+                .evaluate_for_view(s.candidate, s.habitat, &ExclusionZones::default())
+                .unwrap()
+                .expect("real marker");
+            assert_eq!(partial.stage, GrowthStage::Tint);
+            assert_eq!(partial.ground_pos, s.geometry.ground_pos);
+            assert_eq!(partial.normal, s.geometry.normal);
+            assert_eq!(partial.yaw_rad, s.geometry.yaw_rad);
+            let d = v.sample(grid, s.candidate.direction).unwrap();
+            assert!((0.18..=0.5).contains(&d.remaining_m));
+            assert!(d.removed_m > 0.);
+            println!(
+                "E227 thin actual {:?} remaining={:.3} removed={:.3}",
+                s.candidate.id, d.remaining_m, d.removed_m
+            );
+        }
+        assert!(v.removed_m3() > 1.);
+        assert!(world.resource::<Ledger>().earned > 0.);
+        actually_heat(&mut world, released.review, false).unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let home = world.resource::<HomeBase>();
+        let mut eval = RegrowthEvaluator::new(grid, v, Some(home), &sampler);
+        for s in before.pair {
+            let full = eval
+                .evaluate_for_view(s.candidate, s.habitat, &ExclusionZones::default())
+                .unwrap()
+                .expect("real released");
+            assert_eq!(full.stage, GrowthStage::Released);
+            assert_eq!(full.ground_pos, s.geometry.ground_pos);
+            assert_eq!(full.yaw_rad, s.geometry.yaw_rad);
+            assert_eq!(full.scale, s.geometry.scale);
+        }
     }
 }
