@@ -30,6 +30,58 @@ struct CarsAudio {
 fn config(mut c: ResMut<EngineConfig>) {
     *c = EngineConfig::load();
 }
+// Road audio LOD is a continuous local presentation choice. A hard top-two
+// rank swap at an exact RPM/load tie otherwise replaces the entire sound
+// despite an arbitrarily small telemetry change. The existing mixer retains
+// its per-bus hard cap, importance, phase and allocation/retirement fades.
+const ROAD_RANK_CONFIDENCE: f32 = 0.08;
+fn smooth01(x: f32) -> f32 {
+    let t = x.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn road_distance_blend(distance: f64, near: f32, far: f32) -> f32 {
+    // 12 m for the shipped 45/180 m profile, shorter for narrow user
+    // profiles. Smooth at both ends, preserving the old fully-far 0.8 gain.
+    let width = ((far - near) * 0.12).clamp(4., 12.);
+    smooth01(((distance - f64::from(near)) / f64::from(width)) as f32)
+}
+fn road_outside_weights(
+    layers: &[drivetrain::BandLayer; 4],
+    distance: f64,
+    near: f32,
+    far: f32,
+) -> [f32; 4] {
+    if !distance.is_finite() || !near.is_finite() || !far.is_finite() || far <= near {
+        return [0.; 4];
+    }
+    let raw = layers.map(|layer| layer.gain);
+    let lod = road_distance_blend(distance, near, far);
+    if lod <= 0. {
+        return raw;
+    }
+    let mut ranked = [0usize, 1, 2, 3];
+    ranked.sort_by(|&a, &b| raw[b].total_cmp(&raw[a]));
+    let total = raw.iter().sum::<f32>();
+    let retained = raw[ranked[0]] + raw[ranked[1]];
+    if retained <= 0. {
+        return [0.; 4];
+    }
+    // In a tie, the choice of which equal component is retained is arbitrary.
+    // Fade back to the original four-band interpolation *before* that choice
+    // can flip; smoothstep makes the sparse mix C1 at both confidence limits.
+    // Far unambiguous operating points still have exactly the old two layers.
+    let confidence = smooth01((raw[ranked[1]] - raw[ranked[2]]) / ROAD_RANK_CONFIDENCE);
+    let sparse_blend = lod * confidence;
+    let level = 1. - 0.2 * lod;
+    std::array::from_fn(|i| {
+        let sparse = if i == ranked[0] || i == ranked[1] {
+            raw[i] * total / retained
+        } else {
+            0.
+        };
+        (raw[i] + (sparse - raw[i]) * sparse_blend).max(0.) * level
+    })
+}
 fn collect(
     time: Res<Time<Real>>,
     config: Res<EngineConfig>,
@@ -227,22 +279,14 @@ fn collect(
         let out_gain = 1. - cabin_gain;
         let outside_pos = Some(v.pos);
         let doppler = engine.doppler;
-        if let Some(mut layers) = drivetrain::layers(v.kind, engine.rpm, engine.load) {
+        if let Some(layers) = drivetrain::layers(v.kind, engine.rpm, engine.load) {
             // Both neighbouring RPM bands have the SAME effective RPM.
-            // Separate loaded/coasting Firing Order clips change material/
-            // intake and exhaust character, not just volume. A normal
-            // listener hears the engine spatially; driver hears cabin.
-            if !close {
-                // Far objects use their two strongest components, retaining
-                // stable per-asset keys and normal mixer retirement fades.
-                layers.sort_by(|a, b| b.gain.total_cmp(&a.gain));
-                let sum = (layers[0].gain + layers[1].gain).max(0.001);
-                layers[0].gain /= sum;
-                layers[1].gain /= sum;
-                layers[2].gain = 0.;
-                layers[3].gain = 0.;
-            }
-            for layer in layers {
+            // Use stable asset keys and the existing logical clocks through
+            // the soft outside LOD. Cabin weights stay the original full mix.
+            // Only a short ambiguous far rank/transition uses >2 targets;
+            // actual sinks remain within the existing Machines capacity.
+            let outside = road_outside_weights(&layers, distance, config.near_m, config.far_m);
+            for (layer, outside_weight) in layers.into_iter().zip(outside) {
                 let key = layer.key();
                 let source = if layer.loaded {
                     v.pos + v.forward * 1.5
@@ -252,7 +296,7 @@ fn collect(
                 emit(
                     &format!("road_{key}_outside"),
                     file(v.kind, &key, false),
-                    base * layer.gain * out_gain * if close { 1. } else { 0.8 },
+                    base * outside_weight * out_gain,
                     layer.rate * doppler,
                     Some(source),
                 );
@@ -425,5 +469,111 @@ mod lifecycle_tests{
         assert!(world.resource::<CarsAudio>().active.is_empty());assert!(world.resource::<CarsAudio>().running.is_empty());
         assert_eq!(world.resource::<Fleet>().all[&id].speed,5.);
         world.run_system_once(collect).unwrap();assert_eq!(world.resource::<AudioRequests>().queued(),before+n);
+    }
+}
+
+#[cfg(test)]
+mod road_lod_tests {
+    use super::*;
+    use bevy::audio::Decodable;
+    use std::path::Path;
+
+    fn l1(a: [f32; 4], b: [f32; 4]) -> f32 {
+        a.into_iter().zip(b).map(|(x, y)| (x - y).abs()).sum()
+    }
+    fn original_far(layers: &[drivetrain::BandLayer; 4]) -> [f32; 4] {
+        let raw = layers.map(|l| l.gain);
+        let mut rank = [0usize, 1, 2, 3];
+        rank.sort_by(|&a, &b| raw[b].total_cmp(&raw[a]));
+        let sum = (raw[rank[0]] + raw[rank[1]]).max(0.001);
+        std::array::from_fn(|i| if i == rank[0] || i == rank[1] { raw[i] / sum * 0.8 } else { 0. })
+    }
+    fn named(layers: &[drivetrain::BandLayer; 4], weights: [f32; 4]) -> BTreeMap<String, f32> {
+        layers.iter().zip(weights).map(|(l,w)|(l.key(),w)).collect()
+    }
+    fn named_difference(a: &BTreeMap<String,f32>, b: &BTreeMap<String,f32>) -> f32 {
+        let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+        keys.into_iter().map(|k|(a.get(k).copied().unwrap_or(0.)-b.get(k).copied().unwrap_or(0.)).abs()).sum()
+    }
+    #[test]
+    fn e86_road_lod_continuous_across_distance_rank_and_band_boundaries() {
+        for kind in [VehicleKind::GKlasse,VehicleKind::Unimog] {
+            let b=drivetrain::bands(kind).unwrap();
+            let l=drivetrain::layers(kind,b[2] as f32+40.,0.5).unwrap();
+            for edge in [45.,57.] {
+                let a=road_outside_weights(&l,edge-0.001,45.,180.);
+                let z=road_outside_weights(&l,edge+0.001,45.,180.);
+                assert!(l1(a,z)<0.0002,"{kind:?} {edge} distance discontinuity");
+            }
+            for pair in b.windows(2) {
+                let middle=(pair[0]+pair[1]) as f32*0.5;
+                for load in [0.,0.13,0.5,0.87,1.] {
+                    let a=drivetrain::layers(kind,middle-0.01,load).unwrap();
+                    let z=drivetrain::layers(kind,middle+0.01,load).unwrap();
+                    assert!(l1(road_outside_weights(&a,70.,45.,180.),road_outside_weights(&z,70.,45.,180.))<0.002,"{kind:?} rank tie discontinuity");
+                }
+            }
+            for &band in &b[1..5] {
+                for load in [0.,0.5,1.] {
+                    let a=drivetrain::layers(kind,band as f32-0.01,load).unwrap();
+                    let z=drivetrain::layers(kind,band as f32+0.01,load).unwrap();
+                    let wa=named(&a,road_outside_weights(&a,70.,45.,180.));
+                    let wz=named(&z,road_outside_weights(&z,70.,45.,180.));
+                    assert!(named_difference(&wa,&wz)<0.002,"{kind:?} asset-key band discontinuity");
+                }
+            }
+            for rpm in (b[0]..=b[5]).step_by(13) {
+                for load in (0..=20).map(|i|i as f32/20.) {
+                    let l=drivetrain::layers(kind,rpm as f32,load).unwrap();
+                    for d in [0.,44.9,45.,48.,51.,54.,57.,120.,179.9] {
+                        let w=road_outside_weights(&l,d,45.,180.);
+                        assert!(w.iter().all(|&x|x.is_finite()&&x>=0.));
+                        assert!((w.iter().sum::<f32>()-(1.-0.2*road_distance_blend(d,45.,180.))).abs()<1e-5);
+                        if d<=45. {assert_eq!(w,l.map(|x|x.gain));}
+                    }
+                }
+            }
+            let l=drivetrain::layers(kind,b[2] as f32+1.,0.5).unwrap();
+            let far=road_outside_weights(&l,70.,45.,180.);
+            assert_eq!(far.iter().filter(|&&w|w>0.000001).count(),2);
+            assert!(l1(far,original_far(&l))<1e-6,"ordinary distant scene retains two original PCM targets");
+            assert_eq!(road_outside_weights(&l,f64::NAN,45.,180.),[0.;4]);
+        }
+    }
+    fn raw_pcm(kind:VehicleKind,layers:&[drivetrain::BandLayer;4])->[Vec<f32>;4] {
+        std::array::from_fn(|i| {
+            let name=file(kind,&layers[i].key(),false);
+            let path=Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(name);
+            let clip=crate::audio::pcm::PcmClip::from_wav(&std::fs::read(path).expect("actual deployed road band")).expect("real approved PCM");
+            assert_eq!(clip.sample_rate_hz(),48000);
+            clip.decoder().collect()
+        })
+    }
+    // Numeric sample-target difference only (one 100 ms sample window of the
+    // deployed PCM data at a fixed logical phase). Not a rendered sound or
+    // replacement for the real source/sink/audio-device audition.
+    fn target_difference(a:&[drivetrain::BandLayer;4],b:&[drivetrain::BandLayer;4],waves:&[Vec<f32>;4],wa:[f32;4],wb:[f32;4])->f64 {
+        let at=|n:usize,layers:&[drivetrain::BandLayer;4],w:[f32;4]|{
+            (0..4).map(|i| {
+                let pcm=&waves[i];let pos=(0.371*48000. + n as f64)*layers[i].rate as f64;
+                let j=pos.floor() as usize;let t=pos-j as f64;
+                w[i] as f64*((1.-t)*pcm[j%pcm.len()] as f64+t*pcm[(j+1)%pcm.len()] as f64)
+            }).sum::<f64>()
+        };
+        ((0..4800).map(|n|(at(n,a,wa)-at(n,b,wb)).powi(2)).sum::<f64>()/4800.).sqrt()
+    }
+    #[test]
+    fn e86_actual_deployed_pcm_rank_tie_target_jump_reduced() {
+        for (kind,middle) in [(VehicleKind::GKlasse,2350.),(VehicleKind::Unimog,1475.)] {
+            let a=drivetrain::layers(kind,middle-0.01,0.5).unwrap();
+            let b=drivetrain::layers(kind,middle+0.01,0.5).unwrap();
+            let pcm=raw_pcm(kind,&a);
+            let old_a=original_far(&a);let old_b=original_far(&b);
+            assert!(l1(old_a,old_b)>1.59);
+            let old=target_difference(&a,&b,&pcm,old_a,old_b);
+            let new=target_difference(&a,&b,&pcm,road_outside_weights(&a,70.,45.,180.),road_outside_weights(&b,70.,45.,180.));
+            assert!(old>0.05&&new<old*0.04,"{kind:?}: old={old}, new={new}");
+            println!("E86 actual {kind:?} PCM 100 ms target discontinuity RMS old={old:.8} new={new:.8}");
+        }
     }
 }
