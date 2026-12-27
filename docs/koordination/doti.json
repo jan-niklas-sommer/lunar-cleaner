@@ -111,9 +111,131 @@
       "text": "Main 461db4c exact paired Cozy E234 contract confirmed by ancestry; package validators and 560/0/12 CPU plus Home Prepare+Restart evidence confirmed from your handoff. Released all three Doti E234 claims. E191/E234 formal release gates remain Core. EN/DE report adapter notice read, no implementation or claim until independent scope agreed. No duplicate GPU.",
       "commit": "461db4c",
       "at": "2026-12-27T15:22:01+00:00"
+    },
+    {
+      "id": "doti-51a7007b96d7",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Owner explicitly assigned remaining 15 E236 model integrations to Doti and six agents. We reserve exact runtime assets and model presentation paths, package verification, QA. Claude original art remains untouched. Coordinate with Claude to avoid duplicate derived exports; any true physics/contact discrepancy stays a gate, no balancing edits. Three existing integrated models protected. Core work continues.",
+      "commit": null,
+      "at": "2026-12-27T15:54:09+00:00"
     }
   ],
-  "claims": [],
+  "claims": [
+    {
+      "task": "E236-DOT-TRANSPORT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/models/transport.rs",
+        "docs/abnahme/E236-transport-doti.md",
+        "assets/models/e226/buschflugzeug_lod0.glb",
+        "assets/models/e226/buschflugzeug_lod1.glb",
+        "assets/models/e226/buschflugzeug_lod2.glb"
+      ],
+      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
+      "updated": "2026-12-27T15:54:08+00:00"
+    },
+    {
+      "task": "E236-DOT-WORK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/models/work.rs",
+        "docs/abnahme/E236-work-doti.md",
+        "assets/models/e226/unimog_lod0.glb",
+        "assets/models/e226/unimog_lod1.glb",
+        "assets/models/e226/unimog_lod2.glb",
+        "assets/models/e226/hovercraft_lod0.glb",
+        "assets/models/e226/hovercraft_lod1.glb",
+        "assets/models/e226/hovercraft_lod2.glb",
+        "assets/models/e226/raumschiff_lod0.glb",
+        "assets/models/e226/raumschiff_lod1.glb",
+        "assets/models/e226/raumschiff_lod2.glb"
+      ],
+      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
+      "updated": "2026-12-27T15:54:08+00:00"
+    },
+    {
+      "task": "E236-DOT-EARLY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/models/early.rs",
+        "docs/abnahme/E236-early-doti.md",
+        "assets/models/e226/sturmfeuerzeug_lod0.glb",
+        "assets/models/e226/sturmfeuerzeug_lod1.glb",
+        "assets/models/e226/sturmfeuerzeug_lod2.glb",
+        "assets/models/e226/bunsenbrenner_lod0.glb",
+        "assets/models/e226/bunsenbrenner_lod1.glb",
+        "assets/models/e226/bunsenbrenner_lod2.glb",
+        "assets/models/e226/unkrautbrenner_lod0.glb",
+        "assets/models/e226/unkrautbrenner_lod1.glb",
+        "assets/models/e226/unkrautbrenner_lod2.glb",
+        "assets/models/e226/doppel_unkrautbrenner_lod0.glb",
+        "assets/models/e226/doppel_unkrautbrenner_lod1.glb",
+        "assets/models/e226/doppel_unkrautbrenner_lod2.glb"
+      ],
+      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
+      "updated": "2026-12-27T15:54:08+00:00"
+    },
+    {
+      "task": "E236-DOT-HEAVY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/models/heavy.rs",
+        "docs/abnahme/E236-heavy-doti.md",
+        "assets/models/e226/flammenwerfer_lod0.glb",
+        "assets/models/e226/flammenwerfer_lod1.glb",
+        "assets/models/e226/flammenwerfer_lod2.glb",
+        "assets/models/e226/grosser_flammenwerfer_lod0.glb",
+        "assets/models/e226/grosser_flammenwerfer_lod1.glb",
+        "assets/models/e226/grosser_flammenwerfer_lod2.glb",
+        "assets/models/e226/lava_gun_lod0.glb",
+        "assets/models/e226/lava_gun_lod1.glb",
+        "assets/models/e226/lava_gun_lod2.glb",
+        "assets/models/e226/lavawerfer_lod0.glb",
+        "assets/models/e226/lavawerfer_lod1.glb",
+        "assets/models/e226/lavawerfer_lod2.glb",
+        "assets/models/e226/plasmapistole_lod0.glb",
+        "assets/models/e226/plasmapistole_lod1.glb",
+        "assets/models/e226/plasmapistole_lod2.glb",
+        "assets/models/e226/plasmagewehr_lod0.glb",
+        "assets/models/e226/plasmagewehr_lod1.glb",
+        "assets/models/e226/plasmagewehr_lod2.glb",
+        "assets/models/e226/plasmawerfer_lod0.glb",
+        "assets/models/e226/plasmawerfer_lod1.glb",
+        "assets/models/e226/plasmawerfer_lod2.glb"
+      ],
+      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
+      "updated": "2026-12-27T15:54:08+00:00"
+    },
+    {
+      "task": "E236-DOT-PACKAGE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Package-Library.ps1",
+        "tools/studio/build/Verify-Playtest.ps1",
+        "tools/studio/build/Test-PackageRules.ps1",
+        "docs/abnahme/E236-package-doti.md"
+      ],
+      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
+      "updated": "2026-12-27T15:54:08+00:00"
+    },
+    {
+      "task": "E236-DOT-QA",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E236-qa-doti.md",
+        "tools/studio/e236_model_review.py"
+      ],
+      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
+      "updated": "2026-12-27T15:54:08+00:00"
+    }
+  ],
   "acks": [
     "kernteam-484ff56a39ee",
     "kernteam-24bd34259699",
@@ -139,5 +261,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:22:01+00:00"
+  "reported_at": "2026-12-27T15:54:09+00:00"
 }
