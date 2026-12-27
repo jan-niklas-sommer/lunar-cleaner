@@ -22,8 +22,8 @@ pub fn slot(vehicle: &Vehicle) -> impl Bundle {
     let (key, path, far) = match vehicle.kind {
         VehicleKind::GKlasse => (
             "g_klasse",
-            "models/transport/g_klasse.glb",
-            "models/transport/g_klasse_lod.glb",
+            "models/e226/gelaendewagen_lod0.glb",
+            "models/e226/gelaendewagen_lod1.glb",
         ),
         VehicleKind::Cessna => (
             "cessna",
@@ -33,7 +33,13 @@ pub fn slot(vehicle: &Vehicle) -> impl Bundle {
         _ => unreachable!("transport model must be a transport"),
     };
     (
-        ModelSlot::new(key, path).with_lod(far, 100.0),
+        if vehicle.kind == VehicleKind::GKlasse {
+            ModelSlot::new(key, path)
+                .with_lod(far, 32.)
+                .with_lod("models/e226/gelaendewagen_lod2.glb", 95.)
+        } else {
+            ModelSlot::new(key, path).with_lod(far, 100.0)
+        },
         VehicleModel(vehicle.id),
         Transform::default(),
         Visibility::default(),
@@ -327,7 +333,7 @@ fn animate(
             continue;
         };
         let radius = match v.kind {
-            VehicleKind::GKlasse => 0.43,
+            VehicleKind::GKlasse => 0.48,
             VehicleKind::Cessna => {
                 if name.ends_with("_N") {
                     0.23

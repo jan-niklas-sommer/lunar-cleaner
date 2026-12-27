@@ -54,7 +54,7 @@ pub fn display_name(key: &str) -> String {
         "lava" => "Lavaball",
         "plasma" => "Plasmaschuss",
         "plasmaball" => "Plasmaball",
-        "g_klasse" => "G-Klasse",
+        "g_klasse" => "Geländewagen",
         "cessna" => "Cessna",
         "unimog" => "Unimog",
         "hovercraft" => "Hovercraft",

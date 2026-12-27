@@ -109,7 +109,7 @@ impl SpeedSample {
 /// On the curved surface sample under each tyre, not the vehicle centre.
 pub fn wheel_contacts(v: &Vehicle) -> Option<[DVec3; 4]> {
     let (half_track, half_base) = match v.kind {
-        VehicleKind::GKlasse => (0.99, 1.42),
+        VehicleKind::GKlasse => (0.93, 1.42),
         VehicleKind::Unimog => (1.29, 1.55),
         _ => return None,
     };
@@ -440,7 +440,7 @@ fn chassis(
             let axle = if v.kind == VehicleKind::Unimog {
                 0.62
             } else {
-                0.43
+                0.48
             };
             t.translation.y = axle - m.heave;
         }
@@ -504,7 +504,7 @@ mod tests {
         };
         let contacts = wheel_contacts(&v).unwrap();
         assert_eq!(ice_fraction(&v, &grid, &ice), Some(1.));
-        assert!(contacts[0].distance(contacts[1]) > 1.9);
+        assert!((contacts[0].distance(contacts[1]) - 1.86).abs() < 1e-6);
         let thaw = SurfaceHit {
             cause: Cause::Dev,
             shape: HitShape::Disc {

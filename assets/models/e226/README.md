@@ -7,7 +7,7 @@ python tools/models/lod_e226.py gelaendewagen feuerstock feuerzeug
 python tools/models/lod_e226.py --check --audit gelaendewagen feuerstock feuerzeug
 ```
 
-Der Export erhält die Materialgruppen je Gelenk, Namen, Anker und Hierarchie. Die Prüfung kontrolliert Budgets, Referenzdaten, doppelte Dreiecke und Normalen. Der Topologiebericht gibt Hinweise auf offene Kanten und Abstände. Durchdringungen, beabsichtigte Öffnungen und bewegte Anschlüsse im Spiel prüfen.
+Der Export erhält die Materialgruppen je Gelenk, Knotennamen, Anker und Hierarchie. Mesh-Namen mit Joint_ erhalten den Präfix Surface_, damit Bevy die Mesh-Kinder nicht als weitere Gelenke bewegt. Bei Exporten der ersten Generatorversion vor dem Einbau erneut erzeugen. Die Prüfung kontrolliert Budgets, Referenzdaten, doppelte Dreiecke und Normalen. Der Topologiebericht gibt Hinweise auf offene Kanten und Abstände. Durchdringungen, beabsichtigte Öffnungen und bewegte Anschlüsse im Spiel prüfen.
 
 ## Rust
 
