@@ -163,17 +163,6 @@
   ],
   "claims": [
     {
-      "task": "E227-DOT-MATERIAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/shaders/ice_layers.wesl",
-        "docs/abnahme/E227-material-doti.md"
-      ],
-      "note": "Second source c74e6c7 ready, WESL/Naga and 404 controls; actual GPU proof pending",
-      "updated": "2026-12-27T17:46:48+00:00"
-    },
-    {
       "task": "E227-DOT-SHELL",
       "slot": null,
       "state": "ready",
@@ -388,31 +377,6 @@
       "updated": "2026-12-27T19:11:33+00:00"
     },
     {
-      "task": "E227-DOT-R5-RIM",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/volume_view.rs",
-        "docs/abnahme/E227-r5-mesh.md"
-      ],
-      "note": "Source 3097034 half-cell seam collar, real CPU and native gates pending",
-      "updated": "2026-12-27T19:11:33+00:00"
-    },
-    {
-      "task": "E199-E200-DOT-LIVE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/planet/discoveries.rs",
-        "src/planet/discovery_runtime.rs",
-        "src/models/discoveries.rs",
-        "src/planet/nature_view.rs",
-        "docs/abnahme/E199-E200-live-doti.md"
-      ],
-      "note": "Productive actual frozen discovery placement and confirmed journal, native original model import and root lifecycle, protect frozen discovery footprint from existing nature; no fake recovery payout or original asset mutation",
-      "updated": "2026-12-27T19:07:54+00:00"
-    },
-    {
       "task": "E210-DOT-LIVE-CAMERA",
       "slot": null,
       "state": "ready",
@@ -501,6 +465,20 @@
       ],
       "note": "Actual game vehicle part and paint purchase/menu/presentation using real frozen profile and garage authority; no replacement model or real weapon engineering",
       "updated": "2026-12-27T19:19:48+00:00"
+    },
+    {
+      "task": "E200-E227-DOT-MASKS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/volume_view.rs",
+        "src/models/discoveries.rs",
+        "src/planet/discovery_runtime.rs",
+        "assets/shaders/ice_layers.wesl",
+        "docs/abnahme/E200-E227-masks-doti.md"
+      ],
+      "note": "Productive real authored discovery outline masks in existing near-ice material; depth-bounded, no false transparency or geometry edits, existing R5 and accounting unchanged",
+      "updated": "2026-12-27T19:22:01+00:00"
     }
   ],
   "acks": [
@@ -528,5 +506,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:19:48+00:00"
+  "reported_at": "2026-12-27T19:22:01+00:00"
 }
