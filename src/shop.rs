@@ -24,17 +24,18 @@ use crate::{
     economy::ledger::{BuyError, Ledger},
     input::{CameraMode, InputMode, Toasts},
     menu::{
-        illustration::icon_node,
         icon_motion::{self, CueKind, IconMotionAnchor, IconMotionCues},
+        illustration::icon_node,
         shop::{CatalogPreview, Quote, catalog_preview},
         theme::{self, ButtonCaption, ButtonStyle, StyledButton, TypeRole},
         widgets::{ShellPanel, UiSignal, UiSignals, WidgetKey},
     },
+    net::sync::NetStatus,
     planet::grid::PlanetGrid,
     player::jetpack::{self, Jetpacks},
     session::{
-        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
-        types::*,
+        GameState, LocalPlayer, LocalPurchaseToken, Outbox, Players, ReplicateAppExt, Role,
+        RoundSetup, SimSet, SnapshotEpoch, TickActions, types::*,
     },
     supply::placement::{BuildMode, Buildings},
     vehicles::fleet::{Driver, Fleet, Vehicle},
@@ -374,6 +375,10 @@ fn announce_unlocks(
     mut cues: ResMut<IconMotionCues>,
     mut known: Local<BTreeSet<String>>,
     mut toasts: ResMut<Toasts>,
+    local: Res<LocalPlayer>,
+    scope: (Res<Role>, Res<SnapshotEpoch>),
+    outbox: Res<Outbox>,
+    feedback: Res<PurchaseFeedback>,
 ) {
     if !inventory.is_changed() {
         return;
@@ -387,7 +392,11 @@ fn announce_unlocks(
         let logical = format!("shop:tool:{key}");
         // The local authoritative receipt supplies its own confirmation below.
         // Receipts outside the shop and peer unlocks still receive their notice.
-        let own_pending = ui.pending.as_ref().is_some_and(|p| entry_key(&p.click) == logical);
+        let own_pending = ui.pending.as_ref().is_some_and(|p| {
+            entry_key(&p.click) == logical
+                && p.exact_receipt(&outbox, &feedback, scope.1.0, local.0, *scope.0)
+                    .is_some_and(|r| r.reason.is_none())
+        });
         if !own_pending {
             cues.transient(logical, CueKind::Unlock, time.elapsed_secs_f64());
             if *mode == InputMode::Shop {
@@ -401,12 +410,32 @@ fn announce_unlocks(
     *known = inventory.tools.clone();
 }
 
-fn leave_round(mut mode: ResMut<InputMode>, mut ui: ResMut<ShopUi>) {
+fn leave_round(
+    mut mode: ResMut<InputMode>,
+    mut ui: ResMut<ShopUi>,
+    mut outbox: ResMut<Outbox>,
+    mut toasts: ResMut<Toasts>,
+) {
     if *mode == InputMode::Shop {
         *mode = InputMode::Play;
     }
-    // Das Fenster selbst entfernt `DespawnOnExit`.
+    let pending = ui.pending.take();
+    // Das Fenster selbst entfernt DespawnOnExit. Only a clear warning can
+    // survive leaving a round; never an old assigned Action or retry.
     *ui = ShopUi::default();
+    if let Some(p) = pending {
+        let local_unsent =
+            outbox.knows_purchase(p.token) && outbox.purchase_action(p.token).is_none();
+        outbox.finish_purchase(p.token);
+        if !local_unsent {
+            ui.message_kind = ShopNotice::Unknown;
+            ui.message = format!(
+                "Vorherige Verbindung: Ausgang für {} unbekannt. Bestand prüfen; kein automatischer Wiederkauf.",
+                p.title
+            );
+            toasts.0.push(ui.message.clone());
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Inhalt
@@ -1231,7 +1260,7 @@ fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
         if !result.is_empty() {
             result.push_str("\n");
         }
-        result.push_str("Warte auf vorige Hostquittung.");
+        result.push_str("Vorigen Hostauftrag zuerst klären.");
     }
     result
 }
@@ -1239,6 +1268,8 @@ fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
 enum ShopButton {
     Tab(Tab),
     Entry(usize, usize),
+    RetryPurchase,
+    DismissPurchase,
     Close,
 }
 struct RowView {
@@ -1249,11 +1280,12 @@ struct RowView {
     quotes: Vec<Entity>,
     preview: Option<CatalogPreview>,
 }
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ShopNotice {
     #[default]
     Info,
     Pending,
+    Unknown,
     Error,
     Confirmed,
 }
@@ -1272,11 +1304,213 @@ struct ShopUi {
     scroll_by_tab: BTreeMap<Tab, Vec2>,
     focus_by_tab: BTreeMap<Tab, String>,
 }
+const PURCHASE_TIMEOUT_S: f64 = 4.;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PurchaseWait {
+    Waiting,
+    Unknown,
+}
 struct PendingPurchase {
     click: Click,
-    last_receipt: Option<u32>,
+    token: LocalPurchaseToken,
+    /// Existing receipt is only a stale floor if the new connection were
+    /// to reuse an input number. It can never by itself confirm a trade.
+    prior_receipt: Option<u32>,
+    observed_seq: Option<u32>,
     title: String,
-    since: f32,
+    since: f64,
+    phase: PurchaseWait,
+    scope_lost: bool,
+    last_retry: Option<f64>,
+    can_retry: bool,
+}
+enum PurchasePoll {
+    Wait,
+    Unknown(String),
+    Receipt(PurchaseReceipt),
+}
+fn purchase_connected(role: Role, net: Option<&NetStatus>) -> bool {
+    role != Role::Guest || matches!(net, Some(NetStatus::Connected))
+}
+impl PendingPurchase {
+    fn enqueue(
+        outbox: &mut Outbox,
+        click: Click,
+        kind: ActionKind,
+        title: String,
+        now: f64,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+        feedback: &PurchaseFeedback,
+    ) -> Option<Self> {
+        let same = match (&click, &kind) {
+            (Click::Buy(a), ActionKind::Buy { item: b, .. }) => a == b,
+            (
+                Click::Upgrade(a, p),
+                ActionKind::Upgrade {
+                    vehicle: b,
+                    path: q,
+                },
+            ) => a == b && p == q,
+            _ => false,
+        };
+        if !same {
+            return None;
+        }
+        let token = outbox.push_purchase(kind, epoch, player, role)?;
+        Some(Self {
+            click,
+            token,
+            prior_receipt: feedback.0.get(&player).map(|r| r.seq),
+            observed_seq: None,
+            title,
+            since: now,
+            phase: PurchaseWait::Waiting,
+            scope_lost: false,
+            last_retry: None,
+            can_retry: false,
+        })
+    }
+    fn exact_receipt<'a>(
+        &self,
+        outbox: &Outbox,
+        feedback: &'a PurchaseFeedback,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+    ) -> Option<&'a PurchaseReceipt> {
+        if self.scope_lost || !self.token.matches(epoch, player, role) {
+            return None;
+        }
+        let action = outbox.purchase_action(self.token)?;
+        let receipt = feedback.0.get(&player)?;
+        if action.player != player
+            || receipt.seq != action.seq
+            || Some(receipt.seq) == self.prior_receipt
+        {
+            return None;
+        }
+        let same = match (&action.kind, &receipt.kind) {
+            (ActionKind::Buy { item: a, .. }, PurchaseKind::Buy(b)) => a == b,
+            (
+                ActionKind::Upgrade {
+                    vehicle: a,
+                    path: p,
+                },
+                PurchaseKind::Upgrade(b, q),
+            ) => a == b && p == q,
+            _ => false,
+        };
+        same.then_some(receipt)
+    }
+    fn retry_allowed(
+        &self,
+        outbox: &Outbox,
+        feedback: &PurchaseFeedback,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+        connected: bool,
+        now: f64,
+    ) -> bool {
+        let Some(action) = outbox.purchase_action(self.token) else {
+            return false;
+        };
+        self.phase == PurchaseWait::Unknown
+            && !self.scope_lost
+            && role == Role::Guest
+            && connected
+            && self.token.matches(epoch, player, role)
+            && action.player == player
+            && feedback.0.get(&player).is_none_or(|r| r.seq < action.seq)
+            && self
+                .last_retry
+                .is_none_or(|last| now - last >= PURCHASE_TIMEOUT_S)
+    }
+    fn poll(
+        &mut self,
+        outbox: &mut Outbox,
+        feedback: &PurchaseFeedback,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+        connected: bool,
+        now: f64,
+    ) -> PurchasePoll {
+        if self.scope_lost
+            || !self.token.matches(epoch, player, role)
+            || !connected
+            || !outbox.knows_purchase(self.token)
+        {
+            let first = !self.scope_lost;
+            self.scope_lost = true;
+            self.phase = PurchaseWait::Unknown;
+            self.can_retry = false;
+            // Old assigned requests must never be resent in a new connection;
+            // even an unsent local queue entry is removed here or at begin_tick.
+            outbox.finish_purchase(self.token);
+            return if first {
+                PurchasePoll::Unknown(format!(
+                    "Verbindung/Welt gewechselt: Ausgang für {} unbekannt. Bestand prüfen; nicht automatisch erneut kaufen.",
+                    self.title
+                ))
+            } else {
+                PurchasePoll::Wait
+            };
+        }
+        if let Some(receipt) = self.exact_receipt(outbox, feedback, epoch, player, role) {
+            return PurchasePoll::Receipt(receipt.clone());
+        }
+        let assigned = outbox.purchase_action(self.token).map(|a| a.seq);
+        let newer =
+            assigned.is_some_and(|seq| feedback.0.get(&player).is_some_and(|r| r.seq > seq));
+        let assignment_changed = self.observed_seq != assigned;
+        self.observed_seq = assigned;
+        let changed = (self.phase == PurchaseWait::Waiting
+            && (newer || now - self.since >= PURCHASE_TIMEOUT_S))
+            || (self.phase == PurchaseWait::Unknown && assignment_changed);
+        if changed {
+            self.phase = PurchaseWait::Unknown;
+        }
+        self.can_retry = self.retry_allowed(outbox, feedback, epoch, player, role, connected, now);
+        if changed {
+            let message = match assigned {
+                Some(seq) => format!(
+                    "Ausgang unbekannt: {} (#{}). Bestand prüfen. Keine Ablehnung bestätigt.",
+                    self.title, seq
+                ),
+                None => format!(
+                    "{} noch nicht nummeriert. Kein neuer Auftrag gesendet; Abbrechen möglich.",
+                    self.title
+                ),
+            };
+            PurchasePoll::Unknown(message)
+        } else {
+            PurchasePoll::Wait
+        }
+    }
+    fn retry(
+        &mut self,
+        outbox: &mut Outbox,
+        feedback: &PurchaseFeedback,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+        connected: bool,
+        now: f64,
+    ) -> Option<u32> {
+        if !self.retry_allowed(outbox, feedback, epoch, player, role, connected, now) {
+            return None;
+        }
+        let seq = outbox.purchase_action(self.token)?.seq;
+        if !outbox.retry_purchase(self.token, epoch, player, role) {
+            return None;
+        }
+        self.last_retry = Some(now);
+        self.can_retry = false;
+        Some(seq)
+    }
 }
 #[derive(Clone, Copy)]
 struct Panel {
@@ -1284,6 +1518,7 @@ struct Panel {
     money: Entity,
     list: Entity,
     message: Entity,
+    recovery: Entity,
 }
 fn sync_panel(
     mut commands: Commands,
@@ -1354,6 +1589,30 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
             BorderColor::all(theme::ICE),
         ))
         .id();
+    let recovery = commands
+        .spawn(Node {
+            width: percent(100.),
+            display: Display::None,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            column_gap: px(8.),
+            row_gap: px(4.),
+            ..default()
+        })
+        .id();
+    let (retry, _) = spawn_button(
+        commands,
+        "Gleiche Anfrage erneut senden",
+        ShopButton::RetryPurchase,
+        ButtonStyle::Secondary,
+    );
+    let (dismiss, _) = spawn_button(
+        commands,
+        "Unklaren Auftrag nicht weiter verfolgen",
+        ShopButton::DismissPurchase,
+        ButtonStyle::Quiet,
+    );
+    commands.entity(recovery).add_children(&[retry, dismiss]);
     let header = commands
         .spawn(Node {
             width: percent(100.),
@@ -1441,7 +1700,7 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
                 px(24.),
             ),
         ))
-        .add_children(&[header, tabs, list, message])
+        .add_children(&[header, tabs, list, message, recovery])
         .id();
     let root = commands
         .spawn((
@@ -1466,6 +1725,7 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
         money,
         list,
         message,
+        recovery,
     }
 }
 fn spawn_button(
@@ -1553,13 +1813,18 @@ fn spawn_row(
     node.padding = px(11.).all();
     let card = commands.spawn((node, fill, border)).id();
     if let Some(preview) = &preview {
-        let anchor = IconMotionAnchor(row.entries.iter().map(|entry| entry_key(&entry.click)).collect());
+        let anchor = IconMotionAnchor(
+            row.entries
+                .iter()
+                .map(|entry| entry_key(&entry.click))
+                .collect(),
+        );
         let image = match preview {
             // Fixed square icon in normal layout; the foundation selects the raster tier
             // from actual device pixels. No 156:113 stretch or painted thumbnail backdrop.
-            CatalogPreview::Illustration(key) => {
-                commands.spawn((icon_node("equipment", key, 64.), anchor)).id()
-            }
+            CatalogPreview::Illustration(key) => commands
+                .spawn((icon_node("equipment", key, 64.), anchor))
+                .id(),
             CatalogPreview::Model(path) => commands
                 .spawn((
                     ImageNode::new(server.load(path.clone())),
@@ -1651,63 +1916,74 @@ fn spawn_row(
 /// nur Texte; neue Entities gibt es bei anderem Aufbau und nie, solange die
 /// Maustaste unten ist. So geht kein Klick verloren.
 fn purchase_status(
-    time: Res<Time>,
     real: Res<Time<Real>>,
     mut cues: ResMut<IconMotionCues>,
-    stock: Stock,
+    local: Res<LocalPlayer>,
+    scope: (Res<Role>, Res<SnapshotEpoch>, Option<Res<NetStatus>>),
+    mut outbox: ResMut<Outbox>,
     mut ui: ResMut<ShopUi>,
     mut signals: ResMut<UiSignals>,
     feedback: Res<PurchaseFeedback>,
     mut toasts: ResMut<Toasts>,
 ) {
-    let Some(pending) = ui.pending.as_ref() else {
+    let (role, epoch, net) = scope;
+    let now = real.elapsed_secs_f64();
+    let Some(pending) = ui.pending.as_mut() else {
         return;
     };
-    let receipt = feedback.0.get(&stock.local.0).filter(|r| {
-        Some(r.seq) != pending.last_receipt
-            && match (&pending.click, &r.kind) {
-                (Click::Buy(a), PurchaseKind::Buy(b)) => a == b,
-                (Click::Upgrade(a, p), PurchaseKind::Upgrade(b, q)) => a == b && p == q,
-                _ => false,
+    match pending.poll(
+        &mut outbox,
+        &feedback,
+        epoch.0,
+        local.0,
+        *role,
+        purchase_connected(*role, net.as_deref()),
+        now,
+    ) {
+        PurchasePoll::Wait => {}
+        PurchasePoll::Unknown(message) => {
+            // No host rejection or success is known. Keep the actual order
+            // identity, no reject animation/sound, no automatic second buy.
+            ui.message_kind = ShopNotice::Unknown;
+            ui.message = message;
+            if ui.panel.is_none() {
+                toasts.0.push(ui.message.clone());
             }
-    });
-    if let Some(receipt) = receipt {
-        let title = pending.title.clone();
-        let success = receipt.reason.is_none();
-        let kind = if !success { CueKind::Reject } else if matches!(&pending.click, Click::Buy(item) if item.category == Category::Werkzeug) { CueKind::Unlock } else { CueKind::Purchase };
-        cues.receipt(entry_key(&pending.click), receipt.seq, kind, real.elapsed_secs_f64());
-        ui.message_kind = if success {
-            ShopNotice::Confirmed
-        } else {
-            ShopNotice::Error
-        };
-        ui.message = match &receipt.reason {
-            None => format!("Bestätigt: {title}"),
-            Some(reason) => format!("{title}: {reason}"),
-        };
-        if ui.panel.is_none() {
-            toasts.0.push(ui.message.clone());
+            ui.next_refresh = 0.;
         }
-        ui.pending = None;
-        signals.emit(if success {
-            UiSignal::Purchase
-        } else {
-            UiSignal::Reject
-        });
-        ui.next_refresh = 0.;
-        return;
-    }
-    if time.elapsed_secs() - pending.since > 4. {
-        let title = pending.title.clone();
-        cues.transient(entry_key(&pending.click), CueKind::Reject, real.elapsed_secs_f64());
-        ui.message_kind = ShopNotice::Error;
-        ui.message = format!(
-            "Keine eigene Hostquittung für {} erhalten. Gemeinsamen Bestand prüfen.",
-            title
-        );
-        ui.pending = None;
-        signals.emit(UiSignal::Reject);
-        ui.next_refresh = 0.;
+        PurchasePoll::Receipt(receipt) => {
+            let pending = ui.pending.take().unwrap();
+            outbox.finish_purchase(pending.token);
+            let title = pending.title;
+            let success = receipt.reason.is_none();
+            let kind = if !success {
+                CueKind::Reject
+            } else if matches!(&pending.click,Click::Buy(item)if item.category==Category::Werkzeug)
+            {
+                CueKind::Unlock
+            } else {
+                CueKind::Purchase
+            };
+            cues.receipt(entry_key(&pending.click), receipt.seq, kind, now);
+            ui.message_kind = if success {
+                ShopNotice::Confirmed
+            } else {
+                ShopNotice::Error
+            };
+            ui.message = match receipt.reason {
+                None => format!("Bestätigt: {title}"),
+                Some(reason) => format!("{title}: {reason}"),
+            };
+            if ui.panel.is_none() {
+                toasts.0.push(ui.message.clone());
+            }
+            signals.emit(if success {
+                UiSignal::Purchase
+            } else {
+                UiSignal::Reject
+            });
+            ui.next_refresh = 0.;
+        }
     }
 }
 /// Bauten werden außerhalb des Shops bestätigt; Ergebnis ebenfalls lokal sichtbar.
@@ -1715,13 +1991,15 @@ fn placement_feedback(
     local: Res<LocalPlayer>,
     feedback: Res<PurchaseFeedback>,
     epoch: Option<Res<crate::session::SnapshotEpoch>>,
-    mut seen: Local<(u64, Option<u32>)>,
+    mut seen: Local<(Option<(u64, PlayerId)>, Option<u32>)>,
     mut signals: ResMut<UiSignals>,
     mut toasts: ResMut<Toasts>,
 ) {
     let current_epoch = epoch.map_or(0, |e| e.0);
-    if seen.0 != current_epoch {
-        *seen = (current_epoch, None);
+    let scope = Some((current_epoch, local.0));
+    if seen.0 != scope {
+        *seen = (scope, feedback.0.get(&local.0).map(|r| r.seq));
+        return;
     }
     let Some(receipt) = feedback.0.get(&local.0) else {
         return;
@@ -1791,6 +2069,7 @@ fn refresh_panel(
     mut scroll: Query<&mut ScrollPosition>,
     keys: Query<&WidgetKey>,
     focus: Res<InputFocus>,
+    mut nodes: Query<&mut Node>,
 ) {
     let Some(panel) = ui.panel else {
         return;
@@ -1811,7 +2090,24 @@ fn refresh_panel(
     let precision = if live < 0.01 { 10000. } else { 100. };
     let balance = (live * precision + 1e-8).floor() / precision;
     set(panel.money, &exact_money(balance));
-    if ui.pending.is_none() && let Some(unlock) = ui.unlock_notice.take() {
+    if let Ok(mut node) = nodes.get_mut(panel.recovery) {
+        let display = if ui
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.phase == PurchaseWait::Unknown)
+        {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    if ui.pending.is_none()
+        && ui.message_kind != ShopNotice::Unknown
+        && let Some(unlock) = ui.unlock_notice.take()
+    {
         ui.message = unlock;
         ui.message_kind = ShopNotice::Confirmed;
     }
@@ -1824,7 +2120,7 @@ fn refresh_panel(
     if let Ok(mut color) = colors.get_mut(panel.message) {
         color.set_if_neq(TextColor(match ui.message_kind {
             ShopNotice::Error => theme::DANGER,
-            ShopNotice::Pending => theme::WARM,
+            ShopNotice::Pending | ShopNotice::Unknown => theme::WARM,
             ShopNotice::Confirmed => theme::ICE,
             ShopNotice::Info => theme::MUTED,
         }));
@@ -1951,6 +2247,18 @@ fn style_buttons(
                 false,
             ),
             ShopButton::Close => (ButtonStyle::Quiet, false),
+            ShopButton::RetryPurchase => (
+                ButtonStyle::Secondary,
+                !ui.pending
+                    .as_ref()
+                    .is_some_and(|p| p.phase == PurchaseWait::Unknown && p.can_retry),
+            ),
+            ShopButton::DismissPurchase => (
+                ButtonStyle::Quiet,
+                !ui.pending
+                    .as_ref()
+                    .is_some_and(|p| p.phase == PurchaseWait::Unknown),
+            ),
             ShopButton::Entry(row, i) => {
                 match ui.rows.get(row).and_then(|r| r.row.entries.get(i)) {
                     Some(entry) => (
@@ -1985,7 +2293,8 @@ fn on_activate(
     buttons: Query<&ShopButton, Without<InteractionDisabled>>,
     grid: Option<Res<PlanetGrid>>,
     stock: Stock,
-    time: Res<Time>,
+    real: Res<Time<Real>>,
+    scope: (Res<Role>, Res<SnapshotEpoch>, Option<Res<NetStatus>>),
     feedback: Res<PurchaseFeedback>,
     mut signals: ResMut<UiSignals>,
     mut ui: ResMut<ShopUi>,
@@ -2000,6 +2309,9 @@ fn on_activate(
     if *mode != InputMode::Shop {
         return;
     }
+    let (role, epoch, net) = scope;
+    let connected = purchase_connected(*role, net.as_deref());
+    let now = real.elapsed_secs_f64();
     let (row, i) = match *button {
         ShopButton::Close => {
             mouse.reset(MouseButton::Left);
@@ -2015,6 +2327,53 @@ fn on_activate(
                     ui.message.clear();
                     ui.message_kind = ShopNotice::Info;
                 }
+                signals.emit(UiSignal::Activate);
+            }
+            return;
+        }
+        ShopButton::RetryPurchase => {
+            if let Some(seq) = ui.pending.as_mut().and_then(|p| {
+                p.retry(
+                    &mut outbox,
+                    &feedback,
+                    epoch.0,
+                    stock.local.0,
+                    *role,
+                    connected,
+                    now,
+                )
+            }) {
+                ui.message_kind = ShopNotice::Unknown;
+                ui.message = format!(
+                    "Gleiche Anfrage #{seq} erneut vorgemerkt. Ausgang weiterhin unbekannt; kein neuer Kauf."
+                );
+                ui.next_refresh = 0.;
+                signals.emit(UiSignal::Activate);
+            }
+            return;
+        }
+        ShopButton::DismissPurchase => {
+            if ui
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.phase == PurchaseWait::Unknown)
+            {
+                let p = ui.pending.take().unwrap();
+                let unsent =
+                    outbox.knows_purchase(p.token) && outbox.purchase_action(p.token).is_none();
+                outbox.finish_purchase(p.token);
+                if unsent {
+                    ui.message_kind = ShopNotice::Info;
+                    ui.message =
+                        "Nicht nummerierte Anfrage abgebrochen. Kein Auftrag gesendet.".into();
+                } else {
+                    ui.message_kind = ShopNotice::Unknown;
+                    ui.message = format!(
+                        "Ausgang für {} weiterhin unbekannt. Bestand/Konto prüfen. Ein neuer Kauf ist ein zusätzlicher neuer Auftrag.",
+                        p.title
+                    );
+                }
+                ui.next_refresh = 0.;
                 signals.emit(UiSignal::Activate);
             }
             return;
@@ -2044,23 +2403,29 @@ fn on_activate(
     };
     let up = player.pose.pos.normalize_or(DVec3::Z);
     let here = grid.hex_at(up);
-    let purchase = stock.count(&entry.click).is_some();
-    if purchase || matches!(entry.click, Click::Build(_)) {
-        if ui.pending.is_some() {
-            ui.message = "Vorherigen Auftrag abwarten.".into();
-            ui.message_kind = ShopNotice::Pending;
-            signals.emit(UiSignal::Reject);
+    let purchase = matches!(&entry.click, Click::Buy(..) | Click::Upgrade(..));
+    if purchase || matches!(&entry.click, Click::Build(_)) {
+        if let Some(pending) = ui.pending.as_ref() {
+            let unknown = pending.phase == PurchaseWait::Unknown;
+            ui.message = if unknown {
+                "Vorigen Auftrag mit unbekanntem Ausgang zuerst klären.".into()
+            } else {
+                "Vorherigen Auftrag abwarten.".into()
+            };
+            ui.message_kind = if unknown {
+                ShopNotice::Unknown
+            } else {
+                ShopNotice::Pending
+            };
             return;
         }
-        if purchase {
-            ui.pending = Some(PendingPurchase {
-                click: entry.click.clone(),
-                last_receipt: feedback.0.get(&stock.local.0).map(|r| r.seq),
-                title: title.clone(),
-                since: time.elapsed_secs(),
-            });
+        if purchase && !connected {
+            ui.message = "Verbindung nicht bereit. Kein Kaufauftrag gesendet.".into();
+            ui.message_kind = ShopNotice::Info;
+            return;
         }
     }
+    let clicked = entry.click.clone();
     let (kind, message) = match entry.click {
         Click::Build(kind) => {
             *build = kind;
@@ -2103,7 +2468,28 @@ fn on_activate(
             assigned(&title, assign, here),
         ),
     };
-    outbox.push(kind);
+    if purchase {
+        let Some(pending) = PendingPurchase::enqueue(
+            &mut outbox,
+            clicked,
+            kind,
+            title.clone(),
+            now,
+            epoch.0,
+            stock.local.0,
+            *role,
+            &feedback,
+        ) else {
+            ui.message =
+                "Kaufauftrag konnte lokal nicht vorbereitet werden. Nichts gesendet.".into();
+            ui.message_kind = ShopNotice::Error;
+            signals.emit(UiSignal::Reject);
+            return;
+        };
+        ui.pending = Some(pending);
+    } else {
+        outbox.push(kind);
+    }
     signals.emit(UiSignal::Activate);
     ui.message_kind = if purchase {
         ShopNotice::Pending
@@ -2538,5 +2924,406 @@ mod catalog_ui_tests {
             quote_text(Some(Quote::new(2., 5., 1., true)), &line, false)
                 .contains("Endpreis am Bauort")
         );
+    }
+}
+
+#[cfg(test)]
+mod purchase_identity_tests {
+    use super::*;
+    use crate::{
+        automation::robots::RobotsPlugin,
+        game::home_base::HomeBase,
+        planet::ice::IceWorld,
+        session::{
+            Inbox, NextSeq, Replication, TickHits, TickThaw, TickVolume, ToHost, begin_tick,
+            discard_stale_purchase_transmissions,
+        },
+        tools::thermal,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    use std::time::Duration;
+
+    fn item() -> ItemKey {
+        ItemKey {
+            category: Category::Roboter,
+            key: "kleiner_roboter".into(),
+        }
+    }
+    fn local_world(role: Role, player: PlayerId, epoch: u64) -> App {
+        let mut a = App::new();
+        a.insert_resource(role)
+            .insert_resource(LocalPlayer(player))
+            .insert_resource(SnapshotEpoch(epoch))
+            .init_resource::<NextSeq>()
+            .init_resource::<Outbox>()
+            .init_resource::<Inbox>()
+            .init_resource::<ToHost>()
+            .init_resource::<TickActions>()
+            .init_resource::<TickHits>()
+            .init_resource::<TickThaw>()
+            .init_resource::<TickVolume>()
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<ShopUi>()
+            .init_resource::<UiSignals>()
+            .init_resource::<IconMotionCues>()
+            .init_resource::<Toasts>()
+            .insert_resource(NetStatus::Connected)
+            .insert_resource(InputMode::Shop)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<BuildMode>()
+            .init_resource::<Inventory>()
+            .init_resource::<Jetpacks>()
+            .init_resource::<Helpers>()
+            .replicate::<Ledger>("konto")
+            .replicate::<Fleet>("flotte")
+            .replicate::<Buildings>("bauten")
+            .replicate_transient::<PurchaseFeedback>("kauf_resultat")
+            .add_observer(on_activate);
+        if role == Role::Host {
+            a.add_plugins(RobotsPlugin);
+        } else {
+            a.replicate::<Robots>("roboter");
+        }
+        a
+    }
+    fn fixture(role: Role, local: PlayerId, volume: bool) -> App {
+        let mut a = local_world(role, local, 7);
+        let b = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(b.welt.radius_m as f64, b.welt.hex_ziel_m2);
+        let base = HomeBase::preview(&grid, &b.homebase);
+        let ice = if volume {
+            thermal::fixture_volume_ice(&b, &grid)
+        } else {
+            IceWorld::new(&grid, b.welt.abschluss_prozent)
+        };
+        let dir = if volume {
+            thermal::fixture_work_direction(&ice, &grid, 26.)
+        } else {
+            -base.anchor
+        };
+        let pose = PlayerPose {
+            pos: dir * grid.radius(),
+            look: dir.any_orthonormal_vector(),
+        };
+        let mut players = Players::default();
+        if role == Role::Host {
+            players.join(
+                PlayerId::HOST,
+                PlayerPose {
+                    pos: -pose.pos,
+                    look: pose.look,
+                },
+            );
+            // Exactly the same guest position as the local catalogue fixture.
+            players.join(PlayerId::GUEST, pose);
+        } else {
+            players.join(local, pose);
+        }
+        a.insert_resource(b)
+            .insert_resource(grid)
+            .insert_resource(base)
+            .insert_resource(ice)
+            .insert_resource(players);
+        // Isolated affordability fixture; not a claim about natural earned funds.
+        a.world_mut().resource_mut::<Ledger>().money = 1_000_000.;
+        a
+    }
+    fn activate(w: &mut World, button: ShopButton) {
+        let entity = w.spawn(button).id();
+        w.trigger(Activate { entity });
+        w.despawn(entity);
+    }
+    fn buy_click(w: &mut World) -> LocalPurchaseToken {
+        let row = w
+            .run_system_once(|stock: Stock| {
+                stock
+                    .rows(Tab::Automatisierung)
+                    .into_iter()
+                    .find(|r| r.entries.iter().any(|e| e.click == Click::Buy(item())))
+                    .expect("real repeatable catalogue item")
+            })
+            .unwrap();
+        let index = row
+            .entries
+            .iter()
+            .position(|e| e.click == Click::Buy(item()))
+            .unwrap();
+        assert!(row.entries[index].blocked.is_none());
+        let title = w.spawn_empty().id();
+        w.resource_mut::<ShopUi>().rows = vec![RowView {
+            row,
+            title,
+            detail: None,
+            labels: vec![],
+            quotes: vec![],
+            preview: None,
+        }];
+        activate(w, ShopButton::Entry(0, index));
+        w.resource::<ShopUi>()
+            .pending
+            .as_ref()
+            .expect("actual Activate creates tracked pending")
+            .token
+    }
+    fn send(w: &mut World) -> Vec<Action> {
+        w.run_system_once(begin_tick).unwrap();
+        std::mem::take(&mut w.resource_mut::<ToHost>().0)
+    }
+    fn receive(host: &mut World, actions: Vec<Action>) {
+        host.resource_mut::<Inbox>().0.extend(actions);
+        host.run_schedule(FixedUpdate);
+    }
+    fn status(w: &mut World) {
+        w.run_system_once(purchase_status).unwrap();
+    }
+    fn feedback_of(w: &World) -> Vec<StateBlob> {
+        Replication::encode_all(w)
+            .into_iter()
+            .filter(|b| b.key == "kauf_resultat")
+            .collect()
+    }
+    fn next_time(w: &mut World) {
+        w.resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs(5));
+    }
+    fn clear_signals(w: &mut World) {
+        w.resource_mut::<UiSignals>().0.clear();
+    }
+    fn actual_purchase(actions: &[Action]) -> Action {
+        actions
+            .iter()
+            .find(|a| matches!(a.kind, ActionKind::Buy { .. }))
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn e228_real_click_same_item_delayed_receipt_and_retry_book_exactly_once() {
+        for volume in [false, true] {
+            let mut guest = fixture(Role::Guest, PlayerId::GUEST, volume);
+            let mut host = fixture(Role::Host, PlayerId::HOST, volume);
+            host.add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
+                .configure_sets(
+                    FixedUpdate,
+                    (SimSet::Input, SimSet::Tools, SimSet::AfterThaw).chain(),
+                );
+            // Actual host placement systems, actual ledger and receipt. Every
+            // guest request was generated from the real catalogue Activate.
+            let money = host.world().resource::<Ledger>().money;
+            let price = host
+                .world()
+                .resource::<Balancing>()
+                .automatisierung
+                .kleiner_roboter
+                .preis;
+            let w = guest.world_mut();
+            w.resource_mut::<Outbox>()
+                .push(ActionKind::JetpackHeld(false));
+            let first_token = buy_click(w);
+            w.resource_mut::<Outbox>()
+                .push(ActionKind::JetpackHeld(true));
+            w.resource_mut::<Outbox>()
+                .push(ActionKind::SelectTool("atem".into()));
+            assert!(
+                w.resource::<Outbox>()
+                    .purchase_action(first_token)
+                    .is_none()
+            );
+            let actions = send(w);
+            let first = actual_purchase(&actions);
+            assert_eq!(actions.len(), 3);
+            assert_eq!(actions[0].kind, ActionKind::JetpackHeld(true));
+            assert_eq!(actions[1], first);
+            assert_eq!(actions[2].kind, ActionKind::SelectTool("atem".into()));
+            assert_eq!([actions[0].seq, actions[1].seq, actions[2].seq], [1, 2, 3]);
+            assert_eq!(
+                w.resource::<Outbox>().purchase_action(first_token),
+                Some(&first)
+            );
+            receive(host.world_mut(), actions);
+            assert_eq!(host.world().resource::<Robots>().all.len(), 1);
+            assert_eq!(host.world().resource::<Ledger>().money, money - price);
+            let delayed = feedback_of(host.world());
+            assert_eq!(
+                host.world().resource::<PurchaseFeedback>().0[&PlayerId::GUEST].seq,
+                first.seq
+            );
+            assert!(
+                host.world().resource::<PurchaseFeedback>().0[&PlayerId::GUEST]
+                    .reason
+                    .is_none()
+            );
+
+            // Host really bought the robot, but withhold its encoded receipt.
+            clear_signals(w);
+            next_time(w);
+            status(w);
+            assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Unknown);
+            assert!(
+                w.resource::<ShopUi>()
+                    .message
+                    .contains(&format!("#{}", first.seq))
+            );
+            assert!(w.resource::<UiSignals>().0.is_empty());
+            assert!(w.resource::<ShopUi>().pending.as_ref().unwrap().can_retry);
+            activate(w, ShopButton::RetryPurchase);
+            activate(w, ShopButton::RetryPurchase); // same frame cannot enqueue twice
+            w.resource_mut::<Outbox>()
+                .push(ActionKind::JetpackHeld(false));
+            let retry = send(w);
+            assert_eq!(retry.len(), 2);
+            assert_eq!(
+                retry[0], first,
+                "same player, seq, kind and exact desired position"
+            );
+            assert_eq!(retry[1].seq, 4, "retry consumes no new sequence");
+            // Deliberately stronger than normal transport (which filters the
+            // duplicate high-water mark): deliver it even to robot authority.
+            receive(host.world_mut(), retry);
+            assert_eq!(host.world().resource::<Ledger>().money, money - price);
+            assert_eq!(host.world().resource::<Robots>().all.len(), 1);
+            assert_eq!(feedback_of(host.world()), delayed);
+
+            activate(w, ShopButton::DismissPurchase);
+            assert!(w.resource::<ShopUi>().pending.is_none());
+            assert!(
+                w.resource::<ShopUi>()
+                    .message
+                    .contains("zusätzlicher neuer Auftrag")
+            );
+            let second_token = buy_click(w);
+            assert_ne!(first_token, second_token);
+            // No assignment yet; a delayed first success cannot confirm even
+            // the same visible item. Nor can it after numbering the second.
+            Replication::apply(w, &delayed).unwrap();
+            clear_signals(w);
+            status(w);
+            assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Pending);
+            assert!(w.resource::<UiSignals>().0.is_empty());
+            let second_actions = send(w);
+            let second = actual_purchase(&second_actions);
+            assert_eq!(second.kind, first.kind);
+            assert_eq!(second.seq, 5);
+            status(w);
+            assert!(w.resource::<ShopUi>().pending.is_some());
+            assert!(w.resource::<UiSignals>().0.is_empty());
+            receive(host.world_mut(), second_actions);
+            assert_eq!(host.world().resource::<Ledger>().money, money - 2. * price);
+            assert_eq!(host.world().resource::<Robots>().all.len(), 2);
+            let robots = host.world().resource::<Robots>();
+            assert_ne!(robots.all[&RobotId(0)].pos, robots.all[&RobotId(1)].pos);
+            Replication::apply(w, &Replication::encode_all(host.world())).unwrap();
+            status(w);
+            assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Confirmed);
+            assert!(w.resource::<ShopUi>().pending.is_none());
+            assert_eq!(w.resource::<UiSignals>().0, vec![UiSignal::Purchase]);
+            status(w);
+            assert_eq!(w.resource::<UiSignals>().0, vec![UiSignal::Purchase]);
+            assert!(
+                Replication::encode_persistent(w)
+                    .iter()
+                    .all(|b| b.key != "kauf_resultat")
+            );
+        }
+    }
+
+    #[test]
+    fn e228_snapshot_between_input_output_discards_only_stale_purchase_and_never_replays() {
+        let mut a = fixture(Role::Guest, PlayerId::GUEST, false);
+        let w = a.world_mut();
+        let old_token = buy_click(w);
+        w.resource_mut::<Outbox>()
+            .push(ActionKind::SelectTool("atem".into()));
+        w.run_system_once(begin_tick).unwrap();
+        let old = w
+            .resource::<Outbox>()
+            .purchase_action(old_token)
+            .unwrap()
+            .clone();
+        assert_eq!(w.resource::<ToHost>().0.len(), 2);
+        // Real schedules allow snapshot receive between Input and Output.
+        w.resource_mut::<SnapshotEpoch>().0 += 1;
+        w.run_system_once(discard_stale_purchase_transmissions)
+            .unwrap();
+        assert!(!w.resource::<Outbox>().knows_purchase(old_token));
+        let remaining = &w.resource::<ToHost>().0;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].kind, ActionKind::SelectTool("atem".into()));
+        clear_signals(w);
+        status(w);
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Unknown);
+        assert!(!w.resource::<ShopUi>().pending.as_ref().unwrap().can_retry);
+        activate(w, ShopButton::RetryPurchase);
+        assert!(w.resource::<Outbox>().purchase_action(old_token).is_none());
+        // An old matching numeric sequence after snapshot cannot resolve old UI.
+        w.resource_mut::<PurchaseFeedback>()
+            .record(&old, &Ok::<(), &str>(()));
+        status(w);
+        assert!(w.resource::<ShopUi>().pending.is_some());
+        assert!(w.resource::<UiSignals>().0.is_empty());
+        activate(w, ShopButton::DismissPurchase);
+        w.insert_resource(NextSeq::default());
+        w.insert_resource(Outbox::default());
+        w.insert_resource(ToHost::default());
+        let new_token = buy_click(w);
+        assert_ne!(new_token, old_token);
+        let new = actual_purchase(&send(w));
+        assert_eq!(new.seq, old.seq, "sequence can restart after rejoin");
+        clear_signals(w);
+        status(w);
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Pending);
+        assert!(w.resource::<UiSignals>().0.is_empty());
+        // The pre-existing same-number receipt does not prove a new purchase.
+        next_time(w);
+        status(w);
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Unknown);
+        assert!(!w.resource::<ShopUi>().pending.as_ref().unwrap().can_retry);
+    }
+
+    #[test]
+    fn e228_local_authority_exact_rejection_and_no_retry_or_unnumbered_send() {
+        for role in [Role::Solo, Role::Host] {
+            let mut a = fixture(role, PlayerId::HOST, false);
+            let w = a.world_mut();
+            let token = buy_click(w);
+            next_time(w);
+            clear_signals(w);
+            status(w);
+            assert!(
+                w.resource::<ShopUi>()
+                    .message
+                    .contains("noch nicht nummeriert")
+            );
+            assert!(w.resource::<UiSignals>().0.is_empty());
+            w.run_system_once(begin_tick).unwrap();
+            let action = actual_purchase(&w.resource::<TickActions>().0);
+            status(w);
+            assert!(
+                w.resource::<ShopUi>()
+                    .message
+                    .contains(&format!("#{}", action.seq))
+            );
+            assert_eq!(w.resource::<Outbox>().purchase_action(token), Some(&action));
+            assert!(!w.resource::<ShopUi>().pending.as_ref().unwrap().can_retry);
+            activate(w, ShopButton::RetryPurchase);
+            w.run_system_once(begin_tick).unwrap();
+            assert!(w.resource::<TickActions>().0.is_empty());
+            // Only a matching host receipt is a rejection, not a local timeout.
+            w.resource_mut::<PurchaseFeedback>()
+                .record(&action, &Err::<(), _>("Host rejected"));
+            status(w);
+            assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Error);
+            assert_eq!(w.resource::<UiSignals>().0, vec![UiSignal::Reject]);
+            assert!(w.resource::<Outbox>().purchase_action(token).is_none());
+        }
+        let mut a = fixture(Role::Guest, PlayerId::GUEST, false);
+        let w = a.world_mut();
+        buy_click(w);
+        w.insert_resource(NetStatus::Lost("test disconnect".into()));
+        status(w);
+        assert!(send(w).is_empty());
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Unknown);
+        assert!(!w.resource::<ShopUi>().pending.as_ref().unwrap().can_retry);
     }
 }
