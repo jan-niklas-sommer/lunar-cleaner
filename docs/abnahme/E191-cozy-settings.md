@@ -34,3 +34,12 @@ Neue Regression im tatsächlichen session.rs: e191_cozy_settings_preserve_full_n
 **Noch zwingend:** minimaler nativer integrierter E191 Lauf mit isoliertem E234-Testprofil auf exakt eingefrorenem Build und identischen Runtimeassets, tatsächliche Maus-/Tab-/Enter-/Escape-Eingaben, DE/EN, Live-Änderung, alle Preview-/Cancel-/Apply-/Restart-Wege, Settings während Gast-Reconnect. Sichtprüfung 720p und Ultrawide einschließlich 1,3 UiScale (ein-/zweispaltig nach tatsächlicher Breite), warme Bündchen/Ränder ohne stretched oder abgeschnittene Buchart, feste Titel-/Transaktionszeile, keine abgeschnittene Liste/falsche Fokusdarstellung. Neue Settings-Gate-Implementierung liegt in separatem koordinierten Slot: alte dunkle Cyan-Gate-Art ist hier **nicht** mehr geeignet. Dynamische tatsächliche Titel- und Clip-Viewport-/Widget-Glyph-ROIs: Settings / Einstellungen, tatsächlich sichtbare native Back und Apply, mindestens echte sichtbare Optionslabels/-werte (z. B. Sprache/Grafikprofil bei Fokus auf menu:Change(Language, 1)). Der zentrierte breite Book-Bereich liegt bei 1280 × 720 und UiScale1 ungefähr x100–1180/y20–700, Papierinhalt x174–1118/y55–665, abhängig von tatsächlicher Lunex-Berechnung. Tinte #173D42 auf Papier #FFF1CF; Primary #F5B272, Rest #D5E8D9, gezeichneter Focus-Ring. Kein positiver Nachweis aus bloß hellem Weltbild/Backup-Text; tatsächliche aktive UI-Glyphs und physische PNGs plus menschliche Sichtprüfung. Home-/Report-Gates bleiben unverändert.
 
 Der alte native a494da9-Beleg bleibt unverändert archiviert. Kein neues Bild oder Hörurteil behauptet; **E191 bleibt offen** bis tatsächliche integrierte Abnahme erfolgt.
+
+### Reale korrigierte native Settings-Teilabnahme 4384a40
+589/0/13 kombinierte CPU-Suite. Zwei echte 720p-Prozesse Prepare/Restart
+PASS, 4+2 akzeptierte und einzeln geprüfte Originalbilder, zwei frühe
+World-only-Frames richtig verworfen. Unveränderte strenge Glyphengrenze
+.020: Graphics profile ink .01015 -> .10176, tatsächliche Bold-Titel und
+sichtbarer fester Footer. EN/Balanced/Arrows über Neustart, keine privaten
+Daten. [Originale und Receipts](../review/e191/4384a40/README.md).
+Weitere native Koop-/Ultrawide-/Paketprüfungen bleiben offen.

@@ -45,3 +45,9 @@ Unveränderte strikte Farbdefinitionen für Paper, Ink, amber/mint Tint aus [pro
 - `e191_production_settings_gate_requires_all_local_components_and_same_focus_geometry`: **synthetischer Farb-/Geometrie-Unit-Test** (keine neue UI-Aufnahme, nur Parser-/Schwellenlogik), jeder fehlende Glyph-/Button-Farbanteil negativ, falscher Fokus/Entity-Geometrie/fehlender Witness, überlappende oder falsche Control-Regionen/Pixelgrößen negativ; absichtliches positives Unit-Test-Farbmuster ausdrücklich **kein nativer Settings-Positivbeleg**. Bestehende echte alt- und Home-Regressionen nicht gelockert.
 
 **Prüfstatus dieses Feature-Branches:** tatsächliche Originale und benannte ROIs lesend gemessen, tatsächliche übergebene Settings-Quelle `1f5f42d` hinsichtlich unveränderter nativer MenuActions/Labels/row/scroll+footer gegengeprüft, `git diff --check` sauber. Neue Rust-Tests noch nicht zentral kompiliert/ausgeführt (Slot beim Koordinator); nach Integration müssen `e191_production_settings_` und alte E191-Regressionen gezielt grün sein. Root prüft genau den echten neuen nativen Prepare/Restart mit neuem Gate-Marker und tatsächlichen EN/DE-Funktionsnachweisen, sichtbarem Titel+Footer, lesbarer aktiver Optionsreihe und Focus-Ring. Kein neues Spielbild/Audio/Report-/Gesamt-Abnahme- oder Perf-Urteil in dieser Arbeit.
+
+### Reale korrigierte Gate-Abnahme 4384a40
+Beide tatsächlichen Settings-Stufen 4/32: semantic_match=true, unchanged
+threshold, accepted=true beim ersten Versuch. Beide Prozesse attestieren
+cozy_settings_capture=passed und cozy_home_capture=passed.
+[Unveränderte echte PNGs und Gate-Logs](../review/e191/4384a40/README.md).
