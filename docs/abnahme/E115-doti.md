@@ -40,3 +40,7 @@ cargo test --locked --offline --bin eisplanet e115_ -- --nocapture --test-thread
 ```
 
 Tests: strikte Whitelist/Integergrenzen/Dateiname, rollen- und modusabhängige Sperren, echter kompakter Volumen- und Wallet-Nachweis über den E97-Produktionspfad. Weitere notwendige Nachweise: native F11-Interaktion im expliziten isolierten **dev**-Build, tatsächlich bestätigte Flottenkäufe, Sandbox-Save/Load und Kontrolle der unveränderten offiziellen Datei. E127 bleibt offenes Integrationsgate für veränderbares Wetter. Keine visuelle Abnahme aus dem CPU-Test ableiten.
+
+## Zentraler CPU-Nachweis (integrierter Stand)
+
+Log `campaign-combined-cpu-r3-20261227.log`: alle drei E115-Tests bestanden. Seed 77, 12-m-Kleinkugel: 11/12 vollständig abgetragene Felder, tatsächlicher Mittelwert des Feldfortschritts 94,596 %, 11.423,680850 m³ entfernter echter E97-Bestand, 419.472,151125 direkt über die autoritative Wirtschaftsberechnung gebuchter Gesamtverdienst. Der Test prüft E101-Konto und Quittungen; dies ist kein realer Werkzeugtempo-/Spielzeitvergleich. Integrierter CPU-Gesamtstand 622 bestanden, 0 fehlgeschlagen, 13 ignoriert. Keine native F11-/Flotten-/Datei-Abnahme vorgetäuscht.
