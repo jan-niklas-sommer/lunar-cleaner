@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "name": "Glütchens Werkstatt / Feldemaille",
+  "size": [
+    512,
+    512
+  ],
+  "band_height": 128,
+  "gutter": 16,
+  "uv0": "unchanged",
+  "safe_mips": [
+    512,
+    256,
+    128,
+    64,
+    32
+  ],
+  "U": "repeat",
+  "V": "clamp-to-edge",
+  "targets": {
+    "Seal": 0,
+    "Composite": 1,
+    "Grille": 2,
+    "Hem": 3
+  },
+  "exact_materials": {
+    "Vehicle Exterior Trim Seal": 0,
+    "Vehicle Cabin Trim Seal": 0,
+    "Vehicle Cabin Trim Composite": 1,
+    "Vehicle Exterior Trim Grille": 2,
+    "Vehicle Exterior Trim Hem": 3,
+    "Vehicle Cabin Trim Hem": 3
+  },
+  "images": {
+    "base_color.png": "sRGB",
+    "normal.png": "linear tangent +Y",
+    "orm.png": "linear R=AO G=roughness B=metallic"
+  },
+  "optional_paint_srgb": {
+    "sage": "70ac9d",
+    "olive": "eed4a8",
+    "orange": "f5b272",
+    "ochre": "b78154",
+    "blue": "76a6b2",
+    "navy": "173d42",
+    "ivory": "fff1cf",
+    "red": "be7363",
+    "ship": "9fc2b8",
+    "shipdark": "4c7776"
+  },
+  "optional_paint_prefix": "Vehicle Exterior Paint ",
+  "keep_unchanged": [
+    "roughnessFactor",
+    "metallicFactor",
+    "alpha",
+    "glass",
+    "instrument labels",
+    "emission",
+    "geometry",
+    "UV0/UV1",
+    "tangents",
+    "anchors",
+    "wear semantics"
+  ]
+}
