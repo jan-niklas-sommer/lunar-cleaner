@@ -629,16 +629,16 @@
     },
     {
       "task": "E125-DOT-GUEST-TIMELAPSE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/victory/timelapse.rs",
         "src/victory/guest_timelapse.rs",
         "src/victory.rs",
         "docs/abnahme/E125-guest-timelapse-doti.md"
       ],
-      "note": "Bounded authentic confirmed host archive for guest playback, no simulated replacement history, real existing victory UI; no central transport changes without coordination",
-      "updated": "2026-12-27T20:02:47+00:00"
+      "note": "Source c8131f0 bounded real guest archive after true victory; central/native gates pending",
+      "updated": "2026-12-27T20:12:15+00:00"
     },
     {
       "task": "E211-DOT-CENTRAL-HOOKS",
@@ -679,6 +679,17 @@
       ],
       "note": "Actual station structure support and collision in E109, no invisible buildings or debit, maintain source original models and ordinary terrain; existing Doti-ready drive.rs/terrain_contact.rs/homebase/station scope coordinated",
       "updated": "2026-12-27T20:10:50+00:00"
+    },
+    {
+      "task": "E202-DOT-LIVE-REACTIONS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/reaction_runtime.rs",
+        "docs/abnahme/E202-live-doti.md"
+      ],
+      "note": "Actual natural environment heat source lifecycle and precise confirmed receipts, existing Doti-ready reactions.rs reused; no artificial sources, no payment duplicate",
+      "updated": "2026-12-27T20:12:15+00:00"
     }
   ],
   "acks": [
@@ -706,5 +717,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:10:50+00:00"
+  "reported_at": "2026-12-27T20:12:16+00:00"
 }
