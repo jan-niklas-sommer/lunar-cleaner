@@ -812,6 +812,50 @@ mod tests {
             for hex in fields {
                 let mut selected = Vec::new();
                 for c in sampler.candidates(&g, hex).unwrap() {
+                    let witness = seed == 42
+                        && c.id
+                            == (CandidateId {
+                                face: 4,
+                                x: 668,
+                                y: 1157,
+                            });
+                    let chord = c.direction.distance(home.anchor) * g.radius();
+                    // The independently proven E104/E107 pine is located
+                    // in the expanded V3 starter transition. Resolve its
+                    // actual ORIGINAL habitat and footprint separately;
+                    // never let the generic natural-region filter hide it.
+                    let original_witness = if witness {
+                        let os = old.relief.sample(c.direction).unwrap();
+                        let ow = old.biome.weights(&os);
+                        let oh = old.biome.habitat(&ow);
+                        let ob = ow.choose(c.selector);
+                        let om = |k| manifest.variant(k, ob, c.selector);
+                        let oi = Habitat {
+                            weights: oh.kinds,
+                            density: oh.density,
+                            clear_radius_m: std::array::from_fn(|i| om(i).footprint_radius_m),
+                            heights_m: std::array::from_fn(|i| om(i).height_m),
+                        };
+                        let original = old_ev
+                            .review_site(c, oi, &zones)
+                            .unwrap()
+                            .expect("native E104 actual original site");
+                        let asset = om(original.kind.index());
+                        assert_eq!(asset.key, "pine_b");
+                        let reference =
+                            DVec3::new(3.1430826701811037, 1187.2157551954408, 1613.6731864190438);
+                        assert!(
+                            original.ground_pos.distance(reference) < 1e-5,
+                            "actual original E104 ground anchor changed: {:?}",
+                            original.ground_pos
+                        );
+                        let radius = original
+                            .model_height_m
+                            .hypot(asset.footprint_radius_m * original.scale);
+                        Some((original, radius))
+                    } else {
+                        None
+                    };
                     let s = new.relief.sample(c.direction).unwrap();
                     let weights = new.biome.weights(&s);
                     let habitat = new.biome.habitat(&weights);
@@ -824,9 +868,17 @@ mod tests {
                         heights_m: std::array::from_fn(|i| model(i).height_m),
                     };
                     let Some(site) = ev.review_site(c, info, &zones).unwrap() else {
+                        assert!(
+                            !witness,
+                            "actual V3 native candidate no longer eligible, chord={chord:.3}"
+                        );
                         continue;
                     };
                     if !site.kind.upright() {
+                        assert!(
+                            !witness,
+                            "actual V3 native candidate changed kind, chord={chord:.3}"
+                        );
                         continue;
                     }
                     // Match E107's actual terrestrial eligibility check.
@@ -852,28 +904,35 @@ mod tests {
                     // The deliberate base/ramp opening is not a frozen
                     // nature region. Exclude only the actual transition
                     // plus complete model envelope and macro margin.
-                    let chord = c.direction.distance(home.anchor) * g.radius();
-                    if chord < new.relief.start_radius_m() + 240. + radius + 16. {
+                    let in_transition = chord < new.relief.start_radius_m() + 240. + radius + 16.;
+                    if in_transition && !witness {
                         continue;
                     }
-                    let old_site = old_ev
-                        .review_site(c, info, &zones)
-                        .unwrap()
-                        .expect("same unchanged eligible bed");
+                    let (old_site, old_radius) = if let Some(original) = original_witness {
+                        original
+                    } else {
+                        (
+                            old_ev
+                                .review_site(c, info, &zones)
+                                .unwrap()
+                                .expect("same unchanged eligible bed"),
+                            radius,
+                        )
+                    };
                     assert_eq!(site.kind, old_site.kind);
                     assert_eq!(site.scale.to_bits(), old_site.scale.to_bits());
                     assert_eq!(site.yaw_rad.to_bits(), old_site.yaw_rad.to_bits());
-                    assert!(
-                        site.ground_pos.distance(old_site.ground_pos) < 1e-8
-                            && site.normal.distance(old_site.normal) < 1e-8
-                    );
-                    let witness = seed == 42
-                        && c.id
-                            == CandidateId {
-                                face: 4,
-                                x: 668,
-                                y: 1157,
-                            };
+                    if !in_transition {
+                        assert!(
+                            site.ground_pos.distance(old_site.ground_pos) < 1e-8
+                                && site.normal.distance(old_site.normal) < 1e-8
+                        );
+                    } else {
+                        println!(
+                            "E227 V3 ORIGINAL native candidate chord_m={chord:.3} old_ground={:?} actual_v3_ground={:?} old_radius={old_radius:.5} v3_radius={radius:.5}, original and new non-migrated starter transition",
+                            old_site.ground_pos, site.ground_pos
+                        );
+                    }
                     selected.push((
                         site.ground_pos.length() + radius,
                         radius,
@@ -881,20 +940,28 @@ mod tests {
                         site,
                         witness,
                         asset.key.clone(),
+                        old_site.ground_pos.length() + old_radius,
+                        old_radius,
+                        in_transition,
                     ));
                 }
                 // Conservative high/top-envelope sample: keep the largest
                 // three radial bounds per selected actual field, and the
                 // already natively witnessed seed42 pine irrespective of size.
                 selected.sort_by(|a, b| b.0.total_cmp(&a.0));
-                for (i, (upper, radius, c, site, witness, key)) in selected.into_iter().enumerate()
+                for (
+                    i,
+                    (upper, radius, c, site, witness, key, old_upper, old_radius, in_transition),
+                ) in selected.into_iter().enumerate()
                 {
                     if i >= 3 && !witness {
                         continue;
                     }
-                    studied += 1;
-                    tallest = tallest.max(site.model_height_m);
-                    highest_bed = highest_bed.max(site.ground_pos.length() - g.radius());
+                    if !in_transition {
+                        studied += 1;
+                        tallest = tallest.max(site.model_height_m);
+                        highest_bed = highest_bed.max(site.ground_pos.length() - g.radius());
+                    }
                     if witness {
                         known = true;
                         assert_eq!(key, "pine_b");
@@ -903,31 +970,42 @@ mod tests {
                     // the physical anchor (height and footprint hypotenuse).
                     // Probe the angular projection of that sphere, not
                     // simply remaining thickness at its root.
-                    let angle = (radius / site.ground_pos.length()).asin() + CELL_M / g.radius();
                     let x = c.direction.any_orthonormal_vector();
                     let y = c.direction.cross(x);
                     let mut clearance = [f64::INFINITY; 2];
-                    for ri in 0..=4 {
-                        let rad = angle * f64::from(ri) / 4.;
-                        let sectors = if ri == 0 { 1 } else { 16 };
-                        for k in 0..sectors {
-                            let a = f64::from(k) * std::f64::consts::TAU / f64::from(sectors);
-                            let d =
-                                c.direction * rad.cos() + (x * a.cos() + y * a.sin()) * rad.sin();
-                            for (v, w) in [&old, &new].into_iter().enumerate() {
+                    for (v, (w, r, bound)) in [(&old, old_radius, old_upper), (&new, radius, upper)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let angle = (r / (bound - r)).asin() + CELL_M / g.radius();
+                        for ri in 0..=4 {
+                            let rad = angle * f64::from(ri) / 4.;
+                            let sectors = if ri == 0 { 1 } else { 16 };
+                            for k in 0..sectors {
+                                let a = f64::from(k) * std::f64::consts::TAU / f64::from(sectors);
+                                let d = c.direction * rad.cos()
+                                    + (x * a.cos() + y * a.sin()) * rad.sin();
                                 clearance[v] =
-                                    clearance[v].min(w.outer_radius(&g, d).unwrap() - upper);
+                                    clearance[v].min(w.outer_radius(&g, d).unwrap() - bound);
                             }
                         }
                     }
+                    if witness {
+                        println!(
+                            "E227 V3 canonical E104 witness actual candidate {:?} key={key} in_transition={in_transition} conservative model_hull V2/V3={clearance:?}",
+                            c.id
+                        );
+                    }
                     let is_tall = site.kind == GrowthKind::Tree && site.model_height_m >= 5.;
-                    tall += usize::from(is_tall);
-                    for v in 0..2 {
-                        covered[v] += usize::from(clearance[v] > 0.);
-                        if is_tall {
-                            covered_tall[v] += usize::from(clearance[v] > 0.);
+                    if !in_transition {
+                        tall += usize::from(is_tall);
+                        for v in 0..2 {
+                            covered[v] += usize::from(clearance[v] > 0.);
+                            if is_tall {
+                                covered_tall[v] += usize::from(clearance[v] > 0.);
+                            }
+                            worst[v] = worst[v].min(clearance[v]);
                         }
-                        worst[v] = worst[v].min(clearance[v]);
                     }
                     assert!(
                         clearance[1] > 0.,
