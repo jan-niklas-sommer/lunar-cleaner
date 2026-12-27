@@ -1722,6 +1722,8 @@ mod tests {
                 accepted.is_some()
             });
             let mut host = accepted.unwrap();
+            // Windows accepted streams may inherit nonblocking from the listener.
+            host.set_nonblocking(false).unwrap();
             host.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
             client.write_all(b"actual guest bytes").unwrap();
             let mut b = [0; 18];
