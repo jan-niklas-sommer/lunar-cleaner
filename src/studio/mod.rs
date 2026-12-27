@@ -116,6 +116,7 @@ impl Plugin for StudioPlugin {
                 Update,
                 apply_inputs
                     .in_set(StudioSet::ApplyInputs)
+                    .before(metrics::MetricsSystems::Sample)
                     .before(visor::VisorSystems::Advance),
             );
     }
@@ -178,7 +179,11 @@ fn apply_inputs(
         } else {
             visor::ViewContext::Menu
         });
-        face.viewer(camera.map(|c| c.authoritative.translation));
+        if let Some(c) = camera {
+            face.viewer_in_frame(c.authoritative.translation, c.render_origin);
+        } else {
+            face.viewer(None);
+        }
         if let Some(e) = v.event {
             face.submit(e);
         }
@@ -193,9 +198,9 @@ fn apply_inputs(
             }
         };
     } else {
-        if let Some(ep) = receipt.visor_epoch.take() {
-            face.reset_epoch(ep, None);
-        }
+        // Drop the view, not the receipt. A stale snapshot on a same-epoch
+        // reattachment must not fire an already displayed effect a second time.
+        receipt.visor_epoch = None;
         face.context(visor::ViewContext::Menu);
         face.viewer(None);
         *visor_settings = visor::VisorSettings {
@@ -205,16 +210,10 @@ fn apply_inputs(
             ..default()
         };
     }
-    if let Some(v) = inputs.diagnostics {
-        diagnostic.visible = v.visible;
-        diagnostic.scale = if v.scale.is_finite() {
-            v.scale.clamp(0.7, 1.8)
-        } else {
-            1.
-        };
-    } else {
-        diagnostic.visible = false;
-    }
+    metrics::MetricsSettings::sync_diagnostics(
+        &mut diagnostic,
+        inputs.diagnostics.map(|v| (v.visible, v.scale)),
+    );
 }
 
 #[cfg(test)]
@@ -287,6 +286,61 @@ mod tests {
             Some(locale::Language::En)
         );
         assert!(w.resource::<StudioInputs>().ambience.is_some());
+    }
+    #[test]
+    fn unchanged_diagnostics_request_leaves_observer_tick_alone() {
+        let mut a = fixture();
+        a.update();
+        let tick = a
+            .world()
+            .get_resource_ref::<metrics::MetricsSettings>()
+            .unwrap()
+            .last_changed();
+        a.update();
+        assert_eq!(
+            a.world()
+                .get_resource_ref::<metrics::MetricsSettings>()
+                .unwrap()
+                .last_changed(),
+            tick
+        );
+    }
+    #[test]
+    fn same_epoch_feed_reattach_does_not_replay_receipts_or_rewind_floor() {
+        let mut a = fixture();
+        let saved = a.world().resource::<StudioInputs>().visor.unwrap();
+        let event = visor::ConfirmedPresentation {
+            epoch: saved.epoch,
+            sequence: 7,
+            kind: visor::ConfirmedKind::Breath,
+            contact: Vec3::NEG_Z,
+            radial_up: Vec3::Y,
+            strength: 1.,
+            viewer_distance_m: 1.,
+        };
+        a.world_mut()
+            .resource_mut::<StudioInputs>()
+            .visor
+            .as_mut()
+            .unwrap()
+            .event = Some(event);
+        a.update();
+        a.world_mut().resource_mut::<StudioInputs>().visor = None;
+        a.update();
+        a.world_mut().resource_mut::<StudioInputs>().visor = Some(saved);
+        a.update();
+        let mut face = a.world_mut().resource_mut::<visor::VisorInput>();
+        assert!(!face.submit(event));
+        assert!(face.submit(visor::ConfirmedPresentation {
+            sequence: 8,
+            ..event
+        }));
+        face.reset_epoch(event.epoch + 1, Some(0));
+        assert!(face.submit(visor::ConfirmedPresentation {
+            epoch: event.epoch + 1,
+            sequence: 1,
+            ..event
+        }));
     }
     #[test]
     fn camera_loss_disables_only_dependent_visuals_and_restores() {

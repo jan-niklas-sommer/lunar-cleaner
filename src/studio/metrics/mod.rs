@@ -116,7 +116,7 @@ pub struct MetricsFrame {
     pub frame_ms: Option<f64>,
     pub sequence: u64,
 }
-#[derive(Resource)]
+#[derive(Resource, PartialEq)]
 pub struct MetricsSettings {
     pub visible: bool,
     pub scale: f32,
@@ -127,6 +127,27 @@ impl Default for MetricsSettings {
             visible: false,
             scale: 1.,
         }
+    }
+}
+impl MetricsSettings {
+    /// Called every frame by the Studio adapter. Do not mark the resource changed
+    /// merely by dereferencing a ResMut; identical normalized options are a no-op.
+    pub(super) fn sync_diagnostics(current: &mut ResMut<Self>, feed: Option<(bool, f32)>) {
+        let next = match feed {
+            Some((visible, scale)) => Self {
+                visible,
+                scale: if scale.is_finite() {
+                    scale.clamp(0.7, 1.8)
+                } else {
+                    1.0
+                },
+            },
+            None => Self {
+                visible: false,
+                scale: current.scale,
+            },
+        };
+        current.set_if_neq(next);
     }
 }
 #[derive(Resource, Default)]
@@ -159,6 +180,7 @@ impl Plugin for MetricsPlugin {
                 (
                     sample.in_set(MetricsSystems::Sample),
                     view_settings,
+                    refresh_values.run_if(needs_refresh),
                     viewport,
                 )
                     .chain(),
@@ -439,25 +461,36 @@ fn show(opt: Option<f64>, unit: &str) -> String {
     opt.map(|x| format!("{x:.1}{unit}"))
         .unwrap_or_else(|| "—".into())
 }
-fn view_settings(
-    s: Res<MetricsSettings>,
-    snap: Res<MetricsSnapshot>,
-    mut panel: Query<&mut Node, (With<Overlay>, Without<Spark>)>,
-    mut fields: Query<(&Field, &mut Text)>,
-    mut sparks: Query<(&Spark, &mut Node, &mut BackgroundColor), Without<Overlay>>,
-) {
-    if s.is_changed() {
-        for mut n in &mut panel {
-            n.display = if s.visible {
-                Display::Flex
-            } else {
-                Display::None
-            };
-        }
-    }
-    if !s.visible || (!snap.is_changed() && !s.is_changed()) {
+fn view_settings(s: Res<MetricsSettings>, mut panel: Query<&mut Node, With<Overlay>>) {
+    if !s.is_changed() {
         return;
     }
+    let display = if s.visible {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut n in &mut panel {
+        if n.display != display {
+            n.display = display;
+        }
+    }
+}
+fn needs_refresh(
+    s: Res<MetricsSettings>,
+    snap: Res<MetricsSnapshot>,
+    mut was_visible: Local<bool>,
+) -> bool {
+    let opened = s.visible && !*was_visible;
+    *was_visible = s.visible;
+    // Scale changes affect geometry, not the sampled text or chart.
+    s.visible && (opened || snap.is_changed())
+}
+fn refresh_values(
+    snap: Res<MetricsSnapshot>,
+    mut fields: Query<(&Field, &mut Text)>,
+    mut sparks: Query<(&Spark, &mut Node, &mut BackgroundColor)>,
+) {
     for (field, mut text) in &mut fields {
         let val = match field {
             Field::Headline => snap
@@ -532,16 +565,24 @@ fn view_settings(
             .and_then(|i| snap.graph_ms.get(i))
             .copied()
             .unwrap_or(0.);
-        node.height = px((time / 16.667 * 37.).clamp(1., 37.) as f32);
-        **bg = if time > 16.667 {
+        let height = px((time / 16.667 * 37.).clamp(1., 37.) as f32);
+        if node.height != height {
+            node.height = height;
+        }
+        let color = if time > 16.667 {
             WARM
         } else if time > 0. {
             ICE
         } else {
             LINE
         };
+        if bg.0 != color {
+            bg.0 = color;
+        }
     }
 }
+#[cfg(test)]
+mod observer_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
