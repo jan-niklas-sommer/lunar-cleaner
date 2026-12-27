@@ -57,6 +57,19 @@ const PARTIAL_HIGH: Color = Color::srgb_u8(0xA8, 0x43, 0x12);
 const DONE: Color = Color::srgb_u8(0x1C, 0x94, 0x7E);
 const SELECTED: Color = Color::srgb_u8(0xFF, 0xF0, 0x00);
 const PANEL: Color = Color::srgba(0.05, 0.07, 0.14, 0.95);
+/// Stable material swatches used by both the actual globe and its legend.
+/// The order is MaterialId's preserved on-disk order.
+const MATERIAL_MAP_COLORS: [Color; 8] = [
+    Color::srgb(0.9, 0.96, 1.),
+    Color::srgb(0.55, 0.82, 0.95),
+    Color::srgb(0.27, 0.57, 0.83),
+    Color::srgb(0.16, 0.32, 0.89),
+    Color::srgb(0.15, 0.16, 0.20),
+    Color::srgb(0.67, 0.31, 0.92),
+    Color::srgb(0.68, 0.47, 0.24),
+    Color::srgb(0.18, 0.85, 0.36),
+];
+const MATERIAL_MAP_UNAVAILABLE: Color = Color::srgb(0.35, 0.38, 0.44);
 
 /// Lokaler Kartenzustand (nicht repliziert).
 #[derive(Resource, Clone, Debug, Default)]
@@ -188,6 +201,21 @@ struct MapText;
 
 #[derive(Component, Clone, Copy)]
 enum MapResponsive { Panel, Legend, LegendRow, Spacer }
+
+/// The two field-color legends are mutually exclusive. Common icons and
+/// interaction controls stay available in both the progression and sample map.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum MapLegendMode { Progress, Material, Common }
+impl MapLegendMode {
+    fn visible(self, material: bool) -> bool {
+        matches!(self, Self::Common)
+            || (material && matches!(self, Self::Material))
+            || (!material && matches!(self, Self::Progress))
+    }
+}
+fn map_compact(logical_height: f32, material: bool) -> bool {
+    logical_height < 640. || (material && logical_height < 900.)
+}
 
 #[derive(Component)]
 struct MapCompactText { normal: f32, compact: f32 }
@@ -617,21 +645,11 @@ fn paint_globe(
             let sample = scan::global_index(d)
                 .and_then(|i| globe.material_samples.get(i))
                 .and_then(|m| m.as_ref());
-            let palette = [
-                Color::srgb(0.9, 0.96, 1.),
-                Color::srgb(0.55, 0.82, 0.95),
-                Color::srgb(0.27, 0.57, 0.83),
-                Color::srgb(0.16, 0.32, 0.89),
-                Color::srgb(0.15, 0.16, 0.20),
-                Color::srgb(0.67, 0.31, 0.92),
-                Color::srgb(0.68, 0.47, 0.24),
-                Color::srgb(0.18, 0.85, 0.36),
-            ];
             let fill = match (volume, sample) {
                 (Some(v), Some(mm)) => {
-                    scan::rarest_present(v, mm).map_or(DONE, |mat| palette[mat.index()])
+                    scan::rarest_present(v, mm).map_or(DONE, |mat| MATERIAL_MAP_COLORS[mat.index()])
                 }
-                _ => Color::srgb(0.35, 0.38, 0.44), // unavailable sample, not a fully thawed cell.
+                _ => MATERIAL_MAP_UNAVAILABLE, // unavailable sample, not a fully thawed cell.
             };
             let sides = grid.corners(hex).len();
             let border = if globe.selected == Some(hex) {
@@ -892,31 +910,33 @@ fn label(text: impl Into<String>, size: f32) -> impl Bundle {
 /// Panel am linken Rand, rechts ist Platz für E18.
 fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
     let you = |id| if id == local { " (du)" } else { "" };
-    let legend = [
-        (UNTOUCHED, "Vereist".to_string(), None),
-        (PARTIAL_LOW, "Kaum begonnen".into(), None),
-        (PARTIAL_HIGH, "Fast frei".into(), None),
-        (DONE, "Fertig".into(), None),
-        (SELECTED, "Auswahl".into(), None),
-        (
-            IconKind::Host.color(),
-            format!("Spieler 1{}", you(PlayerId::HOST)),
-            None,
-        ),
-        (
-            IconKind::Guest.color(),
-            format!("Spieler 2{}", you(PlayerId::GUEST)),
-            None,
-        ),
-        (IconKind::Vehicle.color(), "Fahrzeug".into(), None),
-        (IconKind::Robot.color(), "Roboter".into(), None),
-        (IconKind::Storage.color(), "Speicher".into(), None),
-        (IconKind::Gas.color(), "Gasfeld".into(), Some(StatusIcon::Gas)),
-        (IconKind::Marker.color(), "Rest/Markierte Stelle".into(), None),
-        (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into(), None),
-        (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into(), None),
-        (IconKind::Base.color(), "Homebase (Scheibe)".into(), Some(StatusIcon::Homebase)),
+    use crate::balancing::strata::MaterialId;
+    use MapLegendMode::{Common, Material, Progress};
+    let mut legend = vec![
+        (UNTOUCHED, "Vereist".to_string(), None, Progress),
+        (PARTIAL_LOW, "Kaum begonnen".into(), None, Progress),
+        (PARTIAL_HIGH, "Fast frei".into(), None, Progress),
+        (DONE, "Fertig".into(), None, Progress),
     ];
+    // Real swatches rather than a long textual approximation of their colors.
+    // Hidden until the real level-five overlay is active.
+    legend.extend(MaterialId::ALL.into_iter().map(|m|
+        (MATERIAL_MAP_COLORS[m.index()], m.label().to_string(), None, Material)));
+    legend.extend([
+        (DONE, "Freier Boden".into(), None, Material),
+        (MATERIAL_MAP_UNAVAILABLE, "Keine Probe".into(), None, Material),
+        (SELECTED, "Auswahl".into(), None, Common),
+        (IconKind::Host.color(), format!("Spieler 1{}", you(PlayerId::HOST)), None, Common),
+        (IconKind::Guest.color(), format!("Spieler 2{}", you(PlayerId::GUEST)), None, Common),
+        (IconKind::Vehicle.color(), "Fahrzeug".into(), None, Common),
+        (IconKind::Robot.color(), "Roboter".into(), None, Common),
+        (IconKind::Storage.color(), "Speicher".into(), None, Common),
+        (IconKind::Gas.color(), "Gasfeld".into(), Some(StatusIcon::Gas), Common),
+        (IconKind::Marker.color(), "Rest/Markierte Stelle".into(), None, Common),
+        (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into(), None, Common),
+        (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into(), None, Common),
+        (IconKind::Base.color(), "Homebase (Scheibe)".into(), Some(StatusIcon::Homebase), Common),
+    ]);
     commands
         .spawn((
             Name::new("Kartenpanel"),
@@ -974,9 +994,10 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
                     ..default()
                 },
             )).with_children(|rows| {
-            for (color, text, pictogram) in legend {
+            for (color, text, pictogram, mode) in legend {
                 rows
-                    .spawn((MapResponsive::LegendRow, Node {
+                    .spawn((MapResponsive::LegendRow, mode, Node {
+                        display: if mode.visible(false) { Display::Flex } else { Display::None },
                         width: Val::Percent(100.), min_width: px(0.), align_items: AlignItems::Center,
                         column_gap: px(10),
                         ..default()
@@ -1023,11 +1044,17 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
 fn adapt_map_layout(
     window: Single<&Window, With<PrimaryWindow>>,
     prefs: Res<crate::preferences::Preferences>,
-    mut nodes: Query<(&MapResponsive, &mut Node)>,
+    view: Res<MapView>,
+    ice: Res<IceWorld>,
+    inventory: Option<Res<crate::shop::Inventory>>,
+    mut nodes: Query<(&MapResponsive, &mut Node, Option<&MapLegendMode>)>,
     mut fonts: Query<(&MapCompactText, &mut TextFont)>,
 ) {
-    let compact = window.height()/prefs.ui_scale < 640.;
-    for (kind, mut node) in &mut nodes {
+    let material = ice.volume().is_some()
+        && inventory.as_ref().is_some_and(|i| crate::ui::ice_scanner::level(i) >= 5)
+        && view.globe.as_ref().is_some_and(|g| g.material_map);
+    let compact = map_compact(window.height()/prefs.ui_scale, material);
+    for (kind, mut node, legend) in &mut nodes {
         match kind {
             MapResponsive::Panel => {
                 let padding = UiRect::all(px(if compact { 10. } else { 18. }));
@@ -1036,7 +1063,7 @@ fn adapt_map_layout(
                 if node.row_gap != gap { node.row_gap = gap; }
             }
             MapResponsive::Legend => {
-                let tracks = vec![GridTrack::flex(1.); if compact {2} else {1}];
+                let tracks = vec![GridTrack::flex(1.); if compact || material {2} else {1}];
                 let gap = px(if compact { 3. } else { 6. });
                 if node.grid_template_columns != tracks { node.grid_template_columns = tracks; }
                 if node.row_gap != gap { node.row_gap = gap; }
@@ -1048,6 +1075,9 @@ fn adapt_map_layout(
             MapResponsive::LegendRow => {
                 let gap = px(if compact { 4. } else { 10. });
                 if node.column_gap != gap { node.column_gap = gap; }
+                let show = legend.is_none_or(|m| m.visible(material));
+                let display = if show { Display::Flex } else { Display::None };
+                if node.display != display { node.display = display; }
             }
         }
     }
@@ -1059,7 +1089,9 @@ fn adapt_map_layout(
 
 /// Schneidet auf zwei Nachkommastellen ab, damit Offenes nie fertig aussieht.
 fn cut(value: f64) -> String {
-    format!("{:.2}", (value * 100.0).floor() / 100.0).replace('.', ",")
+    // The accumulator of an untouched volume world can be IEEE -0.0.
+    let n = if value.is_finite() && value > 0.0 { (value * 100.0).floor() / 100.0 } else { 0.0 };
+    format!("{n:.2}").replace('.', ",")
 }
 
 fn percent(progress: f64, complete: bool) -> String {
@@ -1099,7 +1131,7 @@ fn write_panel(
             .is_some_and(|i| crate::ui::ice_scanner::level(i) >= 5)
     {
         if view.globe.as_ref().is_some_and(|g| g.material_map) {
-            lines.push_str("V: Fortschritt | 288 Stichproben\nSeltenste verbleibende Sorte je Probesaeule; keine globale Mengenkarte. Gruenblau: frei, Grau: keine Probe.\nWeiss Schnee, hellblau Eis, stahlblau Gletscher, blau Blaueis, schwarz Schwarzeis, violett Kristall, braun Uralteis, gruen Alien\n\n");
+            lines.push_str("V: Fortschritt · 288 Stichproben\nSeltenste verbleibende Sorte je Probe. Keine globale Mengenkarte.\n\n");
         } else {
             lines.push_str("V: Vorkommen (Stichproben)\n\n");
         }
@@ -1119,13 +1151,13 @@ fn write_panel(
                 "vereist"
             };
             lines.push_str(&format!(
-                "Feld {}: {state}\nFortschritt: {}\nAbtrag: {}\nReferenz: {} m2",
-                hex.0 + 1,
+                "Feld {}: {state}\nFortschritt: {}\nAbtrag: {}\nReferenz: {} m²",
+                hex.0,
                 percent(ice.progress(hex), complete),
                 if ice.volume().is_some() {
-                    crate::ui::hud::volume_amount(thawed).replace('³', "3")
+                    crate::ui::hud::volume_amount(thawed)
                 } else {
-                    format!("{} m2", cut(thawed))
+                    format!("{} m²", cut(thawed))
                 },
                 cut(grid.area_m2(hex)),
             ));
@@ -1142,12 +1174,13 @@ fn write_panel(
                         let present = MaterialId::ALL
                             .into_iter()
                             .filter(|m| mm[m.index()] > 0)
-                            .map(|m| format!("{} {} mm", m.label(), mm[m.index()]))
+                            .map(|m| format!("{} {}", m.label(), mm[m.index()]))
                             .collect::<Vec<_>>();
                         if present.is_empty() {
                             lines.push_str("\nProbe: frei");
                         } else {
-                            lines.push_str(&format!("\nNaechste Probe:\n{}", present.join("\n")));
+                            let rows = present.chunks(2).map(|items| items.join(" · ")).collect::<Vec<_>>();
+                            lines.push_str(&format!("\nNächste Probe (mm):\n{}", rows.join("\n")));
                         }
                     }
                     None => lines.push_str("\nKeine gueltige Probe"),
@@ -1167,5 +1200,36 @@ fn write_panel(
     let mut text = text.into_inner();
     if text.0 != lines {
         text.0 = lines;
+    }
+}
+
+#[cfg(test)]
+mod map_legend_tests {
+    use super::*;
+
+    #[test]
+    fn material_legend_is_gated_and_supports_compact_720p_without_wrong_progress_swatches() {
+        use MapLegendMode::*;
+        assert!(Progress.visible(false) && !Material.visible(false));
+        assert!(!Progress.visible(true) && Material.visible(true));
+        assert!(Common.visible(false) && Common.visible(true));
+        assert!(map_compact(720.0, true));
+        assert!(!map_compact(720.0, false));
+        assert!(map_compact(480.0, true) && map_compact(480.0, false));
+        assert_eq!(MATERIAL_MAP_COLORS.len(), crate::balancing::strata::MaterialId::ALL.len());
+        for (i,color) in MATERIAL_MAP_COLORS.iter().enumerate() {
+            assert_ne!(*color, MATERIAL_MAP_UNAVAILABLE);
+            assert_ne!(*color, DONE);
+            assert!(!MATERIAL_MAP_COLORS[..i].contains(color));
+        }
+    }
+
+    #[test]
+    fn untouched_map_formats_unsigned_zero_and_never_early_completion() {
+        assert_eq!(cut(-0.0), "0,00");
+        assert_eq!(percent(-0.0, false), "0,00 %");
+        assert_eq!(percent(0.00005, false), "unter 0,01 %");
+        assert_eq!(percent(0.999999, false), "99,99 %");
+        assert_eq!(percent(1.0, true), "100,00 %");
     }
 }
