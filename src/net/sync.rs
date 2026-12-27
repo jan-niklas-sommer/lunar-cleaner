@@ -102,8 +102,13 @@ enum GuestMessage {
 /// Die Protokollnummer steht unkodiert vorn, damit auch eine Gegenseite mit
 /// anderem Aufbau sie versteht.
 fn encode<T: Serialize>(message: &T) -> Vec<u8> {
-    postcard::to_extend(message, PROTOCOL.to_le_bytes().to_vec())
-        .expect("Nachricht nicht serialisierbar")
+    postcard::to_extend(
+        message,
+        crate::test_world::network_protocol(PROTOCOL)
+            .to_le_bytes()
+            .to_vec(),
+    )
+    .expect("Nachricht nicht serialisierbar")
 }
 
 fn decode<T: DeserializeOwned>(data: &[u8]) -> Result<T, String> {
@@ -121,11 +126,12 @@ fn decode<T: DeserializeOwned>(data: &[u8]) -> Result<T, String> {
 }
 
 fn check_protocol(theirs: u32) -> Result<(), String> {
-    if theirs == PROTOCOL {
+    let expected = crate::test_world::network_protocol(PROTOCOL);
+    if theirs == expected {
         return Ok(());
     }
     Err(format!(
-        "Die Spielversionen passen nicht zusammen (Protokoll {theirs}, hier {PROTOCOL}). \
+        "Die Spielversionen passen nicht zusammen (Protokoll {theirs}, hier {expected}). \
          Bitte bei beiden dieselbe Version starten."
     ))
 }
@@ -707,7 +713,7 @@ fn host_send(world: &mut World) {
             host.snapshot_pause = SNAPSHOT_PAUSE_TICKS;
             host.idle_ticks = 0;
             let snapshot = GameSnapshot {
-                protocol: PROTOCOL,
+                protocol: crate::test_world::network_protocol(PROTOCOL),
                 seq: host.seq,
                 you: PlayerId::GUEST,
                 balancing: world.resource::<Balancing>().clone(),
