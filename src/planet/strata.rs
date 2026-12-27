@@ -14,7 +14,7 @@ use super::{
     relief::ReliefWorld,
 };
 use crate::{
-    balancing::strata::{MaterialId, WorldProfile, quantize_depth_mm},
+    balancing::strata::{GeneratorVersion, MaterialId, WorldProfile, quantize_depth_mm},
     session::types::HexId,
 };
 use bevy::{
@@ -291,6 +291,26 @@ impl StrataWorld {
                 z += thickness;
             }
         }
+        if settings.generator_version == GeneratorVersion::RADIAL_SHELL {
+            // Frozen V2 only. The bed stays continuous and the exact 8m
+            // macrocell is still shared by the denominator, hits and saves.
+            // Common ice fills depressions toward a spherical level above
+            // the coast. On ridges a mantle remains; pre-existing deep
+            // mineral/glacier layers need no extra infill. No second mass.
+            let ice = &settings.materialien[&MaterialId::Ice];
+            if ice.verteilungsgewicht > 0.0 {
+                let i = MaterialId::Ice.index();
+                let others = natural.iter().enumerate()
+                    .filter(|(index, _)| *index != i)
+                    .map(|(_, m)| *m)
+                    .sum::<f64>();
+                let bed_above_reference = ground - relief.radius_m();
+                let mantle = f64::midpoint(ice.dicke_min_m, ice.dicke_max_m);
+                let basin = settings.relief.kueste_hoehe_m + ice.dicke_max_m - bed_above_reference;
+                natural[i] = (mantle.max(basin) - others)
+                    .clamp(ice.dicke_min_m, ice.dicke_max_m);
+            }
+        }
         // An intentionally sparse custom weighting must still provide a
         // reachable column even if every gated vein is absent at this point.
         if natural.iter().all(|&x| x == 0.0) {
@@ -534,6 +554,76 @@ mod tests {
                 relief.ground_radius(p).unwrap() + f64::from(column.total_depth_mm()) / 1000.,
                 grid.radius()
             );
+        }
+    }
+
+    #[test]
+    fn e227_shell_seed_envelope_manifest_coverage_and_material_volume() {
+        use crate::planet::biomes::NatureManifest;
+        let manifest = NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+        for seed in [42, 43, 44] {
+            let (g, home, r1, base) = fixture(seed, false);
+            let mut profile = base.profile.clone();
+            profile.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
+            profile.strata.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 6.0;
+            let r2 = ReliefWorld::new(&profile, &g, &home).unwrap();
+            let shell = StrataWorld::new(&profile).unwrap();
+            // The profile alone defines the same mass for a second peer.
+            let wire = postcard::to_stdvec(&profile).unwrap();
+            let remote: WorldProfile = postcard::from_bytes(&wire).unwrap();
+            let remote = StrataWorld::new(&remote).unwrap();
+            let scale = profile.strata.bewuchs.skala_max;
+            let heights = ["basalt_spire", "pine_sapling", "pine_b"]
+                .map(|k| manifest.by_key(k).unwrap().height_m * scale);
+            let mut counts = [[0usize; 3]; 2];
+            let mut sums = [[0u64; MATERIAL_COUNT]; 2];
+            let mut envelopes: [Vec<f64>; 2] = Default::default();
+            let mut thickness: [Vec<u32>; 2] = Default::default();
+            for i in 0..4096 {
+                let y = 1.0 - 2. * (f64::from(i) + 0.5) / 4096.;
+                let a = f64::from(i) * 2.399963229728653;
+                let xz = (1. - y*y).sqrt();
+                let dir = DVec3::new(xz * a.cos(), y, xz * a.sin());
+                let bed = r1.ground_radius(dir).unwrap();
+                assert_eq!(bed.to_bits(), r2.ground_radius(dir).unwrap().to_bits());
+                let c = shell.column_at(&r2, dir);
+                assert_eq!(c, remote.column_at(&r2, dir));
+                // Test the *natural macro sampling point* outside the ramp
+                // transition. The final per-cell depths round once per layer.
+                if r2.start_weight(cube_direction(cube(dir * g.radius()))).unwrap() == 0.0 {
+                    assert!(c.total_depth_mm() >= 3016, "seed {seed}: {c:?}");
+                }
+                for (v, column) in [base.column_at(&r1, dir), c].iter().enumerate() {
+                    let mm = column.total_depth_mm();
+                    assert!(mm > 0 && mm <= 24000);
+                    let depth = f64::from(mm) / 1000.;
+                    let layers = column.material_mm(DepthCell::UNCHANGED);
+                    assert_eq!(layers.iter().sum::<u64>(), u64::from(mm));
+                    for (dst, m) in sums[v].iter_mut().zip(layers) { *dst += m; }
+                    for (n, h) in counts[v].iter_mut().zip(heights) { *n += usize::from(depth >= h); }
+                    thickness[v].push(mm);
+                    envelopes[v].push(bed + depth - g.radius());
+                }
+            }
+            // No height-only coverage claim for an actual placed tree:
+            // those positions/lean/canopy margins belong to E107/E227 nature.
+            assert!(counts[1][0] > counts[0][0]);
+            assert!(counts[1][1] > counts[0][1]);
+            for v in 0..2 {
+                thickness[v].sort_unstable();
+                envelopes[v].sort_by(f64::total_cmp);
+                let m: u64 = sums[v].iter().sum();
+                println!("E227 seed={seed} v={} thickness_mm[min/p10/median/p90/max]={:?}                           top_offset_m[p05/p95]={:?} mean_m={:.4} coverage_of_4096[rock/sapling/pine]={:?} material_mm={:?}",
+                    v+1, [0,409,2048,3686,4095].map(|i| thickness[v][i]),
+                    [204,3891].map(|i| envelopes[v][i]), m as f64 / 4_096_000., counts[v], sums[v]);
+            }
+            // Exact home geometry and identical snow/ordinary-ice tariff at
+            // the start. No price, time or radius assumptions in this check.
+            for d in [home.anchor, home.point(DVec3::new(0.,0.,home.ramp_front_z()))] {
+                assert_eq!(base.column_at(&r1,d), shell.column_at(&r2,d));
+                assert_eq!(shell.column_at(&r2,d).total_depth_mm(), 60);
+                assert_eq!(r2.ground_radius(d).unwrap() + 0.06, g.radius());
+            }
         }
     }
 

@@ -179,7 +179,10 @@ pub enum WorldMode {
 #[serde(transparent)]
 pub struct GeneratorVersion(pub u32);
 impl GeneratorVersion {
-    pub const CURRENT: Self = Self(1);
+    pub const DEPOSITION: Self = Self(1);
+    /// E227: common ice fills relief basins, with the old stratigraphy, bed
+    /// and exact starter retained. This value is already frozen in V4.
+    pub const RADIAL_SHELL: Self = Self(2);
 }
 
 /// The round seed is stored exactly once. Stable domains keep vegetation
@@ -496,13 +499,13 @@ impl StrataSettings {
         if self.scanner_preise.iter().any(|p| !p.is_finite() || *p <= 0.) || !self.scanner_preise.is_sorted() {check.fail("eisschichten.scanner_preise", "vier positive aufsteigende Preise");}
         check.positive("eisschichten.scanner_reichweite_m", self.scanner_reichweite_m);
         check.positive("eisschichten.scanner_ader_radius_m", self.scanner_ader_radius_m);
-        if self.generator_version != GeneratorVersion::CURRENT {
+        if !matches!(self.generator_version, GeneratorVersion::DEPOSITION | GeneratorVersion::RADIAL_SHELL) {
             check.fail(
                 "eisschichten.generator_version",
                 format!(
-                    "Version {} wird nicht unterstützt; erwartet {}",
+                    "Version {} wird nicht unterstützt; erwartet {} oder {}",
                     self.generator_version.0,
-                    GeneratorVersion::CURRENT.0
+                    GeneratorVersion::DEPOSITION.0, GeneratorVersion::RADIAL_SHELL.0
                 ),
             );
         }

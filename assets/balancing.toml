@@ -215,6 +215,12 @@ bench_height_m = 1.10
 scanner_preise = [300.0, 2500.0, 12000.0, 75000.0]
 scanner_reichweite_m = 32.0
 scanner_ader_radius_m = 6.0
+# Version 1: bestehende Ablagerung. Optional fuer NEUE Testwelten:
+# generator_version = 2 plus [eisschichten.materialien.eis] dicke_max_m = 6.0.
+# V2 fuellt Mulden bis zur Kuestenhoehe + maximaler Normaleisdicke; auf
+# Kuppen bleibt mindestens die mittlere Normaleisdicke als Gesamtmantel
+# (ausserhalb des Startuebergangs, bei unveraenderten Standardlimits).
+# Bereits gespeicherte/gastseitige Profile werden niemals migriert.
 generator_version = 1
 rest_bezahlen = true            # Volumenmodus, unabhängig von altem Flächenmodus
 rest_basis_erloes_pro_m3 = 25.0  # Maximaler Tarif automatischer lokaler Restmengen
