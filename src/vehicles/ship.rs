@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, f32::consts::FRAC_PI_2};
 
 use super::{
     drive::{self, VehicleVisual},
+    flame::{SupplyDemand, SupplyTurn, supply_need},
     fleet::{Driver, Fleet, Vehicle, VehicleKind},
 };
 use crate::{
@@ -230,19 +231,26 @@ fn charge_ships(
     mut fleet: ResMut<Fleet>,
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
     ice: Option<Res<IceWorld>>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    mut turn: Local<SupplyTurn>,
 ) {
     let dt = time.delta_secs_f64();
+    if !dt.is_finite() || dt <= 0.0 {
+        return;
+    }
     let contact = super::terrain_contact::VolumeContact::new(&grid, ice.as_deref());
-    for id in ship_ids(&fleet) {
-        let ship = &fleet.all[&id];
-        let capacity = ship.capacity(&values);
-        let wanted = capacity - ship.energy;
-        if ship.flying || ship.intent.fly || ship.speed.abs() > CHARGE_SPEED || wanted <= 0.0 {
+    let mut eligible = Vec::new();
+    for (&id, ship) in &fleet.all {
+        if id != ship.id || !is_ship(ship) || ship.flying || ship.intent.fly {
             continue;
         }
+        let Some((direction, capacity, wanted)) = supply_need(ship, &values, CHARGE_SPEED, 0.0)
+        else {
+            continue;
+        };
         // Reichweite gilt am Boden, nicht ab der Schwebehöhe.
         let ground = if let Some(t) = contact.as_ref() {
-            if !super::terrain_contact::work_ready(t, ship) {
+            if !ship.intent.steer.is_finite() || !super::terrain_contact::work_ready(t, ship) {
                 continue;
             }
             let spec = t.profile().strata.fahrwerk.vehicle(ship.kind);
@@ -251,22 +259,44 @@ fn charge_ships(
             else {
                 continue;
             };
-            ship.pos.normalize() * frame.radius_m
+            direction * frame.radius_m
         } else {
-            ship.pos.normalize() * grid.radius()
+            direction * grid.radius()
         };
-        // Wann der Speicherstand gesendet wird, entscheidet das Stromnetz.
+        if ground.try_normalize().is_none() {
+            continue;
+        }
+        eligible.push(SupplyDemand {
+            id,
+            pos: ground,
+            capacity,
+            wanted,
+        });
+    }
+    turn.order(epoch.as_ref().map(|e| e.0), &mut eligible);
+    let mut first_positive = None;
+    let mut changed = false;
+    for demand in eligible {
+        let Some(ship) = fleet.bypass_change_detection().all.get_mut(&demand.id) else {
+            continue;
+        };
+        // Wann der Speicherstand gesendet wird, entscheidet weiterhin das Stromnetz.
         let got = power
             .bypass_change_detection()
-            .request(&buildings, &values, ground, wanted, dt)
-            .min(wanted);
+            .request(&buildings, &values, demand.pos, demand.wanted, dt)
+            .min(demand.wanted);
         if got > 0.0 {
-            let ship = fleet.all.get_mut(&id).unwrap();
-            ship.energy = (ship.energy + got).min(capacity);
+            ship.energy = (ship.energy + got).min(demand.capacity);
             if let Some(tick) = transfers.as_mut() {
-                tick.record(id, got);
+                tick.record(demand.id, got);
             }
+            first_positive.get_or_insert(demand.id);
+            changed = true;
         }
+    }
+    turn.finish(first_positive);
+    if changed {
+        fleet.set_changed();
     }
 }
 
@@ -886,6 +916,87 @@ mod vehicle_supply_tests {
         clock, insert_building, point, values, vehicle,
     };
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn e231_power_real_callers_rotate_shared_storage_and_use_both_independent_sources() {
+        use crate::{
+            supply::solar::SolarPlugin,
+            vehicles::flame::supply_fair_tests::{
+                FIRST, SECOND, energies, exercise_shared, fixture, tick,
+            },
+        };
+        let mut expected_sequence = None;
+        for volume in [false, true] {
+            let (mut app, points) = fixture([VehicleKind::Raumschiff; 2], [HOVER_M; 2], volume);
+            app.add_plugins(SolarPlugin)
+                .add_systems(FixedUpdate, charge_ships.in_set(SimSet::Systems));
+            let store = BuildingId(1);
+            let mut buildings = Buildings::default();
+            insert_building(&mut buildings, 1, BuildKind::Speicher, points[0]);
+            // Real finite stock (e.g. a loaded server state), existing charge
+            // system resets the rate each tick; no artificial generation.
+            let budget = app
+                .world()
+                .resource::<Balancing>()
+                .versorgung
+                .ladeleistung_kw
+                / 3600.0;
+            let initial = 30.0 * budget;
+            let mut power = PowerNetwork::default();
+            power.stored_kwh.insert(store, initial);
+            app.insert_resource(buildings).insert_resource(power);
+            let sequence = exercise_shared(&mut app, budget, |w, events| {
+                let power = w.resource::<PowerNetwork>();
+                if events.is_empty() {
+                    assert!(power.delivered_kwh.is_empty());
+                } else {
+                    assert_eq!(power.delivered_kwh, BTreeMap::from([(store, budget)]));
+                }
+                assert_eq!(
+                    power.delivered_kwh.values().sum::<f64>(),
+                    events.values().sum::<f64>()
+                );
+                assert_eq!(
+                    initial - power.stored_kwh[&store],
+                    energies(w).values().sum::<f64>()
+                );
+            });
+            if let Some(ref expected) = expected_sequence {
+                assert_eq!(&sequence, expected);
+            } else {
+                expected_sequence = Some(sequence);
+            }
+            {
+                let mut buildings = app.world_mut().resource_mut::<Buildings>();
+                insert_building(&mut buildings, 2, BuildKind::Speicher, points[1]);
+            }
+            app.world_mut()
+                .resource_mut::<PowerNetwork>()
+                .stored_kwh
+                .insert(BuildingId(2), initial);
+            let before = app
+                .world()
+                .resource::<PowerNetwork>()
+                .stored_kwh
+                .values()
+                .sum::<f64>();
+            assert_eq!(
+                tick(&mut app, &[FIRST, SECOND], budget)
+                    .values()
+                    .sum::<f64>(),
+                2.0 * budget
+            );
+            let power = app.world().resource::<PowerNetwork>();
+            assert_eq!(
+                power.delivered_kwh,
+                BTreeMap::from([(store, budget), (BuildingId(2), budget)])
+            );
+            assert_eq!(
+                before - power.stored_kwh.values().sum::<f64>(),
+                2.0 * budget
+            );
+        }
+    }
 
     #[test]
     fn ship_only_works_in_hover_and_recharges_from_storage() {
