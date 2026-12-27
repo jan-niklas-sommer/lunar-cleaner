@@ -8,6 +8,7 @@ use super::{
     grid::PlanetGrid,
     patch::{CELL_M, PATCH_CELLS, PATCH_M, PatchKey, cell_center},
     relief::ReliefWorld,
+    smooth_surface::{self, ColumnPoint, FanCell},
     strata::StrataWorld,
 };
 use crate::session::types::HexId;
@@ -127,6 +128,11 @@ pub trait MeshSource {
     fn contact_depth_stamp(&self, _key: PatchKey) -> Option<u64> {
         None
     }
+    /// Preview only; generic test/source geometry remains the old exact
+    /// column contract. Production uses the same switch as SurfaceQuery.
+    fn continuous_fan(&self) -> bool {
+        false
+    }
 
     // E96 natural baseline uses global Cartesian macro columns. Generic
     // fixtures, edited cells, and the smooth starter corridor have no such
@@ -206,6 +212,9 @@ impl MeshSource for ExcavationSource<'_> {
             &self.strata.macro_column(self.relief, key),
             DepthCell::UNCHANGED,
         ))
+    }
+    fn continuous_fan(&self) -> bool {
+        smooth_surface::enabled()
     }
     fn contact_depth_stamp(&self, key: PatchKey) -> Option<u64> {
         if self.excavation.is_complete(key.hex) {
@@ -450,6 +459,72 @@ fn lip_vertex<S: MeshSource>(ctx: &mut FieldContext<S>, at: DVec2, c: &VisualCol
     }
     v
 }
+/// Canonical old geodesic boundary stays unchanged; only radial profile
+/// samples along the already shared segment can be refined near real edits.
+/// Keep a bounded number of extra segments, no planet-wide fine grid.
+struct BoundaryProfile {
+    a: DVec2,
+    b: DVec2,
+    body: Vec<DVec3>,
+}
+const R4_EDGE_REFINED_INTERVALS: usize = 4;
+const R4_EDGE_SUBDIVISIONS: usize = 64;
+fn refined_edge_intervals(
+    source: &impl MeshSource,
+    hex: HexId,
+    a: DVec3,
+    b: DVec3,
+) -> BTreeSet<usize> {
+    if !source.continuous_fan() {
+        return BTreeSet::new();
+    }
+    let grid = source.grid();
+    let same = |d: DVec3, q: DVec3| d.distance_squared(q) < 1e-18;
+    let other = grid.neighbors(hex).iter().copied().find(|&h| {
+        grid.corners(h).iter().any(|&d| same(d, a)) && grid.corners(h).iter().any(|&d| same(d, b))
+    });
+    let changed = source
+        .changed_patches(hex)
+        .into_iter()
+        .chain(other.into_iter().flat_map(|h| source.changed_patches(h)))
+        .collect::<BTreeSet<_>>();
+    if changed.is_empty() {
+        return BTreeSet::new();
+    }
+    let reversed =
+        a.x.total_cmp(&b.x)
+            .then_with(|| a.y.total_cmp(&b.y))
+            .then_with(|| a.z.total_cmp(&b.z))
+            .is_gt();
+    let (ca, cb) = if reversed { (b, a) } else { (a, b) };
+    let centres = changed
+        .into_iter()
+        .map(|k| patch_centre(grid, k))
+        .collect::<Vec<_>>();
+    let mut ranked = Vec::new();
+    for i in 0..EDGE_STEPS {
+        let p = edge_direction(ca, cb, i, EDGE_STEPS) * grid.radius();
+        let q = edge_direction(ca, cb, i + 1, EDGE_STEPS) * grid.radius();
+        let v = q - p;
+        let d = centres
+            .iter()
+            .map(|&c| {
+                let t = ((c - p).dot(v) / v.length_squared()).clamp(0., 1.);
+                c.distance_squared(p + v * t)
+            })
+            .fold(f64::INFINITY, f64::min);
+        if d < (PATCH_M * 1.65).powi(2) {
+            ranked.push((d, i));
+        }
+    }
+    ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    ranked
+        .into_iter()
+        .take(R4_EDGE_REFINED_INTERVALS)
+        .map(|(_, i)| if reversed { EDGE_STEPS - 1 - i } else { i })
+        .collect()
+}
+
 struct FieldContext<'a, S: MeshSource> {
     source: &'a S,
     hex: HexId,
@@ -457,8 +532,10 @@ struct FieldContext<'a, S: MeshSource> {
     /// memoized physical coordinates for a single mesh build.
     points: HashMap<[u64; 2], SurfacePoint>,
     directions: HashMap<[u64; 3], (SurfacePoint, VisualColumn)>,
-    boundary: Vec<(DVec2, DVec3)>,
+    boundary: Vec<BoundaryProfile>,
     melt_lips: HashMap<(i64, i64), MeltLip>,
+    // Actual E97 occupied-cell fan only. No added volume or second top.
+    fan_cells: HashMap<(i32, i32), FanCell>,
     wall_depths: HashMap<(i32, i32), u32>,
     wall_gradients: HashMap<(i32, i32), DVec2>,
 }
@@ -480,6 +557,7 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
             directions: HashMap::new(),
             boundary: Vec::new(),
             melt_lips: HashMap::new(),
+            fan_cells: HashMap::new(),
             wall_depths: HashMap::new(),
             wall_gradients: HashMap::new(),
         }
@@ -514,31 +592,84 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
     fn prepare_boundary(&mut self) -> Result<(), String> {
         let g = self.source.grid();
         let c = g.corners(self.hex);
-        let dirs: Vec<_> = (0..c.len())
-            .flat_map(|i| {
-                (0..EDGE_STEPS)
-                    .map(move |j| edge_direction(c[i], c[(i + 1) % c.len()], j, EDGE_STEPS))
-            })
-            .collect();
-        for dir in dirs {
-            let local = self.source.grid().to_local(self.hex, dir);
-            let (p, column) = self.vertex_sample(dir)?;
-            self.boundary.push((local, p.at_mm(column.total_mm)));
+        for i in 0..c.len() {
+            let (a, b) = (c[i], c[(i + 1) % c.len()]);
+            // Exactly the same set and reversed order on the other chart.
+            let refined = refined_edge_intervals(self.source, self.hex, a, b);
+            for j in 0..EDGE_STEPS {
+                let sub = if refined.contains(&j) {
+                    R4_EDGE_SUBDIVISIONS
+                } else {
+                    1
+                };
+                let da = edge_direction(a, b, j, EDGE_STEPS);
+                let db = edge_direction(a, b, j + 1, EDGE_STEPS);
+                let xy = [g.to_local(self.hex, da), g.to_local(self.hex, db)];
+                let mut body = Vec::with_capacity(sub + 1);
+                for k in 0..=sub {
+                    let d = edge_direction(a, b, j * sub + k, EDGE_STEPS * sub);
+                    let (p, column) = self.vertex_sample(d)?;
+                    body.push(p.at_mm(column.total_mm));
+                }
+                self.boundary.push(BoundaryProfile {
+                    a: xy[0],
+                    b: xy[1],
+                    body,
+                });
+            }
         }
         Ok(())
     }
-    /// Any subdivided vertex on a shared edge lies on the exact same
-    /// piecewise body-space chord used by the far mesh and adjacent chart.
+    /// Both charts independently sample the identical canonical body-space
+    /// chord. Find one OLD boundary segment first so refinement never turns
+    /// every interior top lookup into a scan of all subcell seam vertices.
     fn boundary_body(&self, local: DVec2) -> Option<DVec3> {
-        for (i, &(a, pa)) in self.boundary.iter().enumerate() {
-            let (b, pb) = self.boundary[(i + 1) % self.boundary.len()];
-            let e = b - a;
-            let t = (local - a).dot(e) / e.length_squared();
-            if (-1e-7..=1.0 + 1e-7).contains(&t) && cross(e, local - a).abs() / e.length() < 1e-7 {
-                return Some(pa.lerp(pb, t.clamp(0., 1.)));
+        for profile in &self.boundary {
+            let e = profile.b - profile.a;
+            let t = (local - profile.a).dot(e) / e.length_squared();
+            if (-1e-7..=1. + 1e-7).contains(&t)
+                && cross(e, local - profile.a).abs() / e.length() < 1e-7
+            {
+                let n = profile.body.len() - 1;
+                let at = t.clamp(0., 1.) * n as f64;
+                let i = (at.floor() as usize).min(n - 1);
+                return Some(
+                    profile.body[i].lerp(profile.body[i + 1], (at - i as f64).clamp(0., 1.)),
+                );
             }
         }
         None
+    }
+    /// Add only actual refined canonical profile knots on this existing
+    /// outline edge. No changes to the polygon clip/authoritative cell mask.
+    fn boundary_split_points(&self, a: DVec2, b: DVec2) -> Vec<DVec2> {
+        let d = b - a;
+        if d.length_squared() < 1e-18 {
+            return vec![a, b];
+        }
+        let mut points = vec![(0., a), (1., b)];
+        for profile in &self.boundary {
+            if profile.body.len() <= 2 {
+                continue;
+            }
+            let e = profile.b - profile.a;
+            if cross(d, profile.a - a).abs() / d.length() > 1e-7
+                || cross(d, profile.b - a).abs() / d.length() > 1e-7
+            {
+                continue;
+            }
+            let n = profile.body.len() - 1;
+            for i in 1..n {
+                let p = profile.a + e * (i as f64 / n as f64);
+                let t = (p - a).dot(d) / d.length_squared();
+                if t > 1e-8 && t < 1. - 1e-8 {
+                    points.push((t, p));
+                }
+            }
+        }
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        points.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-8);
+        points.into_iter().map(|(_, p)| p).collect()
     }
     fn local_sample(&mut self, local: DVec2) -> Result<(SurfacePoint, VisualColumn), String> {
         // Coarse subtiles reuse exact vertex samples across adjacent faces.
@@ -802,6 +933,285 @@ impl MeshBuilder {
     }
 }
 
+// The shared E98 fan uses depth differences at real canonical E97 cell
+// centres. Ground radius here is a neutral exact body radius (the physical
+// bed is evaluated at every rendered vertex); no arbitrary depth samples.
+fn fan_column_point(radius: f64, c: &VisualColumn) -> ColumnPoint {
+    ColumnPoint {
+        ground_radius_m: radius,
+        outer_radius_m: radius + f64::from(c.total_mm) / 1000.,
+        material: crate::balancing::strata::MaterialId::ALL
+            .get(c.top().0 as usize)
+            .copied(),
+        edited: c.edited,
+    }
+}
+const FAN_UV: [DVec2; 9] = [
+    DVec2::new(0.5, 0.5),
+    DVec2::ZERO,
+    DVec2::new(0.5, 0.),
+    DVec2::X,
+    DVec2::new(1., 0.5),
+    DVec2::ONE,
+    DVec2::new(0.5, 1.),
+    DVec2::Y,
+    DVec2::new(0., 0.5),
+];
+fn fan_key(p: DVec2) -> (i32, i32) {
+    let q = (p / CELL_M).floor();
+    (q.x as i32, q.y as i32)
+}
+fn fan_depth<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    key: (i32, i32),
+    p: DVec2,
+    col: &VisualColumn,
+) -> f64 {
+    ctx.fan_cells
+        .get(&key)
+        .and_then(|fan| {
+            let uv = (p - lattice_corner(key.0, key.1)) / CELL_M;
+            fan.depth_at(uv.clamp(DVec2::ZERO, DVec2::ONE))
+        })
+        .unwrap_or(f64::from(col.total_mm) / 1000.)
+}
+fn fan_body<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    key: (i32, i32),
+    p: DVec2,
+    col: &VisualColumn,
+) -> DVec3 {
+    let depth = fan_depth(ctx, key, p, col);
+    let at = ctx.local_point(p);
+    at.dir * (at.ground + depth)
+}
+#[derive(Clone, Copy)]
+struct FanVertex {
+    p: DVec2,
+    depth_m: f64,
+}
+/// Clip the reconstructed triangle by the same real remaining material
+/// layers. Vertices stay on the identical linear depth fan; no interpolation
+/// of material IDs, false snow covering a bed or disconnected wall strips.
+fn fan_clip(poly: &[FanVertex], height: f64, upper: bool) -> Vec<FanVertex> {
+    if poly.is_empty() {
+        return Vec::new();
+    }
+    let keep = |z: f64| {
+        if upper {
+            z <= height + 1e-10
+        } else {
+            z >= height - 1e-10
+        }
+    };
+    let mut out = Vec::new();
+    let mut a = *poly.last().unwrap();
+    for &b in poly {
+        if keep(a.depth_m) != keep(b.depth_m) {
+            let t = ((height - a.depth_m) / (b.depth_m - a.depth_m)).clamp(0., 1.);
+            out.push(FanVertex {
+                p: a.p.lerp(b.p, t),
+                depth_m: height,
+            });
+        }
+        if keep(b.depth_m) {
+            out.push(b);
+        }
+        a = b;
+    }
+    out
+}
+fn fan_emit_triangle<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    points: &[DVec2],
+    key: (i32, i32),
+    col: &VisualColumn,
+    wet: f32,
+) -> Result<(), String> {
+    let tri = points
+        .iter()
+        .map(|&p| FanVertex {
+            p,
+            depth_m: fan_depth(ctx, key, p, col),
+        })
+        .collect::<Vec<_>>();
+    let min = tri.iter().map(|v| v.depth_m).fold(f64::INFINITY, f64::min);
+    let max = tri
+        .iter()
+        .map(|v| v.depth_m)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mut normal = DVec3::ZERO;
+    if tri.len() >= 3 {
+        let body = |ctx: &mut FieldContext<S>, v: FanVertex| {
+            let p = ctx.local_point(v.p);
+            p.dir * (p.ground + v.depth_m)
+        };
+        let [a, b, c] = [body(ctx, tri[0]), body(ctx, tri[1]), body(ctx, tri[2])];
+        normal = (b - a).cross(c - a).normalize_or_zero();
+        if normal.dot(a) < 0. {
+            normal = -normal;
+        }
+    }
+    // Same broad actual-depth halo as E229 shading. For the tiny continuous
+    // shoulder blend slope normal with the real shared gradient, not a
+    // cardinal-rib approximation or a transparent overlay.
+    let mut emit = |ctx: &mut FieldContext<S>,
+                    mesh: &mut MeshBuilder,
+                    poly: &[FanVertex],
+                    material: u8,
+                    thick: u32,
+                    hi: f64|
+     -> Result<(), String> {
+        if poly.len() < 3 {
+            return Ok(());
+        }
+        let verts = poly
+            .iter()
+            .map(|v| {
+                let p = ctx.local_point(v.p);
+                let shade = if max - min > 0.001 {
+                    let g = ctx.wall_gradient(v.p)?;
+                    let n = wall_gradient_world(ctx, p, g).unwrap_or(p.normal);
+                    normal
+                        .normalize_or(p.normal)
+                        .lerp(n, 0.80)
+                        .normalize_or(p.normal)
+                } else {
+                    p.normal
+                };
+                Ok(Vertex {
+                    body: p.dir * (p.ground + v.depth_m),
+                    normal: shade,
+                    border: p.border,
+                    depth_m: (hi - v.depth_m).max(0.),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        mesh.face(
+            ctx.hex,
+            anchor,
+            &verts,
+            material,
+            wet,
+            thick,
+            col.total_mm,
+            Face::Top,
+        );
+        Ok(())
+    };
+    if max <= 1e-10 {
+        return emit(ctx, mesh, &tri, BED_MATERIAL, 0, 0.);
+    }
+    // Flat patch uses the upper actual material once (also exact layer
+    // boundary). Non-flat bands are disjoint except shared zero-area edges.
+    if max - min < 1e-10 {
+        let (mat, thick) = col.top();
+        return emit(ctx, mesh, &tri, mat, thick, max);
+    }
+    for seg in wall_segments(col, 0) {
+        let lo = f64::from(seg.lower_mm) / 1000.;
+        let hi = f64::from(seg.upper_mm) / 1000.;
+        if max < lo - 1e-10 || min > hi + 1e-10 {
+            continue;
+        }
+        let band = fan_clip(&fan_clip(&tri, lo, false), hi, true);
+        emit(
+            ctx,
+            mesh,
+            &band,
+            seg.material,
+            seg.layer_thickness_mm,
+            f64::from(seg.layer_upper_mm) / 1000.,
+        )?;
+    }
+    Ok(())
+}
+/// Same eight subcell facets as SurfaceQuery. A truly empty high corner
+/// flips its diagonal inward and produces a real triangular bed wedge;
+/// no merely radial bevel that leaves a square-plan ice footprint.
+fn fan_triangles(fan: &FanCell) -> [[usize; 3]; 8] {
+    let mut out = [[0; 3]; 8];
+    for (q, corner) in [1, 3, 5, 7].into_iter().enumerate() {
+        let prev = if corner == 1 { 8 } else { corner - 1 };
+        let next = corner + 1;
+        let tris = if fan.is_cut_corner(corner) {
+            [[0, prev, next], [prev, corner, next]]
+        } else {
+            [[0, prev, corner], [0, corner, next]]
+        };
+        out[q * 2] = tris[0];
+        out[q * 2 + 1] = tris[1];
+    }
+    out
+}
+fn fan_render_cell<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    key: (i32, i32),
+    col: &VisualColumn,
+    wet: f32,
+) -> Result<(), String> {
+    let p = FAN_UV.map(|uv| lattice_corner(key.0, key.1) + uv * CELL_M);
+    let triangles = fan_triangles(&ctx.fan_cells[&key]);
+    for tri in triangles {
+        fan_emit_triangle(ctx, mesh, anchor, &tri.map(|i| p[i]), key, col, wet)?;
+    }
+    Ok(())
+}
+/// Join real fan edge profiles at identical subcell nodes. Most are equal and
+/// emit no triangles; fallback owners receive the single existing layered
+/// stitch. The old visible owner is never overlaid with another cap.
+fn fan_stitch<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    edge: [DVec2; 2],
+    own: ((i32, i32), &VisualColumn),
+    other: ((i32, i32), &VisualColumn),
+) -> Result<(), String> {
+    let [a, b] = edge;
+    let pa = ctx.local_point(a);
+    let pb = ctx.local_point(b);
+    let own_body = [
+        fan_body(ctx, own.0, a, own.1),
+        fan_body(ctx, own.0, b, own.1),
+    ];
+    let other_body = [
+        fan_body(ctx, other.0, a, other.1),
+        fan_body(ctx, other.0, b, other.1),
+    ];
+    if own_body[0]
+        .distance(other_body[0])
+        .max(own_body[1].distance(other_body[1]))
+        < 0.00005
+    {
+        return Ok(());
+    }
+    let ga = ctx.wall_gradient(a)?;
+    let gb = ctx.wall_gradient(b)?;
+    let shades = [
+        wall_gradient_world(ctx, pa, ga),
+        wall_gradient_world(ctx, pb, gb),
+    ];
+    stitch_profiles(
+        mesh,
+        ctx.hex,
+        anchor,
+        pa,
+        pb,
+        own_body,
+        other_body,
+        own.1,
+        Some(other.1),
+        shades,
+        true,
+    );
+    Ok(())
+}
+
 fn top_vertex(p: SurfacePoint, column: &VisualColumn) -> Vertex {
     Vertex {
         body: p.at_mm(column.total_mm),
@@ -929,10 +1339,18 @@ pub fn far_field_mesh(
         if steps > 1 {
             coarse_triangle(&mut ctx, &mut mesh, anchor, [center, a, focus])?;
         }
+        let refined = refined_edge_intervals(source, hex, a, b);
         for k in 0..EDGE_STEPS {
-            let da = edge_direction(a, b, k, EDGE_STEPS);
-            let db = edge_direction(a, b, k + 1, EDGE_STEPS);
-            coarse_triangle(&mut ctx, &mut mesh, anchor, [focus, da, db])?;
+            let sub = if refined.contains(&k) {
+                R4_EDGE_SUBDIVISIONS
+            } else {
+                1
+            };
+            for j in 0..sub {
+                let da = edge_direction(a, b, k * sub + j, EDGE_STEPS * sub);
+                let db = edge_direction(a, b, k * sub + j + 1, EDGE_STEPS * sub);
+                coarse_triangle(&mut ctx, &mut mesh, anchor, [focus, da, db])?;
+            }
         }
         if steps > 1 {
             coarse_triangle(&mut ctx, &mut mesh, anchor, [center, focus, b])?;
@@ -1355,6 +1773,7 @@ struct CoarseBlock {
     hi: DVec2,
     poly: Vec<DVec2>,
     column: VisualColumn,
+    fan: Option<FanCell>,
 }
 fn block_at<S: MeshSource>(
     ctx: &mut FieldContext<S>,
@@ -1369,11 +1788,33 @@ fn block_at<S: MeshSource>(
     let centre = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
     let dir = ctx.source.grid().from_local(ctx.hex, centre);
     let column = ctx.source.at(dir)?;
+    let fan = if ctx.source.continuous_fan()
+        && column.total_mm > 0
+        && (hi - lo - DVec2::splat(CELL_M)).length_squared() < 1e-14
+    {
+        let xy = (lo / CELL_M).round();
+        smooth_surface::fan_cell_with(
+            ctx.source.grid(),
+            ctx.hex,
+            xy.x as i32,
+            xy.y as i32,
+            |x, y| {
+                ctx.source
+                    .cell_at(ctx.hex, x, y)
+                    .ok()
+                    .map(|c| fan_column_point(ctx.source.grid().radius(), &c))
+            },
+        )
+        .filter(|f| f.smoothed)
+    } else {
+        None
+    };
     Ok(Some(CoarseBlock {
         lo,
         hi,
         poly,
         column,
+        fan,
     }))
 }
 /// Bounded near background tiles. Integer reference-cell bounds make a
@@ -1391,6 +1832,7 @@ const MIN_NATURAL_COARSE_CELLS: i32 = 16; // 0.4m technical visual discretizatio
 // Keep the original coarse/base leaf count and enforce a bounded additional
 // allowance per near field. No exact patch slots or global raster allocated.
 const MAX_EXTRA_RIM_LEAVES: usize = 3072;
+const MAX_EXTRA_R4_FAN_LEAVES: usize = 6144;
 const MIN_RIM_CELLS: i32 = 2; // 5cm, eight times finer than the old 40cm step.
 
 struct TileLookup {
@@ -1607,7 +2049,17 @@ fn refine_actual_rim_leaves<S: MeshSource>(
         return Ok(tiles);
     }
     let mut leaves = tiles.len();
-    let cap = leaves + MAX_EXTRA_RIM_LEAVES;
+    let cap = leaves
+        + if ctx.source.continuous_fan() {
+            MAX_EXTRA_R4_FAN_LEAVES
+        } else {
+            MAX_EXTRA_RIM_LEAVES
+        };
+    let min_size = if ctx.source.continuous_fan() {
+        1
+    } else {
+        MIN_RIM_CELLS
+    };
     let n = PATCH_CELLS as i32;
     let mut out = Vec::new();
     let mut pending = VecDeque::from(tiles);
@@ -1617,11 +2069,11 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             x: t.gx.div_euclid(n) as i16,
             y: t.gy.div_euclid(n) as i16,
         };
-        if t.size <= MIN_RIM_CELLS
-            || leaves + 3 > cap
-            || !changed.contains(&key)
-            || !plan.keys.contains(&key)
-        {
+        let near_changed = changed.contains(&key)
+            || ctx.source.continuous_fan()
+                && (0..4)
+                    .any(|side| patch_neighbor(key, side).is_some_and(|n| changed.contains(&n)));
+        if t.size <= min_size || leaves + 3 > cap || !near_changed || !plan.keys.contains(&key) {
             out.push(t);
             continue;
         }
@@ -2064,6 +2516,20 @@ fn render_natural_pieces<S: MeshSource>(
     let mut pieces = Vec::new();
     for (i, tile) in tiles.iter().enumerate() {
         let b = &tile.block;
+        if let Some(fan) = ctx.fan_cells.get(&(tile.gx, tile.gy)) {
+            // Actual one-cell near-rim leaf. Use the same optionally flipped
+            // quadrant facets as exact patches and the physical query. Their
+            // perimeter has the existing shared half-cell nodes; residual
+            // T-junctions use the existing graph's collinear interval weld.
+            let p = FAN_UV.map(|uv| lattice_corner(tile.gx, tile.gy) + uv * CELL_M);
+            for tri in fan_triangles(fan) {
+                pieces.push(NaturalPiece {
+                    poly: tri.into_iter().map(|j| MacroVertex::new(p[j])).collect(),
+                    column: b.column.clone(),
+                });
+            }
+            continue;
+        }
         let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
         for &(a, q, _, neighbour) in &edges[i] {
             let mut segment_planes = planes[i].clone().unwrap_or_default();
@@ -2113,25 +2579,41 @@ fn render_natural_pieces<S: MeshSource>(
     for (i, piece) in pieces.iter().enumerate() {
         let col = &piece.column;
         let (mat, thickness) = col.top();
-        let vertices = piece
-            .poly
-            .iter()
-            .map(|v| {
-                let mut p = lip_vertex(ctx, v.p, col);
-                p.body = block_top(ctx, v.p, col);
-                p
-            })
-            .collect::<Vec<_>>();
-        mesh.face(
-            ctx.hex,
-            anchor,
-            &vertices,
-            mat,
-            if col.edited { 0.15 } else { 0. },
-            thickness,
-            col.total_mm,
-            Face::Top,
-        );
+        let key = fan_key(piece.poly.iter().map(|v| v.p).sum::<DVec2>() / piece.poly.len() as f64);
+        if ctx.fan_cells.contains_key(&key) {
+            let poly = piece.poly.iter().map(|v| v.p).collect::<Vec<_>>();
+            for j in 1..poly.len() - 1 {
+                fan_emit_triangle(
+                    ctx,
+                    mesh,
+                    anchor,
+                    &[poly[0], poly[j], poly[j + 1]],
+                    key,
+                    col,
+                    if col.edited { 1. } else { 0.15 },
+                )?;
+            }
+        } else {
+            let vertices = piece
+                .poly
+                .iter()
+                .map(|v| {
+                    let mut p = lip_vertex(ctx, v.p, col);
+                    p.body = block_top(ctx, v.p, col);
+                    p
+                })
+                .collect::<Vec<_>>();
+            mesh.face(
+                ctx.hex,
+                anchor,
+                &vertices,
+                mat,
+                if col.edited { 0.15 } else { 0. },
+                thickness,
+                col.total_mm,
+                Face::Top,
+            );
+        }
         for (j, a) in piece.poly.iter().enumerate() {
             let b = &piece.poly[(j + 1) % piece.poly.len()];
             let (ka, kb) = (local_node(a.p), local_node(b.p));
@@ -2154,6 +2636,23 @@ fn render_natural_pieces<S: MeshSource>(
         let (j, c, d) = two;
         if i == j || (b - a).dot(d - c) >= 0. {
             mesh.stats.macro_overlaps += 1;
+            return Ok(());
+        }
+        let key = |i: usize| {
+            fan_key(pieces[i].poly.iter().map(|v| v.p).sum::<DVec2>() / pieces[i].poly.len() as f64)
+        };
+        let (ik, jk) = (key(i), key(j));
+        if ctx.fan_cells.contains_key(&ik) || ctx.fan_cells.contains_key(&jk) {
+            // Same physical shared edge, one pair. Includes handled mixed
+            // coarse resolution and no seam wall for matching fan nodes.
+            fan_stitch(
+                ctx,
+                mesh,
+                anchor,
+                [a, b],
+                (ik, &pieces[i].column),
+                (jk, &pieces[j].column),
+            )?;
             return Ok(());
         }
         let (high, low, a, b) = if pieces[i].column.total_mm >= pieces[j].column.total_mm {
@@ -2391,7 +2890,7 @@ fn render_background_tiles<S: MeshSource>(
         .min()
         .unwrap_or(MIN_NATURAL_COARSE_CELLS);
     let lookup = TileLookup::new(tiles, step);
-    let all_edges = tiles
+    let mut all_edges = tiles
         .iter()
         .map(|tile| {
             let b = &tile.block;
@@ -2424,8 +2923,44 @@ fn render_background_tiles<S: MeshSource>(
             )
         })
         .collect::<Vec<_>>();
-    prepare_background_lips(ctx, tiles, &lookup, &planes)?;
-    if planes.iter().any(Option::is_some) {
+    if ctx.source.continuous_fan() {
+        for (i, t) in tiles.iter().enumerate() {
+            if planes[i].is_none() {
+                if let Some(fan) = t.block.fan.as_ref() {
+                    ctx.fan_cells.insert((t.gx, t.gy), fan.clone());
+                }
+            }
+        }
+        for (i, edges) in all_edges.iter_mut().enumerate() {
+            let shaped = ctx.fan_cells.contains_key(&(tiles[i].gx, tiles[i].gy));
+            let mut split = Vec::new();
+            for (a, b, side, n) in std::mem::take(edges) {
+                if matches!(n, TileNeighbor::Boundary) && ctx.boundary_body((a + b) * 0.5).is_some()
+                {
+                    let points = ctx.boundary_split_points(a, b);
+                    split.extend(points.windows(2).map(|p| (p[0], p[1], side, n)));
+                    continue;
+                }
+                let neighbour = match n {
+                    TileNeighbor::Tile(j) => {
+                        ctx.fan_cells.contains_key(&(tiles[j].gx, tiles[j].gy))
+                    }
+                    TileNeighbor::Fine(_) => true,
+                    _ => false,
+                };
+                if (shaped || neighbour) && (b - a).length() <= CELL_M * 1.001 {
+                    let mid = (a + b) * 0.5;
+                    split.extend([(a, mid, side, n), (mid, b, side, n)]);
+                } else {
+                    split.push((a, b, side, n));
+                }
+            }
+            *edges = split;
+        }
+    } else {
+        prepare_background_lips(ctx, tiles, &lookup, &planes)?;
+    }
+    if planes.iter().any(Option::is_some) || !ctx.fan_cells.is_empty() {
         return render_natural_pieces(ctx, mesh, anchor, tiles, fine, &all_edges, &planes);
     }
     for (i, (tile, edges)) in tiles.iter().zip(all_edges).enumerate() {
@@ -2505,10 +3040,22 @@ fn block_profile<S: MeshSource>(
         (-1e-8..=1.0 + 1e-8).contains(&t) && cross(edge, p - xy[0]).abs() / edge.length() < 1e-8
     };
     if on(a) && on(b) {
-        Some([
-            block_top(ctx, a, &block.column),
-            block_top(ctx, b, &block.column),
-        ])
+        if let Some(fan) = block.fan.as_ref() {
+            let get = |ctx: &mut FieldContext<S>, p: DVec2| {
+                let uv = ((p - block.lo) / CELL_M).clamp(DVec2::ZERO, DVec2::ONE);
+                let depth = fan
+                    .depth_at(uv)
+                    .unwrap_or(f64::from(block.column.total_mm) / 1000.);
+                let at = ctx.local_point(p);
+                at.dir * (at.ground + depth)
+            };
+            Some([get(ctx, a), get(ctx, b)])
+        } else {
+            Some([
+                block_top(ctx, a, &block.column),
+                block_top(ctx, b, &block.column),
+            ])
+        }
     } else {
         None
     }
@@ -3698,9 +4245,42 @@ fn exact_patch_mesh_with_plan(
     }
     let col = |x: i32, y: i32| &cols[(y + halo) as usize * n + (x + halo) as usize];
     let gradients = WallGradients::new(&cols, n, gx, gy);
+    if source.continuous_fan() && cols.iter().any(|c| c.edited) {
+        for y in -1..=PATCH_CELLS as i32 {
+            for x in -1..=PATCH_CELLS as i32 {
+                let c = col(x, y);
+                let lower =
+                    (-1..=1).any(|dy| (-1..=1).any(|dx| col(x + dx, y + dy).total_mm < c.total_mm));
+                let touched = (-1..=1).any(|dy| (-1..=1).any(|dx| col(x + dx, y + dy).edited));
+                if c.total_mm == 0 || !lower || !touched {
+                    continue;
+                }
+                if let Some(fan) =
+                    smooth_surface::fan_cell_with(g, hex, gx + x, gy + y, |xx, yy| {
+                        Some(fan_column_point(g.radius(), col(xx - gx, yy - gy)))
+                    })
+                    .filter(|f| f.smoothed)
+                {
+                    ctx.fan_cells.insert((gx + x, gy + y), fan);
+                    for dy in 0..=1 {
+                        for dx in 0..=1 {
+                            if (0..=PATCH_CELLS as i32).contains(&(x + dx))
+                                && (0..=PATCH_CELLS as i32).contains(&(y + dy))
+                            {
+                                ctx.wall_gradients.insert(
+                                    (gx + x + dx, gy + y + dy),
+                                    gradients.vertex(x + dx, y + dy),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     // Geometry belongs to the existing owner. The 4 true, incident columns
     // already live in its halo. No foreign mesh jobs or reads of distant ice.
-    if e227_enabled() && cols.iter().any(|c| c.edited) {
+    if e227_enabled() && !source.continuous_fan() && cols.iter().any(|c| c.edited) {
         let size = PATCH_CELLS as i32;
         for y in 0..=size {
             for x in 0..=size {
@@ -3754,7 +4334,18 @@ fn exact_patch_mesh_with_plan(
             } else {
                 0.
             };
-            top_polygon(&mut ctx, &mut mesh, anchor, poly, c, wet);
+            let cell_key = (gx + x, gy + y);
+            let shaped = ctx.fan_cells.contains_key(&cell_key)
+                && poly.len() == 4
+                && poly.iter().all(|p| {
+                    [lo.x, hi.x].iter().any(|v| (p.x - v).abs() < 1e-8)
+                        && [lo.y, hi.y].iter().any(|v| (p.y - v).abs() < 1e-8)
+                });
+            if shaped {
+                fan_render_cell(&mut ctx, &mut mesh, anchor, cell_key, c, wet)?;
+            } else {
+                top_polygon(&mut ctx, &mut mesh, anchor, poly, c, wet);
+            }
             for (i, &a) in poly.iter().enumerate() {
                 let b = poly[(i + 1) % poly.len()];
                 let near = |p: f64, q: f64| (p - q).abs() < 1e-8;
@@ -3780,6 +4371,33 @@ fn exact_patch_mesh_with_plan(
                 } else {
                     None
                 };
+                if source.continuous_fan() {
+                    let side = rect_edge_side(a, b, lo, hi);
+                    if let (Some(side), Some(low)) = (side, neighbour) {
+                        let (dx, dy) = SIDES[side];
+                        let nk = (cell_key.0 + i32::from(dx), cell_key.1 + i32::from(dy));
+                        let neighbour_shaped = ctx.fan_cells.contains_key(&nk);
+                        let exact_neighbor = patch_side.is_none_or(|s| adjacent_owned[s]);
+                        if exact_neighbor && (shaped || neighbour_shaped) {
+                            // Both owners see the same shared half-cell
+                            // nodes; only canonical owner emits a fallback
+                            // stitch (if the query retains a real wall).
+                            if cell_key < nk {
+                                for ab in [[a, (a + b) * 0.5], [(a + b) * 0.5, b]] {
+                                    fan_stitch(
+                                        &mut ctx,
+                                        &mut mesh,
+                                        anchor,
+                                        ab,
+                                        (cell_key, c),
+                                        (nk, low),
+                                    )?;
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
                 if let Some(side) = patch_side {
                     if !adjacent_owned[side] {
                         match plan.interfaces.get(&(key, side)) {
@@ -3791,6 +4409,94 @@ fn exact_patch_mesh_with_plan(
                                     if let Some(profile) =
                                         block_profile(&mut ctx, block, side, a, b)
                                     {
+                                        if shaped || block.fan.is_some() {
+                                            let mid = (a + b) * 0.5;
+                                            for ab in [[a, mid], [mid, b]] {
+                                                let cb = block_profile(
+                                                    &mut ctx, block, side, ab[0], ab[1],
+                                                )
+                                                .unwrap_or(profile);
+                                                let [pa, pb] = [
+                                                    ctx.local_point(ab[0]),
+                                                    ctx.local_point(ab[1]),
+                                                ];
+                                                let fa = fan_body(&mut ctx, cell_key, ab[0], c);
+                                                let fb = fan_body(&mut ctx, cell_key, ab[1], c);
+                                                let shades = [
+                                                    wall_gradient_world(
+                                                        &ctx,
+                                                        pa,
+                                                        gradients.at(ab[0]),
+                                                    ),
+                                                    wall_gradient_world(
+                                                        &ctx,
+                                                        pb,
+                                                        gradients.at(ab[1]),
+                                                    ),
+                                                ];
+                                                stitch_profiles(
+                                                    &mut mesh,
+                                                    hex,
+                                                    anchor,
+                                                    pa,
+                                                    pb,
+                                                    [fa, fb],
+                                                    cb,
+                                                    c,
+                                                    Some(&block.column),
+                                                    shades,
+                                                    true,
+                                                );
+                                            }
+                                        } else {
+                                            stitch_edge(
+                                                &mut ctx,
+                                                &mut mesh,
+                                                anchor,
+                                                a,
+                                                b,
+                                                c,
+                                                Some(&block.column),
+                                                profile,
+                                                [gradients.at(a), gradients.at(b)],
+                                                true,
+                                            );
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                            Some(CoarseInterface::Unrefined(chord)) => {
+                                if let (Some(ca), Some(cb)) = (chord.at(a), chord.at(b)) {
+                                    if shaped {
+                                        let mid = (a + b) * 0.5;
+                                        for (ab, co) in [
+                                            ([a, mid], [ca, ca.lerp(cb, 0.5)]),
+                                            ([mid, b], [ca.lerp(cb, 0.5), cb]),
+                                        ] {
+                                            let [pa, pb] =
+                                                [ctx.local_point(ab[0]), ctx.local_point(ab[1])];
+                                            let fa = fan_body(&mut ctx, cell_key, ab[0], c);
+                                            let fb = fan_body(&mut ctx, cell_key, ab[1], c);
+                                            let shades = [
+                                                wall_gradient_world(&ctx, pa, gradients.at(ab[0])),
+                                                wall_gradient_world(&ctx, pb, gradients.at(ab[1])),
+                                            ];
+                                            stitch_profiles(
+                                                &mut mesh,
+                                                hex,
+                                                anchor,
+                                                pa,
+                                                pb,
+                                                [fa, fb],
+                                                co,
+                                                c,
+                                                neighbour,
+                                                shades,
+                                                false,
+                                            );
+                                        }
+                                    } else {
                                         stitch_edge(
                                             &mut ctx,
                                             &mut mesh,
@@ -3798,29 +4504,12 @@ fn exact_patch_mesh_with_plan(
                                             a,
                                             b,
                                             c,
-                                            Some(&block.column),
-                                            profile,
+                                            neighbour,
+                                            [ca, cb],
                                             [gradients.at(a), gradients.at(b)],
-                                            true,
+                                            false,
                                         );
-                                        continue;
                                     }
-                                }
-                            }
-                            Some(CoarseInterface::Unrefined(chord)) => {
-                                if let (Some(ca), Some(cb)) = (chord.at(a), chord.at(b)) {
-                                    stitch_edge(
-                                        &mut ctx,
-                                        &mut mesh,
-                                        anchor,
-                                        a,
-                                        b,
-                                        c,
-                                        neighbour,
-                                        [ca, cb],
-                                        [gradients.at(a), gradients.at(b)],
-                                        false,
-                                    );
                                     continue;
                                 }
                             }
@@ -3850,8 +4539,26 @@ fn exact_patch_mesh_with_plan(
                         let outward = DVec2::new(e.y, -e.x).normalize();
                         let d = g.from_local(hex, (a + b) * 0.5 + outward * (CELL_M * 0.51));
                         let fine_neighbour = owner_patch(g, d).is_some_and(|k| owned.contains(&k));
-                        if !fine_neighbour
-                            && shared_edge_stitch(
+                        if !fine_neighbour {
+                            if source.continuous_fan()
+                                && ctx.boundary_body(a).is_some()
+                                && ctx.boundary_body(b).is_some()
+                            {
+                                let points = ctx.boundary_split_points(a, b);
+                                if points.windows(2).all(|p| {
+                                    shared_edge_stitch(
+                                        &mut ctx,
+                                        &mut mesh,
+                                        anchor,
+                                        p[0],
+                                        p[1],
+                                        c,
+                                        [gradients.at(p[0]), gradients.at(p[1])],
+                                    )
+                                }) {
+                                    continue;
+                                }
+                            } else if shared_edge_stitch(
                                 &mut ctx,
                                 &mut mesh,
                                 anchor,
@@ -3859,9 +4566,9 @@ fn exact_patch_mesh_with_plan(
                                 b,
                                 c,
                                 [gradients.at(a), gradients.at(b)],
-                            )
-                        {
-                            continue;
+                            ) {
+                                continue;
+                            }
                         }
                         let low = source.at(d)?;
                         if c.total_mm > low.total_mm {
@@ -5688,6 +6395,281 @@ mod tests {
         );
     }
 
+    /// Real immutable source, with the explicit R4 preview forced locally
+    /// for tests instead of mutating the process-wide environment.
+    struct R4Source<'a>(ExcavationSource<'a>);
+    impl MeshSource for R4Source<'_> {
+        fn grid(&self) -> &PlanetGrid {
+            self.0.grid()
+        }
+        fn bed(&self, d: DVec3) -> (f64, DVec3) {
+            self.0.bed(d)
+        }
+        fn bed_radius(&self, d: DVec3) -> Option<f64> {
+            self.0.bed_radius(d)
+        }
+        fn at(&self, d: DVec3) -> Result<VisualColumn, String> {
+            self.0.at(d)
+        }
+        fn cell_at(&self, h: HexId, x: i32, y: i32) -> Result<VisualColumn, String> {
+            self.0.cell_at(h, x, y)
+        }
+        fn changed_patches(&self, h: HexId) -> BTreeSet<PatchKey> {
+            self.0.changed_patches(h)
+        }
+        fn natural_macro_key(&self, h: HexId, p: DVec2) -> Option<[i64; 3]> {
+            self.0.natural_macro_key(h, p)
+        }
+        fn natural_macro_column(&self, k: [i64; 3]) -> Option<VisualColumn> {
+            self.0.natural_macro_column(k)
+        }
+        fn contact_depth_stamp(&self, k: PatchKey) -> Option<u64> {
+            self.0.contact_depth_stamp(k)
+        }
+        fn continuous_fan(&self) -> bool {
+            true
+        }
+    }
+    #[test]
+    fn e227_r4_actual_deep_rim_zero_corner_matches_shared_fan_and_both_lods() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{GeneratorVersion, ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut settings = strata.unwrap();
+        settings.generator_version = GeneratorVersion::DEPOSITION;
+        let profile = settings.freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut v = VolumeRound::new(profile, &grid, &home).unwrap();
+        let h = HexId(881);
+        let key = PatchKey { hex: h, x: 0, y: 0 };
+        let center = grid.from_local(h, DVec2::splat(PATCH_M * 0.5));
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 1_000_000_000_000_000,
+        };
+        let mut ledger = Ledger::default();
+        assert!(
+            v.process(
+                &grid,
+                &values,
+                &mut ledger,
+                &[VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Disc {
+                            center,
+                            radius_m: 0.19
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal)
+                    },
+                    thermal
+                }]
+            )
+            .unwrap()
+            .1
+            .is_some()
+        );
+        let stamp = (
+            v.simulation_tick,
+            v.removed_m3(),
+            ledger.earned,
+            v.net_dirty.clone(),
+            v.render_dirty.clone(),
+        );
+        let src = R4Source(ExcavationSource {
+            grid: &grid,
+            relief: &v.relief,
+            strata: &v.strata,
+            excavation: &v.excavation,
+        });
+        let mut found = None;
+        'search: for y in 1..63 {
+            for x in 1..63 {
+                let f = smooth_surface::fan_cell_with(&grid, h, x, y, |a, b| {
+                    src.cell_at(h, a, b)
+                        .ok()
+                        .map(|c| fan_column_point(grid.radius(), &c))
+                })
+                .unwrap();
+                if f.depths_m[0] > 0.25 {
+                    if let Some(i) = [1, 3, 5, 7].into_iter().find(|&i| f.is_cut_corner(i)) {
+                        found = Some((x, y, i, f));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let (x, y, corner, fan) =
+            found.expect("actual seed42 circular cut contains 1-vs-empty corner");
+        assert!(fan.depth_at(FAN_UV[corner].lerp(FAN_UV[0], 0.2)).unwrap() < 1e-8);
+        assert!(fan.depth_at(FAN_UV[0]).unwrap() > 0.25);
+        let fine =
+            ProbeMesh::new(exact_patch_mesh_owned(&src, key, &BTreeSet::from([key])).unwrap());
+        let coarse_data = partitioned_field_mesh(&src, h, &BTreeSet::new()).unwrap();
+        assert!(coarse_data.stats.macro_max_open_m < 1e-4 && coarse_data.stats.macro_overlaps == 0);
+        let coarse = ProbeMesh::new(coarse_data);
+        // Sample actual shared diagonal footprint, including exact center,
+        // interior zero wedge, and intermediate occupied material bands. A
+        // smooth query can differ vertically from the old discrete cell but
+        // only within this true 2.5cm footprint, never added material.
+        for t in [0.10, 0.20, 0.35, 0.48, 0.55, 0.70, 0.85, 1.0] {
+            let uv = FAN_UV[corner].lerp(FAN_UV[0], t);
+            let d = grid.from_local(h, lattice_corner(x, y) + uv * CELL_M);
+            let exact = v.sample(&grid, d).unwrap();
+            let smooth = smooth_surface::reconstruct(&grid, &v, d).unwrap();
+            assert!(
+                smooth.outer_radius_m <= exact.outer_radius_m + 1e-7
+                    && smooth.outer_radius_m >= exact.ground_radius_m - 1e-8
+            );
+            assert!(
+                (smooth.outer_radius_m - exact.ground_radius_m - fan.depth_at(uv).unwrap()).abs()
+                    < 1e-6
+            );
+            let eye = d * (exact.outer_radius_m + 1.);
+            let wanted = eye.length() - smooth.outer_radius_m;
+            for (name, mesh) in [("fine", &fine), ("coarse-rim", &coarse)] {
+                let ray = mesh.first_hit(eye, -d, wanted + 1.);
+                assert!(
+                    (ray - wanted).abs() < 0.004,
+                    "{name} R4 shared query at {uv:?}: ray={ray}, expected={wanted}"
+                );
+            }
+        }
+        assert_eq!(
+            (
+                v.simulation_tick,
+                v.removed_m3(),
+                ledger.earned,
+                v.net_dirty.clone(),
+                v.render_dirty.clone()
+            ),
+            stamp
+        );
+        eprintln!(
+            "E227 R4 actual Hex881 corner {x},{y} index{corner}: diagonal exposed bed, occupied centre, exact/coarse R4 rays <4mm; same volume and ledger"
+        );
+    }
+    #[test]
+    fn e227_r4_edited_shared_hex_profile_refines_both_charts_identically() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{GeneratorVersion, ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut settings = strata.unwrap();
+        settings.generator_version = GeneratorVersion::DEPOSITION;
+        let profile = settings.freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut v = VolumeRound::new(profile, &grid, &home).unwrap();
+        let h = HexId(881);
+        let n = HexId(899);
+        assert!(grid.neighbors(h).contains(&n));
+        let corner = grid.corners(h);
+        let other = grid.corners(n);
+        let (a, b) = (0..corner.len())
+            .find_map(|i| {
+                let a = corner[i];
+                let b = corner[(i + 1) % corner.len()];
+                (other.iter().any(|d| d.distance_squared(a) < 1e-18)
+                    && other.iter().any(|d| d.distance_squared(b) < 1e-18))
+                .then_some((a, b))
+            })
+            .unwrap();
+        let center = edge_direction(a, b, EDGE_STEPS / 2, EDGE_STEPS);
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 1_000_000_000_000_000,
+        };
+        let mut ledger = Ledger::default();
+        assert!(
+            v.process(
+                &grid,
+                &values,
+                &mut ledger,
+                &[VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Disc {
+                            center,
+                            radius_m: 0.6
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal)
+                    },
+                    thermal
+                }]
+            )
+            .unwrap()
+            .1
+            .is_some()
+        );
+        let src = R4Source(ExcavationSource {
+            grid: &grid,
+            relief: &v.relief,
+            strata: &v.strata,
+            excavation: &v.excavation,
+        });
+        let left = refined_edge_intervals(&src, h, a, b);
+        let right = refined_edge_intervals(&src, n, b, a);
+        assert!(!left.is_empty() && left.len() <= R4_EDGE_REFINED_INTERVALS);
+        assert_eq!(left, right.iter().map(|i| EDGE_STEPS - 1 - i).collect());
+        let mut ca = FieldContext::new(&src, h);
+        let mut cb = FieldContext::new(&src, n);
+        ca.prepare_boundary().unwrap();
+        cb.prepare_boundary().unwrap();
+        let mut samples = 0;
+        let mut max_err: f64 = 0.;
+        for j in left {
+            let da = edge_direction(a, b, j, EDGE_STEPS);
+            let db = edge_direction(a, b, j + 1, EDGE_STEPS);
+            let ax = [grid.to_local(h, da), grid.to_local(h, db)];
+            let bx = [grid.to_local(n, da), grid.to_local(n, db)];
+            for i in 0..=R4_EDGE_SUBDIVISIONS {
+                let t = i as f64 / R4_EDGE_SUBDIVISIONS as f64;
+                let p = ca.boundary_body(ax[0].lerp(ax[1], t)).unwrap();
+                let q = cb.boundary_body(bx[0].lerp(bx[1], t)).unwrap();
+                let d = edge_direction(
+                    a,
+                    b,
+                    j * R4_EDGE_SUBDIVISIONS + i,
+                    EDGE_STEPS * R4_EDGE_SUBDIVISIONS,
+                );
+                let expected = v.outer_radius(&grid, d).unwrap();
+                max_err = max_err
+                    .max(p.distance(q))
+                    .max((p.length() - expected).abs());
+                samples += 1;
+            }
+        }
+        assert!(
+            samples >= R4_EDGE_SUBDIVISIONS + 1 && max_err < 0.0001,
+            "{samples} matched profile samples, max_err {max_err}"
+        );
+        eprintln!(
+            "E227 R4 native Hex881/899 chart seam: {samples} real canonical body-edge samples, maximum distance/actual radius error {max_err:.9}m"
+        );
+    }
     #[test]
     fn e227_deep_real_rim_shared_knots_preserve_contacts_and_geometry() {
         use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
@@ -9116,6 +10098,16 @@ fn invalidate_depth_meshes(
         .foreign_halos
         .retain(|key, _| active_or_staged.contains(key));
     for &key in dirty {
+        if source.continuous_fan() {
+            for neighbor in affected_patch_keys(grid, key)
+                .into_iter()
+                .filter(|n| n.hex != key.hex)
+            {
+                if state.fields.contains_key(&neighbor.hex) {
+                    state.dirty_fields.insert(neighbor.hex);
+                }
+            }
+        }
         let own = state
             .fields
             .get(&key.hex)
