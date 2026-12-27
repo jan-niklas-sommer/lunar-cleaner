@@ -415,18 +415,6 @@
       "updated": "2026-12-27T18:39:19+00:00"
     },
     {
-      "task": "E200-DOT-DISCOVERIES",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/models/discoveries.rs",
-        "assets/studio/discoveries",
-        "docs/abnahme/E200-doti.md"
-      ],
-      "note": "Original find silhouettes and real E199 recovery presentation, no Claude vehicles/tools/buildings",
-      "updated": "2026-12-27T18:42:35+00:00"
-    },
-    {
       "task": "E164-DOT-BADGES",
       "slot": 4,
       "state": "working",
@@ -448,6 +436,19 @@
       ],
       "note": "Game-only mobile supply trailer state and virtual terrain support, no real-world engineering; preserve actual in-game resource accounting and existing asset gating",
       "updated": "2026-12-27T18:43:31+00:00"
+    },
+    {
+      "task": "E200-DOT-DISCOVERIES",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/models/discoveries.rs",
+        "assets/studio/discoveries",
+        "assets/models/discoveries",
+        "docs/abnahme/E200-doti.md"
+      ],
+      "note": "Original find silhouettes and real E199 recovery presentation, canonical discovery family runtime assets only, no Claude vehicle/tool/building models",
+      "updated": "2026-12-27T18:44:02+00:00"
     }
   ],
   "acks": [
@@ -475,5 +476,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:43:32+00:00"
+  "reported_at": "2026-12-27T18:44:02+00:00"
 }
