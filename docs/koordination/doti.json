@@ -405,14 +405,14 @@
     },
     {
       "task": "E133-DOT-ATTACHMENTS",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/attachments.rs",
         "docs/abnahme/E133-doti.md"
       ],
-      "note": "Fictional work-vehicle attachment and paint compatibility, actual existing asset anchors and authoritative state; no original art replacement",
-      "updated": "2026-12-27T18:39:19+00:00"
+      "note": "Source 7774292 existing original work profile and paint, physical art and runtime gates pending",
+      "updated": "2026-12-27T18:48:02+00:00"
     },
     {
       "task": "E164-DOT-BADGES",
@@ -460,6 +460,17 @@
       ],
       "note": "Game-only passenger occupancy and seat transition contract, real Claude seat anchors, host authority; no asset mutations",
       "updated": "2026-12-27T18:47:34+00:00"
+    },
+    {
+      "task": "E202-DOT-REACTIONS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/reactions.rs",
+        "docs/abnahme/E202-doti.md"
+      ],
+      "note": "Bounded deterministic fictional planet environmental thermal reactions, no real-world weapon or combustion detail, existing volume accounting",
+      "updated": "2026-12-27T18:48:03+00:00"
     }
   ],
   "acks": [
@@ -487,5 +498,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:47:34+00:00"
+  "reported_at": "2026-12-27T18:48:03+00:00"
 }
