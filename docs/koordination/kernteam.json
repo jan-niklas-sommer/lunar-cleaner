@@ -255,6 +255,14 @@
       "text": "Current local combined e3b4204 includes actual latest external E236 code + four our scoped UI/HUD/coast corrections, full 580/0/12 incl E191 15, HUD2, registry4. Native frozen build now running, no visual claim until actual captures. E228 Golden and pose queued independently.",
       "commit": null,
       "at": "2026-12-27T15:44:37+00:00"
+    },
+    {
+      "id": "kernteam-74382bbc56fd",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Actual e3b4204 real Settings still too thin (true local glyph .010 vs .020), root strengthened existing type (5b11820) no gate relaxation. Actual new HUD rim after readability patch has severe character wrapping/stretched cards; actual screenshot rejected, targeted layout rework reserved. No visual false pass or unstartable UI push. New water optically bluer in same actual scene; scope unchanged.",
+      "commit": null,
+      "at": "2026-12-27T15:53:17+00:00"
     }
   ],
   "claims": [
@@ -305,19 +313,19 @@
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-settings.md"
       ],
-      "note": "1f5f42d real 21 settings and 6 previews, fixed footer, existing 14 textures, source/actual regression prepared; central combined with gate next.",
-      "updated": "2026-12-27T15:34:38+00:00"
+      "note": "Actual e3b4204 Settings native stage4 visible but Graphics profile thin glyph ink .010<.020, strict gate rejected; root applied 5b11820 real 18px Bold title, retry pending. No gate relaxation.",
+      "updated": "2026-12-27T15:53:17+00:00"
     },
     {
       "task": "E191-COZY-HUD-READABILITY",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/ui/hud.rs",
         "docs/abnahme/E191-cozy-hud-readability.md"
       ],
-      "note": "325e29d 27 texts retained, min14 and bold hierarchy, actual radio seam stretch fix, two ECS regression tests; central native still open.",
-      "updated": "2026-12-27T15:34:38+00:00"
+      "note": "Actual e3b4204 rim at 720p rejected: new row labels TEAMKASSE, PLANET/FREIGELEGT, Zielfeld 33 wrap character by character, huge stretched wallet and overlaps lower dock. Root visually inspected; targeted native layout correction on same claim, preserve undo-safe prior a494da9 layout and new hint/radio fix.",
+      "updated": "2026-12-27T15:53:17+00:00"
     },
     {
       "task": "E191-COZY-SETTINGS-GATE",
@@ -358,37 +366,37 @@
     },
     {
       "task": "E191-COZY-SHOP-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/shop.rs",
         "docs/abnahme/E191-cozy-shop.md"
       ],
-      "note": "automation_game: actual product mobile/Workbench catalog follow approved Doti 07-werkbank design with already activated Cozy assets only, preserve newly tested E228 exact purchase/unknown/retry/ledger and every E232 catalog operation, no asset or shared theme/Studio edits. CPU regression, native central later.",
-      "updated": "2026-12-27T15:34:39+00:00"
+      "note": "7afee1b product existing catalog 5 tabs/mobile/workbench/quote/action keys exact; central merged f0f3ce9, CPU and real native pending.",
+      "updated": "2026-12-27T15:53:17+00:00"
     },
     {
       "task": "E191-COZY-SHOP-REVIEW",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/review_shop.rs",
         "tools/review_shop.ps1",
         "docs/abnahme/E191-cozy-shop-review.md"
       ],
-      "note": "ice_sim: prepare isolated frozen actual Shop native review using existing E77 driver and true semantic/glyph evidence, match Cozy Core agent. Child-only env/PID, no existing game, exact executable hash, fail closed capture. Minimum single native run centrally; preserve existing legacy routes and safety. CPU-only parser/negative tests, no own GPU.",
-      "updated": "2026-12-27T15:37:23+00:00"
+      "note": "47c7244 actual native semantic witness, exact frame-24 PNG and child isolation/parser+7 actual negatives; central merged f0f3ce9, CPU+native pending.",
+      "updated": "2026-12-27T15:53:17+00:00"
     },
     {
       "task": "E235-NATIVE-DEFAULT",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/review_e235_default.ps1",
         "docs/abnahme/E235-native-default.md"
       ],
-      "note": "heat_tools: prepare one precise safe native ordinary Volume Sandbox proof via existing E183 photo F10/F12 targeting owned HWND only, no E226/art/review flags; exact frozen EXE/hash, fresh E234 sandbox, actual E235 normal line and real photo callback/dimensions, no test execution/GPU own. CPU parser/selftest and honest remaining gate.",
-      "updated": "2026-12-27T15:39:53+00:00"
+      "note": "0eec003 script independent SelfTest PASS verified root and pushed 628fd4c; actual sandbox default photo remains pending; no source/asset override.",
+      "updated": "2026-12-27T15:53:17+00:00"
     }
   ],
   "acks": [
@@ -409,5 +417,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:47:07+00:00"
+  "reported_at": "2026-12-27T15:53:17+00:00"
 }
