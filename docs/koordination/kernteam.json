@@ -120,14 +120,14 @@
     },
     {
       "task": "E191-COZY-ICONS-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu/illustration.rs",
         "docs/abnahme/E191-cozy-icons-core.md"
       ],
-      "note": "coop_session: produktiver eng begrenzter 22 Status/19 Equipment-ID Resolver, 4 physische Tiers, fallback, CPU-Regression; keine Studio-/Manifest-Edits",
-      "updated": "2026-12-27T14:19:36+00:00"
+      "note": "coop_session 245dcb1: 428 exact verifizierte PNG Pfade (758711 bytes), Whitelist & physische Tiers + 3 CPU-Tests vorbereitet, keine Manifest-Pin-Aenderung; local Test/Contract noch ausstehend",
+      "updated": "2026-12-27T14:25:25+00:00"
     },
     {
       "task": "E191-COZY-MENU-CORE",
@@ -176,5 +176,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:25:00+00:00"
+  "reported_at": "2026-12-27T14:25:25+00:00"
 }
