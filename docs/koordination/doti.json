@@ -219,8 +219,8 @@
     },
     {
       "task": "E227-DOT-NATURE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/nature_view.rs",
         "src/planet/regrowth.rs",
@@ -229,8 +229,8 @@
         "src/review_mixed_biomes.rs",
         "tools/review_e227_mixed.ps1"
       ],
-      "note": "Nature source ready; add isolated native before/thin/released actual E107 fixture and safe runner, no production gameplay or user data changes.",
-      "updated": "2026-12-27T17:12:27+00:00"
+      "note": "Source and test-only mixed fixture ready; combined tests/native proof pending.",
+      "updated": "2026-12-27T17:19:13+00:00"
     },
     {
       "task": "E114-DOT-CAMPAIGN-SAVE",
@@ -305,6 +305,21 @@
       ],
       "note": "Owner Core takeover; continue production EN/DE runtime locale; retain exact shop/host semantics, report gate and raw codes; no unrelated UI redesign.",
       "updated": "2026-12-27T17:16:07+00:00"
+    },
+    {
+      "task": "E119-DOT-FX-POOL",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/fx/pool.rs",
+        "src/fx/mod.rs",
+        "src/fx/ice.rs",
+        "src/fx/tools.rs",
+        "src/projectiles.rs",
+        "docs/abnahme/E119-doti.md"
+      ],
+      "note": "Explicit owner Core takeover. Fictional in-game visual pooling only, preserve all game simulation state and effects behavior. No audio or actual device/weapon function changes.",
+      "updated": "2026-12-27T17:19:13+00:00"
     }
   ],
   "acks": [
@@ -332,5 +347,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:16:07+00:00"
+  "reported_at": "2026-12-27T17:19:13+00:00"
 }
