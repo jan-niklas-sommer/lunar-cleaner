@@ -18,6 +18,7 @@ E171 `tools/studio/build/Package-Library.ps1::Get-AssetPlan` verwirft heute bewu
 | Eingebundener Pfad | Laufzeitdateien | Herkunft/Begrenzung |
 |---|---|---|
 | E169 Sky | `sky.wesl`, README | Originalshader, [E169](../studio/e169/README.md). |
+| E235 opt-in E226 Sky | `skybox-probe/painted.wesl`, `skybox-probe/cloud-relief.png` | Genau die Laufzeitdateien des [E235-Handoffs](../studio/e235/README.md), kein Baker, keine Probe-/Beweisbilder. Core-Adapter `cad751e`, ursprüngliches Spiel-Cubemap bleibt unverändert. Manifest-Selbsttest 17 Dateien inkl. Ambiente erfolgreich; keine native Release-Abnahme. |
 | E176 Wetter | `precip.wesl`, README | Originalshader, [E176](../studio/e176/README.md). |
 | E177 Visier | `steam.png`, `frost_edge.png`, `frost_corner_ne.png` | Projekteneigener deterministischer Generator unter Projektlizenz; [Herkunft E177](../studio/e177/README.md#originale-assets), kein `burner_reference.png` aus der Probe. |
 | E179 Metallfunken | `spark.wesl`, README | Originalshader, [E179](../studio/e179/README.md). |
