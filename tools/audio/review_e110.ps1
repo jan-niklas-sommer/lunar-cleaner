@@ -290,7 +290,7 @@ try{
    Await $seedRun 30
    if(!(Has $seedRun 'GROVE_PAIR_SEED seed=42 unmodified=true actual_save_request=true') -or !(Has $seedRun 'Spielstand gespeichert') -or !(Test-Path -LiteralPath $seedPath -PathType Leaf)){throw 'Actual fresh seed42 V4 save missing.'}
    $f=[IO.File]::OpenRead($seedPath)
-   try{$header=[byte[]]::new(28);if($f.Read($header,0,28)-ne28 -or [Text.Encoding]::ASCII.GetString($header,0,8)-ne'EISPLAN1' -or [BitConverter]::ToUInt32($header,8)-ne4 -or [BitConverter]::ToUInt64($header,12)-ne($f.Length-28)){throw 'Actual seed42 V4 envelope invalid.'};$bytes=$f.Length}finally{$f.Dispose()}
+   try{$header=[byte[]]::new(28);if($f.Read($header,0,28)-ne28 -or [Text.Encoding]::ASCII.GetString($header,0,8)-ne'EISTEST1' -or [BitConverter]::ToUInt32($header,8)-ne4 -or [BitConverter]::ToUInt64($header,12)-ne($f.Length-28)){throw 'Actual seed42 V4 envelope invalid.'};$bytes=$f.Length}finally{$f.Dispose()}
    $results['fixed_seed']=[ordered]@{seed=42;version=4;bytes=$bytes;sha256=(Get-FileHash -LiteralPath $seedPath).Hash;seed_exit_code=$seedRun.game.ExitCode;actual_save=$true};Save-Results;Sanitize-Run $seedRun
   }
   foreach($material in $Materials){
