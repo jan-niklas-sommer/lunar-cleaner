@@ -63,6 +63,12 @@ fn main() {
         .map_or_else(String::new, |s| format!(" | {s}"));
     let values = Balancing::load();
     let radius = values.welt.radius_m;
+    // Review pixel gates must use the requested physical resolution, not OS DPI.
+    // Normal, demo and sandbox windows retain the existing scale behavior.
+    let mut resolution: bevy::window::WindowResolution = review_ui::size().into();
+    if context.mode() == test_world::Mode::Review {
+        resolution = resolution.with_scale_factor_override(1.0);
+    }
     let mut app = App::new();
     app.insert_resource(context.clone())
         .insert_resource(values)
@@ -83,7 +89,7 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: format!("Eisplanet ÔÇô Blockout ┬À Radius {radius} m{test_label}"),
-                        resolution: review_ui::size().into(),
+                        resolution,
                         present_mode: PresentMode::AutoVsync,
                         ..default()
                     }),
@@ -161,5 +167,11 @@ fn use_font_with_umlauts(app: &mut App) {
 
 fn setup(mut commands: Commands, values: Res<Balancing>) {
     let radius = values.welt.radius_m;
+    // Review pixel gates must use the requested physical resolution, not OS DPI.
+    // Normal, demo and sandbox windows retain the existing scale behavior.
+    let mut resolution: bevy::window::WindowResolution = review_ui::size().into();
+    if context.mode() == test_world::Mode::Review {
+        resolution = resolution.with_scale_factor_override(1.0);
+    }
     fly_camera::spawn_camera(&mut commands, Vec3::Z * (3.0 * radius), Vec3::ZERO);
 }

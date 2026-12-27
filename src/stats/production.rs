@@ -260,6 +260,9 @@ pub struct ProductionStats {
     history: History,
 }
 impl ProductionStats {
+    /// Snapshot identity for presentation to avoid showing stale prior-round data.
+    pub fn observed_epoch(&self) -> Option<u64> { self.epoch }
+
     pub fn recent_history(&self) -> &VecDeque<HistorySpan> {
         &self.history.recent
     }
