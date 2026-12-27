@@ -193,15 +193,15 @@
     },
     {
       "task": "E227-DOT-FX",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/fx/ice_layers.rs",
         "src/planet/coast/fx.rs",
         "docs/abnahme/E227-fx-doti.md"
       ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Confirmed melt visual effects (wet/drops/steam) physically plausible and bounded, no audio or sim changes.",
-      "updated": "2026-12-27T17:06:29+00:00"
+      "note": "Source complete c8e0c98 and cherry-picked; waiting combined CPU/native validation, no active agent.",
+      "updated": "2026-12-27T17:13:53+00:00"
     },
     {
       "task": "E191-DOT-REPORT-LOCALE",
@@ -231,6 +231,18 @@
       ],
       "note": "Nature source ready; add isolated native before/thin/released actual E107 fixture and safe runner, no production gameplay or user data changes.",
       "updated": "2026-12-27T17:12:27+00:00"
+    },
+    {
+      "task": "E114-DOT-CAMPAIGN-SAVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "docs/abnahme/E114-doti.md"
+      ],
+      "note": "Explicit owner Core takeover. Prepare actual versioned campaign/planet persistence independently of formal physical E112 gate; preserve V1-V4 and isolated test-world guards. No overwrite normal saves, no other files.",
+      "updated": "2026-12-27T17:13:53+00:00"
     }
   ],
   "acks": [
@@ -258,5 +270,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:12:27+00:00"
+  "reported_at": "2026-12-27T17:13:53+00:00"
 }
