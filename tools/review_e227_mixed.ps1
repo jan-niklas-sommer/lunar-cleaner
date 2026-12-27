@@ -6,10 +6,12 @@ param(
     [Parameter(Mandatory=$true)][string]$RunDir,
     [Parameter(Mandatory=$true)][string]$Commit,
     [ValidateSet('1280x720','2560x1080')][string]$Size='1280x720',
+    [ValidatePattern('^\d+x\d+$')][string]$ExpectedPhysicalSize,
     [ValidateRange(360,1200)][int]$Frames=420,
     [ValidateRange(60,300)][int]$TimeoutSeconds=180
 )
 $ErrorActionPreference='Stop'
+if(!$ExpectedPhysicalSize){$ExpectedPhysicalSize=$Size}
 $exe=(Resolve-Path -LiteralPath $Exe).Path
 $game=[IO.Path]::GetDirectoryName($exe)
 if([IO.Path]::GetFileNameWithoutExtension($exe) -ne 'eisplanet'){throw 'Expected the frozen eisplanet executable'}
@@ -24,7 +26,7 @@ New-EisplanetTestWorld -Root $root -Kind review
 $summary=[ordered]@{
     commit=$Commit; exe_sha256=$hash[0]; balancing_sha256=$hash[1]
     nature_sha256=$hash[2]; ice_material_sha256=$hash[3]
-    seed=42;size=$Size;frames=$Frames;runs=@();same_plan_and_camera=$null;frozen_unchanged=$null
+    seed=42;logical_size=$Size;physical_size=$ExpectedPhysicalSize;frames=$Frames;runs=@();same_plan_and_camera=$null;frozen_unchanged=$null
     visual_acceptance='pending real image inspection'
 }
 function WriteManifest {$summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8}
@@ -84,7 +86,16 @@ function Capture([string]$name){
         $actual+=@(LineMatch $lines "REVIEW MIX ACTUAL frame=\d+ i=$i ")
         $cover+=@(LineMatch $lines "REVIEW E227 COVER frame=\d+ i=$i ")
     }
-    $errors=@(Anonymize @($lines|Where-Object{$_ -match '\bERROR\b|panicked at|Shader compilation|shader.*(failed|invalid)|REVIEW MIX FAILED|validation error|DeviceLost'}|Select-Object -First 30))
+    # Windows may report one missing third-party Vulkan overlay before the actual adapter initializes. Only classify the exact paired loader diagnostic as benign, keeping the complete raw logs.
+    $benign=@();$fatalLines=@();$beforeAdapter=$true
+    for($i=0;$i -lt $lines.Count;$i++){
+        if($lines[$i] -match 'AdapterInfo \{.*backend: Vulkan'){$beforeAdapter=$false}
+        if($beforeAdapter -and $i+2 -lt $lines.Count -and $lines[$i] -match 'ERROR wgpu_hal::vulkan::instance: GENERAL \[Loader Message \(0x0\)\]' -and $lines[$i+1] -match 'loader_get_json: Failed to open JSON file .*EOSOverlayVkLayer-Win64\.json$' -and $lines[$i+2] -match 'ERROR wgpu_hal::vulkan::instance:\s+objects: \(type: INSTANCE' -and @($lines|Where-Object{$_ -match 'AdapterInfo \{.*backend: Vulkan'}).Count){
+            $benign+=@($lines[$i],$lines[$i+1],$lines[$i+2]);$i+=2;continue
+        }
+        $fatalLines+=@($lines[$i])
+    }
+    $errors=@(Anonymize @($fatalLines|Where-Object{$_ -match '\bERROR\b|panicked at|Shader compilation|shader.*(failed|invalid)|REVIEW MIX FAILED|validation error|DeviceLost'}|Select-Object -First 30))
     $thin=@(Anonymize @($lines|Where-Object{$_ -match 'REVIEW E227 THIN id='}))
     $last=(LineMatch $lines 'REVIEW MIX FRAME') -join ''
     $perf=(LineMatch $lines "REVIEW: case=$case ") -join ''
@@ -114,8 +125,8 @@ function Capture([string]$name){
     $camDelta=[regex]::Match($camera,'exact_delta_m=([\d.]+)')
     $camOk=$cameraPlan -and $camDelta.Success -and (Num $camDelta.Groups[1].Value) -lt 0.01 -and $camera -match 'profile=Some\(Quality\)'
     $exit=if($proc -and $proc.HasExited){$proc.ExitCode}else{$null}
-    $ok=(!$failure -and !$timedOut -and $exit -eq 0 -and $dims -eq $Size -and $stageOk -and $camOk -and $ledgerOk -and $perf -and !$errors.Count -and ($name -ne 'thin' -or $thin.Count -eq 2))
-    $row=[ordered]@{name=$name;case=$case;exit=$exit;timeout=$timedOut;failure=$failure;mechanical_ok=$ok;png_size=$dims;png_sha256=$sha;plan=@($plans|ForEach-Object{$_ -replace '^.*?REVIEW MIX PLAN ',' '});camera_plan=$cameraPlan;camera=$camera;actual=@(Anonymize $actual);cover=@(Anonymize $cover);thermal_disc=$thin;last=$last;perf=$perf;errors=$errors}
+    $ok=(!$failure -and !$timedOut -and $exit -eq 0 -and $dims -eq $ExpectedPhysicalSize -and $stageOk -and $camOk -and $ledgerOk -and $perf -and !$errors.Count -and ($name -ne 'thin' -or $thin.Count -eq 2))
+    $row=[ordered]@{name=$name;case=$case;exit=$exit;timeout=$timedOut;failure=$failure;mechanical_ok=$ok;png_size=$dims;png_sha256=$sha;plan=@($plans|ForEach-Object{$_ -replace '^.*?REVIEW MIX PLAN ',' '});camera_plan=$cameraPlan;camera=$camera;actual=@(Anonymize $actual);cover=@(Anonymize $cover);thermal_disc=$thin;last=$last;perf=$perf;errors=$errors;benign_vulkan_loader=@(Anonymize $benign)}
     $summary.runs+=@($row);WriteManifest
     Write-Host "$name mechanical=$ok dims=$dims";Write-Host ($row.cover -join "`n")
     if(!$ok){throw "E227 mechanical comparison failed: $name (see results.json)"}
