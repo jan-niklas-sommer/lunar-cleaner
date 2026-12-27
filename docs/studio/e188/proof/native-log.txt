@@ -1,0 +1,84 @@
+RUN proof-e188-A
+E175 E168 FrostblÃ¼ten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m
+E175 E168 FrostblÃ¼ten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m
+E175 E168 FrostblÃ¼ten-Lichtung: 111 anchors, 87216 source triangles, max 6.58m
+E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E174_SWITCH step=14 from=0 to=1 projected_px=171.641 seat_error=0e0
+E174_SWITCH step=33 from=1 to=2 projected_px=62.814 seat_error=0e0
+E174_SWITCH step=60 from=2 to=1 projected_px=81.836 seat_error=0e0
+E174_SWITCH step=80 from=1 to=0 projected_px=235.768 seat_error=0e0
+E174_NATIVE_PASS vehicle switches=4 images=36 seat_error=0e0
+E174_SWITCH step=25 from=0 to=1 projected_px=165.619 seat_error=0e0
+E174_SWITCH step=72 from=1 to=0 projected_px=219.028 seat_error=0e0
+E174_NATIVE_PASS tree switches=2 images=34 seat_error=0e0
+E174_CURATED 3 accepted variants only
+RUN proof-e188-B
+E175 E168 FrostblÃ¼ten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m
+E175 E168 FrostblÃ¼ten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m
+E175 E168 FrostblÃ¼ten-Lichtung: 111 anchors, 87216 source triangles, max 6.58m
+E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0
+E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0
+E174_SWITCH step=14 from=0 to=1 projected_px=171.641 seat_error=0e0
+E174_SWITCH step=33 from=1 to=2 projected_px=62.814 seat_error=0e0
+E174_SWITCH step=60 from=2 to=1 projected_px=81.836 seat_error=0e0
+E174_SWITCH step=80 from=1 to=0 projected_px=235.768 seat_error=0e0
+E174_NATIVE_PASS vehicle switches=4 images=36 seat_error=0e0
+E174_SWITCH step=25 from=0 to=1 projected_px=165.619 seat_error=0e0
+E174_SWITCH step=72 from=1 to=0 projected_px=219.028 seat_error=0e0
+E174_NATIVE_PASS tree switches=2 images=34 seat_error=0e0
+E174_CURATED 3 accepted variants only
