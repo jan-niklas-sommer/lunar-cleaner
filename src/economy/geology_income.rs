@@ -540,6 +540,70 @@ impl GeologyIncome {
         }
         Ok(())
     }
+    /// Reconcile the proposed E101 receipt and projected cumulative totals
+    /// before its one irreversible wallet/field commit. Same read-only
+    /// summary contract used for live capture and detached installation.
+    pub(crate) fn validate_booking(
+        &self,
+        frozen: Option<&CampaignSettings>,
+        research: Option<&ResearchState>,
+        profile: &WorldProfile,
+        seq: Option<u64>,
+        direct: f64,
+        auto: f64,
+        last: Option<&VolumeReceipt>,
+    ) -> Result<(), String> {
+        let config = frozen.ok_or("E128 missing actual frozen profile")?;
+        let rank = research
+            .ok_or("E128 missing actual research")?
+            .confirmed_geology_rank(config)?;
+        self.validate_summary(config, rank, profile, seq, direct, auto, last)
+    }
+    /// A separately fully validated absolute rejoin/save may advance but
+    /// never rewrite a previously confirmed activation/rank history.
+    pub fn extends(&self, old: &Self) -> Result<(), String> {
+        if self.version != old.version
+            || self.seed != old.seed
+            || self.radius.to_bits() != old.radius.to_bits()
+            || self.campaign_id != old.campaign_id
+            || self.rates != old.rates
+            || self.rank_factors != old.rank_factors
+            || self.rest_paid != old.rest_paid
+            || self.rest_cap.to_bits() != old.rest_cap.to_bits()
+            || self.start_seq != old.start_seq
+            || self.start_paid != old.start_paid
+            || self.start_direct.to_bits() != old.start_direct.to_bits()
+            || self.start_auto.to_bits() != old.start_auto.to_bits()
+            || self.last.seq < old.last.seq
+            || self.last.rank < old.last.rank
+            || (self.last.seq == old.last.seq && self != old)
+        {
+            return Err("E128 changed activation/repeated/rank regression".into());
+        }
+        for i in 0..N {
+            let n = self.observed[i];
+            let o = old.observed[i];
+            if !n.direct.grows_from(o.direct)
+                || !n.auto.grows_from(o.auto)
+                || !at_least(n.base_direct.value(), o.base_direct.value())
+                || !at_least(n.base_auto.value(), o.base_auto.value())
+            {
+                return Err("E128 reversed observed material".into());
+            }
+            for j in 0..3 {
+                let n = self.ranks[j][i];
+                let o = old.ranks[j][i];
+                if !n.eligible.grows_from(o.eligible)
+                    || !at_least(n.base.value(), o.base.value())
+                    || !at_least(n.premium.value(), o.premium.value())
+                    || ((j + 1) < usize::from(old.last.rank) && n != o)
+                {
+                    return Err("E128 retroactive or reversed rank material".into());
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn validate_snapshot(
         &self,
         config: &CampaignSettings,
@@ -624,38 +688,7 @@ impl GeologyIncome {
                 prior_auto,
                 prior.last_receipt.as_ref(),
             )?;
-            if self.start_seq != old.start_seq
-                || self.start_paid != old.start_paid
-                || self.start_direct.to_bits() != old.start_direct.to_bits()
-                || self.start_auto.to_bits() != old.start_auto.to_bits()
-                || self.last.seq < old.last.seq
-                || self.last.rank < old.last.rank
-                || (self.last.seq == old.last.seq && self != old)
-            {
-                return Err("E128 changed activation/repeated/rank regression".into());
-            }
-            for i in 0..N {
-                let n = self.observed[i];
-                let o = old.observed[i];
-                if !n.direct.grows_from(o.direct)
-                    || !n.auto.grows_from(o.auto)
-                    || !at_least(n.base_direct.value(), o.base_direct.value())
-                    || !at_least(n.base_auto.value(), o.base_auto.value())
-                {
-                    return Err("E128 reversed observed material".into());
-                }
-                for j in 0..3 {
-                    let n = self.ranks[j][i];
-                    let o = old.ranks[j][i];
-                    if !n.eligible.grows_from(o.eligible)
-                        || !at_least(n.base.value(), o.base.value())
-                        || !at_least(n.premium.value(), o.premium.value())
-                        || ((j + 1) < usize::from(old.last.rank) && n != o)
-                    {
-                        return Err("E128 retroactive or reversed rank material".into());
-                    }
-                }
-            }
+            self.extends(old)?;
         } else if self.start_seq < prior.last_seq()
             || !at_least(self.start_direct, prior_direct)
             || !at_least(self.start_auto, prior_auto)
@@ -793,6 +826,154 @@ pub fn validate_legacy_absence(
         .map(|m| p[m.index()].volume.value() * profile.material(m).erloes_pro_m3))?;
     if !at_least(cap, d + a) {
         return Err("E128 premium-bearing account requires its audit".into());
+    }
+    if let Some(r) = account.last_receipt.as_ref() {
+        validate_unenhanced_receipt(profile, r)?;
+    }
+    Ok(())
+}
+fn validate_unenhanced_receipt(
+    profile: &WorldProfile,
+    receipt: &VolumeReceipt,
+) -> Result<(), String> {
+    for id in MaterialId::ALL {
+        let m = receipt.materials[id.index()];
+        let rate = profile.material(id).erloes_pro_m3;
+        let cap = if profile.strata.rest_bezahlen {
+            rate.min(profile.strata.rest_basis_erloes_pro_m3)
+        } else {
+            0.
+        };
+        if !near(m.direct_money, m.direct_m3 * rate) || !near(m.auto_money, m.auto_m3 * cap) {
+            return Err("E128 premium receipt missing its required sidecar".into());
+        }
+    }
+    Ok(())
+}
+/// A campaign delta without any active sidecar must still reconcile the
+/// latest material base and the maximum value of its new paid field mass.
+/// No full-world scan for every rank-zero/legacy no-audit delta.
+pub(crate) fn validate_absence_update(
+    profile: &WorldProfile,
+    prior: &VolumeAccounting,
+    update: &crate::economy::volume::VolumeAccountingUpdate,
+) -> Result<(), String> {
+    if update.last_seq() == prior.last_seq() {
+        return Ok(());
+    }
+    let last = update
+        .last_receipt()
+        .ok_or("E128 missing actual new receipt")?;
+    validate_unenhanced_receipt(profile, last)?;
+    let (prior_direct, prior_auto, _) = prior.income_totals();
+    let (next_direct, next_auto, _) = update.income_totals();
+    let mut ceiling = Sum::default();
+    ceiling.add(prior_direct)?;
+    ceiling.add(prior_auto)?;
+    for (h, field) in update.fields() {
+        let old = prior.fields().get(h);
+        for id in MaterialId::ALL {
+            let i = id.index();
+            let q = field.paid_mm_cells[i]
+                .checked_sub(old.map_or(0, |f| f.paid_mm_cells[i]))
+                .ok_or("E128 reversed paid material without audit")?;
+            ceiling
+                .add(m3(q, field.reference_cell_area_m2) * profile.material(id).erloes_pro_m3)?;
+        }
+    }
+    if !at_least(ceiling.value(), next_direct + next_auto) {
+        return Err("E128 cumulative premium delta missing its sidecar".into());
+    }
+    Ok(())
+}
+
+/// Separate optional state-blob envelope. The existing V4/Round wire body
+/// and unrelated registry identifiers remain unmodified. At capture the
+/// actual live E101 summary has already been checked before every credit;
+/// detached disk/guest installation additionally scans exact paid fields.
+pub(crate) fn append_state_blob(
+    world: &bevy::prelude::World,
+    blobs: &mut Vec<crate::session::types::StateBlob>,
+) -> Result<(), String> {
+    let Some(v) = world
+        .get_resource::<crate::planet::ice::IceWorld>()
+        .and_then(|i| i.volume())
+    else {
+        return Ok(());
+    };
+    let Some(a) = v.geology_income.as_ref() else {
+        return Ok(());
+    };
+    let frozen = world
+        .get_resource::<crate::session::FrozenCampaignProfile>()
+        .map(|p| p.settings());
+    let research = world.get_resource::<ResearchState>();
+    let (d, auto, _) = v.accounting.income_totals();
+    a.validate_booking(
+        frozen,
+        research,
+        &v.profile,
+        v.accounting.last_seq(),
+        d,
+        auto,
+        v.accounting.last_receipt.as_ref(),
+    )?;
+    if blobs
+        .iter()
+        .any(|b| b.key.starts_with("__campaign_geology_income_"))
+    {
+        return Err("E128 duplicate geology income extension".into());
+    }
+    blobs.push(crate::session::types::StateBlob {
+        key: KEY.into(),
+        data: a.encode()?,
+    });
+    Ok(())
+}
+pub(crate) fn take_state_blob(
+    blobs: &mut Vec<crate::session::types::StateBlob>,
+) -> Result<Option<GeologyIncome>, String> {
+    let indices = blobs
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.key.starts_with("__campaign_geology_income_"))
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    match indices.as_slice() {
+        [] => Ok(None),
+        [i] if blobs[*i].key == KEY => {
+            let b = blobs.remove(*i);
+            Ok(Some(GeologyIncome::decode_candidate(&b.data)?))
+        }
+        _ => Err("E128 unsupported/duplicate geology sidecar".into()),
+    }
+}
+pub(crate) fn validate_detached(
+    candidate: Option<GeologyIncome>,
+    config: Option<&CampaignSettings>,
+    research: Option<&ResearchState>,
+    profile: &WorldProfile,
+    account: &VolumeAccounting,
+) -> Result<Option<GeologyIncome>, String> {
+    if let Some(a) = candidate.as_ref() {
+        a.validate_snapshot(
+            config.ok_or("E128 geology audit outside frozen campaign")?,
+            research.ok_or("E128 geology audit missing saved research")?,
+            profile,
+            account,
+        )?;
+    } else if config.is_some() {
+        validate_legacy_absence(None, profile, account)?;
+    }
+    Ok(candidate)
+}
+pub(crate) fn preserve_successor(
+    old: Option<&GeologyIncome>,
+    next: Option<&GeologyIncome>,
+) -> Result<(), String> {
+    if let Some(old) = old {
+        next.ok_or("E128 confirmed active income audit may not disappear")?
+            .extends(old)?;
     }
     Ok(())
 }

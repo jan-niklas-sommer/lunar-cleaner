@@ -521,8 +521,8 @@ fn detail(l: LocalLanguage, t: ResearchTrack) -> &'static str {
         ResearchTrack::Thermodynamics => tr(l, "Wärmeangebot", "Heat input"),
         ResearchTrack::Geology => tr(
             l,
-            "Scanner-Reichweite · Rohstoffertrag geplant",
-            "Scanner range · resource yield planned",
+            "Scanner-Reichweite · direkter Materialertrag",
+            "Scanner range · direct material income",
         ),
         ResearchTrack::Engineering => tr(
             l,

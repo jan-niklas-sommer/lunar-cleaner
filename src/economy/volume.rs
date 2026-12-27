@@ -175,6 +175,13 @@ impl VolumeAccountingUpdate {
     pub fn last_receipt(&self) -> Option<&VolumeReceipt> {
         self.summary.last_receipt.as_ref()
     }
+    pub fn income_totals(&self) -> (f64, f64, f64) {
+        (
+            self.summary.total_direct.value(),
+            self.summary.total_auto.value(),
+            self.summary.total_bonus.value(),
+        )
+    }
     pub fn validate_wallet(&self, ledger: &Ledger, values: &Balancing) -> Result<(), String> {
         validate_wallet(
             ledger,
@@ -587,6 +594,25 @@ impl VolumeAccounting {
         values: &Balancing,
         profile: &WorldProfile,
     ) -> Result<Option<VolumeReceipt>, String> {
+        self.book_with_geology(ledger, seq, deltas, values, profile, &mut None, None, None)
+    }
+    /// Existing sole authoritative credit transaction. A staged geology
+    /// premium is included in the SAME stable direct material sums, never
+    /// in a second wallet/later tick. Sidecar commits with the paid fields.
+    pub fn book_with_geology(
+        &mut self,
+        ledger: &mut Ledger,
+        seq: u64,
+        deltas: &[VolumeDelta],
+        values: &Balancing,
+        profile: &WorldProfile,
+        geology: &mut Option<super::geology_income::GeologyIncome>,
+        frozen: Option<&crate::balancing::campaign::CampaignSettings>,
+        research: Option<&super::research::ResearchState>,
+    ) -> Result<Option<VolumeReceipt>, String> {
+        if geology.is_some() && (frozen.is_none() || research.is_none()) {
+            return Err("E128 active geology audit requires frozen research authority".into());
+        }
         if self.last_seq.is_some_and(|last| seq <= last) || deltas.is_empty() {
             return Ok(None);
         }
@@ -668,16 +694,7 @@ impl VolumeAccounting {
             direct.merge(sum.direct_money)?;
             auto.merge(sum.auto_money)?;
         }
-        let total = total_income(direct, auto, bonus_sum)?;
-        let mut total_direct = self.total_direct;
-        let mut total_auto = self.total_auto;
-        let mut total_bonus = self.total_bonus;
-        total_direct.merge(direct)?;
-        total_auto.merge(auto)?;
-        total_bonus.merge(bonus_sum)?;
-        let (money, money_carry) = credit(ledger.money, self.money_carry, total)?;
-        let (earned, earned_carry) = credit(ledger.earned, self.earned_carry, total)?;
-        let receipt = VolumeReceipt {
+        let mut receipt = VolumeReceipt {
             seq,
             materials: sums.map(MaterialSums::receipt),
             direct_money: direct.value(),
@@ -685,6 +702,51 @@ impl VolumeAccounting {
             bonus_money: bonus_sum.value(),
             completed: changed_completed,
         };
+        if !receipt_valid(&receipt) {
+            return Err("Ungültiger Volumenbasisbon".into());
+        }
+        let staged_geology = super::geology_income::stage(
+            geology.as_ref(),
+            frozen,
+            research,
+            profile,
+            self,
+            &receipt,
+            deltas,
+        )?;
+        if let Some(plan) = staged_geology.as_ref() {
+            if plan.premium.iter().any(|&v| v > 0.) {
+                direct = StableSum::default();
+                for (i, s) in sums.iter_mut().enumerate() {
+                    if plan.premium[i] > 0. {
+                        s.direct_money.add(plan.premium[i])?;
+                    }
+                    direct.merge(s.direct_money)?;
+                }
+                receipt.materials = sums.map(MaterialSums::receipt);
+                receipt.direct_money = direct.value();
+            }
+        }
+        let total = total_income(direct, auto, bonus_sum)?;
+        let mut total_direct = self.total_direct;
+        let mut total_auto = self.total_auto;
+        let mut total_bonus = self.total_bonus;
+        total_direct.merge(direct)?;
+        total_auto.merge(auto)?;
+        total_bonus.merge(bonus_sum)?;
+        if let Some(plan) = staged_geology.as_ref() {
+            plan.income.validate_booking(
+                frozen,
+                research,
+                profile,
+                Some(seq),
+                total_direct.value(),
+                total_auto.value(),
+                Some(&receipt),
+            )?;
+        }
+        let (money, money_carry) = credit(ledger.money, self.money_carry, total)?;
+        let (earned, earned_carry) = credit(ledger.earned, self.earned_carry, total)?;
         if !receipt_valid(&receipt) {
             return Err("Ungültiger Volumenbuchungsbon".into());
         }
@@ -706,6 +768,9 @@ impl VolumeAccounting {
         ledger.money = money;
         ledger.earned = earned;
         self.last_receipt = Some(receipt.clone());
+        if let Some(plan) = staged_geology {
+            *geology = Some(plan.income);
+        }
         Ok(Some(receipt))
     }
 }

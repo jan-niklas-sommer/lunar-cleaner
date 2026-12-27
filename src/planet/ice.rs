@@ -619,6 +619,8 @@ fn thaw_tick(
     mut volume_tick: Option<ResMut<crate::session::TickVolume>>,
     mut ledger: Option<ResMut<crate::economy::ledger::Ledger>>,
     balancing: Option<Res<crate::balancing::Balancing>>,
+    frozen:Option<Res<crate::session::FrozenCampaignProfile>>,
+    research:Option<Res<crate::economy::research::ResearchState>>,
 ) {
     if let Some(volume) = ice.volume_mut() {
         let (Some(ledger), Some(values), Some(tick)) = (ledger.as_deref_mut(),balancing.as_deref(),volume_tick.as_deref_mut()) else {
@@ -626,7 +628,7 @@ fn thaw_tick(
         };
         if hits.0.iter().any(|h|h.thermal.is_none() && !matches!(h.cause,Cause::Dev)) { error!("Volumenmodus: Treffer ohne autoritatives Wärmeprofil verworfen"); }
         let offers:Vec<_> = hits.0.iter().filter_map(|s|s.thermal.map(|thermal|super::excavation::VolumeHit{surface:*s,thermal})).collect();
-        match volume.process(&grid,values,ledger,&offers) {
+        match volume.process_with_research(&grid,values,ledger,&offers,frozen.as_deref().map(|p|p.settings()),research.as_deref()) {
             Ok((report,receipt))=>{
                 // Only real fully completed fields carry legacy completion information;
                 // partial volume never masquerades as paid square metres.

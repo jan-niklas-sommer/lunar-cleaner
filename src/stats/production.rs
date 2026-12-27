@@ -331,6 +331,11 @@ fn close_counter(actual: f64, expected: f64, base: f64) -> bool {
 type Rows = BTreeMap<Cause, Amounts>;
 
 fn volume_rows(deltas: &[VolumeDelta], r: &VolumeReceipt) -> Option<(Amounts, Rows)> {
+    volume_rows_with_geology(deltas,r,None)
+}
+fn volume_rows_with_geology(deltas:&[VolumeDelta],r:&VolumeReceipt,geology:Option<&crate::economy::geology_income::GeologyReceipt>)->Option<(Amounts,Rows)>{
+    use crate::economy::geology_income::eligible_cause;
+    if geology.is_some_and(|g|g.seq!=r.seq){return None;}
     let mut rows = Rows::new();
     let mut completions = BTreeMap::new();
     let mut materials: BTreeMap<Cause, [(f64, f64); 8]> = BTreeMap::new();
@@ -371,6 +376,17 @@ fn volume_rows(deltas: &[VolumeDelta], r: &VolumeReceipt) -> Option<(Amounts, Ro
         {
             return None;
         }
+        // Preserve the actual distinct geology payment by eligible cause;
+        // raw per-material mass weights alone would hand a share of the
+        // research premium to Dev/environment in a mixed receipt.
+        let eligible: f64=materials.iter().filter(|(cause,_)|eligible_cause(**cause)).map(|(_,v)|v[i].0).sum();
+        let (base_money,premium)=if let Some(g)=geology{
+            let proof=g.materials[i];
+            if !close(proof.eligible_m3,eligible)||!close(proof.direct_m3,direct)||!close(proof.auto_m3,rest)
+                ||!close(proof.direct_base+proof.premium,receipt.direct_money)||!close(proof.auto_base,receipt.auto_money)
+                ||!proof.direct_base.is_finite()||proof.direct_base<0.||!proof.premium.is_finite()||proof.premium<0.||(eligible==0.&&proof.premium!=0.){return None;}
+            (proof.direct_base,proof.premium)
+        }else{(receipt.direct_money,0.)};
         team.direct += receipt.direct_m3;
         team.remainder += receipt.auto_m3;
         // E101 has already computed the money including caps/rare materials.
@@ -381,7 +397,8 @@ fn volume_rows(deltas: &[VolumeDelta], r: &VolumeReceipt) -> Option<(Amounts, Ro
             let row = rows.entry(cause).or_default();
             if direct > 0. {
                 row.direct += receipt.direct_m3 * (a / direct);
-                row.direct_money += receipt.direct_money * (a / direct);
+                row.direct_money += base_money * (a / direct);
+                if premium>0. && eligible_cause(cause){row.direct_money+=premium*(a/eligible);}
             }
             if rest > 0. {
                 row.remainder += receipt.auto_m3 * (b / rest);
@@ -572,7 +589,9 @@ fn after_tick(
                     None
                 } else {
                     stats.last_receipt = Some(r.seq);
-                    volume_rows(&volume.deltas, r)
+                    if let Some(income)=v.geology_income.as_ref(){
+                        income.latest_for(r.seq).and_then(|g|volume_rows_with_geology(&volume.deltas,r,Some(g)))
+                    }else{volume_rows(&volume.deltas,r)}
                 }
             }
             None if safe_no_change(prior, now) => Some((Amounts::default(), Rows::new())),
@@ -1547,6 +1566,28 @@ mod tests {
             assert!(close(team.remainder_money, r.auto_money));
             assert!(volume_rows(&deltas[..1], &r).is_none());
         }
+    }
+
+    #[test]
+    fn e128_geology_production_exact_team_and_dev_source_attribution(){
+        use crate::economy::{volume::VolumeAccounting,research::{fixture_research,ResearchNode,ResearchTrack},geology_income::GeologyIncome};
+        let(values,strata)=Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile=strata.unwrap().freeze(WorldSeed(42),&values.welt).unwrap();
+        let config=crate::balancing::campaign::CampaignSettings::parse_fragment(include_str!("../../assets/campaign-profiles/playtest_kompakt.toml")).unwrap();
+        let research=fixture_research(&[ResearchNode::new(ResearchTrack::Geology,1)]);
+        let q=|n|{let mut a=[0;8];a[MaterialId::Ice.index()]=n;a};
+        let delta=|cause,direct,auto,completed|VolumeDelta{hex:HexId(0),cause,initial_mm_cells:q(10000),hex_removed_mm_cells:q(10000),direct_mm_cells:q(direct),auto_mm_cells:q(auto),reference_cell_area_m2:0.000625,completed};
+        let rows=[delta(Cause::Player(PlayerId::HOST),4900,0,false),delta(Cause::Dev,4900,200,true)];
+        let mut account=VolumeAccounting::default();let mut wallet=Ledger::default();let mut audit:Option<GeologyIncome>=None;
+        let receipt=account.book_with_geology(&mut wallet,1,&rows,&values,&profile,&mut audit,Some(&config),Some(&research)).unwrap().unwrap();
+        let proof=audit.as_ref().unwrap().latest_for(receipt.seq).unwrap();
+        let (team,by_cause)=volume_rows_with_geology(&rows,&receipt,Some(proof)).unwrap();
+        let m=proof.materials[MaterialId::Ice.index()];let p=by_cause[&Cause::Player(PlayerId::HOST)];let dev=by_cause[&Cause::Dev];
+        assert!(m.premium>0.&&close(p.direct_money,m.direct_base*0.5+m.premium));
+        assert!(close(dev.direct_money,m.direct_base*0.5));assert!(close(dev.remainder_money,receipt.auto_money));assert!(close(dev.bonus_money,receipt.bonus_money));
+        assert!(close(team.money(),receipt.total_money()));assert!(close(team.money(),wallet.earned));
+        let mut invalid=proof.clone();invalid.materials[MaterialId::Ice.index()].eligible_m3*=0.5;
+        assert!(volume_rows_with_geology(&rows,&receipt,Some(&invalid)).is_none());
     }
 
     #[test]
