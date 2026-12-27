@@ -139,8 +139,9 @@ pub(crate) struct DeltaOffer {
 #[cfg(test)]
 impl DeltaOffer {
     /// Test-only inspect immutable real atomic payload without changing it.
-    pub(super) fn has_pose_states(&self) -> bool {
-        ["spieler", "flotte"].into_iter().all(|key| self.meta.states.iter().any(|blob| blob.key == key))
+    pub(super) fn has_pose_states_and_tiles(&self) -> bool {
+        !self.meta.manifest.is_empty()
+            && ["spieler", "flotte"].into_iter().all(|key| self.meta.states.iter().any(|blob| blob.key == key))
     }
     /// Deliberately omit the inline credit on the real transport path. Test
     /// code keeps the immutable host transfer alive for precise repair.
