@@ -172,8 +172,10 @@ def make(out):
         print(key,"contact, 3 break variants, step",flush=True)
     rows.append(wav(out/"forest_wind.wav",forest_wind(),-27,True))
     for k in range(3):rows.append(wav(out/f"forest_call_{k}.wav",nature_call(k),-28,False))
-    source=Path(__file__).read_bytes()
-    meta={"license":"CC0-1.0","creator":"Eisplanet original procedural sound design","source":"assets/audio/ice_layers/generate_ice_layers.py","generator_sha256":hashlib.sha256(source).hexdigest(),
+    # Canonical text bytes survive Git autocrlf on Windows. The WAV hashes
+    # remain exact binary hashes, with no normalization.
+    source=Path(__file__).read_bytes().replace(b"\r\n", b"\n")
+    meta={"license":"CC0-1.0","creator":"Eisplanet original procedural sound design","source":"assets/audio/ice_layers/generate_ice_layers.py","generator_sha256":hashlib.sha256(source).hexdigest(),"generator_hash_encoding":"UTF-8 LF",
       "sample_rate_hz":RATE,"channels":1,"bits":16,"assets":rows}
     (out/"manifest.json").write_text(json.dumps(meta,indent=2)+"\n",encoding="utf-8",newline="\n")
     print(f"{len(rows)} WAVs; RMS {min(r['rms_db'] for r in rows):.2f}..{max(r['rms_db'] for r in rows):.2f}dBFS; peak max {max(r['peak_db'] for r in rows):.2f}dBFS")

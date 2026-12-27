@@ -44,7 +44,9 @@ def spectrum(x):
 def audit():
     m=json.loads((ROOT/"manifest.json").read_text())
     assert len(m["assets"])==44 and m["license"]=="CC0-1.0"
-    assert hashlib.sha256((ROOT/"generate_ice_layers.py").read_bytes()).hexdigest()==m["generator_sha256"]
+    assert m["generator_hash_encoding"]=="UTF-8 LF"
+    source=(ROOT/"generate_ice_layers.py").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(source).hexdigest()==m["generator_sha256"]
     for row in m["assets"]:
         f=ROOT/row["file"]
         assert hashlib.sha256(f.read_bytes()).hexdigest()==row["sha256"]
