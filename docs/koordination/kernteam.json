@@ -367,6 +367,14 @@
       "text": "Main 17d5a92 isolated original nature candidates: 20 models / 60 GLBs (trees, groundcover, fungi), actual root 3-angle RGB and LOD comparisons, per-model independent geometric checks and agent validators pass. Human approval and native integration remain open; no production files changed. Exact scopes kept for one additional meaningful nature variant each as explicitly requested by Lasse.",
       "commit": "17d5a92",
       "at": "2026-12-27T22:20:38+00:00"
+    },
+    {
+      "id": "kernteam-44a210e52fbb",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 5427881 now has all 38 initial isolated original nature-art candidates (114 GLBs). Root checked actual corrected sRGB GLB three-angle and LOD comparisons, all independent metrics and scoped validators. User gallery approval and runtime Bevy/LOD/terrain gates remain open. Three further complementary variants assigned earlier; no production files changed.",
+      "commit": "5427881",
+      "at": "2026-12-27T22:22:27+00:00"
     }
   ],
   "claims": [
@@ -389,8 +397,8 @@
       "scopes": [
         "art/vegetation/conifers"
       ],
-      "note": "User assigned original Cozy vegetation redesign; pine_a, pine_b, pine_sapling, pine_sparse as original models, reference existing GLBs; LOD0/1/2, stable Ground, clipping checks; no runtime changes.",
-      "updated": "2026-12-27T22:04:36+00:00"
+      "note": "4 initial root-reviewed candidates saved Main5427881. One new low creeping mountain pine with horizontal wind-shaped stems, not new pine sapling. Existing originals byte-stable.",
+      "updated": "2026-12-27T22:22:27+00:00"
     },
     {
       "task": "E226-VEG-TREES",
@@ -409,8 +417,8 @@
       "scopes": [
         "art/vegetation/shrub-flower"
       ],
-      "note": "Original bush_a, bush_flowering, plant_flowering, new fern and alpine flowers; Cozy reference, stable anchor and LOD. No runtime.",
-      "updated": "2026-12-27T22:04:36+00:00"
+      "note": "5 initial root-reviewed candidates saved Main5427881. One new warm berry shrub, distinctive grounded cluster. Existing originals byte-stable.",
+      "updated": "2026-12-27T22:22:27+00:00"
     },
     {
       "task": "E226-VEG-GROUND",
@@ -439,8 +447,8 @@
       "scopes": [
         "art/vegetation/rocks-deadwood"
       ],
-      "note": "Original stone_a/b/tall/cluster and basalt_spire/cluster; new fallen log, root stump and twig/pebble group. Existing GLBs reference. No runtime.",
-      "updated": "2026-12-27T22:04:37+00:00"
+      "note": "9 initial root-reviewed candidates saved Main5427881. One new original moss-capped glacial boulder with coherent single-shell surface and no duplicate intersections. Existing originals byte-stable.",
+      "updated": "2026-12-27T22:22:28+00:00"
     }
   ],
   "acks": [
@@ -470,5 +478,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T22:20:39+00:00"
+  "reported_at": "2026-12-27T22:22:28+00:00"
 }
