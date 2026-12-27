@@ -167,6 +167,14 @@
       "text": "Main 90469f4 unabhaengige E229/E230/E231 Core-Pakete und sichere E112-Fixture-Vorbereitung tatsaechlich CPU gruen: 539/0/12 gesamte Suite; gezielt E229 2/2, E230 7/7, E231 12/12, E112 Fixture guards 2/2 (voller Export bewusst ignoriert). Terrain 3x3+exact foreign E97 halo/atomic E109, stats/LOD revision, freie Robot-Stellplaetze vor Debit, Gas/Power echte Budgetauswahl, echte Pipe/Ship E110 Kontaktfeedback ohne Wire-Schema. docs/abnahme/E229-E231-cpu.md. E229/E230/E231 Tickets formal offen fuer echte native/Perf und E230 parked/faire supply followups, E112 externer PC/actual UI/mix. Kein Cozy-Blocker fuer diese Arbeit.",
       "commit": "90469f4",
       "at": "2026-12-27T15:04:28+00:00"
+    },
+    {
+      "id": "kernteam-0ec4e9052d93",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Root independent actual 467-file package recheck passed, Test-PackageRules 490 payload+491 ZIP, Test-E234RuntimeContract exact Git/plan/archive bytes and negative/marked smoke recipe PASS. Local docs da50e63. Actual production Home fix bf3199e + true gate 251be1d now locally with 90469f4 gameplay; full central CPU test running then one real UI retry. No need duplicate package/GPU work.",
+      "commit": null,
+      "at": "2026-12-27T15:09:27+00:00"
     }
   ],
   "claims": [
@@ -222,14 +230,14 @@
     },
     {
       "task": "E191-COZY-REVIEW-GATE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e191_local_review.rs",
         "docs/abnahme/E191-cozy-review-gate.md"
       ],
-      "note": "ice_sim: actual aafa60f semantically valid native Home image (body ink 0.006608 vs prior Studio ROI .015), actual product geometry differs; calibrate local action ROI + real semantic witness/world-only negative, no indiscriminate threshold relaxation; CPU only",
-      "updated": "2026-12-27T14:57:58+00:00"
+      "note": "ice_sim 251be1d: actual 01 incomplete button art negative, 05 real local action glyph+amber/mint crop diagnostic positive, world-only negative, true actual UI semantic witness/camera geometry, final native after central test",
+      "updated": "2026-12-27T15:09:27+00:00"
     },
     {
       "task": "E191-COZY-HUD-CORE",
@@ -331,5 +339,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:08:32+00:00"
+  "reported_at": "2026-12-27T15:09:27+00:00"
 }
