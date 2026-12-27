@@ -3,6 +3,8 @@
   "base": [
     "assets/studio/e169/sky.wesl",
     "assets/studio/e169/README.md",
+    "assets/studio/skybox-probe/painted.wesl",
+    "assets/studio/skybox-probe/cloud-relief.png",
     "assets/studio/e176/precip.wesl",
     "assets/studio/e176/README.md",
     "assets/studio/e177/steam.png",
