@@ -1,6 +1,7 @@
 //! E191: core-owned actual camera feed/isolated local photo transaction.
 //! No physics, replicated resources, duplicated clock, or Studio demo plugin.
 use crate::{
+    fly_camera::FlyCameraSet,
     game::home_base::HomeBase,
     input::{CameraMode, InputMode},
     net::sync::NetStatus,
@@ -24,11 +25,17 @@ use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     input::InputSystems,
     input_focus::{FocusCause, InputFocus},
+    light::VolumetricFog,
     math::DVec3,
+    pbr::DistanceFog,
+    post_process::bloom::Bloom,
     prelude::*,
     render::{
         render_resource::{TextureFormat, TextureUsages},
-        view::screenshot::{Screenshot, ScreenshotCaptured},
+        view::{
+            ColorGrading,
+            screenshot::{Screenshot, ScreenshotCaptured},
+        },
     },
     ui::{ComputedUiTargetCamera, IsDefaultUiCamera, UiSystems, UiTargetCamera},
     window::{PrimaryWindow, WindowRef},
@@ -53,6 +60,7 @@ impl Plugin for LocalPresentationPlugin {
                     .chain()
                     .after(ControllerSet)
                     .after(DriveCameraSet)
+                    .after(FlyCameraSet)
                     .before(StudioSet::ApplyInputs)
                     .in_set(LocalPresentationSet::Feed),
             );
@@ -537,6 +545,12 @@ fn update_photo(world: &mut World) {
                     Image::new_target_texture(dims.0, dims.1, TextureFormat::Rgba8UnormSrgb, None);
                 image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
                 let image = world.resource_mut::<Assets<Image>>().add(image);
+                // Copy only the actual rendered local optics of the main view;
+                // no automatic UI target, post-process HUD or report surface.
+                let fog = world.get::<DistanceFog>(owner).cloned();
+                let vol = world.get::<VolumetricFog>(owner).copied();
+                let grade = world.get::<ColorGrading>(owner).cloned();
+                let bloom = world.get::<Bloom>(owner).cloned();
                 let camera = world
                     .spawn((
                         PhotoRenderCamera,
@@ -556,6 +570,19 @@ fn update_photo(world: &mut World) {
                         real_layer.clone(),
                     ))
                     .id();
+                let mut target = world.entity_mut(camera);
+                if let Some(f) = fog {
+                    target.insert(f);
+                }
+                if let Some(v) = vol {
+                    target.insert(v);
+                }
+                if let Some(g) = grade {
+                    target.insert(g);
+                }
+                if let Some(b) = bloom {
+                    target.insert(b);
+                }
                 run.serial = run.serial.wrapping_add(1);
                 run.gate.set_surface(Surface::Isolated {
                     id: run.serial,
