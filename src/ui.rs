@@ -1,5 +1,6 @@
-pub mod ice_scanner;
 pub mod hud;
+pub mod ice_scanner;
+pub mod join_ready;
 pub mod session;
 pub mod status_icons;
 
@@ -9,6 +10,11 @@ pub struct UiPlugins;
 
 impl Plugin for UiPlugins {
     fn build(&self, app: &mut App) {
-        app.add_plugins((hud::HudPlugin, session::SessionMenuPlugin, status_icons::StatusIconsPlugin));
+        app.add_plugins((
+            hud::HudPlugin,
+            session::SessionMenuPlugin,
+            status_icons::StatusIconsPlugin,
+            join_ready::GuestPresentationPlugin,
+        ));
     }
 }

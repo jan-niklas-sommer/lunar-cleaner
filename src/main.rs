@@ -22,8 +22,8 @@ mod planet_map;
 mod player;
 mod preferences;
 mod projectiles;
+mod review_midgame;
 mod review_ui;
-mod volume_machine_review;
 mod save;
 mod session;
 mod shop;
@@ -33,6 +33,7 @@ mod tools;
 mod ui;
 mod vehicles;
 mod victory;
+mod volume_machine_review;
 mod world_origin;
 
 use balancing::Balancing;
@@ -94,7 +95,11 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
-        .add_plugins((audio::GameAudioPlugin, audio::ice_layers::IceLayerAudioPlugin, fx::ice_layers::LayerFxPlugin))
+        .add_plugins((
+            audio::GameAudioPlugin,
+            audio::ice_layers::IceLayerAudioPlugin,
+            fx::ice_layers::LayerFxPlugin,
+        ))
         .add_plugins((
             fx::ice::IceFxPlugin,
             fx::rewards::RewardFxPlugin,
@@ -106,6 +111,7 @@ fn main() {
     use_font_with_umlauts(&mut app);
     review_ui::install(&mut app);
     volume_machine_review::install(&mut app);
+    review_midgame::install(&mut app);
     app.run();
 }
 
