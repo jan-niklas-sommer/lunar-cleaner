@@ -52,15 +52,15 @@
   "claims": [
     {
       "task": "E107-CORE-QA",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/review_mixed_biome.ps1",
         "docs/review/e107",
         "tickets/E107.md"
       ],
-      "note": "ice_sim: eine echte aktuelle GroundOnly-Mischzonenprobe nach E109-GPU-Freigabe; keine zweite GPU gleichzeitig",
-      "updated": "2026-12-27T14:06:44+00:00"
+      "note": "ice_sim Vorbereitungspruefung fertig, Originalidentitaeten/Manifest identisch; wartet auf exklusiven GPU-Slot nach E109, bislang kein Lauf",
+      "updated": "2026-12-27T14:08:22+00:00"
     },
     {
       "task": "E235-CORE",
@@ -119,5 +119,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:06:44+00:00"
+  "reported_at": "2026-12-27T14:08:22+00:00"
 }
