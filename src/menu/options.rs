@@ -179,15 +179,21 @@ impl Setting {
     }
     /// Reale vorhandene Samples durch den ganz normalen lokalen Audiobus.
     /// Kein alternativer Gainpfad: Master/World/Bus wirken auch hier.
-    pub fn preview(self) -> Option<(&'static str, crate::audio::mixer::Bus)> {
-        use crate::audio::mixer::Bus;
+    pub fn preview_target(self) -> Option<crate::audio::mixer::PreviewTarget> {
+        use crate::audio::mixer::PreviewTarget;
         Some(match self {
-            Self::Master | Self::Ui => ("audio/menu/activate.wav", Bus::Ui),
-            Self::World | Self::Ambience => ("audio/world/wind.wav", Bus::Ambience),
-            Self::Tools => ("audio/tools/feuerstock.wav", Bus::Tools),
-            Self::Machines => ("audio/world/robot_small.wav", Bus::Machines),
+            Self::Master => PreviewTarget::Master,
+            Self::Ui => PreviewTarget::Ui,
+            Self::World => PreviewTarget::World,
+            Self::Tools => PreviewTarget::Tools,
+            Self::Machines => PreviewTarget::Machines,
+            Self::Ambience => PreviewTarget::Ambience,
             _ => return None,
         })
+    }
+    pub fn preview(self) -> Option<(&'static str, crate::audio::mixer::Bus)> {
+        self.preview_target()
+            .map(crate::audio::mixer::PreviewTarget::sample)
     }
     pub fn volume(self, p: &Preferences) -> Option<f32> {
         Some(match self {
@@ -240,6 +246,14 @@ mod tests {
     #[test]
     fn vorschau_nimmt_den_tatsaechlichen_audiobus() {
         use crate::audio::mixer::Bus;
+        use crate::audio::mixer::PreviewTarget;
+        assert_eq!(
+            SETTINGS
+                .iter()
+                .filter_map(|(s, _)| s.preview_target())
+                .collect::<Vec<_>>(),
+            PreviewTarget::ALL
+        );
         assert_eq!(Setting::Tools.preview().unwrap().1, Bus::Tools);
         assert_eq!(Setting::Machines.preview().unwrap().1, Bus::Machines);
         assert_eq!(Setting::Ambience.preview().unwrap().1, Bus::Ambience);

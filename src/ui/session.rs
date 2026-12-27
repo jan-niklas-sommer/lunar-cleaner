@@ -107,6 +107,7 @@ impl Plugin for SessionMenuPlugin {
                     finish_copy,
                     submit_with_enter,
                     run_commands,
+                    publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
                     log_invite,
                     rebuild,
                     restore_focus,
@@ -232,7 +233,6 @@ struct MenuState {
     save_preview: Option<String>,
     save_problem: Option<String>,
     options_before: Option<Preferences>,
-    preview_at: Option<f64>,
     /// Modus am Ende des vorigen Frames. So öffnet das Escape, das einen Shop
     /// oder die Karte schließt, nicht zusätzlich das Pausenmenü.
     previous: InputMode,
@@ -774,6 +774,20 @@ fn submit_with_enter(
     }
 }
 
+/// Settings is the only UI owner allowed to open the local preview gate.
+/// Runs after actual modal/Escape/reconnect/actions before AudioSet::Mix.
+/// Absence (e.g. isolated mixer or menu changed) fails closed.
+fn publish_settings_preview(
+    state: Res<MenuState>,
+    mode: Res<InputMode>,
+    audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
+) {
+    if let Some(mut audio) = audio {
+        audio.settings_preview_active(
+            state.modal == Modal::Settings && *mode == InputMode::Menu,
+        );
+    }
+}
 fn run_commands(
     mut commands: Commands,
     mut state: ResMut<MenuState>,
@@ -787,7 +801,6 @@ fn run_commands(
     game: Res<State<GameState>>,
     mut prefs: ResMut<Preferences>,
     mut signals: ResMut<UiSignals>,
-    time: Res<Time<Real>>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
 ) {
@@ -876,6 +889,11 @@ fn run_commands(
                 }
             }
             MenuAction::Options => {
+                // A new modal never inherits a previous pending/playing
+                // audition, even if close/reopen commands share one frame.
+                if let Some(audio) = audio.as_deref_mut() {
+                    audio.cancel_preview();
+                }
                 state.options_before = Some(prefs.clone());
                 state.modal = Modal::Settings;
                 state.focus_target = Some(action_key(MenuAction::Back));
@@ -884,13 +902,10 @@ fn run_commands(
                 setting.adjust(&mut prefs, d);
             }
             MenuAction::Preview(setting) => {
-                let now = time.elapsed_secs_f64();
-                if state.preview_at.is_none_or(|old| now - old > 0.35)
-                    && let (Some((path, bus)), Some(audio)) =
-                        (setting.preview(), audio.as_deref_mut())
+                if let (Some(target), Some(audio)) =
+                    (setting.preview_target(), audio.as_deref_mut())
                 {
-                    state.preview_at = Some(now);
-                    audio.one_shot(path, bus, None, 0.7, 1.);
+                    audio.preview(target);
                 }
             }
             MenuAction::ApplyOptions => match prefs.save() {
@@ -2524,6 +2539,29 @@ mod tests {
         assert!(!allowed_page_action(Modal::None,HomePage::Join,GameState::Menu,MenuAction::Report));
         for action in [MenuAction::Report,MenuAction::CopyBoth,MenuAction::Host,MenuAction::Join,MenuAction::Resume,MenuAction::Quit,MenuAction::Back] {
             assert!(!allowed_action(Modal::Report,action));
+        }
+    }
+    #[test]
+    fn e233_actual_modal_owner_gates_local_preview_only_during_settings() {
+        use crate::audio::mixer::AudioRequests;
+        let mut app=App::new();
+        app.init_resource::<MenuState>()
+            .init_resource::<InputMode>()
+            .init_resource::<AudioRequests>()
+            .add_systems(Update,publish_settings_preview);
+        for (modal, mode, expected) in [
+            (Modal::None,InputMode::Menu,false),
+            (Modal::Settings,InputMode::Menu,true),
+            (Modal::Settings,InputMode::Play,false),
+            (Modal::Settings,InputMode::Photo,false),
+            (Modal::Report,InputMode::Menu,false),
+            (Modal::ConfirmSave,InputMode::Menu,false),
+            (Modal::ConfirmLeave,InputMode::Menu,false),
+        ] {
+            app.world_mut().resource_mut::<MenuState>().modal=modal;
+            *app.world_mut().resource_mut::<InputMode>()=mode;
+            app.world_mut().run_schedule(Update);
+            assert_eq!(app.world().resource::<AudioRequests>().queued_preview_gate(),Some(expected));
         }
     }
     #[test]
