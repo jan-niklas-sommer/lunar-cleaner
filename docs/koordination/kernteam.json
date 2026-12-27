@@ -211,14 +211,14 @@
     },
     {
       "task": "E191-COZY-MENU-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-menu-core.md"
       ],
-      "note": "automation_game: actual aafa60f native startup fixed, genuine Home screenshot rejected by body ink gate, real Gluetchen partly overlaps EISPLANET title. Improve actual layout/ink based on real PNG, preserve actions; CPU only until combined.",
-      "updated": "2026-12-27T14:57:58+00:00"
+      "note": "automation_game bf3199e: actual native screenshot title/Glutchen overlap corrected by fixed local padding/header separate and stronger text; no scheduler edit, central re-render still required",
+      "updated": "2026-12-27T15:06:43+00:00"
     },
     {
       "task": "E191-COZY-REVIEW-GATE",
@@ -287,6 +287,19 @@
       ],
       "note": "heat_tools: deterministic rotating actual eligible consumers by fixed tick to prevent stable same-source starvation in legacy/volume, immediate API shared budgeting unchanged, no persisted or wire field, CPU correctness not equal per-tick batch claim",
       "updated": "2026-12-27T15:04:29+00:00"
+    },
+    {
+      "task": "E228-CORE-HOST-SAVE-INDEPENDENT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/save.rs",
+        "src/net/sync.rs",
+        "src/net/sync/save_worker.rs",
+        "docs/abnahme/E228-host-save.md"
+      ],
+      "note": "coop_session: independent code-only existing synchroner Host Save issue, exact tick snapshot/Background validation/write and lifetime/atomicity; formal E228 stays blocked by E112, no false acceptance, no GPU/Perf, existing async Guest and E234 guards unchanged",
+      "updated": "2026-12-27T15:06:44+00:00"
     }
   ],
   "acks": [
@@ -306,5 +319,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:04:29+00:00"
+  "reported_at": "2026-12-27T15:06:44+00:00"
 }
