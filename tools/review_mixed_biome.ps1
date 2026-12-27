@@ -5,7 +5,8 @@ param(
  [Parameter(Mandatory=$true)][string]$ExpectedSha,
  [Parameter(Mandatory=$true)][string]$RunDir,
  [string]$Commit='unlabelled',[ValidateSet('1280x720','2560x1080')][string]$Size='1280x720',
- [ValidateRange(350,1500)][int]$Frames=720,[ValidateRange(30,180)][int]$TimeoutSeconds=120,[switch]$SkipBefore
+ [ValidateRange(350,1500)][int]$Frames=720,[ValidateRange(30,180)][int]$TimeoutSeconds=120,
+ [switch]$SkipBefore,[switch]$GroundOnly
 )
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Exe).Path;$game=[IO.Path]::GetDirectoryName($exe)
@@ -74,12 +75,39 @@ function Capture([string]$name,[string]$case,[bool]$before){
  if(!$ok){throw "Mechanical mixed-zone verification failed: $name"}
  return $row
 }
+# GroundOnly is a narrow repeat of the old *ground* scene, not a new
+# visual/flight identity proof. Validate against the preserved real manifest.
+$referenceGround=$null
+if($GroundOnly){
+ $referencePath=Join-Path $PSScriptRoot '../docs/review/e107/16009ac/results.json'
+ $reference=Get-Content -LiteralPath $referencePath -Raw -Encoding utf8|ConvertFrom-Json
+ $groundRows=@($reference.runs|Where-Object {$_.name -eq 'ground' -and $_.case -eq 'volume:mixed' -and $_.mechanical_ok -and -not $_.before})
+ if($reference.commit -ne '16009ac' -or $reference.seed -ne 42 -or !$reference.frozen_unchanged -or !$reference.same_pair -or $groundRows.Count -ne 1 -or $groundRows[0].identity.Count -ne 2){throw 'Missing exact historical mixed-zone ground identity reference'}
+ $referenceGround=$groundRows[0]
+ $summary['ground_only']=$true
+ $summary['reference_commit']=$reference.commit
+ $summary['reference_ground_png_sha256']=$referenceGround.png_sha256
+ $summary['reference_pair_match']=$null
+}
 SaveManifest
 if(!$SkipBefore){$before=Capture 'before' 'volume:mixed:before' $true}
 $ground=Capture 'ground' 'volume:mixed' $false
-$flight=Capture 'flight' 'volume:mixed:flight' $false
-$summary.same_pair=($ground.identity.Count -eq 2 -and $flight.identity.Count -eq 2 -and ($ground.identity -join "`n") -eq ($flight.identity -join "`n"))
+if($GroundOnly){
+ # same_pair stays null: no actual ground-vs-flight comparison occurred.
+ # Only candidate identity/anchor/scale must match, not image pixels; the
+ # new screenshot is explicitly a visual recheck after terrain corrections.
+ $summary.reference_pair_match=($ground.identity.Count -eq 2 -and ($ground.identity -join "`n") -ceq ($referenceGround.identity -join "`n"))
+ $identityOk=$summary.reference_pair_match
+}else{
+ $flight=Capture 'flight' 'volume:mixed:flight' $false
+ $summary.same_pair=($ground.identity.Count -eq 2 -and $flight.identity.Count -eq 2 -and ($ground.identity -join "`n") -eq ($flight.identity -join "`n"))
+ $identityOk=$summary.same_pair
+}
 $after=@($assets|ForEach-Object{(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash})
 $summary.frozen_unchanged=(($hash -join ',') -eq ($after -join ','));SaveManifest
-if(!$summary.same_pair -or !$summary.frozen_unchanged){throw 'Actual candidate pair/frozen assets changed'}
-Write-Host 'Mechanical native ecotone checks complete. Inspect real PNGs and separate E99 geometry issue; this is not co-op sign-off.'
+if(!$identityOk -or !$summary.frozen_unchanged){throw 'Actual candidate pair/frozen assets changed'}
+if($GroundOnly){
+ Write-Host 'Mechanical native ground-only ecotone recheck complete; historical exact pair confirmed. Inspect current real PNG, no new flight/coop sign-off.'
+}else{
+ Write-Host 'Mechanical native ecotone checks complete. Inspect real PNGs and separate E99 geometry issue; this is not co-op sign-off.'
+}

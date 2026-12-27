@@ -1087,6 +1087,10 @@ impl Plugin for SyncPlugin {
 }
 
 #[cfg(test)]
+#[path = "ordinary_pair_test.rs"]
+mod ordinary_pair_test;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

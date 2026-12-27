@@ -1,0 +1,13 @@
+{
+  "asset_count": 834,
+  "glb_resource_links": 183,
+  "source_exclusion": true,
+  "path_traversals_rejected": 5,
+  "original_files_verified": 9,
+  "missing_notice_and_manifest_row_rejected": true,
+  "fixture_validated": true,
+  "zip_validated": true,
+  "fresh_extraction_verified": true,
+  "same_size_tampering_rejected": true,
+  "untracked_file_rejected": true
+}
