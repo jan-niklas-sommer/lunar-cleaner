@@ -12,6 +12,7 @@ mod fx;
 mod game;
 mod heat_tools;
 mod input;
+mod local_presentation;
 mod menu;
 mod models;
 mod net;
@@ -20,6 +21,7 @@ mod palette;
 mod planet;
 mod planet_map;
 mod player;
+mod playtest_report;
 mod preferences;
 mod projectiles;
 mod review_ui;
@@ -99,7 +101,10 @@ fn main() {
         .add_plugins(studio::StudioPlugin {
             gpu_diagnostics: std::env::var_os("EISPLANET_STUDIO_GPU").is_some(),
         })
+        .add_plugins(local_presentation::LocalPresentationPlugin)
         .add_plugins(studio_core::StudioCorePlugin)
+        .add_plugins(playtest_report::PlaytestReportPlugin)
+        .add_plugins(fx::studio_bridge::StudioConfirmedFxPlugin)
         .add_plugins((
             audio::GameAudioPlugin,
             audio::ice_layers::IceLayerAudioPlugin,
