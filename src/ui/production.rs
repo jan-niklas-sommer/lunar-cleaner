@@ -7,10 +7,9 @@ use crate::{
         theme::{self, ButtonStyle, TypeRole},
         widgets::{ResponsiveGroup, UiSignal, UiSignals, WidgetKey},
     },
-    planet::{grid::PlanetGrid, ice::IceWorld},
     preferences::{LocalLanguage, Preferences},
-    session::{GameState, Players, Role, SimSet, SnapshotEpoch, TICK_HZ, types::*},
-    stats::production::{ActorStats, Amounts, HistorySpan, ProductionStats, Unit},
+    session::{GameState, Players, Role, SnapshotEpoch, TICK_HZ, types::*},
+    stats::production::{self, ActorStats, Amounts, HistorySpan, ProductionStats, Unit, Marker, MarkerKind, ProductionMarkers, ProductionReportWire},
     vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
 };
 use bevy::{
@@ -19,11 +18,10 @@ use bevy::{
     prelude::*,
     ui_widgets::{Activate, Button},
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 const HZ: u64 = TICK_HZ as u64;
 const RATE_SECONDS: usize = 30;
-const MARK_LIMIT: usize = 64;
 const MACHINE_ROWS: usize = 8;
 const PAPER: Color = Color::srgb_u8(255, 241, 207);
 const INK: Color = Color::srgb_u8(23, 61, 66);
@@ -61,108 +59,6 @@ fn select(
     if selected.0 != button.0 {
         selected.0 = button.0;
         signals.emit(UiSignal::Activate);
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MarkerKind {
-    Tool,
-    Expansion,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Marker {
-    tick: u64,
-    kind: MarkerKind,
-}
-/// View-level bounded annotations from actual host equipment state changes.
-/// Not a second simulation observer, no income or volume bookkeeping here.
-#[derive(Resource, Default)]
-pub struct ProductionMarkers {
-    epoch: Option<u64>,
-    tick: u64,
-    tools: BTreeMap<PlayerId, String>,
-    owned: Option<(usize, usize)>,
-    stages: BTreeMap<VehicleId, (u8, u8)>,
-    recent: VecDeque<Marker>,
-}
-fn observe_markers(
-    role: Res<Role>,
-    epoch: Res<SnapshotEpoch>,
-    stats: Option<Res<ProductionStats>>,
-    players: Option<Res<Players>>,
-    fleet: Option<Res<Fleet>>,
-    robots: Option<Res<Robots>>,
-    mut marks: ResMut<ProductionMarkers>,
-) {
-    if *role == Role::Guest {
-        return;
-    }
-    let Some(s) = stats else {
-        return;
-    };
-    if marks.epoch != Some(epoch.0) || marks.tick > s.elapsed_ticks {
-        *marks = ProductionMarkers {
-            epoch: Some(epoch.0),
-            ..default()
-        };
-    }
-    if s.observed_epoch() != Some(epoch.0) {
-        return;
-    }
-    if marks.tick == s.elapsed_ticks {
-        return;
-    }
-    marks.tick = s.elapsed_ticks;
-    let tick = s.elapsed_ticks.saturating_sub(1);
-    let mut tool_changed = false;
-    if let Some(players) = players.as_deref() {
-        for p in players.0.iter().filter(|p| p.connected) {
-            if let Some(old) = marks.tools.get_mut(&p.id) {
-                if *old != p.tool {
-                    old.clone_from(&p.tool);
-                    tool_changed = true;
-                }
-            } else {
-                marks.tools.insert(p.id, p.tool.clone());
-            }
-        }
-        marks
-            .tools
-            .retain(|id, _| players.get(*id).is_some_and(|p| p.connected));
-    }
-    let counts = (
-        fleet.as_ref().map_or(0, |f| f.all.len()),
-        robots.as_ref().map_or(0, |r| r.all.len()),
-    );
-    let mut expansion = marks
-        .owned
-        .is_some_and(|old| counts.0 > old.0 || counts.1 > old.1);
-    marks.owned = Some(counts);
-    // Inspect only the bounded tracked vehicle set. This view annotation
-    // must not introduce a full fleet-wide per-tick copy after E230.
-    for cause in s.actors.keys() {
-        if let Cause::Vehicle(id) = *cause
-            && let Some(v) = fleet.as_ref().and_then(|f| f.all.get(&id))
-        {
-            let stages = (v.breite_stufe, v.tempo_stufe);
-            if let Some(old) = marks.stages.insert(id, stages) {
-                expansion |= stages.0 > old.0 || stages.1 > old.1;
-            }
-        }
-    }
-    if let Some(f) = fleet.as_ref() {
-        marks.stages.retain(|id, _| f.all.contains_key(id));
-    }
-    for (yes, kind) in [
-        (tool_changed, MarkerKind::Tool),
-        (expansion, MarkerKind::Expansion),
-    ] {
-        if yes {
-            marks.recent.push_back(Marker { tick, kind });
-            if marks.recent.len() > MARK_LIMIT {
-                marks.recent.pop_front();
-            }
-        }
     }
 }
 
@@ -243,35 +139,6 @@ fn estimate(rate: Rate, remaining: Option<f64>) -> Eta {
         _ => Eta::Unstable,
     }
 }
-/// The exact global denominator of untouched volume fields is not present in
-/// E101. Do not equate complete-field percentages or already visited strata
-/// with all remaining m³. A later exact global volume index may supply that
-/// number directly to Report::capture. This path does not generate terrain.
-pub fn remaining_for_world(grid: &PlanetGrid, ice: &IceWorld) -> Option<f64> {
-    if let Some(v) = ice.volume() {
-        if v.accounting.fields().len() != grid.len() {
-            return None;
-        }
-        let remaining: f64 = v
-            .accounting
-            .fields()
-            .values()
-            .map(|f| {
-                f.initial_mm_cells
-                    .iter()
-                    .zip(f.paid_mm_cells)
-                    .map(|(&i, p)| i.saturating_sub(p) as f64)
-                    .sum::<f64>()
-                    * f.reference_cell_area_m2
-                    / 1000.
-            })
-            .sum();
-        remaining.is_finite().then_some(remaining)
-    } else {
-        Some((grid.total_area_m2() - ice.total_thawed_m2()).max(0.))
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Metric {
     amounts: Amounts,
@@ -404,10 +271,8 @@ impl Report {
         width: Option<f32>,
     ) -> Self {
         let mut selectors = Vec::new();
-        if role != Role::Guest {
-            selectors.push(PlayerId::HOST);
-        }
-        if role == Role::Host {
+        selectors.push(PlayerId::HOST);
+        if role != Role::Solo {
             selectors.push(PlayerId::GUEST);
         }
         if let Some(p) = players {
@@ -423,7 +288,7 @@ impl Report {
             Scope::Player(p) if !selectors.contains(&p) => Scope::Team,
             _ => selected,
         };
-        let available = role != Role::Guest && stats.is_some_and(|s| s.elapsed_ticks > 0);
+        let available = stats.is_some_and(|s| s.elapsed_ticks > 0);
         let mut result = Self {
             available,
             unit: Unit::default(),
@@ -462,9 +327,12 @@ impl Report {
         let recent = marks
             .map(|m| m.recent.iter().copied().collect::<Vec<_>>())
             .unwrap_or_default();
-        result.bars = chart(s.recent_history(), &recent, width);
-        result.history_seconds = s.recent_history().len();
-        result.old_minutes = s.minute_history().len();
+        let player=match scope{Scope::Team=>None,Scope::Player(p)=>Some(p)};
+        if let Some(history)=s.recent_for(player){
+            result.bars=chart(history,&recent,width);
+            result.history_seconds=history.len();
+        }
+        result.old_minutes=s.minute_count_for(player);
         if let Some(f) = fleet {
             // Exact tracked rows first; for the remainder show the number
             // outside this bounded display instead of inventing utilization.
@@ -519,15 +387,16 @@ impl Report {
 pub fn capture_world(world: &World, width: Option<f32>) -> Report {
     let role = world.get_resource::<Role>().copied().unwrap_or_default();
     let epoch = world.get_resource::<SnapshotEpoch>().map(|e| e.0);
-    let stats = world
-        .get_resource::<ProductionStats>()
-        .filter(|s| epoch.is_some() && s.observed_epoch() == epoch && role != Role::Guest);
-    let remaining = stats.and_then(|_| {
-        world
-            .get_resource::<PlanetGrid>()
-            .zip(world.get_resource::<IceWorld>())
-            .and_then(|(g, i)| remaining_for_world(g, i))
-    });
+    let received=world.get_resource::<ProductionReportWire>().and_then(|wire|wire.report(world));
+    let stats=if role==Role::Guest{received.as_ref().map(|r|r.0)}else{
+        world.get_resource::<ProductionStats>().filter(|s|epoch.is_some()&&s.observed_epoch()==epoch)
+    };
+    let remaining=if role==Role::Guest{received.as_ref().and_then(|r|r.1)}else{
+        stats.and_then(|_|production::remaining_world(world))
+    };
+    let marks=if role==Role::Guest{received.as_ref().map(|r|&r.2)}else{
+        world.get_resource::<ProductionMarkers>().filter(|m|m.epoch==epoch)
+    };
     Report::capture(
         role,
         stats,
@@ -539,9 +408,7 @@ pub fn capture_world(world: &World, width: Option<f32>) -> Report {
         world.get_resource::<Players>(),
         world.get_resource::<Fleet>(),
         world.get_resource::<Robots>(),
-        world
-            .get_resource::<ProductionMarkers>()
-            .filter(|m| m.epoch == epoch),
+        marks,
         remaining,
         width,
     )
@@ -711,7 +578,10 @@ fn section_title(p: &mut ChildSpawnerCommands, title: &str) {
     label(p, title, TypeRole::Heading);
 }
 fn render_chart(p: &mut ChildSpawnerCommands, report: &Report, l: LocalLanguage) {
-    section_title(p, tr(l, "Gemeinsamer Verlauf", "Team history"));
+    section_title(p,match report.scope{
+        Scope::Team=>tr(l,"Gemeinsamer Verlauf","Team history"),
+        Scope::Player(_)=>tr(l,"Persönlicher Verlauf","Personal history"),
+    });
     if report.bars.is_empty() {
         soft(
             p,
@@ -822,8 +692,8 @@ fn render_chart(p: &mut ChildSpawnerCommands, report: &Report, l: LocalLanguage)
         p,
         tr(
             l,
-            "Dunkelgrün: direkt · Apricot: Rest · obere Markierung: Werkzeug / Ausbau",
-            "Dark green: direct · Apricot: remainder · top marks: tool / expansion",
+            "Dunkelgrün: direkt · Apricot: Rest · obere Markierung: Team-Werkzeug / Ausbau",
+            "Dark green: direct · Apricot: remainder · top marks: team tool / expansion",
         ),
     );
     if report.old_minutes > 0 {
@@ -1018,13 +888,14 @@ fn render_body(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
                 c,
                 tr(
                     l,
-                    "Produktionsdaten auf dem Host öffnen oder erst einen Spieltick abwarten.",
-                    "Open production on the host or wait for the first simulation tick.",
+                    "Produktionsdaten auf dem Host öffnen oder bestätigten Bericht abwarten.",
+                    "Open production on the host or wait for the confirmed report.",
                 ),
             )
         });
         return;
     }
+    soft(p,format!("{} {}",tr(l,"Bestätigte Messdauer","Confirmed observation"),duration(l,r.tick as f64/HZ as f64)));
     let selected_title = match r.scope {
         Scope::Team => tr(l, "Teamwerte", "Team metrics").into(),
         Scope::Player(id) => player_name(l, id),
@@ -1178,6 +1049,7 @@ struct RefreshKey {
     epoch: u64,
     full_second: u64,
     available: bool,
+    remaining_revision:u64,
     role: Role,
     selected: Scope,
     lang: LocalLanguage,
@@ -1187,18 +1059,21 @@ struct RefreshKey {
 pub(super) struct LiveBody {
     key: Option<RefreshKey>,
 }
+/// Guest scope buttons are mounted exactly once when a verified report first
+/// arrives, and retained across periodic body refreshes. Missing/stale data
+/// keeps controls absent rather than implying personal numbers exist.
+#[derive(Component,Default)]
+struct GuestTabs { visible:bool }
 /// Static section controls are mounted once per actual menu lifecycle. Only
 /// the noninteractive report body will be replaced by refresh_page.
 pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLanguage) {
     heading(p, l);
     mount_garage(p);
-    if role != Role::Guest {
-        let selectors = if role == Role::Host {
-            vec![PlayerId::HOST, PlayerId::GUEST]
-        } else {
-            vec![PlayerId::HOST]
-        };
-        tabs(p, &selectors, Scope::Team, l);
+    if role==Role::Guest{
+        p.spawn((GuestTabs::default(),Node{width:percent(100.),flex_direction:FlexDirection::Column,..default()}));
+    }else{
+        let selectors=if role==Role::Solo{vec![PlayerId::HOST]}else{vec![PlayerId::HOST,PlayerId::GUEST]};
+        tabs(p,&selectors,Scope::Team,l);
     }
     p.spawn((
         LiveBody::default(),
@@ -1250,15 +1125,32 @@ pub(super) fn refresh_page(world: &mut World) {
         .unwrap_or_default()
         .0;
     let epoch = world.get_resource::<SnapshotEpoch>().map_or(0, |e| e.0);
-    let elapsed = world
-        .get_resource::<ProductionStats>()
-        .filter(|p| role != Role::Guest && p.observed_epoch() == Some(epoch))
-        .map_or(0, |p| p.elapsed_ticks);
+    let wire=world.get_resource::<ProductionReportWire>();
+    let elapsed=if role==Role::Guest{wire.and_then(|w|w.elapsed_for(world)).unwrap_or(0)}else{
+        world.get_resource::<ProductionStats>().filter(|p|p.observed_epoch()==Some(epoch)).map_or(0,|p|p.elapsed_ticks)
+    };
+    let remaining_revision=if role==Role::Guest{u64::from(wire.is_some_and(|w|w.ready_remaining(world)))}else{production::remaining_revision(world)};
+    if role==Role::Guest {
+        let visible=elapsed>0;
+        let changes=world.query::<(Entity,&GuestTabs)>().iter(world)
+            .filter(|(_,t)|t.visible!=visible).map(|(e,_)|e).collect::<Vec<_>>();
+        let mut queue=CommandQueue::default();
+        {
+            let mut commands=Commands::new(&mut queue,world);
+            for entity in changes{
+                let mut e=commands.entity(entity);
+                e.despawn_children().insert(GuestTabs{visible});
+                if visible{e.with_children(|p|tabs(p,&[PlayerId::HOST,PlayerId::GUEST],selected,lang));}
+            }
+        }
+        queue.apply(world);
+    }
     for (entity, old, width) in targets {
         let key = RefreshKey {
             epoch,
             full_second: elapsed / HZ,
-            available: role != Role::Guest && elapsed > 0,
+            available: elapsed > 0,
+            remaining_revision,
             role,
             selected,
             lang,
@@ -1284,16 +1176,9 @@ pub struct ProductionUiPlugin;
 impl Plugin for ProductionUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProductionSelection>()
-            .init_resource::<ProductionMarkers>()
             .init_resource::<GarageSelection>()
             .add_observer(select)
-            .add_observer(garage_activate)
-            .add_systems(
-                FixedUpdate,
-                observe_markers
-                    .after(SimSet::AfterThaw)
-                    .before(SimSet::Output),
-            );
+            .add_observer(garage_activate);
     }
 }
 

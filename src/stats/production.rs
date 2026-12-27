@@ -9,20 +9,32 @@ use crate::{
     vehicles::fleet::{Driver, Fleet},
 };
 use bevy::prelude::*;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::{Arc,atomic::{AtomicBool, Ordering}},
+    thread::{self,JoinHandle},
+};
+use crate::{planet::{grid::PlanetGrid, relief::ReliefWorld, strata::StrataWorld, volume_round::VolumeRound},
+    game::home_base::HomeBase, session::{ReplicateAppExt,mode::ModeRecord}};
 
 const HZ: u64 = TICK_HZ as u64;
 const RECENT_SECONDS: usize = 120;
 const LONG_MINUTES: usize = 120;
 const TRACKED_ACTORS: usize = 512;
+const MARK_LIMIT:usize=64;
+const WIRE_ACTORS:usize=32;
+const REPORT_VERSION:u16=1;
+const REPORT_MAX_LAG:u64=3*HZ;
+const RECONCILE_FIELDS:usize=256;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Unit {
     #[default]
     SquareMetres,
     CubicMetres,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Amounts {
     pub direct: f64,
     pub remainder: f64,
@@ -65,7 +77,7 @@ impl Amounts {
 /// Same numerical intent as E101's compensated accounting: tiny receipts
 /// must not disappear merely because a long-running total is already large.
 /// No rounding, credit or balance change occurs in the observer.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct RunningAmounts {
     sum: [f64; 5],
     carry: [f64; 5],
@@ -100,7 +112,7 @@ impl RunningAmounts {
         }
     }
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct RateBins {
     current_second: u64,
     current: Amounts,
@@ -131,7 +143,7 @@ impl RateBins {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ActorStats {
     pub amounts: Amounts,
     /// Largest *confirmed cause batch in one tick*, not a guessed projectile.
@@ -169,7 +181,7 @@ impl ActorStats {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct HistorySpan {
     /// Half-open observed simulation tick interval.
     pub from_tick: u64,
@@ -186,7 +198,7 @@ impl HistorySpan {
         self.productive_ticks += b.productive_ticks;
     }
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct History {
     pub recent: VecDeque<HistorySpan>,
     pub archive: VecDeque<HistorySpan>,
@@ -238,9 +250,10 @@ struct Before {
     receipt_seq: Option<u64>,
     unit: Unit,
 }
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Default, Debug, Clone, Serialize, Deserialize)]
 pub struct ProductionStats {
     epoch: Option<u64>,
+    #[serde(skip)]
     before: Option<Before>,
     pub unit: Unit,
     pub elapsed_ticks: u64,
@@ -258,6 +271,7 @@ pub struct ProductionStats {
     pub rejected_ticks: u64,
     last_receipt: Option<u64>,
     history: History,
+    personal_history: BTreeMap<PlayerId,History>,
 }
 impl ProductionStats {
     /// Snapshot identity for presentation to avoid showing stale prior-round data.
@@ -268,6 +282,12 @@ impl ProductionStats {
     }
     pub fn minute_history(&self) -> &VecDeque<HistorySpan> {
         &self.history.archive
+    }
+    pub fn recent_for(&self, player:Option<PlayerId>)->Option<&VecDeque<HistorySpan>>{
+        match player{None=>Some(&self.history.recent),Some(p)=>self.personal_history.get(&p).map(|h|&h.recent)}
+    }
+    pub fn minute_count_for(&self, player:Option<PlayerId>)->usize{
+        match player{None=>self.history.archive.len(),Some(p)=>self.personal_history.get(&p).map_or(0,|h|h.archive.len())}
     }
     pub fn current_history(&self) -> HistorySpan {
         self.history.open
@@ -641,6 +661,12 @@ fn after_tick(
         }
     }
     stats.history.record(tick, team, credited);
+    // Shared observation time; disconnected players have zero contribution,
+    // but their separate productive/idle durations only count while connected.
+    for p in [PlayerId::HOST,PlayerId::GUEST]{
+        let a=personal.get(&p).copied().unwrap_or_default();
+        stats.personal_history.entry(p).or_default().record(tick,a,a.money());
+    }
     stats.elapsed_ticks = stats.elapsed_ticks.saturating_add(1);
 }
 fn safe_no_change(a: Before, b: Before) -> bool {
@@ -650,14 +676,427 @@ fn safe_no_change(a: Before, b: Before) -> bool {
         && a.removed == b.removed
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum MarkerKind {
+    Tool,
+    Expansion,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Marker {
+    pub(crate) tick: u64,
+    pub(crate) kind: MarkerKind,
+}
+/// View-level bounded annotations from actual host equipment state changes.
+/// Not a second simulation observer, no income or volume bookkeeping here.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct ProductionMarkers {
+    pub(crate) epoch: Option<u64>,
+    tick: u64,
+    tools: BTreeMap<PlayerId, String>,
+    owned: Option<(usize, usize)>,
+    stages: BTreeMap<VehicleId, (u8, u8)>,
+    pub(crate) recent: VecDeque<Marker>,
+}
+fn observe_markers(
+    role: Res<Role>,
+    epoch: Res<SnapshotEpoch>,
+    stats: Option<Res<ProductionStats>>,
+    players: Option<Res<Players>>,
+    fleet: Option<Res<Fleet>>,
+    robots: Option<Res<Robots>>,
+    mut marks: ResMut<ProductionMarkers>,
+) {
+    if *role == Role::Guest {
+        return;
+    }
+    let Some(s) = stats else {
+        return;
+    };
+    if marks.epoch != Some(epoch.0) || marks.tick > s.elapsed_ticks {
+        *marks = ProductionMarkers {
+            epoch: Some(epoch.0),
+            ..default()
+        };
+    }
+    if s.observed_epoch() != Some(epoch.0) {
+        return;
+    }
+    if marks.tick == s.elapsed_ticks {
+        return;
+    }
+    marks.tick = s.elapsed_ticks;
+    let tick = s.elapsed_ticks.saturating_sub(1);
+    let mut tool_changed = false;
+    if let Some(players) = players.as_deref() {
+        for p in players.0.iter().filter(|p| p.connected) {
+            if let Some(old) = marks.tools.get_mut(&p.id) {
+                if *old != p.tool {
+                    old.clone_from(&p.tool);
+                    tool_changed = true;
+                }
+            } else {
+                marks.tools.insert(p.id, p.tool.clone());
+            }
+        }
+        marks
+            .tools
+            .retain(|id, _| players.get(*id).is_some_and(|p| p.connected));
+    }
+    let counts = (
+        fleet.as_ref().map_or(0, |f| f.all.len()),
+        robots.as_ref().map_or(0, |r| r.all.len()),
+    );
+    let mut expansion = marks
+        .owned
+        .is_some_and(|old| counts.0 > old.0 || counts.1 > old.1);
+    marks.owned = Some(counts);
+    // Inspect only the bounded tracked vehicle set. This view annotation
+    // must not introduce a full fleet-wide per-tick copy after E230.
+    for cause in s.actors.keys() {
+        if let Cause::Vehicle(id) = *cause
+            && let Some(v) = fleet.as_ref().and_then(|f| f.all.get(&id))
+        {
+            let stages = (v.breite_stufe, v.tempo_stufe);
+            if let Some(old) = marks.stages.insert(id, stages) {
+                expansion |= stages.0 > old.0 || stages.1 > old.1;
+            }
+        }
+    }
+    if let Some(f) = fleet.as_ref() {
+        marks.stages.retain(|id, _| f.all.contains_key(id));
+    }
+    for (yes, kind) in [
+        (tool_changed, MarkerKind::Tool),
+        (expansion, MarkerKind::Expansion),
+    ] {
+        if yes {
+            marks.recent.push_back(Marker { tick, kind });
+            if marks.recent.len() > MARK_LIMIT {
+                marks.recent.pop_front();
+            }
+        }
+    }
+}
+
+/// Immutable geometry/mass field index; leaves are regenerated using the
+/// exact E96 clipped-cell denominator, never a sampled planet estimate.
+#[derive(Clone)]
+struct ExactField {
+    mass:[u128;8],
+    cell_area:f64,
+}
+struct RemainingIndex {
+    fields:Vec<ExactField>,
+    nodes:Vec<f64>,
+    leaf:usize,
+    // Reconcile current paid rows in bounded batches after background result.
+    cursor:usize,
+    confirmed:Option<u64>,
+}
+impl RemainingIndex {
+    fn build(profile:crate::balancing::strata::WorldProfile,home:HomeBase,expected:usize,
+        cancel:&AtomicBool)->Result<Self,String>{
+        let grid=PlanetGrid::new(profile.radius_m,profile.hex_ziel_m2);
+        if grid.len()!=expected || expected==0 || expected>100_000 {return Err("E124 invalid frozen grid size".into());}
+        let relief=ReliefWorld::new(&profile,&grid,&home)?;
+        let strata=StrataWorld::new(&profile)?;
+        let baseline=strata.baseline(&grid,&relief);
+        let leaf=expected.next_power_of_two();
+        let mut nodes=vec![0.;leaf*2];
+        let mut fields=Vec::with_capacity(expected);
+        for id in grid.ids(){
+            if cancel.load(Ordering::Acquire){return Err("E124 canceled".into());}
+            let initial=baseline.initial_field(id);
+            if initial.cells==0{return Err("E124 generated field has no counted cell".into());}
+            let cell_area=grid.area_m2(id)/initial.cells as f64;
+            let mm=initial.mm_cells.iter().try_fold(0u128,|a,&b|a.checked_add(b)).ok_or("E124 mass overflow")?;
+            if !cell_area.is_finite()||cell_area<=0.||mm>u128::from(initial.cells)*u128::from(u32::MAX-1){
+                return Err("E124 invalid actual field denominator".into());
+            }
+            nodes[leaf+id.0 as usize]=mm as f64*cell_area/1000.;
+            fields.push(ExactField{mass:initial.mm_cells,cell_area});
+        }
+        for i in (1..leaf).rev(){nodes[i]=nodes[i*2]+nodes[i*2+1];}
+        if !nodes[1].is_finite(){return Err("E124 nonfinite global mass".into());}
+        Ok(Self{fields,nodes,leaf,cursor:0,confirmed:None})
+    }
+    fn update(&mut self,hex:HexId,round:&VolumeRound)->Result<(),String>{
+        let i=hex.0 as usize;
+        let f=self.fields.get(i).ok_or("E124 unknown paid field")?;
+        let mm=if let Some(p)=round.accounting.fields().get(&hex){
+            if p.initial_mm_cells!=f.mass || p.reference_cell_area_m2.to_bits()!=f.cell_area.to_bits(){
+                return Err("E124 real paid ledger baseline disagrees".into());
+            }
+            f.mass.iter().zip(p.paid_mm_cells).try_fold(0u128,|a,(&b,c)|b.checked_sub(c).and_then(|v|a.checked_add(v)))
+                .ok_or("E124 invalid paid mass")?
+        }else{f.mass.iter().sum::<u128>()};
+        let mut n=self.leaf+i;
+        self.nodes[n]=mm as f64*f.cell_area/1000.;
+        while n>1{n/=2;self.nodes[n]=self.nodes[2*n]+self.nodes[2*n+1];}
+        Ok(())
+    }
+    fn apply_tick(&mut self,round:&VolumeRound,tick:&TickVolume)->Result<(),String>{
+        let now=round.accounting.last_seq();
+        let previous=self.confirmed;
+        if previous!=now{
+            // A real missed receipt requires a complete bounded reconcile.
+            // Never retain an apparently known but stale denominator.
+            if tick.receipt.as_ref().is_some_and(|r|Some(r.seq)==now &&
+                round.accounting.last_receipt.as_ref()==Some(r) &&
+                previous.unwrap_or(0).checked_add(1)==now && !tick.deltas.is_empty()) {
+                for hex in tick.deltas.iter().map(|d|d.hex).collect::<BTreeSet<_>>() {self.update(hex,round)?;}
+            } else {
+                self.cursor=0;
+            }
+        }
+        // Every pre-existing paid row, including those in a loaded save, is
+        // reconciled exactly once. New receipt edits update previously visited
+        // and not-yet visited leaves alike. No full map scan per frame.
+        let end=(self.cursor+RECONCILE_FIELDS).min(self.fields.len());
+        while self.cursor<end{self.update(HexId(self.cursor as u32),round)?;self.cursor+=1;}
+        self.confirmed=now;
+        Ok(())
+    }
+    fn known(&self,floor:Option<u64>)->Option<f64>{
+        (self.cursor==self.fields.len() && self.confirmed==floor && self.nodes[1].is_finite()
+            && self.nodes[1]>=0.).then_some(self.nodes[1])
+    }
+}
+struct DenominatorJob {
+    epoch:u64,
+    canceled:Arc<AtomicBool>,
+    handle:JoinHandle<Result<RemainingIndex,String>>,
+}
+#[derive(Resource,Default)]
+pub struct RemainingVolume {
+    epoch:Option<u64>,
+    job:Option<DenominatorJob>,
+    index:Option<RemainingIndex>,
+    failed:bool,
+    known:Option<f64>,
+    revision:u64,
+}
+impl Drop for RemainingVolume{
+    fn drop(&mut self){if let Some(job)=&self.job {job.canceled.store(true,Ordering::Release);}}
+}
+fn refresh_remaining(
+    role:Res<Role>,epoch:Res<SnapshotEpoch>,grid:Option<Res<PlanetGrid>>,
+    home:Option<Res<HomeBase>>,ice:Option<Res<IceWorld>>,tick:Option<Res<TickVolume>>,mut cache:ResMut<RemainingVolume>,
+){
+    let volume=ice.as_deref().and_then(IceWorld::volume);
+    let target=if *role!=Role::Guest && volume.is_some() && grid.is_some() && home.is_some() && tick.is_some(){Some(epoch.0)}else{None};
+    if cache.epoch!=target{
+        if let Some(j)=&cache.job{j.canceled.store(true,Ordering::Release);}
+        cache.epoch=target;cache.index=None;cache.failed=false;cache.known=None;cache.revision=cache.revision.wrapping_add(1);
+    }
+    if cache.job.as_ref().is_some_and(|j|j.handle.is_finished()){
+        let j=cache.job.take().unwrap();
+        let result=j.handle.join();
+        if Some(j.epoch)==target && !j.canceled.load(Ordering::Acquire){
+            match result{Ok(Ok(index))=>cache.index=Some(index),_=>{cache.failed=true;warn!("E124 exact remaining denominator unavailable");}}
+        }
+    }
+    let Some(target)=target else{return};
+    let round=volume.unwrap();let tick=tick.as_deref().unwrap();
+    if cache.index.is_none() && cache.job.is_none() && !cache.failed{
+        let profile=round.profile.clone();let home=home.as_deref().unwrap().clone();
+        let expected=grid.as_deref().unwrap().len();
+        let canceled=Arc::new(AtomicBool::new(false));let flag=canceled.clone();
+        match thread::Builder::new().name("e124-exact-denominator".into()).spawn(move||RemainingIndex::build(profile,home,expected,&flag)){
+            Ok(handle)=>cache.job=Some(DenominatorJob{epoch:target,canceled,handle}),
+            Err(_)=>cache.failed=true,
+        }
+    }
+    let known=if let Some(index)=&mut cache.index{
+        match index.apply_tick(round,tick){
+            Ok(())=>index.known(round.accounting.last_seq()),
+            Err(e)=>{warn!("E124 fail closed: {e}");cache.failed=true;None}
+        }
+    }else{None};
+    if cache.failed{cache.index=None;}
+    if cache.known.is_some()!=known.is_some() {cache.revision=cache.revision.wrapping_add(1);}
+    cache.known=known;
+}
+pub fn remaining_world(world:&World)->Option<f64>{
+    let ice=world.get_resource::<IceWorld>()?;
+    let grid=world.get_resource::<PlanetGrid>()?;
+    if let Some(v)=ice.volume(){
+        let cache=world.get_resource::<RemainingVolume>()?;
+        let epoch=world.get_resource::<SnapshotEpoch>()?.0;
+        if cache.epoch!=Some(epoch){return None;}
+        cache.index.as_ref()?.known(v.accounting.last_seq())
+    }else{Some((grid.total_area_m2()-ice.total_thawed_m2()).max(0.))}
+}
+pub fn remaining_revision(world:&World)->u64{world.get_resource::<RemainingVolume>().map_or(0,|r|r.revision)}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct ReportData{
+    version:u16,
+    fingerprint:u64,
+    seed:u64,
+    mode:Option<[u8;16]>,
+    confirmed_tick:u64,
+    receipt:Option<u64>,
+    stats:ProductionStats,
+    remaining:Option<f64>,
+    marks:VecDeque<Marker>,
+}
+fn valid_actor(a:&ActorStats,elapsed:u64)->bool{
+    a.amounts.valid() && a.rates.current.valid() && a.rates.previous.valid()
+        && a.rates.current_second<=elapsed/HZ
+        && a.largest_direct_batch.is_finite() && a.largest_direct_batch>=0.
+        && a.largest_income_batch.is_finite() && a.largest_income_batch>=0.
+        && a.productive_ticks.saturating_add(a.idle_ticks)<=elapsed
+        && a.running.sum.iter().chain(&a.running.carry).all(|v|v.is_finite())
+}
+fn valid_history(h:&History,elapsed:u64)->bool{
+    if h.recent.len()>RECENT_SECONDS || h.archive.len()>LONG_MINUTES{return false}
+    let mut previous=None;
+    for s in h.archive.iter().chain(&h.recent).chain(std::iter::once(&h.open)){
+        if s.from_tick>s.to_tick || s.to_tick>elapsed
+            || previous.is_some_and(|p|p!=s.from_tick)
+            || s.productive_ticks>s.to_tick-s.from_tick
+            || !s.amounts.valid() || !s.credited_income.is_finite() || s.credited_income<0. {
+            return false;
+        }
+        previous=Some(s.to_tick);
+    }
+    h.open.to_tick==elapsed
+}
+impl ReportData{
+    fn valid(&self)->bool{
+        let s=&self.stats;
+        self.version==REPORT_VERSION && s.epoch.is_some() && self.confirmed_tick>0
+            && s.unit==Unit::CubicMetres && s.elapsed_ticks>0 && s.elapsed_ticks<=self.confirmed_tick
+            && s.rejected_ticks<=s.elapsed_ticks && s.last_receipt==self.receipt
+            && [s.baseline_earned,s.account_earned,s.account_balance].into_iter().all(|n|n.is_finite()&&n>=0.)
+            && s.account_earned>=s.baseline_earned
+            && s.actors.len()<=WIRE_ACTORS && s.players.len()<=2 && s.personal_history.len()<=2
+            && s.players.keys().chain(s.personal_history.keys()).all(|p|matches!(*p,PlayerId::HOST|PlayerId::GUEST))
+            && valid_actor(&s.team,s.elapsed_ticks)
+            && s.actors.values().chain(s.players.values()).all(|a|valid_actor(a,s.elapsed_ticks))
+            && s.other_actors.amounts.valid()
+            && valid_history(&s.history,s.elapsed_ticks)
+            && s.personal_history.values().all(|h|valid_history(h,s.elapsed_ticks))
+            && self.remaining.is_none_or(|v|v.is_finite()&&v>=0.)
+            && self.marks.len()<=MARK_LIMIT && self.marks.iter().all(|m|m.tick<s.elapsed_ticks)
+            && self.marks.iter().zip(self.marks.iter().skip(1)).all(|(a,b)|a.tick<=b.tick)
+    }
+}
+/// Actual transient E103 report; saved world body excludes this registration.
+/// Deserialization validates the complete bounded typed report BEFORE it can
+/// enter the existing detached replication staging world.
+#[derive(Resource,Default,Clone,Debug,Serialize)]
+pub struct ProductionReportWire(Option<ReportData>);
+/// Binds only a newly installed transient report to the current LOCAL
+/// snapshot epoch. Host epoch values are intentionally never equated to
+/// guest epoch counters. A new local epoch without fresh replicated bytes
+/// is unavailable even if the same seed/profile was selected.
+#[derive(Resource,Default)]
+struct GuestReportBinding{
+    epoch:Option<u64>,
+    change:Option<bevy::ecs::change_detection::Tick>,
+}
+fn bind_guest_report(role:Res<Role>,epoch:Res<SnapshotEpoch>,wire:Res<ProductionReportWire>,mut binding:ResMut<GuestReportBinding>){
+    let change=wire.last_changed();
+    if *role!=Role::Guest{
+        binding.epoch=None;binding.change=Some(change);return;
+    }
+    if binding.change!=Some(change) {
+        binding.epoch=wire.0.as_ref().map(|_|epoch.0);
+        binding.change=Some(change);
+    }else if binding.epoch!=Some(epoch.0){binding.epoch=None;}
+}
+impl<'de> Deserialize<'de> for ProductionReportWire{
+    fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        let value=Option::<ReportData>::deserialize(d)?;
+        if value.as_ref().is_some_and(|v|!v.valid()){return Err(serde::de::Error::custom("E124 invalid bounded host report"));}
+        Ok(Self(value))
+    }
+}
+fn fingerprint(world:&World)->Option<u64>{
+    let v=world.get_resource::<IceWorld>()?.volume()?;
+    let home=world.get_resource::<HomeBase>()?;
+    let bytes=postcard::to_stdvec(&(&v.profile,home.anchor,home.forward,home.radius_m)).ok()?;
+    Some(crate::save::depth::checksum(&bytes))
+}
+fn mode_id(world:&World)->Option<[u8;16]>{world.get_resource::<ModeRecord>().map(|m|m.id().bytes())}
+impl ProductionReportWire{
+    /// Cheap gate used by page refresh: current replicated terrain/receipt,
+    /// exact ModeRecord (where present), and confirmed simulation age.
+    fn current<'a>(&'a self,world:&World)->Option<&'a ReportData>{
+        if world.get_resource::<Role>()!=Some(&Role::Guest){return None}
+        if world.get_resource::<crate::net::sync::NetStatus>().is_some_and(|s|!matches!(s,crate::net::sync::NetStatus::Connected)){
+            return None;
+        }
+        let binding=world.get_resource::<GuestReportBinding>()?;
+        let epoch=world.get_resource::<SnapshotEpoch>()?.0;
+        if binding.epoch!=Some(epoch) || binding.change!=Some(world.get_resource_ref::<ProductionReportWire>()?.last_changed()){
+            return None;
+        }
+        let p=self.0.as_ref()?;
+        let v=world.get_resource::<IceWorld>()?.volume()?;
+        if p.seed!=v.profile.seed.0 || p.mode!=mode_id(world)
+            || p.confirmed_tick>v.simulation_tick || v.simulation_tick-p.confirmed_tick>REPORT_MAX_LAG
+            || p.receipt>v.accounting.last_seq()
+            || p.confirmed_tick==v.simulation_tick && p.receipt!=v.accounting.last_seq(){
+            return None;
+        }
+        Some(p)
+    }
+    pub fn elapsed_for(&self,world:&World)->Option<u64>{Some(self.current(world)?.stats.elapsed_ticks)}
+    pub fn ready_remaining(&self,world:&World)->bool{self.current(world).is_some_and(|p|p.remaining.is_some())}
+    pub(crate) fn report<'a>(&'a self,world:&World)->Option<(&'a ProductionStats,Option<f64>,ProductionMarkers)>{
+        let p=self.current(world)?;
+        if fingerprint(world)!=Some(p.fingerprint){return None;}
+        Some((&p.stats,p.remaining,ProductionMarkers{epoch:p.stats.epoch,tick:p.stats.elapsed_ticks,recent:p.marks.clone(),..default()}))
+    }
+}
+fn publish_report(world:&mut World){
+    if world.get_resource::<Role>()!=Some(&Role::Host){return}
+    let (Some(s),Some(v))=(world.get_resource::<ProductionStats>(),world.get_resource::<IceWorld>().and_then(IceWorld::volume)) else{return};
+    let epoch=world.get_resource::<SnapshotEpoch>().map(|e|e.0);
+    if s.observed_epoch()!=epoch || s.elapsed_ticks==0 || s.last_receipt!=v.accounting.last_seq(){return}
+    let remaining=remaining_world(world);
+    if world.resource::<ProductionReportWire>().0.as_ref().is_some_and(|p|
+        p.stats.epoch==epoch && p.stats.elapsed_ticks/HZ==s.elapsed_ticks/HZ
+        && p.remaining.is_some()==remaining.is_some()){
+        return;
+    }
+    let Some(fingerprint)=fingerprint(world) else{return};
+    let mut stats=s.clone();
+    stats.before=None;
+    // Keep only display-relevant machine rows. Never truncate team, personal
+    // metrics, histories or receipts; full fleet count is already replicated.
+    let mut rows=stats.actors.iter().filter(|(c,_)|matches!(c,Cause::Vehicle(_)|Cause::Robot(_)))
+        .map(|(c,a)|(*c,a.amounts.removed())).collect::<Vec<_>>();
+    rows.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    rows.truncate(WIRE_ACTORS);
+    let allowed=rows.into_iter().map(|(c,_)|c).collect::<BTreeSet<_>>();
+    stats.actors.retain(|c,_|allowed.contains(c));
+    let marks=world.get_resource::<ProductionMarkers>().filter(|m|m.epoch==epoch).map(|m|m.recent.clone()).unwrap_or_default();
+    let data=ReportData{version:REPORT_VERSION,fingerprint,seed:v.profile.seed.0,mode:mode_id(world),
+        confirmed_tick:v.simulation_tick,receipt:v.accounting.last_seq(),stats,remaining,marks};
+    if data.valid(){
+        world.insert_resource(ProductionReportWire(Some(data)));
+    }
+}
+
 /// Register once alongside LedgerPlugin/IcePlugin. Production scheduling uses
 /// the existing paused/authority-gated SimSet chain, not a second local clock.
 pub struct ProductionStatsPlugin;
 impl Plugin for ProductionStatsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProductionStats>()
+            .init_resource::<RemainingVolume>()
+            .init_resource::<ProductionMarkers>()
+            .init_resource::<GuestReportBinding>()
+            .replicate_transient::<ProductionReportWire>("production_report_v1")
+            .add_systems(PreUpdate,bind_guest_report)
             .add_systems(FixedUpdate, before_tick.in_set(SimSet::Tools))
-            .add_systems(FixedUpdate, after_tick.in_set(SimSet::AfterThaw));
+            .add_systems(FixedUpdate, after_tick.in_set(SimSet::AfterThaw))
+            .add_systems(FixedUpdate,(observe_markers,refresh_remaining,publish_report,bind_guest_report).chain()
+                .after(SimSet::AfterThaw).before(SimSet::Output));
     }
 }
 
@@ -730,6 +1169,91 @@ mod tests {
         ));
         assert_eq!(stats.account_balance, ledger.money);
         assert_eq!(stats.rejected_ticks, 0);
+    }
+    #[test]
+    fn e124_exact_generated_remaining_and_confirmed_transient_guest_report(){
+        use crate::{session::Replication,save::format_v4::VolumeSave};
+        use std::{time::{Duration,Instant},sync::atomic::AtomicBool};
+        let (mut values,strata)=Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut strata=strata.unwrap();
+        values.welt.radius_m=12.;values.welt.hex_ziel_m2=100.;
+        strata.relief.start_korridor_radius_m=1.;strata.relief.start_uebergang_m=2.;
+        let profile=strata.freeze(WorldSeed(44),&values.welt).unwrap();
+        let grid=PlanetGrid::new(profile.radius_m,profile.hex_ziel_m2);
+        let home=HomeBase::preview(&grid,&values.homebase);
+        let volume=VolumeRound::new(profile.clone(),&grid,&home).unwrap();
+        let exact=RemainingIndex::build(profile.clone(),home.clone(),grid.len(),&AtomicBool::new(false)).unwrap();
+        let initial: f64={
+            let baseline=volume.strata.baseline(&grid,&volume.relief);
+            grid.ids().map(|h|{
+                let f=baseline.initial_field(h);
+                f.mm_cells.iter().sum::<u128>() as f64*(grid.area_m2(h)/f.cells as f64)/1000.
+            }).sum()
+        };
+        assert!(close(exact.nodes[1],initial)&&initial>0.);
+        let thermal=pulse_hit(&values,&profile,"atem").unwrap();
+        let radius=breath::pulse_radius_m(&values.werkzeuge["atem"])+CELL_M*std::f64::consts::FRAC_1_SQRT_2;
+        let area=breath::pulse_area_m2(&values.werkzeuge["atem"]);
+        let hit=SurfaceHit{cause:Cause::Player(PlayerId::HOST),shape:HitShape::Disc{center:volume.relief.start_direction(),radius_m:radius},max_area_m2:Some(area),thermal:Some(thermal)};
+        let mut ice=IceWorld::new(&grid,values.welt.abschluss_prozent);ice.install_volume(volume);
+        let mut host=fixture(values.clone(),grid.clone(),ice);
+        host.insert_resource(home.clone());
+        let w=host.world_mut();
+        // Actual FixedUpdate observer, actual E97/E101 receipts, real worker.
+        for _ in 0..64{
+            w.resource_mut::<TickHits>().0=vec![hit];w.run_schedule(FixedUpdate);
+            if w.resource::<IceWorld>().volume().unwrap().accounting.last_seq().is_some(){break}
+        }
+        let deadline=Instant::now()+Duration::from_secs(8);
+        while remaining_world(w).is_none(){
+            assert!(Instant::now()<deadline,"actual denominator worker did not finish");
+            w.run_system_once(refresh_remaining).unwrap();thread::sleep(Duration::from_millis(4));
+        }
+        let remaining=remaining_world(w).unwrap();
+        let v=w.resource::<IceWorld>().volume().unwrap();
+        assert!(v.accounting.last_seq().is_some()&&remaining<initial&&remaining>0.);
+        let baseline=v.strata.baseline(&grid,&v.relief);
+        let independent:f64=grid.ids().map(|h|{
+            let f=baseline.initial_field(h);let p=v.accounting.fields().get(&h);
+            let residual=f.mm_cells.iter().enumerate().map(|(i,&a)|a-p.map_or(0,|p|p.paid_mm_cells[i])).sum::<u128>();
+            residual as f64*(grid.area_m2(h)/f.cells as f64)/1000.
+        }).sum();
+        assert!(close(remaining,independent));
+        publish_report(w);
+        assert!(w.resource::<ProductionReportWire>().0.as_ref().is_some_and(|r|r.remaining==Some(remaining)));
+        let states=Replication::encode_all(w);
+        let report_blob=states.iter().find(|b|b.key=="production_report_v1").unwrap().clone();
+        assert!(report_blob.data.len()<128*1024);
+        assert!(Replication::encode_persistent(w).iter().all(|b|b.key!="production_report_v1"));
+        let v=w.resource::<IceWorld>().volume().unwrap();
+        let saved=VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap();
+        let mut guest_v=VolumeRound::new(profile,&grid,&home).unwrap();
+        guest_v.excavation=saved.stage_generated_excavation(&grid,&guest_v).unwrap();
+        guest_v.accounting=saved.accounting;guest_v.simulation_tick=saved.simulation_tick;
+        let mut guest_ice=IceWorld::new(&grid,values.welt.abschluss_prozent);guest_ice.install_volume(guest_v);
+        let mut guest=fixture(values,grid,guest_ice);
+        guest.insert_resource(home).insert_resource(Role::Guest).insert_resource(SnapshotEpoch(99));
+        let g=guest.world_mut();
+        let prepared=Replication::prepare_changes(g,&[report_blob.clone()]).unwrap();
+        Replication::install_changes(g,prepared);
+        g.run_system_once(bind_guest_report).unwrap();
+        let wire=g.resource::<ProductionReportWire>();let (observed,rem,_)=wire.report(g).unwrap();
+        assert_eq!(rem,Some(remaining));
+        assert_eq!(observed.team.amounts,w.resource::<ProductionStats>().team.amounts);
+        assert!(observed.players[&PlayerId::HOST].amounts.direct>0.);
+        assert_eq!(observed.players[&PlayerId::GUEST].amounts.direct,0.);
+        assert_eq!(g.resource::<ProductionStats>().elapsed_ticks,0,"guest never collects host receipts locally");
+        let mut bad=wire.clone();bad.0.as_mut().unwrap().version=99;
+        let malformed=StateBlob{key:report_blob.key.clone(),data:postcard::to_stdvec(&bad).unwrap()};
+        assert!(Replication::prepare_changes(g,&[malformed]).is_err());
+        g.resource_mut::<SnapshotEpoch>().0+=1;
+        assert!(g.resource::<ProductionReportWire>().report(g).is_none());
+        let next=Replication::prepare_changes(g,&[report_blob.clone()]).unwrap();
+        Replication::install_changes(g,next);g.run_system_once(bind_guest_report).unwrap();
+        assert!(g.resource::<ProductionReportWire>().report(g).is_some());
+        g.resource_mut::<IceWorld>().volume_mut().unwrap().simulation_tick+=REPORT_MAX_LAG+1;
+        assert!(g.resource::<ProductionReportWire>().report(g).is_none());
+        println!("E124 exact generated m3 initial={initial:.6} remaining={remaining:.6}; real transient {} bytes and stale guest rejected",report_blob.data.len());
     }
     #[test]
     fn e123_actual_volume_two_simultaneous_receipts_replay_and_driver_switch() {
