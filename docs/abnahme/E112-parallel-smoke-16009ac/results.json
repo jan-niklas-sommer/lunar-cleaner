@@ -1,0 +1,208 @@
+{
+  "commit": "16009ac",
+  "exe_sha256": "FA93DEA372248DA9A93D4971BDEEF9A008001B9BE19F74D8053BB515F4A36168",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "nature_sha256": "0BD420BFF1D96538E9CA1F754087C121A9B12A5137909B34C90FD316C02123C9",
+  "shader_sha256": "9C522D8FFD20B0EF2F244203DDC6BCC2CCC736CE8D0CC16BA4BD9958756CCD22",
+  "seed_requested": "42",
+  "size": "960x540",
+  "concurrency_requested": 2,
+  "gpu_baseline": {
+    "gpu_index": 0,
+    "gpu_name": "NVIDIA GeForce RTX 2070 SUPER",
+    "used_mib": 2109,
+    "total_mib": 8192,
+    "free_ram_mib": 17300.0,
+    "total_ram_mib": 32692.0
+  },
+  "limits": {
+    "max_vram_mib": 6400,
+    "min_free_ram_mib": 6144,
+    "launch_vram_reserve_mib": 1800,
+    "launch_ram_reserve_mib": 2048
+  },
+  "peak_concurrency": 2,
+  "peak_observed_vram_mib": 4131,
+  "min_observed_ram_free_mib": 15202.0,
+  "concurrency_reduced": false,
+  "user_game_appeared": false,
+  "resource_samples": [
+    {
+      "elapsed_s": 0.27,
+      "vram_used_mib": 2109,
+      "ram_free_mib": 17276.0,
+      "active": 0
+    },
+    {
+      "elapsed_s": 1.37,
+      "vram_used_mib": 2118,
+      "ram_free_mib": 16943.0,
+      "active": 1
+    },
+    {
+      "elapsed_s": 2.33,
+      "vram_used_mib": 2608,
+      "ram_free_mib": 16726.0,
+      "active": 1
+    },
+    {
+      "elapsed_s": 3.3,
+      "vram_used_mib": 2703,
+      "ram_free_mib": 16482.0,
+      "active": 1
+    },
+    {
+      "elapsed_s": 4.33,
+      "vram_used_mib": 2977,
+      "ram_free_mib": 16198.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 5.32,
+      "vram_used_mib": 3695,
+      "ram_free_mib": 15850.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 6.36,
+      "vram_used_mib": 3729,
+      "ram_free_mib": 15652.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 7.36,
+      "vram_used_mib": 3982,
+      "ram_free_mib": 15409.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 8.33,
+      "vram_used_mib": 3973,
+      "ram_free_mib": 15415.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 9.31,
+      "vram_used_mib": 3978,
+      "ram_free_mib": 15379.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 10.31,
+      "vram_used_mib": 3973,
+      "ram_free_mib": 15334.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 11.35,
+      "vram_used_mib": 4123,
+      "ram_free_mib": 15256.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 12.32,
+      "vram_used_mib": 4131,
+      "ram_free_mib": 15202.0,
+      "active": 2
+    },
+    {
+      "elapsed_s": 13.4,
+      "vram_used_mib": 3018,
+      "ram_free_mib": 15871.0,
+      "active": 1
+    },
+    {
+      "elapsed_s": 14.32,
+      "vram_used_mib": 3019,
+      "ram_free_mib": 15802.0,
+      "active": 1
+    },
+    {
+      "elapsed_s": 15.23,
+      "vram_used_mib": 3019,
+      "ram_free_mib": 16078.0,
+      "active": 1
+    },
+    {
+      "elapsed_s": 16.19,
+      "vram_used_mib": 2030,
+      "ram_free_mib": 16617.0,
+      "active": 0
+    }
+  ],
+  "runs": [
+    {
+      "case": "scanner",
+      "attempt": 1,
+      "status": "technical-pass",
+      "exit": 0,
+      "duration_s": 12.7,
+      "duration_not_performance_acceptance": true,
+      "logs_drained": true,
+      "mechanical_ok": true,
+      "mechanical_note": "actual mechanical review conditions met (not visual acceptance)",
+      "seed_observed": true,
+      "seed_note": "actual volume plan seed marker",
+      "metrics": {
+        "actual_removed_m3": 668.605411,
+        "earned": 23470.316863,
+        "scanner_level": 4.0,
+        "exact_visible": 64.0,
+        "exact_changed_visible": 38.0
+      },
+      "pngs": {
+        "main": {
+          "size": "960x540",
+          "sha256": "ADC796E40E0AC283C9241CFE5A12EBC5C784A368168FB2CDDED401EC0845A26D",
+          "bytes": 493669
+        }
+      },
+      "png_dimensions_ok": true,
+      "errors": [],
+      "evidence": [
+        "2026-12-27T12:47:12.857235Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME PLAN seed=42 biome=nadelwald actual=nadelwald center_hex=642 center_dir=DVec3(0.0880918530412218, 0.5435704105421305, 0.8347281199353616) start_distance_m=105.089 clearing_radius_m=5.8 trench_width_m=1.8 cam=DVec3(184.0403904588301, 1086.2158077207316, 1679.3313815059594)",
+        "2026-12-27T12:47:22.232510Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME frame=720 biome=nadelwald actual_removed_m3=668.605411 earned=23470.316863 money=8670.316863 complete=0 scanner_level=4 scanner_actual=Some(Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: Some(5.412), layers: [(Snow, 0.155), (Ice, 0.945), (Glacier, 3.39), (Black, 0.679), (Crystal, 0.243)], nearby: [(Snow, 20), (Ice, 20), (Glacier, 20), (Blue, 12), (Black, 2), (Crystal, 2)], nearby_samples: 25 }) nature=Some(NatureViewStats { cached_fields: 1, queued_fields: 0, job_in_progress: false, tint_candidates: 3, released_candidates: 5, spawned_instances: 5, groups: 2, assets_ready: 4, released_biome_counts: [4, 0, 0, 0, 0, 1], spawned_biome_counts: [4, 0, 0, 0, 0, 1] }) exact_visible=64 exact_changed_visible=38/65 starter_outer=Some(2000.0)"
+      ]
+    },
+    {
+      "case": "grove",
+      "attempt": 1,
+      "status": "technical-pass",
+      "exit": 0,
+      "duration_s": 12.62,
+      "duration_not_performance_acceptance": true,
+      "logs_drained": true,
+      "mechanical_ok": true,
+      "mechanical_note": "actual mechanical review conditions met (not visual acceptance)",
+      "seed_observed": true,
+      "seed_note": "actual volume plan seed marker",
+      "metrics": {
+        "actual_removed_m3": 320.040947,
+        "earned": 15152.78862,
+        "scanner_level": 4.0,
+        "exact_visible": 64.0,
+        "exact_changed_visible": 41.0
+      },
+      "pngs": {
+        "main": {
+          "size": "960x540",
+          "sha256": "A9D9E3793045639DF013ECB20C514C782C1FC1E8863E822D4FF062E97C450EE5",
+          "bytes": 534953
+        }
+      },
+      "png_dimensions_ok": true,
+      "errors": [],
+      "evidence": [
+        "2026-12-27T12:47:15.716032Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME PLAN seed=42 biome=nadelwald actual=nadelwald center_hex=852 center_dir=DVec3(0.0015689092890986518, 0.592613692335071, 0.805485288618381) start_distance_m=135.570 clearing_radius_m=6.133404841525909 trench_width_m=1.8 cam=DVec3(6.291590209435818, 1192.886202703973, 1611.8007917346831)",
+        "2026-12-27T12:47:24.938420Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME frame=720 biome=nadelwald actual_removed_m3=320.040947 earned=15152.788620 money=352.788620 complete=0 scanner_level=4 scanner_actual=Some(Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: Some(4.267), layers: [(Snow, 0.105), (Ice, 1.06), (Glacier, 0.304), (Blue, 1.399), (Black, 1.399)], nearby: [(Snow, 17), (Ice, 17), (Glacier, 14), (Blue, 5), (Black, 5), (Alien, 6)], nearby_samples: 25 }) nature=Some(NatureViewStats { cached_fields: 1, queued_fields: 0, job_in_progress: false, tint_candidates: 4, released_candidates: 6, spawned_instances: 6, groups: 2, assets_ready: 4, released_biome_counts: [6, 0, 0, 0, 0, 0], spawned_biome_counts: [6, 0, 0, 0, 0, 0] }) exact_visible=64 exact_changed_visible=41/60 starter_outer=Some(2000.0)",
+        "2026-12-27T12:47:24.938385Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE frame=720 expected=CandidateId { face: 4, x: 668, y: 1157 } actual_id=CandidateId { face: 4, x: 668, y: 1157 } kind=Tree model=pine_b biome=nadelwald stage=Released ground=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438) expected_match=true ground_delta_m=0.000000000 scale=0.9048 mesh_parts=2 inherited_visible=true (actual ECS; inspect PNG)"
+      ]
+    }
+  ],
+  "not_run": [],
+  "frozen_unchanged": true,
+  "all_cases_passed": true,
+  "batch_wall_s": 16.55,
+  "fatal": null,
+  "note": "Concurrent low-resolution technical smoke only. Wall durations and sampled VRAM/RAM under concurrent load are not comparative FPS, visual/audio, A/B or Koop acceptance. Review fixtures use isolated accelerated real heat/ledger, not human progression."
+}

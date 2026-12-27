@@ -1,6 +1,6 @@
 # E112 – paralleler Native-Smoke, bewusst niedrig aufgelöst
 
-Der Benutzer wünscht parallele technische Spieltests. `tools/review_parallel_smoke.ps1` nutzt **tatsächlich laufende eingefrorene native Solo-EXEs**, keine Renderattrappen. Bestehende strikte 720p-/Ultrawide-/Audio-/Koop-Abnahmeskripte bleiben unverändert. Kein neuer Gameplay-Testzustand. Zwei unabhängige Prozesse standardmäßig; `-Parallel 1` als exakte sequentielle Vergleichsvariante mit denselben Fällen, Build, Seed, Größe und Frames. **800×450 wäre kein zulässiger Modus:** die vorhandene `review_ui::size` akzeptiert Höhe ≥480 und würde andernfalls auf 1600×900 zurückfallen. Verwendbar `960x540` (Standard), `800x480`, `640x480`; tatsächliche PNG-IHDR-Maße werden zwingend gepüft.
+Der Benutzer wünscht parallele technische Spieltests. `tools/review_parallel_smoke.ps1` nutzt **tatsächlich laufende eingefrorene native Solo-EXEs**, keine Renderattrappen. Bestehende strikte 720p-/Ultrawide-/Audio-/Koop-Abnahmeskripte bleiben unverändert. Kein neuer Gameplay-Testzustand. Zwei unabhängige Prozesse standardmäßig; `-Parallel 1` als exakte sequentielle Vergleichsvariante mit denselben Fällen, Build, Seed, Größe und Frames. **800×450 wäre kein zulässiger Modus:** die vorhandene `review_ui::size` akzeptiert Höhe ≥480 und würde andernfalls auf 1600×900 zurückfallen. Verwendbar `960x540` (Standard), `800x480`, `640x480`; tatsächliche PNG-IHDR-Maße werden zwingend geprüft.
 
 ## Start (nur bei freiem tatsächlichem GPU-Slot)
 
@@ -34,3 +34,7 @@ Alle Fälle erzwingen Exit 0, vollständig geleerte eigene Logstreams, tatsächl
 ## Stand
 
 `270ebf0`: PowerShell-Parser und isolierter synthetischer Parser-/Budget-Selbsttest erfolgreich, inklusive Dezimalzahlen mit echten Einheiten und fehlenden/fehlerhaften Szenenbedingungen. Keine Spiel-/GPU-Ausführung in dieser Vorbereitungsprüfung. Reale Pilotläufe und tatsächliche Ergebnisse werden durch den Hauptagenten separat protokolliert, nicht vorweggenommen.
+
+### Tatsächlicher Pilot 16009ac (960×540)
+
+[Originaler Ergebnisbericht und beide ungeänderten Screenshots](E112-parallel-smoke-16009ac/README.md): 27.12.2026, tatsächlich `scanner,grove` parallel mit 2 belegten Prozessen, beide Exit 0 / echte Mechanik und PNG-Maße bestätigt, Seed42 explizit bestätigt, kein Fehler und unveränderte eingefrorene Assets. Batch 16,55s; individuell 12,70s / 12,62s unter gemeinsamer Last. RTX 2070 SUPER Ausgang 2.109 MiB / höchste **beobachtete** Belegung 4.131 MiB, geringster beobachteter freier RAM 15.202 MiB. Kein Vergleich mit sequentiellem Baseline-Lauf (auf Nutzerwunsch bis zum Ende aufgeschoben), keine FPS-/Performanceoptimierungs- oder Vollauflösungs-Abnahme. Kein zusätzlicher GPU-Lauf durch den Dokumentationsagenten.
