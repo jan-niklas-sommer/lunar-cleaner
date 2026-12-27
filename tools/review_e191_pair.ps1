@@ -8,6 +8,7 @@ param(
   [Parameter(Mandatory,ParameterSetName='Run')][ValidatePattern('^[0-9A-Fa-f]{40}$')][string]$ExpectedCommit,
   [Parameter(Mandatory,ParameterSetName='Run')][string]$ReviewRoot,
   [Parameter(ParameterSetName='Run')][ValidateRange(60,240)][int]$TimeoutSeconds=205,
+  [Parameter(ParameterSetName='Run')][switch]$ConsentCancel,
   [Parameter(Mandatory,ParameterSetName='Fingerprint')][switch]$FingerprintOnly
 )
 $ErrorActionPreference='Stop'
@@ -88,6 +89,7 @@ function Start-Peer([string]$peer){
     Assert-NoForeignGame
     $profile=Join-Path $root "$peer-profile"
     $child=@{'EISPLANET_TEST_WORLD'=$root;'LOCALAPPDATA'=$profile;'APPDATA'=$profile;'XDG_DATA_HOME'=$profile;'EISPLANET_E191_REVIEW_PAIR'=$peer;'EISPLANET_E191_REVIEW_PAIR_COMMIT'=$ExpectedCommit.ToLowerInvariant();'EISPLANET_REVIEW_SIZE'='1280x720';'EISPLANET_VOLUME'='1';'VK_LOADER_LAYERS_DISABLE'='~implicit~'}
+    if($ConsentCancel){$child['EISPLANET_E191_REVIEW_PAIR_CONSENT_CANCEL']='1'}
     $process=Invoke-ReviewEnvironment $child {Start-Process -FilePath $exe -WorkingDirectory $wd -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs "$peer.stdout.private.log") -RedirectStandardError (Join-Path $logs "$peer.stderr.private.log")}
     # Register exactly the Process object and start ticks immediately after our
     # own launch. A reused PID is never permission to terminate a new process.
@@ -108,7 +110,11 @@ function Read-Receipt([string]$peer){
     foreach($k in $common.Keys){if($map[$k]-cne$common[$k]){throw "Missing/incorrect $peer receipt $k."}}
     if(!$map['build_version'] -or $map['build_version']-like'*dirty*'){throw 'Unverifiable build version in native receipt.'}
     if($peer-eq'host'){$extra=@{actual_host_ui='true';real_departures='2';real_reconnections='2';host_round_unchanged='true';host_preferences_unchanged='true'}}
-    else{$extra=@{actual_join_ui='true';actual_loss_twice='true';conscious_modal_transport_rejoin='true';actual_cancel='true';actual_apply='true';actual_retry_ui='true';relay_connections='3'}}
+    else{
+        $relayCount=if($ConsentCancel){'4'}else{'3'}
+        $cancelProof=if($ConsentCancel){'true'}else{'false'}
+        $extra=@{actual_join_ui='true';actual_loss_twice='true';conscious_modal_transport_rejoin='true';actual_cancel='true';actual_apply='true';actual_retry_ui='true';relay_connections=$relayCount;verified_host_rules_accepted='true';consent_cancel_verified=$cancelProof;stale_offer_rejected=$cancelProof}
+    }
     foreach($k in $extra.Keys){if($map[$k]-cne$extra[$k]){throw "Missing/incorrect $peer lifecycle receipt $k."}}
     if($peer-eq'guest'){
         if($map['local_epochs']-notmatch '^\d+,\d+,\d+$'){throw 'Guest real SnapshotEpoch receipt missing.'}
@@ -164,10 +170,11 @@ try{
     }
     if((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash-ne$ExpectedSha -or (Get-AssetTreeSha $assetDir)-ne$ExpectedAssetsSha){throw 'Frozen executable/assets changed during native pair.'}
     # Only sanitized, known-key results; never copy raw logs or rendezvous data.
-    $summary=[ordered]@{status='passed';build_commit=$ExpectedCommit.ToLowerInvariant();build_version=$hostReceipt['build_version'];exe_sha256=$exeSha;assets_sha256=$assetsSha;size='1280x720';host_exit=0;guest_exit=0;actual_guest_epochs=$guestReceipt['local_epochs'];actual_loopback_connections=3;physical_two_pc=$false;external_tunnel=$false;screenshots=$pictures}
+    $summary=[ordered]@{status='passed';build_commit=$ExpectedCommit.ToLowerInvariant();build_version=$hostReceipt['build_version'];exe_sha256=$exeSha;assets_sha256=$assetsSha;size='1280x720';host_exit=0;guest_exit=0;actual_guest_epochs=$guestReceipt['local_epochs'];actual_loopback_connections=[int]$guestReceipt['relay_connections'];verified_host_rules_accepted=$true;actual_initial_consent_cancel=[bool]$ConsentCancel;stale_offer_rejected=[bool]$ConsentCancel;physical_two_pc=$false;external_tunnel=$false;screenshots=$pictures}
     $dest=Join-Path $root 'summary.json';$bytes=$utf8.GetBytes(($summary|ConvertTo-Json -Depth 5));$out=[IO.File]::Open($dest,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try{$out.Write($bytes,0,$bytes.Length);$out.Flush()}finally{$out.Dispose()}
-    'E191 native local pair PASS: actual UI Host/Join/Pause, conscious settings through TCP loss/rejoin, Cancel/Apply, actual native Retry; seven gated screenshots. Physical two-PC/tunnel still separate.'
+    'E191 native local pair PASS: actual UI Host/Join/verified host-rule acceptance/Pause, conscious settings through TCP loss/rejoin, Cancel/Apply, actual native Retry; seven gated screenshots. Physical two-PC/tunnel still separate.'
+    if($ConsentCancel){'E161 optional proof PASS: real Escape from first offer, no world install, new token, stale token rejected, actual new Accept; four loopback connections.'}
 }finally{
     # Never use a process name/group kill. Only exact owned children even on
     # timeout/foreign process detection. No recursive deletion of any path.
