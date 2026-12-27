@@ -587,6 +587,8 @@ fn legacy_notice_inner(lang: LocalLanguage, notice: &str, depth:u8) -> String {
     }
     let exact = match notice {
         "F · Werkbank öffnen · B mobiler Shop" => "F · Open workbench · B mobile shop",
+        "Werkbank im Hangar · Ausgang: Rampe" => "Workbench in hangar · Exit: ramp",
+        "Rampe hinunter. Auf Eis zielen und linke Maustaste halten." => "Go down the ramp. Aim at ice and hold left mouse.",
         "Erster Einsatz: durch das offene Tor die Rampe hinunter; auf Eis zielen und linke Maustaste halten." => {
             "First mission: head down the ramp through the open gate, aim at ice and hold the left mouse button."
         }

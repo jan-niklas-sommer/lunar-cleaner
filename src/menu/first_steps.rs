@@ -98,7 +98,8 @@ fn hint(
         lines.clear("erste_schritte");
         return;
     }
-    let Some(me) = players.get(local.0) else {
+    let Some(me) = players.get(local.0).filter(|p| p.connected) else {
+        lines.clear("erste_schritte");
         return;
     };
     if me.vehicle.is_some()
@@ -112,7 +113,6 @@ fn hint(
     }
     let lang = prefs.language;
     use crate::ui::locale::{self, localized};
-    let breath = values.werkzeuge["atem"].m2_pro_s.unwrap_or_default();
     let fire = &values.werkzeuge["feuerstock"];
     let volume = ice.volume();
     let current = scan
@@ -130,7 +130,7 @@ fn hint(
             lang,
             "tatsächlich neu: {} m²/s",
             "Newly thawed: {} m²/s",
-            locale::decimal(lang,steps.rate,3)
+            locale::decimal(lang, steps.rate, 3)
         )
     };
     let text = if stock.tools.contains("feuerstock") {
@@ -143,90 +143,125 @@ fn hint(
             lines.clear("erste_schritte");
             return;
         }
-        if volume.is_some() {
-            localized!(
-                lang,
-                "{} für beide frei · {}. Im Shop ausrüsten oder 2 drücken; Wirkung hängt vom Material ab.",
-                "{} unlocked for both · {}. Equip in shop or press 2; effect depends on material.",
-                locale::equipment(lang, "feuerstock"),
+        if me.tool == "feuerstock" {
+            // Confirmed selected equipment, not another prompt to equip it.
+            if volume.is_some() {
+                localized!(
+                    lang,
+                    "Wirkung hängt vom Eis ab. {}.",
+                    "Effect depends on the ice. {}.",
+                    rate
+                )
+            } else {
                 rate
-            )
-        } else {
-            localized!(
-                lang,
-                "{} für beide frei · {}× nominelle Atem-Leistung · {}. Im Shop ausrüsten oder 2 drücken.",
-                "{} unlocked for both · {}× nominal Breath output · {}. Equip in shop or press 2.",
-                locale::equipment(lang, "feuerstock"),
-                locale::decimal(lang,fire.m2_pro_s.unwrap_or_default() / breath.max(1e-9),1),
-                rate
-            )
-        }
-    } else if ledger.money >= fire.preis {
-        localized!(
-            lang,
-            "Erster Kauf bereit: {}. B → Shop öffnen.",
-            "First purchase ready: {}. B → Open shop.",
-            locale::equipment(lang, "feuerstock")
-        )
-    } else if volume.is_some() {
-        let missing = (fire.preis - ledger.money).max(0.0);
-        let mut detail = localized!(
-            lang,
-            "Noch {} Geld bis zum ersten Kauf; {}.",
-            "{} more money until first purchase; {}.",
-            locale::numeric_de(lang, crate::economy::ledger::format_money(missing)),
-            rate
-        );
-        if let Some(read) = current {
-            if let (Some(mat), Some(eff), Some(tariff)) =
-                (read.material, read.efficiency, read.tariff)
-            {
-                if eff == 0.0 {
-                    detail.push_str(&localized!(
-                        lang,
-                        " {}: unwirksam. Weicheres Eis suchen.",
-                        " {}: no effect. Find softer ice.",
-                        locale::material(lang, mat)
-                    ));
-                } else if tariff.is_finite() && tariff > 0.0 {
-                    // Conditional conversion at the actual frozen target
-                    // tariff; different material or depth changes the result.
-                    detail.push_str(&localized!(
-                        lang,
-                        " Bei {} ({:.0}% Wirkung): etwa {} neu abbauen.",
-                        " On {} ({:.0}% effect): remove about {} more.",
-                        locale::material(lang, mat),
-                        eff * 100.0,
-                        locale::numeric_de(lang, crate::ui::hud::volume_amount(missing / tariff))
-                    ));
-                }
-            } else if read.material.is_none() {
-                detail.push_str(lang.text(
-                    " Freier Boden bringt kein Geld.",
-                    " Clear ground earns no money.",
-                ));
             }
         } else {
-            detail.push_str(lang.text(
-                " Auf Eis zielen und linke Maustaste halten.",
-                " Aim at ice and hold left mouse.",
-            ));
+            localized!(
+                lang,
+                "{} für beide frei. Im Shop ausrüsten oder 2 drücken.",
+                "{} unlocked for both. Equip in shop or press 2.",
+                locale::equipment(lang, "feuerstock")
+            )
         }
-        detail
+    } else if ledger.affordability(fire.preis).is_ok() {
+        // The actual upper-left next-tool offer already shows its exact price,
+        // availability and shop shortcut. Repeating that in the radio is not
+        // extra guidance; make space for the actual world and nearby actions.
+        lines.clear("erste_schritte");
+        return;
+    } else if !ledger.money.is_finite()
+        || ledger.money < 0.
+        || !fire.preis.is_finite()
+        || fire.preis < 0.
+    {
+        lines.clear("erste_schritte");
+        return;
+    } else if volume.is_some() {
+        let missing = (fire.preis - ledger.money).max(0.);
+        if let Some(read) = current {
+            if read.material.is_none() {
+                lang.text(
+                    "Freier Boden bringt kein Geld. Eis suchen.",
+                    "Clear ground earns no money. Find ice.",
+                )
+                .into()
+            } else if let (Some(mat), Some(eff), Some(tariff)) =
+                (read.material, read.efficiency, read.tariff)
+            {
+                if eff == 0. {
+                    localized!(
+                        lang,
+                        "{}: keine Wirkung. Weicheres Eis suchen.",
+                        "{}: no effect. Find softer ice.",
+                        locale::material(lang, mat)
+                    )
+                } else if tariff.is_finite() && tariff > 0. {
+                    // The scanner already names this actual material, its
+                    // effectiveness and tariff. Keep just the conditional
+                    // remaining work (no guarantee if target changes).
+                    localized!(
+                        lang,
+                        "Erster Kauf: ca. {} bei diesem Eis.\n{}.",
+                        "First purchase: about {} on this ice.\n{}.",
+                        locale::numeric_de(lang, crate::ui::hud::volume_amount(missing / tariff)),
+                        rate
+                    )
+                } else {
+                    lang.text(
+                        "Auf Eis zielen und linke Maustaste halten.",
+                        "Aim at ice and hold left mouse.",
+                    )
+                    .into()
+                }
+            } else {
+                lang.text(
+                    "Auf Eis zielen und linke Maustaste halten.",
+                    "Aim at ice and hold left mouse.",
+                )
+                .into()
+            }
+        } else if me.using_tool && steps.rate <= 0. && steps.area <= 0. {
+            lang.text(
+                "Kein neues Eis getroffen. Ziel wechseln.",
+                "No fresh ice hit. Change target.",
+            )
+            .into()
+        } else {
+            lang.text(
+                "Auf Eis zielen und linke Maustaste halten.",
+                "Aim at ice and hold left mouse.",
+            )
+            .into()
+        }
     } else if me.using_tool && steps.rate <= 0. && steps.area <= 0. {
-        lang.text("Kein neues Eis getroffen. Zielen und zur nächsten unberührten Fläche bewegen – freier Boden bringt kein Geld.","No fresh ice hit. Move to the next untouched area – clear ground earns no money.").into()
-    } else {
+        lang.text(
+            "Kein neues Eis getroffen. Unberührtes Eis suchen.",
+            "No fresh ice hit. Find untouched ice.",
+        )
+        .into()
+    } else if steps.rate > 0. || steps.area > 0. {
         localized!(
             lang,
-            "Auf Eis zielen und linke Maustaste halten. Noch {} m² neues Eis bis zum ersten Kauf; tatsächlich neu: {} m²/s.",
-            "Aim at ice and hold left mouse. {} m² fresh ice to first purchase; newly thawed: {} m²/s.",
-            locale::decimal(lang,crate::menu::shop::missing_area(
-                fire.preis,
-                ledger.money,
-                values.wirtschaft.geld_pro_m2
-            ).unwrap_or_default(),3),
-            locale::decimal(lang,steps.rate,3)
+            "Erster Kauf: noch {} m².\n{}.",
+            "First purchase: {} m² more.\n{}.",
+            locale::decimal(
+                lang,
+                crate::menu::shop::missing_area(
+                    fire.preis,
+                    ledger.money,
+                    values.wirtschaft.geld_pro_m2
+                )
+                .unwrap_or_default(),
+                3
+            ),
+            rate
         )
+    } else {
+        lang.text(
+            "Auf Eis zielen und linke Maustaste halten.",
+            "Aim at ice and hold left mouse.",
+        )
+        .into()
     };
     lines.set("erste_schritte", text);
 }

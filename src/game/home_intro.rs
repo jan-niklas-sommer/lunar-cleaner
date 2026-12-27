@@ -86,6 +86,18 @@ pub fn home_direction(pose: PlayerPose, base: &HomeBase) -> String {
     };
     format!("Homebase · {dist} · {side} · M Karte")
 }
+/// Starter movement instructions are local guidance, not a quest or a
+/// progression flag. A physically removed volume/area is already real work
+/// even when no entire hex is complete yet. Never use a generated clear cap
+/// or a cash amount that could come from a different source as this proof.
+fn initial_station_tip(ice: &IceWorld, stock: &Inventory, hints: bool) -> bool {
+    hints
+        && stock.tools.len() == 1
+        && stock.tools.contains("atem")
+        && ice
+            .volume()
+            .map_or_else(|| ice.total_thawed_m2() == 0., |v| v.removed_m3() == 0.)
+}
 fn interaction(
     base: Res<HomeBase>,
     values: Res<Balancing>,
@@ -106,11 +118,15 @@ fn interaction(
         lines.clear("homebase_start");
         return;
     }
-    let Some(me) = players.get(local.0) else {
+    let Some(me) = players.get(local.0).filter(|p| p.connected) else {
+        lines.clear("homebase");
+        lines.clear("homebase_start");
         return;
     };
+    let hints = prefs.as_ref().is_none_or(|p| p.hints);
     let station = in_station(&base, me.pose.pos) && me.vehicle.is_none() && me.motion.grounded;
     let near = station && near_workbench(&base, me.pose.pos, values.bewegung.interaktion_m);
+    let first = station && initial_station_tip(&ice, &stock, hints);
     if near {
         lines.set("homebase", "F · Werkbank öffnen · B mobiler Shop");
         let pad = frame.as_ref().is_some_and(|f| {
@@ -126,22 +142,20 @@ fn interaction(
         {
             shop::open_workbench(&mut mode, origin);
         }
-    } else if station {
-        lines.set(
-            "homebase",
-            "Homebase · Werkbank im Hangar, Ausgang über die Rampe",
-        );
-    } else if prefs.as_ref().is_none_or(|p| p.hints) {
+    } else if station && hints && !first {
+        lines.set("homebase", "Werkbank im Hangar · Ausgang: Rampe");
+    } else if !station && hints {
         lines.set("homebase", home_direction(me.pose, &base));
     } else {
         lines.clear("homebase");
     }
-    if station
-        && stock.tools.len() == 1
-        && ice.completed_count() == 0
-        && prefs.as_ref().is_none_or(|p| p.hints)
-    {
-        lines.set("homebase_start","Erster Einsatz: durch das offene Tor die Rampe hinunter; auf Eis zielen und linke Maustaste halten.");
+    if first {
+        // One instruction instead of repeating the same ramp information in
+        // two stacked cards. Actual nearby workbench action stays available.
+        lines.set(
+            "homebase_start",
+            "Rampe hinunter. Auf Eis zielen und linke Maustaste halten.",
+        );
     } else {
         lines.clear("homebase_start");
     }
@@ -151,6 +165,142 @@ fn interaction(
 mod tests {
     use super::*;
     use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
+    #[test]
+    fn e82_station_hint_collapses_after_actual_partial_volume_before_field_completion() {
+        use crate::{
+            economy::ledger::Ledger,
+            planet::excavation::VolumeHit,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::{self, ToolEmission},
+        };
+        use bevy::ecs::system::RunSystemOnce;
+        let mut values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 128.;
+        values.welt.hex_ziel_m2 = 100.;
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let base = HomeBase::preview(&grid, &values.homebase);
+        let stock = Inventory {
+            tools: ["atem".into()].into_iter().collect(),
+        };
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        assert!(initial_station_tip(&ice, &stock, true));
+        assert!(!initial_station_tip(&ice, &stock, false));
+        let t = 0.5;
+        let z = -base.deck_half_length() - base.spec.ramp_length_m * t;
+        let y = base.spec.deck_height_m + (base.ramp_toe_y() - base.spec.deck_height_m) * t;
+        let spawn = PlayerPose {
+            pos: base.point(DVec3::new(0., y, z)),
+            look: base.forward,
+        };
+        assert!(
+            in_station(&base, spawn.pos)
+                && !near_workbench(&base, spawn.pos, values.bewegung.interaktion_m)
+        );
+        let mut players = Players::default();
+        players.join(PlayerId::HOST, spawn);
+        players.get_mut(PlayerId::HOST).unwrap().motion.grounded = true;
+        let mut world = World::new();
+        world.insert_resource(base.clone());
+        world.insert_resource(values.clone());
+        world.insert_resource(players);
+        world.insert_resource(LocalPlayer(PlayerId::HOST));
+        world.insert_resource(stock.clone());
+        world.insert_resource(InputMode::Play);
+        world.init_resource::<HudLines>();
+        world.init_resource::<Preferences>();
+        world.insert_resource(ice);
+        world.run_system_once(interaction).unwrap();
+        assert!(
+            world
+                .resource::<HudLines>()
+                .0
+                .contains_key("homebase_start")
+        );
+        assert!(!world.resource::<HudLines>().0.contains_key("homebase"));
+        // Actual stock fictional-game heat profile and genuine volume/ledger
+        // work at a generated icy direction, not a synthetic progress flag.
+        ice = world.remove_resource::<IceWorld>().unwrap();
+        let dir = [24., 35., 45., 65., 90.]
+            .into_iter()
+            .map(|offset| thermal::fixture_work_direction(&ice, &grid, offset))
+            .find(|&d| {
+                ice.volume()
+                    .unwrap()
+                    .sample(&grid, d)
+                    .is_ok_and(|at| at.remaining_m > 0.)
+            })
+            .expect("actual covered column");
+        let ToolEmission::Continuous(rate) =
+            thermal::tool_emission(&values, &ice.volume().unwrap().profile, "atem").unwrap()
+        else {
+            panic!("actual starter heat type")
+        };
+        let heat = rate
+            .over_ticks(0, (crate::session::TICK_HZ * 20.) as u64)
+            .unwrap();
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m: 0.6,
+                },
+                thermal: Some(heat),
+                max_area_m2: None,
+            },
+            thermal: heat,
+        };
+        let mut ledger = Ledger::default();
+        let (_, receipt) = ice
+            .volume_mut()
+            .unwrap()
+            .process(&grid, &values, &mut ledger, &[hit])
+            .unwrap();
+        assert!(receipt.is_some() && ice.volume().unwrap().removed_m3() > 0. && ledger.earned > 0.);
+        assert_eq!(ice.completed_count(), 0);
+        assert!(!initial_station_tip(&ice, &stock, true));
+        world.insert_resource(ice);
+        world.run_system_once(interaction).unwrap();
+        assert!(
+            !world
+                .resource::<HudLines>()
+                .0
+                .contains_key("homebase_start")
+        );
+        assert_eq!(
+            world.resource::<HudLines>().0.get("homebase").unwrap(),
+            "Werkbank im Hangar · Ausgang: Rampe"
+        );
+        world.resource_mut::<Preferences>().hints = false;
+        let c = base.workbench_center();
+        let pos = base.point(DVec3::new(
+            c.x,
+            base.spec.deck_height_m,
+            c.y - base.spec.bench_depth_m * 0.5 - 0.8,
+        ));
+        world
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .pose
+            .pos = pos;
+        world.run_system_once(interaction).unwrap();
+        assert!(
+            world
+                .resource::<HudLines>()
+                .0
+                .get("homebase")
+                .unwrap()
+                .contains("Werkbank öffnen"),
+            "actual nearby workbench action stays reachable with optional help off"
+        );
+        assert!(
+            !world
+                .resource::<HudLines>()
+                .0
+                .contains_key("homebase_start")
+        );
+    }
     #[test]
     fn station_hint_and_bench_are_layer_aware() {
         let grid = PlanetGrid::new(2000., 10000.);
