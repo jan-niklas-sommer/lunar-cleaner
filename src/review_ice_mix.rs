@@ -138,7 +138,26 @@ fn allowed(kind: Kind) -> bool {
         .filter(|a| a != "--volume")
         .collect::<Vec<_>>();
     match kind {
-        Kind::Host => a == ["--host", "0"],
+        Kind::Host => match std::env::var_os("EISPLANET_ICE_REVIEW_SEED_SAVE") {
+            None => a == ["--host", "0"],
+            Some(path) => {
+                let seed = PathBuf::from(path);
+                let root = std::env::var_os("EISPLANET_GROVE_PAIR_ROOT").map(PathBuf::from);
+                a.len() == 4
+                    && a[0] == "--load-save"
+                    && a[2] == "--host"
+                    && a[3] == "0"
+                    && !crate::session::volume_requested()
+                    && seed
+                        .canonicalize()
+                        .ok()
+                        .zip(PathBuf::from(&a[1]).canonicalize().ok())
+                        .is_some_and(|(x, y)| x == y)
+                    && root.and_then(|r| r.join("seed42-empty.eis").canonicalize().ok())
+                        == seed.canonicalize().ok()
+                    && seed.is_file()
+            }
+        },
         _ => {
             a.len() == 3
                 && a[0] == "--join"
@@ -385,11 +404,13 @@ impl DrivePilot {
             self.last_moving = now;
         }
         let stalled = now - self.last_moving > 0.75;
-        if (stalled || car.pos.distance(partner) > 20.) && now - self.last_probe > 0.40 {
+        let outward = car.pos.distance(partner) > 20.0
+            && (car.pos - partner).dot(car.forward) * self.sign > 0.0;
+        if (stalled || outward) && now - self.last_probe > 0.40 {
             self.last_probe = now;
             let f = corridor(&contact, car.pos, car.forward, self.sign, 3.0);
             let b = corridor(&contact, car.pos, car.forward, -self.sign, 3.0);
-            if b >= 2.0 && (stalled || car.pos.distance(partner) > 20. || f < 1.4) {
+            if b >= 2.0 && (stalled || outward || f < 1.4) {
                 if self.reversals >= 4 {
                     return Err("bounded real lane reversal attempts exhausted".into());
                 }
@@ -538,6 +559,18 @@ fn setup_host(world: &mut World, r: &mut Pair, now: f64) -> Result<(), String> {
             .is_none_or(|v| v.removed_m3() > 0.0)
     {
         return Err("not fresh isolated Host".into());
+    }
+    if std::env::var_os("EISPLANET_ICE_REVIEW_SEED_SAVE").is_some() {
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let l = world.resource::<Ledger>();
+        if v.profile.seed.0 != 42
+            || v.accounting.last_seq().is_some()
+            || l.earned != 0.0
+            || l.money != world.resource::<Balancing>().wirtschaft.startgeld
+        {
+            return Err("fixed E110 seed must be actual unmodified seed42 V4 round".into());
+        }
+        info!("ICE_MIX_FIXED_SEED seed=42 loaded_actual_v4=true no_test_money=true");
     }
     let (p, guest) = scene(world, r.material).ok_or("no genuine material/parking pair")?;
     prepare(world, &p)?;
@@ -1059,6 +1092,11 @@ fn capture_picture(
         );
     }
     if r.kind == Kind::Guest {
+        if warmup && r.active_attempts >= 5 {
+            return Err(
+                "five actual stationary render attempts never showed valid world pixels".into(),
+            );
+        }
         if r.active_attempts >= 5
             || r.view_gate
                 .last_capture
@@ -1384,7 +1422,6 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
                     && r.material_break
                     && r.material_loop
                     && r.overlap_frames > 0
-                    && r.max_speed > 0.12
                     && r.max_speed > 0.12
                     && active_picture_written(r);
                 info!(
