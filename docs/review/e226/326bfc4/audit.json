@@ -1,0 +1,270 @@
+{
+  "commit": "326bfc4faaa30b0b0c72defae9e278d84d8490ec",
+  "exe_sha256": "F5DF7B232F026C4FBC556ACCDC4595E70B5F9C861AE1774DC8591E07B11F2074",
+  "assets_sha256": {
+    "balancing.toml": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+    "nature\\manifest.toml": "0BD420BFF1D96538E9CA1F754087C121A9B12A5137909B34C90FD316C02123C9",
+    "shaders\\ice_layers.wesl": "212D92953B142756A2C7C784C649102C937DCCE79EDFFC6FB46D94A72106B34F",
+    "shaders\\coast_water.wesl": "473612CF7E250FAB40255E9CCC90CBAC771B57A90B7366E3DDF78A662EDB5064",
+    "studio\\e169\\sky.wesl": "868A4FD91F8DF9DCE9B62CBE0767579BF951445D714517C6F0BFB26034DF2E93",
+    "studio\\skybox-probe\\painted.wesl": "8D36D9FEE7BEE79E3C1BC48C9072C04AA071C5C4D3F63109A36CA9AEE8416BEF",
+    "studio\\skybox-probe\\cloud-relief.png": "54A41E905C6A526F8F16E57A8790391C73F521F51D628975A5EC649D25BF759A"
+  },
+  "seed": 42,
+  "size": "1280x720",
+  "frames": 900,
+  "cpu": [
+    "AMD Ryzen 9 3900X 12-Core Processor            "
+  ],
+  "gpu": [
+    {
+      "Name": "NVIDIA GeForce RTX 2070 SUPER",
+      "DriverVersion": "32.0.16.1088"
+    }
+  ],
+  "abba": false,
+  "sequence": false,
+  "pairs": [
+    {
+      "a": "rim-A-1",
+      "b": "rim-B-2",
+      "semantic_and_camera_equal": true,
+      "eye_delta_m": 0.0,
+      "look_delta": 0.0
+    }
+  ],
+  "proof_scope": "Native visual/mechanical rim pair only. No timing comparison (concurrent central CPU build). No native Hero/ascent/motion/Host-Gast/package acceptance.",
+  "runner": {
+    "original_git_blob": "1aaecb53c550009dfdf5b867ad4b825f49f4506c",
+    "guard_git_blob": "0aa800635dff13f1201193de67414f7a6bab8b38",
+    "scratch_final_sha256": "DDBB385B721E223BF9A14C989831878011B0259AA8116735DCC8655FC23B9892",
+    "scratch_only_changes": [
+      "exact E235 log matcher",
+      "two exact painted runtime asset hashes",
+      "original guard sourced directly",
+      "remove process env values instead of setting null/empty, finally restore previous values"
+    ]
+  },
+  "rejected_pre_render": {
+    "exit_code": 2,
+    "actual_stderr": "Testwelt verweigert: nur absolute, eindeutige lokale Pfade",
+    "png": false,
+    "candidate_launched": false,
+    "profile_entries_after_reject": 0,
+    "path_fully_qualified": true,
+    "unc": false,
+    "ancestor_reparse": false,
+    "marker_no_bom_correct_v1_review": true,
+    "probe": "PS 7.7.0 / .NET11.0.0 SetEnvironmentVariable(dummy,null,Process): child sees present empty; Remove-Item Env:dummy: child absent. Guard rejects empty optional REVIEW_SEQUENCE; corrected in disposable runner only."
+  },
+  "roi_definition": "Selected visually from unchanged screenshot locations, no segmentation/physical luminance claim; bounds x0,y0,x1,y1 (exclusive), raw PNG sRGB/Rec709 weighted sample.",
+  "roi": {
+    "sky": [
+      330,
+      8,
+      1130,
+      96
+    ],
+    "dry_soil": [
+      479,
+      391,
+      514,
+      412
+    ],
+    "pond": [
+      726,
+      369,
+      782,
+      401
+    ],
+    "ice_foreground": [
+      700,
+      525,
+      1000,
+      600
+    ]
+  },
+  "runs": [
+    {
+      "name": "rim-A-1",
+      "shot": "rim",
+      "candidate": false,
+      "exit_code": 0,
+      "mechanical_ok": true,
+      "size": "1280x720",
+      "png_sha256": "A49C802C01A34C7372614204CF9C3880FEEE82A68EE22B0CAF220619887024E3",
+      "plan": "2026-12-27T14:18:46.861348Z  INFO eisplanet::review_ui::art_review: REVIEW E226 PLAN tree=CandidateId { face: 4, x: 704, y: 1047 } model=pine_a scale=0.8683 height_m=3.9116 tree_dir=DVec3(0.04883998739364801, 0.49488335110887316, 0.8675858023427078) initial_m=2.9300 grove_radius=6.006 pond_dir=DVec3(0.05140197328491747, 0.4930853995584309, 0.8684610675699396) expected_depth_m=0.8090 home_span_m=117.519 rim=WalkView { feet: DVec3(90.59976679063935, 986.2232137943556, 1739.9407585156073), target: DVec3(99.72511202856629, 988.2998900773783, 1735.8195228958753) } hero=FlyView { eye: DVec3(166.85621561151083, 1104.7153275214425, 1779.2368960833262), target: DVec3(85.60936396308288, 1039.3907900302268, 1707.9926199651113) } flight=FlyView { eye: DVec3(93.30866542292017, 1012.5530325878649, 1737.8731699996902), target: DVec3(99.72511202856629, 988.2998900773783, 1735.8195228958753) }",
+      "prep": [
+        "2026-12-27T14:18:48.500559Z  INFO eisplanet::review_ui::art_review: REVIEW E226 prep=grove test_only=true family=Plasma area_m2=113.3268 energy_uj=203988305200 receipt=true delta_fields=1 removed_delta_m3=275.233480 removed_total_m3=275.233480 ledger_earned=13965.597044 remaining_m=0.0000",
+        "2026-12-27T14:18:49.290970Z  INFO eisplanet::review_ui::art_review: REVIEW E226 prep=pond test_only=true family=Plasma area_m2=72.3823 energy_uj=130288130530 receipt=true delta_fields=1 removed_delta_m3=84.919047 removed_total_m3=360.152527 ledger_earned=17705.391956 remaining_m=0.0000",
+        "2026-12-27T14:18:50.091071Z  INFO eisplanet::review_ui::art_review: REVIEW E226 prep=connection test_only=true family=Plasma area_m2=24.3575 energy_uj=43843538882 receipt=false delta_fields=0 removed_delta_m3=0.000000 removed_total_m3=360.152527 ledger_earned=17705.391956 remaining_m=0.0000"
+      ],
+      "actual": "2026-12-27T14:19:00.016161Z  INFO eisplanet::review_ui::art_review: REVIEW E226 frame=900 shot=Rim candidate=false seed=42 removed_m3=360.152527 tree_remaining_m=0.0000 water_depth_m=0.8090 rim_support_gap_m=0.000000 candidate_id=CandidateId { face: 4, x: 704, y: 1047 } model_expected=pine_a model_actual=pine_a stage=Some(Released) inherited_visible=true mesh_parts=2 released=4 instances=4 eye=Some(DVec3(90.67669773101807, 987.0606384277344, 1741.4181900024414)) look=Some(DVec3(0.8446707725524902, 0.11568403244018555, -0.5226361751556396))",
+      "sky": null,
+      "errors": [],
+      "identity": "CandidateId { face: 4, x: 704, y: 1047 }",
+      "model": "pine_a",
+      "removed_m3": 360.152527,
+      "water_depth_m": 0.809,
+      "tree_remaining_m": 0.0,
+      "rim_gap_m": 0.0,
+      "eye": [
+        90.67669773101807,
+        987.0606384277344,
+        1741.4181900024414
+      ],
+      "look": [
+        0.8446707725524902,
+        0.11568403244018555,
+        -0.5226361751556396
+      ],
+      "png": "rim-baseline.png",
+      "bytes": 930707,
+      "pixel_samples": {
+        "sky": {
+          "mean_rgb": [
+            25.8,
+            33.15,
+            54.08
+          ],
+          "weighted_srgb": 33.1,
+          "median_rgb": [
+            25.0,
+            32.0,
+            53.0
+          ]
+        },
+        "dry_soil": {
+          "mean_rgb": [
+            126.56,
+            125.84,
+            129.1
+          ],
+          "weighted_srgb": 126.23,
+          "median_rgb": [
+            127,
+            125,
+            129
+          ]
+        },
+        "pond": {
+          "mean_rgb": [
+            105.98,
+            127.99,
+            140.63
+          ],
+          "weighted_srgb": 124.22,
+          "median_rgb": [
+            105.0,
+            128.0,
+            141.0
+          ]
+        },
+        "ice_foreground": {
+          "mean_rgb": [
+            187.52,
+            197.09,
+            207.26
+          ],
+          "weighted_srgb": 195.79,
+          "median_rgb": [
+            188.0,
+            197.0,
+            207.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "rim-B-2",
+      "shot": "rim",
+      "candidate": true,
+      "exit_code": 0,
+      "mechanical_ok": true,
+      "size": "1280x720",
+      "png_sha256": "89B3F3022E523615966F2F2F13A9A76CE621185480C9F9333CDBD527C92B4C0B",
+      "plan": "2026-12-27T14:19:06.807492Z  INFO eisplanet::review_ui::art_review: REVIEW E226 PLAN tree=CandidateId { face: 4, x: 704, y: 1047 } model=pine_a scale=0.8683 height_m=3.9116 tree_dir=DVec3(0.04883998739364801, 0.49488335110887316, 0.8675858023427078) initial_m=2.9300 grove_radius=6.006 pond_dir=DVec3(0.05140197328491747, 0.4930853995584309, 0.8684610675699396) expected_depth_m=0.8090 home_span_m=117.519 rim=WalkView { feet: DVec3(90.59976679063935, 986.2232137943556, 1739.9407585156073), target: DVec3(99.72511202856629, 988.2998900773783, 1735.8195228958753) } hero=FlyView { eye: DVec3(166.85621561151083, 1104.7153275214425, 1779.2368960833262), target: DVec3(85.60936396308288, 1039.3907900302268, 1707.9926199651113) } flight=FlyView { eye: DVec3(93.30866542292017, 1012.5530325878649, 1737.8731699996902), target: DVec3(99.72511202856629, 988.2998900773783, 1735.8195228958753) }",
+      "prep": [
+        "2026-12-27T14:19:08.694250Z  INFO eisplanet::review_ui::art_review: REVIEW E226 prep=grove test_only=true family=Plasma area_m2=113.3268 energy_uj=203988305200 receipt=true delta_fields=1 removed_delta_m3=275.233480 removed_total_m3=275.233480 ledger_earned=13965.597044 remaining_m=0.0000",
+        "2026-12-27T14:19:09.609274Z  INFO eisplanet::review_ui::art_review: REVIEW E226 prep=pond test_only=true family=Plasma area_m2=72.3823 energy_uj=130288130530 receipt=true delta_fields=1 removed_delta_m3=84.919047 removed_total_m3=360.152527 ledger_earned=17705.391956 remaining_m=0.0000",
+        "2026-12-27T14:19:10.502331Z  INFO eisplanet::review_ui::art_review: REVIEW E226 prep=connection test_only=true family=Plasma area_m2=24.3575 energy_uj=43843538882 receipt=false delta_fields=0 removed_delta_m3=0.000000 removed_total_m3=360.152527 ledger_earned=17705.391956 remaining_m=0.0000"
+      ],
+      "actual": "2026-12-27T14:19:20.490107Z  INFO eisplanet::review_ui::art_review: REVIEW E226 frame=900 shot=Rim candidate=true seed=42 removed_m3=360.152527 tree_remaining_m=0.0000 water_depth_m=0.8090 rim_support_gap_m=0.000000 candidate_id=CandidateId { face: 4, x: 704, y: 1047 } model_expected=pine_a model_actual=pine_a stage=Some(Released) inherited_visible=true mesh_parts=2 released=4 instances=4 eye=Some(DVec3(90.67669773101807, 987.0606384277344, 1741.4181900024414)) look=Some(DVec3(0.8446707725524902, 0.11568403244018555, -0.5226361751556396))",
+      "sky": "2026-12-27T14:19:03.276749Z  INFO eisplanet::e226_sky_preview: REVIEW E226 existing Studio E235 clear reference over original Skybox: actual sun elevation_deg=48.374 azimuth_deg=40.251 radial orbit=0.0000 fixed decorative phase; no weather/clock",
+      "errors": [],
+      "identity": "CandidateId { face: 4, x: 704, y: 1047 }",
+      "model": "pine_a",
+      "removed_m3": 360.152527,
+      "water_depth_m": 0.809,
+      "tree_remaining_m": 0.0,
+      "rim_gap_m": 0.0,
+      "eye": [
+        90.67669773101807,
+        987.0606384277344,
+        1741.4181900024414
+      ],
+      "look": [
+        0.8446707725524902,
+        0.11568403244018555,
+        -0.5226361751556396
+      ],
+      "png": "rim-painted.png",
+      "bytes": 916226,
+      "pixel_samples": {
+        "sky": {
+          "mean_rgb": [
+            169.37,
+            199.74,
+            227.26
+          ],
+          "weighted_srgb": 195.27,
+          "median_rgb": [
+            167.0,
+            199.0,
+            227.0
+          ]
+        },
+        "dry_soil": {
+          "mean_rgb": [
+            177.56,
+            154.99,
+            134.07
+          ],
+          "weighted_srgb": 158.28,
+          "median_rgb": [
+            178,
+            154,
+            134
+          ]
+        },
+        "pond": {
+          "mean_rgb": [
+            156.15,
+            166.25,
+            158.85
+          ],
+          "weighted_srgb": 163.57,
+          "median_rgb": [
+            155.0,
+            166.0,
+            159.0
+          ]
+        },
+        "ice_foreground": {
+          "mean_rgb": [
+            210.29,
+            210.63,
+            206.93
+          ],
+          "weighted_srgb": 210.29,
+          "median_rgb": [
+            210.0,
+            211.0,
+            207.0
+          ]
+        }
+      }
+    }
+  ],
+  "actual_rim_eye_height_m": 1.700001
+}
