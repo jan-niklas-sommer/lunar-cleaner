@@ -213,6 +213,13 @@ const COZY_SAMPLE: CozyRegion = CozyRegion::new(1040, 615, 1248, 689);
 const COZY_PRODUCTION_TITLE: CozyRegion = CozyRegion::new(80, 55, 520, 250);
 const COZY_PRODUCTION_ACTIONS: CozyRegion = CozyRegion::new(80, 140, 520, 625);
 const COZY_PRODUCTION_ANCHORS: usize = 4;
+// E237 centers the actual 560px book. Preserve old calibration for archived
+// negative/legacy images, but measure new localized captions in its real lane.
+const COZY_CENTER_TITLE: CozyRegion=CozyRegion::new(415,55,875,250);
+const COZY_CENTER_ACTIONS: CozyRegion=CozyRegion::new(415,135,875,625);
+const COZY_CENTER_HEADER_PAPER: CozyRegion=CozyRegion::new(430,55,855,190);
+const COZY_CENTER_BODY_PAPER: CozyRegion=CozyRegion::new(430,310,855,610);
+const COZY_SECTION_ANCHORS:usize=6;
 // Separate centered production Settings book at 1280x720/default UI scale.
 // Header/footer are sticky; the focused actual Language/Graphics row may
 // scroll vertically rather than live at a fixed old Y coordinate.
@@ -316,11 +323,13 @@ impl LocalCozyInk {
         self.tint >= 0.55 && self.ink >= 0.006 && self.ink_pixels >= 16
     }
 }
-fn production_regions_valid(regions: &[CozyRegion; COZY_PRODUCTION_ANCHORS]) -> bool {
-    COZY_PRODUCTION_TITLE.contains_region(regions[0])
+fn production_regions_valid(regions: &[CozyRegion; COZY_PRODUCTION_ANCHORS]) -> bool {production_regions_valid_at(regions,false)}
+fn production_regions_valid_at(regions:&[CozyRegion;COZY_PRODUCTION_ANCHORS],centered:bool)->bool{
+    let (title,actions)=if centered{(COZY_CENTER_TITLE,COZY_CENTER_ACTIONS)}else{(COZY_PRODUCTION_TITLE,COZY_PRODUCTION_ACTIONS)};
+    title.contains_region(regions[0])
         && regions[0].right - regions[0].left >= 40
         && regions[0].bottom - regions[0].top >= 12
-        && regions[1..].iter().all(|&r| COZY_PRODUCTION_ACTIONS.contains_region(r)
+        && regions[1..].iter().all(|&r| actions.contains_region(r)
             && (20..=350).contains(&(r.right - r.left))
             && (9..=48).contains(&(r.bottom - r.top)))
         // Localized title and three action rows must be independent, in
@@ -336,10 +345,14 @@ struct ProductionHomeCoverage {
 }
 impl ProductionHomeCoverage {
     fn measure(width: u32, height: u32, rgb: &[u8], regions: &[CozyRegion; COZY_PRODUCTION_ANCHORS]) -> Option<Self> {
-        if !production_regions_valid(regions) { return None; }
-        let broad = CozyCoverage::measure(width, height, rgb)?;
+        Self::measure_at(width,height,rgb,regions,false)
+    }
+    fn measure_at(width:u32,height:u32,rgb:&[u8],regions:&[CozyRegion;COZY_PRODUCTION_ANCHORS],centered:bool)->Option<Self>{
+        if !production_regions_valid_at(regions,centered){return None;}
+        let broad=CozyCoverage::measure(width,height,rgb)?;
+        let (header_paper,body_paper)=if centered{(COZY_CENTER_HEADER_PAPER.measure(rgb).paper,COZY_CENTER_BODY_PAPER.measure(rgb).paper)}else{(broad.header.paper,broad.body.paper)};
         let [title, solo, host, join] = regions.map(|r| LocalCozyInk::measure(r, rgb));
-        Some(Self { header_paper: broad.header.paper, body_paper: broad.body.paper,
+        Some(Self { header_paper, body_paper,
             title, actions: [solo, host, join] })
     }
     fn ready(self) -> bool {
@@ -419,6 +432,29 @@ impl ProductionSettingsCoverage {
             && self.control_art.into_iter().all(|a|a.tint >= 0.35)
     }
 }
+/// Each separated E237 category gets its own real screenshot. Same pixel
+/// thresholds as the old combined witness, no duplicate/synthetic anchors.
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct SectionSettingsWitness {
+    regions:[CozyRegion;COZY_SECTION_ANCHORS],
+    controls:[Entity;3],control_regions:[CozyRegion;3],
+}
+impl SectionSettingsWitness{
+    fn valid(&self)->bool{
+        let r=&self.regions;
+        let valid=|allowed:CozyRegion,v:CozyRegion,width:usize|allowed.contains_region(v)&&v.right-v.left>=width&&(8..=52).contains(&(v.bottom-v.top));
+        if !valid(COZY_SETTINGS_HEADER,r[0],40)||!valid(COZY_SETTINGS_BODY,r[1],20)||!valid(COZY_SETTINGS_BODY,r[2],20)||!valid(COZY_SETTINGS_BODY,r[3],8)||!valid(COZY_SETTINGS_FOOTER,r[4],20)||!valid(COZY_SETTINGS_FOOTER,r[5],20){return false;}
+        if r[1..4].iter().any(|a|a.top<r[0].bottom||a.bottom>r[4].top.min(r[5].top))||r[1].bottom>r[2].top||r[2].right>r[3].left||r[2].bottom<=r[3].top||r[3].bottom<=r[2].top||r[4].right>r[5].left||r[4].bottom<=r[5].top||r[5].bottom<=r[4].top||r.iter().enumerate().any(|(i,a)|r[i+1..].iter().any(|b|a.overlaps(*b))){return false;}
+        let allowed=[COZY_SETTINGS_BODY,COZY_SETTINGS_FOOTER,COZY_SETTINGS_FOOTER];
+        self.controls.iter().copied().collect::<std::collections::BTreeSet<_>>().len()==3&&self.control_regions.iter().enumerate().all(|(i,&b)|allowed[i].contains_region(b)&&b.contains_region(r[i+3])&&b.right-b.left>=20&&b.bottom-b.top>=20)
+    }
+    fn pixels_ready(&self,width:u32,height:u32,rgb:&[u8])->bool{
+        if (width,height)!=(COZY_SIZE.x,COZY_SIZE.y)||rgb.len()!=width as usize*height as usize*3||!self.valid(){return false;}
+        let [ph,pb,pf]=COZY_SETTINGS_PAPER.map(|r|r.measure(rgb).paper);
+        let [title,label,value,focus,cancel,apply]=self.regions.map(|r|LocalCozyInk::measure(r,rgb));
+        ph>=0.45&&pb>=0.40&&pf>=0.30&&title.title_ready()&&[label,value].into_iter().all(|a|a.paper>=0.45&&a.ink>=0.02&&a.ink_pixels>=12)&&focus.tint>=0.45&&focus.ink>=0.02&&focus.ink_pixels>=6&&[cancel,apply].into_iter().all(LocalCozyInk::action_ready)&&self.control_regions.iter().all(|r|LocalCozyInk::measure(*r,rgb).tint>=0.35)
+    }
+}
 /// Exact strings are supplied by the actual local view owner (not guessed
 /// from the screenshot or from a filename). The region is fixed by the
 /// calibrated layout; a different page can have matching colors but not
@@ -427,6 +463,8 @@ impl ProductionSettingsCoverage {
 pub(crate) struct CozyCaptureSpec {
     view: CozyCaptureView,
     labels: Vec<(CozyRegion, String)>,
+    centered_home:bool,
+    section:Option<Setting>,
 }
 impl CozyCaptureSpec {
     pub(crate) fn menu(view: CozyCaptureView, title: &str, action: &str) -> Option<Self> {
@@ -435,7 +473,7 @@ impl CozyCaptureSpec {
         {
             return None;
         }
-        Some(Self { view, labels: vec![(COZY_HEADER, title.into()), (COZY_BODY, action.into())] })
+        Some(Self { view, labels: vec![(COZY_HEADER, title.into()), (COZY_BODY, action.into())],centered_home:false,section:None })
     }
     /// The actual fresh production Home has these four localized required
     /// labels. Use each rendered caption's own tight glyph ROI, and require
@@ -445,19 +483,26 @@ impl CozyCaptureSpec {
         if texts.iter().any(|text| text.trim().is_empty())
             || texts.iter().map(|text| text.trim()).collect::<std::collections::BTreeSet<_>>().len() != texts.len()
         { return None; }
-        Some(Self { view: CozyCaptureView::ProductionHome, labels: vec![
+        Some(Self { view: CozyCaptureView::ProductionHome,centered_home:false,section:None, labels: vec![
             (COZY_PRODUCTION_TITLE, title.into()),
             (COZY_PRODUCTION_ACTIONS, solo.into()),
             (COZY_PRODUCTION_ACTIONS, host.into()),
             (COZY_PRODUCTION_ACTIONS, join.into()),
         ] })
     }
+    fn centered_home(title:&str,solo:&str,coop:&str,options:&str)->Option<Self>{
+        let mut spec=Self::production_home(title,solo,coop,options)?;
+        spec.centered_home=true;
+        spec.labels[0].0=COZY_CENTER_TITLE;
+        for (region,_) in &mut spec.labels[1..]{*region=COZY_CENTER_ACTIONS;}
+        Some(spec)
+    }
     /// Review the actual live Language/Graphics section after the native
     /// review has focused Language +. Use the same title/value implementation
     /// as the production settings menu, including current preview choices.
     fn production_settings(prefs: &Preferences) -> Self {
         let lang = prefs.language;
-        Self { view: CozyCaptureView::ProductionSettings, labels: vec![
+        Self { view: CozyCaptureView::ProductionSettings,centered_home:false,section:None, labels: vec![
             (COZY_SETTINGS_HEADER,lang.text("Einstellungen","Settings").into()),
             (COZY_SETTINGS_BODY,Setting::Language.title(prefs).into()),
             (COZY_SETTINGS_BODY,Setting::Language.value(prefs)),
@@ -468,6 +513,18 @@ impl CozyCaptureSpec {
             (COZY_SETTINGS_FOOTER,lang.text("Übernehmen","Apply").into()),
         ] }
     }
+    fn production_settings_section(prefs:&Preferences,setting:Setting)->Self{
+        let lang=prefs.language;
+        Self{view:CozyCaptureView::ProductionSettings,centered_home:false,section:Some(setting),labels:vec![
+            (COZY_SETTINGS_HEADER,lang.text("Einstellungen","Settings").into()),
+            (COZY_SETTINGS_BODY,setting.title(prefs).into()),
+            (COZY_SETTINGS_BODY,setting.value(prefs)),
+            (COZY_SETTINGS_BODY,"+".into()),
+            (COZY_SETTINGS_FOOTER,lang.text("Abbrechen","Cancel").into()),
+            (COZY_SETTINGS_FOOTER,lang.text("Übernehmen","Apply").into()),
+        ]}
+    }
+    fn section_focus(&self)->&'static str{if self.section==Some(Setting::Graphics){"menu:Change(Graphics, 1)"}else{SETTINGS_FOCUS_KEY}}
     /// A representative populated HUD: use the actual wallet, device and
     /// radio values supplied by the confirmed HUD adapter. Optional scan is
     /// an additional required visible material, not invented from a planet.
@@ -477,7 +534,7 @@ impl CozyCaptureSpec {
         if labels.iter().any(|(_, text): &(CozyRegion, String)| text.trim().is_empty()) {
             return None;
         }
-        Some(Self { view: if sample.is_some() { CozyCaptureView::HudScan } else { CozyCaptureView::Hud }, labels })
+        Some(Self { view: if sample.is_some() { CozyCaptureView::HudScan } else { CozyCaptureView::Hud }, labels,centered_home:false,section:None })
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -488,6 +545,7 @@ pub(crate) struct CozySemanticWitness {
     // the witness so a replaced/moved layout during readback fails closed.
     local_regions: Option<[CozyRegion; COZY_PRODUCTION_ANCHORS]>,
     settings: Option<SettingsSemanticWitness>,
+    section_settings:Option<SectionSettingsWitness>,
 }
 /// Same glyph quad geometry as Bevy's UI renderer, including actual atlas
 /// dimensions. Require every glyph corner inside allowed physical book ROI
@@ -551,7 +609,7 @@ struct CozyUiProbe<'w, 's> {
         Entity, &'static Text, &'static TextColor, &'static ComputedNode,
         &'static UiGlobalTransform, &'static InheritedVisibility,
         &'static ComputedUiTargetCamera, &'static ComputedUiRenderTargetInfo,
-        &'static TextLayoutInfo, Option<&'static CalculatedClip>,
+        &'static TextLayoutInfo, Option<&'static CalculatedClip>,Option<&'static crate::menu::theme::TypeRole>,
     )>,
     cameras: Query<'w, 's, (&'static Camera, &'static RenderTarget)>,
     primary: Query<'w, 's, Entity, With<PrimaryWindow>>,
@@ -566,8 +624,11 @@ impl CozyUiProbe<'_, '_> {
     // button, exactly the current native InputFocus for Language+, never a
     // coincidentally similar glyph elsewhere or an InteractionDisabled key.
     fn settings_widget_identity(&self,label:Entity,index:usize) -> Option<Entity> {
-        let i = index.checked_sub(5)?;
-        let expected = *SETTINGS_CONTROLS.get(i)?;
+        self.settings_widget_identity_at(label,index,5,SETTINGS_FOCUS_KEY)
+    }
+    fn settings_widget_identity_at(&self,label:Entity,index:usize,offset:usize,focus_key:&str)->Option<Entity>{
+        let i=index.checked_sub(offset)?;
+        let expected=*([focus_key,"menu:Back","menu:ApplyOptions"].get(i)?);
         let mut entity = label;
         for _ in 0..16 {
             if let Ok((key,disabled)) = self.button_keys.get(entity) {
@@ -579,16 +640,19 @@ impl CozyUiProbe<'_, '_> {
         None
     }
     fn settings_widget(&self,label:Entity,index:usize,camera:Entity) -> Option<(Entity,CozyRegion)> {
-        let entity = self.settings_widget_identity(label,index)?;
+        self.settings_widget_at(label,index,camera,5,SETTINGS_FOCUS_KEY)
+    }
+    fn settings_widget_at(&self,label:Entity,index:usize,camera:Entity,offset:usize,focus_key:&str)->Option<(Entity,CozyRegion)>{
+        let entity=self.settings_widget_identity_at(label,index,offset,focus_key)?;
         let (node,transform,visible,target,info,clip) = self.button_nodes.get(entity).ok()?;
         if !visible.get() || node.is_empty() || info.physical_size() != COZY_SIZE || target.get() != Some(camera) { return None; }
-        let allowed = if index == 5 {COZY_SETTINGS_BODY} else {COZY_SETTINGS_FOOTER};
+        let allowed = if index == offset {COZY_SETTINGS_BODY} else {COZY_SETTINGS_FOOTER};
         Some((entity,settings_button_region(allowed,node,transform,clip)?))
     }
     fn witness(&self, spec: &CozyCaptureSpec) -> Option<CozySemanticWitness> {
         let primary = self.primary.single().ok()?;
         let mut candidates = BTreeMap::<Entity, Vec<Vec<(Entity, Option<CozyRegion>,Option<(Entity,CozyRegion)>)>>>::new();
-        for (entity, text, color, node, transform, visibility, target, info, layout, clip) in &self.labels {
+        for (entity, text, color, node, transform, visibility, target, info, layout, clip,role) in &self.labels {
             // Mirror the real UI draw extraction: invisible/empty/unlaid-out
             // text, off-target cameras, or fully clipped nodes do not count.
             if !visibility.get() || node.is_empty() || !node.size().is_finite()
@@ -609,7 +673,17 @@ impl CozyUiProbe<'_, '_> {
             // node content-box origin. Count glyph centers in the expected
             // physical region and actual clip, not just a nonempty Text.
             for (index, (region, expected)) in spec.labels.iter().enumerate() {
-                if text.0.trim() != expected.trim() { continue; }
+                if text.0.trim()!=expected.trim(){continue;}
+                if spec.section.is_some()&&index==1&&role!=Some(&crate::menu::theme::TypeRole::Heading){continue;}
+                if spec.centered_home&&index>0{
+                    let expected=["menu:OpenSolo","menu:OpenCoop","menu:Options"][index-1];
+                    let mut e=entity;let mut owns=false;
+                    for _ in 0..16{
+                        if let Ok((key,disabled))=self.button_keys.get(e){owns=!disabled&&key.0==expected;break;}
+                        let Ok(p)=self.parents.get(e)else{break}; e=p.parent();
+                    }
+                    if !owns{continue;}
+                }
                 let visible = layout.glyphs.iter().filter(|glyph| {
                     let point = transform.affine().transform_point2(node.content_box().min + glyph.position);
                     region.contains(point) && clip.is_none_or(|clip| clip.contains_point(point))
@@ -621,8 +695,9 @@ impl CozyUiProbe<'_, '_> {
                     let Some(tight) = production_glyph_region(*region, node, transform, layout, clip) else { continue; };
                     Some(tight)
                 } else { None };
-                let control = if spec.view == CozyCaptureView::ProductionSettings && index >= 5 {
-                    let Some(widget) = self.settings_widget(entity,index,camera) else { continue; };
+                let offset=if spec.section.is_some(){3}else{5};
+                let control = if spec.view == CozyCaptureView::ProductionSettings && index >= offset {
+                    let Some(widget)=self.settings_widget_at(entity,index,camera,offset,spec.section_focus())else{continue};
                     Some(widget)
                 } else {None};
                 candidates.entry(camera).or_insert_with(|| vec![vec![]; spec.labels.len()])[index].push((entity, local, control));
@@ -638,10 +713,10 @@ impl CozyUiProbe<'_, '_> {
             let local_regions = if spec.view == CozyCaptureView::ProductionHome {
                 let local: [CozyRegion; COZY_PRODUCTION_ANCHORS] = slots.iter()
                     .map(|s| s[0].1).collect::<Option<Vec<_>>>()?.try_into().ok()?;
-                if !production_regions_valid(&local) { return None; }
+                if !production_regions_valid_at(&local,spec.centered_home) { return None; }
                 Some(local)
             } else { None };
-            let settings = if spec.view == CozyCaptureView::ProductionSettings {
+            let settings = if spec.view == CozyCaptureView::ProductionSettings && spec.section.is_none() {
                 let regions: [CozyRegion;COZY_SETTINGS_ANCHORS] = slots.iter()
                     .map(|s|s[0].1).collect::<Option<Vec<_>>>()?.try_into().ok()?;
                 let buttons: [(Entity,CozyRegion);3] = slots[5..].iter()
@@ -650,7 +725,13 @@ impl CozyUiProbe<'_, '_> {
                 if !found.valid() { return None; }
                 Some(found)
             } else {None};
-            Some(CozySemanticWitness { camera, anchors, local_regions, settings })
+            let section_settings=if spec.section.is_some(){
+                let regions:[CozyRegion;COZY_SECTION_ANCHORS]=slots.iter().map(|s|s[0].1).collect::<Option<Vec<_>>>()?.try_into().ok()?;
+                let buttons:[(Entity,CozyRegion);3]=slots[3..].iter().map(|s|s[0].2).collect::<Option<Vec<_>>>()?.try_into().ok()?;
+                let found=SectionSettingsWitness{regions,controls:buttons.map(|b|b.0),control_regions:buttons.map(|b|b.1)};
+                if !found.valid(){return None;} Some(found)
+            }else{None};
+            Some(CozySemanticWitness { camera, anchors, local_regions, settings,section_settings })
         });
         let first = complete.next()?;
         complete.next().is_none().then_some(first)
@@ -676,10 +757,11 @@ pub(crate) fn cozy_capture_accepts(
     if current != Some(before) { return false; }
     if spec.view == CozyCaptureView::ProductionHome {
         return before.local_regions.as_ref()
-            .and_then(|r| ProductionHomeCoverage::measure(width, height, rgb, r))
+            .and_then(|r| ProductionHomeCoverage::measure_at(width,height,rgb,r,spec.centered_home))
             .is_some_and(ProductionHomeCoverage::ready);
     }
     if spec.view == CozyCaptureView::ProductionSettings {
+        if spec.section.is_some(){return before.section_settings.as_ref().is_some_and(|w|w.pixels_ready(width,height,rgb));}
         return before.settings.as_ref().and_then(|w|ProductionSettingsCoverage::measure(width,height,rgb,w))
             .is_some_and(ProductionSettingsCoverage::ready);
     }
@@ -845,10 +927,11 @@ fn prepare_review(phase: Phase) -> Option<Review> {
         Phase::Prepare => &[
             "main-de.png",
             "draft-en.png",
+            "draft-graphics-en.png",
             "main-en.png",
             "report-review.png",
         ][..],
-        Phase::Restart => &["restart-main-en.png", "restart-settings-en.png"][..],
+        Phase::Restart => &["restart-main-en.png", "restart-settings-en.png", "restart-graphics-en.png"][..],
     };
     if pictures.iter().any(|name| !absent(&proof.join(name))) {
         return None;
@@ -1097,19 +1180,17 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
     let step = r.step;
     let main = name.contains("main-");
     let expected_size = crate::review_ui::size();
-    let settings = matches!(name,"draft-en.png"|"restart-settings-en.png");
+    let settings=matches!(name,"draft-en.png"|"restart-settings-en.png"|"draft-graphics-en.png"|"restart-graphics-en.png");
+    let setting=if name.contains("graphics"){Setting::Graphics}else{Setting::Language};
     // The existing explicit isolated 1280x720 Cozy option now covers both
     // the real Home and the reskinned Settings. Report remains the original
     // gate; without the option all legacy paths stay unchanged.
     let cozy = if r.cozy_home_capture && main {
         let language = world.resource::<Preferences>().language;
-        let spec = CozyCaptureSpec::production_home("EISPLANET",
-            language.text("Solo spielen", "Play solo"),
-            language.text("Runde hosten", "Host a game"),
-            language.text("Einladung einlösen", "Join by invitation")).unwrap();
+        let spec=CozyCaptureSpec::centered_home("EISPLANET",language.text("Einzelspieler","Singleplayer"),language.text("Koop","Multiplayer"),language.text("Einstellungen","Settings")).unwrap();
         let Some(witness) = cozy_live_witness(world, &spec) else {
             if r.age() > 15. {
-                finish(world, r, false, "Cozy Home requires actual uniquely visible ordered title and Solo/Host/Join glyph quads on the expected primary UI target");
+                finish(world, r, false, "Cozy Home requires actual uniquely visible ordered title and Singleplayer/Multiplayer/Settings glyph quads on the expected primary UI target");
             }
             return false;
         };
@@ -1117,7 +1198,8 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
     } else if r.cozy_home_capture && settings {
         // Native review already focuses this control in restart. Also make
         // the draft explicit, without pressing a key/changing any setting.
-        let Some(entity) = menu_entity(world,SETTINGS_FOCUS_KEY) else {
+        let spec=CozyCaptureSpec::production_settings_section(world.resource::<Preferences>(),setting);
+        let Some(entity)=menu_entity(world,spec.section_focus())else{
             if r.age() > 15. {finish(world,r,false,"Cozy Settings requires actual Language+ control");}
             return false;
         };
@@ -1126,9 +1208,8 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
             r.since = Instant::now();
             return false;
         }
-        let spec = CozyCaptureSpec::production_settings(world.resource::<Preferences>());
-        let Some(witness) = cozy_live_witness(world,&spec) else {
-            if r.age() > 15. {finish(world,r,false,"Cozy Settings requires actual visible sticky title/footer, focused Language+ and current Language/Graphics label/value glyphs");}
+                let Some(witness) = cozy_live_witness(world,&spec) else {
+            if r.age() > 15. {finish(world,r,false,"Cozy Settings requires actual visible sticky title/footer, focused category option and current label/value glyphs");}
             return false;
         };
         Some((spec,witness))
@@ -1154,9 +1235,9 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
                 && (rgb.width(),rgb.height())==expected_size;
             let log=if spec.view==CozyCaptureView::ProductionSettings {
                 let coverage=before.settings.as_ref().and_then(|w|ProductionSettingsCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw(),w));
-                format!("gate=cozy-settings-production stage={step} attempt={attempt} accepted={accepted} semantic_match={} settings_regions={:?} coverage={coverage:?} size={}x{} expected={:?}",current.as_ref()==Some(before),before.settings,rgb.width(),rgb.height(),expected_size)
+                format!("gate=cozy-settings-production stage={step} attempt={attempt} accepted={accepted} semantic_match={} settings_regions={:?} section={:?} section_regions={:?} coverage={coverage:?} size={}x{} expected={:?}",current.as_ref()==Some(before),before.settings,spec.section,before.section_settings,rgb.width(),rgb.height(),expected_size)
             } else {
-                let coverage=before.local_regions.as_ref().and_then(|r| ProductionHomeCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw(),r));
+                let coverage=before.local_regions.as_ref().and_then(|r| ProductionHomeCoverage::measure_at(rgb.width(),rgb.height(),rgb.as_raw(),r,spec.centered_home));
                 format!("gate=cozy-home-production stage={step} attempt={attempt} accepted={accepted} semantic_match={} local_regions={:?} coverage={coverage:?} size={}x{} expected={:?}",current.as_ref()==Some(before),before.local_regions,rgb.width(),rgb.height(),expected_size)
             };
             (accepted,log)
@@ -1275,7 +1356,7 @@ fn fresh_report(world: &mut World) -> bool {
         })
 }
 fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
-    let expected = if r.phase == Phase::Prepare { 4 } else { 2 };
+    let expected=(if r.phase==Phase::Prepare{4}else{2})+u8::from(r.cozy_home_capture);
     let (pass, reason) = if pass && r.accepted_captures != expected {
         (false, "incomplete accepted screenshot count")
     } else {
@@ -1395,10 +1476,11 @@ fn frame(world: &mut World) {
                     finish(world, &mut r, false, "draft incorrectly persisted");
                     return;
                 }
-                if photo(world, &mut r, "draft-en.png") {
-                    r.next(5);
+                if photo(world,&mut r,"draft-en.png"){
+                    r.next(if r.cozy_home_capture{44}else{5});
                 }
             }
+            44 if p.language==LocalLanguage::En&&p.graphics.profile==Profile::Balanced&&untouched(&r)=>{if photo(world,&mut r,"draft-graphics-en.png"){r.next(5);}}
             5 => menu(world, &mut r, w, "menu:Back", 6),
             6 if r.baseline.as_ref() == Some(&p) && visible_text(world, "Einstellungen") => {
                 if !untouched(&r) {
@@ -1423,7 +1505,7 @@ fn frame(world: &mut World) {
             12 if changed(&p) => menu(world, &mut r, w, "menu:ApplyOptions", 13),
             13 if changed(&p)
                 && persisted(&r, &p)
-                && visible_text(world, "Report issue")
+                && visible_text(world,"Local issue report")
                 && visible_text(world, "Settings saved.")
                 && visible_text(world, &build_label()) =>
             {
@@ -1555,7 +1637,7 @@ fn frame(world: &mut World) {
                     return;
                 }
                 if visible_text(world, &build_label())
-                    && visible_text(world, "Report issue")
+                    && visible_text(world,"Local issue report")
                     && photo(world, &mut r, "restart-main-en.png")
                 {
                     r.next(31);
@@ -1576,16 +1658,17 @@ fn frame(world: &mut World) {
                         return;
                     }
                 }
-                if photo(world, &mut r, "restart-settings-en.png") {
-                    r.next(33);
+                if photo(world,&mut r,"restart-settings-en.png"){
+                    r.next(if r.cozy_home_capture{45}else{33});
                 }
             }
+            45 if changed(&p)&&persisted(&r,&p)=>{if photo(world,&mut r,"restart-graphics-en.png"){r.next(33);}}
             33 => menu(world, &mut r, w, "menu:Back", 34),
             34 if changed(&p)
                 && untouched(&r)
                 && persisted(&r, &p)
                 && checked_package(&r.profile)
-                && visible_text(world, "Report issue") =>
+                && visible_text(world,"Local issue report") =>
             {
                 finish(
                     world,
@@ -1696,6 +1779,17 @@ mod capture_tests {
         CozyRegion::new(201, 338, 328, 375),
         CozyRegion::new(201, 393, 366, 431),
     ];
+    #[test]
+    fn e237_centered_home_and_split_settings_use_distinct_real_specs(){
+        let home=CozyCaptureSpec::centered_home("EISPLANET","Einzelspieler","Koop","Einstellungen").unwrap();
+        assert!(home.centered_home);assert_eq!(home.labels[0].0,COZY_CENTER_TITLE);
+        let mut prefs=Preferences::default();prefs.language=LocalLanguage::En;
+        let language=CozyCaptureSpec::production_settings_section(&prefs,Setting::Language);
+        let graphics=CozyCaptureSpec::production_settings_section(&prefs,Setting::Graphics);
+        assert_eq!(language.labels.len(),COZY_SECTION_ANCHORS);assert_eq!(graphics.labels.len(),COZY_SECTION_ANCHORS);
+        assert_eq!(language.section_focus(),"menu:Change(Language, 1)");assert_eq!(graphics.section_focus(),"menu:Change(Graphics, 1)");
+        assert_eq!(language.labels[1].1,"Language");assert_eq!(graphics.labels[1].1,"Graphics profile");
+    }
     fn production_spec() -> CozyCaptureSpec {
         CozyCaptureSpec::production_home("EISPLANET", "Solo spielen", "Runde hosten", "Einladung einlösen").unwrap()
     }
@@ -1774,7 +1868,7 @@ mod capture_tests {
         // acceptance composition, NOT a claim to have live-rendered the new UI.
         let witness = CozySemanticWitness { camera: world.spawn_empty().id(),
             anchors: (0..COZY_PRODUCTION_ANCHORS).map(|_| world.spawn_empty().id()).collect(),
-            local_regions: Some(DIAGNOSTIC_HOME_REGIONS), settings: None };
+            local_regions: Some(DIAGNOSTIC_HOME_REGIONS), settings: None,section_settings:None};
         let complete = original_rgb(CORE_HOME_DIAGNOSTIC);
         let partial = original_rgb(CORE_HOME_PARTIAL);
         let world_only = original_rgb(WORLD);
@@ -1901,7 +1995,7 @@ mod capture_tests {
         let pixels=settings_pixel_fixture(&geometry);
         let witness=CozySemanticWitness {camera:world.spawn_empty().id(),
             anchors:(0..COZY_SETTINGS_ANCHORS).map(|_|world.spawn_empty().id()).collect(),
-            local_regions:None,settings:Some(geometry.clone())};
+            local_regions:None,settings:Some(geometry.clone()),section_settings:None};
         assert!(cozy_capture_accepts(&spec,&witness,Some(&witness),1280,720,&pixels),"synthetic threshold-unit fixture only");
         assert!(!cozy_capture_accepts(&spec,&witness,None,1280,720,&pixels));
         let mut stale=witness.clone();stale.settings.as_mut().unwrap().controls[0]=world.spawn_empty().id();
@@ -1948,8 +2042,8 @@ mod capture_tests {
         let world_rgb = original_rgb(WORLD);
         // Synthetic witness IDs test the *combination and stale-token rule*,
         // NOT an assertion that the Doti example ECS ran in this test world.
-        let a = CozySemanticWitness { camera: world.spawn_empty().id(), anchors: vec![world.spawn_empty().id(), world.spawn_empty().id()], local_regions: None, settings: None };
-        let stale = CozySemanticWitness { camera: a.camera, anchors: vec![a.anchors[0], world.spawn_empty().id()], local_regions: None, settings: None };
+        let a = CozySemanticWitness { camera: world.spawn_empty().id(), anchors: vec![world.spawn_empty().id(), world.spawn_empty().id()], local_regions: None, settings: None,section_settings:None};
+        let stale = CozySemanticWitness { camera: a.camera, anchors: vec![a.anchors[0], world.spawn_empty().id()], local_regions: None, settings: None,section_settings:None};
         assert!(!cozy_capture_accepts(&home, &a, None, 1280, 720, &home_rgb));
         assert!(!cozy_capture_accepts(&home, &a, Some(&stale), 1280, 720, &home_rgb));
         assert!(!cozy_capture_accepts(&home, &a, Some(&a), 1280, 720, &world_rgb));

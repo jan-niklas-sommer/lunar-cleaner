@@ -772,9 +772,7 @@ fn step(world: &mut World, r: &mut Review) {
     match r.phase {
         Phase::Menu if game == GameState::Menu && mode == InputMode::Menu => {
             let mut q=world.query_filtered::<(Entity,&WidgetKey,&ComputedNode,&InheritedVisibility),Without<InteractionDisabled>>();
-            if let Some(e) = q.iter(world).find_map(|(e, k, n, v)| {
-                (k.0 == "menu:Solo" && n.size().min_element() > 1. && v.get()).then_some(e)
-            }) {
+            if let Some((e,_,terminal))=crate::review_ui::next_solo_route(q.iter(world).filter(|(_,_,n,v)|n.size().min_element()>1.&&v.get()).map(|(e,k,_,_)|(e,k))) {
                 if r.armed != Some(e) {
                     world
                         .resource_mut::<InputFocus>()
@@ -783,7 +781,7 @@ fn step(world: &mut World, r: &mut Review) {
                     return;
                 }
                 pulse(world, r, w, KeyCode::Enter);
-                r.next(Phase::Start);
+                r.next(if terminal{Phase::Start}else{Phase::Menu});
             }
         }
         Phase::Start if game == GameState::Playing && mode == InputMode::Play => {
