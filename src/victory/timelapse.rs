@@ -3,13 +3,14 @@
 use crate::{
     economy::volume::VolumeReceipt,
     planet::{
-        excavation::{ExcavationReport, FieldLedger, MaterialAmounts},
+        excavation::{ExcavationReport, FieldLedger, MaterialAmounts, VolumeDelta},
         grid::PlanetGrid,
+        ice::IceWorld,
         volume_round::VolumeRound,
     },
-    session::{TICK_HZ, types::HexId},
+    session::{Role, RoundSetup, SimSet, SnapshotEpoch, TICK_HZ, TickVolume, types::HexId},
 };
-use bevy::prelude::Resource;
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,6 +140,23 @@ pub struct HistoryArchive {
 pub type FieldStates = BTreeMap<HexId, FieldState>;
 
 impl HistoryArchive {
+    /// Saving an existing stable campaign cannot replace its real earlier
+    /// history with a convenient later baseline. Adaptive compaction may
+    /// merge non-milestone samples but every exact pinned state survives.
+    pub(crate) fn extends_observations(&self, old: &Self) -> bool {
+        self.world_seed == old.world_seed
+            && self.radius_bits == old.radius_bits
+            && self.field_count == old.field_count
+            && self.start_tick == old.start_tick
+            && self.start_receipt == old.start_receipt
+            && self.partial_start == old.partial_start
+            && self.initial == old.initial
+            && self.latest_tick >= old.latest_tick
+            && self.latest_receipt.unwrap_or(0) >= old.latest_receipt.unwrap_or(0)
+            && old.milestones.iter().all(|m| {
+                self.milestones.contains(m) && self.fields_at(m.tick) == old.fields_at(m.tick)
+            })
+    }
     pub fn first_tick(&self) -> u64 {
         self.start_tick
     }
@@ -500,14 +518,20 @@ impl HistoryRecorder {
         report: &ExcavationReport,
         receipt: Option<&VolumeReceipt>,
     ) -> Result<bool, String> {
+        self.record_deltas(world, &report.deltas, receipt)
+    }
+    fn record_deltas(
+        &mut self,
+        world: &VolumeRound,
+        deltas: &[VolumeDelta],
+        receipt: Option<&VolumeReceipt>,
+    ) -> Result<bool, String> {
         let tick = world.simulation_tick;
         if tick < self.archive.latest_tick || world.profile.seed.0 != self.archive.world_seed {
             return Err("E125 wrong world/tick".into());
         }
         let Some(receipt) = receipt else {
-            if !report.deltas.is_empty()
-                || world.accounting.last_seq() != self.archive.latest_receipt
-            {
+            if !deltas.is_empty() || world.accounting.last_seq() != self.archive.latest_receipt {
                 return Err("E125 unconfirmed history changes".into());
             }
             self.archive.latest_tick = tick;
@@ -529,13 +553,13 @@ impl HistoryRecorder {
                     .unwrap_or(0)
                     .checked_add(1)
                     .ok_or("E125 seq overflow")?
-            || report.deltas.is_empty()
+            || deltas.is_empty()
         {
             return Err("E125 missing or nonmonotone receipt; do not invent history".into());
         }
         let mut amounts = BTreeMap::<HexId, MaterialAmounts>::new();
         let mut causes = BTreeSet::new();
-        for d in &report.deltas {
+        for d in deltas {
             let l = world
                 .excavation
                 .field(d.hex)
@@ -677,6 +701,146 @@ impl HistoryRecorder {
         for k in milestones {
             self.add_milestone(k, tick);
         }
+    }
+}
+
+/// The host recorder owns only local presentation history. No network replica
+/// or alternate world clock is registered. Epoch transitions never reuse a
+/// recorder; a staged saved archive is installed after the new epoch is set.
+#[derive(Resource, Default)]
+pub struct HistoryRuntime {
+    epoch: Option<u64>,
+    recorder: Option<HistoryRecorder>,
+    error: Option<String>,
+}
+impl HistoryRuntime {
+    pub fn archive(&self, epoch: u64) -> Option<&HistoryArchive> {
+        (self.epoch == Some(epoch) && self.error.is_none())
+            .then(|| self.recorder.as_ref().map(HistoryRecorder::archive))
+            .flatten()
+    }
+    pub fn error(&self, epoch: u64) -> Option<&str> {
+        (self.epoch == Some(epoch))
+            .then(|| self.error.as_deref())
+            .flatten()
+    }
+    pub(crate) fn loaded(epoch: u64, recorder: Option<HistoryRecorder>) -> Self {
+        Self {
+            epoch: recorder.as_ref().map(|_| epoch),
+            recorder,
+            error: None,
+        }
+    }
+    /// Call from a save capture on the main world. Non-recording legacy
+    /// clients keep their byte-exact old schema. A runtime fault on an active
+    /// campaign is a save error, not permission to silently discard history.
+    pub(crate) fn capture(world: &World) -> Result<Option<HistoryArchive>, String> {
+        let Some(runtime) = world.get_resource::<Self>() else {
+            return Ok(None);
+        };
+        let Some(volume) = world.get_resource::<IceWorld>().and_then(IceWorld::volume) else {
+            return Ok(None);
+        };
+        if world.get_resource::<Role>() == Some(&Role::Guest) {
+            return Err("E125 history capture belongs to the host".into());
+        }
+        let epoch = world.resource::<SnapshotEpoch>().0;
+        if let Some(error) = runtime.error(epoch) {
+            return Err(error.into());
+        }
+        let grid = world.resource::<PlanetGrid>();
+        if let Some(archive) = runtime.archive(epoch) {
+            // Validate actual cumulative tail in the detached save worker;
+            // cheap receipt/tick/identity check here, never scan every field
+            // on each frame in the live recorder.
+            if archive.latest_receipt != volume.accounting.last_seq()
+                || archive.latest_tick > volume.simulation_tick
+                || archive.world_seed != volume.profile.seed.0
+                || archive.radius_bits != grid.radius().to_bits()
+                || archive.field_count as usize != grid.len()
+            {
+                return Err("E125 active archive differs from the world being saved".into());
+            }
+            return Ok(Some(archive.clone()));
+        }
+        // New round saved before the very first fixed tick; or genuinely
+        // historical non-CP02 world. Exact observed baseline, not a replay.
+        Ok(Some(HistoryRecorder::begin(grid, volume)?.snapshot()))
+    }
+    fn bind(&mut self, epoch: u64, role: Role, grid: Option<&PlanetGrid>, ice: Option<&IceWorld>) {
+        let (Some(grid), Some(volume)) = (grid, ice.and_then(IceWorld::volume)) else {
+            *self = Self::default();
+            return;
+        };
+        if role == Role::Guest {
+            *self = Self::default();
+            return;
+        }
+        if self.epoch == Some(epoch) {
+            return;
+        }
+        *self = Self {
+            epoch: Some(epoch),
+            ..default()
+        };
+        match HistoryRecorder::begin(grid, volume) {
+            Ok(r) => self.recorder = Some(r),
+            Err(e) => {
+                error!("E125 baseline: {e}");
+                self.error = Some(e);
+            }
+        }
+    }
+}
+
+/// The ordinary SimSet chain applies gameplay, books actual E101 receipt and
+/// only then records the result. Pre-thaw binding ensures the very first
+/// actual hole is not lost to a post-thaw starting sample.
+pub struct HistoryPlugin;
+impl Plugin for HistoryPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<HistoryRuntime>()
+            .add_systems(RoundSetup, reset_history)
+            .add_systems(
+                FixedUpdate,
+                (
+                    bind_history.in_set(SimSet::Tools),
+                    receive_history.in_set(SimSet::AfterThaw),
+                ),
+            );
+    }
+}
+fn reset_history(mut runtime: ResMut<HistoryRuntime>) {
+    *runtime = HistoryRuntime::default();
+}
+fn bind_history(
+    mut runtime: ResMut<HistoryRuntime>,
+    epoch: Res<SnapshotEpoch>,
+    role: Res<Role>,
+    grid: Option<Res<PlanetGrid>>,
+    ice: Option<Res<IceWorld>>,
+) {
+    runtime.bind(epoch.0, *role, grid.as_deref(), ice.as_deref());
+}
+fn receive_history(
+    mut runtime: ResMut<HistoryRuntime>,
+    epoch: Res<SnapshotEpoch>,
+    role: Res<Role>,
+    ice: Option<Res<IceWorld>>,
+    confirmed: Option<Res<TickVolume>>,
+) {
+    if *role == Role::Guest || runtime.epoch != Some(epoch.0) || runtime.error.is_some() {
+        return;
+    }
+    let Some(volume) = ice.as_ref().and_then(|i| i.volume()) else {
+        return;
+    };
+    let (Some(recorder), Some(tick)) = (runtime.recorder.as_mut(), confirmed) else {
+        return;
+    };
+    if let Err(e) = recorder.record_deltas(volume, &tick.deltas, tick.receipt.as_ref()) {
+        error!("E125 confirmed archive fault (retaining previous valid prefix): {e}");
+        runtime.error = Some(e);
     }
 }
 

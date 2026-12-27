@@ -12,6 +12,7 @@ use crate::{
     session::{self, GameState, Players, Replication, Role, RoundInfo, types::*},
     shop::Inventory,
     vehicles::fleet::{Driver, Fleet},
+    victory::timelapse::{HistoryArchive, HistoryRecorder, HistoryRuntime},
 };
 use bevy::prelude::*;
 use std::{
@@ -393,6 +394,7 @@ pub(crate) struct SaveWork {
     campaign: Option<campaign::ActivePlanet>,
     frozen_profile: Option<session::FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
+    history: Option<HistoryArchive>,
     registry: Replication,
     path: PathBuf,
     ctx: crate::test_world::Context,
@@ -440,12 +442,30 @@ impl SaveWork {
                 );
             }
         };
+        let link = campaign::linked(world);
+        let history = if campaign::requested(&path) {
+            HistoryRuntime::capture(world)?
+        } else {
+            // A linked multi-planet/history campaign must never be silently
+            // downgraded to an ordinary V4 file. Standalone V4 remains the
+            // exact historical codec; loading it visibly marks a baseline.
+            if link.is_some()
+                && world.get_resource::<HistoryRuntime>().is_some_and(|h| {
+                    h.archive(world.resource::<session::SnapshotEpoch>().0)
+                        .is_some()
+                })
+            {
+                return Err("Kampagnenverlauf nur in .campaign.eis-Datei speichern.".into());
+            }
+            None
+        };
         let captured = CapturedRound::capture(world)?;
         Ok(Self {
             captured,
-            campaign: campaign::linked(world),
+            campaign: link,
             frozen_profile,
             research,
+            history,
             registry: world.resource::<Replication>().clone(),
             path,
             ctx,
@@ -457,6 +477,7 @@ impl SaveWork {
             campaign: link,
             frozen_profile,
             research,
+            history,
             registry,
             path,
             ctx,
@@ -477,6 +498,7 @@ impl SaveWork {
                 link,
                 frozen_profile,
                 research,
+                history,
                 cancel,
             )?;
             return Ok(StagedSave {
@@ -539,6 +561,7 @@ pub struct Prepared {
     campaign: Option<campaign::ActivePlanet>,
     frozen_profile: Option<session::FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
+    history: Option<HistoryRecorder>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -671,6 +694,7 @@ fn prepare_cancellable(
         campaign: None,
         frozen_profile: None,
         research: None,
+        history: None,
     })
 }
 
@@ -820,6 +844,26 @@ pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
 /// Erst nach erfolgreichem Laden (und optional erfolgreichem Host-Port) aufrufen.
 /// Der neue Session-/Netzstart ist von den gespeicherten Zuständen getrennt.
 impl Prepared {
+    // The same detached, semantically verified world is the only way a
+    // campaign archive can be attached. Never accept a history merely because
+    // its checksum, seed or file name matches.
+    fn history_recorder(&self, archive: HistoryArchive) -> Result<HistoryRecorder, String> {
+        let volume = self
+            .volume
+            .as_ref()
+            .ok_or("Zeitraffer ohne Volumenspielstand")?;
+        HistoryRecorder::resume(archive, &self.grid, volume)
+    }
+    pub(super) fn validate_history(
+        &self,
+        archive: HistoryArchive,
+    ) -> Result<HistoryArchive, String> {
+        Ok(self.history_recorder(archive)?.snapshot())
+    }
+    pub(super) fn attach_history(&mut self, archive: HistoryArchive) -> Result<(), String> {
+        self.history = Some(self.history_recorder(archive)?);
+        Ok(())
+    }
     pub fn install(mut self, world: &mut World, role: Role) {
         session::begin_session_with_research_geometry(
             world,
@@ -839,6 +883,17 @@ impl Prepared {
         }
         if let Some(mut epoch) = world.get_resource_mut::<session::SnapshotEpoch>() {
             epoch.0 = epoch.0.wrapping_add(1);
+        }
+        let history_epoch = world.resource::<session::SnapshotEpoch>().0;
+        if world.contains_resource::<HistoryRuntime>() || self.history.is_some() {
+            world.insert_resource(HistoryRuntime::loaded(
+                history_epoch,
+                if role == Role::Guest {
+                    None
+                } else {
+                    self.history.take()
+                },
+            ));
         }
         world.remove_resource::<campaign::ActivePlanet>();
         if let Some(mut link) = self.campaign {
@@ -1184,6 +1239,207 @@ mod tests {
         assert!(a.world().get_resource::<FrozenCampaignProfile>().is_none());
         println!(
             "E114 CP02 real volume two marked roundtrips and recovery: same exact frozen profile, terrain and ledger"
+        );
+    }
+
+    #[test]
+    fn e125_live_actual_fixed_receipts_campaign_resume_legacy_and_budget() {
+        use crate::{
+            balancing::{
+                campaign::CampaignSettings,
+                strata::{ToolFamily, WorldSeed},
+            },
+            session::{SimSet, SnapshotEpoch, TickHits, TickVolume},
+            tools::thermal::ThermalHit,
+            victory::timelapse::{HistoryPlugin, MilestoneKind, Playback},
+        };
+        let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let path = f.root.join("live-history.campaign.eis");
+        let old_path = f.root.join("legacy-v4.eis");
+        let mut a = test_app();
+        #[derive(Resource, Default)]
+        struct Offers(Vec<SurfaceHit>);
+        fn produce(offers: Res<Offers>, mut hits: ResMut<TickHits>) {
+            hits.0.extend_from_slice(&offers.0);
+        }
+        a.insert_resource(f.context())
+            .init_resource::<Offers>()
+            .add_plugins((HistoryPlugin, crate::planet::ice::IcePlugin))
+            .add_systems(FixedUpdate, produce.in_set(SimSet::Tools));
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        let campaign = CampaignSettings::parse_fragment(include_str!(
+            "../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        session::begin_campaign_volume_session(
+            a.world_mut(),
+            Role::Host,
+            PlayerId::HOST,
+            values.clone(),
+            profile.clone(),
+            campaign,
+        )
+        .unwrap();
+        a.world_mut().run_schedule(StateTransition);
+        a.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            let spawn = crate::game::home_base::spawn_for(a.world(), id);
+            a.world_mut().resource_mut::<Players>().join(id, spawn);
+        }
+        let first = HexId(0);
+        let one = a.world().resource::<PlanetGrid>().center(first);
+        let two = a
+            .world()
+            .resource::<PlanetGrid>()
+            .center(a.world().resource::<PlanetGrid>().hex_at(-one));
+        let offer = |dir, player, radius_m, energy_uj| SurfaceHit {
+            cause: Cause::Player(player),
+            shape: HitShape::Disc {
+                center: dir,
+                radius_m,
+            },
+            max_area_m2: None,
+            thermal: Some(ThermalHit {
+                family: ToolFamily::Plasma,
+                energy_uj,
+            }),
+        };
+        let archive = |w: &World| {
+            w.resource::<HistoryRuntime>()
+                .archive(w.resource::<SnapshotEpoch>().0)
+                .unwrap()
+                .clone()
+        };
+        let cut = |a: &mut App, offers: Vec<SurfaceHit>| {
+            a.world_mut().resource_mut::<Offers>().0 = offers;
+            a.world_mut().run_schedule(FixedUpdate);
+            a.world_mut().resource_mut::<Offers>().0.clear();
+        };
+        cut(
+            &mut a,
+            vec![offer(one, PlayerId::HOST, 0.08, 1_000_000_000_000)],
+        );
+        let first_archive = archive(a.world());
+        assert_eq!(first_archive.first_tick(), 0);
+        assert!(!first_archive.observed_baseline());
+        let first_tick = first_archive.latest_tick();
+        assert_eq!(first_archive.frame_count(), 1);
+        assert!(a.world().resource::<TickVolume>().receipt.is_some());
+        cut(&mut a, vec![]);
+        cut(
+            &mut a,
+            vec![
+                offer(one, PlayerId::HOST, 0.16, 1_000_000_000_000),
+                offer(two, PlayerId::GUEST, 0.12, 1_000_000_000_000),
+            ],
+        );
+        let before = archive(a.world());
+        let money = a.world().resource::<Ledger>().money;
+        assert!(
+            before
+                .milestones()
+                .iter()
+                .any(|m| m.kind == MilestoneKind::FirstParallelFronts)
+        );
+        save(a.world(), &path).unwrap();
+        let raw = fs::read(&path).unwrap();
+        let off = depth::SAVE_HEADER_BYTES;
+        assert_eq!(&raw[off..off + 4], b"CP02");
+        assert_eq!(&raw[off + 40 + 12..off + 40 + 16], b"HCP1");
+        assert!(raw.len() <= depth::SAVE_HEADER_BYTES + depth::MAX_SAVE_PAYLOAD);
+        // Real historical V4 body has no history or profile markers. Keep it
+        // in a separate marked fixture, and never write any personal file.
+        let body = format_v4::encode_payload(
+            &CapturedRound::capture(a.world())
+                .unwrap()
+                .materialize(None)
+                .unwrap(),
+        )
+        .unwrap();
+        let header = Envelope::for_payload(VERSION, &body)
+            .unwrap()
+            .header_kind(kind(crate::test_world::for_world(a.world())));
+        let mut old = header.to_vec();
+        old.extend_from_slice(&body);
+        fs::write(&old_path, &old).unwrap();
+        load(a.world(), &path)
+            .unwrap()
+            .install(a.world_mut(), Role::Host);
+        a.world_mut().run_schedule(StateTransition);
+        assert_eq!(archive(a.world()), before);
+        assert_eq!(a.world().resource::<Ledger>().money, money);
+        assert_eq!(
+            archive(a.world()).fields_at(first_tick),
+            first_archive.fields_at(first_tick)
+        );
+        cut(
+            &mut a,
+            vec![offer(one, PlayerId::HOST, 0.22, 1_000_000_000_000)],
+        );
+        let after = archive(a.world());
+        assert!(after.latest_tick() > before.latest_tick());
+        assert!(after.frame_count() > before.frame_count());
+        let live_money = a.world().resource::<Ledger>().money;
+        let live_tick = a
+            .world()
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .simulation_tick;
+        let mut replay = Playback::new(after.clone()).unwrap();
+        assert!(replay.jump(MilestoneKind::FirstRecordedThaw));
+        replay.set_speed(600.).unwrap();
+        replay.play();
+        replay.advance(10.).unwrap();
+        assert_eq!(replay.tick(), live_tick);
+        assert_eq!(a.world().resource::<Ledger>().money, live_money);
+        assert_eq!(
+            a.world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .simulation_tick,
+            live_tick
+        );
+        save(a.world(), &path).unwrap();
+        let newest = fs::read(&path).unwrap();
+        let previous = campaign::recover_previous(a.world(), &path).unwrap();
+        previous.install(a.world_mut(), Role::Host);
+        assert_eq!(archive(a.world()), before);
+        assert!(
+            save(a.world(), &path).is_err(),
+            "don't lose existing later observations"
+        );
+        assert_eq!(fs::read(&path).unwrap(), newest);
+        load(a.world(), &old_path)
+            .unwrap()
+            .install(a.world_mut(), Role::Host);
+        a.world_mut().run_schedule(StateTransition);
+        cut(&mut a, vec![]);
+        let observed = archive(a.world());
+        assert!(observed.observed_baseline());
+        assert_eq!(observed.first_tick(), before.latest_tick());
+        assert_eq!(
+            observed.fields_at(observed.first_tick()),
+            before.fields_at(before.latest_tick())
+        );
+        assert_eq!(fs::read(&old_path).unwrap(), old);
+        // The guest may have synchronized terrain but no authoritative
+        // local timeline. No fake baseline and no guest receipt duplication.
+        a.world_mut().insert_resource(Role::Guest);
+        assert!(HistoryRuntime::capture(a.world()).is_err());
+        eprintln!(
+            "E125 real CP02 HCP1 save {} B, first={first_tick}, parallel={}, resumed={live_tick}, exact V4 baseline={}",
+            raw.len(),
+            before.latest_tick(),
+            observed.first_tick()
         );
     }
 

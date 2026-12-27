@@ -181,7 +181,8 @@ pub struct VictoryPlugin;
 
 impl Plugin for VictoryPlugin {
     fn build(&self, app: &mut App) {
-        app.replicate::<Victory>("sieg")
+        app.add_plugins(timelapse::HistoryPlugin)
+            .replicate::<Victory>("sieg")
             .init_resource::<IceSearch>()
             .init_resource::<Compass>()
             .init_resource::<Dismissed>()
