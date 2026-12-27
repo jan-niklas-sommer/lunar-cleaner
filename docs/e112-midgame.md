@@ -1,0 +1,27 @@
+# E112 – Native Zwischenstand-Lastprobe
+
+## Prüfziel & Status
+
+Diese optionale, begrenzte QA prüft einen realen mittleren Spielstand auf dem eingefrorenen E90-Profil (Radius 2000 m, 4842 Felder, Seed 42). Sie ist weder Vollkampagne noch Ausdauer-/Mehrspielertest. **Noch nicht nativ ausgeführt:** Messwerte, Screenshots, Akzeptanz und Vergleich mit E105/Endspiel erst nach tatsächlichem Lauf eintragen. Keine Änderung an Produktionssimulation, Assets, Studio, Ökonomie oder normalem Spielstand.
+
+## Start
+
+`review_midgame::install(&mut app)` nach den gewöhnlichen Plugins in `main.rs` registrieren. Die eigenständige Opt-in-Route greift ausschließlich bei `EISPLANET_REVIEW_CASE=volume:midgame` und explizitem `--solo --volume`; kein generisches `EISPLANET_REVIEW_PNG` setzen. Den normalen Produktions-EXE-Build mitsamt dem dazugehörenden Assetverzeichnis in einer eingefrorenen Fassung verwenden. Nur mit freiem GPU-Slot und ohne bereits laufendes Spiel:
+
+```powershell
+& tools/review_midgame.ps1 -Exe <frozen>/eisplanet.exe -ExpectedSha <64hex> -Commit <commit> -RunDir <new-empty-name>
+```
+
+Das Skript prüft EXE-/Balancing-Hashes, isoliert AppData/LocalAppData und startet ausschließlich diesen Solo-Prozess in 1280×720. Es zeichnet tatsächliche Prozesswerte alle 500 ms auf und beendet ausschließlich seinen eigenen Prozess bei Timeout/fremdem Spiel. Kein Audio-/Systemzustand wird verändert. Normale Spielstarts ohne Opt-in bleiben unverändert.
+
+## Aussage der Probe
+
+1. Betriebsszene unveränderten Starts: sechs Sekunden echte Frame-Zeiten (nicht die E105-Spielerroute).
+2. Beschleunigte Vorbereitung klar als QA ausgewiesen: reguläre TickHits → E97 → E101 mit echter Materialmenge/Vergütung; Cause::Dev ausschließlich für die vorbereitenden thermischen Testtreffer, nicht für das Arbeitsfenster. E109-Geländevermessung bestimmt reale Gas-/Rohr-/Solarpositionen; Startergas und weitere natürliche Felder liefern tatsächliche Freilegung und Finanzierung. Kein direkt gesetztes Geld, keine erfundenen Quellen.
+3. Dieselbe Kameraposition ohne Flotte, nach tatsächlicher Detailoberfläche, sieben Sekunden Baseline. Anschließend reguläre bezahlte Place-/Buy-/Assign-/Enter-Actions: zwei Unimogs, ein Fahrzeughelfer, kleiner und großer Roboter, zwei Gasanschlüsse, Pipeline, Speicher und Solarzelle.
+4. 30 tatsächliche Sekunden regulärer Arbeit. Host fährt mit normalen Drive-Actions; Helfer und Roboter folgen wirklichen Arbeitsplänen. Nachweis durch tatsächlich beobachtete Bewegung/Arbeitszustand **und** E97-Abrechnungsdeltas pro Ursache/Material (kein vorbereitender Dev-Treffer zählt); echte positive Unimog-Gastankung, Gasfluss, Solarfluss und Speicherzuwachs. Mindestumfang 600 Simulationsticks, mindestens 30 mit positiver Arbeit; vier konkrete Arbeiter mit jeweils >0,5 m tatsächlicher Bewegung und positivem Arbeitsdelta. Aufnahme nur bei sichtbereiter Oberfläche und tatsächlichem fahrenden/arbeitenden Host. Ein fehlender Nachweis erzeugt ausdrücklich FAILED.
+5. Fahrzeug durch echte neutrale Drive-Actions anhalten. Tatsächlicher V4-Save in isolierter Beweismappe; validiertes Laden und Installieren. Volumen-/Profil-/Ledger-Gleichheit, kanonischer Depth-Patch-Fingerprint und persistente Ressourcen bytegenau prüfen; lediglich normalisierte transiente Spieler-Eingaben aus dem Ressourcenvergleich ausnehmen. Historische Tick-Receipt muss leer bleiben. Anschließend Szene erneut tatsächlich zeichnen.
+
+`game.out`, `game.err`, `midgame.log`, `process.csv`, `result.json` und `evidence/view-{start,baseline,midgame,reloaded}.png`, `evidence/midgame.eisplanet` werden aus dem echten Lauf erstellt und gehasht. `E112_MIDGAME_FRAMES` berichtet p50/p95/p99/Max/Mittel der echten Frame-Deltas und vorhandene Bevy-Prozessdiagnostik; fehlende GPU-Timestamp-Diagnostik als None, nicht Null. `process.csv` und `result.json` enthalten tatsächliche abgetastete Working-Set-/Private-Bytes- sowie kumulierte CPU-Werte; Stichproben sind keine garantierten kurzzeitigen Maxima. `E112_MIDGAME_ACTOR`, `_LOAD`, `_SAVE`, `_RELOAD` belegen Ursache/Material/Bewegung, Durchsatz, Speicher und wirkliche Save-Wiederaufnahme. Abschlussmarker plus korrekte Dateien sind für technischen Erfolg erforderlich; die PNGs separat visuell beurteilen.
+
+Vergleich: Derselbe Blick und dieselbe Auflösung zwischen vorbereiteten leeren und arbeitenden Szenen sind das kontrollierte Paar. E105-Startspiel und E112-Nah-am-Sieg-Belege mit exakter Hardware-/Build-/Auflösungszuordnung separat gegenüberstellen; unterschiedliche Renderwege und Arbeitsszenen nicht als identischen Benchmark ausgeben. Kein künstlicher Netzwerkpartner und keine geschätzten Netzwerklasten: `None_local_solo`. Mehrspielerübertragung separat mit echter E103-Verbindung messen. Dieser kurze Lauf belegt noch keine stundenlange Stabilität, breite Flotte über viele Regionen, Speicherentladung/Schiffsladung oder tatsächliches vollständiges Midgame-Spiel ohne beschleunigte Vorbereitung.
