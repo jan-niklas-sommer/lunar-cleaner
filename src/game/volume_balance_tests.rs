@@ -179,6 +179,32 @@ struct FirstBuy {
     purchase_price: f64,
 }
 
+/// Purchases must be reachable before the first rare material is needed:
+/// no money from the three rare materials, field bonuses or automatic rest.
+fn ordinary_stock_only(receipt: &VolumeReceipt) {
+    assert_eq!(receipt.auto_money, 0.0);
+    assert_eq!(receipt.bonus_money, 0.0);
+    for id in [MaterialId::Crystal, MaterialId::Ancient, MaterialId::Alien] {
+        assert_eq!(receipt.materials[id.index()].direct_m3, 0.0, "early {id:?}");
+    }
+}
+
+/// Ask the actual ledger on every tick; no copy of its rounding/price policy.
+fn purchase_when_ready(ledger: &mut Ledger, order: OrderId, price: f64) -> bool {
+    let before = ledger.money;
+    match ledger.buy(order, price) {
+        Ok(()) => {
+            assert_eq!(ledger.money.to_bits(), (before - price).max(0.0).to_bits());
+            true
+        }
+        Err(BuyError::NotEnoughMoney) => {
+            assert_eq!(ledger.money.to_bits(), before.to_bits());
+            false
+        }
+        result => panic!("unexpected purchase result for {order:?}: {result:?}"),
+    }
+}
+
 fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
     let clock = Instant::now();
     let (values, grid, home, mut host) = fixture(seed, tiny);
@@ -256,8 +282,7 @@ fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
                     .all(|h| h.offered_uj == h.applied_uj + h.blocked_uj + h.ground_uj)
             );
             if let Some(r) = receipt {
-                assert_eq!(r.auto_money, 0.0);
-                assert_eq!(r.bonus_money, 0.0);
+                ordinary_stock_only(&r);
             }
             // Deliver actual absolute state every five pulses to a separate
             // guest store, with the frozen host profile.
@@ -266,17 +291,15 @@ fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
                 assert_guest(&host, &guest, &ledger, &guest_ledger);
             }
         }
-        if ledger.money + 1e-9 >= next.1.preis {
-            let who = if players == 2 {
+        let order = OrderId {
+            player: if players == 2 {
                 PlayerId::GUEST
             } else {
                 PlayerId::HOST
-            };
-            let order = OrderId {
-                player: who,
-                seq: 2,
-            };
-            ledger.buy(order, next.1.preis).unwrap();
+            },
+            seq: 2,
+        };
+        if purchase_when_ready(&mut ledger, order, next.1.preis) {
             assert_eq!(ledger.buy(order, next.1.preis), Err(BuyError::Duplicate));
             guest_ledger = synchronize_guest(&mut host, &grid, &mut guest, &ledger);
             assert_guest(&host, &guest, &ledger, &guest_ledger);
@@ -312,6 +335,20 @@ fn first_buy(seed: u64, tiny: bool, players: usize) -> FirstBuy {
                     players,
                     seed,
                 ));
+                let spent = atem.preis + next.1.preis + values.werkzeuge["feuerzeug"].preis;
+                assert!(
+                    (ledger.money - (values.wirtschaft.startgeld + ledger.earned - spent)).abs()
+                        < 1e-8
+                );
+                if players == 1 {
+                    verify_paid_flame_on_generated_veins(
+                        &values,
+                        &grid,
+                        &mut host,
+                        &mut ledger,
+                        seed,
+                    );
+                }
             }
             return result;
         }
@@ -382,28 +419,21 @@ fn unlock_flame(
         }
         let (_, receipt) = host.process(grid, values, ledger, &hits).unwrap();
         if let Some(r) = receipt {
-            assert_eq!(r.auto_money, 0.0);
-            assert_eq!(r.bonus_money, 0.0);
+            ordinary_stock_only(&r);
         }
         if !hits.is_empty() && (pulse % 5 == 0 || pulse == 1) {
             let readback = synchronize_guest(host, grid, guest, ledger);
             assert_guest(host, guest, ledger, &readback);
         }
-        if ledger.money + 1e-9 >= next.preis {
-            let who = if players == 2 {
+        let order = OrderId {
+            player: if players == 2 {
                 PlayerId::GUEST
             } else {
                 PlayerId::HOST
-            };
-            ledger
-                .buy(
-                    OrderId {
-                        player: who,
-                        seq: 3,
-                    },
-                    next.preis,
-                )
-                .unwrap();
+            },
+            seq: 3,
+        };
+        if purchase_when_ready(ledger, order, next.preis) {
             let readback = synchronize_guest(host, grid, guest, ledger);
             assert_guest(host, guest, ledger, &readback);
             let seconds = (tick + 1) as f64 / TICK_HZ;
@@ -654,6 +684,72 @@ fn frozen_material_paths_and_real_tool_specialization() {
     }
 }
 
+/// Continue only AFTER the recorded purchases on this wallet/world. Inspect enough
+/// actual generated E96 cells to find a covered vein of each rare kind. Use a
+/// controlled, cell-centred disc and grouped E100 heat offers for cheap CPU
+/// evaluation. This tests material access and actual E97 -> E101 payment, not
+/// travel/cooldown time, native beam width or farming yield per minute.
+fn verify_paid_flame_on_generated_veins(
+    values: &Balancing,
+    grid: &PlanetGrid,
+    host: &mut VolumeRound,
+    wallet: &mut Ledger,
+    seed: u64,
+) {
+    let offer = total_emission(values, &host.profile, "feuerzeug", 60);
+    let mut used = std::collections::BTreeSet::new();
+    for rare in [MaterialId::Crystal, MaterialId::Ancient, MaterialId::Alien] {
+        let baseline = host.strata.baseline(grid, &host.relief);
+        let (hex, direction) = grid
+            .ids()
+            .filter(|hex| !used.contains(hex))
+            .find_map(|hex| {
+                let d = grid.from_local(hex, bevy::math::DVec2::splat(CELL_M * 0.5));
+                let column = host.excavation.sample_at(grid, &baseline, d).unwrap();
+                (column.cell == DepthCell::UNCHANGED
+                    && column.exposed() != Some(rare)
+                    && column.baseline.material_mm(column.cell)[rare.index()] > 0)
+                    .then_some((hex, d))
+            })
+            .unwrap_or_else(|| panic!("no covered {rare:?} vein in seed {seed}"));
+        used.insert(hex);
+        let cost = host.profile.material(rare).erloes_pro_m3;
+        let mut earned_from_rare = 0.0;
+        for _ in 0..64 {
+            let hit = surface_hit(
+                direction,
+                CELL_M * 0.48,
+                Cause::Player(PlayerId::HOST),
+                offer,
+                None,
+            );
+            let (_, receipt) = host.process(grid, values, wallet, &[hit]).unwrap();
+            if let Some(receipt) = receipt {
+                assert!(receipt.completed.is_empty());
+                let part = &receipt.materials[rare.index()];
+                if part.direct_m3 > 0.0 {
+                    assert!(part.direct_money > 0.0);
+                    assert!((part.direct_money - part.direct_m3 * cost).abs() < 1e-9);
+                    assert_eq!(part.auto_m3, 0.0);
+                    println!(
+                        "E111 earned-flame seed={seed} hex={} material={} direct_m3={:.9} direct_money={:.9}",
+                        hex.0,
+                        rare.key(),
+                        part.direct_m3,
+                        part.direct_money
+                    );
+                    earned_from_rare = part.direct_money;
+                    break;
+                }
+            }
+        }
+        assert!(
+            earned_from_rare > 0.0,
+            "paid flame never earned from generated {rare:?}; seed={seed}, hex={hex:?}"
+        );
+    }
+}
+
 /// Controlled rare-last-column scenario: a normal 3m glacier over a 40mm
 /// alien seam (configured material range), tiny real field geometry. The
 /// E100 high-output flame works over the fixed disc until E97 closes 98%;
@@ -745,6 +841,19 @@ fn rare_rest(enabled: bool) -> RestOutcome {
                     .filter(|d| d.hex == target && d.completed)
                     .count(),
                 1
+            );
+            let delta = report
+                .deltas
+                .iter()
+                .find(|d| d.hex == target && d.completed)
+                .unwrap();
+            let initial: u128 = delta.initial_mm_cells.iter().sum();
+            let auto: u128 = delta.auto_mm_cells.iter().sum();
+            // The threshold is defined for THIS field's mass, not all touched
+            // neighbours combined. Integer mm-cells avoid rounded m³ here.
+            assert!(
+                auto > 0 && auto * 100 <= initial * 2,
+                "98% finish gave away {auto}/{initial} mm-cells before they were due"
             );
             let field = world.field(target).unwrap();
             assert_eq!(field.removed_mm_cells, field.initial_mm_cells);

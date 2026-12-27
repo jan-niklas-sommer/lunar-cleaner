@@ -5,6 +5,7 @@ import math
 import sys
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 DATEI = Path(__file__).resolve().parents[1] / "assets" / "balancing.toml"
 
@@ -131,14 +132,45 @@ def schichtbericht(daten):
     atem = daten["werkzeuge"]["atem"]
     referenz = material[t["referenzmaterial"]]
     schnee = material["schnee"]
-    atem_swe = leistung(atem, daten["projektile"]) * t["handwerkzeug_tiefe_m"]["atem"] * referenz["waerme_pro_m3"]
-    geld_s = atem_swe * schnee["effizienz"]["atem"] / schnee["waerme_pro_m3"] * schnee["erloes_pro_m3"]
+    atem_swe = waermerate("atem", atem, daten["projektile"],
+                          t["handwerkzeug_tiefe_m"]["atem"] * referenz["waerme_pro_m3"])
+    geld_s = atem_swe * wirkungsgrad(schnee, "atem") / schnee["waerme_pro_m3"] * schnee["erloes_pro_m3"]
     startrest = daten["wirtschaft"]["startgeld"] - atem["preis"]
     naechster_preis = daten["werkzeuge"]["feuerstock"]["preis"]
     sekunden = max(0.0, naechster_preis - startrest) / geld_s if geld_s > 0 else math.inf
     print(f"\nAtem auf frischem Schnee: {atem_swe:.6f} SWE/s, ideal {geld_s:.4f} Geld/s, "
           f"erster Feuerstein-Kauf nach {sekunden:.1f} s solo / {sekunden / 2:.1f} s zu zweit.")
     print("Nur Vorschau auf unberührtem Material ohne Laufwege, Überlappungen, Quantisierungsreste, Bonus oder tatsächlichen Weltgenerator.")
+
+
+def rund_positiv(wert):
+    """Wie f64::round für nichtnegative Zahlen, auch direkt unter Halbwerten."""
+    ganz = math.floor(wert)
+    return ganz + (wert - ganz >= 0.5)
+
+
+def waermerate(key, tool, projektile, swe_pro_m2):
+    """E100 rundet pro Impuls/Geschoss, bei Dauerwerkzeugen pro Sekunde."""
+    intervall = tool.get("intervall_s", 1.0)
+    if not (math.isfinite(intervall) and intervall > 0):
+        raise ValueError(f"Wärmeangebot {key}: ungültiges Intervall")
+    nominal = (projektile[tool["projektil"]]["flaeche_m2"] if "projektil" in tool
+               else tool["m2_pro_s"] * intervall)
+    mikro = nominal * swe_pro_m2 * 1_000_000  # E100-Protokoll, keine Preis-/Tuningkonstante.
+    if not (math.isfinite(mikro) and 0 <= mikro < 2**64) or rund_positiv(mikro) == 0:
+        raise ValueError(f"Wärmeangebot {key}: außerhalb des Mikro-SWE-Rasters")
+    return rund_positiv(mikro) / 1_000_000 / intervall
+
+
+def wirkungsgrad(material, familie):
+    """Dasselbe E97-Effizienzraster wie ThermalRules::from_profile."""
+    eta = material["effizienz"][familie]
+    if not (math.isfinite(eta) and 0 <= eta <= 1):
+        raise ValueError(f"Effizienz {familie}: außerhalb 0..1")
+    mikro = rund_positiv(eta * 1_000_000)
+    if eta > 0 and mikro == 0:
+        raise ValueError(f"Effizienz {familie}: außerhalb des Wärmerasters")
+    return mikro / 1_000_000
 
 
 def volumen_waermeraten(daten):
@@ -165,33 +197,45 @@ def volumen_waermeraten(daten):
         else:
             familie = hand_familie[key]
             tiefe = thermal["handwerkzeug_tiefe_m"][key]
-        swe_s = leistung(tool, daten["projektile"]) * tiefe * referenz
-        if not (math.isfinite(swe_s) and swe_s > 0):
-            raise ValueError(f"Wärmeangebot {key}: muss positiv und endlich sein")
-        profile[key] = (familie, swe_s)
+        profile[key] = (familie, waermerate(key, tool, daten["projektile"], tiefe * referenz))
     return profile
 
 
+class Saeulenbilanz(NamedTuple):
+    gesamt_geld: float
+    gesamt_m3: float
+    erreichbar_swe: float
+    erreichbar_geld: float
+    erreichbar_m3: float
+    sperre: str | None
+
+    def vollrate(self, swe_s):
+        """Geld/min für ganze Säulen; hinter der ersten Sperre nicht erreichbar."""
+        if self.sperre is not None:
+            return None
+        return 60 * swe_s * self.gesamt_geld / self.erreichbar_swe
+
+
 def saeulenarbeit(lagen, material, familie):
-    """Gesamter idealer eingehender Wärmebedarf für 1 m² einer Beispiel-
-    Säule, nicht reales Feldvolumen. Jede einzelne Lage wie Rust auf mm.
-    """
-    swe, geld, volumen = 0.0, 0.0, 0.0
-    blockiert = False
+    """Inventar vs. von oben abtragbares Präfix einer idealen 1-m²-Säule."""
+    geld = volumen = swe = praefix_geld = praefix_m3 = 0.0
+    sperre = None
     for lage in lagen:
-        m = material[lage["material"]]
-        mm = math.floor(lage["dicke_m"] * 1000.0 + 0.5)
-        v = mm / 1000.0
+        name = lage["material"]
+        m = material[name]
+        v = rund_positiv(lage["dicke_m"] * 1000) / 1000
         volumen += v
-        geld += v * m["erloes_pro_m3"]
-        eta = m["effizienz"][familie]
-        if not (math.isfinite(eta) and 0 <= eta <= 1):
-            raise ValueError(f"Effizienz {lage['material']}/{familie} ungültig")
-        if eta == 0:
-            blockiert = True
-        else:
-            swe += v * m["waerme_pro_m3"] / eta
-    return (math.inf if blockiert else swe), geld, volumen
+        erloes = v * m["erloes_pro_m3"]
+        geld += erloes
+        if sperre is None:
+            eta = wirkungsgrad(m, familie)
+            if eta == 0:
+                sperre = name
+            else:
+                swe += v * m["waerme_pro_m3"] / eta
+                praefix_geld += erloes
+                praefix_m3 += v
+    return Saeulenbilanz(geld, volumen, swe, praefix_geld, praefix_m3, sperre)
 
 
 def volumen_balance(daten):
@@ -214,7 +258,7 @@ def volumen_balance(daten):
     for key, _ in reihe:
         familie, swe_s = profile[key]
         mengen = [
-            60.0 * swe_s * material[name]["effizienz"][familie] / material[name]["waerme_pro_m3"]
+            60.0 * swe_s * wirkungsgrad(material[name], familie) / material[name]["waerme_pro_m3"]
             for name in ids
         ]
         print(f"{key:23} {swe_s:10.4f} " + " ".join(f"{v:8.3g}" for v in mengen))
@@ -222,33 +266,43 @@ def volumen_balance(daten):
     print("\nErstzugang / stärkere Spezialisierung (E100 + E93, keine Freischaltung angenommen)")
     for name in ids:
         m = material[name]
-        erreichbar = [(key, tool) for key, tool in reihe if m["effizienz"][profile[key][0]] > 0]
+        erreichbar = [(key, tool) for key, tool in reihe if wirkungsgrad(m, profile[key][0]) > 0]
         if not erreichbar:
             raise ValueError(f"Material {name} hat kein wirksames Handwerkzeug")
         billig, preis = erreichbar[0][0], erreichbar[0][1]["preis"]
-        fertig = max(erreichbar, key=lambda p: profile[p[0]][1] * m["effizienz"][profile[p[0]][0]])[0]
+        fertig = max(erreichbar, key=lambda p: profile[p[0]][1] * wirkungsgrad(m, profile[p[0]][0]))[0]
         print(f"{name:16} {billig:22} ab {preis:9.2f}; höchste ideale Rate: {fertig}")
 
     print("\nIdeale direkte Einnahme je Minute über eine vollständige Beispielsäule:")
+    print("Kaufzeiten nur bei wiederholtem direktem Vollabtrag der Startspezifikation ab leerem Konto;"
+          " Duo mit zwei getrennten Zielen, ohne Wege, Feldbonus oder Automatikrest.")
     print(f"{'Werkzeug':23} {'Start/min':>11} {'Tief/min':>11} {'Nächster Kauf solo [min]':>25} {'Team [min]':>11}")
+    sperren = {}
     for idx, (key, tool) in enumerate(reihe):
         familie, swe_s = profile[key]
-        start_w, start_g, _ = saeulenarbeit(strata["start"], material, familie)
-        tief_w, tief_g, _ = saeulenarbeit(strata["tiefgletscher"], material, familie)
-        start_rate = (60 * swe_s * start_g / start_w) if math.isfinite(start_w) else 0.0
-        tief_rate = (60 * swe_s * tief_g / tief_w) if math.isfinite(tief_w) else 0.0
+        start = saeulenarbeit(strata["start"], material, familie)
+        tief = saeulenarbeit(strata["tiefgletscher"], material, familie)
+        start_rate, tief_rate = start.vollrate(swe_s), tief.vollrate(swe_s)
+        for ort, bilanz in (("Start", start), ("Tiefgletscher", tief)):
+            if bilanz.sperre is not None:
+                sperren[(ort, familie)] = bilanz
         zeit = "-"
         team = "-"
         if idx + 1 < len(reihe):
             next_price = reihe[idx + 1][1]["preis"]
             # Start jeder Stufe mit leerem Konto nach vorherigem Kauf;
             # weder Differenzpreis noch hypothetische Boni anrechnen.
-            if start_rate > 0:
+            if start_rate is not None and start_rate > 0:
                 minutes = next_price / start_rate
                 zeit, team = f"{minutes:.2f}", f"{minutes / 2:.2f}"
             else:
                 zeit = team = "blockiert"
-        print(f"{key:23} {start_rate:11.2f} {tief_rate:11.2f} {zeit:>25} {team:>11}")
+        raten = ["gesperrt" if rate is None else f"{rate:.2f}" for rate in (start_rate, tief_rate)]
+        print(f"{key:23} {raten[0]:>11} {raten[1]:>11} {zeit:>25} {team:>11}")
+    for (ort, familie), b in sperren.items():
+        print(f"{ort}/{familie}: Vollabtrag gesperrt bei {b.sperre}; davor "
+              f"{b.erreichbar_m3:g} m³, {b.erreichbar_geld:g} Geld je m² direkt erreichbar "
+              "(eine Beispielsäule ohne Feldautomatik, keine Dauerrate/Spielzeit).")
 
     print("\nVerteilung und Bonusgrenzen")
     print("Generator-Gewichte sind Eingaben, NICHT gemessene Volumenanteile des Planeten.")
@@ -256,13 +310,20 @@ def volumen_balance(daten):
         m = material[name]
         auto_tarif = min(m["erloes_pro_m3"], strata["rest_basis_erloes_pro_m3"]) if strata["rest_bezahlen"] else 0.0
         print(f"{name:16} Gewicht {m['verteilungsgewicht']:6.3f}, direkt {m['erloes_pro_m3']:8.2f}/m³, auto höchstens {auto_tarif:8.2f}/m³")
-    _, start_g, start_v = saeulenarbeit(strata["start"], material, "flamme")
-    _, deep_g, deep_v = saeulenarbeit(strata["tiefgletscher"], material, "plasma")
-    fraction = daten["welt"]["abschluss_prozent"] / 100.0
+    start = saeulenarbeit(strata["start"], material, "flamme")
+    tief = saeulenarbeit(strata["tiefgletscher"], material, "plasma")
+    # E97 prüft den Abschluss in ppm statt gegen die ungerundete Prozentzahl.
+    finish_ppm = rund_positiv(daten["welt"]["abschluss_prozent"] / 100.0 * 1_000_000)
+    if not 1 <= finish_ppm <= 1_000_000:
+        raise ValueError("welt.abschluss_prozent außerhalb des Volumenrasters")
+    rest_anteil = (1_000_000 - finish_ppm) / 1_000_000
     # Compare actual mean area (E90 raster) and explicit small test world.
     for title, w in [("Konfiguration", weltzahlen(daten)), ("Kleinprobe", weltzahlen(daten, 12.0, 100.0))]:
-        for label, per_area_g, per_area_v in [("Start", start_g, start_v), ("Tiefgletscher", deep_g, deep_v)]:
-            max_auto = (1.0-fraction)*per_area_v*w["mittel"]*strata["rest_basis_erloes_pro_m3"] if strata["rest_bezahlen"] else 0.0
+        for label, per_area_g, per_area_v in [
+            ("Start", start.gesamt_geld, start.gesamt_m3),
+            ("Tiefgletscher", tief.gesamt_geld, tief.gesamt_m3),
+        ]:
+            max_auto = rest_anteil*per_area_v*w["mittel"]*strata["rest_basis_erloes_pro_m3"] if strata["rest_bezahlen"] else 0.0
             direct_all = per_area_g*w["mittel"]
             bonus_first = daten["wirtschaft"]["bonus_grundwert"]
             bonus_last = w["letztes"]
