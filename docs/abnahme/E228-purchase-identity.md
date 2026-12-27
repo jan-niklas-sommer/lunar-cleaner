@@ -20,3 +20,14 @@
 3. `e228_local_authority_exact_rejection_and_no_retry_or_unnumbered_send`: Solo/Host erhalten konkrete Action und markieren erst echte exakte Ablehnungsquittung als Fehler; kein Retry. Noch nicht nummerierte Gast-Anfrage wird bei Disconnect nicht gesendet.
 
 Statische Prüfung: rustfmt für veränderte Shop-Bereiche; `git diff --check` sauber. Zentraler CPU-Lauf, reale native Maus-/Tastatur-/Netz-Lastabnahme stehen noch aus. Keine GPU, keine Performance- oder Klangbehauptungen für diesen Teil.
+
+## Actual central CPU acceptance 27 Dec
+Source commit 778fc1ff1b28306e572258ac75530e662b2da633.
+Targeted E228 six cases passed (three purchase + three worker), 0 failed,
+0 ignored, 0.26 s. Exact compiled native test executable SHA256
+9EFE7AAE911CB528947967A2EEEBDE7AE2694B3A6D171ED20CFEF87E9240791F
+ran complete suite at identical source: 570 passed, 0 failed, 12 ignored
+(582 total), 10.31 s. The actual repeat-buy, delayed first receipt,
+same-ID retry, local authority and epoch-before-output regressions passed.
+No claim that network retry always returns a receipt; actual distributed
+network delay/rejoin/normal UI/large-world acceptance still open.
