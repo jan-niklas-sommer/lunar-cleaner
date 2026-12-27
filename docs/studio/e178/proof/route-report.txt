@@ -1,0 +1,4 @@
+walk_accepted=7 sprint_accepted=9 air_before=16 air_after=16 melted_removed=6
+max_stance_sole_center_error_m=0.0342
+final=PoolStats { active: 186, capacity: 384, vertices: 16434, triangles: 23217, accepted: 192, rejected: 0, overwritten: 0, invalidated: 6, retained_bytes: 4476636 }
+frames=87 CPU route update+mesh median_ms=0.0102 p95_ms=0.1980 (not GPU frame time)
