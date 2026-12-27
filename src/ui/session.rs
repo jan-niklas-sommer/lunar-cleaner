@@ -118,15 +118,9 @@ impl Plugin for SessionMenuPlugin {
                 )
                     .chain(),
             )
-            .add_systems(
-                PostUpdate,
-                (cozy::paint_books, cozy::paint_buttons, cozy::paint_fields, cozy::paint_rings)
-                    .chain()
-                    .after(bevy::input_focus::InputFocusSystems::FocusChangeEvents)
-                    .before(bevy::ui::UiSystems::Prepare),
-            )
             .add_systems(PostUpdate, free_cursor)
             .add_systems(Last, stop_tunnel_on_exit);
+        cozy::register_painters(app);
     }
 }
 
@@ -2757,6 +2751,19 @@ mod cozy {
         }
     }
 
+    // FocusChangeEvents is a member of UiSystems::PostLayout in the actual
+    // Bevy UI plugin. Ordering paint after it AND before Prepare creates a
+    // transitive cycle. Paint only visual components after focus has resolved;
+    // the already built UI layout and native actions are unchanged.
+    pub(super) fn register_painters(app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (paint_books, paint_buttons, paint_fields, paint_rings)
+                .chain()
+                .after(bevy::input_focus::InputFocusSystems::FocusChangeEvents),
+        );
+    }
+
     pub(super) fn paint_books(
         art: Res<Art>,
         server: Option<Res<AssetServer>>,
@@ -2964,10 +2971,21 @@ mod cozy {
                     )
                         .chain(),
                 )
+                // Match the Bevy UI/focus set ordering from the native app.
+                .configure_sets(
+                    PostUpdate,
+                    (bevy::ui::UiSystems::Prepare, bevy::ui::UiSystems::PostLayout).chain(),
+                )
+                .configure_sets(
+                    PostUpdate,
+                    bevy::input_focus::InputFocusSystems::FocusChangeEvents
+                        .in_set(bevy::ui::UiSystems::PostLayout),
+                )
                 .add_systems(
                     PostUpdate,
-                    (paint_books, paint_buttons, paint_fields, paint_rings).chain(),
+                    (|| {}).in_set(bevy::input_focus::InputFocusSystems::FocusChangeEvents),
                 );
+            register_painters(&mut app);
             app.world_mut().resource_mut::<MenuState>().save_preview =
                 Some("Isolierter Prüfeintrag".into());
             app.update();
