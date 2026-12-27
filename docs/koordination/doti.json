@@ -452,14 +452,14 @@
     },
     {
       "task": "E205-DOT-PASSENGERS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/passengers.rs",
         "docs/abnahme/E205-doti.md"
       ],
-      "note": "Game-only passenger occupancy and seat transition contract, real Claude seat anchors, host authority; no asset mutations",
-      "updated": "2026-12-27T18:47:34+00:00"
+      "note": "Source ed43fa9 tests/actual nine GLB negative checks; no authored distinct passenger seats, live gate closed",
+      "updated": "2026-12-27T18:58:04+00:00"
     },
     {
       "task": "E202-DOT-REACTIONS",
@@ -516,6 +516,19 @@
       ],
       "note": "Continuous local camera travel from actual ego/cockpit to globe, stable body-frame focus and streaming; no simulation/input duplication",
       "updated": "2026-12-27T18:57:17+00:00"
+    },
+    {
+      "task": "E134-DOT-LIVE-COCKPIT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/drive.rs",
+        "src/player/camera_motion.rs",
+        "src/models/transport.rs",
+        "docs/abnahme/E134-live-doti.md"
+      ],
+      "note": "Actual productive cockpit and real original gauge adapters of verified E134 kernel; one camera owner, no invented mirrors, no model mutations",
+      "updated": "2026-12-27T18:58:04+00:00"
     }
   ],
   "acks": [
@@ -543,5 +556,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:57:17+00:00"
+  "reported_at": "2026-12-27T18:58:04+00:00"
 }
