@@ -1138,3 +1138,11 @@ mod volume_producer_tests {
         assert_eq!(hits[0].cause, Cause::Player(PlayerId::HOST));
     }
 }
+
+#[cfg(test)]
+pub(crate) fn e100_raster_qa_install(app: &mut App) {
+    // Launch and finite flight/impact through the ordinary production system.
+    app.init_resource::<Projectiles>()
+        .init_resource::<FireClock>()
+        .add_systems(FixedUpdate, simulate.in_set(SimSet::Tools));
+}

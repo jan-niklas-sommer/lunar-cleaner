@@ -508,3 +508,10 @@ mod volume_producer_tests {
         assert!(a.distance(b) < 1e-8);
     }
 }
+
+#[cfg(test)]
+pub(crate) fn e100_raster_qa_install(app: &mut App) {
+    // Production emitter and actual cadence resource, deliberately no GPU.
+    app.init_resource::<PulseCooldown>()
+        .add_systems(FixedUpdate, breathe.in_set(SimSet::Tools));
+}

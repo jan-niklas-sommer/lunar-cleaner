@@ -1126,3 +1126,11 @@ mod strike_tests {
         assert!(!aim_marker("lava_gun", tool, &aim, radius).unwrap().in_reach);
     }
 }
+
+#[cfg(test)]
+pub(crate) fn e100_raster_qa_install(app: &mut App) {
+    // Exactly the production heat and strike systems, without render-only FX.
+    app.init_resource::<Trails>()
+        .init_resource::<StrikeCooldown>()
+        .add_systems(FixedUpdate, (heat, strike).in_set(SimSet::Tools));
+}
