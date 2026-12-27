@@ -1,0 +1,38 @@
+{
+  "passed": true,
+  "failure": null,
+  "head": "72eeb73910fd04d372db98f76a2e49a459958b8b",
+  "protocol": 5,
+  "test_exe_sha256": "45A5617F46E1251B1A26AD313BEF2D12A816892A48C580C95C7A8F55F79FD392",
+  "fixture": {
+    "radius_m": 2000,
+    "target_field_area_m2": 10000,
+    "fields": 4842,
+    "seed": 42,
+    "near_completed": 4841
+  },
+  "stage_only": false,
+  "process_exit": 0,
+  "elapsed_seconds": 1389.359095,
+  "cpu_seconds": 1691.3125,
+  "sampled_peak_working_set_bytes": 89862144,
+  "os_peak_working_set_bytes": 89862144,
+  "sampled_peak_private_bytes": 51105792,
+  "sample_count": 1363,
+  "actual": {
+    "initial_field_sums_seconds": 43.046,
+    "setup_seconds": 50.781,
+    "near_join_seconds": 329.855,
+    "near_join_payload_wire_bytes": 2022001,
+    "direct_money": 0.027436734,
+    "capped_auto_money": 4636.382158787,
+    "last_bonus": 121125.0,
+    "rare_auto_m3": 5.5623E-05,
+    "save_seconds": 329.26,
+    "save_bytes": 1768085,
+    "load_seconds": 334.227,
+    "won_rejoin_seconds": 343.817,
+    "won_rejoin_payload_wire_bytes": 1769200
+  },
+  "description": "Native CPU unit-test executable, exact real generated E90-size near-end ledger and sparse last rare field, actual localhost TCP staging, both actual heat hits and Victory. Optional full V4 save/load/won rejoin. Process-scoped RSS/private bytes, 1s samples; no GPU/physical second-PC/tunnel or FPS proof."
+}
