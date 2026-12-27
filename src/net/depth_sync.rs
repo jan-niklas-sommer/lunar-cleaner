@@ -264,6 +264,7 @@ pub(crate) struct HostDepth {
     last_station:Option<crate::game::station_runtime::StationWire>,
     last_geology_seq:Option<u64>,
     last_sandbox: Option<crate::game::sandbox::Snapshot>,
+    last_upgrades:Option<crate::vehicles::upgrade_runtime::UpgradeWire>,
 }
 impl HostDepth {
     pub fn reset(&mut self) {
@@ -277,7 +278,9 @@ impl HostDepth {
         self.last_station=None;
         self.last_geology_seq=None;
         self.last_sandbox = None;
+        self.last_upgrades=None;
     }
+    pub(super) fn upgrades_changed(&self,world:&World)->bool{crate::vehicles::upgrade_runtime::host_changed(world,self.last_upgrades.as_ref())}
     pub(super) fn station_changed(&self,world:&World)->bool{
         crate::game::station_runtime::host_station_changed(world,self.last_station.as_ref())
     }
@@ -351,6 +354,7 @@ impl HostDepth {
         crate::economy::geology_income::append_state_blob(world,&mut states)?;
         let geology_seq=volume.geology_income.as_ref().map(|g|g.last_seq());
         let sandbox=crate::game::sandbox::append_host(world,&mut states,volume.simulation_tick)?;
+        let upgrades=crate::vehicles::upgrade_runtime::append_host(world,&mut states,None,true)?;
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
                 states.push(research);
@@ -384,6 +388,7 @@ impl HostDepth {
         self.last_rule_head=session::rules::revision_head(world);
         self.last_station=station;
         self.last_geology_seq=geology_seq;
+        self.last_upgrades=upgrades;
         clear_dirty(world);
         Ok(HostFrame::Snapshot(offer))
     }
@@ -398,6 +403,7 @@ impl HostDepth {
     ) -> Result<HostFrame, String> {
         session::append_expedition_delta(world,&mut states)?;
         let station=crate::game::station_runtime::append_host_station(world,&mut states,self.last_station.as_ref(),false)?;
+        let upgrades=crate::vehicles::upgrade_runtime::append_host(world,&mut states,self.last_upgrades.as_ref(),false)?;
         let rule_head=super::mode_sync::append_delta(world,&mut states,self.last_rule_head)?;
         let id = TransferId {
             epoch: self.epoch,
@@ -477,6 +483,7 @@ impl HostDepth {
         self.last_rule_head=rule_head;
         self.last_station=station;
         self.last_geology_seq=geology_seq;
+        self.last_upgrades=upgrades;
         clear_dirty(world);
         Ok(HostFrame::Delta(DeltaOffer {
             meta,
@@ -1095,6 +1102,7 @@ impl GuestDepth {
                     if self.verified_mode.is_some(){
                         let old=crate::game::station_runtime::StationSave::capture(world);
                         crate::game::station_runtime::validate_station_successor(old.as_ref(),prepared.station.as_ref())?;
+                        crate::vehicles::upgrade_runtime::validate_live_successor(world,prepared.upgrades.as_ref(),prepared.states.resource::<Fleet>())?;
                     }
                     // Initial interactive explicit-mode join: authentic host
                     // offer is fully checked; no local world installed and no
@@ -1317,6 +1325,7 @@ struct PreparedVolumeSnapshot {
     expedition: Option<session::PreparedExpedition>,
     station:Option<crate::game::station_runtime::PreparedStation>,
     sandbox: crate::game::sandbox::SandboxReplica,
+    upgrades:Option<crate::vehicles::upgrade_runtime::PreparedUpgrades>,
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
@@ -1350,6 +1359,7 @@ fn prepare_volume_snapshot(
     let station_wire=crate::game::station_runtime::take_host_station(&mut blobs)?;
     let geology=crate::economy::geology_income::take_state_blob(&mut blobs)?;
     let sandbox=crate::game::sandbox::take_wire(&mut blobs)?;
+    let upgrade_wire=crate::vehicles::upgrade_runtime::take_host(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
         campaign.as_ref().map(|p| p.settings()),
@@ -1408,12 +1418,18 @@ fn prepare_volume_snapshot(
     let expedition=session::prepare_expedition(expedition_archive,mode.as_ref(),crate::test_world::for_world(world),
         Some(&volume),&grid,&states,&values)?;
     let station=crate::game::station_runtime::prepare_host_station(station_wire,campaign.as_ref(),research.as_ref(),Some(&volume),&grid,&values,&states,None)?;
+    let paid=station.as_ref().is_some_and(|s|s.paid_workshop());
+    let upgrades=match upgrade_wire{
+        Some(wire)=>Some(crate::vehicles::upgrade_runtime::prepare_host_upgrades(wire,campaign.as_ref(),research.as_ref(),states.resource::<Fleet>(),&values,paid)?),
+        None=>crate::vehicles::upgrade_runtime::prepare_upgrades(None,campaign.as_ref(),research.as_ref(),states.resource::<Fleet>(),&values,paid)?,
+    };
     if let Some(cancel)=cancel { ensure_not_canceled(cancel)?; }
     Ok(PreparedVolumeSnapshot {
         mode,
         expedition,
         station,
         sandbox,
+        upgrades,
         campaign,
         research,
         values,
@@ -1432,6 +1448,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
         expedition,
         station,
         sandbox,
+        upgrades,
         campaign,
         research,
         values,
@@ -1492,6 +1509,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     crate::game::sandbox::install_guest_delta(world,sandbox);
     crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Guest)
         .expect("sandbox context and replica validated before host snapshot publication");
+    crate::vehicles::upgrade_runtime::install_prepared(world,upgrades,true);
 }
 
 pub(crate) fn validate_core_changes(
@@ -1524,6 +1542,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     let rule_change=super::mode_sync::prepare_delta(world,&mut meta.states,meta.simulation_tick)?;
     let expedition=session::take_expedition_delta(&mut meta.states)?;
     let station_wire=crate::game::station_runtime::take_host_station(&mut meta.states)?;
+    let upgrade_wire=crate::vehicles::upgrade_runtime::take_host(&mut meta.states)?;
     let station_before=crate::game::station_runtime::StationSave::capture(world);
     let geology_candidate=crate::economy::geology_income::take_state_blob(&mut meta.states)?;
     let sandbox=crate::game::sandbox::take_wire(&mut meta.states)?;
@@ -1624,7 +1643,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         .collect();
     // E97's touched-field checkpoint is itself atomic: any bad mask,
     // residual, ledger sum or reopened completed field rolls back all tiles.
-    let (staged_expedition,staged_station)=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+    let (staged_expedition,staged_station,staged_upgrades)=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
         let grid = world.resource::<PlanetGrid>();
         let v = ice.volume_mut().ok_or("Volumenrunde fehlt.")?;
         let baseline = v.strata.baseline(grid, &v.relief);
@@ -1643,12 +1662,17 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         // A station update must be validated against candidate registry,
         // actual candidate volume terrain and confirmed prospective rules/
         // research inside the very same reversible E199/E97 checkpoint.
-        let station=match (||->Result<_,String>{
+        let (station,upgrades)=match (||->Result<_,String>{
             let station=crate::game::station_runtime::prepare_host_station(station_wire,
                 world.get_resource::<FrozenCampaignProfile>(),research.as_ref().map(|(r,_)|r).or_else(||world.get_resource::<crate::economy::research::ResearchState>()),
                 Some(v),grid,rule_change.as_ref().map_or_else(||world.resource::<Balancing>(),|p|p.values()),&prepared.states,Some(world))?;
             if station.is_some(){crate::game::station_runtime::validate_station_successor(station_before.as_ref(),station.as_ref())?;}
-            Ok(station)
+            let paid=station.as_ref().map_or_else(||station_before.as_ref().is_some_and(|s|s.workshop.stage>=crate::models::base_workshop::StationStage::Workshop),|s|s.paid_workshop());
+            let upgrades=upgrade_wire.map(|wire|crate::vehicles::upgrade_runtime::prepare_host_upgrades(wire,
+                world.get_resource::<FrozenCampaignProfile>(),research.as_ref().map(|(r,_)|r).or_else(||world.get_resource::<crate::economy::research::ResearchState>()),prepared.get::<Fleet>(world),
+                rule_change.as_ref().map_or_else(||world.resource::<Balancing>(),|p|p.values()),paid)).transpose()?;
+            if upgrades.is_some(){crate::vehicles::upgrade_runtime::validate_live_successor(world,upgrades.as_ref(),prepared.get::<Fleet>(world))?;}
+            Ok((station,upgrades))
         })(){Ok(p)=>p,Err(e)=>{v.excavation.rollback_replica_update(checkpoint);return Err(e);}};
         v.excavation.commit_replica_update(checkpoint);
         v.accounting.install_update(account);
@@ -1658,7 +1682,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
             tiles.iter().map(|(k, _)| *k),
             meta.fields.iter().map(|(h, _)| *h),
         );
-        Ok::<_, String>((extension,station))
+        Ok::<_, String>((extension,station,upgrades))
     })?;
     Replication::install_changes(world, prepared);
     session::install_expedition_delta(world,staged_expedition);
@@ -1669,6 +1693,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         world.insert_resource(feedback);
     }
     crate::game::station_runtime::install_prepared_station(world,staged_station,false);
+    crate::vehicles::upgrade_runtime::install_prepared(world,staged_upgrades,false);
     if let Some(receipt) = receipt {
         world.resource_mut::<TickVolume>().receipt = Some(receipt);
     }

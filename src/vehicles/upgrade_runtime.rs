@@ -29,6 +29,13 @@ use std::collections::BTreeMap;
 const MAX_RECENT: usize = 64;
 const MAX_PENDING: usize = 32;
 const BUNDLE_MAGIC: &[u8; 4] = b"VU01";
+const PREFIX: &str = "__vehicle_upgrades_";
+const SAVE_KEY: &str = "__vehicle_upgrades_save_v1";
+const HOST_KEY: &str = "__vehicle_upgrades_host_v1";
+const MAX_BUNDLE: usize =
+    8 + powertrain_parts::MAX_SNAPSHOT_BYTES + attachments::MAX_SNAPSHOT_BYTES;
+const MAX_WIRE: usize = MAX_BUNDLE + 64 * 1024;
+use crate::session::{RoundSetup, types::StateBlob};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VehicleCustomizationCommand {
     BuyPart(powertrain_parts::Target),
@@ -488,6 +495,351 @@ pub fn decode_bundle(
         AttachmentState::decode_snapshot(settings, &data[split..], fleet, values)?,
     ))
 }
+
+/// Optional same-world extension: old rank-zero/factory saves remain byte exact.
+pub(crate) struct PreparedUpgrades {
+    pub(crate) power: PowertrainState,
+    pub(crate) paint: AttachmentState,
+    feedback: VehicleUpgradeFeedback,
+}
+impl PreparedUpgrades {
+    pub(crate) fn nonempty(&self) -> bool {
+        !self.power.is_empty() || !self.paint.is_empty()
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpgradeWire {
+    bundle: Option<Vec<u8>>,
+    #[serde(deserialize_with = "read_receipts")]
+    receipts: Vec<VehicleUpgradeReceipt>,
+}
+fn read_receipts<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<VehicleUpgradeReceipt>, D::Error> {
+    use serde::de::{Error, SeqAccess, Visitor};
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Vec<VehicleUpgradeReceipt>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("bounded vehicle upgrade receipts")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut s: A) -> Result<Self::Value, A::Error> {
+            if s.size_hint().is_some_and(|n| n > 2 * MAX_RECENT) {
+                return Err(A::Error::custom("E132 too many receipts"));
+            }
+            let mut rows = Vec::new();
+            while let Some(row) = s.next_element()? {
+                if rows.len() >= 2 * MAX_RECENT {
+                    return Err(A::Error::custom("E132 too many receipts"));
+                }
+                rows.push(row);
+            }
+            Ok(rows)
+        }
+    }
+    d.deserialize_seq(V)
+}
+fn captured_bundle(world: &World) -> Result<Option<Vec<u8>>, String> {
+    match (
+        world.get_resource::<PowertrainState>(),
+        world.get_resource::<AttachmentState>(),
+    ) {
+        (None, None) => Ok(None),
+        (Some(power), Some(paint)) => {
+            let p = world
+                .get_resource::<FrozenCampaignProfile>()
+                .ok_or("E132 owners without campaign")?;
+            if !power.matches_frozen(p.settings()) || !paint.matches_frozen(p.settings()) {
+                return Err("E132 owners differ from frozen profile".into());
+            }
+            if power.is_empty() && paint.is_empty() {
+                return Ok(None);
+            }
+            if !world
+                .get_resource::<WorkshopState>()
+                .is_some_and(|w| w.stage() >= StationStage::Workshop)
+            {
+                return Err("E132 purchased customizations without workshop".into());
+            }
+            Ok(Some(encode_bundle(power, paint)?))
+        }
+        _ => Err("E132 incomplete owners".into()),
+    }
+}
+fn blob<'a>(blobs: &'a [StateBlob], key: &str, cap: usize) -> Result<Option<&'a [u8]>, String> {
+    let mut it = blobs.iter().filter(|b| b.key.starts_with(PREFIX));
+    let Some(b) = it.next() else {
+        return Ok(None);
+    };
+    if b.key != key || b.data.len() > cap || it.next().is_some() {
+        return Err("E132 unknown/duplicate/oversized extension".into());
+    }
+    Ok(Some(&b.data))
+}
+fn take_blob(blobs: &mut Vec<StateBlob>, key: &str, cap: usize) -> Result<Option<Vec<u8>>, String> {
+    blob(blobs, key, cap)?;
+    Ok(blobs
+        .iter()
+        .position(|b| b.key == key)
+        .map(|i| blobs.remove(i).data))
+}
+fn append_blob(
+    blobs: &mut Vec<StateBlob>,
+    key: &str,
+    data: Vec<u8>,
+    cap: usize,
+) -> Result<(), String> {
+    if blobs.iter().any(|b| b.key.starts_with(PREFIX)) || data.len() > cap {
+        return Err("E132 duplicate/oversized extension".into());
+    }
+    blobs.push(StateBlob {
+        key: key.into(),
+        data,
+    });
+    Ok(())
+}
+pub(crate) fn saved_blob(blobs: &[StateBlob]) -> Result<Option<&[u8]>, String> {
+    blob(blobs, SAVE_KEY, MAX_BUNDLE)
+}
+pub(crate) fn take_saved(blobs: &mut Vec<StateBlob>) -> Result<Option<Vec<u8>>, String> {
+    take_blob(blobs, SAVE_KEY, MAX_BUNDLE)
+}
+pub(crate) fn append_saved(world: &World, blobs: &mut Vec<StateBlob>) -> Result<(), String> {
+    if let Some(data) = captured_bundle(world)? {
+        append_blob(blobs, SAVE_KEY, data, MAX_BUNDLE)?;
+    }
+    Ok(())
+}
+fn capture_wire(world: &World) -> Result<Option<UpgradeWire>, String> {
+    let bundle = captured_bundle(world)?;
+    let receipts = if world.contains_resource::<FrozenCampaignProfile>() {
+        world
+            .get_resource::<VehicleUpgradeFeedback>()
+            .map(|r| r.receipts().copied().collect())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    if bundle.is_none() && receipts.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(UpgradeWire { bundle, receipts }))
+}
+pub(crate) fn host_changed(world: &World, prior: Option<&UpgradeWire>) -> bool {
+    capture_wire(world).map_or(true, |x| x.as_ref() != prior)
+}
+pub(crate) fn append_host(
+    world: &World,
+    blobs: &mut Vec<StateBlob>,
+    prior: Option<&UpgradeWire>,
+    full: bool,
+) -> Result<Option<UpgradeWire>, String> {
+    let next = capture_wire(world)?;
+    // A real paint-to-factory / guest cleanup can clear all rows. Explicitly
+    // send an empty versioned frame rather than silently retain old guest data.
+    if (full && next.is_some()) || (!full && next.as_ref() != prior) {
+        let empty = UpgradeWire {
+            bundle: None,
+            receipts: Vec::new(),
+        };
+        append_blob(
+            blobs,
+            HOST_KEY,
+            postcard::to_stdvec(next.as_ref().unwrap_or(&empty)).map_err(|e| e.to_string())?,
+            MAX_WIRE,
+        )?;
+    }
+    Ok(next)
+}
+pub(crate) fn take_host(blobs: &mut Vec<StateBlob>) -> Result<Option<UpgradeWire>, String> {
+    take_blob(blobs, HOST_KEY, MAX_WIRE)?
+        .map(|b| postcard::from_bytes(&b).map_err(|e| e.to_string()))
+        .transpose()
+}
+pub(crate) fn prepare_upgrades(
+    bundle: Option<Vec<u8>>,
+    profile: Option<&FrozenCampaignProfile>,
+    research: Option<&ResearchState>,
+    fleet: &Fleet,
+    values: &Balancing,
+    paid_workshop: bool,
+) -> Result<Option<PreparedUpgrades>, String> {
+    let Some(profile) = profile else {
+        if bundle.is_some() {
+            return Err("E132 bundle without campaign".into());
+        }
+        return Ok(None);
+    };
+    let config = profile.settings();
+    let (power, paint) = match bundle {
+        Some(data) => {
+            if !paid_workshop {
+                return Err("E132 bundle without validated paid workshop".into());
+            }
+            let research = research.ok_or("E132 bundle without confirmed research")?;
+            let pair = decode_bundle(
+                config,
+                &data,
+                fleet,
+                values,
+                machine_factors(Some(research)),
+            )?;
+            if pair.0.is_empty() && pair.1.is_empty() {
+                return Err("E132 noncanonical empty bundle".into());
+            }
+            pair
+        }
+        None => (
+            PowertrainState::from_frozen(config)?,
+            AttachmentState::from_frozen(config)?,
+        ),
+    };
+    Ok(Some(PreparedUpgrades {
+        power,
+        paint,
+        feedback: VehicleUpgradeFeedback::default(),
+    }))
+}
+pub(crate) fn prepare_host_upgrades(
+    wire: UpgradeWire,
+    profile: Option<&FrozenCampaignProfile>,
+    research: Option<&ResearchState>,
+    fleet: &Fleet,
+    values: &Balancing,
+    paid_workshop: bool,
+) -> Result<PreparedUpgrades, String> {
+    let mut out = prepare_upgrades(wire.bundle, profile, research, fleet, values, paid_workshop)?
+        .ok_or("E132 Host receipt without campaign")?;
+    let mut previous = None;
+    let mut counts = BTreeMap::new();
+    for r in wire.receipts {
+        let n = counts.entry(r.order.player).or_insert(0usize);
+        *n += 1;
+        if *n > MAX_RECENT
+            || r.order.seq == 0
+            || !matches!(r.order.player, PlayerId::HOST | PlayerId::GUEST)
+            || previous.is_some_and(|p| p >= r.order)
+            || !r.charged.is_finite()
+            || r.charged < 0.
+        {
+            return Err("E132 invalid receipt identity/amount".into());
+        }
+        let valid = match (r.command, r.status) {
+            (
+                VehicleCustomizationCommand::BuyPart(t),
+                UpgradeStatus::Part(powertrain_parts::Status::Purchased),
+            ) => {
+                paid_workshop
+                    && r.charged > 0.
+                    && t.rank > 0
+                    && out.power.ranks(t.vehicle).rank(t.part) >= t.rank
+                    && fleet.all.contains_key(&t.vehicle)
+            }
+            (VehicleCustomizationCommand::BuyPart(_), UpgradeStatus::Part(s)) => {
+                s != powertrain_parts::Status::Ready && r.charged == 0.
+            }
+            (
+                VehicleCustomizationCommand::Paint { vehicle, .. },
+                UpgradeStatus::Paint(attachments::Status::Applied),
+            ) => paid_workshop && r.charged == 0. && fleet.all.contains_key(&vehicle),
+            (VehicleCustomizationCommand::Paint { .. }, UpgradeStatus::Paint(s)) => {
+                !matches!(
+                    s,
+                    attachments::Status::Ready | attachments::Status::Purchased
+                ) && r.charged == 0.
+            }
+            (
+                _,
+                UpgradeStatus::ServiceUnavailable
+                | UpgradeStatus::Unauthorized
+                | UpgradeStatus::OrderConflict,
+            ) => r.charged == 0.,
+            _ => false,
+        };
+        if !valid {
+            return Err("E132 invalid receipt/command".into());
+        }
+        previous = Some(r.order);
+        out.feedback.insert_confirmed(r);
+    }
+    Ok(out)
+}
+pub(crate) fn validate_successor(
+    old_power: Option<&PowertrainState>,
+    old_paint: Option<&AttachmentState>,
+    next: Option<&PreparedUpgrades>,
+    fleet: &Fleet,
+) -> Result<(), String> {
+    for v in fleet.all.values() {
+        let before = old_power.map_or_else(Default::default, |p| p.ranks(v.id));
+        let after = next.map_or_else(Default::default, |p| p.power.ranks(v.id));
+        if powertrain_parts::Part::ALL
+            .into_iter()
+            .any(|part| after.rank(part) < before.rank(part))
+        {
+            return Err("E132 paid vehicle ranks cannot disappear".into());
+        }
+        let before = old_paint.map_or(0, |p| p.selection(v.id).rank);
+        let after = next.map_or(0, |p| p.paint.selection(v.id).rank);
+        if after < before {
+            return Err("E133 paid attachment ranks cannot disappear".into());
+        }
+    }
+    Ok(())
+}
+pub(crate) fn validate_live_successor(
+    world: &World,
+    next: Option<&PreparedUpgrades>,
+    fleet: &Fleet,
+) -> Result<(), String> {
+    validate_successor(
+        world.get_resource::<PowertrainState>(),
+        world.get_resource::<AttachmentState>(),
+        next,
+        fleet,
+    )
+}
+pub(crate) fn install_prepared(world: &mut World, prepared: Option<PreparedUpgrades>, full: bool) {
+    if full || prepared.is_some() {
+        world.remove_resource::<PowertrainState>();
+        world.remove_resource::<AttachmentState>();
+        if let Some(p) = prepared {
+            world.insert_resource(p.power);
+            world.insert_resource(p.paint);
+            world.insert_resource(p.feedback);
+        } else {
+            world.insert_resource(VehicleUpgradeFeedback::default());
+        }
+        if full {
+            world.insert_resource(LocalPaintPreview::default());
+        }
+    }
+}
+fn reset_round(world: &mut World) {
+    let config = world
+        .get_resource::<FrozenCampaignProfile>()
+        .map(|p| p.settings().clone());
+    let initialized = config
+        .as_ref()
+        .map(|settings| -> Result<PreparedUpgrades, String> {
+            Ok(PreparedUpgrades {
+                power: PowertrainState::from_frozen(settings)?,
+                paint: AttachmentState::from_frozen(settings)?,
+                feedback: VehicleUpgradeFeedback::default(),
+            })
+        })
+        .transpose();
+    match initialized {
+        Ok(next) => install_prepared(world, next, true),
+        Err(e) => {
+            warn!("E132/E133 invalid frozen customization: {e}");
+            install_prepared(world, None, true);
+        }
+    }
+    world.remove_resource::<GarageProof>();
+}
+
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VehicleUpgradeIntent {
     pub command: VehicleCustomizationCommand,
@@ -616,6 +968,7 @@ impl Plugin for VehicleUpgradeRuntimePlugin {
             .init_resource::<VehicleUpgradeOutcomes>()
             .init_resource::<LocalPaintPreview>()
             .add_message::<VehicleUpgradeIntent>()
+            .add_systems(RoundSetup, reset_round)
             .add_systems(Update, local_ui.run_if(in_state(GameState::Playing)));
     }
 }
@@ -906,6 +1259,46 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(parts.ranks(id).motor, 1);
         assert_eq!(paint.selection(id).paint, Paint::Petrol);
+        // CPU contract fixture only: the production paid station remains
+        // fail-closed until native art/collider acceptance. The actual host
+        // transaction above produced these real VU01 bytes and paid receipt.
+        let mut saved = Vec::new();
+        append_saved(w, &mut saved).unwrap();
+        assert_eq!(saved_blob(&saved).unwrap(), Some(bytes.as_slice()));
+        let mut duplicate = saved.clone();
+        duplicate.push(saved[0].clone());
+        assert!(take_saved(&mut duplicate).is_err());
+        let bundle = take_saved(&mut saved).unwrap();
+        assert!(saved.is_empty());
+        let profile = w.get_resource::<FrozenCampaignProfile>();
+        let research = w.get_resource::<ResearchState>();
+        let fleet = w.resource::<Fleet>();
+        let values = w.resource::<Balancing>();
+        assert!(prepare_upgrades(bundle.clone(), profile, research, fleet, values, false).is_err());
+        let staged = prepare_upgrades(bundle, profile, research, fleet, values, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(staged.power.ranks(id).motor, 1);
+        assert_eq!(staged.paint.selection(id).paint, Paint::Petrol);
+        assert!(validate_live_successor(w, None, fleet).is_err());
+        validate_live_successor(w, Some(&staged), fleet).unwrap();
+        let mut host = Vec::new();
+        let sent = append_host(w, &mut host, None, true).unwrap().unwrap();
+        let mut forged = sent.clone();
+        forged.receipts[0].charged = f64::NAN;
+        assert!(prepare_host_upgrades(forged, profile, research, fleet, values, true).is_err());
+        let decoded = take_host(&mut host).unwrap().unwrap();
+        assert!(host.is_empty());
+        let staged =
+            prepare_host_upgrades(decoded, profile, research, fleet, values, true).unwrap();
+        assert_eq!(staged.feedback.get(paid.order), Some(&paid));
+        assert_eq!(staged.feedback.get(result.order), Some(&result));
+        assert_eq!(staged.power.ranks(id).motor, 1);
+        assert_eq!(staged.paint.selection(id).paint, Paint::Petrol);
+        assert!(!host_changed(w, Some(&sent)));
+        let mut delta = Vec::new();
+        append_host(w, &mut delta, Some(&sent), false).unwrap();
+        assert!(delta.is_empty());
         let mut trailing = bytes;
         trailing.push(0);
         assert!(
@@ -923,5 +1316,57 @@ pub(crate) mod tests {
             garage_gate(w, id, PlayerId::HOST).block,
             GarageBlock::ProofMissing
         );
+    }
+    #[test]
+    fn e132_e133_empty_default_is_legacy_exact_and_denials_are_confirmed() {
+        let (mut a, _cfg, id, _) = scenario();
+        let w = a.world_mut();
+        reset_round(w);
+        assert!(w.resource::<PowertrainState>().is_empty());
+        assert!(w.resource::<AttachmentState>().is_empty());
+        let mut saved = Vec::new();
+        append_saved(w, &mut saved).unwrap();
+        assert!(saved.is_empty());
+        let mut state = Vec::new();
+        assert!(append_host(w, &mut state, None, true).unwrap().is_none());
+        assert!(state.is_empty());
+        let command = VehicleCustomizationCommand::Paint {
+            vehicle: id,
+            paint: Paint::Petrol,
+        };
+        let wallet = w.resource::<Ledger>().money;
+        let denied = apply_host(
+            w,
+            OrderId {
+                player: PlayerId::GUEST,
+                seq: 27,
+            },
+            command,
+        );
+        assert_eq!(
+            denied.status,
+            UpgradeStatus::Paint(attachments::Status::GarageLocked)
+        );
+        assert_eq!(w.resource::<Ledger>().money, wallet);
+        let sent = append_host(w, &mut state, None, false).unwrap().unwrap();
+        let decoded = take_host(&mut state).unwrap().unwrap();
+        let p = prepare_host_upgrades(
+            decoded,
+            w.get_resource::<FrozenCampaignProfile>(),
+            w.get_resource::<ResearchState>(),
+            w.resource::<Fleet>(),
+            w.resource::<Balancing>(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(p.feedback.get(denied.order), Some(&denied));
+        assert!(!p.nonempty());
+        w.resource_mut::<VehicleUpgradeFeedback>()
+            .forget_player_orders(PlayerId::GUEST);
+        let next = append_host(w, &mut state, Some(&sent), false).unwrap();
+        assert!(next.is_none());
+        let explicit = take_host(&mut state).unwrap().unwrap();
+        assert!(explicit.bundle.is_none() && explicit.receipts.is_empty());
+        assert!(state.is_empty());
     }
 }

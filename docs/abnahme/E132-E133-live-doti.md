@@ -20,3 +20,32 @@ Ergänzung der echten E113/E129-/E28-Verträge. `FleetPlugin` verarbeitet `Actio
 ## Regressionen und Rest-Gates
 
 Vorbereitet `cargo test --locked e132_e133_`: echte gerundete Volumenrunde auf Base-Seed 42, echtes Teamkonto und Engineering-/Workshop-Kauf mittels explizit **nur CPU** strukturgeprüfter Mess-Fixture (kein echter Workshop-Assetnachweis), fehlender Proof blockiert Kauf trotz bezahlter Stufe; echter Order bucht exakt einmal, unveränderte Fleet, Consumer-Tempo/Torque cross-checked gegen Angebot, kostenfreie Farbe und Replay-/Order-Konflikt, exakter VU01 Roundtrip und kaputter Tail abgelehnt, Epoch-Wechsel sperrt. Native UI-Baumtest mit echten Quotes und disabled Buttons bei fehlender Werkstattmessung in DE/EN. Zentrale CPU-Ausführung nach ActionKind/Modul-Integration, gezielte native Sicht- und Hörprobe desselben Fahrwegs vor/nach Umbau (kein Gratisnachfüllen), Original-Paint-Look über LOD und tatsächlicher Gast-/Rejoin, E129-/E130-Art/Gates noch offen. Keine vollständige Abnahme ohne diese Belege.
+
+### Zentrale Lebensdauer / Save / authentifiziertes Depth (Doti)
+
+Die echten optionalen VU01-Ressourcen werden nun in RoundSetup aus dem vorhandenen
+eingefrorenen Kampagnenprofil angelegt (ohne eigenes Profil oder Wallet).
+V4/CP02 speichert ausschließlich nichtleere PT01/AT01-Bundles; alte leere
+Werkslackierung/Rang-0-Daten behalten unveränderte Bytes. CP02 validiert die
+tatsächliche Werkstatt, den vorhandenen Fahrzeugbestand und den bestätigten
+Forschungsstand vor Wiederaufnahme. Bereits bezahlte Ränge der weiter vorhandenen
+Fahrzeuge dürfen beim Überschreiben des gleichen Planeten nicht sinken.
+HostDepth überträgt optional dieselben Ränge/Lackierung plus begrenzte
+authentifizierte Kaufantworten; Duplikat/Unbekannt/ungültige Belege werden vor
+Installation verworfen. Ein explizit leeres Delta entfernt beispielsweise
+Gastbelege nach bestätigtem Verbindungsende. E97/E199-Sparse-Transaktion behält
+ihren Rückrollpfad, wenn die neue staged Upgrade-Prüfung fehlschlägt.
+Die drei optionalen Tags ändern weder alte V4-Positionaldaten noch das
+bestehende ActionKind-Format.
+
+Keine künstliche Werkstatt-Freigabe: Die eigentliche E129-Originalmodell-
+/Fahrweg-Liste ist leer. Ein kaufbares Upgrade oder Wiederherstellung bezahlter
+Upgrades setzt daher weiterhin die echte abgenommene Station voraus.
+Das CPU-Fixture mit hypothetisch tätiger Werkstatt verwendet actual Ledger/Fleet
+und VU01-Kodierung, ist ausdrücklich kein Produktions-Assetnachweis. Die
+Testfälle `e132_e133_live_host_real_station_gate_receipt_consumers_and_bundle`
+und `e132_e133_empty_default_is_legacy_exact_and_denials_are_confirmed` prüfen
+Bündel, rank/paint-Rekonstruktion, Bestandsmonotonie, kaputte Werte,
+Doppel-Tags, kein Transfer ohne Änderung, alte leere Bytes, echte negative
+Kaufbelege und Beleg-Löschung. Zentrale Cargo-Abnahme erfolgt gemeinsam;
+kein eigenständiger GPU-Lauf oder Kauf auf einem veröffentlichten Spielstand.

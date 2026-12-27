@@ -592,9 +592,11 @@ pub(super) fn stage_round(
         let station_active=crate::game::station_runtime::saved_station_blob(&prior.states)?.is_some()||prepared.station.is_some();
         let geology_active=prior.states.iter().any(|b|b.key==crate::economy::geology_income::KEY)
             ||prepared.volume.as_ref().and_then(|v|v.geology_income.as_ref()).is_some();
-        if station_active||geology_active{
+        let upgrades_active=crate::vehicles::upgrade_runtime::saved_blob(&prior.states)?.is_some()||prepared.upgrades.as_ref().is_some_and(|p|p.nonempty());
+        if station_active||geology_active||upgrades_active{
             let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref(),a.research.as_ref())?;
             if station_active{super::validate_persisted_station_successor(&old,&prepared)?;}
+            if upgrades_active{super::validate_persisted_upgrade_successor(&old,&prepared)?;}
             if geology_active{crate::economy::geology_income::preserve_successor(old.volume.as_ref().and_then(|v|v.geology_income.as_ref()),prepared.volume.as_ref().and_then(|v|v.geology_income.as_ref()))?;}
         }
         // Backup is a complete validated previous generation, not corrupted

@@ -576,6 +576,7 @@ pub struct AttachmentState {
     entries: BTreeMap<VehicleId, Entry>,
 }
 impl AttachmentState {
+    pub(crate) fn is_empty(&self) -> bool { self.entries.is_empty() }
     pub fn from_frozen(settings: &CampaignSettings) -> Result<Self, String> {
         settings.validate()?;
         let curve = settings.fahrzeuge.anbau.clone();

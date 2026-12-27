@@ -661,6 +661,7 @@ fn guest_joined(world: &mut World, host: &mut HostLink) {
     }
     crate::automation::dispatch::forget_player(world,PlayerId::GUEST);
     crate::game::station_runtime::forget_player(world,PlayerId::GUEST);
+    if let Some(mut f)=world.get_resource_mut::<crate::vehicles::upgrade_runtime::VehicleUpgradeFeedback>(){f.forget_player_orders(PlayerId::GUEST);}
     // Alte Gast-Aufträge dürfen nicht nach dem Neustart erneut abgerechnet werden.
     // Die synthetische Sitzfreigabe (seq 0) bleibt für den nächsten Tick erhalten.
     world
@@ -709,6 +710,7 @@ fn guest_left(world: &mut World, host: &mut HostLink, reason: &str) {
     }
     crate::automation::dispatch::forget_player(world,PlayerId::GUEST);
     crate::game::station_runtime::forget_player(world,PlayerId::GUEST);
+    if let Some(mut f)=world.get_resource_mut::<crate::vehicles::upgrade_runtime::VehicleUpgradeFeedback>(){f.forget_player_orders(PlayerId::GUEST);}
     if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
         pings.0.remove(&PlayerId::GUEST);
     }
@@ -802,7 +804,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
             .changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
-    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && !host.depth.station_changed(world) && !host.depth.sandbox_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
+    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && !host.depth.station_changed(world) && !host.depth.sandbox_changed(world) && !host.depth.upgrades_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
         return;
     }
     host.idle_ticks = 0;
