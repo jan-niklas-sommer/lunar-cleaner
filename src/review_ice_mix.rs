@@ -647,9 +647,9 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
             if v.accounting.last_seq() != r.initial_seq || r.live_layer_any || r.live_motor {
                 return Err("unexpected new mass or lingering sink during idle rejoin".into());
             }
-            if now - r.since > 3.0 {
+            if !connected(world) && now - r.since > 1.0 {
                 info!(
-                    "ICE_MIX_REJOIN_HOST_RESULT stable_receipt={:?} no_stale_audio=true",
+                    "ICE_MIX_REJOIN_HOST_RESULT stable_receipt={:?} no_stale_audio=true second_guest_disconnect=true",
                     r.initial_seq
                 );
                 finish(world, r, now)
