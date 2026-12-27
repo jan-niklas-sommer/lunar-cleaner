@@ -1042,7 +1042,8 @@ fn run_commands(
                         let values=world.resource::<Balancing>().clone();
                         let volume=world.resource::<crate::planet::ice::IceWorld>().volume().ok_or("no volume profile")?.profile.clone();
                         let campaign=world.get_resource::<FrozenCampaignProfile>().cloned();
-                        world.resource_mut::<FreeplayEditor>().open_existing(&values,&volume,campaign.as_ref(),EditorIntent::SoloFreeplay)
+                        let expedition=world.get_resource::<crate::balancing::campaign::ExpeditionSettings>().cloned();
+                        world.resource_mut::<FreeplayEditor>().open_existing_with_expedition(&values,&volume,campaign.as_ref(),expedition.as_ref(),EditorIntent::SoloFreeplay)
                     })();
                     let mut state=world.resource_mut::<MenuState>();
                     match result{Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=None;state.editor_return_focus=Some(MenuAction::WorldProfile);},Err(err)=>state.notice=Some(err)}
