@@ -433,16 +433,16 @@
     },
     {
       "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu/freeplay_rules.rs",
         "src/menu/freeplay_world.rs",
         "src/save/presets.rs",
         "docs/abnahme/E159-E160-doti.md"
       ],
-      "note": "Actual typed Freeplay rules editor and eight validated profiles import/export, safe future-only pending authority plan; no hidden personal info or campaign mutation",
-      "updated": "2026-12-27T19:30:05+00:00"
+      "note": "Source 445f444 full metadata typecheck passed, central/native gates pending",
+      "updated": "2026-12-27T19:48:19+00:00"
     },
     {
       "task": "E237-DOT-MENU-HIERARCHY",
@@ -461,41 +461,25 @@
     },
     {
       "task": "E227-DOT-R6-DIAGNOSTIC",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/rim_diagnostics.rs",
         "docs/abnahme/E227-r6-diagnostic.md"
       ],
-      "note": "Root-cause actual R5 native image unchanged: trace chart seam/near-far geometry and actual draw path, propose smallest true geometry correction; do not touch active volume material",
-      "updated": "2026-12-27T19:35:13+00:00"
+      "note": "Source 0218252 read-only actual trace; native diagnostic pending",
+      "updated": "2026-12-27T19:48:19+00:00"
     },
     {
       "task": "E227-DOT-R4-MOTION-REFINE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/review_r4_motion.rs",
         "docs/abnahme/E227-r4-motion.md"
       ],
-      "note": "Refine actual fourth motion witness with verified finite vehicle geometry and fix isolated synthetic-history gate; preserve true wall/low-lip evidence, no gameplay modification",
-      "updated": "2026-12-27T19:37:10+00:00"
-    },
-    {
-      "task": "E199-E163-DOT-LIVE-PERSISTENCE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/save/campaign.rs",
-        "src/save/depth.rs",
-        "src/save/format_v4.rs",
-        "src/save.rs",
-        "src/session.rs",
-        "src/net/depth_sync.rs",
-        "docs/abnahme/E199-E163-persistence-doti.md"
-      ],
-      "note": "Actual optional versioned save/host start and guest staged publication of discovery and achievement records, preserve old formats, no fake config",
-      "updated": "2026-12-27T19:45:52+00:00"
+      "note": "Source 4bbb962 actual finite tire witness refinement; native rerun required",
+      "updated": "2026-12-27T19:48:19+00:00"
     },
     {
       "task": "E211-DOT-LIVE-DISPATCH",
@@ -518,6 +502,53 @@
       ],
       "note": "Read-only existing Main actual evidence audit, distinguish genuinely closed from feature-complete shared acceptance and incomplete; no status inflation",
       "updated": "2026-12-27T19:47:18+00:00"
+    },
+    {
+      "task": "E199-E163-DOT-LIVE-PERSISTENCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save/depth.rs",
+        "src/save/format_v4.rs",
+        "src/save.rs",
+        "src/session.rs",
+        "src/net/depth_sync.rs",
+        "src/planet/excavation.rs",
+        "docs/abnahme/E199-E163-persistence-doti.md"
+      ],
+      "note": "Optional actual save/host start, staged checked prepublication replica callback, preserve old formats",
+      "updated": "2026-12-27T19:48:20+00:00"
+    },
+    {
+      "task": "E238-DOT-CAMPAIGN-AUDIT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E238-campaign-evidence.md"
+      ],
+      "note": "Evidence-only E113-E144 open ticket review, A complete B shared final-only C actual incomplete",
+      "updated": "2026-12-27T19:48:20+00:00"
+    },
+    {
+      "task": "E238-DOT-EXPEDITION-AUDIT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E238-expedition-evidence.md"
+      ],
+      "note": "Evidence-only E156-E166 E192-E224 open ticket review, A complete B shared final-only C actual incomplete",
+      "updated": "2026-12-27T19:48:21+00:00"
+    },
+    {
+      "task": "E238-DOT-RECENT-AUDIT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E238-recent-evidence.md"
+      ],
+      "note": "Evidence-only E225-E237 open ticket review, A complete B shared final-only C actual incomplete",
+      "updated": "2026-12-27T19:48:21+00:00"
     }
   ],
   "acks": [
@@ -545,5 +576,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:47:18+00:00"
+  "reported_at": "2026-12-27T19:48:21+00:00"
 }
