@@ -2421,6 +2421,47 @@ mod tests {
         }
     }
     #[test]
+    fn low_camera_relocation_prioritizes_own_missing_or_far_field() {
+        let source = Flat {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let h = HexId(42);
+        let eye = source.grid.center(h) * (source.grid.radius() + 1.76);
+        let mut state = VolumeViewState::default();
+        let old = FieldVisual {
+            entity: Entity::PLACEHOLDER,
+            detail: true,
+            owned: BTreeSet::new(),
+            coarse: CoarsePlan::default(),
+            complete: false,
+        };
+        state.fields.insert(source.hex, old);
+        assert_eq!(urgent_ground_field(&source, eye, &state), Some(h));
+        state.fields.insert(
+            h,
+            FieldVisual {
+                entity: Entity::PLACEHOLDER,
+                detail: false,
+                owned: BTreeSet::new(),
+                coarse: CoarsePlan::default(),
+                complete: false,
+            },
+        );
+        assert_eq!(urgent_ground_field(&source, eye, &state), Some(h));
+        assert!(
+            urgent_ground_field(
+                &source,
+                source.grid.center(h) * (source.grid.radius() + 25.),
+                &state
+            )
+            .is_none(),
+            "ordinary high flight must not preempt the far budget"
+        );
+        state.fields.get_mut(&h).unwrap().detail = true;
+        assert!(urgent_ground_field(&source, eye, &state).is_none());
+    }
+    #[test]
     fn wall_slices_follow_remaining_material_interfaces() {
         let c = col(&[(2, 400), (5, 100), (1, 50), (0, 20)], true);
         let w = wall_segments(&c, 430);
@@ -4086,6 +4127,26 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
         );
     }
 }
+/// Rejoin/teleport can move a low camera into a field whose ordinary far
+/// mesh is still missing or even above the real ground. Prioritize a
+/// single actual detailed background here, rather than queueing it behind
+/// unrelated far streaming or a lengthy exact-depth ownership exchange.
+fn urgent_ground_field(
+    source: &dyn MeshSource,
+    eye: DVec3,
+    state: &VolumeViewState,
+) -> Option<HexId> {
+    let grid = source.grid();
+    let dir = eye.try_normalize()?;
+    let h = grid.hex_at(dir);
+    if state.fields.get(&h).is_some_and(|f| f.detail) {
+        return None;
+    }
+    let c = source.at(dir).ok()?;
+    let bed = source.bed_radius(dir).unwrap_or_else(|| source.bed(dir).0);
+    let actual = bed + f64::from(c.total_mm) / 1000.;
+    ((eye.length() - actual).abs() <= 10.0).then_some(h)
+}
 fn reset_volume_view_state(mut state: ResMut<VolumeViewState>) {
     *state = VolumeViewState::default();
 }
@@ -4636,6 +4697,95 @@ fn update_volume_view(
             publish(&mut commands, s.entity);
         } else {
             remove_entity(&mut commands, s.entity);
+        }
+    }
+
+    // Low-altitude rejoin/large movement: never leave the camera's own
+    // physical field behind the generic far-mesh queue. The original boot
+    // case built detail only when the entire map was empty; a late target
+    // could remain a coarse plane above the player for seconds. Build at
+    // most ONE actual background now, and skip optional work this frame.
+    if let Some(h) = urgent_ground_field(&source, eye, &state) {
+        if state.field_swap.as_ref().is_some_and(|s| {
+            s.hex == h && s.target_detail && s.target.is_empty() && s.pending.is_empty()
+        }) {
+            // Old far entity remains visible until normal atomic publish.
+            return;
+        }
+        if state.fields.get(&h).is_none_or(|f| f.owned.is_empty()) {
+            if let Some(swap) = state.field_swap.take() {
+                // Only discard the hidden staging entities. All active
+                // owners stay visible. Preserve dirtiness of the aborted
+                // target including exact patches built before interruption.
+                let other = swap.hex;
+                let old_owned = state
+                    .fields
+                    .get(&other)
+                    .map(|f| f.owned.clone())
+                    .unwrap_or_default();
+                state.dirty_fields.insert(other);
+                state.dirty_patches.extend(old_owned);
+                discard_field_swap(&mut commands, swap);
+            }
+            let no_fine = BTreeSet::new();
+            let coarse = coarse_refinements(&source, h, &no_fine);
+            match partitioned_field_mesh_with_plan(&source, h, &no_fine, &coarse) {
+                Ok(data) => {
+                    let old_exists = state.fields.contains_key(&h);
+                    let complete = volume.excavation.is_complete(h);
+                    let entity = spawn_mesh(
+                        &mut commands,
+                        &mut meshes,
+                        &material,
+                        data,
+                        &origin,
+                        format!("Volumenfeld {}", h.0),
+                        old_exists,
+                    );
+                    commands
+                        .entity(entity)
+                        .insert(VolumeFieldVisible { hex: h, complete });
+                    state.missing.retain(|&k| k != h);
+                    state.dirty_fields.remove(&h);
+                    if old_exists {
+                        state.field_swap = Some(FieldSwap {
+                            hex: h,
+                            target_detail: true,
+                            target: no_fine,
+                            coarse,
+                            complete,
+                            background: entity,
+                            pending: VecDeque::new(),
+                            new_patches: BTreeMap::new(),
+                            ready_at: Some(frame + STAGE_FRAMES),
+                        });
+                    } else {
+                        state.fields.insert(
+                            h,
+                            FieldVisual {
+                                entity,
+                                detail: true,
+                                owned: no_fine,
+                                coarse,
+                                complete,
+                            },
+                        );
+                    }
+                    if std::env::var_os("EISPLANET_REVIEW_PNG").is_some() {
+                        info!(
+                            "REVIEW E99 urgent ground field={} old_far={} staged={} active_fields={}",
+                            h.0,
+                            old_exists,
+                            old_exists,
+                            state.fields.len()
+                        );
+                    }
+                }
+                Err(error) => warn!("E99 Lokales Volumenfeld {}: {error}", h.0),
+            }
+            // Existing target exact ownership follows the usual staged
+            // scheduler as soon as the real local background is usable.
+            return;
         }
     }
 
