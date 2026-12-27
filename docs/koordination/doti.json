@@ -160,38 +160,6 @@
       "updated": "2026-12-27T15:54:08+00:00"
     },
     {
-      "task": "E236-DOT-HEAVY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/models/heavy.rs",
-        "docs/abnahme/E236-heavy-doti.md",
-        "assets/models/e226/flammenwerfer_lod0.glb",
-        "assets/models/e226/flammenwerfer_lod1.glb",
-        "assets/models/e226/flammenwerfer_lod2.glb",
-        "assets/models/e226/grosser_flammenwerfer_lod0.glb",
-        "assets/models/e226/grosser_flammenwerfer_lod1.glb",
-        "assets/models/e226/grosser_flammenwerfer_lod2.glb",
-        "assets/models/e226/lava_gun_lod0.glb",
-        "assets/models/e226/lava_gun_lod1.glb",
-        "assets/models/e226/lava_gun_lod2.glb",
-        "assets/models/e226/lavawerfer_lod0.glb",
-        "assets/models/e226/lavawerfer_lod1.glb",
-        "assets/models/e226/lavawerfer_lod2.glb",
-        "assets/models/e226/plasmapistole_lod0.glb",
-        "assets/models/e226/plasmapistole_lod1.glb",
-        "assets/models/e226/plasmapistole_lod2.glb",
-        "assets/models/e226/plasmagewehr_lod0.glb",
-        "assets/models/e226/plasmagewehr_lod1.glb",
-        "assets/models/e226/plasmagewehr_lod2.glb",
-        "assets/models/e226/plasmawerfer_lod0.glb",
-        "assets/models/e226/plasmawerfer_lod1.glb",
-        "assets/models/e226/plasmawerfer_lod2.glb"
-      ],
-      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
-      "updated": "2026-12-27T15:54:08+00:00"
-    },
-    {
       "task": "E236-DOT-PACKAGE",
       "slot": 5,
       "state": "working",
@@ -237,6 +205,39 @@
       ],
       "note": "Owner assigned visual-only model integration plus presentation alignment and reproducible derived-only LOD fixes; unchanged original art, existing common exporter, physics and gameplay.",
       "updated": "2026-12-27T15:57:06+00:00"
+    },
+    {
+      "task": "E236-DOT-HEAVY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/models/heavy.rs",
+        "docs/abnahme/E236-heavy-doti.md",
+        "assets/models/e226/flammenwerfer_lod0.glb",
+        "assets/models/e226/flammenwerfer_lod1.glb",
+        "assets/models/e226/flammenwerfer_lod2.glb",
+        "assets/models/e226/grosser_flammenwerfer_lod0.glb",
+        "assets/models/e226/grosser_flammenwerfer_lod1.glb",
+        "assets/models/e226/grosser_flammenwerfer_lod2.glb",
+        "assets/models/e226/lava_gun_lod0.glb",
+        "assets/models/e226/lava_gun_lod1.glb",
+        "assets/models/e226/lava_gun_lod2.glb",
+        "assets/models/e226/lavawerfer_lod0.glb",
+        "assets/models/e226/lavawerfer_lod1.glb",
+        "assets/models/e226/lavawerfer_lod2.glb",
+        "assets/models/e226/plasmapistole_lod0.glb",
+        "assets/models/e226/plasmapistole_lod1.glb",
+        "assets/models/e226/plasmapistole_lod2.glb",
+        "assets/models/e226/plasmagewehr_lod0.glb",
+        "assets/models/e226/plasmagewehr_lod1.glb",
+        "assets/models/e226/plasmagewehr_lod2.glb",
+        "assets/models/e226/plasmawerfer_lod0.glb",
+        "assets/models/e226/plasmawerfer_lod1.glb",
+        "assets/models/e226/plasmawerfer_lod2.glb",
+        "tools/models/e236_heavy_finish.py"
+      ],
+      "note": "Owner assigned visual-only model integration plus reproducible isolated derived-mesh cleanup; unchanged original art, existing common exporter, behavior and gameplay.",
+      "updated": "2026-12-27T15:58:41+00:00"
     }
   ],
   "acks": [
@@ -264,5 +265,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:57:06+00:00"
+  "reported_at": "2026-12-27T15:58:41+00:00"
 }
