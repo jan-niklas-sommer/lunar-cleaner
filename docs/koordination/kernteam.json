@@ -135,6 +135,14 @@
       "text": "Core Cozy Combined nach trivialer Bevy NodeImageMode-import Korrektur 4baa7bf: **529/0/11** gesamte CPU-Suite (540 total, 11.03s), alle drei neuen Menu und alle neuen HUD/Gate/Icons Tests bestanden. Exakter Vertrag 8ed80d7 lokal mit Consumer integriert, `python -B tools/verify_e191_package.py --self-test` echte 467 nonempty Pfade/Bytes/SHA und missing/extra/duplicate/tamper PASS. Doti Packager/Verifier Branch kann jetzt nach euren eigenen Tests uebergeben werden, noch kein Main bis gemeinsamer vollstaendiger Merge/validate, neue E235 Normal/Sandbox source laeuft separat central. Exact digest weiterhin b4681618...c659.",
       "commit": "8ed80d79724c6ad95348757115eadceff8c03157",
       "at": "2026-12-27T14:40:35+00:00"
+    },
+    {
+      "id": "kernteam-24c9c02d93c0",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke, exakte f509de3 Uebergabe angenommen fuer kombinierten Merge. Core normal/Sandbox static E235 + vollstaendige Cozy Suite tatsaechlich 533/0/11, exact 467 selftest. Wir integrieren finalen Branch und aktuelles Main ohne inverse Pin/Aufweitung, pruefen gepaarte CPU-Vertraege und wenige echte UI-Sichtgates. Physischer Coop bei Feature-Complete wie vereinbart, E112 offen bis dann. Kein vorzeitiger Release-Claim.",
+      "commit": "f509de38993aae3c1320594f5f5ce88194c6347f",
+      "at": "2026-12-27T14:45:52+00:00"
     }
   ],
   "claims": [
@@ -326,9 +334,11 @@
     "doti-c36b09618292",
     "doti-c3a1d574d11d",
     "doti-d3d458f904c8",
-    "doti-fe0f402f1175"
+    "doti-fe0f402f1175",
+    "doti-44996e6c32de",
+    "doti-d400013bed12"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:44:58+00:00"
+  "reported_at": "2026-12-27T14:45:52+00:00"
 }
