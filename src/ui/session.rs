@@ -1902,8 +1902,19 @@ fn navigate_settings_sections(
     let regions=sections.iter().filter_map(|(section,n,t)|settings_vertical_extent(n,t).map(|(a,b)|(section.0,a,b))).collect::<Vec<_>>();
     if let Some((category,move_focus))=state.settings_jump{
         if let Some((_,target,_))=regions.iter().find(|(c,_,_)|*c==category){
-            if let Some(y)=settings_jump_y(offset.0.y,top+4./scale,*target,scale,max){
-                offset.0.y=y;
+            // ComputedNode records the physical position actually resolved by
+            // Bevy layout; ScrollPosition is only a pending logical request.
+            // Never use a newer scroll request with older child transforms
+            // (e.g. a same-frame native focus/wheel event). Wait one real
+            // layout until the requested section is aligned or clamped,
+            // then transfer focus; this also keeps its heading on-screen.
+            let applied=node.scroll_position.y*scale;
+            if let Some(y)=settings_jump_y(applied,top+4./scale,*target,scale,max){
+                let epsilon=1.5*scale.max(1.);
+                if (y-applied).abs()>epsilon {
+                    if (y-offset.0.y).abs()>0.01{offset.0.y=y;}
+                    return;
+                }
                 state.settings_jump=None;
                 state.settings_category=category;
                 if move_focus&&let Some((first,_))=options::SETTINGS.iter().find(|(s,_)|s.category()==category){
@@ -1934,7 +1945,33 @@ fn navigate_settings_sections(
 }
 pub(crate) fn selected_settings_category(world:&World)->Option<options::Category>{
     let state=world.get_resource::<MenuState>()?;
-    (state.modal==Modal::Settings&&state.binding_page.is_none()).then_some(state.settings_category)
+    (state.modal==Modal::Settings&&state.binding_page.is_none()&&state.settings_jump.is_none()).then_some(state.settings_category)
+}
+/// Read-only native-review diagnostics: distinguish queued scroll from the
+/// actual resolved layout and actual focus. Contains no personal/profile data.
+pub(crate) fn settings_navigation_diagnostic(world:&mut World)->String{
+    let Some(state)=world.get_resource::<MenuState>()else{return "menu missing".into()};
+    let selected=state.settings_category;
+    let pending=state.settings_jump;
+    let focus_target=state.focus_target.clone();
+    let mode=state.modal;
+    let focus=world.get_resource::<InputFocus>().and_then(|f|f.get())
+        .and_then(|e|world.get::<WidgetKey>(e)).map(|k|k.0.clone());
+    let viewport={
+        let mut q=world.query_filtered::<(&ComputedNode,&ScrollPosition,&UiGlobalTransform),With<MenuScroll>>();
+        q.single(world).ok().map(|(n,o,t)|(n.size(),n.content_size(),n.scroll_position,o.0,n.inverse_scale_factor(),settings_vertical_extent(n,t)))
+    };
+    let section={
+        let mut q=world.query::<(&SettingsSection,&ComputedNode,&UiGlobalTransform)>();
+        q.iter(world).find(|(s,_,_)|s.0==options::Category::Language)
+            .map(|(_,n,t)|(n.size(),settings_vertical_extent(n,t)))
+    };
+    let value={
+        let mut q=world.query::<(&MenuAction,&ComputedNode,&UiGlobalTransform)>();
+        q.iter(world).find(|(a,_,_)|**a==MenuAction::Change(Setting::Language,1))
+            .map(|(_,n,t)|(n.size(),settings_vertical_extent(n,t)))
+    };
+    format!("modal={mode:?} selected={selected:?} pending={pending:?} focus_target={focus_target:?} focus={focus:?} viewport(size,content,applied,request,scale,extent)={viewport:?} language_section={section:?} language_value={value:?}")
 }
 
 #[derive(Resource,Default)]
@@ -5275,11 +5312,23 @@ mod cozy {
                 w.entity_mut(section).insert(UiGlobalTransform::from_xy(600.,1000.));
                 (body,section)
             };
-            let _=section;
             // Synthetic layout geometry ONLY for numeric CPU regression;
             // the actual native E237 capture exercises real UI coordinates.
             app.world_mut().run_system_once(navigate_settings_sections).unwrap();
             assert_eq!(app.world().get::<ScrollPosition>(body).unwrap().0.y,736.);
+            assert_eq!(selected_settings_category(app.world()),None);
+            assert_eq!(app.world().resource::<MenuState>().settings_jump,Some((Category::Language,true)));
+            // A second call without new layout must neither accumulate the
+            // scroll request nor transfer focus using stale geometry.
+            app.world_mut().run_system_once(navigate_settings_sections).unwrap();
+            assert_eq!(app.world().get::<ScrollPosition>(body).unwrap().0.y,736.);
+            assert_eq!(app.world().resource::<MenuState>().settings_jump,Some((Category::Language,true)));
+            {
+                let w=app.world_mut();
+                w.get_mut::<ComputedNode>(body).unwrap().scroll_position=Vec2::new(0.,736.);
+                w.entity_mut(section).insert(UiGlobalTransform::from_xy(600.,264.));
+            }
+            app.world_mut().run_system_once(navigate_settings_sections).unwrap();
             assert_eq!(selected_settings_category(app.world()),Some(Category::Language));
             assert_eq!(app.world().resource::<MenuState>().settings_jump,None);
             app.world_mut().run_system_once(restore_focus).unwrap();
