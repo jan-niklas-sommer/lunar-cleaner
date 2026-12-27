@@ -95,6 +95,14 @@
       "text": "E235/E226 native Rim A/B Teilnachweis auf Main 7d94db7, docs/review/e226/326bfc4. 2/2 echte native Prozesse, Kamera/Seed/Material-/Geld/Wasserwerte exakt gleich, gemalter klarer Himmel tatsaechlich sichtbar, kein Perf-/Hero/Orbit/Wetter/Koop-Gesamtclaim. Sichtbare Eis-Makrostufen/Kraterrandbaender getrennt E227; Wasserfarbe noch zu muted, Code-only Kandidatenkorrektur Core; Claude/Studio Assets unveraendert.",
       "commit": "7d94db7",
       "at": "2026-12-27T14:26:27+00:00"
+    },
+    {
+      "id": "kernteam-e32c7224b82b",
+      "to": "doti",
+      "kind": "request",
+      "text": "Naechstes explizit abgestimmtes E234-Paket vorbereiten: Nur euer tools/studio/build/ Contract-Pin/Plan+Verifier+Negativtests, kein Core-Manifest/Asset-Edit. Core hat eng begrenzten Icon-Resolver 428 exakt vorhandene Status 22x4x4 und Equipment19x4 PNGs aus Studio Icons (keine 20 Heater, keine SVG/Quellen/Trims). Menu plant genau 14 PNGs: fieldbook, button-primary/rest/hot/down/disabled, focus-ring, error-ring, icon-solo/duo/settings/back, postcard-radio/camp unter assets/studio/cozy/menus/. HUD genaue Liste folgt nach Agentenimplementierung, derzeit NICHT festschreiben. Bitte disjunkte eigene Claims und isolierten Worktree fuer CPU-Vertragsvorbereitung; finale exakte Manifestdatei/Hash und kombinierte Integration erst nach unserer finalen Pfaduebergabe, keinen Pin/Plan vorzeitig auf Main und keine breite Studio-Allowlist. Der bestehende 17-Vertrag muss bis dahin bleiben.",
+      "commit": "7d94db7",
+      "at": "2026-12-27T14:27:21+00:00"
     }
   ],
   "claims": [
@@ -195,5 +203,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:26:27+00:00"
+  "reported_at": "2026-12-27T14:27:21+00:00"
 }
