@@ -12,7 +12,7 @@ use crate::{
     balancing::Balancing,
     input::HudLines,
     planet::{grid::PlanetGrid, ice::IceWorld},
-    session::{GameState, LocalPlayer, RoundSetup, SimSet, TickHits, types::*},
+    session::{GameState, LocalPlayer, RoundSetup, SimSet, SnapshotEpoch, TickHits, types::*},
     supply::{
         gas::GasNetwork,
         placement::{Building, Buildings},
@@ -188,6 +188,71 @@ fn glide(vehicle: &mut Vehicle, before: &Vehicle, old: DVec3, max_speed: f64, dt
 
 // ------------------------------------------------------------------ Tanken
 
+/// Transient host-only ordering shared by the two existing immediate
+/// refuelling callers. No persistent state, extra budget or network schema.
+/// Start after the last *first successful* consumer, not after an invalid,
+/// merely attempted or out-of-range request. A stable group sharing one
+/// scarce source therefore rotates its first real opportunity across ticks.
+#[derive(Default)]
+pub(super) struct SupplyTurn {
+    epoch: Option<u64>,
+    first_served: Option<VehicleId>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SupplyDemand {
+    pub(super) id: VehicleId,
+    pub(super) pos: DVec3,
+    pub(super) capacity: f64,
+    pub(super) wanted: f64,
+}
+
+impl SupplyTurn {
+    pub(super) fn order(&mut self, epoch: Option<u64>, eligible: &mut [SupplyDemand]) {
+        if self.epoch != epoch {
+            self.epoch = epoch;
+            self.first_served = None;
+        }
+        eligible.sort_by_key(|d| d.id);
+        if let Some(after) = self.first_served {
+            let start = eligible.partition_point(|d| d.id <= after);
+            if start < eligible.len() {
+                eligible.rotate_left(start);
+            }
+            // If every current eligible ID precedes the previous winner,
+            // wrap to the lowest. Removed/moving/full IDs do not get slots.
+        }
+    }
+
+    pub(super) fn finish(&mut self, first_positive: Option<VehicleId>) {
+        if first_positive.is_some() {
+            self.first_served = first_positive;
+        }
+    }
+}
+
+/// Shared numeric demand guard. Keep each existing caller's speed limit and
+/// minimum demand; geometry/readiness is still authoritative at the caller.
+pub(super) fn supply_need(
+    vehicle: &Vehicle,
+    values: &Balancing,
+    max_speed: f64,
+    min_wanted: f64,
+) -> Option<(DVec3, f64, f64)> {
+    if !vehicle.speed.is_finite()
+        || vehicle.speed.abs() > max_speed
+        || !vehicle.energy.is_finite()
+        || vehicle.energy < 0.0
+    {
+        return None;
+    }
+    let direction = vehicle.pos.try_normalize()?;
+    let capacity = vehicle.capacity(values);
+    let wanted = capacity - vehicle.energy;
+    (capacity.is_finite() && capacity > 0.0 && wanted.is_finite() && wanted > min_wanted)
+        .then_some((direction, capacity, wanted))
+}
+
 fn refuel(
     time: Res<Time>,
     values: Res<Balancing>,
@@ -197,22 +262,31 @@ fn refuel(
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
     grid: Option<Res<PlanetGrid>>,
     ice: Option<Res<IceWorld>>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    mut turn: Local<SupplyTurn>,
 ) {
     let dt = time.delta_secs_f64();
+    if !dt.is_finite() || dt <= 0.0 {
+        return;
+    }
     let contact = grid
         .as_deref()
         .and_then(|g| super::terrain_contact::VolumeContact::new(g, ice.as_deref()));
-    let mut changed = false;
-    for vehicle in fleet.bypass_change_detection().all.values_mut() {
-        if front_m(vehicle.kind).is_none() || vehicle.speed.abs() > TANKTEMPO_MAX_M_PRO_S {
+    // Collect only physically/numerically eligible vehicles. Unoccupied but
+    // safely parked machines retained their existing automatic refuel rule.
+    let mut eligible = Vec::new();
+    for (&id, vehicle) in &fleet.all {
+        if id != vehicle.id || front_m(vehicle.kind).is_none() || vehicle.flying {
             continue;
         }
-        let wanted = vehicle.capacity(&values) - vehicle.energy;
-        if wanted <= 1e-9 {
+        let Some((direction, capacity, wanted)) =
+            supply_need(vehicle, &values, TANKTEMPO_MAX_M_PRO_S, 1e-9)
+        else {
             continue;
-        }
+        };
         let pos = if let Some(t) = contact.as_ref() {
-            if !super::terrain_contact::work_ready(t, vehicle) {
+            if !vehicle.intent.steer.is_finite() || !super::terrain_contact::work_ready(t, vehicle)
+            {
                 continue;
             }
             let spec = t.profile().strata.fahrwerk.vehicle(vehicle.kind);
@@ -226,22 +300,48 @@ fn refuel(
             ) else {
                 continue;
             };
-            vehicle.pos.normalize() * frame.radius_m
+            direction * frame.radius_m
         } else {
             vehicle.pos
         };
+        if pos.try_normalize().is_none() {
+            continue;
+        }
+        eligible.push(SupplyDemand {
+            id,
+            pos,
+            capacity,
+            wanted,
+        });
+    }
+    turn.order(epoch.as_ref().map(|e| e.0), &mut eligible);
+    let mut first_positive = None;
+    let mut changed = false;
+    for demand in eligible {
+        let Some(vehicle) = fleet.bypass_change_detection().all.get_mut(&demand.id) else {
+            continue;
+        };
         let got = gas
             .bypass_change_detection()
-            .request_at(&buildings, &values, pos, wanted, dt, contact.is_some())
-            .min(wanted);
+            .request_at(
+                &buildings,
+                &values,
+                demand.pos,
+                demand.wanted,
+                dt,
+                contact.is_some(),
+            )
+            .min(demand.wanted);
         if got > 0.0 {
-            vehicle.energy += got;
+            vehicle.energy = (vehicle.energy + got).min(demand.capacity);
             if let Some(tick) = transfers.as_mut() {
                 tick.record(vehicle.id, got);
             }
+            first_positive.get_or_insert(demand.id);
             changed = true;
         }
     }
+    turn.finish(first_positive);
     if changed {
         fleet.set_changed();
     }
@@ -799,6 +899,330 @@ fn tank_text(
     match nearest(&mut gas.fields.iter().filter(|f| f.revealed).map(|f| f.pos)) {
         Some(m) => format!("{state} - Gasanschluss bauen (Gasfeld {m:.0} m)"),
         None => format!("{state} - Zapfstelle ansteuern"),
+    }
+}
+
+#[cfg(test)]
+pub(super) mod supply_fair_tests {
+    use super::*;
+    use crate::{
+        fx::machines::{MachineSupply, MachinesFxPlugin},
+        game::home_base::HomeBase,
+        planet::volume_round::VolumeRound,
+        session::{Players, Role, TickActions, TickThaw, TickVolume, is_authority},
+        supply::gas::{GasField, GasFlow, GasPlugin},
+        tools::use_tool::travel,
+        vehicles::{
+            fleet::vehicle_supply_tests::{clock, gas_at, insert_building, values, vehicle},
+            terrain_contact::{VolumeContact, vehicle_support_frame, work_ready},
+        },
+    };
+    use std::collections::BTreeSet;
+
+    pub(crate) const FIRST: VehicleId = VehicleId(10);
+    pub(crate) const SECOND: VehicleId = VehicleId(20);
+    const UNREACHABLE: VehicleId = VehicleId(5);
+    const INVALID: VehicleId = VehicleId(3);
+
+    /// Use the real generated starter terrain/support on Volume, with a
+    /// wider test-only flat corridor to fit two separated large machines.
+    /// Legacy uses its established spherical geometry. Both supply points
+    /// are real ground positions, both consumers nearer A but within B.
+    pub(crate) fn fixture(
+        kinds: [VehicleKind; 2],
+        legacy_clearance: [f64; 2],
+        volume: bool,
+    ) -> (App, [DVec3; 2]) {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        let mut ice = IceWorld::new(&grid, b.welt.abschluss_prozent);
+        let center = if volume {
+            ice = thermal::fixture_volume_ice(&b, &grid);
+            let mut profile = ice.volume().unwrap().profile.clone();
+            profile.strata.relief.start_korridor_radius_m = 100.0;
+            let home = HomeBase::preview(&grid, &b.homebase);
+            ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+            let start = ice.volume().unwrap().relief.start_direction();
+            travel(start, start.any_orthonormal_vector(), 35.0, r)
+        } else {
+            DVec3::X
+        };
+        let axis = center.any_orthonormal_vector();
+        let side = center.cross(axis).normalize();
+        let dirs = [
+            travel(center, axis, -12.0, r),
+            travel(center, axis, 12.0, r),
+        ];
+        let source_dirs = [center, travel(center, side, 10.0, r)];
+        let ground = |d: DVec3| {
+            d * ice
+                .volume()
+                .map_or(r, |v| v.outer_radius(&grid, d).unwrap())
+        };
+        let points = source_dirs.map(|d| ground(d));
+        for dir in dirs {
+            let p = ground(dir);
+            assert!(points[0].distance(p) < points[1].distance(p));
+            assert!(points[1].distance(p) < b.versorgung.versorgungsradius_m);
+        }
+        let contact = VolumeContact::new(&grid, Some(&ice));
+        let make = |id, kind, dir: DVec3, legacy_clearance| {
+            let heading = dir.any_orthonormal_vector();
+            let radius = if let Some(c) = contact.as_ref() {
+                let spec = c.profile().strata.fahrwerk.vehicle(kind);
+                let frame = vehicle_support_frame(c, spec, kind, dir, heading, 0.0).unwrap();
+                frame.radius_m + spec.abstand_m
+            } else {
+                r + legacy_clearance
+            };
+            let mut v = vehicle(kind, dir * radius);
+            v.id = id;
+            v.forward = heading;
+            v.driver = None;
+            if let Some(c) = contact.as_ref() {
+                assert!(work_ready(c, &v), "actual support {kind:?}");
+            }
+            v
+        };
+        let mut fleet = Fleet::default();
+        let mut players = Players::default();
+        for (i, (id, player)) in [(FIRST, PlayerId::HOST), (SECOND, PlayerId::GUEST)]
+            .into_iter()
+            .enumerate()
+        {
+            let mut v = make(id, kinds[i], dirs[i], legacy_clearance[i]);
+            v.driver = Some(Driver::Player(player));
+            players.join(
+                player,
+                PlayerPose {
+                    pos: v.pos,
+                    look: v.forward,
+                },
+            );
+            players.get_mut(player).unwrap().vehicle = Some(id);
+            fleet.all.insert(id, v);
+        }
+        // A physically safe but out-of-range lower ID cannot consume a fair
+        // turn; a nonfinite speed is invalid before the real request.
+        let far = travel(center, side, 44.0, r);
+        let v = make(UNREACHABLE, kinds[0], far, legacy_clearance[0]);
+        assert!(
+            points
+                .iter()
+                .all(|p| p.distance(v.pos) > b.versorgung.versorgungsradius_m)
+        );
+        fleet.all.insert(UNREACHABLE, v);
+        let invalid_dir = travel(center, -side, 40.0, r);
+        let mut v = make(INVALID, kinds[0], invalid_dir, legacy_clearance[0]);
+        v.speed = f64::NAN;
+        fleet.all.insert(INVALID, v);
+        fleet.next = SECOND.0;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(State::new(GameState::Playing))
+            .insert_resource(Role::Host)
+            .insert_resource(SnapshotEpoch(7))
+            .insert_resource(clock())
+            .insert_resource(b)
+            .insert_resource(grid)
+            .insert_resource(ice)
+            .insert_resource(fleet)
+            .insert_resource(players)
+            .init_resource::<TickActions>()
+            .init_resource::<TickThaw>()
+            .init_resource::<TickVolume>()
+            .configure_sets(
+                FixedUpdate,
+                (
+                    SimSet::Movement,
+                    SimSet::Systems,
+                    SimSet::AfterThaw,
+                    SimSet::Output,
+                )
+                    .chain()
+                    .run_if(is_authority),
+            )
+            .add_plugins(MachinesFxPlugin)
+            .add_systems(FixedUpdate, begin_vehicle_tick.in_set(SimSet::Movement));
+        (app, points)
+    }
+
+    pub(crate) fn energies(world: &World) -> BTreeMap<VehicleId, f64> {
+        world
+            .resource::<Fleet>()
+            .all
+            .iter()
+            .map(|(&id, v)| (id, v.energy))
+            .collect()
+    }
+
+    /// One actual scheduled host tick, including the existing supply reset
+    /// and published MachineSupply receipt (not a synthetic transfer event).
+    pub(crate) fn tick(app: &mut App, ids: &[VehicleId], budget: f64) -> BTreeMap<VehicleId, f64> {
+        let before = energies(app.world());
+        app.world_mut().run_schedule(FixedUpdate);
+        let w = app.world();
+        let actual = w.resource::<MachineSupply>().transferred.clone();
+        assert_eq!(
+            actual,
+            ids.iter()
+                .map(|&id| (id, budget))
+                .collect::<BTreeMap<_, _>>()
+        );
+        let after = energies(w);
+        for (&id, amount) in &after {
+            assert_eq!(
+                *amount,
+                before[&id] + actual.get(&id).copied().unwrap_or(0.0)
+            );
+            let vehicle = &w.resource::<Fleet>().all[&id];
+            assert!(
+                amount.is_finite()
+                    && *amount >= 0.0
+                    && *amount <= vehicle.capacity(w.resource::<Balancing>())
+            );
+        }
+        assert_eq!(after[&INVALID], 0.0);
+        assert_eq!(after[&UNREACHABLE], 0.0);
+        actual
+    }
+
+    /// Exact sequence of first opportunities, real driver disconnect, no
+    /// service during a blocked tick, changing eligible group and epoch.
+    /// This does not claim per-tick equal shares or a native network session.
+    pub(crate) fn exercise_shared(
+        app: &mut App,
+        budget: f64,
+        verify: impl Fn(&World, &BTreeMap<VehicleId, f64>),
+    ) -> Vec<BTreeMap<VehicleId, f64>> {
+        let mut sequence = Vec::new();
+        let mut step = |app: &mut App, ids: &[VehicleId]| {
+            let result = tick(app, ids, budget);
+            verify(app.world(), &result);
+            sequence.push(result);
+        };
+        step(app, &[FIRST]);
+        // Use the actual Fleet beginning-of-tick cleanup on a disconnected
+        // guest. Its parked machine retains the historic automatic supply.
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::GUEST)
+            .unwrap()
+            .connected = false;
+        step(app, &[SECOND]);
+        assert!(
+            app.world().resource::<Fleet>().all[&SECOND]
+                .driver
+                .is_none()
+        );
+        assert!(
+            app.world()
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .vehicle
+                .is_none()
+        );
+        step(app, &[FIRST]);
+        step(app, &[SECOND]);
+        assert_eq!(energies(app.world())[&FIRST], 2.0 * budget);
+        assert_eq!(energies(app.world())[&SECOND], 2.0 * budget);
+        {
+            let mut fleet = app.world_mut().resource_mut::<Fleet>();
+            for id in [FIRST, SECOND] {
+                fleet.all.get_mut(&id).unwrap().speed = 3.0;
+            }
+        }
+        step(app, &[]); // no phantom turn or receipt from a failed transfer
+        {
+            let mut fleet = app.world_mut().resource_mut::<Fleet>();
+            for id in [FIRST, SECOND] {
+                fleet.all.get_mut(&id).unwrap().speed = 0.0;
+            }
+        }
+        step(app, &[FIRST]);
+        app.world_mut()
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&SECOND)
+            .unwrap()
+            .speed = 3.0;
+        step(app, &[FIRST]); // B temporarily ineligible; A can use the source normally
+        app.world_mut()
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&SECOND)
+            .unwrap()
+            .speed = 0.0;
+        step(app, &[SECOND]);
+        step(app, &[FIRST]);
+        app.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;
+        step(app, &[FIRST]); // new round/snapshot does not inherit old B priority
+        let before = energies(app.world());
+        app.world_mut().insert_resource(Role::Guest);
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(energies(app.world()), before);
+        app.world_mut().insert_resource(Role::Host);
+        step(app, &[SECOND]); // non-authority tick did not consume the next opportunity
+        sequence
+    }
+
+    #[test]
+    fn e231_gas_real_callers_rotate_shared_source_and_use_both_independent_sources() {
+        let mut expected_sequence = None;
+        for volume in [false, true] {
+            let kinds = [VehicleKind::Unimog, VehicleKind::Hovercraft];
+            let (mut app, points) = fixture(kinds, kinds.map(altitude_m), volume);
+            app.add_plugins(GasPlugin)
+                .add_systems(FixedUpdate, refuel.in_set(SimSet::Systems));
+            let (gas, buildings) = gas_at(points[0]);
+            app.insert_resource(gas).insert_resource(buildings);
+            let budget = app.world().resource::<Balancing>().versorgung.gas_l_pro_s;
+            let sequence = exercise_shared(&mut app, budget, |w, events| {
+                let actual = &w.resource::<GasFlow>().0;
+                if events.is_empty() {
+                    assert!(actual.is_empty());
+                } else {
+                    assert_eq!(actual, &BTreeSet::from([BuildingId(1)]));
+                }
+                assert!(events.values().sum::<f64>() <= budget);
+            });
+            if let Some(ref expected) = expected_sequence {
+                assert_eq!(&sequence, expected);
+            } else {
+                expected_sequence = Some(sequence);
+            }
+            // Genuine second revealed connector within both original radii:
+            // both actual same-tick consumers receive their full rate.
+            app.world_mut()
+                .resource_mut::<GasNetwork>()
+                .fields
+                .push(GasField {
+                    id: GasFieldId(1),
+                    hex: HexId(1),
+                    pos: points[1],
+                    revealed: true,
+                });
+            insert_building(
+                &mut app.world_mut().resource_mut::<Buildings>(),
+                2,
+                BuildKind::Gasanschluss {
+                    field: GasFieldId(1),
+                },
+                points[1],
+            );
+            assert_eq!(
+                tick(&mut app, &[FIRST, SECOND], budget)
+                    .values()
+                    .sum::<f64>(),
+                2.0 * budget
+            );
+            assert_eq!(
+                app.world().resource::<GasFlow>().0,
+                BTreeSet::from([BuildingId(1), BuildingId(2)])
+            );
+        }
     }
 }
 
