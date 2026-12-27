@@ -462,6 +462,9 @@ impl AnnotationRect {
         }
         Ok(a)
     }
+    pub(crate) fn fixed(self) -> [u16; 4] {
+        [self.left, self.top, self.right, self.bottom]
+    }
     pub fn normalized(self) -> [f32; 4] {
         [self.left, self.top, self.right, self.bottom]
             .map(|v| f32::from(v) / f32::from(NORMALIZED_PIXELS))
@@ -692,10 +695,25 @@ impl FeedbackPlan {
             ));
         }
         if let Some(t) = &self.file.free_text {
-            rows.push((if english { "Feedback" } else { "Freitext" }, t.clone()));
+            let display = if english {
+                t.lines()
+                    .map(|line| {
+                        if line == REDACTED {
+                            "[Sensitive content removed]"
+                        } else {
+                            line
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                t.clone()
+            };
+            rows.push((if english { "Feedback" } else { "Freitext" }, display));
         }
         if let Some(l) = &self.file.location {
-            rows.push(("Seed", l.seed().0.to_string()));
+            rows.push(("Seed", format!("{} (0x{})", l.seed().0, l.seed_hex)));
+            rows.push(("Generator", l.generator.to_string()));
             rows.push((
                 if english {
                     "World profile"
@@ -714,7 +732,7 @@ impl FeedbackPlan {
                 } else {
                     "Absolute Kamera (m)"
                 },
-                format!("{:.6}, {:.6}, {:.6}", l.eye_m[0], l.eye_m[1], l.eye_m[2]),
+                format!("{}, {}, {}", l.eye_m[0], l.eye_m[1], l.eye_m[2]),
             ));
             rows.push((
                 if english {
@@ -722,7 +740,7 @@ impl FeedbackPlan {
                 } else {
                     "Blickrichtung"
                 },
-                format!("{:.8}, {:.8}, {:.8}", l.look[0], l.look[1], l.look[2]),
+                format!("{}, {}, {}", l.look[0], l.look[1], l.look[2]),
             ));
         }
         if let Some(a) = self.file.annotation {
@@ -809,6 +827,9 @@ fn jump_gate(world: &mut World) -> Result<(Entity, u64), FeedbackError> {
             .0,
     ))
 }
+pub(crate) fn jump_available(world: &mut World) -> bool {
+    jump_gate(world).is_ok()
+}
 pub fn prepare_jump(
     world: &mut World,
     location: &FeedbackLocation,
@@ -885,6 +906,102 @@ pub fn confirm_jump(
     // save/terrain state or preview-created camera. Existing FloatingOrigin
     // and FlyCamera drive the local view after leaving the menu normally.
     Ok(())
+}
+
+/// Explicit OS drop of one locally chosen portable report. Never searches directories,
+/// never follows links, never reads a save. Only fixed named E198 TOML, bounded bytes.
+#[cfg(windows)]
+pub(crate) fn read_local_feedback(path: &std::path::Path) -> Result<FeedbackFile, FeedbackError> {
+    use std::{
+        fs,
+        io::Read,
+        os::windows::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+            io::AsRawHandle,
+        },
+        path::{Component, Prefix},
+    };
+    let bad = FeedbackError::InvalidPayload;
+    if path.file_name().and_then(|x| x.to_str()) != Some(FILE_NAME)
+        || !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        || !matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)))
+    {
+        return Err(bad);
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+        fn GetFinalPathNameByHandleW(
+            h: *mut std::ffi::c_void,
+            name: *mut u16,
+            size: u32,
+            flags: u32,
+        ) -> u32;
+    }
+    let root: Vec<u16> = path
+        .ancestors()
+        .last()
+        .ok_or(bad)?
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    if !matches!(unsafe { GetDriveTypeW(root.as_ptr()) }, 2 | 3) {
+        return Err(bad);
+    }
+    for p in path.ancestors() {
+        let m = fs::symlink_metadata(p).map_err(|_| bad)?;
+        if m.file_type().is_symlink() || m.file_attributes() & 0x400 != 0 {
+            return Err(bad);
+        }
+    }
+    let m = fs::symlink_metadata(path).map_err(|_| bad)?;
+    if !m.is_file() || m.len() == 0 || m.len() > MAX_PAYLOAD_BYTES as u64 {
+        return Err(bad);
+    }
+    let f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0x00200000)
+        .open(path)
+        .map_err(|_| bad)?; // OPEN_REPARSE_POINT
+    let m = f.metadata().map_err(|_| bad)?;
+    if !m.is_file()
+        || m.file_attributes() & 0x400 != 0
+        || m.len() == 0
+        || m.len() > MAX_PAYLOAD_BYTES as u64
+    {
+        return Err(bad);
+    }
+    // Reject a race in a parent component by checking the opened object's actual
+    // normalized DOS path before reading any payload bytes.
+    let mut name = vec![0u16; 32768];
+    let n = unsafe {
+        GetFinalPathNameByHandleW(f.as_raw_handle(), name.as_mut_ptr(), name.len() as u32, 0)
+    } as usize;
+    if n == 0 || n >= name.len() {
+        return Err(bad);
+    }
+    let actual = String::from_utf16(&name[..n]).map_err(|_| bad)?;
+    let expected = path.to_str().ok_or(bad)?.replace('/', "\\");
+    if !actual
+        .strip_prefix(r"\\?\")
+        .is_some_and(|s| s.eq_ignore_ascii_case(&expected))
+    {
+        return Err(bad);
+    }
+    let mut bytes = Vec::new();
+    f.take(MAX_PAYLOAD_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| bad)?;
+    FeedbackFile::decode(&bytes)
+}
+#[cfg(not(windows))]
+pub(crate) fn read_local_feedback(_: &std::path::Path) -> Result<FeedbackFile, FeedbackError> {
+    Err(FeedbackError::InvalidPayload)
 }
 
 #[cfg(test)]
@@ -1155,4 +1272,29 @@ mod tests {
         assert!(AnnotationRect::new(2000, 2000, 2010, 2010).is_err());
         assert!(AnnotationRect::new(0, 0, 10001, 10000).is_err());
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn e198_explicit_local_drop_reads_only_fixed_bounded_file() {
+    let root = std::env::temp_dir().join(format!("e198-drop-fixture-{}", std::process::id()));
+    assert!(!root.exists());
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join(FILE_NAME);
+    let mut draft = FeedbackDraft::default();
+    draft.set_category(Some(Category::Audio));
+    let plan = draft.prepare(None).unwrap().unwrap();
+    std::fs::write(&path, plan.bytes()).unwrap();
+    assert_eq!(
+        read_local_feedback(&path).unwrap().category(),
+        Some(Category::Audio)
+    );
+    let wrong = root.join("not-a-fundort.toml");
+    std::fs::write(&wrong, plan.bytes()).unwrap();
+    assert!(read_local_feedback(&wrong).is_err());
+    std::fs::write(&path, vec![b'x'; MAX_PAYLOAD_BYTES + 1]).unwrap();
+    assert!(read_local_feedback(&path).is_err());
+    std::fs::remove_file(&wrong).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }

@@ -34,6 +34,9 @@ const SURFACE: Color = Color::srgb(0.035, 0.075, 0.105);
 const CARD: Color = Color::srgb(0.065, 0.13, 0.17);
 const LINE: Color = Color::srgb(0.22, 0.37, 0.43);
 const ALERT: Color = Color::srgb(1.0, 0.73, 0.48);
+const COZY_INK: Color = Color::srgb(0.09, 0.24, 0.26);
+const COZY_PAPER: Color = Color::srgb(1., 0.945, 0.812);
+const COZY_ACCENT: Color = Color::srgb(0.28, 0.41, 0.38);
 
 /// Presentation only. Standalone E187 users keep German until a host selects another language.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,6 +128,66 @@ impl ReportLanguage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtraAction {
+    Open,
+    Back,
+    Category(u8),
+    EditText,
+    ClearText,
+    Location,
+    Mark(u8),
+    RemoveMark,
+    Import,
+    CancelImport,
+    ConfirmJump,
+    CancelJump,
+}
+#[derive(Clone, Debug)]
+pub(crate) enum ExtraCommand {
+    Action(ExtraAction),
+    Text(String),
+}
+/// Host-installed only. The standalone E187 panel has no extra controls.
+pub(crate) struct ExtraControls {
+    pub(crate) selected_category: Option<u8>,
+    pub(crate) category_labels: [(&'static str, &'static str); 8],
+    pub(crate) safe_text: String,
+    pub(crate) location_selected: bool,
+    pub(crate) import_allowed: bool,
+    pub(crate) import_armed: bool,
+    pub(crate) jump_rows: Option<Vec<(&'static str, String)>>,
+    pub(crate) mark: Option<u8>,
+    pub(crate) sanitize: fn(&str) -> Option<String>,
+    commands: VecDeque<ExtraCommand>,
+    page: bool,
+}
+impl ExtraControls {
+    pub(crate) fn new(
+        labels: [(&'static str, &'static str); 8],
+        sanitize: fn(&str) -> Option<String>,
+    ) -> Self {
+        Self {
+            selected_category: None,
+            category_labels: labels,
+            safe_text: String::new(),
+            location_selected: false,
+            import_allowed: false,
+            import_armed: false,
+            jump_rows: None,
+            mark: None,
+            sanitize,
+            commands: VecDeque::new(),
+            page: false,
+        }
+    }
+    pub(crate) fn take_commands(&mut self) -> VecDeque<ExtraCommand> {
+        std::mem::take(&mut self.commands)
+    }
+    fn pending(&self) -> bool {
+        !self.commands.is_empty()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReportAction {
     Edit,
     FinishEdit,
@@ -137,6 +200,7 @@ pub enum ReportAction {
     ConfirmExport,
     CancelReview,
     Discard,
+    Extra(ExtraAction),
 }
 #[derive(Component, Clone, Copy)]
 pub struct ReportActionTag(pub ReportAction);
@@ -170,6 +234,8 @@ pub struct ReportPanel {
     actions: VecDeque<ReportAction>,
     captured: Option<Captured>,
     editing: bool,
+    editing_extra: bool,
+    pub(crate) extra: Option<ExtraControls>,
     edit_buffer: String,
     dirty: bool,
     language: ReportLanguage,
@@ -195,6 +261,8 @@ impl ReportPanel {
             actions: VecDeque::new(),
             captured: None,
             editing: false,
+            editing_extra: false,
+            extra: None,
             edit_buffer: String::new(),
             dirty: true,
             language: ReportLanguage::default(),
@@ -207,6 +275,61 @@ impl ReportPanel {
             export_succeeded: false,
             discarded: false,
         }
+    }
+    pub(crate) fn set_extra_status(&mut self, status: (&'static str, &'static str)) {
+        self.status = status;
+        self.dirty = true;
+    }
+    pub(crate) fn redraw_extra(&mut self) {
+        self.dirty = true;
+    }
+    pub(crate) fn update_supplement(
+        &mut self,
+        next: Option<ReportSupplement>,
+        images: &mut Assets<Image>,
+    ) -> bool {
+        if self.session.supplement() == next.as_ref() {
+            return true;
+        }
+        // Preview the EXACT same RGB8 copy that the exporter will encode.
+        if let Some(c) = self.captured.as_mut() {
+            let mut img = c.image.clone();
+            if let Some(extra) = next.as_ref().filter(|x| x.has_marker()) {
+                let Ok(dynamic) = c.image.clone().try_into_dynamic() else {
+                    return false;
+                };
+                let mut rgb = dynamic.to_rgb8();
+                let (w, h) = (rgb.width(), rgb.height());
+                if extra.paint(c.ticket, w, h, rgb.as_mut()).is_err() {
+                    return false;
+                }
+                use bevy::render::render_resource::{TextureDimension, TextureFormat};
+                let rgba = rgb
+                    .into_raw()
+                    .chunks_exact(3)
+                    .flat_map(|x| [x[0], x[1], x[2], 255])
+                    .collect();
+                img = Image::new(
+                    bevy::render::render_resource::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                    TextureDimension::D2,
+                    rgba,
+                    TextureFormat::Rgba8UnormSrgb,
+                    RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+                );
+            }
+            let preview = images.add(img);
+            images.remove(c.preview.id());
+            c.preview = preview;
+        }
+        if !self.session.set_supplement(next) {
+            return false;
+        }
+        self.dirty = true;
+        true
     }
     pub fn queue(&mut self, action: ReportAction) {
         self.actions.push_back(action);
@@ -261,6 +384,8 @@ impl ReportPanel {
         release_image(self, images);
         self.actions.clear();
         self.editing = false;
+        self.editing_extra = false;
+        self.extra = None;
         self.edit_buffer.clear();
         self.dirty = true;
     }
@@ -358,8 +483,44 @@ fn keyboard(
             {
                 continue;
             }
+            // After a line was redacted, discard further characters on that
+            // same line until explicit newline or clear. Do not retain a suffix
+            // of a password/invitation after a sanitizer replaces its prefix.
+            if panel.editing_extra && next.ends_with("[Vertraulicher Inhalt entfernt]") {
+                continue;
+            }
             next.push_str(t);
         } else {
+            continue;
+        }
+        if panel.editing_extra {
+            if let Some(extra) = panel.extra.as_mut() {
+                if let Some(safe) = (extra.sanitize)(&next) {
+                    extra.safe_text = safe.clone();
+                    // Each keystroke has already been sanitized; no raw buffer retained.
+                    extra.commands.push_back(ExtraCommand::Text(safe.clone()));
+                    panel.session.cancel_review();
+                    let trailing: String = next
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_whitespace())
+                        .take(10)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    panel.edit_buffer = safe;
+                    if panel.edit_buffer.len() < 4096
+                        && (!panel
+                            .edit_buffer
+                            .ends_with("[Vertraulicher Inhalt entfernt]")
+                            || trailing.contains('\n'))
+                    {
+                        panel.edit_buffer.push_str(&trailing);
+                    }
+                    panel.dirty = true;
+                }
+            }
             continue;
         }
         panel.replace_steps(&next);
@@ -383,7 +544,7 @@ fn release_image(panel: &mut ReportPanel, images: &mut Assets<Image>) {
         images.remove(old.preview.id());
     }
 }
-fn process_actions(
+pub(crate) fn process_actions(
     mut commands: Commands,
     panel: Option<ResMut<ReportPanel>>,
     mut images: ResMut<Assets<Image>>,
@@ -407,6 +568,7 @@ fn process_actions(
             ReportAction::Edit => {
                 panel.edit_buffer = panel.session.steps().text();
                 panel.editing = true;
+                panel.editing_extra = false;
                 panel.session.cancel_review();
                 focus.clear();
                 panel.status = (
@@ -416,6 +578,8 @@ fn process_actions(
             }
             ReportAction::FinishEdit => {
                 panel.editing = false;
+                panel.editing_extra = false;
+                panel.edit_buffer.clear();
                 focus.clear();
                 panel.status = (
                     "Vorschau aktualisiert. Potenziell vertrauliche Zeilen sind entfernt.",
@@ -501,7 +665,18 @@ fn process_actions(
             }
             ReportAction::Review => {
                 panel.editing = false;
-                panel.status = if panel.session.request_review() {
+                panel.editing_extra = false;
+                panel.status = if !panel
+                    .extra
+                    .as_ref()
+                    .is_some_and(|x| x.pending() || x.import_armed || x.jump_rows.is_some())
+                    && panel.session.request_review()
+                {
+                    if panel.session.supplement().is_some() {
+                        if let Some(extra) = panel.extra.as_mut() {
+                            extra.page = true;
+                        }
+                    }
                     (
                         "Berichtsvorschau prüfen. Erst Bestätigung schreibt lokale Dateien.",
                         "Check the preview. No files are written until you confirm.",
@@ -521,6 +696,14 @@ fn process_actions(
                 );
             }
             ReportAction::ConfirmExport => {
+                if panel
+                    .extra
+                    .as_ref()
+                    .is_some_and(|x| x.pending() || x.import_armed || x.jump_rows.is_some())
+                {
+                    panel.session.cancel_review();
+                    continue;
+                }
                 if let Some(plan) = panel.session.confirm_export() {
                     let wanted = plan.image_ticket();
                     let approved = panel
@@ -529,6 +712,7 @@ fn process_actions(
                         .filter(|c| Some(c.ticket) == wanted)
                         .map(|c| (c.ticket, c.image.clone()));
                     let destination = panel.destination.clone();
+                    let supplement = plan.supplement().cloned();
                     let result = export_local(
                         &mut panel.session,
                         plan,
@@ -538,9 +722,12 @@ fn process_actions(
                                 let pixels = img
                                     .try_into_dynamic()
                                     .map_err(|_| "Bildformat ungültig".to_owned())?;
-                                pixels
-                                    .to_rgb8()
-                                    .save(path)
+                                let mut rgb = pixels.to_rgb8();
+                                let (w, h) = (rgb.width(), rgb.height());
+                                if let Some(extra) = supplement.as_ref() {
+                                    extra.paint(t, w, h, rgb.as_mut())?;
+                                }
+                                rgb.save(path)
                                     .map_err(|_| "PNG konnte nicht gespeichert werden".to_owned())
                             })
                         }),
@@ -565,10 +752,58 @@ fn process_actions(
                     );
                 }
             }
+            ReportAction::Extra(action) => {
+                if panel.extra.is_none() {
+                    continue;
+                }
+                panel.session.cancel_review();
+                match action {
+                    ExtraAction::Open => {
+                        panel.extra.as_mut().unwrap().page = true;
+                    }
+                    ExtraAction::Back => {
+                        let extra = panel.extra.as_mut().unwrap();
+                        extra.page = false;
+                        extra
+                            .commands
+                            .push_back(ExtraCommand::Action(ExtraAction::CancelImport));
+                        panel.editing = false;
+                        panel.editing_extra = false;
+                        panel.edit_buffer.clear();
+                        focus.clear();
+                    }
+                    ExtraAction::EditText => {
+                        panel.edit_buffer = panel.extra.as_ref().unwrap().safe_text.clone();
+                        panel.editing = true;
+                        panel.editing_extra = true;
+                        focus.clear();
+                    }
+                    ExtraAction::ClearText => {
+                        panel.edit_buffer.clear();
+                        panel.extra.as_mut().unwrap().safe_text.clear();
+                        panel
+                            .extra
+                            .as_mut()
+                            .unwrap()
+                            .commands
+                            .push_back(ExtraCommand::Action(ExtraAction::ClearText));
+                    }
+                    action => {
+                        panel
+                            .extra
+                            .as_mut()
+                            .unwrap()
+                            .commands
+                            .push_back(ExtraCommand::Action(action));
+                    }
+                }
+            }
             ReportAction::Discard => {
                 panel.session.discard();
                 release_image(&mut panel, &mut images);
                 panel.editing = false;
+                panel.editing_extra = false;
+                panel.extra = None;
                 panel.edit_buffer.clear();
                 panel.discarded = true;
                 panel.status = (
@@ -762,6 +997,37 @@ fn redraw(
                 return;
             }
             mono(shell,&f,format!("Build {}  /  {}  |  {}",s.build().version(),s.build().commit(),lang.scene(s.scene())),12.,MUTED);
+            if let Some(extra)=p.extra.as_ref().filter(|x|x.page) {
+                shell.spawn((ScrollArea,Node{height:px(260.),min_height:px(90.),width:percent(100.),overflow:Overflow::scroll_y(),flex_direction:FlexDirection::Column,row_gap:px(7.),..card_node()},BackgroundColor(COZY_PAPER),BorderColor::all(COZY_ACCENT))).with_children(|body|{
+                    text(body,&f,tr("Freiwilliger Fundort / Feedback", "Optional location / feedback"),18.,COZY_INK,true);
+                    if !s.reviewing(){
+                        body.spawn(Node{flex_wrap:FlexWrap::Wrap,..row()}).with_children(|r|{
+                            for (i,(de,en)) in extra.category_labels.iter().enumerate(){let on=extra.selected_category==Some(i as u8);let label=format!("{} {}",if on{"[x]"}else{"[ ]"},lang.text(de,en));button(r,&f,&label,ReportAction::Extra(ExtraAction::Category(i as u8)),on,false);}
+                        });
+                        body.spawn(Node{flex_wrap:FlexWrap::Wrap,..row()}).with_children(|r|{
+                            button(r,&f,if p.editing{tr("Fertig","Done")}else{tr("Freitext bearbeiten","Edit feedback")},if p.editing{ReportAction::FinishEdit}else{ReportAction::Extra(ExtraAction::EditText)},false,false);
+                            button(r,&f,tr("Leeren","Clear"),ReportAction::Extra(ExtraAction::ClearText),false,false);
+                            button(r,&f,if extra.location_selected{tr("Fundort entfernen","Remove location")}else{tr("Aktuellen Fundort beifügen","Include current location")},ReportAction::Extra(ExtraAction::Location),extra.location_selected,false);
+                        });
+                        if p.editing && p.editing_extra {text(body,&f,tr("Tippen; Enter = Zeile, Esc = fertig, Strg+A = leeren.","Type; Enter = new line, Esc = finish, Ctrl+A = clear."),12.,COZY_ACCENT,false);}
+                        if s.ready_ticket().is_some(){
+                            if let Some(c)=p.captured.as_ref(){body.spawn((ImageNode::new(c.preview.clone()),Node{width:px(250.),height:px(140.),flex_shrink:0.,..default()}));}
+                            text(body,&f,tr("Bildbereich markieren (bereits freigegebenes Bild)","Mark an area (already-approved image)"),13.,COZY_INK,false);
+                            for y in 0..3{body.spawn(row()).with_children(|r|{for x in 0..3{let i=y*3+x;button(r,&f,&format!("{}{}",["A","B","C"][y as usize],x+1),ReportAction::Extra(ExtraAction::Mark(i)),extra.mark==Some(i),false);}});}
+                            button(body,&f,tr("Markierung entfernen","Remove marker"),ReportAction::Extra(ExtraAction::RemoveMark),false,false);
+                        }
+                    }
+                    if let Some(sup)=s.supplement(){for (k,v) in sup.rows(lang==ReportLanguage::En){text(body,&f,format!("{k}: {v}"),13.,COZY_INK,false);}}else{text(body,&f,tr("Nichts zusätzlich ausgewählt.","Nothing additionally selected."),13.,COZY_ACCENT,false);}
+                    if s.reviewing(){
+                        if let Some(c)=p.captured.as_ref().filter(|c|s.ready_ticket()==Some(c.ticket)){body.spawn((ImageNode::new(c.preview.clone()),Node{width:px(250.),height:px(140.),flex_shrink:0.,..default()}));}
+                        text(body,&f,tr("Diese Angaben werden lokal zusätzlich in fundort.toml gespeichert.","These fields are additionally saved locally in fundort.toml."),13.,COZY_INK,true);
+                    }else if extra.import_allowed {
+                        if let Some(rows)=&extra.jump_rows {for(k,v)in rows{text(body,&f,format!("{}: {}",k,v),13.,COZY_INK,true);}body.spawn(row()).with_children(|r|{button(r,&f,tr("Nur Kamera springen","Move camera only"),ReportAction::Extra(ExtraAction::ConfirmJump),true,false);button(r,&f,tr("Abbrechen","Cancel"),ReportAction::Extra(ExtraAction::CancelJump),false,false);});}
+                        else if extra.import_armed {text(body,&f,tr("Eine lokale fundort.toml in dieses Fenster ziehen. Noch kein Sprung.","Drop one local fundort.toml onto this window. No jump yet."),13.,COZY_INK,true);button(body,&f,tr("Import abbrechen","Cancel import"),ReportAction::Extra(ExtraAction::CancelImport),false,false);}
+                        else {button(body,&f,tr("Fundort in Testkopie öffnen","Open location in test copy"),ReportAction::Extra(ExtraAction::Import),false,false);}
+                    }
+                });
+            }else{
             shell.spawn(Node{width:percent(100.),column_gap:px(8.),flex_direction:FlexDirection::Row,min_height:px(0.),flex_shrink:1.,..default()}).with_children(|body|{
                 body.spawn((Node{flex_grow:1.55,flex_basis:px(0.),..card_node()},BackgroundColor(CARD),BorderColor::all(LINE))).with_children(|left|{
                     left.spawn(row()).with_children(|title|{
@@ -823,6 +1089,7 @@ fn redraw(
                     right.spawn((Text::new(tr("Keine Codes, Adressen, vollständigen Saves oder Tokens. Keine automatische Übertragung.", "No codes, addresses, full saves or tokens. Nothing is sent automatically.")),TextFont::from_font_size(12.).with_font(f.body.clone()),TextColor(MUTED),Node{width:percent(100.),flex_shrink:0.,..default()}));
                 });
             });
+            }
             text(shell,&f,p.panel_status(),13.,if s.reviewing(){WARM}else{ICE},false);
             shell.spawn(Node{flex_wrap:FlexWrap::Wrap,..row()}).with_children(|foot|{
                 if s.reviewing(){
@@ -831,6 +1098,7 @@ fn redraw(
                 }else{
                     button(foot,&f,tr("Bericht prüfen", "Review report"),ReportAction::Review,true,p.editing);
                 }
+                if let Some(extra)=&p.extra{button(foot,&f,if extra.page{tr("Schritte / Messwerte","Steps / metrics")}else{tr("Fundort / Feedback","Location / feedback")},ReportAction::Extra(if extra.page{ExtraAction::Back}else{ExtraAction::Open}),false,p.editing);}
                 button(foot,&f,tr("Entwurf verwerfen", "Discard draft"),ReportAction::Discard,false,false);
                 foot.spawn(Node{flex_grow:1.,..col()}).with_children(|c|mono(c,&f,tr("KEIN UPLOAD", "NO UPLOAD"),11.,MUTED));
             });

@@ -11,12 +11,23 @@ use crate::{
         metrics::MetricsSnapshot,
         report::{
             self, BuildId, NumericMetrics, ReportSession, Scene, ViewClass, ViewStamp,
-            ui::{ReportLanguage, ReportPanel, ReportUiPlugin, ReportUiSet},
+            ui::{
+                ExtraAction, ExtraCommand, ExtraControls, ReportLanguage, ReportPanel,
+                ReportUiPlugin, ReportUiSet,
+            },
         },
+    },
+    ui::playtest_feedback::{
+        self as feedback, AnnotationRect, Category, FeedbackDraft, FeedbackError, FeedbackText,
+        JumpPreview, LocationSnapshot,
     },
     world_origin::MainCamera,
 };
-use bevy::{input_focus::InputFocus, prelude::*};
+use bevy::{
+    input_focus::InputFocus,
+    prelude::*,
+    window::{FileDragAndDrop, PrimaryWindow},
+};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -141,6 +152,274 @@ struct Opened {
     name: String,
 }
 
+/// No fields collected on opening, no imported report retained or re-exported.
+/// Each modal has its private ephemeral typed draft and one explicit import state.
+#[derive(Resource, Default)]
+struct ExtraHost {
+    draft: FeedbackDraft,
+    jump: Option<JumpPreview>,
+    armed: bool,
+    drop: Option<Result<PathBuf, FeedbackError>>,
+    mark: Option<u8>,
+}
+fn extra_text(s: &str) -> Option<String> {
+    FeedbackText::new(s).ok().map(|t| t.text().to_owned())
+}
+fn collect_feedback_drop(
+    mut events: MessageReader<FileDragAndDrop>,
+    host: Option<ResMut<ExtraHost>>,
+    primary: Query<Entity, With<PrimaryWindow>>,
+) {
+    let window = primary.single().ok();
+    let mut host = host;
+    for ev in events.read() {
+        let Some(h) = host.as_deref_mut().filter(|h| h.armed) else {
+            continue;
+        };
+        if let FileDragAndDrop::DroppedFile {
+            window: w,
+            path_buf,
+        } = ev
+            && Some(*w) == window
+        {
+            h.drop = if h.drop.is_some() {
+                Some(Err(FeedbackError::InvalidPayload))
+            } else {
+                Some(Ok(path_buf.clone()))
+            };
+        }
+    }
+}
+fn update_feedback(world: &mut World) {
+    let Some(mut panel) = world.remove_resource::<ReportPanel>() else {
+        return;
+    };
+    let Some(mut host) = world.remove_resource::<ExtraHost>() else {
+        world.insert_resource(panel);
+        return;
+    };
+    let Some(extra) = panel.extra.as_mut() else {
+        world.insert_resource(panel);
+        return;
+    };
+    let actions = extra.take_commands();
+    let can_import = feedback::jump_available(world) && cfg!(windows);
+    let mut dirty =
+        !actions.is_empty() || host.drop.is_some() || extra.import_allowed != can_import;
+    let mut status = None;
+    let ticket = panel.session.ready_ticket();
+    if host
+        .draft
+        .location()
+        .is_some_and(|l| !l.still_current(world))
+    {
+        host.draft.set_location(None);
+        dirty = true;
+        status = Some(FeedbackError::StaleLocation.labels());
+        panel.session.cancel_review();
+    }
+    if host.mark.is_some() && host.draft.annotation(ticket).is_none() {
+        host.mark = None;
+        host.draft.clear_annotation();
+        dirty = true;
+        panel.session.cancel_review();
+    }
+    if !can_import {
+        host.armed = false;
+        host.jump = None;
+        host.drop = None;
+    }
+    for action in actions {
+        let result = match action {
+            ExtraCommand::Text(text) => host.draft.set_text(&text),
+            ExtraCommand::Action(ExtraAction::Category(i)) => {
+                if let Some(c) = Category::ALL.get(i as usize).copied() {
+                    host.draft
+                        .set_category((host.draft.category() != Some(c)).then_some(c));
+                    Ok(())
+                } else {
+                    Err(FeedbackError::InvalidPayload)
+                }
+            }
+            ExtraCommand::Action(ExtraAction::ClearText) => host.draft.set_text(""),
+            ExtraCommand::Action(ExtraAction::Location) => {
+                if host.draft.location().is_some() {
+                    host.draft.set_location(None);
+                    Ok(())
+                } else {
+                    LocationSnapshot::from_world(world).map(|p| host.draft.set_location(Some(p)))
+                }
+            }
+            ExtraCommand::Action(ExtraAction::Mark(i)) => {
+                if i >= 9 {
+                    Err(FeedbackError::InvalidAnnotation)
+                } else {
+                    let x = u16::from(i % 3) * 3000 + 500;
+                    let y = u16::from(i / 3) * 3000 + 500;
+                    AnnotationRect::new(x, y, x + 3000, y + 3000)
+                        .and_then(|r| host.draft.set_annotation(ticket, Some(r)))
+                        .map(|()| host.mark = Some(i))
+                }
+            }
+            ExtraCommand::Action(ExtraAction::RemoveMark) => {
+                host.mark = None;
+                host.draft.clear_annotation();
+                Ok(())
+            }
+            ExtraCommand::Action(ExtraAction::Import) => {
+                if can_import {
+                    host.armed = true;
+                    host.jump = None;
+                    host.drop = None;
+                    Ok(())
+                } else {
+                    Err(FeedbackError::NotIsolatedReview)
+                }
+            }
+            ExtraCommand::Action(ExtraAction::CancelImport | ExtraAction::CancelJump) => {
+                host.armed = false;
+                host.jump = None;
+                host.drop = None;
+                Ok(())
+            }
+            ExtraCommand::Action(ExtraAction::ConfirmJump) => {
+                if let Some(preview) = host.jump.take() {
+                    feedback::confirm_jump(world, preview, true).map(|()| {
+                        host.draft.set_location(None);
+                        status = Some((
+                            "Nur lokale Freiflugkamera bewegt. Menü normal verlassen.",
+                            "Only the local fly camera moved. Leave the menu normally.",
+                        ));
+                    })
+                } else {
+                    Err(FeedbackError::StaleJump)
+                }
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = result {
+            status = Some(e.labels());
+        }
+    }
+    if host.armed
+        && let Some(drop) = host.drop.take()
+    {
+        host.armed = false;
+        let result = drop
+            .and_then(|p| feedback::read_local_feedback(&p))
+            .and_then(|file| {
+                file.location()
+                    .ok_or(FeedbackError::InvalidLocation)
+                    .and_then(|location| feedback::prepare_jump(world, location))
+            });
+        match result {
+            Ok(preview) => {
+                host.jump = Some(preview);
+                status = Some((
+                    "Passendes Profil geprüft. Ziel separat bestätigen.",
+                    "Matching profile verified. Confirm destination separately.",
+                ));
+            }
+            Err(e) => {
+                host.jump = None;
+                status = Some(e.labels());
+            }
+        }
+    }
+    if dirty || panel.session.supplement().is_none() {
+        let supplement = host.draft.prepare(ticket).and_then(|plan| match plan {
+            None => Ok(None),
+            Some(p) => {
+                let marker = host
+                    .draft
+                    .annotation(ticket)
+                    .zip(ticket)
+                    .map(|(r, t)| (t, r.fixed()));
+                report::ReportSupplement::new(
+                    p.bytes().to_vec(),
+                    p.preview_rows(false),
+                    p.preview_rows(true),
+                    marker,
+                )
+                .map(Some)
+                .ok_or(FeedbackError::InvalidPayload)
+            }
+        });
+        match supplement {
+            Ok(s) => {
+                if !panel.update_supplement(s, &mut world.resource_mut::<Assets<Image>>()) {
+                    panel.session.set_supplement(None);
+                    panel.session.cancel_review();
+                    status = Some(FeedbackError::InvalidAnnotation.labels());
+                }
+            }
+            Err(e) => {
+                panel.session.set_supplement(None);
+                panel.session.cancel_review();
+                status = Some(e.labels());
+            }
+        }
+    }
+    let en = panel.language() == ReportLanguage::En;
+    if let Some(extra) = panel.extra.as_mut() {
+        let jump_rows = host.jump.as_ref().map(|j| {
+            vec![
+                (
+                    if en {
+                        "Reported camera (m)"
+                    } else {
+                        "Gemeldete Kamera (m)"
+                    },
+                    format!("{:.5}", j.requested_eye()),
+                ),
+                (
+                    if en {
+                        "Proposed camera (m)"
+                    } else {
+                        "Vorgeschlagene Kamera (m)"
+                    },
+                    format!("{:.5}", j.destination_eye()),
+                ),
+                (
+                    if en {
+                        "Ice clearance adjusted"
+                    } else {
+                        "Eisabstand angepasst"
+                    },
+                    if j.lifted_for_current_ice() {
+                        if en { "Yes" } else { "Ja" }
+                    } else {
+                        if en { "No" } else { "Nein" }
+                    }
+                    .to_owned(),
+                ),
+            ]
+        });
+        dirty |= extra.jump_rows != jump_rows || extra.import_armed != host.armed;
+        extra.jump_rows = jump_rows;
+        extra.import_allowed = can_import;
+        extra.import_armed = host.armed;
+        extra.mark = host.mark;
+        extra.selected_category = host
+            .draft
+            .category()
+            .and_then(|c| Category::ALL.iter().position(|v| *v == c))
+            .map(|i| i as u8);
+        extra.safe_text = host
+            .draft
+            .text()
+            .map_or_else(String::new, |t| t.text().to_owned());
+        extra.location_selected = host.draft.location().is_some();
+    }
+    if let Some(status) = status {
+        panel.set_extra_status(status);
+    } else if dirty {
+        panel.redraw_extra();
+    }
+    world.insert_resource(host);
+    world.insert_resource(panel);
+}
+
 fn publish_build(mut input: Option<ResMut<StudioInputs>>) {
     if let Some(input) = input.as_deref_mut() {
         input.build_id = build_id();
@@ -191,6 +470,7 @@ fn report_lifecycle(world: &mut World) {
                 panel.abort_and_release(&mut world.resource_mut::<Assets<Image>>());
             }
             world.remove_resource::<Opened>();
+            world.remove_resource::<ExtraHost>();
             if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
                 focus.clear();
             }
@@ -205,6 +485,7 @@ fn report_lifecycle(world: &mut World) {
             {
                 panel.set_language(language);
             }
+            update_feedback(world);
         }
         return;
     }
@@ -246,6 +527,11 @@ fn report_lifecycle(world: &mut World) {
         camera,
     );
     panel.set_language(report_language(world));
+    panel.extra = Some(ExtraControls::new(
+        Category::ALL.map(Category::labels),
+        extra_text,
+    ));
+    world.insert_resource(ExtraHost::default());
     // All production windows may contain unrelated UI/private invitation
     // fields. Do not offer screenshot until E183 specialist provides a truly
     // isolated render target and independent consent/revalidation at callback.
@@ -280,9 +566,15 @@ impl Plugin for PlaytestReportPlugin {
         if !app.is_plugin_added::<ReportUiPlugin>() {
             app.add_plugins(ReportUiPlugin);
         }
-        app.init_resource::<ReportControl>()
+        app.add_message::<FileDragAndDrop>()
+            .init_resource::<ReportControl>()
             .add_systems(Startup, publish_build)
-            .add_systems(Update, report_lifecycle.before(ReportUiSet));
+            .add_systems(
+                Update,
+                (collect_feedback_drop, report_lifecycle)
+                    .chain()
+                    .before(ReportUiSet),
+            );
         native_review::install(app);
         native_pair_review::install(app);
     }
@@ -370,6 +662,82 @@ mod tests {
             world.resource::<ReportControl>().outcome,
             Some(ReportOutcome::Interrupted)
         );
+    }
+
+    #[test]
+    fn e198_production_adapter_starts_opt_in_and_refuses_normal_world_drop() {
+        use crate::studio::report::ui::{ReportAction, process_actions};
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(State::new(GameState::Playing));
+        world.insert_resource(InputMode::Menu);
+        world.insert_resource(CameraMode::Walk);
+        world.insert_resource(Role::Solo);
+        world.insert_resource(NetStatus::Offline);
+        world.insert_resource(SnapshotEpoch(4));
+        world.insert_resource(Time::<Real>::default());
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(InputFocus::default());
+        world.insert_resource(ReportControl {
+            requested: true,
+            ..default()
+        });
+        world.spawn(MainCamera);
+        if build_id().is_none() || destination().is_none() {
+            return;
+        }
+        report_lifecycle(&mut world);
+        let p = world.resource::<ReportPanel>();
+        assert!(p.session.supplement().is_none());
+        assert!(world.resource::<ExtraHost>().draft.location().is_none());
+        let mut p = world.resource_mut::<ReportPanel>();
+        p.queue(ReportAction::Extra(ExtraAction::Open));
+        p.queue(ReportAction::Extra(ExtraAction::Category(1)));
+        p.queue(ReportAction::Extra(ExtraAction::Location));
+        p.queue(ReportAction::Extra(ExtraAction::Import));
+        p.queue(ReportAction::Review);
+        drop(p);
+        world.run_system_once(process_actions).unwrap();
+        assert!(!world.resource::<ReportPanel>().session.reviewing());
+        report_lifecycle(&mut world);
+        let host = world.resource::<ExtraHost>();
+        assert_eq!(host.draft.category(), Some(Category::Audio));
+        assert!(host.draft.location().is_none());
+        assert!(!host.armed);
+        assert!(host.jump.is_none());
+        assert!(
+            world
+                .resource::<ReportPanel>()
+                .session
+                .supplement()
+                .is_some()
+        );
+        assert_eq!(world.resource::<ReportPanel>().capture_requests, 0);
+        world
+            .resource_mut::<ReportPanel>()
+            .queue(ReportAction::Review);
+        world.run_system_once(process_actions).unwrap();
+        assert!(world.resource::<ReportPanel>().session.reviewing());
+        world
+            .resource_mut::<ReportPanel>()
+            .queue(ReportAction::Extra(ExtraAction::Category(1)));
+        world
+            .resource_mut::<ReportPanel>()
+            .queue(ReportAction::ConfirmExport);
+        world.run_system_once(process_actions).unwrap();
+        assert!(!world.resource::<ReportPanel>().export_succeeded);
+        report_lifecycle(&mut world);
+        assert!(
+            world
+                .resource::<ReportPanel>()
+                .session
+                .supplement()
+                .is_none()
+        );
+        world.resource_mut::<SnapshotEpoch>().0 += 1;
+        report_lifecycle(&mut world);
+        assert!(!world.contains_resource::<ExtraHost>());
+        assert!(!world.contains_resource::<ReportPanel>());
     }
 
     #[test]

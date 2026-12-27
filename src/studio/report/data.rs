@@ -402,6 +402,101 @@ enum Capture {
     Blocked,
 }
 
+/// Trusted production adapter only: the E198 game module creates this from its typed,
+/// sanitized draft. No file-imported bytes or arbitrary user payload may enter here.
+/// Standalone E187 remains usable without any gameplay module or extra file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReportSupplement {
+    bytes: Vec<u8>,
+    de: Vec<(&'static str, String)>,
+    en: Vec<(&'static str, String)>,
+    marker: Option<(CaptureTicket, [u16; 4])>,
+}
+impl ReportSupplement {
+    pub(crate) const FILE_NAME: &'static str = "fundort.toml";
+    pub(crate) fn new(
+        bytes: Vec<u8>,
+        de: Vec<(&'static str, String)>,
+        en: Vec<(&'static str, String)>,
+        marker: Option<(CaptureTicket, [u16; 4])>,
+    ) -> Option<Self> {
+        let rows_ok = |rows: &[(&str, String)]| {
+            !rows.is_empty()
+                && rows.len() <= 16
+                && rows.iter().all(|(k, v)| k.len() <= 64 && v.len() <= 4096)
+        };
+        if bytes.is_empty()
+            || bytes.len() > 16 * 1024
+            || std::str::from_utf8(&bytes).is_err()
+            || !rows_ok(&de)
+            || !rows_ok(&en)
+            || marker.is_some_and(|(_, [l, t, r, b])| {
+                r > 10000 || b > 10000 || r.saturating_sub(l) < 200 || b.saturating_sub(t) < 200
+            })
+        {
+            return None;
+        }
+        Some(Self {
+            bytes,
+            de,
+            en,
+            marker,
+        })
+    }
+    pub(crate) fn rows(&self, english: bool) -> &[(&'static str, String)] {
+        if english { &self.en } else { &self.de }
+    }
+    pub(crate) fn has_marker(&self) -> bool {
+        self.marker.is_some()
+    }
+    pub(crate) fn paint(
+        &self,
+        ticket: CaptureTicket,
+        width: u32,
+        height: u32,
+        rgb: &mut [u8],
+    ) -> Result<(), String> {
+        let Some((approved, [l, t, r, b])) = self.marker else {
+            return Ok(());
+        };
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|v| v.checked_mul(3));
+        if ticket != approved
+            || !(16..=4096).contains(&width)
+            || !(16..=4096).contains(&height)
+            || len != Some(rgb.len())
+        {
+            return Err("Bildmarkierung ungültig".into());
+        }
+        let pixel = |n: u16, size: u32| ((u64::from(n) * u64::from(size - 1)) / 10000) as u32;
+        let (l, t, r, b) = (
+            pixel(l, width),
+            pixel(t, height),
+            pixel(r, width),
+            pixel(b, height),
+        );
+        if r <= l || b <= t {
+            return Err("Bildmarkierung zu klein".into());
+        }
+        let thick = (width.min(height) / 360).clamp(1, 5);
+        for y in t..=b {
+            for x in l..=r {
+                let d = (x - l).min(r - x).min(y - t).min(b - y);
+                let color = if d < thick {
+                    [0x17, 0x3d, 0x42]
+                } else if d < thick * 2 {
+                    [0xf5, 0xb2, 0x72]
+                } else {
+                    continue;
+                };
+                let idx = (y as usize * width as usize + x as usize) * 3;
+                rgb[idx..idx + 3].copy_from_slice(&color);
+            }
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Debug)]
 pub struct ReportSession {
     build: BuildId,
@@ -415,6 +510,7 @@ pub struct ReportSession {
     revision: u64,
     reviewing: Option<u64>,
     closed: bool,
+    supplement: Option<ReportSupplement>,
 }
 impl ReportSession {
     pub fn new(build: BuildId, scene: Scene, metrics: NumericMetrics) -> Self {
@@ -433,11 +529,35 @@ impl ReportSession {
             revision: 0,
             reviewing: None,
             closed: false,
+            supplement: None,
         }
     }
     fn touch(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.reviewing = None;
+    }
+    pub(crate) fn supplement(&self) -> Option<&ReportSupplement> {
+        self.supplement.as_ref()
+    }
+    pub(crate) fn set_supplement(&mut self, supplement: Option<ReportSupplement>) -> bool {
+        if self.closed
+            || supplement
+                .as_ref()
+                .and_then(|s| s.marker)
+                .is_some_and(|(t, _)| Some(t) != self.ready_ticket())
+        {
+            return false;
+        }
+        if self.supplement != supplement {
+            self.supplement = supplement;
+            self.touch();
+        }
+        true
+    }
+    fn revoke_annotation(&mut self) {
+        if self.supplement.as_ref().is_some_and(|s| s.marker.is_some()) {
+            self.supplement = None;
+        }
     }
     pub fn is_closed(&self) -> bool {
         self.closed
@@ -486,6 +606,7 @@ impl ReportSession {
             return;
         }
         if view != self.view {
+            self.revoke_annotation();
             self.view = view;
             self.capture = if view.class == ViewClass::CertifiedIsolated {
                 Capture::None
@@ -508,6 +629,7 @@ impl ReportSession {
         if self.closed {
             return false;
         }
+        self.revoke_annotation();
         self.touch();
         if self.view.class != ViewClass::CertifiedIsolated {
             self.capture = Capture::Blocked;
@@ -558,13 +680,14 @@ impl ReportSession {
     }
     pub fn remove_image(&mut self) {
         if !self.closed {
+            self.revoke_annotation();
             self.capture = Capture::None;
             self.touch();
         }
     }
     pub fn request_review(&mut self) -> bool {
         if self.closed
-            || self.steps.is_empty()
+            || (self.steps.is_empty() && self.supplement.is_none())
             || matches!(self.capture, Capture::Pending(_) | Capture::Awaiting(_))
         {
             return false;
@@ -590,6 +713,7 @@ impl ReportSession {
             rows: self.rows(),
             ticket: self.ready_ticket(),
             revision: self.revision,
+            supplement: self.supplement.clone(),
         })
     }
     pub fn plan_still_current(&self, plan: &ExportPlan) -> bool {
@@ -601,6 +725,7 @@ impl ReportSession {
         self.metrics = NumericMetrics::default();
         self.selection = Selection::default();
         self.capture = Capture::None;
+        self.supplement = None;
         self.touch();
     }
     pub fn mark_exported(&mut self) {
@@ -616,8 +741,12 @@ pub struct ExportPlan {
     rows: Vec<(&'static str, String)>,
     ticket: Option<CaptureTicket>,
     revision: u64,
+    supplement: Option<ReportSupplement>,
 }
 impl ExportPlan {
+    pub(crate) fn supplement(&self) -> Option<&ReportSupplement> {
+        self.supplement.as_ref()
+    }
     pub fn image_ticket(&self) -> Option<CaptureTicket> {
         self.ticket
     }
@@ -643,6 +772,12 @@ impl ExportPlan {
         } else {
             "\nBild: nicht enthalten\n"
         });
+        if let Some(extra) = &self.supplement {
+            out.push_str("\nFreiwilliger Fundort / Feedback (fundort.toml)\n");
+            for (k, v) in extra.rows(false) {
+                out.push_str(&format!("{k}: {v}\n"));
+            }
+        }
         out
     }
     fn html(&self) -> String {
@@ -670,6 +805,17 @@ impl ExportPlan {
         }
         html.push_str("<h2>Freiwilliger Screenshot</h2>");
         html.push_str(if self.ticket.is_some() { "<p>Separat freigegeben.</p><img src=\"screenshot.png\" alt=\"Freigegebene isolierte Spielansicht\">" } else { "<p>Kein Bild enthalten.</p>" });
+        if let Some(extra) = &self.supplement {
+            html.push_str("<h2>Freiwilliger Fundort / Feedback (fundort.toml)</h2><table><tbody>");
+            for (k, v) in extra.rows(false) {
+                html.push_str(&format!(
+                    "<tr><th scope=\"row\">{}</th><td>{}</td></tr>",
+                    escape(k),
+                    escape(v).replace('\n', "<br>")
+                ));
+            }
+            html.push_str("</tbody></table>");
+        }
         html.push_str("<footer>Lokaler Bericht · Kein automatischer Upload · Keine vollständigen Saves oder Verbindungsdaten.</footer></main></html>");
         html
     }
@@ -805,6 +951,9 @@ where
     let result = (|| {
         write_new(&stage.join("report.txt"), plan.plain_text().as_bytes())?;
         write_new(&stage.join("report.html"), plan.html().as_bytes())?;
+        if let Some(extra) = plan.supplement() {
+            write_new(&stage.join(ReportSupplement::FILE_NAME), &extra.bytes)?;
+        }
         if let Some((_, writer)) = image {
             let path = stage.join("screenshot.png");
             writer(&path)?;
@@ -833,7 +982,12 @@ where
     })();
     if result.is_err() {
         // Only files created by this invocation, no recursive deletion or unrelated data.
-        for f in ["report.txt", "report.html", "screenshot.png"] {
+        for f in [
+            "report.txt",
+            "report.html",
+            "screenshot.png",
+            ReportSupplement::FILE_NAME,
+        ] {
             let _ = fs::remove_file(stage.join(f));
         }
         let _ = fs::remove_dir(&stage);
@@ -1045,5 +1199,104 @@ mod export_tests {
         assert!(export_local::<Writer>(&mut s, plan, &dest, None).is_err());
         assert!(!dest.exists() && fs::read_dir(&root).unwrap().next().is_none());
         fs::remove_dir(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod e198_export_tests {
+    use super::*;
+    fn draft() -> ReportSession {
+        let mut s = ReportSession::new(
+            BuildId::new("0.1.0", &"a".repeat(40)).unwrap(),
+            Scene::OpenIce,
+            NumericMetrics::default(),
+        );
+        s.edit_steps("Walk to gate");
+        s
+    }
+    fn extra(marker: Option<(CaptureTicket, [u16; 4])>) -> ReportSupplement {
+        ReportSupplement::new(
+            b"schema = 1\ncategory = \"visual\"\n".to_vec(),
+            vec![
+                ("Kategorie", "Bild / Welt".into()),
+                ("Freitext", "<gate>\nseam".into()),
+            ],
+            vec![
+                ("Category", "Visual / world".into()),
+                ("Feedback", "<gate>\nseam".into()),
+            ],
+            marker,
+        )
+        .unwrap()
+    }
+    #[test]
+    fn e198_old_report_bytes_and_new_atomic_attachment_are_separate() {
+        let mut s = draft();
+        assert!(s.request_review());
+        let original = s.confirm_export().unwrap();
+        let old_txt = original.plain_text();
+        let old_html = original.html();
+        assert!(!old_txt.contains("fundort.toml"));
+        assert!(!old_html.contains("fundort.toml"));
+        assert!(s.set_supplement(Some(extra(None))));
+        assert!(!s.plan_still_current(&original));
+        assert!(!s.reviewing());
+        s.request_review();
+        let plan = s.confirm_export().unwrap();
+        assert!(plan.html().contains("&lt;gate&gt;<br>seam"));
+        assert!(!plan.html().contains("<gate>"));
+        let path = std::env::temp_dir().join(format!(
+            "e198-attachment-{}-{}",
+            std::process::id(),
+            UNIQUE.fetch_add(1, Ordering::Relaxed)
+        ));
+        assert!(!path.exists());
+        export_local::<fn(&Path) -> Result<(), String>>(&mut s, plan, &path, None).unwrap();
+        assert_eq!(
+            fs::read(path.join(ReportSupplement::FILE_NAME)).unwrap(),
+            extra(None).bytes
+        );
+        assert!(
+            fs::read_to_string(path.join("report.txt"))
+                .unwrap()
+                .contains("<gate>\nseam")
+        );
+        assert!(!path.join("screenshot.png").exists());
+        for f in [ReportSupplement::FILE_NAME, "report.txt", "report.html"] {
+            fs::remove_file(path.join(f)).unwrap();
+        }
+        fs::remove_dir(path).unwrap();
+        let mut s = draft();
+        s.set_supplement(Some(extra(None)));
+        s.set_supplement(None);
+        s.request_review();
+        let cleared = s.confirm_export().unwrap();
+        assert_eq!(cleared.plain_text(), old_txt);
+        assert_eq!(cleared.html(), old_html);
+    }
+    #[test]
+    fn e198_marker_plan_invalidates_on_ticket_or_view_change() {
+        let mut s = draft();
+        s.set_view(ViewStamp {
+            epoch: 1,
+            class: ViewClass::CertifiedIsolated,
+        });
+        s.offer_image();
+        let t = s.consent_image().unwrap();
+        s.accept_image(t);
+        let x = extra(Some((t, [500, 500, 3500, 3500])));
+        let mut rgb = vec![127; 64 * 64 * 3];
+        x.paint(t, 64, 64, &mut rgb).unwrap();
+        assert!(rgb.iter().any(|v| *v != 127));
+        assert!(s.set_supplement(Some(x.clone())));
+        s.request_review();
+        let plan = s.confirm_export().unwrap();
+        s.set_view(ViewStamp {
+            epoch: 2,
+            class: ViewClass::Sensitive,
+        });
+        assert!(!s.plan_still_current(&plan));
+        assert!(s.supplement().is_none());
+        assert!(!s.set_supplement(Some(x)));
     }
 }
