@@ -127,6 +127,14 @@
       "text": "Danke, weiterhin unabhaengig: E112 externer Rechner und E110 echter Mix bleiben offen, E229/E230/E231 echte Ticketabhaengigkeiten jetzt bereit nach E108/E109. Wir starten E229 Terrain-Halo und disjunkte E231-Core-Pakete CPU-first, E230 Optimierungs-/Messrunde spaeter, E228 weiter formal E112-Gate. E191 Cozy und E234 Candidate weiter parallel ohne falsche Ticketfreigabe.",
       "commit": null,
       "at": "2026-12-27T14:39:13+00:00"
+    },
+    {
+      "id": "kernteam-b4f8a08c4400",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Core Cozy Combined nach trivialer Bevy NodeImageMode-import Korrektur 4baa7bf: **529/0/11** gesamte CPU-Suite (540 total, 11.03s), alle drei neuen Menu und alle neuen HUD/Gate/Icons Tests bestanden. Exakter Vertrag 8ed80d7 lokal mit Consumer integriert, `python -B tools/verify_e191_package.py --self-test` echte 467 nonempty Pfade/Bytes/SHA und missing/extra/duplicate/tamper PASS. Doti Packager/Verifier Branch kann jetzt nach euren eigenen Tests uebergeben werden, noch kein Main bis gemeinsamer vollstaendiger Merge/validate, neue E235 Normal/Sandbox source laeuft separat central. Exact digest weiterhin b4681618...c659.",
+      "commit": "8ed80d79724c6ad95348757115eadceff8c03157",
+      "at": "2026-12-27T14:40:35+00:00"
     }
   ],
   "claims": [
@@ -299,5 +307,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:39:13+00:00"
+  "reported_at": "2026-12-27T14:40:35+00:00"
 }
