@@ -3,7 +3,7 @@ param(
  [Parameter(Mandatory=$true)][string]$RunDir,
  [Parameter(Mandatory=$true)][string]$ExpectedSha,
  [string]$Commit='unlabelled',
- [ValidateSet('Solo','Pair','Both')][string]$Mode='Solo',
+ [ValidateSet('Solo','Pair','Both','Forest')][string]$Mode='Solo',
  [ValidateSet('snow','glacier','crystal')][string[]]$Materials=@('snow','glacier','crystal'),
  [string]$Size='1280x720',
  [ValidateRange(700,3000)][int]$SoloFrames=950,
@@ -27,6 +27,7 @@ if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh, no evidence or s
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
 $recorder=Join-Path $PSScriptRoot 'capture_game_process.ps1'
 $audit=Join-Path $PSScriptRoot 'audit_game_capture.py'
+$forestAudit=Join-Path $PSScriptRoot 'audit_forest_capture.py'
 $pwsh=(Get-Process -Id $PID).Path
 if(!$pwsh -or !(Test-Path -LiteralPath $recorder)){throw 'Process-only capture helper unavailable'}
 $keys=@('LOCALAPPDATA','APPDATA','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
@@ -34,7 +35,7 @@ $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -
  @('EISPLANET_VOLUME','EISPLANET_ICE_REVIEW','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_AUDIO_READY','EISPLANET_REVIEW_INVITE_FILE','EISPLANET_REVIEW_SEED')|Sort-Object -Unique)
 $results=[ordered]@{
  commit=$Commit; exe_sha256=$sha; balance_sha256=(Get-FileHash -LiteralPath $balance).Hash; layer_manifest_sha256=(Get-FileHash -LiteralPath $sounds).Hash
- test_mode=$Mode; material_cases=$Materials; size=$Size
+ test_mode=$Mode; material_cases=if($Mode -eq 'Forest'){@()}else{$Materials}; size=$Size
  recording=(!$WithoutCapture);note='Actual process-only Windows native mixer capture, not source WAV. Isolated real actions, localhost pair is not two PCs. Technical mix measurements are not listening/visual acceptance.';runs=@();pairs=@()
 }
 $started=@();$processIdentity=[ordered]@{}
@@ -215,12 +216,17 @@ function Sanitize-Run([object]$r){
 }
 function Proof([object]$r,[bool]$requireActive,[bool]$rejoin){
  $lines=@(Log-Lines $r -Complete)
- $markers=@($lines|Where-Object {$_ -match 'ICE_(?:MIX|REVIEW|LAYER)_'})
- $errors=@($lines|Where-Object {$_ -match '\bERROR\b|panicked at|ICE_(MIX|REVIEW)_FAILED|DeviceLost|shader.*(failed|invalid)|validation error'}|Select-Object -First 20)
- $png=Png $r.png;$active=Png $r.active
+ $markers=@($lines|Where-Object {$_ -match 'ICE_(?:MIX|REVIEW|LAYER|FOREST)_'})
+ $errors=@($lines|Where-Object {$_ -match '\bERROR\b|panicked at|ICE_(MIX|REVIEW|FOREST)_FAILED|DeviceLost|shader.*(failed|invalid)|validation error'}|Select-Object -First 20)
+ $png=Png $r.png;$active=Png $r.active; $before=Png (Join-Path $r.dir 'view-before.png');$unready=Png (Join-Path $r.dir 'view-active-unready.png');$forest=($r.case -eq 'ice-sound:forest')
  $checks=[ordered]@{native_final=($null -ne $png -and $png.size -eq $Size);native_active=(!$requireActive -or ($null -ne $active -and $active.size -eq $Size));exit0=($r.game.HasExited -and $r.game.ExitCode -eq 0);no_errors=($errors.Count-eq 0)}
  if($r.case -like 'ice-sound:mix-*'){$checks.native_completed=(@($markers|Where-Object {$_ -match 'ICE_MIX_NATIVE_COMPLETE'}).Count -gt 0)}
- if($rejoin){
+ if($forest){
+  $checks.native_before=($before -and $before.size -eq $Size)
+  $checks.native_completed=@($markers|Where-Object {$_ -match 'ICE_FOREST_NATIVE_COMPLETE'}).Count -gt 0
+  $checks.real_spatial_forest=@($markers|Where-Object {$_ -match 'ICE_FOREST_LISTEN_RESULT .*real_wind_advanced=true real_call_advanced=true call_count=1 .*grounded=true sources_match=true'}).Count -gt 0
+  $checks.forest_gate_no_extra_mass=@($markers|Where-Object {$_ -match 'ICE_FOREST_RESULT .*grounded_unseated=true actual_wind=true actual_call=true no_early_forest=true no_stale_forest=true no_extra_mass_or_income=true'}).Count -gt 0
+ }elseif($rejoin){
   $checks.no_stale_audio=@($markers|Where-Object {$_ -match 'ICE_MIX_REJOIN_GUEST_RESULT .*no_stale_layer_or_engine_sink=true.*no_history_receipt=true'}).Count -gt 0
  }else{
   $good=@($markers|Where-Object {$_ -match 'ICE_REVIEW_RESULT .*contacts=[1-9]\d* .*break_sink=true contact_sink=true'})
@@ -236,17 +242,23 @@ function Proof([object]$r,[bool]$requireActive,[bool]$rejoin){
    # The analyzer accepts either true solo contact or true pair receipt.
    $combined=Join-Path $r.dir 'game.analysis.log'
    [IO.File]::WriteAllLines($combined,@($lines|ForEach-Object {Safe $_}),[Text.UTF8Encoding]::new($false))
-   $metrics=(& python -B $audit $r.wav $r.cout $combined 2>&1 | Out-String)
+   $chosenAudit=if($forest){$forestAudit}else{$audit}
+   $metrics=(& python -B $chosenAudit $r.wav $r.cout $combined 2>&1 | Out-String)
    $checks.actual_pcm_window=($LASTEXITCODE -eq 0)
    [IO.File]::WriteAllText((Join-Path $r.dir 'audio-metrics.txt'),(Safe $metrics),[Text.UTF8Encoding]::new($false))
   }
  }
- $proof=[ordered]@{name=$r.name;case=$r.case;seconds=[math]::Round($r.wall.Elapsed.TotalSeconds,2);png=$png;active=$active;wav=$wav;checks=$checks;pass=(@($checks.Values|Where-Object {$_ -ne $true}).Count -eq 0);fixture=@($markers|Where-Object {$_ -match 'ICE_(MIX|REVIEW)_(ACTUAL_BEGIN|ACTUAL_END|ACTUAL_CONTACT|RESULT|PREPARED|RECEIPT|VISIBLE_SCAN|NATIVE_COMPLETE|REJOIN_|READY_REJOIN|DISCONNECT)'}|ForEach-Object {Safe $_});errors=@($errors|ForEach-Object {Safe $_})}
+ $proof=[ordered]@{name=$r.name;case=$r.case;seconds=[math]::Round($r.wall.Elapsed.TotalSeconds,2);png=$png;active=$active;before=$before;unready=$unready;wav=$wav;checks=$checks;pass=(@($checks.Values|Where-Object {$_ -ne $true}).Count -eq 0);fixture=@($markers|Where-Object {$_ -match 'ICE_(MIX|REVIEW)_(ACTUAL_BEGIN|ACTUAL_END|ACTUAL_CONTACT|RESULT|PREPARED|RECEIPT|VISIBLE_SCAN|NATIVE_COMPLETE|REJOIN_|READY_REJOIN|DISCONNECT|CAMERA_)|ICE_FOREST_'}|ForEach-Object {Safe $_});errors=@($errors|ForEach-Object {Safe $_})}
  $results.runs+=@($proof);Save-Results;Sanitize-Run $r
  Write-Host ("RESULT "+($proof|ConvertTo-Json -Depth 6 -Compress))
  return $proof
 }
 try{
+ if($Mode -eq 'Forest'){
+  $r=Launch 'forest' 'ice-sound:forest' @('--solo','--volume') 6000 (Join-Path $root 'forest')
+  Await $r
+  $null=Proof $r $true $false
+ }
  if($Mode -in @('Solo','Both')){
   foreach($material in $Materials){
    $r=Launch "solo-$material" "ice-sound:$material" @('--solo','--volume') $SoloFrames (Join-Path $root "solo-$material")

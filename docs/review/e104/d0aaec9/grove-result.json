@@ -1,0 +1,69 @@
+{
+  "commit": "d0aaec9",
+  "exe_sha256": "0DAA50852E6FAF5DC5CF6FC8C4DDDF4EE5157CC5B906B188858E2E77A06BE5D3",
+  "manifest_sha256": "0BD420BFF1D96538E9CA1F754087C121A9B12A5137909B34C90FD316C02123C9",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "seed": 42,
+  "frames": 600,
+  "size": "1280x720",
+  "note": "Native Solo review-only accelerated real heat; no model injection or assumed normal playtime. ECS release/model identity checked, visual appearance and co-op still require separate actual review.",
+  "runs": [
+    {
+      "name": "grove-before",
+      "case": "volume:grove:before",
+      "before": true,
+      "exit_code": 0,
+      "timeout": false,
+      "execution_failure": null,
+      "mechanical_capture_ok": true,
+      "png_size": "1280x720",
+      "png_sha256": "4BD4347797A4877E0E24D9E36714AF5FA48C8903318FCD78CD798CA469FC3431",
+      "plan": "2026-12-27T12:04:11.198992Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE PLAN candidate=CandidateId { face: 4, x: 668, y: 1157 } biome=nadelwald kind=Tree model=pine_b direction=DVec3(0.0015689092890986518, 0.592613692335071, 0.805485288618381) bed=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438) height_m=6.2546 scale=0.9048 model_clearance_m=2.7910 required_clear_ref_m=4.5334 disc_m=6.1334",
+      "actual": "2026-12-27T12:04:18.695731Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE frame=600 candidate=CandidateId { face: 4, x: 668, y: 1157 } expected_kind=Tree no_actual_record",
+      "identity": "",
+      "volume": "2026-12-27T12:04:18.695947Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME frame=600 biome=nadelwald actual_removed_m3=0.000000 earned=0.000000 money=0.000000 complete=0 scanner_level=1 scanner_actual=Some(Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: None, layers: [], nearby: [], nearby_samples: 0 }) nature=Some(NatureViewStats { cached_fields: 0, queued_fields: 0, job_in_progress: false, tint_candidates: 0, released_candidates: 0, spawned_instances: 0, groups: 0, assets_ready: 0, released_biome_counts: [0, 0, 0, 0, 0, 0], spawned_biome_counts: [0, 0, 0, 0, 0, 0] }) exact_visible=0 exact_changed_visible=0/0 starter_outer=Some(2000.0)",
+      "perf": "2026-12-27T12:04:18.688558Z  INFO eisplanet::review_ui: REVIEW: case=volume:grove:before frames=600 p50_ms=13.260 p95_ms=15.076 elapsed_s=8.810 focus=None",
+      "errors": null
+    },
+    {
+      "name": "grove-ground",
+      "case": "volume:grove",
+      "before": false,
+      "exit_code": 0,
+      "timeout": false,
+      "execution_failure": null,
+      "mechanical_capture_ok": true,
+      "png_size": "1280x720",
+      "png_sha256": "42B768D8E207831E8962D8446EC3135802A619A6293FA868716A1D83F29D82E8",
+      "plan": "2026-12-27T12:04:21.788055Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE PLAN candidate=CandidateId { face: 4, x: 668, y: 1157 } biome=nadelwald kind=Tree model=pine_b direction=DVec3(0.0015689092890986518, 0.592613692335071, 0.805485288618381) bed=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438) height_m=6.2546 scale=0.9048 model_clearance_m=2.7910 required_clear_ref_m=4.5334 disc_m=6.1334",
+      "actual": "2026-12-27T12:04:29.345564Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE frame=600 expected=CandidateId { face: 4, x: 668, y: 1157 } actual_id=CandidateId { face: 4, x: 668, y: 1157 } kind=Tree model=pine_b biome=nadelwald stage=Released ground=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438) expected_match=true ground_delta_m=0.000000000 scale=0.9048 mesh_parts=2 inherited_visible=true (actual ECS; inspect PNG)",
+      "identity": "actual_id=CandidateId { face: 4, x: 668, y: 1157 } kind=Tree model=pine_b biome=nadelwald stage=Released ground=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438)",
+      "volume": "2026-12-27T12:04:29.345750Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME frame=600 biome=nadelwald actual_removed_m3=320.040947 earned=15152.788620 money=352.788620 complete=0 scanner_level=4 scanner_actual=Some(Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: Some(4.267), layers: [(Snow, 0.105), (Ice, 1.06), (Glacier, 0.304), (Blue, 1.399), (Black, 1.399)], nearby: [(Snow, 17), (Ice, 17), (Glacier, 14), (Blue, 5), (Black, 5), (Alien, 6)], nearby_samples: 25 }) nature=Some(NatureViewStats { cached_fields: 1, queued_fields: 0, job_in_progress: false, tint_candidates: 4, released_candidates: 6, spawned_instances: 6, groups: 2, assets_ready: 4, released_biome_counts: [6, 0, 0, 0, 0, 0], spawned_biome_counts: [6, 0, 0, 0, 0, 0] }) exact_visible=64 exact_changed_visible=41/60 starter_outer=Some(2000.0)",
+      "perf": "2026-12-27T12:04:29.342961Z  INFO eisplanet::review_ui: REVIEW: case=volume:grove frames=600 p50_ms=13.274 p95_ms=14.984 elapsed_s=8.860 focus=None",
+      "errors": null
+    },
+    {
+      "name": "grove-flight",
+      "case": "volume:grove:flight",
+      "before": false,
+      "exit_code": 0,
+      "timeout": false,
+      "execution_failure": null,
+      "mechanical_capture_ok": true,
+      "png_size": "1280x720",
+      "png_sha256": "4C8F1F80316D9CC485A5F81E213DBC7B603F869353F62E92016F7D26FF71AEF1",
+      "plan": "2026-12-27T12:04:32.240677Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE PLAN candidate=CandidateId { face: 4, x: 668, y: 1157 } biome=nadelwald kind=Tree model=pine_b direction=DVec3(0.0015689092890986518, 0.592613692335071, 0.805485288618381) bed=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438) height_m=6.2546 scale=0.9048 model_clearance_m=2.7910 required_clear_ref_m=4.5334 disc_m=6.1334",
+      "actual": "2026-12-27T12:04:39.812547Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME GROVE frame=600 expected=CandidateId { face: 4, x: 668, y: 1157 } actual_id=CandidateId { face: 4, x: 668, y: 1157 } kind=Tree model=pine_b biome=nadelwald stage=Released ground=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438) expected_match=true ground_delta_m=0.000000000 scale=0.9048 mesh_parts=2 inherited_visible=true (actual ECS; inspect PNG)",
+      "identity": "actual_id=CandidateId { face: 4, x: 668, y: 1157 } kind=Tree model=pine_b biome=nadelwald stage=Released ground=DVec3(3.1430826701811037, 1187.2157551954408, 1613.6731864190438)",
+      "volume": "2026-12-27T12:04:39.812787Z  INFO eisplanet::review_ui::volume_review: REVIEW VOLUME frame=600 biome=nadelwald actual_removed_m3=320.040947 earned=15152.788620 money=352.788620 complete=0 scanner_level=4 scanner_actual=Some(Reading { material: None, efficiency: None, tariff: None, remaining: Some(0.0), layers: [], nearby: [(Snow, 14), (Ice, 14), (Glacier, 11), (Blue, 3), (Black, 3), (Alien, 5)], nearby_samples: 25 }) nature=Some(NatureViewStats { cached_fields: 1, queued_fields: 0, job_in_progress: false, tint_candidates: 4, released_candidates: 6, spawned_instances: 6, groups: 2, assets_ready: 4, released_biome_counts: [6, 0, 0, 0, 0, 0], spawned_biome_counts: [6, 0, 0, 0, 0, 0] }) exact_visible=64 exact_changed_visible=41/60 starter_outer=Some(2000.0)",
+      "perf": "2026-12-27T12:04:39.809495Z  INFO eisplanet::review_ui: REVIEW: case=volume:grove:flight frames=600 p50_ms=13.302 p95_ms=15.082 elapsed_s=8.898 focus=None",
+      "errors": null
+    }
+  ],
+  "paired_identity": [
+    {
+      "biome": "grove",
+      "same_actual_candidate_pose": true
+    }
+  ]
+}

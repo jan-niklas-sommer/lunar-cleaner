@@ -34,6 +34,8 @@ use std::collections::BTreeSet;
 
 #[path = "review_ice_mix.rs"]
 mod pair;
+#[path = "review_ice_forest.rs"]
+mod forest;
 
 // Optional process-capture handshake. A native review without external
 // capture remains usable, but a requested PCM run never starts the measured
@@ -73,6 +75,7 @@ struct Review {
     last_log: u32,
 }
 pub(crate) fn install(app: &mut App, case: &str) {
+    if case == "ice-sound:forest" { forest::install(app); return; }
     if case.starts_with("ice-sound:mix-") {
         pair::install(app, case);
         return;
@@ -468,6 +471,7 @@ fn observe(world: &mut World, r: &mut Review, p: &Plan, frame: u32) {
     }
 }
 pub(crate) fn frame(world: &mut World, frame: u32, case: &str) {
+    if case == "ice-sound:forest" { forest::frame(world, frame); return; }
     if case.starts_with("ice-sound:mix-") {
         pair::frame(world, frame);
         return;
