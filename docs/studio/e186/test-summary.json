@@ -1,0 +1,93 @@
+{
+  "semver_cases": 7,
+  "preview_and_whatif_no_writes": true,
+  "profile_and_unmanaged_guard": true,
+  "wrong_trusted_hash": "Vertrauenswürdig erhaltene Archiv-SHA256 stimmt nicht.",
+  "corrupt_internal_payload": "ZIP-Dateiinhalt stimmt nicht: assets/balancing.toml",
+  "unsafe_archives": [
+    {
+      "case": "traversal",
+      "rejected": true,
+      "reason": "Unerlaubtes Windows-Pfadsegment: .."
+    },
+    {
+      "case": "absolute",
+      "rejected": true,
+      "reason": "Unerlaubter ZIP-/Manifestpfad: C:/escaped.txt"
+    },
+    {
+      "case": "backslash",
+      "rejected": true,
+      "reason": "Unerlaubter ZIP-/Manifestpfad: assets\\..\\escaped.txt"
+    },
+    {
+      "case": "device",
+      "rejected": true,
+      "reason": "Unerlaubtes Windows-Pfadsegment: CON.txt"
+    },
+    {
+      "case": "padded_device",
+      "rejected": true,
+      "reason": "Unerlaubtes Windows-Pfadsegment: CON .txt"
+    },
+    {
+      "case": "alias",
+      "rejected": true,
+      "reason": "Unerlaubtes Windows-Pfadsegment: foo. "
+    },
+    {
+      "case": "symlink",
+      "rejected": true,
+      "reason": "ZIP-Symlink, Reparse-Point oder Sonderdatei: assets/link.png"
+    },
+    {
+      "case": "duplicate",
+      "rejected": true,
+      "reason": "Doppelter ZIP-Pfad: MANIFEST.JSON"
+    }
+  ],
+  "initial": {
+    "fingerprint": "8ca4ee47bbad166ccabfbaac1ec25f233d6981d51660432758bb8fccce5b52eb",
+    "generation": 1,
+    "active": "p-9e206732267ebd5df22888620b7bff9cf29c271d65559192fb4a72a20b35156b",
+    "previous": null
+  },
+  "concurrent_lock": "Andere E186-Verwaltung aktiv oder Sperre nicht zugänglich: Exception calling \"Open\" with \"4\" argument(s): \"The process cannot access the file 'C:\\dev\\eisplanet-studio-update-proof\\E186 R2\\Managed Install With Spaces\\.e186.lock' because it is being used by another process.\"",
+  "same_version_without_optin": "Anderes gleichversioniertes Archiv erfordert ausdrücklich -AllowSameVersion.",
+  "running_process": "Eisplanet läuft (PID 24588). Spiel normal schließen und erneut versuchen; kein Prozess wird beendet.",
+  "partial_staging": "TEST_INTERRUPTION_PARTIAL_STAGE",
+  "partial_quarantined": true,
+  "before_pointer": "TEST_INTERRUPTION_BEFORE_SELECTION",
+  "complete_candidate_preserved": true,
+  "updated": {
+    "fingerprint": "b68f6c8026b5d28665f1de7eef3ec4b99c1d26a3db28d3ff9bc9e01231bbd604",
+    "generation": 2,
+    "active": "p-28cf84aae8de4369d1bcee9edf9e79a8bf403dd63275d1cb98fddcd5c9684a64",
+    "previous": "p-9e206732267ebd5df22888620b7bff9cf29c271d65559192fb4a72a20b35156b"
+  },
+  "same_archive_noop": true,
+  "rolled_back": {
+    "fingerprint": "e9c0c8f757dbee5653d3d997b1f4b21f2d2f82e7c11b2ef36663ebadcdd7e8c6",
+    "generation": 3,
+    "active": "p-9e206732267ebd5df22888620b7bff9cf29c271d65559192fb4a72a20b35156b",
+    "previous": "p-28cf84aae8de4369d1bcee9edf9e79a8bf403dd63275d1cb98fddcd5c9684a64"
+  },
+  "backup_recovered": {
+    "fingerprint": "449f173db37a7cb20a858916c94063f0e0fc97fffddf3d06ccaa20736895a61b",
+    "generation": 3,
+    "active": "p-28cf84aae8de4369d1bcee9edf9e79a8bf403dd63275d1cb98fddcd5c9684a64",
+    "previous": "p-9e206732267ebd5df22888620b7bff9cf29c271d65559192fb4a72a20b35156b"
+  },
+  "final_packages": 2,
+  "save": {
+    "before": "993c6bd9644610847d1c31ea47c56a73c8e1635da0fe1bc8833497600f2dcd32",
+    "after": "993c6bd9644610847d1c31ea47c56a73c8e1635da0fe1bc8833497600f2dcd32"
+  },
+  "settings": {
+    "before": "af1fc216ba7e735cf7731cb816e94f060ca11db6199ef38c0886381f7e1b4b06",
+    "after": "af1fc216ba7e735cf7731cb816e94f060ca11db6199ef38c0886381f7e1b4b06"
+  },
+  "source_zips_unmodified": true,
+  "native_game_process_started": false,
+  "network_used": false
+}
