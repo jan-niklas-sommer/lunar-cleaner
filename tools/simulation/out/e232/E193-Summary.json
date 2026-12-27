@@ -1,0 +1,5670 @@
+{
+  "groups": {
+    "A-1-automation": {
+      "cash": {
+        "median": 690797.2777938882,
+        "n": 240,
+        "p90": 1990528.7376626476,
+        "p95": 2071069.6092765082
+      },
+      "completed": {
+        "median": 71.0,
+        "n": 240,
+        "p90": 168.0,
+        "p95": 173.09999999999997
+      },
+      "direct": {
+        "median": 722319.7582380094,
+        "n": 240,
+        "p90": 1709432.405474088,
+        "p95": 1766720.650753653
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 73.20923305819005,
+        "n": 240,
+        "p90": 379.4774788774085,
+        "p95": 391.8714478094451
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 812335.9777938871,
+        "n": 240,
+        "p90": 2111813.037662644,
+        "p95": 2192353.909276504
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.260136509981055,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.710216177748115,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 9.76605603689093,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 102.15576692009175,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 1545.6451372580955,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 7924.411494002,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 21424.710327615358,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 50958.86276079161,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 112322.2394479407,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 201665.53443501666,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 305188.4991655777,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 427052.58046727406,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 552166.7786900807,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 680405.9769128874,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 812335.9777938871,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 132,
+            "skipped_or_dominated": 108
+          },
+          "times": {
+            "median": 580.2565018970126,
+            "n": 132,
+            "p90": 2315.5099521297175,
+            "p95": 2374.2920539428287
+          },
+          "total_work_wait_s": 60330.847385244546
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1020.295059045433,
+            "n": 180,
+            "p90": 4391.615292846792,
+            "p95": 4492.343968776329
+          },
+          "total_work_wait_s": 96390.1134470337
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 73.20923305819005,
+            "n": 240,
+            "p90": 379.4774788774085,
+            "p95": 391.8714478094451
+          },
+          "total_work_wait_s": 32130.037815677897
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 140,
+            "skipped_or_dominated": 100
+          },
+          "times": {
+            "median": 226.29282578704,
+            "n": 140,
+            "p90": 903.2462486020016,
+            "p95": 927.0329442325251
+          },
+          "total_work_wait_s": 40176.94033684571
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1199.3767630925072,
+            "n": 240,
+            "p90": 5534.927514554326,
+            "p95": 5718.771387046202
+          },
+          "total_work_wait_s": 108912.48022214619
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 18,
+            "not_modelled": 0,
+            "purchased": 222,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1322.0687174281989,
+            "n": 222,
+            "p90": 6700.353233564664,
+            "p95": 6891.3078776002585
+          },
+          "total_work_wait_s": 137356.07826127514
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1973.2222183307472,
+            "n": 180,
+            "p90": 3488.7198981861256,
+            "p95": 3558.0772327671934
+          },
+          "total_work_wait_s": 61822.504837419096
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 52,
+            "not_modelled": 0,
+            "purchased": 188,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1074.5295236346237,
+            "n": 188,
+            "p90": 1859.7234567968342,
+            "p95": 1925.4567083197662
+          },
+          "total_work_wait_s": 50698.049705887715
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1449.8215759253717,
+            "n": 180,
+            "p90": 2476.9299334536877,
+            "p95": 2525.1995330532054
+          },
+          "total_work_wait_s": 44787.85830196526
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2160.287887293417,
+            "n": 180,
+            "p90": 2926.4775352184884,
+            "p95": 2984.680598386812
+          },
+          "total_work_wait_s": 66527.05119260699
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2748.785238920882,
+            "n": 180,
+            "p90": 4470.907743529786,
+            "p95": 4568.27529452886
+          },
+          "total_work_wait_s": 68013.17918883848
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2408.115341659591,
+            "n": 180,
+            "p90": 3891.123824751933,
+            "p95": 3974.2326333250576
+          },
+          "total_work_wait_s": 49105.73567950212
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 3196.132143547765,
+            "n": 180,
+            "p90": 5259.175416134009,
+            "p95": 5372.751900543881
+          },
+          "total_work_wait_s": 87474.99727828268
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 239,
+            "skipped_or_dominated": 1
+          },
+          "times": {
+            "median": 327.88571383444105,
+            "n": 239,
+            "p90": 1497.8954536937488,
+            "p95": 1547.5816033247022
+          },
+          "total_work_wait_s": 63898.104301541614
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 631.5246464578538,
+            "n": 240,
+            "p90": 3174.862437979352,
+            "p95": 3280.2111739016623
+          },
+          "total_work_wait_s": 88797.58595597614
+        }
+      }
+    },
+    "A-1-instant": {
+      "cash": {
+        "median": 770888.3840860876,
+        "n": 240,
+        "p90": 2204745.4330724864,
+        "p95": 2296438.5074490076
+      },
+      "completed": {
+        "median": 77.0,
+        "n": 240,
+        "p90": 182.0,
+        "p95": 188.09999999999997
+      },
+      "direct": {
+        "median": 787777.6276663316,
+        "n": 240,
+        "p90": 1858521.7815348802,
+        "p95": 1920192.1067664593
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 73.20923305819005,
+        "n": 240,
+        "p90": 379.4774788774085,
+        "p95": 391.8714478094451
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 892427.0840860863,
+        "n": 240,
+        "p90": 2326284.133072482,
+        "p95": 2417977.2074490027
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.260136509981055,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.710216177748115,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 21.38387958062061,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 201.24924093930508,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 2602.8919772446607,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 11929.356982574744,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 34667.141828147294,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 85849.13722402694,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 168250.69058964538,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 262779.0105107664,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 378748.31333303393,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 502812.5115558406,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 630008.4335355872,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 759262.8858632797,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 892427.0840860863,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 405.57464336339325,
+            "n": 240,
+            "p90": 2243.184118278704,
+            "p95": 2317.547931870923
+          },
+          "total_work_wait_s": 64260.075631355794
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 770.7215946991167,
+            "n": 240,
+            "p90": 4292.806421620129,
+            "p95": 4435.337064338549
+          },
+          "total_work_wait_s": 96390.1134470337
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 73.20923305819005,
+            "n": 240,
+            "p90": 379.4774788774085,
+            "p95": 391.8714478094451
+          },
+          "total_work_wait_s": 32130.037815677897
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 161.91000913957754,
+            "n": 240,
+            "p90": 876.5359160510873,
+            "p95": 905.4551768925061
+          },
+          "total_work_wait_s": 42840.05042090386
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 991.9485349025855,
+            "n": 240,
+            "p90": 5534.927514554326,
+            "p95": 5718.771387046202
+          },
+          "total_work_wait_s": 107100.12605225966
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 18,
+            "not_modelled": 0,
+            "purchased": 222,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 968.326530948845,
+            "n": 222,
+            "p90": 6700.353233564664,
+            "p95": 6891.3078776002585
+          },
+          "total_work_wait_s": 125312.64226673567
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2628.087880461268,
+            "n": 180,
+            "p90": 5047.331600405255,
+            "p95": 5162.208718596714
+          },
+          "total_work_wait_s": 9614.213868079269
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 8,
+            "disabled_by_assumption": 0,
+            "not_affordable": 52,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2576.165546556998,
+            "n": 180,
+            "p90": 4953.608921936962,
+            "p95": 5066.603641167913
+          },
+          "total_work_wait_s": 1269.7998808271698
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1141.380799040293,
+            "n": 180,
+            "p90": 2200.9271229427013,
+            "p95": 2251.2850581185103
+          },
+          "total_work_wait_s": 71642.8383519269
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1401.6882361425287,
+            "n": 180,
+            "p90": 2702.2470405742397,
+            "p95": 2764.059775410297
+          },
+          "total_work_wait_s": 55071.84667935085
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2101.7574600331545,
+            "n": 180,
+            "p90": 4049.9788927400105,
+            "p95": 4142.573625412982
+          },
+          "total_work_wait_s": 82146.75525061176
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1712.3525259533503,
+            "n": 180,
+            "p90": 3301.0727898387363,
+            "p95": 3376.5812128839593
+          },
+          "total_work_wait_s": 65845.48517603173
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2569.880399801527,
+            "n": 180,
+            "p90": 4941.766714042143,
+            "p95": 5054.497318228466
+          },
+          "total_work_wait_s": 96808.2953547125
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 272.69847924131193,
+            "n": 240,
+            "p90": 1497.7714625181857,
+            "p95": 1547.347338246332
+          },
+          "total_work_wait_s": 53550.063026129836
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 571.5823485159949,
+            "n": 240,
+            "p90": 3174.862437979352,
+            "p95": 3280.2111739016623
+          },
+          "total_work_wait_s": 80325.09453919475
+        }
+      }
+    },
+    "A-1-save": {
+      "cash": {
+        "median": 731979.3384496095,
+        "n": 240,
+        "p90": 2080908.083778563,
+        "p95": 2168976.321281874
+      },
+      "completed": {
+        "median": 74.0,
+        "n": 240,
+        "p90": 174.0,
+        "p95": 180.04999999999998
+      },
+      "direct": {
+        "median": 756028.9504617921,
+        "n": 240,
+        "p90": 1772391.014726126,
+        "p95": 1831898.134225028
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 73.20923305819005,
+        "n": 240,
+        "p90": 379.4774788774085,
+        "p95": 391.8714478094451
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 853518.0384496083,
+        "n": 240,
+        "p90": 2202192.383778559,
+        "p95": 2290260.6212818697
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.260136509981055,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.710216177748115,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 9.76605603689093,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 102.15576692009175,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 2153.2053489813093,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 10688.93675535982,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 29382.200801482024,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 67333.0714587874,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 142777.275341073,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 234858.84102153638,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 343264.2676965558,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 466797.43353556533,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 592340.7668316102,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 721228.8402268016,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 853518.0384496083,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 132,
+            "skipped_or_dominated": 108
+          },
+          "times": {
+            "median": 580.2565018970126,
+            "n": 132,
+            "p90": 2315.5099521297175,
+            "p95": 2374.2920539428287
+          },
+          "total_work_wait_s": 60330.847385244546
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1020.295059045433,
+            "n": 180,
+            "p90": 4391.615292846792,
+            "p95": 4492.343968776329
+          },
+          "total_work_wait_s": 96390.1134470337
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 73.20923305819005,
+            "n": 240,
+            "p90": 379.4774788774085,
+            "p95": 391.8714478094451
+          },
+          "total_work_wait_s": 32130.037815677897
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 140,
+            "skipped_or_dominated": 100
+          },
+          "times": {
+            "median": 226.29282578704,
+            "n": 140,
+            "p90": 903.2462486020016,
+            "p95": 927.0329442325251
+          },
+          "total_work_wait_s": 40176.94033684571
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1041.003554059107,
+            "n": 240,
+            "p90": 5534.927514554326,
+            "p95": 5718.771387046202
+          },
+          "total_work_wait_s": 107765.9035732742
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 18,
+            "not_modelled": 0,
+            "purchased": 222,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1051.6133722222141,
+            "n": 222,
+            "p90": 6700.353233564664,
+            "p95": 6891.3078776002585
+          },
+          "total_work_wait_s": 125312.64226673567
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1914.9393828225548,
+            "n": 180,
+            "p90": 3369.4750635537,
+            "p95": 3435.233746531662
+          },
+          "total_work_wait_s": 62724.96411072543
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 52,
+            "not_modelled": 0,
+            "purchased": 188,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1131.0681756060028,
+            "n": 188,
+            "p90": 2000.0141774035328,
+            "p95": 2070.7188513105525
+          },
+          "total_work_wait_s": 46880.58612106823
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1350.5643085802749,
+            "n": 180,
+            "p90": 2357.15544110885,
+            "p95": 2404.2103825453796
+          },
+          "total_work_wait_s": 43005.25527851159
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1606.0967960722442,
+            "n": 180,
+            "p90": 2807.127351173883,
+            "p95": 2862.2251421452634
+          },
+          "total_work_wait_s": 50761.30049280245
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2518.5560831381927,
+            "n": 180,
+            "p90": 4352.288152969795,
+            "p95": 4445.77820735993
+          },
+          "total_work_wait_s": 68013.17918883848
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2169.5250960553785,
+            "n": 180,
+            "p90": 3772.504234191943,
+            "p95": 3849.422052395579
+          },
+          "total_work_wait_s": 49105.73567950212
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2970.1971976200666,
+            "n": 180,
+            "p90": 5140.555825574019,
+            "p95": 5251.931042457234
+          },
+          "total_work_wait_s": 87474.99727828268
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 239,
+            "skipped_or_dominated": 1
+          },
+          "times": {
+            "median": 327.88571383444105,
+            "n": 239,
+            "p90": 1497.8954536937488,
+            "p95": 1547.5816033247022
+          },
+          "total_work_wait_s": 63898.104301541614
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 631.5246464578538,
+            "n": 240,
+            "p90": 3174.862437979352,
+            "p95": 3280.2111739016623
+          },
+          "total_work_wait_s": 88797.58595597614
+        }
+      }
+    },
+    "A-2-automation": {
+      "cash": {
+        "median": 1636961.4500858164,
+        "n": 240,
+        "p90": 4092017.7280200874,
+        "p95": 4271512.808168491
+      },
+      "completed": {
+        "median": 141.5,
+        "n": 240,
+        "p90": 296.1,
+        "p95": 306.0
+      },
+      "direct": {
+        "median": 1442503.372379381,
+        "n": 240,
+        "p90": 3014468.0137877716,
+        "p95": 3116532.62811078
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 155.44946170405123,
+        "n": 240,
+        "p90": 252.5897914995167,
+        "p95": 257.4134279113672
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 1758194.5000858132,
+        "n": 240,
+        "p90": 4197795.128020101,
+        "p95": 4377290.208168507
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.48127216098712033,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.8328296613451993,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 24.469619794922856,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 336.2177981987787,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 4898.541002520148,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 24547.954834422868,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 97274.21543522677,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 241912.88871713533,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 423367.4073519794,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 626153.4189837081,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 836975.1170005996,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 1055273.6286323299,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 1281197.1402640603,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 1515956.3382809511,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 1758194.5000858132,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 177,
+            "skipped_or_dominated": 63
+          },
+          "times": {
+            "median": 354.4216568820003,
+            "n": 177,
+            "p90": 1499.0370730575623,
+            "p95": 1523.7922781958223
+          },
+          "total_work_wait_s": 48665.734760312174
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 179,
+            "skipped_or_dominated": 61
+          },
+          "times": {
+            "median": 642.6958673495983,
+            "n": 179,
+            "p90": 2866.424372472493,
+            "p95": 2911.718335333083
+          },
+          "total_work_wait_s": 61397.972719876474
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 121,
+            "skipped_or_dominated": 119
+          },
+          "times": {
+            "median": 67.1952592035254,
+            "n": 121,
+            "p90": 257.3901808697515,
+            "p95": 261.71249813283004
+          },
+          "total_work_wait_s": 18851.62770341698
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 239,
+            "skipped_or_dominated": 1
+          },
+          "times": {
+            "median": 156.43694834910906,
+            "n": 239,
+            "p90": 580.4822192067076,
+            "p95": 591.7740402274276
+          },
+          "total_work_wait_s": 43546.629312384575
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 121,
+            "skipped_or_dominated": 119
+          },
+          "times": {
+            "median": 902.741256058393,
+            "n": 121,
+            "p90": 3723.965927440746,
+            "p95": 3788.0803001764116
+          },
+          "total_work_wait_s": 71964.48202374708
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1128.5536106325094,
+            "n": 240,
+            "p90": 5356.7781999716835,
+            "p95": 5465.986750447672
+          },
+          "total_work_wait_s": 114257.04555289424
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1419.6285869732085,
+            "n": 180,
+            "p90": 2135.211848475119,
+            "p95": 2228.812107976128
+          },
+          "total_work_wait_s": 53831.67069811594
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 953.4033030094565,
+            "n": 240,
+            "p90": 4881.3283542941,
+            "p95": 4976.997143129134
+          },
+          "total_work_wait_s": 60213.444826946565
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 160,
+            "skipped_or_dominated": 80
+          },
+          "times": {
+            "median": 1547.8412900420267,
+            "n": 160,
+            "p90": 6233.725129340462,
+            "p95": 6321.261562453183
+          },
+          "total_work_wait_s": 71264.5601049507
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 1,
+            "disabled_by_assumption": 0,
+            "not_affordable": 20,
+            "not_modelled": 0,
+            "purchased": 219,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1606.8598674954026,
+            "n": 219,
+            "p90": 6894.836831993838,
+            "p95": 7033.681633903256
+          },
+          "total_work_wait_s": 108635.93907200143
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1917.3999994897604,
+            "n": 180,
+            "p90": 2979.3431127189046,
+            "p95": 3019.9071588002203
+          },
+          "total_work_wait_s": 41694.30566738202
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 120,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 2110.809302614616,
+            "n": 120,
+            "p90": 2610.0169836833884,
+            "p95": 2626.5611790067414
+          },
+          "total_work_wait_s": 30814.99574351139
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2186.5566213049433,
+            "n": 180,
+            "p90": 3494.826064173723,
+            "p95": 3536.914212621639
+          },
+          "total_work_wait_s": 52814.24302628078
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 121,
+            "skipped_or_dominated": 119
+          },
+          "times": {
+            "median": 248.6425838226533,
+            "n": 121,
+            "p90": 1009.4222704875577,
+            "p95": 1026.7115395398719
+          },
+          "total_work_wait_s": 29943.897029197728
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 181,
+            "skipped_or_dominated": 59
+          },
+          "times": {
+            "median": 478.055875912214,
+            "n": 181,
+            "p90": 2120.505983737435,
+            "p95": 2152.392402715917
+          },
+          "total_work_wait_s": 57996.529866639285
+        }
+      }
+    },
+    "A-2-instant": {
+      "cash": {
+        "median": 1871845.2598936127,
+        "n": 240,
+        "p90": 4908369.319525487,
+        "p95": 5093139.493678648
+      },
+      "completed": {
+        "median": 157.5,
+        "n": 240,
+        "p90": 341.1,
+        "p95": 351.0
+      },
+      "direct": {
+        "median": 1606195.867216838,
+        "n": 240,
+        "p90": 3474875.3788141026,
+        "p95": 3571077.587141868
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 46.51304248762318,
+        "n": 240,
+        "p90": 252.5897914995167,
+        "p95": 257.4134279113672
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 1993383.959893609,
+        "n": 240,
+        "p90": 5029908.019525509,
+        "p95": 5214678.193678672
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 1.1041280667323998,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 6.866835944398342,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 135.13026953488372,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 1697.0160714806775,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 21990.857821763602,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 107141.92508030936,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 248283.7350538535,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 423073.06055310473,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 624177.6037010622,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 833111.123769498,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 1049669.643837937,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 1273853.1639063756,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 1505661.6839748144,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 1745959.6986865965,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 1993383.959893609,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 245.39749993999192,
+            "n": 240,
+            "p90": 1481.8579940113532,
+            "p95": 1510.7998124824558
+          },
+          "total_work_wait_s": 40979.71849648728
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 463.7154031375976,
+            "n": 240,
+            "p90": 2833.598016774373,
+            "p95": 2889.0698355106533
+          },
+          "total_work_wait_s": 61469.577744730916
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 46.51304248762318,
+            "n": 240,
+            "p90": 252.5897914995167,
+            "p95": 257.4134279113672
+          },
+          "total_work_wait_s": 20489.85924824364
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 99.61889780825484,
+            "n": 240,
+            "p90": 580.4646455026731,
+            "p95": 591.7197971303242
+          },
+          "total_work_wait_s": 27319.81233099152
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 595.9550414391767,
+            "n": 240,
+            "p90": 3652.7601517822636,
+            "p95": 3724.3107585580456
+          },
+          "total_work_wait_s": 68299.5308274788
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 754.5726074010718,
+            "n": 240,
+            "p90": 4635.684713791733,
+            "p95": 4726.529866214916
+          },
+          "total_work_wait_s": 81959.43699297456
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1479.5108989524983,
+            "n": 180,
+            "p90": 3088.1050886597654,
+            "p95": 3137.45526823152
+          },
+          "total_work_wait_s": 5606.3030702728975
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 60,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1447.538219052891,
+            "n": 180,
+            "p90": 3028.2259337994046,
+            "p95": 3076.682683982757
+          },
+          "total_work_wait_s": 738.3334482073152
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 952.7570648534405,
+            "n": 240,
+            "p90": 5864.25291630357,
+            "p95": 5979.216250786005
+          },
+          "total_work_wait_s": 102449.2962412182
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 24,
+            "not_modelled": 0,
+            "purchased": 216,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 803.572855978716,
+            "n": 216,
+            "p90": 6886.471667381499,
+            "p95": 7042.766374983527
+          },
+          "total_work_wait_s": 106244.55285493587
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1176.8917106519543,
+            "n": 180,
+            "p90": 2472.2031852284654,
+            "p95": 2511.911588063272
+          },
+          "total_work_wait_s": 47764.768274916656
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 958.1502916755251,
+            "n": 180,
+            "p90": 2014.440687189621,
+            "p95": 2046.8217826704001
+          },
+          "total_work_wait_s": 47785.55995272863
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1443.891137677832,
+            "n": 180,
+            "p90": 3020.884136342345,
+            "p95": 3069.2276232083996
+          },
+          "total_work_wait_s": 56289.816689662825
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 165.91371695904445,
+            "n": 240,
+            "p90": 990.2207130066186,
+            "p95": 1009.5152586540205
+          },
+          "total_work_wait_s": 34149.7654137394
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 344.6647286661763,
+            "n": 240,
+            "p90": 2096.3170952672713,
+            "p95": 2137.318004768
+          },
+          "total_work_wait_s": 51224.6481206091
+        }
+      }
+    },
+    "A-2-save": {
+      "cash": {
+        "median": 1760304.7398200172,
+        "n": 240,
+        "p90": 4646250.018694884,
+        "p95": 4836455.414759461
+      },
+      "completed": {
+        "median": 150.0,
+        "n": 240,
+        "p90": 327.0,
+        "p95": 337.0
+      },
+      "direct": {
+        "median": 1528406.8682230888,
+        "n": 240,
+        "p90": 3327209.7596136085,
+        "p95": 3431463.9275717265
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 155.44946170405123,
+        "n": 240,
+        "p90": 252.5897914995167,
+        "p95": 257.4134279113672
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 1881537.7898200136,
+        "n": 240,
+        "p90": 4760327.418694904,
+        "p95": 4950532.814759484
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.48127216098712033,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.8328296613451993,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 24.469619794922856,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 336.2177981987787,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 9675.411794291991,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 52740.16831060401,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 170315.43047869706,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 325087.93270068127,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 522794.983618981,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 729089.8248100192,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 944024.0228269105,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 1166285.0344586407,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 1396171.046090371,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 1635042.7441072618,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 1881537.7898200136,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 177,
+            "skipped_or_dominated": 63
+          },
+          "times": {
+            "median": 354.4216568820003,
+            "n": 177,
+            "p90": 1499.0370730575623,
+            "p95": 1523.7922781958223
+          },
+          "total_work_wait_s": 48665.734760312174
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 179,
+            "skipped_or_dominated": 61
+          },
+          "times": {
+            "median": 642.6958673495983,
+            "n": 179,
+            "p90": 2866.424372472493,
+            "p95": 2911.718335333083
+          },
+          "total_work_wait_s": 61397.972719876474
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 121,
+            "skipped_or_dominated": 119
+          },
+          "times": {
+            "median": 67.1952592035254,
+            "n": 121,
+            "p90": 257.3901808697515,
+            "p95": 261.71249813283004
+          },
+          "total_work_wait_s": 18851.62770341698
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 239,
+            "skipped_or_dominated": 1
+          },
+          "times": {
+            "median": 156.43694834910906,
+            "n": 239,
+            "p90": 580.4822192067076,
+            "p95": 591.7740402274276
+          },
+          "total_work_wait_s": 43546.629312384575
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 181,
+            "skipped_or_dominated": 59
+          },
+          "times": {
+            "median": 823.9303768878633,
+            "n": 181,
+            "p90": 3694.9721336223533,
+            "p95": 3750.6170608593125
+          },
+          "total_work_wait_s": 71827.41538999832
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1045.8549896737877,
+            "n": 180,
+            "p90": 4689.361760010848,
+            "p95": 4761.775445253929
+          },
+          "total_work_wait_s": 82143.21862169498
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1349.319344106912,
+            "n": 180,
+            "p90": 2093.5161619909463,
+            "p95": 2130.7768656450503
+          },
+          "total_work_wait_s": 53227.85581615216
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1098.3285679474693,
+            "n": 240,
+            "p90": 5250.1438150476515,
+            "p95": 5353.048058500462
+          },
+          "total_work_wait_s": 50109.86293166615
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 233,
+            "skipped_or_dominated": 7
+          },
+          "times": {
+            "median": 1346.0204856407386,
+            "n": 233,
+            "p90": 6053.358373672412,
+            "p95": 6177.985140297255
+          },
+          "total_work_wait_s": 73578.67640019936
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 13,
+            "not_modelled": 0,
+            "purchased": 167,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1688.5085311718544,
+            "n": 167,
+            "p90": 6977.6388284764525,
+            "p95": 7081.253269444477
+          },
+          "total_work_wait_s": 88813.54782421942
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1556.3990692224143,
+            "n": 180,
+            "p90": 2777.079982651777,
+            "p95": 2826.6021187649317
+          },
+          "total_work_wait_s": 42689.94655753649
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1243.6109823402526,
+            "n": 180,
+            "p90": 2382.1079287839407,
+            "p95": 2424.7497606565867
+          },
+          "total_work_wait_s": 22510.202345655067
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1823.7914230755619,
+            "n": 180,
+            "p90": 3294.1294012122007,
+            "p95": 3352.4798009872297
+          },
+          "total_work_wait_s": 52526.46294107121
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 121,
+            "skipped_or_dominated": 119
+          },
+          "times": {
+            "median": 248.6425838226533,
+            "n": 121,
+            "p90": 1009.4222704875577,
+            "p95": 1026.7115395398719
+          },
+          "total_work_wait_s": 29943.897029197728
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 181,
+            "skipped_or_dominated": 59
+          },
+          "times": {
+            "median": 478.055875912214,
+            "n": 181,
+            "p90": 2120.505983737435,
+            "p95": 2152.392402715917
+          },
+          "total_work_wait_s": 57996.529866639285
+        }
+      }
+    },
+    "B-1-automation": {
+      "cash": {
+        "median": 692760.0093869556,
+        "n": 240,
+        "p90": 1992993.9548888395,
+        "p95": 2073456.4908288165
+      },
+      "completed": {
+        "median": 71.0,
+        "n": 240,
+        "p90": 168.0,
+        "p95": 173.09999999999997
+      },
+      "direct": {
+        "median": 724282.4298310769,
+        "n": 240,
+        "p90": 1711897.5627002798,
+        "p95": 1769107.4723059614
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 59.95661664598193,
+        "n": 240,
+        "p90": 304.97121330135667,
+        "p95": 314.88638844698596
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 814298.6493869546,
+        "n": 240,
+        "p90": 2114278.1948888353,
+        "p95": 2194740.7308288123
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.4101365099810549,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 2.030828243934542,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 11.199633415735253,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 112.59576692009173,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 1596.6494749471176,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 8076.79538434187,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 21765.874880071642,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 51795.027313247876,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 113757.4247546338,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 203638.62215322512,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 307782.79417580523,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 429868.6716396451,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 554695.2529413411,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 682934.4511641478,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 814298.6493869546,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 132,
+            "skipped_or_dominated": 108
+          },
+          "times": {
+            "median": 561.1811568670171,
+            "n": 132,
+            "p90": 2238.5928254252985,
+            "p95": 2295.4155238446397
+          },
+          "total_work_wait_s": 60330.847385244546
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1002.7020345576368,
+            "n": 180,
+            "p90": 4315.390612118972,
+            "p95": 4414.367484988866
+          },
+          "total_work_wait_s": 96390.1134470337
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 59.95661664598193,
+            "n": 240,
+            "p90": 304.97121330135667,
+            "p95": 314.88638844698596
+          },
+          "total_work_wait_s": 25704.030252542318
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 140,
+            "skipped_or_dominated": 100
+          },
+          "times": {
+            "median": 207.52168223362077,
+            "n": 140,
+            "p90": 826.4505259501572,
+            "p95": 848.1983619552071
+          },
+          "total_work_wait_s": 40176.94033684571
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1184.1566557266196,
+            "n": 240,
+            "p90": 5460.421248978274,
+            "p95": 5641.786327683743
+          },
+          "total_work_wait_s": 108912.48022214619
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 12,
+            "not_modelled": 0,
+            "purchased": 228,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1321.434428681433,
+            "n": 228,
+            "p90": 6720.530607803821,
+            "p95": 6954.073317743214
+          },
+          "total_work_wait_s": 138522.7275407406
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1963.4243995637958,
+            "n": 180,
+            "p90": 3470.2740479139743,
+            "p95": 3539.329375600363
+          },
+          "total_work_wait_s": 61822.39543238217
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 50,
+            "not_modelled": 0,
+            "purchased": 190,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1066.8802707682908,
+            "n": 190,
+            "p90": 1856.5317288402257,
+            "p95": 4725.962388155107
+          },
+          "total_work_wait_s": 53328.928342266554
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1440.1232829717399,
+            "n": 180,
+            "p90": 2458.4840831815363,
+            "p95": 2506.451675886375
+          },
+          "total_work_wait_s": 45379.20187355332
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2150.3341335393397,
+            "n": 180,
+            "p90": 2908.0316849463366,
+            "p95": 2965.932741219982
+          },
+          "total_work_wait_s": 66527.1605976439
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2739.2458093172027,
+            "n": 180,
+            "p90": 4452.461893257634,
+            "p95": 4549.356765134764
+          },
+          "total_work_wait_s": 68013.17918883848
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2398.2265523257256,
+            "n": 180,
+            "p90": 3872.6779744797814,
+            "p95": 3955.4847761582273
+          },
+          "total_work_wait_s": 49105.73567950212
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 3186.592713944086,
+            "n": 180,
+            "p90": 5240.729565861857,
+            "p95": 5353.8333711497835
+          },
+          "total_work_wait_s": 87474.99727828268
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 239,
+            "skipped_or_dominated": 1
+          },
+          "times": {
+            "median": 311.8737356925765,
+            "n": 239,
+            "p90": 1423.3829885589187,
+            "p95": 1470.5848307083247
+          },
+          "total_work_wait_s": 63898.104301541614
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 618.6158388493932,
+            "n": 240,
+            "p90": 3100.3561724032993,
+            "p95": 3203.226114539203
+          },
+          "total_work_wait_s": 88797.58595597614
+        }
+      }
+    },
+    "B-1-instant": {
+      "cash": {
+        "median": 773416.9183373478,
+        "n": 240,
+        "p90": 2207210.650298678,
+        "p95": 2298868.72297818
+      },
+      "completed": {
+        "median": 77.0,
+        "n": 240,
+        "p90": 182.0,
+        "p95": 188.09999999999997
+      },
+      "direct": {
+        "median": 790306.1019175919,
+        "n": 240,
+        "p90": 1860986.9387610718,
+        "p95": 1922622.262295632
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 59.95661664598193,
+        "n": 240,
+        "p90": 304.97121330135667,
+        "p95": 314.88638844698596
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 894955.5583373467,
+        "n": 240,
+        "p90": 2328749.290298674,
+        "p95": 2420407.3629781753
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.4101365099810549,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 2.030828243934542,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 23.213879580620606,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 211.68924093930508,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 2692.831977244661,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 12169.296982574746,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 35447.08182814731,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 87397.95460673141,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 170099.50797234988,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 264715.44481458154,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 381276.7875842942,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 505340.98580710095,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 632530.1840299077,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 761791.36011454,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 894955.5583373467,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 392.32202695118514,
+            "n": 240,
+            "p90": 2168.6778527026518,
+            "p95": 2240.5628725084644
+          },
+          "total_work_wait_s": 64260.075631355794
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 757.4689782869086,
+            "n": 240,
+            "p90": 4218.300156044077,
+            "p95": 4358.352004976091
+          },
+          "total_work_wait_s": 96390.1134470337
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 59.95661664598193,
+            "n": 240,
+            "p90": 304.97121330135667,
+            "p95": 314.88638844698596
+          },
+          "total_work_wait_s": 25704.030252542318
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 148.65739272736943,
+            "n": 240,
+            "p90": 802.0296504750354,
+            "p95": 828.470117530047
+          },
+          "total_work_wait_s": 42840.05042090386
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 978.6959184903774,
+            "n": 240,
+            "p90": 5460.421248978274,
+            "p95": 5641.786327683743
+          },
+          "total_work_wait_s": 107100.12605225966
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 12,
+            "not_modelled": 0,
+            "purchased": 228,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 968.672853476229,
+            "n": 228,
+            "p90": 6720.530607803821,
+            "p95": 6954.073317743214
+          },
+          "total_work_wait_s": 126479.29154620112
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2618.5916456525138,
+            "n": 180,
+            "p90": 5028.944067773545,
+            "p95": 5143.3986018935975
+          },
+          "total_work_wait_s": 9614.213868079269
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 10,
+            "disabled_by_assumption": 0,
+            "not_affordable": 50,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2566.6693117482446,
+            "n": 180,
+            "p90": 4935.221389305252,
+            "p95": 5047.793524464797
+          },
+          "total_work_wait_s": 1269.7998808271698
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1131.8845642315391,
+            "n": 180,
+            "p90": 2182.5395903109907,
+            "p95": 2232.4749414153944
+          },
+          "total_work_wait_s": 74868.41682627356
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1392.1920013337751,
+            "n": 180,
+            "p90": 2683.8595079425286,
+            "p95": 2745.2496587071814
+          },
+          "total_work_wait_s": 55071.84667935085
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2092.261225224401,
+            "n": 180,
+            "p90": 4031.5913601083,
+            "p95": 4123.763508709867
+          },
+          "total_work_wait_s": 82146.75525061176
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1702.8562911445965,
+            "n": 180,
+            "p90": 3282.6852572070256,
+            "p95": 3357.771096180844
+          },
+          "total_work_wait_s": 65845.48517603173
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2560.3841649927735,
+            "n": 180,
+            "p90": 4923.3791814104325,
+            "p95": 5035.687201525349
+          },
+          "total_work_wait_s": 96808.2953547125
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 259.4458628291038,
+            "n": 240,
+            "p90": 1423.2651969421338,
+            "p95": 1470.362278883873
+          },
+          "total_work_wait_s": 53550.063026129836
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 558.3297321037867,
+            "n": 240,
+            "p90": 3100.3561724032993,
+            "p95": 3203.226114539203
+          },
+          "total_work_wait_s": 80325.09453919475
+        }
+      }
+    },
+    "B-1-save": {
+      "cash": {
+        "median": 734507.8727008697,
+        "n": 240,
+        "p90": 2083373.3010047548,
+        "p95": 2170092.161327243
+      },
+      "completed": {
+        "median": 74.0,
+        "n": 240,
+        "p90": 174.0,
+        "p95": 180.04999999999998
+      },
+      "direct": {
+        "median": 758557.4247130523,
+        "n": 240,
+        "p90": 1774856.171952318,
+        "p95": 1833013.9142703963
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 59.95661664598193,
+        "n": 240,
+        "p90": 304.97121330135667,
+        "p95": 314.88638844698596
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 856046.5127008685,
+        "n": 240,
+        "p90": 2204657.5410047504,
+        "p95": 2291376.4013272384
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.4101365099810549,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 2.030828243934542,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 11.199633415735253,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 112.59576692009173,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 2231.005503920461,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 10947.53657841553,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 29847.397736837294,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 68241.54571004774,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 144280.86651344394,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 236787.31527279672,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 345792.7419478161,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 468981.9401706229,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 594783.521472319,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 724060.2196951257,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 856046.5127008685,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 132,
+            "skipped_or_dominated": 108
+          },
+          "times": {
+            "median": 561.1811568670171,
+            "n": 132,
+            "p90": 2238.5928254252985,
+            "p95": 2295.4155238446397
+          },
+          "total_work_wait_s": 60330.847385244546
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1002.7020345576368,
+            "n": 180,
+            "p90": 4315.390612118972,
+            "p95": 4414.367484988866
+          },
+          "total_work_wait_s": 96390.1134470337
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 59.95661664598193,
+            "n": 240,
+            "p90": 304.97121330135667,
+            "p95": 314.88638844698596
+          },
+          "total_work_wait_s": 25704.030252542318
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 140,
+            "skipped_or_dominated": 100
+          },
+          "times": {
+            "median": 207.52168223362077,
+            "n": 140,
+            "p90": 826.4505259501572,
+            "p95": 848.1983619552071
+          },
+          "total_work_wait_s": 40176.94033684571
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1028.0947464506467,
+            "n": 240,
+            "p90": 5460.421248978274,
+            "p95": 5641.786327683743
+          },
+          "total_work_wait_s": 107765.9035732742
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 12,
+            "not_modelled": 0,
+            "purchased": 228,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1050.1373190010977,
+            "n": 228,
+            "p90": 6720.530607803821,
+            "p95": 6954.073317743214
+          },
+          "total_work_wait_s": 126479.29154620112
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1905.4997040261644,
+            "n": 180,
+            "p90": 3351.04777020106,
+            "p95": 3416.423629828545
+          },
+          "total_work_wait_s": 62724.96411072543
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 50,
+            "not_modelled": 0,
+            "purchased": 190,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1122.308537908009,
+            "n": 190,
+            "p90": 1998.0041414088817,
+            "p95": 4791.730343749169
+          },
+          "total_work_wait_s": 49511.464757447065
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1340.7539561345934,
+            "n": 180,
+            "p90": 2338.7281477562096,
+            "p95": 2385.4002658422637
+          },
+          "total_work_wait_s": 43596.59885009965
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1596.1609765594221,
+            "n": 180,
+            "p90": 2788.700057821243,
+            "p95": 2843.4150254421475
+          },
+          "total_work_wait_s": 50761.30049280245
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2508.911134710507,
+            "n": 180,
+            "p90": 4333.842302697644,
+            "p95": 4427.030350193099
+          },
+          "total_work_wait_s": 68013.17918883848
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2159.3929447055216,
+            "n": 180,
+            "p90": 3754.058383919791,
+            "p95": 3830.674195228749
+          },
+          "total_work_wait_s": 49105.73567950212
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2960.700962811313,
+            "n": 180,
+            "p90": 5122.109975301867,
+            "p95": 5233.183185290403
+          },
+          "total_work_wait_s": 87474.99727828268
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 239,
+            "skipped_or_dominated": 1
+          },
+          "times": {
+            "median": 311.8737356925765,
+            "n": 239,
+            "p90": 1423.3829885589187,
+            "p95": 1470.5848307083247
+          },
+          "total_work_wait_s": 63898.104301541614
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 618.6158388493932,
+            "n": 240,
+            "p90": 3100.3561724032993,
+            "p95": 3203.226114539203
+          },
+          "total_work_wait_s": 88797.58595597614
+        }
+      }
+    },
+    "B-2-automation": {
+      "cash": {
+        "median": 1683669.9805941684,
+        "n": 240,
+        "p90": 4092017.7280200874,
+        "p95": 4271512.808168491
+      },
+      "completed": {
+        "median": 144.5,
+        "n": 240,
+        "p90": 296.1,
+        "p95": 306.0
+      },
+      "direct": {
+        "median": 1474226.5044557946,
+        "n": 240,
+        "p90": 3014468.0137877716,
+        "p95": 3116532.62811078
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 150.8637817441564,
+        "n": 240,
+        "p90": 218.78724841340272,
+        "p95": 221.92987189722518
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 1804903.0005941652,
+        "n": 240,
+        "p90": 4197795.128020101,
+        "p95": 4377290.208168507
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.5957422544778795,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.8911468465125245,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 28.33024368438468,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 376.1822019432532,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 5571.96128434524,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 24660.301333029784,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 106863.07384002369,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 257850.42145823876,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 443240.88991616433,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 649900.3513709756,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 864722.3128257904,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 1087706.774280605,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 1318789.8835680166,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 1557543.5391393509,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 1804903.0005941652,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 173,
+            "skipped_or_dominated": 67
+          },
+          "times": {
+            "median": 351.4711069272816,
+            "n": 173,
+            "p90": 1449.4367928754782,
+            "p95": 1475.5390643692288
+          },
+          "total_work_wait_s": 48101.722080228385
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 175,
+            "skipped_or_dominated": 65
+          },
+          "times": {
+            "median": 633.3893494775724,
+            "n": 175,
+            "p90": 2816.921690525743,
+            "p95": 2865.6600547791604
+          },
+          "total_work_wait_s": 60833.960039792684
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 125,
+            "skipped_or_dominated": 115
+          },
+          "times": {
+            "median": 54.32618485974688,
+            "n": 125,
+            "p90": 207.2986560791514,
+            "p95": 210.68742573293446
+          },
+          "total_work_wait_s": 15185.273041480137
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 235,
+            "skipped_or_dominated": 5
+          },
+          "times": {
+            "median": 153.77986758796476,
+            "n": 235,
+            "p90": 531.4162543349287,
+            "p95": 541.8743101913814
+          },
+          "total_work_wait_s": 42819.083388662024
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 125,
+            "skipped_or_dominated": 115
+          },
+          "times": {
+            "median": 875.7059370671612,
+            "n": 125,
+            "p90": 3673.8273897887693,
+            "p95": 3735.8136347058835
+          },
+          "total_work_wait_s": 72640.69476309381
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1109.7847869719958,
+            "n": 240,
+            "p90": 5307.523325621065,
+            "p95": 5415.932959629491
+          },
+          "total_work_wait_s": 114011.24252559223
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1416.3778632183923,
+            "n": 180,
+            "p90": 2124.044615914931,
+            "p95": 2217.4440107371556
+          },
+          "total_work_wait_s": 55860.38172572303
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 936.7288577416722,
+            "n": 240,
+            "p90": 4832.1996261936265,
+            "p95": 4926.90368774629
+          },
+          "total_work_wait_s": 59649.432146862775
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 160,
+            "skipped_or_dominated": 80
+          },
+          "times": {
+            "median": 1536.650514003566,
+            "n": 160,
+            "p90": 6183.674544708837,
+            "p95": 6270.399217554086
+          },
+          "total_work_wait_s": 71264.5601049507
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 17,
+            "not_modelled": 0,
+            "purchased": 223,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1600.8406489650467,
+            "n": 223,
+            "p90": 6896.546082803012,
+            "p95": 7025.709101907732
+          },
+          "total_work_wait_s": 109517.92136213684
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1910.959083354534,
+            "n": 180,
+            "p90": 2968.3003866360928,
+            "p95": 3008.6978101117343
+          },
+          "total_work_wait_s": 41694.30566738202
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 120,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 2102.5439060272365,
+            "n": 120,
+            "p90": 2598.2176406443286,
+            "p95": 2615.3891114744565
+          },
+          "total_work_wait_s": 30814.99574351139
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 2182.2990558845377,
+            "n": 180,
+            "p90": 3483.8528949622573,
+            "p95": 3525.7988447990765
+          },
+          "total_work_wait_s": 52814.243026280776
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 125,
+            "skipped_or_dominated": 115
+          },
+          "times": {
+            "median": 232.70131184448732,
+            "n": 125,
+            "p90": 959.320550136659,
+            "p95": 975.4172059921284
+          },
+          "total_work_wait_s": 30507.909709281517
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 185,
+            "skipped_or_dominated": 55
+          },
+          "times": {
+            "median": 464.31507739442526,
+            "n": 185,
+            "p90": 2066.9143588948223,
+            "p95": 2099.8345987351863
+          },
+          "total_work_wait_s": 58341.20428224604
+        }
+      }
+    },
+    "B-2-instant": {
+      "cash": {
+        "median": 1874323.9447796706,
+        "n": 240,
+        "p90": 4910566.7485245615,
+        "p95": 5094839.170422338
+      },
+      "completed": {
+        "median": 157.5,
+        "n": 240,
+        "p90": 341.1,
+        "p95": 351.0
+      },
+      "direct": {
+        "median": 1608674.4921028963,
+        "n": 240,
+        "p90": 3477072.7478131773,
+        "p95": 3572777.2038855585
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 38.59966418952844,
+        "n": 240,
+        "p90": 203.46106339904327,
+        "p95": 207.3199725285236
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 1995862.5847796672,
+        "n": 240,
+        "p90": 5032105.388524584,
+        "p95": 5216377.810422362
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 1.4041280667323999,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 8.05845005708569,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 143.9446636574643,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 1771.9560714806769,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 22358.53168483095,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 107948.62930262544,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 249502.99934821224,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 425339.52560497576,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 626648.0456734109,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 835581.5657418467,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 1052140.0858102855,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 1276903.699585854,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 1508735.984755308,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 1748438.3235726545,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 1995862.5847796672,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 237.48412164189722,
+            "n": 240,
+            "p90": 1432.7292659108796,
+            "p95": 1460.7063570996122
+          },
+          "total_work_wait_s": 40979.71849648728
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 455.8020248395029,
+            "n": 240,
+            "p90": 2784.4692886738994,
+            "p95": 2838.9763801278095
+          },
+          "total_work_wait_s": 61469.577744730916
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 38.59966418952844,
+            "n": 240,
+            "p90": 203.46106339904327,
+            "p95": 207.3199725285236
+          },
+          "total_work_wait_s": 16391.88739859491
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 91.70551951016009,
+            "n": 240,
+            "p90": 531.3359174021997,
+            "p95": 541.6263417474806
+          },
+          "total_work_wait_s": 27319.81233099152
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 588.041663141082,
+            "n": 240,
+            "p90": 3603.6314236817902,
+            "p95": 3674.217303175202
+          },
+          "total_work_wait_s": 68299.5308274788
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 746.6592291029772,
+            "n": 240,
+            "p90": 4586.55598569126,
+            "p95": 4676.436410832073
+          },
+          "total_work_wait_s": 81959.43699297456
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1474.2355687524039,
+            "n": 180,
+            "p90": 3076.918212728469,
+            "p95": 3126.0871709925486
+          },
+          "total_work_wait_s": 5606.3030702728975
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 60,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1442.2628888527966,
+            "n": 180,
+            "p90": 3017.039057868108,
+            "p95": 3065.3145867437856
+          },
+          "total_work_wait_s": 738.3334482073152
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 944.8436865553458,
+            "n": 240,
+            "p90": 5815.124188203096,
+            "p95": 5929.122795403162
+          },
+          "total_work_wait_s": 102449.2962412182
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 19,
+            "not_modelled": 0,
+            "purchased": 221,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 803.6780581613916,
+            "n": 221,
+            "p90": 6920.305498229704,
+            "p95": 7083.50132312345
+          },
+          "total_work_wait_s": 107347.2816221119
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1171.6163804518596,
+            "n": 180,
+            "p90": 2461.0163092971684,
+            "p95": 2500.5434908243005
+          },
+          "total_work_wait_s": 47764.768274916656
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 952.8749614754304,
+            "n": 180,
+            "p90": 2003.2538112583243,
+            "p95": 2035.4536854314283
+          },
+          "total_work_wait_s": 49584.98353279886
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1438.6158074777375,
+            "n": 180,
+            "p90": 3009.6972604110483,
+            "p95": 3057.859525969428
+          },
+          "total_work_wait_s": 56289.816689662825
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 158.0003386609497,
+            "n": 240,
+            "p90": 941.0919849061452,
+            "p95": 959.4218032711769
+          },
+          "total_work_wait_s": 34149.7654137394
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 336.7513503680816,
+            "n": 240,
+            "p90": 2047.1883671667977,
+            "p95": 2087.2245493851565
+          },
+          "total_work_wait_s": 51224.6481206091
+        }
+      }
+    },
+    "B-2-save": {
+      "cash": {
+        "median": 1786365.5922851413,
+        "n": 240,
+        "p90": 4646250.018694884,
+        "p95": 4836455.414759461
+      },
+      "completed": {
+        "median": 151.5,
+        "n": 240,
+        "p90": 327.0,
+        "p95": 337.0
+      },
+      "direct": {
+        "median": 1546746.1764722439,
+        "n": 240,
+        "p90": 3327209.7596136085,
+        "p95": 3431463.9275717265
+      },
+      "end_counts": {
+        "horizon": 240
+      },
+      "first_paid": {
+        "median": 150.8637817441564,
+        "n": 240,
+        "p90": 218.78724841340272,
+        "p95": 221.92987189722518
+      },
+      "first_unbought": 0,
+      "income": {
+        "median": 1907763.532285138,
+        "n": 240,
+        "p90": 4760327.418694904,
+        "p95": 4950532.814759484
+      },
+      "income_timeline": [
+        {
+          "carried": 0,
+          "median": 0.0,
+          "time_s": 0.0
+        },
+        {
+          "carried": 0,
+          "median": 0.5957422544778795,
+          "time_s": 60.0
+        },
+        {
+          "carried": 0,
+          "median": 1.8911468465125245,
+          "time_s": 120.0
+        },
+        {
+          "carried": 0,
+          "median": 28.33024368438468,
+          "time_s": 300.0
+        },
+        {
+          "carried": 0,
+          "median": 376.1822019432532,
+          "time_s": 600.0
+        },
+        {
+          "carried": 0,
+          "median": 10783.009537656508,
+          "time_s": 1200.0
+        },
+        {
+          "carried": 0,
+          "median": 57864.72499318353,
+          "time_s": 1800.0
+        },
+        {
+          "carried": 0,
+          "median": 182642.59030947025,
+          "time_s": 2400.0
+        },
+        {
+          "carried": 0,
+          "median": 341309.21693760017,
+          "time_s": 3000.0
+        },
+        {
+          "carried": 0,
+          "median": 542648.5472382905,
+          "time_s": 3600.0
+        },
+        {
+          "carried": 0,
+          "median": 753420.5086931018,
+          "time_s": 4200.0
+        },
+        {
+          "carried": 0,
+          "median": 972354.9701479166,
+          "time_s": 4800.0
+        },
+        {
+          "carried": 0,
+          "median": 1195938.5984909683,
+          "time_s": 5400.0
+        },
+        {
+          "carried": 0,
+          "median": 1425300.3596979808,
+          "time_s": 6000.0
+        },
+        {
+          "carried": 0,
+          "median": 1662989.2710781253,
+          "time_s": 6600.0
+        },
+        {
+          "carried": 0,
+          "median": 1907763.532285138,
+          "time_s": 7200
+        }
+      ],
+      "runs": 240,
+      "upgrades": {
+        "atem": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 0.0,
+            "n": 240,
+            "p90": 0.0,
+            "p95": 0.0
+          },
+          "total_work_wait_s": 0.0
+        },
+        "bunsenbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 173,
+            "skipped_or_dominated": 67
+          },
+          "times": {
+            "median": 351.4711069272816,
+            "n": 173,
+            "p90": 1449.4367928754782,
+            "p95": 1475.5390643692288
+          },
+          "total_work_wait_s": 48101.722080228385
+        },
+        "doppel_unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 175,
+            "skipped_or_dominated": 65
+          },
+          "times": {
+            "median": 633.3893494775724,
+            "n": 175,
+            "p90": 2816.921690525743,
+            "p95": 2865.6600547791604
+          },
+          "total_work_wait_s": 60833.960039792684
+        },
+        "feuerstock": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 125,
+            "skipped_or_dominated": 115
+          },
+          "times": {
+            "median": 54.32618485974688,
+            "n": 125,
+            "p90": 207.2986560791514,
+            "p95": 210.68742573293446
+          },
+          "total_work_wait_s": 15185.273041480137
+        },
+        "feuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 235,
+            "skipped_or_dominated": 5
+          },
+          "times": {
+            "median": 153.77986758796476,
+            "n": 235,
+            "p90": 531.4162543349287,
+            "p95": 541.8743101913814
+          },
+          "total_work_wait_s": 42819.083388662024
+        },
+        "flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 185,
+            "skipped_or_dominated": 55
+          },
+          "times": {
+            "median": 810.9029971201347,
+            "n": 185,
+            "p90": 3638.409376969352,
+            "p95": 3696.449478535295
+          },
+          "total_work_wait_s": 72203.42384338751
+        },
+        "grosser_flammenwerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1034.8483471391687,
+            "n": 180,
+            "p90": 4639.663010180614,
+            "p95": 4711.307700536158
+          },
+          "total_work_wait_s": 82068.01693101715
+        },
+        "grosser_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1338.3402480718055,
+            "n": 180,
+            "p90": 2082.3441637782544,
+            "p95": 2119.408768406078
+          },
+          "total_work_wait_s": 55571.34022702312
+        },
+        "kleiner_roboter": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 240,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1093.1791456541905,
+            "n": 240,
+            "p90": 5201.015086947178,
+            "p95": 5302.954603117618
+          },
+          "total_work_wait_s": 50109.86293166615
+        },
+        "lava_gun": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 233,
+            "skipped_or_dominated": 7
+          },
+          "times": {
+            "median": 1335.6841669054513,
+            "n": 233,
+            "p90": 6004.202784652175,
+            "p95": 6127.884190360147
+          },
+          "total_work_wait_s": 73578.67640019936
+        },
+        "lavawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 9,
+            "not_modelled": 0,
+            "purchased": 171,
+            "skipped_or_dominated": 60
+          },
+          "times": {
+            "median": 1685.6344594484347,
+            "n": 171,
+            "p90": 6998.587640703839,
+            "p95": 7074.862556866105
+          },
+          "total_work_wait_s": 89380.75454881132
+        },
+        "plasmagewehr": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1543.59963306572,
+            "n": 180,
+            "p90": 2765.9127500915884,
+            "p95": 2815.230865895599
+          },
+          "total_work_wait_s": 42689.94655753649
+        },
+        "plasmapistole": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1233.4801281893567,
+            "n": 180,
+            "p90": 2370.9406962237517,
+            "p95": 2413.3785077872544
+          },
+          "total_work_wait_s": 22510.202345655067
+        },
+        "plasmawerfer": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 60,
+            "not_modelled": 0,
+            "purchased": 180,
+            "skipped_or_dominated": 0
+          },
+          "times": {
+            "median": 1809.0549406298342,
+            "n": 180,
+            "p90": 3282.962168652012,
+            "p95": 3341.1085481178975
+          },
+          "total_work_wait_s": 52526.46294107121
+        },
+        "sturmfeuerzeug": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 125,
+            "skipped_or_dominated": 115
+          },
+          "times": {
+            "median": 232.70131184448732,
+            "n": 125,
+            "p90": 959.320550136659,
+            "p95": 975.4172059921284
+          },
+          "total_work_wait_s": 30507.909709281517
+        },
+        "unkrautbrenner": {
+          "statuses": {
+            "affordable_never_selected": 0,
+            "disabled_by_assumption": 0,
+            "not_affordable": 0,
+            "not_modelled": 0,
+            "purchased": 185,
+            "skipped_or_dominated": 55
+          },
+          "times": {
+            "median": 464.31507739442526,
+            "n": 185,
+            "p90": 2066.9143588948223,
+            "p95": 2099.8345987351863
+          },
+          "total_work_wait_s": 58341.20428224604
+        }
+      }
+    }
+  },
+  "normal": {
+    "cash": {
+      "median": 1045613.935588636,
+      "n": 2880,
+      "p90": 4092017.728020086,
+      "p95": 4707872.025558748
+    },
+    "completed": {
+      "median": 99.0,
+      "n": 2880,
+      "p90": 296.0999999999999,
+      "p95": 330.0
+    },
+    "direct": {
+      "median": 1015408.2773346636,
+      "n": 2880,
+      "p90": 3014468.0137877706,
+      "p95": 3365356.9149435507
+    },
+    "end_counts": {
+      "horizon": 2880
+    },
+    "first_paid": {
+      "median": 78.86208976230807,
+      "n": 2880,
+      "p90": 295.0524902658351,
+      "p95": 353.5614355247743
+    },
+    "first_unbought": 0,
+    "income": {
+      "median": 1167137.935588634,
+      "n": 2880,
+      "p90": 4197795.1280201,
+      "p95": 4823997.442456786
+    },
+    "income_timeline": [
+      {
+        "carried": 0,
+        "median": 0.0,
+        "time_s": 0.0
+      },
+      {
+        "carried": 0,
+        "median": 0.5277859221314424,
+        "time_s": 60.0
+      },
+      {
+        "carried": 0,
+        "median": 1.9798151159284254,
+        "time_s": 120.0
+      },
+      {
+        "carried": 0,
+        "median": 22.34306343165343,
+        "time_s": 300.0
+      },
+      {
+        "carried": 0,
+        "median": 285.79506872185317,
+        "time_s": 600.0
+      },
+      {
+        "carried": 0,
+        "median": 3741.8944410759896,
+        "time_s": 1200.0
+      },
+      {
+        "carried": 0,
+        "median": 16471.296750952148,
+        "time_s": 1800.0
+      },
+      {
+        "carried": 0,
+        "median": 44343.342638238944,
+        "time_s": 2400.0
+      },
+      {
+        "carried": 0,
+        "median": 106557.08881518227,
+        "time_s": 3000.0
+      },
+      {
+        "carried": 0,
+        "median": 238883.09251482956,
+        "time_s": 3600.0
+      },
+      {
+        "carried": 0,
+        "median": 384388.4562192253,
+        "time_s": 4200.0
+      },
+      {
+        "carried": 0,
+        "median": 533933.9438200508,
+        "time_s": 4800.0
+      },
+      {
+        "carried": 0,
+        "median": 685674.3989819549,
+        "time_s": 5400.0
+      },
+      {
+        "carried": 0,
+        "median": 843129.3993908119,
+        "time_s": 6000.0
+      },
+      {
+        "carried": 0,
+        "median": 1000093.0655545886,
+        "time_s": 6600.0
+      },
+      {
+        "carried": 0,
+        "median": 1167137.935588634,
+        "time_s": 7200
+      }
+    ],
+    "runs": 2880,
+    "upgrades": {
+      "atem": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2880,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": 0.0,
+          "n": 2880,
+          "p90": 0.0,
+          "p95": 0.0
+        },
+        "total_work_wait_s": 0.0
+      },
+      "bunsenbrenner": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2188,
+          "skipped_or_dominated": 692
+        },
+        "times": {
+          "median": 367.48658407296705,
+          "n": 2188,
+          "p90": 2128.6893262357744,
+          "p95": 2242.9981315153595
+        },
+        "total_work_wait_s": 645337.8914777455
+      },
+      "doppel_unkrautbrenner": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2388,
+          "skipped_or_dominated": 492
+        },
+        "times": {
+          "median": 675.2533048659504,
+          "n": 2388,
+          "p90": 4077.066366011168,
+          "p95": 4316.814749594931
+        },
+        "total_work_wait_s": 945743.7016910024
+      },
+      "feuerstock": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2412,
+          "skipped_or_dominated": 468
+        },
+        "times": {
+          "median": 60.572328446782876,
+          "n": 2412,
+          "p90": 308.1753219428907,
+          "p95": 362.25815995200526
+        },
+        "total_work_wait_s": 278457.75234129344
+      },
+      "feuerzeug": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2468,
+          "skipped_or_dominated": 412
+        },
+        "times": {
+          "median": 192.64544997368623,
+          "n": 2468,
+          "p90": 789.3292606956252,
+          "p95": 848.1424315273787
+        },
+        "total_work_wait_s": 473758.91225326684
+      },
+      "flammenwerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2532,
+          "skipped_or_dominated": 348
+        },
+        "times": {
+          "median": 837.8365268137208,
+          "n": 2532,
+          "p90": 5245.679145324963,
+          "p95": 5539.065720038741
+        },
+        "total_work_wait_s": 1072792.0973705444
+      },
+      "grosser_flammenwerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 90,
+          "not_modelled": 0,
+          "purchased": 2670,
+          "skipped_or_dominated": 120
+        },
+        "times": {
+          "median": 1053.3304472268171,
+          "n": 2670,
+          "p90": 6194.920202569576,
+          "p95": 6720.566691479334
+        },
+        "total_work_wait_s": 1335861.0710450371
+      },
+      "grosser_roboter": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 720,
+          "not_modelled": 0,
+          "purchased": 2160,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": 1886.7165713939469,
+          "n": 2160,
+          "p90": 3335.96160034498,
+          "p95": 4437.146708154228
+        },
+        "total_work_wait_s": 498027.1108349707
+      },
+      "kleiner_roboter": {
+        "statuses": {
+          "affordable_never_selected": 138,
+          "disabled_by_assumption": 0,
+          "not_affordable": 306,
+          "not_modelled": 0,
+          "purchased": 2436,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": 1160.2066809983814,
+          "n": 2436,
+          "p90": 4849.775111560275,
+          "p95": 5135.555159326239
+        },
+        "total_work_wait_s": 424517.8984218802
+      },
+      "lava_gun": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 360,
+          "not_modelled": 0,
+          "purchased": 2346,
+          "skipped_or_dominated": 174
+        },
+        "times": {
+          "median": 1344.0030116281187,
+          "n": 2346,
+          "p90": 5825.8070935765445,
+          "p95": 6050.173531433419
+        },
+        "total_work_wait_s": 817865.2349750667
+      },
+      "lavawerfer": {
+        "statuses": {
+          "affordable_never_selected": 1,
+          "disabled_by_assumption": 0,
+          "not_affordable": 462,
+          "not_modelled": 0,
+          "purchased": 2297,
+          "skipped_or_dominated": 120
+        },
+        "times": {
+          "median": 1605.3097439814346,
+          "n": 2297,
+          "p90": 6640.413656760291,
+          "p95": 6947.049323274214
+        },
+        "total_work_wait_s": 954660.5034187742
+      },
+      "plasmagewehr": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 720,
+          "not_modelled": 0,
+          "purchased": 2160,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": 2043.4847454874543,
+          "n": 2160,
+          "p90": 4061.2863142826627,
+          "p95": 4277.120242461526
+        },
+        "total_work_wait_s": 700644.2682562477
+      },
+      "plasmapistole": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 720,
+          "not_modelled": 0,
+          "purchased": 2040,
+          "skipped_or_dominated": 120
+        },
+        "times": {
+          "median": 1805.3924478284216,
+          "n": 2040,
+          "p90": 3469.8214627883067,
+          "p95": 3717.8104895412357
+        },
+        "total_work_wait_s": 532134.8527339323
+      },
+      "plasmawerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 720,
+          "not_modelled": 0,
+          "purchased": 2160,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": 2438.520424294566,
+          "n": 2160,
+          "p90": 4850.411873105441,
+          "p95": 5090.699859442882
+        },
+        "total_work_wait_s": 866777.6251365853
+      },
+      "sturmfeuerzeug": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2408,
+          "skipped_or_dominated": 472
+        },
+        "times": {
+          "median": 269.40898772752115,
+          "n": 2408,
+          "p90": 1383.4153755318516,
+          "p95": 1473.033314140327
+        },
+        "total_work_wait_s": 551895.6875628635
+      },
+      "unkrautbrenner": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 2652,
+          "skipped_or_dominated": 228
+        },
+        "times": {
+          "median": 485.5563036794317,
+          "n": 2652,
+          "p90": 2957.4358253224527,
+          "p95": 3156.8502741640527
+        },
+        "total_work_wait_s": 850965.2974412829
+      }
+    }
+  },
+  "normal_no_purchase": [],
+  "paired_normal": {
+    "area_delta_m2": {
+      "median": 1658.4303974277573,
+      "n": 1440,
+      "p90": 2512.200954833336,
+      "p95": 2569.751536909319
+    },
+    "both_first_paid": 1440,
+    "first_paid_delta_s": {
+      "median": -10.367787991496648,
+      "n": 1440,
+      "p90": 0.0,
+      "p95": 0.0
+    },
+    "income_delta": {
+      "median": 2435.018047670368,
+      "n": 1440,
+      "p90": 3482.576993286499,
+      "p95": 5017.075955846252
+    },
+    "n": 1440
+  },
+  "schema": "eisplanet-sweep/1",
+  "slowest_first_purchase": [
+    {
+      "id": "A-N15-P1-automation-S031",
+      "seconds": 409.88713080713353
+    },
+    {
+      "id": "A-N15-P1-instant-S031",
+      "seconds": 409.88713080713353
+    },
+    {
+      "id": "A-N15-P1-save-S031",
+      "seconds": 409.88713080713353
+    },
+    {
+      "id": "A-N15-P1-automation-S043",
+      "seconds": 407.5545129911526
+    },
+    {
+      "id": "A-N15-P1-instant-S043",
+      "seconds": 407.5545129911526
+    },
+    {
+      "id": "A-N15-P1-save-S043",
+      "seconds": 407.5545129911526
+    },
+    {
+      "id": "A-N15-P1-automation-S057",
+      "seconds": 407.2005298705981
+    },
+    {
+      "id": "A-N15-P1-instant-S057",
+      "seconds": 407.2005298705981
+    },
+    {
+      "id": "A-N15-P1-save-S057",
+      "seconds": 407.2005298705981
+    },
+    {
+      "id": "A-N15-P1-automation-S049",
+      "seconds": 405.0692098706207
+    }
+  ],
+  "stalled_run_ids": [
+    "A-Z00-P1-instant-S000",
+    "B-Z00-P1-instant-S000",
+    "A-Z00-P1-save-S000",
+    "B-Z00-P1-save-S000",
+    "A-Z00-P1-automation-S000",
+    "B-Z00-P1-automation-S000",
+    "A-Z00-P2-instant-S000",
+    "B-Z00-P2-instant-S000",
+    "A-Z00-P2-save-S000",
+    "B-Z00-P2-save-S000",
+    "A-Z00-P2-automation-S000",
+    "B-Z00-P2-automation-S000",
+    "A-Z00-P1-instant-S001",
+    "B-Z00-P1-instant-S001",
+    "A-Z00-P1-save-S001",
+    "B-Z00-P1-save-S001",
+    "A-Z00-P1-automation-S001",
+    "B-Z00-P1-automation-S001",
+    "A-Z00-P2-instant-S001",
+    "B-Z00-P2-instant-S001",
+    "A-Z00-P2-save-S001",
+    "B-Z00-P2-save-S001",
+    "A-Z00-P2-automation-S001",
+    "B-Z00-P2-automation-S001",
+    "A-Z00-P1-instant-S002",
+    "B-Z00-P1-instant-S002",
+    "A-Z00-P1-save-S002",
+    "B-Z00-P1-save-S002",
+    "A-Z00-P1-automation-S002",
+    "B-Z00-P1-automation-S002",
+    "A-Z00-P2-instant-S002",
+    "B-Z00-P2-instant-S002",
+    "A-Z00-P2-save-S002",
+    "B-Z00-P2-save-S002",
+    "A-Z00-P2-automation-S002",
+    "B-Z00-P2-automation-S002",
+    "A-Z00-P1-instant-S003",
+    "B-Z00-P1-instant-S003",
+    "A-Z00-P1-save-S003",
+    "B-Z00-P1-save-S003",
+    "A-Z00-P1-automation-S003",
+    "B-Z00-P1-automation-S003",
+    "A-Z00-P2-instant-S003",
+    "B-Z00-P2-instant-S003",
+    "A-Z00-P2-save-S003",
+    "B-Z00-P2-save-S003",
+    "A-Z00-P2-automation-S003",
+    "B-Z00-P2-automation-S003",
+    "A-X99-P1-instant-S000",
+    "B-X99-P1-instant-S000",
+    "A-X99-P1-save-S000",
+    "B-X99-P1-save-S000",
+    "A-X99-P1-automation-S000",
+    "B-X99-P1-automation-S000",
+    "A-X99-P2-instant-S000",
+    "B-X99-P2-instant-S000",
+    "A-X99-P2-save-S000",
+    "B-X99-P2-save-S000",
+    "A-X99-P2-automation-S000",
+    "B-X99-P2-automation-S000",
+    "A-X99-P1-instant-S001",
+    "B-X99-P1-instant-S001",
+    "A-X99-P1-save-S001",
+    "B-X99-P1-save-S001",
+    "A-X99-P1-automation-S001",
+    "B-X99-P1-automation-S001",
+    "A-X99-P2-instant-S001",
+    "B-X99-P2-instant-S001",
+    "A-X99-P2-save-S001",
+    "B-X99-P2-save-S001",
+    "A-X99-P2-automation-S001",
+    "B-X99-P2-automation-S001",
+    "A-X99-P1-instant-S002",
+    "B-X99-P1-instant-S002",
+    "A-X99-P1-save-S002",
+    "B-X99-P1-save-S002",
+    "A-X99-P1-automation-S002",
+    "B-X99-P1-automation-S002",
+    "A-X99-P2-instant-S002",
+    "B-X99-P2-instant-S002",
+    "A-X99-P2-save-S002",
+    "B-X99-P2-save-S002",
+    "A-X99-P2-automation-S002",
+    "B-X99-P2-automation-S002",
+    "A-X99-P1-instant-S003",
+    "B-X99-P1-instant-S003",
+    "A-X99-P1-save-S003",
+    "B-X99-P1-save-S003",
+    "A-X99-P1-automation-S003",
+    "B-X99-P1-automation-S003",
+    "A-X99-P2-instant-S003",
+    "B-X99-P2-instant-S003",
+    "A-X99-P2-save-S003",
+    "B-X99-P2-save-S003",
+    "A-X99-P2-automation-S003",
+    "B-X99-P2-automation-S003"
+  ],
+  "stress": {
+    "cash": {
+      "median": 0.0,
+      "n": 96,
+      "p90": 0.0,
+      "p95": 0.0
+    },
+    "completed": {
+      "median": 0.0,
+      "n": 96,
+      "p90": 0.0,
+      "p95": 0.0
+    },
+    "direct": {
+      "median": 0.0,
+      "n": 96,
+      "p90": 0.0,
+      "p95": 0.0
+    },
+    "end_counts": {
+      "stalled_no_productive_rate": 96
+    },
+    "first_paid": {
+      "median": null,
+      "n": 0,
+      "p90": null,
+      "p95": null
+    },
+    "first_unbought": 96,
+    "income": {
+      "median": 0.0,
+      "n": 96,
+      "p90": 0.0,
+      "p95": 0.0
+    },
+    "income_timeline": [
+      {
+        "carried": 0,
+        "median": 0.0,
+        "time_s": 0.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 60.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 120.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 300.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 600.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 1200.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 1800.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 2400.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 3000.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 3600.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 4200.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 4800.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 5400.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 6000.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 6600.0
+      },
+      {
+        "carried": 96,
+        "median": 0.0,
+        "time_s": 7200
+      }
+    ],
+    "runs": 96,
+    "upgrades": {
+      "atem": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 0,
+          "not_modelled": 0,
+          "purchased": 96,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": 0.0,
+          "n": 96,
+          "p90": 0.0,
+          "p95": 0.0
+        },
+        "total_work_wait_s": 0.0
+      },
+      "bunsenbrenner": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "doppel_unkrautbrenner": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "feuerstock": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "feuerzeug": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "flammenwerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "grosser_flammenwerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "grosser_roboter": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "kleiner_roboter": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "lava_gun": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "lavawerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "plasmagewehr": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "plasmapistole": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "plasmawerfer": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "sturmfeuerzeug": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      },
+      "unkrautbrenner": {
+        "statuses": {
+          "affordable_never_selected": 0,
+          "disabled_by_assumption": 0,
+          "not_affordable": 96,
+          "not_modelled": 0,
+          "purchased": 0,
+          "skipped_or_dominated": 0
+        },
+        "times": {
+          "median": null,
+          "n": 0,
+          "p90": null,
+          "p95": null
+        },
+        "total_work_wait_s": 0.0
+      }
+    }
+  }
+}
