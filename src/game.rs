@@ -1,3 +1,4 @@
+pub mod base_hangar;
 pub mod home_base;
 pub mod home_intro;
 pub mod pings;

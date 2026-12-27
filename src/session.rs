@@ -10,6 +10,7 @@
 //! - Vor jeder Runde setzt `begin_session` alle replizierten Ressourcen auf
 //!   Default und führt [`RoundSetup`] aus (alle Rollen).
 
+pub mod mode;
 pub mod types;
 
 use bevy::{

@@ -1,3 +1,7 @@
+pub mod powertrain_parts;
+pub mod attachments;
+pub mod cockpit;
+pub mod recovery;
 pub mod drive;
 pub mod flame;
 pub mod fleet;
