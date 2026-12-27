@@ -26,7 +26,7 @@ use bevy::{
     light::NotShadowCaster,
     math::{DVec2, DVec3},
     mesh::{Indices, PrimitiveTopology},
-    pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
+    pbr::{DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension, MaterialPlugin},
     prelude::*,
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
@@ -763,6 +763,97 @@ fn sync_water(
     }
 }
 
+/// The visual immersion belongs only to the actual local camera inside a
+/// cleared water column. Preserve any pre-existing camera fog so leaving
+/// the water, changing modes, or a new snapshot cannot tint the dry world.
+#[derive(Component)]
+pub(super) struct UnderwaterFog {
+    previous: Option<DistanceFog>,
+    bucket: u8,
+}
+
+fn submerged_camera_depth(grid: &PlanetGrid, volume: &VolumeRound, eye: DVec3) -> Option<f64> {
+    let radius = eye.length();
+    let dir = eye.try_normalize()?;
+    let sea = volume.profile.radius_m + volume.profile.strata.relief.kueste_hoehe_m;
+    if !radius.is_finite() || radius >= sea {
+        return None;
+    }
+    let surface = volume.sample(grid, dir).ok()?;
+    let water = water_sample(
+        &volume.profile,
+        volume.relief.start_direction(),
+        dir,
+        &surface,
+    )?;
+    (radius >= surface.ground_radius_m - 0.002 && radius < water.water_radius_m)
+        .then_some(water.water_radius_m - radius)
+}
+fn restore_fog(commands: &mut Commands, entity: Entity, backup: &UnderwaterFog) {
+    let mut entity = commands.entity(entity);
+    if let Some(previous) = &backup.previous {
+        entity.insert(previous.clone());
+    } else {
+        entity.remove::<DistanceFog>();
+    }
+    entity.remove::<UnderwaterFog>();
+}
+fn clear_underwater_view(
+    mut commands: Commands,
+    cameras: Query<(Entity, &UnderwaterFog), With<MainCamera>>,
+) {
+    for (entity, backup) in &cameras {
+        restore_fog(&mut commands, entity, backup);
+    }
+}
+fn underwater_view(
+    mut commands: Commands,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    origin: Res<WorldOrigin>,
+    cameras: Query<
+        (
+            Entity,
+            &Transform,
+            Option<&DistanceFog>,
+            Option<&UnderwaterFog>,
+        ),
+        With<MainCamera>,
+    >,
+) {
+    for (entity, transform, old, backup) in &cameras {
+        let immersion = ice
+            .volume()
+            .and_then(|v| submerged_camera_depth(&grid, v, origin.absolute(transform.translation)));
+        if let Some(depth) = immersion {
+            // Small quantized update only when immersion visibly changes;
+            // PBR fog adds no new fullscreen pass or terrain/material copy.
+            let bucket = ((depth / 0.35).clamp(0.0, 1.0) * 12.).ceil().max(1.) as u8;
+            if backup.is_some_and(|b| b.bucket == bucket) && old.is_some() {
+                continue;
+            }
+            let strength = f32::from(bucket) / 12.;
+            let fog = DistanceFog {
+                color: Color::srgba(0.105, 0.31, 0.42, 0.35 + 0.52 * strength),
+                directional_light_color: Color::NONE,
+                directional_light_exponent: 8.,
+                falloff: FogFalloff::Exponential {
+                    density: 0.07 + 0.16 * strength,
+                },
+            };
+            commands.entity(entity).insert((
+                fog,
+                UnderwaterFog {
+                    previous: backup.map_or_else(|| old.cloned(), |b| b.previous.clone()),
+                    bucket,
+                },
+            ));
+        } else if let Some(backup) = backup {
+            restore_fog(&mut commands, entity, backup);
+        }
+    }
+}
+
 const HUD_KEY: &str = "coast";
 fn water_status(
     grid: Res<PlanetGrid>,
@@ -809,13 +900,20 @@ impl Plugin for CoastPlugin {
                     .in_set(LayerSet::Feedback)
                     .run_if(in_state(GameState::Playing)),
             )
-            .add_systems(RoundSetup, clear_water)
+            .add_systems(RoundSetup, (clear_water, clear_underwater_view))
+            .add_systems(OnExit(GameState::Playing), clear_underwater_view)
             .add_systems(OnExit(GameState::Playing), |mut hud: ResMut<HudLines>| {
                 hud.clear(HUD_KEY)
             })
             .add_systems(
                 Update,
-                (sync_water, animate_material, water_status, fx::animate)
+                (
+                    sync_water,
+                    animate_material,
+                    water_status,
+                    fx::animate,
+                    underwater_view.after(crate::player::controller::ControllerSet),
+                )
                     .run_if(in_state(GameState::Playing)),
             );
     }
@@ -824,6 +922,46 @@ impl Plugin for CoastPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn underwater_camera_cleanup_restores_previous_or_absent_fog() {
+        let mut app = App::new();
+        app.add_systems(Update, clear_underwater_view);
+        let previous = DistanceFog {
+            color: Color::srgba(0.3, 0.4, 0.5, 0.6),
+            ..default()
+        };
+        let prior = app
+            .world_mut()
+            .spawn((
+                MainCamera,
+                DistanceFog::default(),
+                UnderwaterFog {
+                    previous: Some(previous.clone()),
+                    bucket: 12,
+                },
+            ))
+            .id();
+        let absent = app
+            .world_mut()
+            .spawn((
+                MainCamera,
+                DistanceFog::default(),
+                UnderwaterFog {
+                    previous: None,
+                    bucket: 3,
+                },
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<DistanceFog>(prior).unwrap().color,
+            previous.color
+        );
+        assert!(app.world().get::<UnderwaterFog>(prior).is_none());
+        assert!(app.world().get::<UnderwaterFog>(absent).is_none());
+        assert!(app.world().get::<DistanceFog>(absent).is_none());
+    }
+
     #[test]
     fn seeded_real_coast_water_survives_missing_fine_patch_owners() {
         use crate::{
@@ -843,6 +981,10 @@ mod tests {
         let mut v = VolumeRound::new(profile, &grid, &home).unwrap();
         let shore =
             super::super::review::find_shore(&grid, &v, values.bewegung.augenhoehe_m).unwrap();
+        let deep_bed = v.relief.ground_radius(shore.deep).unwrap();
+        let same_eye = shore.deep * (deep_bed + values.bewegung.augenhoehe_m);
+        assert!(submerged_camera_depth(&grid, &v, same_eye).is_none());
+
         // Exactly the checked isolated coast demo setup, not painted depth.
         let rate = MaterialId::ALL
             .into_iter()
@@ -879,6 +1021,16 @@ mod tests {
             .process(&grid, &values, &mut Ledger::default(), &[hit])
             .unwrap();
         assert!(receipt.is_some());
+        assert!(submerged_camera_depth(&grid, &v, same_eye).is_some());
+        assert!(
+            submerged_camera_depth(
+                &grid,
+                &v,
+                shore.dry * (v.relief.ground_radius(shore.dry).unwrap() + 1.)
+            )
+            .is_none()
+        );
+        assert!(submerged_camera_depth(&grid, &v, shore.deep * (grid.radius() + 100.)).is_none());
         // True generated wet patches can be identified without a render
         // camera or synthetic water mask; proof survives simulated LOD loss.
         let changed: Vec<_> = v.excavation.depth().changed_keys().collect();

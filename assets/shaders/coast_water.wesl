@@ -25,7 +25,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let phase_b = dot(p,b)*7.6 - time*1.2;
     let fade_a = 1.0-smoothstep(0.7,2.4,fwidth(phase_a));
     let fade_b = 1.0-smoothstep(0.7,2.4,fwidth(phase_b));
-    let slope = a*cos(phase_a)*0.043*fade_a + b*cos(phase_b)*0.021*fade_b;
+    let slope = a*cos(phase_a)*0.072*fade_a + b*cos(phase_b)*0.035*fade_b;
     let tangent_slope = slope-radial*dot(slope,radial);
     let side = select(-1.0,1.0,is_front);
     input.N = normalize(n-tangent_slope*side);
@@ -33,8 +33,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let deep = 1.0-exp(-depth*0.52);
     let grazing = pow(1.0-clamp(abs(dot(n,input.V)),0.0,1.0),3.0);
-    let shallow_tint = vec3<f32>(0.15,0.42,0.45);
-    let deep_tint = vec3<f32>(0.035,0.21,0.29);
+    let shallow_tint = vec3<f32>(0.075,0.32,0.37);
+    let deep_tint = vec3<f32>(0.018,0.14,0.22);
     var color = mix(shallow_tint,deep_tint,deep);
     // Wet shoreline and broken small foam crests; strictly optical,
     // restrained away from the shallows and reduced at grazing distance.
@@ -42,16 +42,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let ripple = 0.5+0.5*sin(phase_a+0.4*sin(phase_b))*fade_a;
     let foam = edge*smoothstep(0.58,0.9,ripple)*0.34;
     color = mix(color,vec3<f32>(0.58,0.79,0.78),foam);
-    color = mix(color,vec3<f32>(0.19,0.30,0.40),grazing*0.32);
-    let alpha = mix(0.21,0.54,deep)+grazing*0.09+foam*0.10;
-    input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)), clamp(alpha*select(0.62,1.0,is_front),0.12,0.72));
-    input.material.perceptual_roughness = clamp(0.21+0.20*edge+0.10*(1.0-fade_b),0.17,0.60);
+    // Subtle coherent absorption variation complements normal-only glints;
+    // a deeper cleared basin retains a more clearly blue-green water color.
+    color *= 0.94+0.12*ripple;
+    color = mix(color,vec3<f32>(0.12,0.22,0.31),grazing*0.46);
+    let alpha = mix(0.35,0.69,deep)+grazing*0.13+foam*0.08;
+    input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)), clamp(alpha*select(0.75,1.0,is_front),0.20,0.83));
+    input.material.perceptual_roughness = clamp(0.16+0.24*edge+0.10*(1.0-fade_b),0.13,0.60);
     input.material.metallic = 0.0;
-    input.material.reflectance = vec3<f32>(0.33);
+    input.material.reflectance = vec3<f32>(0.48);
     input.material.clearcoat = 0.27*(1.0-edge);
     input.material.clearcoat_perceptual_roughness = 0.22;
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(input);
+    // This small, bounded reflected sky approximation is not emissive and
+    // does not change exposure or replace the physical sun/shadow response.
+    // The scene has a dark blue skybox rather than an environment probe;
+    // Fresnel near-grazing reflection keeps water readable there.
+    let fresnel = pow(1.0-clamp(abs(dot(input.N,input.V)),0.0,1.0),5.0);
+    let reflected_sky = vec3<f32>(0.026,0.058,0.103);
+    let reflection = (0.055+fresnel*0.45)*select(0.35,1.0,is_front);
+    out.color = vec4<f32>(mix(out.color.rgb,reflected_sky,reflection),out.color.a);
     out.color = main_pass_post_lighting_processing(input,out.color);
     return out;
 }
