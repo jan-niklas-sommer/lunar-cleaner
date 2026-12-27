@@ -224,17 +224,6 @@
       "updated": "2026-12-27T18:23:43+00:00"
     },
     {
-      "task": "E129-DOT-WORKSHOP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/base_workshop.rs",
-        "docs/abnahme/E129-doti.md"
-      ],
-      "note": "89ccd7f typed paid stage, actual occupancy/anchor tests pending, no actual Claude workshop/lift/garage GLB so visual/debit gate open",
-      "updated": "2026-12-27T18:30:40+00:00"
-    },
-    {
       "task": "E198-DOT-FEEDBACK",
       "slot": null,
       "state": "ready",
@@ -258,17 +247,6 @@
       ],
       "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
       "updated": "2026-12-27T18:33:15+00:00"
-    },
-    {
-      "task": "E130-DOT-HANGAR",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/game/base_hangar.rs",
-        "docs/abnahme/E130-doti.md"
-      ],
-      "note": "Source 0099b88 actual Ledger and occupancy, native asset stage pending",
-      "updated": "2026-12-27T18:42:35+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
@@ -366,8 +344,8 @@
     },
     {
       "task": "E208-DOT-LIVE-GESTURES",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/player/coop_gestures.rs",
         "src/game/pings.rs",
@@ -375,8 +353,8 @@
         "src/ui/coop_gestures.rs",
         "docs/abnahme/E208-live-doti.md"
       ],
-      "note": "Productive existing E57 ping/gesture UI, actual suit pose and host consent adapter; central action dispatch and replication hooks remain root",
-      "updated": "2026-12-27T19:09:48+00:00"
+      "note": "Source e3b955d actual UI/rig/host pings; central action and native gates pending",
+      "updated": "2026-12-27T19:25:21+00:00"
     },
     {
       "task": "E163-E164-DOT-LIVE",
@@ -468,6 +446,22 @@
       ],
       "note": "Explicit typed new expedition settings in canonical balancing TOML parsed separately, preserve old positional campaign profile bytes, update complete catalog and validators; no unrelated prices or values changed",
       "updated": "2026-12-27T19:24:31+00:00"
+    },
+    {
+      "task": "E129-E130-DOT-LIVE-STATION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/game/base_hangar.rs",
+        "src/models/base_workshop.rs",
+        "src/game/station_runtime.rs",
+        "src/game/home_base.rs",
+        "src/models/home_base.rs",
+        "src/ui/workshop.rs",
+        "docs/abnahme/E129-E130-live-doti.md"
+      ],
+      "note": "Productive actual paid station/garage/hangar and original model readiness, real service proof for vehicle upgrades, no invented building art or free supplies",
+      "updated": "2026-12-27T19:25:22+00:00"
     }
   ],
   "acks": [
@@ -495,5 +489,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:24:31+00:00"
+  "reported_at": "2026-12-27T19:25:22+00:00"
 }
