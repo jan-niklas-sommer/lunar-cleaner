@@ -191,6 +191,9 @@ pub trait ContactSurface {
     fn reference_radius_m(&self) -> f64;
     fn sample_step_m(&self) -> f64;
     fn sample(&self, dir: DVec3) -> Option<GroundSample>;
+    fn step_assist_m(&self, _class_step_m: f64) -> f64 {
+        0.
+    }
     /// A positive answer is an exact proof of an untouched uniform starter
     /// surface over the ENTIRE queried disk, not a few equal point samples.
     /// Unknown surfaces conservatively require the full contact solver.
@@ -214,6 +217,33 @@ impl<'a> VolumeContact<'a> {
     pub fn profile(&self) -> &WorldProfile {
         &self.volume.profile
     }
+    /// Explicit pure E227 test/adapter, same actual radius used by DepthSurface.
+    pub(crate) fn sample_continuous(&self, dir: DVec3) -> Option<GroundSample> {
+        let dir = dir.try_normalize()?;
+        // Same physical radius as the visible fan and DepthSurface. The
+        // exact material identity, not a min-height ramp's geometric
+        // zero, determines whether real bed/water has been uncovered.
+        let shape = crate::planet::smooth_surface::reconstruct(self.grid, self.volume, dir)?;
+        let cleared = shape.material.is_none();
+        let sea = self.grid.radius() + self.volume.profile.strata.relief.kueste_hoehe_m;
+        let water = if cleared && shape.outer_radius_m < sea {
+            let surface = self.volume.sample(self.grid, dir).ok()?;
+            crate::planet::coast::water_sample(
+                &self.volume.profile,
+                self.volume.relief.start_direction(),
+                dir,
+                &surface,
+            )
+            .map(|s| s.water_radius_m)
+        } else {
+            None
+        };
+        Some(GroundSample {
+            terrain_radius_m: shape.outer_radius_m,
+            water_radius_m: water,
+            cleared,
+        })
+    }
 }
 impl ContactSurface for VolumeContact<'_> {
     fn reference_radius_m(&self) -> f64 {
@@ -221,6 +251,13 @@ impl ContactSurface for VolumeContact<'_> {
     }
     fn sample_step_m(&self) -> f64 {
         crate::planet::patch::CELL_M * 0.49
+    }
+    fn step_assist_m(&self, class_step_m: f64) -> f64 {
+        if crate::planet::smooth_surface::enabled() {
+            crate::planet::smooth_surface::step_assist_m(class_step_m)
+        } else {
+            0.
+        }
     }
     fn uniform_flat_radius(&self, direction: DVec3, extent_m: f64) -> Option<f64> {
         use crate::planet::patch::{CELL_M, PATCH_M, PatchKey};
@@ -291,6 +328,9 @@ impl ContactSurface for VolumeContact<'_> {
     }
     fn sample(&self, dir: DVec3) -> Option<GroundSample> {
         let dir = dir.try_normalize()?;
+        if crate::planet::smooth_surface::enabled() {
+            return self.sample_continuous(dir);
+        }
         let outer = self.volume.outer_radius(self.grid, dir)?;
         let sea = self.grid.radius() + self.volume.profile.strata.relief.kueste_hoehe_m;
         // E108 water exists only on actually cleared bed; no inferred water
@@ -800,7 +840,10 @@ fn traverse_ground_impl(
     if gap < 0.0 && old.obstruction(spec).is_some() && vehicle.is_some() {
         return stopped(before, old_forward, old.obstruction(spec).unwrap());
     }
-    if gap.abs() > spec.stufe_m {
+    // Tiny, class-bounded seam tolerance; accepted poses still use the
+    // measured support radius and the original slope/roughness/water gates.
+    let step_limit = spec.stufe_m + surface.step_assist_m(spec.stufe_m);
+    if gap.abs() > step_limit {
         let y = if gap > 0.0 {
             (before.length() - settle_m_s * dt).max(target_radius)
         } else {
@@ -849,7 +892,7 @@ fn traverse_ground_impl(
                 break;
             }
         }
-        if (frame.radius_m - old.radius_m).abs() > spec.stufe_m {
+        if (frame.radius_m - old.radius_m).abs() > step_limit {
             result.blocked = Some(BlockReason::Step);
             break;
         }
