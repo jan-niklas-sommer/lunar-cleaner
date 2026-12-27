@@ -5,7 +5,7 @@ use crate::studio::{
 };
 use bevy::{prelude::*, ui::UiScale};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The core owns the active local language; Studio reads this single choice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,17 +151,23 @@ impl Preferences {
         }
     }
     pub fn load() -> Self {
-        let mut p: Self = Self::path()
+        Self::path()
             .ok()
-            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map_or_else(Self::default, |path| Self::load_profile(&path))
+    }
+    fn load_profile(path: &Path) -> Self {
+        let mut p: Self = std::fs::read_to_string(path)
+            .ok()
             .and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default();
         p.normalize();
         p
     }
     pub fn save(&self) -> Result<(), String> {
+        self.save_profile(&Self::path()?)
+    }
+    fn save_profile(&self, path: &Path) -> Result<(), String> {
         self.controller.validate()?;
-        let path = Self::path()?;
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         let dir = path.parent().ok_or("Kein Einstellungsverzeichnis.")?;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -174,11 +180,32 @@ impl Preferences {
             .map_err(|e| e.to_string())?;
         let result = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
         drop(f);
-        let result = result.and_then(|_| std::fs::rename(&temp, &path));
+        let result = result.and_then(|_| std::fs::rename(&temp, path));
         if result.is_err() {
             let _ = std::fs::remove_file(temp);
         }
         result.map_err(|e| e.to_string())
+    }
+    /// The UI CPU fixture invokes the identical real atomic writer/loader in
+    /// an independent disposable directory. Never touch the player's profile.
+    #[cfg(test)]
+    pub(crate) fn isolated_roundtrip(&self) -> Result<Self, String> {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "eisplanet-controller-prefs-test-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("einstellungen.toml");
+        let result = self.save_profile(&path).map(|_| Self::load_profile(&path));
+        if path.is_file() {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        }
+        std::fs::remove_dir(&dir).map_err(|e| e.to_string())?;
+        result
     }
 }
 pub struct PreferencesPlugin;

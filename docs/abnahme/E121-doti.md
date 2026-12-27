@@ -126,3 +126,52 @@ Menu/Paste, Bauen, Shop, Map, allen Fahrzeugen, Trennen/Reconnect und Neustart i
 weiterhin echter Nachweis der Gesamtfunktion; Steam Deck physisch separat. E128-
 UI-Agent integriert die Menu/Pause-/Paste-/Wertpfade in src/ui/session.rs, nicht
 in diesem Dateipaket. Kein Ticketabschluss auf Basis bloßer Typprüfung.
+
+
+## Vierte Lieferwelle (a7aa4ee): produktive native Umbelegung
+
+Die in der dritten Welle noch offene beliebige Umbelegung hat nun eine eigene
+Ansicht im **selben** vorhandenen Cozy-Feldbuch unter Einstellungen →
+Controllerbelegung. Alle 38 echten Controlleraktionen mit Primär-/Alternativslot,
+Entfernen einer nicht letzten Taste, Defaults, abbrechbarer Aufnahme, DE/EN-
+Beschriftung und nativen Tab-/Controller-Fokus sind vorhanden. Übersicht und
+Aufnahme/Bestätigung verwenden denselben SettingsBook/Rand/ScrollArea; Back
+bleibt im festen Fuß erreichbar. Der Adapter liefert genau einen frischen
+physischen Button erst nach neutraler Barriere, auch nach Besitzerwechsel oder
+Replug. Während Aufnahme entstehen keine normalen Menü-/Spielaktionen;
+Back/Activate selbst sind frei belegbar. Auf der Bestätigungsseite muss der
+Button erneut losgelassen werden, bevor die bisherige Belegung weiter navigiert.
+
+**Tatsächlicher E181-Anschluss:** Die vorhandene BindingEditor-Transaktion erhält
+die echten E121-Aktions-IDs, Kontextmasken, Defaults, aktuelle Zuordnung und
+Revision. Die Aufnahme zeigt Konflikte mit Aktion und Slot; atomarer Tausch nur,
+wenn sowohl E181 als auch E121 den vollständigen Vorschlag prüfen. Mehrfachkonflikt,
+fehlende Pflichtbelegung oder veralteter Vorschlag kann nie übernommen werden.
+Anpassung an den Controller-Hersteller bleibt lokale Präsentation, keine
+Zuordnungsidentität.
+
+**Persistenz:** Der Mapping-Entwurf wird erst mit dem erfolgreichen vorhandenen
+Settings-Apply zur aktiven Preferences.controller-Konfiguration. Andere bereits
+etablierte Einstellungs-Vorschauen (einschließlich Totzone/Empfindlichkeit) bleiben
+live und werden bei Settings-Abbruch aus der bisherigen Kopie vollständig
+wiederhergestellt. Das präzisiert die frühere Beschreibung der allgemeinen
+Settings-Draft: nur die neu bestätigten Tastenbelegungen sind bis Apply wirklich
+nicht aktiv. Bei Speicherversagen bleibt der bisherige aktive Mappingstand
+erhalten. Keine neue Konfigurationsdatei. Beim Ausschalten des Controllers
+innerhalb von Settings bleibt dessen Navigation bis zum Verlassen des Dialogs
+erreichbar, damit niemand vor Apply/Cancel gestrandet ist.
+
+**Ergänzte echte CPU-Regressionen (vollständiges Spiel und Tests typgeprüft,
+zentral ausführen):**
+- e121_native_e181_model_offers_actual_atomic_swap_and_rejects_multi_context_conflict
+- e121_native_rebinding_capture_replug_conflict_swap_cancel_and_profile_reload:
+  tatsächliche native Menü-Aktivierung mit physischem Bevy-Ereignis, alter Button
+  gehalten, zweiter verbundener gehaltene Button, Besitzerverlust/Neuarmierung,
+  Konfliktanzeige und atomarer Swap, nicht möglicher Mehrfachkonflikt, alternative
+  Taste, Entfernung, Cancel und realer isolierter atomarer Speicher-/Reload-Pfad
+  (kein Zugriff auf das Nutzerprofil). DE und EN.
+- e121_toggle_off_in_settings_keeps_controller_cancel_reachable.
+
+Neue Tests im integrierten Build ausführen. Die vollständige native Runde ohne
+Maus sowie echte physische Hardware-/Steam-Deck-Abnahme bleiben noch geforderte
+Gates. Keine bloßen Typprüfungen als tatsächliche native Abnahme ausgeben.

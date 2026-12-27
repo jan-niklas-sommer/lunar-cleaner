@@ -239,6 +239,70 @@ impl Setting {
     }
 }
 
+/// The native E181 editor uses the actual stable actions; labels are
+/// presentation only and never identify an assignment.
+pub fn controller_action_title(
+    action: crate::input::gamepad::ControlAction,
+    lang: LocalLanguage,
+) -> &'static str {
+    use crate::input::gamepad::ControlAction::*;
+    let (de, en) = match action {
+        JumpJetpack => ("Springen / Jetpack", "Jump / jetpack"),
+        Sprint => ("Sprinten", "Sprint"),
+        Tool => ("Auftauwerkzeug", "Heat tool"),
+        Interact => (
+            "Interaktion / Ein- und Aussteigen",
+            "Interact / enter and exit",
+        ),
+        Workbench => ("Werkbank", "Workbench"),
+        PreviousTool => ("Vorheriges Werkzeug", "Previous tool"),
+        NextTool => ("Nächstes Werkzeug", "Next tool"),
+        Pause => ("Pause", "Pause"),
+        OpenMap => ("Karte öffnen", "Open map"),
+        OpenShop => ("Shop öffnen", "Open shop"),
+        Ping => ("Marker setzen", "Place ping"),
+        AssignHelper => ("Helfer zuweisen", "Assign helper"),
+        CameraCycle => ("Fahrzeugkamera", "Vehicle camera"),
+        BuildConfirm => ("Bau bestätigen", "Confirm construction"),
+        BuildCancel => ("Bau abbrechen", "Cancel construction"),
+        VehicleWork => ("Fahrzeug-Auftaugerät", "Vehicle heat tool"),
+        FlightToggle => ("Flug-/Schwebemodus", "Flight / hover mode"),
+        ClimbUp => ("Steigen", "Ascend"),
+        ClimbDown => ("Sinken", "Descend"),
+        UiPrevious => ("Menü: vorherige Auswahl", "Menu: previous focus"),
+        UiNext => ("Menü: nächste Auswahl", "Menu: next focus"),
+        UiActivate => ("Menü: bestätigen", "Menu: activate"),
+        Back => ("Zurück / Karte schließen", "Back / close map"),
+        UiValueDown => (
+            "Menü: Wert / Reiter zurück",
+            "Menu: lower value / previous tab",
+        ),
+        UiValueUp => ("Menü: Wert / Reiter weiter", "Menu: raise value / next tab"),
+        UiPaste => ("Einfügen", "Paste"),
+        PageUp => ("Menü: Seite hoch", "Menu: page up"),
+        PageDown => ("Menü: Seite runter", "Menu: page down"),
+        MapSelect => ("Karte: Feld wählen", "Map: select field"),
+        MapPing => ("Karte: Marker setzen", "Map: place ping"),
+        MapMode => ("Karte: Modus wechseln", "Map: change mode"),
+        MapHome => ("Karte: Homebase", "Map: home base"),
+        MapPrevious => (
+            "Karte: vorheriges Restfeld",
+            "Map: previous remaining field",
+        ),
+        MapNext => ("Karte: nächstes Restfeld", "Map: next remaining field"),
+        MapZoomIn => ("Karte: hineinzoomen", "Map: zoom in"),
+        MapZoomOut => ("Karte: herauszoomen", "Map: zoom out"),
+        FlyFaster => (
+            "Entwicklungskamera: schneller",
+            "Development camera: faster",
+        ),
+        FlySlower => (
+            "Entwicklungskamera: langsamer",
+            "Development camera: slower",
+        ),
+    };
+    lang.text(de, en)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

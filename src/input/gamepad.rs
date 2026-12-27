@@ -456,7 +456,110 @@ impl Default for GamepadConfig {
         }
     }
 }
+/// E181's actual transaction for a captured native controller button. An
+/// unavailable swap is shown to the player but can never alter configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BindingOffer {
+    pub action: ControlAction,
+    pub alternative: crate::studio::bindings::model::Alternative,
+    pub button: PadControl,
+    pub conflicts: Vec<(ControlAction, crate::studio::bindings::model::Alternative)>,
+    pub proposal: Option<crate::studio::bindings::model::Proposal>,
+}
 impl GamepadConfig {
+    /// Supply the E181 editor with actual IDs, scopes, defaults and current
+    /// bindings; there are no fake keyboard assignments in this controller view.
+    fn binding_editor(&self) -> Result<crate::studio::bindings::model::BindingEditor, String> {
+        use crate::studio::bindings::model::{
+            ActionSpec, BindingEditor, Device, Scope, SuppliedAction, Token,
+        };
+        let encode = |pair: Pair| {
+            [
+                pair[0].map(|p| Token::new(Device::Controller, p.code())),
+                pair[1].map(|p| Token::new(Device::Controller, p.code())),
+            ]
+        };
+        let defaults = Self::default();
+        let rows = ControlAction::ALL
+            .into_iter()
+            .map(|action| SuppliedAction {
+                spec: ActionSpec {
+                    id: action.id().into(),
+                    group_key: "controller".into(),
+                    label_key: action.id().into(),
+                    scope: Scope(action.scope()),
+                    required: [false, true],
+                    defaults: [[None, None], encode(defaults.binding(action))],
+                },
+                assigned: [[None, None], encode(self.binding(action))],
+            })
+            .collect();
+        let mut editor =
+            BindingEditor::from_snapshot(self.revision, rows).map_err(|e| format!("{e:?}"))?;
+        editor.switch_device(Device::Controller);
+        Ok(editor)
+    }
+    pub fn offer_native_button(
+        &self,
+        action: ControlAction,
+        alternative: crate::studio::bindings::model::Alternative,
+        button: PadControl,
+    ) -> Result<BindingOffer, String> {
+        use crate::studio::bindings::model::{CaptureResult, Device, Slot, Token};
+        let mut editor = self.binding_editor()?;
+        editor
+            .begin_capture(Slot::new(action.id(), Device::Controller, alternative))
+            .map_err(|e| format!("{e:?}"))?;
+        let result = editor
+            .offer(Token::new(Device::Controller, button.code()))
+            .map_err(|e| format!("{e:?}"))?;
+        let mut conflicts = Vec::new();
+        let proposal = match result {
+            CaptureResult::Conflict(conflict) => {
+                conflicts = conflict
+                    .others
+                    .iter()
+                    .filter_map(|s| Some((ControlAction::from_id(&s.action)?, s.alternative)))
+                    .collect();
+                if conflict.can_swap {
+                    editor.swap().map_err(|e| format!("{e:?}"))?;
+                    Some(editor.propose().map_err(|e| format!("{e:?}"))?)
+                } else {
+                    None
+                }
+            }
+            CaptureResult::Applied | CaptureResult::NoChange => {
+                Some(editor.propose().map_err(|e| format!("{e:?}"))?)
+            }
+        };
+        // The adapter remains the last authority even if a future E181 model
+        // changes its overlap rules. Do not offer an invalid confirmation.
+        let proposal = proposal.filter(|p| self.clone().apply_controller_proposal(p).is_ok());
+        Ok(BindingOffer {
+            action,
+            alternative,
+            button,
+            conflicts,
+            proposal,
+        })
+    }
+    pub fn clear_native_slot(
+        &mut self,
+        action: ControlAction,
+        alternative: crate::studio::bindings::model::Alternative,
+    ) -> Result<(), String> {
+        use crate::studio::bindings::model::{Device, Slot};
+        let mut editor = self.binding_editor()?;
+        editor
+            .clear(&Slot::new(action.id(), Device::Controller, alternative))
+            .map_err(|e| format!("{e:?}"))?;
+        self.apply_controller_proposal(&editor.propose().map_err(|e| format!("{e:?}"))?)
+    }
+    pub fn reset_native_buttons(&mut self) -> Result<(), String> {
+        let mut editor = self.binding_editor()?;
+        editor.reset_device().map_err(|e| format!("{e:?}"))?;
+        self.apply_controller_proposal(&editor.propose().map_err(|e| format!("{e:?}"))?)
+    }
     pub fn add_developer_defaults(&mut self) {
         for action in [ControlAction::FlyFaster, ControlAction::FlySlower] {
             self.bindings
@@ -595,6 +698,7 @@ pub struct ControllerFrame {
     pub local_player: Option<crate::session::types::PlayerId>,
     pub context: ControllerContext,
     pub glyphs: InputGlyphs,
+    pub pad_style: Option<PadStyle>,
     pub move_axes: Vec2,
     /// Angular deflection; apply time and existing camera rate once.
     pub look_axes: Vec2,
@@ -778,6 +882,7 @@ impl Sampler {
             local_player: gate.local,
             context: gate.context,
             glyphs: self.glyphs,
+            pad_style: gate.device.map(|_| style),
             ..default()
         };
         if !active {
@@ -906,6 +1011,10 @@ impl Sampler {
 /// controller navigation/gameplay and requires the same neutral barrier.
 #[derive(Resource, Default)]
 pub struct ControllerCapture(pub bool);
+/// Settings keeps its own current pad navigation available until the dialog
+/// closes, so toggling the controller Off cannot strand Apply/Cancel.
+#[derive(Resource, Default)]
+pub struct ControllerSettingsOpen(pub bool);
 pub struct ControllerInputPlugin;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ControllerInputSet;
@@ -915,6 +1024,7 @@ impl Plugin for ControllerInputPlugin {
             .init_resource::<ControllerFrame>()
             .init_resource::<Sampler>()
             .init_resource::<ControllerCapture>()
+            .init_resource::<ControllerSettingsOpen>()
             .add_message::<GamepadConnectionEvent>() // also safe in headless fixtures without physical input
             .add_systems(
                 PreUpdate,
@@ -936,7 +1046,7 @@ fn sample_gamepad(
     mut sampler: ResMut<Sampler>,
     mut frame: ResMut<ControllerFrame>,
     config: Res<GamepadConfig>,
-    capture: Res<ControllerCapture>,
+    (capture, settings): (Res<ControllerCapture>, Res<ControllerSettingsOpen>),
     (mode, camera, state, prefs, build): (
         Option<Res<InputMode>>,
         Option<Res<CameraMode>>,
@@ -959,7 +1069,11 @@ fn sample_gamepad(
     motion: Option<Res<AccumulatedMouseMotion>>,
     scroll: Option<Res<AccumulatedMouseScroll>>,
 ) {
-    let enabled = prefs.as_ref().is_none_or(|p| p.gamepad);
+    // The disabled controller may still be explicitly configured via the
+    // mouse/keyboard. Capture can read raw input, but cannot emit normal actions.
+    let enabled = capture.0
+        || (settings.0 && mode.as_deref() == Some(&InputMode::Menu))
+        || prefs.as_ref().is_none_or(|p| p.gamepad);
     let focused = window.single().is_ok_and(|w| w.focused);
     // Keep ownership while the selected pad remains present. A newly connected
     // lower Entity cannot steal another controller's held work/jump.
@@ -1497,6 +1611,62 @@ mod tests {
     }
     #[derive(Resource, Default)]
     struct Activated(usize);
+    #[test]
+    fn e121_native_e181_model_offers_actual_atomic_swap_and_rejects_multi_context_conflict() {
+        use crate::studio::bindings::model::Alternative;
+        let mut cfg = GamepadConfig::default();
+        let original = cfg.clone();
+        let offered = cfg
+            .offer_native_button(
+                ControlAction::UiPrevious,
+                Alternative::Primary,
+                PadControl::Down,
+            )
+            .unwrap();
+        assert_eq!(
+            offered.conflicts,
+            vec![(ControlAction::UiNext, Alternative::Primary)]
+        );
+        let proposal = offered.proposal.unwrap();
+        assert_eq!(proposal.changes.len(), 2);
+        assert_eq!(cfg, original);
+        cfg.apply_controller_proposal(&proposal).unwrap();
+        assert!(
+            cfg.apply_controller_proposal(&proposal).is_err(),
+            "stale proposal rejected"
+        );
+        assert_eq!(
+            cfg.binding(ControlAction::UiPrevious)[0],
+            Some(PadControl::Down)
+        );
+        let bad = cfg
+            .offer_native_button(
+                ControlAction::Interact,
+                Alternative::Primary,
+                PadControl::South,
+            )
+            .unwrap();
+        assert!(bad.conflicts.len() > 1 && bad.proposal.is_none());
+        assert!(
+            cfg.clear_native_slot(ControlAction::UiPrevious, Alternative::Primary)
+                .is_err()
+        );
+        let optional = cfg
+            .offer_native_button(
+                ControlAction::JumpJetpack,
+                Alternative::Secondary,
+                PadControl::North,
+            )
+            .unwrap();
+        cfg.apply_controller_proposal(&optional.proposal.unwrap())
+            .unwrap();
+        cfg.clear_native_slot(ControlAction::JumpJetpack, Alternative::Secondary)
+            .unwrap();
+        cfg.reset_native_buttons().unwrap();
+        for action in ControlAction::ALL {
+            assert_eq!(cfg.binding(action), original.binding(action));
+        }
+    }
     #[test]
     fn e121_confirmed_preference_update_respects_held_neutral_barrier_and_glyphs() {
         use producer_fixture as f;
