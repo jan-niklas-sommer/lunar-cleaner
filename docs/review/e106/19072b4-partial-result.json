@@ -1,0 +1,60 @@
+{
+  "commit": "19072b4",
+  "exe_sha256": "33D642CE7D72ACD0DAD14DCB46E4D95A37118F64D7E66989812055E2A3795626",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "shader_sha256": "41AA6571320B32BD9730E69CE2D93CBC56B57C62B673C54F7E554FAAFB51C4D3",
+  "scanner_prices": [
+    300.0,
+    2500.0,
+    12000.0,
+    75000.0
+  ],
+  "initial_wallet": 0.0,
+  "seed_solo": 42,
+  "note": "Actual native rendering and E97/E101 receipts; accelerated real heat fixture and solo camera placement, ordinary weak Breath Outbox pulse. All screenshots require visual inspection. Localhost is not two PCs.",
+  "runs": [
+    {
+      "name": "1280x720-weak",
+      "case": "weak",
+      "size": "1280x720",
+      "frames": 450,
+      "exit": 0,
+      "elapsed_wall_s": 8.51,
+      "timeout": false,
+      "launch_failure": "",
+      "png": {
+        "file": "view.png",
+        "size": "1280x720",
+        "sha256": "99463C15BF6B4DEA967C440E341B5C0BD1D00653BA75AD1B81561C71C2C44023"
+      },
+      "wallet": {
+        "money": 1610.68560033,
+        "earned": 1610.68560033
+      },
+      "checks": {
+        "native_capture": true,
+        "actual_heat": true,
+        "actual_crystal": true,
+        "real_breath_hit_no_new_mass_or_income": true,
+        "no_hidden_reading": true,
+        "wallet": true
+      },
+      "mechanical_ok": true,
+      "prepared": [
+        "2026-12-27T10:55:14.260740Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER actual expose crystal family=Plasma energy_uj=289090704 deltas=1 receipt=true earned_delta=1610.68560033 earned=1610.68560033 m3=53.[REDACTED TOKEN]",
+        "2026-12-27T10:55:14.261106Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER exact [REDACTED TOKEN] hex=3505 cells=6636 area_per_cell=0.000625002 removed_mm=13018 active=Some(Crystal) remaining_layers_bottom_up=[Layer { material: 5, depth_mm: 62 }]",
+        "2026-12-27T10:55:16.914770Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER weak breath actual action window no mass or receipt; earned=1610.68560033 m3=53.[REDACTED TOKEN]"
+      ],
+      "last": [
+        "2026-12-27T10:55:19.567119Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER frame=420 case=scanner:weak role=Solo mode=Play level=1 money=1610.68560033 earned=1610.68560033 volume_m3=Some(53.992288258236876) legacy=false aim_gap_m=Some(2.6047463849007672e-8) actual_reading=Some(Reading { material: Some(Crystal), efficiency: Some(0.0), tariff: Some(220.0), remaining: None, layers: [], nearby: [], nearby_samples: 0 }) using_tool=false wallet_receipts={} map_overlay=None"
+      ],
+      "perf": [
+        "2026-12-27T10:55:19.965559Z  INFO eisplanet::review_ui: REVIEW: case=scanner:weak frames=450 p50_ms=13.319 p95_ms=14.200 elapsed_s=6.907 focus=None"
+      ],
+      "errors": [],
+      "visual_review": "pending: inspect actual text/units/layout, materials and native V toggle"
+    }
+  ],
+  "pair": [],
+  "frozen_unchanged": null
+}
