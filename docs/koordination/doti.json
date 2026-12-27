@@ -688,8 +688,8 @@
         "src/planet/reaction_runtime.rs",
         "docs/abnahme/E202-live-doti.md"
       ],
-      "note": "Source 82124a3 ready; now original natural geological source art, bounded lifecycle and explicit distinct environment cause contract",
-      "updated": "2026-12-27T20:29:46+00:00"
+      "note": "Source and two real original GLBs ready; actual environment lifecycle integration and no-credit derivation, in sync with E128",
+      "updated": "2026-12-27T20:39:45+00:00"
     },
     {
       "task": "E162-DOT-SANDBOX-TOOLS",
@@ -712,8 +712,8 @@
         "src/economy/research.rs",
         "docs/abnahme/E128-geology-live-doti.md"
       ],
-      "note": "Source 1737838 ready; central actual E101 prospective premium, bounded optional save/net and exact statistics integration in isolated branch",
-      "updated": "2026-12-27T20:29:46+00:00"
+      "note": "3c32173d source integrated locally; align separate Natural no-credit audit/accounting policy with E202",
+      "updated": "2026-12-27T20:39:46+00:00"
     },
     {
       "task": "E129-E130-DOT-CENTRAL-STATION",
@@ -723,8 +723,8 @@
         "src/game.rs",
         "docs/abnahme/E129-E130-central-doti.md"
       ],
-      "note": "Real station and existing upgrade authority registration/save/delta hooks, existing Doti-ready station and session/save/net scopes reused; fail-closed missing Claude art",
-      "updated": "2026-12-27T20:23:43+00:00"
+      "note": "31f893f central station hooks ready; actual vehicle customization persistence, safe modifiers and explicit missing station art gate",
+      "updated": "2026-12-27T20:39:45+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT-COMFORT",
@@ -740,15 +740,26 @@
     },
     {
       "task": "E51-DOT-LIVE-WORLD-AUDIO",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/audio/world.rs",
         "assets/audio/world/",
         "docs/abnahme/E51-live-doti.md"
       ],
-      "note": "Actual distance/landing/supply/robot/world loops with existing asset bank; no synthetic audio proof",
-      "updated": "2026-12-27T20:29:45+00:00"
+      "note": "Source 34a746b, 75dadb62 real motion and finite supply/loop lifecycle; central CPU/audio evidence pending",
+      "updated": "2026-12-27T20:39:44+00:00"
+    },
+    {
+      "task": "E50-DOT-LIVE-TOOL-AUDIO",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/audio/tools.rs",
+        "docs/abnahme/E50-live-doti.md"
+      ],
+      "note": "Existing fictional game audio contract, confirmed receipts and end-of-loop lifecycle, no mechanics",
+      "updated": "2026-12-27T20:39:44+00:00"
     }
   ],
   "acks": [
@@ -776,5 +787,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:35:44+00:00"
+  "reported_at": "2026-12-27T20:39:46+00:00"
 }
