@@ -551,3 +551,26 @@ mod tests {
         assert!(terrain_forest_cover(1., -1.).is_err());
     }
 }
+
+/// A camera-independent presentation adapter for the existing authored station
+/// fixtures. The E235 observer sample is published conditionally on a ready
+/// camera; during camera replacement the same pure host-tick E126 calculation
+/// supplies the *identical* station factor, never a local timer or extra sun.
+/// Discard a sample from an old round/tick even when a replayed tick number
+/// happens to match a new frozen profile.
+pub(crate) fn station_factor_at_tick(
+    settings: &DayNightSettings,
+    station_radial: DVec3,
+    tick: u64,
+    published: Option<&CampaignDaylight>,
+) -> Result<f32, &'static str> {
+    let current = DaylightCycle::from_settings(settings, station_radial)?.instant(tick);
+    let factor = current.station_light_factor(station_radial)?;
+    if let Some(sample) =
+        published.filter(|s| s.instant == current && s.station_factor.to_bits() == factor.to_bits())
+    {
+        Ok(sample.station_factor)
+    } else {
+        Ok(factor)
+    }
+}
