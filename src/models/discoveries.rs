@@ -14,7 +14,7 @@ use crate::{
     world_origin::{AbsolutePosition, WorldOrigin, render_translation},
 };
 use bevy::{math::DVec3, prelude::*};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryMotion {
@@ -475,6 +475,9 @@ pub struct DiscoveryVisualState {
     /// validated mask slot for this live world. Not a GPU screenshot proof.
     pub mask_rendering_connected: bool,
     pub approved_art_families: usize,
+    /// A cue is a presentation of a confirmed E199 exposure, NOT a paid
+    /// E200 recovery receipt or an awarded unlock.
+    pub visible_reveal_cues: Vec<DiscoveryRevealFrame>,
 }
 const MAX_LOCAL_DISCOVERY_ROOTS: usize = 32;
 const MAX_NEAR_DISCOVERY_MASKS: usize = 32;
@@ -867,6 +870,285 @@ fn wanted_views(
         .is_some_and(|s| s.world == Some(layout.world) && s.published_markers > 0);
     (desired, stats)
 }
+/// The real journal floor advances only with a confirmed host/E101 receipt;
+/// the guest consumes the exact validated journal. Never infer a reward or
+/// recovery attempt from this reveal, a new visible root, elapsed time or a
+/// locally authored animation. Old/rejoined journal entries seed silently.
+#[derive(Resource, Default, Clone, Debug)]
+struct DiscoveryRevealCues {
+    identity: Option<(u64, u64)>,
+    floor: Option<u64>,
+    active: BTreeMap<DiscoveryId, RevealCue>,
+}
+#[derive(Clone, Copy, Debug)]
+struct RevealCue {
+    seq: u64,
+    started_s: f64,
+}
+const MAX_PENDING_CUES: usize = 16;
+const MAX_VISIBLE_REVEAL_LIGHTS: usize = 3;
+impl DiscoveryRevealCues {
+    fn observe(
+        &mut self,
+        identity: (u64, u64),
+        floor: Option<u64>,
+        entries: &[crate::planet::discoveries::DiscoveryEntry],
+        now: f64,
+    ) {
+        if !now.is_finite() || now < 0. {
+            self.active.clear();
+            return;
+        }
+        if self.identity != Some(identity) || floor < self.floor {
+            self.identity = Some(identity);
+            self.floor = floor;
+            self.active.clear();
+            return;
+        }
+        self.active.retain(|id, cue| {
+            now >= cue.started_s
+                && now - cue.started_s < f64::from(asset_spec(id.family).motion_duration_s)
+        });
+        if floor == self.floor {
+            return;
+        }
+        let old = self.floor;
+        self.floor = floor;
+        let Some(floor) = floor else { return };
+        for entry in entries.iter().filter(|e| {
+            e.id.world == identity.0
+                && e.confirmed_seq <= floor
+                && old.is_none_or(|old| e.confirmed_seq > old)
+        }) {
+            if self.active.len() >= MAX_PENDING_CUES {
+                break;
+            }
+            self.active.entry(entry.id).or_insert(RevealCue {
+                seq: entry.confirmed_seq,
+                started_s: now,
+            });
+        }
+    }
+}
+/// Local presentation observation for native inspection. Categories label
+/// the authored find type, never a delivered reward or claimed inventory.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DiscoveryRevealFrame {
+    pub id: DiscoveryId,
+    pub confirmed_seq: u64,
+    pub style: RecoveryMotion,
+    pub category: RewardCategory,
+    pub progress: f32,
+}
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+struct DiscoveryRevealLight(DiscoveryId);
+#[derive(Clone, Copy, Debug)]
+struct RevealLightSpec {
+    position: DVec3,
+    color: Color,
+    intensity: f32,
+    range: f32,
+    frame: DiscoveryRevealFrame,
+}
+fn reveal_light(
+    site: &DiscoverySite,
+    cue: RevealCue,
+    now: f64,
+    quiet: bool,
+) -> Option<RevealLightSpec> {
+    let art = asset_spec(site.id.family);
+    if !(now.is_finite() && now >= cue.started_s && cue.started_s.is_finite()) {
+        return None;
+    }
+    let t = ((now - cue.started_s) / f64::from(art.motion_duration_s)) as f32;
+    if !(0.0..1.0).contains(&t) {
+        return None;
+    }
+    let ease = t * t * (3. - 2. * t);
+    let fade = (std::f32::consts::PI * t).sin().max(0.);
+    let x = Quat::from_rotation_arc(Vec3::Y, site.normal.as_vec3())
+        * Quat::from_rotation_y(site.yaw_rad as f32)
+        * Vec3::X;
+    let z = site.normal.cross(x.as_dvec3()).normalize_or_zero();
+    let x = x.as_dvec3();
+    let radius = site.footprint_radius_m * 0.52;
+    let (a, b, light, pulse) = match art.recovery {
+        RecoveryMotion::BrushSpiral => {
+            let a = ease * std::f32::consts::TAU;
+            (
+                a.cos() as f64 * (1. - f64::from(ease)),
+                a.sin() as f64 * (1. - f64::from(ease)),
+                Color::srgb(1., 0.78, 0.42),
+                0.90,
+            )
+        }
+        RecoveryMotion::ArchaeologySweep => (
+            f64::from(ease) * 2. - 1.,
+            0.20,
+            Color::srgb(1., 0.86, 0.58),
+            0.95,
+        ),
+        RecoveryMotion::QuietObservation => (0., 0., Color::srgb(0.64, 0.90, 1.), 0.48),
+        RecoveryMotion::ChestHoist => (0., -0.25, Color::srgb(1., 0.66, 0.24), 0.95),
+        RecoveryMotion::WreckSalvage => (
+            f64::from((ease * std::f32::consts::TAU).cos()),
+            0.2,
+            Color::srgb(1., 0.76, 0.46),
+            0.8,
+        ),
+        RecoveryMotion::DataDownload => (
+            f64::from(ease) * 1.5 - 0.75,
+            -0.2,
+            Color::srgb(0.42, 0.96, 0.76),
+            0.72,
+        ),
+        RecoveryMotion::AlienResonance => {
+            let a = ease * std::f32::consts::TAU;
+            (
+                f64::from(a.cos()),
+                f64::from(a.sin()),
+                Color::srgb(0.42, 0.86, 1.),
+                0.82,
+            )
+        }
+    };
+    // Real light on the original art/ground, not a cutout/card over the ice.
+    // No strobe. Reduced motion/flash keeps a static gentle source. Even a
+    // normally portable object stays grounded during a *reveal*, not a claim.
+    let position = site.ground_pos
+        + site.normal * (site.height_m * 0.75 + 0.35)
+        + if quiet {
+            DVec3::ZERO
+        } else {
+            (x * a + z * b) * radius
+        };
+    let intensity = if quiet { 600. } else { 3500. * pulse } * fade;
+    Some(RevealLightSpec {
+        position,
+        color: light,
+        intensity,
+        range: (site.footprint_radius_m as f32 * 2.7 + 1.6).clamp(2.4, 7.),
+        frame: DiscoveryRevealFrame {
+            id: site.id,
+            confirmed_seq: cue.seq,
+            style: art.recovery,
+            category: art.reward,
+            progress: t,
+        },
+    })
+}
+fn update_reveal_cues(world: &mut World) {
+    use crate::planet::discovery_runtime::DiscoveryRuntime;
+    let data = (|| {
+        let runtime = world.get_resource::<DiscoveryRuntime>()?;
+        let layout = world.get_resource::<crate::planet::discoveries::DiscoveryLayout>()?;
+        let journal = world.get_resource::<DiscoveryJournal>()?;
+        let ice = world
+            .get_resource::<crate::planet::ice::IceWorld>()?
+            .volume()?;
+        let grid = world.get_resource::<PlanetGrid>()?;
+        let epoch = world.get_resource::<crate::session::SnapshotEpoch>()?.0;
+        let now = world.get_resource::<Time>()?.elapsed_secs_f64();
+        if !runtime.active()
+            || !layout.same_world(ice, grid)
+            || journal.last_seen_seq() != ice.accounting.last_seq()
+        {
+            return None;
+        }
+        let identity = (layout.world, epoch);
+        let floor = journal.last_seen_seq();
+        let entries = if world
+            .get_resource::<DiscoveryRevealCues>()
+            .is_some_and(|c| c.identity == Some(identity) && c.floor == floor)
+        {
+            Vec::new()
+        } else {
+            journal.entries().cloned().collect::<Vec<_>>()
+        };
+        Some((identity, floor, entries, now))
+    })();
+    let mut cue = world.resource_mut::<DiscoveryRevealCues>();
+    if let Some((id, floor, entries, now)) = data {
+        cue.observe(id, floor, &entries, now);
+    } else {
+        *cue = DiscoveryRevealCues::default();
+    }
+}
+fn sync_reveal_lights(world: &mut World) {
+    let roots = {
+        let mut q = world
+            .query_filtered::<&DiscoveryVisualRoot, With<crate::models::registry::ModelReady>>();
+        q.iter(world).map(|r| r.0).collect::<BTreeSet<_>>()
+    };
+    let desired = (|| {
+        let cues = world.get_resource::<DiscoveryRevealCues>()?;
+        let layout = world.get_resource::<crate::planet::discoveries::DiscoveryLayout>()?;
+        let origin = *world.get_resource::<WorldOrigin>()?;
+        let prefs = world.get_resource::<crate::preferences::Preferences>()?;
+        let now = world.get_resource::<Time>()?.elapsed_secs_f64();
+        let quiet = prefs.reduced_motion || prefs.reduce_flash;
+        let mut lights = Vec::new();
+        for (&id, &cue) in &cues.active {
+            if !roots.contains(&id) {
+                continue;
+            }
+            let Some(site) = layout.site(id) else {
+                continue;
+            };
+            if let Some(spec) = reveal_light(site, cue, now, quiet) {
+                lights.push((id, spec, origin));
+            }
+            if lights.len() >= MAX_VISIBLE_REVEAL_LIGHTS {
+                break;
+            }
+        }
+        Some(lights)
+    })()
+    .unwrap_or_default();
+    let frames = desired
+        .iter()
+        .map(|(_, spec, _)| spec.frame)
+        .collect::<Vec<_>>();
+    let mut wanted = desired
+        .into_iter()
+        .map(|(id, spec, origin)| (id, (spec, origin)))
+        .collect::<BTreeMap<_, _>>();
+    let existing = {
+        let mut q = world.query::<(Entity, &DiscoveryRevealLight)>();
+        q.iter(world).map(|(e, id)| (e, id.0)).collect::<Vec<_>>()
+    };
+    let light = |s: RevealLightSpec| PointLight {
+        color: s.color,
+        intensity: s.intensity,
+        range: s.range,
+        radius: 0.35,
+        shadow_maps_enabled: false,
+        ..default()
+    };
+    for (entity, id) in existing {
+        if let Some((spec, origin)) = wanted.remove(&id) {
+            world.entity_mut(entity).insert((
+                AbsolutePosition(spec.position),
+                Transform::from_translation(render_translation(spec.position, origin.0)),
+                light(spec),
+            ));
+        } else {
+            world.despawn(entity);
+        }
+    }
+    for (id, (spec, origin)) in wanted {
+        world.spawn((
+            DiscoveryRevealLight(id),
+            AbsolutePosition(spec.position),
+            Transform::from_translation(render_translation(spec.position, origin.0)),
+            light(spec),
+        ));
+    }
+    world
+        .resource_mut::<DiscoveryVisualState>()
+        .visible_reveal_cues = frames;
+}
+
 fn sync_native_views(world: &mut World) {
     let origin = world.get_resource::<WorldOrigin>().copied();
     let eye = origin.and_then(|o| {
@@ -920,13 +1202,15 @@ fn sync_native_views(world: &mut World) {
 }
 fn clear_native_views(
     mut commands: Commands,
-    roots: Query<Entity, With<DiscoveryVisualRoot>>,
+    roots: Query<Entity, Or<(With<DiscoveryVisualRoot>, With<DiscoveryRevealLight>)>>,
     mut stats: ResMut<DiscoveryVisualState>,
+    mut cues: ResMut<DiscoveryRevealCues>,
 ) {
     for e in &roots {
         commands.entity(e).try_despawn();
     }
     *stats = DiscoveryVisualState::default();
+    *cues = DiscoveryRevealCues::default();
 }
 pub struct DiscoveryModelsPlugin;
 impl Plugin for DiscoveryModelsPlugin {
@@ -934,10 +1218,17 @@ impl Plugin for DiscoveryModelsPlugin {
         app.init_resource::<DiscoveryArt>()
             .init_resource::<DiscoveryImportAudit>()
             .init_resource::<DiscoveryVisualState>()
+            .init_resource::<DiscoveryRevealCues>()
             .init_resource::<DiscoveryBuildingDisks>()
             .add_systems(
                 Update,
-                (verify_imports, cache_building_disks, sync_native_views)
+                (
+                    verify_imports,
+                    cache_building_disks,
+                    update_reveal_cues,
+                    sync_native_views,
+                    sync_reveal_lights,
+                )
                     .chain()
                     .run_if(in_state(crate::session::GameState::Playing)),
             )
@@ -1097,6 +1388,14 @@ mod tests {
             .unwrap(),
             DiscoveryPresentation::Hidden
         );
+        let mut cues = DiscoveryRevealCues::default();
+        cues.observe(
+            (layout.world, 7),
+            journal.last_seen_seq(),
+            &journal.entries().cloned().collect::<Vec<_>>(),
+            10.,
+        );
+        assert!(cues.active.is_empty());
         let (report, receipt) = round
             .process(
                 &grid,
@@ -1115,6 +1414,29 @@ mod tests {
             .unwrap();
         assert_eq!(entries.len(), 1);
         let seq = entries[0].confirmed_seq;
+        let observed = journal.entries().cloned().collect::<Vec<_>>();
+        cues.observe((layout.world, 7), journal.last_seen_seq(), &observed, 11.);
+        let cue = cues.active[&site.id];
+        assert_eq!(cue.seq, seq);
+        let frame = reveal_light(site, cue, 12., false).unwrap();
+        assert_eq!(frame.frame.confirmed_seq, seq);
+        assert_eq!(frame.frame.category, RewardCategory::ResearchFind);
+        assert!(frame.position.is_finite() && frame.intensity > 0.);
+        let quiet = reveal_light(site, cue, 12., true).unwrap();
+        assert!(quiet.intensity < frame.intensity);
+        assert!(
+            (quiet.position - site.ground_pos)
+                .reject_from_normalized(site.normal)
+                .length()
+                < 1e-8
+        );
+        cues.observe((layout.world, 7), journal.last_seen_seq(), &observed, 12.);
+        assert_eq!(
+            cues.active[&site.id].started_s, 11.,
+            "same receipt cannot restart cue"
+        );
+        cues.observe((layout.world, 8), journal.last_seen_seq(), &observed, 12.);
+        assert!(cues.active.is_empty(), "rejoin epoch must seed silently");
         let vis = || {
             presentation(
                 site,
