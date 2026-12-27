@@ -150,30 +150,30 @@
         "src/menu/illustration.rs",
         "docs/abnahme/E191-cozy-icons-core.md"
       ],
-      "note": "coop_session 245dcb1: 428 exact verifizierte PNG Pfade (758711 bytes), Whitelist & physische Tiers + 3 CPU-Tests vorbereitet, keine Manifest-Pin-Aenderung; local Test/Contract noch ausstehend",
-      "updated": "2026-12-27T14:25:25+00:00"
+      "note": "coop_session 245dcb1: lokale 3/3 real Bevy AssetLoader/Tier Tests + full 519/0/11 passed, 428 exact files, Main erst mit exaktem Runtime-Contract",
+      "updated": "2026-12-27T14:33:12+00:00"
     },
     {
       "task": "E191-COZY-MENU-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-menu-core.md"
       ],
-      "note": "automation_game: produktiver Feldbuch-Skin auf bestehender Core-Session/Home/Host/Join/Pause, echte Actions/Bedingungen/Text/Fokus unveraendert. Keine parallele Studio-Registrierung, keine Asset/Manifest-Edits",
-      "updated": "2026-12-27T14:19:36+00:00"
+      "note": "automation_game 40daf2e: echte Core Scene Skin, 14 exakte PNGs, 3 CPU-Regressionen vorbereitet, native/combined/Contract pending",
+      "updated": "2026-12-27T14:33:12+00:00"
     },
     {
       "task": "E191-COZY-REVIEW-GATE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e191_local_review.rs",
         "docs/abnahme/E191-cozy-review-gate.md"
       ],
-      "note": "ice_sim: Pixel-Gate CPU, vorhandene echte Cozy menu/HUD world-only vs sichtbares UI; keine globalen falschen Fail/Pass, keine native Serie/Studio-Edits",
-      "updated": "2026-12-27T14:19:36+00:00"
+      "note": "ice_sim 19b65d5: tatsaechliche Doti PNGs und semantische Witness vor/nach Callback, explizite Home Opt-in, Legacy Settings/Report unveraendert; CPU Tests pending",
+      "updated": "2026-12-27T14:33:12+00:00"
     },
     {
       "task": "E191-COZY-HUD-CORE",
@@ -196,6 +196,17 @@
       ],
       "note": "heat_tools 654ff50: nur 2 RGB-Endpoints art1, 17550 statische Tupel/3510 act0 exakt, keine Alpha/Geometrie/Physik; realer Sichttest erst spaeter kombiniert",
       "updated": "2026-12-27T14:31:01+00:00"
+    },
+    {
+      "task": "E112-STAGING-FIXTURE-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/net/sync/e112_test.rs",
+        "docs/abnahme/E112-native-fullworld-fixture.md"
+      ],
+      "note": "coop_session: ausschliesslich optionaler ignored Test-Export echte R2000 near-end Marked Review fixture fuer finale native Gast-UI/Cancel, sichere Produktionssave-E234-Gates, keine GPU/Perf/normal profile; genaue spaetere QA-Invocation",
+      "updated": "2026-12-27T14:33:12+00:00"
     }
   ],
   "acks": [
@@ -211,5 +222,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:31:01+00:00"
+  "reported_at": "2026-12-27T14:33:12+00:00"
 }
