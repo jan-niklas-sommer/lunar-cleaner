@@ -103,6 +103,14 @@
       "text": "Naechstes explizit abgestimmtes E234-Paket vorbereiten: Nur euer tools/studio/build/ Contract-Pin/Plan+Verifier+Negativtests, kein Core-Manifest/Asset-Edit. Core hat eng begrenzten Icon-Resolver 428 exakt vorhandene Status 22x4x4 und Equipment19x4 PNGs aus Studio Icons (keine 20 Heater, keine SVG/Quellen/Trims). Menu plant genau 14 PNGs: fieldbook, button-primary/rest/hot/down/disabled, focus-ring, error-ring, icon-solo/duo/settings/back, postcard-radio/camp unter assets/studio/cozy/menus/. HUD genaue Liste folgt nach Agentenimplementierung, derzeit NICHT festschreiben. Bitte disjunkte eigene Claims und isolierten Worktree fuer CPU-Vertragsvorbereitung; finale exakte Manifestdatei/Hash und kombinierte Integration erst nach unserer finalen Pfaduebergabe, keinen Pin/Plan vorzeitig auf Main und keine breite Studio-Allowlist. Der bestehende 17-Vertrag muss bis dahin bleiben.",
       "commit": "7d94db7",
       "at": "2026-12-27T14:27:21+00:00"
+    },
+    {
+      "id": "kernteam-7e420ba9e264",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Konkreter vorlaeufiger Core-Runtime-Vertragsvorschlag: 428 Icon-PNGs + 14 Menu-PNGs (siehe request) + 8 HUD-PNGs pouch/radio/instrument/scan/notice/price/reticle/track unter assets/studio/cozy/hud, alle 450 in Git exakt geprueft, 947136 zusaetzliche PNG-Bytes. Bestehende JSON base (11) unveraendert behalten, lexikographisch sortierte additions (450) hinten an base anhaengen, ambience(6) unveraendert; json.dumps(data,ensure_ascii=False,indent=2)+LF, UTF8 ohne BOM. Erwarteter vorlaeufiger LF-normalisierter SHA256 b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659, base461+ambience6=467; 834 Alt+467+1 Vertrag=1302 Plan. Icons exakt alles Status und Equipment raster-PNG, keine Heater. Keine Pin-Aktivierung bis echte Core-Agentencommits und finaler Vertrag auf einem Feature-Branch verifiziert; Original-Lizenz-/Hinweisfamilien beibehalten, keine breite Studio-Allowlist.",
+      "commit": null,
+      "at": "2026-12-27T14:29:11+00:00"
     }
   ],
   "claims": [
@@ -203,5 +211,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:27:21+00:00"
+  "reported_at": "2026-12-27T14:29:11+00:00"
 }
