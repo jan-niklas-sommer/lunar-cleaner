@@ -1,0 +1,13 @@
+peer=host
+status=pass
+build_version=0.1.0
+build_commit=ab41a87abffed1cbccb049d51b22893b0ca8dc2a
+local_loopback=true
+pixel_gate=passed
+accepted_screenshots=1
+no_save=true
+actual_host_ui=true
+real_departures=2
+real_reconnections=2
+host_round_unchanged=true
+host_preferences_unchanged=true

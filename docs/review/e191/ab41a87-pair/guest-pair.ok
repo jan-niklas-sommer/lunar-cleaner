@@ -1,0 +1,16 @@
+peer=guest
+status=pass
+build_version=0.1.0
+build_commit=ab41a87abffed1cbccb049d51b22893b0ca8dc2a
+local_loopback=true
+pixel_gate=passed
+accepted_screenshots=6
+no_save=true
+actual_join_ui=true
+actual_loss_twice=true
+conscious_modal_transport_rejoin=true
+actual_cancel=true
+actual_apply=true
+actual_retry_ui=true
+local_epochs=2,3,4
+relay_connections=3
