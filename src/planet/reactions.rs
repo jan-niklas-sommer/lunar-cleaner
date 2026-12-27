@@ -129,6 +129,7 @@ pub struct ReactionLayout {
     sites: Vec<RegionSite>,
     sources: BTreeMap<SourceId, Source>,
     by_hex: BTreeMap<HexId, Vec<SourceId>>,
+    reveal_footprints: BTreeMap<SourceId, u32>,
 }
 fn mix(mut x: u64) -> u64 {
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -316,6 +317,7 @@ impl ReactionLayout {
             sites,
             sources,
             by_hex,
+            reveal_footprints: BTreeMap::new(),
         })
     }
     pub fn config(&self) -> &ReactionConfig {
@@ -333,6 +335,66 @@ impl ReactionLayout {
     pub fn source(&self, id: SourceId) -> Option<&Source> {
         self.sources.get(&id)
     }
+
+    /// The new authored-source catalogue supplies the exact local art
+    /// footprint, not an arbitrary center-only candidate. Bind it into
+    /// layout identity and index *all* sampled ownership fields (including
+    /// a neighboring chart), so the final true exposure across the rim is
+    /// considered once. The existing kernel-only layouts retain their
+    /// original center witness and identity.
+    pub(crate) fn bind_reveal_footprints(
+        mut self,
+        grid: &PlanetGrid,
+        footprints: BTreeMap<SourceId, u32>,
+    ) -> Result<Self, String> {
+        if footprints.len() != self.sources.len()
+            || self.radius_bits != grid.radius().to_bits()
+            || footprints.iter().any(|(id, &r)| {
+                !self.sources.contains_key(id)
+                    || r == 0
+                    || f64::from(r) / 1000. > self.config.pulse_radius_m
+            })
+        {
+            return Err("E202 invalid actual source reveal footprints".into());
+        }
+        self.reveal_footprints = footprints;
+        let mut by_hex: BTreeMap<HexId, Vec<SourceId>> = BTreeMap::new();
+        for src in self.sources() {
+            for hex in self.cover_hexes(grid, src) {
+                by_hex.entry(hex).or_default().push(src.id);
+            }
+        }
+        for ids in by_hex.values_mut() {
+            ids.sort();
+            ids.dedup();
+        }
+        self.by_hex = by_hex;
+        self.identity = hash_bytes(
+            &postcard::to_stdvec(&(self.identity, &self.reveal_footprints))
+                .map_err(|e| e.to_string())?,
+        );
+        Ok(self)
+    }
+    fn cover_directions(&self, grid: &PlanetGrid, src: &Source) -> Vec<DVec3> {
+        let Some(&radius_mm) = self.reveal_footprints.get(&src.id) else {
+            return vec![src.center];
+        };
+        let angle = f64::from(radius_mm) / 1000. / grid.radius();
+        let x = src.center.any_orthonormal_vector();
+        let z = src.center.cross(x).normalize();
+        let mut dirs = vec![src.center];
+        for tangent in [x, -x, z, -z] {
+            dirs.push((src.center * angle.cos() + tangent * angle.sin()).normalize());
+        }
+        dirs
+    }
+    fn cover_hexes(&self, grid: &PlanetGrid, src: &Source) -> BTreeSet<HexId> {
+        self.cover_directions(grid, src)
+            .into_iter()
+            .map(|d| grid.hex_at(d))
+            .collect()
+    }
+
     fn same_world(&self, round: &VolumeRound, grid: &PlanetGrid) -> bool {
         self.seed == round.profile.seed.0
             && self.radius_bits == round.profile.radius_m.to_bits()
@@ -346,8 +408,20 @@ impl ReactionLayout {
         self.config.reveal_cover_mm
     }
 }
-fn cover(round: &VolumeRound, grid: &PlanetGrid, source: &Source) -> Result<u32, String> {
-    let remaining = round.sample(grid, source.center)?.remaining_m;
+fn cover(
+    layout: &ReactionLayout,
+    round: &VolumeRound,
+    grid: &PlanetGrid,
+    source: &Source,
+) -> Result<u32, String> {
+    let mut remaining = 0_f64;
+    for direction in layout.cover_directions(grid, source) {
+        let sample = round.sample(grid, direction)?.remaining_m;
+        if !sample.is_finite() || sample < 0. {
+            return Err("E202 invalid observed cover sample".into());
+        }
+        remaining = remaining.max(sample);
+    }
     let mm = (remaining * 1000.).round();
     if !mm.is_finite() || mm < 0. || mm > u32::MAX as f64 {
         return Err("E202 invalid observed cover".into());
@@ -362,6 +436,8 @@ pub enum SourceStatus {
     SuppressedBaseline,
     SuppressedCompletion,
     SuppressedUnproven,
+    /// Finite local administrative lifetime; no fictitious offered work.
+    Expired,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Origin {
@@ -487,6 +563,9 @@ impl PreparedBatch {
     }
 }
 impl BoundBatch {
+    pub(crate) fn prepared(&self) -> &PreparedBatch {
+        &self.plan
+    }
     pub fn volume_hits(&self) -> Vec<VolumeHit> {
         self.plan
             .offers
@@ -526,11 +605,14 @@ impl ReactionQueue {
         }
         let mut rows = BTreeMap::new();
         for source in layout.sources() {
-            let observed_cover_mm = cover(round, grid, source)?;
+            let observed_cover_mm = cover(layout, round, grid, source)?;
             // Old already bare or auto-closed sites are not retroactively made
             // into a new chain. Every eligible activation needs a real receipt.
-            let dormant =
-                observed_cover_mm > layout.threshold() && !round.excavation.is_complete(source.hex);
+            let dormant = observed_cover_mm > layout.threshold()
+                && !layout
+                    .cover_hexes(grid, source)
+                    .iter()
+                    .any(|&h| round.excavation.is_complete(h));
             rows.insert(
                 source.id,
                 SourceState {
@@ -759,69 +841,71 @@ impl ReactionQueue {
         }
         // Only actual touched fields, and indexed local source IDs. Completion
         // can update observed cover but is explicitly NOT a trigger or child.
-        for hex in touched {
-            let Some(ids) = layout.by_hex.get(&hex) else {
+        let touched_sources = touched
+            .iter()
+            .flat_map(|h| layout.by_hex.get(h).into_iter().flatten().copied())
+            .collect::<BTreeSet<_>>();
+        for id in &touched_sources {
+            let source = layout.source(*id).ok_or("E202 local source missing")?;
+            let footprint_fields = layout.cover_hexes(grid, source);
+            let new_cover = cover(layout, round, grid, source)?;
+            let state = staged.rows.get_mut(id).ok_or("E202 source state missing")?;
+            if new_cover > state.observed_cover_mm {
+                return Err("E202 nonmonotone observed cover".into());
+            }
+            let crossed =
+                state.observed_cover_mm > layout.threshold() && new_cover <= layout.threshold();
+            state.observed_cover_mm = new_cover;
+            if state.status != SourceStatus::Dormant {
                 continue;
-            };
-            for id in ids {
-                let source = layout.source(*id).ok_or("E202 local source missing")?;
-                let new_cover = cover(round, grid, source)?;
-                let state = staged.rows.get_mut(id).ok_or("E202 source state missing")?;
-                if new_cover > state.observed_cover_mm {
-                    return Err("E202 nonmonotone observed cover".into());
-                }
-                let crossed =
-                    state.observed_cover_mm > layout.threshold() && new_cover <= layout.threshold();
-                state.observed_cover_mm = new_cover;
-                if state.status != SourceStatus::Dormant {
-                    continue;
-                }
-                if completed.contains(&hex) || round.excavation.is_complete(hex) {
-                    suppress(state, SourceStatus::SuppressedCompletion);
-                    continue;
-                }
-                if !crossed {
-                    continue;
-                }
-                let origin = report
-                    .contacts
-                    .iter()
-                    .filter_map(|c| {
-                        if c.key.hex != hex
-                            || !direct.contains(&(hex, c.cause))
-                            || !c.patch_direct_m3.is_finite()
-                            || c.patch_direct_m3 <= 0.
-                            || !unit(c.direction)
-                            || arc(source.center, c.direction, grid.radius())
-                                > layout.config.pulse_radius_m + 1e-7
-                        {
-                            return None;
-                        }
-                        if let Some(parent) = natural.get(&c.cause) {
-                            (parent.region == id.region && parent != id)
-                                .then_some(Origin::LocalSource(*parent))
-                        } else if matches!(
-                            c.cause,
-                            Cause::Player(_) | Cause::Vehicle(_) | Cause::Robot(_)
-                        ) {
-                            Some(Origin::External(c.cause))
-                        } else {
-                            None
-                        }
-                    })
-                    .min();
-                if let (Some(origin), Some(seq)) = (origin, seq) {
-                    state.status = SourceStatus::Active;
-                    state.trigger = Some(Trigger {
-                        tick,
-                        receipt_seq: seq,
-                        origin,
-                    });
-                    state.next_tick =
-                        Some(tick.checked_add(1).ok_or("E202 next activation overflow")?);
-                } else {
-                    suppress(state, SourceStatus::SuppressedUnproven);
-                }
+            }
+            if footprint_fields
+                .iter()
+                .any(|&h| completed.contains(&h) || round.excavation.is_complete(h))
+            {
+                suppress(state, SourceStatus::SuppressedCompletion);
+                continue;
+            }
+            if !crossed {
+                continue;
+            }
+            let origin = report
+                .contacts
+                .iter()
+                .filter_map(|c| {
+                    if !footprint_fields.contains(&c.key.hex)
+                        || !direct.contains(&(c.key.hex, c.cause))
+                        || !c.patch_direct_m3.is_finite()
+                        || c.patch_direct_m3 <= 0.
+                        || !unit(c.direction)
+                        || arc(source.center, c.direction, grid.radius())
+                            > layout.config.pulse_radius_m + 1e-7
+                    {
+                        return None;
+                    }
+                    if let Some(parent) = natural.get(&c.cause) {
+                        (parent.region == id.region && parent != id)
+                            .then_some(Origin::LocalSource(*parent))
+                    } else if matches!(
+                        c.cause,
+                        Cause::Player(_) | Cause::Vehicle(_) | Cause::Robot(_)
+                    ) {
+                        Some(Origin::External(c.cause))
+                    } else {
+                        None
+                    }
+                })
+                .min();
+            if let (Some(origin), Some(seq)) = (origin, seq) {
+                state.status = SourceStatus::Active;
+                state.trigger = Some(Trigger {
+                    tick,
+                    receipt_seq: seq,
+                    origin,
+                });
+                state.next_tick = Some(tick.checked_add(1).ok_or("E202 next activation overflow")?);
+            } else {
+                suppress(state, SourceStatus::SuppressedUnproven);
             }
         }
         staged.last_tick = tick;
@@ -845,13 +929,68 @@ impl ReactionQueue {
             return Err("E202 rejected batch actually booked work".into());
         }
         for src in layout.sources() {
-            if cover(round, grid, src)? != self.rows[&src.id].observed_cover_mm {
+            if cover(layout, round, grid, src)? != self.rows[&src.id].observed_cover_mm {
                 return Err("E202 rejected batch changed source cover".into());
             }
         }
         self.last_tick = round.simulation_tick;
         Ok(())
     }
+
+    /// Terminal administrative expiry at an already confirmed world tick.
+    /// This consumes no heat and books no receipt. Remaining *unoffered*
+    /// budget is discarded rather than turned into fictitious work.
+    pub(crate) fn expire_confirmed(
+        &mut self,
+        role: Role,
+        layout: &ReactionLayout,
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+        max_active_ticks: u64,
+    ) -> Result<usize, String> {
+        if max_active_ticks == 0 || max_active_ticks > 1_000_000 {
+            return Err("E202 invalid frozen source lifetime".into());
+        }
+        // prepare() validates actual current tick/receipt/role/layout without
+        // consuming any budget or changing source state.
+        self.prepare(role, layout, round, grid)?;
+        let mut expired = 0;
+        let current_tick = self.last_tick;
+        for row in self.rows.values_mut() {
+            if row.status == SourceStatus::Active
+                && row
+                    .trigger
+                    .is_some_and(|t| current_tick.saturating_sub(t.tick) >= max_active_ticks)
+            {
+                row.status = SourceStatus::Expired;
+                row.remaining_uj = 0;
+                row.next_tick = None;
+                expired += 1;
+            }
+        }
+        Ok(expired)
+    }
+
+    /// The new frozen source-catalog wrapper additionally binds the actual
+    /// configured lifetime to its RE01 state. Reject a premature terminal
+    /// row or a live source that already elapsed its lifetime.
+    pub(crate) fn validate_expiry(&self, max_active_ticks: u64) -> Result<(), String> {
+        if max_active_ticks == 0 || max_active_ticks > 1_000_000 {
+            return Err("E202 invalid frozen source lifetime".into());
+        }
+        for row in self.rows.values() {
+            if let Some(t) = row.trigger {
+                let elapsed = self.last_tick.saturating_sub(t.tick) >= max_active_ticks;
+                if (row.status == SourceStatus::Expired && !elapsed)
+                    || (row.status == SourceStatus::Active && elapsed)
+                {
+                    return Err("E202 source state conflicts with frozen lifetime".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> ReactionSnapshot {
         ReactionSnapshot {
             version: LAYOUT_VERSION,
@@ -893,14 +1032,20 @@ impl ReactionQueue {
             let src = layout
                 .source(s.source)
                 .ok_or("E202 source not in frozen layout")?;
-            if s.observed_cover_mm != cover(round, grid, src)?
+            if s.observed_cover_mm != cover(layout, round, grid, src)?
                 || s.status == SourceStatus::SuppressedCompletion
-                    && !round.excavation.is_complete(src.hex)
+                    && !layout
+                        .cover_hexes(grid, src)
+                        .iter()
+                        .any(|&h| round.excavation.is_complete(h))
                 || matches!(
                     s.status,
                     SourceStatus::SuppressedBaseline | SourceStatus::SuppressedUnproven
                 ) && s.observed_cover_mm > layout.threshold()
-                    && !round.excavation.is_complete(src.hex)
+                    && !layout
+                        .cover_hexes(grid, src)
+                        .iter()
+                        .any(|&h| round.excavation.is_complete(h))
                 || !valid_state(layout, s, snapshot.last_tick, snapshot.last_seq)
             {
                 return Err("E202 invalid source state/budget/cover".into());
@@ -1003,6 +1148,13 @@ fn valid_state(
             s.observed_cover_mm <= layout.threshold()
                 && s.remaining_uj == 0
                 && s.offered_uj == budget
+                && trigger_valid
+                && s.next_tick.is_none()
+        }
+        SourceStatus::Expired => {
+            s.observed_cover_mm <= layout.threshold()
+                && s.remaining_uj == 0
+                && s.offered_uj < budget
                 && trigger_valid
                 && s.next_tick.is_none()
         }
@@ -1463,5 +1615,114 @@ mod tests {
             ReactionLayout::from_sites(&f.world, &f.grid, c.clone(), sites(center, Some(outside)))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn e202_actual_confirmed_exposure_source_lifetime_expiry_never_books_extra_work() {
+        let mut f = fixture();
+        let h = f.grid.hex_at(f.home.anchor);
+        let center = f.grid.center(h);
+        let border = (f.grid.corners(h)[0] + f.grid.corners(h)[1]).normalize();
+        let anchor = border.lerp(center, 0.12).normalize();
+        let before = initial_cover(&f.world, &f.grid, anchor);
+        assert!(before > 1);
+        // Existing isolated known boundary fixture, not a production source.
+        let layout =
+            ReactionLayout::from_sites(&f.world, &f.grid, config(before - 1), sites(anchor, None))
+                .unwrap();
+        let mut q = ReactionQueue::begin(&layout, &f.world, &f.grid).unwrap();
+        let mut wallet = Ledger::default();
+        let plan = q
+            .prepare(Role::Host, &layout, &f.world, &f.grid)
+            .unwrap()
+            .bind_fixture()
+            .unwrap();
+        let (r, paid) = f
+            .world
+            .process(
+                &f.grid,
+                &f.values,
+                &mut wallet,
+                &[work(anchor, 0.07, PlayerId::HOST, 1_000_000_000_000)],
+            )
+            .unwrap();
+        assert!(paid.is_some());
+        q.finish_confirmed(
+            Role::Host,
+            &layout,
+            &f.world,
+            &f.grid,
+            &plan,
+            &r,
+            paid.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(q.state(A).unwrap().status, SourceStatus::Active);
+        assert_eq!(
+            q.expire_confirmed(Role::Host, &layout, &f.world, &f.grid, 1)
+                .unwrap(),
+            0
+        );
+        let plan = q.prepare(Role::Host, &layout, &f.world, &f.grid).unwrap();
+        assert!(plan.clone().bind_natural(|_| Some(Cause::Dev)).is_err());
+        let bound = plan.bind_fixture().unwrap();
+        let (r, paid) = f
+            .world
+            .process(&f.grid, &f.values, &mut wallet, &bound.volume_hits())
+            .unwrap();
+        q.finish_confirmed(
+            Role::Host,
+            &layout,
+            &f.world,
+            &f.grid,
+            &bound,
+            &r,
+            paid.as_ref(),
+        )
+        .unwrap();
+        let before_expiry = (
+            wallet.money,
+            f.world.accounting.clone(),
+            f.world.removed_m3(),
+        );
+        assert_eq!(q.state(A).unwrap().offered_uj, layout.config().pulse_uj);
+        assert_eq!(
+            q.expire_confirmed(Role::Host, &layout, &f.world, &f.grid, 1)
+                .unwrap(),
+            1
+        );
+        let terminal = q.state(A).unwrap();
+        assert_eq!(terminal.status, SourceStatus::Expired);
+        assert_eq!(terminal.offered_uj, layout.config().pulse_uj);
+        assert_eq!(terminal.remaining_uj, 0);
+        assert_eq!(
+            before_expiry,
+            (
+                wallet.money,
+                f.world.accounting.clone(),
+                f.world.removed_m3()
+            )
+        );
+        assert!(
+            q.prepare(Role::Host, &layout, &f.world, &f.grid)
+                .unwrap()
+                .offers()
+                .is_empty()
+        );
+        assert_eq!(
+            q.expire_confirmed(Role::Host, &layout, &f.world, &f.grid, 1)
+                .unwrap(),
+            0
+        );
+        let restored = ReactionQueue::decode_snapshot(
+            &layout,
+            &f.world,
+            &f.grid,
+            &q.encode_snapshot().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(restored.snapshot(), q.snapshot());
+        assert!(restored.validate_expiry(1).is_ok());
+        assert!(restored.validate_expiry(2).is_err());
     }
 }
