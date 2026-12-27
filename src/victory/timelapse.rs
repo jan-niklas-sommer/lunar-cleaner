@@ -856,7 +856,7 @@ mod tests {
         save::format_v4::{SaveSnapshot, SavedWorld, VolumeSave, decode_payload, encode_payload},
         session::{
             RoundInfo,
-            types::{Cause, HitShape, PlayerId, StateBlob},
+            types::{Cause, HitShape, PlayerId, StateBlob, SurfaceHit},
         },
         tools::thermal::ThermalHit,
     };
