@@ -657,6 +657,52 @@ pub fn constrain_flight(
 /// Small deterministic bypass following local support. This isn't teleportation:
 /// route pilots must physically reach the selected point with work off. Called
 /// only after a blocked real move, not for every terrain cell each tick.
+/// A road vehicle cannot instantaneously turn into a geometric bypass.
+/// Prove a straight backward segment with the *existing forward heading*,
+/// which is realizable by negative pedal and zero steer. Keep a little short
+/// of the last clear sample if the rear has its own obstacle.
+pub fn reverse_escape(
+    contact: &VolumeContact<'_>,
+    spec: &ContactSpec,
+    pos: DVec3,
+    forward: DVec3,
+) -> Option<DVec3> {
+    let up = pos.try_normalize()?;
+    let heading = tangent(up, forward)?;
+    let settings = &contact.profile().strata.fahrwerk;
+    let distance = settings.umweg_m.max(spec.half_extent() * 1.25);
+    let r = contact.reference_radius_m();
+    let (sin, cos) = (distance / r).sin_cos();
+    let wanted = (up * cos - heading * sin).normalize() * pos.length();
+    // Parallel-transport the heading along the backward arc. Do not rotate
+    // the whole vehicle by 180 degrees just to ask whether it can reverse.
+    let wanted_forward = (heading * cos + up * sin).normalize();
+    let result = traverse_ground(
+        contact,
+        spec,
+        pos,
+        heading,
+        wanted,
+        wanted_forward,
+        1.0,
+        settings.absinken_m_pro_s,
+    );
+    let accepted = arc(up, result.pos.normalize(), r);
+    if !result.supported || accepted < spec.half_extent().max(1.0) {
+        return None;
+    }
+    let usable = if result.blocked.is_some() {
+        accepted - 0.18
+    } else {
+        accepted
+    };
+    if usable < 1.0 {
+        return None;
+    }
+    let (sin, cos) = (usable / r).sin_cos();
+    Some((up * cos - heading * sin).normalize())
+}
+
 pub fn detour(
     contact: &VolumeContact<'_>,
     spec: &ContactSpec,

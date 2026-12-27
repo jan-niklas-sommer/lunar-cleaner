@@ -16,10 +16,10 @@ use crate::{
     shop::PurchaseFeedback,
     vehicles::{
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
-        terrain_contact::{VolumeContact, detour},
+        terrain_contact::{VolumeContact, detour, reverse_escape},
     },
 };
-use bevy::prelude::*;
+use bevy::{math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -36,6 +36,8 @@ struct WorkPlan {
     pilot: Pilot,
     leg: u32,
     since: f64,
+    reverse_to: Option<DVec3>,
+    reverse_still_s: f64,
 }
 impl WorkPlan {
     fn new(h: HexId, width: f64, speed: f64, turn: f64) -> Self {
@@ -45,6 +47,8 @@ impl WorkPlan {
             pilot: Pilot::default(),
             leg: 0,
             since: 0.0,
+            reverse_to: None,
+            reverse_still_s: 0.0,
         }
     }
 }
@@ -174,6 +178,41 @@ fn drive(
             if let Some(family) = ToolFamily::for_vehicle_key(v.kind.key()) {
                 plan.route.set_family(family);
             }
+            // A proved reverse maneuver takes priority over an abstract
+            // waypoint pilot. If a partner changes the rear ground as well,
+            // authoritative contact stops it and we wait/replan, never heat.
+            if let Some(goal) = plan.reverse_to {
+                let remaining = ground_distance(v.pos, goal, grid.radius());
+                let passed = goal.dot(v.forward) >= 0.0;
+                if v.speed.abs() < 0.05 && v.last_pos.distance(v.pos) < 0.005 {
+                    plan.reverse_still_s += time.delta_secs_f64();
+                } else {
+                    plan.reverse_still_s = 0.;
+                }
+                let stalled = plan.reverse_still_s > 2.0;
+                let done = remaining <= 0.35 || passed;
+                let next = if done || stalled {
+                    plan.reverse_to = None;
+                    plan.reverse_still_s = 0.;
+                    plan.since = 0.;
+                    plan.pilot = Pilot::default();
+                    if stalled {
+                        plan.route.retry_later();
+                    } else {
+                        plan.route.give_up();
+                    }
+                    DriveIntent::default()
+                } else {
+                    DriveIntent {
+                        throttle: -0.35,
+                        ..default()
+                    }
+                };
+                if v.intent != next {
+                    fleet.all.get_mut(&id).unwrap().intent = next;
+                }
+                continue;
+            }
             let Some((mut aim, mut on)) = plan.route.target(&grid, &ice, v.pos) else {
                 release(id, &mut h, &mut fleet, &mut plans);
                 continue;
@@ -203,6 +242,23 @@ fn drive(
                     && v.last_pos.distance(v.pos) < 0.02
                 {
                     let spec = contact.profile().strata.fahrwerk.vehicle(v.kind);
+                    if v.kind == VehicleKind::Unimog {
+                        if let Some(back) = reverse_escape(contact, spec, v.pos, v.forward) {
+                            plan.route.set_detour(back);
+                            plan.reverse_to = Some(back);
+                            plan.reverse_still_s = 0.;
+                            plan.since = 0.;
+                            plan.pilot = Pilot::default();
+                            let next = DriveIntent {
+                                throttle: -0.35,
+                                ..default()
+                            };
+                            if v.intent != next {
+                                fleet.all.get_mut(&id).unwrap().intent = next;
+                            }
+                            continue;
+                        }
+                    }
                     if let Some(around) = detour(contact, spec, v.pos, v.forward, aim) {
                         plan.route.set_detour(around);
                         aim = around;
@@ -476,6 +532,12 @@ mod volume_helper_recovery {
             "driver must replace the blocked leg"
         );
         assert!(w.resource::<Helpers>().assigned.contains_key(&id));
+        assert!(
+            w.resource::<Fleet>().all[&id].intent.throttle < 0.0,
+            "road recovery needs a realizable backward input, not a forward turn into the wall"
+        );
+        assert!(!w.resource::<Fleet>().all[&id].intent.work);
+        let initial_trench_distance = ground_distance(pos, trench, radius);
         let mut moved = 0.0f64;
         for _ in 0..120 {
             w.resource_scope(|w, mut f: Mut<Fleet>| {
@@ -498,9 +560,16 @@ mod volume_helper_recovery {
                 break;
             }
         }
+        let actual = w.resource::<Fleet>().all[&id].pos;
         assert!(
             moved > 0.15,
-            "stuck helper must actually leave the stopped pose"
+            "stuck helper must actually leave the stopped pose; moved={moved:.6}m intent={:?} speed={:.6}",
+            w.resource::<Fleet>().all[&id].intent,
+            w.resource::<Fleet>().all[&id].speed
+        );
+        assert!(
+            ground_distance(actual, trench, radius) > initial_trench_distance + 0.1,
+            "the achieved escape must increase clearance from the guest trench"
         );
         assert_eq!(
             w.resource::<Ledger>().money,
