@@ -357,6 +357,8 @@ fn to_menu(world: &mut World) {
         next.reset();
     }
     world.remove_resource::<crate::session::mode::ModeRecord>();
+    super::mode_sync::clear_join_offer(world);
+    crate::session::rules::clear_pending(world);
     world.insert_resource(Role::Solo);
 }
 
@@ -412,8 +414,10 @@ fn handle_requests(world: &mut World) {
                     if link.host.guest_present {
                         guest_left(world, &mut link.host, "Der Host tritt woanders bei");
                     }
+                    super::mode_sync::clear_join_offer(world);
                     link.replace(None);
                     link.replace(Some(Transport::join(&address, &code)));
+                    link.guest.depth.remember_current_round(world);
                     set_status(world, NetStatus::Connecting);
                 }
                 NetRequest::Save { path, exit_after } => {
@@ -907,6 +911,7 @@ fn guest_receive(world: &mut World, in_menu: bool) {
 
 /// Die Welt bleibt sichtbar, aber niemand arbeitet mehr sichtbar weiter.
 fn host_lost(world: &mut World, reason: String) {
+    super::mode_sync::clear_join_offer(world);
     if let Some(mut pings) = world.get_resource_mut::<crate::game::pings::Pings>() {
         pings.0.clear();
     }
@@ -1005,6 +1010,7 @@ fn request_volume_resync(
     }
     link.guest.ready = false;
     link.guest.depth.reset();
+    super::mode_sync::clear_join_offer(world);
     set_status(world, NetStatus::Connecting);
     link.send(&GuestMessage::Resync);
     Ok(())

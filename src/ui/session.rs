@@ -89,6 +89,7 @@ impl Plugin for SessionMenuPlugin {
         }
         app.init_resource::<Inputs>()
             .init_resource::<MenuState>()
+            .init_resource::<crate::net::mode_sync::InteractiveJoinReview>()
             .init_resource::<UiSignals>()
             .init_resource::<HostTunnel>()
             .init_resource::<cozy::Art>()
@@ -236,6 +237,8 @@ enum MenuAction {
     ToggleTunnelHelp,
     Host,
     Join,
+    JoinRulesPage(u64,i8),
+    AcceptJoinRules(u64),
     Save,
     LoadSolo,
     LoadHost,
@@ -292,6 +295,7 @@ struct MenuState {
     slot_problem:Option<String>,
     editor_return_focus:Option<MenuAction>,
     editor_host_port:Option<u16>,
+    join_review_token:Option<u64>,join_review_page:usize,
     options_before: Option<Preferences>,
     /// Mapping edits are isolated from the active input scheme until the
     /// existing settings Apply successfully writes the local profile.
@@ -810,7 +814,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
             HomePage::Solo => matches!(action, SelectWorld(_)|LoadSolo|LoadModeSolo(_)|OpenCreate|Back),
             HomePage::Coop => matches!(action, OpenHost|OpenJoin|Back),
             HomePage::Host => matches!(action, SelectWorld(_)|LoadHost|LoadModeHost(_)|OpenCreate|AdvancedHost|Back),
-            HomePage::Join => matches!(action, Join|Back|Retry),
+            HomePage::Join => matches!(action, Join|Back|Retry|JoinRulesPage(..)|AcceptJoinRules(_)),
             HomePage::CreateSolo => matches!(action, Solo|CampaignSolo|FreeplaySolo|SandboxSolo|Back),
             HomePage::CreateHost => matches!(action, Host|CampaignHost|FreeplayHost|SandboxHost|Back),
         },
@@ -928,7 +932,7 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
-    (mut production,campaign,mut editor,mode_record,ctx,role,gallery,status):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,Res<Role>,Option<Res<super::achievement_gallery::AchievementGallery>>,Res<NetStatus>),
+    (mut production,campaign,mut editor,mode_record,ctx,role,gallery,status,join_offer):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,Res<Role>,Option<Res<super::achievement_gallery::AchievementGallery>>,Res<NetStatus>,Option<Res<crate::net::mode_sync::JoinOffer>>),
 ) {
     if state.commands.is_empty() {
         return;
@@ -938,7 +942,7 @@ fn run_commands(
     // leaks through to the next page or the underlying game.
     let queued=std::mem::take(&mut state.commands);
     if *game.get()==GameState::Playing&&*mode!=InputMode::Menu{return;}
-    let valid=|a:MenuAction|(!(*game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting))||a==MenuAction::Back)&&allowed_page_action(state.modal,state.page,*game.get(),a)&&allowed_binding_action(&state,a);
+    let valid=|a:MenuAction|(!(*game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting))||matches!(a,MenuAction::Back|MenuAction::JoinRulesPage(..)|MenuAction::AcceptJoinRules(_)))&&allowed_page_action(state.modal,state.page,*game.get(),a)&&allowed_binding_action(&state,a);
     let next=queued.iter().copied().find(|a|*a==MenuAction::Back&&valid(*a)).or_else(||queued.iter().copied().find(|a|valid(*a)));
     for action in next.into_iter() {
         if !allowed_page_action(state.modal, state.page, *game.get(), action)
@@ -1319,6 +1323,17 @@ fn run_commands(
                 }
                 Err(error) => state.notice = Some(error),
             }},
+            MenuAction::JoinRulesPage(token,delta)=>{
+                if *game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting)&&join_offer.as_deref().is_some_and(|o|o.token==token){
+                    let offer=join_offer.as_deref().unwrap();let max_page=offer.review.differences.len().saturating_sub(1)/JOIN_DIFF_PAGE;
+                    state.join_review_page=state.join_review_page.saturating_add_signed(delta as isize).min(max_page);
+                }
+            }
+            MenuAction::AcceptJoinRules(token)=>{
+                if *game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting)&&join_offer.as_deref().is_some_and(|o|o.token==token){
+                    commands.insert_resource(crate::net::mode_sync::JoinAccepted(token));
+                }
+            }
             MenuAction::Host | MenuAction::Join => {
                 if *game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting){continue;}
                 state.last_attempt = Some(action);
@@ -1784,6 +1799,7 @@ struct View {
     world_metadata:Option<WorldListMetadata>,
     gallery_available:bool,
     research_shape:Option<ResearchPage>,
+    join_offer:Option<crate::net::mode_sync::JoinOffer>,join_review_page:usize,
 }
 
 #[derive(Component)]
@@ -1824,16 +1840,18 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery): (
+    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery,join_offer): (
         Query<&ScrollPosition, With<MenuScroll>>,
         Option<Res<ResearchDisplay>>,
         Option<Res<ResearchArt>>,
         Option<Res<ControllerFrame>>,
         Option<Res<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,
-        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,
+        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,Option<Res<crate::net::mode_sync::JoinOffer>>,
     ),
 ) {
     let main = *game.get() == GameState::Menu;
+    let offer_token=join_offer.as_deref().map(|o|o.token);
+    if state.join_review_token!=offer_token{state.join_review_token=offer_token;state.join_review_page=0;}
     let production_open=matches!(state.modal,Modal::Production|Modal::Research);
     // Hide the entire ordinary menu (including host invite/address fields)
     // while the E187 report owns local input. No invisible live buttons.
@@ -1870,6 +1888,8 @@ fn rebuild(
         active_mode:record.as_deref().map(crate::session::mode::ModeRecord::mode),mode_eligible:record.as_deref().is_some_and(crate::session::mode::ModeRecord::prospectively_eligible),mode_slots:if main{state.mode_slots.clone()}else{Vec::new()},
         selected_world:active_choice(&state),legacy_modified:state.legacy_modified,slot_problem:state.slot_problem.clone(),world_metadata:metadata.as_deref().cloned(),gallery_available:gallery.is_some(),
         research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
+        join_offer: if main&&state.page==HomePage::Join&&*status==NetStatus::Connecting{join_offer.as_deref().cloned()}else{None},
+        join_review_page:state.join_review_page,
     });
     if *shown == view {
         return;
@@ -2227,8 +2247,8 @@ fn worlds_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focus
         theme::status(panel,tr(view,"START FEHLGESCHLAGEN","START FAILED"),super::locale::legacy_notice(view.prefs.language,cause),true);
     }
     notice(panel,view);
-    if let Some(problem)=&view.slot_problem{theme::status(panel,tr(view,"WELTENLISTE NICHT LESBAR","WORLD LIST UNAVAILABLE"),problem.clone(),true);}
-    if let Some(problem)=&view.save_problem{theme::status(panel,tr(view,"ALTSPIELSTAND NICHT LADBAR","LEGACY SAVE UNAVAILABLE"),problem.clone(),true);}
+    if let Some(problem)=&view.slot_problem{theme::status(panel,tr(view,"WELTENLISTE NICHT LESBAR","WORLD LIST UNAVAILABLE"),super::locale::legacy_notice(view.prefs.language,problem),true);}
+    if let Some(problem)=&view.save_problem{theme::status(panel,tr(view,"ALTSPIELSTAND NICHT LADBAR","LEGACY SAVE UNAVAILABLE"),super::locale::legacy_notice(view.prefs.language,problem),true);}
     if host{
         button_with_style(panel,if view.advanced_host{tr(view,"Port-Einstellungen −","Port settings −")}else{tr(view,"Port-Einstellungen +","Port settings +")},MenuAction::AdvancedHost,ButtonStyle::Quiet);
         if view.advanced_host{panel.spawn(theme::section_node()).with_children(|section|{
@@ -2301,6 +2321,39 @@ fn create_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focus
     }
     button_with_style(panel,tr(view,"Zurück","Back"),MenuAction::Back,ButtonStyle::Quiet);
 }
+const JOIN_DIFF_PAGE:usize=6;
+fn join_rules_card(panel:&mut ChildSpawnerCommands,view:&View,offer:&crate::net::mode_sync::JoinOffer){
+    let r=&offer.review;
+    panel.spawn(theme::section_node()).with_children(|c|{
+        theme::label(c,tr(view,"GEPRÜFTE HOSTREGELN","VERIFIED HOST RULES"),TypeRole::Overline);
+        theme::label(c,r.mode.map(|m|mode_label(view,m)).unwrap_or(tr(view,"Unbekannter Modus","Unknown mode")),TypeRole::Heading);
+        theme::label(c,format!("Seed {} · {} · {}",offer.seed,offer.radius,offer.generator),TypeRole::Caption);
+        if let Some(head)=r.head{theme::label(c,format!("{} {} · {} {} · Tick {}",tr(view,"Profilformat","Rules format"),r.profile_version.unwrap_or(0),tr(view,"Revision","Revision"),head.revision,head.effective_tick),TypeRole::Caption);}
+        theme::label(c,if r.eligible{tr(view,"Erfolge bei bestätigter Kampagne möglich","Achievements available in eligible campaign")}else{tr(view,"Erfolge dauerhaft gesperrt","Achievements permanently locked")},TypeRole::Metric);
+        if !r.locks.is_empty(){
+            use crate::session::mode::LockReason::*;
+            let reasons=r.locks.iter().map(|r|match r{
+                Freeplay=>tr(view,"Freeplay","Freeplay"),CustomRules=>tr(view,"Eigene Regeln","Custom rules"),Sandbox=>"Sandbox",Review=>tr(view,"Testwelt","Review"),Demo=>"Demo",LegacyOrigin=>tr(view,"Altspielstand","Legacy origin"),UnknownOrigin=>tr(view,"Unbekannte Herkunft","Unknown origin"),Copy=>tr(view,"Weltkopie","World copy"),UnknownProfile=>tr(view,"Unbekanntes Regelprofil","Unknown profile"),UnverifiedPrestige=>tr(view,"Nicht bestätigtes Prestige","Unverified prestige"),
+            }).collect::<Vec<_>>().join(" · ");
+            theme::label(c,reasons,TypeRole::Caption);
+        }
+        if offer.comparison_available{
+            let n=r.differences.len();let max_page=n.saturating_sub(1)/JOIN_DIFF_PAGE;
+            let page=view.join_review_page.min(max_page);theme::label(c,format!("{}: {} · {} {}/{}",tr(view,"Abweichungen zur lokalen Datei","Differences from local file"),n,tr(view,"Seite","Page"),page+1,max_page+1),TypeRole::Caption);
+            if n==0{theme::label(c,tr(view,"Keine abweichenden konfigurierten Regeln.","No differing configured rules."),TypeRole::Caption);}
+            for change in r.differences.iter().skip(page*JOIN_DIFF_PAGE).take(JOIN_DIFF_PAGE){
+                theme::label(c,&change.key,TypeRole::Caption);
+                theme::label(c,format!("{} {}  →  {} {}",tr(view,"Lokal:","Local:"),change.local,tr(view,"Host:","Host:"),change.host),TypeRole::Caption);
+            }
+            if max_page>0{row(c,|r|{
+                if page>0{button(r,tr(view,"Vorherige","Previous"),MenuAction::JoinRulesPage(offer.token,-1));}
+                if page<max_page{button(r,tr(view,"Weitere","Next"),MenuAction::JoinRulesPage(offer.token,1));}
+            });}
+        }else{theme::label(c,tr(view,"Lokale Vergleichsdatei fehlt oder ist nicht gültig. Das bestätigte Hostprofil bleibt die einzige Spielregelquelle.","The local comparison file is absent or invalid. The verified host profile remains the only source of game rules."),TypeRole::Caption);}
+        theme::label(c,tr(view,"Dein lokales Profil wird nicht überschrieben; die Welt öffnet erst nach dieser Bestätigung.","Your local profile is not overwritten; the world opens only after this confirmation."),TypeRole::Caption);
+        wide_button(c,tr(view,"Hostregeln akzeptieren und beitreten","Accept host rules and join"),MenuAction::AcceptJoinRules(offer.token),ButtonStyle::Primary);
+    });
+}
 fn join_screen(
     panel: &mut ChildSpawnerCommands,
     view: &View,
@@ -2321,6 +2374,11 @@ fn join_screen(
         false,
     );
     if view.status == NetStatus::Connecting {
+        if let Some(offer)=view.join_offer.as_ref(){
+            join_rules_card(panel,view,offer);
+            wide_button(panel,tr(view,"Abbrechen","Cancel"),MenuAction::Back,ButtonStyle::Quiet);
+            return;
+        }
         theme::status(
             panel,
             tr(view, "VERBINDUNG WIRD AUFGEBAUT", "CONNECTING"),

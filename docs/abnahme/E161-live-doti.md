@@ -141,3 +141,43 @@ Kampagne bleibt unverändert. Struktur-Metadatenprüfung der drei E161-Module
 mit gepinnten Bevy/Serde/TOML/Postcard-Bibliotheken und eng begrenzten
 Kompatibilitätsfixtures erfolgreich; keine Aussage über den vollständigen
 R23-Build, native Abnahme oder tatsächlich verbundenen zweiten Rechner.
+
+## Bewusster interaktiver Beitritt (zweite Integration)
+
+Native `SessionMenuPlugin` initialisiert den UI-Fähigkeitsmarker. Bei einem
+normalen neuen expliziten Hostangebot in `GameState::Menu` wartet GuestDepth
+nach bereits erfolgreicher Authentifizierung, Protokoll-/Checksum-/voller
+semantischer Worker-Prüfung mit genau *einer* detached Snapshot-Instanz auf
+bewusste lokale Bestätigung. Keine World-Installation und kein Complete-
+Credit bis der Button mit exakt der aktuellen Worker-Seriennummer bestätigt
+ist. Alter Snapshot/Token, neue Verbindung, Abbruch, neuer Epoch oder
+vorhandenes 600s-Staging-Limit darf nichts installieren. Normale alte
+ungetaggte Volumenwelten und bewusst headless CPU-Verbindungsprüfungen
+bleiben im historischen Pfad. Wiederverbindung innerhalb derselben laufenden
+Gastsitzung behält den letzten bestätigten Modus und tatsächliches
+Expeditionsprofil über den Transportwechsel; alte/fremde Identität kann nicht
+heimlich ersetzt werden. Neue bewusst gewählte Menüverbindung beginnt mit
+neuem Hostangebot.
+
+Die echte bestehende Menüseite *Einladung* zeigt Hostmodus/Seed, Radius,
+Generator, Profilformat, Revision, Wirkungstick, erlaubte/gesperrte Erfolge
+und Gründe. Alle Unterschiede zur tatsächlichen lokalen TOML werden in
+Seiten von sechs Zeilen angezeigt (Balancing, Eisschichten, Kampagne,
+Expedition). Die lokale Datei dient ausschließlich zum sichtbaren Vergleich;
+falls ungültig, wird dieser Umstand offengelegt, ohne gültige Hostregeln zu
+verwerfen. Die vorhandenen Tastatur-/Controller-/Maus-Aktionen und Abbrechen-
+Taste bleiben. Eine neue ausdrückliche Bestätigung bedeutet nur Übernahme
+des geprüften Hostangebots, keine Kontoautorisierung oder Upload.
+
+Weitere tatsächliche CPU-Tests im zentralen Ziel: `e161_interactive_join...`
+validiert den echten asynchronen Snapshotworker, hält alten Worldzustand bis
+korrektem Token, verwirft altes akzeptiertes Angebot beim neuen authentischen
+Transfer und vergleicht tatsächliche Ledgerbytes nach Einbau. Der bestehende
+E199/E163-reale Volumen-/Discovery-Test bekommt zusätzlich eine E161-Revision
+im selben Tick und prüft, dass ein fehlerhafter Expeditionsabschnitt keine
+Regeln, Ledgerdaten oder Felder teilweise übernimmt. `e161_real_v4_and_cp02...`
+nutzt zwei isolierte Sandbox-Fixtures, echte Speichern-/Laden-Pfade und
+verifiziert, dass die alte Revision nicht einmal in denselben Welt-Slot
+zurückschreiben kann. Keine vorgetäuschte GPU/Native-UI-Abnahme. In aktualisierten
+nativen Testpfaden mit explizitem Modus ist die zusätzliche echte
+Gastbestätigung zu bedienen; die üblichen Legacy-Testpfade sind unverändert.
