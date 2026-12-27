@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Exe,
     [Parameter(Mandatory=$true)][string]$RunDir,
-    [Parameter(Mandatory=$true)][string]$ExpectedSha,
+    [Parameter(Mandatory=$true)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha,
     [Parameter(Mandatory=$true)][string]$Commit,
     [ValidateSet('before','rim','close','base','hero','flight','motion')][string[]]$Shots=@('rim','hero','close','base','flight','before'),
     [ValidateSet('1280x720','2560x1080')][string]$Size='1280x720',
@@ -14,13 +14,17 @@ param(
     [switch]$Sequence
 )
 $ErrorActionPreference='Stop'
+if(!$IsWindows -or $PSVersionTable.PSVersion -lt [version]'7.4'){throw 'Windows / PowerShell 7.4+ required.'}
 if($Sequence -and ($Shots.Count -ne 1 -or $Shots[0] -ne 'motion')){throw 'Capture sequence only in separate motion case, not performance A/B.'}
 $exe=(Resolve-Path -LiteralPath $Exe).Path
 $game=[IO.Path]::GetDirectoryName($exe)
 $sha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 if($sha -ne $ExpectedSha){throw 'Frozen EXE SHA mismatch.'}
-if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh. No prior evidence/profile overwritten.'}
-$required=@('balancing.toml','nature\manifest.toml','shaders\ice_layers.wesl','shaders\coast_water.wesl','studio\e169\sky.wesl')
+$root=[IO.Path]::GetFullPath($RunDir)
+if(![IO.Path]::IsPathFullyQualified($RunDir) -or $root -notmatch '^[A-Za-z]:\\' -or [IO.Path]::GetFileName($root) -notmatch '^e226-[A-Za-z0-9._-]+$' -or (Test-Path -LiteralPath $root) -or !(Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($root)) -PathType Container)){throw 'Use a fresh absolute local e226-* review directory with an existing parent.'}
+$parent=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($root))
+while($null-ne $parent){if($parent.Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Review root parent is a reparse point.'};$parent=$parent.Parent}
+$required=@('balancing.toml','nature\manifest.toml','shaders\ice_layers.wesl','shaders\coast_water.wesl','studio\e169\sky.wesl','studio\skybox-probe\painted.wesl','studio\skybox-probe\cloud-relief.png')
 $assets=[ordered]@{}
 foreach($rel in $required){
     $p=Join-Path (Join-Path $game 'assets') $rel
@@ -28,7 +32,7 @@ foreach($rel in $required){
     $assets[$rel]=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
 }
 if(@(Get-Process -Name eisplanet -ErrorAction SilentlyContinue).Count){throw 'Existing game detected; no review started.'}
-$root=(New-Item -ItemType Directory -Path $RunDir).FullName
+[IO.Directory]::CreateDirectory($root)|Out-Null
 . (Join-Path $PSScriptRoot 'test_world.ps1')
 New-EisplanetTestWorld -Root $root -Kind review
 # Hardware names from this same computer, not serial/account/network/device identifiers.
@@ -36,9 +40,33 @@ $cpu=@(Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue|
 $gpu=@(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue|Select-Object Name,DriverVersion)
 $summary=[ordered]@{commit=$Commit;exe_sha256=$sha;assets_sha256=$assets;seed=$Seed;size=$Size;frames=$Frames;cpu=$cpu;gpu=$gpu;sequence=[bool]$Sequence;abba=[bool]$ABBA;
     note='Identical isolated native executable, seed, camera and real checked preparation. Mechanical validity and measured timings only; inspect pixels and motion separately. CPU/GPU render graph sample absence remains unsupported, not zero. Memory samples are process-scoped.';runs=@();pairs=@()}
-$keys=@('APPDATA','LOCALAPPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','RUST_LOG','EISPLANET_VOLUME','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR')
-$keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})+
-    @('EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_SEQUENCE','EISPLANET_E226_ART','EISPLANET_STUDIO_GPU'))|Sort-Object -Unique
+# Keep optional variables truly absent in the child. In PS 7.7/.NET 11,
+# SetEnvironmentVariable(name, $null, 'Process') can leave a present-empty
+# entry; E234 correctly refuses even an empty inherited REVIEW_SEQUENCE path.
+# Only this runner process is changed during launch; restore both presence
+# and original value, including present-empty, even if Start-Process throws.
+function Invoke-ReviewEnvironment([hashtable]$values,[scriptblock]$launch) {
+    $keys=@(@('BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG') + @($values.Keys) +
+        @(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'} | ForEach-Object {$_.Name})) | Sort-Object -Unique
+    $old=@{}
+    foreach($k in $keys){
+        $entry=Get-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue
+        if($null -ne $entry){$old[$k]=[string]$entry.Value}
+    }
+    # PS 7.4 cannot reliably set a present-empty environment value. Refuse
+    # before mutation if that older runtime has one we would need to restore.
+    if($PSVersionTable.PSVersion -lt [version]'7.5' -and @($old.Values | Where-Object {$_ -eq ''}).Count){throw 'PowerShell 7.5+ required to preserve a present-empty environment entry.'}
+    try {
+        foreach($k in $keys){if(Test-Path -LiteralPath "Env:$k"){Remove-Item -LiteralPath "Env:$k"}}
+        foreach($k in $values.Keys){Set-Item -LiteralPath "Env:$k" -Value $values[$k]}
+        & $launch
+    } finally {
+        foreach($k in $keys){
+            if($old.ContainsKey($k)){Set-Item -LiteralPath "Env:$k" -Value $old[$k]}
+            elseif(Test-Path -LiteralPath "Env:$k"){Remove-Item -LiteralPath "Env:$k"}
+        }
+    }
+}
 function SaveSummary {$summary|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8}
 function Sanitized([string]$line){
     return $line -replace [regex]::Escape($game),'<frozen-game>' -replace [regex]::Escape($root),'<review-run>' -replace '(?i)[a-z]:\\users\\[^\\\s]+','<user-home>' -replace '\x1b\[[0-?]*[ -/]*[@-~]',''
@@ -62,6 +90,15 @@ function Delta($a,$b){
     if($null -eq $a -or $null -eq $b -or $a.Count -ne 3 -or $b.Count -ne 3){return $null}
     return [Math]::Sqrt([Math]::Pow($a[0]-$b[0],2)+[Math]::Pow($a[1]-$b[1],2)+[Math]::Pow($a[2]-$b[2],2))
 }
+# The E235 adapter emits this line only for B, over the retained native
+# cubemap. An obsolete E169 log is not proof of the current native path.
+function Native-SkyReceipt([string[]]$lines) {
+    $lines|Where-Object{$_ -match 'REVIEW E226 existing Studio E235 clear reference over original Skybox:'}|Select-Object -Last 1
+}
+function Native-StyleOk([string]$actual,[bool]$candidate,[string]$nativeSky) {
+    $expectedStyle=if($candidate){'true'}else{'false'}
+    return [bool]($actual -and $actual -match "(?:^|\s)candidate=$expectedStyle\b" -and ($candidate -eq [bool]$nativeSky))
+}
 function One([string]$shot,[bool]$candidate,[int]$serial){
     if(@(Get-Process -Name eisplanet -ErrorAction SilentlyContinue).Count){throw 'Another Eisplanet process exists. No launch.'}
     $label=if($candidate){'B'}else{'A'}
@@ -70,25 +107,15 @@ function One([string]$shot,[bool]$candidate,[int]$serial){
     $profile=(New-Item -ItemType Directory -Path (Join-Path $dir 'profile')).FullName
     $png=Join-Path $dir 'view.png'
     $stdout=Join-Path $dir 'stdout.log';$stderr=Join-Path $dir 'stderr.log'
-    $old=@{};foreach($k in $keys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
     $proc=$null;$errorText=$null;$timeout=$false
     try {
-        foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$null,'Process')}
-        $env:EISPLANET_TEST_WORLD=$root;$env:APPDATA=$profile;$env:LOCALAPPDATA=$profile;$env:XDG_DATA_HOME=$profile;$env:BEVY_ASSET_ROOT=$game
-        $env:RUST_LOG='info';$env:EISPLANET_VOLUME='1'
-        $env:EISPLANET_REVIEW_CASE="art:$shot";$env:EISPLANET_REVIEW_PNG=$png
-        $env:EISPLANET_REVIEW_SIZE=$Size;$env:EISPLANET_REVIEW_SEED=[string]$Seed
-        $env:EISPLANET_REVIEW_FRAMES=[string]$Frames
-        $env:EISPLANET_E226_ART=if($candidate){'1'}else{'0'}
-        $env:EISPLANET_STUDIO_GPU='1'
-        if($Sequence){
-            $seq=(New-Item -ItemType Directory -Path (Join-Path $dir 'sequence')).FullName
-            $env:EISPLANET_REVIEW_SEQUENCE=$seq
-        }
-        $proc=Start-Process -FilePath $exe -WorkingDirectory $game -ArgumentList @('--solo','--volume') -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-    }catch{$errorText=$_.Exception.Message}finally{
-        foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}
-    }
+        $child=@{'EISPLANET_TEST_WORLD'=$root;'APPDATA'=$profile;'LOCALAPPDATA'=$profile;'XDG_DATA_HOME'=$profile;'BEVY_ASSET_ROOT'=$game;
+            'RUST_LOG'='info';'EISPLANET_VOLUME'='1';'EISPLANET_REVIEW_CASE'="art:$shot";'EISPLANET_REVIEW_PNG'=$png;
+            'EISPLANET_REVIEW_SIZE'=$Size;'EISPLANET_REVIEW_SEED'=[string]$Seed;'EISPLANET_REVIEW_FRAMES'=[string]$Frames;
+            'EISPLANET_E226_ART'=$(if($candidate){'1'}else{'0'});'EISPLANET_STUDIO_GPU'='1'}
+        if($Sequence){$child['EISPLANET_REVIEW_SEQUENCE']=(New-Item -ItemType Directory -Path (Join-Path $dir 'sequence')).FullName}
+        $proc=Invoke-ReviewEnvironment $child {Start-Process -FilePath $exe -WorkingDirectory $game -ArgumentList @('--solo','--volume') -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru}
+    }catch{$errorText=$_.Exception.Message}
     $memory=@();$dedicated=@();$shared=@();$counterUnsupported=$false;$cpuSeconds=$null
     if($proc){
         $clock=[Diagnostics.Stopwatch]::StartNew();$lastMemory=-2.0
@@ -138,9 +165,8 @@ function One([string]$shot,[bool]$candidate,[int]$serial){
     $prep=@($lines|Where-Object{$_ -match 'REVIEW E226 prep='})
     $actual=($lines|Where-Object{$_ -match 'REVIEW E226 frame='}|Select-Object -Last 1)
     $perf=($lines|Where-Object{$_ -match 'REVIEW E226 PERF'}|Select-Object -Last 1)
-    $nativeSky=($lines|Where-Object{$_ -match 'REVIEW E226 sole existing Studio E169 background'}|Select-Object -Last 1)
+    $nativeSky=Native-SkyReceipt $lines
     $errors=@($lines|Where-Object{$_ -match '\bERROR\b|panicked at|Shader compilation|shader.*(failed|invalid)|REVIEW E226 failed:|validation error|DeviceLost'}|Select-Object -First 30)
-    $expectedStyle=if($candidate){'true'}else{'false'}
     $identity=if($actual){Field $actual 'candidate_id' 'CandidateId\s*\{[^}]+\}'}else{$null}
     $model=if($actual){Field $actual 'model_expected' '\S+'}else{$null}
     $removed=if($actual){Numeric $actual 'removed_m3'}else{$null}
@@ -151,7 +177,7 @@ function One([string]$shot,[bool]$candidate,[int]$serial){
     $meshes=if($actual){Numeric $actual 'mesh_parts'}else{$null}
     $cameraEye=if($actual){Vector $actual 'eye'}else{$null}
     $cameraLook=if($actual){Vector $actual 'look'}else{$null}
-    $styleOk=$actual -and $actual -match "candidate=$expectedStyle\b" -and (!$candidate -or $nativeSky)
+    $styleOk=Native-StyleOk $actual $candidate $nativeSky
     $stateOk=if($shot -eq 'before'){
         $null -ne $removed -and $removed -eq 0 -and $water -eq 0 -and $tree -gt 0.75 -and $prep.Count -eq 0
     }else{

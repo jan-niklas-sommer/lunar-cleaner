@@ -81,6 +81,8 @@ impl Plugin for SessionMenuPlugin {
             .init_resource::<MenuState>()
             .init_resource::<UiSignals>()
             .init_resource::<HostTunnel>()
+            .init_resource::<cozy::Art>()
+            .add_systems(Startup, cozy::load_art)
             .add_observer(on_activate)
             .add_systems(
                 OnEnter(GameState::Menu),
@@ -110,10 +112,18 @@ impl Plugin for SessionMenuPlugin {
                     publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
                     log_invite,
                     rebuild,
+                    cozy::decorate_new_books,
                     restore_focus,
                     update_availability,
                 )
                     .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                (cozy::paint_books, cozy::paint_buttons, cozy::paint_fields, cozy::paint_rings)
+                    .chain()
+                    .after(bevy::input_focus::InputFocusSystems::FocusChangeEvents)
+                    .before(bevy::ui::UiSystems::Prepare),
             )
             .add_systems(PostUpdate, free_cursor)
             .add_systems(Last, stop_tunnel_on_exit);
@@ -1215,6 +1225,11 @@ struct View {
 #[derive(Component)]
 struct MenuRoot;
 
+/// The scroll owner is always the content, even when the decorative book is
+/// the Lunex ShellPanel. This preserves logical scroll on a status rebuild.
+#[derive(Component)]
+struct MenuScroll;
+
 fn rebuild(
     mut commands: Commands,
     mut shown: Local<Option<View>>,
@@ -1231,7 +1246,7 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    scrolls: Query<&ScrollPosition, With<ShellPanel>>,
+    scrolls: Query<&ScrollPosition, With<MenuScroll>>,
 ) {
     let main = *game.get() == GameState::Menu;
     // Hide the entire ordinary menu (including host invite/address fields)
@@ -1311,7 +1326,7 @@ fn rebuild(
     if state.focus_target.is_none() {
         state.focus_target = Some(preferred);
     }
-    let dock = view.main && view.modal == Modal::None;
+    let dock = view.modal == Modal::None;
     commands
         .spawn((
             Name::new("Menü"),
@@ -1329,23 +1344,38 @@ fn rebuild(
                 },
                 align_items: AlignItems::Center,
                 padding: if dock {
-                    UiRect::axes(px(24.), px(10.))
+                    UiRect::axes(px(14.), px(10.))
                 } else {
                     UiRect::default()
                 },
                 ..default()
             },
-            BackgroundColor(if dock { Color::NONE } else { SHADE }),
+            BackgroundColor(if view.main && dock {
+                Color::NONE
+            } else if dock {
+                Color::srgba(0.013, 0.035, 0.055, 0.18)
+            } else {
+                SHADE
+            }),
         ))
         .with_children(|root| {
-            let (mut shell, fill, border) = theme::surface_node();
+            // The one existing MenuRoot/TabGroup owns both render paths.
+            // Cozy pages are a local skin; settings and confirmations keep
+            // their existing larger responsive layout until their own review.
             if dock {
-                shell.max_width = px(535.);
-                shell.padding = px(22.).all();
-                shell.row_gap = px(13.);
+                cozy::book_shell(root, scroll, |panel| {
+                    if view.main {
+                        main_menu(panel, &view, &inputs, focused, animate);
+                    } else {
+                        pause_menu(panel, &view);
+                    }
+                });
+                return;
             }
+            let (shell, fill, border) = theme::surface_node();
             root.spawn((
                 ShellPanel,
+                MenuScroll,
                 ScrollArea,
                 scroll,
                 shell,
@@ -1381,8 +1411,7 @@ fn rebuild(
                     },
                     MenuAction::LeaveNow,
                 ),
-                Modal::None if view.main => main_menu(panel, &view, &inputs, focused, animate),
-                Modal::None => pause_menu(panel, &view),
+                Modal::None => unreachable!("ordinary pages have one book shell"),
             });
         });
 }
@@ -1494,7 +1523,7 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
         animate,
         "EISPLANET",
         tr(view, home::SUBTITLE, "Explore. Thaw. Together."),
-        tr(view, "STATION / BEREIT", "STATION / READY"),
+        tr(view, "01 / FELDBUCH · BEREIT", "01 / FIELDBOOK · READY"),
         true,
     );
     if let Some(problem) = &view.save_problem {
@@ -1630,7 +1659,7 @@ fn host_screen(
             "Eine Mission für zwei Spieler.",
             "One mission for two players.",
         ),
-        tr(view, "KOOP / HOST", "CO-OP / HOST"),
+        tr(view, "02 / FUNKSTATION · HOST", "02 / RADIO · HOST"),
         false,
     );
     if let NetStatus::Lost(cause) = &view.status {
@@ -1642,6 +1671,7 @@ fn host_screen(
         );
     }
     notice(panel, view);
+    cozy::postcard(panel, cozy::Picture::Radio);
     theme::label(
         panel,
         tr(
@@ -1706,7 +1736,7 @@ fn join_screen(
             "Mit einem Freund dieselbe Welt auftauen.",
             "Thaw the same world with a friend.",
         ),
-        tr(view, "KOOP / GAST", "CO-OP / GUEST"),
+        tr(view, "03 / EINLADUNG · GAST", "03 / INVITATION · GUEST"),
         false,
     );
     if view.status == NetStatus::Connecting {
@@ -1808,7 +1838,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
                 .with_children(|copy| {
                     theme::label(
                         copy,
-                        tr(view, "STATION / SPIELPAUSE", "STATION / PAUSE"),
+                        tr(view, "04 / FELDBUCH · PAUSE", "04 / FIELDBOOK · PAUSE"),
                         TypeRole::Overline,
                     );
                     theme::label(copy, tr(view, "Pause", "Pause"), TypeRole::Display);
@@ -1899,6 +1929,11 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
             DIM,
         );
     }
+    cozy::postcard(panel, if view.role == Role::Solo {
+        cozy::Picture::Camp
+    } else {
+        cozy::Picture::Radio
+    });
     if view.role == Role::Host {
         host_section(panel, view);
     }
@@ -2139,7 +2174,7 @@ fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
             if success {
                 tr(view,"BESTÄTIGT","CONFIRMED")
             } else {
-                "HINWEIS / EINGABE PRÜFEN"
+                tr(view, "HINWEIS / EINGABE PRÜFEN", "NOTICE / CHECK INPUT")
             },
             if text == "Einstellungen gespeichert." {
                 tr(view, "Einstellungen gespeichert.", "Settings saved.").to_owned()
@@ -2321,10 +2356,10 @@ fn update_availability(
     mut commands: Commands,
     inputs: Res<Inputs>,
     buttons: Query<(Entity, &MenuAction, Has<InteractionDisabled>)>,
-    mut fields: Query<(&Field, &mut StyledField)>,
+    mut fields: Query<(&Field, Option<&mut StyledField>, Option<&mut cozy::FieldSkin>)>,
 ) {
-    for (field, mut style) in &mut fields {
-        style.invalid = match field {
+    for (field, style, cozy_style) in &mut fields {
+        let invalid = match field {
             Field::Port => inputs.port().is_err(),
             Field::Address => {
                 !inputs.address.trim().is_empty()
@@ -2335,6 +2370,12 @@ fn update_availability(
                     && crate::net::transport::checked_code(&inputs.code).is_err()
             }
         };
+        if let Some(mut style) = style {
+            style.invalid = invalid;
+        }
+        if let Some(mut style) = cozy_style {
+            style.invalid = invalid;
+        }
     }
     for (entity, action, disabled) in &buttons {
         let unavailable = match action {
@@ -2349,6 +2390,866 @@ fn update_availability(
             } else {
                 e.remove::<InteractionDisabled>().insert(TabIndex(0));
             }
+        }
+    }
+}
+
+// E191: actual Core Fieldbook skin. No Studio plugin, duplicate state,
+// camera, input observer, or second transaction path.
+mod cozy {
+    use super::*;
+    use bevy::{
+        picking::hover::Hovered,
+        sprite::{BorderRect, TextureSlicer},
+        ui::{Pressed, VisualBox},
+    };
+
+    const PAPER: Color = Color::srgb_u8(255, 241, 207);
+    const INK: Color = Color::srgb_u8(23, 61, 66);
+    const SECONDARY: Color = Color::srgb_u8(54, 85, 81);
+    const RUST: Color = Color::srgb_u8(131, 57, 38);
+    const MINT: Color = Color::srgb_u8(213, 232, 217);
+    const APRICOT: Color = Color::srgb_u8(245, 178, 114);
+    const ERROR_PAPER: Color = Color::srgb_u8(254, 226, 203);
+    const DISABLED: Color = Color::srgb_u8(224, 222, 203);
+    const DISABLED_INK: Color = Color::srgb_u8(83, 91, 82);
+
+    // Explicit, closed runtime set. Decorative Studio experiments, other
+    // screens' art and the animated heater are intentionally not loaded here.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[repr(usize)]
+    pub(super) enum Picture {
+        Book,
+        Primary,
+        Rest,
+        Hot,
+        Down,
+        Disabled,
+        Focus,
+        Error,
+        Solo,
+        Duo,
+        Settings,
+        Back,
+        Radio,
+        Camp,
+    }
+    pub(super) const ASSETS: [&str; 14] = [
+        "studio/cozy/menus/fieldbook.png",
+        "studio/cozy/menus/button-primary.png",
+        "studio/cozy/menus/button-rest.png",
+        "studio/cozy/menus/button-hot.png",
+        "studio/cozy/menus/button-down.png",
+        "studio/cozy/menus/button-disabled.png",
+        "studio/cozy/menus/focus-ring.png",
+        "studio/cozy/menus/error-ring.png",
+        "studio/cozy/menus/icon-solo.png",
+        "studio/cozy/menus/icon-duo.png",
+        "studio/cozy/menus/icon-settings.png",
+        "studio/cozy/menus/icon-back.png",
+        "studio/cozy/menus/postcard-radio.png",
+        "studio/cozy/menus/postcard-camp.png",
+    ];
+
+    #[derive(Resource, Clone, Default)]
+    pub(super) struct Art([Handle<Image>; ASSETS.len()]);
+    impl Art {
+        fn handle(&self, picture: Picture) -> Handle<Image> {
+            self.0[picture as usize].clone()
+        }
+        fn ready(&self, server: Option<&AssetServer>, picture: Picture) -> bool {
+            server.is_some_and(|s| s.is_loaded_with_dependencies(self.0[picture as usize].id()))
+        }
+        fn image(&self, picture: Picture) -> ImageNode {
+            let mode = match picture {
+                Picture::Primary
+                | Picture::Rest
+                | Picture::Hot
+                | Picture::Down
+                | Picture::Disabled
+                | Picture::Focus
+                | Picture::Error => {
+                    // Preserve drawn ends/corners of the 440×72 master even
+                    // in narrow inline actions and the 132px Port field.
+                    NodeImageMode::Sliced(TextureSlicer {
+                        border: BorderRect::axes(19., 12.),
+                        ..default()
+                    })
+                }
+                _ => NodeImageMode::Stretch,
+            };
+            ImageNode::new(self.handle(picture))
+                .with_mode(mode)
+                .with_visual_box(VisualBox::BorderBox)
+        }
+    }
+    pub(super) fn load_art(server: Option<Res<AssetServer>>, mut art: ResMut<Art>) {
+        if let Some(server) = server {
+            for (handle, path) in art.0.iter_mut().zip(ASSETS) {
+                *handle = server.load(path);
+            }
+        }
+        // AssetServer reports missing files; readable local color fallbacks
+        // below remain usable while loading or if an asset is damaged.
+    }
+
+    #[derive(Component)]
+    pub(super) struct Book;
+    #[derive(Component, Clone, Copy)]
+    pub(super) struct ButtonSkin(ButtonStyle);
+    #[derive(Component, Clone, Copy)]
+    pub(super) struct FieldSkin {
+        pub(super) invalid: bool,
+    }
+    #[derive(Component, Clone, Copy)]
+    struct Illustration(Picture);
+    #[derive(Component, Clone, Copy)]
+    pub(super) struct Ring {
+        target: Entity,
+        picture: Picture,
+    }
+
+    pub(super) fn book_shell(
+        root: &mut ChildSpawnerCommands,
+        scroll: ScrollPosition,
+        content: impl FnOnce(&mut ChildSpawnerCommands),
+    ) {
+        // The existing WidgetsPlugin computes the shell bounds from Lunex.
+        // Art is fixed to this non-scrolling cover; only the real inner
+        // content scrolls. A zoomed/small window or a long error cannot bury
+        // the last action behind the bottom paper edge.
+        root.spawn((
+            Name::new("Feldbuch · Core-Sitzungsmenü"),
+            Book,
+            ShellPanel,
+            Node {
+                width: px(560.),
+                max_width: px(560.),
+                height: px(680.),
+                max_height: percent(100.),
+                min_width: px(0.),
+                min_height: px(0.),
+                padding: UiRect {
+                    left: percent(12.),
+                    right: percent(10.),
+                    top: px(35.),
+                    bottom: px(35.),
+                },
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 1.,
+                ..default()
+            },
+            BackgroundColor(PAPER),
+        ))
+        .with_children(|book| {
+            book.spawn((
+                Name::new("Feldbuch · scrollbarer Inhalt"),
+                MenuScroll,
+                ScrollArea,
+                scroll,
+                Node {
+                    width: percent(100.),
+                    min_width: px(0.),
+                    min_height: px(0.),
+                    flex_grow: 1.,
+                    flex_shrink: 1.,
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    row_gap: px(12.),
+                    // Room for an ink focus outline; clipping is at the
+                    // paper interior, not at a label's first glyph.
+                    padding: px(4.).all(),
+                    ..default()
+                },
+            ))
+            .with_children(content);
+        });
+    }
+
+    pub(super) fn postcard(parent: &mut ChildSpawnerCommands, picture: Picture) {
+        parent.spawn((
+            Name::new("Feldbuch · Vignette"),
+            Illustration(picture),
+            Pickable::IGNORE,
+            Node {
+                width: px(360.),
+                max_width: percent(100.),
+                aspect_ratio: Some(438. / 123.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ));
+    }
+    fn ink_for(old: Color) -> Color {
+        if old == theme::DANGER || old == theme::WARM {
+            RUST
+        } else if old == theme::MUTED || old == theme::ICE || old == palette::ACCENT_TEAL {
+            SECONDARY
+        } else {
+            INK
+        }
+    }
+    fn icon(action: MenuAction) -> Option<Picture> {
+        match action {
+            MenuAction::Solo | MenuAction::LoadSolo => Some(Picture::Solo),
+            MenuAction::OpenHost
+            | MenuAction::OpenJoin
+            | MenuAction::Host
+            | MenuAction::LoadHost
+            | MenuAction::Join => Some(Picture::Duo),
+            MenuAction::Options => Some(Picture::Settings),
+            MenuAction::Back => Some(Picture::Back),
+            _ => None,
+        }
+    }
+    fn add_ring(world: &mut World, art: &Art, target: Entity, picture: Picture) {
+        world.spawn((
+            Name::new(if picture == Picture::Error {
+                "Feldbuch · Fehlermarkierung"
+            } else {
+                "Feldbuch · Fokus"
+            }),
+            ChildOf(target),
+            Ring { target, picture },
+            art.image(picture),
+            Pickable::IGNORE,
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(0.),
+                left: px(0.),
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        ));
+    }
+
+    // One pass over ONLY a newly rebuilt session book, after Commands from
+    // rebuild are applied and before native restore_focus/validation. Retain
+    // the original entities/relations and change only their appearance.
+    // Other pages (options, confirmation, report), shop, map and HUD never
+    // receive these markers. No global ThemePlugin changes or race with its
+    // painter: the locally skinned buttons/fields no longer have its markers.
+    pub(super) fn decorate_new_books(world: &mut World) {
+        let books: Vec<_> = world
+            .query_filtered::<Entity, (With<Book>, Without<ImageNode>)>()
+            .iter(world)
+            .collect();
+        if books.is_empty() {
+            return;
+        }
+        let art = world.resource::<Art>().clone();
+        for book in books {
+            world.entity_mut(book).insert(art.image(Picture::Book));
+            let mut queue: Vec<_> = world
+                .get::<Children>(book)
+                .into_iter()
+                .flat_map(|children| children.iter())
+                .collect();
+            while let Some(entity) = queue.pop() {
+                if let Some(children) = world.get::<Children>(entity) {
+                    queue.extend(children.iter());
+                }
+                if let Some(illustration) = world.get::<Illustration>(entity).copied() {
+                    world.entity_mut(entity).insert(art.image(illustration.0));
+                    continue;
+                }
+                if let Some(style) = world.get::<theme::StyledButton>(entity).copied() {
+                    let picture = button_picture(
+                        style.0,
+                        false,
+                        false,
+                        world.get::<InteractionDisabled>(entity).is_some(),
+                    );
+                    let glyph = world.get::<MenuAction>(entity).copied().and_then(icon);
+                    world
+                        .entity_mut(entity)
+                        .remove::<theme::StyledButton>()
+                        .insert((
+                            ButtonSkin(style.0),
+                            art.image(picture),
+                            Outline::new(px(2.), px(1.), Color::NONE),
+                            BackgroundColor(button_fill(picture)),
+                            BorderColor::all(Color::NONE),
+                        ));
+                    if let Some(mut node) = world.get_mut::<Node>(entity) {
+                        node.min_height = px(48.);
+                        node.border = UiRect::all(px(1.));
+                        node.padding = UiRect::axes(px(16.), px(9.));
+                        node.column_gap = px(6.);
+                        node.border_radius = BorderRadius::px(4., 4., 4., 4.);
+                    }
+                    if let Some(picture) = glyph {
+                        let glyph = world
+                            .spawn((
+                                art.image(picture),
+                                Pickable::IGNORE,
+                                Node {
+                                    width: px(20.),
+                                    height: px(20.),
+                                    flex_shrink: 0.,
+                                    ..default()
+                                },
+                            ))
+                            .id();
+                        world.entity_mut(entity).insert_child(0, glyph);
+                    }
+                    add_ring(world, &art, entity, Picture::Focus);
+                    continue;
+                }
+                if let Some(style) = world.get::<StyledField>(entity).copied() {
+                    world.entity_mut(entity).remove::<StyledField>().insert((
+                        FieldSkin {
+                            invalid: style.invalid,
+                        },
+                        BackgroundColor(MINT),
+                        BorderColor::all(SECONDARY),
+                        Outline::new(px(2.), px(1.), Color::NONE),
+                        TextColor(INK),
+                        TextCursorStyle {
+                            color: INK,
+                            selection_color: APRICOT,
+                            unfocused_selection_color: MINT,
+                            selected_text_color: Some(INK),
+                            ..default()
+                        },
+                    ));
+                    add_ring(world, &art, entity, Picture::Focus);
+                    add_ring(world, &art, entity, Picture::Error);
+                    continue;
+                }
+                if let Some(mut color) = world.get_mut::<TextColor>(entity) {
+                    color.0 = ink_for(color.0);
+                }
+                if world.get::<TypeRole>(entity) == Some(&TypeRole::Display) {
+                    if let Some(mut font) = world.get_mut::<TextFont>(entity) {
+                        font.font_size = TextFont::from_font_size(42.).font_size;
+                    }
+                }
+                // Restyle the existing status/section cards and header marks,
+                // never arbitrary image/material colors.
+                if let Some(mut fill) = world.get_mut::<BackgroundColor>(entity) {
+                    if fill.0 == theme::CARD || fill.0 == theme::SURFACE {
+                        fill.0 = MINT;
+                    } else if fill.0 == Color::srgb(0.20, 0.10, 0.11) {
+                        fill.0 = ERROR_PAPER;
+                    } else if fill.0 == theme::WARM {
+                        fill.0 = APRICOT;
+                    } else if fill.0 == theme::ICE {
+                        fill.0 = SECONDARY;
+                    }
+                }
+                if let Some(mut border) = world.get_mut::<BorderColor>(entity) {
+                    let map = |color| {
+                        if color == Color::NONE {
+                            color
+                        } else {
+                            ink_for(color)
+                        }
+                    };
+                    border.top = map(border.top);
+                    border.right = map(border.right);
+                    border.bottom = map(border.bottom);
+                    border.left = map(border.left);
+                }
+            }
+        }
+    }
+
+    pub(super) fn paint_books(
+        art: Res<Art>,
+        server: Option<Res<AssetServer>>,
+        mut books: Query<&mut BackgroundColor, With<Book>>,
+    ) {
+        let fill = if art.ready(server.as_deref(), Picture::Book) {
+            Color::NONE
+        } else {
+            PAPER
+        };
+        for mut background in &mut books {
+            background.set_if_neq(BackgroundColor(fill));
+        }
+    }
+    fn button_picture(style: ButtonStyle, hover: bool, press: bool, disabled: bool) -> Picture {
+        // Disabled beats every other state. Native InteractionDisabled still
+        // governs input and Tab; this is purely its image/ink.
+        if disabled {
+            Picture::Disabled
+        } else if press {
+            Picture::Down
+        } else if hover {
+            Picture::Hot
+        } else if matches!(style, ButtonStyle::Primary | ButtonStyle::Selected) {
+            Picture::Primary
+        } else {
+            Picture::Rest
+        }
+    }
+    fn button_fill(picture: Picture) -> Color {
+        match picture {
+            Picture::Disabled => DISABLED,
+            Picture::Primary => APRICOT,
+            Picture::Down => Color::srgb_u8(234, 165, 106),
+            Picture::Hot => Color::srgb_u8(186, 223, 204),
+            _ => MINT,
+        }
+    }
+    pub(super) fn paint_buttons(
+        art: Res<Art>,
+        server: Option<Res<AssetServer>>,
+        focus: Res<InputFocus>,
+        mut buttons: Query<(
+            Entity,
+            &ButtonSkin,
+            &Hovered,
+            Has<Pressed>,
+            Has<InteractionDisabled>,
+            &mut ImageNode,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &mut Outline,
+            &Children,
+        )>,
+        mut captions: Query<&mut TextColor, With<theme::ButtonCaption>>,
+    ) {
+        let ring_available = art.ready(server.as_deref(), Picture::Focus);
+        for (
+            entity,
+            style,
+            hover,
+            press,
+            disabled,
+            mut image,
+            mut fill,
+            mut border,
+            mut outline,
+            children,
+        ) in &mut buttons
+        {
+            let picture = button_picture(style.0, hover.get(), press, disabled);
+            let image_ready = art.ready(server.as_deref(), picture);
+            let handle = art.handle(picture);
+            if image.image != handle {
+                image.image = handle;
+            }
+            fill.set_if_neq(BackgroundColor(if image_ready {
+                Color::NONE
+            } else {
+                button_fill(picture)
+            }));
+            border.set_if_neq(BorderColor::all(if image_ready {
+                Color::NONE
+            } else {
+                SECONDARY
+            }));
+            outline.set_if_neq(Outline::new(
+                px(2.),
+                px(1.),
+                if focus.get() == Some(entity) && !ring_available {
+                    INK
+                } else {
+                    Color::NONE
+                },
+            ));
+            let ink = if disabled {
+                DISABLED_INK
+            } else if style.0 == ButtonStyle::Danger {
+                RUST
+            } else {
+                INK
+            };
+            for child in children.iter() {
+                if let Ok(mut color) = captions.get_mut(child) {
+                    color.set_if_neq(TextColor(ink));
+                }
+            }
+        }
+    }
+    pub(super) fn paint_fields(
+        art: Res<Art>,
+        server: Option<Res<AssetServer>>,
+        focus: Res<InputFocus>,
+        mut fields: Query<(
+            Entity,
+            &FieldSkin,
+            &Hovered,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &mut Outline,
+        )>,
+    ) {
+        let ring_available = art.ready(server.as_deref(), Picture::Focus);
+        for (entity, field, hovered, mut fill, mut border, mut outline) in &mut fields {
+            let focused = focus.get() == Some(entity);
+            fill.set_if_neq(BackgroundColor(if field.invalid {
+                ERROR_PAPER
+            } else {
+                MINT
+            }));
+            border.set_if_neq(BorderColor::all(if field.invalid {
+                RUST
+            } else if focused || hovered.get() {
+                INK
+            } else {
+                SECONDARY
+            }));
+            outline.set_if_neq(Outline::new(
+                px(2.),
+                px(1.),
+                if focused && !ring_available {
+                    INK
+                } else {
+                    Color::NONE
+                },
+            ));
+        }
+    }
+    pub(super) fn paint_rings(
+        focus: Res<InputFocus>,
+        art: Res<Art>,
+        server: Option<Res<AssetServer>>,
+        fields: Query<&FieldSkin>,
+        mut rings: Query<(&Ring, &mut Visibility)>,
+    ) {
+        for (ring, mut visibility) in &mut rings {
+            let shown = match ring.picture {
+                Picture::Focus => focus.get() == Some(ring.target),
+                Picture::Error => fields.get(ring.target).is_ok_and(|f| f.invalid),
+                _ => false,
+            };
+            visibility.set_if_neq(if shown && art.ready(server.as_deref(), ring.picture) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn production_book_fixture() -> App {
+            // Actual production rebuild/observer, validators, queue, and
+            // paint systems, with no AssetServer/renderer/network or disk.
+            // Art falls back to local colors in this CPU world.
+            let mut app = App::new();
+            app.add_plugins(bevy::state::app::StatesPlugin)
+                .init_state::<GameState>()
+                .insert_resource(InputMode::Menu)
+                .insert_resource(Role::Solo)
+                .insert_resource(NetStatus::Offline)
+                .init_resource::<HostInfo>()
+                .init_resource::<HostTunnel>()
+                .init_resource::<MenuState>()
+                .init_resource::<Inputs>()
+                .init_resource::<NetRequests>()
+                .init_resource::<SaveNotice>()
+                .init_resource::<Preferences>()
+                .init_resource::<InputFocus>()
+                .init_resource::<UiSignals>()
+                .init_resource::<Art>()
+                .add_message::<AppExit>()
+                .add_observer(on_activate)
+                .add_systems(
+                    Update,
+                    (
+                        read_fields,
+                        run_commands,
+                        rebuild,
+                        decorate_new_books,
+                        restore_focus,
+                        update_availability,
+                    )
+                        .chain(),
+                )
+                .add_systems(
+                    PostUpdate,
+                    (paint_books, paint_buttons, paint_fields, paint_rings).chain(),
+                );
+            app.world_mut().resource_mut::<MenuState>().save_preview =
+                Some("Isolierter Prüfeintrag".into());
+            app.update();
+            app
+        }
+        fn key(app: &mut App, name: String) -> Option<Entity> {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &WidgetKey)>()
+                .iter(world)
+                .find_map(|(entity, widget)| (widget.0 == name).then_some(entity))
+        }
+        fn action(app: &mut App, name: MenuAction) -> Entity {
+            key(app, action_key(name)).expect("actual menu action")
+        }
+        fn edit(app: &mut App, field: Field, value: &str) -> Entity {
+            let entity = key(app, field_key(field)).expect("actual text field");
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(EditableText::new(value));
+            entity
+        }
+        fn activate(app: &mut App, name: MenuAction) {
+            let entity = action(app, name);
+            app.world_mut().trigger(Activate { entity });
+            app.update();
+        }
+        fn count<T: Component>(app: &mut App) -> usize {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<T>>()
+                .iter(world)
+                .count()
+        }
+        fn has_action(app: &mut App, name: MenuAction) -> bool {
+            key(app, action_key(name)).is_some()
+        }
+
+        #[test]
+        fn e191_cozy_real_home_host_join_native_keys_and_validation() {
+            let mut app = production_book_fixture();
+            assert_eq!(count::<MenuRoot>(&mut app), 1);
+            assert_eq!(count::<Book>(&mut app), 1);
+            assert_eq!(count::<MenuScroll>(&mut app), 1);
+            for name in [
+                MenuAction::LoadSolo,
+                MenuAction::Solo,
+                MenuAction::OpenHost,
+                MenuAction::OpenJoin,
+                MenuAction::Options,
+                MenuAction::Report,
+                MenuAction::Quit,
+            ] {
+                let entity = action(&mut app, name);
+                assert!(app.world().get::<Button>(entity).is_some());
+                assert!(app.world().get::<ButtonSkin>(entity).is_some());
+                assert!(app.world().get::<TabIndex>(entity).is_some());
+                assert!(app.world().get::<theme::StyledButton>(entity).is_none());
+            }
+            activate(&mut app, MenuAction::OpenHost);
+            assert_eq!(app.world().resource::<MenuState>().page, HomePage::Host);
+            assert!(has_action(&mut app, MenuAction::LoadHost));
+            activate(&mut app, MenuAction::AdvancedHost);
+            let port = edit(&mut app, Field::Port, "abc");
+            app.update();
+            let host = action(&mut app, MenuAction::Host);
+            let load = action(&mut app, MenuAction::LoadHost);
+            assert!(app.world().get::<FieldSkin>(port).unwrap().invalid);
+            assert!(app.world().get::<TextInput>(port).is_some());
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(port));
+            assert_eq!(
+                app.world().get::<BorderColor>(port).unwrap(),
+                &BorderColor::all(RUST)
+            );
+            assert_eq!(app.world().get::<Outline>(port).unwrap().color, INK);
+            let world = app.world_mut();
+            let rings: Vec<_> = world
+                .query::<(&Ring, &Pickable)>()
+                .iter(world)
+                .filter(|(ring, _)| ring.target == port)
+                .map(|(ring, pick)| (ring.picture, *pick))
+                .collect();
+            assert!(rings.iter().any(|(picture, _)| *picture == Picture::Focus));
+            assert!(rings.iter().any(|(picture, _)| *picture == Picture::Error));
+            assert!(
+                rings
+                    .iter()
+                    .all(|(_, pick)| !pick.is_hoverable && !pick.should_block_lower)
+            );
+            for entity in [host, load] {
+                assert!(app.world().get::<InteractionDisabled>(entity).is_some());
+                assert!(app.world().get::<TabIndex>(entity).is_none());
+            }
+            activate(&mut app, MenuAction::Host);
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            edit(&mut app, Field::Port, "0");
+            app.update();
+            assert!(app.world().get::<InteractionDisabled>(host).is_none());
+            assert!(app.world().get::<TabIndex>(host).is_some());
+            activate(&mut app, MenuAction::Host);
+            assert_eq!(
+                app.world().resource::<NetRequests>().0,
+                [NetRequest::Host { port: 0 }]
+            );
+            activate(&mut app, MenuAction::Back);
+            activate(&mut app, MenuAction::OpenJoin);
+            let address = edit(&mut app, Field::Address, "localhost:7777");
+            edit(&mut app, Field::Code, "ab-cd efgh");
+            app.update();
+            let join = action(&mut app, MenuAction::Join);
+            assert!(app.world().get::<InteractionDisabled>(join).is_none());
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(address));
+            activate(&mut app, MenuAction::Join);
+            assert_eq!(
+                app.world().resource::<NetRequests>().0.last(),
+                Some(&NetRequest::Join {
+                    address: "localhost:7777".into(),
+                    code: "ABCDEFGH".into()
+                })
+            );
+            *app.world_mut().resource_mut::<NetStatus>() = NetStatus::Connecting;
+            app.update();
+            assert!(!has_action(&mut app, MenuAction::Join));
+            assert!(has_action(&mut app, MenuAction::Back));
+            assert_eq!(count::<Field>(&mut app), 0);
+            *app.world_mut().resource_mut::<NetStatus>() = NetStatus::Lost("fixture".into());
+            app.update();
+            let code = key(&mut app, field_key(Field::Code)).unwrap();
+            assert_eq!(
+                app.world().get::<EditableText>(code).unwrap().value(),
+                "ab-cd efgh"
+            );
+            assert!(has_action(&mut app, MenuAction::Join));
+            activate(&mut app, MenuAction::Back);
+            let home_join = action(&mut app, MenuAction::OpenJoin);
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(home_join));
+            activate(&mut app, MenuAction::OpenJoin);
+            let addr = key(&mut app, field_key(Field::Address)).unwrap();
+            assert_eq!(
+                app.world().get::<EditableText>(addr).unwrap().value(),
+                "localhost:7777"
+            );
+        }
+
+        #[test]
+        fn e191_cozy_real_pause_scroll_rebuild_and_modal_ownership() {
+            let mut app = production_book_fixture();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            *app.world_mut().resource_mut::<Role>() = Role::Host;
+            *app.world_mut().resource_mut::<HostInfo>() = HostInfo {
+                port: Some(7777),
+                code: Some("ABCD1234".into()),
+            };
+            *app.world_mut().resource_mut::<NetStatus>() = NetStatus::Connected;
+            app.update();
+            assert_eq!(count::<Book>(&mut app), 1);
+            for name in [
+                MenuAction::Resume,
+                MenuAction::Options,
+                MenuAction::Report,
+                MenuAction::Save,
+                MenuAction::Leave,
+                MenuAction::CopyBoth,
+                MenuAction::TunnelStart,
+                MenuAction::NewInvite,
+                MenuAction::ToggleTunnelHelp,
+            ] {
+                assert!(has_action(&mut app, name), "missing {name:?}");
+            }
+            let scroll = {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, With<MenuScroll>>()
+                    .single(world)
+                    .unwrap()
+            };
+            assert!(app.world().get::<ScrollArea>(scroll).is_some());
+            assert!(app.world().get::<ShellPanel>(scroll).is_none());
+            app.world_mut()
+                .get_mut::<ScrollPosition>(scroll)
+                .unwrap()
+                .0
+                .y = 90.;
+            *app.world_mut().resource_mut::<NetStatus>() = NetStatus::Waiting;
+            app.update();
+            let world = app.world_mut();
+            assert_eq!(
+                world
+                    .query_filtered::<&ScrollPosition, With<MenuScroll>>()
+                    .single(world)
+                    .unwrap()
+                    .0
+                    .y,
+                90.
+            );
+            let original = app.world().resource::<Preferences>().clone();
+            activate(&mut app, MenuAction::Options);
+            assert_eq!(count::<Book>(&mut app), 0);
+            assert_eq!(count::<MenuRoot>(&mut app), 1);
+            assert_eq!(app.world().resource::<MenuState>().modal, Modal::Settings);
+            let back = action(&mut app, MenuAction::Back);
+            assert!(app.world().get::<theme::StyledButton>(back).is_some());
+            assert!(app.world().get::<ButtonSkin>(back).is_none());
+            activate(&mut app, MenuAction::Change(Setting::Master, -1));
+            assert_ne!(app.world().resource::<Preferences>(), &original);
+            activate(&mut app, MenuAction::Back);
+            assert_eq!(app.world().resource::<Preferences>(), &original);
+            assert_eq!(count::<Book>(&mut app), 1);
+            let options = action(&mut app, MenuAction::Options);
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(options));
+
+            activate(&mut app, MenuAction::Leave);
+            assert_eq!(
+                app.world().resource::<MenuState>().modal,
+                Modal::ConfirmLeave
+            );
+            assert_eq!(count::<Book>(&mut app), 0);
+            assert!(has_action(&mut app, MenuAction::LeaveNow));
+            assert!(!has_action(&mut app, MenuAction::Resume));
+            activate(&mut app, MenuAction::Back);
+            *app.world_mut().resource_mut::<Role>() = Role::Guest;
+            *app.world_mut().resource_mut::<NetStatus>() = NetStatus::Lost("fixture".into());
+            app.world_mut().resource_mut::<Preferences>().language =
+                crate::preferences::LocalLanguage::En;
+            app.update();
+            assert!(has_action(&mut app, MenuAction::Retry));
+            assert!(!has_action(&mut app, MenuAction::Save));
+            assert!(!has_action(&mut app, MenuAction::CopyBoth));
+            let world = app.world_mut();
+            assert!(
+                world
+                    .query::<&Text>()
+                    .iter(world)
+                    .any(|text| text.0 == "Reconnect")
+            );
+            // E187's exclusive modal owns the input in a real report. Its
+            // presence hides the old AND the skinned session tree entirely.
+            app.world_mut().resource_mut::<MenuState>().modal = Modal::Report;
+            app.update();
+            assert_eq!(count::<Book>(&mut app), 0);
+            assert_eq!(count::<MenuRoot>(&mut app), 0);
+            assert_eq!(count::<MenuAction>(&mut app), 0);
+        }
+
+        #[test]
+        fn e191_cozy_art_paths_and_button_precedence() {
+            assert_eq!(
+                ASSETS[Picture::Book as usize],
+                "studio/cozy/menus/fieldbook.png"
+            );
+            assert_eq!(
+                ASSETS[Picture::Error as usize],
+                "studio/cozy/menus/error-ring.png"
+            );
+            let unique: std::collections::BTreeSet<_> = ASSETS.into_iter().collect();
+            assert_eq!(unique.len(), 14);
+            assert!(
+                unique
+                    .iter()
+                    .all(|p| p.starts_with("studio/cozy/menus/") && p.ends_with(".png"))
+            );
+            for style in [
+                ButtonStyle::Primary,
+                ButtonStyle::Secondary,
+                ButtonStyle::Quiet,
+                ButtonStyle::Danger,
+                ButtonStyle::Selected,
+            ] {
+                assert_eq!(button_picture(style, true, true, true), Picture::Disabled);
+                assert_eq!(button_picture(style, true, true, false), Picture::Down);
+                assert_eq!(button_picture(style, true, false, false), Picture::Hot);
+            }
+            assert_eq!(
+                button_picture(ButtonStyle::Primary, false, false, false),
+                Picture::Primary
+            );
+            assert_eq!(
+                button_picture(ButtonStyle::Secondary, false, false, false),
+                Picture::Rest
+            );
         }
     }
 }
