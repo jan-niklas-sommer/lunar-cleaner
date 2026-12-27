@@ -90,6 +90,24 @@ struct GroupView {
     anchor: DVec3,
     children: BTreeMap<CandidateId, Shown>,
 }
+impl GroupView {
+    fn insert_shown(&mut self, id: CandidateId, shown: Shown, counts: &mut NatureViewStats) {
+        debug_assert!(!self.children.contains_key(&id));
+        if self.children.is_empty() {
+            counts.groups += 1;
+        }
+        counts.add_instance(&shown.record);
+        self.children.insert(id, shown);
+    }
+}
+
+/// The selected IDs point back into the authoritative evaluated records;
+/// names/model data are copied only for a newly spawned instance.
+type Desired = BTreeMap<GrowthGroup, BTreeMap<CandidateId, HexId>>;
+struct PendingGroup {
+    anchor: DVec3,
+    records: BTreeMap<CandidateId, HexId>,
+}
 
 #[derive(Resource, Default)]
 struct Cache {
@@ -104,7 +122,12 @@ struct Cache {
     near_direction: Option<DVec3>,
     groups: BTreeMap<GrowthGroup, GroupView>,
     zones: ExclusionZones,
+    protected_gap: Option<f64>,
     warned: BTreeSet<HexId>,
+    selection_eye: Option<DVec3>,
+    selection_dirty: bool,
+    pending_spawn: BTreeMap<GrowthGroup, PendingGroup>,
+    counts: NatureViewStats,
 }
 
 #[derive(Clone)]
@@ -120,6 +143,7 @@ struct Art {
 #[derive(Resource, Default)]
 struct NatureArt {
     by_path: BTreeMap<String, Art>,
+    ready: usize,
 }
 
 /// Read-only review diagnostics: spawned instances have actual loaded GLB
@@ -138,6 +162,89 @@ pub struct NatureViewStats {
     pub released_biome_counts: [usize; 6],
     pub spawned_biome_counts: [usize; 6],
 }
+impl NatureViewStats {
+    fn add_record(&mut self, r: &CandidateView) {
+        if r.growth.stage == GrowthStage::Released {
+            self.released_candidates += 1;
+            self.released_biome_counts[r.biome.index()] += 1;
+        } else {
+            self.tint_candidates += 1;
+        }
+    }
+    fn remove_record(&mut self, r: &CandidateView) {
+        if r.growth.stage == GrowthStage::Released {
+            self.released_candidates -= 1;
+            self.released_biome_counts[r.biome.index()] -= 1;
+        } else {
+            self.tint_candidates -= 1;
+        }
+    }
+    fn add_instance(&mut self, r: &CandidateView) {
+        self.spawned_instances += 1;
+        self.spawned_biome_counts[r.biome.index()] += 1;
+    }
+    fn remove_instance(&mut self, r: &CandidateView) {
+        self.spawned_instances -= 1;
+        self.spawned_biome_counts[r.biome.index()] -= 1;
+    }
+}
+impl FieldView {
+    /// A dirty terrain notification alone need not change a candidate. Only
+    /// an actual changed release/tint/anchor/model invalidates selection.
+    fn update_record(
+        &mut self,
+        id: CandidateId,
+        next: Option<CandidateView>,
+        counts: &mut NatureViewStats,
+    ) -> bool {
+        if self.records.get(&id) == next.as_ref() {
+            return false;
+        }
+        if let Some(old) = self.records.remove(&id) {
+            counts.remove_record(&old);
+        }
+        if let Some(next) = next {
+            counts.add_record(&next);
+            self.records.insert(id, next);
+        }
+        true
+    }
+}
+impl Cache {
+    fn evict_field(&mut self, id: HexId) {
+        if let Some(field) = self.fields.remove(&id) {
+            self.selection_dirty |= !field.records.is_empty();
+            for record in field.records.values() {
+                self.counts.remove_record(record);
+            }
+        }
+    }
+    fn set_actors(&mut self, players: Vec<ActorZone>, vehicles: Vec<ActorZone>) {
+        // Simulation resources may be written or replicated every tick even
+        // at rest. Only the exact exclusion geometry affects selection.
+        fn same(a: &[ActorZone], b: &[ActorZone]) -> bool {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| a.position == b.position && a.radius_m == b.radius_m)
+        }
+        if !same(&self.zones.players, &players) || !same(&self.zones.vehicles, &vehicles) {
+            self.zones.players = players;
+            self.zones.vehicles = vehicles;
+            self.selection_dirty = true;
+        }
+    }
+    fn stats(&self, assets_ready: usize) -> NatureViewStats {
+        NatureViewStats {
+            cached_fields: self.fields.len(),
+            queued_fields: self.pending.len(),
+            job_in_progress: self.job.is_some(),
+            assets_ready,
+            ..self.counts.clone()
+        }
+    }
+}
+
 /// Native-review observation of the exact selected seed ID. `mesh_parts`
 /// counts real instantiated GLB Mesh3d children, not expected catalog art;
 /// inherited visibility still is not itself proof of on-screen pixels.
@@ -414,9 +521,6 @@ fn refresh_fields(
         cache
             .pending
             .extend(volume.excavation.field_ledgers().map(|(h, _)| h));
-        if let Some(b) = buildings.as_deref() {
-            cache.zones.protected = build_protected(b, &values, grid.radius());
-        }
     }
     for h in std::mem::take(&mut volume.regrowth_dirty_fields) {
         note_field(cache, volume, &grid, h);
@@ -439,7 +543,7 @@ fn refresh_fields(
             .copied()
             .collect();
         for h in evicted {
-            cache.fields.remove(&h);
+            cache.evict_field(h);
             if tints.fields.contains_key(&h) {
                 tints.fields.remove(&h);
             }
@@ -457,16 +561,33 @@ fn refresh_fields(
             }
         }
     }
-    // Static protected areas only rebuild if building state changes.
-    // Previously released objects are suppressed immediately in reconcile.
-    if let Some(b) = buildings.as_ref().filter(|b| b.is_changed()) {
-        cache.zones.protected = build_protected(b, &values, grid.radius());
-        cache.pending.extend(cache.fields.keys().copied());
-        if let Some(job) = cache.job.take() {
-            cache.pending.insert(job.hex);
+    // Static protected areas only rebuild when their input could change.
+    // Replicated identical buildings must not restart the candidate jobs.
+    let gap = values.versorgung.bauabstand_m;
+    if cache.protected_gap != Some(gap)
+        || buildings.as_ref().is_some_and(|b| b.is_changed())
+        || (buildings.is_none() && !cache.zones.protected.is_empty())
+    {
+        let next = buildings
+            .as_deref()
+            .map_or_else(Vec::new, |b| build_protected(b, &values, grid.radius()));
+        cache.protected_gap = Some(gap);
+        let old = &cache.zones.protected;
+        if old.len() != next.len()
+            || !old
+                .iter()
+                .zip(&next)
+                .all(|(a, b)| a.direction == b.direction && a.radius_m == b.radius_m)
+        {
+            cache.zones.protected = next;
+            cache.selection_dirty = true;
+            cache.pending.extend(cache.fields.keys().copied());
+            if let Some(job) = cache.job.take() {
+                cache.pending.insert(job.hex);
+            }
         }
     }
-    cache.zones.players = players.as_deref().map_or_else(Vec::new, |p| {
+    let players = players.as_deref().map_or_else(Vec::new, |p| {
         p.0.iter()
             .filter(|p| p.connected)
             .map(|p| ActorZone {
@@ -479,7 +600,7 @@ fn refresh_fields(
             })
             .collect()
     });
-    cache.zones.vehicles = fleet.as_deref().map_or_else(Vec::new, |f| {
+    let vehicles = fleet.as_deref().map_or_else(Vec::new, |f| {
         f.all
             .values()
             .map(|v| ActorZone {
@@ -489,14 +610,16 @@ fn refresh_fields(
             .collect()
     });
 
-    if cache.job.is_none() {
+    cache.set_actors(players, vehicles);
+
+    if cache.job.is_none() && !cache.pending.is_empty() {
         // Nearest dirty *touched* field first. Selection among sparse nearby
         // keys; stable tie-break by field ID. Work on one field in bounded
         // candidate slices instead of stalling for the full grove.
         let next = cache
-            .pending
+            .nearby
             .iter()
-            .filter(|h| cache.nearby.contains(h))
+            .filter(|h| cache.pending.contains(h))
             .copied()
             .min_by(|a, b| {
                 let da = grid.center(*a).distance_squared(direction);
@@ -550,8 +673,9 @@ fn refresh_fields(
     let field = cache.fields.entry(job.hex).or_default();
     let started = Instant::now();
     let mut processed = 0;
+    let mut changed = false;
     for &candidate in &job.candidates[job.cursor..end] {
-        match view_candidate(
+        let next = match view_candidate(
             volume,
             &grid,
             cache.biome.as_ref().unwrap(),
@@ -560,44 +684,44 @@ fn refresh_fields(
             candidate,
             &cache.zones,
         ) {
-            Ok(Some(record)) => {
-                field.records.insert(candidate.id, record);
-            }
-            Ok(None) => {
-                field.records.remove(&candidate.id);
-            }
+            Ok(next) => next,
             Err(e) => {
-                field.records.remove(&candidate.id);
                 if cache.warned.insert(job.hex) {
                     error!("Bewuchs Feld {:?}: {e}", job.hex);
                 }
+                None
             }
-        }
+        };
+        changed |= field.update_record(candidate.id, next, &mut cache.counts);
         processed += 1;
         if started.elapsed() >= CANDIDATE_SLICE {
             break;
         }
     }
     job.cursor += processed;
-    // Sparse tint contract. No green blockout/geometry before exact release.
-    let tint_values: Vec<_> = field
-        .records
-        .values()
-        .map(|r| NatureTint {
-            direction: r.growth.candidate.direction,
-            ground_pos: r.growth.ground_pos,
-            clearance_radius_m: r.growth.clearance_radius_m,
-            biome: r.biome,
-            kind: r.growth.kind,
-            stage: r.growth.stage,
-        })
-        .collect();
-    if tint_values.is_empty() {
-        if tints.fields.contains_key(&job.hex) {
-            tints.fields.remove(&job.hex);
+    // Publish tint changes only from actual changed records, never merely
+    // because a heat/residual packet touched the same field again.
+    if changed {
+        cache.selection_dirty = true;
+        let tint_values: Vec<_> = field
+            .records
+            .values()
+            .map(|r| NatureTint {
+                direction: r.growth.candidate.direction,
+                ground_pos: r.growth.ground_pos,
+                clearance_radius_m: r.growth.clearance_radius_m,
+                biome: r.biome,
+                kind: r.growth.kind,
+                stage: r.growth.stage,
+            })
+            .collect();
+        if tint_values.is_empty() {
+            if tints.fields.contains_key(&job.hex) {
+                tints.fields.remove(&job.hex);
+            }
+        } else if tints.fields.get(&job.hex) != Some(&tint_values) {
+            tints.fields.insert(job.hex, tint_values);
         }
-    } else if tints.fields.get(&job.hex) != Some(&tint_values) {
-        tints.fields.insert(job.hex, tint_values);
     }
     if job.cursor == job.candidates.len() {
         field.completed = true;
@@ -622,14 +746,19 @@ fn ensure_art(
     gltf_materials: &Assets<GltfMaterial>,
     materials: &mut Assets<StandardMaterial>,
 ) -> Option<Vec<PrimitiveView>> {
-    let entry = art
-        .by_path
-        .entry(model.path.clone())
-        .or_insert_with(|| Art {
-            gltf: server.load(model.path.clone()),
-            parts: None,
-            failed: false,
-        });
+    // A pending model may take several frames to finish loading. Do not
+    // clone its path on each retry; the key is owned only on first request.
+    if !art.by_path.contains_key(&model.path) {
+        art.by_path.insert(
+            model.path.clone(),
+            Art {
+                gltf: server.load(model.path.clone()),
+                parts: None,
+                failed: false,
+            },
+        );
+    }
+    let entry = art.by_path.get_mut(&model.path).unwrap();
     if entry.failed {
         return None;
     }
@@ -670,30 +799,12 @@ fn ensure_art(
         });
     }
     entry.parts = Some(parts.clone());
+    art.ready += 1;
     Some(parts)
 }
 
-fn reconcile(
-    mut commands: Commands,
-    mut cache: ResMut<Cache>,
-    manifest: Option<Res<NatureManifest>>,
-    mut art: ResMut<NatureArt>,
-    server: Res<AssetServer>,
-    gltfs: Res<Assets<Gltf>>,
-    gltf_meshes: Res<Assets<GltfMesh>>,
-    gltf_materials: Res<Assets<GltfMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    camera: Query<&Transform, With<MainCamera>>,
-    origin: Res<WorldOrigin>,
-) {
-    let cache = &mut *cache;
-    let (Some(manifest), Some(profile), Some(eye)) = (
-        manifest,
-        cache.profile.as_ref(),
-        camera.iter().next().map(|t| origin.absolute(t.translation)),
-    ) else {
-        return;
-    };
+fn select_candidates(cache: &Cache, eye: DVec3) -> Desired {
+    let profile = cache.profile.as_ref().expect("active nature profile");
     let shown: BTreeSet<_> = cache
         .groups
         .values()
@@ -723,45 +834,144 @@ fn reconcile(
             if distance_sq > range * range {
                 continue;
             }
-            candidates.push((distance_sq * if current { 0.85 } else { 1. }, record));
+            candidates.push((distance_sq * if current { 0.85 } else { 1. }, hex, record));
         }
     }
     candidates.sort_by(|a, b| {
         a.0.total_cmp(&b.0)
-            .then(a.1.growth.candidate.id.cmp(&b.1.growth.candidate.id))
+            .then(a.2.growth.candidate.id.cmp(&b.2.growth.candidate.id))
     });
-    let mut desired: BTreeMap<GrowthGroup, BTreeMap<CandidateId, CandidateView>> = BTreeMap::new();
-    for (_, r) in candidates.into_iter().take(MAX_VISIBLE) {
+    let mut desired = Desired::new();
+    for (_, hex, r) in candidates.into_iter().take(MAX_VISIBLE) {
         desired
             .entry(r.growth.candidate.group)
             .or_default()
-            .insert(r.growth.candidate.id, r.clone());
+            .insert(r.growth.candidate.id, hex);
     }
-    // Despawn invalid/distant groups immediately; no last frame floating
-    // crowns after snapshot reset and no stale plant over newly placed object.
-    cache.groups.retain(|group, g| {
+    desired
+}
+
+/// Exact body-space eye equality deliberately has no quantization/tolerance.
+/// Even sub-meter movement/altitude crossing a hysteresis boundary selects
+/// again; rotation in place does not affect the existing spherical ranges.
+fn select_if_needed(cache: &mut Cache, eye: DVec3) -> Option<Desired> {
+    if cache.selection_eye == Some(eye) && !cache.selection_dirty {
+        return None;
+    }
+    cache.selection_eye = Some(eye);
+    cache.selection_dirty = false;
+    Some(select_candidates(cache, eye))
+}
+
+fn install_selection(cache: &mut Cache, mut desired: Desired, commands: &mut Commands) {
+    let Cache {
+        groups,
+        fields,
+        counts,
+        pending_spawn,
+        selection_dirty,
+        ..
+    } = cache;
+    // Despawn invalid/distant groups immediately. Re-check a replaced shown
+    // candidate next time: if its revised art is delayed it loses the previous
+    // shown-ID hysteresis exactly as in the original per-frame selection.
+    groups.retain(|group, g| {
+        let was_visible = !g.children.is_empty();
         if let Some(next) = desired.get(group) {
             g.children.retain(|id, old| {
-                if next.get(id) == Some(&old.record) {
-                    true
-                } else {
+                let same = next
+                    .get(id)
+                    .and_then(|hex| fields.get(hex))
+                    .and_then(|f| f.records.get(id))
+                    == Some(&old.record);
+                if !same {
+                    *selection_dirty |= next.contains_key(id);
+                    counts.remove_instance(&old.record);
                     commands.entity(old.entity).try_despawn();
-                    false
                 }
+                same
             });
+            if was_visible && g.children.is_empty() {
+                counts.groups -= 1;
+            }
             true
         } else {
+            for old in g.children.values() {
+                counts.remove_instance(&old.record);
+            }
+            if was_visible {
+                counts.groups -= 1;
+            }
             commands.entity(g.root).try_despawn();
             false
         }
     });
-    let mut spawned = 0;
-    for (group, records) in desired {
-        if spawned >= SPAWNS_PER_FRAME {
-            break;
+    pending_spawn.clear();
+    for (group, records) in &mut desired {
+        let (&first, &hex) = records.first_key_value().expect("nonempty desired group");
+        let anchor = fields[&hex].records[&first].growth.ground_pos;
+        if let Some(shown) = groups.get(group) {
+            records.retain(|id, _| !shown.children.contains_key(id));
         }
-        let root = cache.groups.entry(group).or_insert_with(|| {
-            let anchor = records.values().next().unwrap().growth.ground_pos;
+        if !records.is_empty() {
+            pending_spawn.insert(
+                *group,
+                PendingGroup {
+                    anchor,
+                    records: std::mem::take(records),
+                },
+            );
+        }
+    }
+}
+
+fn reconcile(
+    mut commands: Commands,
+    mut cache: ResMut<Cache>,
+    manifest: Option<Res<NatureManifest>>,
+    mut art: ResMut<NatureArt>,
+    server: Res<AssetServer>,
+    gltfs: Res<Assets<Gltf>>,
+    gltf_meshes: Res<Assets<GltfMesh>>,
+    gltf_materials: Res<Assets<GltfMaterial>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    camera: Query<&Transform, With<MainCamera>>,
+    origin: Res<WorldOrigin>,
+) {
+    let cache = &mut *cache;
+    let (Some(manifest), Some(eye)) = (
+        manifest,
+        camera.iter().next().map(|t| origin.absolute(t.translation)),
+    ) else {
+        return;
+    };
+    if cache.profile.is_none() {
+        return;
+    }
+    if let Some(desired) = select_if_needed(cache, eye) {
+        install_selection(cache, desired, &mut commands);
+    }
+    if cache.pending_spawn.is_empty() {
+        return;
+    }
+    // Revisit only unspawned selected IDs while asynchronous GLB dependencies
+    // load. A successfully spawned ID is removed from this queue. Boosting
+    // only already selected IDs cannot change the top-MAX_VISIBLE membership
+    // at a fixed eye/zones/records, so don't re-sort for a successful spawn.
+    let Cache {
+        groups,
+        fields,
+        counts,
+        pending_spawn,
+        ..
+    } = cache;
+    let mut spawned = 0;
+    pending_spawn.retain(|group, pending| {
+        if spawned >= SPAWNS_PER_FRAME {
+            return true;
+        }
+        let root = groups.entry(*group).or_insert_with(|| {
+            let anchor = pending.anchor;
             let entity = commands
                 .spawn((
                     NatureGroup,
@@ -777,15 +987,13 @@ fn reconcile(
                 children: BTreeMap::new(),
             }
         });
-        for (id, record) in records {
+        pending.records.retain(|id, hex| {
             if spawned >= SPAWNS_PER_FRAME {
-                break;
+                return true;
             }
-            if root.children.contains_key(&id) {
-                continue;
-            }
+            let record = &fields[&*hex].records[id];
             let Some(model) = manifest.by_key(&record.key) else {
-                continue;
+                return true;
             };
             let Some(parts) = ensure_art(
                 &mut art,
@@ -796,7 +1004,7 @@ fn reconcile(
                 &gltf_materials,
                 &mut materials,
             ) else {
-                continue;
+                return true;
             };
             let child = commands
                 .spawn((
@@ -816,16 +1024,19 @@ fn reconcile(
                     Visibility::Inherited,
                 ));
             }
-            root.children.insert(
-                id,
+            root.insert_shown(
+                *id,
                 Shown {
                     entity: child,
-                    record,
+                    record: record.clone(),
                 },
+                counts,
             );
             spawned += 1;
-        }
-    }
+            false
+        });
+        !pending.records.is_empty()
+    });
 }
 
 fn report_stats(
@@ -834,34 +1045,7 @@ fn report_stats(
     mut current: ResMut<NatureViewStats>,
     mut frames: Local<u32>,
 ) {
-    let mut stats = NatureViewStats {
-        cached_fields: cache.fields.len(),
-        queued_fields: cache.pending.len(),
-        job_in_progress: cache.job.is_some(),
-        groups: cache
-            .groups
-            .values()
-            .filter(|g| !g.children.is_empty())
-            .count(),
-        assets_ready: art.by_path.values().filter(|a| a.parts.is_some()).count(),
-        ..default()
-    };
-    for field in cache.fields.values() {
-        for r in field.records.values() {
-            if r.growth.stage == GrowthStage::Released {
-                stats.released_candidates += 1;
-                stats.released_biome_counts[r.biome.index()] += 1;
-            } else {
-                stats.tint_candidates += 1;
-            }
-        }
-    }
-    for g in cache.groups.values() {
-        for r in g.children.values() {
-            stats.spawned_instances += 1;
-            stats.spawned_biome_counts[r.record.biome.index()] += 1;
-        }
-    }
+    let stats = cache.stats(art.ready);
     if *current != stats {
         *current = stats;
     }
@@ -919,6 +1103,464 @@ mod tests {
         assert!(near.contains(&g.hex_at(DVec3::Z)));
         assert!(!near.contains(&g.hex_at(DVec3::NEG_Z)));
         assert!(near.len() < g.len() / 8);
+    }
+    // E230: retain the old exhaustive selection as an independent test
+    // oracle, including shown-ID hysteresis and deterministic tie-breaks.
+    fn full_selection(cache: &Cache, eye: DVec3) -> Desired {
+        let profile = cache.profile.as_ref().unwrap();
+        let shown: BTreeSet<_> = cache
+            .groups
+            .values()
+            .flat_map(|g| g.children.keys().copied())
+            .collect();
+        let mut candidates = Vec::new();
+        for (hex, field) in &cache.fields {
+            if !cache.nearby.contains(hex) {
+                continue;
+            }
+            for r in field.records.values() {
+                let g = &r.growth;
+                if !g.visible(&profile.strata.bewuchs, &cache.zones)
+                    || blocked_by_supply(g, &cache.zones, profile)
+                {
+                    continue;
+                }
+                let current = shown.contains(&g.candidate.id);
+                let range = (if g.kind.upright() {
+                    UPRIGHT_DRAW_M
+                } else {
+                    COVER_DRAW_M
+                }) * if current { DRAW_HYSTERESIS } else { 1. };
+                let dist = g.ground_pos.distance_squared(eye);
+                if dist <= range * range {
+                    candidates.push((
+                        dist * if current { 0.85 } else { 1. },
+                        r.growth.candidate.id,
+                        g.candidate.group,
+                        *hex,
+                    ));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut out = Desired::new();
+        for (_, id, group, hex) in candidates.into_iter().take(MAX_VISIBLE) {
+            out.entry(group).or_default().insert(id, hex);
+        }
+        out
+    }
+    fn full_counts(cache: &Cache) -> NatureViewStats {
+        let mut out = NatureViewStats {
+            cached_fields: cache.fields.len(),
+            queued_fields: cache.pending.len(),
+            job_in_progress: cache.job.is_some(),
+            groups: cache
+                .groups
+                .values()
+                .filter(|g| !g.children.is_empty())
+                .count(),
+            ..default()
+        };
+        for f in cache.fields.values() {
+            for r in f.records.values() {
+                match r.growth.stage {
+                    GrowthStage::Released => {
+                        out.released_candidates += 1;
+                        out.released_biome_counts[r.biome.index()] += 1;
+                    }
+                    GrowthStage::Tint => out.tint_candidates += 1,
+                }
+            }
+        }
+        for g in cache.groups.values() {
+            for shown in g.children.values() {
+                out.spawned_instances += 1;
+                out.spawned_biome_counts[shown.record.biome.index()] += 1;
+            }
+        }
+        out
+    }
+    fn profile() -> (Balancing, WorldProfile) {
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(crate::balancing::strata::WorldSeed(42), &values.welt)
+            .unwrap();
+        (values, profile)
+    }
+    fn test_record(n: u32, kind: GrowthKind, stage: GrowthStage, offset: f64) -> CandidateView {
+        let hex = HexId(2);
+        let id = CandidateId {
+            face: 3,
+            x: n,
+            y: 0,
+        };
+        let ground_pos = DVec3::new(2000., offset, 0.);
+        CandidateView {
+            growth: ReleasedGrowth {
+                candidate: Candidate {
+                    id,
+                    hex,
+                    group: GrowthGroup {
+                        hex,
+                        face: 3,
+                        x: n / 8,
+                        y: 0,
+                    },
+                    direction: ground_pos.normalize(),
+                    selector: n as u64,
+                },
+                kind,
+                stage,
+                ground_pos,
+                normal: ground_pos.normalize(),
+                yaw_rad: 0.,
+                scale: 1.,
+                clearance_radius_m: 0.5,
+            },
+            biome: Biome::ALL[n as usize % 6],
+            key: "test-only-selection-record".into(),
+        }
+    }
+    fn put(cache: &mut Cache, record: CandidateView) {
+        let c = record.growth.candidate;
+        cache.selection_dirty |= cache.fields.entry(c.hex).or_default().update_record(
+            c.id,
+            Some(record),
+            &mut cache.counts,
+        );
+    }
+    fn take_selection(cache: &mut Cache, eye: DVec3) -> Option<Desired> {
+        let selected = select_if_needed(cache, eye);
+        if let Some(selected) = selected.as_ref() {
+            assert_eq!(*selected, full_selection(cache, eye));
+        }
+        assert_eq!(cache.stats(0), full_counts(cache));
+        selected
+    }
+    #[test]
+    fn e230_stationary_selection_skips_and_matches_full_cap_hysteresis() {
+        let (_, profile) = profile();
+        let mut cache = Cache {
+            profile: Some(profile),
+            ..default()
+        };
+        cache.nearby.insert(HexId(2));
+        let eye = DVec3::new(2000., 0., 0.);
+        // Synthetic dense cache tests only the renderer selection cap and
+        // counters. Actual seeded excavation/release is covered below.
+        for i in 0..MAX_VISIBLE as u32 + 10 {
+            put(
+                &mut cache,
+                test_record(i, GrowthKind::Tree, GrowthStage::Released, 20.),
+            );
+        }
+        let selected = take_selection(&mut cache, eye).unwrap();
+        assert_eq!(
+            selected.values().map(BTreeMap::len).sum::<usize>(),
+            MAX_VISIBLE
+        );
+        assert_eq!(
+            selected
+                .values()
+                .next()
+                .unwrap()
+                .first_key_value()
+                .unwrap()
+                .0
+                .x,
+            0
+        );
+        assert_eq!(
+            selected
+                .values()
+                .next_back()
+                .unwrap()
+                .last_key_value()
+                .unwrap()
+                .0
+                .x,
+            MAX_VISIBLE as u32 - 1
+        );
+        for _ in 0..30 {
+            cache.set_actors(Vec::new(), Vec::new());
+            assert!(take_selection(&mut cache, eye).is_none());
+        }
+        // Rotation doesn't change body eye. A true eye shift, even sub-meter,
+        // is not coarsened. Exact actor changes at fixed camera also reselect.
+        assert!(take_selection(&mut cache, eye + DVec3::Y * 0.001).is_some());
+        let actor = ActorZone {
+            position: eye + DVec3::Y * 20.,
+            radius_m: 1.,
+        };
+        cache.set_actors(vec![actor], vec![]);
+        assert!(take_selection(&mut cache, eye).unwrap().is_empty());
+        cache.set_actors(vec![actor], vec![]);
+        assert!(take_selection(&mut cache, eye).is_none());
+        cache.set_actors(vec![], vec![]);
+        assert_eq!(take_selection(&mut cache, eye).unwrap(), selected);
+        cache.evict_field(HexId(2));
+        assert!(take_selection(&mut cache, eye).unwrap().is_empty());
+        assert_eq!(cache.stats(0), NatureViewStats::default());
+    }
+    #[test]
+    fn e230_reconcile_pending_ids_and_incremental_counts_follow_lod_and_removal() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (_, profile) = profile();
+        let mut cache = Cache {
+            profile: Some(profile),
+            ..default()
+        };
+        cache.nearby.insert(HexId(2));
+        // Cover at 99m enters; 105m stays only while actually shown; 116m
+        // leaves. A tint of another biome contributes only to tint count.
+        let record = test_record(0, GrowthKind::Grass, GrowthStage::Released, 99.);
+        let c = record.growth.candidate;
+        put(&mut cache, record.clone());
+        put(
+            &mut cache,
+            test_record(1, GrowthKind::Moss, GrowthStage::Tint, 4.),
+        );
+        let mut w = World::new();
+        w.insert_resource(cache);
+        fn reconcile_ids(w: &mut World, eye: DVec3) -> bool {
+            w.run_system_once(move |mut cache: ResMut<Cache>, mut commands: Commands| {
+                if let Some(next) = take_selection(&mut cache, eye) {
+                    install_selection(&mut cache, next, &mut commands);
+                    assert_eq!(cache.stats(0), full_counts(&cache));
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap()
+        }
+        let eye = DVec3::new(2000., 0., 0.);
+        assert!(reconcile_ids(&mut w, eye));
+        assert!(
+            w.resource::<Cache>().pending_spawn[&c.group]
+                .records
+                .contains_key(&c.id)
+        );
+        assert!(!reconcile_ids(&mut w, eye));
+        // Simulate only the bookkeeping of one completed asset spawn, not a
+        // GLB or renderer success. This is the same counter insertion helper
+        // called by reconcile after actual ensure_art in the product.
+        let root = w.spawn_empty().id();
+        let child = w.spawn(ChildOf(root)).id();
+        w.resource_scope(|_, mut cache: Mut<Cache>| {
+            let Cache {
+                groups,
+                counts,
+                pending_spawn,
+                ..
+            } = &mut *cache;
+            let mut group = GroupView {
+                root,
+                anchor: record.growth.ground_pos,
+                children: BTreeMap::new(),
+            };
+            group.insert_shown(
+                c.id,
+                Shown {
+                    entity: child,
+                    record: record.clone(),
+                },
+                counts,
+            );
+            groups.insert(c.group, group);
+            pending_spawn.remove(&c.group);
+        });
+        assert!(!reconcile_ids(&mut w, eye));
+        assert_eq!(
+            w.resource::<Cache>().stats(0),
+            full_counts(w.resource::<Cache>())
+        );
+        assert!(reconcile_ids(&mut w, eye - DVec3::Y * 6.));
+        assert!(w.get_entity(child).is_ok());
+        assert!(w.resource::<Cache>().pending_spawn.is_empty());
+        assert!(reconcile_ids(&mut w, eye - DVec3::Y * 17.));
+        assert!(w.get_entity(child).is_err());
+        assert!(w.resource::<Cache>().groups.is_empty());
+        assert_eq!(w.resource::<Cache>().stats(0).spawned_instances, 0);
+        // Enter range again; a still-unloaded ID cannot use shown hysteresis.
+        assert!(reconcile_ids(&mut w, eye));
+        assert!(reconcile_ids(&mut w, eye - DVec3::Y * 6.));
+        assert!(w.resource::<Cache>().pending_spawn.is_empty());
+        let mut cache = w.resource_mut::<Cache>();
+        let mut next = record.clone();
+        next.growth.stage = GrowthStage::Tint;
+        put(&mut cache, next);
+        assert_eq!(cache.stats(0), full_counts(&cache));
+        assert_eq!(cache.stats(0).tint_candidates, 2);
+    }
+    #[test]
+    fn e230_real_dirty_field_release_camera_return_and_snapshot_epoch() {
+        use crate::{
+            balancing::strata::ToolFamily,
+            economy::ledger::Ledger,
+            planet::excavation::VolumeHit,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, profile) = profile();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+        let sampler = RegrowthSampler::new(
+            profile.seed.decoration(),
+            grid.radius(),
+            profile.strata.bewuchs.clone(),
+        )
+        .unwrap();
+        // The independently native-reviewed E104/E107 seed42 pine site.
+        let id = CandidateId {
+            face: 4,
+            x: 668,
+            y: 1157,
+        };
+        let hex = HexId(852);
+        let candidate = sampler
+            .candidates(&grid, hex)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap();
+        let ground = volume
+            .sample(&grid, candidate.direction)
+            .unwrap()
+            .ground_radius_m;
+        let eye = (candidate.direction * (ground + 5.)).as_vec3();
+        let mut ice = IceWorld::new(&grid, profile.abschluss_prozent);
+        ice.install_volume(volume);
+        let manifest =
+            NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+        let mut app = App::new();
+        app.insert_resource(values)
+            .insert_resource(grid)
+            .insert_resource(ice)
+            .insert_resource(home)
+            .insert_resource(manifest)
+            .insert_resource(SnapshotEpoch(1))
+            .init_resource::<WorldOrigin>()
+            .init_resource::<Ledger>()
+            .init_resource::<Cache>()
+            .init_resource::<NatureTints>()
+            .add_systems(Update, refresh_fields);
+        let camera = app
+            .world_mut()
+            .spawn((MainCamera, Transform::from_translation(eye)))
+            .id();
+        let eye = eye.as_dvec3();
+        fn current(app: &mut App, eye: DVec3) -> Option<Desired> {
+            take_selection(&mut app.world_mut().resource_mut::<Cache>(), eye)
+        }
+        fn settle(app: &mut App, eye: DVec3) -> usize {
+            let mut selects = 0;
+            for _ in 0..4096 {
+                app.update();
+                selects += usize::from(current(app, eye).is_some());
+                let cache = app.world().resource::<Cache>();
+                if cache.job.is_none() && !cache.nearby.iter().any(|h| cache.pending.contains(h)) {
+                    return selects;
+                }
+            }
+            panic!("real field evaluation did not settle within bounded frames")
+        }
+        assert_eq!(settle(&mut app, eye), 1);
+        assert_eq!(settle(&mut app, eye), 0);
+        app.world_mut().resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                let thermal = ThermalHit {
+                    family: ToolFamily::Plasma,
+                    energy_uj: 400_000_000_000,
+                };
+                let hit = VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Disc {
+                            center: candidate.direction,
+                            radius_m: 8.,
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal),
+                    },
+                    thermal,
+                };
+                let v = ice.volume_mut().unwrap();
+                let (_, receipt) = v
+                    .process(
+                        w.resource::<PlanetGrid>(),
+                        w.resource::<Balancing>(),
+                        &mut ledger,
+                        &[hit],
+                    )
+                    .unwrap();
+                assert!(receipt.is_some());
+                assert!(v.regrowth_dirty_fields.contains(&hex));
+            });
+        });
+        assert!(settle(&mut app, eye) > 0);
+        let exact = app.world().resource::<Cache>().fields[&hex].records[&id].clone();
+        assert_eq!(
+            (exact.growth.stage, exact.biome, exact.key.as_str()),
+            (GrowthStage::Released, Biome::Conifer, "pine_b")
+        );
+        assert_eq!(exact.growth.candidate, candidate);
+        assert!(
+            exact
+                .growth
+                .ground_pos
+                .distance(candidate.direction * ground)
+                < 1e-8
+        );
+        assert!(
+            app.world().resource::<NatureTints>().fields[&hex]
+                .iter()
+                .any(
+                    |r| r.stage == GrowthStage::Released && r.ground_pos == exact.growth.ground_pos
+                )
+        );
+        let before = app.world().resource::<Cache>().stats(0);
+        assert!(before.released_candidates > 0);
+        assert_eq!(settle(&mut app, eye), 0);
+        // Duplicate dirty notification with unchanged exact terrain: evaluate
+        // through the real dirty queue, but skip selection and tint rebuild.
+        app.world_mut()
+            .resource_mut::<IceWorld>()
+            .volume_mut()
+            .unwrap()
+            .mark_received([], [hex]);
+        assert_eq!(settle(&mut app, eye), 0);
+        assert_eq!(app.world().resource::<Cache>().stats(0), before);
+        let far = -eye;
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .translation = far.as_vec3();
+        assert!(settle(&mut app, far) > 0);
+        assert!(app.world().resource::<Cache>().fields.is_empty());
+        assert!(app.world().resource::<NatureTints>().fields.is_empty());
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .translation = eye.as_vec3();
+        assert!(settle(&mut app, eye) > 0);
+        assert_eq!(
+            app.world().resource::<Cache>().fields[&hex].records[&id],
+            exact
+        );
+        assert_eq!(app.world().resource::<Cache>().stats(0), before);
+        // Same immutable profile with a replacement snapshot epoch: prior
+        // selection cannot survive, exact records are regenerated on demand.
+        app.world_mut().resource_mut::<SnapshotEpoch>().0 = 2;
+        assert!(settle(&mut app, eye) > 0);
+        let cache = app.world().resource::<Cache>();
+        assert_eq!(cache.epoch, Some(2));
+        assert_eq!(cache.fields[&hex].records[&id], exact);
+        assert_eq!(cache.stats(0), before);
+        assert_eq!(settle(&mut app, eye), 0);
     }
 }
 
