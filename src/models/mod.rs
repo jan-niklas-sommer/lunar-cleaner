@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod base_workshop;
 pub mod bots;
 pub mod early;
 pub mod grip;
