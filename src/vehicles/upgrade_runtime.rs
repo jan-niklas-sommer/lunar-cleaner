@@ -547,9 +547,16 @@ fn captured_bundle(world: &World) -> Result<Option<Vec<u8>>, String> {
     ) {
         (None, None) => Ok(None),
         (Some(power), Some(paint)) => {
-            let p = world
-                .get_resource::<FrozenCampaignProfile>()
-                .ok_or("E132 owners without campaign")?;
+            // E114 historical ordinary V4 can detach campaign metadata
+            // while both default owners still exist locally. No ranks or
+            // paint have been installed: preserve the absent legacy tag.
+            let Some(p) = world.get_resource::<FrozenCampaignProfile>() else {
+                return if power.is_empty() && paint.is_empty() {
+                    Ok(None)
+                } else {
+                    Err("E132 owners without campaign".into())
+                };
+            };
             if !power.matches_frozen(p.settings()) || !paint.matches_frozen(p.settings()) {
                 return Err("E132 owners differ from frozen profile".into());
             }
@@ -1262,6 +1269,13 @@ pub(crate) mod tests {
         // CPU contract fixture only: the production paid station remains
         // fail-closed until native art/collider acceptance. The actual host
         // transaction above produced these real VU01 bytes and paid receipt.
+        let detached = w.remove_resource::<FrozenCampaignProfile>().unwrap();
+        assert!(
+            append_saved(w, &mut Vec::new()).is_err(),
+            "nonempty paid owners never survive detached campaign"
+        );
+        assert!(append_host(w, &mut Vec::new(), None, true).is_err());
+        w.insert_resource(detached);
         let mut saved = Vec::new();
         append_saved(w, &mut saved).unwrap();
         assert_eq!(saved_blob(&saved).unwrap(), Some(bytes.as_slice()));
@@ -1330,6 +1344,12 @@ pub(crate) mod tests {
         let mut state = Vec::new();
         assert!(append_host(w, &mut state, None, true).unwrap().is_none());
         assert!(state.is_empty());
+        let detached = w.remove_resource::<FrozenCampaignProfile>().unwrap();
+        append_saved(w, &mut saved).unwrap();
+        assert!(saved.is_empty());
+        assert!(append_host(w, &mut state, None, true).unwrap().is_none());
+        assert!(state.is_empty());
+        w.insert_resource(detached);
         let command = VehicleCustomizationCommand::Paint {
             vehicle: id,
             paint: Paint::Petrol,
