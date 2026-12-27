@@ -339,14 +339,14 @@
     },
     {
       "task": "E195-DOT-REPLAY",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/dev/replay.rs",
         "docs/abnahme/E195-doti.md"
       ],
-      "note": "Explicit isolated local diagnostic replay, real validated commands and checkpoint comparison; registration centrally after E115, no personal saves/network",
-      "updated": "2026-12-27T17:25:52+00:00"
+      "note": "Source 2419d55; central adapter and CPU isolated test pending",
+      "updated": "2026-12-27T17:33:51+00:00"
     },
     {
       "task": "E199-DOT-DISCOVERIES",
@@ -361,8 +361,8 @@
     },
     {
       "task": "E120-DOT-LOCALE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui.rs",
         "src/ui/locale.rs",
@@ -377,8 +377,8 @@
         "src/victory.rs",
         "docs/abnahme/E120-doti.md"
       ],
-      "note": "Runtime EN/DE actual UI across game including victory presentation only; existing purchase keys/raw input preserved",
-      "updated": "2026-12-27T17:29:01+00:00"
+      "note": "Source 5c07d9b; actual native UI and distinct-client purchase tests queued",
+      "updated": "2026-12-27T17:33:51+00:00"
     },
     {
       "task": "E124-DOT-PRODUCTION-UI",
@@ -390,6 +390,28 @@
       ],
       "note": "Production telemetry Lunex view, reliable estimates and localized responsive labels; use E123 and E120, central registration after locale",
       "updated": "2026-12-27T17:32:52+00:00"
+    },
+    {
+      "task": "E121-DOT-CONTROLLER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/input/gamepad.rs",
+        "docs/abnahme/E121-doti.md"
+      ],
+      "note": "Controller bindings and deterministic device ownership, existing input/UI action adapters; no local settings or HUD edits during central merge",
+      "updated": "2026-12-27T17:33:51+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/economy/research.rs",
+        "docs/abnahme/E128-doti.md"
+      ],
+      "note": "Shared typed research state and purchase transaction model from E113, actual ledger behavior; persistence UI net integration centrally",
+      "updated": "2026-12-27T17:33:51+00:00"
     }
   ],
   "acks": [
@@ -417,5 +439,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:32:52+00:00"
+  "reported_at": "2026-12-27T17:33:51+00:00"
 }
