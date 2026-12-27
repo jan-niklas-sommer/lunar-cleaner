@@ -343,6 +343,14 @@
       "text": "Five Core slots are free for genuinely independent previously assigned shared integration work with exact nonoverlapping paths. Existing physical/mix/perf/Release/locale technical gates remain; no unauthorized E192-E224/E227 work or duplicate model/Studio tasks.",
       "commit": null,
       "at": "2026-12-27T16:55:13+00:00"
+    },
+    {
+      "id": "kernteam-b83d6926cb0d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 387f9bb exact E178 route fixture CPU repair verified: targeted test 1/1, actual Seed42 R2000 Starter genuine route48x12, real support/snow and funding distance79.995, station/melt rejection. No production change. New native proof deferred; previous failed native proof not relabeled. Lasse explicitly requested end-of-day pause, no further execution from Core until explicit resume. All six agents completed, zero active claims, E110 audio blocker remains. Current verified source main; no GPU or performance run tonight.",
+      "commit": "387f9bb",
+      "at": "2026-12-27T17:05:17+00:00"
     }
   ],
   "claims": [
@@ -357,16 +365,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E191-TRACKS-REVIEW-ROUTE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/surface_tracks/review.rs"
-      ],
-      "note": "572c9e3 source ready, 1f6844c core cherry-pick; bounded genuine 48m x12m route with actual park support and independent cap/funding path, true seed42 CPU regression; scoped failure exit1. No gameplay or asset changes. Central actual CPU targeted build running; single native review only if CPU passes.",
-      "updated": "2026-12-27T17:02:10+00:00"
     }
   ],
   "acks": [
@@ -391,5 +389,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:02:10+00:00"
+  "reported_at": "2026-12-27T17:05:17+00:00"
 }
