@@ -33,3 +33,9 @@ export independently actually passed). Full579/0/13 (592 total, 9.71s)
 on exact test executable SHA 7CB98DCC083DEA6E426C169F99D14E9C84759FC9A51F3EB18DF54749E3B90048.
 Normal V4 Golden actually generated+read, no durable protocol change.
 Two PC, network-age distribution, large world and native gates remain open.
+
+Actual full current model/source integration retest bec2770:
+580 passed, 0 failed, 13 ignored (593 total), 9.78 s. Includes current
+three E236 activated models and actual water source on Main922acf8.
+One-time golden exporter remains deliberately ignored in routine suite;
+the explicit actual export earlier passed. No final physical/native gate claim.
