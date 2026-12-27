@@ -43,3 +43,8 @@ Aufteilung durch den Auftraggeber: Claude bearbeitet ausschliesslich Texturen un
 ## Doti: Audit-Folgetickets (27.12.2026)
 
 Doti besitzt die isolierten Teile von E232–E234: `tools/simulation/`, Studio-Visor-/Overlay-Adapter unter `src/studio/` und Lizenzbeilagen/Paketpruefung unter `tools/studio/build/`. Das Kernteam aendert diese Bereiche nicht parallel; es besitzt produktiven Shop, Profilvalidierung, Core-UI/Audio, Save/Netzwerk, Testwelten, E228–E231 sowie E191. Doti arbeitet in eigenen Worktrees. Die gemeinsam besetzten E232–E234 bleiben offen, bis beide Teilbereiche nachweislich erledigt und integriert sind. Abhaengigkeiten und bereits laufende E112/E191/E226-Arbeit bleiben unveraendert. Auf origin/main regelmaessig aktuelle Lieferungen pruefen und ohne Force-Push integrieren.
+
+
+## Doti: Cozy-Artstyle-Pass (27.12.2026, 14:52)
+
+Doti uebernimmt isoliert Lunex-Menuedesign, HUD-Gestaltung, UI-Icons/Illustrationen sowie Tech-, Fahrzeug- und Homebase-Trim-Sheets und Decals nach der abgenommenen handgezeichneten Gluetchen-Feldbuch-Probe. Lieferpfade: assets/studio/, src/studio/, docs/studio/, examples/studio*.rs. Stabile UV-Vertraege, Asset-IDs und Schnittstellen erhalten. Keine parallele Neugestaltung durch das Kernteam. Produktive Menues, HUD-Anbindung, Materialregistrierung und E226/E191 bleiben beim Kernteam, Gameplay und Simulation unveraendert. Claude behaelt die Fahrzeug- und Werkzeugmodelle. Doti meldet gepruefte Uebergabe mit Commit und Assetpfaden; unabhaengige Kernarbeit laeuft weiter.
