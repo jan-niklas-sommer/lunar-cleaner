@@ -3,7 +3,7 @@
 //! save identity, achievement policy or fabricated climate.
 use crate::balancing::{
     Balancing,
-    campaign::CampaignBundle,
+    campaign::{CampaignBundle, ExpeditionSettings},
     strata::{MaterialId, WorldProfile, WorldSeed, quantize_depth_mm},
 };
 use crate::{
@@ -75,6 +75,7 @@ impl Parameter {
             IDENTITY=>"Stabile Katalog-/Material-/Modell-ID oder unveränderliches Schema.",
             ANCHORS=>"An geprüfte Modell-, Kollisions- oder Animationsanker gebunden.",
             DRIVE=>"Geprüfter Fahrzeug-Antrieb und Klang. Stattdessen Spieltempo und Verbrauch ändern.",
+            EXPEDITION_LOCK=>"Expeditionswerte und Erfolgsschwellen werden getrennt im neuen Weltprofil eingefroren; der Editor darf sie noch nicht ändern.",
             FOLLOW_ON=>"Folgeplaneten: erst tatsächliche Erzeugung und Prüfung nach E142/E143.",
             "Transport-only vehicle has no work attachment."=>"Transportfahrzeug ohne Arbeitsgerät.",
             "Baseline effect is exactly 1; stage upgrades are separate."=>"Grundwirkung exakt 1; Ausbaustufen separat.",
@@ -106,6 +107,7 @@ pub fn category_label(category: &str, lang: crate::preferences::LocalLanguage) -
         "orbit" => ("Orbit", "Orbit"),
         "daynight" => ("Tag und Nacht", "Day and night"),
         "future_planets" => ("Folgeplaneten", "Follow-on planets"),
+        "expedition" => ("Expedition und Erfolge", "Expedition and achievements"),
         _ => (category, category),
     };
     lang.text(de, en)
@@ -282,6 +284,13 @@ const NEXT: &[&str] = &[
     "kampagne.folgeplaneten",
     "actual follow-on planet creation (E142/E143)",
 ];
+const EXPEDITION: &[&str] = &[
+    "expedition.discovery",
+    "expedition.achievements",
+    "E199 frozen layout and actual E200 model envelopes",
+    "E163 confirmed eligible receipts",
+];
+const EXPEDITION_LOCK: &str = "Expedition layout and achievement thresholds are frozen separately; editor support is intentionally locked.";
 const IDENTITY: &str =
     "Stable catalog/material/model identity or immutable schema; not an editable rule.";
 const ANCHORS: &str =
@@ -607,6 +616,31 @@ fn spec(path: &[Part]) -> Option<Spec> {
             }
             _ => return None,
         },
+        "expedition" => {
+            // Every actual scalar is shown as intentionally locked. No broad
+            // catch-all for unknown future keys: the full catalog still audits
+            // exactly the typed schema, including family and biome array leaves.
+            let unit = match (subgroup, keys.len(), field) {
+                ("discovery", 3, "min_gap_m") => "m",
+                ("discovery", 3, "attempts_per_family") => "attempts",
+                ("discovery", 4, "family") if keys[2] == "family" => "family ID",
+                ("discovery", 4, "count") if keys[2] == "family" => "items",
+                (
+                    "discovery",
+                    4,
+                    "footprint_radius_m" | "model_height_m" | "burial_cover_m" | "outline_cover_m"
+                    | "bed_tolerance_m",
+                ) if keys[2] == "family" => "m",
+                ("discovery", 4, "max_slope_deg") if keys[2] == "family" => "°",
+                ("discovery", 4, "min_biome_weight") if keys[2] == "family" => "fraction",
+                ("discovery", 4, "biomes" | "dry_bed") if keys[2] == "family" => "bool",
+                ("discovery", 4, "scanner_min_level") if keys[2] == "family" => "level",
+                ("achievements", 3, "mundgeruch_direct_m3") => "m³",
+                ("achievements", 3, "final_max_covered_m2") => "m²",
+                _ => return None,
+            };
+            locked("expedition", unit, EXPEDITION, EXPEDITION_LOCK)
+        }
         "kampagne" => match subgroup {
             "profil_id" => locked("campaign", "profile ID", CURVE, IDENTITY),
             "forschung" | "fahrzeuge" => {
@@ -688,6 +722,12 @@ fn table_from(bundle: &CampaignBundle) -> Result<Table, String> {
         table.insert(
             "kampagne".into(),
             Value::Table(Table::try_from(campaign).map_err(|e| e.to_string())?),
+        );
+    }
+    if let Some(expedition) = bundle.expedition.as_ref() {
+        table.insert(
+            "expedition".into(),
+            Value::Table(Table::try_from(expedition).map_err(|e| e.to_string())?),
         );
     }
     Ok(table)
@@ -973,6 +1013,7 @@ pub struct FrozenFreeplayProfile {
     balancing: Balancing,
     volume: WorldProfile,
     campaign: Option<FrozenCampaignProfile>,
+    expedition: Option<ExpeditionSettings>,
     derived: Derived,
 }
 impl FrozenFreeplayProfile {
@@ -985,14 +1026,29 @@ impl FrozenFreeplayProfile {
     pub fn campaign(&self) -> Option<&FrozenCampaignProfile> {
         self.campaign.as_ref()
     }
+    pub fn expedition(&self) -> Option<&ExpeditionSettings> {
+        self.expedition.as_ref()
+    }
     pub fn seed(&self) -> WorldSeed {
         self.volume.seed
     }
     pub fn derived(&self) -> &Derived {
         &self.derived
     }
+    /// Legacy-only consumers keep the same exact positional rules. A new
+    /// expedition-aware world creation must use `into_parts_with_expedition`.
     pub fn into_parts(self) -> (Balancing, WorldProfile, Option<FrozenCampaignProfile>) {
         (self.balancing, self.volume, self.campaign)
+    }
+    pub fn into_parts_with_expedition(
+        self,
+    ) -> (
+        Balancing,
+        WorldProfile,
+        Option<FrozenCampaignProfile>,
+        Option<ExpeditionSettings>,
+    ) {
+        (self.balancing, self.volume, self.campaign, self.expedition)
     }
 }
 fn frozen(bundle: &CampaignBundle, seed: WorldSeed) -> Result<FrozenFreeplayProfile, String> {
@@ -1009,11 +1065,17 @@ fn frozen(bundle: &CampaignBundle, seed: WorldSeed) -> Result<FrozenFreeplayProf
         .clone()
         .map(FrozenCampaignProfile::freeze)
         .transpose()?;
+    let expedition = bundle
+        .expedition
+        .as_ref()
+        .map(|settings| settings.validated_canonical(volume.radius_m))
+        .transpose()?;
     let derived = technical(&volume, bundle)?;
     Ok(FrozenFreeplayProfile {
         balancing: bundle.values.clone(),
         volume,
         campaign,
+        expedition,
         derived,
     })
 }
@@ -1070,10 +1132,21 @@ impl FreeplayDraft {
         volume: &WorldProfile,
         campaign: Option<&FrozenCampaignProfile>,
     ) -> Result<Self, String> {
+        // Missing in legacy saved/received worlds means absent, not current
+        // local defaults. Explicit new expansion copy uses the next method.
+        Self::from_frozen_copy_with_expedition(balancing, volume, campaign, None)
+    }
+    pub fn from_frozen_copy_with_expedition(
+        balancing: &Balancing,
+        volume: &WorldProfile,
+        campaign: Option<&FrozenCampaignProfile>,
+        expedition: Option<&ExpeditionSettings>,
+    ) -> Result<Self, String> {
         let bundle = CampaignBundle {
             values: balancing.clone(),
             strata: Some(volume.strata.clone()),
             campaign: campaign.map(|c| c.settings().clone()),
+            expedition: expedition.cloned(),
         };
         let candidate = Self::new(bundle, volume.seed)?;
         if candidate.candidate.volume() != volume {
@@ -1352,6 +1425,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn e157_expedition_leaves_locked_roundtrip_and_explicit_frozen_copy() {
+        let mut draft = FreeplayDraft::standard(WorldSeed(42)).unwrap();
+        let entries = draft.catalog();
+        let new = entries
+            .values()
+            .filter(|e| e.key.starts_with("expedition."))
+            .collect::<Vec<_>>();
+        assert_eq!(new.len(), 123);
+        assert!(new.iter().all(|e| e.timing == Timing::Locked
+            && !e.editable()
+            && !e.unit.is_empty()
+            && !e.dependencies.is_empty()
+            && e.locked_reason == Some(EXPEDITION_LOCK)));
+        let stock = draft.freeze().expedition().unwrap().clone();
+        let before = bytes(&draft.freeze());
+        assert!(
+            draft
+                .edit_batch(
+                    0,
+                    &[Edit::number(
+                        "expedition.achievements.mundgeruch_direct_m3",
+                        1.
+                    )]
+                )
+                .is_err()
+        );
+        assert_eq!(draft.revision(), 0);
+        assert_eq!(bytes(&draft.freeze()), before);
+        draft.edit_batch(0, &[Edit::seed(43)]).unwrap();
+        let frozen = draft.freeze();
+        assert_eq!(frozen.expedition(), Some(&stock));
+        let explicit = FreeplayDraft::from_frozen_copy_with_expedition(
+            frozen.balancing(),
+            frozen.volume(),
+            frozen.campaign(),
+            frozen.expedition(),
+        )
+        .unwrap();
+        assert_eq!(explicit.freeze().expedition(), Some(&stock));
+        assert_eq!(bytes(&explicit.freeze()), bytes(&frozen));
+        let legacy =
+            FreeplayDraft::from_frozen_copy(frozen.balancing(), frozen.volume(), frozen.campaign())
+                .unwrap();
+        assert!(legacy.freeze().expedition().is_none());
+        assert_eq!(bytes(&legacy.freeze()), bytes(&frozen));
+        let (_, _, _, exp) = explicit.freeze().into_parts_with_expedition();
+        assert_eq!(exp, Some(stock));
+        assert!(standard_coverage().unwrap().complete());
+    }
     #[test]
     fn e157_atomic_world_edits_and_resets_never_touch_official_toml_or_published_profile() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/balancing.toml");
