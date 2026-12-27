@@ -138,6 +138,40 @@ pub struct NatureViewStats {
     pub released_biome_counts: [usize; 6],
     pub spawned_biome_counts: [usize; 6],
 }
+/// Native-review observation of the exact selected seed ID. `mesh_parts`
+/// counts real instantiated GLB Mesh3d children, not expected catalog art;
+/// inherited visibility still is not itself proof of on-screen pixels.
+#[derive(Debug)]
+pub(crate) struct ReviewNatureState {
+    pub growth: ReleasedGrowth,
+    pub biome: Biome,
+    pub model_key: String,
+    pub mesh_parts: usize,
+    pub inherited_visible: bool,
+}
+pub(crate) fn review_candidate(world: &World, id: CandidateId) -> Option<ReviewNatureState> {
+    let cache = world.get_resource::<Cache>()?;
+    let record = cache.fields.values().find_map(|v| v.records.get(&id))?;
+    let shown = cache.groups.values().find_map(|g| g.children.get(&id));
+    let mesh_parts = shown
+        .and_then(|s| world.get::<Children>(s.entity))
+        .map_or(0, |children| {
+            children[..]
+                .iter()
+                .filter(|&&e| world.get::<Mesh3d>(e).is_some())
+                .count()
+        });
+    let inherited_visible = shown
+        .and_then(|s| world.get::<InheritedVisibility>(s.entity))
+        .is_some_and(|v| v.get());
+    Some(ReviewNatureState {
+        growth: record.growth,
+        biome: record.biome,
+        model_key: record.key.clone(),
+        mesh_parts,
+        inherited_visible,
+    })
+}
 #[derive(Component)]
 struct NatureGroup;
 #[derive(Component)]

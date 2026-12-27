@@ -12,12 +12,15 @@ use crate::{
     game::home_base::HomeBase,
     input::{CameraMode, InputMode},
     planet::{
-        biomes::{Biome, BiomeSampler},
+        biomes::{Biome, BiomeSampler, NatureManifest},
         excavation::VolumeHit,
         grid::PlanetGrid,
         ice::IceWorld,
-        nature_view::NatureViewStats,
-        regrowth::RegrowthSampler,
+        nature_view::{NatureViewStats, review_candidate},
+        regrowth::{
+            Candidate, ExclusionZones, GrowthKind, Habitat, RegrowthEvaluator, RegrowthSampler,
+            ReviewGrowthSite,
+        },
         volume_round::VolumeRound,
     },
     player::controller::LocalBody,
@@ -39,6 +42,12 @@ pub(super) struct VolumeReview {
     last_log: u32,
 }
 #[derive(Clone, Copy, Debug)]
+struct GroveTarget {
+    candidate: Candidate,
+    site: ReviewGrowthSite,
+    clearing_radius: f64,
+}
+#[derive(Clone, Copy, Debug)]
 struct Plan {
     center: DVec3,
     heading: DVec3,
@@ -54,6 +63,7 @@ struct Plan {
     trench_case: bool,
     clearing_radius: f64,
     trench_width: f64,
+    grove: Option<GroveTarget>,
 }
 pub(super) fn install(app: &mut App, case: &str) {
     if case.starts_with("volume:") && !case.starts_with("volume:coast") {
@@ -90,6 +100,26 @@ fn requested_biome(case: &str) -> Option<Biome> {
         .into_iter()
         .find(|b| b.key() == key || format!("{b:?}").eq_ignore_ascii_case(key))
 }
+/// Only native review composition prefers an existing characteristic
+/// species. The frozen habitat still chooses the candidate kind and real
+/// manifest variant; we never force a category, species, position or GLB.
+fn grove_priority(biome: Biome, kind: GrowthKind, key: &str) -> Option<f64> {
+    use Biome::*;
+    use GrowthKind::*;
+    match (biome, kind) {
+        (Conifer, Tree) if key.starts_with("pine_") => Some(12.),
+        (Coast, Tree) if key.starts_with("birch_") => Some(12.),
+        (Coast, Grass) if key == "coastal_reed" => Some(3.),
+        (Dryland, Tree) if key == "pine_sparse" => Some(9.),
+        (Dryland, Rock) if key == "stone_cluster" => Some(8.),
+        (Dryland, Grass) if key == "dry_tuft" => Some(3.),
+        (Mountain, Rock) if key == "stone_tall" || key == "stone_cluster" => Some(12.),
+        (Volcanic, Rock) if key.starts_with("basalt_") => Some(12.),
+        (Fungal, Tree) if key.starts_with("fungus_") => Some(12.),
+        (Fungal, Bush) if key == "fungus_cluster" => Some(4.),
+        _ => None,
+    }
+}
 fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     let grid = world.resource::<PlanetGrid>();
     let home = world.resource::<HomeBase>();
@@ -109,7 +139,21 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     }
     let flight = case == "volume:flight" || case.ends_with(":flight");
     let before = case == "volume:before" || case.ends_with(":before");
-    let trench_case = !explicit;
+    let nature_case = explicit || case.starts_with("volume:grove");
+    // Leave the seed42 E99 before/trench/flight/scanner plan byte-for-byte
+    // equivalent in its candidate scoring and documented real heat sizes.
+    let trench_case = !nature_case;
+    let manifest = if nature_case {
+        Some(
+            world
+                .get_resource::<NatureManifest>()
+                .ok_or("review requires loaded actual nature manifest")?,
+        )
+    } else {
+        None
+    };
+    let evaluator = RegrowthEvaluator::new(grid, v, Some(home), &growth);
+    let empty_zones = ExclusionZones::default();
     let outer_start =
         profile.strata.relief.start_korridor_radius_m + profile.strata.relief.start_uebergang_m;
     // Search actual generated candidates, not a hardcoded model placement.
@@ -138,8 +182,8 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     }
     fields.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let base = v.strata.baseline(grid, &v.relief);
-    let mut chosen: Option<(f64, DVec3, Biome)> = None;
-    for (field_rank, (_,h)) in fields.into_iter().take(36).enumerate() {
+    let mut chosen: Option<(f64, DVec3, Biome, Option<GroveTarget>)> = None;
+    for (field_rank, (_, h)) in fields.into_iter().take(36).enumerate() {
         for c in growth.candidates(grid, h)? {
             let d = c.direction;
             let distance = home.anchor.distance(d) * r;
@@ -149,7 +193,7 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
             let relief = v.relief.sample(d).ok_or("candidate relief")?;
             let weights = biome.weights(&relief);
             let actual = weights.choose(c.selector);
-            if actual != wanted && explicit {
+            if actual != wanted && nature_case {
                 continue;
             }
             if relief.ground_radius_m - r <= profile.strata.relief.kueste_hoehe_m + 0.12 {
@@ -164,32 +208,91 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
             if depth < 0.24 || (trench_case && depth < 0.65) {
                 continue;
             }
+            let mut grove = None;
+            let mut priority = 0.0;
+            if let Some(manifest) = manifest {
+                let hw = biome.habitat(&weights);
+                let model = |k| manifest.variant(k, actual, c.selector);
+                let habitat = Habitat {
+                    weights: hw.kinds,
+                    density: hw.density,
+                    clear_radius_m: std::array::from_fn(|i| model(i).footprint_radius_m),
+                    heights_m: std::array::from_fn(|i| model(i).height_m),
+                };
+                let Some(site) = evaluator.review_site(c, habitat, &empty_zones)? else {
+                    continue;
+                };
+                let variant = model(site.kind.index());
+                let Some(kind_priority) = grove_priority(actual, site.kind, &variant.key) else {
+                    continue;
+                };
+                // Actual scaled canopy + slope/road reservation from E104;
+                // leave spare cleared ground for neighboring seed candidates.
+                // Bound a test scene's accelerated work, not the live game.
+                let clearing_radius = (site.required_clear_ref_m + 1.6).max(5.8);
+                if clearing_radius > 7.2 {
+                    continue;
+                }
+                // Selected terrestrial model must remain genuinely dry, even
+                // on a mixed coastal field. Production coast owns water.
+                let a = d.any_orthonormal_vector();
+                let b = d.cross(a).normalize();
+                let dry = (0..8).all(|i| {
+                    let angle = f64::from(i) * std::f64::consts::TAU / 8.;
+                    v.relief
+                        .ground_radius(travel(
+                            d,
+                            a * angle.cos() + b * angle.sin(),
+                            site.clearance_radius_m,
+                            r,
+                        ))
+                        .is_some_and(|ground| {
+                            ground - r > profile.strata.relief.kueste_hoehe_m + 0.12
+                        })
+                });
+                if !dry {
+                    continue;
+                }
+                priority = kind_priority * 8.0 + site.model_height_m.min(6.) * 1.2;
+                grove = Some(GroveTarget {
+                    candidate: c,
+                    site,
+                    clearing_radius,
+                });
+            }
             // Real exposure potential: prefer thicker multi-material cuts and
             // flat enough beds with actual candidates. No demand for a rare
             // vein when none is generated nearby.
             let rare = column.baseline.layers().iter().any(|l| l.material >= 3);
-            let score = if explicit {
-                weights.weight(wanted) * 12.0 + slope * 3.0
-                    - (depth - 2.0).abs() * 0.10
+            let score = if nature_case {
+                priority + weights.weight(wanted) * 12.0 + slope * 3.0
+                    - (depth - 2.0).abs() * 0.7
                     - field_rank as f64 * 0.08
+                    - if explicit { 0.0 } else { distance * 0.004 }
             } else {
                 (if rare { 5.0 } else { 0.0 }) + depth.min(4.0) * 1.1 + slope * 2.0
                     - distance * 0.005
                     + if actual == Biome::Conifer { 2.0 } else { 0.0 }
             };
-            if chosen.as_ref().is_none_or(|(best, _, _)| score > *best) {
-                chosen = Some((score, d, actual));
+            if chosen.as_ref().is_none_or(|(best, _, _, _)| score > *best) {
+                chosen = Some((score, d, actual, grove));
             }
         }
         // Nearby trench after a few genuine fields is enough for review;
         // distinct biome searches still check multiple climate regions.
-        if chosen.is_some() && field_rank >= 5 {
-            break;
+        if let Some((_, _, _, target)) = chosen.as_ref() {
+            // For lower-priority small shore/grass options keep searching
+            // a few more genuine fields for a characteristic upright model.
+            let mature =
+                target.is_none_or(|g| g.site.kind.upright() && g.site.model_height_m >= 1.0);
+            if field_rank >= 5 && (!nature_case || mature || field_rank >= 15) {
+                break;
+            }
         }
     }
-    let (_, center, actual) =
+    let (_, center, actual, grove) =
         chosen.ok_or("no bounded real vegetation/ice candidate for requested scene")?;
-    let clearing_radius = 5.8;
+    let clearing_radius = grove.map_or(5.8, |g| g.clearing_radius);
     let trench_width = 1.8;
     // Pick a real band through one of the eight tangent directions from the
     // clearing candidate. Favor actual exposed rare material on the wall.
@@ -237,6 +340,11 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     let look_target = if scanner_close {
         // Independent, close actual scanner level-4 read on preserved ice.
         focus * (focus_sample.ground_radius_m + focus_sample.remaining_m * 0.30)
+    } else if let Some(g) = grove {
+        // Actual planned model is stable in the seed. Frame the root and
+        // crown together, including the surrounding ice opening, and use
+        // this identical camera in the paired unthawed review.
+        g.site.ground_pos + center * (g.site.model_height_m * 0.45).max(0.35)
     } else {
         let across = travel(center, -approach, clearing_radius * 0.67, r);
         let column = v.sample(grid, across)?;
@@ -249,8 +357,28 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
     let fly_surface = v.sample(grid, flight_side)?;
     let flight_eye = flight_side * (fly_surface.outer_radius_m + 7.0);
     let mid_sample = v.sample(grid, mid)?;
-    let flight_target =
-        mid * (mid_sample.ground_radius_m + (mid_sample.remaining_m * 0.58).max(0.8));
+    let flight_target = if let Some(g) = grove {
+        g.site.ground_pos + center * (g.site.model_height_m * 0.40).max(0.35)
+    } else {
+        mid * (mid_sample.ground_radius_m + (mid_sample.remaining_m * 0.58).max(0.8))
+    };
+    if let (Some(g), Some(manifest)) = (grove, manifest) {
+        let model = manifest.variant(g.site.kind.index(), actual, g.candidate.selector);
+        info!(
+            "REVIEW VOLUME GROVE PLAN candidate={:?} biome={} kind={:?} model={} direction={:?} bed={:?} height_m={:.4} scale={:.4} model_clearance_m={:.4} required_clear_ref_m={:.4} disc_m={:.4}",
+            g.candidate.id,
+            actual.key(),
+            g.site.kind,
+            model.key,
+            g.candidate.direction,
+            g.site.ground_pos,
+            g.site.model_height_m,
+            g.site.scale,
+            g.site.clearance_radius_m,
+            g.site.required_clear_ref_m,
+            g.clearing_radius
+        );
+    }
     info!(
         "REVIEW VOLUME PLAN seed={} biome={} actual={} center_hex={} center_dir={:?} start_distance_m={:.3} clearing_radius_m={} trench_width_m={} cam={:?}",
         profile.seed.0,
@@ -307,6 +435,7 @@ fn choose_plan(world: &World, case: &str) -> Result<Plan, String> {
         trench_case,
         clearing_radius,
         trench_width,
+        grove,
     })
 }
 fn place_view(world: &mut World, plan: Plan) {
@@ -487,6 +616,33 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
         crate::ui::ice_scanner::direction(grid, v, eye, c.forward().as_dvec3())
             .and_then(|d| crate::ui::ice_scanner::read(grid, v, d, "atem", level))
     });
+    if let Some(g) = plan.grove {
+        if let Some(actual) = review_candidate(world, g.candidate.id) {
+            let delta = actual.growth.ground_pos.distance(g.site.ground_pos);
+            let matches = actual.growth.candidate.id == g.candidate.id
+                && actual.growth.kind == g.site.kind
+                && actual.biome == plan.biome
+                && delta < 1e-8;
+            info!(
+                "REVIEW VOLUME GROVE frame={frame} expected={:?} actual_id={:?} kind={:?} model={} biome={} stage={:?} ground={:?} expected_match={matches} ground_delta_m={delta:.9} scale={:.4} mesh_parts={} inherited_visible={} (actual ECS; inspect PNG)",
+                g.candidate.id,
+                actual.growth.candidate.id,
+                actual.growth.kind,
+                actual.model_key,
+                actual.biome.key(),
+                actual.growth.stage,
+                actual.growth.ground_pos,
+                actual.growth.scale,
+                actual.mesh_parts,
+                actual.inherited_visible
+            );
+        } else {
+            info!(
+                "REVIEW VOLUME GROVE frame={frame} candidate={:?} expected_kind={:?} no_actual_record",
+                g.candidate.id, g.site.kind
+            );
+        }
+    }
     let home = world.resource::<HomeBase>();
     let start = v.sample(grid, home.anchor).ok();
     info!(
@@ -580,5 +736,117 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
     if frame.saturating_sub(world.resource::<VolumeReview>().last_log) >= 60 {
         world.resource_mut::<VolumeReview>().last_log = frame;
         report(world, plan, frame);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{balancing::strata::WorldSeed, planet::regrowth::GrowthStage};
+    fn world() -> World {
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut ice = IceWorld::new(&grid, profile.abschluss_prozent);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let manifest =
+            NatureManifest::parse(include_str!("../assets/nature/manifest.toml")).unwrap();
+        let mut world = World::new();
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(home);
+        world.insert_resource(ice);
+        world.insert_resource(manifest);
+        world.insert_resource(Ledger::default());
+        world.insert_resource(LocalPlayer(PlayerId::HOST));
+        world
+    }
+    fn real_release(case: &str, paired: bool) {
+        let mut world = world();
+        let plan = choose_plan(&world, case).unwrap();
+        let target = plan.grove.expect("actual planned seed candidate");
+        assert!(!plan.trench_case);
+        if paired {
+            let before = choose_plan(&world, &format!("{case}:before")).unwrap();
+            assert_eq!(before.ground_cam, plan.ground_cam);
+            assert_eq!(before.look_target, plan.look_target);
+            assert_eq!(before.grove.unwrap().candidate, target.candidate);
+            let flight = choose_plan(&world, &format!("{case}:flight")).unwrap();
+            assert_eq!(flight.grove.unwrap().candidate, target.candidate);
+        }
+        {
+            let grid = world.resource::<PlanetGrid>();
+            let volume = world.resource::<IceWorld>().volume().unwrap();
+            assert!(
+                volume
+                    .sample(grid, target.candidate.direction)
+                    .unwrap()
+                    .remaining_m
+                    > 0.24
+            );
+        }
+        actually_heat(&mut world, plan, false).unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let volume = world.resource::<IceWorld>().volume().unwrap();
+        let home = world.resource::<HomeBase>();
+        let manifest = world.resource::<NatureManifest>();
+        let profile = &volume.profile;
+        let sampler = RegrowthSampler::new(
+            profile.seed.decoration(),
+            grid.radius(),
+            profile.strata.bewuchs.clone(),
+        )
+        .unwrap();
+        let biomes = BiomeSampler::new(profile, &profile.strata.biome).unwrap();
+        let sample = volume.relief.sample(target.candidate.direction).unwrap();
+        let weights = biomes.weights(&sample);
+        let actual = weights.choose(target.candidate.selector);
+        assert_eq!(actual, plan.biome);
+        let hw = biomes.habitat(&weights);
+        let model = |k| manifest.variant(k, actual, target.candidate.selector);
+        let habitat = Habitat {
+            weights: hw.kinds,
+            density: hw.density,
+            clear_radius_m: std::array::from_fn(|i| model(i).footprint_radius_m),
+            heights_m: std::array::from_fn(|i| model(i).height_m),
+        };
+        let mut evaluator = RegrowthEvaluator::new(grid, volume, Some(home), &sampler);
+        let release = evaluator
+            .evaluate(target.candidate, habitat, &ExclusionZones::default())
+            .unwrap()
+            .expect("actual released candidate");
+        assert_eq!(release.stage, GrowthStage::Released);
+        assert_eq!(release.kind, target.site.kind);
+        assert_eq!(release.ground_pos, target.site.ground_pos);
+        assert_eq!(release.scale, target.site.scale);
+        assert_eq!(release.clearance_radius_m, target.site.clearance_radius_m);
+        assert!(world.resource::<Ledger>().earned > 0.);
+        eprintln!(
+            "E104/E107 actual seed42 {case} id={:?} biome={} model={} stage={:?} ground={:?} scale={:.5} disc={:.3} removed_m3={:.6}",
+            target.candidate.id,
+            actual.key(),
+            model(release.kind.index()).key,
+            release.stage,
+            release.ground_pos,
+            release.scale,
+            plan.clearing_radius,
+            volume.removed_m3()
+        );
+    }
+    #[test]
+    fn seed42_grove_plan_keeps_identity_and_releases_real_tree_after_heat() {
+        real_release("volume:grove", true);
+    }
+    #[test]
+    #[ignore = "six additional real heat fixtures; run explicitly for E107 evidence"]
+    fn seed42_six_biomes_release_characteristic_real_candidates() {
+        for b in Biome::ALL {
+            real_release(&format!("volume:biome:{}", b.key()), false);
+        }
     }
 }

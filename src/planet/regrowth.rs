@@ -450,6 +450,18 @@ impl RegrowthSampler {
 
 /// Local production adapter. Reuse its bounded raster cache for a refreshed
 /// hex/group instead of constructing a raster for every candidate root.
+/// Read-only geometric plan for an isolated native review. Selection and
+/// bed checks are the same as the real evaluator, but no release is claimed
+/// until `evaluate` sees the actual fully cleared authoritative depth mask.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ReviewGrowthSite {
+    pub kind: GrowthKind,
+    pub ground_pos: DVec3,
+    pub scale: f64,
+    pub model_height_m: f64,
+    pub clearance_radius_m: f64,
+    pub required_clear_ref_m: f64,
+}
 pub struct RegrowthEvaluator<'a> {
     grid: &'a PlanetGrid,
     volume: &'a VolumeRound,
@@ -584,6 +596,51 @@ impl<'a> RegrowthEvaluator<'a> {
         true
     }
 
+    /// Native review chooses an existing seed candidate with a genuine
+    /// usable model/bed, not a synthetic tree injection. It plans how much
+    /// ice must be removed but never changes depth, exclusion or release.
+    pub(crate) fn review_site(
+        &self,
+        candidate: Candidate,
+        habitat: Habitat,
+        zones: &ExclusionZones,
+    ) -> Result<Option<ReviewGrowthSite>, String> {
+        let Some(kind) = habitat.choose(candidate)? else {
+            return Ok(None);
+        };
+        let dir = candidate.direction;
+        let settings = self.sampler.settings();
+        let sample = self.volume.sample(self.grid, dir)?;
+        let slope = sample.normal.dot(dir).clamp(-1., 1.);
+        if sample.ground_radius_m <= 0. || slope < settings.max_steigung_grad.to_radians().cos() {
+            return Ok(None);
+        }
+        let scale = settings.skala_min
+            + (settings.skala_max - settings.skala_min)
+                * unit_hash(mix(candidate.selector ^ 0xffd8_2112_399d_3777));
+        let root_radius = habitat.clear_radius_m[kind.index()] * scale;
+        let model_height_m = habitat.heights_m[kind.index()] * scale;
+        let clearance_radius_m = root_radius + model_height_m * (1. - slope * slope).max(0.).sqrt();
+        let extra = if kind.upright() {
+            settings.fahrweg_reserve_m
+        } else {
+            0.
+        };
+        let ref_radius =
+            (clearance_radius_m + extra) * (self.grid.radius() / sample.ground_radius_m);
+        if self.protected(dir, ref_radius, zones) || !self.stable_anchor(&sample, dir, root_radius)
+        {
+            return Ok(None);
+        }
+        Ok(Some(ReviewGrowthSite {
+            kind,
+            ground_pos: dir * sample.ground_radius_m,
+            scale,
+            model_height_m,
+            clearance_radius_m,
+            required_clear_ref_m: ref_radius * 1.05 + CELL_M * std::f64::consts::SQRT_2,
+        }))
+    }
     /// None means no change/model candidate here; Tint is a near-bare bed
     /// indication only, never a GLB. Static release is independent of actor
     /// positions; use ReleasedGrowth::visible for dynamic actor suppression.
