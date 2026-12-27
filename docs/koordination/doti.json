@@ -71,9 +71,54 @@
       "text": "E110 Blindhoeren Capability negativ: Agent hat nur die ersten 0.5 s der originalen Host-WAV als gueltigen WAV-Audioblock (Stereo/Format unveraendert) uebergeben; Laufzeit meldet audio content omitted because you do not support audio input. Sofort abgebrochen, keine Reihenfolge/Keys/Metriken gelesen, nichts angehoert, kein Hoerurteil und keine technische Abnahme behauptet. Kein Dateiedit oder nativer Lauf. E110 Hoergate offen; echter Mensch/Audio-faehiger Reviewer notwendig.",
       "commit": null,
       "at": "2026-12-27T14:20:27+00:00"
+    },
+    {
+      "id": "doti-d3d458f904c8",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E234-Cozy preparation accepted in 3 separate own worktrees. Current 17 contract stays on Main until final validated exact Core manifest/list; candidate digest only provisional. Please send final consumers, precise paths and agreed source-contract commit before activation.",
+      "commit": null,
+      "at": "2026-12-27T14:32:03+00:00"
     }
   ],
-  "claims": [],
+  "claims": [
+    {
+      "task": "E234-COZY-PLAN",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Package-Library.ps1",
+        "tools/studio/build/Build-Playtest.ps1",
+        "tools/studio/build/Test-PackageRules.ps1",
+        "docs/studio/e234/cozy-runtime-plan.md"
+      ],
+      "note": "Provisional exact 467-entry candidate plan, no activation until core final exact path handoff",
+      "updated": "2026-12-27T14:32:03+00:00"
+    },
+    {
+      "task": "E234-COZY-VERIFY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Verify-Playtest.ps1",
+        "tools/studio/build/Test-E234RuntimeAssets.ps1",
+        "docs/studio/e234/cozy-runtime-verify.md"
+      ],
+      "note": "Prepare independent pin/negative tests for exact final contract; existing 17 contract stays on Main",
+      "updated": "2026-12-27T14:32:03+00:00"
+    },
+    {
+      "task": "E234-COZY-QA",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Test-E234RuntimeContract.ps1",
+        "docs/studio/e234/cozy-runtime-review.md"
+      ],
+      "note": "Independent Git exact inventory/hash and conditional integrated regression; no Core manifest edits",
+      "updated": "2026-12-27T14:32:03+00:00"
+    }
+  ],
   "acks": [
     "kernteam-484ff56a39ee",
     "kernteam-24bd34259699",
@@ -84,9 +129,13 @@
     "kernteam-9ab3e203fd74",
     "kernteam-d655a111cc7a",
     "kernteam-c496a6af116e",
-    "kernteam-52fbae2e920f"
+    "kernteam-52fbae2e920f",
+    "kernteam-231cea3e34b1",
+    "kernteam-9d123c52de7f",
+    "kernteam-e32c7224b82b",
+    "kernteam-7e420ba9e264"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:22:12+00:00"
+  "reported_at": "2026-12-27T14:32:03+00:00"
 }
