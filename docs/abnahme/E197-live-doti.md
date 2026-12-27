@@ -9,7 +9,7 @@ entwickelten gemeinsamen Regelpfad; kein eigener Runtime-Balance-Setter.
 
 ## Freigabe und tatsächliche Spielwirkung
 
-- Debug-Build mit Cargo-Feature dev, explizit EISPLANET_DEV_LIVE_BALANCE=1,
+- Debug-Build mit Cargo-Feature dev-tools (auch durch dev aktiviert), explizit EISPLANET_DEV_LIVE_BALANCE=1,
   E234-markierte und vom Prozess tatsächlich geleaste Sandbox. Kontext im ECS
   muss denselben tatsächlichen Root und Profilpfad der Prozesslease besitzen.
   Aktive echte Volumenwelt und bestätigter Sandbox-ModeRecord mit
@@ -79,10 +79,10 @@ entwickelten gemeinsamen Regelpfad; kein eigener Runtime-Balance-Setter.
 
 ## Native UI und zentraler Anschluss
 
-ui::live_balance::install(app) aus bestehendem debug+dev-Einstieg in
+ui::live_balance::install(app) aus bestehendem debug+dev-tools-Einstieg in
 dev::install aufrufen. Module im bestehenden cfg-Kontext registrieren:
 dev.rs pub(crate) mod live_balance; ui.rs
-#[cfg(any(test, all(debug_assertions, feature = "dev")))] pub mod live_balance;.
+#[cfg(any(test, all(debug_assertions, feature = "dev-tools")))] pub mod live_balance;.
 Die install-Funktion verwendet exakt session::rules::revision_head und
 queue_confirmed; die separate install_with-Funktion erlaubt ausschließlich
 den vertrauenswürdigen zentralen Adapter, keinen öffentlichen Wirebefehl.

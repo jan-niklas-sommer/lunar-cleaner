@@ -157,7 +157,7 @@ impl Access {
         let c = test_world::for_world(world);
         let active = test_world::active();
         Self {
-            explicit: cfg!(all(feature = "dev", debug_assertions))
+            explicit: cfg!(all(feature = "dev-tools", debug_assertions))
                 && std::env::var(ENABLE).is_ok_and(|s| s == "1"),
             leased: active.mode() == TestMode::Sandbox
                 && active.root().is_some()
