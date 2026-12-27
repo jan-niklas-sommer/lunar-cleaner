@@ -305,6 +305,7 @@ struct Line {
 pub struct RecoveryRig {
     epoch: Option<u64>,
     serial: u64,
+    last_advance_tick: Option<u64>,
     offers: BTreeMap<TowId, Offer>,
     lines: BTreeMap<TowId, Line>,
     last: BTreeMap<PlayerId, RecoveryReceipt>,
@@ -467,6 +468,7 @@ impl RecoveryRig {
         if self.epoch != Some(epoch) {
             self.epoch = Some(epoch);
             self.serial = 0;
+            self.last_advance_tick = None;
             self.offers.clear();
             self.lines.clear();
             self.last.clear();
@@ -731,6 +733,12 @@ impl RecoveryRig {
             self.last.clear();
             return released;
         }
+        // The schedule contract is exactly once per real fixed tick. A
+        // duplicate/reversed adapter call cannot accelerate the rope twice.
+        if self.last_advance_tick.is_some_and(|last| tick <= last) {
+            return Vec::new();
+        }
+        self.last_advance_tick = Some(tick);
         self.expire(tick);
         self.offers
             .retain(|_, o| checked_pair(o.coupling, fleet, players, registry).is_ok());
@@ -786,7 +794,7 @@ fn clear_sweep(
     // accept only full/clear checked segments, never a hidden collision jump.
     let count = (length / (vehicle.kind.hull_radius_m() * 0.1))
         .ceil()
-        .max(1.);
+        .max(4.);
     if !count.is_finite() || count > 256. {
         return false;
     }
@@ -1352,6 +1360,26 @@ mod tests {
                 &rules,
             );
             assert!(broken.is_empty(), "unexpected break at {tick}: {broken:?}");
+            if tick == 40 {
+                let unchanged = fleet.all[&TARGET].clone();
+                assert!(
+                    rig.advance(
+                        Role::Host,
+                        7,
+                        tick,
+                        dt,
+                        &c,
+                        &home,
+                        &values,
+                        &players,
+                        &mut fleet,
+                        &registry,
+                        &rules
+                    )
+                    .is_empty()
+                );
+                assert_eq!(fleet.all[&TARGET], unchanged);
+            }
             let after = &fleet.all[&TARGET];
             let step = arc(before, after.pos, r);
             max_step = max_step.max(step);
