@@ -21,6 +21,7 @@ pub struct CampaignBundle {
     pub campaign: Option<CampaignSettings>,
     /// Independent expansion config. None is an actual old TOML, never a default.
     pub expedition: Option<ExpeditionSettings>,
+    pub natural_reactions: Option<crate::planet::reaction_runtime::NaturalReactionSettings>,
 }
 impl CampaignBundle {
     pub fn require_campaign(&self) -> Result<&CampaignSettings, String> {

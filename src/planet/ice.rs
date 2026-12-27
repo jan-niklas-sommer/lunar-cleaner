@@ -621,15 +621,37 @@ fn thaw_tick(
     balancing: Option<Res<crate::balancing::Balancing>>,
     frozen:Option<Res<crate::session::FrozenCampaignProfile>>,
     research:Option<Res<crate::economy::research::ResearchState>>,
+    role:Option<Res<crate::session::Role>>,
+    epoch:Option<Res<crate::session::SnapshotEpoch>>,
+    mut natural:Option<ResMut<super::reaction_runtime::ReactionRuntime>>,
 ) {
     if let Some(volume) = ice.volume_mut() {
         let (Some(ledger), Some(values), Some(tick)) = (ledger.as_deref_mut(),balancing.as_deref(),volume_tick.as_deref_mut()) else {
             error!("Volumenrunde ohne Ledger/Hostprofil"); return;
         };
         if hits.0.iter().any(|h|h.thermal.is_none() && !matches!(h.cause,Cause::Dev)) { error!("Volumenmodus: Treffer ohne autoritatives Wärmeprofil verworfen"); }
-        let offers:Vec<_> = hits.0.iter().filter_map(|s|s.thermal.map(|thermal|super::excavation::VolumeHit{surface:*s,thermal})).collect();
-        match volume.process_with_research(&grid,values,ledger,&offers,frozen.as_deref().map(|p|p.settings()),research.as_deref()) {
+        let offers:Vec<_> = hits.0.iter().filter(|s|!matches!(s.cause,Cause::Natural(_))).filter_map(|s|s.thermal.map(|thermal|super::excavation::VolumeHit{surface:*s,thermal})).collect();
+        let mut natural_stamp=None;
+        let result=match (natural.as_deref_mut(),role.as_deref(),epoch.as_deref(),frozen.as_deref(),research.as_deref()){
+            (Some(source),Some(role),Some(epoch),Some(frozen),Some(research)) if source.active(epoch.0)=>{
+                // Exactly one prepared host pulse plan and exactly one real
+                // E97/E101 transaction; no raw client Natural cause accepted.
+                match source.prepare_tick(*role,epoch.0,volume,&grid){
+                    Ok(_)=>{natural_stamp=Some((*role,epoch.0));volume.process_with_environment(&grid,values,ledger,&offers,frozen.settings(),research,source,*role,epoch.0)}
+                    Err(e)=>{error!("E202 source stage: {e}");volume.process_with_research(&grid,values,ledger,&offers,Some(frozen.settings()),Some(research))}
+                }
+            }
+            _=>volume.process_with_research(&grid,values,ledger,&offers,frozen.as_deref().map(|p|p.settings()),research.as_deref()),
+        };
+        match result {
             Ok((report,receipt))=>{
+                if let (Some(source),Some((role,epoch)))=(natural.as_deref_mut(),natural_stamp){
+                    if let Err(e)=source.finish_confirmed(role,epoch,volume,&grid,&report,receipt.as_ref()){
+                        // The actual depth/account transaction is already
+                        // confirmed. Never repeat it or claim source success.
+                        error!("E202 confirmed source state fault: {e}");
+                    }
+                }
                 // Only real fully completed fields carry legacy completion information;
                 // partial volume never masquerades as paid square metres.
                 thaw.0=report.deltas.iter().filter(|d|d.completed).map(|d|ThawDelta{hex:d.hex,cause:d.cause,direct_m2:0.0,auto_m2:0.0,completed:true,hex_thawed_m2:grid.area_m2(d.hex)}).collect();
@@ -637,7 +659,12 @@ fn thaw_tick(
                 tick.contacts=report.contacts;
                 tick.receipt=receipt;
             }
-            Err(e)=>{error!("Volumenabtrag atomar verworfen: {e}");}
+            Err(e)=>{
+                if let (Some(source),Some((role,epoch)))=(natural.as_deref_mut(),natural_stamp){
+                    if let Err(reason)=source.finish_rejected(role,epoch,volume,&grid){error!("E202 rejected source state: {reason}");}
+                }
+                error!("Volumenabtrag atomar verworfen: {e}");
+            }
         }
         return;
     }

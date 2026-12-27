@@ -89,6 +89,43 @@ pub struct SourceModelContract {
     pub max_height_mm: u32,
 }
 
+/// Optional separate TOML-only source policy. Existing positional Balancing,
+/// CampaignSettings, ExpeditionSettings and WorldProfile stay unchanged.
+/// The exact accepted settings are persisted in the new source catalogue.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NaturalReactionSettings {
+    pub active_ticks: u64,
+    pub config: ReactionConfig,
+}
+impl NaturalReactionSettings {
+    pub fn validate(&self, radius_m: f64) -> Result<(), String> {
+        self.config.validate(radius_m)?;
+        if self.active_ticks == 0
+            || self.active_ticks > MAX_ACTIVE_TICKS
+            || self.config.reveal_cover_mm != 0
+            || self.config.min_volcanic_weight <= 0.
+        {
+            return Err(
+                "natural_reactions: invalid lifetime, explicit volcanic weight or complete reveal"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+    pub fn is_official_stock(&self) -> Result<bool, String> {
+        let table: toml::Table = toml::from_str(include_str!("../../assets/balancing.toml"))
+            .map_err(|e| e.to_string())?;
+        let stock: Self = table
+            .get("natural_reactions")
+            .cloned()
+            .ok_or("stock natural_reactions missing")?
+            .try_into()
+            .map_err(|e: toml::de::Error| e.to_string())?;
+        Ok(&stock == self)
+    }
+}
+
 /// Canonical authored geometry measured by tools/nature/reaction_models.py
 /// from the actual original GLBs (rounded outwards). Registry/import and
 /// visual approval are separate gates, never inferred from constants.
@@ -305,33 +342,9 @@ impl FrozenReactionCatalog {
         {
             return Err("E202 invalid frozen source lifetime/volcanic gate".into());
         }
-        let candidates = ReactionLayout::generate(world, grid, config.clone())?;
-        let mut accepted = Vec::new();
-        for r in candidates.sites() {
-            let Some(center) = candidates.source(SourceId {
-                region: r.id,
-                slot: 0,
-            }) else {
-                continue;
-            };
-            if record_for(world, grid, &config, center).is_none() {
-                continue;
-            }
-            let mut region = r.clone();
-            region.sources.retain(|site| {
-                candidates
-                    .source(SourceId {
-                        region: r.id,
-                        slot: site.slot,
-                    })
-                    .and_then(|s| record_for(world, grid, &config, s))
-                    .is_some()
-            });
-            if !region.sources.is_empty() {
-                accepted.push(region);
-            }
-        }
-        let layout = ReactionLayout::from_sites(world, grid, config.clone(), accepted)?;
+        let layout = ReactionLayout::generate_filtered(world, grid, config.clone(), |source| {
+            record_for(world, grid, &config, source).is_some()
+        })?;
         let records = layout
             .sources()
             .map(|s| {
@@ -428,6 +441,58 @@ pub struct ApprovedSourceAsset {
     pub footprint_mm: u32,
     pub height_mm: u32,
 }
+/// Exact original authored file witness at local host preflight. Compare
+/// actual deployed bytes against the small compiled reference pair, whose
+/// anchors/bounds/hash are validated by the reproducible authoring audit.
+/// This does not claim Bevy-native visual acceptance: renderer verifies its
+/// own Scene 0 and anchors before displaying it. No alternate art/fallback.
+pub(crate) fn verified_packaged_art(
+    catalog: &FrozenReactionCatalog,
+) -> Result<Vec<ApprovedSourceAsset>, String> {
+    const VENT: &[u8] = include_bytes!("../../assets/nature/reactions/natural_geothermal_vent.glb");
+    const POOL: &[u8] =
+        include_bytes!("../../assets/nature/reactions/natural_exposed_lava_pool.glb");
+    let mut verified = Vec::<ApprovedSourceAsset>::new();
+    for r in catalog.records() {
+        let spec = source_art_spec(r.kind);
+        if verified.iter().any(|a| a.family_key == spec.family_key) {
+            continue;
+        }
+        let original = match r.kind {
+            SourceKind::Geothermal => VENT,
+            SourceKind::BuriedLava => POOL,
+        };
+        let path = std::path::Path::new("assets").join(spec.path);
+        // Bounded before allocation, then recheck exact bytes; no uncontrolled
+        // user-supplied path or arbitrary file format.
+        if std::fs::metadata(&path)
+            .map_err(|e| format!("{}: {e}", spec.path))?
+            .len()
+            != original.len() as u64
+        {
+            return Err(format!(
+                "E202 original source file length differs: {}",
+                spec.path
+            ));
+        }
+        if std::fs::read(&path).map_err(|e| format!("{}: {e}", spec.path))? != original {
+            return Err(format!(
+                "E202 original source file bytes differ: {}",
+                spec.path
+            ));
+        }
+        verified.push(ApprovedSourceAsset {
+            family_key: spec.family_key.into(),
+            asset_sha256: spec.asset_sha256,
+            ground_anchor: "GroundAnchor".into(),
+            visible_source_anchor: "EnvironmentSource".into(),
+            footprint_mm: spec.footprint_mm,
+            height_mm: spec.height_mm,
+        });
+    }
+    Ok(verified)
+}
+
 fn verify_asset(records: &[SourceRecord], assets: &[ApprovedSourceAsset]) -> Result<(), String> {
     if records.is_empty() {
         return Err("E202 no eligible actual frozen geological sources".into());
@@ -614,6 +679,28 @@ pub struct ReactionRuntime {
     fault: Option<String>,
 }
 impl ReactionRuntime {
+    pub(crate) fn prepare_fresh(
+        settings: &NaturalReactionSettings,
+        world: &VolumeRound,
+        grid: &PlanetGrid,
+    ) -> Result<Option<Self>, String> {
+        settings.validate(grid.radius())?;
+        let catalog = FrozenReactionCatalog::generate_new(
+            Role::Host,
+            world,
+            grid,
+            settings.config.clone(),
+            settings.active_ticks,
+        )?;
+        if catalog.records().is_empty() {
+            return Ok(None);
+        }
+        let assets = verified_packaged_art(&catalog)?;
+        Self::install_new(Role::Host, 0, catalog, world, grid, &assets, |id| {
+            Some(Cause::Natural(id))
+        })
+        .map(Some)
+    }
     pub fn install_new(
         role: Role,
         epoch: u64,
