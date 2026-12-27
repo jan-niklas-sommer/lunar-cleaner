@@ -1653,7 +1653,7 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
             row(foot, |row| {
                 button(
                     row,
-                    tr(view, "Einstellungen", "Settings"),
+                    &super::locale::catalogue_text(view.prefs.language,"common.button.settings",tr(view,"Einstellungen","Settings")),
                     MenuAction::Options,
                 );
                 button_with_style(
@@ -1695,7 +1695,7 @@ fn host_screen(
         theme::status(
             panel,
             tr(view, "HOSTSTART FEHLGESCHLAGEN", "FAILED TO START HOST"),
-            cause.clone(),
+            super::locale::legacy_notice(view.prefs.language,cause),
             true,
         );
     }
@@ -1791,7 +1791,7 @@ fn join_screen(
         theme::status(
             panel,
             tr(view, "VERBINDUNG FEHLGESCHLAGEN", "CONNECTION FAILED"),
-            cause.clone(),
+            super::locale::legacy_notice(view.prefs.language,cause),
             true,
         );
     }
@@ -1905,10 +1905,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
             palette::ACCENT_TEAL,
         ),
         (NetStatus::Lost(cause), _) => (
-            format!(
-                "{}: {cause}",
-                tr(view, "Verbindung unterbrochen", "Connection lost")
-            ),
+            format!("{}: {}",tr(view,"Verbindung unterbrochen","Connection lost"),super::locale::legacy_notice(view.prefs.language,cause)),
             WARNING,
         ),
     };
@@ -1989,16 +1986,13 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     );
     notice(panel, view);
     label(panel, tr(view, "Tasten", "Controls"), 18., widgets::ICE);
-    label(
-        panel,
-        tr(
+    let controls=tr(
             view,
             KEYS_HELP,
-            "WASD / arrow-key preset: walk and drive · Shift sprint · Mouse look · Left mouse tool · Wheel or 1–9 select tool\nE enter/exit · B shop · M map · G confirm placement · X cancel placement · H assign robot/helper\nVehicle: Space heat tool · R/F up/down · Q flight/hover",
-        ),
-        14.,
-        DIM,
-    );
+            "WASD: walk and drive · Shift sprint · Mouse look · Left mouse tool · Wheel or 1–9 select tool\nE enter/exit · B shop · M map · G confirm placement · X cancel placement · H assign robot/helper\nVehicle: Space heat tool · R/F up/down · Q flight/hover",
+        );
+    let controls=if view.prefs.walk_layout==crate::preferences::WalkLayout::Arrows {controls.replace("WASD",tr(view,"Pfeiltasten","Arrow keys"))}else{controls.to_owned()};
+    label(panel,controls,14.,DIM);
     theme::label(
         panel,
         tr(
@@ -2222,7 +2216,7 @@ fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
             if text == "Einstellungen gespeichert." {
                 tr(view, "Einstellungen gespeichert.", "Settings saved.").to_owned()
             } else {
-                text.clone()
+                super::locale::legacy_notice(view.prefs.language,text)
             },
             !success,
         );

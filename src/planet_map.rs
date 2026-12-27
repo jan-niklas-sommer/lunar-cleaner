@@ -5,6 +5,9 @@
 //! Kamera. Kamera, Globus, Marken und Panel gibt es nur bei offener Karte.
 //! Alle Texte bleiben ASCII: Bevys eingebaute Schrift kennt keine Umlaute.
 
+use crate::preferences::{LocalLanguage, Preferences};
+use crate::ui::locale::{self, localized};
+use crate::ui::status_icons::{self, StatusIcon, Variant as StatusVariant};
 use crate::{
     automation::robots::Robots,
     game::pings::Pings,
@@ -16,7 +19,6 @@ use crate::{
     vehicles::fleet::Fleet,
     world_origin::MainCamera,
 };
-use crate::ui::status_icons::{self, StatusIcon, Variant as StatusVariant};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::RenderLayers,
@@ -101,7 +103,13 @@ impl Plugin for PlanetMapPlugin {
                 Update,
                 (
                     sync_open,
-                    (adapt_map_layout, steer, paint_globe, place_icons, write_panel)
+                    (
+                        adapt_map_layout,
+                        steer,
+                        paint_globe,
+                        place_icons,
+                        write_panel,
+                    )
                         .chain()
                         .run_if(resource_equals(InputMode::Map)),
                 )
@@ -200,12 +208,21 @@ pub(crate) struct MapCamera;
 struct MapText;
 
 #[derive(Component, Clone, Copy)]
-enum MapResponsive { Panel, Legend, LegendRow, Spacer }
+enum MapResponsive {
+    Panel,
+    Legend,
+    LegendRow,
+    Spacer,
+}
 
 /// The two field-color legends are mutually exclusive. Common icons and
 /// interaction controls stay available in both the progression and sample map.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-enum MapLegendMode { Progress, Material, Common }
+enum MapLegendMode {
+    Progress,
+    Material,
+    Common,
+}
 impl MapLegendMode {
     fn visible(self, material: bool) -> bool {
         matches!(self, Self::Common)
@@ -218,7 +235,10 @@ fn map_compact(logical_height: f32, material: bool) -> bool {
 }
 
 #[derive(Component)]
-struct MapCompactText { normal: f32, compact: f32 }
+struct MapCompactText {
+    normal: f32,
+    compact: f32,
+}
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum IconKind {
@@ -386,6 +406,7 @@ fn toggle(
 fn sync_open(
     mut commands: Commands,
     mode: Res<InputMode>,
+    prefs: Option<Res<Preferences>>,
     grid: Res<PlanetGrid>,
     players: Res<Players>,
     local: Res<LocalPlayer>,
@@ -462,7 +483,12 @@ fn sync_open(
         MeshMaterial3d(assets.globe.clone()),
         layer,
     ));
-    spawn_panel(&mut commands, camera, local.0);
+    spawn_panel(
+        &mut commands,
+        camera,
+        local.0,
+        locale::active(prefs.as_deref()),
+    );
 }
 
 /// Je Feld: Mitte, Innenecken, Außenecken, Innenecken noch einmal für den Rand.
@@ -908,34 +934,129 @@ fn label(text: impl Into<String>, size: f32) -> impl Bundle {
 }
 
 /// Panel am linken Rand, rechts ist Platz für E18.
-fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
-    let you = |id| if id == local { " (du)" } else { "" };
+fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId, lang: LocalLanguage) {
+    let you = |id| {
+        if id == local {
+            lang.text(" (du)", " (you)")
+        } else {
+            ""
+        }
+    };
     use crate::balancing::strata::MaterialId;
     use MapLegendMode::{Common, Material, Progress};
     let mut legend = vec![
-        (UNTOUCHED, "Vereist".to_string(), None, Progress),
-        (PARTIAL_LOW, "Kaum begonnen".into(), None, Progress),
-        (PARTIAL_HIGH, "Fast frei".into(), None, Progress),
-        (DONE, "Fertig".into(), None, Progress),
+        (
+            UNTOUCHED,
+            lang.text("Vereist", "Frozen").to_string(),
+            None,
+            Progress,
+        ),
+        (
+            PARTIAL_LOW,
+            lang.text("Kaum begonnen", "Just begun").into(),
+            None,
+            Progress,
+        ),
+        (
+            PARTIAL_HIGH,
+            lang.text("Fast frei", "Almost clear").into(),
+            None,
+            Progress,
+        ),
+        (DONE, lang.text("Fertig", "Complete").into(), None, Progress),
     ];
     // Real swatches rather than a long textual approximation of their colors.
     // Hidden until the real level-five overlay is active.
-    legend.extend(MaterialId::ALL.into_iter().map(|m|
-        (MATERIAL_MAP_COLORS[m.index()], m.label().to_string(), None, Material)));
+    legend.extend(MaterialId::ALL.into_iter().map(|m| {
+        (
+            MATERIAL_MAP_COLORS[m.index()],
+            locale::material(lang, m).to_string(),
+            None,
+            Material,
+        )
+    }));
     legend.extend([
-        (DONE, "Freier Boden".into(), None, Material),
-        (MATERIAL_MAP_UNAVAILABLE, "Keine Probe".into(), None, Material),
-        (SELECTED, "Auswahl".into(), None, Common),
-        (IconKind::Host.color(), format!("Spieler 1{}", you(PlayerId::HOST)), None, Common),
-        (IconKind::Guest.color(), format!("Spieler 2{}", you(PlayerId::GUEST)), None, Common),
-        (IconKind::Vehicle.color(), "Fahrzeug".into(), None, Common),
-        (IconKind::Robot.color(), "Roboter".into(), None, Common),
-        (IconKind::Storage.color(), "Speicher".into(), None, Common),
-        (IconKind::Gas.color(), "Gasfeld".into(), Some(StatusIcon::Gas), Common),
-        (IconKind::Marker.color(), "Rest/Markierte Stelle".into(), None, Common),
-        (IconKind::PingHost.color(), "[H] Host-Ping (Raute)".into(), None, Common),
-        (IconKind::PingGuest.color(), "[G] Gast-Ping (Ring)".into(), None, Common),
-        (IconKind::Base.color(), "Homebase (Scheibe)".into(), Some(StatusIcon::Homebase), Common),
+        (
+            DONE,
+            lang.text("Freier Boden", "Clear ground").into(),
+            None,
+            Material,
+        ),
+        (
+            MATERIAL_MAP_UNAVAILABLE,
+            lang.text("Keine Probe", "No sample").into(),
+            None,
+            Material,
+        ),
+        (
+            SELECTED,
+            lang.text("Auswahl", "Selection").into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Host.color(),
+            localized!(lang, "Spieler 1{}", "Player 1{}", you(PlayerId::HOST)),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Guest.color(),
+            localized!(lang, "Spieler 2{}", "Player 2{}", you(PlayerId::GUEST)),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Vehicle.color(),
+            lang.text("Fahrzeug", "Vehicle").into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Robot.color(),
+            lang.text("Roboter", "Robot").into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Storage.color(),
+            lang.text("Speicher", "Battery bank").into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Gas.color(),
+            lang.text("Gasfeld", "Gas field").into(),
+            Some(StatusIcon::Gas),
+            Common,
+        ),
+        (
+            IconKind::Marker.color(),
+            lang.text("Rest/Markierte Stelle", "Remainder / marked spot")
+                .into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::PingHost.color(),
+            lang.text("[H] Host-Ping (Raute)", "[H] Host ping (diamond)")
+                .into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::PingGuest.color(),
+            lang.text("[G] Gast-Ping (Ring)", "[G] Guest ping (ring)")
+                .into(),
+            None,
+            Common,
+        ),
+        (
+            IconKind::Base.color(),
+            lang.text("Homebase (Scheibe)", "Home base (disc)").into(),
+            Some(StatusIcon::Homebase),
+            Common,
+        ),
     ]);
     commands
         .spawn((
@@ -962,23 +1083,23 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
             },
         ))
         .with_children(|panel| {
-            status_icons::label_row(panel, StatusIcon::Map, 24., label("Planetenkarte",24.));
+            status_icons::label_row(panel, StatusIcon::Map, 24., label(lang.text("Planetenkarte","Planet map"),24.));
             panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
-                .with_child((label("Schließen · M / Esc",15.), MapCompactText { normal: 15., compact: 14. }))
+                .with_child((label(lang.text("Schließen · M / Esc","Close · M / Esc"),15.), MapCompactText { normal: 15., compact: 14. }))
                 .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>|{
                     mouse.reset(MouseButton::Left);*mode=InputMode::Play;
                 });
             panel.spawn((WidgetButton, TabIndex(0), Node { padding: UiRect::all(px(5.)), align_items: AlignItems::Center, column_gap: px(7.), ..default() }, BackgroundColor(crate::menu::widgets::BUTTON)))
                 .with_children(|row| {
                     if status_icons::enabled() { row.spawn(StatusIcon::Homebase.bundle(StatusVariant::Color, 18.)); }
-                    row.spawn((label("Homebase anzeigen",15.), MapCompactText { normal: 15., compact: 14. }));
+                    row.spawn((label(lang.text("Homebase anzeigen","Show home base"),15.), MapCompactText { normal: 15., compact: 14. }));
                 })
                 .observe(|_:On<Activate>,base:Res<crate::game::home_base::HomeBase>,grid:Res<PlanetGrid>,mut map:ResMut<PlanetMap>|{
                     if base.enabled {map.focus_hex(grid.hex_at(base.anchor));}
                 });
             panel.spawn((label("", 16.0), MapText, MapCompactText { normal: 16., compact: 14. }));
             panel.spawn((
-                label("Legende", 18.0),
+                label(lang.text("Legende","Legend"), 18.0),
                 MapCompactText { normal: 18., compact: 15. },
                 MapResponsive::Spacer,
                 Node {
@@ -1024,7 +1145,7 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId) {
             });
             panel.spawn((
                 label(
-                    "Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen · P: Ping\nM oder Esc: Karte verlassen",
+                    lang.text("Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen · P: Ping\nM oder Esc: Karte verlassen","Drag: rotate\nMouse wheel: zoom\nClick: inspect field · P: Ping\nM or Esc: close map"),
                     14.0,
                 ),
                 MapCompactText { normal: 14., compact: 12. },
@@ -1051,46 +1172,68 @@ fn adapt_map_layout(
     mut fonts: Query<(&MapCompactText, &mut TextFont)>,
 ) {
     let material = ice.volume().is_some()
-        && inventory.as_ref().is_some_and(|i| crate::ui::ice_scanner::level(i) >= 5)
+        && inventory
+            .as_ref()
+            .is_some_and(|i| crate::ui::ice_scanner::level(i) >= 5)
         && view.globe.as_ref().is_some_and(|g| g.material_map);
-    let compact = map_compact(window.height()/prefs.ui_scale, material);
+    let compact = map_compact(window.height() / prefs.ui_scale, material);
     for (kind, mut node, legend) in &mut nodes {
         match kind {
             MapResponsive::Panel => {
                 let padding = UiRect::all(px(if compact { 10. } else { 18. }));
                 let gap = px(if compact { 3. } else { 6. });
-                if node.padding != padding { node.padding = padding; }
-                if node.row_gap != gap { node.row_gap = gap; }
+                if node.padding != padding {
+                    node.padding = padding;
+                }
+                if node.row_gap != gap {
+                    node.row_gap = gap;
+                }
             }
             MapResponsive::Legend => {
-                let tracks = vec![GridTrack::flex(1.); if compact || material {2} else {1}];
+                let tracks = vec![GridTrack::flex(1.); if compact || material { 2 } else { 1 }];
                 let gap = px(if compact { 3. } else { 6. });
-                if node.grid_template_columns != tracks { node.grid_template_columns = tracks; }
-                if node.row_gap != gap { node.row_gap = gap; }
+                if node.grid_template_columns != tracks {
+                    node.grid_template_columns = tracks;
+                }
+                if node.row_gap != gap {
+                    node.row_gap = gap;
+                }
             }
             MapResponsive::Spacer => {
-                let margin = UiRect::top(px(if compact { 5. } else {14.}));
-                if node.margin != margin { node.margin = margin; }
+                let margin = UiRect::top(px(if compact { 5. } else { 14. }));
+                if node.margin != margin {
+                    node.margin = margin;
+                }
             }
             MapResponsive::LegendRow => {
                 let gap = px(if compact { 4. } else { 10. });
-                if node.column_gap != gap { node.column_gap = gap; }
+                if node.column_gap != gap {
+                    node.column_gap = gap;
+                }
                 let show = legend.is_none_or(|m| m.visible(material));
                 let display = if show { Display::Flex } else { Display::None };
-                if node.display != display { node.display = display; }
+                if node.display != display {
+                    node.display = display;
+                }
             }
         }
     }
     for (size, mut font) in &mut fonts {
         let want = if compact { size.compact } else { size.normal };
-        if !matches!(font.font_size, FontSize::Px(value) if value == want) { font.font_size = FontSize::Px(want); }
+        if !matches!(font.font_size, FontSize::Px(value) if value == want) {
+            font.font_size = FontSize::Px(want);
+        }
     }
 }
 
 /// Schneidet auf zwei Nachkommastellen ab, damit Offenes nie fertig aussieht.
 fn cut(value: f64) -> String {
     // The accumulator of an untouched volume world can be IEEE -0.0.
-    let n = if value.is_finite() && value > 0.0 { (value * 100.0).floor() / 100.0 } else { 0.0 };
+    let n = if value.is_finite() && value > 0.0 {
+        (value * 100.0).floor() / 100.0
+    } else {
+        0.0
+    };
     format!("{n:.2}").replace('.', ",")
 }
 
@@ -1112,14 +1255,26 @@ fn write_panel(
     local: Res<LocalPlayer>,
     view: Res<MapView>,
     inventory: Option<Res<crate::shop::Inventory>>,
+    prefs: Option<Res<Preferences>>,
     text: Single<&mut Text, With<MapText>>,
 ) {
-    let mut lines = format!(
-        "{}: {}\nFertige Felder: {} von {}\n\n",
-        if ice.volume().is_some() {
-            "Feldfortschritt"
+    let lang = locale::active(prefs.as_deref());
+    let percent = |v, c| {
+        if lang == LocalLanguage::En {
+            locale::numeric_de(lang, percent(v, c)).replace("unter ", "under ")
         } else {
-            "Gesamt frei"
+            percent(v, c)
+        }
+    };
+    let cut = |v| locale::numeric_de(lang, cut(v));
+    let mut lines = localized!(
+        lang,
+        "{}: {}\nFertige Felder: {} von {}\n\n",
+        "{}: {}\nCompleted fields: {} of {}\n\n",
+        if ice.volume().is_some() {
+            lang.text("Feldfortschritt", "Field progress")
+        } else {
+            lang.text("Gesamt frei", "Total thawed")
         },
         percent(ice.total_progress(), ice.all_complete()),
         ice.completed_count(),
@@ -1131,31 +1286,36 @@ fn write_panel(
             .is_some_and(|i| crate::ui::ice_scanner::level(i) >= 5)
     {
         if view.globe.as_ref().is_some_and(|g| g.material_map) {
-            lines.push_str("V: Fortschritt · 288 Stichproben\nSeltenste verbleibende Sorte je Probe. Keine globale Mengenkarte.\n\n");
+            lines.push_str(lang.text("V: Fortschritt · 288 Stichproben\nSeltenste verbleibende Sorte je Probe. Keine globale Mengenkarte.\n\n","V: Progress · 288 samples\nRarest remaining material in each sample. Not a global quantity map.\n\n"));
         } else {
-            lines.push_str("V: Vorkommen (Stichproben)\n\n");
+            lines.push_str(lang.text(
+                "V: Vorkommen (Stichproben)\n\n",
+                "V: Deposits (samples)\n\n",
+            ));
         }
     }
     match map.selected.filter(|hex| (hex.0 as usize) < grid.len()) {
-        None => lines.push_str("Kein Feld angeklickt"),
+        None => lines.push_str(lang.text("Kein Feld angeklickt", "No field selected")),
         Some(hex) => {
             let complete = ice.is_complete(hex);
             let thawed = ice
                 .volume()
                 .map_or_else(|| ice.thawed_m2(hex), |v| v.field_removed_m3(hex));
             let state = if complete {
-                "fertig"
+                lang.text("fertig", "complete")
             } else if thawed > 0.0 {
-                "teilweise frei"
+                lang.text("teilweise frei", "partially clear")
             } else {
-                "vereist"
+                lang.text("vereist", "frozen")
             };
-            lines.push_str(&format!(
+            lines.push_str(&localized!(
+                lang,
                 "Feld {}: {state}\nFortschritt: {}\nAbtrag: {}\nReferenz: {} m²",
+                "Field {}: {state}\nProgress: {}\nRemoved: {}\nReference: {} m²",
                 hex.0,
                 percent(ice.progress(hex), complete),
                 if ice.volume().is_some() {
-                    crate::ui::hud::volume_amount(thawed)
+                    locale::numeric_de(lang, crate::ui::hud::volume_amount(thawed))
                 } else {
                     format!("{} m²", cut(thawed))
                 },
@@ -1174,25 +1334,41 @@ fn write_panel(
                         let present = MaterialId::ALL
                             .into_iter()
                             .filter(|m| mm[m.index()] > 0)
-                            .map(|m| format!("{} {}", m.label(), mm[m.index()]))
+                            .map(|m| format!("{} {}", locale::material(lang, m), mm[m.index()]))
                             .collect::<Vec<_>>();
                         if present.is_empty() {
-                            lines.push_str("\nProbe: frei");
+                            lines.push_str(lang.text("\nProbe: frei", "\nSample: clear"));
                         } else {
-                            let rows = present.chunks(2).map(|items| items.join(" · ")).collect::<Vec<_>>();
-                            lines.push_str(&format!("\nNächste Probe (mm):\n{}", rows.join("\n")));
+                            let rows = present
+                                .chunks(2)
+                                .map(|items| items.join(" · "))
+                                .collect::<Vec<_>>();
+                            lines.push_str(&localized!(
+                                lang,
+                                "\nNächste Probe (mm):\n{}",
+                                "\nNearest sample (mm):\n{}",
+                                rows.join("\n")
+                            ));
                         }
                     }
-                    None => lines.push_str("\nKeine gueltige Probe"),
+                    None => {
+                        lines.push_str(lang.text("\nKeine gueltige Probe", "\nNo valid sample"))
+                    }
                 }
             }
             if let Some(player) = players.get(local.0) {
                 let dir = player.pose.pos.normalize_or(DVec3::Z);
                 if grid.hex_at(dir) == hex {
-                    lines.push_str("\nEntfernung: du bist hier");
+                    lines.push_str(
+                        lang.text("\nEntfernung: du bist hier", "\nDistance: you are here"),
+                    );
                 } else {
                     let distance = dir.angle_between(grid.center(hex)) * grid.radius();
-                    lines.push_str(&format!("\nEntfernung: {distance:.0} m"));
+                    lines.push_str(&localized!(
+                        lang,
+                        "\nEntfernung: {distance:.0} m",
+                        "\nDistance: {distance:.0} m"
+                    ));
                 }
             }
         }
@@ -1216,8 +1392,11 @@ mod map_legend_tests {
         assert!(map_compact(720.0, true));
         assert!(!map_compact(720.0, false));
         assert!(map_compact(480.0, true) && map_compact(480.0, false));
-        assert_eq!(MATERIAL_MAP_COLORS.len(), crate::balancing::strata::MaterialId::ALL.len());
-        for (i,color) in MATERIAL_MAP_COLORS.iter().enumerate() {
+        assert_eq!(
+            MATERIAL_MAP_COLORS.len(),
+            crate::balancing::strata::MaterialId::ALL.len()
+        );
+        for (i, color) in MATERIAL_MAP_COLORS.iter().enumerate() {
             assert_ne!(*color, MATERIAL_MAP_UNAVAILABLE);
             assert_ne!(*color, DONE);
             assert!(!MATERIAL_MAP_COLORS[..i].contains(color));

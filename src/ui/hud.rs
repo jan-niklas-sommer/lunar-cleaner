@@ -1,7 +1,9 @@
 //! Spielanzeige: Fortschritt, Konto, Zielfeld, nächstes Werkzeug, Meldungen.
 //! Liest nur gemeinsame Zustände und ist daher bei Host und Gast gleich.
 
+use super::locale::{self, localized};
 use super::status_icons::{self, StatusIcon};
+use crate::preferences::LocalLanguage;
 use crate::{
     balancing::{Balancing, catalog},
     economy::ledger::{BuyError, Ledger},
@@ -420,6 +422,15 @@ enum HudText {
 }
 
 #[derive(Component, Clone, Copy)]
+enum HudCaption {
+    Team,
+    Planet,
+    Tool,
+    Road,
+    Jet,
+}
+
+#[derive(Component, Clone, Copy)]
 enum HudNode {
     StatsPanel,
     VolumeIncome,
@@ -793,10 +804,13 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             wallet,
                             StatusIcon::Money,
                             16.,
-                            caption_in_lane(
-                                "TEAMKASSE",
-                                MUTED,
-                                Some(status_text_lane(WALLET_CONTENT_WIDTH, 16.)),
+                            (
+                                caption_in_lane(
+                                    "TEAMKASSE",
+                                    MUTED,
+                                    Some(status_text_lane(WALLET_CONTENT_WIDTH, 16.)),
+                                ),
+                                HudCaption::Team,
                             ),
                         );
                         wallet.spawn(label(HudText::Money));
@@ -807,10 +821,13 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             details,
                             StatusIcon::Statistics,
                             16.,
-                            caption_in_lane(
-                                "PLANET / FREIGELEGT",
-                                MUTED,
-                                Some(status_text_lane(PAPER_CONTENT_WIDTH, 16.)),
+                            (
+                                caption_in_lane(
+                                    "PLANET / FREIGELEGT",
+                                    MUTED,
+                                    Some(status_text_lane(PAPER_CONTENT_WIDTH, 16.)),
+                                ),
+                                HudCaption::Planet,
                             ),
                         );
                         details.spawn(label(HudText::Planet));
@@ -879,7 +896,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                 ))
                 .with_children(|device| {
                     equipment_badge(device, false);
-                    device.spawn(caption("WERKZEUG", SEA));
+                    device.spawn((caption("WERKZEUG", SEA), HudCaption::Tool));
                     device.spawn(label(HudText::Selected));
                 });
         });
@@ -942,7 +959,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                         ))
                         .with_children(|p| {
                             equipment_badge(p, true);
-                            p.spawn(caption("FAHRT / TELEMETRIE", SEA));
+                            p.spawn((caption("FAHRT / TELEMETRIE", SEA), HudCaption::Road));
                             p.spawn(label(HudText::VehicleName));
                             p.spawn(label(HudText::Speed));
                         });
@@ -978,7 +995,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
             column
                 .spawn((paper_panel(server), HudNode::JetPanel))
                 .with_children(|p| {
-                    p.spawn(caption("JETPACK / FLUG", MUTED));
+                    p.spawn((caption("JETPACK / FLUG", MUTED), HudCaption::Jet));
                     p.spawn(label(HudText::JetReserve));
                     bar(p, server, HudNode::JetFill, RUST, None);
                     p.spawn(label(HudText::JetHeight));
@@ -1201,24 +1218,48 @@ fn refresh_target(
 }
 
 fn scan_text(lvl: usize, output: &super::ice_scanner::ScanOutput) -> String {
+    scan_text_localized(LocalLanguage::De, lvl, output)
+}
+fn scan_text_localized(
+    lang: LocalLanguage,
+    lvl: usize,
+    output: &super::ice_scanner::ScanOutput,
+) -> String {
+    let money = |v| locale::numeric_de(lang, money(v));
+    let number = |v, d| locale::numeric_de(lang, number(v, d));
+
+    let depth_amount = |v| locale::numeric_de(lang, depth_amount(v));
+
     let Some(r) = &output.reading else {
         return format!(
             "SCAN {lvl} | {}",
             if output.pending {
-                "Zielsuche"
+                lang.text("Zielsuche", "Seeking target")
             } else {
-                "Kein Ziel"
+                lang.text("Kein Ziel", "No target")
             }
         );
     };
-    let label = r.material.map_or("Freier Boden", |m| m.label());
+    let label = r
+        .material
+        .map_or(lang.text("Freier Boden", "Clear ground"), |m| {
+            locale::material(lang, m)
+        });
     let mut result = format!("SCAN {lvl} | {label}");
     if let Some(e) = r.efficiency {
         if e == 0.0 {
-            result.push_str("\nUnwirksam – Werkzeug wechseln");
+            result.push_str(lang.text(
+                "\nUnwirksam – Werkzeug wechseln",
+                "\nNo effect – change tool",
+            ));
         } else {
             let decimals = usize::from(e < 0.10);
-            result.push_str(&format!("\nWirkung: {} %", number(e * 100.0, decimals)));
+            result.push_str(&localized!(
+                lang,
+                "\nWirkung: {} %",
+                "\nEffect: {} %",
+                number(e * 100.0, decimals)
+            ));
         }
     }
     if let Some(t) = r.tariff {
@@ -1228,13 +1269,22 @@ fn scan_text(lvl: usize, output: &super::ice_scanner::ScanOutput) -> String {
     // after a recovery snapshot temporarily reduces the unlocked level.
     if lvl >= 2 {
         if let Some(d) = r.remaining {
-            result.push_str(&format!("\nResttiefe: {}", depth_amount(d)));
+            result.push_str(&localized!(
+                lang,
+                "\nResttiefe: {}",
+                "\nRemaining depth: {}",
+                depth_amount(d)
+            ));
         }
     }
     if lvl >= 3 && !r.layers.is_empty() {
-        result.push_str("\nSchichten:");
+        result.push_str(lang.text("\nSchichten:", "\nLayers:"));
         for (m, d) in &r.layers {
-            result.push_str(&format!("\n{} {}", m.label(), depth_amount(*d)));
+            result.push_str(&format!(
+                "\n{} {}",
+                locale::material(lang, *m),
+                depth_amount(*d)
+            ));
         }
     }
     if lvl >= 4 && r.nearby_samples > 0 {
@@ -1242,14 +1292,19 @@ fn scan_text(lvl: usize, output: &super::ice_scanner::ScanOutput) -> String {
             .nearby
             .iter()
             .filter(|(m, _)| m.index() >= 3)
-            .map(|(m, n)| format!("{} {n}/{}", m.label(), r.nearby_samples))
+            .map(|(m, n)| format!("{} {n}/{}", locale::material(lang, *m), r.nearby_samples))
             .collect::<Vec<_>>();
         if !rare.is_empty() {
-            result.push_str(&format!("\nAdern: {}", rare.join(", ")));
+            result.push_str(&localized!(
+                lang,
+                "\nAdern: {}",
+                "\nVeins: {}",
+                rare.join(", ")
+            ));
         }
     }
     if lvl >= 5 {
-        result.push_str("\nM / V: Vorkommen");
+        result.push_str(lang.text("\nM / V: Vorkommen", "\nM / V: Deposits"));
     }
     result
 }
@@ -1281,13 +1336,29 @@ fn next_tool(values: &Balancing, inventory: &Inventory) -> Option<(String, f64)>
 /// The same authoritative affordability decision as the Shop and host. Invalid
 /// input must not look affordable or like a valid amount of money in the HUD.
 fn tool_price_text(ledger: &Ledger, price: f64) -> String {
+    tool_price_localized(LocalLanguage::De, ledger, price)
+}
+fn tool_price_localized(lang: LocalLanguage, ledger: &Ledger, price: f64) -> String {
+    let money = |v| locale::numeric_de(lang, money(v));
+
     match ledger.affordability(price) {
-        Ok(()) => format!("Preis {} · kaufbar im Shop (B)", money(price)),
-        Err(BuyError::InvalidPrice) => "Ungültiger Preis".into(),
+        Ok(()) => localized!(
+            lang,
+            "Preis {} · kaufbar im Shop (B)",
+            "Price {} · available in shop (B)",
+            money(price)
+        ),
+        Err(BuyError::InvalidPrice) => lang.text("Ungültiger Preis", "Invalid price").into(),
         Err(BuyError::NotEnoughMoney) if !ledger.money.is_finite() || ledger.money < 0.0 => {
-            "Ungültiger Kontostand".into()
+            lang.text("Ungültiger Kontostand", "Invalid balance").into()
         }
-        Err(_) => format!("{} von {}", money(ledger.money), money(price)),
+        Err(_) => localized!(
+            lang,
+            "{} von {}",
+            "{} of {}",
+            money(ledger.money),
+            money(price)
+        ),
     }
 }
 
@@ -1344,8 +1415,17 @@ fn refresh_texts(
     jetpacks: Option<Res<Jetpacks>>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
     scanner: Res<ScannerFrame>,
-    mut texts: Query<(&HudText, &mut Text)>,
+    prefs: Option<Res<Preferences>>,
+    mut texts: Query<(&HudText, &mut Text), Without<HudCaption>>,
+    mut captions: Query<(&HudCaption, &mut Text), Without<HudText>>,
 ) {
+    let lang = locale::active(prefs.as_deref());
+    let money = |v| locale::numeric_de(lang, money(v));
+    let number = |v, d| locale::numeric_de(lang, number(v, d));
+    let area = |v| locale::numeric_de(lang, area(v));
+    let volume_amount = |v| locale::numeric_de(lang, volume_amount(v));
+    let percent_text = |v, c, d| locale::numeric_de(lang, percent_text(v, c, d));
+    let plain = |v| locale::numeric_de(lang, plain(v));
     let ascii = ascii_only(&fonts);
     let target = scanner.target;
     let tool = next_tool(&values, &inventory);
@@ -1356,23 +1436,42 @@ fn refresh_texts(
         .filter(|p| p.vehicle.is_none())
         .and_then(|p| jetpacks.as_ref().and_then(|j| j.state(p.id)));
     let banner = feed.banner.as_ref().map(|b| b.content).unwrap_or_default();
+    for (kind, mut text) in &mut captions {
+        let new = match kind {
+            HudCaption::Team => lang.text("TEAMKASSE", "TEAM ACCOUNT"),
+            HudCaption::Planet => lang.text("PLANET / FREIGELEGT", "PLANET / THAWED"),
+            HudCaption::Tool => lang.text("WERKZEUG", "TOOL"),
+            HudCaption::Road => lang.text("FAHRT / TELEMETRIE", "DRIVE / TELEMETRY"),
+            HudCaption::Jet => lang.text("JETPACK / FLUG", "JETPACK / FLIGHT"),
+        };
+        text.set_if_neq(Text::new(new));
+    }
     for (kind, mut text) in &mut texts {
         let new = match kind {
             HudText::Money => money(ledger.money),
             HudText::Recent => {
-                format!("+{} in den letzten 10 s", money(feed.recent_sum))
+                localized!(
+                    lang,
+                    "+{} in den letzten 10 s",
+                    "+{} in the last 10 s",
+                    money(feed.recent_sum)
+                )
             }
             HudText::IncomeBreakdown => ice.volume().map_or_else(String::new, |v| {
                 let (direct, auto, bonus) = v.accounting.income_totals();
-                format!(
+                localized!(
+                    lang,
                     "Direkt {}\nAutomatikrest {} | Bonus {}",
+                    "Direct {}\nAutomation remainder {} | Bonus {}",
                     money(direct),
                     money(auto),
                     money(bonus)
                 )
             }),
-            HudText::Planet if ice.volume().is_some() => format!(
+            HudText::Planet if ice.volume().is_some() => localized!(
+                lang,
                 "Feldfortschritt {}",
+                "Field progress {}",
                 percent_text(ice.total_progress(), ice.all_complete(), 4)
             ),
             HudText::Planet => format!(
@@ -1380,74 +1479,117 @@ fn refresh_texts(
                 percent_text(ice.total_progress(), ice.all_complete(), 4)
             ),
             HudText::Area => ice.volume().map_or_else(
-                || format!("Frei {}", area(ice.total_thawed_m2())),
-                |v| format!("Abtrag {}", volume_amount(v.removed_m3())),
+                || localized!(lang, "Frei {}", "Thawed {}", area(ice.total_thawed_m2())),
+                |v| {
+                    localized!(
+                        lang,
+                        "Abtrag {}",
+                        "Removed {}",
+                        volume_amount(v.removed_m3())
+                    )
+                },
             ),
-            HudText::Fields => format!(
+            HudText::Fields => localized!(
+                lang,
                 "Felder fertig {} / {}",
+                "Fields done {} / {}",
                 number(ice.completed_count() as f64, 0),
                 number(grid.len() as f64, 0)
             ),
-            HudText::Bonus => format!("Nächster Bonus {}", money(ledger.next_bonus(&values))),
+            HudText::Bonus => localized!(
+                lang,
+                "Nächster Bonus {}",
+                "Next bonus {}",
+                money(ledger.next_bonus(&values))
+            ),
             HudText::TargetTitle => match target {
-                Some((hex, true)) => format!("Zielfeld {}", hex.0),
-                Some((hex, false)) => format!("Feld unter dir {}", hex.0),
-                None => "Kein Zielfeld".into(),
+                Some((hex, true)) => localized!(lang, "Zielfeld {}", "Target field {}", hex.0),
+                Some((hex, false)) => {
+                    localized!(lang, "Feld unter dir {}", "Field beneath you {}", hex.0)
+                }
+                None => lang.text("Kein Zielfeld", "No target field").into(),
             },
             HudText::TargetProgress if ice.volume().is_some() => {
                 target.map_or_else(String::new, |(hex, _)| {
                     let v = ice.volume().unwrap();
-                    format!(
+                    localized!(
+                        lang,
                         "{} | {} entfernt",
+                        "{} | {} removed",
                         percent_text(ice.progress(hex), ice.is_complete(hex), 2),
                         volume_amount(v.field_removed_m3(hex))
                     )
                 })
             }
             HudText::TargetProgress => target.map_or_else(String::new, |(hex, _)| {
-                format!(
+                localized!(
+                    lang,
                     "{} · {} von {}",
+                    "{} · {} of {}",
                     percent_text(ice.progress(hex), ice.is_complete(hex), 2),
                     area(ice.thawed_m2(hex)),
                     area(grid.area_m2(hex))
                 )
             }),
             HudText::TargetHint => match target {
-                Some((hex, _)) if ice.is_complete(hex) => "FERTIG – Bonus ausgezahlt".into(),
-                Some((hex, _)) if ice.progress(hex) > 0.88 => format!(
+                Some((hex, _)) if ice.is_complete(hex) => lang
+                    .text("FERTIG – Bonus ausgezahlt", "DONE – Bonus paid")
+                    .into(),
+                Some((hex, _)) if ice.progress(hex) > 0.88 => localized!(
+                    lang,
                     "FAST FERTIG · Marke bei {} %",
+                    "NEARLY DONE · Target {} %",
                     plain(finish_percent(&ice, &values))
                 ),
-                _ => format!(
+                _ => localized!(
+                    lang,
                     "Marke: fertig ab {} %",
+                    "Target: done at {} %",
                     plain(finish_percent(&ice, &values))
                 ),
             },
             HudText::Scanner => {
                 if ice.volume().is_some() && scanner.level > 0 {
-                    scan_text(scanner.level, &scanner.output)
+                    scan_text_localized(lang, scanner.level, &scanner.output)
                 } else {
                     String::new()
                 }
             }
             HudText::ToolTitle => tool.as_ref().map_or_else(String::new, |(key, _)| {
-                format!("Als Nächstes: {}", catalog::display_name(key))
+                localized!(
+                    lang,
+                    "Als Nächstes: {}",
+                    "Up next: {}",
+                    locale::equipment(lang, key)
+                )
             }),
-            HudText::ToolPrice => tool
-                .as_ref()
-                .map_or_else(String::new, |(_, price)| tool_price_text(&ledger, *price)),
-            HudText::Lines => visible_lines_context(&lines, vehicle.is_some(), pack.is_some()),
-            HudText::Selected => selected_tool(&players, local.0, &inventory, &fleet, &values),
-            HudText::VehicleName => {
-                vehicle.map_or_else(String::new, |v| catalog::display_name(v.kind.key()).into())
+            HudText::ToolPrice => tool.as_ref().map_or_else(String::new, |(_, price)| {
+                tool_price_localized(lang, &ledger, *price)
+            }),
+            HudText::Lines => visible_lines_context_localized(
+                lang,
+                &lines,
+                vehicle.is_some(),
+                pack.is_some(),
+                prefs
+                    .as_ref()
+                    .is_some_and(|p| p.walk_layout == crate::preferences::WalkLayout::Arrows),
+            ),
+            HudText::Selected => {
+                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values)
             }
+            HudText::VehicleName => vehicle.map_or_else(String::new, |v| {
+                locale::equipment(lang, v.kind.key()).into()
+            }),
             HudText::Speed => vehicle.map_or_else(String::new, |v| {
                 format!("{:03.0} km/h", v.speed.abs() * 3.6)
             }),
-            HudText::Road => road.map_or_else(String::new, road_text),
+            HudText::Road => road.map_or_else(String::new, |r| road_text(lang, r)),
             HudText::Load => road.map_or_else(String::new, |r| {
-                format!(
+                localized!(
+                    lang,
                     "LAST {:02.0}% · {:03.0} km/h",
+                    "LOAD {:02.0}% · {:03.0} km/h",
                     r.load * 100.,
                     r.speed_m_s.abs() * 3.6
                 )
@@ -1457,9 +1599,9 @@ fn refresh_texts(
                 format!(
                     "{} {:3.0}% · {} / {}",
                     if v.settings(&values).akku_kwh.is_some() {
-                        "AKKU"
+                        lang.text("AKKU", "BATTERY")
                     } else {
-                        "TANK"
+                        lang.text("TANK", "FUEL")
                     },
                     if cap > 0. { v.energy / cap * 100. } else { 0. },
                     number(v.energy, 1),
@@ -1470,20 +1612,26 @@ fn refresh_texts(
                 format!(
                     "{} · {}",
                     if v.flying {
-                        "FLUG"
+                        lang.text("FLUG", "FLIGHT")
                     } else if v.working {
-                        "AUFTAUEN"
+                        lang.text("AUFTAUEN", "THAWING")
                     } else {
-                        "BODEN"
+                        lang.text("BODEN", "GROUND")
                     },
                     if v.width_m(&values) > 0. {
-                        format!(
+                        localized!(
+                            lang,
                             "Spur {:.1} m{}",
+                            "Swath {:.1} m{}",
                             v.width_m(&values),
-                            if v.working { "" } else { " / AUS" }
+                            if v.working {
+                                ""
+                            } else {
+                                lang.text(" / AUS", " / OFF")
+                            }
                         )
                     } else {
-                        "Transport".into()
+                        lang.text("Transport", "Transport").into()
                     }
                 )
             }),
@@ -1500,8 +1648,10 @@ fn refresh_texts(
                 let floor = base.as_ref().map_or(terrain, |b| {
                     b.support_floor_on_terrain(up, up, height, terrain, terrain)
                 });
-                format!(
+                localized!(
+                    lang,
                     "HÖHE {:.1} m · VERT {:+.1} m/s",
+                    "HEIGHT {:.1} m · VERT {:+.1} m/s",
                     (height - floor).max(0.),
                     p.motion.vertical_m_s
                 )
@@ -1509,33 +1659,51 @@ fn refresh_texts(
             HudText::JetMode => match (me, pack) {
                 (Some(p), Some(j)) if p.motion.grounded => {
                     if j.reserve_s < values.jetpack.reserve_s - 0.01 {
-                        "Reserve lädt am Boden".into()
+                        lang.text("Reserve lädt am Boden", "Reserve recharges on ground")
+                            .into()
                     } else {
-                        "Leertaste halten nach dem Sprung".into()
+                        lang.text(
+                            "Leertaste halten nach dem Sprung",
+                            "Hold Space after jumping",
+                        )
+                        .into()
                     }
                 }
-                (Some(_), Some(j)) if j.thrust > 0.0 => "SCHUB AKTIV".into(),
-                (Some(p), Some(j)) if j.reserve_s <= 0.01 => format!(
+                (Some(_), Some(j)) if j.thrust > 0.0 => {
+                    lang.text("SCHUB AKTIV", "THRUST ACTIVE").into()
+                }
+                (Some(p), Some(j)) if j.reserve_s <= 0.01 => localized!(
+                    lang,
                     "RESERVE LEER · Landung vorbereiten ({:+.1} m/s)",
+                    "RESERVE EMPTY · Prepare to land ({:+.1} m/s)",
                     p.motion.vertical_m_s
                 ),
-                (Some(_), Some(_)) => "Schub aus · Landung vorbereiten".into(),
+                (Some(_), Some(_)) => lang
+                    .text(
+                        "Schub aus · Landung vorbereiten",
+                        "Thrust off · Prepare to land",
+                    )
+                    .into(),
                 _ => String::new(),
             },
             HudText::BannerTitle => match banner.count {
                 0 => continue,
-                1 => format!("Feld {} fertig!", banner.hex.0),
-                count => format!("{count} Felder fertig!"),
+                1 => localized!(lang, "Feld {} fertig!", "Field {} done!", banner.hex.0),
+                count => localized!(lang, "{count} Felder fertig!", "{count} fields done!"),
             },
-            HudText::BannerCredit => format!(
+            HudText::BannerCredit => localized!(
+                lang,
                 "Gutschrift +{} (Bonus {} + Abtrag {})",
+                "Credit +{} (bonus {} + removal {})",
                 money(banner.bonus + banner.area_money),
                 money(banner.bonus),
                 money(banner.area_money)
             ),
             HudText::BannerNext => {
-                format!(
+                localized!(
+                    lang,
                     "Neuer Bonus fürs nächste Feld: {}",
+                    "New bonus for next field: {}",
                     money(banner.next_bonus)
                 )
             }
@@ -1779,21 +1947,29 @@ fn hide_world_hud(mode: Res<InputMode>, mut roots: Query<&mut Visibility, With<W
         visibility.set_if_neq(want);
     }
 }
-fn road_text(r: &RoadTelemetry) -> String {
+fn road_text(lang: LocalLanguage, r: &RoadTelemetry) -> String {
     let gear = |g: i8| match g {
         -1 => "R".into(),
         0 => "N".into(),
         n => n.to_string(),
     };
     if r.shift_remaining_s > 0. {
-        format!(
+        localized!(
+            lang,
             "GANG {} › {}  ·  {:04.0} rpm",
+            "GEAR {} › {}  ·  {:04.0} rpm",
             gear(r.gear),
             gear(r.target_gear),
             r.rpm
         )
     } else {
-        format!("GANG {}  ·  {:04.0} rpm", gear(r.gear), r.rpm)
+        localized!(
+            lang,
+            "GANG {}  ·  {:04.0} rpm",
+            "GEAR {}  ·  {:04.0} rpm",
+            gear(r.gear),
+            r.rpm
+        )
     }
 }
 fn visible_lines_context(lines: &HudLines, in_vehicle: bool, jetpack: bool) -> String {
@@ -1806,6 +1982,25 @@ fn visible_lines_context(lines: &HudLines, in_vehicle: bool, jetpack: bool) -> S
                 && !(jetpack && key.starts_with("jetpack"))
         })
         .map(|(_, value)| value.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn visible_lines_context_localized(
+    lang: LocalLanguage,
+    lines: &HudLines,
+    in_vehicle: bool,
+    jetpack: bool,
+    arrows: bool,
+) -> String {
+    lines
+        .0
+        .iter()
+        .filter(|(key, value)| {
+            !value.is_empty()
+                && !(in_vehicle && matches!(**key, "fahrzeug_2_zustand" | "fahrzeug_3_geraet"))
+                && !(jetpack && key.starts_with("jetpack"))
+        })
+        .map(|(key, value)| locale::hint(lang, key, value, arrows))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -1827,6 +2022,17 @@ fn selected_tool(
     fleet: &Fleet,
     values: &Balancing,
 ) -> String {
+    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values)
+}
+fn selected_tool_localized(
+    lang: LocalLanguage,
+    players: &Players,
+    id: PlayerId,
+    inventory: &Inventory,
+    fleet: &Fleet,
+    values: &Balancing,
+) -> String {
+    let number = |v, d| locale::numeric_de(lang, number(v, d));
     if let Some(vehicle) = players
         .get(id)
         .and_then(|p| p.vehicle)
@@ -1844,25 +2050,28 @@ fn selected_tool(
                     "l"
                 },
                 if vehicle.energy <= 0. {
-                    "LEER"
+                    lang.text("LEER", "EMPTY")
                 } else if vehicle.energy / cap < 0.2 {
-                    "RESERVE"
+                    lang.text("RESERVE", "RESERVE")
                 } else {
-                    "VERSORGT"
+                    lang.text("VERSORGT", "SUPPLIED")
                 }
             )
         } else {
-            "kein Tank erforderlich".into()
+            lang.text("kein Tank erforderlich", "No tank required")
+                .into()
         };
-        return format!(
+        return localized!(
+            lang,
             "{} · {} · {} · {:.1} m Spur",
-            catalog::display_name(vehicle.kind.key()),
+            "{} · {} · {} · {:.1} m swath",
+            locale::equipment(lang, vehicle.kind.key()),
             if vehicle.flying {
-                "FLUG"
+                lang.text("FLUG", "FLIGHT")
             } else if vehicle.working {
-                "AUFTAUEN"
+                lang.text("AUFTAUEN", "THAWING")
             } else {
-                "BODEN · GERÄT AUS"
+                lang.text("BODEN · GERÄT AUS", "GROUND · TOOL OFF")
             },
             energy,
             vehicle.width_m(values)
@@ -1870,11 +2079,11 @@ fn selected_tool(
     }
     match players.get(id) {
         Some(player) if player.vehicle.is_none() && !player.tool.is_empty() => {
-            let name = catalog::display_name(&player.tool);
+            let name = locale::equipment(lang, &player.tool);
             if inventory.tools.contains(&player.tool) {
-                format!("Werkzeug: {name}")
+                localized!(lang, "Werkzeug: {name}", "Tool: {name}")
             } else {
-                format!("Nicht gekauft: {name}")
+                localized!(lang, "Nicht gekauft: {name}", "Not owned: {name}")
             }
         }
         _ => String::new(),
@@ -1895,6 +2104,7 @@ fn sync_toast_visibility(mode: Res<InputMode>, mut list: Single<&mut Visibility,
 fn show_toasts(
     mut commands: Commands,
     mut toasts: ResMut<Toasts>,
+    prefs: Option<Res<Preferences>>,
     fonts: Res<Assets<Font>>,
     server: Option<Res<AssetServer>>,
     list: Single<(Entity, Option<&Children>), With<ToastList>>,
@@ -1908,7 +2118,10 @@ fn show_toasts(
     let mut shown: VecDeque<Entity> = children.into_iter().flatten().copied().collect();
     let mut fresh: Vec<String> = Vec::new();
     for message in std::mem::take(&mut toasts.0) {
-        let message = printable(message, ascii);
+        let message = printable(
+            locale::legacy_notice(locale::active(prefs.as_deref()), &message),
+            ascii,
+        );
         // Wiederholungen verlängern die sichtbare Meldung.
         let repeated = shown.iter().any(|&entity| {
             notes.get_mut(entity).is_ok_and(|(mut note, text)| {
@@ -1982,6 +2195,10 @@ fn show_popups(
     }
     *since_last = 0.0;
     *waited = 0.0;
+    let lang = locale::active(prefs.as_deref());
+    let money = |v| locale::numeric_de(lang, money(v));
+    let area = |v| locale::numeric_de(lang, area(v));
+    let volume_amount = |v| locale::numeric_de(lang, volume_amount(v));
     let q = std::mem::take(&mut feed.popup_area);
     let mut text = if feed.volume_mode {
         format!("+{}", volume_amount(q))
@@ -1990,7 +2207,7 @@ fn show_popups(
     };
     let earned = std::mem::take(&mut feed.popup_money);
     if earned >= if feed.volume_mode { 1e-9 } else { 0.01 - 1e-6 } {
-        text += &format!("  +{} Geld", money(earned));
+        text += &localized!(lang, "  +{} Geld", "  +{} money", money(earned));
     }
     commands.spawn((
         Note {
@@ -2252,6 +2469,13 @@ mod volume_display_tests {
                 nearby_samples: 25,
             }),
         };
+        let localized = scan_text_localized(LocalLanguage::En, 1, &output);
+        assert!(
+            localized.contains("Snow")
+                && !localized.contains("Remaining depth")
+                && !localized.contains("Veins")
+        );
+        assert!(scan_text_localized(LocalLanguage::En, 2, &output).contains("Remaining depth"));
         let first = scan_text(1, &output);
         assert!(
             first.contains("Schnee")
