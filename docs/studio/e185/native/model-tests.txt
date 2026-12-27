@@ -1,0 +1,9 @@
+
+running 5 tests
+test tests::disabled_hides_progress_without_erasing_awards ... ok
+test tests::repeat_snapshot_is_idempotent ... ok
+test tests::new_snapshot_does_not_infer_missing_art ... ok
+test tests::duplicate_or_blank_rejected_atomically ... ok
+test tests::selection_is_not_award ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
