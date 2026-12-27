@@ -179,8 +179,8 @@
         "src/planet/coast/fx.rs",
         "docs/abnahme/E227-fx-doti.md"
       ],
-      "note": "Source complete c8e0c98 and cherry-picked; waiting combined CPU/native validation, no active agent.",
-      "updated": "2026-12-27T17:13:53+00:00"
+      "note": "E203 visual source 1c1d7aae ready; confirmed actual event and native registration gates",
+      "updated": "2026-12-27T21:02:07+00:00"
     },
     {
       "task": "E191-DOT-REPORT-LOCALE",
@@ -253,8 +253,8 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "R7 now focused on confirmed natural Cartesian 8m macro-column boundary; conservative continuous shared rendering/support, actual R25 native ray proof, retain E97 mass and contact",
-      "updated": "2026-12-27T20:35:43+00:00"
+      "note": "R28 actual R7 test pass but two old seam regressions, targeted correction without tolerance relaxation",
+      "updated": "2026-12-27T21:02:09+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
@@ -269,25 +269,25 @@
     },
     {
       "task": "E135-DOT-RECOVERY",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/vehicles/recovery.rs",
         "docs/abnahme/E135-doti.md"
       ],
-      "note": "Source a68588b typed actual in-game support and consent; missing authored Tow anchors and integration gates",
-      "updated": "2026-12-27T18:43:31+00:00"
+      "note": "Actual scoped recovery UI/authenticated contract only; missing Tow anchors and RecoveryRules prevents active tow",
+      "updated": "2026-12-27T21:02:09+00:00"
     },
     {
       "task": "E136-DOT-TRAILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/supply/trailer.rs",
         "docs/abnahme/E136-doti.md"
       ],
-      "note": "Source d31a736 safe virtual trailer and actual accounting, model and productive host integration gates pending",
-      "updated": "2026-12-27T18:55:42+00:00"
+      "note": "Real trailer/cargo/supply and exact claimed coupling, no invented model anchors",
+      "updated": "2026-12-27T21:02:08+00:00"
     },
     {
       "task": "E205-DOT-PASSENGERS",
@@ -363,8 +363,8 @@
         "src/ui/achievement_runtime.rs",
         "docs/abnahme/E163-E164-live-doti.md"
       ],
-      "note": "Source 2ecfa00 verified event observer/galleries, actual central config/save/runtime gates remain",
-      "updated": "2026-12-27T19:24:27+00:00"
+      "note": "d07253d8 actual witness/achievement source; no Orbit/Prestige or synthetic entitlement",
+      "updated": "2026-12-27T21:02:10+00:00"
     },
     {
       "task": "E132-E133-DOT-LIVE-UPGRADES",
@@ -393,8 +393,8 @@
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E200-E227-masks-doti.md"
       ],
-      "note": "Source 1f2865c plus 5495b39 cherry-picked, WESL/Naga structural PASS; native combined gates pending",
-      "updated": "2026-12-27T19:45:17+00:00"
+      "note": "6336a52a reveal/actual native proof source; recovery kernel paused at safe boundary while R7 seams repaired",
+      "updated": "2026-12-27T21:02:09+00:00"
     },
     {
       "task": "E134-DOT-NATIVE-REVIEW",
@@ -441,16 +441,16 @@
     },
     {
       "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/menu/freeplay_rules.rs",
         "src/menu/freeplay_world.rs",
         "src/save/presets.rs",
         "docs/abnahme/E159-E160-doti.md"
       ],
-      "note": "Source 445f444 full metadata typecheck passed, central/native gates pending",
-      "updated": "2026-12-27T19:48:19+00:00"
+      "note": "R27 actual native 11/11 navigation, Freeplay visual blank atlas/nested pane + clipped create footer under targeted fix",
+      "updated": "2026-12-27T21:02:12+00:00"
     },
     {
       "task": "E237-DOT-MENU-HIERARCHY",
@@ -682,49 +682,49 @@
     },
     {
       "task": "E202-DOT-LIVE-REACTIONS",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/reaction_runtime.rs",
         "docs/abnahme/E202-live-doti.md"
       ],
-      "note": "Source 82124a3 ready; now original natural geological source art, bounded lifecycle and explicit distinct environment cause contract",
-      "updated": "2026-12-27T20:29:46+00:00"
+      "note": "R27-based exact natural environment integration chain through b2ea8ab3; central CPU/native and protocol version pending",
+      "updated": "2026-12-27T21:02:11+00:00"
     },
     {
       "task": "E162-DOT-SANDBOX-TOOLS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu/sandbox.rs",
         "src/game/sandbox.rs",
         "docs/abnahme/E162-live-doti.md"
       ],
-      "note": "Source b86d434 ready; actual typed sandbox registration, authorized local mode and atomic optional replica in progress",
-      "updated": "2026-12-27T20:35:43+00:00"
+      "note": "c6233640 reset and 4afb82fe native shop ready; full native pair/reset evidence pending",
+      "updated": "2026-12-27T21:02:12+00:00"
     },
     {
       "task": "E128-DOT-GEOLOGY-REVENUE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/economy/geology_income.rs",
         "src/economy/research.rs",
         "docs/abnahme/E128-geology-live-doti.md"
       ],
-      "note": "Source 1737838 ready; central actual E101 prospective premium, bounded optional save/net and exact statistics integration in isolated branch",
-      "updated": "2026-12-27T20:29:46+00:00"
+      "note": "v1 3c32173d and 3f56da39 on R27 894/0 CPU; v2 4e898623 +5b1b2adc independent integration on E202 branch",
+      "updated": "2026-12-27T20:52:28+00:00"
     },
     {
       "task": "E129-E130-DOT-CENTRAL-STATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/game.rs",
         "docs/abnahme/E129-E130-central-doti.md"
       ],
-      "note": "Real station and existing upgrade authority registration/save/delta hooks, existing Doti-ready station and session/save/net scopes reused; fail-closed missing Claude art",
-      "updated": "2026-12-27T20:23:43+00:00"
+      "note": "31f893f; R27 CPU 894/0 and actual native menu pass; 739215a2 +222f097a E132 consumers ready for next candidate, original art remains missing",
+      "updated": "2026-12-27T21:02:08+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT-COMFORT",
@@ -740,15 +740,48 @@
     },
     {
       "task": "E51-DOT-LIVE-WORLD-AUDIO",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/audio/world.rs",
         "assets/audio/world/",
         "docs/abnahme/E51-live-doti.md"
       ],
-      "note": "Actual distance/landing/supply/robot/world loops with existing asset bank; no synthetic audio proof",
-      "updated": "2026-12-27T20:29:45+00:00"
+      "note": "Source 34a746b, 75dadb62 real motion and finite supply/loop lifecycle; central CPU/audio evidence pending",
+      "updated": "2026-12-27T20:40:37+00:00"
+    },
+    {
+      "task": "E50-DOT-LIVE-TOOL-AUDIO",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/audio/tools.rs",
+        "docs/abnahme/E50-live-doti.md"
+      ],
+      "note": "Source f7a770fd actual confirmed tool audio lifecycle; exact momentary guest wire and hearing gates remain",
+      "updated": "2026-12-27T20:52:09+00:00"
+    },
+    {
+      "task": "E137-DOT-CORE-ROUTE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E137-core-route-doti.md",
+        "src/game/core_route_review.rs"
+      ],
+      "note": "Actual research, drive and supply core proof; paid station art gate remains open",
+      "updated": "2026-12-27T21:02:10+00:00"
+    },
+    {
+      "task": "E204-DOT-RESERVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/supply/gas_pulse.rs",
+        "docs/abnahme/E204-live-doti.md"
+      ],
+      "note": "Fictional explicit finite field reserve and confirmed game-only resource lifecycle, gas delivery owns real reserve",
+      "updated": "2026-12-27T21:02:11+00:00"
     }
   ],
   "acks": [
@@ -776,5 +809,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:35:44+00:00"
+  "reported_at": "2026-12-27T21:02:12+00:00"
 }
