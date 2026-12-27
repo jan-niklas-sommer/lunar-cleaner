@@ -636,7 +636,7 @@ pub(crate) mod tests {
         vehicles::fleet::VehicleKind,
     };
     use bevy::state::app::StatesPlugin;
-    fn scenario() -> (
+    pub(crate) fn scenario() -> (
         App,
         CampaignSettings,
         VehicleId,
