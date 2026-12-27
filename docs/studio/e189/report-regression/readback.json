@@ -1,0 +1,58 @@
+{
+  "schema": "eisplanet.studio.e189.e187-positive-regression",
+  "validation": "PASS",
+  "exe_sha256": "9bea796d2027c447fe5e8c85367ed09e99c561598a32038fbac2cd319020a54b",
+  "native_log_sha256": "72a3e53838365fac876f184d2cdfe060c6451a594d2699aefbc3901c6bb62ff6",
+  "model_ready_age_s": 5.03,
+  "ready_frame": 1139,
+  "floor_mesh_material_visible": true,
+  "fonts_ready": true,
+  "image_requests_before_consent": 0,
+  "image_requests": 1,
+  "accepted": 1,
+  "exported": true,
+  "actual_edit_readback": true,
+  "selected_measure_count": 5,
+  "offline_html": true,
+  "images": {
+    "preview-ui.png": {
+      "pixels": [
+        1280,
+        720
+      ],
+      "sha256": "f5ab74d9e773d07385b03203f15adc36f057a459a22a2c82795c7c7572cdb35d"
+    },
+    "consent-ui.png": {
+      "pixels": [
+        1280,
+        720
+      ],
+      "sha256": "1bb2d2302d0a2e3b11049349cb744dcea21f2910a57365eff8206bc174ef37ed"
+    },
+    "screenshot.png": {
+      "pixels": [
+        800,
+        450
+      ],
+      "sha256": "8064a4aefbd07a49233bb199eec52da536868d3f2a61e0e2f0460687753f70b6"
+    }
+  },
+  "output_files": {
+    "report.html": "5f42d5a0c32d1220125040ed8e407e73b8599ea691713eb4e3630a6c849994c5",
+    "report.txt": "1f5f3507bb29e30164ebdf6f98078800785b865fc74b41ae060527e33ef867af",
+    "screenshot.png": "8064a4aefbd07a49233bb199eec52da536868d3f2a61e0e2f0460687753f70b6"
+  },
+  "accepted_e187_original_screenshot": {
+    "sha256": "8064a4aefbd07a49233bb199eec52da536868d3f2a61e0e2f0460687753f70b6",
+    "byte_identical": true,
+    "mean_abs_rgb_delta": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "lossless_ui_archive": {
+    "consent.webp": "30edb1f0bc4cbcb938e13a92c21d440c4b731e24dcecdc3289bddcfc3044226b",
+    "preview.webp": "fe80e00045fd8f654bd48a3d0483e8d1cef9a73594b3f998a744d462860acec1"
+  }
+}

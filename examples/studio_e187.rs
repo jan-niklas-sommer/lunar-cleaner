@@ -7,7 +7,7 @@ mod report;
 use bevy::{
     app::AppExit,
     asset::{AssetPlugin, RenderAssetUsages},
-    camera::RenderTarget,
+    camera::{RenderTarget, visibility::ViewVisibility},
     gltf::GltfAssetLabel,
     input::{
         ButtonState,
@@ -38,6 +38,8 @@ enum Mode {
     Stale,
     Interactive,
 }
+#[derive(Component)]
+struct ProofGround;
 #[derive(Resource)]
 struct Run {
     mode: Mode,
@@ -47,7 +49,8 @@ struct Run {
     frame: u32,
     stage: u8,
     at: u32,
-    model_ready: bool,
+    at_s: f64,
+    model_ready_at: Option<f64>,
     initialized: bool,
 }
 fn main() -> AppExit {
@@ -86,7 +89,8 @@ fn main() -> AppExit {
             frame: 0,
             stage: 0,
             at: 0,
-            model_ready: false,
+            at_s: 0.,
+            model_ready_at: None,
             initialized: false,
         })
         .add_plugins(
@@ -147,6 +151,7 @@ fn setup(
         Transform::from_xyz(4., 8., 3.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
+        ProofGround,
         Mesh3d(meshes.add(Plane3d::default().mesh().size(22., 22.))),
         MeshMaterial3d(mats.add(StandardMaterial {
             base_color: Color::srgb(0.53, 0.72, 0.79),
@@ -161,7 +166,11 @@ fn setup(
             )),
             Transform::IDENTITY,
         ))
-        .observe(|_: On<WorldInstanceReady>, mut run: ResMut<Run>| run.model_ready = true);
+        .observe(
+            |_: On<WorldInstanceReady>, mut run: ResMut<Run>, time: Res<Time<Real>>| {
+                run.model_ready_at = Some(time.elapsed_secs_f64());
+            },
+        );
     let mut s = ReportSession::new(
         BuildId::new("0.1.0", &run.commit).unwrap(),
         if run.mode == Mode::Sensitive {
@@ -200,6 +209,11 @@ fn drive(
     mut run: ResMut<Run>,
     mut panel: ResMut<ReportPanel>,
     snapshot: Res<MetricsSnapshot>,
+    time: Res<Time<Real>>,
+    server: Res<AssetServer>,
+    meshes: Res<Assets<Mesh>>,
+    materials: Res<Assets<StandardMaterial>>,
+    ground: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &ViewVisibility), With<ProofGround>>,
     buttons: Query<(Entity, &ReportActionTag)>,
     window: Query<Entity, With<PrimaryWindow>>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -207,12 +221,53 @@ fn drive(
     mut exit: MessageWriter<AppExit>,
 ) {
     run.frame += 1;
-    if run.frame > 2200 && run.mode != Mode::Interactive {
+    let now = time.elapsed_secs_f64();
+    if now > 35. && run.mode != Mode::Interactive {
         eprintln!("E187 PROBE TIMEOUT at stage {}", run.stage);
         exit.write(AppExit::error());
         return;
     }
-    if !run.initialized && run.model_ready && run.frame > 120 && snapshot.frame.is_some() {
+    // A loaded GLB isn't the same as a fully rendered frame. In an automated
+    // proof, allow native shaders/mesh extraction and UI glyphs real elapsed
+    // time after WorldInstanceReady; verify the floor is visible and both its
+    // mesh and material, plus the real report fonts, are available. No image
+    // is acquired to check readiness: E187's separate image consent is untouched.
+    let age = run.model_ready_at.map_or(-1., |t| now - t);
+    let warm_age = if run.mode == Mode::Interactive {
+        0.25
+    } else {
+        5.
+    };
+    let warm_frames = if run.mode == Mode::Interactive {
+        8
+    } else {
+        300
+    };
+    let floor_ready = ground.single().is_ok_and(|(mesh, material, visibility)| {
+        visibility.get() && meshes.get(&mesh.0).is_some() && materials.get(&material.0).is_some()
+    });
+    let fonts_ready = [
+        "fonts/FiraSans-Regular.ttf",
+        "fonts/FiraSans-Bold.ttf",
+        "fonts/FiraMono-Medium.ttf",
+    ]
+    .iter()
+    .all(|path| {
+        server
+            .get_handle::<Font>(*path)
+            .is_some_and(|h| server.is_loaded_with_dependencies(h.id()))
+    });
+    if !run.initialized
+        && age >= warm_age
+        && run.frame > warm_frames
+        && floor_ready
+        && fonts_ready
+        && snapshot.frame.is_some()
+    {
+        println!(
+            "E187 READY model_age_s={age:.2} frames={} floor_mesh_material_visible=true fonts_ready=true capture_requests={}",
+            run.frame, panel.capture_requests
+        );
         panel.replace_metrics(report::selected_numeric_snapshot(&snapshot));
         let class = match run.mode {
             Mode::Sensitive => ViewClass::Sensitive,
@@ -222,8 +277,13 @@ fn drive(
         panel.set_view(ViewStamp { epoch: 1, class });
         run.initialized = true;
         run.at = run.frame;
+        run.at_s = now;
     }
-    if !run.initialized || run.mode == Mode::Interactive || run.frame - run.at < 6 {
+    if !run.initialized
+        || run.mode == Mode::Interactive
+        || run.frame - run.at < 6
+        || now - run.at_s < 0.10
+    {
         return;
     }
     let mut next = false;
@@ -422,5 +482,6 @@ fn drive(
     if next {
         run.stage += 1;
         run.at = run.frame;
+        run.at_s = now;
     }
 }

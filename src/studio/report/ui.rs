@@ -12,12 +12,19 @@ use bevy::{
     },
     prelude::*,
     render::view::screenshot::{Screenshot, ScreenshotCaptured},
-    ui::{InteractionDisabled, UiTargetCamera},
+    ui::{GlobalZIndex, InteractionDisabled, UiTargetCamera},
     ui_widgets::{Activate, Button, ScrollArea},
     window::PrimaryWindow,
 };
 use bevy_lunex::prelude::{Ab, Dimension, Rl, UiLayout, UiLayoutRoot, UiSystems};
-use std::{collections::VecDeque, path::PathBuf};
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+// An asynchronous capture must never land in a reopened, different report session.
+static NEXT_PANEL: AtomicU64 = AtomicU64::new(1);
 
 const INK: Color = Color::srgb(0.94, 0.97, 0.99);
 const ICE: Color = Color::srgb(0.49, 0.86, 0.96);
@@ -66,6 +73,7 @@ struct Captured {
 }
 #[derive(Resource)]
 pub struct ReportPanel {
+    instance: u64,
     pub session: ReportSession,
     destination: PathBuf,
     target: Option<Handle<Image>>,
@@ -89,6 +97,7 @@ impl ReportPanel {
         ui_camera: Entity,
     ) -> Self {
         Self {
+            instance: NEXT_PANEL.fetch_add(1, Ordering::Relaxed),
             session,
             destination,
             target,
@@ -129,7 +138,25 @@ impl ReportPanel {
     pub fn panel_status(&self) -> &'static str {
         self.status
     }
+    /// A host can detach this modal at any time. Explicitly discard any unconfirmed
+    /// draft, cancel pending image tickets, and release the preview image before removal.
+    /// A successful export remains closed/saved; never remove its local package.
+    pub fn abort_and_release(&mut self, images: &mut Assets<Image>) {
+        if !self.session.is_closed() {
+            self.session.discard();
+            self.discarded = true;
+            self.status = "Entwurf verworfen. Kein Berichtspaket erstellt.";
+        }
+        release_image(self, images);
+        self.actions.clear();
+        self.editing = false;
+        self.edit_buffer.clear();
+        self.dirty = true;
+    }
 }
+/// Allows an embedding host to update modal/session visibility before native widgets.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ReportUiSet;
 #[derive(Default)]
 pub struct ReportUiPlugin;
 impl Plugin for ReportUiPlugin {
@@ -140,7 +167,9 @@ impl Plugin for ReportUiPlugin {
         app.add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (keyboard, process_actions, redraw, viewport).chain(),
+                (keyboard, process_actions, redraw, viewport)
+                    .chain()
+                    .in_set(ReportUiSet),
             )
             .add_systems(PostUpdate, apply_shell.after(UiSystems::Compute));
     }
@@ -186,8 +215,13 @@ fn apply_shell(bounds: Query<&Dimension, With<Bounds>>, mut shell: Query<&mut No
 fn keyboard(
     mut input: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut panel: ResMut<ReportPanel>,
+    panel: Option<ResMut<ReportPanel>>,
 ) {
+    let Some(mut panel) = panel else {
+        // Do not replay old keyboard input on opening a new modal.
+        for _ in input.read() {}
+        return;
+    };
     for ev in input.read() {
         if ev.state != ButtonState::Pressed || !panel.editing {
             continue;
@@ -240,10 +274,11 @@ fn release_image(panel: &mut ReportPanel, images: &mut Assets<Image>) {
 }
 fn process_actions(
     mut commands: Commands,
-    mut panel: ResMut<ReportPanel>,
+    panel: Option<ResMut<ReportPanel>>,
     mut images: ResMut<Assets<Image>>,
     mut focus: ResMut<InputFocus>,
 ) {
+    let Some(mut panel) = panel else { return };
     if panel
         .captured
         .as_ref()
@@ -300,7 +335,10 @@ fn process_actions(
                     if panel.session.capture_still_authorized(ticket) {
                         panel.capture_requests += 1;
                         panel.status = "Freigegebenes Bild wird lokal im Speicher erfasst.";
-                        commands.spawn(Screenshot::image(target)).observe(move |event:On<ScreenshotCaptured>,mut panel:ResMut<ReportPanel>,mut images:ResMut<Assets<Image>>|{
+                        let instance = panel.instance;
+                        commands.spawn(Screenshot::image(target)).observe(move |event:On<ScreenshotCaptured>,panel:Option<ResMut<ReportPanel>>,mut images:ResMut<Assets<Image>>|{
+                            let Some(mut panel) = panel else { return };
+                            if panel.instance != instance { return; }
                             if panel.session.accept_image(ticket){
                                 release_image(&mut panel,&mut images);
                                 let mut img=event.image.clone();
@@ -475,7 +513,11 @@ fn button(
     if disabled {
         b.insert(InteractionDisabled);
     } else {
-        b.observe(move |_: On<Activate>, mut panel: ResMut<ReportPanel>| panel.queue(action));
+        b.observe(move |_: On<Activate>, panel: Option<ResMut<ReportPanel>>| {
+            if let Some(mut panel) = panel {
+                panel.queue(action);
+            }
+        });
     }
     b.with_children(|c| {
         c.spawn((
@@ -513,10 +555,17 @@ fn card_node() -> Node {
 }
 fn redraw(
     mut commands: Commands,
-    mut panel: ResMut<ReportPanel>,
+    panel: Option<ResMut<ReportPanel>>,
     f: Option<Res<Faces>>,
     roots: Query<Entity, With<PanelRoot>>,
 ) {
+    let Some(mut panel) = panel else {
+        // A combined studio does not create report controls until a report is opened.
+        for e in &roots {
+            commands.entity(e).despawn();
+        }
+        return;
+    };
     let Some(f) = f else { return };
     if !panel.dirty {
         return;
@@ -527,7 +576,7 @@ fn redraw(
     }
     let p = &*panel;
     let s = &p.session;
-    commands.spawn((PanelRoot,UiTargetCamera(p.ui_camera),TabGroup::default(),Node{width:percent(100.),height:percent(100.),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()})).with_children(|root|{
+    commands.spawn((PanelRoot,GlobalZIndex(100),UiTargetCamera(p.ui_camera),TabGroup::default(),Node{width:percent(100.),height:percent(100.),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()})).with_children(|root|{
         root.spawn((Shell,Node{width:px(825.),max_height:px(452.),height:auto(),padding:UiRect::all(px(12.)),row_gap:px(7.),flex_direction:FlexDirection::Column,
                 border:UiRect::all(px(1.)),border_radius:BorderRadius::all(px(10.)),..default()},BackgroundColor(SURFACE),BorderColor::all(LINE))).with_children(|shell|{
             shell.spawn(row()).with_children(|top|{
@@ -616,4 +665,55 @@ fn redraw(
             });
         });
     });
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    fn panel() -> ReportPanel {
+        ReportPanel::new(
+            ReportSession::new(
+                BuildId::new("0.1.0", &"a".repeat(40)).unwrap(),
+                super::super::data::Scene::HomeBase,
+                NumericMetrics::default(),
+            ),
+            PathBuf::from("unused-test-destination"),
+            None,
+            Entity::PLACEHOLDER,
+        )
+    }
+
+    #[test]
+    fn detached_draft_releases_preview_and_reopened_instance_differs() {
+        let mut old = panel();
+        let mut images = Assets::<Image>::default();
+        old.session.edit_steps("Open gate");
+        old.set_view(ViewStamp {
+            epoch: 1,
+            class: ViewClass::CertifiedIsolated,
+        });
+        assert!(old.session.offer_image());
+        let ticket = old.session.consent_image().unwrap();
+        assert!(old.session.accept_image(ticket));
+        let image = Image::default();
+        let preview = images.add(image.clone());
+        let id = preview.id();
+        old.captured = Some(Captured {
+            ticket,
+            image,
+            preview,
+        });
+        old.editing = true;
+        old.edit_buffer.push_str("Unconfirmed");
+        old.queue(ReportAction::ConfirmExport);
+        old.abort_and_release(&mut images);
+        assert!(old.session.is_closed() && old.discarded && !old.export_succeeded);
+        assert!(old.session.ready_ticket().is_none() && old.captured.is_none());
+        assert!(images.get(id).is_none());
+        assert!(!old.editing && old.edit_buffer.is_empty() && old.actions.is_empty());
+        let reopened = panel();
+        assert_ne!(old.instance, reopened.instance);
+        assert!(reopened.session.ready_ticket().is_none() && !reopened.session.is_closed());
+    }
 }
