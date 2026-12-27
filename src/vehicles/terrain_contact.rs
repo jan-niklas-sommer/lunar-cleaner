@@ -477,7 +477,7 @@ fn tire_shell_penetration(
             (0., -0.97),
             (0., 0.97),
         ] {
-            let y = radius * (1.0 - (1.0 - z * z).max(0.0_f64).sqrt());
+            let y = radius * (1.0 - (1.0_f64 - z * z).max(0.0_f64).sqrt());
             let p = foot + tire_right * (x * half_width) + tire_forward * (z * radius) + normal * y;
             let dir = p.try_normalize()?;
             let sample = surface.sample(dir)?;
