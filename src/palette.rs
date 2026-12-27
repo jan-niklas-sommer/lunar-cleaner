@@ -32,6 +32,50 @@ pub const VIEW_FOV_Y_DEG: f32 = 60.0;
 pub const SUN_LUX: f32 = 7_500.0;
 pub const AMBIENT_FILL: f32 = 145.0;
 pub const BLOOM_INTENSITY: f32 = 0.14;
+
+// E226 candidate: original soft daytime art direction. These are local
+// visual values, not round rules or a replacement for E126/E127.
+// Deliberate A/B: absent in all ordinary sessions until native review.
+#[derive(Clone, Copy, Debug)]
+pub struct ArtLighting {
+    pub sun: Color,
+    pub lux: f32,
+    pub ambient: Color,
+    pub fill: f32,
+    pub bloom: f32,
+}
+pub fn art_lighting(candidate: bool) -> ArtLighting {
+    if candidate {
+        ArtLighting {
+            sun: Color::srgb_u8(0xff, 0xe9, 0xcf),
+            lux: 8_100.,
+            ambient: Color::srgb_u8(0xb1, 0xd1, 0xf6),
+            fill: 195.,
+            bloom: 0.105,
+        }
+    } else {
+        ArtLighting {
+            sun: SUN_COLD,
+            lux: SUN_LUX,
+            ambient: AMBIENT,
+            fill: AMBIENT_FILL,
+            bloom: BLOOM_INTENSITY,
+        }
+    }
+}
+/// Immutable per-process candidate switch, only in a native E226 review.
+/// Never consumes a save/host preference or toggles midway through a frame.
+pub fn e226_preview_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("EISPLANET_REVIEW_PNG").is_some()
+            && std::env::var("EISPLANET_REVIEW_CASE").is_ok_and(|s| s.starts_with("art:"))
+            && std::env::var("EISPLANET_E226_ART").is_ok_and(|s| s == "1")
+    })
+}
+pub fn e226_weight() -> f32 {
+    if e226_preview_enabled() { 1. } else { 0. }
+}
 /// Kleine diffuse Lesbarkeitsreserve der Kamera-Griffmodelle. Kein
 /// zusätzliches Weltlicht, kein neues Schattenatlas und keine globale
 /// Aufhellung. Obergrenze in linearen HDR-Materialwerten, weit unter 1.
@@ -50,16 +94,17 @@ pub fn review_effects_enabled() -> bool {
 }
 
 pub fn ambient_light() -> GlobalAmbientLight {
+    let art = art_lighting(e226_preview_enabled());
     GlobalAmbientLight {
-        color: AMBIENT,
-        brightness: AMBIENT_FILL,
+        color: art.ambient,
+        brightness: art.fill,
         ..default()
     }
 }
 
 pub fn camera_bloom() -> Bloom {
     Bloom {
-        intensity: BLOOM_INTENSITY,
+        intensity: art_lighting(e226_preview_enabled()).bloom,
         ..Bloom::NATURAL
     }
 }
@@ -84,6 +129,9 @@ struct SunKey;
 /// aktuellen Kameraposition. Host/Gast und spätere Welten erhalten dasselbe
 /// Licht unabhängig von Laufweg, Kamerawackler oder Wiederbeitritt.
 fn key_direction(grid: &PlanetGrid) -> DVec3 {
+    key_direction_for_art(grid, e226_preview_enabled())
+}
+fn key_direction_for_art(grid: &PlanetGrid, candidate: bool) -> DVec3 {
     let home = grid
         .ids()
         .find(|&id| grid.neighbors(id).len() == 6)
@@ -95,16 +143,25 @@ fn key_direction(grid: &PlanetGrid) -> DVec3 {
     let right = forward.cross(up).normalize_or_zero();
     // Rund 34° Sonnenhöhe, seitlich zum Ausgang; modelliert Kanten statt
     // flächig aus der Kamerarichtung zu beleuchten.
-    (up * 0.57 - right * 0.68 - forward * 0.45).normalize_or(up)
+    if candidate {
+        // Higher but still directional daylight; same world-fixed azimuth.
+        // Existing cascade count, shadow map, and warm station lights stay.
+        let tangent = (-right * 0.68 - forward * 0.45).normalize_or_zero();
+        (up * 48_f64.to_radians().sin() + tangent * 48_f64.to_radians().cos())
+            .normalize_or(up)
+    } else {
+        (up * 0.57 - right * 0.68 - forward * 0.45).normalize_or(up)
+    }
 }
 
 fn spawn_sun(mut commands: Commands) {
+    let art = art_lighting(e226_preview_enabled());
     commands.spawn((
         Name::new("Kaltes Sonnen-Streiflicht"),
         SunKey,
         DirectionalLight {
-            color: SUN_COLD,
-            illuminance: SUN_LUX,
+            color: art.sun,
+            illuminance: art.lux,
             shadow_maps_enabled: review_effects_enabled(),
             ..default()
         },
@@ -510,6 +567,23 @@ mod tests {
     }
 
     #[test]
+    fn e226_direction_changes_elevation_not_world_anchor_azimuth() {
+        let grid = PlanetGrid::new(1_000., 20_000.);
+        let home = grid.ids().find(|&id| grid.neighbors(id).len() == 6).unwrap();
+        let up = (grid.corners(home)[0] + grid.corners(home)[1]).normalize();
+        let old = key_direction_for_art(&grid, false);
+        let new = key_direction_for_art(&grid, true);
+        let tangent = |sun: DVec3| (sun - up * up.dot(sun)).normalize();
+        assert!(old.dot(up) < new.dot(up));
+        assert!((new.dot(up).asin().to_degrees() - 48.).abs() < 1e-8);
+        assert!(tangent(old).dot(tangent(new)) > 1. - 1e-8);
+        let a = art_lighting(true);
+        assert!(a.fill > AMBIENT_FILL && a.fill <= 210.);
+        assert!(a.lux <= 8500. && a.bloom <= BLOOM_INTENSITY);
+        assert_eq!(art_lighting(false).sun, SUN_COLD);
+    }
+
+    #[test]
     fn streiflicht_liegt_oberhalb_des_startfeldes_und_bleibt_normalisiert() {
         let grid = PlanetGrid::new(1_000.0, 20_000.0);
         let home = grid
@@ -517,7 +591,7 @@ mod tests {
             .find(|&id| grid.neighbors(id).len() == 6)
             .unwrap();
         let up = (grid.corners(home)[0] + grid.corners(home)[1]).normalize();
-        let sun = key_direction(&grid);
+        let sun = key_direction_for_art(&grid, false);
         assert!(sun.is_finite() && (sun.length() - 1.0).abs() < 1e-8);
         assert!(sun.dot(up) > 0.4 && sun.dot(up) < 0.8);
     }

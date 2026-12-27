@@ -35,7 +35,8 @@ const SKIRT_M: f64 = 0.15;
 pub type VolumeMaterial = ExtendedMaterial<StandardMaterial, VolumeExtension>;
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct VolumeExtension {
-    /// rich shader [0/1], aimed HexId (-1 none), frozen tint limit metres, reserved.
+    /// rich shader [0/1], aimed HexId (-1 none), frozen tint limit metres,
+    /// E226 local art review weight [0/1] (not terrain or depth state).
     #[uniform(100)]
     pub params: Vec4,
     #[storage(101, read_only, visibility(fragment))]
@@ -73,7 +74,7 @@ pub fn volume_material(
                 if rich { 1.0 } else { 0.0 },
                 aimed.map_or(-1., |h| h.0 as f32),
                 tint_limit,
-                0.,
+                crate::palette::e226_weight(),
             ),
             tint_fields,
             tint_data,
@@ -4685,6 +4686,18 @@ fn commit_field_swap(
 const MAX_TINTS_PER_FIELD: usize = 32;
 const MAX_TINTS_TOTAL: usize = 4096;
 fn nature_tint_rgb(index: usize) -> [f32; 3] {
+    if crate::palette::e226_preview_enabled() {
+        // Blended on only the same actual E104/E107 tint footprint.
+        // No wider radius, new candidates, or altered release/visibility.
+        return match index {
+            0 => [0.105, 0.295, 0.115], // warm pine meadow
+            1 => [0.135, 0.365, 0.19],  // sea-side sage
+            2 => [0.40, 0.265, 0.105],  // golden dry soil
+            3 => [0.22, 0.28, 0.34],    // cool heather
+            4 => [0.13, 0.085, 0.10],   // warm basalt
+            _ => [0.22, 0.17, 0.32],     // fungal lilac
+        };
+    }
     // E92 muted nature palette, linear RGB. Under thin ice this is a subtle
     // tint from an actual near-bare candidate, not an oversized foliage tile.
     match index {
