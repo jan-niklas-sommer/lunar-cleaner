@@ -394,14 +394,14 @@
     },
     {
       "task": "E157-DOT-PROFILE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/balancing/freeplay.rs",
         "docs/abnahme/E157-doti.md"
       ],
-      "note": "Typed per-world editable profile grounded in E156, no mutation of campaign TOML, technical bounds",
-      "updated": "2026-12-27T18:39:19+00:00"
+      "note": "Source 53974a5, real 752/752 catalog classifier audit and full game metadata; central compile and runtime integration pending",
+      "updated": "2026-12-27T18:56:06+00:00"
     },
     {
       "task": "E133-DOT-ATTACHMENTS",
@@ -494,6 +494,17 @@
       ],
       "note": "One focused genuine small-lip / true barrier player and vehicle movement review; reuse already-green hard rim regression, no simulation tuning or extra GPU runs",
       "updated": "2026-12-27T18:55:42+00:00"
+    },
+    {
+      "task": "E158-DOT-WORLD-EDITOR",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/menu/freeplay_world.rs",
+        "docs/abnahme/E158-doti.md"
+      ],
+      "note": "Actual typed E157 profile editor and generator preview, Cozy controls, no campaign TOML changes",
+      "updated": "2026-12-27T18:56:06+00:00"
     }
   ],
   "acks": [
@@ -521,5 +532,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:55:42+00:00"
+  "reported_at": "2026-12-27T18:56:06+00:00"
 }
