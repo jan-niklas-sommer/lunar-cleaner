@@ -1,6 +1,6 @@
 //! E54 – sichtbare Maschinenzustände, ausschließlich aus Hostdaten. Keine Treffer,
 //! Käufe oder Energieabrechnung in der Darstellung.
-use bevy::{light::NotShadowCaster, prelude::*};
+use bevy::{light::NotShadowCaster, math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,14 +8,12 @@ use crate::{
     automation::robots::Robots,
     balancing::Balancing,
     models::{
-        registry::ModelReady,
+        registry::{ModelReady, ModelSlot},
         transport::{VehicleArtSet, VehicleModel},
+        wear::WearPipeOwner,
     },
     session::{GameState, ReplicateAppExt, RoundSetup, SimSet, is_authority, types::*},
-    supply::{
-        gas::GasFlow,
-        placement::{Buildings, great_circle},
-    },
+    supply::{gas::GasFlow, placement::Buildings},
     vehicles::{
         drive::VehicleVisual,
         fleet::{Fleet, Vehicle, VehicleKind},
@@ -372,67 +370,319 @@ fn animate_vehicle_fx(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum GasSignal {
+    Core,
+    Surface,
+}
 #[derive(Component)]
-struct GasPulse(BuildingId);
+struct GasPulse(BuildingId, GasSignal);
 
-/// Eine sparsame laufende Perle je tatsächlich durchströmtem Leitungssegment.
-/// Kein Partikelverlauf über inaktive Leitungen; die Wellenrichtung folgt dem
-/// vorhandenen Großkreis (nicht einer neuen Netzsimulation).
+/// The exact *rendered* finite pipe cylinder: placement already created these
+/// roots using its checked connection path, fitted normals, and chord gaps.
+/// Read its absolute centre, rotation and scale, not a second great-circle or
+/// ground-height approximation. `rohr_muffe` includes the real joint sleeves.
+#[derive(Clone, Copy, Debug)]
+struct BuiltTube {
+    center: DVec3,
+    axis: DVec3,
+    half_m: f64,
+    radius_m: f64,
+    collar: bool,
+}
+impl BuiltTube {
+    fn from_rendered(slot: &ModelSlot, at: &AbsolutePosition, tf: &Transform) -> Option<Self> {
+        let collar = match slot.key {
+            "rohr_segment" => false,
+            "rohr_muffe" => true,
+            _ => return None,
+        };
+        let center = at.0;
+        let axis = (tf.rotation * Vec3::Y).as_dvec3().try_normalize()?;
+        let half_m = f64::from(tf.scale.y) * 0.5;
+        let radius_m = f64::from(tf.scale.x.min(tf.scale.z));
+        if !center.is_finite()
+            || center.length_squared() <= 0.
+            || !half_m.is_finite()
+            || !radius_m.is_finite()
+            || half_m <= 0.
+            || radius_m <= 0.
+        {
+            return None;
+        }
+        Some(Self {
+            center,
+            axis,
+            half_m,
+            radius_m,
+            collar,
+        })
+    }
+    fn ends(self) -> (DVec3, DVec3) {
+        (
+            self.center - self.axis * self.half_m,
+            self.center + self.axis * self.half_m,
+        )
+    }
+    /// A ball of this radius fits entirely in this finite cylinder, including
+    /// cap clearance. Negative means the point isn't within this actual part.
+    fn ball_clearance(self, at: DVec3) -> f64 {
+        let rel = at - self.center;
+        let along = rel.dot(self.axis);
+        let off = (rel - self.axis * along).length();
+        (self.half_m - along.abs()).min(self.radius_m - off)
+    }
+    fn surface_signal(self, at: DVec3) -> Option<GasPose> {
+        let along = (at - self.center)
+            .dot(self.axis)
+            .clamp(-self.half_m, self.half_m);
+        let center = self.center + self.axis * along;
+        // Opaque coated pipe art can hide an internal light completely. This
+        // is a separate narrow surface-light dash, not a second tube or an
+        // indicator floating above the ground. Its centre sits directly on
+        // the actual shell; only a millimetre of render offset avoids z-fight.
+        let up = center.try_normalize()?;
+        let radial = (up - self.axis * up.dot(self.axis)).try_normalize()?;
+        let side = self.axis.cross(radial).try_normalize()?;
+        let length = (2. * (self.half_m - along.abs())).min(0.65 * self.radius_m);
+        if length <= 0.002 {
+            return None;
+        }
+        let at = center + radial * (self.radius_m + 0.001);
+        let rotation = Quat::from_mat3(&Mat3::from_cols(
+            side.as_vec3(),
+            self.axis.as_vec3(),
+            radial.as_vec3(),
+        ));
+        let scale = Vec3::new((0.16 * self.radius_m) as f32, length as f32, 0.002);
+        Some(GasPose {
+            at,
+            rotation,
+            scale,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug)]
+struct GasPose {
+    at: DVec3,
+    rotation: Quat,
+    scale: Vec3,
+}
+struct BuiltPipePath {
+    points: Vec<DVec3>,
+    tubes: Vec<BuiltTube>,
+    length: f64,
+}
+impl BuiltPipePath {
+    fn new(from: DVec3, to: DVec3, tubes: Vec<BuiltTube>) -> Option<Self> {
+        let from_dir = from.try_normalize()?;
+        let direction = (to - from).try_normalize()?;
+        let mut segments = tubes
+            .iter()
+            .copied()
+            .filter(|x| !x.collar)
+            .collect::<Vec<_>>();
+        // Placement roots' positive local Y follows source->destination. Sort
+        // by angular distance along the real spherical line; slope heights
+        // must not change the order. The tie uses finite actual positions.
+        segments.sort_by(|a, b| {
+            from_dir
+                .angle_between(a.center)
+                .total_cmp(&from_dir.angle_between(b.center))
+                .then(a.center.x.total_cmp(&b.center.x))
+                .then(a.center.y.total_cmp(&b.center.y))
+                .then(a.center.z.total_cmp(&b.center.z))
+        });
+        let first = *segments.first()?;
+        let oriented = |part: BuiltTube| {
+            let (a, b) = part.ends();
+            if part.axis.dot(direction) >= 0. {
+                (a, b)
+            } else {
+                (b, a)
+            }
+        };
+        let (start, mut end) = oriented(first);
+        let mut points = vec![start, end];
+        for part in segments.into_iter().skip(1) {
+            let (next_start, next_end) = oriented(part);
+            // Every intentional gap must be covered by the actual finite
+            // sleeve. Its convex cylinder contains both endpoints and the
+            // collar centre, so no guessed arc or floating bridge is needed.
+            if end.distance(next_start) > 1e-6 {
+                let join = (end + next_start) * 0.5;
+                let collar = tubes
+                    .iter()
+                    .copied()
+                    .filter(|t| {
+                        t.collar
+                            && t.ball_clearance(end) >= -1e-5
+                            && t.ball_clearance(next_start) >= -1e-5
+                    })
+                    .min_by(|a, b| {
+                        a.center
+                            .distance_squared(join)
+                            .total_cmp(&b.center.distance_squared(join))
+                    })?;
+                points.push(collar.center);
+                points.push(next_start);
+            }
+            points.push(next_end);
+            end = next_end;
+        }
+        let length = points.windows(2).map(|p| p[0].distance(p[1])).sum::<f64>();
+        if !length.is_finite() || length <= 1e-6 {
+            return None;
+        }
+        Some(Self {
+            points,
+            tubes,
+            length,
+        })
+    }
+    fn position(&self, distance: f64) -> Option<DVec3> {
+        if !distance.is_finite() {
+            return None;
+        }
+        let mut rest = distance.rem_euclid(self.length);
+        for pair in self.points.windows(2) {
+            let span = pair[0].distance(pair[1]);
+            if span <= 1e-9 {
+                continue;
+            }
+            if rest <= span {
+                return Some(pair[0].lerp(pair[1], (rest / span).clamp(0., 1.)));
+            }
+            rest -= span;
+        }
+        self.points.last().copied()
+    }
+    fn signals(&self, distance: f64) -> Option<(Option<GasPose>, Option<GasPose>)> {
+        let at = self.position(distance)?;
+        let (tube, clearance) = self
+            .tubes
+            .iter()
+            .copied()
+            .map(|t| (t, t.ball_clearance(at)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        // At an exposed finite cap the ball shrinks/hides; a joint sleeve
+        // supplies the real containment across the shortened-cylinder gaps.
+        // Even a malformed/disappearing render path cannot float the core.
+        if clearance < 0. {
+            return None;
+        }
+        let ball_radius = (tube.radius_m * 0.75).min(clearance * 0.95);
+        let core = (ball_radius > 0.001).then(|| GasPose {
+            at,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::splat((2. * ball_radius) as f32),
+        });
+        Some((core, tube.surface_signal(at)))
+    }
+}
+
+/// One real per-pipe core light (and separate opaque-shell surface signal)
+/// follows the built model transforms. No transfer or geometry synthesis;
+/// absent/invalid render parts or zero flow fail closed without radial fallback.
 fn gas_pulses(
     mut commands: Commands,
     time: Res<Time>,
     buildings: Res<Buildings>,
     flow: Res<GasFlow>,
     assets: Res<FxAssets>,
-    mut existing: Query<(Entity, &GasPulse, &mut AbsolutePosition, &mut Visibility)>,
+    rendered: Query<(&WearPipeOwner, &ModelSlot, &AbsolutePosition, &Transform), Without<GasPulse>>,
+    mut existing: Query<
+        (
+            Entity,
+            &GasPulse,
+            &mut AbsolutePosition,
+            &mut Transform,
+            &mut Visibility,
+        ),
+        Without<WearPipeOwner>,
+    >,
 ) {
-    let mut seen = BTreeSet::new();
-    let position = |id: BuildingId| {
-        let b = buildings.all.get(&id)?;
-        Some(match b.kind {
-            BuildKind::Pipeline { from } => {
-                let a = buildings.all.get(&from)?.pos;
-                let distance = (a.angle_between(b.pos) * b.pos.length()).max(0.1);
-                let p = (time.elapsed_secs_f64() * 10.0 / distance).fract();
-                great_circle(a, b.pos, p) * (b.pos.length() + 0.68)
-            }
-            BuildKind::Gasanschluss { .. } => {
-                b.pos + b.pos.normalize() * (1.15 + (time.elapsed_secs_f64() * 1.25).fract() * 2.2)
-            }
-            _ => return None,
-        })
-    };
-    for (entity, pulse, mut pos, mut vis) in &mut existing {
-        let Some(at) = position(pulse.0) else {
-            commands.entity(entity).try_despawn();
+    let mut parts: BTreeMap<BuildingId, Vec<BuiltTube>> = BTreeMap::new();
+    for (owner, slot, at, tf) in &rendered {
+        if !flow.0.contains(&owner.0) {
+            continue;
+        }
+        if let Some(part) = BuiltTube::from_rendered(slot, at, tf) {
+            parts.entry(owner.0).or_default().push(part);
+        }
+    }
+    let t = time.elapsed_secs_f64();
+    let mut poses = BTreeMap::new();
+    for &id in &flow.0 {
+        let Some(b) = buildings.all.get(&id) else {
             continue;
         };
-        seen.insert(pulse.0);
-        if pos.0 != at {
-            pos.0 = at;
+        match b.kind {
+            BuildKind::Pipeline { from } => {
+                let Some(parent) = buildings.all.get(&from) else {
+                    continue;
+                };
+                let Some(tubes) = parts.remove(&id) else {
+                    continue;
+                };
+                let Some(path) = BuiltPipePath::new(parent.pos, b.pos, tubes) else {
+                    continue;
+                };
+                if let Some((core, surface)) = path.signals(t * 10.) {
+                    if let Some(p) = core {
+                        poses.insert((id, GasSignal::Core), p);
+                    }
+                    if let Some(p) = surface {
+                        poses.insert((id, GasSignal::Surface), p);
+                    }
+                }
+            }
+            BuildKind::Gasanschluss { .. } => {
+                let at = b.pos + b.pos.normalize() * (1.15 + (t * 1.25).fract() * 2.2);
+                poses.insert(
+                    (id, GasSignal::Core),
+                    GasPose {
+                        at,
+                        rotation: Quat::IDENTITY,
+                        scale: Vec3::splat(0.30),
+                    },
+                );
+            }
+            _ => {}
         }
-        vis.set_if_neq(if flow.0.contains(&pulse.0) {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
     }
-    for &id in &flow.0 {
-        if seen.contains(&id) {
+    for (entity, pulse, mut at, mut tf, mut vis) in &mut existing {
+        if !buildings.all.contains_key(&pulse.0) {
+            commands.entity(entity).try_despawn();
             continue;
         }
-        if let Some(at) = position(id) {
-            commands.spawn((
-                GasPulse(id),
-                AbsolutePosition(at),
-                Mesh3d(assets.puff.clone()),
-                MeshMaterial3d(assets.flow.clone()),
-                Transform::from_scale(Vec3::splat(0.30)),
-                Visibility::Inherited,
-                NotShadowCaster,
-                DespawnOnExit(GameState::Playing),
-            ));
+        if let Some(p) = poses.remove(&(pulse.0, pulse.1)) {
+            if at.0 != p.at {
+                at.0 = p.at;
+            }
+            let mut next = *tf;
+            next.rotation = p.rotation;
+            next.scale = p.scale;
+            tf.set_if_neq(next);
+            vis.set_if_neq(Visibility::Inherited);
+        } else {
+            vis.set_if_neq(Visibility::Hidden);
         }
+    }
+    for ((id, signal), pose) in poses {
+        commands.spawn((
+            GasPulse(id, signal),
+            AbsolutePosition(pose.at),
+            Mesh3d(match signal {
+                GasSignal::Core => assets.puff.clone(),
+                GasSignal::Surface => assets.bar.clone(),
+            }),
+            MeshMaterial3d(assets.flow.clone()),
+            Transform::from_rotation(pose.rotation).with_scale(pose.scale),
+            Visibility::Inherited,
+            NotShadowCaster,
+            DespawnOnExit(GameState::Playing),
+        ));
     }
 }
 
@@ -526,5 +776,287 @@ mod tests {
         world.run_system_once(reset_supply).unwrap();
         world.run_system_once(publish_supply).unwrap();
         assert!(!world.resource::<MachineSupply>().is_transferring(id));
+    }
+}
+
+#[cfg(test)]
+mod pipe_feedback_tests {
+    use super::*;
+    use crate::{
+        economy::ledger::{Ledger, LedgerPlugin},
+        game::round::RoundPlugin,
+        input::{HudLines, Toasts},
+        planet::{
+            grid::PlanetGrid,
+            ice::{IcePlugin, IceWorld},
+        },
+        session::{Outbox, Players, SessionPlugin, TickHits, TickVolume},
+        supply::{
+            gas::{GasNetwork, GasPlugin},
+            placement::{PlacementPlugin, connection_ground_path},
+        },
+        vehicles::{fleet::tangent, terrain_contact::VolumeContact},
+        volume_machine_review::{utility_setup_hits, utility_site},
+    };
+    use bevy::{
+        ecs::system::RunSystemOnce,
+        gizmos::{AppGizmoBuilder, config::DefaultGizmoConfigGroup},
+        state::app::StatesPlugin,
+    };
+    use std::time::Duration;
+
+    #[derive(Resource, Default)]
+    struct TestHeat(Vec<SurfaceHit>);
+    fn add_heat(mut prep: ResMut<TestHeat>, mut hits: ResMut<TickHits>) {
+        hits.0.append(&mut prep.0);
+    }
+    #[derive(Resource, Default)]
+    struct TestDemand(Option<DVec3>, f64);
+    fn actual_request(
+        mut req: ResMut<TestDemand>,
+        time: Res<Time>,
+        mut gas: ResMut<GasNetwork>,
+        buildings: Res<Buildings>,
+        values: Res<Balancing>,
+    ) {
+        if let Some(at) = req.0.take() {
+            req.1 = gas.bypass_change_detection().request_at(
+                &buildings,
+                &values,
+                at,
+                1.,
+                time.delta_secs_f64(),
+                true,
+            );
+        }
+    }
+    fn tick(w: &mut World) {
+        w.resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(1. / 30.));
+        w.run_schedule(FixedUpdate);
+    }
+    fn place(w: &mut World, kind: BuildKind, dir: DVec3, heading: DVec3) {
+        let d = dir.normalize();
+        let radius = w.resource::<PlanetGrid>().radius();
+        let floor = w
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .outer_radius(w.resource::<PlanetGrid>(), d)
+            .unwrap();
+        let mut players = w.resource_mut::<Players>();
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        // Controlled test stand beside a genuine surveyed construction site.
+        p.pose = PlayerPose {
+            pos: d * floor,
+            look: tangent(heading, d),
+        };
+        p.reset_motion(floor);
+        w.resource_mut::<Outbox>().push(ActionKind::Place {
+            kind,
+            at: d * radius,
+            heading,
+        });
+        tick(w);
+    }
+
+    #[test]
+    fn e231_actual_built_depression_pipe_light_stays_on_finite_geometry_and_hides_without_flow() {
+        // Start real authority, E97/E101, normal building-PlacementPlugin and
+        // actual renderer entity-spawn systems without a RenderApp/GPU. The
+        // scene is the E109 genuine surveyed solid-bed depression, not hand-
+        // drawn fake transform samples or injected GasFlow.
+        let mut a = App::new();
+        a.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SessionPlugin,
+            LedgerPlugin,
+            IcePlugin,
+            RoundPlugin,
+            GasPlugin,
+            PlacementPlugin,
+        ))
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<WorldOrigin>()
+        .init_resource::<HudLines>()
+        .init_resource::<Toasts>()
+        .init_resource::<TestHeat>()
+        .init_resource::<TestDemand>()
+        .init_gizmo_group::<DefaultGizmoConfigGroup>()
+        .add_systems(FixedUpdate, add_heat.in_set(SimSet::Tools))
+        .add_systems(FixedUpdate, actual_request.in_set(SimSet::Systems));
+        a.finish();
+        a.cleanup();
+        let w = a.world_mut();
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = strata
+            .unwrap()
+            .freeze(crate::balancing::strata::WorldSeed(42), &values.welt)
+            .unwrap();
+        crate::session::begin_volume_session(
+            w,
+            crate::session::Role::Solo,
+            PlayerId::HOST,
+            values,
+            profile,
+        )
+        .unwrap();
+        w.run_schedule(StateTransition);
+        let site = utility_site(w).expect("E109 genuine natural gas depression survey");
+        let hits = utility_setup_hits(w, site);
+        w.resource_mut::<TestHeat>().0 = hits;
+        tick(w);
+        assert!(w.resource::<TickVolume>().receipt.is_some());
+        assert!(w.resource::<Ledger>().earned > 0.);
+        assert!(
+            w.resource::<GasNetwork>()
+                .fields
+                .iter()
+                .any(|f| f.id == site.field && f.revealed)
+        );
+        place(
+            w,
+            BuildKind::Gasanschluss { field: site.field },
+            site.from,
+            site.heading,
+        );
+        let source = w
+            .resource::<Buildings>()
+            .all
+            .values()
+            .find(|b| b.kind == BuildKind::Gasanschluss { field: site.field })
+            .expect("real paid gas source")
+            .clone();
+        place(
+            w,
+            BuildKind::Pipeline { from: source.id },
+            site.to,
+            site.heading,
+        );
+        let pipe = w
+            .resource::<Buildings>()
+            .all
+            .values()
+            .find(|b| b.kind == BuildKind::Pipeline { from: source.id })
+            .expect("real paid pipeline")
+            .clone();
+        let contact =
+            VolumeContact::new(w.resource::<PlanetGrid>(), Some(w.resource::<IceWorld>())).unwrap();
+        let supports = connection_ground_path(&contact, source.pos, pipe.pos, false)
+            .expect("actual clear checked supports");
+        let depression = supports[0].length().min(supports.last().unwrap().length())
+            - supports
+                .iter()
+                .map(|p| p.length())
+                .fold(f64::INFINITY, f64::min);
+        assert!(depression > 0.035, "real surveyed depression: {depression}");
+        w.spawn((MainCamera, Transform::default()));
+        w.run_schedule(Startup);
+        w.run_system_once(create_assets).unwrap();
+        w.run_schedule(Update); // actual PlacementPlugin.draw_buildings ECS roots
+        let mut q = w.query::<(&WearPipeOwner, &ModelSlot, &AbsolutePosition, &Transform)>();
+        let tubes = q
+            .iter(w)
+            .filter(|(owner, _, _, _)| owner.0 == pipe.id)
+            .filter_map(|(_, slot, pos, tf)| BuiltTube::from_rendered(slot, pos, tf))
+            .collect::<Vec<_>>();
+        let segments = tubes.iter().filter(|t| !t.collar).count();
+        assert_eq!(
+            segments,
+            supports.len() - 1,
+            "must use exact existing rendered segments"
+        );
+        let route = BuiltPipePath::new(source.pos, pipe.pos, tubes.clone())
+            .expect("actual joined finite rendered path");
+        assert!(route.length > 1.);
+        w.resource_mut::<TestDemand>().0 = Some(pipe.pos);
+        tick(w);
+        assert!(w.resource::<TestDemand>().1 > 0.);
+        assert!(
+            w.resource::<GasFlow>().0.contains(&pipe.id)
+                && w.resource::<GasFlow>().0.contains(&source.id)
+        );
+        let cash = w.resource::<Ledger>().money;
+        let mut core_frames = 0;
+        let mut surface_frames = 0;
+        for _ in 0..96 {
+            w.resource_mut::<Time>()
+                .advance_by(Duration::from_secs_f64(route.length / 960.));
+            w.run_system_once(gas_pulses).unwrap();
+            let mut pulse_q = w.query::<(&GasPulse, &AbsolutePosition, &Transform, &Visibility)>();
+            for (p, at, tf, vis) in pulse_q
+                .iter(w)
+                .filter(|(p, _, _, vis)| p.0 == pipe.id && **vis != Visibility::Hidden)
+            {
+                let _ = vis;
+                match p.1 {
+                    GasSignal::Core => {
+                        core_frames += 1;
+                        let radius = f64::from(tf.scale.x) * 0.5;
+                        assert!(
+                            tubes
+                                .iter()
+                                .any(|part| part.ball_clearance(at.0) + 1e-7 >= radius),
+                            "complete moving light must fit existing finite pipe/sleeve: {at:?} radius={radius}"
+                        );
+                    }
+                    GasSignal::Surface => {
+                        surface_frames += 1;
+                        assert!(
+                            tubes.iter().any(|part| {
+                                let v = at.0 - part.center;
+                                let h = v.dot(part.axis);
+                                let radial = (v - part.axis * h).length();
+                                h.abs() <= part.half_m + 1e-5
+                                    && (radial - part.radius_m - 0.001).abs() < 1e-5
+                            }),
+                            "separate dash not on actual shell: {at:?}"
+                        );
+                        assert!(tf.scale.z <= 0.0021);
+                    }
+                }
+            }
+        }
+        assert!(core_frames > 0 && surface_frames > 0);
+        assert_eq!(
+            w.resource::<Ledger>().money,
+            cash,
+            "FX cannot book anything"
+        );
+        tick(w); // real reset + no demand, no artificial GasFlow mutation
+        assert!(w.resource::<GasFlow>().0.is_empty());
+        w.run_system_once(gas_pulses).unwrap();
+        let mut q = w.query::<(&GasPulse, &Visibility)>();
+        assert!(q.iter(w).all(|(_, v)| *v == Visibility::Hidden));
+        // Actual flow again, but remove only this pipeline's rendered root
+        // entities to represent missing visual geometry. Never radial fallback.
+        w.resource_mut::<TestDemand>().0 = Some(pipe.pos);
+        tick(w);
+        let mut roots = w.query::<(Entity, &WearPipeOwner)>();
+        let remove = roots
+            .iter(w)
+            .filter(|(_, owner)| owner.0 == pipe.id)
+            .map(|(e, _)| e)
+            .collect::<Vec<_>>();
+        assert!(!remove.is_empty());
+        for e in remove {
+            w.despawn(e);
+        }
+        w.run_system_once(gas_pulses).unwrap();
+        let mut q = w.query::<(&GasPulse, &Visibility)>();
+        assert!(
+            q.iter(w)
+                .all(|(p, v)| p.0 != pipe.id || *v == Visibility::Hidden)
+        );
+        println!(
+            "E231 actual paid pipe id={} supports={} rendered_spans={segments} depression_m={depression:.6} actual_centerline_m={:.6} visible_core_samples={core_frames} visible_surface_samples={surface_frames} flow_stop_and_missing_geometry_hidden=true",
+            pipe.id.0,
+            supports.len(),
+            route.length
+        );
     }
 }
