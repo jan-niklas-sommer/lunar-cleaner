@@ -1808,6 +1808,9 @@ mod tests {
             Self { lo, hi, tris }
         }
         fn first_hit(&self, eye: DVec3, ray: DVec3, limit: f64) -> f64 {
+            self.hit(eye, ray, limit, true)
+        }
+        fn hit(&self, eye: DVec3, ray: DVec3, limit: f64, front_only: bool) -> f64 {
             let mut first = 0.0f64;
             let mut last = limit;
             for i in 0..3 {
@@ -1831,9 +1834,9 @@ mod tests {
                 let f = c - a;
                 let p = ray.cross(f);
                 let det = e.dot(p);
-                if det <= 1e-12 {
+                if det.abs() <= 1e-12 || (front_only && det < 0.) {
                     continue;
-                } // reject back faces
+                } // actual assertion remains front-facing only
                 let d = eye - a;
                 let u = d.dot(p) / det;
                 if !(-1e-8..=1.0 + 1e-8).contains(&u) {
@@ -2027,16 +2030,30 @@ mod tests {
         };
         let mut fields = changed.iter().map(|k| k.hex).collect::<BTreeSet<_>>();
         fields.extend(all_owned.iter().map(|k| k.hex));
+        // A ray just outside a boundary-crossing excavation can meet an
+        // untouched neighbor, whose ordinary background exists in the real
+        // game too. Include that actual renderer field, not a fake sky cap.
+        let neighbors = fields
+            .iter()
+            .flat_map(|&h| grid.neighbors(h).iter().copied())
+            .collect::<Vec<_>>();
+        fields.extend(neighbors);
         let mut probes = Vec::new();
         let mut coarse_wall_triangles = 0usize;
-        for h in fields {
+        for &h in &fields {
             let keys = wanted.get(&h).cloned().unwrap_or_default();
-            let background = partitioned_field_mesh(&source, h, &keys).unwrap();
+            let background = if desired_detail(&grid, h, outer_eye, false, !keys.is_empty()) {
+                partitioned_field_mesh(&source, h, &keys).unwrap()
+            } else {
+                far_field_mesh(&source, h, 2).unwrap()
+            };
             coarse_wall_triangles += background.stats.wall_triangles;
-            probes.push(ProbeMesh::new(background));
+            probes.push((h, None, ProbeMesh::new(background)));
             for k in keys {
-                probes.push(ProbeMesh::new(
-                    exact_patch_mesh_owned(&source, k, &all_owned).unwrap(),
+                probes.push((
+                    h,
+                    Some(k),
+                    ProbeMesh::new(exact_patch_mesh_owned(&source, k, &all_owned).unwrap()),
                 ));
             }
         }
@@ -2079,13 +2096,50 @@ mod tests {
                     let Some(physical) = physical_hit(eye, ray) else {
                         panic!("fixture target should be solid")
                     };
+                    let at = eye + ray * physical;
+                    let h = grid.hex_at(at);
+                    assert!(
+                        fields.contains(&h),
+                        "actual physical hit field {h:?} absent from test renderer set"
+                    );
+                    let patch = owner_patch(&grid, at.normalize()).unwrap();
                     let rendered = probes
                         .iter()
-                        .map(|p| p.first_hit(eye, ray, physical + 3.))
+                        .map(|(_, _, p)| p.first_hit(eye, ray, physical + 3.))
                         .fold(f64::INFINITY, f64::min);
+                    if !rendered.is_finite() {
+                        // Collect diagnostics on a failure; two-sided output
+                        // never counts as passing the front-facing assertion.
+                        let nearest = |front| {
+                            probes
+                                .iter()
+                                .map(|(h, k, p)| (*h, *k, p.hit(eye, ray, 30., front)))
+                                .min_by(|a, b| a.2.total_cmp(&b.2))
+                                .unwrap()
+                        };
+                        let local = grid.to_local(h, at);
+                        let xy = (local / CELL_M).floor();
+                        let mut depth_grid = [[0u32; 5]; 5];
+                        for dy in -2..=2 {
+                            for dx in -2..=2 {
+                                depth_grid[(dy + 2) as usize][(dx + 2) as usize] = source
+                                    .cell_at(h, xy.x as i32 + dx, xy.y as i32 + dy)
+                                    .unwrap()
+                                    .total_mm;
+                            }
+                        }
+                        eprintln!(
+                            "E99 missing front face: physical={physical:.3} eye={eye:?} ray={ray:?} hit={at:?} hex={h:?} patch={patch:?} owned={} changed={} local={local:?} depth_grid={depth_grid:?} nearest_front={:?} nearest_two_sided={:?}",
+                            all_owned.contains(&patch),
+                            changed.contains(&patch),
+                            nearest(true),
+                            nearest(false)
+                        );
+                    }
                     assert!(
                         rendered.is_finite(),
-                        "open sky path through real crater wall az={i}/{azimuths} fraction={fraction}, physical={physical:.3}"
+                        "open sky path through real crater wall az={i}/{azimuths} fraction={fraction}, physical={physical:.3}, hit_patch={patch:?}, exact={}",
+                        all_owned.contains(&patch)
                     );
                     let error = (rendered - physical).abs();
                     // The sub-patch LOD is intentionally 0.2/0.4m instead of
