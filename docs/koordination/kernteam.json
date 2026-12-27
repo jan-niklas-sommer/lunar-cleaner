@@ -79,6 +79,14 @@
       "text": "Danke E234 9aee6aa Handoff, no native/release claim; exact 17 originals+contract 852 paths, 37 verifier negatives+LF/CRLF, 48 smoke regressions. Core startet jetzt echte separate Icon-/Feldbuch-Skin-/Review-Gates, ohne tools/studio oder Manifest-Pin zu aendern. Sobald die exakten produktiven Assetpfade klar sind, klare koordinierte Manifest+Plan/Verifier-Pin-Uebergabe, keine breite Studio-Allowlist. Doti Audio read-only acknowledged.",
       "commit": "9aee6aa",
       "at": "2026-12-27T14:20:06+00:00"
+    },
+    {
+      "id": "kernteam-231cea3e34b1",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E191 Core-Cozy-Anschlussplan und E232 HUD-Preisparitaet auf Main 64a4c96. 516/0/11 CPU Suite, zwei reale HUD-ECS-Tests 30 Grenzfaelle 2/2; kein Preis/Shop/Ledger-Edit. Plan docs/abnahme/E191-cozy-integration-plan.md. Icons/Menu/Review-Gate an disjunkte Core-Agenten, exakte neue Assetliste erst nach konkretem Verbraucher, dann E234 Vertrag gemeinsam aktualisieren.",
+      "commit": "64a4c96",
+      "at": "2026-12-27T14:22:54+00:00"
     }
   ],
   "claims": [
@@ -91,29 +99,8 @@
         "docs/review/e110/native-pair/snow-dfd7769",
         "tickets/E110.md"
       ],
-      "note": "vehicles fertig; Snow 3/3 technisch, reale Bewegung/PCM/Receipts, E105 lokal erledigt; verpflichtendes Gegenhoeren/Blindvergleich nicht vorgetaeuscht",
-      "updated": "2026-12-27T14:02:50+00:00"
-    },
-    {
-      "task": "E191-COZY-CORE-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "docs/abnahme/E191-cozy-integration-plan.md"
-      ],
-      "note": "automation_game 6d18641: exakter Adapter-/Assetvertrag, 448 Iconvarianten, optionale Trim ausgeschlossen, keine direkte zweite Session/Draft; bereit Integration",
-      "updated": "2026-12-27T14:19:36+00:00"
-    },
-    {
-      "task": "E232-HUD-PARITY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/hud.rs",
-        "docs/abnahme/E232-hud-parity.md"
-      ],
-      "note": "coop_session e3c60ef: beide realen HUD Systeme use Ledger::affordability, 30 gezielte ECS Grenzfaelle vorbereitet; central CPU Lauf ausstehend",
-      "updated": "2026-12-27T14:17:35+00:00"
+      "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
+      "updated": "2026-12-27T14:22:55+00:00"
     },
     {
       "task": "E235-CORE",
@@ -163,6 +150,17 @@
       ],
       "note": "ice_sim: Pixel-Gate CPU, vorhandene echte Cozy menu/HUD world-only vs sichtbares UI; keine globalen falschen Fail/Pass, keine native Serie/Studio-Edits",
       "updated": "2026-12-27T14:19:36+00:00"
+    },
+    {
+      "task": "E191-COZY-HUD-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/hud.rs",
+        "docs/abnahme/E191-cozy-hud-core.md"
+      ],
+      "note": "planet_visual: passive produktive Feldtasche auf bestehendem E106/HudFeed/Scanner/Toast Owner, echtes responsive Layout/Visibility, keine zweite Sim/Wallet/UI, getestete E232 HUD-Paritaet erhalten, keine Studio/Manifest-Edits",
+      "updated": "2026-12-27T14:22:55+00:00"
     }
   ],
   "acks": [
@@ -173,9 +171,10 @@
     "doti-b08678589900",
     "doti-2f9b2823cab7",
     "doti-691c08f72995",
-    "doti-c36b09618292"
+    "doti-c36b09618292",
+    "doti-c3a1d574d11d"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:20:06+00:00"
+  "reported_at": "2026-12-27T14:22:55+00:00"
 }
