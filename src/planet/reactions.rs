@@ -577,10 +577,8 @@ impl PreparedBatch {
     pub fn offers(&self) -> &[PulseOffer] {
         &self.offers
     }
-    /// No current production `Cause` can stand for a natural source: reject
-    /// Player/Vehicle/Robot/Dev rather than credit a fake actor. Root adds an
-    /// explicit authoritative natural attribution/transport variant before enabling.
-    /// Empty batches remain valid with the current protocol for direct-work observation.
+    /// Genuine natural attribution must be the exact frozen source identity.
+    /// Player/Vehicle/Robot/Dev and cross-source aliases are never accepted.
     pub fn bind_natural(
         self,
         mut cause_for: impl FnMut(SourceId) -> Option<Cause>,
@@ -589,11 +587,7 @@ impl PreparedBatch {
         let mut causes = Vec::new();
         for offer in &self.offers {
             let cause = cause_for(offer.source).ok_or("E202 natural cause adapter unavailable")?;
-            if matches!(
-                cause,
-                Cause::Player(_) | Cause::Vehicle(_) | Cause::Robot(_) | Cause::Dev
-            ) || !seen.insert(cause)
-            {
+            if cause != Cause::Natural(offer.source) || !seen.insert(cause) {
                 return Err("E202 distinct dedicated natural causes required".into());
             }
             causes.push(cause);

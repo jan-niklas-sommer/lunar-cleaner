@@ -81,7 +81,7 @@ pub(crate) fn campaign_melt_bonus(
     // Existing accepted offers only. No added hits or changed contacts, and
     // developer probes remain reproducible across specialization.
     for offer in &mut hits.0 {
-        if matches!(offer.cause, Cause::Dev) {
+        if matches!(offer.cause, Cause::Dev | Cause::Natural(_)) {
             continue;
         }
         if let Some(hit) = offer.thermal {

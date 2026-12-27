@@ -472,11 +472,7 @@ fn natural_bindings(
     for s in catalog.records() {
         let cause =
             cause_for(s.source).ok_or("E202 dedicated natural attribution not installed")?;
-        if matches!(
-            cause,
-            Cause::Player(_) | Cause::Vehicle(_) | Cause::Robot(_) | Cause::Dev
-        ) || !distinct.insert(cause)
-        {
+        if cause != Cause::Natural(s.source) || !distinct.insert(cause) {
             return Err("E202 natural source cannot impersonate existing actor or Dev".into());
         }
         bindings.insert(s.source, cause);
@@ -635,7 +631,7 @@ impl ReactionRuntime {
         if role == Role::Guest || !self.active(epoch) {
             return Err("E202 stale/non-authoritative runtime".into());
         }
-        let result = (|| {
+        let result: Result<Vec<VolumeHit>, String> = (|| {
             let i = self.installed.as_mut().unwrap();
             if i.pending.is_some() {
                 return Err("E202 duplicate pending source stage".to_string());
@@ -697,7 +693,7 @@ impl ReactionRuntime {
         if role == Role::Guest || !self.active(epoch) {
             return Err("E202 stale/non-authoritative runtime".into());
         }
-        let result = (|| {
+        let result: Result<(), String> = (|| {
             let i = self.installed.as_mut().unwrap();
             let batch = i
                 .pending

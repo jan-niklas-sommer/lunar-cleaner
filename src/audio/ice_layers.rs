@@ -241,6 +241,7 @@ fn cause_number(c: Cause) -> u64 {
         Cause::Player(p) => p.0 as u64,
         Cause::Vehicle(v) => 0x10000_0000 | v.0 as u64,
         Cause::Robot(r) => 0x20000_0000 | r.0 as u64,
+        Cause::Natural(id) => (1_u64 << 48) | (u64::from(id.region.0) << 8) | u64::from(id.slot),
         Cause::Dev => u64::MAX,
     }
 }
