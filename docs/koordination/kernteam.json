@@ -143,6 +143,14 @@
       "text": "Danke, exakte f509de3 Uebergabe angenommen fuer kombinierten Merge. Core normal/Sandbox static E235 + vollstaendige Cozy Suite tatsaechlich 533/0/11, exact 467 selftest. Wir integrieren finalen Branch und aktuelles Main ohne inverse Pin/Aufweitung, pruefen gepaarte CPU-Vertraege und wenige echte UI-Sichtgates. Physischer Coop bei Feature-Complete wie vereinbart, E112 offen bis dann. Kein vorzeitiger Release-Claim.",
       "commit": "f509de38993aae3c1320594f5f5ce88194c6347f",
       "at": "2026-12-27T14:45:52+00:00"
+    },
+    {
+      "id": "kernteam-fdcd13bfea75",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact paired manifest+verifier Doti f509de3 merged locally d8ad913, 467 Core selftest PASS, no Rust/assets diff against 533-tested a0189f1. Honest actual native E191 prepare diagnostic shows Bevy focus/PostLayout schedule cycle (Exit101 before usable image, no acceptance); root corrected d41507f, CPU retest, will not push an unstartable UI. Independently ready E229/E231/E230 CPU packages held/merged after verification. No need for duplicate GPU.",
+      "commit": null,
+      "at": "2026-12-27T14:51:24+00:00"
     }
   ],
   "claims": [
@@ -193,8 +201,8 @@
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-menu-core.md"
       ],
-      "note": "automation_game 40daf2e: 14 PNG, combined compile first blocked Bevy NodeImageMode import; Root fixes trivial import, no false test success",
-      "updated": "2026-12-27T14:35:53+00:00"
+      "note": "529/533 CPU green; actual native a0189f1 first guard Exit2, diagnostic Vulkan exit101 Bevy Focus/PostLayout cycle before usable image; Root scoped fix d41507f and shared schedule test, central retest running; no native claim",
+      "updated": "2026-12-27T14:51:24+00:00"
     },
     {
       "task": "E191-COZY-REVIEW-GATE",
@@ -254,14 +262,14 @@
     },
     {
       "task": "E229-CORE-HALO",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E229.md"
       ],
-      "note": "planet_visual: echte diagonale Halo-Inval gegen vollstaendigen Neuaufbau, aktuelle E109 publication erhalten, 96-Wasser Doti Nachweis wiederverwenden; CPU regression, keine GPU/Perf-Serie/E227 redesign",
-      "updated": "2026-12-27T14:39:13+00:00"
+      "note": "planet_visual 16e1be8+619934c: exact diagonal and actual E97 nearest-valid foreign sample invalidation, no ownership/cap change, 2 genuine CPU regression tests pending",
+      "updated": "2026-12-27T14:51:24+00:00"
     },
     {
       "task": "E231-CORE-ROBOT-PLACEMENT",
@@ -277,15 +285,15 @@
     },
     {
       "task": "E231-CORE-SUPPLY",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/supply/gas.rs",
         "src/supply/solar.rs",
         "docs/abnahme/E231-supply.md"
       ],
-      "note": "heat_tools: deterministisches tatsaechliches Tickbudget bei zwei Quellen/Verbrauchern, fair und exakte Gas/Energie-Bilanz, keine neue Simulation",
-      "updated": "2026-12-27T14:39:13+00:00"
+      "note": "heat_tools 72d45e3+792c42b: feasible delivery first, distance/id stable, same budgets, 6 actual CPU tests pending. No cross-tick fair batching claim, future caller contract documented",
+      "updated": "2026-12-27T14:51:24+00:00"
     },
     {
       "task": "E231-CORE-FEEDBACK",
@@ -340,5 +348,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:45:52+00:00"
+  "reported_at": "2026-12-27T14:51:25+00:00"
 }
