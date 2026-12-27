@@ -657,6 +657,31 @@ pub fn constrain_flight(
 /// Small deterministic bypass following local support. This isn't teleportation:
 /// route pilots must physically reach the selected point with work off. Called
 /// only after a blocked real move, not for every terrain cell each tick.
+/// A low-speed start or pending gear change is not a terrain collision.
+/// Read-only probe of the actual road kinematics in the requested direction;
+/// ordinary starts continue when the swept footprint is clear. Settling and
+/// invalid samples are handled by ordinary stopping/retry rather than an
+/// unproved emergency reverse.
+pub(crate) fn road_command_blocked(contact: &VolumeContact<'_>, vehicle: &Vehicle) -> bool {
+    let candidate =
+        crate::vehicles::drive::probe_road_motion(vehicle, contact.reference_radius_m());
+    let settings = &contact.profile().strata.fahrwerk;
+    let result = traverse_ground(
+        contact,
+        settings.vehicle(vehicle.kind),
+        vehicle.pos,
+        vehicle.forward,
+        candidate.pos,
+        candidate.forward,
+        0.25,
+        settings.absinken_m_pro_s,
+    );
+    matches!(
+        result.blocked,
+        Some(BlockReason::Step | BlockReason::Slope | BlockReason::Rough | BlockReason::Water)
+    )
+}
+
 /// A road vehicle cannot instantaneously turn into a geometric bypass.
 /// Prove a straight backward segment with the *existing forward heading*,
 /// which is realizable by negative pedal and zero steer. Keep a little short

@@ -16,7 +16,7 @@ use crate::{
     shop::PurchaseFeedback,
     vehicles::{
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
-        terrain_contact::{VolumeContact, detour, reverse_escape},
+        terrain_contact::{VolumeContact, detour, reverse_escape, road_command_blocked},
     },
 };
 use bevy::{math::DVec3, prelude::*};
@@ -240,6 +240,10 @@ fn drive(
                     && v.intent.throttle.abs() > 0.05
                     && v.speed.abs() < 0.05
                     && v.last_pos.distance(v.pos) < 0.02
+                    // At rest a real gearbox may still be shifting, without
+                    // any geometric obstruction. Never reverse a road helper
+                    // solely because the engine has not started moving yet.
+                    && (v.kind != VehicleKind::Unimog || road_command_blocked(contact,v))
                 {
                     let spec = contact.profile().strata.fahrwerk.vehicle(v.kind);
                     if v.kind == VehicleKind::Unimog {
@@ -577,5 +581,94 @@ mod volume_helper_recovery {
             "movement/route planning is not excavation"
         );
         assert!(w.resource::<Helpers>().assigned.contains_key(&id));
+    }
+
+    #[test]
+    fn clear_starter_road_helper_keeps_forward_command_through_gear_start() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let radius = grid.radius();
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let start = thermal::fixture_work_direction(&ice, &grid, 24.0);
+        let forward = start.any_orthonormal_vector();
+        let goal = crate::tools::use_tool::travel(start, forward, 12., radius);
+        let mut v = vehicle(VehicleKind::Unimog, start * radius);
+        v.forward = forward;
+        v.last_pos = v.pos;
+        v.driver = Some(Driver::Helper);
+        v.energy = v.capacity(&values);
+        v.intent.throttle = 1.0;
+        v.speed = 0.;
+        let id = v.id;
+        let hex = grid.hex_at(start);
+        let width = v.width_m(&values);
+        let speed = v.max_speed(&values);
+        let turn = (speed / 1.2).max(5.).max(speed * speed / 20.);
+        let mut plan = WorkPlan::new(hex, width, speed, turn);
+        plan.route.set_detour(goal);
+        // Previous elapsed-leg timer alone used to trigger false reversing
+        // while a road transmission was still selecting its first gear.
+        plan.since = 10.;
+        let mut plans = Plans::default();
+        plans.0.insert(id, plan);
+        let mut helpers = Helpers::default();
+        helpers.owned = 1;
+        helpers.assigned.insert(id, hex);
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let dt = 1. / 30.;
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f64(dt));
+        let mut w = World::new();
+        w.insert_resource(values);
+        w.insert_resource(grid);
+        w.insert_resource(ice);
+        w.insert_resource(time);
+        w.insert_resource(fleet);
+        w.insert_resource(helpers);
+        w.insert_resource(plans);
+        w.init_resource::<RoadGearboxes>();
+        w.run_system_once(drive).unwrap();
+        assert!(w.resource::<Fleet>().all[&id].intent.throttle > 0.0);
+        assert!(w.resource::<Plans>().0[&id].reverse_to.is_none());
+        let mut moved = 0.0f64;
+        let mut had_confirmed_shift = false;
+        for _ in 0..120 {
+            w.resource_scope(|w, mut fleet: Mut<Fleet>| {
+                w.resource_scope(|w, mut gears: Mut<RoadGearboxes>| {
+                    let g = w.resource::<PlanetGrid>();
+                    let b = w.resource::<Balancing>();
+                    let i = w.resource::<IceWorld>();
+                    let contact = VolumeContact::new(g, Some(i)).unwrap();
+                    let v = fleet.all.get_mut(&id).unwrap();
+                    v.last_pos = v.pos;
+                    let before = v.clone();
+                    drive_road(v, radius, b, &mut gears, dt);
+                    constrain_ground(&contact, &before, v, dt);
+                    gears.contact_speed(v, b);
+                    had_confirmed_shift |= gears.get(id).is_some_and(|gear| gear.shift_seq > 0);
+                    assert!(
+                        v.speed >= 0.,
+                        "cleared start must not reverse the actual vehicle"
+                    );
+                    moved = ground_distance(start, v.pos, radius);
+                });
+            });
+            w.run_system_once(drive).unwrap();
+            assert!(w.resource::<Plans>().0[&id].reverse_to.is_none());
+            assert!(w.resource::<Fleet>().all[&id].intent.throttle >= 0.0);
+            if moved > 1.0 {
+                break;
+            }
+        }
+        assert!(
+            moved > 1.0,
+            "ordinary helper must start moving through actual gearbox on clear ground"
+        );
+        assert!(
+            had_confirmed_shift,
+            "real transmission must register a gear selection"
+        );
+        assert!(ground_distance(w.resource::<Fleet>().all[&id].pos, goal, radius) < 11.0);
     }
 }

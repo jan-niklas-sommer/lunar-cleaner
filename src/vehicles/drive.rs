@@ -83,6 +83,25 @@ pub fn drive_road(
     changed
 }
 
+/// Pure low-speed road probe using the exact same turning geometry as the
+/// drivetrain. No engine state, fuel, actor pose or ledger is modified by
+/// this check; it distinguishes a blocked requested step from normal gear
+/// selection/acceleration at rest.
+pub(crate) fn probe_road_motion(vehicle: &Vehicle, radius_m: f64) -> Vehicle {
+    let mut candidate = vehicle.clone();
+    let speed = f64::from(vehicle.intent.throttle.signum());
+    const PROBE_SECONDS: f64 = 0.25;
+    advance_surface(
+        &mut candidate,
+        radius_m,
+        0.0,
+        speed,
+        speed * PROBE_SECONDS,
+        PROBE_SECONDS,
+    );
+    candidate
+}
+
 fn advance_surface(
     vehicle: &mut Vehicle,
     radius_m: f64,
