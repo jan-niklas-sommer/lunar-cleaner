@@ -901,6 +901,108 @@
           "ground_anchor": "Ground"
         }
       ]
+    },
+    {
+      "key": "mossy_glacial_boulder",
+      "existing_candidate": false,
+      "reference": null,
+      "targets": {
+        "height_m": 0.61,
+        "footprint_radius_m": 0.97,
+        "min_y_m": -0.08
+      },
+      "lods": [
+        {
+          "file": "mossy_glacial_boulder_lod0.glb",
+          "sha256": "c4beb06febcda46f603202fcbec66f895aa2310da78101ea2083f7c5ae73c431",
+          "bytes": 24976,
+          "triangles": 168,
+          "vertices": 504,
+          "materials": [
+            "glacial_blue",
+            "glacial_face",
+            "glacial_shadow",
+            "moss_earth",
+            "moss_fern",
+            "moss_sage"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.9603420549975024,
+            -0.08,
+            -0.5601242509713483
+          ],
+          "bounds_max_m": [
+            0.8841778954370505,
+            0.61,
+            0.624594162306303
+          ],
+          "height_m": 0.61,
+          "footprint_radius_m": 0.97,
+          "min_y_m": -0.08,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "mossy_glacial_boulder_lod1.glb",
+          "sha256": "78772e755aa66b1976348e9c77f2e949f34dcdb488834aab6f109b0c549cd64b",
+          "bytes": 17164,
+          "triangles": 96,
+          "vertices": 288,
+          "materials": [
+            "glacial_blue",
+            "glacial_face",
+            "glacial_shadow",
+            "moss_earth",
+            "moss_fern",
+            "moss_sage"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.9603420549975024,
+            -0.08,
+            -0.5596547689548144
+          ],
+          "bounds_max_m": [
+            0.8841778954370505,
+            0.61,
+            0.624594162306303
+          ],
+          "height_m": 0.61,
+          "footprint_radius_m": 0.97,
+          "min_y_m": -0.08,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "mossy_glacial_boulder_lod2.glb",
+          "sha256": "a90f032ffe53f316e8d908a51aa28c92390565691e622fbc6778e6f6546120a9",
+          "bytes": 14568,
+          "triangles": 72,
+          "vertices": 216,
+          "materials": [
+            "glacial_blue",
+            "glacial_face",
+            "glacial_shadow",
+            "moss_earth",
+            "moss_fern",
+            "moss_sage"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.9603420549975024,
+            -0.08,
+            -0.5596547689548144
+          ],
+          "bounds_max_m": [
+            0.8841778954370505,
+            0.61,
+            0.624594162306303
+          ],
+          "height_m": 0.61,
+          "footprint_radius_m": 0.97,
+          "min_y_m": -0.08,
+          "ground_anchor": "Ground"
+        }
+      ]
     }
   ]
 }

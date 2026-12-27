@@ -20,6 +20,9 @@ PALETTE={
     'bark_light':((169,140,106),.94),'wood':((209,170,113),.89),
     'wood_ring':((164,128,86),.92),'wood_light':((226,190,135),.91),
     'wood_core':((184,139,92),.94),'twig':((141,112,81),.95),
+    'glacial_blue':((126,151,154),.96),'glacial_shadow':((104,130,135),.98),
+    'glacial_face':((153,171,168),.93),'moss_fern':((129,153,100),.98),
+    'moss_sage':((158,179,128),.97),'moss_earth':((115,137,94),.99),
 }
 # Existing manifest's height means max_y, not total height (buried foot included).
 OLD={
@@ -27,7 +30,7 @@ OLD={
 'stone_tall':(1.9434,.5676,-.2096),'stone_cluster':(1.5929,.9675,-.1017),
 'basalt_spire':(2.1513,.7943,-.0293),'basalt_cluster':(1.1015,.8008,-.0292),
 }
-NEW={'fallen_log':(.64,1.42,-.07),'root_stump':(.82,.74,-.08),'twig_pebble_group':(.22,.58,-.025)}
+NEW={'fallen_log':(.64,1.42,-.07),'root_stump':(.82,.74,-.08),'twig_pebble_group':(.22,.58,-.025),'mossy_glacial_boulder':(.61,.97,-.08)}
 NAMES=list(OLD)+list(NEW)
 
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
@@ -240,7 +243,57 @@ def wood_tube(part,centers,radii,lod,seed,orientation='x',stump=False,organic=Fa
             if top:part.tri(c,old[v],old[i],'wood_core')
             else:part.tri(c,old[i],old[v],'wood_core')
 
+def moss_boulder(lod):
+    """Glacial abrasion and patchy moss on one connected closed shell."""
+    p=Part('mossy_glacial_boulder_integrated_crown')
+    # Wider than high, asymmetric footprint with broken facets and gentle terrace.
+    contour=[(-.98,-.19),(-.83,-.47),(-.46,-.64),(.08,-.57),(.54,-.58),(.89,-.35),(1.00,-.04),(.79,.33),(.45,.55),(-.08,.64),(-.57,.51),(-.91,.27)]
+    profiles=[(0,.82),(.10,.96),(.29,1.0),(.56,.91),(.79,.76),(1,.54)]
+    layers=[[0,1,2,3,4,5],[0,2,4,5],[0,2,5]][lod];n=len(contour);rings=[]
+    for k in layers:
+        f,r=profiles[k];row=[]
+        for i,(x,z) in enumerate(contour):
+            # Moss follows the underlying softened fracture relief, not a second shell.
+            mound=max(0,math.cos(i*math.tau/n*3+.6))*f*f*.085
+            y=f+f*f*(-.12*x+.10*z)+mound
+            xx=x*r-.17*f+.07*math.sin(1.7*i+.5)*f*f
+            zz=z*r+.13*f+.04*math.sin(i*1.1+f*2)*f
+            row.append((xx,y,zz))
+        rings.append(row)
+    moss_segments={0,1,2,7,8,9,10}
+    for j,(lo,hi) in enumerate(zip(rings,rings[1:])):
+        k=layers[j];top=layers[j+1]
+        for i in range(n):
+            v=(i+1)%n
+            base='glacial_shadow' if i in (0,1,10,11) else ('glacial_face' if i in (4,5,6,7) else 'glacial_blue')
+            moss='moss_earth' if i in (1,9) else ('moss_sage' if i in (2,7) else 'moss_fern')
+            if top>=4 and i in moss_segments:
+                # Irregular triangular edge creeping down the upper rock faces.
+                if k>=4 or i in (0,1,7,9):p.quad(lo[i],hi[i],hi[v],lo[v],moss,bool((i+j)%2))
+                else:p.tri(lo[i],hi[i],hi[v],moss);p.tri(lo[i],hi[v],lo[v],base)
+            elif k==2 and top==3 and i in (5,10):
+                p.tri(lo[i],hi[i],hi[v],'glacial_face');p.tri(lo[i],hi[v],lo[v],base)
+            else:p.quad(lo[i],hi[i],hi[v],lo[v],base,bool((i+j)%2))
+    bottom=rings[0];bc=tuple(sum(q[i] for q in bottom)/n for i in range(3))
+    for i in range(n):p.tri(bc,bottom[i],bottom[(i+1)%n],'glacial_shadow')
+    rim=rings[-1];c=tuple(sum(q[i] for q in rim)/n for i in range(3));c=add(c,(.09,.025,-.03))
+    if lod==0:
+        inside=[]
+        for i,q in enumerate(rim):
+            r=.52+.08*math.sin(i*1.36)
+            v=add(c,mul(sub(q,c),r));inside.append(add(v,(0,.022*math.cos(3*i+.4),0)))
+        for i in range(n):
+            v=(i+1)%n;m='moss_fern' if i<4 or i>8 else 'moss_sage'
+            if i in (4,5):m='glacial_face'
+            p.quad(rim[i],inside[i],inside[v],rim[v],m,bool(i%2))
+        rim=inside
+    for i in range(n):
+        m='moss_earth' if i in (0,3,8) else ('glacial_face' if i in (5,6) else ('moss_sage' if i in (1,2,9) else 'moss_fern'))
+        p.tri(c,rim[(i+1)%n],rim[i],m)
+    return [p]
+
 def wood_set(key,lod):
+    if key=='mossy_glacial_boulder':return moss_boulder(lod)
     if key=='fallen_log':
         p=Part('fallen_log_bark_and_endgrain');
         # Slightly bent log lying on its actual bark circumference. No floating branches.

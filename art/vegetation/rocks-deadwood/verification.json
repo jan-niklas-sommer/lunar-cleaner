@@ -799,6 +799,69 @@
         }
       ],
       "problems": []
+    },
+    {
+      "model": "mossy_glacial_boulder",
+      "lod": 0,
+      "triangles": 168,
+      "height_m": 0.6100000143051147,
+      "radius_m": 0.969999994892481,
+      "min_y_m": -0.07999999821186066,
+      "actual_ground_root": true,
+      "degenerate_triangles": 0,
+      "intersection_hits": [],
+      "parts": [
+        {
+          "name": "mossy_glacial_boulder_integrated_crown",
+          "volume_m3": 0.7632523478955822,
+          "unpaired_edges": 0,
+          "wrong_edge_winding": 0,
+          "min_y_m": -0.07999999821186066
+        }
+      ],
+      "problems": []
+    },
+    {
+      "model": "mossy_glacial_boulder",
+      "lod": 1,
+      "triangles": 96,
+      "height_m": 0.6100000143051147,
+      "radius_m": 0.969999994892481,
+      "min_y_m": -0.07999999821186066,
+      "actual_ground_root": true,
+      "degenerate_triangles": 0,
+      "intersection_hits": [],
+      "parts": [
+        {
+          "name": "mossy_glacial_boulder_integrated_crown",
+          "volume_m3": 0.725570518494599,
+          "unpaired_edges": 0,
+          "wrong_edge_winding": 0,
+          "min_y_m": -0.07999999821186066
+        }
+      ],
+      "problems": []
+    },
+    {
+      "model": "mossy_glacial_boulder",
+      "lod": 2,
+      "triangles": 72,
+      "height_m": 0.6100000143051147,
+      "radius_m": 0.969999994892481,
+      "min_y_m": -0.07999999821186066,
+      "actual_ground_root": true,
+      "degenerate_triangles": 0,
+      "intersection_hits": [],
+      "parts": [
+        {
+          "name": "mossy_glacial_boulder_integrated_crown",
+          "volume_m3": 0.6804243746472393,
+          "unpaired_edges": 0,
+          "wrong_edge_winding": 0,
+          "min_y_m": -0.07999999821186066
+        }
+      ],
+      "problems": []
     }
   ]
 }

@@ -1,0 +1,23 @@
+[
+  {
+    "file": "mossy_glacial_boulder_lod1.glb",
+    "triangles": 96,
+    "vertices": 288,
+    "mesh_nodes": 6,
+    "bounds_min_m": [
+      -0.9603420495986938,
+      -0.07999999821186066,
+      -0.5596547722816467
+    ],
+    "bounds_max_m": [
+      0.8841779232025146,
+      0.6100000143051147,
+      0.6245941519737244
+    ],
+    "height_m": 0.6900000125169754,
+    "radius_m": 0.969999994892481,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]
