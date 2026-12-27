@@ -77,6 +77,26 @@ impl Envelope {
     }
 }
 
+/// Menu-only envelope preview: inspect exactly the fixed header and the
+/// supplied file length, never the payload, digest, schema or generated world.
+/// A successful preview is explicitly NOT a validated save or load permit.
+/// The real read_envelope path still checks the complete body and its digest.
+pub fn preview_envelope(
+    reader: &mut impl Read,
+    file_len: u64,
+    versions: &[u32],
+) -> Result<Envelope, String> {
+    let mut header = [0; SAVE_HEADER_BYTES];
+    reader
+        .read_exact(&mut header)
+        .map_err(|e| format!("Spielstandkopf konnte nicht gelesen werden: {e}"))?;
+    let spec = Envelope::parse(&header, file_len, versions)?;
+    if spec.payload_len == 0 {
+        return Err("Spielstand enthält keine Rundendaten.".into());
+    }
+    Ok(spec)
+}
+
 /// Stream a fixed buffer over the file before allocating a large body. The
 /// metadata length is checked exactly, then the stream itself is checked to
 /// EOF so a race/truncated read is not accepted. V1/V2/V3 use the same header.
@@ -414,6 +434,79 @@ mod tests {
     }
 
     #[test]
+    fn menu_preview_never_reads_payload_even_at_256_mib_limit() {
+        struct HeaderOnly {
+            bytes: [u8; SAVE_HEADER_BYTES],
+            pos: usize,
+        }
+        impl Read for HeaderOnly {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                // Any accidental body/checksum pass fails the test. Partial
+                // header reads also exercise read_exact rather than a single read.
+                assert!(self.pos + out.len() <= SAVE_HEADER_BYTES);
+                let n = out.len().min(7);
+                out[..n].copy_from_slice(&self.bytes[self.pos..self.pos + n]);
+                self.pos += n;
+                Ok(n)
+            }
+        }
+        let file_len = (SAVE_HEADER_BYTES + MAX_SAVE_PAYLOAD) as u64;
+        for version in 1..=4 {
+            let spec = Envelope {
+                version,
+                payload_len: MAX_SAVE_PAYLOAD,
+                // Deliberately arbitrary, not a verified payload digest.
+                digest: 42,
+            };
+            // Repeated menu entry remains fixed-header-only, independent of
+            // saved field count/declared body size and without a World.
+            for _ in 0..3 {
+                let mut reader = HeaderOnly {
+                    bytes: spec.header(),
+                    pos: 0,
+                };
+                assert_eq!(
+                    preview_envelope(&mut reader, file_len, &[1, 2, 3, 4]).unwrap(),
+                    spec
+                );
+                assert_eq!(reader.pos, SAVE_HEADER_BYTES);
+            }
+        }
+    }
+
+    #[test]
+    fn menu_preview_rejects_malformed_header_versions_and_lengths() {
+        let bytes = encoded(4, b"payload");
+        let len = bytes.len() as u64;
+        for cut in 0..SAVE_HEADER_BYTES {
+            assert!(preview_envelope(&mut Cursor::new(&bytes[..cut]), cut as u64, &[4]).is_err());
+        }
+        let mut bad = bytes.clone();
+        bad[0] ^= 1;
+        assert!(preview_envelope(&mut Cursor::new(&bad), len, &[4]).is_err());
+        bad = bytes.clone();
+        bad[8..12].copy_from_slice(&99u32.to_le_bytes());
+        assert!(preview_envelope(&mut Cursor::new(&bad), len, &[4]).is_err());
+        assert!(preview_envelope(&mut Cursor::new(&bytes), len - 1, &[4]).is_err());
+        assert!(preview_envelope(&mut Cursor::new(&bytes), len + 1, &[4]).is_err());
+        let oversized = Envelope {
+            version: 4,
+            payload_len: MAX_SAVE_PAYLOAD + 1,
+            digest: 0,
+        };
+        assert!(
+            preview_envelope(
+                &mut Cursor::new(oversized.header()),
+                (SAVE_HEADER_BYTES + oversized.payload_len) as u64,
+                &[4],
+            )
+            .is_err()
+        );
+        let empty = encoded(4, b"");
+        assert!(preview_envelope(&mut Cursor::new(&empty), empty.len() as u64, &[4]).is_err());
+    }
+
+    #[test]
     fn historical_real_files_keep_valid_envelope() {
         let files = [
             (
@@ -438,8 +531,12 @@ mod tests {
             ),
         ];
         for (version, len, bytes) in files {
+            let preview =
+                preview_envelope(&mut Cursor::new(bytes), bytes.len() as u64, &[1, 2, 3, 4])
+                    .unwrap();
             let (header, payload) =
                 read_envelope(&mut Cursor::new(bytes), bytes.len() as u64, &[1, 2, 3, 4]).unwrap();
+            assert_eq!(preview, header);
             assert_eq!(header.version, version);
             assert_eq!(header.payload_len, len);
             assert_eq!(payload, bytes[SAVE_HEADER_BYTES..]);
