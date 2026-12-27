@@ -491,15 +491,15 @@
     },
     {
       "task": "E211-DOT-LIVE-DISPATCH",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/automation/dispatch.rs",
         "src/ui/strategy_dispatch.rs",
         "docs/abnahme/E211-live-doti.md"
       ],
-      "note": "Actual strategy camera selection and bounded authoritative robot/vehicle work assignment, no parallel shared files or fake native proof",
-      "updated": "2026-12-27T19:45:53+00:00"
+      "note": "Source fa846d0 delivered, actual authority/queue/ui central hooks and native gate pending",
+      "updated": "2026-12-27T19:59:55+00:00"
     },
     {
       "task": "E238-DOT-ACCEPTANCE-AUDIT",
@@ -616,6 +616,16 @@
       ],
       "note": "Actual bounded full-world remaining volume and personal/guest confirmed production report. Existing Doti ready src/ui/production.rs scope reused, no persistent mass override",
       "updated": "2026-12-27T19:58:41+00:00"
+    },
+    {
+      "task": "E115-DOT-LIVE-WEATHER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E115-weather-live-doti.md"
+      ],
+      "note": "Previously reserved Doti console source reused; actual safe isolated weather command, real developer test fixture and compile gate, no normal saves",
+      "updated": "2026-12-27T19:59:55+00:00"
     }
   ],
   "acks": [
@@ -643,5 +653,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:58:41+00:00"
+  "reported_at": "2026-12-27T19:59:55+00:00"
 }
