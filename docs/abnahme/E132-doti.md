@@ -1,0 +1,23 @@
+# E132 · Typisierte Fahrzeugkomponenten (Anschluss vorbereitet)
+
+`src/vehicles/powertrain_parts.rs` ist der gemeinsame produktive Rechenkern für Garage, Hostkauf, Gast-/Helfervorschau und spätere Save-/Snapshot-Adapter. Es verwendet ausschließlich `CampaignSettings.fahrzeuge.{motor,turbo,tank}` des eingefrorenen E113-Profils inklusive exakter Stufenpreise und absoluten Wirkungsfaktoren. E28 `tempo_stufe`/`breite_stufe`, absolute Bewegungsdaten, Energieinhalt, vorhandene Ausrüstung und Firing-Order-Bank bleiben unverändert. Keine zweite Auszahlung, keine Kostenformel im UI und keine Änderung an den realen Modell-/Tondaten.
+
+## Kompatibilität der bestehenden fünf Spielklassen
+
+| Fahrzeug | Motor | Turbo | Tank / Akku | Klangprofil |
+|---|---|---|---|---|
+| G-Klasse | ja | ja | kein bestehender Arbeits-Energiespeicher | E85/E86 Road Firing Order |
+| Cessna | ja | nein | kein bestehender Arbeits-Energiespeicher | bestehender Propeller |
+| Unimog | ja | ja | größerer Arbeitsgastank | E85/E86 Road Firing Order |
+| Hovercraft | ja | nein | größerer Arbeitsgastank | bestehender Hover-Antrieb |
+| Raumschiff | ja | nein | größere Arbeitsbatterie | bestehender elektrischer Schweb-/Flugmodus |
+
+Motor und (nur auf echten Road-Familien) Turbo multiplizieren jeweils einmal die schon ausgebaute Spiel-Tempolimitstufe und die vorhandene rein spielinterne Road-Drehmomentkurve. Gangreihe, Schaltpause, RPM-Grenzen, Basisübersetzung und altes Breitenupgrade bleiben identisch. Separates Raumschiff-Flugtempo wird aus seinem echten Spielwert skaliert. Reserve-/Arbeitszeit und theoretische Arbeitsdistanz nur, wenn vorhandener Tank/Akku und tatsächlicher Verbrauch vordefiniert sind; keine erfundene Reichweite für Transport ohne Energieverbrauch. `MachineFactors{storage,work_efficiency}` stammen aus dem E128-Research-Adapter und werden im gleichen Preview einmal komponiert. Speichervergrößerung ändert **nur die Kapazität**, der echte absolute Tank-/Akkustand bleibt bitgleich. Neue Obergrenzen der Faktoren werden geprüft und bei unpassendem Profil/komponierter Stufe ohne Buchung abgewiesen, nie heimlich gecappt.
+
+`PowertrainState::from_frozen`, `quote(Target, GarageReadiness, &Fleet, &Ledger, &Balancing, MachineFactors)`, `purchase(PurchaseRequest{order:OrderId,target}, Role, &Players, GarageReadiness, &Fleet, &mut Ledger, &Balancing, MachineFactors)`, `preview` + `factors` sowie `Preview::road_settings(&original)` sind Schnittstellen. Der Host ermittelt nicht serialisierbare `GarageReadiness` aus genau E129 Werkstattstufe, tatsächlicher zugewiesener Bucht und Kollisions-/Parkfreigabe. Zusätzlich prüft dieser Kern Fahrzeugzustand (kein Fahrer/Helfer, stillstehend, nicht fliegend/arbeitend, keine ausstehende Bewegung). Gast schickt nur den absoluten Part/Rank-Target; der bestehende authentifizierte `OrderId` und `Ledger::buy` buchen nach allen Prüfungen genau einmal. Bereits erworbene Ränge idempotent, keine Parallelwährung. `Fleet` ist beim Kauf absichtlich unveränderlich.
+
+Für root: produktiv die eine registrierte `PowertrainState` aus demselben FrozenCampaignProfile erzeugen, die echte Abwicklung an bestehende Host `Action`-/Receipt-Pipeline anbinden, `Preview`-Werte einmal an E85 `RoadGearboxes` (Tempo-Cap, RoadSettings aus unveränderten Basiseinstellungen) und übrige Drive/Flame/Ship/Supply-Capacity-Verbraucher weitergeben. Helfer und Gast lesen dieselben tatsächlichen ranks/effektiven Werte aus bestätigtem `PT01` Snapshot. `firing_order_input` übernimmt nur echte `RoadTelemetry.rpm/load/gear/shift_seq`; bestehendes Firing Order Audio nutzt diese tatsächliche Last bereits, kein künstlicher RPM-Pitch bei Kauf. `encode_snapshot`/`decode_snapshot` mit getrenntem PT01, eindeutigen IDs, passendem Fahrzeugtyp, eingefrorenen Regeln, 16-MiB-/100k-Rows-Grenze und realem Fleet-/Capacity-Abgleich; kein Eingriff in V4/Netzprotokoll. Kein lokaler TOML-Reload.
+
+## CPU-Abnahme / Rest
+
+`cargo test --locked e132_` prüft echte Fleet/Players/Ledger-Käufe beider Spieler, Guest-/Garage-/Park-/Fonds-Sperren, doppelte Order und absoluten Rangsprung, unveränderte gesamte Fleet, keine Gratisversorgung, alle fünf Fahrzeugklassen in beiden echten E113-Profilen, exakte Snapshot-Rundreise und negative Bytes. Der Same-Seed-77-Prüffall führt die tatsächliche existierende E85-RoadTelemetry-Substep-Rechnung für denselben 60-Sekunden-Input vor/nach Motor+Turbo aus, einschließlich echter RPM/Last und deterministischem Helferpfad. CPU-Test zentral noch auszuführen; keine gemessenen Geschwindigkeiten, Sound- oder native Szenenfreigabe vorweggenommen. E129-Garagenintegration, produktive Adapter-/Snapshot-/Save-/Net-Anbindung und erforderliche tatsächliche gleiche Route mit Instrumenten/Ton bleiben gemeinsames Gate.
