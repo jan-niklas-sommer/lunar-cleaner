@@ -1,0 +1,264 @@
+{
+  "commit": "326bfc4faaa30b0b0c72defae9e278d84d8490ec",
+  "exe_sha256": "F5DF7B232F026C4FBC556ACCDC4595E70B5F9C861AE1774DC8591E07B11F2074",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "unchanged_frozen_inputs": true,
+  "seed": 42,
+  "case": "volume:machines",
+  "size": "1280x720",
+  "frozen_verified": true,
+  "exit": 0,
+  "failure": null,
+  "timeout": false,
+  "errors": [],
+  "seed_confirmed": true,
+  "mechanics_success_line": true,
+  "actual_moving_paid_work": true,
+  "host_work": {
+    "speed": 6.43,
+    "moved": 12.206,
+    "signed": 12.206,
+    "closest_trench": 0.019,
+    "travel": 12.206,
+    "work_move_ticks": 100.0,
+    "paid_age_ticks": 0.0,
+    "fuel": 1.85,
+    "partner_direct": 1.93
+  },
+  "helper_work": {
+    "speed": -3.299,
+    "travel": 42.186,
+    "work_move_ticks": 1.0,
+    "paid_age_ticks": 0.0,
+    "paid_direct": 0.033
+  },
+  "both_44_rays": true,
+  "host_tires": {
+    "actor": "HOST",
+    "summary_present": true,
+    "all_four_11_probes": true,
+    "positive_authoritative_and_shown_physics": true,
+    "max_absolute_mesh_ground_error_m": 5.577902750353303E-06,
+    "per_wheel_2mm": true,
+    "owner_2mm": true,
+    "auth": [
+      {
+        "metres": 0.0008976767287549592,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008976767289823329,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008976767287549592,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008976767287549592,
+        "probes": 11
+      }
+    ],
+    "shown": [
+      {
+        "metres": 0.0008978461264632642,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008978214082162594,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008975312002803548,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008975065297818219,
+        "probes": 11
+      }
+    ],
+    "mesh": [
+      {
+        "metres": 0.000897916145524924,
+        "probes": 11
+      },
+      {
+        "metres": 0.0009027181607246249,
+        "probes": 11
+      },
+      {
+        "metres": 0.0008987859003664056,
+        "probes": 11
+      },
+      {
+        "metres": 0.0009038410955053422,
+        "probes": 11
+      }
+    ],
+    "delta": [
+      {
+        "metres": 2.7355583576138542E-08,
+        "probes": 11
+      },
+      {
+        "metres": 1.8439131173053624E-06,
+        "probes": 11
+      },
+      {
+        "metres": 1.254700086050775E-06,
+        "probes": 11
+      },
+      {
+        "metres": 5.577902750353303E-06,
+        "probes": 11
+      }
+    ],
+    "owner": [
+      {
+        "wheel": 0,
+        "actual_gap_m": 0.178631619,
+        "mesh_gap_m": 0.178631647,
+        "mesh_minus_actual_m": 2.7E-08
+      },
+      {
+        "wheel": 1,
+        "actual_gap_m": 0.17863159,
+        "mesh_gap_m": 0.178633434,
+        "mesh_minus_actual_m": 1.844E-06
+      },
+      {
+        "wheel": 2,
+        "actual_gap_m": 0.000897531,
+        "mesh_gap_m": 0.000898786,
+        "mesh_minus_actual_m": 1.255E-06
+      },
+      {
+        "wheel": 3,
+        "actual_gap_m": 0.178770176,
+        "mesh_gap_m": 0.178775754,
+        "mesh_minus_actual_m": 5.578E-06
+      }
+    ],
+    "pass": true
+  },
+  "helper_tires": {
+    "actor": "HELPER",
+    "summary_present": true,
+    "all_four_11_probes": true,
+    "positive_authoritative_and_shown_physics": true,
+    "max_absolute_mesh_ground_error_m": 2.9794206213296093E-08,
+    "per_wheel_2mm": true,
+    "owner_2mm": true,
+    "auth": [
+      {
+        "metres": 0.030269785402197158,
+        "probes": 11
+      },
+      {
+        "metres": 9.999995654652594E-06,
+        "probes": 11
+      },
+      {
+        "metres": 0.0002645678869157564,
+        "probes": 11
+      },
+      {
+        "metres": 0.030004336461161074,
+        "probes": 11
+      }
+    ],
+    "shown": [
+      {
+        "metres": 0.030269750111756366,
+        "probes": 11
+      },
+      {
+        "metres": 1.0014185136242304E-05,
+        "probes": 11
+      },
+      {
+        "metres": 0.0002645459658197069,
+        "probes": 11
+      },
+      {
+        "metres": 0.030004364166643427,
+        "probes": 11
+      }
+    ],
+    "mesh": [
+      {
+        "metres": 0.030269822951898284,
+        "probes": 11
+      },
+      {
+        "metres": 1.0056729578877821E-05,
+        "probes": 11
+      },
+      {
+        "metres": 0.00026458991111510954,
+        "probes": 11
+      },
+      {
+        "metres": 0.030004395619276814,
+        "probes": 11
+      }
+    ],
+    "delta": [
+      {
+        "metres": 2.3690815531551834E-08,
+        "probes": 11
+      },
+      {
+        "metres": 2.9794206213296093E-08,
+        "probes": 11
+      },
+      {
+        "metres": 2.6948140607885307E-08,
+        "probes": 11
+      },
+      {
+        "metres": 1.9256779282272873E-08,
+        "probes": 11
+      }
+    ],
+    "owner": [
+      {
+        "wheel": 0,
+        "actual_gap_m": 0.211393364,
+        "mesh_gap_m": 0.211393387,
+        "mesh_minus_actual_m": 2.4E-08
+      },
+      {
+        "wheel": 1,
+        "actual_gap_m": 0.466414278,
+        "mesh_gap_m": 0.466414308,
+        "mesh_minus_actual_m": 3E-08
+      },
+      {
+        "wheel": 2,
+        "actual_gap_m": 0.478045958,
+        "mesh_gap_m": 0.478045985,
+        "mesh_minus_actual_m": 2.7E-08
+      },
+      {
+        "wheel": 3,
+        "actual_gap_m": 0.034913144,
+        "mesh_gap_m": 0.034913163,
+        "mesh_minus_actual_m": 1.9E-08
+      }
+    ],
+    "pass": true
+  },
+  "host_image": {
+    "present": true,
+    "size": "1280x720",
+    "sha256": "A866FDB4D97DFE5C871F8DB77A70A7772EA27B145F99BCE8C42E81EF596D900E"
+  },
+  "helper_image": {
+    "present": true,
+    "size": "1280x720",
+    "sha256": "770DDC59BC58A16D13BB0EF9D4ACF0D59764E23D740CA04C470011F89DCB2BED"
+  },
+  "verified_contact_pass": true,
+  "note": "One marked isolated solo native machine review. Numeric contact gate includes all 4+4 wheel worst probes with positive auth/shown physics and |mesh-ground| <=2 mm. Inspect both real images separately; no performance/subjective approval claim."
+}

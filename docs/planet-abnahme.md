@@ -1,5 +1,15 @@
 # E112 · Abnahme des lebendigen Eisplaneten
 
+## Aktualisierung 27.12.2026, 15:14 CET - 20/22, E112 offen
+
+- **E109 erledigt**: 326bfc4 ein einziger echter strict-machine-Lauf, beide 44/44 Reifenstrahlen, alle acht physischen/sichtbaren Kontaktminima positiv; maximale Mesh-/Grundabweichung Host 0,005578 mm, Helfer 0,0000298 mm, vorher 60 mm. Echte bezahlte Bewegung und vorherige Versorgung/Recovery/Koop/Save-Belege. [Native Abnahme](review/e99/326bfc4/README.md).
+- **E107 erledigt**: [326bfc4 genau eine echte GroundOnly-Mischzone](review/e107/326bfc4/README.md), Hex899/881, exakt wiedererkannte reale freigelegte Baum-/Fels-Identitaeten, freier durchgehender Boden ohne biologische Rastergrenze; reale 12 sechs-Biom-Bildpaare, Doti 39 Records/18 Gruppen TCP live/rejoin. Cyanlinie Scanner-Markierung. Sichtbare Eiswandbaender/kantige Kraterrand-/Makroformen separat E226/E227; keine pauschale qualitative Geometriefreigabe.
+- **E108 und E111 erledigt**: bestehende reale Kuesten-/Waten-/Dampf-/Ablaufaufnahmen plus Doti 13/13 Wasser-Owner-Regressionsbelege, drei Seeds Solo/Duo, neun bezahlte seltene Materialzugaenge, exakte 98%-Restgrenzen und 6/6 Python. Aktuelle E105/E107/E109-Abhaengigkeiten tatsaechlich positiv, keine weiteren redundanten GPU-Serien. Keine neue Gesamt-Kampagnenbalance.
+- **E110 offen:** alle realen Material-/Snow-/Host/Gast/Rejoin-Technikproben dokumentiert, Pflicht-Gegenhoeren/Blindvergleich noch nicht moeglich; Audioeingabe der Assistenzschnittstelle tatsaechlich nicht unterstuetzt. Kein erfundenes Hoerurteil.
+- **E112 offen:** echte physisch getrennte Rechner-/autorisierte Tunnelprobe, native Vollwelt-UI/Cancel und die vom Nutzer zurueckgestellten vergleichbaren Gesamtlauf-/Performance-Messungen, E110-Abhaengigkeit. Nur notwendige GPU-Restaufgaben und unabhaengige Core-Integration fortsetzen.
+
+Die folgenden 16/22- und 15/22-Matrizen sind aeltere nachgewiesene Momentaufnahmen.
+
 ## Aktualisierung 27.12.2026, 14:58 CET - 16/22, E112 offen
 
 - **E105 erledigt**: [echter regulaerer Seed42-Duo-Erstkauf](eis-spielprobe.md) im integrierten CPU-Lauf a9d55cd 1/1 tatsaechlich bestanden, lokale TCP-Session, 35,700 simulierte Sekunden, natuerlicher positiver Abtrag/31 Receipt-Batches, bezahlter Kauf und identische Profile/Tiles/Konten; keinerlei Testgeld. Getrennte native Solo-Erstkauf-/Grove-Host/Gast-Rejoin-Bild- und PCM-Belege ergaenzen diesen echten headless Normalpfad ohne neuen GPU-Lauf.
