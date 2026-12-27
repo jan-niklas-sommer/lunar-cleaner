@@ -145,9 +145,9 @@ fn field_color(f: MapField) -> [u8; 3] {
 #[derive(Component)]
 pub(super) struct ReplayWindow;
 #[derive(Component)]
-struct PlaybackStatus;
+pub(super) struct PlaybackStatus;
 #[derive(Component)]
-struct PlaybackBar;
+pub(super) struct PlaybackBar;
 struct Viewer {
     epoch: u64,
     replay: Playback,
