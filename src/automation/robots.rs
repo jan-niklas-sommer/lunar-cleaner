@@ -64,7 +64,33 @@ struct SupportCell {
     x: u8,
     y: u8,
 }
-type SupportReads = BTreeMap<SupportCell, u32>;
+#[derive(Default)]
+struct SupportReads {
+    cells: BTreeMap<SupportCell, u32>,
+    // Only R9 opt-in: bounded actual COW patch dependency stamps, including
+    // potentially future edits. Weak stamps do not retain old voxel data.
+    shoulder_patches: BTreeMap<PatchKey, crate::planet::depth_store::GeometryPatchStamp>,
+}
+impl std::ops::Deref for SupportReads {
+    type Target = BTreeMap<SupportCell, u32>;
+    fn deref(&self) -> &Self::Target {
+        &self.cells
+    }
+}
+impl std::ops::DerefMut for SupportReads {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.cells
+    }
+}
+impl SupportReads {
+    fn record_shoulder(&mut self, exc: &crate::planet::excavation::ExcavationWorld, key: PatchKey) {
+        for k in crate::planet::smooth_edit::dependency_patches(key) {
+            self.shoulder_patches
+                .entry(k)
+                .or_insert_with(|| exc.depth().geometry_stamp(k));
+        }
+    }
+}
 
 fn reads_current(terrain: &VolumeContact<'_>, reads: &SupportReads) -> bool {
     let excavation = &terrain.volume.excavation;
@@ -81,6 +107,10 @@ fn reads_current(terrain: &VolumeContact<'_>, reads: &SupportReads) -> bool {
             };
             removed == Some(*stamp)
         })
+        && reads
+            .shoulder_patches
+            .iter()
+            .all(|(k, stamp)| excavation.depth().matches_geometry_stamp(*k, stamp))
 }
 
 /// Record the existing solver's real calls, including centre clearance and
@@ -91,6 +121,7 @@ struct TracedSupport<'a, 'world> {
     terrain: &'a VolumeContact<'world>,
     reads: RefCell<Option<SupportReads>>,
     smoothing: bool,
+    shoulder: bool,
 }
 impl<'a, 'world> TracedSupport<'a, 'world> {
     fn new(terrain: &'a VolumeContact<'world>) -> Self {
@@ -99,8 +130,9 @@ impl<'a, 'world> TracedSupport<'a, 'world> {
     fn with_smoothing(terrain: &'a VolumeContact<'world>, smoothing: bool) -> Self {
         Self {
             terrain,
-            reads: RefCell::new(Some(BTreeMap::new())),
+            reads: RefCell::new(Some(SupportReads::default())),
             smoothing,
+            shoulder: smoothing && crate::planet::smooth_edit::enabled(),
         }
     }
     fn finish(self) -> Option<SupportReads> {
@@ -123,7 +155,7 @@ impl ContactSurface for TracedSupport<'_, '_> {
     }
     fn sample(&self, dir: DVec3) -> Option<GroundSample> {
         let sample = if self.smoothing {
-            self.terrain.sample_continuous(dir)
+            self.terrain.sample_continuous_with_edit(dir, self.shoulder)
         } else {
             self.terrain.sample_exact(dir)
         };
@@ -147,6 +179,14 @@ impl ContactSurface for TracedSupport<'_, '_> {
                             },
                             c.cell.removed_mm,
                         );
+                        // The R9 wider conservatively derived centre can
+                        // change when any actual patch in its half-patch halo
+                        // changes later; fan neighbours can straddle patches.
+                        // Record the true potential owners even if presently
+                        // pristine. R8/legacy keep original per-cell reads.
+                        if self.shoulder && c.remaining_m() > 0. {
+                            trace.record_shoulder(&volume.excavation, c.key);
+                        }
                     };
                     record(&actual);
                     // A neighboring edit can change the shared radial fan
@@ -1908,6 +1948,66 @@ mod placement_tests {
             "E227-R4 real parked support: exact trace {} cells unchanged; actual neighboring edit invalidated {} fan-dependent cells, refit valid",
             legacy.len(),
             cached.reads.len()
+        );
+        // A later R9-opt-in trace depends on actual half-patch shoulder
+        // sources beyond the old four-cell fan. Real ordinary E97 edit of
+        // one such different cell must invalidate only broader certification.
+        let (broader, far_neighbor) = {
+            let mut probe = TracedSupport::with_smoothing(&c, true);
+            probe.shoulder = true;
+            support_frame(&probe, &spec, robot.pos, robot.forward).unwrap();
+            let broader = probe.finish().unwrap();
+            assert!(!broader.shoulder_patches.is_empty());
+            let baseline = c.volume.strata.baseline(c.grid, &c.volume.relief);
+            let mut found = None;
+            'outer: for &key in broader.shoulder_patches.keys() {
+                // Prefer a true neighboring patch that was not read by the
+                // ordinary exact/four-cell fan support in any point query.
+                if updated.keys().any(|cell| cell.key == key) {
+                    continue;
+                }
+                for y in [4, 16, 32, 48, 59] {
+                    for x in [4, 16, 32, 48, 59] {
+                        let q = c.grid.from_local(
+                            key.hex,
+                            (DVec2::new(f64::from(key.x), f64::from(key.y)) * PATCH_CELLS as f64
+                                + DVec2::new(x as f64 + 0.5, y as f64 + 0.5))
+                                * CELL_M,
+                        );
+                        if let Ok(actual) = c.volume.excavation.sample_at(c.grid, &baseline, q) {
+                            if actual.key == key
+                                && actual.x == x
+                                && actual.y == y
+                                && actual.remaining_m() > 0.1
+                            {
+                                found = Some(q);
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+            (
+                broader,
+                found.expect("actual R9 potential neighboring patch beyond all R4 trace cells"),
+            )
+        };
+        actual_heat(&mut a, far_neighbor, CELL_M * 0.19, 100_000_000);
+        let w = a.world();
+        let c =
+            VolumeContact::new(w.resource::<PlanetGrid>(), Some(w.resource::<IceWorld>())).unwrap();
+        assert!(
+            reads_current(&c, &updated),
+            "original actual R4 trace unaffected by farther real cell edit"
+        );
+        assert!(
+            !reads_current(&c, &broader),
+            "actual R9 shoulder dependency patch edit must invalidate parked proof"
+        );
+        println!(
+            "E227-R9 actual parked broader dependency: unchanged {} ordinary cells, {} exact COW patch stamps detect farther real edit",
+            updated.len(),
+            broader.shoulder_patches.len()
         );
     }
 

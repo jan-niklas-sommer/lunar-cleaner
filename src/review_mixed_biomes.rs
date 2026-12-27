@@ -1102,6 +1102,86 @@ mod tests {
         }
     }
     #[test]
+    fn e227_r9_actual_native_basin_edited_shoulders_and_exact_cache_invalidation(){
+        use crate::planet::{patch::{CELL_M,fixture_cell_center},surface_query::{DepthSurface,RadialSurface,raycast,ContactKind},smooth_surface::reconstruct_with_edit};
+        use crate::save::format_v4::VolumeSave;
+        let mut world=seed42_world();let plan=choose(&world,"volume:mixed:e227-basin-thin").unwrap();
+        prepare_basin(&mut world,plan).unwrap();thin_pair(&mut world,plan,true).unwrap();
+        let (witness,heading,raw_witness,far,first_stats)={
+            let grid=world.resource::<PlanetGrid>();let v=world.resource::<IceWorld>().volume().unwrap();
+            let old=DepthSurface::with_smoothing(grid,v,true);let new=DepthSurface::with_edit_shoulder(grid,v);
+            let before=VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap();let wallet=world.resource::<Ledger>().earned.to_bits();
+            let c=plan.review.center;let x=c.any_orthonormal_vector();let z=c.cross(x).normalize();let mut improvements=0;let mut witness=None;let mut max_displacement=0_f64;
+            'rings: for r in [plan.review.clearing_radius+0.15,plan.review.clearing_radius+1.6,plan.review.clearing_radius+3.] {
+                for i in 0..8 {let a=i as f64*std::f64::consts::TAU/8.;let tangent=(x*a.cos()+z*a.sin()).normalize();
+                    let dirs=(-20..=20).map(|k|travel(c,tangent,r+k as f64*0.01,grid.radius())).collect::<Vec<_>>();
+                    // Genuine rotated chart-edge fade intentionally remains
+                    // old R8; choose only an actual interior ring witness.
+                    if dirs.iter().any(|&d|!crate::planet::smooth_edit::relevant(grid,&v.excavation,d)){continue;}
+                    let(mut old_jump,mut new_jump)=(0_f64,0_f64);let mut last=None::<(f64,f64)>;let mut best=None;
+                    for d in dirs{
+                        let raw=v.sample(grid,d).unwrap();let aa=old.outer_radius_m(d).unwrap();let bb=new.outer_radius_m(d).unwrap();
+                        assert!(bb<=raw.outer_radius_m+1e-8&&bb>=raw.ground_radius_m-1e-8);
+                        if raw.remaining_m>0.1 {assert!(bb>raw.ground_radius_m);}
+                        let shape=reconstruct_with_edit(grid,v,d,true).unwrap();assert_eq!(shape.material,raw.material);assert_eq!(shape.outer_radius_m.to_bits(),bb.to_bits());
+                        if let Some((a,b))=last {old_jump=old_jump.max((aa-a).abs());new_jump=new_jump.max((bb-b).abs());}last=Some((aa,bb));
+                        max_displacement=max_displacement.max(aa-bb);
+                        if aa-bb>0.035&&raw.remaining_m>0.3&&best.is_none(){best=Some(d);}
+                    }
+                    println!("E227-R9 actual native ring r={r:.3} angle={i} 1cm jump R8 {old_jump:.6}→R9 {new_jump:.6}m");
+                    if old_jump>0.10&&new_jump<old_jump*0.80&&old_jump-new_jump>0.025&&best.is_some(){
+                        improvements+=1;witness=witness.or_else(||best.map(|d|(d,tangent)));
+                    }
+                    if improvements>=2 {break 'rings;}
+                }
+            }
+            assert!(improvements>=2,"R9 needs substantive actual multi-ring native scene contour improvement");
+            let (d,heading)=witness.unwrap();let raw=v.sample(grid,d).unwrap();let shape=new.outer_radius_m(d).unwrap();
+            let contact=crate::vehicles::terrain_contact::VolumeContact{grid,volume:v}.sample_continuous_with_edit(d,true).unwrap();assert_eq!(contact.terrain_radius_m.to_bits(),shape.to_bits());assert!(!contact.cleared);
+            for m in [12.,24.,48.]{let hit=raycast(&new,d*(shape+m),-d,m+1.).unwrap().unwrap();assert_eq!(hit.kind,ContactKind::Surface);assert!((hit.distance_m-m).abs()<0.002);}
+            // Same actual H881/H899 canonical shared chart profile; R9 is
+            // deliberately still the exact old shared R8 there.
+            let corners=grid.corners(HexId(881));let other=grid.corners(HexId(899));
+            let (a,b)=(0..corners.len()).find_map(|i|{let a=corners[i];let b=corners[(i+1)%corners.len()];(other.iter().any(|x|x.distance_squared(a)<1e-18)&&other.iter().any(|x|x.distance_squared(b)<1e-18)).then_some((a,b))}).unwrap();
+            for k in 0..=8 {let q=a.lerp(b,k as f64/8.).normalize();assert_eq!(old.outer_radius_m(q).unwrap().to_bits(),new.outer_radius_m(q).unwrap().to_bits());}
+            assert_eq!(VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap(),before);assert_eq!(world.resource::<Ledger>().earned.to_bits(),wallet);
+            let s0=v.excavation.edit_shoulder_cache().lock().unwrap().stats();
+            for _ in 0..30{assert_eq!(new.outer_radius_m(d).unwrap().to_bits(),shape.to_bits());}
+            let s1=v.excavation.edit_shoulder_cache().lock().unwrap().stats();assert_eq!(s0.builds,s1.builds);assert!(s1.hits>s0.hits);
+            assert!(s1.entries<=96&&s1.bytes<=96*64*64*8);
+            // Another real, unedited far field cell, safely outside all
+            // potential local dependencies. No derived far build on the ray.
+            let far=(0..grid.len()).map(|i|HexId(i as u32)).find_map(|h|{
+                let q=grid.from_local(h,fixture_cell_center(0,0));
+                (q.angle_between(d)*grid.radius()>30.&&v.sample(grid,q).is_ok_and(|s|s.remaining_m>0.1)&&!crate::planet::smooth_edit::relevant(grid,&v.excavation,q)).then_some(q)
+            }).unwrap();
+            assert_eq!(old.outer_radius_m(far).unwrap().to_bits(),new.outer_radius_m(far).unwrap().to_bits());
+            assert_eq!(v.excavation.edit_shoulder_cache().lock().unwrap().stats().builds,s1.builds);
+            println!("E227-R9 actual native ring improvements={improvements}, max additional derived displacement={max_displacement:.6}m, bounded cache {s1:?}, real ray/vehicle support exact, unchanged paid state");
+            (d,heading,raw.remaining_m,far,s1)
+        };
+        // Real E97 edit in a distant patch: generation advances but the exact
+        // actual local COW dependencies are unchanged, so no rebuild.
+        let melt_one=|world:&mut World,d:DVec3|{world.resource_scope(|world,mut ice:Mut<IceWorld>|world.resource_scope(|world,mut ledger:Mut<Ledger>|{
+            let g=world.resource::<PlanetGrid>();let b=world.resource::<Balancing>();let v=ice.volume_mut().unwrap();let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:9_000_000_000};
+            let(_,receipt)=v.process(g,b,&mut ledger,&[VolumeHit{surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),shape:HitShape::Disc{center:d,radius_m:CELL_M*0.30},max_area_m2:None,thermal:Some(thermal)},thermal}]).unwrap();assert!(receipt.is_some());
+        }));};
+        melt_one(&mut world,far);
+        let before_neighbor={let g=world.resource::<PlanetGrid>();let v=world.resource::<IceWorld>().volume().unwrap();let s=DepthSurface::with_edit_shoulder(g,v);s.outer_radius_m(witness).unwrap();
+            let st=v.excavation.edit_shoulder_cache().lock().unwrap().stats();assert_eq!(st.builds,first_stats.builds);assert!(st.validated>first_stats.validated);
+            // Find a genuine nearby different cell, so raw witness itself
+            // stays identical; its wider actual potential shoulder changes.
+            let h=g.hex_at(witness);let q=(g.to_local(h,witness)/CELL_M).floor();let (x,y)=(q.x as i32,q.y as i32);
+            let d=[(4,0),(-4,0),(0,4),(0,-4)].into_iter().map(|(dx,dy)|g.from_local(h,fixture_cell_center(x+dx,y+dy))).find(|&d|v.sample(g,d).is_ok_and(|s|s.remaining_m>0.1)&&g.hex_at(d)==h).unwrap();
+            (d,st)
+        };
+        melt_one(&mut world,before_neighbor.0);
+        let g=world.resource::<PlanetGrid>();let v=world.resource::<IceWorld>().volume().unwrap();assert_eq!(v.sample(g,witness).unwrap().remaining_m.to_bits(),raw_witness.to_bits());
+        DepthSurface::with_edit_shoulder(g,v).outer_radius_m(witness).unwrap();let st=v.excavation.edit_shoulder_cache().lock().unwrap().stats();assert!(st.builds>before_neighbor.1.builds);
+        println!("E227-R9 actual distant mutation leaves local cache intact, adjacent actual E97 receipt rebuilds it with unchanged raw witness; stats {st:?}, witness heading {heading:?}");
+    }
+
+    #[test]
     fn e227_r8_actual_equal_integer_removal_across_native_macro_face() {
         use crate::planet::{excavation::melt_cell,patch::{CELL_M,fixture_cell_area,fixture_cell_center},
             smooth_surface::{reconstruct,reconstruct_r7_for_comparison},surface_query::{DepthSurface,RadialSurface}};

@@ -14,7 +14,10 @@ use super::patch::{CELLS_PER_M2, PATCH_CELLS, PatchBits, PatchKey};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::mem::size_of;
-use std::sync::Arc;
+use std::sync::{
+    Arc, Weak,
+    atomic::{AtomicU64, Ordering},
+};
 
 /// Technisches Festkommaraster. Ein Zell-mm entspricht 1/(1600*1000) m³.
 /// Das Feld kann seine echte Referenzfläche proportional zuordnen (E97).
@@ -552,15 +555,62 @@ pub struct PatchCheckpoint {
     dirty: bool,
 }
 
-#[derive(Default)]
+/// Ephemeral identity of a real immutable COW geometry root. Weak keeps the
+/// allocation identity unique until the cache stamp expires without retaining
+/// its old subtree contents. A uniform cell's residual heat is not geometry.
+#[derive(Clone, Debug)]
+pub(crate) struct GeometryPatchStamp(GeometryRootIdentity);
+#[derive(Clone, Debug)]
+enum GeometryRootIdentity {
+    Uniform(u32),
+    Split(Weak<[Node; 4]>),
+}
+static NEXT_GEOMETRY_STORE: AtomicU64 = AtomicU64::new(1);
 pub struct DepthStore {
     patches: BTreeMap<PatchKey, Node>,
     dirty: BTreeSet<PatchKey>,
+    // Runtime-only cache guard, absent from every patch byte, save, wire and
+    // exact material/accounting value. Store replacement cannot alias it.
+    geometry_store: u64,
+    geometry_revision: u64,
+}
+impl Default for DepthStore {
+    fn default() -> Self {
+        let geometry_store = NEXT_GEOMETRY_STORE
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .unwrap_or(0);
+        Self {
+            patches: BTreeMap::new(),
+            dirty: BTreeSet::new(),
+            geometry_store,
+            geometry_revision: 0,
+        }
+    }
 }
 
 impl DepthStore {
     pub fn new() -> Self {
         Self::default()
+    }
+    pub(crate) fn geometry_generation(&self) -> Option<(u64, u64)> {
+        (self.geometry_store != 0 && self.geometry_revision != u64::MAX)
+            .then_some((self.geometry_store, self.geometry_revision))
+    }
+    fn bump_geometry_generation(&mut self) {
+        self.geometry_revision = self.geometry_revision.saturating_add(1);
+    }
+    pub(crate) fn geometry_stamp(&self, key: PatchKey) -> GeometryPatchStamp {
+        GeometryPatchStamp(match self.patches.get(&key).unwrap_or(&UNCHANGED) {
+            Node::Uniform(c) => GeometryRootIdentity::Uniform(c.removed_mm),
+            Node::Split(nodes) => GeometryRootIdentity::Split(Arc::downgrade(nodes)),
+        })
+    }
+    pub(crate) fn matches_geometry_stamp(&self, key: PatchKey, stamp: &GeometryPatchStamp) -> bool {
+        match (&stamp.0, self.patches.get(&key).unwrap_or(&UNCHANGED)) {
+            (GeometryRootIdentity::Uniform(a), Node::Uniform(b)) => *a == b.removed_mm,
+            (GeometryRootIdentity::Split(a), Node::Split(b)) => a.as_ptr() == Arc::as_ptr(b),
+            _ => false,
+        }
     }
 
     /// Read-only sparse membership: unchanged fine render patches should
@@ -647,6 +697,7 @@ impl DepthStore {
     }
 
     fn set_root(&mut self, key: PatchKey, root: Node) {
+        self.bump_geometry_generation();
         if root == UNCHANGED {
             self.patches.remove(&key);
         } else {
@@ -663,6 +714,7 @@ impl DepthStore {
     }
 
     pub fn restore_patch(&mut self, checkpoint: PatchCheckpoint) {
+        self.bump_geometry_generation();
         let PatchCheckpoint { key, root, dirty } = checkpoint;
         match root {
             Some(root) => {
@@ -772,6 +824,7 @@ impl DepthStore {
     /// E97-Ledger und wird zusammen mit diesen Tombstones übertragen.
     pub fn forget_patch(&mut self, key: PatchKey) {
         if self.patches.remove(&key).is_some() {
+            self.bump_geometry_generation();
             self.dirty.insert(key);
         }
     }
@@ -921,6 +974,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn e227_r9_geometry_stamps_real_cow_edit_rollback_install_and_store_replacement() {
+        let mut d = DepthStore::new();
+        let fresh = d.geometry_stamp(KEY);
+        let generation = d.geometry_generation();
+        let neighbor = PatchKey {
+            x: KEY.x + 1,
+            ..KEY
+        };
+        let other = d.geometry_stamp(neighbor);
+        let mask = rect(9, 8, 1, 1);
+        d.edit_mask(KEY, &mask, &Flat, |_, _, _| DepthCell {
+            removed_mm: 10,
+            residual_heat_uj: 0,
+        })
+        .unwrap();
+        assert_ne!(d.geometry_generation(), generation);
+        assert!(!d.matches_geometry_stamp(KEY, &fresh));
+        assert!(d.matches_geometry_stamp(neighbor, &other));
+        let first = d.geometry_stamp(KEY);
+        let cp = d.checkpoint_patch(KEY);
+        let bytes = d.snapshot_patch(KEY);
+        d.edit_mask(KEY, &mask, &Flat, |_, _, _| DepthCell {
+            removed_mm: 20,
+            residual_heat_uj: 0,
+        })
+        .unwrap();
+        assert!(!d.matches_geometry_stamp(KEY, &first));
+        let newer = d.geometry_stamp(KEY);
+        d.restore_patch(cp);
+        assert!(d.matches_geometry_stamp(KEY, &first));
+        assert!(!d.matches_geometry_stamp(KEY, &newer));
+        assert_eq!(d.snapshot_patch(KEY), bytes);
+        d.install_patch(KEY, &bytes).unwrap();
+        assert!(!d.matches_geometry_stamp(KEY, &first)); // new Arc, conservative rederive
+        d.forget_patch(KEY);
+        assert!(d.matches_geometry_stamp(KEY, &fresh));
+        let replacement = DepthStore::new();
+        assert_ne!(
+            d.geometry_generation().unwrap().0,
+            replacement.geometry_generation().unwrap().0
+        );
+    }
     #[test]
     fn exact_split_and_remerge_with_residual_and_material_boundary() {
         let mut store = DepthStore::new();

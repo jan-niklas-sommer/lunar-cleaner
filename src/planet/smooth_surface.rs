@@ -518,20 +518,42 @@ fn actual_point_with(
     dir: DVec3,
     retain: impl FnOnce(f64, f64, f64) -> f64,
 ) -> Option<ColumnPoint> {
-    let bed = volume.relief.ground_radius(dir)?;
-    let base = volume.strata.baseline(grid, &volume.relief);
-    let c = volume.excavation.sample_at(grid, &base, dir).ok()?;
+    actual_point_parts(
+        grid,
+        &volume.relief,
+        &volume.strata,
+        &volume.excavation,
+        dir,
+        retain,
+        false,
+    )
+}
+fn actual_point_parts(
+    grid: &PlanetGrid,
+    relief: &ReliefWorld,
+    strata: &StrataWorld,
+    excavation: &super::excavation::ExcavationWorld,
+    dir: DVec3,
+    retain: impl FnOnce(f64, f64, f64) -> f64,
+    edit_shoulder: bool,
+) -> Option<ColumnPoint> {
+    let bed = relief.ground_radius(dir)?;
+    let base = strata.baseline(grid, relief);
+    let c = excavation.sample_at(grid, &base, dir).ok()?;
     let remaining = c.baseline.remaining_mm(c.cell);
     let initial = c.baseline.total_depth_mm();
     let raw = f64::from(remaining) / 1000.;
-    let depth = macro_rounding_depth_with(
-        &volume.strata,
-        &volume.relief,
-        dir,
-        initial,
-        remaining,
-        retain,
-    );
+    let mut depth = macro_rounding_depth_with(strata, relief, dir, initial, remaining, retain);
+    if edit_shoulder && depth > 0. {
+        if let Some(delta) =
+            super::smooth_edit::center_delta(grid, relief, strata, excavation, c.key, c.x, c.y)
+        {
+            // Same exact bound as the cached real centre. At non-centre
+            // directions the actual R8 depth may differ slightly; do not
+            // allow that interpolation to remove a true remaining column.
+            depth = super::smooth_edit::apply_center_delta(depth, delta);
+        }
+    }
     Some(ColumnPoint {
         ground_radius_m: bed,
         outer_radius_m: bed + depth,
@@ -539,6 +561,33 @@ fn actual_point_with(
         material: c.exposed(),
         edited: c.cell.removed_mm != 0,
         macro_rounded: (raw - depth).abs() > 1e-8,
+    })
+}
+/// Same actual R9 column reconstruction used by physics and local terrain
+/// rendering. It never creates a second query shape: the existing continuous
+/// fan is fed by the exact cached centre shoulder and real material. Return
+/// None outside the sparse edited interior so far/default/canonical chart
+/// profiles retain exactly the existing R8 definition.
+pub(crate) fn reconstruct_edited_with(
+    grid: &PlanetGrid,
+    relief: &ReliefWorld,
+    strata: &StrataWorld,
+    excavation: &super::excavation::ExcavationWorld,
+    dir: DVec3,
+) -> Option<SmoothColumn> {
+    if !super::smooth_edit::relevant(grid, excavation, dir) {
+        return None;
+    }
+    reconstruct_with(grid, dir, |d| {
+        actual_point_parts(
+            grid,
+            relief,
+            strata,
+            excavation,
+            d,
+            retained_after_absolute_removal,
+            true,
+        )
     })
 }
 /// Test-only exact old R7 shape on the same true material and fan, for the
@@ -556,6 +605,27 @@ pub(crate) fn reconstruct_r7_for_comparison(
 /// Pure real E97 source, independent of review environment. Callers select
 /// whether to use the result using `enabled()` or an explicit test policy.
 pub fn reconstruct(grid: &PlanetGrid, volume: &VolumeRound, dir: DVec3) -> Option<SmoothColumn> {
+    reconstruct_with_edit(grid, volume, dir, super::smooth_edit::enabled())
+}
+/// Explicit common shape policy for actual SurfaceQuery and vehicle/robot
+/// adapters; independent test/review policy does not mutate process env.
+pub(crate) fn reconstruct_with_edit(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    dir: DVec3,
+    edit: bool,
+) -> Option<SmoothColumn> {
+    if edit {
+        if let Some(shape) = reconstruct_edited_with(
+            grid,
+            &volume.relief,
+            &volume.strata,
+            &volume.excavation,
+            dir,
+        ) {
+            return Some(shape);
+        }
+    }
     let dir = dir.try_normalize()?;
     let actual = actual_point(grid, volume, dir)?;
     // Empty cells can never gain ice. Unchanged neighborhoods cannot be
