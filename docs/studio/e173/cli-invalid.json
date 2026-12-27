@@ -1,0 +1,315 @@
+{
+  "schema": "eisplanet.studio.lint",
+  "schema_version": 1,
+  "models": 1,
+  "passed": 0,
+  "diagnostics": {
+    "error": 1,
+    "warning": 1,
+    "info": 1,
+    "visual": 1
+  },
+  "reports": [
+    {
+      "file": "collapsed_uv.glb",
+      "sha256": "67d71f4c657a975a542def3ea0358874f0f660a5cba92a1bb4f1ad0fe36bc080",
+      "meshes": 7,
+      "triangles": 1112,
+      "used_materials": 9,
+      "anchors": {
+        "Effect": [
+          {
+            "path": "Effect",
+            "world_translation": [
+              0.0,
+              0.08299999684095383,
+              -0.04500000178813934
+            ],
+            "world_matrix": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.08299999684095383,
+              -0.04500000178813934,
+              1.0
+            ],
+            "local_matrix": [
+              1,
+              0,
+              0,
+              0.0,
+              0,
+              1,
+              0,
+              0.0,
+              0,
+              0,
+              1,
+              0.0,
+              0,
+              0.08299999684095383,
+              -0.04500000178813934,
+              1.0
+            ]
+          }
+        ],
+        "Grip_R": [
+          {
+            "path": "Grip_R",
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_matrix": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "local_matrix": [
+              1,
+              0,
+              0,
+              0.0,
+              0,
+              1,
+              0,
+              0.0,
+              0,
+              0,
+              1,
+              0.0,
+              0,
+              0,
+              0,
+              1.0
+            ]
+          }
+        ],
+        "Joint_Dial": [
+          {
+            "path": "Joint_Dial",
+            "world_translation": [
+              0.02199999988079071,
+              0.0949999988079071,
+              0.019999999552965164
+            ],
+            "world_matrix": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.02199999988079071,
+              0.0949999988079071,
+              0.019999999552965164,
+              1.0
+            ],
+            "local_matrix": [
+              1,
+              0,
+              0,
+              0.0,
+              0,
+              1,
+              0,
+              0.0,
+              0,
+              0,
+              1,
+              0.0,
+              0.02199999988079071,
+              0.0949999988079071,
+              0.019999999552965164,
+              1.0
+            ]
+          }
+        ],
+        "Nozzle": [
+          {
+            "path": "Nozzle",
+            "world_translation": [
+              0.0,
+              0.08299999684095383,
+              -0.04500000178813934
+            ],
+            "world_matrix": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.08299999684095383,
+              -0.04500000178813934,
+              1.0
+            ],
+            "local_matrix": [
+              1,
+              0,
+              0,
+              0.0,
+              0,
+              1,
+              0,
+              0.0,
+              0,
+              0,
+              1,
+              0.0,
+              0,
+              0.08299999684095383,
+              -0.04500000178813934,
+              1.0
+            ]
+          }
+        ],
+        "NozzlePivot": [
+          {
+            "path": "NozzlePivot",
+            "world_translation": [
+              0.0,
+              0.08299999684095383,
+              -0.04500000178813934
+            ],
+            "world_matrix": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.08299999684095383,
+              -0.04500000178813934,
+              1.0
+            ],
+            "local_matrix": [
+              1,
+              0,
+              0,
+              0.0,
+              0,
+              1,
+              0,
+              0.0,
+              0,
+              0,
+              1,
+              0.0,
+              0,
+              0.08299999684095383,
+              -0.04500000178813934,
+              1.0
+            ]
+          }
+        ]
+      },
+      "bounds_m": [
+        [
+          -0.042500000447034836,
+          -0.06300000101327896,
+          -0.0497552827000618
+        ],
+        [
+          0.04450000077486038,
+          0.11299999803304672,
+          0.04149999842047691
+        ]
+      ],
+      "manifest": "not supplied",
+      "required_anchors": [
+        "Grip_R"
+      ],
+      "trim_stacked_triangles": 44,
+      "static_pass": false,
+      "counts": {
+        "error": 1,
+        "warning": 1,
+        "info": 1,
+        "visual": 1
+      },
+      "diagnostics": [
+        {
+          "severity": "error",
+          "code": "UV_EMPTY",
+          "file": "collapsed_uv.glb",
+          "object": "ArtCap",
+          "material": "E154_HeatFinish",
+          "primitive": 0,
+          "detail": "TEXCOORD_0: all 48 usable mesh triangles have collapsed/empty UVs"
+        },
+        {
+          "severity": "warning",
+          "code": "UNITS_UNVERIFIED",
+          "file": "collapsed_uv.glb",
+          "object": "-",
+          "material": "-",
+          "primitive": null,
+          "detail": "glTF defines metres but no authoring manifest or explicit dimension contract; physical scale cannot be inferred"
+        },
+        {
+          "severity": "info",
+          "code": "TRIM_STACK_ALLOWED",
+          "file": "collapsed_uv.glb",
+          "object": "-",
+          "material": "-",
+          "primitive": null,
+          "detail": "44 repeated exact UV triangles on documented/policy trim materials; overlap is not an error"
+        },
+        {
+          "severity": "visual",
+          "code": "VISUAL_REQUIRED",
+          "file": "collapsed_uv.glb",
+          "object": "-",
+          "material": "-",
+          "primitive": null,
+          "detail": "Inspect actual Bevy view and movement: clipping, z-fighting, seating/contact, seams, silhouette and materials are not proven by this static audit"
+        }
+      ]
+    }
+  ]
+}
