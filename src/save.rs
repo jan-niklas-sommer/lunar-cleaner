@@ -1005,6 +1005,13 @@ mod tests {
         // Official world must not accept our marked campaign.
         let normal = test_app();
         assert!(load(normal.world(), &path).is_err());
+        // A pre-existing unrelated file at the deterministic backup name
+        // may never be overwritten by an ordinary campaign save.
+        fs::write(&backup, &source_bytes).unwrap();
+        assert!(save(a.world(), &path).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), source_bytes);
+        assert_eq!(fs::read(&path).unwrap(), old);
+        fs::write(&backup, &old_backup).unwrap();
         // Recreate a corrupt/truncated primary just in this synthetic test.
         let mut corrupt = old.clone();
         let end = corrupt.len() - 1;

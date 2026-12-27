@@ -257,7 +257,7 @@ fn frozen_identity(snapshot: &SaveSnapshot) -> Result<(u64, u64, u64, Vec<u8>), 
 pub(super) struct PendingCampaign {
     path: PathBuf,
     expected: Option<Envelope>,
-    backup: Option<PendingFile>,
+    backup: Option<(PendingFile, Option<Envelope>)>,
 }
 impl PendingCampaign {
     pub(super) fn publish(self, main: PendingFile, ctx: &Context) -> Result<PathBuf, String> {
@@ -267,8 +267,11 @@ impl PendingCampaign {
         }
         // Never delete/rename away the live primary first. Either rename
         // failure leaves it intact; the backup is published before primary.
-        if let Some(b) = self.backup {
+        if let Some((b, expected)) = self.backup {
             ctx.check_save_path(&b.target, true)?;
+            if existing_head(&b.target, ctx)? != expected {
+                return Err("Sicherung inzwischen verändert.".into());
+            }
             b.publish()?;
         }
         main.publish()
@@ -293,13 +296,33 @@ fn stage(
     let expected = old.as_ref().map(|(h, _)| *h);
     let backup = if let Some((old_header, bytes)) = old {
         let backup_path = previous_path(path)?;
+        // Never overwrite some unrelated save already using the deterministic
+        // backup filename. A previous generated backup must have the same ID.
+        let prior_backup = existing_head(&backup_path, ctx)?;
+        if let Some(head) = prior_backup {
+            let mut f = File::open(&backup_path).map_err(|e| e.to_string())?;
+            let mut prefix = [0; depth::SAVE_HEADER_BYTES + 20];
+            f.read_exact(&mut prefix).map_err(|e| e.to_string())?;
+            if head.version != VERSION
+                || prefix[..depth::SAVE_HEADER_BYTES] != head.header_kind(kind(ctx))
+                || &prefix[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4] != MAGIC
+                || prefix[depth::SAVE_HEADER_BYTES + 4..] != a.id.0
+            {
+                return Err(
+                    "Sicherungsdateiname ist durch einen anderen Spielstand belegt.".into(),
+                );
+            }
+        }
         let h = old_header.header_kind(kind(ctx));
-        Some(stage_sections(
-            &backup_path,
-            &[&h, &bytes],
-            || ctx.check_save_path(&backup_path, true),
-            cancel,
-        )?)
+        Some((
+            stage_sections(
+                &backup_path,
+                &[&h, &bytes],
+                || ctx.check_save_path(&backup_path, true),
+                cancel,
+            )?,
+            prior_backup,
+        ))
     } else {
         None
     };
