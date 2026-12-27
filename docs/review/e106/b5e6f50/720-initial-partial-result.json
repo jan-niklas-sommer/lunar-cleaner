@@ -1,0 +1,102 @@
+{
+  "commit": "b5e6f50",
+  "exe_sha256": "1AF655A03DB5E035FBD1862FE920BE56D6C76675F624972BEFBB96B0A596E766",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "shader_sha256": "9C522D8FFD20B0EF2F244203DDC6BCC2CCC736CE8D0CC16BA4BD9958756CCD22",
+  "scanner_prices": [
+    300.0,
+    2500.0,
+    12000.0,
+    75000.0
+  ],
+  "initial_wallet": 0.0,
+  "seed_solo": 42,
+  "note": "Actual native rendering and E97/E101 receipts; accelerated real heat fixture and solo camera placement, ordinary weak Breath Outbox pulse. All screenshots require visual inspection. Localhost is not two PCs.",
+  "runs": [
+    {
+      "name": "1280x720-thin",
+      "case": "thin",
+      "size": "1280x720",
+      "frames": 1100,
+      "exit": 0,
+      "elapsed_wall_s": 17.09,
+      "timeout": false,
+      "launch_failure": "",
+      "png": {
+        "file": "view.png",
+        "size": "1280x720",
+        "sha256": "26A14245BFA6A258F77C196F694BAD2EEA83C05B327B007FB51D8D0631F898B8"
+      },
+      "wallet": {
+        "money": 45124.8335915,
+        "earned": 47924.8335915
+      },
+      "checks": {
+        "native_capture": true,
+        "actual_heat": true,
+        "exact_snow": true,
+        "real_buy2": true,
+        "real_buy3": true,
+        "unlocked_layer_only": true,
+        "own_receipt": true,
+        "wallet": true
+      },
+      "mechanical_ok": true,
+      "prepared": [
+        "2026-12-27T11:12:51.697061Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER actual 1 mm snow family=Plasma energy_uj=1061760 deltas=1 receipt=true earned_delta=23.84818386 earned=23.84818386 m3=0.47696368",
+        "2026-12-27T11:12:51.697399Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER exact prepared hex=3505 cells=6636 area_per_cell=0.000625002 removed_mm=115 active=Some(Snow) remaining_layers_bottom_up=[Layer { material: 5, depth_mm: 62 }, Layer { material: 2, depth_mm: 12000 }, Layer { material: 1, depth_mm: 902 }, Layer { material: 0, depth_mm: 1 }]",
+        "2026-12-27T11:12:51.758956Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER actual funding (accelerated real cut) family=Plasma energy_uj=171206746525 deltas=1 receipt=true earned_delta=47900.98540764 earned=47924.83359150 m3=975.57701190",
+        "2026-12-27T11:12:51.985839Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER real Outbox request role=Solo player=PlayerId(0) key=scanner_2 current_level=1",
+        "2026-12-27T11:12:52.145062Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER real Outbox request role=Solo player=PlayerId(0) key=scanner_3 current_level=2"
+      ],
+      "last": [
+        "2026-12-27T11:13:05.833421Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER frame=1080 case=scanner:thin role=Solo mode=Play level=3 money=45124.83359150 earned=47924.83359150 volume_m3=Some(975.5770119005034) legacy=false aim_gap_m=Some(1.3345504962655627e-7) actual_reading=Some(Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: Some(12.965), layers: [(Snow, 0.001), (Ice, 0.902), (Glacier, 12.0), (Crystal, 0.062)], nearby: [], nearby_samples: 0 }) using_tool=false wallet_receipts={PlayerId(0): PurchaseReceipt { seq: 30, kind: Buy(ItemKey { category: Ausruestung, key: \"scanner_3\" }), reason: None }} map_overlay=None"
+      ],
+      "perf": [
+        "2026-12-27T11:13:06.100198Z  INFO eisplanet::review_ui: REVIEW: case=scanner:thin frames=1100 p50_ms=13.298 p95_ms=14.817 elapsed_s=15.646 focus=None"
+      ],
+      "errors": [],
+      "visual_review": "pending: inspect actual text/units/layout, materials and native V toggle"
+    },
+    {
+      "name": "1280x720-locked-map",
+      "case": "locked-map",
+      "size": "1280x720",
+      "frames": 450,
+      "exit": 0,
+      "elapsed_wall_s": 8.23,
+      "timeout": false,
+      "launch_failure": "",
+      "png": {
+        "file": "view.png",
+        "size": "1280x720",
+        "sha256": "D614EF3A70FE9097B29968505DF015FEBBF751D562C30DBAC97909C5FD240BCD"
+      },
+      "wallet": {
+        "money": 0.0,
+        "earned": 0.0
+      },
+      "checks": {
+        "native_capture": true,
+        "locked_v_path": true,
+        "no_global_confirmation": true,
+        "native_map": true,
+        "wallet": true
+      },
+      "mechanical_ok": true,
+      "prepared": [
+        "2026-12-27T11:13:09.452302Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER locked map: no global samples available at level 1; sending V anyway"
+      ],
+      "last": [
+        "2026-12-27T11:13:14.026464Z  INFO eisplanet::planet::scanner_review: REVIEW SCANNER frame=420 case=scanner:locked-map role=Solo mode=Map level=1 money=0.00000000 earned=0.00000000 volume_m3=Some(0.0) legacy=false aim_gap_m=None actual_reading=Some(Reading { material: Some(Snow), efficiency: Some(1.0), tariff: Some(50.0), remaining: None, layers: [], nearby: [], nearby_samples: 0 }) using_tool=false wallet_receipts={} map_overlay=Some((false, 0))"
+      ],
+      "perf": [
+        "2026-12-27T11:13:14.418016Z  INFO eisplanet::review_ui: REVIEW: case=scanner:locked-map frames=450 p50_ms=13.293 p95_ms=14.037 elapsed_s=6.849 focus=None"
+      ],
+      "errors": [],
+      "visual_review": "pending: inspect actual text/units/layout, materials and native V toggle"
+    }
+  ],
+  "pair": [],
+  "frozen_unchanged": null
+}
