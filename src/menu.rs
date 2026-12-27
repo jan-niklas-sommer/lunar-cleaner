@@ -10,6 +10,7 @@ pub mod home;
 pub mod markers;
 pub mod options;
 pub mod navigation;
+pub(crate) mod world_titles;
 pub mod overlay;
 pub mod results;
 pub mod shop;

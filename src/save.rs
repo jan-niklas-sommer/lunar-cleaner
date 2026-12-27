@@ -954,7 +954,7 @@ const MENU_SAVE_PREVIEW: &str = "Spielstand vorhanden. Wird erst beim Laden gepr
 pub fn preview_header(path: &Path) -> Result<Option<String>, String> {
     preview_header_with_context(path, crate::test_world::active())
 }
-fn preview_header_with_context(
+pub(crate) fn preview_header_with_context(
     path: &Path,
     ctx: &crate::test_world::Context,
 ) -> Result<Option<String>, String> {

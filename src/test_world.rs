@@ -395,7 +395,7 @@ fn one_link(_path: &Path, meta: &fs::Metadata) -> Result<bool, String> {
 fn one_link(_: &Path, _: &fs::Metadata) -> Result<bool, String> {
     Err(fail("Dateiverknüpfungsprüfung nicht verfügbar"))
 }
-fn regular(path: &Path) -> Result<(), String> {
+pub(crate) fn regular(path: &Path) -> Result<(), String> {
     let m = metadata_optional(path)?.ok_or_else(|| fail("erwartete Datei fehlt"))?;
     if !m.is_file() || reparse(&m) || !one_link(path, &m)? {
         return Err(fail("Datei ist verknüpft oder nicht regulär"));
@@ -415,7 +415,7 @@ fn no_links(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn local_dir(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn local_dir(path: &Path) -> Result<PathBuf, String> {
     absolute_local(path)?;
     no_links(path)?;
     if !metadata_optional(path)?.is_some_and(|m| m.is_dir()) {

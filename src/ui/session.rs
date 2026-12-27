@@ -33,6 +33,7 @@ use crate::{
         freeplay_world::{FreeplayEditor,EditorIntent,EditorOutcome},
         options::{self, Setting},
         navigation::{HomePage, WorldChoice, WorldEntry, WorldListMetadata},
+        world_titles::{self,PendingTitle,Titles},
         theme::{self, ButtonStyle, Entrance, StyledField, TypeRole},
         widgets::{self, ResponsiveGroup, ShellPanel, UiSignal, UiSignals, WidgetKey},
     },
@@ -120,6 +121,7 @@ impl Plugin for SessionMenuPlugin {
                     submit_with_enter,
                     run_commands,
                     sync_mode_editor,
+                    poll_pending_title,
                     publish_binding_capture,
                     publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
                     (
@@ -155,6 +157,7 @@ enum Field {
     Address,
     Code,
     Seed,
+    WorldTitle,
 }
 
 #[derive(Resource, Clone, Debug)]
@@ -163,6 +166,7 @@ struct Inputs {
     address: String,
     code: String,
     seed: String,
+    title: String,
 }
 
 impl Default for Inputs {
@@ -172,6 +176,7 @@ impl Default for Inputs {
             address: String::new(),
             code: String::new(),
             seed: String::new(),
+            title: String::new(),
         }
     }
 }
@@ -183,6 +188,7 @@ impl Inputs {
             Field::Address => &self.address,
             Field::Code => &self.code,
             Field::Seed => &self.seed,
+            Field::WorldTitle => &self.title,
         }
     }
 
@@ -192,6 +198,7 @@ impl Inputs {
             Field::Address => &mut self.address,
             Field::Code => &mut self.code,
             Field::Seed => &mut self.seed,
+            Field::WorldTitle => &mut self.title,
         }
     }
 
@@ -235,6 +242,8 @@ enum MenuAction {
     OpenCoop,
     OpenCreate,
     SelectWorld(WorldChoice),
+    RenameWorld(crate::save::ModeSlot),
+    ApplyWorldTitle,
     Gallery,
     OpenHost,
     OpenJoin,
@@ -298,6 +307,9 @@ struct MenuState {
     save_problem: Option<String>,
     mode_slots:Vec<WorldEntry>,
     selected_world:Option<WorldChoice>,
+    world_titles:Titles,
+    rename_target:Option<(crate::save::ModeSlot,Option<String>)>,
+    pending_title:Option<PendingTitle>,
     legacy_modified:Option<SystemTime>,
     slot_problem:Option<String>,
     editor_return_focus:Option<MenuAction>,
@@ -336,6 +348,7 @@ enum Modal {
     #[default]
     None,
     Settings,
+    RenameWorld,
     ConfirmSave,
     ConfirmLeave,
     Production,
@@ -354,18 +367,19 @@ fn field_key(field: Field) -> String {
 }
 
 fn refresh_save_header(world: &mut World) {
+    finish_pending_title(world,true);
     let legacy_path = crate::save::default_path();
     let legacy_modified = legacy_path.as_ref().ok().and_then(|path| std::fs::metadata(path).ok()).and_then(|m| m.modified().ok());
     let preview = legacy_path.and_then(|path| crate::save::preview_header(&path));
-    let ctx=crate::test_world::for_world(world);
-    let entries=crate::save::mode_slots(ctx).map(|slots| slots.into_iter().map(|slot| {
-        let path=slot.path(ctx).ok();
+    let ctx=crate::test_world::for_world(world).clone();
+    let entries=crate::save::mode_slots(&ctx).map(|slots| slots.into_iter().map(|slot| {
+        let path=slot.path(&ctx).ok();
         let modified=path.as_ref().and_then(|p|std::fs::metadata(p).ok()).and_then(|m|m.modified().ok());
-        let available=path.as_ref().is_some_and(|p|crate::save::preview_header(p).is_ok_and(|v|v.is_some()));
+        let available=path.as_ref().is_some_and(|p|crate::save::preview_header_with_context(p,&ctx).is_ok_and(|v|v.is_some()));
         WorldEntry{slot,modified,available}
     }).collect::<Vec<_>>());
     let mut state = world.resource_mut::<MenuState>();
-    match entries { Ok(entries)=>{state.mode_slots=entries;state.slot_problem=None;},Err(e)=>{state.mode_slots.clear();state.slot_problem=Some(e);} }
+    match entries { Ok(entries)=>{state.world_titles.refresh(&ctx,&entries);state.mode_slots=entries;state.slot_problem=None;},Err(e)=>{state.mode_slots.clear();state.slot_problem=Some(e);} }
     state.legacy_modified=legacy_modified;
     match preview {
         Ok(label) => { state.save_preview = label; state.save_problem = None; }
@@ -399,6 +413,7 @@ fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut pro
     state.editor_return_focus=None;
     if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     state.round_ui_active=false;
+    state.rename_target=None;
     // End the old dialog transaction on an intentional Menu boundary. Live
     // preferences remain local; only a deliberate Back cancels them and only
     // Apply persists them. Do not retain a hidden rollback snapshot.
@@ -801,6 +816,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
             MenuAction::Change(..)
                 | MenuAction::Preview(..)
                 | MenuAction::SettingsCategory(..)
+                | MenuAction::ApplyWorldTitle
                 | MenuAction::SaveNow
                 | MenuAction::LeaveNow
                 | MenuAction::ApplyOptions
@@ -825,6 +841,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
                 | MenuAction::BindAccept
                 | MenuAction::BindCancel
         ),
+        Modal::RenameWorld => matches!(action,MenuAction::ApplyWorldTitle|MenuAction::Back),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
         Modal::Production | Modal::Research | Modal::Gallery | Modal::SandboxTools => action==MenuAction::Back,
@@ -840,9 +857,9 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
     match game {
         GameState::Menu => match page {
             HomePage::Home => matches!(action, OpenSolo|OpenCoop|Options|Report|Quit|Gallery),
-            HomePage::Solo => matches!(action, SelectWorld(_)|LoadSolo|LoadModeSolo(_)|OpenCreate|Back),
+            HomePage::Solo => matches!(action, SelectWorld(_)|RenameWorld(_)|LoadSolo|LoadModeSolo(_)|OpenCreate|Back),
             HomePage::Coop => matches!(action, OpenHost|OpenJoin|Back),
-            HomePage::Host => matches!(action, SelectWorld(_)|LoadHost|LoadModeHost(_)|OpenCreate|AdvancedHost|Back),
+            HomePage::Host => matches!(action, SelectWorld(_)|RenameWorld(_)|LoadHost|LoadModeHost(_)|OpenCreate|AdvancedHost|Back),
             HomePage::Join => matches!(action, Join|Back|Retry|JoinRulesPage(..)|AcceptJoinRules(_)),
             HomePage::CreateSolo => matches!(action, Solo|CampaignSolo|FreeplaySolo|SandboxSolo|Back),
             HomePage::CreateHost => matches!(action, Host|CampaignHost|FreeplayHost|SandboxHost|Back),
@@ -918,7 +935,7 @@ fn submit_with_enter(
     }
     match focus.get().and_then(|entity| fields.get(entity).ok()) {
         // Editing Seed/Port is not permission to start a new world.
-        Some(Field::Port|Field::Seed) => {},
+        Some(Field::Port|Field::Seed|Field::WorldTitle) => {},
         Some(Field::Address|Field::Code) if !state.commands.contains(&MenuAction::Join) => state.commands.push(MenuAction::Join),
         Some(_) => {},
         None => {}
@@ -1008,12 +1025,34 @@ fn run_commands(
                         HomePage::CreateSolo|HomePage::CreateHost=>Some(field_key(Field::Seed)),
                         _=>None,
                     };
-                    if action==MenuAction::OpenCreate {commands.queue(|world:&mut World|world.resource_mut::<Inputs>().seed.clear());}
+                    if action==MenuAction::OpenCreate {state.pending_title=None;commands.queue(|world:&mut World|{let mut i=world.resource_mut::<Inputs>();i.seed.clear();i.title.clear();});}
                     // The save list is refreshed on each actual Menu entry; no disk reads on every frame.
                 }
             }
             MenuAction::SelectWorld(choice)=>{
                 if world_available(&state,choice) { state.selected_world=Some(choice);state.focus_target=Some(action_key(action)); }
+            }
+            MenuAction::RenameWorld(slot)=>{
+                if active_choice(&state)!=Some(WorldChoice::Explicit(slot))||matches!(*status,NetStatus::Connecting){continue;}
+                let expected=state.world_titles.raw(slot).map(str::to_owned);
+                state.rename_target=Some((slot,expected.clone()));
+                state.notice=None;state.modal=Modal::RenameWorld;
+                state.focus_target=Some(field_key(Field::WorldTitle));
+                commands.queue(move|world:&mut World|world.resource_mut::<Inputs>().title=expected.unwrap_or_default());
+            }
+            MenuAction::ApplyWorldTitle=>{
+                let Some((slot,expected))=state.rename_target.clone()else{continue};
+                if active_choice(&state)!=Some(WorldChoice::Explicit(slot)){continue}
+                let title=inputs.title.clone();
+                let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
+                match state.world_titles.name(local_ctx,slot,expected.as_deref(),&title){
+                    Ok(())=>{
+                        state.rename_target=None;state.modal=Modal::None;
+                        state.focus_target=Some(action_key(MenuAction::SelectWorld(WorldChoice::Explicit(slot))));
+                        state.notice=None;
+                    }
+                    Err(err)=>{warn!("Local world title rejected: {err}");state.notice=Some(prefs.language.text("Name konnte nicht gespeichert werden. Bisheriger Name bleibt erhalten.","Could not save local name. Previous name retained.").into());signals.emit(UiSignal::Reject);}
+                }
             }
             MenuAction::Gallery=>{
                 if gallery.is_some(){state.modal=Modal::Gallery;state.focus_target=Some(action_key(MenuAction::Back));}
@@ -1041,10 +1080,17 @@ fn run_commands(
                 let port=if action==MenuAction::CampaignHost{match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
                 let seed=match inputs.seed(){Ok(seed)=>seed.or_else(crate::review_ui::wear_seed).unwrap_or_else(new_world_seed),Err(e)=>{state.notice=Some(e);continue;}};
                 state.invite_on_entry=port.is_some();
+                let title=inputs.title.clone();
                 commands.queue(move|world:&mut World|{
                     if *world.resource::<State<GameState>>().get()!=GameState::Menu||!matches!(world.resource::<NextState<GameState>>(),NextState::Unchanged){return}
-                    let result=crate::session::LocalRoundPlan::prepare_standard_mode(seed,crate::session::mode::WorldMode::Campaign,crate::test_world::for_world(world))
-                        .and_then(|plan|if let Some(port)=port{crate::net::sync::queue_mode_host(world,port,plan)}else{plan.install(world,Role::Solo)});
+                    let result=(||->Result<(),String>{
+                        let ctx=crate::test_world::for_world(world).clone();
+                        let requested=crate::session::mode::WorldMode::Campaign;
+                        let plan=crate::session::LocalRoundPlan::prepare_standard_mode(seed,requested,&ctx)?;
+                        let pending=PendingTitle::prepare(&ctx,plan.mode_id().ok_or("Missing new world identity")?,requested,&title)?;
+                        if let Some(port)=port{crate::net::sync::queue_mode_host(world,port,plan)?}else{plan.install(world,Role::Solo)?}
+                        world.resource_mut::<MenuState>().pending_title=pending;Ok(())
+                    })();
                     if let Err(err)=result{world.resource_mut::<MenuState>().notice=Some(err);}
                 });
                 break;
@@ -1054,6 +1100,7 @@ fn run_commands(
                 let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
                 let sandbox=matches!(action,MenuAction::SandboxSolo|MenuAction::SandboxHost);
                 if sandbox&&!local_ctx.is_isolated(){state.notice=Some(prefs.language.text("Sandbox nur in markiertem Testprofil.","Sandbox requires a marked test profile.").into());continue}
+                if world_titles::normalize(&inputs.title).is_err(){continue}
                 let host=matches!(action,MenuAction::FreeplayHost|MenuAction::SandboxHost);
                 let port=if host{match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
                 let intent=match (sandbox,host){(true,true)=>EditorIntent::HostSandbox,(true,false)=>EditorIntent::SoloSandbox,(false,true)=>EditorIntent::HostFreeplay,(false,false)=>EditorIntent::SoloFreeplay};
@@ -1342,6 +1389,11 @@ fn run_commands(
                 {
                     *prefs = previous;
                 }
+                if old==Modal::RenameWorld{
+                    state.rename_target=None;state.modal=Modal::None;state.notice=None;
+                    state.focus_target=active_choice(&state).map(|c|action_key(MenuAction::SelectWorld(c)));
+                    continue;
+                }
                 if old == Modal::Settings {
                     state.settings_jump=None;
                     state.controller_draft = None;
@@ -1469,17 +1521,48 @@ fn sync_mode_editor(world:&mut World){
         world.resource_mut::<MenuState>().notice=Some("world creation is only available from main menu".into());return
     }
     let requested=match intent{EditorIntent::SoloSandbox|EditorIntent::HostSandbox=>crate::session::mode::WorldMode::Sandbox,_=>crate::session::mode::WorldMode::Freeplay};
-    let result=crate::session::LocalRoundPlan::prepare_mode(profile,requested,crate::test_world::for_world(world)).and_then(|plan|{
+    let title=world.resource::<Inputs>().title.clone();
+    let result=(||->Result<(),String>{
+        let ctx=crate::test_world::for_world(world).clone();
+        let plan=crate::session::LocalRoundPlan::prepare_mode(profile,requested,&ctx)?;
+        let pending=PendingTitle::prepare(&ctx,plan.mode_id().ok_or("Missing new world identity")?,requested,&title)?;
         match intent{
-            EditorIntent::SoloFreeplay|EditorIntent::SoloSandbox=>plan.install(world,Role::Solo),
+            EditorIntent::SoloFreeplay|EditorIntent::SoloSandbox=>plan.install(world,Role::Solo)?,
             EditorIntent::HostFreeplay|EditorIntent::HostSandbox=>{
                 let port=port.ok_or("validated host port missing")?;
                 world.resource_mut::<MenuState>().invite_on_entry=true;
-                crate::net::sync::queue_mode_host(world,port,plan)
+                crate::net::sync::queue_mode_host(world,port,plan)?;
             }
         }
-    });
+        world.resource_mut::<MenuState>().pending_title=pending;Ok(())
+    })();
     if let Err(err)=result{world.resource_mut::<MenuState>().notice=Some(err);}
+}
+
+/// Only a confirmed actual new local ModeRecord can attach a title. No
+/// disk attempt occurs before that identity and the real saved slot exist.
+fn poll_pending_title(world:&mut World){finish_pending_title(world,false)}
+fn finish_pending_title(world:&mut World,menu_boundary:bool){
+    let Some(mut pending)=world.resource_mut::<MenuState>().pending_title.take()else{return};
+    let playing=*world.resource::<State<GameState>>().get()==GameState::Playing;
+    if !menu_boundary&&playing{
+        let role=*world.resource::<Role>();
+        let campaign=world.contains_resource::<FrozenCampaignProfile>();
+        if !world.get_resource::<crate::session::mode::ModeRecord>().is_some_and(|r|pending.associate(r,role,campaign)){return}
+    }else if !menu_boundary{
+        // A queued HostMode may still be binding its actual local port.
+        world.resource_mut::<MenuState>().pending_title=Some(pending);return
+    }
+    if !pending.associated(){return}
+    if !pending.probe_due(menu_boundary){world.resource_mut::<MenuState>().pending_title=Some(pending);return}
+    let ctx=crate::test_world::for_world(world).clone();
+    let mut state=world.resource_mut::<MenuState>();
+    match pending.publish(&ctx,&mut state.world_titles){
+        Ok(true)=>{},
+        Ok(false) if !menu_boundary=>state.pending_title=Some(pending),
+        Ok(false)=>{},
+        Err(err)=>warn!("Local creation title not published: {err}"),
+    }
 }
 
 /// Tunneladresse, ohne Tunnel die Adresse für denselben Rechner.
@@ -1724,6 +1807,7 @@ fn paste(
 
 /// Text für das Zielfeld und, falls eine Adresse samt Code kam, den Code.
 fn split_paste(target: Field, pasted: &str) -> (String, Option<String>) {
+    if target==Field::WorldTitle{return (pasted.trim().to_owned(),None)}
     let words: Vec<&str> = pasted.split_whitespace().collect();
     if target != Field::Address || words.len() < 2 {
         return (words.concat(), None);
@@ -1844,6 +1928,7 @@ struct View {
     mode_eligible:bool,
     mode_slots:Vec<WorldEntry>,
     selected_world:Option<WorldChoice>,
+    world_titles:Titles,
     legacy_modified:Option<SystemTime>,
     slot_problem:Option<String>,
     world_metadata:Option<WorldListMetadata>,
@@ -2095,7 +2180,7 @@ fn rebuild(
         campaign_research:research_display.as_ref().is_some_and(|d|d.explicit_campaign),
         mode_available:editor.is_some(),sandbox_available:crate::game::sandbox::creation_available(ctx.as_deref().unwrap_or_else(||crate::test_world::active())),
         active_mode:record.as_deref().map(crate::session::mode::ModeRecord::mode),mode_eligible:record.as_deref().is_some_and(crate::session::mode::ModeRecord::prospectively_eligible),mode_slots:if main{state.mode_slots.clone()}else{Vec::new()},
-        selected_world:active_choice(&state),legacy_modified:state.legacy_modified,slot_problem:state.slot_problem.clone(),world_metadata:metadata.as_deref().cloned(),gallery_available:gallery.is_some(),
+        selected_world:active_choice(&state),world_titles:state.world_titles.clone(),legacy_modified:state.legacy_modified,slot_problem:state.slot_problem.clone(),world_metadata:metadata.as_deref().cloned(),gallery_available:gallery.is_some(),
         research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
         join_offer: if main&&state.page==HomePage::Join&&*status==NetStatus::Connecting{join_offer.as_deref().cloned()}else{None},
         join_review_page:state.join_review_page,
@@ -2245,6 +2330,10 @@ fn rebuild(
                 cozy::settings_book(root, scroll, &view);
                 return;
             }
+            if view.modal==Modal::RenameWorld{
+                cozy::book_shell(root,scroll,|panel|rename_world_screen(panel,&view,&inputs,focused));
+                return;
+            }
             let (shell, fill, border) = theme::surface_node();
             root.spawn((
                 ShellPanel,
@@ -2264,6 +2353,7 @@ fn rebuild(
             ))
             .with_children(|panel| match view.modal {
                 Modal::Settings => unreachable!("settings has one expanded book shell"),
+                Modal::RenameWorld => unreachable!("rename has one book shell"),
                 Modal::Production => unreachable!("production has one book shell"),
                 Modal::SandboxTools => unreachable!("sandbox has one book shell"),
                 Modal::Research => unreachable!("research has one book shell"),
@@ -2485,22 +2575,53 @@ fn worlds_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focus
     for entry in &view.mode_slots{
         let choice=WorldChoice::Explicit(entry.slot);
         let metadata=view.world_metadata.as_ref().and_then(|m|m.for_entry(entry));
-        let title=metadata.and_then(|m|m.name.as_deref()).filter(|n|!n.trim().is_empty()).map(str::to_owned).unwrap_or_else(||format!("{} {}",tr(view,"Welt","World"),&entry.slot.id.hex()[..8]));
-        let progress=metadata.and_then(|m|m.freed_basis_points).filter(|v|*v<=10_000).map(|v|format!("{:.1}% {}",v as f64/100.,tr(view,"aufgetaut","thawed"))).unwrap_or_else(||tr(view,"Fortschritt beim Laden geprüft","Progress verified on load").into());
-        let summary=format!("{}: {} · {}",tr(view,"Speicherplatz","Slot"),mode_label(view,entry.slot.mode),modified_label(view,entry.modified));
+        let title=view.world_titles.display(entry.slot).or_else(||metadata.and_then(|m|m.name.as_deref()).filter(|n|!n.trim().is_empty())).map(str::to_owned)
+            .unwrap_or_else(||default_world_title(view,entry.slot));
+        // A missing verified preview is not a percentage; the actual Save
+        // envelope does not contain a cheap authoritative progress measure.
+        let progress=metadata.and_then(|m|m.freed_basis_points).filter(|v|*v<=10_000).map(|v|{
+            let number=format!("{:.1}",v as f64/100.);
+            let number=if view.prefs.language==crate::preferences::LocalLanguage::De{number.replace('.',",")}else{number};
+            format!("{number} % {}",tr(view,"aufgetaut","thawed"))
+        });
+        let summary=format!("{} · {}",mode_label(view,entry.slot.mode),modified_label(view,entry.modified));
+        let selected=view.selected_world==Some(choice);
         panel.spawn(theme::section_node()).with_children(|row|{
-            if entry.available{wide_button(row,&title,MenuAction::SelectWorld(choice),if view.selected_world==Some(choice){ButtonStyle::Selected}else{ButtonStyle::Secondary});}
+            if entry.available{wide_button(row,&title,MenuAction::SelectWorld(choice),if selected{ButtonStyle::Selected}else{ButtonStyle::Secondary});}
             else {disabled_button(row,&title);}
             theme::label(row,summary,TypeRole::Caption);
-            theme::label(row,if entry.available{progress}else{tr(view,"Spielstand nicht lesbar","Save unavailable").into()},TypeRole::Caption);
+            if entry.available{
+                if let Some(progress)=progress{theme::label(row,progress,TypeRole::Caption);}
+                if selected{button_with_style(row,tr(view,"Welt umbenennen","Rename world"),MenuAction::RenameWorld(entry.slot),ButtonStyle::Quiet);}
+            }else{theme::label(row,tr(view,"Spielstand nicht lesbar","Save unavailable"),TypeRole::Caption);}
         });
     }
     if view.save_preview.is_some(){
         panel.spawn(theme::section_node()).with_children(|row|{
             wide_button(row,tr(view,"Früherer Spielstand","Legacy saved game"),MenuAction::SelectWorld(WorldChoice::Legacy),if view.selected_world==Some(WorldChoice::Legacy){ButtonStyle::Selected}else{ButtonStyle::Secondary});
-            theme::label(row,format!("{} · {}",tr(view,"Modus/Fortschritt beim Laden geprüft","Mode/progress verified on load"),modified_label(view,view.legacy_modified)),TypeRole::Caption);
+            theme::label(row,format!("{} · {}",tr(view,"Älteres Speicherformat","Older save format"),modified_label(view,view.legacy_modified)),TypeRole::Caption);
         });
     }
+}
+fn default_world_title(view:&View,slot:crate::save::ModeSlot)->String{
+    use crate::session::mode::WorldMode::*;
+    let base=match slot.mode{Campaign=>tr(view,"Kampagnenwelt","Campaign world"),Freeplay=>tr(view,"Freie Welt","Freeplay world"),Sandbox=>tr(view,"Sandbox-Welt","Sandbox world")};
+    let similar=view.mode_slots.iter().filter(|e|e.slot.mode==slot.mode).collect::<Vec<_>>();
+    // This is a list ordinal, not a purported saved name or identity. A
+    // locally chosen alias takes precedence and remains stable across sorting.
+    if similar.len()>1{
+        let index=similar.iter().position(|e|e.slot==slot).unwrap_or(0)+1;
+        format!("{base} {index}")
+    }else{base.into()}
+}
+fn rename_world_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focused:Option<Field>){
+    station_header(panel,false,tr(view,"Welt umbenennen","Rename world"),tr(view,"Nur der sichtbare Name ändert sich.","Only the displayed name changes."),tr(view,"FELDBUCH · WELTNAME","FIELDBOOK · WORLD NAME"),false);
+    notice(panel,view);
+    theme::label(panel,tr(view,"Der Spielstand und seine Regeln bleiben unverändert. Der Name gilt nur auf diesem Gerät.","The save and its rules remain unchanged. The name is local to this device."),TypeRole::Caption);
+    field(panel,tr(view,"Weltname (leer = Standardname)","World name (blank = default)"),Field::WorldTitle,inputs,focused);
+    theme::label(panel,tr(view,"Bis zu 32 Zeichen. Testwelt-Namen gelten nur in diesem Lauf.","Up to 32 characters. Test-world names apply only to this run."),TypeRole::Caption);
+    wide_button(panel,tr(view,"Name übernehmen","Save name"),MenuAction::ApplyWorldTitle,ButtonStyle::Primary);
+    button_with_style(panel,tr(view,"Abbrechen","Cancel"),MenuAction::Back,ButtonStyle::Quiet);
 }
 fn worlds_footer(panel:&mut ChildSpawnerCommands,view:&View){
     let host=view.page.hosting();
@@ -2518,9 +2639,13 @@ fn create_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focus
     if view.status==NetStatus::Connecting{theme::status(panel,tr(view,"HOST WIRD GESTARTET","STARTING HOST"),tr(view,"Bitte warten oder abbrechen.","Please wait or cancel."),false);return;}
     if let NetStatus::Lost(cause)=&view.status{theme::status(panel,tr(view,"START FEHLGESCHLAGEN","START FAILED"),super::locale::legacy_notice(view.prefs.language,cause),true);}
     notice(panel,view);
-    if view.mode_available||!host{
+    if view.mode_available{
+        panel.spawn((ResponsiveGroup{min_column_width:330.},ResponsiveGroup::node())).with_children(|fields|{
+            field(fields,tr(view,"Weltname (optional · 32 Zeichen)","World name (optional · 32 characters)"),Field::WorldTitle,inputs,focused);
+            field(fields,tr(view,"Seed (leer = zufällig)","Seed (blank = random)"),Field::Seed,inputs,focused);
+        });
+    }else if !host{
         field(panel,tr(view,"Seed (leer = zufällig)","Seed (blank = random)"),Field::Seed,inputs,focused);
-        theme::label(panel,tr(view,"Ganze Zahl zwischen 0 und 18446744073709551615.","Whole number from 0 to 18446744073709551615."),TypeRole::Caption);
     }
     if host{field(panel,tr(view,"Lokaler Port","Local port"),Field::Port,inputs,focused);}
     if view.mode_available{
@@ -3409,6 +3534,7 @@ fn field(
                 Field::Address => (percent(100.), 200),
                 Field::Code => (px(208.), 16),
                 Field::Seed => (percent(100.), 20),
+                Field::WorldTitle => (percent(100.), world_titles::MAX_CHARS),
             };
             let mut input = group.spawn((
                 TextInput,
@@ -3482,6 +3608,7 @@ fn update_availability(
         let invalid = match field {
             Field::Port => inputs.port().is_err(),
             Field::Seed => inputs.seed().is_err(),
+            Field::WorldTitle => world_titles::normalize(&inputs.title).is_err(),
             Field::Address => {
                 !inputs.address.trim().is_empty()
                     && crate::net::transport::checked_address(&inputs.address).is_err()
@@ -3501,9 +3628,12 @@ fn update_availability(
     for (entity, action, disabled) in &buttons {
         let unavailable = match action {
             MenuAction::Join => inputs.join().is_err(),
-            MenuAction::Host | MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost=>inputs.port().is_err()||inputs.seed().is_err(),
+            MenuAction::Host=>inputs.port().is_err()||inputs.seed().is_err(),
+            MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost=>inputs.port().is_err()||inputs.seed().is_err()||world_titles::normalize(&inputs.title).is_err(),
             MenuAction::LoadHost|MenuAction::LoadModeHost(_)=>inputs.port().is_err(),
-            MenuAction::Solo|MenuAction::CampaignSolo|MenuAction::FreeplaySolo|MenuAction::SandboxSolo=>inputs.seed().is_err(),
+            MenuAction::Solo=>inputs.seed().is_err(),
+            MenuAction::CampaignSolo|MenuAction::FreeplaySolo|MenuAction::SandboxSolo=>inputs.seed().is_err()||world_titles::normalize(&inputs.title).is_err(),
+            MenuAction::ApplyWorldTitle=>world_titles::normalize(&inputs.title).is_err(),
             _ => false,
         };
         if disabled != unavailable {
@@ -4512,6 +4642,28 @@ mod cozy {
             assert_eq!(app.world().resource::<MenuState>().page,HomePage::Home);
             let solo=action(&mut app,MenuAction::OpenSolo);
             assert_eq!(app.world().resource::<InputFocus>().get(),Some(solo));
+        }
+        #[test]
+        fn e237_world_title_modal_does_not_dispatch_load_or_change_slot_identity(){
+            use crate::{save::ModeSlot,session::mode::{WorldMode,WorldId}};
+            let mut app=production_book_fixture();
+            let slot=ModeSlot{mode:WorldMode::Campaign,id:WorldId::checked([9;16]).unwrap(),campaign_container:true};
+            app.world_mut().resource_mut::<MenuState>().mode_slots=vec![WorldEntry{slot,modified:None,available:true}];
+            activate(&mut app,MenuAction::OpenSolo);
+            assert!(has_action(&mut app,MenuAction::RenameWorld(slot)));
+            activate(&mut app,MenuAction::RenameWorld(slot));
+            let field=key(&mut app,field_key(Field::WorldTitle)).unwrap();
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(field));
+            assert!(!has_action(&mut app,MenuAction::LoadModeSolo(slot)));
+            let _=edit(&mut app,Field::WorldTitle,"Untested local name");
+            app.update();
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            activate(&mut app,MenuAction::Back);
+            assert!(has_action(&mut app,MenuAction::LoadModeSolo(slot)));
+            assert_eq!(app.world().resource::<MenuState>().selected_world,Some(WorldChoice::Explicit(slot)));
+            assert!(app.world().resource::<MenuState>().world_titles.raw(slot).is_none());
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            assert_eq!(split_paste(Field::WorldTitle,"Northern Station"),("Northern Station".into(),None));
         }
         #[test]
         fn e237_world_selection_dispatches_only_the_selected_mode_slot(){
