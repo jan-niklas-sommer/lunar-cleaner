@@ -51,6 +51,8 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+#[path="review_engine_audio.rs"]
+mod engine_audio;
 const CASE: &str = "e134:cockpits";
 const SEED: u64 = 42;
 const MAX_SECONDS: f64 = 480.;
@@ -63,7 +65,7 @@ const ORDER: [VehicleKind; 5] = [
     VehicleKind::Raumschiff,
 ];
 pub(super) fn seed() -> Option<u64> {
-    (std::env::var("EISPLANET_REVIEW_CASE").as_deref() == Ok(CASE)
+    (std::env::var("EISPLANET_REVIEW_CASE").is_ok_and(|c|c==CASE||c==engine_audio::CASE)
         && test_world::active().mode() == Mode::Review
         && test_world::active().root().is_some())
     .then_some(SEED)
@@ -112,6 +114,7 @@ enum Phase {
     OutsideShot,
     Exit,
     Complete,
+    EngineAudition,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShotStatus {
@@ -156,6 +159,7 @@ struct Review {
     accepted: usize,
     logs: Vec<String>,
     good_since: Option<Instant>,
+    engine: Option<engine_audio::Audition>,
 }
 impl Review {
     fn next(&mut self, phase: Phase) {
@@ -166,9 +170,8 @@ impl Review {
     fn age(&self) -> f64 {
         self.since.elapsed().as_secs_f64()
     }
-    fn kind(&self) -> VehicleKind {
-        ORDER[self.idx]
-    }
+    fn kind(&self) -> VehicleKind {ORDER[self.idx]}
+    fn order(&self)->&'static [VehicleKind]{if self.engine.is_some(){&ORDER[..2]}else{&ORDER}}
     fn stable(&mut self, yes: bool, seconds: f64) -> bool {
         if !yes {
             self.good_since = None;
@@ -275,7 +278,7 @@ fn dist(a: DVec3, b: DVec3, r: f64) -> f64 {
 }
 /// Find a real virgin parking/runway direction, no mesh or terrain edits. A
 /// setup teleport of the unseated player alone precedes each independent take.
-fn site(world: &World, kind: VehicleKind, index: usize) -> Option<(PlayerPose, DVec3)> {
+fn site(world: &World, kind: VehicleKind, index: usize, audition:bool) -> Option<(PlayerPose, DVec3)> {
     let grid = world.resource::<PlanetGrid>();
     let ice = world.resource::<IceWorld>();
     let c = VolumeContact::new(grid, Some(ice))?;
@@ -318,13 +321,14 @@ fn site(world: &World, kind: VehicleKind, index: usize) -> Option<(PlayerPose, D
                 continue;
             }
             // Short clear route for genuine acceleration, particularly Cessna taxi.
-            let lane = if kind == VehicleKind::Cessna {
+            let lane = if audition {48.} else if kind == VehicleKind::Cessna {
                 60.
             } else {
                 18.
             };
-            if !(1..=6).all(|n| {
-                let d = travel(wanted, tangent(ahead, wanted), lane * n as f64 / 6., radius);
+            let samples=if audition{16}else{6};
+            if !(1..=samples).all(|n| {
+                let d = travel(wanted, tangent(ahead, wanted), lane * n as f64 / samples as f64, radius);
                 !base.reserves_surface(d * radius, hull + 3.)
                     && vehicle_parking_pose(&c, kind, d, tangent(ahead, d)).is_some()
             }) {
@@ -347,7 +351,7 @@ fn place(world: &mut World, r: &mut Review) -> Result<(), String> {
         return Err("normal exit/Walk not confirmed before setup".into());
     }
     let (pose, wanted) =
-        site(world, r.kind(), r.idx).ok_or("no genuinely supported clear fixture site")?;
+        site(world, r.kind(), r.idx, r.engine.is_some()).ok_or("no genuinely supported clear fixture site")?;
     let radius = pose.pos.length();
     {
         let mut players = world.resource_mut::<Players>();
@@ -699,6 +703,7 @@ fn finish(world: &mut World, r: &mut Review, window: Entity, ok: bool, reason: &
         key(world, window, code, ButtonState::Released)
     }
     r.done = true;
+    if r.engine.is_some(){engine_audio::finish(world,r,ok,reason);return;}
     let body = format!(
         "E134_NATIVE_REVIEW_V1\nstatus={}\nseed={SEED}\nphase={:?}\ncompleted={}\nscreenshots={}\nkeyboard=true\ninitial_fixture_setup_only=true\nreason={reason}\n{}\n",
         if ok { "PASS" } else { "FAIL" },
@@ -735,8 +740,8 @@ fn step(world: &mut World, r: &mut Review) {
         return;
     };
     let focused = window.focused;
-    if r.start.elapsed().as_secs_f64() > MAX_SECONDS
-        || r.age() > MAX_PHASE_SECONDS
+    if r.start.elapsed().as_secs_f64() > (if r.engine.is_some(){165.}else{MAX_SECONDS})
+        || r.age() > (if r.engine.is_some()&&r.phase==Phase::EngineAudition{72.}else{MAX_PHASE_SECONDS})
         || r.frame > 30000
         || r.shot
             .as_ref()
@@ -778,8 +783,10 @@ fn step(world: &mut World, r: &mut Review) {
         return;
     }
     if !focused {
+        if r.engine.is_some()&&r.phase==Phase::EngineAudition{hold(world,r,w,&[]);fail(world,r,w,"native audition lost real window focus");}
         return;
     }
+    if r.engine.is_some()&&r.phase==Phase::Menu&&!engine_audio::ready(){return;}
     match r.phase {
         Phase::Menu if game == GameState::Menu && mode == InputMode::Menu => {
             let mut q=world.query_filtered::<(Entity,&WidgetKey,&ComputedNode,&InheritedVisibility),Without<InteractionDisabled>>();
@@ -812,14 +819,19 @@ fn step(world: &mut World, r: &mut Review) {
             };
             r.camera = Some(e);
             let funded = world.resource::<Ledger>().money;
-            let needed: Option<f64> = ORDER
+            let needed: Option<f64> = r.order()
                 .iter()
                 .map(|&kind| catalog::price(world.resource::<Balancing>(), &item(kind)))
                 .sum();
-            let Some(cost) = needed else {
+            let Some(mut cost) = needed else {
                 fail(world, r, w, "missing real vehicle catalog price");
                 return;
             };
+            if r.engine.is_some(){
+                let Some(price)=catalog::price(world.resource::<Balancing>(),&engine_audio::helper_item())else{fail(world,r,w,"missing real helper catalogue price");return;};
+                if price<=0.||!price.is_finite(){fail(world,r,w,"invalid real helper price");return;}
+                cost+=price;
+            }
             if !cost.is_finite() || cost <= 0. {
                 fail(world, r, w, "invalid actual catalog pricing");
                 return;
@@ -827,7 +839,8 @@ fn step(world: &mut World, r: &mut Review) {
             // Single recorded synthetic budget in marked Review. Every debit is real.
             let grant = (cost + 100. - funded).max(0.);
             world.resource_mut::<Ledger>().money += grant;
-            r.record(format!("one Review-only budget grant {:.5}; original balance={funded:.5} actual five catalog prices={cost:.5}",grant));
+            if r.engine.is_some(){r.record(format!("one Review-only budget grant {:.5}; original balance={funded:.5} actual two vehicles + helper catalogue total={cost:.5}",grant));}
+            else{r.record(format!("one Review-only budget grant {:.5}; original balance={funded:.5} actual five catalog prices={cost:.5}",grant));}
             r.next(Phase::Place);
         }
         Phase::Place => {
@@ -921,12 +934,14 @@ fn step(world: &mut World, r: &mut Review) {
                 v.kind.key(),
                 v.id
             ));
+            if r.engine.is_some(){engine_audio::before_entry(world,r,&v);}
             pulse(world, r, w, KeyCode::KeyE);
         }
         Phase::Chase => {
             let Some(v) = current(world, r) else { return };
             let yes = outside(world, r, &v) && terrain_ready(world, &v);
             if r.stable(yes, 0.35) {
+                if r.engine.is_some(){engine_audio::chase_seated(world,r,&v);}
                 pulse(world, r, w, KeyCode::KeyC);
                 r.next(Phase::Cabin)
             }
@@ -941,6 +956,7 @@ fn step(world: &mut World, r: &mut Review) {
             let c = c.unwrap();
             r.record(receipt(&c, r, &v, "native C entered"));
             r.baseline = Some(c);
+            if r.engine.is_some(){engine_audio::begin_cabin(world,r,&v);r.next(Phase::EngineAudition);return;}
             world.write_message(MouseMotion {
                 delta: Vec2::new(36., 65.),
             });
@@ -1227,6 +1243,8 @@ fn step(world: &mut World, r: &mut Review) {
                 r.next(Phase::Place)
             }
         }
+        Phase::EngineAudition=>{engine_audio::step(world,r,w);}
+        Phase::Complete if r.engine.is_some()=>{let success=engine_audio::complete(r);finish(world,r,w,success,"actual isolated native game engine audition route; sound quality still requires listening");}
         Phase::Complete => {
             let success = r.idx == ORDER.len() && r.accepted == 10 && regular(&r.final_png);
             finish(
@@ -1244,11 +1262,12 @@ fn frame(world: &mut World) {
     world.resource_scope(|world, mut r: Mut<Review>| step(world, &mut r));
 }
 pub(super) fn install(app: &mut App, case: &str, png: &Path) -> bool {
-    if case != CASE {
+    if case != CASE && case!=engine_audio::CASE {
         return false;
     }
     let ctx = test_world::active();
-    let eligible = cfg!(windows)
+    let audition=case==engine_audio::CASE;
+    let eligible = (!audition||engine_audio::eligible(png))&&cfg!(windows)
         && ctx.mode() == Mode::Review
         && ctx.root().is_some()
         && ctx.data_root().is_some_and(plain_dir)
@@ -1307,6 +1326,7 @@ pub(super) fn install(app: &mut App, case: &str, png: &Path) -> bool {
         accepted: 0,
         logs: vec![],
         good_since: None,
+        engine: audition.then(engine_audio::Audition::default),
     })
     .add_systems(PreUpdate, frame.before(InputSystems));
     true
