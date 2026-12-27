@@ -248,6 +248,9 @@ fn report_lifecycle(world: &mut World) {
     ctl.outcome = None;
 }
 
+#[path = "e191_local_review.rs"]
+mod native_review;
+
 pub struct PlaytestReportPlugin;
 impl Plugin for PlaytestReportPlugin {
     fn build(&self, app: &mut App) {
@@ -257,6 +260,7 @@ impl Plugin for PlaytestReportPlugin {
         app.init_resource::<ReportControl>()
             .add_systems(Startup, publish_build)
             .add_systems(Update, report_lifecycle.before(ReportUiSet));
+        native_review::install(app);
     }
 }
 
