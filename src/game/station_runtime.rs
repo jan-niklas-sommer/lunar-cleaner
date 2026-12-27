@@ -440,6 +440,7 @@ fn reset(world: &mut World) {
     world.remove_resource::<WorkshopState>();
     world.remove_resource::<HangarState>();
     world.remove_resource::<StationDriveIntegration>();
+    world.insert_resource(StationRobotGoals::default());
     world.insert_resource(StationInit::default());
     world.insert_resource(StationAssets::default());
     world.insert_resource(StationView::default());
@@ -647,6 +648,33 @@ pub fn active_motion_goal(
     let c = hangar_context(world, w, &art.doors)?;
     h.motion_goal(&c, slot, art.hangar.as_ref().map(|(_, permit)| permit))
 }
+/// Host-local, per-tick route intent. A goal exists ONLY when the actual
+/// paid stage, authored art, verified route, clear lane and open joint agree.
+/// Never serialized or accepted from a guest.
+#[derive(Resource,Default)]
+pub(crate) struct StationRobotGoals{
+    epoch:Option<u64>,
+    goals:BTreeMap<RobotId,(bevy::math::DVec3,bevy::math::DVec3)>,
+}
+impl StationRobotGoals{
+    pub(crate) fn for_robot(&self,epoch:Option<u64>,id:RobotId)->Option<(bevy::math::DVec3,bevy::math::DVec3)>{
+        (self.epoch.is_some() && self.epoch==epoch).then(||self.goals.get(&id).copied()).flatten()
+    }
+}
+fn prepare_robot_goals(world:&mut World){
+    let epoch=world.get_resource::<SnapshotEpoch>().map(|e|e.0);
+    let mut goals=BTreeMap::new();
+    if world.get_resource::<Role>().is_some_and(|r|*r!=Role::Guest){
+        for slot in [BerthId::RobotLeft,BerthId::RobotRight]{
+            if let Some((ExistingUnit::Robot(id),pos,forward))=active_motion_goal(world,slot){
+                if pos.is_finite()&&forward.is_finite()&&pos.length_squared()>0.&&forward.length_squared()>0.{
+                    goals.insert(id,(pos,forward));
+                }
+            }
+        }
+    }
+    world.insert_resource(StationRobotGoals{epoch,goals});
+}
 fn current_view(world: &World) -> StationView {
     let mut v = StationView {
         active: world.contains_resource::<FrozenCampaignProfile>(),
@@ -775,8 +803,10 @@ impl Plugin for StationRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StationInit>()
             .init_resource::<StationAssets>()
+            .init_resource::<StationRobotGoals>()
             .replicate_transient::<StationView>("station_view")
             .add_systems(RoundSetup, reset)
+            .add_systems(FixedUpdate,prepare_robot_goals.in_set(SimSet::Input).after(crate::session::begin_tick))
             .add_systems(FixedUpdate, apply_commands.in_set(SimSet::Systems))
             .add_systems(FixedUpdate, refresh.in_set(SimSet::Output))
             .add_systems(Update, initialize.run_if(in_state(GameState::Playing)))
@@ -1002,7 +1032,26 @@ mod tests {
         let result=terrain_contact::constrain_ground_station(&c,Some(&base),&old,&mut through,1./30.);
         assert!(result.blocked.is_some() && result.fraction<1.);
         assert!(probe.pose_clear(old.pos,old.forward,frame.normal));
+        // A genuine E130-size robot uses this exact same E109 contact kernel.
+        // Technical deck fixture only, no pretend hangar model or motion permit.
+        let width=w.resource::<Balancing>().automatisierung.kleiner_roboter.breite_m;
+        let robot_spec=volume.profile.strata.fahrwerk.robot("kleiner_roboter",width).unwrap();
+        let hull=StationHull::robot("kleiner_roboter",width).unwrap();
+        let bot=StationContact::new(&c,Some(&base),pos,&robot_spec,hull);
+        let frame=terrain_contact::support_frame(&bot,&robot_spec,pos,f).unwrap();
+        let bot_pos=pos.normalize()*(frame.radius_m+robot_spec.abstand_m);
+        bot.set_contact_reference(bot_pos,frame.normal,&robot_spec);
+        let next=base.point(bay+DVec3::Z*0.25).normalize()*bot_pos.length();
+        let accepted=terrain_contact::traverse_ground(&bot,&robot_spec,bot_pos,f,next,f,1./30.,volume.profile.strata.fahrwerk.absinken_m_pro_s);
+        assert!(accepted.supported&&accepted.blocked.is_none()&&accepted.fraction>0.95);
+        bot.set_contact_reference(accepted.pos,accepted.normal,&robot_spec);
+        assert!(bot.has_platform_support(accepted.pos,accepted.forward,&robot_spec));
+        assert!(!bot.pose_clear(post,f,post.normalize()));
+        // In the actual station ECS (not the isolated canonical geometry
+        // clone), original models/gate are missing. No autonomous robot goal.
         assert!(w.get_resource::<StationDriveIntegration>().is_none());
-        println!("E129 actual seed canonical deck E109 moved {:.3}m, post swept stop fraction {:.3}; no authored GLB claim",wanted.pos.distance(old.pos),result.fraction);
+        prepare_robot_goals(w);
+        assert!(w.resource::<StationRobotGoals>().goals.is_empty());
+        println!("E129 actual seed canonical deck E109 moved {:.3}m, post swept stop fraction {:.3}; robot platform support, no authored GLB claim",wanted.pos.distance(old.pos),result.fraction);
     }
 }

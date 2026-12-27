@@ -23,8 +23,8 @@ use crate::{
     vehicles::{
         fleet::{Fleet, tangent},
         terrain_contact::{
-            BlockReason, ContactSpec, ContactSurface, GroundSample, VolumeContact, detour,
-            parking_pose, support_frame, traverse_ground,
+            BlockReason, ContactSpec, ContactSurface, GroundSample, VolumeContact,
+            parking_pose, support_frame, traverse_ground, StationHull, station_robot_contact, detour_surface,
         },
     },
     world_origin::AbsolutePosition,
@@ -295,7 +295,7 @@ fn same_resting_pose(
 ) -> bool {
     !matches!(
         accepted.blocked,
-        Some(BlockReason::Settling | BlockReason::Invalid)
+        Some(BlockReason::Settling | BlockReason::Invalid | BlockReason::Station)
     ) && current.pos.distance(accepted.pos) <= 1e-9
         && current.forward.distance(accepted.forward) <= 1e-12
 }
@@ -699,6 +699,8 @@ fn move_robots(
     mut contacts: ResMut<RobotContacts>,
     epoch: Option<Res<SnapshotEpoch>>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    base:Option<Res<HomeBase>>,
+    station_goals:Option<Res<crate::game::station_runtime::StationRobotGoals>>,
     mut hits: ResMut<TickHits>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
@@ -723,6 +725,45 @@ fn move_robots(
         };
         if current.hex.is_none() {
             if let Some(c) = &terrain {
+                // A verified paid Hangar motion goal is an ordinary no-work
+                // movement request for the EXISTING idle robot. The exact
+                // E109 sweep owns every accepted metre; never set goal pose.
+                if let Some((goal,goal_forward))=station_goals.as_deref().and_then(|g|
+                    g.for_robot(epoch.as_deref().map(|e|e.0),id)) {
+                    if let (Some(spec),Some(hull))=(c.profile().strata.fahrwerk.robot(&current.key,s.breite_m),StationHull::robot(&current.key,s.breite_m)) {
+                        contacts.parked.remove(&id);
+                        let current=current.clone();
+                        let up=current.pos.normalize();
+                        let distance=ground_distance(up,goal,grid.radius());
+                        let step=(s.tempo_m_pro_s*dt).min(distance);
+                        let (wanted,heading)=if distance<=0.06 {
+                            (current.pos,tangent(goal_forward,up))
+                        } else {
+                            let f=goal.reject_from_normalized(up).normalize_or(current.forward);
+                            let (sin,cos)=(step/grid.radius()).sin_cos();
+                            let d=(up*cos+f*sin).normalize();
+                            (d*current.pos.length(),(f*cos-up*sin).normalize())
+                        };
+                        let station=station_robot_contact(c,base.as_deref(),current.pos,&spec,hull);
+                        let accepted=traverse_ground(&station,&spec,current.pos,current.forward,wanted,heading,dt,
+                            c.profile().strata.fahrwerk.absinken_m_pro_s);
+                        update_robot_pose(&mut robots,&current,accepted.pos,accepted.forward,false);
+                        continue;
+                    }
+                }
+                if let (Some(spec),Some(hull))=(c.profile().strata.fahrwerk.robot(&current.key,s.breite_m),StationHull::robot(&current.key,s.breite_m)){
+                    let station=station_robot_contact(c,base.as_deref(),current.pos,&spec,hull);
+                    if station.near(current.pos,spec.half_extent()){
+                        contacts.parked.remove(&id);
+                        let current=current.clone();
+                        let accepted=traverse_ground(&station,&spec,current.pos,current.forward,
+                            current.pos,current.forward,dt,c.profile().strata.fahrwerk.absinken_m_pro_s);
+                        let stable=same_resting_pose(&current,&accepted);
+                        let (pos,forward)=if stable{(current.pos,current.forward)}else{(accepted.pos,accepted.forward)};
+                        update_robot_pose(&mut robots,&current,pos,forward,false);
+                        continue;
+                    }
+                }
                 // No clone, plane fit, Transform work or mutable Robots
                 // access while the *actual* resting footprint is unchanged.
                 if !current.working
@@ -809,8 +850,10 @@ fn move_robots(
         let step = (route_speed * dt).min(distance);
         if step <= f64::EPSILON {
             if let (Some(c), Some(spec)) = (&terrain, &spec) {
+                let Some(hull)=StationHull::robot(&current.key,s.breite_m)else{continue;};
+                let station=station_robot_contact(c,base.as_deref(),current.pos,spec,hull);
                 let a = traverse_ground(
-                    c,
+                    &station,
                     spec,
                     current.pos,
                     current.forward,
@@ -840,8 +883,10 @@ fn move_robots(
             let Some(spec) = &spec else {
                 continue;
             };
+            let Some(hull)=StationHull::robot(&current.key,s.breite_m)else{continue;};
+            let station=station_robot_contact(c,base.as_deref(),current.pos,spec,hull);
             let accepted = traverse_ground(
-                c,
+                &station,
                 spec,
                 current.pos,
                 current.forward,
@@ -853,9 +898,12 @@ fn move_robots(
             final_pos = accepted.pos;
             final_forward = accepted.forward;
             worked_step = ground_distance(up, final_pos, grid.radius());
-            working = work && accepted.supported && worked_step > f64::EPSILON;
+            station.set_contact_reference(accepted.pos,accepted.normal,spec);
+            // Paid deck supports travel, not the existing ice-work route.
+            working = work && accepted.supported && worked_step > f64::EPSILON
+                && !station.has_platform_support(final_pos,final_forward,spec);
             if accepted.blocked.is_some_and(|r| r != BlockReason::Settling) {
-                if let Some(around) = detour(c, spec, final_pos, final_forward, aim) {
+                if let Some(around) = detour_surface(c,&station,spec,final_pos,final_forward,aim) {
                     route.set_detour(around);
                 } else {
                     route.retry_later();
@@ -992,6 +1040,23 @@ fn robot_rotation(
     }
     from_up(robot.pos.normalize())
 }
+fn robot_rotation_station(
+    r:&Robot,b:&Balancing,terrain:Option<&VolumeContact<'_>>,home:Option<&HomeBase>,contacts:&mut RobotContacts
+)->Quat{
+    if let Some(c)=terrain{
+        if let Some(s)=settings(b,&r.key){
+            if let (Some(spec),Some(hull))=(c.profile().strata.fahrwerk.robot(&r.key,s.breite_m),StationHull::robot(&r.key,s.breite_m)){
+                let station=station_robot_contact(c,home,r.pos,&spec,hull);
+                if station.near(r.pos,spec.half_extent()){
+                    contacts.visual.remove(&r.id);
+                    let normal=support_frame(&station,&spec,r.pos,r.forward).map_or_else(||r.pos.normalize(),|f|f.normal);
+                    return Transform::default().looking_to(tangent(r.forward,normal).as_vec3(),normal.as_vec3()).rotation;
+                }
+            }
+        }
+    }
+    robot_rotation(r,b,terrain,contacts)
+}
 fn render(
     mut commands: Commands,
     robots: Res<Robots>,
@@ -1001,6 +1066,7 @@ fn render(
     assets: Res<VisualAssets>,
     mut contacts: ResMut<RobotContacts>,
     epoch: Option<Res<SnapshotEpoch>>,
+    base:Option<Res<HomeBase>>,
     mut roots: Query<(Entity, &Visual, &mut AbsolutePosition, &mut Transform)>,
     mut bars: Query<(&HeatBar, &mut Visibility)>,
 ) {
@@ -1024,7 +1090,7 @@ fn render(
             // Another bot changing its replicated pose must not refit a
             // stationary neighbour's support. Conversely real terrain-only
             // changes can rotate the display without changing Robots bytes.
-            let rotation = robot_rotation(r, &b, terrain.as_ref(), &mut contacts);
+            let rotation = robot_rotation_station(r,&b,terrain.as_ref(),base.as_deref(),&mut contacts);
             if pos.0 != r.pos {
                 pos.0 = r.pos;
             }
@@ -1062,7 +1128,7 @@ fn render(
                 RobotModelId(r.id),
                 robot_slot(big, w),
                 AbsolutePosition(r.pos),
-                Transform::from_rotation(robot_rotation(r, &b, terrain.as_ref(), &mut contacts)),
+                Transform::from_rotation(robot_rotation_station(r,&b,terrain.as_ref(),base.as_deref(),&mut contacts)),
                 Visibility::Inherited,
                 DespawnOnExit(GameState::Playing),
             ))
