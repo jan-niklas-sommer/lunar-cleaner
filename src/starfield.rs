@@ -11,7 +11,7 @@ use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
 
-use crate::{noise, palette, world_origin::MainCamera};
+use crate::{noise, palette};
 
 /// Kantenlänge einer Würfelfläche in Pixeln.
 const FACE_SIZE: u32 = 1024;
@@ -66,16 +66,12 @@ fn generate_sky(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 fn attach_skybox(
     mut commands: Commands,
     sky: Option<Res<StarCubemap>>,
-    e226: Option<Res<palette::ArtSkyOwner>>,
-    cameras: Query<(Entity, Has<MainCamera>), (With<Camera3d>, Without<Skybox>)>,
+    cameras: Query<Entity, (With<Camera3d>, Without<Skybox>)>,
 ) {
     let Some(sky) = sky else { return };
-    for (camera, main) in &cameras {
-        // Only the explicit E226-review E169 adapter may replace the
-        // main sky. Preserve the ordinary starfield and other cameras.
-        if main && e226.is_some() {
-            continue;
-        }
+    // E235 is a transparent atmosphere over this exact native cubemap.
+    // The original skybox is always present, including the E226 candidate.
+    for camera in &cameras {
         commands.entity(camera).insert(Skybox {
             image: Some(sky.0.clone()),
             brightness: SKY_BRIGHTNESS,
