@@ -273,8 +273,8 @@
     },
     {
       "task": "E121-DOT-CONTROLLER",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/session.rs",
         "src/menu/options.rs",
@@ -282,8 +282,8 @@
         "src/preferences.rs",
         "docs/abnahme/E121-doti.md"
       ],
-      "note": "Complete actual native binding capture conflict/draft/apply/cancel UI using typed controller API; integrate R11 baseline, preserve E128 modal",
-      "updated": "2026-12-27T18:15:59+00:00"
+      "note": "Native actual rebind delta e27f953 ready; central CPU and hardware gates pending",
+      "updated": "2026-12-27T18:29:51+00:00"
     },
     {
       "task": "E227-DOT-R4-MESH",
@@ -336,6 +336,17 @@
       ],
       "note": "User approves small class-bounded step-assist; shared explicit opt-in continuous contour queries incl exact vehicle and parked robot cache dependencies, existing exact starter and cliffs preserved",
       "updated": "2026-12-27T18:24:57+00:00"
+    },
+    {
+      "task": "E156-DOT-MODE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/session/mode.rs",
+        "docs/abnahme/E156-doti.md"
+      ],
+      "note": "Typed stable world mode/origin/immutable achievements eligibility, existing test-world and campaign semantics, no retroactive or unsupported success",
+      "updated": "2026-12-27T18:29:51+00:00"
     }
   ],
   "acks": [
@@ -363,5 +374,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:24:57+00:00"
+  "reported_at": "2026-12-27T18:29:51+00:00"
 }
