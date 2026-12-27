@@ -4,7 +4,7 @@
 //! entsteht die Spur, an derselben Stelle steht der sichtbare Feuerstreifen.
 
 use super::{
-    drive::{VehicleVisual, begin_vehicle_tick, drive_road, drive_surface},
+    drive::{VehicleVisual, begin_vehicle_tick, drive_road_upgraded, drive_surface},
     fleet::{Driver, Fleet, Vehicle, VehicleKind},
     gearbox::RoadGearboxes,
 };
@@ -102,6 +102,7 @@ fn drive(
     mut gearboxes: ResMut<RoadGearboxes>,
     ice: Option<Res<IceWorld>>,
     home: Option<Res<crate::game::home_base::HomeBase>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
 ) {
     use super::terrain_contact::{VolumeContact, constrain_ground_station};
     let dt = time.delta_secs_f64();
@@ -126,15 +127,10 @@ fn drive(
             continue;
         }
         let before = vehicle.clone();
-        let max_speed = vehicle.max_speed(&values);
+        let Ok(max_speed)=vehicle.max_speed_upgraded(&values,powertrain.as_deref())else{continue;};
         if vehicle.kind == VehicleKind::Unimog {
-            gearbox_changed |= drive_road(
-                vehicle,
-                grid.radius(),
-                &values,
-                gearboxes.bypass_change_detection(),
-                dt,
-            );
+            let Ok(change)=drive_road_upgraded(vehicle,grid.radius(),&values,gearboxes.bypass_change_detection(),powertrain.as_deref(),dt)else{continue;};
+            gearbox_changed|=change;
         } else {
             drive_surface(vehicle, grid.radius(), max_speed, altitude, dt);
         }
@@ -154,7 +150,7 @@ fn drive(
             if vehicle.kind == VehicleKind::Unimog {
                 gearbox_changed |= gearboxes
                     .bypass_change_detection()
-                    .contact_speed(vehicle, &values);
+                    .contact_speed_upgraded(vehicle,&values,powertrain.as_deref()).unwrap_or(false);
             }
         }
         changed |= *vehicle != before;
@@ -240,6 +236,7 @@ pub(super) fn supply_need(
     max_speed: f64,
     min_wanted: f64,
     research: Option<&crate::economy::research::ResearchState>,
+    powertrain:Option<&super::powertrain_parts::PowertrainState>,
 ) -> Option<(DVec3, f64, f64)> {
     if !vehicle.speed.is_finite()
         || vehicle.speed.abs() > max_speed
@@ -249,7 +246,7 @@ pub(super) fn supply_need(
         return None;
     }
     let direction = vehicle.pos.try_normalize()?;
-    let capacity = vehicle.capacity_researched(values, research);
+    let capacity=vehicle.capacity_upgraded(values,research,powertrain).ok()?;
     let wanted = capacity - vehicle.energy;
     (capacity.is_finite() && capacity > 0.0 && wanted.is_finite() && wanted > min_wanted)
         .then_some((direction, capacity, wanted))
@@ -266,6 +263,7 @@ fn refuel(
     ice: Option<Res<IceWorld>>,
     epoch: Option<Res<SnapshotEpoch>>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut turn: Local<SupplyTurn>,
 ) {
     let dt = time.delta_secs_f64();
@@ -288,6 +286,7 @@ fn refuel(
             TANKTEMPO_MAX_M_PRO_S,
             1e-9,
             research.as_deref().filter(|_| contact.is_some()),
+            powertrain.as_deref(),
         ) else {
             continue;
         };
@@ -843,13 +842,14 @@ fn tank_hint(
     buildings: Res<Buildings>,
     gas: Res<GasNetwork>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut hud: ResMut<HudLines>,
 ) {
     let text = fleet
         .all
         .values()
         .find(|v| v.driver == Some(Driver::Player(local.0)) && front_m(v.kind).is_some())
-        .map(|v| tank_text(v, &values, &buildings, &gas, research.as_deref()));
+        .map(|v| tank_text(v, &values, &buildings, &gas, research.as_deref(),powertrain.as_deref()));
     if hud.0.get(HUD_KEY) == text.as_ref() {
         return;
     }
@@ -869,6 +869,7 @@ fn tank_text(
     buildings: &Buildings,
     gas: &GasNetwork,
     research: Option<&crate::economy::research::ResearchState>,
+    powertrain:Option<&super::powertrain_parts::PowertrainState>,
 ) -> String {
     let radius = values.welt.radius_m as f64;
     let nearest = |points: &mut dyn Iterator<Item = DVec3>| {
@@ -883,7 +884,7 @@ fn tank_text(
         )
     };
     let tap = nearest(&mut buildings.all.values().filter(is_tap).map(|b| b.pos));
-    let capacity = vehicle.capacity_researched(values, research);
+    let capacity=vehicle.capacity_upgraded(values,research,powertrain).unwrap_or(0.);
     let share = if capacity > 0.0 {
         vehicle.energy / capacity
     } else {

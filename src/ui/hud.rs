@@ -1424,7 +1424,7 @@ fn refresh_texts(
     jetpacks: Option<Res<Jetpacks>>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
     scanner: Res<ScannerFrame>,
-    (prefs, research): (Option<Res<Preferences>>, Option<Res<crate::economy::research::ResearchState>>),
+    (prefs,research,powertrain):(Option<Res<Preferences>>,Option<Res<crate::economy::research::ResearchState>>,Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>),
     (controller, controller_config): (Option<Res<ControllerFrame>>, Option<Res<GamepadConfig>>),
     mut texts: Query<(&HudText, &mut Text), Without<HudCaption>>,
     mut captions: Query<(&HudCaption, &mut Text), Without<HudText>>,
@@ -1591,7 +1591,7 @@ fn refresh_texts(
                 pad,
             ),
             HudText::Selected => {
-                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values, research.as_deref())
+                selected_tool_localized(lang,&players,local.0,&inventory,&fleet,&values,research.as_deref(),powertrain.as_deref())
             }
             HudText::VehicleName => vehicle.map_or_else(String::new, |v| {
                 locale::equipment(lang, v.kind.key()).into()
@@ -1610,7 +1610,7 @@ fn refresh_texts(
                 )
             }),
             HudText::VehicleEnergy => vehicle.map_or_else(String::new, |v| {
-                let cap = v.capacity_researched(&values, research.as_deref());
+                let Ok(cap)=v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()) else{return lang.text("Kapazität nicht verfügbar","Capacity unavailable").into();};
                 format!(
                     "{} {:3.0}% · {} / {}",
                     if v.settings(&values).akku_kwh.is_some() {
@@ -1752,7 +1752,7 @@ fn refresh_nodes(
     jetpacks: Option<Res<Jetpacks>>,
     scanner: Res<ScannerFrame>,
     controller: Option<Res<ControllerFrame>>,
-    research: Option<Res<crate::economy::research::ResearchState>>,
+    (research,powertrain):(Option<Res<crate::economy::research::ResearchState>>,Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>),
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
     let target = scanner.target;
@@ -1789,9 +1789,9 @@ fn refresh_nodes(
                     .unwrap_or(0.),
                 )
             }
-            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity_researched(&values, research.as_deref()) > 0.),
+            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).is_ok_and(|c|c>0.)),
             HudNode::EnergyFill => {
-                width = filled(vehicle.map_or(0., |v| v.energy / v.capacity_researched(&values, research.as_deref()).max(0.001)))
+                width = filled(vehicle.map_or(0., |v| v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).map_or(0.,|c|v.energy/c.max(0.001))))
             }
             HudNode::JetPanel => visible = pack.is_some() && *mode == InputMode::Play,
             HudNode::JetFill => {
@@ -2278,7 +2278,7 @@ fn selected_tool(
     fleet: &Fleet,
     values: &Balancing,
 ) -> String {
-    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values, None)
+    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values, None,None)
 }
 fn selected_tool_localized(
     lang: LocalLanguage,
@@ -2288,6 +2288,7 @@ fn selected_tool_localized(
     fleet: &Fleet,
     values: &Balancing,
     research: Option<&crate::economy::research::ResearchState>,
+    powertrain:Option<&crate::vehicles::powertrain_parts::PowertrainState>,
 ) -> String {
     let number = |v, d| locale::numeric_de(lang, number(v, d));
     if let Some(vehicle) = players
@@ -2295,7 +2296,7 @@ fn selected_tool_localized(
         .and_then(|p| p.vehicle)
         .and_then(|id| fleet.all.get(&id))
     {
-        let cap = vehicle.capacity_researched(values, research);
+        let Ok(cap)=vehicle.capacity_upgraded(values,research,powertrain)else{return lang.text("Kapazität nicht verfügbar","Capacity unavailable").into();};
         let energy = if cap > 0. {
             format!(
                 "{} / {} {} · {}",

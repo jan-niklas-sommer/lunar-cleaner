@@ -49,3 +49,30 @@ Bündel, rank/paint-Rekonstruktion, Bestandsmonotonie, kaputte Werte,
 Doppel-Tags, kein Transfer ohne Änderung, alte leere Bytes, echte negative
 Kaufbelege und Beleg-Löschung. Zentrale Cargo-Abnahme erfolgt gemeinsam;
 kein eigenständiger GPU-Lauf oder Kauf auf einem veröffentlichten Spielstand.
+
+### Zentrale tatsächliche Consumer, zweiter Delta
+
+Der gewöhnliche E85-Radmoment-Solver (G-Klasse/Unimog) liest denselben
+bestätigten Motor-/Turbo-Effekt wie die Vorschau, einmal in Kraft und Cap,
+mit unveränderten Übersetzungen. Kontakt-RPM aus der tatsächlich akzeptierten
+Bodenbewegung verwendet denselben Cap. Cessna, Hovercraft, Raumschiff und
+bestehende Helfer-Wege lesen den bestätigten lokalen/Flug-Tempo-Cap. Kein
+zweiter Fahrcontroller und keine Änderung an Kartengeometrie. Die bestehenden
+Gas-/Akku-Transfers lesen die bestätigte Speichergröße; ein Upgrade lässt
+die vorhandene absolute Füllung unverändert und erzeugt keinen Nachfüllbetrag.
+Die alten leeren Ränge/Paint behalten frühere Werte bitgenau. Keine Änderung
+an Wärmemenge, Schichtwiderstand, Wirkfläche, Preisprofil oder Modellart.
+Bestehende HUD-, Fahrzeugdetail-, physische Instrument- und
+Audio-RPM-/Reserve-Anzeigen lesen ebenfalls dieselben bestätigten Werte;
+Firing-Order benutzt weiterhin die tatsächlich bestätigte E85-Telemetrie.
+Nur die Flug/Schwebe-Grenze der vorhandenen Geschwindigkeitsverriegelung
+verwendet den aktuell aufgemotzten Hover-Cap statt der nicht mehr passenden
+Basisgeschwindigkeit.
+
+Zusätzlicher CPU-Regressionsfall
+`e132_actual_drive_storage_and_instrument_consumers_use_confirmed_ranks_once`:
+wirklicher alter/neuer normaler Road-Solver inkl. Rank0-Identität, gekaufte
+Motor+Turbo-Ränge, tatsächliche Gas-/Akkubedarfsfunktion und existierendes
+CockpitSample, unveränderte gespeicherte Energie/gekaufter Bestand. Er nutzt
+das bestehende CPU-Kauf-Fixture, nicht die noch fehlende bezahlbare native
+Werkstatt. Zentrale Ausführung des Tests zusammen mit den übrigen Regressionen.

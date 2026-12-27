@@ -159,7 +159,7 @@ impl Vehicle {
         parts: Option<&super::powertrain_parts::PowertrainState>,
     ) -> Result<f64, String> {
         match parts {
-            Some(parts) => Ok(parts
+            Some(parts) if parts.factors(self)?.tank!=1. => Ok(parts
                 .preview(
                     self,
                     values,
@@ -167,7 +167,7 @@ impl Vehicle {
                 )?
                 .storage
                 .map_or(0., |s| s.capacity)),
-            None => Ok(self.capacity_researched(values, research)),
+            _ => Ok(self.capacity_researched(values, research)),
         }
     }
     /// Tank oder Akku voll: Liter oder kWh, 0 ohne Energiebedarf

@@ -156,6 +156,7 @@ fn drive(
     mut fleet: ResMut<Fleet>,
     mut plans: ResMut<Plans>,
     base:Option<Res<crate::game::home_base::HomeBase>>,
+    powertrain:Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
     let assigned: Vec<_> = h.assigned.iter().map(|(&id, &hex)| (id, hex)).collect();
@@ -173,7 +174,7 @@ fn drive(
             continue;
         }
         let width = v.width_m(&b);
-        let speed = v.max_speed(&b);
+        let speed=v.max_speed_upgraded(&b,powertrain.as_deref()).unwrap_or(0.);
         let mut intent = DriveIntent::default();
         if width > 0.0 && speed > 0.0 && (v.capacity(&b) <= 0.0 || v.energy > 0.0) {
             // Beim Verlegen darf das Raumschiff fliegen. Vor dem Arbeiten
@@ -229,7 +230,7 @@ fn drive(
                 continue;
             };
             let far = ground_distance(v.pos, grid.center(hex), grid.radius());
-            let flight_speed = v.settings(&b).flugtempo_m_pro_s.unwrap_or(speed);
+            let flight_speed=v.flight_speed_upgraded(&b,powertrain.as_deref()).unwrap_or(None).unwrap_or(speed);
             // Früher abbremsen, bevor die schnelle Flugmaschine ins Arbeitsfeld
             // gelangt. Auf der Anfahrt den tatsächlichen Flug-Wendekreis nutzen.
             let mut fly = v.kind == VehicleKind::Raumschiff

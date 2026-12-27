@@ -84,9 +84,12 @@ pub fn drive_road(
     gearboxes: &mut RoadGearboxes,
     dt: f64,
 ) -> bool {
-    let (speed, distance, changed) = gearboxes.step(vehicle, values, dt);
-    advance_surface(vehicle, radius_m, 0.0, speed, distance, dt);
-    changed
+    drive_road_upgraded(vehicle,radius_m,values,gearboxes,None,dt).expect("validated legacy road settings")
+}
+pub(crate) fn drive_road_upgraded(vehicle:&mut Vehicle,radius_m:f64,values:&Balancing,gearboxes:&mut RoadGearboxes,parts:Option<&super::powertrain_parts::PowertrainState>,dt:f64)->Result<bool,String>{
+    let (speed,distance,changed)=gearboxes.step_upgraded(vehicle,values,parts,dt)?;
+    advance_surface(vehicle,radius_m,0.,speed,distance,dt);
+    Ok(changed)
 }
 
 /// Pure low-speed road probe using the exact same turning geometry as the
@@ -705,6 +708,7 @@ fn show_state(
     fleet: Res<Fleet>,
     values: Res<Balancing>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut lines: ResMut<HudLines>,
 ) {
     let Some(vehicle) = drive.vehicle.and_then(|id| fleet.all.get(&id)) else {
@@ -718,7 +722,7 @@ fn show_state(
         catalog::display_name(vehicle.kind.key()),
         vehicle.speed.abs() * 3.6
     );
-    let capacity = vehicle.capacity_researched(&values, research.as_deref());
+    let capacity=vehicle.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).unwrap_or(0.);
     if capacity > 0.0 {
         let store = if vehicle.settings(&values).tank_l.is_some() {
             "Tank"
