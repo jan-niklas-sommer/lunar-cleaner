@@ -1,0 +1,454 @@
+{
+  "revision": "R2 final plain cargo run",
+  "base_commit": "1dd70e25e056927a2a7960047eea4004c79de307",
+  "exe_sha256": "c393c0333c80d9b0c0ec6a6f3acb5a5fbd0c46676583b556725be6f64e193329",
+  "sources": {
+    "src/studio/mod.rs": "12a1e2ab7ded2497ef51ebc60173b877c26b94e6afb3fb5a11b7951ea2467c02",
+    "src/studio/report/ui.rs": "09453aaee13fa5058f14d521e24a4d6c73f348af54f1b20fb957cecce70a819b",
+    "examples/studio.rs": "6329ef86674d76d7098155401e29a99f5088dcf41b6f53430f8a0aac5c6ff815",
+    "tools/studio/combined/verify.py": "d74b4570e13f95e69735b1a878d3ee61b73b65c4a66db853759337264355d4a7",
+    "src/studio/demo/ambient.rs": "302657df393d0dd483d5beb6e9fad3a0689389e27e7a0110ba41fef3e67a83fe",
+    "src/studio/demo/display_photo.rs": "9e33d068c5b99b37c1ef8787e7d3fd0152646346f4bf60096662dc33f05d6895",
+    "src/studio/demo/effects.rs": "03aaa3714eb6cc343c419f645bd0e0032bf277c63d5604e6598e37aeacf38b8b",
+    "src/studio/demo/interface.rs": "00af62318571b2486fbaef4dfd53f94520b84026e074c30654e8a65ae11b407e",
+    "src/studio/demo/mod.rs": "46c88cd4c03676d4c7b780e4c1fdb210ec5d3c789cb9c898a40902eb2b96e6db",
+    "src/studio/demo/report_ui.rs": "c3860e7684a7478dbd9e7cc46f78ea92c9f4f426ffdc0274bca469708ba94e6f",
+    "src/studio/demo/world.rs": "f11d0e11dd033f1e4497a386f324e19ad8731095e99454ed78748d2b4b6c826a"
+  },
+  "native": {
+    "de": {
+      "native_size": [
+        1280,
+        720
+      ],
+      "audit_sha256": "2f8f2fca52a3ea6e24ef97492129dabe857c968d3b155c6ae1c1769b6b0fab75",
+      "log_sha256": "dba41b94f3470b22a0a194fc9b73d74e5277f3f05744b2844e92eb2331becd12",
+      "raw_pngs": {
+        "01-ice.png": "8a28a643b308c4aa27d77b2f76d638348224594427e0c376a9b14debd0230890",
+        "01a-storm.png": "36436a551745ed0c895e5d767b68a874ef28d31493df3bc2abc208a71f3bd3a6",
+        "01b-thunder.png": "1eb599cecb5369804664ba2ce55acc49d801d13f0f6fbac6c3c8c26aeed4e892",
+        "01c-aurora.png": "f5acf5540aed67065ea0155ffe112d49ca505f77723c4da1a432a27881f48ddf",
+        "01d-visor-breath.png": "63640d7b8a3f9efda7bb2abe9d99addd4e295ba6049ed4c96b5553c3ce123230",
+        "02-forest.png": "30e527dffd10dde6abc565096d15397d28aa3fdd150cfb9f806b6bfdf0e524ed",
+        "03-hangar.png": "a08b48e7aececb3cab0ad2c42989b3938a3432f6e75b6fcb1aca75abfdcb8ab3",
+        "04-guide.png": "7d19f62fd943fc58844a25e7c5afceb721352c7883bd04ce3a19c5228e02eeff",
+        "04a-guide-result.png": "34b2e80b00add6752312866d755d554292434a3cf956d7367fe6ad5eef37cfbf",
+        "05-bindings.png": "a07d2f936b2ea040e34247ef75c4af34e4d1608045fc90ab775f3b8a0882053a",
+        "05a-bindings-conflict.png": "aaf071723b8862a5a0b36f6ceb698d782930b3f6cdbbffc22517f660bb2ac314",
+        "06-badges.png": "b14832da5a7a342cc0e763ee6228ff1b80264a0eac65f0625b88351790f7c078",
+        "06a-badges-locked.png": "391ca4ca2a296c00a8431b80e5cf36fa52d326425dca5b3956c28efe11d950b0",
+        "07-settings.png": "9181f00180c0ed2712b77e52ee0debdfa207cf54422b74f67a0855a03ceb0a75",
+        "07a-settings-preview.png": "66194662fff8a728aedee52749fc8ae1b3b9c3f42b5cf2d74f81b42074382cb1",
+        "07b-settings-reverted.png": "bfdb2dfa659667ef5decd512dc0b65b9fc43f122fa3a9240646c131990d89a0a",
+        "08-photo.png": "e3453081b7486bcbc00cec86edd122596d2d740f3a9adc3aadcaa5f181eea00d",
+        "09-photo-restored.png": "c697770fdbf0a1a1020773f14a21208ebdf7ac59608d625584e22cdaec5f18ac",
+        "10-report.png": "79eac7e358ebeb5cd32749a676bf634beb282ac6db3c7958ae9c2f4ec9097890",
+        "11-report-privacy.png": "fd0d856b8c7f0f5d349532bcb0f9a07fbf8906dfc249e51047b429c51164d924",
+        "12-weather-missing.png": "5e8abe68843bd9e384530fc5242e04e220c7596e0c5963647d4f5a9947a2442b",
+        "13-contacts-missing.png": "b785e5ef8e908c859e3ddcb02b89c44c25060e080309310bae6c88af0f478f02",
+        "14-audio-missing.png": "e567cc7d798212d878451fe083fc3e6b3d7e0d6f1b1ed96543e74fcb611451bc",
+        "15-texts-missing.png": "e70f0dcfc16f3eb8b7414f390415e7220e2aee483f6f05b6239152f528350f3b",
+        "16-build-missing.png": "6ad0df6e7ba4179b8fd9c0bace6cd5d6628530bc764dd3a860cd5637f3e34f1f",
+        "17-camera-missing.png": "9ed9ebd12c3979a843cd4d080eadff33081e3ffe1ff223ba786da015e703f469",
+        "18-restored.png": "d2cd6aa419851a37ec28f2804dc6f629f3398ba589918ec5f5556f9aed1ef568",
+        "isolated-photo.png": "c8d38820466568f2c0f7648b0a0c5d68f8dcff625e0bfef37d0f5677bf8a9db6"
+      },
+      "gpu_ms_snapshots": {
+        "01-ice": 0.961024,
+        "01a-storm": 0.961024,
+        "01c-aurora": 0.860928,
+        "02-forest": 1.182464,
+        "03-hangar": 0.555008,
+        "12-weather-missing": 0.603904,
+        "18-restored": 0.990208
+      },
+      "fps_snapshots": {
+        "01-ice": 470.443597,
+        "01a-storm": 426.4556,
+        "01c-aurora": 185.532974,
+        "02-forest": 242.264886,
+        "03-hangar": 371.631969,
+        "12-weather-missing": 411.261294,
+        "18-restored": 402.136147
+      },
+      "before_after": {
+        "01-ice": {
+          "r1_sha256": "ec9d874ce2a9258cff9263010a95d520a693d83309e2d3d63f8c5e6a26075d12",
+          "r2_sha256": "8a28a643b308c4aa27d77b2f76d638348224594427e0c376a9b14debd0230890"
+        },
+        "01c-aurora": {
+          "r1_sha256": "5dd1de23a320b4c8ff6775c21df9cee744c5cf26ae10b28a4bc4b0855ec35836",
+          "r2_sha256": "f5acf5540aed67065ea0155ffe112d49ca505f77723c4da1a432a27881f48ddf"
+        },
+        "02-forest": {
+          "r1_sha256": "59ca356e3934de189f2ef50afee3e82f777a0b6ad30b673e72127d84cc77d4ec",
+          "r2_sha256": "30e527dffd10dde6abc565096d15397d28aa3fdd150cfb9f806b6bfdf0e524ed"
+        },
+        "03-hangar": {
+          "r1_sha256": "2c59bfe8a2d1d4052ff60eca0c0c8ccb3b9910bfaaa4b700a81f78b3d280c64c",
+          "r2_sha256": "a08b48e7aececb3cab0ad2c42989b3938a3432f6e75b6fcb1aca75abfdcb8ab3"
+        }
+      }
+    },
+    "en": {
+      "native_size": [
+        2520,
+        1080
+      ],
+      "audit_sha256": "1aa32b28086968decfcd2414aa7a28253ebbf5154e231c88e5698723fdf342dd",
+      "log_sha256": "ecba9d19d492ca83271b87ef09a20e9229ec37f9836f9ad6459bbf4cf3bacd2c",
+      "raw_pngs": {
+        "01-ice.png": "18a6455e338f26c7f17256882e9a7cb8115163a0e6076af8c096a5e284e34fba",
+        "01a-storm.png": "dad3c5b52395403cbd8212bd607e253796617ae7b1e42d4fe1bb97a7be462943",
+        "01b-thunder.png": "01e483b14233b4fabc89b9cb6b96bd15164ac8eca1b5a40c81e8d3c369fc9b4c",
+        "01c-aurora.png": "f6e93b05e87be3b26ba7aa5f91235f3459758a830e6e5b74bf73b12ffc2f250c",
+        "01d-visor-breath.png": "55475ba1dacb135b79ef3e6ea4e82e33ef83e0f1846b6f4d89819a99a656a3c3",
+        "02-forest.png": "f46e0691aacd95b64bfa51e352dd8180764e52061bb2f506672cfc3c418522ee",
+        "03-hangar.png": "d802e24bf38a60f48dd84f722e15ed4da460e74aa01b91788f3c6df0f954fc3f",
+        "04-guide.png": "1acffbe649e3dea96c4f0ae19311ed6051dc685c5318cf6e1698d0a21c5c93c4",
+        "04a-guide-result.png": "debbcbea363e99d0f886cdce10f31885a26a562624ba4db9515454113a4f3bff",
+        "05-bindings.png": "812986d0c0d636235881a89f47850302f7b5f2cc207aec00406d78fc12923c41",
+        "05a-bindings-conflict.png": "e2092222fe6a42b5c2cc22eedc8dbce22439fc5c97946cb32c8335d96e3a406e",
+        "06-badges.png": "4b0ea2f9a260d4258185ffbb329ed8fe70dc10ea427fea9fb8c2a0b326841c9e",
+        "06a-badges-locked.png": "00ea5552f8c917d58fcc4d6b995838b70c99812e5310e7d68fa274bf71796eac",
+        "07-settings.png": "8fcc88c7ea893733d7ec7e302d988182179f8793cb144b114131657e8040b523",
+        "07a-settings-preview.png": "df00cab322eeb0bd41f9d3532a7f9c37069ef5c3b52e02408787ed40804d43a9",
+        "07b-settings-reverted.png": "920c5494f58d14061ead7dd7230d40dc496b749d917348e46c83e278616b05ad",
+        "08-photo.png": "896c7aa48643c177a9c66b1938d4d0cbad7e28d70aede5dbc21859e1c3fe340c",
+        "09-photo-restored.png": "c4b9f9f40a102d698237194ad90c151040fe14fe99ec726645eb565e63776b74",
+        "10-report.png": "d968e41dbb74f5b7bd24960a19953959c572bab9ef330e31e3c12a55cdeb0888",
+        "11-report-privacy.png": "9db177dc35dce3ba4a4526d1a283f24ee498e95b041a79e41e69c1af4edcb14f",
+        "12-weather-missing.png": "a9d22145f4d645d108ef48666f5a2d00f81cf98632f77123932b677cfc858931",
+        "13-contacts-missing.png": "8949185892b94fd96662833039ab65f5b53468f1b203d2e872f437934b0cb5ce",
+        "14-audio-missing.png": "638c5889da11babdf5961601ad6986a630a27890ef0c56eb43794dffe6b4543f",
+        "15-texts-missing.png": "7bde77509861964ae031f8822aa63442af88f408a5a1f8105213e428c8493be1",
+        "16-build-missing.png": "e3894f2ce6e1299cb7eb0df6bcbd9807358d4994b89a1e5318e6a4a6eb4d331f",
+        "17-camera-missing.png": "0cb564657878ac7fa1bac6904e2497d3db636f94b2bad53c81d2ac4a12432f36",
+        "18-restored.png": "afc788e99ddfa82092b3b352a46b77f8e97fda1e3b10c2e634413ae3b2d395d1",
+        "isolated-photo.png": "fbd028acfcbbefde01ce184a3b081b89a7fe92b74690f221656ff5101a4c1739"
+      },
+      "gpu_ms_snapshots": {
+        "01-ice": 1.805056,
+        "01a-storm": 1.810176,
+        "01c-aurora": 1.753344,
+        "02-forest": 2.194176,
+        "03-hangar": 0.734464,
+        "12-weather-missing": 0.733696,
+        "18-restored": 1.809408
+      },
+      "fps_snapshots": {
+        "01-ice": 365.1663,
+        "01a-storm": 376.201965,
+        "01c-aurora": 291.307953,
+        "02-forest": 249.47999,
+        "03-hangar": 319.09021,
+        "12-weather-missing": 440.215603,
+        "18-restored": 421.28175
+      },
+      "before_after": {
+        "01-ice": {
+          "r1_sha256": "e0b400fb56b19daaa4b559c6396428d009fe0c84022e91f955afc74df183f944",
+          "r2_sha256": "18a6455e338f26c7f17256882e9a7cb8115163a0e6076af8c096a5e284e34fba"
+        },
+        "01c-aurora": {
+          "r1_sha256": "942b31f0b0261693499f0db3449a685d672d772c4b3462405e8de7451ce06169",
+          "r2_sha256": "f6e93b05e87be3b26ba7aa5f91235f3459758a830e6e5b74bf73b12ffc2f250c"
+        },
+        "02-forest": {
+          "r1_sha256": "80f08e238550702c916e481d993b651265a1a2823cdfbc7682a5fd4eb2c48046",
+          "r2_sha256": "f46e0691aacd95b64bfa51e352dd8180764e52061bb2f506672cfc3c418522ee"
+        },
+        "03-hangar": {
+          "r1_sha256": "d54afc21e017ef37ec69020e54c7d00d14e769763ebf939412540dab33fdaad5",
+          "r2_sha256": "d802e24bf38a60f48dd84f722e15ed4da460e74aa01b91788f3c6df0f954fc3f"
+        }
+      }
+    }
+  },
+  "archives": {
+    "build-e187-r2.log.gz": {
+      "sha256": "3f8e7be0c73ef2a420da3cd69b2c33925b8924bb3bb6d07d0467ca343365e4a4",
+      "bytes": 767
+    },
+    "build-r2.log.gz": {
+      "sha256": "3d0efa6a558326f67602779163f2e48a097be6339d50f22180619b49577a32dc",
+      "bytes": 5028
+    },
+    "de/01-ice.webp": {
+      "sha256": "eeb3138cd594421f65c72ef667220b4e8b20b048e616693af8667331f04b3824",
+      "bytes": 525886
+    },
+    "de/01a-storm.jpg": {
+      "sha256": "d09aaa18dcbd4e41c16656321111191089825e54c2893b8f95a9476381371e32",
+      "bytes": 131713
+    },
+    "de/01b-thunder.jpg": {
+      "sha256": "749e280b5fef14ce56c6ef2f4b92e35880b80f68bb73f8fd4a6ce2ea74007130",
+      "bytes": 131656
+    },
+    "de/01c-aurora.webp": {
+      "sha256": "8ba53a144b03f24ffb380a671f6d8841e56a3732617969d196ac0e5f1c8182b7",
+      "bytes": 536752
+    },
+    "de/01d-visor-breath.webp": {
+      "sha256": "d8a7d6022b6ad39df2b27f0eb499fe067a8bc09995905bc55ea16ae278e3689d",
+      "bytes": 555218
+    },
+    "de/02-forest.webp": {
+      "sha256": "8b09c2078fa15b789f527ce81b633b720aa675784ff3c6fd9ad8c950eef92e2b",
+      "bytes": 671308
+    },
+    "de/03-hangar.webp": {
+      "sha256": "32de0d3dd54f5f65ec43fba51aa1916318dc4b5910780d08ce0e76ec64f14384",
+      "bytes": 622000
+    },
+    "de/04-guide.jpg": {
+      "sha256": "ab522965453f52e1860f06f7d9a5194be68bc841eb9db13d2d13cd3ddd6be378",
+      "bytes": 155255
+    },
+    "de/04a-guide-result.jpg": {
+      "sha256": "bbd3b6b6f8a6f0ddbd77fa699570caab6966244b0543f3ca3e928eb18a92a075",
+      "bytes": 156411
+    },
+    "de/05-bindings.jpg": {
+      "sha256": "dbb87e1aac70f16058f35ceaf17b9f1a32d2239ed0314152760ba5c57f2efd6e",
+      "bytes": 165932
+    },
+    "de/05a-bindings-conflict.jpg": {
+      "sha256": "5ed1df2713be8a548e27e39bca08c0000b189096b0d8729d3c3698a9abbdb1e1",
+      "bytes": 156780
+    },
+    "de/06-badges.jpg": {
+      "sha256": "c74b9ce1db962de3e1da0d7bd8d9dfa16c3e9083814836ba3407b7c59f2106ca",
+      "bytes": 160553
+    },
+    "de/06a-badges-locked.jpg": {
+      "sha256": "38667475bbd4cdff66fd5c107d6ffcd8f5230744abdfd3276947d440df7cd66a",
+      "bytes": 151290
+    },
+    "de/07-settings.jpg": {
+      "sha256": "c351aa9f26449cbe4bc0adf3d2663757dd0a77f64dcaa19f00128e494220b8e2",
+      "bytes": 136965
+    },
+    "de/07a-settings-preview.jpg": {
+      "sha256": "d4f77c7bd46c1db64c3a1cb2bb0b20178e4766304da1553df8b37d21df997236",
+      "bytes": 160857
+    },
+    "de/07b-settings-reverted.jpg": {
+      "sha256": "3c3a6b35629c63db250a4dec22fb3a84f89df86ceae0833147d81af10e873ee1",
+      "bytes": 137780
+    },
+    "de/08-photo.webp": {
+      "sha256": "3c49cfe1ddbe81ed82812b737ed03afac1f674f44d11adf9998065288732fa6d",
+      "bytes": 582380
+    },
+    "de/09-photo-restored.jpg": {
+      "sha256": "17896c5ea3766b7f6b498dfaf176c77f28b8f3bab98603069608a2a138348d06",
+      "bytes": 195582
+    },
+    "de/10-report.jpg": {
+      "sha256": "ce2a9c504c3050894163faa775f2d71bf3547ff94bd931f02b659af551209c4d",
+      "bytes": 140699
+    },
+    "de/11-report-privacy.webp": {
+      "sha256": "9eee63047fd63078213e840b633454fbe9c30bba8f2d1872fcef704fd0553ee0",
+      "bytes": 359780
+    },
+    "de/12-weather-missing.jpg": {
+      "sha256": "d0e564a033e07023eb1ca7b9ce5d8f8049e4d5546898599f3c1371046c46ed74",
+      "bytes": 144182
+    },
+    "de/13-contacts-missing.jpg": {
+      "sha256": "400a781168d19e7ec2a052b2b045c47943562ed2b6acc370f7bfa7976a35ef71",
+      "bytes": 130402
+    },
+    "de/14-audio-missing.jpg": {
+      "sha256": "b1d4212e0d17dfede505d97d21e75848fa39500204ebe601a823da72154c4d93",
+      "bytes": 130150
+    },
+    "de/15-texts-missing.jpg": {
+      "sha256": "55ce6212561a2d8a59b6d4774f738a6ef4c3f2b1df9ab5e036b22dd84fe025f5",
+      "bytes": 99094
+    },
+    "de/16-build-missing.jpg": {
+      "sha256": "2318c4f2086efe55744fa9fcfc6974162f1212f7a1a296576a3a047f4473ba67",
+      "bytes": 129850
+    },
+    "de/17-camera-missing.jpg": {
+      "sha256": "0d5adbbe348c7ba3a77f5a1babe11455d132a0c8de1aa2422ceb591f0f25ba7c",
+      "bytes": 136625
+    },
+    "de/18-restored.webp": {
+      "sha256": "7b7174716d9bf0ad31c560e7f26fe28b566f16bd0a6f2a1a44f0f4458f9ab7b8",
+      "bytes": 513316
+    },
+    "de/audit.json": {
+      "sha256": "2f8f2fca52a3ea6e24ef97492129dabe857c968d3b155c6ae1c1769b6b0fab75",
+      "bytes": 30284
+    },
+    "de/before-r1-01-ice.jpg": {
+      "sha256": "d22c528c3628190a8febddb80a2885c28fef653846cb6d118cda4c3cbba61543",
+      "bytes": 125662
+    },
+    "de/before-r1-01c-aurora.jpg": {
+      "sha256": "1fa4871a311bf88fc6e1a995c2178ed677f5c605cb79420e5201463a33e0c840",
+      "bytes": 128901
+    },
+    "de/before-r1-02-forest.jpg": {
+      "sha256": "4ace03c87c1ee745554ab60118a3ef3ee1a73d8c0ae6bf38cf5de120a8e63110",
+      "bytes": 197725
+    },
+    "de/before-r1-03-hangar.jpg": {
+      "sha256": "cb673db873edb56a44ac41930c12fdbaeb5998241ad470c92048b83029e63d66",
+      "bytes": 186862
+    },
+    "de/isolated-photo.webp": {
+      "sha256": "7a20dd881328e8d18f0b194d998532d6e7ce6551786b0d5520ec58b2ed25b66e",
+      "bytes": 640868
+    },
+    "de/native.log.gz": {
+      "sha256": "5056e49933fb47293f0e76439ed4e643dc9b0f95dc10cb591d5088f843050a52",
+      "bytes": 10900
+    },
+    "en/01-ice.webp": {
+      "sha256": "42d3a5a6c0d8dba3be76c4769ddfbbc44493fa70dcf0f0725be61970ae0f5f6b",
+      "bytes": 1353524
+    },
+    "en/01a-storm.jpg": {
+      "sha256": "94a76e040819d78de959bdeef429853809b13304f09b9383e7c4deeb256c3def",
+      "bytes": 209857
+    },
+    "en/01b-thunder.jpg": {
+      "sha256": "153fadec4b771f2c0a47dc949cb91ef677a4cb9fe3ec2ecc8f1b821538b47484",
+      "bytes": 210848
+    },
+    "en/01c-aurora.webp": {
+      "sha256": "42ea2b8d22fe7adaf2beef5db0c17e6f8d9849fad97b36ddef687cb6434762ae",
+      "bytes": 1410388
+    },
+    "en/01d-visor-breath.webp": {
+      "sha256": "49d5d93e236b5d69db05e597679c125161ec382025006a0715a187a8f85249d8",
+      "bytes": 1372722
+    },
+    "en/02-forest.webp": {
+      "sha256": "38c591418753d2e4a0e4e5f35088a91a756396cda467c9a0deeec98554874418",
+      "bytes": 1876950
+    },
+    "en/03-hangar.webp": {
+      "sha256": "53005e7bd55cc802953d222421c07ceb4d642c5faa51a9e844115869a2f7a1cd",
+      "bytes": 1762356
+    },
+    "en/04-guide.jpg": {
+      "sha256": "6d2d6975dafc907e997e81a4ad069a016a25bbf0de574f6ba46f88bf21d7aadb",
+      "bytes": 309472
+    },
+    "en/04a-guide-result.jpg": {
+      "sha256": "57743fa109e49a62c487647cadc11f214bc378bcd22b36e36e08ee3ae6b16e9e",
+      "bytes": 310411
+    },
+    "en/05-bindings.jpg": {
+      "sha256": "4a7df75529158b4c837b9fca34dd813fdb42b227aa77d99f0967bcdb0d867405",
+      "bytes": 321359
+    },
+    "en/05a-bindings-conflict.jpg": {
+      "sha256": "7d6d0adc731b002797e7f4f664ba6383fd5a811abc7015a6864a18464809378a",
+      "bytes": 306015
+    },
+    "en/06-badges.jpg": {
+      "sha256": "916f1cecc7b06e77d21f4f970f080fb74edec63085dd7a68c301603f70bedc34",
+      "bytes": 322664
+    },
+    "en/06a-badges-locked.jpg": {
+      "sha256": "8842dceb61f2abfe1cce6fae677cbdfec04bde2a788a37b81c483293db66ec26",
+      "bytes": 313176
+    },
+    "en/07-settings.jpg": {
+      "sha256": "c084923ad71d36a70fd58a8b07c9ec5fb0ae5753ac614a8506046f5138e207cd",
+      "bytes": 248460
+    },
+    "en/07a-settings-preview.jpg": {
+      "sha256": "7ce11dbfd15743632316a7bde309fa921aae6ab7a44432b8f1fda7b351113636",
+      "bytes": 319384
+    },
+    "en/07b-settings-reverted.jpg": {
+      "sha256": "9367e6b83e6275127857c769e7e98068071ee79b0821d4f122a75bf09f9c9283",
+      "bytes": 247166
+    },
+    "en/08-photo.webp": {
+      "sha256": "13caf347129e6dd7306c2e7022cc55368be613ceef22dee3baf69337f4463fb3",
+      "bytes": 1695218
+    },
+    "en/09-photo-restored.jpg": {
+      "sha256": "d12e397bfa47abb6e4aa53b9e17ec2e5f873eb83b67da858f1540d9ea4c72a47",
+      "bytes": 356534
+    },
+    "en/10-report.jpg": {
+      "sha256": "86f04a056c76b1eac27282a6fa01a02b97ffd30d6418f45e9308f6efe2920c66",
+      "bytes": 303163
+    },
+    "en/11-report-privacy.webp": {
+      "sha256": "e1d8b163448285e48838be7f99e12b683abbab295628d276b852de8c69028a0d",
+      "bytes": 1505902
+    },
+    "en/12-weather-missing.jpg": {
+      "sha256": "150ac01fd419162a6c4eb324657ed6b09e01076974026af2da282b08719b3c9e",
+      "bytes": 236950
+    },
+    "en/13-contacts-missing.jpg": {
+      "sha256": "329b9d64cae0558998630f28816a2ce1420def19ca8ca542de7186e8d6c5e99f",
+      "bytes": 208191
+    },
+    "en/14-audio-missing.jpg": {
+      "sha256": "46a79a479ed3a59a11c0d427d2d32caae45f3c6b0c8faede8a91811066c8e905",
+      "bytes": 207299
+    },
+    "en/15-texts-missing.jpg": {
+      "sha256": "e7277dcbdbec26ba648a0873fedeb909aafa1abf6d8795c2e61cab9d29815a79",
+      "bytes": 175490
+    },
+    "en/16-build-missing.jpg": {
+      "sha256": "39963dbbef475da9778a442128c6b184b7f4a5c5bbfba4cdb1ac46ef7665d7a9",
+      "bytes": 205817
+    },
+    "en/17-camera-missing.jpg": {
+      "sha256": "02b765c7e53d48ad4490b72183c0424097a8558c342b7771d61ec2c57ce198df",
+      "bytes": 218651
+    },
+    "en/18-restored.webp": {
+      "sha256": "8072f9180d96b78b7a4c729dec7b3a8a86b603fe261e5ef4af75956ef82baa0e",
+      "bytes": 1326594
+    },
+    "en/audit.json": {
+      "sha256": "1aa32b28086968decfcd2414aa7a28253ebbf5154e231c88e5698723fdf342dd",
+      "bytes": 30301
+    },
+    "en/game.err.log.gz": {
+      "sha256": "467c27b7434cd502b12e21093b292074ab65a6253cfc323ab047e492956b00da",
+      "bytes": 5024
+    },
+    "en/game.out.log.gz": {
+      "sha256": "25d285be5e234f0fb21ac4cede0386cc6e467bca617406412a27fc5a59589fc4",
+      "bytes": 883
+    },
+    "en/isolated-photo.webp": {
+      "sha256": "b43b3469e03f26792940a44b100ba1d3589f5a5f339f9cdd5b1b0bcbd2b5ac02",
+      "bytes": 1807636
+    },
+    "en/native.log.gz": {
+      "sha256": "c7ded18181ffef44a5704c17745b0990372b040314c567a84743144197a9d31c",
+      "bytes": 5801
+    },
+    "test-e187-r2.log.gz": {
+      "sha256": "934fe595b23f4c33e74742d8fb0e5b47be3ca8343aa0b2955055b954da37e698",
+      "bytes": 950
+    },
+    "test-r2.log.gz": {
+      "sha256": "85e1f7eb075e777813bc715c328735b65c8f46f055ae65e61fef3e8eeae23407",
+      "bytes": 5235
+    },
+    "verification.json": {
+      "sha256": "721a2be1f382133c7d7b339d6ea66d71f79f53d8fb1c89194a81109ec8297bef",
+      "bytes": 14684
+    }
+  }
+}
