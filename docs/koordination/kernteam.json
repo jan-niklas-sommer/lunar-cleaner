@@ -300,6 +300,18 @@
       ],
       "note": "coop_session: independent code-only existing synchroner Host Save issue, exact tick snapshot/Background validation/write and lifetime/atomicity; formal E228 stays blocked by E112, no false acceptance, no GPU/Perf, existing async Guest and E234 guards unchanged",
       "updated": "2026-12-27T15:06:44+00:00"
+    },
+    {
+      "task": "E228-CORE-PURCHASE-IDENTITY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/shop.rs",
+        "src/session.rs",
+        "docs/abnahme/E228-purchase-identity.md"
+      ],
+      "note": "vehicles: independent known seq/receipt identity bug; use existing Action.order/seq and local correlation, unknown timeout not rejection, no wire/save/prices; formal E228 stays open E112; NetSync worker separate scope",
+      "updated": "2026-12-27T15:08:32+00:00"
     }
   ],
   "acks": [
@@ -319,5 +331,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:06:44+00:00"
+  "reported_at": "2026-12-27T15:08:32+00:00"
 }
