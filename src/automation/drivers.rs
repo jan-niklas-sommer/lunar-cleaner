@@ -88,6 +88,7 @@ fn orders(
     mut fleet: ResMut<Fleet>,
     mut plans: ResMut<Plans>,
     mut feedback: Option<ResMut<PurchaseFeedback>>,
+    dispatch: Option<Res<super::dispatch::DispatchAuthorization>>,
 ) {
     for a in &actions.0 {
         let p = players.get(a.player).filter(|p| p.connected);
@@ -112,15 +113,21 @@ fn orders(
                 }
             }
             ActionKind::AssignDriver { vehicle, hex } => {
-                let Some(p) = p else { continue };
                 let id = *vehicle;
+                let remote = dispatch.as_deref().is_some_and(|d| {
+                    d.permits(a.order(), super::dispatch::DispatchUnit::Vehicle(id), *hex)
+                });
                 match hex {
-                    None if h.assigned.contains_key(&id) => {
+                    None if (p.is_some() || remote) && h.assigned.contains_key(&id) => {
                         release(id, &mut h, &mut fleet, &mut plans)
                     }
                     Some(hex)
-                        if may_assign(&grid, &ice, p.pose.pos, *hex)
-                            && h.assigned.get(&id) != Some(hex)
+                        if p.is_some_and(|p| {
+                            may_assign(&grid, &ice, p.pose.pos, *hex)
+                                || (remote
+                                    && (hex.0 as usize) < grid.len()
+                                    && !ice.is_complete(*hex))
+                        }) && h.assigned.get(&id) != Some(hex)
                             && fleet.all.get(&id).is_some_and(|v| assignable(v, &h)) =>
                     {
                         h.assigned.insert(id, *hex);

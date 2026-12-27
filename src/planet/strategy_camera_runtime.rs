@@ -324,6 +324,7 @@ fn cycle(
         &InheritedVisibility,
     )>,
     mut map: ResMut<PlanetMap>,
+    dispatch_claim: Option<Res<crate::ui::strategy_dispatch::DispatchInputClaim>>,
 ) {
     let in_map = *mode == InputMode::Map;
     let is_neutral = neutral(&keys, &mouse, scroll.delta, pad.as_deref());
@@ -451,14 +452,19 @@ fn cycle(
         .as_ref()
         .filter(|b| b.enabled)
         .map(|b| grid.hex_at(b.anchor));
+    let claims_select = previous.stage == Stage::Orbit
+        && dispatch_claim
+            .as_deref()
+            .is_some_and(|c| c.claims_map_select());
     let pad_input = pad_action.map_or(Intent::default(), |f| {
-        Intent::from_existing_controller(
+        Intent::from_existing_controller_claimed(
             f,
             owner,
             time.delta_secs_f64(),
             (previous.pose.eye.length() / grid.radius() - 1.).max(0.02),
             home,
             None,
+            claims_select,
         )
     });
     // A held pointer/field click also owns this map interaction even when
@@ -479,7 +485,10 @@ fn cycle(
         let view = cam.logical_viewport_rect();
         let pick = if let Some(click) = click {
             view.and_then(|v| hit_field(&surface, &grid, previous, v, click))
-        } else if !pointer_owns && pad_action.is_some_and(|f| f.pressed(ControlAction::MapSelect)) {
+        } else if !pointer_owns
+            && !claims_select
+            && pad_action.is_some_and(|f| f.pressed(ControlAction::MapSelect))
+        {
             view.and_then(|v| hit_field(&surface, &grid, previous, v, v.center()))
         } else {
             None

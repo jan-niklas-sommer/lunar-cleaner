@@ -785,6 +785,21 @@ fn request(
                     .chain(j.view.queue.iter().copied())
             })
             .collect();
+        // A prior accepted request in this SAME tick has not yet reached the
+        // actual machine owner. Reserve its pending current/ordered fields
+        // too; disjoint unit requests cannot create a duplicate target stack.
+        reserved.extend(
+            authority
+                .pending
+                .iter()
+                .filter_map(|p| p.job.as_ref())
+                .flat_map(|j| {
+                    j.view
+                        .current
+                        .into_iter()
+                        .chain(j.view.queue.iter().copied())
+                }),
+        );
         reserved.extend(
             c.robots
                 .all
@@ -810,7 +825,14 @@ fn request(
                 authority.reply(order, u, e, None);
                 continue;
             }
-            if authority.jobs.len() + staged.len() >= MAX_JOBS && !authority.jobs.contains_key(&u) {
+            let pending_new = authority
+                .pending
+                .iter()
+                .filter(|p| p.job.is_some() && !authority.jobs.contains_key(&p.unit))
+                .count();
+            if authority.jobs.len() + pending_new + staged.len() >= MAX_JOBS
+                && !authority.jobs.contains_key(&u)
+            {
                 authority.reply(order, u, DispatchResult::Capacity, None);
                 continue;
             }
@@ -1192,6 +1214,11 @@ pub fn forget_player(world: &mut World, id: PlayerId) {
         a.last.remove(&id);
         a.receipts.remove(&id);
     }
+    if let Some(mut view) = world.get_resource_mut::<DispatchSnapshot>() {
+        if view.receipts.contains_key(&id) {
+            view.receipts.remove(&id);
+        }
+    }
 }
 fn simulation_owner(role: Res<Role>, mode: Option<Res<crate::input::InputMode>>) -> bool {
     *role != Role::Guest
@@ -1525,6 +1552,335 @@ mod tests {
             DispatchResult::Conflict
         );
     }
+    /// The actual registered owner plugins run in the same SimSet order as
+    /// SessionPlugin. Only the authenticated TickActions input and frozen
+    /// real Seed42 world are fixtures; no mock assignment implementation.
+    fn actual_owner_app(mut w: World) -> App {
+        let mut a = App::new();
+        macro_rules! copy { ($($r:ty),* $(,)?) => { $( a.insert_resource(w.remove_resource::<$r>().unwrap()); )* }; }
+        copy!(
+            Balancing,
+            PlanetGrid,
+            IceWorld,
+            Players,
+            Robots,
+            Fleet,
+            Helpers,
+            Role,
+            SnapshotEpoch,
+            TickActions
+        );
+        a.insert_resource(State::new(GameState::Playing))
+            .insert_resource(InputMode::Play)
+            .insert_resource(Time::<()>::default())
+            .init_resource::<crate::economy::ledger::Ledger>()
+            .init_resource::<crate::supply::placement::Buildings>()
+            .init_resource::<crate::session::TickHits>()
+            .configure_sets(
+                FixedUpdate,
+                (
+                    SimSet::Movement,
+                    SimSet::Systems,
+                    SimSet::Tools,
+                    SimSet::Thaw,
+                    SimSet::Ledger,
+                    SimSet::AfterThaw,
+                    SimSet::Output,
+                )
+                    .chain(),
+            )
+            .add_plugins((
+                super::super::robots::RobotsPlugin,
+                super::super::drivers::DriversPlugin,
+                DispatchPlugin,
+            ));
+        a
+    }
+    fn owner_tick(app: &mut App, actions: Vec<Action>) {
+        app.world_mut().resource_mut::<TickActions>().0 = actions;
+        app.world_mut().run_schedule(FixedUpdate);
+        assert!(
+            app.world()
+                .resource::<DispatchAuthorization>()
+                .exact
+                .is_empty()
+        );
+    }
+    fn actual_helper(w: &mut World, view: DispatchView, h: HexId) -> DispatchUnit {
+        use crate::vehicles::fleet::Vehicle;
+        // Real original E109 supports, either ground worker or hover rig.
+        // Each candidate is actually visible and the existing full contact
+        // preflight must pass; no synthetic flat world or route replacement.
+        let c = context(w).unwrap();
+        let contact = VolumeContact::new(c.grid, Some(c.ice)).unwrap();
+        let anchor = c.ice.volume().unwrap().relief.start_direction();
+        let surface = DepthSurface::new(c.grid, c.ice.volume().unwrap());
+        let dirs: Vec<_> = [26., 30., 34., -26., -30., -34.]
+            .into_iter()
+            .map(|m| {
+                crate::tools::use_tool::travel(
+                    anchor,
+                    anchor.any_orthonormal_vector(),
+                    m,
+                    c.grid.radius(),
+                )
+            })
+            .collect();
+        let mut candidates = Vec::new();
+        for kind in [
+            VehicleKind::Unimog,
+            VehicleKind::Hovercraft,
+            VehicleKind::Raumschiff,
+        ] {
+            for &d in &dirs {
+                let f = d.any_orthonormal_vector();
+                let Some(pos) = vehicle_parking_pose(&contact, kind, d, f) else {
+                    continue;
+                };
+                if !view.visible(&surface, pos) || pos.distance(c.robots.all[&RobotId(0)].pos) < 10.
+                {
+                    continue;
+                }
+                let mut v = Vehicle {
+                    id: VehicleId(0),
+                    kind,
+                    pos,
+                    last_pos: pos,
+                    forward: f,
+                    speed: 0.,
+                    breite_stufe: 0,
+                    tempo_stufe: 0,
+                    driver: None,
+                    intent: DriveIntent::default(),
+                    energy: 0.,
+                    working: false,
+                    flying: false,
+                };
+                v.energy = v.capacity(c.values);
+                candidates.push(v);
+            }
+        }
+        let u = DispatchUnit::Vehicle(VehicleId(0));
+        for v in candidates {
+            w.resource_mut::<Fleet>().all.insert(v.id, v);
+            if reachable(&context(w).unwrap(), u, h).is_ok() {
+                w.resource_mut::<Fleet>().next = 1;
+                w.resource_mut::<Helpers>().owned = 1;
+                return u;
+            }
+        }
+        panic!("expected a real supported visible E109 worker for Seed42 target {h:?}");
+    }
+
+    #[test]
+    fn e211_real_registered_owner_schedule_assign_pause_resume_recall_and_disconnect_stop() {
+        let (mut w, view, h) = actual();
+        let robot = DispatchUnit::Robot(RobotId(0));
+        let helper = actual_helper(&mut w, view, h);
+        let v = VehicleId(0);
+        let mut app = actual_owner_app(w);
+        let values = app.world().resource::<Balancing>().clone();
+        let guest_hex = app.world().resource::<PlanetGrid>().hex_at(
+            app.world()
+                .resource::<Players>()
+                .get(PlayerId::GUEST)
+                .unwrap()
+                .pose
+                .pos
+                .normalize(),
+        );
+        assert_ne!(
+            guest_hex, h,
+            "This must exercise the remote, not ordinary on-foot, permission"
+        );
+        let direct = |player, seq, kind| Action { player, seq, kind };
+        let req = |player, seq, u, command| action(player, seq, view, vec![u], command);
+        let assign = || DispatchCommand::Assign { fields: vec![h] };
+        let receipt =
+            |w: &World, p| w.resource::<DispatchSnapshot>().receipts[&p].results[0].result;
+        owner_tick(
+            &mut app,
+            vec![
+                direct(
+                    PlayerId::GUEST,
+                    1,
+                    ActionKind::AssignRobot {
+                        robot: RobotId(0),
+                        hex: Some(h),
+                    },
+                ),
+                direct(
+                    PlayerId::GUEST,
+                    2,
+                    ActionKind::AssignDriver {
+                        vehicle: v,
+                        hex: Some(h),
+                    },
+                ),
+            ],
+        );
+        assert_eq!(app.world().resource::<Robots>().all[&RobotId(0)].hex, None);
+        assert!(app.world().resource::<Helpers>().assigned.is_empty());
+        // True same-tick conflict on ONE field, different selected units.
+        owner_tick(
+            &mut app,
+            vec![
+                req(PlayerId::GUEST, 3, robot, assign()),
+                req(PlayerId::HOST, 1, helper, assign()),
+            ],
+        );
+        assert_eq!(
+            app.world().resource::<Robots>().all[&RobotId(0)].hex,
+            Some(h)
+        );
+        assert_eq!(
+            receipt(app.world(), PlayerId::GUEST),
+            DispatchResult::Accepted
+        );
+        assert_eq!(
+            receipt(app.world(), PlayerId::HOST),
+            DispatchResult::NoDistinctField
+        );
+        assert!(app.world().resource::<Helpers>().assigned.is_empty());
+        owner_tick(
+            &mut app,
+            vec![req(PlayerId::GUEST, 4, robot, DispatchCommand::Pause)],
+        );
+        assert_eq!(app.world().resource::<Robots>().all[&RobotId(0)].hex, None);
+        assert_eq!(
+            receipt(app.world(), PlayerId::GUEST),
+            DispatchResult::Paused
+        );
+        owner_tick(
+            &mut app,
+            vec![req(PlayerId::GUEST, 5, robot, DispatchCommand::Resume)],
+        );
+        assert_eq!(
+            app.world().resource::<Robots>().all[&RobotId(0)].hex,
+            Some(h)
+        );
+        owner_tick(
+            &mut app,
+            vec![req(PlayerId::GUEST, 6, robot, DispatchCommand::Recall)],
+        );
+        assert_eq!(app.world().resource::<Robots>().all[&RobotId(0)].hex, None);
+        assert_eq!(
+            receipt(app.world(), PlayerId::GUEST),
+            DispatchResult::Recalled
+        );
+        // Existing direct player command wins even before remote group work
+        // reaches owners; it is not replayed with the orbit authorization.
+        owner_tick(
+            &mut app,
+            vec![
+                req(PlayerId::HOST, 2, helper, assign()),
+                direct(
+                    PlayerId::GUEST,
+                    7,
+                    ActionKind::AssignDriver {
+                        vehicle: v,
+                        hex: None,
+                    },
+                ),
+            ],
+        );
+        assert_eq!(
+            receipt(app.world(), PlayerId::HOST),
+            DispatchResult::Conflict
+        );
+        assert!(app.world().resource::<Helpers>().assigned.is_empty());
+        owner_tick(&mut app, vec![req(PlayerId::GUEST, 8, helper, assign())]);
+        assert_eq!(
+            receipt(app.world(), PlayerId::GUEST),
+            DispatchResult::Accepted
+        );
+        assert_eq!(app.world().resource::<Helpers>().assigned.get(&v), Some(&h));
+        let car = &app.world().resource::<Fleet>().all[&v];
+        assert_eq!(car.driver, Some(Driver::Helper));
+        println!(
+            "E211 real owner helpers assigned {:?} {:?} field={h:?} energy={}/{}",
+            v,
+            car.kind,
+            car.energy,
+            car.capacity(&values)
+        );
+        // Give the monitor its genuine best-distance baseline, without
+        // simulation advance or any invented motion. Then a separated peer
+        // is not permitted to submit another assignment, but the previously
+        // authenticated job may safely release its existing helper.
+        app.world_mut()
+            .resource_mut::<IceWorld>()
+            .volume_mut()
+            .unwrap()
+            .simulation_tick = 30;
+        owner_tick(&mut app, vec![]);
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::GUEST)
+            .unwrap()
+            .connected = false;
+        forget_player(app.world_mut(), PlayerId::GUEST);
+        assert!(
+            !app.world()
+                .resource::<DispatchSnapshot>()
+                .receipts
+                .contains_key(&PlayerId::GUEST)
+        );
+        app.world_mut()
+            .resource_mut::<IceWorld>()
+            .volume_mut()
+            .unwrap()
+            .simulation_tick = 4500;
+        owner_tick(&mut app, vec![req(PlayerId::GUEST, 9, robot, assign())]);
+        assert_eq!(app.world().resource::<Robots>().all[&RobotId(0)].hex, None);
+        assert_eq!(app.world().resource::<Helpers>().assigned.get(&v), None);
+        assert_eq!(app.world().resource::<Fleet>().all[&v].driver, None);
+        assert_eq!(
+            app.world().resource::<DispatchSnapshot>().jobs[&helper].phase,
+            JobPhase::Stalled
+        );
+        assert!(
+            app.world()
+                .resource::<TickActions>()
+                .0
+                .iter()
+                .any(|a| a.player == PlayerId::GUEST
+                    && a.seq == 8
+                    && matches!(a.kind,ActionKind::AssignDriver{vehicle,hex:None} if vehicle==v))
+        );
+        assert_eq!(
+            app.world()
+                .resource::<crate::economy::ledger::Ledger>()
+                .money,
+            0.
+        );
+        assert_eq!(
+            app.world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .removed_m3(),
+            0.
+        );
+        // Rejoin with a new local sequence. Clear just the confirmed peer's
+        // transient high-water; old accepted physical job remains stalled.
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::GUEST)
+            .unwrap()
+            .connected = true;
+        forget_player(app.world_mut(), PlayerId::GUEST);
+        owner_tick(
+            &mut app,
+            vec![req(PlayerId::GUEST, 1, helper, DispatchCommand::Resume)],
+        );
+        assert_eq!(app.world().resource::<Helpers>().assigned.get(&v), Some(&h));
+        assert_eq!(
+            receipt(app.world(), PlayerId::GUEST),
+            DispatchResult::Accepted
+        );
+    }
+
     #[test]
     fn e211_exact_stall_stop_uses_existing_assignment_and_original_order_only() {
         let (mut w, view, h) = actual();

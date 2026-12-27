@@ -579,6 +579,7 @@ fn orders(
     fleet: Res<Fleet>,
     buildings: Res<Buildings>,
     mut feedback: Option<ResMut<PurchaseFeedback>>,
+    dispatch: Option<Res<super::dispatch::DispatchAuthorization>>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
     for a in &actions.0 {
@@ -657,10 +658,25 @@ fn orders(
                 }
             }
             ActionKind::AssignRobot { robot, hex } => {
-                let Some(p) = p else { continue };
-                if hex.is_some_and(|h| !may_assign(&grid, &ice, p.pose.pos, h))
-                    || !robots.all.get(robot).is_some_and(|r| r.hex != *hex)
-                {
+                let remote = dispatch.as_deref().is_some_and(|d| {
+                    d.permits(
+                        a.order(),
+                        super::dispatch::DispatchUnit::Robot(*robot),
+                        *hex,
+                    )
+                });
+                // The exact generated E211 assignment may come from the orbit
+                // rather than the player's on-foot hex. A connected player and
+                // real unfinished target are still mandatory. Only the exact
+                // earlier accepted job's safety-stop may survive disconnect.
+                let allowed = match hex {
+                    Some(h) => p.is_some_and(|p| {
+                        may_assign(&grid, &ice, p.pose.pos, *h)
+                            || (remote && (h.0 as usize) < grid.len() && !ice.is_complete(*h))
+                    }),
+                    None => p.is_some() || remote,
+                };
+                if !allowed || !robots.all.get(robot).is_some_and(|r| r.hex != *hex) {
                     continue;
                 }
                 let r = robots.all.get_mut(robot).unwrap();
