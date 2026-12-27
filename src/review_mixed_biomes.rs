@@ -538,6 +538,9 @@ fn thin_pair(world: &mut World, plan: MixedPlan) -> Result<(), String> {
                // or a shader proof. Report actual surviving cover samples.
                let covered=ring.iter().filter(|&&(remaining,_)|remaining>0. && remaining<s.geometry.model_height_m).count();
                info!("REVIEW E227 THIN id={:?} radius_m={radius:.3} root_mm={final_mm} pulses={pulses} ring_covered={covered} ring={ring:?}",s.candidate.id);
+               if covered<4 {
+                   return Err(format!("E227 {:?}: only {covered}/8 real footprint samples retain readable ice cover",s.candidate.id));
+               }
            }
            Ok(())
        })
