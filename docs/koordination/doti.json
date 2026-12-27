@@ -339,14 +339,14 @@
     },
     {
       "task": "E156-DOT-MODE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/session/mode.rs",
         "docs/abnahme/E156-doti.md"
       ],
-      "note": "Typed stable world mode/origin/immutable achievements eligibility, existing test-world and campaign semantics, no retroactive or unsupported success",
-      "updated": "2026-12-27T18:29:51+00:00"
+      "note": "Source 97aeeed typed mode, CPU metadata green, live integration pending",
+      "updated": "2026-12-27T18:39:19+00:00"
     },
     {
       "task": "E130-DOT-HANGAR",
@@ -372,14 +372,14 @@
     },
     {
       "task": "E132-DOT-POWERTRAIN",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/powertrain_parts.rs",
         "docs/abnahme/E132-doti.md"
       ],
-      "note": "Typed frozen campaign powertrain parts, actual safe purchase and current vehicle parameters, no free refills or duplicate upgrade paths",
-      "updated": "2026-12-27T18:32:18+00:00"
+      "note": "Source a32a2b9 typed upgrades, actual Ledger, live integration and tests pending",
+      "updated": "2026-12-27T18:39:19+00:00"
     },
     {
       "task": "E135-DOT-RECOVERY",
@@ -391,6 +391,28 @@
       ],
       "note": "Fictional vehicle recovery/rope physics on actual curved terrain, mutual authority and safe disconnect/load; no teleport or real device guidance",
       "updated": "2026-12-27T18:33:16+00:00"
+    },
+    {
+      "task": "E157-DOT-PROFILE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/balancing/freeplay.rs",
+        "docs/abnahme/E157-doti.md"
+      ],
+      "note": "Typed per-world editable profile grounded in E156, no mutation of campaign TOML, technical bounds",
+      "updated": "2026-12-27T18:39:19+00:00"
+    },
+    {
+      "task": "E133-DOT-ATTACHMENTS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/attachments.rs",
+        "docs/abnahme/E133-doti.md"
+      ],
+      "note": "Fictional work-vehicle attachment and paint compatibility, actual existing asset anchors and authoritative state; no original art replacement",
+      "updated": "2026-12-27T18:39:19+00:00"
     }
   ],
   "acks": [
@@ -418,5 +440,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:33:16+00:00"
+  "reported_at": "2026-12-27T18:39:19+00:00"
 }
