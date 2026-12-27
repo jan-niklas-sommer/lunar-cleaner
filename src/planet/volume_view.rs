@@ -3380,7 +3380,8 @@ fn affected_depth_patch_keys(grid: &PlanetGrid, key: PatchKey) -> BTreeSet<Patch
 /// Sample that same stencil only for edge patches; the reverse dependency
 /// makes rotated/corner chart boundaries independent of the sparse geometric
 /// owner samples in `affected_patch_keys`.
-fn foreign_halo_sources(grid: &PlanetGrid, key: PatchKey) -> BTreeSet<PatchKey> {
+fn foreign_halo_sources(source: &ExcavationSource, key: PatchKey) -> BTreeSet<PatchKey> {
+    let grid = source.grid;
     let n = PATCH_CELLS as i32;
     let gx = i32::from(key.x) * n;
     let gy = i32::from(key.y) * n;
@@ -3407,12 +3408,17 @@ fn foreign_halo_sources(grid: &PlanetGrid, key: PatchKey) -> BTreeSet<PatchKey> 
         }
     }
     let mut sources = BTreeSet::new();
+    let baseline = source.strata.baseline(grid, source.relief);
     for y in -halo..n + halo {
         for x in -halo..n + halo {
             let dir = grid.from_local(key.hex, cell_center(gx + x, gy + y));
             if grid.hex_at_from(key.hex, dir) != key.hex {
-                if let Some(owner) = owner_patch(grid, dir) {
-                    sources.insert(owner);
+                // The authoritative point sample can snap an invalid cell
+                // center to an adjacent valid cell at the clipped chart
+                // edge. Its *returned* key, not the geometric patch floor,
+                // is the actual dependency of ExcavationSource::cell_at.
+                if let Ok(sample) = source.excavation.sample_at(grid, &baseline, dir) {
+                    sources.insert(sample.key);
                 }
             }
         }
@@ -4778,16 +4784,16 @@ mod tests {
         let dirty = std::mem::take(&mut volume.render_dirty);
         // Negative control: previous cardinal invalidation omitted NE.
         assert!(!affected_patch_keys(&grid, sw).contains(&ne));
-        invalidate_depth_meshes(&grid, &mut state, &dirty);
-        assert_eq!(state.dirty_patches, owned);
-        assert!(state.dirty_fields.is_empty());
-        assert_eq!(volume.net_dirty, BTreeSet::from([sw]));
         let src = ExcavationSource {
             grid: &grid,
             relief: &volume.relief,
             strata: &volume.strata,
             excavation: &volume.excavation,
         };
+        invalidate_depth_meshes(&src, &mut state, &dirty);
+        assert_eq!(state.dirty_patches, owned);
+        assert!(state.dirty_fields.is_empty());
+        assert_eq!(volume.net_dirty, BTreeSet::from([sw]));
         let full_plan =
             freeze_coarse_interfaces(&src, h, &owned, coarse_refinements(&src, h, &owned)).unwrap();
         let full = owned
@@ -4942,7 +4948,26 @@ mod tests {
 
     #[test]
     fn e229_rotated_chart_halo_uses_actual_foreign_cell_owners_and_bounded_cache() {
-        let grid = PlanetGrid::new(2000., 10000.);
+        use crate::{
+            balancing::{Balancing, strata::WorldSeed},
+            game::home_base::HomeBase,
+        };
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = super::super::volume_round::VolumeRound::new(profile, &grid, &home).unwrap();
+        let src = ExcavationSource {
+            grid: &grid,
+            relief: &volume.relief,
+            strata: &volume.strata,
+            excavation: &volume.excavation,
+        };
+        let baseline = volume.strata.baseline(&grid, &volume.relief);
         let h = HexId(20);
         let interior = PatchKey { hex: h, x: 0, y: 0 };
         // Independent, full real read set without the analytical interior
@@ -4955,17 +4980,17 @@ mod tests {
             for y in -r..n + r {
                 for x in -r..n + r {
                     let d = grid.from_local(key.hex, cell_center(gx + x, gy + y));
-                    if let Some(owner) = owner_patch(&grid, d) {
-                        if owner.hex != key.hex {
-                            keys.insert(owner);
-                        }
+                    if grid.hex_at_from(key.hex, d) != key.hex {
+                        let actual = volume.excavation.sample_at(&grid, &baseline, d).unwrap();
+                        assert_ne!(actual.key.hex, key.hex);
+                        keys.insert(actual.key);
                     }
                 }
             }
             keys
         };
-        assert_eq!(foreign_halo_sources(&grid, interior), full_reads(interior));
-        assert!(foreign_halo_sources(&grid, interior).is_empty());
+        assert_eq!(foreign_halo_sources(&src, interior), full_reads(interior));
+        assert!(foreign_halo_sources(&src, interior).is_empty());
         let corners = grid.corners(h);
         let mut state = VolumeViewState::default();
         let mut dependencies = 0;
@@ -4993,7 +5018,7 @@ mod tests {
                     continue;
                 }
                 let actual = full_reads(k);
-                assert_eq!(foreign_halo_sources(&grid, k), actual);
+                assert_eq!(foreign_halo_sources(&src, k), actual);
                 if actual.is_empty() {
                     continue;
                 }
@@ -5017,7 +5042,7 @@ mod tests {
                     if !affected_depth_patch_keys(&grid, *source).contains(&k) {
                         reverse_only += 1;
                     }
-                    invalidate_depth_meshes(&grid, &mut state, &BTreeSet::from([*source]));
+                    invalidate_depth_meshes(&src, &mut state, &BTreeSet::from([*source]));
                     assert_eq!(
                         state.dirty_patches,
                         BTreeSet::from([k]),
@@ -7519,10 +7544,11 @@ fn tint_buffers(
 /// updates. Keep the existing coarse/ownership invalidation unchanged; add
 /// the dependent normal halo only for exact owners which can be published.
 fn invalidate_depth_meshes(
-    grid: &PlanetGrid,
+    source: &ExcavationSource,
     state: &mut VolumeViewState,
     dirty: &BTreeSet<PatchKey>,
 ) {
+    let grid = source.grid;
     if dirty.is_empty() {
         return;
     }
@@ -7571,7 +7597,7 @@ fn invalidate_depth_meshes(
         let sources = state
             .foreign_halos
             .entry(key)
-            .or_insert_with(|| foreign_halo_sources(grid, key));
+            .or_insert_with(|| foreign_halo_sources(source, key));
         if !sources.is_disjoint(dirty) {
             state.dirty_patches.insert(key);
         }
@@ -7693,7 +7719,7 @@ fn update_volume_view(
         excavation: &volume.excavation,
     };
     let changed = !dirty.is_empty() || !fields.is_empty();
-    invalidate_depth_meshes(&grid, &mut state, &dirty);
+    invalidate_depth_meshes(&source, &mut state, &dirty);
     for h in fields {
         // An ordinary exact patch update needs no far mesh rebuild. A field
         // completion or an edit not yet fine-owned does.
