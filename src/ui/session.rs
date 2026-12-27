@@ -39,6 +39,7 @@ use crate::{
         tunnel::{Tunnel, TunnelStatus, hide_window},
     },
     palette,
+    playtest_report::{self, ReportControl, ReportOutcome},
     preferences::Preferences,
     save::SaveNotice,
     session::{GameState, Role, SimSet, begin_session, types::PlayerId},
@@ -95,6 +96,7 @@ impl Plugin for SessionMenuPlugin {
                 (
                     apply_start_args,
                     toggle_pause,
+                    sync_report_modal,
                     follow_status,
                     read_fields,
                     paste,
@@ -194,6 +196,7 @@ enum MenuAction {
     LoadSolo,
     LoadHost,
     Options,
+    Report,
     Change(Setting, i8),
     Preview(Setting),
     SaveNow,
@@ -258,6 +261,7 @@ enum Modal {
     Settings,
     ConfirmSave,
     ConfirmLeave,
+    Report,
 }
 
 fn action_key(action: MenuAction) -> String {
@@ -330,7 +334,9 @@ fn toggle_pause(
     mut state: ResMut<MenuState>,
     mut signals: ResMut<UiSignals>,
 ) {
-    if !keys.just_pressed(KeyCode::Escape) {
+    if !keys.just_pressed(KeyCode::Escape) || state.modal == Modal::Report {
+        // E187 owns report text editing and Escape; never resume gameplay
+        // from the same press that closes its isolated local draft.
         return;
     }
     if state.modal != Modal::None
@@ -356,6 +362,21 @@ fn toggle_pause(
     });
     state.notice = None;
     state.opened_by_loss = false;
+}
+
+fn sync_report_modal(mut state: ResMut<MenuState>, mut report: Option<ResMut<ReportControl>>) {
+    if state.modal != Modal::Report { return; }
+    let Some(report) = report.as_deref_mut() else { state.modal=Modal::None; return; };
+    if report.requested || report.open { return; }
+    state.modal=Modal::None;
+    state.focus_target=Some(action_key(MenuAction::Report));
+    let outcome=report.outcome.take();
+    state.notice=match outcome {
+        Some(ReportOutcome::Saved(name))=>Some(format!("Lokaler Bericht gespeichert: {name} (lokale Anwendungsdaten). Kein Upload.")),
+        Some(ReportOutcome::Unavailable)=>Some("Lokaler Bericht nicht verfügbar: Build-ID oder Ziel fehlt.".into()),
+        Some(ReportOutcome::Interrupted)=>Some("Entwurf nach Zustandswechsel verworfen.".into()),
+        _=>None,
+    };
 }
 
 /// Verliert der Gast den Host, öffnet sich das Menü mit der Ursache.
@@ -568,6 +589,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
+        Modal::Report => false, // studio report is the only modal input owner
     }
 }
 /// No queued action from a former route should start a second round or
@@ -590,6 +612,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
                     | MenuAction::OpenHost
                     | MenuAction::OpenJoin
                     | MenuAction::Options
+                    | MenuAction::Report
                     | MenuAction::Quit
             ),
             HomePage::Host => matches!(
@@ -609,6 +632,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
             action,
             MenuAction::Resume
                 | MenuAction::Options
+                | MenuAction::Report
                 | MenuAction::Leave
                 | MenuAction::Save
                 | MenuAction::Retry
@@ -677,6 +701,7 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     time: Res<Time<Real>>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
+    mut report: Option<ResMut<ReportControl>>,
 ) {
     if state.commands.is_empty() {
         return;
@@ -743,6 +768,21 @@ fn run_commands(
                     path: None,
                     exit_after: false,
                 });
+            }
+            MenuAction::Report => {
+                if playtest_report::build_id().is_none() {
+                    state.notice=Some("Keine verifizierbare Build-ID. Bericht nicht verfügbar.".into());
+                    signals.emit(UiSignal::Reject);
+                } else if let Some(report)=report.as_deref_mut() {
+                    if !report.open && !report.requested {
+                        report.requested=true;
+                        report.outcome=None;
+                        state.modal=Modal::Report;
+                        state.focus_target=None;
+                    }
+                } else {
+                    state.notice=Some("Lokaler Bericht noch nicht verfügbar.".into());
+                }
             }
             MenuAction::Options => {
                 state.options_before = Some(prefs.clone());
@@ -1088,7 +1128,9 @@ fn rebuild(
     scrolls: Query<&ScrollPosition, With<ShellPanel>>,
 ) {
     let main = *game.get() == GameState::Menu;
-    let view = (main || *mode == InputMode::Menu).then(|| View {
+    // Hide the entire ordinary menu (including host invite/address fields)
+    // while the E187 report owns local input. No invisible live buttons.
+    let view = ((main || *mode == InputMode::Menu) && state.modal != Modal::Report).then(|| View {
         main,
         role: *role,
         status: status.clone(),
@@ -1213,6 +1255,8 @@ fn rebuild(
             ))
             .with_children(|panel| match view.modal {
                 Modal::Settings => settings_menu(panel, &view),
+                Modal::Report => {}, // handled by E187, never an ordinary menu
+
                 Modal::ConfirmSave => confirm_menu(
                     panel,
                     "Spielstand ersetzen?",
@@ -1426,6 +1470,8 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
                 button(row, "Einstellungen", MenuAction::Options);
                 button(row, "Beenden", MenuAction::Quit);
             });
+            button_with_style(foot, "Lokaler Fehlerbericht", MenuAction::Report, ButtonStyle::Quiet);
+            theme::label(foot, playtest_report::build_label(), TypeRole::Overline);
             theme::label(foot, "TAB  NAVIGIEREN   ENTER  WÄHLEN", TypeRole::Overline);
         },
     );
@@ -1599,6 +1645,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     if view.role != Role::Solo {
         label(panel, "Koop läuft im Menü weiter.", 14., widgets::WARM);
     }
+    button_with_style(panel, "Lokaler Fehlerbericht", MenuAction::Report, ButtonStyle::Quiet);
     notice(panel, view);
     label(panel, "Tasten", 18., widgets::ICE);
     label(panel, KEYS_HELP, 14., DIM);
@@ -1952,6 +1999,15 @@ fn update_availability(
 mod tests {
     use super::*;
 
+    #[test]
+    fn report_only_from_home_or_pause_and_blocks_all_invites() {
+        assert!(allowed_page_action(Modal::None,HomePage::Home,GameState::Menu,MenuAction::Report));
+        assert!(allowed_page_action(Modal::None,HomePage::Home,GameState::Playing,MenuAction::Report));
+        assert!(!allowed_page_action(Modal::None,HomePage::Join,GameState::Menu,MenuAction::Report));
+        for action in [MenuAction::Report,MenuAction::CopyBoth,MenuAction::Host,MenuAction::Join,MenuAction::Resume,MenuAction::Quit,MenuAction::Back] {
+            assert!(!allowed_action(Modal::Report,action));
+        }
+    }
     #[test]
     fn dialoge_lassen_keine_hintergrundaktionen_durch() {
         for action in [
