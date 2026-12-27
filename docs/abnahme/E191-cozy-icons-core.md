@@ -442,3 +442,6 @@ assets/studio/cozy/icons/status/raster/weather-thunderstorm-snow-24.png
 assets/studio/cozy/icons/status/raster/weather-thunderstorm-snow-48.png
 assets/studio/cozy/icons/status/raster/weather-thunderstorm-snow-96.png
 ```
+
+
+**Zentrale echte lokale Pruefung fcbfaba:** die drei Cozy-Icon-CPU-Tests 3/3 bestanden (0,11 s), danach identisches Testprogramm **519 bestanden, 0 fehlgeschlagen, 11 ignoriert** (10,60 s). Echte Bevy AssetLoader/Tierwechsel ohne GPU. Kein Main-/Release-Claim bis zum gemeinsam exakt gepinnten E234-Vertrag; Agentenpakete fuer Menu/HUD folgen. 428 PNG-Pfade sind tatsaechlich vorhanden, keine Original-/Studio-Dateiaenderung.
