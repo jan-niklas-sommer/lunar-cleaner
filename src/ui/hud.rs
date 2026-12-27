@@ -531,7 +531,7 @@ struct Note {
 
 /// A consistent hierarchy across all 27 existing semantic values. Titles
 /// deliberately use the existing FiraSans-Bold role, not just larger thin
-/// glyphs. Long values stay complete and wrap at words, then characters.
+/// glyphs. Keep short headings horizontal; long values stay complete.
 fn hud_type(kind: HudText) -> (f32, TypeRole, Color) {
     use HudText::*;
     match kind {
@@ -557,6 +557,64 @@ fn hud_type(kind: HudText) -> (f32, TypeRole, Color) {
         BannerNext => (16., TypeRole::Body, INK),
     }
 }
+// Reserve the icon and the original status_icons::row_node gap explicitly.
+// A text child with WordOrCharacter/min_width=0 inside an auto-sized flex
+// row used to collapse to a one-character lane (native e3b4204 at 720p).
+// A fixed content lane makes intrinsic row sizing independent of glyphs,
+// including the empty strings at spawn, without changing the icon adapter.
+const HUD_STATUS_GAP: f32 = 7.;
+const WALLET_CONTENT_WIDTH: f32 = PANEL_WIDTH - 76. - 16.;
+const PAPER_CONTENT_WIDTH: f32 = PANEL_WIDTH - 21. - 21.;
+const PRICE_CONTENT_WIDTH: f32 = PANEL_WIDTH - 28. - 14.;
+fn status_text_lane(content: f32, icon: f32) -> f32 {
+    if status_icons::enabled() {
+        content - icon - HUD_STATUS_GAP
+    } else {
+        content
+    }
+}
+fn fixed_text_lane(width: f32) -> Node {
+    Node {
+        width: px(width),
+        min_width: px(width),
+        max_width: px(width),
+        flex_shrink: 0.,
+        ..default()
+    }
+}
+fn hud_linebreak(kind: HudText) -> LineBreak {
+    match kind {
+        HudText::TargetTitle => LineBreak::NoWrap,
+        // Only genuine running text can fall back to character wrapping.
+        HudText::Lines | HudText::Scanner | HudText::IncomeBreakdown | HudText::BannerNext => {
+            LineBreak::WordOrCharacter
+        }
+        _ => LineBreak::WordBoundary,
+    }
+}
+fn hud_label_node(kind: HudText) -> Node {
+    let lane = match kind {
+        HudText::ToolPrice => Some(status_text_lane(PRICE_CONTENT_WIDTH, 16.)),
+        HudText::TargetTitle | HudText::VehicleEnergy => {
+            Some(status_text_lane(PAPER_CONTENT_WIDTH, 18.))
+        }
+        _ => None,
+    };
+    if let Some(width) = lane {
+        return fixed_text_lane(width);
+    }
+    Node {
+        // Other labels are direct children of the bounded column cards (or
+        // centred banner). Do not zero their intrinsic minimum indiscriminately.
+        min_width: if hud_linebreak(kind) == LineBreak::WordOrCharacter {
+            px(0)
+        } else {
+            auto()
+        },
+        flex_shrink: 0.,
+        ..default()
+    }
+}
 fn label(kind: HudText) -> impl Bundle {
     let (size, role, color) = hud_type(kind);
     (
@@ -565,18 +623,13 @@ fn label(kind: HudText) -> impl Bundle {
         Text::default(),
         TextFont::from_font_size(size),
         TextColor(color),
-        TextLayout::linebreak(LineBreak::WordOrCharacter),
+        TextLayout::linebreak(hud_linebreak(kind)),
         LineHeight::RelativeToFont(if matches!(kind, HudText::Lines) {
             1.28
         } else {
             1.20
         }),
-        // Real semantic texts inside an icon flex row must be allowed to
-        // shrink/wrap; otherwise German compounds and long amounts overflow.
-        Node {
-            min_width: px(0),
-            ..default()
-        },
+        hud_label_node(kind),
         Pickable::IGNORE,
     )
 }
@@ -598,19 +651,25 @@ fn paper_panel(server: Option<&AssetServer>) -> impl Bundle {
         Pickable::IGNORE,
     )
 }
-fn caption(text: &str, color: Color) -> impl Bundle {
+fn caption_in_lane(text: &str, color: Color, lane: Option<f32>) -> impl Bundle {
     (
         Text::new(text),
         TextFont::from_font_size(13.),
         TextColor(color),
         TypeRole::Overline,
-        TextLayout::linebreak(LineBreak::WordOrCharacter),
-        Node {
-            min_width: px(0),
-            ..default()
-        },
+        TextLayout::linebreak(LineBreak::NoWrap),
+        lane.map_or_else(
+            || Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+            fixed_text_lane,
+        ),
         Pickable::IGNORE,
     )
+}
+fn caption(text: &str, color: Color) -> impl Bundle {
+    caption_in_lane(text, color, None)
 }
 
 /// Vollflächige, unsichtbare Zeile zum Zentrieren.
@@ -734,7 +793,11 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             wallet,
                             StatusIcon::Money,
                             16.,
-                            caption("TEAMKASSE", MUTED),
+                            caption_in_lane(
+                                "TEAMKASSE",
+                                MUTED,
+                                Some(status_text_lane(WALLET_CONTENT_WIDTH, 16.)),
+                            ),
                         );
                         wallet.spawn(label(HudText::Money));
                         wallet.spawn(label(HudText::Recent));
@@ -744,7 +807,11 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             details,
                             StatusIcon::Statistics,
                             16.,
-                            caption("PLANET / FREIGELEGT", MUTED),
+                            caption_in_lane(
+                                "PLANET / FREIGELEGT",
+                                MUTED,
+                                Some(status_text_lane(PAPER_CONTENT_WIDTH, 16.)),
+                            ),
                         );
                         details.spawn(label(HudText::Planet));
                         bar(details, server, HudNode::PlanetFill, TRACK_TEAL, None);
@@ -2421,8 +2488,19 @@ mod cozy_hud_tests {
             assert!(matches!(font.font_size, FontSize::Px(value) if value == size && value >= 14.));
             assert_eq!(*role, expected_role);
             assert_eq!(color.0, expected_color);
-            assert_eq!(layout.linebreak, LineBreak::WordOrCharacter);
-            assert_eq!(node.min_width, px(0.));
+            let expected_break = match kind {
+                HudText::TargetTitle => LineBreak::NoWrap,
+                HudText::Lines
+                | HudText::Scanner
+                | HudText::IncomeBreakdown
+                | HudText::BannerNext => LineBreak::WordOrCharacter,
+                _ => LineBreak::WordBoundary,
+            };
+            assert_eq!(layout.linebreak, expected_break);
+            assert_eq!(node.flex_shrink, 0.);
+            if expected_break == LineBreak::WordOrCharacter {
+                assert_eq!(node.min_width, px(0.));
+            }
             assert_eq!(
                 *line,
                 LineHeight::RelativeToFont(if matches!(kind, HudText::Lines) {
@@ -2469,6 +2547,70 @@ mod cozy_hud_tests {
         assert_eq!(slicer.border.min_inset.y, 31.);
         assert_eq!(slicer.border.max_inset.y, 34.);
         assert!(126. - slicer.border.min_inset.y - slicer.border.max_inset.y >= 60.);
+    }
+
+    #[test]
+    fn cozy_readability_icon_rows_have_real_nonshrinking_horizontal_text_lanes() {
+        let mut world = spawned();
+        let mut rows = world.query::<(
+            Entity,
+            &Text,
+            Option<&HudText>,
+            &Node,
+            &TextLayout,
+            &ChildOf,
+        )>();
+        let mut found = 0;
+        let with_icon = status_icons::enabled();
+        for (entity, text, semantic, node, layout, parent) in rows.iter(&world) {
+            // Fixed dimensions are the actual card content width, not the
+            // glyph width. Empty dynamic text must reserve the same space.
+            let (content, icon, no_wrap) = match (text.0.as_str(), semantic) {
+                ("TEAMKASSE", _) => (178., 16., true),
+                ("PLANET / FREIGELEGT", _) => (228., 16., true),
+                (_, Some(HudText::TargetTitle)) => (228., 18., true),
+                (_, Some(HudText::ToolPrice)) => (228., 16., false),
+                (_, Some(HudText::VehicleEnergy)) => (228., 18., false),
+                _ => continue,
+            };
+            let width = if with_icon {
+                content - icon - 7.
+            } else {
+                content
+            };
+            assert_eq!(node.width, px(width));
+            assert_eq!(node.min_width, px(width));
+            assert_eq!(node.max_width, px(width));
+            assert_eq!(node.flex_shrink, 0.);
+            assert_eq!(
+                layout.linebreak,
+                if no_wrap {
+                    LineBreak::NoWrap
+                } else {
+                    LineBreak::WordBoundary
+                }
+            );
+            if with_icon {
+                let row = world.get::<Node>(parent.parent()).unwrap();
+                assert_eq!(row.flex_direction, FlexDirection::Row);
+                assert_eq!(row.column_gap, px(7.));
+                let children = world.get::<Children>(parent.parent()).unwrap();
+                assert_eq!(children.len(), 2);
+                let icon_node = children
+                    .iter()
+                    .find(|child| *child != entity)
+                    .and_then(|child| world.get::<Node>(child))
+                    .expect("existing status icon sibling");
+                assert_eq!(icon_node.width, px(icon));
+                assert_eq!(icon_node.min_width, px(icon));
+                assert_eq!(icon_node.flex_shrink, 0.);
+                // Icon + gap + label fit the original content width exactly.
+                assert_eq!(icon + 7. + width, content);
+                assert!(width >= 155.);
+            }
+            found += 1;
+        }
+        assert_eq!(found, 5, "all original icon rows reserve real text lanes");
     }
 
     #[test]
