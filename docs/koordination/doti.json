@@ -260,8 +260,8 @@
     },
     {
       "task": "E118-DOT-VOICE-VIRTUAL",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/audio/virtualization.rs",
         "src/audio/mod.rs",
@@ -270,21 +270,21 @@
         "src/audio/mixer.rs",
         "docs/abnahme/E118-doti.md"
       ],
-      "note": "Owner Core takeover; bounded logical motor/machine voices, preserve phases and priority, no ice audio edit, no unsupported listening verdict.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Source 7acff0a ready, pure CPU tests 2/2; combined CPU and native hearing pending",
+      "updated": "2026-12-27T17:25:51+00:00"
     },
     {
       "task": "E115-DOT-DEV-CONSOLE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/dev.rs",
         "src/dev/console.rs",
         "src/main.rs",
         "docs/abnahme/E115-doti.md"
       ],
-      "note": "Owner Core takeover; dev-only isolated test-world commands, preserve normal saves and actual host authority, no networking/production cheating.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Source 1c9be74 ready, central CPU and isolated dev-only native gate queued",
+      "updated": "2026-12-27T17:25:51+00:00"
     },
     {
       "task": "E120-DOT-LOCALE",
@@ -343,6 +343,30 @@
       ],
       "note": "Authoritative tick-derived day phase, existing sky pass integration contract, no second sky/clock; module registration centrally coordinated",
       "updated": "2026-12-27T17:24:20+00:00"
+    },
+    {
+      "task": "E194-DOT-VOLUME-BALANCE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/simulation/volume.py",
+        "tools/simulation/test_volume.py",
+        "tools/simulation/E194-acceptance.md",
+        "tools/simulation/volume_profiles"
+      ],
+      "note": "Actual volumetric model calibrated with existing E111 receipts; no synthetic native claim, no game balance change",
+      "updated": "2026-12-27T17:25:51+00:00"
+    },
+    {
+      "task": "E195-DOT-REPLAY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/dev/replay.rs",
+        "docs/abnahme/E195-doti.md"
+      ],
+      "note": "Explicit isolated local diagnostic replay, real validated commands and checkpoint comparison; registration centrally after E115, no personal saves/network",
+      "updated": "2026-12-27T17:25:52+00:00"
     }
   ],
   "acks": [
@@ -370,5 +394,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:24:20+00:00"
+  "reported_at": "2026-12-27T17:25:52+00:00"
 }
