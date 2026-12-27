@@ -186,8 +186,8 @@
     },
     {
       "task": "E227-DOT-SHELL",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/planet/strata.rs",
         "src/planet/relief.rs",
@@ -196,8 +196,8 @@
         "assets/balancing.toml",
         "docs/abnahme/E227-shell-doti.md"
       ],
-      "note": "V3 continuous shell opt-in 2304841 source ready; exact coverage and V1/V2 compatibility CPU gate pending",
-      "updated": "2026-12-27T17:49:10+00:00"
+      "note": "R6 only failure actual old E107 pine witness; fix real candidate selection without weakening true coverage",
+      "updated": "2026-12-27T17:58:49+00:00"
     },
     {
       "task": "E227-DOT-FX",
@@ -287,38 +287,6 @@
       "updated": "2026-12-27T17:48:12+00:00"
     },
     {
-      "task": "E124-DOT-PRODUCTION-UI",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/production.rs",
-        "src/ui.rs",
-        "src/ui/session.rs",
-        "docs/abnahme/E124-doti.md"
-      ],
-      "note": "Live source 7ab7609 plus f88bc32/94941d8, central actual UI test queued",
-      "updated": "2026-12-27T17:49:40+00:00"
-    },
-    {
-      "task": "E120-DOT-LOCALE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/locale.rs",
-        "src/ui/hud.rs",
-        "src/ui/ice_scanner.rs",
-        "src/ui/join_ready.rs",
-        "src/shop.rs",
-        "src/preferences.rs",
-        "src/planet_map.rs",
-        "src/menu",
-        "src/victory.rs",
-        "docs/abnahme/E120-doti.md"
-      ],
-      "note": "E120 622 combined CPU tests passed; native UI test pending, source in candidate; session/ui ROOT handed to E124",
-      "updated": "2026-12-27T17:41:53+00:00"
-    },
-    {
       "task": "E127-DOT-WEATHER",
       "slot": null,
       "state": "ready",
@@ -341,44 +309,17 @@
       "updated": "2026-12-27T17:56:41+00:00"
     },
     {
-      "task": "E121-DOT-CONTROLLER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/input/gamepad.rs",
-        "src/input.rs",
-        "src/player/controller.rs",
-        "src/tools/use_tool.rs",
-        "src/vehicles/drive.rs",
-        "src/fly_camera.rs",
-        "docs/abnahme/E121-doti.md"
-      ],
-      "note": "Integrate actual real controller into existing local movement/tool/vehicle actions; no menu/Prefs edits until separate handoff",
-      "updated": "2026-12-27T17:48:13+00:00"
-    },
-    {
       "task": "E126-DOT-DAYLIGHT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/daylight.rs",
         "src/e226_sky_preview.rs",
         "src/palette.rs",
         "docs/abnahme/E126-doti.md"
       ],
-      "note": "Attach actual host-frozen profile and existing volume tick to one E235 sky/SunKey/exposure pass; legacy unchanged; coordinate E114",
-      "updated": "2026-12-27T17:49:11+00:00"
-    },
-    {
-      "task": "E128-DOT-RESEARCH-UI",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/ui/research.rs",
-        "docs/abnahme/E128-ui-doti.md"
-      ],
-      "note": "Actual Lunex research graph view, typed quote and host-action adapter, no fabricated UI purchase/results",
-      "updated": "2026-12-27T17:49:40+00:00"
+      "note": "Live adapter 86cc141 ready with 6aeda71; actual build and native proof pending",
+      "updated": "2026-12-27T17:58:49+00:00"
     },
     {
       "task": "E117-DOT-INSTANCING",
@@ -409,6 +350,36 @@
       ],
       "note": "Bind research to real frozen campaign host, typed actions and receipts, strictly versioned snapshot/save roundtrip; no legacy behavior change",
       "updated": "2026-12-27T17:57:33+00:00"
+    },
+    {
+      "task": "E121-DOT-CONTROLLER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/input.rs",
+        "src/input/gamepad.rs",
+        "src/preferences.rs",
+        "src/shop.rs",
+        "src/planet_map.rs",
+        "src/ui/hud.rs",
+        "src/menu/widgets.rs",
+        "docs/abnahme/E121-doti.md"
+      ],
+      "note": "Remaining actual controller UI/map/shop/prefs and dynamic prompts, stage cleanly after live controls, coordinate pause menu with E128 UI",
+      "updated": "2026-12-27T17:58:49+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH-UI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/research.rs",
+        "src/ui.rs",
+        "src/ui/session.rs",
+        "docs/abnahme/E128-ui-doti.md"
+      ],
+      "note": "Live reachability of existing Cozy research menu, actual correlated host intent, Controller Back/Pause/Value/Paste integration with E121",
+      "updated": "2026-12-27T17:58:49+00:00"
     }
   ],
   "acks": [
@@ -436,5 +407,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:57:33+00:00"
+  "reported_at": "2026-12-27T17:58:50+00:00"
 }
