@@ -56,12 +56,12 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
     let (asset, left, outlets) = match key {
         "atem" => return None,
         "feuerstock" => (
-            "models/early/feuerstock.glb",
+            "models/e226/feuerstock_lod0.glb",
             Some(Vec3::new(-0.18, 0.02, -0.04)),
             [Some(Vec3::new(-0.13, 0.022, -0.043)), None],
         ),
         "feuerzeug" => (
-            "models/early/feuerzeug.glb",
+            "models/e226/feuerzeug_lod0.glb",
             None,
             [Some(Vec3::new(0.0, 0.083, -0.045)), None],
         ),
@@ -92,7 +92,17 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
     };
     Some(ToolModelSpec {
         asset,
-        partner_lods: None,
+        partner_lods: match key {
+            "feuerstock" => Some([
+                ("models/e226/feuerstock_lod1.glb", 5.),
+                ("models/e226/feuerstock_lod2.glb", 14.),
+            ]),
+            "feuerzeug" => Some([
+                ("models/e226/feuerzeug_lod1.glb", 4.),
+                ("models/e226/feuerzeug_lod2.glb", 12.),
+            ]),
+            _ => None,
+        },
         left_grip: left,
         outlets,
     })
@@ -266,7 +276,7 @@ fn animate_striker(
     mut nodes: Query<(Entity, &Name, &mut Transform), Without<ToolMount>>,
 ) {
     for (entity, name, mut transform) in &mut nodes {
-        if name.as_str() != "Joint_Strike" {
+        if !matches!(name.as_str(), "Joint_Strike" | "Joint_Dial") {
             continue;
         }
         let mut parent = entity;
@@ -276,7 +286,9 @@ fn animate_striker(
             };
             parent = edge.parent();
             if let Ok(tool) = owners.get(parent) {
-                if tool.key == "feuerstock" {
+                if tool.key == "feuerzeug" && name.as_str() == "Joint_Dial" {
+                    transform.rotation = Quat::from_rotation_x(motion.dial_angle(tool.player));
+                } else if tool.key == "feuerstock" && name.as_str() == "Joint_Strike" {
                     transform.translation = Vec3::new(motion.pose(tool.player).strike_x, 0.0, 0.0);
                 }
                 break;

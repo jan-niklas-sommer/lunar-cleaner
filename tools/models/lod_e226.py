@@ -40,6 +40,7 @@ def optimizer():
 # A shared absolute error gives tiny details less budget than the silhouette.
 SIMPLIFY = """
 import {MeshoptSimplifier as s} from './optimizer.mjs';
+import {basename} from 'node:path';
 import fs from 'node:fs';
 await s.ready;
 const b = fs.readFileSync(process.argv[2]), n = b.readUInt32LE(12);
@@ -49,12 +50,119 @@ function read(i) {
     const Type = a.type == 'SCALAR' ? Uint32Array : Float32Array;
     return new Type(b.buffer,b.byteOffset+n+28+v.byteOffset,v.byteLength/4);
 }
-const groups = doc.meshes.map(({primitives}) => {
+const rover = basename(process.argv[2]) === 'gelaendewagen.glb';
+function roverDetails(name, primitives, owner, seen, I, P) {
+    // Reserve extreme corners of long structural members. Without this a
+    // roof rack can collapse to a line before its cargo gets simplified.
+    const parent = owner.map((_,i)=>i);
+    function root(i) {
+        while (parent[i] !== i) {parent[i] = parent[parent[i]]; i = parent[i];}
+        return i;
+    }
+    for (let i=0;i<P.length;i+=3)
+        parent[i/3] = seen.get(P.subarray(i,i+3).join(','));
+    for (let i=0;i<I.length;i+=3) {
+        parent[root(I[i])] = root(I[i+1]);
+        parent[root(I[i+2])] = root(I[i+1]);
+    }
+    const shells = new Map();
+    for (let i=0;i<owner.length;i++) {
+        const r = root(i);
+        if (!shells.has(r)) shells.set(r,[]);
+        shells.get(r).push(i);
+    }
+    const corners = [], detail = new Set(), distant = new Set();
+    for (const shell of shells.values()) {
+        const axes = [0,1,2].map(a=>shell.map(i=>P[3*i+a]));
+        const extent = axes.map(axis=>axis.reduce((a,b)=>Math.max(a,b))-axis.reduce((a,b)=>Math.min(a,b)));
+        const size = Math.max(...extent);
+        const low = axes.map(axis=>axis.reduce((a,b)=>Math.min(a,b)));
+        if (name==='Joint_Chassis') {
+            // Cull whole shells: can handles and lids; in the far view also
+            // interior fittings, ladder hardware and small lamp inserts.
+            if (low[1] > 2.77) detail.add(root(shell[0]));
+            if ((low[0]>.55 && low[1]>1.4 && low[2]>1.8) ||
+                (low[1]>2.52 && low[2]<-.3 && size<.2) ||
+                ['Cabin','Seat'].includes(doc.materials[primitives[owner[shell[0]]].material].name) ||
+                low[1]>.8 && low[1]<2 && Math.max(...axes[1])<2 && low[2]>-.7 && Math.max(...axes[2])<2.1 && extent[0]<1.7 && low[0]>-.8 && Math.max(...axes[0])<.8)
+                distant.add(root(shell[0]));
+        }
+        if (name.startsWith('Joint_Wheel') && size>.85) {
+            for (const sign of [-1,1]) {
+                const bottom = shell.filter(i=>P[i*3]*sign>=0).sort((a,b)=>P[a*3+1]-P[b*3+1]);
+                corners.push([Infinity,bottom.slice(0,1)]);
+            }
+        }
+        // Mounts of spare, roof lights, rack, headrests and antenna.
+        const support = name==='Joint_Chassis' && (
+            (Math.abs(extent[0]-.30)<.001 && low[2]>2.16) ||
+            (low[1]>2.54 && extent[0]>1) ||
+            (Math.abs(extent[1]-.20)<.001 && extent[0]<.05) ||
+            (Math.abs(extent[1]-.12)<.02 && extent[0]<.025) ||
+            (extent[1]>1.4 && extent[0]<.045) ||
+            (low[1]>2.42 && size>1.8)
+        );
+        if (support && shell.length<=60) corners.push([Infinity,shell]);
+        if (support && size>1.8) {
+            for (const z of [-.28,-.02,.58,1.18,1.62,1.86]) for (const x of [-.77,.77]) {
+                const d=i=>(P[3*i]-x)**2+(P[3*i+2]-z)**2;
+                corners.push([Infinity,shell.toSorted((a,b)=>d(a)-d(b)).slice(0,3)]);
+            }
+        }
+        if (!support && Math.min(...extent) > size*.45) continue;
+        const keep = [];
+        for (let d=0;d<8;d++) {
+            const sign = [0,1,2].map(a=>((d>>a)&1?1:-1)/(extent[a] || 1));
+            const dot = i=>sign[0]*P[3*i]+sign[1]*P[3*i+1]+sign[2]*P[3*i+2];
+            keep.push(shell.reduce((a,b)=>dot(a)>dot(b)?a:b));
+        }
+        corners.push([support?Infinity:size,keep]);
+    }
+    return {corners, detail, distant, root};
+}
+// Preserve continuous tubes where an edge collapse would erase the
+// moving joint. Sample the source rings of meshkit.Model.tube directly.
+function tubes(indices, n, length, stride, sides) {
+    const out = [], pitch = 6*n*length;
+    if (indices.length%pitch) throw Error('unexpected tube layout');
+    for (let base=0;base<indices.length;base+=pitch) {
+        const ring = (row,k)=>indices[base + 6*(n*Math.max(row-1,0) + Math.floor(k*n/sides)) + (row?5:0)];
+        for (let k=0;k<sides;k++) {
+            const l=(k+1)%sides;
+            for (let i=0;i<length-1;i+=stride) {
+                const j=Math.min(i+stride,length-1);
+                out.push(ring(i,k),ring(i,l),ring(j,l),ring(i,k),ring(j,l),ring(j,k));
+            }
+        }
+        // Reuse the split, flat normals on the cap rims.
+        for (const end of [0,1]) {
+            const cap = base+pitch-6*n+3*n*end;
+            const edge = k=>indices[cap+3*Math.floor(k*n/sides)+(end?1:2)];
+            for (let k=1;k+1<sides;k++)
+                out.push(edge(0),edge(end?k:k+1),edge(end?k+1:k));
+        }
+    }
+    return [out];
+}
+const groups = doc.meshes.map(({name,primitives}) => {
     const pos = [], norm = [], idx = [], owner = [], start = [], seen = new Map(), protect = [];
     primitives.forEach((p,k) => {
         start.push(owner.length);
-        for (const i of read(p.indices)) idx.push(i+start[k]);
         const ps = read(p.attributes.POSITION);
+        const indices = read(p.indices);
+        // The lighter trim is an annulus. Its loft has two inward-facing
+        // cap fans buried inside the casing. Reverse only those source faces.
+        const trim = basename(process.argv[2]) === 'feuerzeug.glb' &&
+                     doc.materials[p.material].name === 'Brass';
+        for (let j=0;j<indices.length;j+=3) {
+            const tri = indices.subarray(j,j+3);
+            if (trim && tri.some(i=>Math.hypot(ps[3*i],ps[3*i+2]) < 1e-6 &&
+                [-.0446,-.0412].some(y=>Math.abs(ps[3*i+1]-y)<1e-6))) {
+                idx.push(tri[0]+start[k],tri[2]+start[k],tri[1]+start[k]);
+                continue;
+            }
+            for (const i of tri) idx.push(i+start[k]);
+        }
         for (let j=0;j<ps.length;j+=3) {
             const key = ps.subarray(j,j+3).join(',');
             const old = seen.get(key);
@@ -69,14 +177,34 @@ const groups = doc.meshes.map(({primitives}) => {
     const I = new Uint32Array(idx), P = new Float32Array(pos), N = new Float32Array(norm);
     const locks = new Uint8Array(owner.length);
     locks.set(protect);
+    const partsToKeep = rover && roverDetails(name, primitives, owner, seen, I, P);
+    const flags = ['ErrorAbsolute','Permissive'];
+    if (!rover) flags.push('Prune');
     const weight = s.getScale(P,3)*.008;
-    return (error) => {
+    return (error, budget) => {
+        if (name==='Joint_Spring')
+            return tubes(I,8,111, budget===15000?2:budget===4000?3:5, budget===15000?6:3);
+        if (name==='Joint_Arcs' && basename(process.argv[2])==='plasmawerfer.glb')
+            return tubes(I,6,9, budget===15000?1:budget===4000?4:8, budget===15000?6:3);
+        if (rover) {
+            locks.fill(0);
+            locks.set(protect);
+            for (const [size,keep] of partsToKeep.corners)
+                if (size>error*4) for (const i of keep) locks[i] |= 1;
+        }
         let [out] = s.simplifyWithAttributes(I,P,3,N,3,[weight,weight,weight],locks,
-            Math.min(12,I.length),error,['ErrorAbsolute','Permissive','Prune']);
-        if (!out.length) [out] = s.simplifyWithAttributes(I,P,3,N,3,[weight,weight,weight],locks,
-            Math.min(24,I.length),error,['ErrorAbsolute','Permissive']);
+            Math.min(12,I.length),error,flags);
+        // Tiny joints may collapse to nothing or to two coincident,
+        // opposite triangles that the exporter must discard together.
+        if (!rover && out.length<36) [out] = s.simplifyWithAttributes(I,P,3,N,3,[weight,weight,weight],locks,
+            Math.min(36,I.length),error,['ErrorAbsolute','Permissive']);
         const parts = primitives.map(()=>[]);
         for (let j=0;j<out.length;j+=3) {
+            if (rover) {
+                const {root, detail, distant} = partsToKeep;
+                const shell = root(out[j]);
+                if ((budget<=12000 && detail.has(shell)) || (budget===3000 && distant.has(shell))) continue;
+            }
             const k = owner[out[j]];
             for (let t=j;t<j+3;t++) {
                 if (owner[out[t]] !== k) throw Error('material seam');
@@ -89,7 +217,7 @@ const groups = doc.meshes.map(({primitives}) => {
 for (const budget of process.argv.slice(3).map(Number)) {
     let lo = 0, hi = 1, best;
     for (let step=0;step<18;step++) {
-        const mid = (lo+hi)/2, result = groups.map(fn=>fn(mid));
+        const mid = (lo+hi)/2, result = groups.map(fn=>fn(mid,budget));
         const count = result.flat().reduce((n,a)=>n+a.length/3,0);
         if (count > budget) lo = mid;
         else { hi = mid; best = result; }
@@ -124,7 +252,7 @@ def geometry(a, b, c):
     return y*k-z*j, z*i-x*k, x*j-y*i
 
 
-def encode(source, groups):
+def encode(source, groups, far_rover=False):
     doc, binary = copy.deepcopy(source[0]), bytearray()
     doc["accessors"], doc["bufferViews"] = [], []
 
@@ -153,6 +281,12 @@ def encode(source, groups):
                 counts[tuple(sorted(ps[i] for i in indices[t:t+3]))] += 1
         for p, indices in zip(mesh["primitives"], parts, strict=True):
             ps, ns = (read(source, p["attributes"][k]) for k in ("POSITION", "NORMAL"))
+            if far_rover and mesh["name"].startswith("Joint_Wheel"):
+                # Merge tread and carcass at the original 0.48 m rolling radius.
+                for i, (x, y, z) in enumerate(ps):
+                    radius = math.hypot(y, z)
+                    if .43 < radius < .45:
+                        ps[i] = (x, y*.48/radius, z*.48/radius)
             vertices, faces = {}, []
             for t in range(0, len(indices), 3):
                 tri = indices[t:t+3]
@@ -173,6 +307,10 @@ def encode(source, groups):
                 kept.append(p)
         if not kept:
             raise ValueError(f"Empty mesh {mesh['name']}")
+        # Bevy names primitive children after the mesh. Joint_* must only
+        # match the parent node, or suspension and spin run twice.
+        if mesh["name"].startswith("Joint_"):
+            mesh["name"] = "Surface_" + mesh["name"]
         mesh["primitives"] = kept
     doc["buffers"][0]["byteLength"] = len(binary)
     header = json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
@@ -187,6 +325,8 @@ def check(source, path, budget):
             raise ValueError(f"{path}: changed {k}")
     count = draws = 0
     for mesh in doc["meshes"]:
+        if mesh["name"].startswith("Joint_"):
+            raise ValueError(f"{path}: mesh shadows joint {mesh['name']}")
         seen = set()
         for p in mesh["primitives"]:
             draws += 1
@@ -297,7 +437,8 @@ def main():
             for level, budget in enumerate(limits):
                 target = args.out / f"{model}_lod{level}.glb"
                 if not args.check:
-                    target.write_bytes(encode(source, json.loads((work / str(budget)).read_bytes())))
+                    parts = json.loads((work / str(budget)).read_bytes())
+                    target.write_bytes(encode(source, parts, model == "gelaendewagen" and level == 2))
                 check(source, target, budget)
                 if args.audit:
                     audit(load(target), gap)

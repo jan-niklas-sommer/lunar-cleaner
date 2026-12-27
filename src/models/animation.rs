@@ -32,6 +32,7 @@ struct Motion {
     key: String,
     strike_serial: u64,
     strike_age: f32,
+    ignition: f32,
     shot_age: f32,
     charge: f32,
     phase: f32,
@@ -50,6 +51,7 @@ impl Default for Motion {
             key: String::new(),
             strike_serial: 0,
             strike_age: 20.0,
+            ignition: 0.,
             shot_age: 20.0,
             charge: 0.0,
             phase: 0.0,
@@ -73,6 +75,13 @@ pub struct ToolMotion {
     snapshot: Option<u64>,
 }
 impl ToolMotion {
+    // Reibrad wie in art/werkzeug.html. Die Phase gehört zum Spieler,
+    // damit ein neuer GLB-Import mitten im Zünden den Winkel beibehält.
+    pub fn dial_angle(&self, player: PlayerId) -> f32 {
+        let t = self.players.get(&player).map_or(0., |m| m.ignition);
+        2.2 * t * (2. - t)
+    }
+
     pub fn pose(&self, player: PlayerId) -> MotionPose {
         self.players
             .get(&player)
@@ -231,6 +240,11 @@ fn animate_motion(
         if p.vehicle.is_some() || !p.connected {
             continue;
         }
+        m.ignition = if p.tool == "feuerzeug" && p.using_tool {
+            (m.ignition + dt / 0.35).min(1.)
+        } else {
+            0.
+        };
         let speed = p.motion.velocity.length() as f32;
         m.moving += ((speed / 8.0).clamp(0.0, 1.0) - m.moving) * (dt * 10.0).min(1.0);
         m.phase = (m.phase + dt * (5.0 + 5.0 * m.moving)) % std::f32::consts::TAU;
@@ -314,6 +328,30 @@ mod tests {
         world.run_schedule(FixedUpdate);
         world.run_schedule(PostUpdate);
         world.resource::<ToolMotion>().pose(PlayerId::HOST)
+    }
+
+    #[test]
+    fn lighter_wheel_moves_once_per_ignition() {
+        let mut app = fixture();
+        equipped(&mut app, "feuerzeug");
+        let angle = |app: &App| {
+            app.world()
+                .resource::<ToolMotion>()
+                .dial_angle(PlayerId::HOST)
+        };
+        frame(&mut app);
+        assert!(angle(&app) > 0.);
+        for _ in 0..40 {
+            frame(&mut app);
+        }
+        assert_eq!(angle(&app), 2.2);
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .using_tool = false;
+        frame(&mut app);
+        assert_eq!(angle(&app), 0.);
     }
 
     #[test]
