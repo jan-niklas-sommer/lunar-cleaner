@@ -54,6 +54,11 @@ pub trait RadialSurface {
     fn sample_step_m(&self) -> f64;
     /// Current outer radius, including exposed bed when fully thawed.
     fn outer_radius_m(&self, direction: DVec3) -> Option<f64>;
+    /// A reconstruction may have small subcell seams; ordinary providers
+    /// keep the exact preexisting authored step limit.
+    fn step_assist_m(&self, _class_step_m: f64) -> f64 {
+        0.
+    }
 }
 
 /// Uniform sphere: exact analytic intersections for the unchanged old mode.
@@ -92,9 +97,14 @@ pub struct DepthSurface<'a> {
     grid: &'a PlanetGrid,
     volume: &'a VolumeRound,
     bounds: RadialBounds,
+    smooth: bool,
 }
 impl<'a> DepthSurface<'a> {
     pub fn new(grid: &'a PlanetGrid, volume: &'a VolumeRound) -> Self {
+        Self::with_smoothing(grid, volume, super::smooth_surface::enabled())
+    }
+    /// Explicit pure test/review policy, independent of process environment.
+    pub fn with_smoothing(grid: &'a PlanetGrid, volume: &'a VolumeRound, smooth: bool) -> Self {
         let r = grid.radius();
         let starter_bed =
             -(volume.profile.starter_total_mm() as f64) / f64::from(DEPTH_UNITS_PER_M);
@@ -106,6 +116,7 @@ impl<'a> DepthSurface<'a> {
         Self {
             grid,
             volume,
+            smooth,
             bounds: RadialBounds {
                 min_m: r + relief.hoehe_min_m.min(starter_bed),
                 max_m: r + relief.hoehe_max_m.max(starter_bed) + max_depth,
@@ -123,10 +134,28 @@ impl RadialSurface for DepthSurface<'_> {
     fn sample_step_m(&self) -> f64 {
         // Slightly below half the finest projected gameplay cell width to
         // allow for local Lambert chart distortion. Never the visible LOD.
-        CELL_M * 0.49
+        // Fan triangles subdivide the original cell. Tighter bound is
+        // preview-only; legacy rays retain their exact prior sampling step.
+        if self.smooth {
+            CELL_M * 0.24
+        } else {
+            CELL_M * 0.49
+        }
+    }
+    fn step_assist_m(&self, class_step_m: f64) -> f64 {
+        if self.smooth {
+            super::smooth_surface::step_assist_m(class_step_m)
+        } else {
+            0.
+        }
     }
     fn outer_radius_m(&self, direction: DVec3) -> Option<f64> {
-        self.volume.outer_radius(self.grid, direction)
+        if self.smooth {
+            super::smooth_surface::reconstruct(self.grid, self.volume, direction)
+                .map(|p| p.outer_radius_m)
+        } else {
+            self.volume.outer_radius(self.grid, direction)
+        }
     }
 }
 
@@ -601,7 +630,11 @@ pub fn walk_support(
         });
     }
 
-    let max_rise = if can_step { max_step_up_m } else { 0.0 };
+    let max_rise = if can_step {
+        max_step_up_m + surface.step_assist_m(max_step_up_m)
+    } else {
+        0.0
+    };
     let count = if context.bounds.uniform() {
         1
     } else {
@@ -825,6 +858,69 @@ mod tests {
         assert!(!fall.blocked && !fall.grounded);
         assert!((fall.feet_radius_m - R).abs() < 1e-9);
         assert_eq!(fall.floor_radius_m, R - 2.0);
+    }
+
+    #[test]
+    fn e227_r4_step_assist_is_class_bounded_and_uses_actual_floor() {
+        struct Assisted(Cliff);
+        impl RadialSurface for Assisted {
+            fn reference_radius_m(&self) -> f64 {
+                self.0.reference_radius_m()
+            }
+            fn radial_bounds(&self) -> RadialBounds {
+                self.0.radial_bounds()
+            }
+            fn sample_step_m(&self) -> f64 {
+                self.0.sample_step_m()
+            }
+            fn outer_radius_m(&self, d: DVec3) -> Option<f64> {
+                self.0.outer_radius_m(d)
+            }
+            fn step_assist_m(&self, m: f64) -> f64 {
+                super::super::smooth_surface::step_assist_m(m)
+            }
+        }
+        let step = 0.05;
+        let assist = super::super::smooth_surface::step_assist_m(step);
+        assert!(assist > 0. && assist <= 0.00625);
+        let depth = step + assist * 0.5;
+        let legacy = Cliff {
+            depth,
+            step: 0.0125,
+        };
+        let smoothed = Assisted(Cliff {
+            depth,
+            step: 0.0125,
+        });
+        let from = direction(-0.15) * (R - depth);
+        let to = direction(0.15);
+        assert!(
+            walk_support(&legacy, from, to, true, step, 0., 0.02)
+                .unwrap()
+                .blocked
+        );
+        let actual = walk_support(&smoothed, from, to, true, step, 0., 0.02).unwrap();
+        assert!(!actual.blocked && actual.grounded);
+        assert_eq!(actual.feet_radius_m, R);
+        assert_eq!(actual.floor_radius_m, R);
+        assert!(
+            walk_support(&smoothed, from, to, true, 0., 0., 0.02)
+                .unwrap()
+                .blocked,
+            "class with no step cannot get assist"
+        );
+        let tall = Assisted(Cliff {
+            depth: 2.,
+            step: 0.0125,
+        });
+        assert!(
+            walk_support(&tall, direction(-0.15) * (R - 2.), to, true, step, 0., 0.02)
+                .unwrap()
+                .blocked
+        );
+        println!(
+            "E227-R4 class step {step:.4}m, assist {assist:.6}m; measured {depth:.6}m seam passed exact floor, 2m cliff remains blocked"
+        );
     }
 
     #[test]
