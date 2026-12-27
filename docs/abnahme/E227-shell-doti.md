@@ -67,3 +67,19 @@ Die Referenzzellen und das bestehende 8-m-Baseline-Lattice bleiben exakt dasselb
 - Exaktes kleines Feldintegral gegen jede tatsächliche 25-mm-Referenzzelle und E94-Masken; Unmöglichkeitsprofil (zu wenig Normaleis, um Relief und Oberflächenschichten zu decken) validiert scheitern lassen. Echter vorhandener E97→E101→V4-Save→detached Replikationsregression mit V3, nicht ein zweites Volumenmodul.
 
 **Offene Wirtschaft:** Die notwendige echte Mantelmasse steigt deutlich. Hier wird weder ein neuer Preis noch Heiztempo oder Abschlussbonus versteckt angepasst. E194 und ein tatsächlicher erster Spieldurchlauf müssen die Auswirkungen untersuchen, bevor dieses Opt-in-Profil allgemeiner Standard werden kann. Vollständige Naht-/LOD-/Kollisions-, native Sicht-, Klang- und Koop-Abnahme verbleibt offen.
+
+### V3 integrierter CPU-Lauf R6 (240-m-Startübergang)
+
+Quelle: zentraler tatsächlicher Testlog `e227-combined-cpu-r6-20261227.log`. Die Radialhülle, der E94-Referenzzellenvergleich und neuer V4/Absolut-Replikationspfad bestanden. Pro Seed 4.074 annähernd flächengleiche natürliche Proberichtungen (bewusste Starterausnahme und Makrorand ausgeschlossen):
+
+| Seed | R+ Außenradius P05 / Median / P95 (m) | Äußerste Radien (m über R) | Mindestdicke / Median / maximale Dicke (m) | Mittlere tatsächliche Dicke V1 → V2 → V3 (m) |
+|---|---|---|---|---|
+| 42 | 25,365 / 25,999 / 26,632 | 24,233 – 27,586 | 15,357 / 23,021 / 31,178 | 3,713 → 4,755 → **22,953** |
+| 43 | 25,378 / 25,995 / 26,645 | 24,534 – 27,591 | 15,999 / 23,018 / 30,739 | 3,714 → 4,751 → **22,970** |
+| 44 | 25,381 / 26,009 / 26,643 | 24,432 – 28,302 | 15,654 / 23,083 / 30,154 | 3,652 → 4,740 → **23,065** |
+
+Die 90-%-Streuspanne der natürlichen Außenhöhe ist von 10,38–10,70 m in V2 auf **1,26–1,27 m** gesunken. Bei allen 3 x 4.074 Proberichtungen lieferte V3 dieselben tatsächlichen sechs tieferen Materialmengen wie V2; die gemessene tiefere Materialsumme wurde nicht geopfert. Mehrmasse gegenüber V1 etwa **6,18× bis 6,32×**, gegenüber V2 etwa **4,83× bis 4,87×** in dieser natürlichen Stichprobe. Kein universeller Spielzeitfaktor, da zugängliche Startermasse und Wärmebedarf sich separat verhalten. Das ist eine große echte Wirtschaftsauswirkung: **kein automatischer Defaultwechsel**.
+
+An acht tatsächlichen 1-m-Schnittwegen je Seed beträgt der größte gemessene Schritt unmittelbar im Start-/ersten 10-m-Rampenteil von V3 0,156–0,175 m (vorher V1 bis 0,707 m). Im längeren Übergang verbleiben 2,155–2,558 m, außerhalb 1,570–2,430 m. Diese echten Makrokanten sind noch nicht dynamisch durchgehend befahrbar; die E227-Geometrie-/Kollisionsabnahme bleibt offen. Das kleine exakte Feld mit 241.260 realen Referenzzellen stimmte materialgenau beim expliziten Summenzähler und DepthStore überein; analytische Prüfungssumme 0,802 ms in diesem Testlauf. Der 3-Seed-Envelope-/Pfadtest meldete pro Seed etwa 51–53 ms, kein vollständiger Performance-Benchmark.
+
+R6 war insgesamt **652 pass, 1 fail**: Die frühere generische Naturprüfung hatte den obligatorischen früher nativ verifizierten Pine-B-Kandidaten vor Setzen des Witness-Flags mit der pauschalen Starterübergangsgrenze verworfen. Seine dokumentierte originale E104-Bodenposition liegt ungefähr 132 m von der kanonischen Basis entfernt, tatsächlich **innerhalb** des verlängerten V3-Übergangs. Die korrigierte Prüfung behandelt ihn separat: originale V2-Eignung, real gleiche CandidateId und Original-Anker prüfen, tatsächliche V3-Eignung getrennt prüfen, beide vollständigen konservativen Modellhüllen je 65-mal an der tatsächlichen Oberfläche abtasten. Außerhalb der Starterausnahme bleibt die Hochbaumwertung unverändert. Kein behauptetes bestandenes Witness vor diesem neuen Messlauf.
