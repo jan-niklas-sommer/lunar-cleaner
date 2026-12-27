@@ -3447,6 +3447,272 @@ pub(crate) fn review_volume_surface_ready(world: &World, hex: HexId) -> bool {
             .get::<Visibility>(field.entity)
             .is_some_and(|v| *v != Visibility::Hidden)
 }
+/// Opt-in actual runtime probe for the native scanner screenshot. Unlike
+/// the CPU fixture it reads the currently published ECS mesh, camera's own
+/// computed projection, inherited visibility, and f32 GlobalTransform that
+/// Bevy submits to rendering. Also inspect other visible meshes for overlap.
+/// No production use, asset mutation or GPU readback.
+pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
+    use bevy::mesh::VertexAttributeValues;
+    if std::env::var_os("EISPLANET_REVIEW_PNG").is_none()
+        || std::env::var("EISPLANET_REVIEW_CASE").ok().as_deref() != Some("volume:scanner")
+    {
+        return;
+    }
+    let (active_fields, active_patches, staging, dirty) = {
+        let state = world.resource::<VolumeViewState>();
+        (
+            state.fields.len(),
+            state.patches.len(),
+            state.field_swap.is_some(),
+            state.dirty_fields.len() + state.dirty_patches.len(),
+        )
+    };
+    let mut camera_query =
+        world.query_filtered::<(&Camera, &GlobalTransform, &Transform), With<MainCamera>>();
+    let Ok((camera, camera_global, camera_local)) = camera_query.single(world) else {
+        return;
+    };
+    let Some(size) = camera.logical_viewport_size() else {
+        return;
+    };
+    let origin = world.resource::<WorldOrigin>().0;
+    let camera_global = *camera_global;
+    let eye = camera_global.translation().as_dvec3() + origin;
+    let local_eye = camera_local.translation.as_dvec3() + origin;
+    let pixels = [
+        (1057., 90.),
+        (1054., 99.),
+        (1029., 172.),
+        (1021., 210.),
+        (1003., 254.),
+        (996., 273.),
+        (981., 322.),
+        (968., 355.),
+        (961., 376.),
+        (954., 404.),
+        (936., 440.),
+        (904., 544.),
+        (310., 382.),
+        (305., 381.),
+        (815., 573.),
+        (817., 573.),
+        (869., 593.),
+        (640., 360.),
+    ];
+    let rays = pixels
+        .into_iter()
+        .filter_map(|(x, y)| {
+            let pos = Vec2::new((x + 0.5) * size.x / 1280., (y + 0.5) * size.y / 720.);
+            camera
+                .viewport_to_world(&camera_global, pos)
+                .ok()
+                .map(|r| ((x, y), r.origin.as_dvec3(), (*r.direction).as_dvec3()))
+        })
+        .collect::<Vec<_>>();
+    // Use actual mesh-relative f32 coordinates to match CPU-side submission.
+    let mut q = world.query::<(
+        Entity,
+        &Mesh3d,
+        &GlobalTransform,
+        &Visibility,
+        Option<&InheritedVisibility>,
+        Option<&Name>,
+        Has<VolumeMesh>,
+        Option<&VolumeFineVisible>,
+        Option<&VolumeFieldVisible>,
+        Option<&AbsolutePosition>,
+    )>();
+    let mut counts = BTreeMap::<PatchKey, usize>::new();
+    let mut field_counts = BTreeMap::<HexId, usize>::new();
+    let mut raw = Vec::new();
+    let mut hidden = 0usize;
+    let mut max_anchor_error = 0f64;
+    for (e, m, t, v, inherited, name, volume, patch, field, absolute) in q.iter(world) {
+        let visible = *v != Visibility::Hidden && inherited.is_none_or(|v| v.get());
+        if !visible {
+            if volume {
+                hidden += 1;
+            }
+            continue;
+        }
+        if let Some(p) = patch {
+            *counts.entry(p.key).or_default() += 1;
+        }
+        if let Some(f) = field {
+            *field_counts.entry(f.hex).or_default() += 1;
+        }
+        if let Some(p) = absolute {
+            if volume {
+                max_anchor_error =
+                    max_anchor_error.max((t.translation().as_dvec3() + origin - p.0).length());
+            }
+        }
+        // Planet field anchors beyond 120m have no geometry in these 12m
+        // scanner rays. Other geometry is included regardless of anchor.
+        if volume
+            && t.translation()
+                .as_dvec3()
+                .distance(camera_global.translation().as_dvec3())
+                > 120.
+        {
+            continue;
+        }
+        raw.push((
+            e,
+            m.0.clone(),
+            *t,
+            name.map(|n| n.as_str().to_string()).unwrap_or_default(),
+            volume,
+            patch.map(|p| p.key),
+            field.map(|f| f.hex),
+        ));
+    }
+    let duplicate_patches = counts.values().filter(|&&n| n != 1).count();
+    let duplicate_fields = field_counts.values().filter(|&&n| n != 1).count();
+    info!(
+        "REVIEW E99 LIVE scanner frame={frame} eye={eye:?} local_eye={local_eye:?} viewport={size:?} origin={origin:?} active_fields={active_fields} active_patches={active_patches} visible_unique_fields={} visible_unique_patches={} duplicate_fields={duplicate_fields} duplicate_patches={duplicate_patches} hidden={hidden} staging={staging} dirty={dirty} max_anchor_error_m={max_anchor_error:.7} other_mesh_candidates={}",
+        field_counts.len(),
+        counts.len(),
+        raw.iter().filter(|r| !r.4).count()
+    );
+    let assets = world.resource::<Assets<Mesh>>();
+    let grid = world.resource::<PlanetGrid>();
+    let volume = world.resource::<IceWorld>().volume().unwrap();
+    #[derive(Debug)]
+    struct Hit {
+        t: f64,
+        e: Entity,
+        name: String,
+        volume: bool,
+        patch: Option<PatchKey>,
+        field: Option<HexId>,
+        uv: Option<[f32; 2]>,
+        normal: DVec3,
+        shade: Option<DVec3>,
+    }
+    let mut hits = (0..rays.len())
+        .map(|_| Vec::<Hit>::new())
+        .collect::<Vec<_>>();
+    for (e, handle, gt, name, is_volume, patch, field) in raw {
+        let Some(mesh) = assets.get(&handle) else {
+            continue;
+        };
+        if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
+            continue;
+        }
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            continue;
+        };
+        let a = gt.affine();
+        let points = positions
+            .iter()
+            .map(|p| a.transform_point3(Vec3::from_array(*p)).as_dvec3())
+            .collect::<Vec<_>>();
+        let lo = points
+            .iter()
+            .copied()
+            .fold(DVec3::splat(f64::INFINITY), DVec3::min);
+        let hi = points
+            .iter()
+            .copied()
+            .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
+        let ids = mesh.indices().map_or_else(
+            || (0..points.len()).collect::<Vec<_>>(),
+            |i| i.iter().collect(),
+        );
+        let uv = match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+            Some(VertexAttributeValues::Float32x2(x)) => Some(x),
+            _ => None,
+        };
+        let normals = match mesh.attribute(Mesh::ATTRIBUTE_NORMAL) {
+            Some(VertexAttributeValues::Float32x3(x)) => Some(x),
+            _ => None,
+        };
+        for (i, (_, from, ray)) in rays.iter().enumerate() {
+            // Quick real transformed bounding-box rejection.
+            let end = *from + *ray * 12.;
+            let rlo = from.min(end);
+            let rhi = from.max(end);
+            if (rhi.cmplt(lo)).any() || (rlo.cmpgt(hi)).any() {
+                continue;
+            }
+            let mut best = None;
+            for tri in ids.chunks_exact(3) {
+                let a = points[tri[0]];
+                let b = points[tri[1]];
+                let c = points[tri[2]];
+                let e1 = b - a;
+                let e2 = c - a;
+                let p = ray.cross(e2);
+                let det = e1.dot(p);
+                if det <= 1e-12 {
+                    continue;
+                }
+                let off = *from - a;
+                let u = off.dot(p) / det;
+                if !(-1e-8..=1. + 1e-8).contains(&u) {
+                    continue;
+                }
+                let q = off.cross(e1);
+                let v = ray.dot(q) / det;
+                if v < -1e-8 || u + v > 1. + 1e-8 {
+                    continue;
+                }
+                let t = e2.dot(q) / det;
+                if t <= 1e-6 || t > 12. || best.as_ref().is_some_and(|h: &Hit| h.t <= t) {
+                    continue;
+                }
+                let shade = normals.map(|n| {
+                    let one = DVec3::from_array(n[tri[0]].map(f64::from));
+                    let two = DVec3::from_array(n[tri[1]].map(f64::from));
+                    let three = DVec3::from_array(n[tri[2]].map(f64::from));
+                    gt.rotation()
+                        .as_dquat()
+                        .mul_vec3(one * (1. - u - v) + two * u + three * v)
+                        .normalize_or_zero()
+                });
+                best = Some(Hit {
+                    t,
+                    e,
+                    name: name.clone(),
+                    volume: is_volume,
+                    patch,
+                    field,
+                    uv: uv.map(|x| x[tri[0]]),
+                    normal: e1.cross(e2).normalize(),
+                    shade,
+                });
+            }
+            if let Some(hit) = best {
+                hits[i].push(hit);
+            }
+        }
+    }
+    for ((pixel, from, ray), mut h) in rays.into_iter().zip(hits) {
+        h.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let best = h.iter().find(|h| h.volume);
+        let detail = best.map(|b| {
+            let p = origin + from + ray * b.t;
+            let physical = volume.sample(grid, p).ok();
+            let xy = grid.to_local(grid.hex_at(p), p);
+            (
+                b.t,
+                p,
+                xy,
+                physical.map(|s| (p.length() - s.outer_radius_m, s.remaining_m, s.material)),
+                b.normal.dot(p.normalize()),
+                b.shade.map(|n| n.dot(p.normalize())),
+            )
+        });
+        info!(
+            "REVIEW E99 LIVE scanner pixel={pixel:?} ray={ray:?} terrain={detail:?} nearest={:?}",
+            h.iter().take(3).collect::<Vec<_>>()
+        );
+    }
+}
 fn reset_volume_view_state(mut state: ResMut<VolumeViewState>) {
     *state = VolumeViewState::default();
 }
