@@ -4614,7 +4614,27 @@ mod tests {
         assert_eq!(fast.stats.top_triangles, reference.stats.top_triangles);
         assert_eq!(fast.stats.wall_triangles, reference.stats.wall_triangles);
         assert_eq!(fast.stats.skirt_triangles, reference.stats.skirt_triangles);
-        assert!(fast.stats.wall_triangles > 0 && fast.stats.top_triangles == 2 * 64 * 64);
+        // A 15x15 fully cleared square has exactly one one-cell shoulder
+        // ring (17x17 minus 15x15). The untouched ring columns are high,
+        // and only those top quads become 4-triangle fans. No extra plane
+        // inside the clear square, no changes to owners or skirt topology.
+        for y in 24..41 {
+            for x in 24..41 {
+                let c = source.cell_at(hex, x, y).unwrap();
+                if (25..40).contains(&x) && (25..40).contains(&y) {
+                    assert_eq!(c.total_mm, 0);
+                } else {
+                    assert!(c.total_mm > 0 && !c.edited);
+                }
+            }
+        }
+        let added = if e227_enabled() {
+            2 * (17 * 17 - 15 * 15)
+        } else {
+            0
+        };
+        assert_eq!(fast.stats.top_triangles, 2 * 64 * 64 + added);
+        assert!(fast.stats.wall_triangles > 0);
         assert!(
             fast.mesh
                 .indices()
@@ -6403,7 +6423,14 @@ mod tests {
             y: 0,
         };
         let mesh = exact_patch_mesh(&f, key).unwrap();
-        assert_eq!(mesh.stats.top_triangles, 2 * 64 * 64);
+        // A single true lower cell influences exactly its 8 high cardinal
+        // and diagonal neighbors. Each replaces its existing two-triangle
+        // cap with four, not an overlapping extra face. The hole itself
+        // and all other cells remain exactly two triangles.
+        assert_eq!(
+            mesh.stats.top_triangles,
+            2 * 64 * 64 + if e227_enabled() { 8 * 2 } else { 0 }
+        );
         // high cell's actual remaining 30mm ice + 20mm snow, 2 tris per
         // physical layer slice, one wall at each of four boundaries.
         assert_eq!(mesh.stats.wall_triangles, 4 * 2 * 2);
