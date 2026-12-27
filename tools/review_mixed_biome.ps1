@@ -14,6 +14,8 @@ $hash=@($assets|ForEach-Object{(Get-FileHash -LiteralPath $_ -Algorithm SHA256).
 if($hash[0] -ne $ExpectedSha){throw 'Frozen EXE hash mismatch'}
 if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $summary=[ordered]@{commit=$Commit;exe_sha256=$hash[0];balancing_sha256=$hash[1];nature_sha256=$hash[2];seed=42;size=$Size;frames=$Frames;runs=@();same_pair=$null;frozen_unchanged=$null}
 function SaveManifest {$summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath "$root\results.json" -Encoding utf8}
 function Clean([string[]]$lines) {@($lines|ForEach-Object{$_ -replace [regex]::Escape($game),'<frozen-game>' -replace [regex]::Escape($root),'<review-root>' -replace '(?i)[a-z]:\\users\\[^\\\s]+','<user-home>'})}
@@ -23,13 +25,13 @@ function Capture([string]$name,[string]$case,[bool]$before){
  $dir=(New-Item -ItemType Directory -Path (Join-Path $root $name)).FullName
  $profile=(New-Item -ItemType Directory -Path (Join-Path $dir 'profile')).FullName
  $png=Join-Path $dir 'view.png';$err=Join-Path $dir 'stderr.log';$out=Join-Path $dir 'stdout.log'
- $envKeys=@('LOCALAPPDATA','APPDATA','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','EISPLANET_VOLUME','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES')
+ $envKeys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','EISPLANET_VOLUME','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES')
  $envKeys=@($envKeys+@(Get-ChildItem Env: |Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})|Sort-Object -Unique)
  $old=@{};foreach($k in $envKeys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
  $proc=$null;$failure=$null;$timedOut=$false
  try{
   foreach($k in $envKeys){[Environment]::SetEnvironmentVariable($k,$null,'Process')}
-  $env:LOCALAPPDATA=$profile;$env:APPDATA=$profile;$env:BEVY_ASSET_ROOT=$game;$env:RUST_LOG='info';$env:EISPLANET_VOLUME='1'
+  $env:EISPLANET_TEST_WORLD=$root;$env:LOCALAPPDATA=$profile;$env:APPDATA=$profile;$env:XDG_DATA_HOME=$profile;$env:BEVY_ASSET_ROOT=$game;$env:RUST_LOG='info';$env:EISPLANET_VOLUME='1'
   $env:EISPLANET_REVIEW_PNG=$png;$env:EISPLANET_REVIEW_CASE=$case;$env:EISPLANET_REVIEW_SIZE=$Size;$env:EISPLANET_REVIEW_SEED='42';$env:EISPLANET_REVIEW_FRAMES=[string]$Frames
   $proc=Start-Process -FilePath $exe -WorkingDirectory $game -ArgumentList @('--solo','--volume') -WindowStyle Hidden -RedirectStandardError $err -RedirectStandardOutput $out -PassThru
  }catch{$failure=$_.Exception.Message}finally{foreach($k in $envKeys){[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}}

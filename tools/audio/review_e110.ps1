@@ -27,12 +27,14 @@ $sha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 if($sha -ne $ExpectedSha){throw 'Frozen EXE hash mismatch'}
 if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh, no evidence or saves overwritten.'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot '..\test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $recorder=Join-Path $PSScriptRoot 'capture_game_process.ps1'
 $audit=Join-Path $PSScriptRoot 'audit_game_capture.py'
 $forestAudit=Join-Path $PSScriptRoot 'audit_forest_capture.py'
 $pwsh=(Get-Process -Id $PID).Path
 if(!$pwsh -or !(Test-Path -LiteralPath $recorder)){throw 'Process-only capture helper unavailable'}
-$keys=@('LOCALAPPDATA','APPDATA','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
+$keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
 $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})+
  @('EISPLANET_VOLUME','EISPLANET_ICE_REVIEW','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_AUDIO_READY','EISPLANET_REVIEW_INVITE_FILE','EISPLANET_REVIEW_SEED','EISPLANET_GROVE_PAIR_ROOT','EISPLANET_ICE_REVIEW_SEED_SAVE')|Sort-Object -Unique)
 $results=[ordered]@{
@@ -130,7 +132,7 @@ function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[s
  $old=@{};foreach($k in $keys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
  try{
   foreach($k in $keys){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}
-  $env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info';$env:NO_COLOR='1'
+  $env:EISPLANET_TEST_WORLD=$root;$env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:XDG_DATA_HOME=$local;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info';$env:NO_COLOR='1'
   if('--volume' -in $arguments){$env:EISPLANET_VOLUME='1'}
   $env:EISPLANET_ICE_REVIEW='1';$env:EISPLANET_REVIEW_CASE=$case;$env:EISPLANET_REVIEW_PNG=$r.png;$env:EISPLANET_REVIEW_SIZE=$Size
   $env:EISPLANET_REVIEW_FRAMES=[string]$frames;$env:EISPLANET_REVIEW_SEED='42'

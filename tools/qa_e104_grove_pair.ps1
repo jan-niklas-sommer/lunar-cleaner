@@ -38,6 +38,8 @@ foreach($file in @('assets\balancing.toml','assets\nature\manifest.toml')){
 if(!$WithoutCapture -and !(Test-Path -LiteralPath $recorder -PathType Leaf)){throw 'Exact PID capture helper unavailable.'}
 if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh. No evidence/save overwritten.'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $guestDir=(New-Item -ItemType Directory -Path (Join-Path $root 'guest-game')).FullName
 Copy-Item -LiteralPath (Join-Path $gameDir 'assets') -Destination (Join-Path $guestDir 'assets') -Recurse
 $guestBalance=Join-Path $guestDir 'assets\balancing.toml'
@@ -48,13 +50,13 @@ if($radiusRx.Matches($before).Count -ne 1 -or $goalRx.Matches($before).Count -ne
 $changed=$goalRx.Replace($radiusRx.Replace($before,'radius_m = 1000.0 '),'hex_ziel_m2 = 20000.0 ')
 [IO.File]::WriteAllText($guestBalance,$changed,[Text.UTF8Encoding]::new($false))
 $pwsh=(Get-Process -Id $PID).Path
-$keys=@('LOCALAPPDATA','APPDATA','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
+$keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
 $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})+
  @('EISPLANET_VOLUME','EISPLANET_ICE_REVIEW','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_AUDIO_READY','EISPLANET_REVIEW_INVITE_FILE','EISPLANET_REVIEW_SEED','EISPLANET_GROVE_PAIR_ROOT')|Sort-Object -Unique)
 $results=[ordered]@{
  commit=$commit;exe_sha256=$sha;balance_sha256=(Get-FileHash -LiteralPath $balance).Hash;nature_manifest_sha256=(Get-FileHash -LiteralPath $nature).Hash;guest_balance_sha256=(Get-FileHash -LiteralPath $guestBalance).Hash;
  guest_local_radius_m=1000;guest_local_hex_goal_m2=20000;size=$Size;recording=(!$WithoutCapture);mode=$Mode;passed=$false;physical_second_pc=$false;public_tunnel=$false;
- note='Actual native localhost pair and replacement guest, real V4 Save/Load; accelerated checked heat fixture, not ordinary duo first purchase or held-tool audio acceptance. Actual screenshots/PCM require visual/listening review.';runs=@()
+ note='Actual native localhost pair and replacement guest, real V4 Save/Load in EISTEST1 test envelope; isolated localhost protocol discriminator; accelerated checked heat fixture, not ordinary duo first purchase or held-tool audio acceptance. Actual screenshots/PCM require visual/listening review.';runs=@()
 }
 $started=@();$processIdentity=[ordered]@{};$secrets=@();$invites=@();$secret=$null;$address=$null;$invite=$null
 function Save-Results {
@@ -145,7 +147,7 @@ function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[s
  $old=@{};foreach($k in $keys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
  try{
   foreach($k in $keys){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}
-  $env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:BEVY_ASSET_ROOT=$workingDir;$env:EISPLANET_GROVE_PAIR_ROOT=$root;$env:RUST_LOG='info';$env:NO_COLOR='1'
+  $env:EISPLANET_TEST_WORLD=$root;$env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:XDG_DATA_HOME=$local;$env:BEVY_ASSET_ROOT=$workingDir;$env:EISPLANET_GROVE_PAIR_ROOT=$root;$env:RUST_LOG='info';$env:NO_COLOR='1'
   if('--volume' -in $arguments){$env:EISPLANET_VOLUME='1'}
   $env:EISPLANET_ICE_REVIEW='1';$env:EISPLANET_REVIEW_CASE=$case;$env:EISPLANET_REVIEW_PNG=$r.png;$env:EISPLANET_REVIEW_SIZE=$Size
   $env:EISPLANET_REVIEW_FRAMES=[string]$frames;$env:EISPLANET_REVIEW_SEED='42'
@@ -234,8 +236,8 @@ function Sanitize-Run([object]$r){
 function Save-Proof([string]$path){
  if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Actual V4 save missing.'}
  $f=[IO.File]::OpenRead($path)
- try{$h=[byte[]]::new(28);if($f.Read($h,0,28)-ne28 -or [Text.Encoding]::ASCII.GetString($h,0,8)-ne'EISPLAN1' -or [BitConverter]::ToUInt32($h,8)-ne4 -or [BitConverter]::ToUInt64($h,12)-ne($f.Length-28)){throw 'V4 envelope mismatch.'};$bytes=$f.Length}finally{$f.Dispose()}
- return [ordered]@{name=[IO.Path]::GetFileName($path);version=4;bytes=$bytes;sha256=(Get-FileHash -LiteralPath $path).Hash}
+ try{$h=[byte[]]::new(28);if($f.Read($h,0,28)-ne28 -or [Text.Encoding]::ASCII.GetString($h,0,8)-ne'EISTEST1' -or [BitConverter]::ToUInt32($h,8)-ne4 -or [BitConverter]::ToUInt64($h,12)-ne($f.Length-28)){throw 'Isolated V4 envelope mismatch.'};$bytes=$f.Length}finally{$f.Dispose()}
+ return [ordered]@{name=[IO.Path]::GetFileName($path);version=4;test_envelope=true;bytes=$bytes;sha256=(Get-FileHash -LiteralPath $path).Hash}
 }
 function Wait-Invite([object]$r,[string]$path){
  $script:secret=$null;$script:address=$null;$clock=[Diagnostics.Stopwatch]::StartNew()

@@ -24,6 +24,8 @@ $binarySha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 if($binarySha -ne $ExpectedSha){throw 'Frozen exe SHA mismatch.'}
 if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh. No earlier evidence or profile overwritten.'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $summary=[ordered]@{
     commit=$Commit; exe_sha256=$binarySha; manifest_sha256=(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
     balancing_sha256=(Get-FileHash -LiteralPath $balancePath -Algorithm SHA256).Hash
@@ -31,7 +33,7 @@ $summary=[ordered]@{
     note='Native Solo review-only accelerated real heat; no model injection or assumed normal playtime. ECS release/model identity checked, visual appearance and co-op still require separate actual review.'
     runs=@(); paired_identity=@()
 }
-$keys=@('LOCALAPPDATA','APPDATA','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','EISPLANET_VOLUME','EISPLANET_DEMO','EISPLANET_START','EISPLANET_PERF','EISPLANET_E99_CHEAP','EISPLANET_E69_NOFX','EISPLANET_E69_NO_VIEW_FILL','EISPLANET_NATURE_REVIEW','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_SEQUENCE')
+$keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','EISPLANET_VOLUME','EISPLANET_DEMO','EISPLANET_START','EISPLANET_PERF','EISPLANET_E99_CHEAP','EISPLANET_E69_NOFX','EISPLANET_E69_NO_VIEW_FILL','EISPLANET_NATURE_REVIEW','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_SEQUENCE')
 $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_REVIEW_*' -or $_.Name -like 'LUNEX_*'} | ForEach-Object {$_.Name})|Sort-Object -Unique)
 function Save-Summary {$summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8}
 function Clean([string[]]$Lines) {
@@ -49,7 +51,7 @@ function One-Review([string]$Name,[string]$Case,[bool]$Before) {
     $proc=$null; $timedOut=$false; $failure=$null
     try {
         foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$null,'Process')}
-        $env:LOCALAPPDATA=$local; $env:APPDATA=$local; $env:BEVY_ASSET_ROOT=$gameDir; $env:RUST_LOG='info'; $env:EISPLANET_VOLUME='1'
+        $env:EISPLANET_TEST_WORLD=$root; $env:LOCALAPPDATA=$local; $env:APPDATA=$local; $env:XDG_DATA_HOME=$local; $env:BEVY_ASSET_ROOT=$gameDir; $env:RUST_LOG='info'; $env:EISPLANET_VOLUME='1'
         $env:EISPLANET_REVIEW_PNG=$png; $env:EISPLANET_REVIEW_CASE=$Case; $env:EISPLANET_REVIEW_SEED='42'
         $env:EISPLANET_REVIEW_FRAMES=[string]$Frames; $env:EISPLANET_REVIEW_SIZE=$Size
         $proc=Start-Process -FilePath $exe -WorkingDirectory $gameDir -ArgumentList @('--solo','--volume') -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Hidden -PassThru

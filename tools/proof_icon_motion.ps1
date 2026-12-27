@@ -13,6 +13,8 @@ $Exe=(Resolve-Path -LiteralPath $Exe).Path
 $OutDir=[IO.Path]::GetFullPath($OutDir)
 if(Test-Path -LiteralPath $OutDir){throw "New evidence directory required: $OutDir"}
 [void](New-Item -ItemType Directory -Path $OutDir)
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $OutDir -Kind review
 $sequence=(New-Item -ItemType Directory -Path (Join-Path $OutDir 'sequence')).FullName
 $data=(New-Item -ItemType Directory -Path (Join-Path $OutDir 'userdata')).FullName
 $log=Join-Path $OutDir 'run.err'; $report=Join-Path $OutDir 'result.txt'; $png=Join-Path $OutDir 'final.png'
@@ -80,7 +82,7 @@ function Native-Hover([string]$key) {
 }
 $recorder=$null; $stop=Join-Path $OutDir 'audio.stop'; $ready=Join-Path $OutDir 'audio.ready'
 try {
-    $envMap=@{LOCALAPPDATA=$data;XDG_DATA_HOME=$data;EISPLANET_REVIEW_CASE="shop-review:$Case";EISPLANET_REVIEW_PNG=$png;EISPLANET_REVIEW_SEQUENCE=$sequence;EISPLANET_REVIEW_SIZE=$Size;EISPLANET_REVIEW_FRAMES='4800';RUST_LOG='info';LUNEX_AUDIO_PROBE='1'}
+    $envMap=@{LOCALAPPDATA=$data;APPDATA=$data;XDG_DATA_HOME=$data;EISPLANET_TEST_WORLD=$OutDir;EISPLANET_REVIEW_CASE="shop-review:$Case";EISPLANET_REVIEW_PNG=$png;EISPLANET_REVIEW_SEQUENCE=$sequence;EISPLANET_REVIEW_SIZE=$Size;EISPLANET_REVIEW_FRAMES='4800';RUST_LOG='info';LUNEX_AUDIO_PROBE='1'}
     foreach($k in $envMap.Keys){$oldEnv[$k]=[Environment]::GetEnvironmentVariable($k,'Process');[Environment]::SetEnvironmentVariable($k,$envMap[$k],'Process')}
     $proc=Start-Process -FilePath $Exe -ArgumentList '--solo' -WorkingDirectory $AssetRoot -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'run.out') -PassThru
     foreach($k in $oldEnv.Keys){[Environment]::SetEnvironmentVariable($k,$oldEnv[$k],'Process')}; $oldEnv=@{}
