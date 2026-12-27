@@ -37,3 +37,11 @@ Alternativ den aus zentralem `--no-run` entstandenen unveränderten Test-EXE dir
 Der echte normale canonical Load öffnet ausschließlich den fest benannten Repository-Fixturepfad. Vergleicht tatsächlichen Binärfingerprint, Payload- und State-Fingerprints, eingefrorenes Profil, Terrain-/Restwärme-/Accounting-Daten, Tick, Geld/Bonus, genaue gekaufte Upgrades/Roboter und den Sitzvertrag; lokale TOML-Weltgröße ist bewusst abweichend. Installiert in eine neue Solo-Welt, prüft alle unveränderten langlebigen Ressourcendaten, setzt Verbindung und alte Steuerwünsche korrekt zurück und startet einen gewöhnlichen leeren Tick ohne Wiederbuchung historischer Mengen/Boni. Save wird stets nur gelesen, niemals regeneriert oder überschrieben. Fehlt Datei bzw. Proof, schlägt der normale Test ausdrücklich fehl (der separate ignorierte Exporttest lässt sich vor der ersten Übernahme trotzdem bauen).
 
 **Tatsächliche Export-/Hash-/Lade-Ergebnisse:** noch nicht ausgeführt; zentraler Koordinator ergänzt die realen Werte und Revision nach erfolgreichem Lauf. Neuer Save-Stand für E114/E161 weiterhin mit dieser unveränderten historischen V4-Datei testen. E228 bleibt bis zu seinen übrigen Pflichtnachweisen offen.
+
+### Zentraler tatsächlicher Export und Lade-Nachweis
+f517633 (Normalformat EISPLAN1), exact 70.877 bytes SHA256
+D7B110A9EDF11BC0400CE3AD93792FC304AC9B1C4402FD8565D7688396C5ABE0.
+Proof 933 bytes SHA256 CA9FF807CFA66F6236030521FD399F8E154D46AA269CE65E7FEFAFCE2B84001D.
+Expliziter einmaliger Export 1/1 und normaler frozen load 1/1 tatsächlich
+bestanden; keine Neuauszahlung, 40 Felder/9 komplett/11 Residualregionen,
+realer Kontostand 233.142543809. [Unveränderliche Fixture](../../tests/fixtures/e228/README.md).

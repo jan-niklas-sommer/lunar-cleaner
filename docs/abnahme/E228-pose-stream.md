@@ -22,3 +22,14 @@
 ## Restabnahme
 
 E228 insgesamt offen: erforderliche echte native Zwei-Prozess-/Zweirechner-/Tunnelprobe mit Host/Gast gleichzeitigem Abtrag, Bewegung und Save, insbesondere reale Darstellung bei noch fehlender Terrainoberfläche (Pose allein darf keine neue Geometrie, Werkzeugwirkung oder bestätigte Besitz-/Geldänderung erfinden); getrennte Pose-Alter P50/P95/P99, Netzbytes, Tick-/Framezeit, Speicher und große Endspielwelt im gemeinsamen Performanceabschnitt. Die optionale Bewegung kann der lokalen, älteren Terrainansicht zeitlich voraus sein; bestehende Darstellungs-/Stützhilfen werden nicht durch erfundene neue Abtragsdaten ersetzt. Tatsächliche visuelle Qualität muss bei der späteren nativen Probe geprüft werden. Keine Zusage einer bestimmten Latenz, FPS oder vollständigen E228-Abnahme aus Quelländerungen bzw. CPU-Loopback.
+
+## Actual central CPU acceptance 27 Dec
+Source f517633 (root PROTOCOL 6 and real current Outbox API). Focused pose
+4/4 passed; actual real Localhost motion packet 285 bytes, guest stayed
+at committed terrain tick2 while both player/vehicle positions advanced;
+late atomic terrain+paid wallet commit3, next exact convergence6, old
+frame ignored on fresh rejoin. All E228 tests 11/0/1 (ignored one-time
+export independently actually passed). Full579/0/13 (592 total, 9.71s)
+on exact test executable SHA 7CB98DCC083DEA6E426C169F99D14E9C84759FC9A51F3EB18DF54749E3B90048.
+Normal V4 Golden actually generated+read, no durable protocol change.
+Two PC, network-age distribution, large world and native gates remain open.
