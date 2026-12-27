@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const KEY: &str = "__campaign_geology_income_v1";
+pub const NATURAL_KEY: &str = "__campaign_geology_income_v2";
 const VERSION: u32 = 1;
+const NATURAL_VERSION: u32 = 2;
 const N: usize = MaterialId::ALL.len();
 const MAX_BYTES: usize = 16 * 1024;
 
@@ -35,6 +37,12 @@ pub fn eligible_cause(cause: Cause) -> bool {
         cause,
         Cause::Player(PlayerId::HOST | PlayerId::GUEST) | Cause::Vehicle(_) | Cause::Robot(_)
     )
+}
+
+/// Nature changes physical ice but never earns base payment. Dev retains the
+/// historic debug base behavior; only actual team work receives the royalty.
+pub fn billable_cause(cause: Cause) -> bool {
+    !matches!(cause, Cause::Natural(_))
 }
 
 /// E101 itself uses Neumaier compensation. Keep the audit similarly bounded,
@@ -159,6 +167,87 @@ impl Mass {
     }
 }
 
+/// V2 partition of genuinely removed material, keeping compensated sums for
+/// both portions instead of subtracting nearly equal large floats. Full
+/// physical mass must match E97/E101, billed mass must match wallet rates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct SourceSplit {
+    billed_direct: Mass,
+    billed_auto: Mass,
+    natural_direct: Mass,
+    natural_auto: Mass,
+}
+impl SourceSplit {
+    fn add(&mut self, q: u128, a: u128, area: f64, billable: bool) -> Result<(), String> {
+        let (d, auto) = if billable {
+            (&mut self.billed_direct, &mut self.billed_auto)
+        } else {
+            (&mut self.natural_direct, &mut self.natural_auto)
+        };
+        d.add(q, m3(q, area))?;
+        auto.add(a, m3(a, area))
+    }
+    fn merge(&mut self, other: Self) -> Result<(), String> {
+        self.billed_direct.merge(other.billed_direct)?;
+        self.billed_auto.merge(other.billed_auto)?;
+        self.natural_direct.merge(other.natural_direct)?;
+        self.natural_auto.merge(other.natural_auto)
+    }
+    fn all_billed(direct: Mass, auto: Mass) -> Self {
+        Self {
+            billed_direct: direct,
+            billed_auto: auto,
+            ..Self::default()
+        }
+    }
+    fn has_natural(self) -> bool {
+        self.natural_direct.mm_cells != 0 || self.natural_auto.mm_cells != 0
+    }
+    fn matches(self, direct: Mass, auto: Mass) -> Result<bool, String> {
+        let mut d = self.billed_direct;
+        d.merge(self.natural_direct)?;
+        let mut a = self.billed_auto;
+        a.merge(self.natural_auto)?;
+        Ok([
+            self.billed_direct,
+            self.billed_auto,
+            self.natural_direct,
+            self.natural_auto,
+        ]
+        .into_iter()
+        .all(Mass::valid)
+            && d.same(direct)
+            && a.same(auto))
+    }
+    fn grows_from(self, old: Self) -> bool {
+        self.billed_direct.grows_from(old.billed_direct)
+            && self.billed_auto.grows_from(old.billed_auto)
+            && self.natural_direct.grows_from(old.natural_direct)
+            && self.natural_auto.grows_from(old.natural_auto)
+    }
+}
+fn mass_from(q: u128, v: f64) -> Mass {
+    Mass {
+        mm_cells: q,
+        volume: Sum {
+            sum: v,
+            correction: 0.,
+        },
+    }
+}
+
+/// V2 suffix is independently encoded only when actual Natural work has ever
+/// occurred. V1 positional bytes are exact: skipped fields below are absent
+/// from the original postcard body. The last partition is restored from this
+/// suffix before any detached audit candidate is accepted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct NaturalAudit {
+    observed: [SourceSplit; N],
+    last: [SourceSplit; N],
+    completed: u64,
+    last_completed: u32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GeologyMaterialReceipt {
     pub direct_mm_cells: u128,
@@ -178,6 +267,10 @@ pub struct GeologyReceipt {
     pub seq: u64,
     pub rank: u8,
     pub materials: [GeologyMaterialReceipt; N],
+    #[serde(skip)]
+    source_split: Option<[SourceSplit; N]>,
+    #[serde(skip)]
+    natural_completed: u32,
 }
 impl GeologyReceipt {
     /// E218: distribute ordinary direct cash across all causes, this exact
@@ -188,6 +281,29 @@ impl GeologyReceipt {
     }
     pub fn premium_total(&self) -> f64 {
         self.materials.iter().map(|m| m.premium).sum()
+    }
+    pub fn natural_m3(&self, m: MaterialId) -> (f64, f64) {
+        self.source_split.map_or((0., 0.), |s| {
+            (
+                s[m.index()].natural_direct.volume.value(),
+                s[m.index()].natural_auto.volume.value(),
+            )
+        })
+    }
+    pub fn billed_m3(&self, m: MaterialId) -> (f64, f64) {
+        let i = m.index();
+        self.source_split.map_or(
+            (self.materials[i].direct_m3, self.materials[i].auto_m3),
+            |s| {
+                (
+                    s[i].billed_direct.volume.value(),
+                    s[i].billed_auto.volume.value(),
+                )
+            },
+        )
+    }
+    pub fn natural_completed(&self) -> u32 {
+        self.natural_completed
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -204,7 +320,7 @@ struct RankMaterial {
     premium: Sum,
 }
 
-/// This optional sidecar activates only on the first actually positive
+/// This optional sidecar activates on the first actual natural cut or positive
 /// eligible geology receipt. Pre-existing paid volume and wallet totals are
 /// frozen before it: old campaign saves with purchased ranks are NOT revalued.
 /// Memory/encoding is constant O(3x8), independent of sessions/tick count.
@@ -226,6 +342,8 @@ pub struct GeologyIncome {
     observed: [ObservedMaterial; N],
     ranks: [[RankMaterial; N]; 3],
     last: GeologyReceipt,
+    #[serde(skip)]
+    natural: Option<NaturalAudit>,
 }
 /// Detached outcome: `premium` is added exactly once to E101's current
 /// per-material stable direct cash BEFORE its existing money/earned credit.
@@ -282,6 +400,8 @@ fn current_receipt(
     let mut direct = [Mass::default(); N];
     let mut auto = [Mass::default(); N];
     let mut eligible = [Mass::default(); N];
+    let mut split = [SourceSplit::default(); N];
+    let mut natural_completed = 0u32;
     let mut unique = BTreeSet::new();
     for d in deltas {
         if !d.reference_cell_area_m2.is_finite()
@@ -290,9 +410,22 @@ fn current_receipt(
         {
             return Err("E128 invalid or repeated confirmed material row".into());
         }
+        if !billable_cause(d.cause) && d.completed {
+            if !base
+                .completed
+                .iter()
+                .any(|(hex, bonus)| *hex == d.hex && *bonus == 0.)
+            {
+                return Err("E202 natural completion paid a bonus".into());
+            }
+            natural_completed = natural_completed
+                .checked_add(1)
+                .ok_or("E202 completion count overflow")?;
+        }
         for i in 0..N {
             let q = d.direct_mm_cells[i];
             let a = d.auto_mm_cells[i];
+            split[i].add(q, a, d.reference_cell_area_m2, billable_cause(d.cause))?;
             direct[i].add(q, m3(q, d.reference_cell_area_m2))?;
             auto[i].add(a, m3(a, d.reference_cell_area_m2))?;
             if eligible_cause(d.cause) {
@@ -314,9 +447,13 @@ fn current_receipt(
         };
         if !near(d.volume.value(), r.direct_m3)
             || !near(a.volume.value(), r.auto_m3)
-            || !near(r.direct_money, d.volume.value() * rate)
-            || !near(r.auto_money, a.volume.value() * rest_rate)
-            || !e.within(d)
+            || !split[i].matches(d, a)?
+            || !near(r.direct_money, split[i].billed_direct.volume.value() * rate)
+            || !near(
+                r.auto_money,
+                split[i].billed_auto.volume.value() * rest_rate,
+            )
+            || !e.within(split[i].billed_direct)
         {
             return Err("E128 source rows do not reconcile with actual E101 base receipt".into());
         }
@@ -328,7 +465,7 @@ fn current_receipt(
         if raw > r.direct_money && !near(raw, r.direct_money) {
             return Err("E128 eligible base exceeds actual direct cash".into());
         }
-        let e_base = if e.same(d) {
+        let e_base = if e.same(split[i].billed_direct) {
             r.direct_money
         } else {
             raw.min(r.direct_money)
@@ -361,6 +498,8 @@ fn current_receipt(
         seq: base.seq,
         rank: rank.level,
         materials,
+        source_split: Some(split),
+        natural_completed,
     })
 }
 
@@ -377,13 +516,28 @@ impl GeologyIncome {
             .iter()
             .flat_map(|r| r.iter().map(|m| m.premium.value())))
     }
+    /// Exact independent E202 source runtime mass cross-check (integer mm-cells).
+    pub fn natural_mm_cells(&self) -> ([u128; N], [u128; N]) {
+        self.natural.as_ref().map_or(([0; N], [0; N]), |n| {
+            (
+                n.observed.map(|s| s.natural_direct.mm_cells),
+                n.observed.map(|s| s.natural_auto.mm_cells),
+            )
+        })
+    }
+    fn has_natural(&self) -> bool {
+        self.natural
+            .as_ref()
+            .is_some_and(|n| n.observed.iter().any(|s| s.has_natural()))
+    }
     fn profile_matches(
         &self,
         config: &CampaignSettings,
         rank: GeologyRank,
         profile: &WorldProfile,
     ) -> bool {
-        self.version == VERSION
+        ((self.version == VERSION && self.natural.is_none() && self.last.rank > 0)
+            || (self.version == NATURAL_VERSION && self.natural.is_some()))
             && self.seed == profile.seed
             && self.radius.to_bits() == profile.radius_m.to_bits()
             && self.campaign_id == config.profil_id
@@ -392,7 +546,6 @@ impl GeologyIncome {
                 == config.forschung.geologie.wirkungsfaktoren.map(f64::to_bits)
             && self.rest_paid == profile.strata.rest_bezahlen
             && self.rest_cap.to_bits() == profile.strata.rest_basis_erloes_pro_m3.to_bits()
-            && self.last.rank > 0
             && self.last.rank <= rank.level
     }
     fn observed_mass(&self, i: usize) -> Result<Mass, String> {
@@ -411,20 +564,58 @@ impl GeologyIncome {
             .chain(self.observed.iter().map(|m| m.base_auto.value())))
     }
     fn observe(&mut self, receipt: &GeologyReceipt) -> Result<(), String> {
-        let rank = usize::from(receipt.rank.checked_sub(1).ok_or("E128 rank zero audit")?);
-        let target = self.ranks.get_mut(rank).ok_or("E128 invalid rank")?;
+        let split = receipt
+            .source_split
+            .ok_or("E202 confirmed source split missing")?;
+        let has_natural = split.iter().any(|s| s.has_natural());
+        // First true environmental cut upgrades the old exact V1 audit in
+        // place, with zero historical natural mass. Prior paid material is
+        // not repriced. Rank zero is allowed only for a natural audit.
+        if self.natural.is_none() && has_natural {
+            self.version = NATURAL_VERSION;
+            self.natural = Some(NaturalAudit {
+                observed: self
+                    .observed
+                    .map(|o| SourceSplit::all_billed(o.direct, o.auto)),
+                last: [SourceSplit::default(); N],
+                completed: 0,
+                last_completed: 0,
+            });
+        }
+        if let Some(n) = self.natural.as_mut() {
+            for i in 0..N {
+                n.observed[i].merge(split[i])?;
+            }
+            n.last = split;
+            n.last_completed = receipt.natural_completed;
+            n.completed = n
+                .completed
+                .checked_add(u64::from(n.last_completed))
+                .ok_or("E202 natural completion overflow")?;
+        } else if receipt.rank == 0 || receipt.natural_completed != 0 {
+            return Err("E128 rank-zero audit without natural material".into());
+        }
+        let rank = receipt.rank.checked_sub(1).map(usize::from);
+        if rank.is_some_and(|r| r >= self.ranks.len()) {
+            return Err("E128 invalid rank".into());
+        }
         for (i, m) in receipt.materials.iter().enumerate() {
             let o = &mut self.observed[i];
             o.direct.add(m.direct_mm_cells, m.direct_m3)?;
             o.auto.add(m.auto_mm_cells, m.auto_m3)?;
             o.base_direct.add(m.direct_base)?;
             o.base_auto.add(m.auto_base)?;
-            let r = &mut target[i];
-            r.eligible.add(m.eligible_mm_cells, m.eligible_m3)?;
-            r.base.add(m.eligible_base)?;
-            r.premium.add(m.premium)?;
+            if let Some(j) = rank {
+                let r = &mut self.ranks[j][i];
+                r.eligible.add(m.eligible_mm_cells, m.eligible_m3)?;
+                r.base.add(m.eligible_base)?;
+                r.premium.add(m.premium)?;
+            }
         }
         self.last = receipt.clone();
+        if self.natural.is_none() {
+            self.last.source_split = None;
+        }
         Ok(())
     }
     fn validate_summary(
@@ -449,7 +640,7 @@ impl GeologyIncome {
             || !finite_nonnegative(self.start_auto)
             || !near(self.expected_direct()?, direct)
             || !near(self.expected_auto()?, auto)
-            || self.total_premium()? <= 0.
+            || (self.total_premium()? <= 0. && !self.has_natural())
         {
             return Err("E128 audit/profile/sequence/cumulative wallet mismatch".into());
         }
@@ -457,6 +648,17 @@ impl GeologyIncome {
             .filter(|r| r.seq == self.last.seq)
             .ok_or("E128 actual E101 last receipt missing")?;
         let factor = self.rank_factors[usize::from(self.last.rank)];
+        match &self.natural {
+            Some(n)
+                if self.has_natural()
+                    && self.last.source_split == Some(n.last)
+                    && self.last.natural_completed == n.last_completed
+                    && u64::from(n.last_completed) <= n.completed
+                    && n.last_completed as usize
+                        <= r.completed.iter().filter(|(_, m)| *m == 0.).count() => {}
+            None if self.last.source_split.is_none() && self.last.natural_completed == 0 => {}
+            _ => return Err("E202 invalid bounded natural audit suffix".into()),
+        }
         let mut last_direct = Sum::default();
         let mut last_auto = Sum::default();
         for i in 0..N {
@@ -469,13 +671,37 @@ impl GeologyIncome {
             let o = self.observed[i];
             let m = self.last.materials[i];
             let rr = r.materials[i];
+            let split = self.natural.as_ref().map_or_else(
+                || SourceSplit::all_billed(o.direct, o.auto),
+                |n| n.observed[i],
+            );
+            let last_d = mass_from(m.direct_mm_cells, m.direct_m3);
+            let last_a = mass_from(m.auto_mm_cells, m.auto_m3);
+            let last_split = self
+                .natural
+                .as_ref()
+                .map_or_else(|| SourceSplit::all_billed(last_d, last_a), |n| n.last[i]);
+            if !split.matches(o.direct, o.auto)?
+                || !last_split.matches(last_d, last_a)?
+                || !split.grows_from(last_split)
+            {
+                return Err(
+                    "E202 natural+billed partition differs from confirmed physical mass".into(),
+                );
+            }
             if !self.start_paid[i].valid()
                 || !o.direct.valid()
                 || !o.auto.valid()
                 || !o.base_direct.valid()
                 || !o.base_auto.valid()
-                || !near(o.base_direct.value(), o.direct.volume.value() * rate)
-                || !near(o.base_auto.value(), o.auto.volume.value() * rest_rate)
+                || !near(
+                    o.base_direct.value(),
+                    split.billed_direct.volume.value() * rate,
+                )
+                || !near(
+                    o.base_auto.value(),
+                    split.billed_auto.volume.value() * rest_rate,
+                )
             {
                 return Err("E128 cumulative material base invalid".into());
             }
@@ -498,36 +724,39 @@ impl GeologyIncome {
                 }
                 eligible.merge(a.eligible)?;
             }
-            if !eligible.within(o.direct) {
+            if !eligible.within(split.billed_direct) {
                 return Err("E128 cumulative eligible mass exceeds actual direct mass".into());
             }
-            let to_mass = |q, v| Mass {
-                mm_cells: q,
-                volume: Sum {
-                    sum: v,
-                    correction: 0.,
-                },
-            };
-            let d = to_mass(m.direct_mm_cells, m.direct_m3);
-            let a = to_mass(m.auto_mm_cells, m.auto_m3);
-            let e = to_mass(m.eligible_mm_cells, m.eligible_m3);
-            let rank_row = self.ranks[usize::from(self.last.rank - 1)][i];
+            let d = last_d;
+            let a = last_a;
+            let e = mass_from(m.eligible_mm_cells, m.eligible_m3);
+            let rank_row = self
+                .last
+                .rank
+                .checked_sub(1)
+                .map(|r| self.ranks[usize::from(r)][i]);
             if !d.valid()
                 || !a.valid()
                 || !e.valid()
-                || !e.within(d)
+                || !e.within(last_split.billed_direct)
                 || !d.within(o.direct)
                 || !a.within(o.auto)
-                || !e.within(rank_row.eligible)
+                || rank_row.is_some_and(|r| !e.within(r.eligible))
                 || ![m.direct_base, m.auto_base, m.eligible_base, m.premium]
                     .into_iter()
                     .all(finite_nonnegative)
-                || !near(m.direct_base, m.direct_m3 * rate)
-                || !near(m.auto_base, m.auto_m3 * rest_rate)
+                || !near(
+                    m.direct_base,
+                    last_split.billed_direct.volume.value() * rate,
+                )
+                || !near(
+                    m.auto_base,
+                    last_split.billed_auto.volume.value() * rest_rate,
+                )
                 || !near(m.eligible_base, m.eligible_m3 * rate)
                 || !at_least(m.direct_base, m.eligible_base)
                 || m.premium.to_bits() != (m.eligible_base * (factor - 1.)).to_bits()
-                || !at_least(rank_row.premium.value(), m.premium)
+                || rank_row.is_some_and(|r| !at_least(r.premium.value(), m.premium))
                 || !near(rr.direct_m3, m.direct_m3)
                 || !near(rr.auto_m3, m.auto_m3)
                 || !near(rr.direct_money, m.direct_base + m.premium)
@@ -579,7 +808,7 @@ impl GeologyIncome {
     /// A separately fully validated absolute rejoin/save may advance but
     /// never rewrite a previously confirmed activation/rank history.
     pub fn extends(&self, old: &Self) -> Result<(), String> {
-        if self.version != old.version
+        if self.version < old.version
             || self.seed != old.seed
             || self.radius.to_bits() != old.radius.to_bits()
             || self.campaign_id != old.campaign_id
@@ -600,6 +829,17 @@ impl GeologyIncome {
         for i in 0..N {
             let n = self.observed[i];
             let o = old.observed[i];
+            let new_split = self.natural.as_ref().map_or_else(
+                || SourceSplit::all_billed(n.direct, n.auto),
+                |a| a.observed[i],
+            );
+            let old_split = old.natural.as_ref().map_or_else(
+                || SourceSplit::all_billed(o.direct, o.auto),
+                |a| a.observed[i],
+            );
+            if !new_split.grows_from(old_split) {
+                return Err("E202 natural partition was reversed or repriced".into());
+            }
             if !n.direct.grows_from(o.direct)
                 || !n.auto.grows_from(o.auto)
                 || !at_least(n.base_direct.value(), o.base_direct.value())
@@ -637,6 +877,13 @@ impl GeologyIncome {
                 }
             }
         }
+        if old.natural.as_ref().is_some_and(|o| {
+            self.natural
+                .as_ref()
+                .is_none_or(|n| n.completed < o.completed)
+        }) {
+            return Err("E202 reversed natural completion history".into());
+        }
         Ok(())
     }
     pub fn validate_snapshot(
@@ -667,25 +914,42 @@ impl GeologyIncome {
         Ok(())
     }
     pub fn encode(&self) -> Result<Vec<u8>, String> {
-        let b = postcard::to_stdvec(self).map_err(|e| e.to_string())?;
+        let mut b = postcard::to_stdvec(self).map_err(|e| e.to_string())?;
+        match (self.version, &self.natural) {
+            (VERSION, None) => {}
+            (NATURAL_VERSION, Some(n)) => {
+                b.extend(postcard::to_stdvec(n).map_err(|e| e.to_string())?)
+            }
+            _ => return Err("E202 inconsistent audit version".into()),
+        }
         if b.len() > MAX_BYTES {
             return Err("E128 audit exceeds bounded format".into());
         }
         Ok(b)
     }
-    /// Detached candidate only. Caller MUST validate_snapshot or
-    /// validate_update against actual E101 before installing.
+    /// A v1 body decodes exactly as before. V2 requires the bounded explicit
+    /// suffix; no implicit new positional struct field changes old bytes.
     pub fn decode_candidate(bytes: &[u8]) -> Result<Self, String> {
         if bytes.is_empty() || bytes.len() > MAX_BYTES {
             return Err("E128 invalid audit byte length".into());
         }
-        let (v, rest) = postcard::take_from_bytes::<Self>(bytes).map_err(|e| e.to_string())?;
-        if !rest.is_empty() || v.version != VERSION {
-            return Err("E128 unsupported/trailing audit".into());
+        let (mut v, rest) = postcard::take_from_bytes::<Self>(bytes).map_err(|e| e.to_string())?;
+        match v.version {
+            VERSION if rest.is_empty() => {}
+            NATURAL_VERSION => {
+                let (n, trailing) =
+                    postcard::take_from_bytes::<NaturalAudit>(rest).map_err(|e| e.to_string())?;
+                if !trailing.is_empty() {
+                    return Err("E202 trailing natural audit bytes".into());
+                }
+                v.last.source_split = Some(n.last);
+                v.last.natural_completed = n.last_completed;
+                v.natural = Some(n);
+            }
+            _ => return Err("E128 unsupported/trailing audit".into()),
         }
         Ok(v)
     }
-
     /// Prepare a compact received absolute delta using only prior validated
     /// sidecar mass plus changed existing E101 paid fields. On first
     /// activation only, read existing paid map once. No copying full map.
@@ -792,19 +1056,18 @@ pub fn stage(
     deltas: &[VolumeDelta],
 ) -> Result<Option<GeologyPlan>, String> {
     let rank = rank_context(frozen, research)?;
-    if previous.is_none() && rank.is_none_or(|r| r.level == 0) {
+    let natural = deltas.iter().any(|d| !billable_cause(d.cause));
+    if previous.is_none() && !natural && rank.is_none_or(|r| r.level == 0) {
         return Ok(None);
     }
-    let rank = rank
-        .filter(|r| r.level > 0)
-        .ok_or("E128 active geology audit lost its research authority")?;
+    let rank = rank.ok_or("E128/E202 audit lost its actual campaign research authority")?;
     let frozen = frozen.ok_or("E128 missing campaign profile")?;
     if base.seq == 0 || prior.last_seq().is_some_and(|s| base.seq <= s) || deltas.is_empty() {
         return Err("E128 receipt is not a new confirmed E101 batch".into());
     }
     let receipt = current_receipt(base, deltas, rank, profile)?;
     let premium = receipt.materials.map(|m| m.premium);
-    if previous.is_none() && !premium.iter().any(|v| *v > 0.) {
+    if previous.is_none() && !natural && !premium.iter().any(|v| *v > 0.) {
         return Ok(None);
     }
     let (d, a, _) = prior.income_totals();
@@ -836,6 +1099,7 @@ pub fn stage(
             observed: [ObservedMaterial::default(); N],
             ranks: [[RankMaterial::default(); N]; 3],
             last: receipt.clone(),
+            natural: None,
         }
     };
     income.observe(&receipt)?;
@@ -960,7 +1224,12 @@ pub(crate) fn append_state_blob(
         return Err("E128 duplicate geology income extension".into());
     }
     blobs.push(crate::session::types::StateBlob {
-        key: KEY.into(),
+        key: if a.version == NATURAL_VERSION {
+            NATURAL_KEY
+        } else {
+            KEY
+        }
+        .into(),
         data: a.encode()?,
     });
     Ok(())
@@ -976,9 +1245,13 @@ pub(crate) fn take_state_blob(
         .collect::<Vec<_>>();
     match indices.as_slice() {
         [] => Ok(None),
-        [i] if blobs[*i].key == KEY => {
+        [i] if blobs[*i].key == KEY || blobs[*i].key == NATURAL_KEY => {
             let b = blobs.remove(*i);
-            Ok(Some(GeologyIncome::decode_candidate(&b.data)?))
+            let candidate = GeologyIncome::decode_candidate(&b.data)?;
+            if (candidate.version == NATURAL_VERSION) != (b.key == NATURAL_KEY) {
+                return Err("E202 audit key/version mismatch".into());
+            }
+            Ok(Some(candidate))
         }
         _ => Err("E128 unsupported/duplicate geology sidecar".into()),
     }
@@ -1001,6 +1274,19 @@ pub(crate) fn validate_detached(
         validate_legacy_absence(None, profile, account)?;
     }
     Ok(candidate)
+}
+/// Independent E202 runtime/ER03 integer totals are not inferred from money.
+/// Cross-check before capture or detached guest/save installation. Old absent
+/// V1/V2 is allowed only if the independently confirmed natural total is zero.
+pub fn verify_natural_mass(
+    audit: Option<&GeologyIncome>,
+    direct: [u128; N],
+    auto: [u128; N],
+) -> Result<(), String> {
+    if audit.map_or(([0; N], [0; N]), GeologyIncome::natural_mm_cells) != (direct, auto) {
+        return Err("E202 natural runtime and independent E101 source audit disagree".into());
+    }
+    Ok(())
 }
 pub(crate) fn preserve_successor(
     old: Option<&GeologyIncome>,
@@ -1584,5 +1870,325 @@ mod tests {
         );
         assert!(eligible_cause(Cause::Player(PlayerId::GUEST)));
         assert!(!eligible_cause(Cause::Dev));
+    }
+
+    #[test]
+    fn e202_geology_rank_zero_natural_only_and_later_mixed_real_e97() {
+        use crate::planet::reactions::{RegionId, SourceId};
+        let (values, config, grid, home, _, mut volume, mut state, players, _, mut wallet) =
+            fixture();
+        let source = Cause::Natural(SourceId {
+            region: RegionId(7),
+            slot: 0,
+        });
+        let direction = |m| travel(home.anchor, home.forward, m, grid.radius());
+        let money = wallet.money.to_bits();
+        let earned = wallet.earned.to_bits();
+        let (report, receipt) = volume
+            .process_with_research(
+                &grid,
+                &values,
+                &mut wallet,
+                &[hit(direction(24.), source)],
+                Some(&config),
+                Some(&state),
+            )
+            .unwrap();
+        let receipt = receipt.unwrap();
+        assert!(
+            report
+                .deltas
+                .iter()
+                .any(|d| d.cause == source && d.direct_mm_cells.iter().any(|&v| v > 0))
+        );
+        assert_eq!(receipt.total_money(), 0.);
+        assert_eq!(wallet.money.to_bits(), money);
+        assert_eq!(wallet.earned.to_bits(), earned);
+        let prior = volume.geology_income.clone().unwrap();
+        assert_eq!(prior.version, NATURAL_VERSION);
+        assert_eq!(prior.total_premium().unwrap(), 0.);
+        assert_eq!(prior.last.rank, 0);
+        let exact = |rows: &[VolumeDelta]| {
+            let (mut d, mut a) = ([0u128; N], [0u128; N]);
+            for row in rows.iter().filter(|d| d.cause == source) {
+                for i in 0..N {
+                    d[i] += row.direct_mm_cells[i];
+                    a[i] += row.auto_mm_cells[i];
+                }
+            }
+            (d, a)
+        };
+        let (d0, a0) = exact(&report.deltas);
+        verify_natural_mass(Some(&prior), d0, a0).unwrap();
+        assert!(verify_natural_mass(None, d0, a0).is_err());
+        assert_ne!(d0, [0; N]);
+        prior
+            .validate_snapshot(&config, &state, &volume.profile, &volume.accounting)
+            .unwrap();
+        let encoded = prior.encode().unwrap();
+        assert_eq!(GeologyIncome::decode_candidate(&encoded).unwrap(), prior);
+        let mut bad = encoded.clone();
+        bad.push(0);
+        assert!(GeologyIncome::decode_candidate(&bad).is_err());
+        let mut wrong = vec![StateBlob {
+            key: KEY.into(),
+            data: encoded.clone(),
+        }];
+        assert!(take_state_blob(&mut wrong).is_err());
+        let mut right = vec![StateBlob {
+            key: NATURAL_KEY.into(),
+            data: encoded,
+        }];
+        assert_eq!(take_state_blob(&mut right).unwrap(), Some(prior.clone()));
+        let old_account = volume.accounting.clone();
+        buy(&mut state, &mut wallet, &players, 1);
+        let work = [
+            hit(direction(25.), source),
+            hit(direction(26.), Cause::Player(PlayerId::HOST)),
+            hit(direction(27.), Cause::Dev),
+        ];
+        let (report, receipt) = volume
+            .process_with_research(
+                &grid,
+                &values,
+                &mut wallet,
+                &work,
+                Some(&config),
+                Some(&state),
+            )
+            .unwrap();
+        let receipt = receipt.unwrap();
+        let audit = volume.geology_income.as_ref().unwrap();
+        assert!(audit.total_premium().unwrap() > 0.);
+        audit.extends(&prior).unwrap();
+        let (d1, a1) = exact(&report.deltas);
+        let (mut d, mut a) = (d0, a0);
+        for i in 0..N {
+            d[i] += d1[i];
+            a[i] += a1[i];
+        }
+        verify_natural_mass(Some(audit), d, a).unwrap();
+        d[MaterialId::Ice.index()] += 1;
+        assert!(verify_natural_mass(Some(audit), d, a).is_err());
+        let proof = audit.latest_for(receipt.seq).unwrap();
+        for m in MaterialId::ALL {
+            let rate = volume.profile.material(m).erloes_pro_m3;
+            let expected: f64 = report
+                .deltas
+                .iter()
+                .filter(|d| billable_cause(d.cause))
+                .map(|d| d.direct_m3(m) * rate)
+                .sum();
+            let premium: f64 = report
+                .deltas
+                .iter()
+                .filter(|d| eligible_cause(d.cause))
+                .map(|d| d.direct_m3(m) * rate * (state.factor(ResearchTrack::Geology) - 1.))
+                .sum();
+            assert!(near(proof.materials[m.index()].direct_base, expected));
+            assert!(near(proof.premium_for(m), premium));
+            assert!(near(
+                receipt.materials[m.index()].direct_money,
+                expected + premium
+            ));
+        }
+        let touched = report
+            .deltas
+            .iter()
+            .map(|d| d.hex)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let update = volume.accounting.update(&touched);
+        let (direct, auto, _) = update.income_totals();
+        audit
+            .validate_update(
+                Some(&prior),
+                &config,
+                &state,
+                &volume.profile,
+                &old_account,
+                update.fields(),
+                update.last_seq(),
+                direct,
+                auto,
+                update.last_receipt(),
+            )
+            .unwrap();
+        audit
+            .validate_snapshot(&config, &state, &volume.profile, &volume.accounting)
+            .unwrap();
+        assert!(preserve_successor(Some(audit), Some(&prior)).is_err());
+    }
+
+    #[test]
+    fn e202_geology_v1_exact_layout_then_natural_completion_v2_no_credit() {
+        use crate::planet::reactions::{RegionId, SourceId};
+        let (values, config, _grid, _home, volume, _, mut state, players, _, mut wallet) =
+            fixture();
+        buy(&mut state, &mut wallet, &players, 1);
+        let mut account = VolumeAccounting::default();
+        let mut audit = None;
+        let mat = MaterialId::Ice;
+        let q = |x| {
+            let mut a = [0u128; N];
+            a[mat.index()] = x;
+            a
+        };
+        let make = |hex, cause, direct, auto, removed, completed| VolumeDelta {
+            hex,
+            cause,
+            direct_mm_cells: q(direct),
+            auto_mm_cells: q(auto),
+            hex_removed_mm_cells: q(removed),
+            initial_mm_cells: q(100_000),
+            reference_cell_area_m2: 0.000625,
+            completed,
+        };
+        let player = Cause::Player(PlayerId::HOST);
+        let natural = Cause::Natural(SourceId {
+            region: RegionId(7),
+            slot: 1,
+        });
+        let first = make(HexId(0), player, 10_000, 0, 10_000, false);
+        account
+            .book_with_geology(
+                &mut wallet,
+                1,
+                &[first],
+                &values,
+                &volume.profile,
+                &mut audit,
+                Some(&config),
+                Some(&state),
+            )
+            .unwrap()
+            .unwrap();
+        let v1 = audit.clone().unwrap();
+        assert_eq!(v1.version, VERSION);
+        assert!(!v1.has_natural());
+        // Independent legacy serialization layout, not merely a round-trip of
+        // the new struct. No V2 optional field/key changes these bytes.
+        #[derive(Serialize)]
+        struct OldLast {
+            seq: u64,
+            rank: u8,
+            materials: [GeologyMaterialReceipt; N],
+        }
+        #[derive(Serialize)]
+        struct OldAudit {
+            version: u32,
+            seed: WorldSeed,
+            radius: f64,
+            campaign_id: String,
+            rates: [f64; N],
+            rank_factors: [f64; 4],
+            rest_paid: bool,
+            rest_cap: f64,
+            start_seq: Option<u64>,
+            start_direct: f64,
+            start_auto: f64,
+            start_paid: [Mass; N],
+            observed: [ObservedMaterial; N],
+            ranks: [[RankMaterial; N]; 3],
+            last: OldLast,
+        }
+        let old = OldAudit {
+            version: v1.version,
+            seed: v1.seed,
+            radius: v1.radius,
+            campaign_id: v1.campaign_id.clone(),
+            rates: v1.rates,
+            rank_factors: v1.rank_factors,
+            rest_paid: v1.rest_paid,
+            rest_cap: v1.rest_cap,
+            start_seq: v1.start_seq,
+            start_direct: v1.start_direct,
+            start_auto: v1.start_auto,
+            start_paid: v1.start_paid,
+            observed: v1.observed,
+            ranks: v1.ranks,
+            last: OldLast {
+                seq: v1.last.seq,
+                rank: v1.last.rank,
+                materials: v1.last.materials,
+            },
+        };
+        let bytes = v1.encode().unwrap();
+        assert_eq!(bytes, postcard::to_stdvec(&old).unwrap());
+        assert_eq!(GeologyIncome::decode_candidate(&bytes).unwrap(), v1);
+        let prior = account.clone();
+        let display_before = wallet.money;
+        let earned_before = wallet.earned;
+        let rows = [
+            make(HexId(0), player, 3_000, 0, 100_000, false),
+            make(HexId(0), Cause::Dev, 4_000, 0, 100_000, false),
+            make(HexId(0), natural, 81_000, 2_000, 100_000, true),
+        ];
+        let r = account
+            .book_with_geology(
+                &mut wallet,
+                2,
+                &rows,
+                &values,
+                &volume.profile,
+                &mut audit,
+                Some(&config),
+                Some(&state),
+            )
+            .unwrap()
+            .unwrap();
+        let v2 = audit.as_ref().unwrap();
+        assert_eq!(v2.version, NATURAL_VERSION);
+        assert_eq!(v2.last.natural_completed(), 1);
+        assert_eq!(r.completed, vec![(HexId(0), 0.)]);
+        assert_eq!(r.auto_money, 0.);
+        assert_eq!(r.bonus_money, 0.);
+        assert_eq!(v2.natural_mm_cells(), (q(81_000), q(2_000)));
+        assert_eq!(wallet.completed, 1);
+        let rate = volume.profile.material(mat).erloes_pro_m3;
+        let base = (rows[0].direct_m3(mat) + rows[1].direct_m3(mat)) * rate;
+        let premium = rows[0].direct_m3(mat) * rate * (state.factor(ResearchTrack::Geology) - 1.);
+        assert!(near(r.direct_money, base + premium));
+        assert!(near(wallet.money, display_before + base + premium));
+        assert!(near(wallet.earned, earned_before + base + premium));
+        assert!(near(
+            v2.total_premium().unwrap(),
+            v1.total_premium().unwrap() + premium
+        ));
+        v2.extends(&v1).unwrap();
+        assert!(v1.extends(v2).is_err());
+        let update = account.update(&[HexId(0)]);
+        let (d, a, _) = update.income_totals();
+        v2.validate_update(
+            Some(&v1),
+            &config,
+            &state,
+            &volume.profile,
+            &prior,
+            update.fields(),
+            update.last_seq(),
+            d,
+            a,
+            update.last_receipt(),
+        )
+        .unwrap();
+        v2.validate_snapshot(&config, &state, &volume.profile, &account)
+            .unwrap();
+        assert_eq!(
+            GeologyIncome::decode_candidate(&v2.encode().unwrap()).unwrap(),
+            *v2
+        );
+        // Natural mass cannot be dropped or reclassified as billed even
+        // when all paid physical fields and ledger remain untouched.
+        let mut forged = v2.clone();
+        forged.natural.as_mut().unwrap().observed[mat.index()]
+            .natural_direct
+            .mm_cells += 1;
+        assert!(
+            forged
+                .validate_snapshot(&config, &state, &volume.profile, &account)
+                .is_err()
+        );
     }
 }

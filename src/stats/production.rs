@@ -334,7 +334,7 @@ fn volume_rows(deltas: &[VolumeDelta], r: &VolumeReceipt) -> Option<(Amounts, Ro
     volume_rows_with_geology(deltas,r,None)
 }
 fn volume_rows_with_geology(deltas:&[VolumeDelta],r:&VolumeReceipt,geology:Option<&crate::economy::geology_income::GeologyReceipt>)->Option<(Amounts,Rows)>{
-    use crate::economy::geology_income::eligible_cause;
+    use crate::economy::geology_income::{eligible_cause,billable_cause};
     if geology.is_some_and(|g|g.seq!=r.seq){return None;}
     let mut rows = Rows::new();
     let mut completions = BTreeMap::new();
@@ -380,13 +380,20 @@ fn volume_rows_with_geology(deltas:&[VolumeDelta],r:&VolumeReceipt,geology:Optio
         // raw per-material mass weights alone would hand a share of the
         // research premium to Dev/environment in a mixed receipt.
         let eligible: f64=materials.iter().filter(|(cause,_)|eligible_cause(**cause)).map(|(_,v)|v[i].0).sum();
+        let billed_direct:f64=materials.iter().filter(|(c,_)|billable_cause(**c)).map(|(_,v)|v[i].0).sum();
+        let billed_auto:f64=materials.iter().filter(|(c,_)|billable_cause(**c)).map(|(_,v)|v[i].1).sum();
+        let natural_direct:f64=materials.iter().filter(|(c,_)|!billable_cause(**c)).map(|(_,v)|v[i].0).sum();
+        let natural_auto:f64=materials.iter().filter(|(c,_)|!billable_cause(**c)).map(|(_,v)|v[i].1).sum();
         let (base_money,premium)=if let Some(g)=geology{
             let proof=g.materials[i];
-            if !close(proof.eligible_m3,eligible)||!close(proof.direct_m3,direct)||!close(proof.auto_m3,rest)
+            let(nd,na)=g.natural_m3(m);let(bd,ba)=g.billed_m3(m);
+            if !close(nd,natural_direct)||!close(na,natural_auto)||!close(bd,billed_direct)||!close(ba,billed_auto)
+                ||!close(proof.eligible_m3,eligible)||!close(proof.direct_m3,direct)||!close(proof.auto_m3,rest)
                 ||!close(proof.direct_base+proof.premium,receipt.direct_money)||!close(proof.auto_base,receipt.auto_money)
                 ||!proof.direct_base.is_finite()||proof.direct_base<0.||!proof.premium.is_finite()||proof.premium<0.||(eligible==0.&&proof.premium!=0.){return None;}
             (proof.direct_base,proof.premium)
-        }else{(receipt.direct_money,0.)};
+        }else{if natural_direct!=0.||natural_auto!=0.{return None;}(receipt.direct_money,0.)};
+        if (billed_direct==0.&&base_money!=0.)||(billed_auto==0.&&receipt.auto_money!=0.){return None;}
         team.direct += receipt.direct_m3;
         team.remainder += receipt.auto_m3;
         // E101 has already computed the money including caps/rare materials.
@@ -397,20 +404,23 @@ fn volume_rows_with_geology(deltas:&[VolumeDelta],r:&VolumeReceipt,geology:Optio
             let row = rows.entry(cause).or_default();
             if direct > 0. {
                 row.direct += receipt.direct_m3 * (a / direct);
-                row.direct_money += base_money * (a / direct);
+                if billable_cause(cause)&&billed_direct>0.{row.direct_money+=base_money*(a/billed_direct);}
                 if premium>0. && eligible_cause(cause){row.direct_money+=premium*(a/eligible);}
             }
             if rest > 0. {
                 row.remainder += receipt.auto_m3 * (b / rest);
-                row.remainder_money += receipt.auto_money * (b / rest);
+                if billable_cause(cause)&&billed_auto>0.{row.remainder_money+=receipt.auto_money*(b/billed_auto);}
             }
         }
     }
     if r.completed.len() != completions.len() {
         return None;
     }
+    let natural_completed=completions.values().filter(|&&c|!billable_cause(c)).count();
+    if natural_completed!=geology.map_or(0,|g|g.natural_completed() as usize){return None;}
     for &(h, bonus) in &r.completed {
         let cause = completions.remove(&h)?;
+        if !billable_cause(cause)&&bonus!=0.{return None;}
         rows.entry(cause).or_default().bonus_money += bonus;
     }
     validate_rows(team, rows)
@@ -534,7 +544,7 @@ fn present_cause(
         Cause::Player(id) => players.and_then(|p| p.get(id)).is_some_and(|p| p.connected),
         Cause::Vehicle(id) => fleet.is_some_and(|f| f.all.contains_key(&id)),
         Cause::Robot(id) => robots.is_some_and(|r| r.all.contains_key(&id)),
-        Cause::Dev => false,
+        Cause::Dev | Cause::Natural(_) => false,
     }
 }
 
@@ -1588,6 +1598,22 @@ mod tests {
         assert!(close(team.money(),receipt.total_money()));assert!(close(team.money(),wallet.earned));
         let mut invalid=proof.clone();invalid.materials[MaterialId::Ice.index()].eligible_m3*=0.5;
         assert!(volume_rows_with_geology(&rows,&receipt,Some(&invalid)).is_none());
+    }
+
+    #[test]
+    fn e202_nature_physical_team_progress_without_income_or_personal_credit(){
+        use crate::{economy::{volume::VolumeAccounting,research::{fixture_research,ResearchNode,ResearchTrack}},planet::reactions::{RegionId,SourceId}};
+        let(values,strata)=Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();let profile=strata.unwrap().freeze(WorldSeed(42),&values.welt).unwrap();
+        let config=crate::balancing::campaign::CampaignSettings::parse_fragment(include_str!("../../assets/campaign-profiles/playtest_kompakt.toml")).unwrap();let research=fixture_research(&[ResearchNode::new(ResearchTrack::Geology,1)]);
+        let m=MaterialId::Ice;let q=|x|{let mut a=[0u128;8];a[m.index()]=x;a};
+        let player=Cause::Player(PlayerId::HOST);let natural=Cause::Natural(SourceId{region:RegionId(7),slot:0});let make=|c,d,a,completed|VolumeDelta{hex:HexId(0),cause:c,initial_mm_cells:q(10000),hex_removed_mm_cells:q(10000),direct_mm_cells:q(d),auto_mm_cells:q(a),reference_cell_area_m2:0.000625,completed};
+        let rows=[make(player,1000,0,false),make(Cause::Dev,3000,0,false),make(natural,5800,200,true)];let mut wallet=Ledger::default();let mut account=VolumeAccounting::default();let mut audit=None;
+        let receipt=account.book_with_geology(&mut wallet,1,&rows,&values,&profile,&mut audit,Some(&config),Some(&research)).unwrap().unwrap();let proof=audit.as_ref().unwrap().latest_for(receipt.seq).unwrap();
+        assert!(volume_rows(&rows,&receipt).is_none());let(team,actors)=volume_rows_with_geology(&rows,&receipt,Some(proof)).unwrap();let n=actors[&natural];let p=actors[&player];let dev=actors[&Cause::Dev];
+        let rate=profile.material(m).erloes_pro_m3;let expected=rows[0].direct_m3(m)*rate;let premium=proof.premium_for(m);
+        assert!(close(n.direct,rows[2].direct_m3(m))&&close(n.remainder,rows[2].auto_m3(m)));assert_eq!(n.money(),0.);assert_eq!(personal_owner(natural,None),None);assert!(!present_cause(natural,None,None,None));
+        assert!(close(p.direct_money,expected+premium));assert!(close(dev.direct_money,rows[1].direct_m3(m)*rate));assert!(close(team.money(),wallet.earned));assert_eq!(team.bonus_money,0.);
+        assert!(close(team.direct,receipt.materials[m.index()].direct_m3));assert!(close(team.remainder,receipt.materials[m.index()].auto_m3));
     }
 
     #[test]
