@@ -17,3 +17,12 @@ Basis `8c70978`; exklusiver Core-Slot E191-COZY-SHOP-CORE. Der echte Katalog war
 Neue CPU-Regression `shop::purchase_identity_tests::e191_cozy_real_catalogue_buttons_money_receipt_recovery_and_both_origins` verwendet den produktiven Katalog-Aufbau, Aktualisierung, Paint-/Focus-Systeme sowie denselben echten Activate/Outbox/Host-Toolkauf und Replication-Weg wie E228. Sie prüft Root/Book/Scroll, echte Rubrik- und Werkzeug-Knöpfe, PNG-Handles, sichtbaren Preisstatus und gesperrten Kauf, Host-Kontostand-Aktualisierung ohne Widget-Austausch, Pending/Unknown, exakt dieselbe wiederholte Action ohne Doppelabbuchung, tatsächliche Quittung und Buy→Equip, echtes Öffnen der Werkbank, Fokus-/Scroll-Erhalt sowie Seitenverhältnis der realen Automation-Vorschauen. Der Test startet kein Fenster/GPU und berührt keine persönlichen Spielstände. Der bereits integrierte E228-Stand hatte laut Core-Koordination 570 erfolgreiche Tests, null Fehler und 12 ignorierte Tests; das ist **keine** neue Abnahme dieser Skin-Änderung.
 
 `git diff --check` und Rustfmt-Parser (`--edition 2024`) geprüft. Kein Cargo/GPU in diesem Slot; neue und bestehende CPU-Tests werden erst im integrierten Stand vom Root ausgeführt. Neue native Bilder wurden nicht erzeugt. Der getrennte native Cozy-Shop-Gate muss den echten Bildinhalt, native Host-/Gast-Aktionen, mobile/Workbench, alle Rubriken und die unabhängigen Pending-/Unknown-/Quittungsbilder bei 720p/wide prüfen (ggf. zusätzlich Zoom/Scroll). Dynamische UI-Quads und tatsächliche native WidgetKeys statt alter Cyan-Farb-/Y-Positionsannahmen: `shop:Close`, `shop:Tab(Werkzeuge)` etc., `shop:tool:feuerstock`, `shop:RetryPurchase`, `shop:DismissPurchase`; Ink/Paper/Mint/Rost/Ocker. Kein Text-/Konten-Fake und kein Screenshot als Ersatz für ausgelöste Action. Funktionale und visuelle Gesamt-Abnahme bleibt offen bis diese Prüfungen real erfolgreich sind; keine persönliche Freigabe als zusätzlicher Blocker.
+
+### Reale korrigierte native Shop-Teilabnahme 4384a40
+589/0/13 CPU, tatsächliche Katalog-Regression1/1; native 720p mobile
+HWND-Driver Exit0. Sechs echte phasengebundene Pixel-/Semantikgates
+plus geschlossenes HUD, sieben Originalbilder einzeln geprüft.
+Echter Kauf 0,30 -> 0; Feuerstein/Stahl bestätigt und ausgerüstet,
+Quittung771, deaktivierte Aktionen ohne Abbuchung; Scroll/Tabs/Close/
+Reopen erhalten Zustand. [Originalbilder und echte Ergebnisse](../review/e191/4384a40-shop/README.md).
+Isolierter Solo-Test; Werkbank/Ultrawide/Host-Gast bleiben offen.

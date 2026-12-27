@@ -45,3 +45,10 @@ Ohne Cozy-Schalter bestehende Legacy-Phasenbilder; SHA/Environment-Sicherheit im
 - PowerShell-Code mit echtem AST-Parser fehlerfrei. Tatsächlicher versteckter `pwsh -NoProfile -NonInteractive` Mock-Child auf PS 7.7.0/.NET11 Exit0: gewünschte Child-Flags vorhanden, alte fremde Env-Werte (auch vorhandene leere Pfade/Assetroot) tatsächlich absent; Restore leer/fehlend/nichtleer nach Erfolg und absichtlich werfendem Startblock korrekt. Kein Spiel/Profil angelegt. Parser-/Phasenchecks auf echten aus der Script-AST geladenen Funktionen: synthetischer passender Maschinen-Token positiv, falsche Kategorie/Entry, Größe, Budget, stale Frame, doppelte Regions-ID/Key sowie abweichender nativer Widget-Disabled-Status negativ. Dies ist Parser-/Stateprüfung, kein erfundener nativer Witness.
 - `Test-CozyImage` tatsächlich lesend auf sieben Originalen negativ: alte E77 mobile-open (SHA `5B084DEAE335E89411B1A77EB1678616373858EED525FCBA85160A514D4996F1`), equipment, race, bench-open ultrawide (SHA `056E907BF27D2E350EF2832AA84B819CA9D6A57BE892F3C558F83A7B7A4F4559`), echte frühe native World-only und Doti World-only, sowie schmales Studio 07-Werkbank. Absichtlich synthetische geometrische Parser-Witness-ROIs in diesen Negativkontrollen; keine live Semantik behauptet. Tatsächliche Studio-Pixelmessungen oben, enge Disabled-/Mint-Trennung nachgeprüft.
 - Neuer gezielter Rust-Unit-Test `e191_cozy_shop_capture_size_and_live_balance_caption_are_bounded` vorbereitet; noch kein Cargo-Lauf in diesem Branch (zentrale Slotregel), realer neuer Shop-Native-Lauf/Beurteilung und E77-Regressionen beim Koordinator offen. `git diff --check` sauber. Keine Änderung an Simulations-/Kauf-/Preisschema, keine neue Sicht-/Audio-/Performance-/Zwei-Rechner-Freigabe.
+
+### Reale native Abnahme 4384a40
+Native mobile E77-Prüfung mit -CozyCapture Exit0, sechs echte
+24-Frame/Semantik/PNG-Pixelgates und sichtbarer geschlossener Zustand.
+[Originale und echte Gate-Receipts](../review/e191/4384a40-shop/README.md).
+Kein zusätzlicher GPU-Lauf für jede einzelne Aktion. Werkbank/weitere
+native Koop-/Ultrawide-Gates offen.
