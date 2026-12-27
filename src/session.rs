@@ -33,7 +33,7 @@ use crate::{
 };
 
 pub const TICK_HZ: f64 = 30.0;
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7; // E208/E199 confirmed presentation and optional expedition data; identical builds required.
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GameState {

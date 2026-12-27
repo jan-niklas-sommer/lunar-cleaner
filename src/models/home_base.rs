@@ -17,6 +17,7 @@ use bevy::{
 };
 use std::collections::BTreeMap;
 
+pub(crate) mod daylight;
 mod review;
 mod shutter;
 mod trim;
@@ -1067,6 +1068,7 @@ fn sync_station(
         // im A/B-Aus-Schalter mit gleichem Licht, lediglich ohne Shadowmaps.
         commands.spawn((
             Name::new("Homebase / Warmes Arbeitslicht"),
+            daylight::StationLamp::new(lamp.intensity),
             SpotLight {
                 color: palette::WARM_LIGHT,
                 intensity: lamp.intensity,
@@ -1087,7 +1089,8 @@ pub struct HomeBaseModelsPlugin;
 impl Plugin for HomeBaseModelsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
-            .add_systems(Update, (sync_station, shutter::animate).chain());
+            .add_systems(Update, (sync_station, shutter::animate).chain())
+            .add_plugins(daylight::StationDaylightPlugin);
         review::install(app);
     }
 }

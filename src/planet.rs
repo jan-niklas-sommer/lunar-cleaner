@@ -22,6 +22,7 @@ pub mod regrowth;
 pub mod strata;
 pub mod volume_round;
 pub mod smooth_surface;
+pub(crate) mod rim_diagnostics;
 pub mod surface_query;
 pub mod volume_view;
 

@@ -858,6 +858,9 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
             }
         }
     }
+    if frame == 420 {
+        crate::planet::rim_diagnostics::trace_native_basin(world, frame, case);
+    }
     if frame % 60 == 0 {
         observed(world, plan, frame);
         if let Some(phase) = e227_phase(case) {

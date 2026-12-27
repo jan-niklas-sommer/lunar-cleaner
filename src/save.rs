@@ -23,6 +23,7 @@ use std::{
 };
 
 pub(crate) mod campaign;
+pub(crate) mod presets;
 pub(crate) mod depth;
 pub(crate) mod format_v4;
 mod legacy;

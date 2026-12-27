@@ -2,6 +2,7 @@
 //! native Bevy-Widgets liefern Text-/Tastatureingabe und barrierearmen Fokus.
 pub mod first_steps;
 pub mod freeplay_world;
+pub mod freeplay_rules;
 pub mod heater;
 pub mod illustration;
 pub mod icon_motion;
