@@ -359,6 +359,14 @@
       "text": "Lasse explicitly assigned six independent original nature-art packages tonight, Mac; only art/vegetation/{conifers,trees,shrub-flower,groundcover,fungi,rocks-deadwood}/. Existing assets/nature/, original Claude art outside these scopes, Doti/Studio/runtime files and E227/E239 unchanged. Visual and clipping/anchor review prior to handing off; do not activate any model in production until real integration. Other core development remains paused.",
       "commit": null,
       "at": "2026-12-27T22:04:37+00:00"
+    },
+    {
+      "id": "kernteam-8a41ba505b3d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 17d5a92 isolated original nature candidates: 20 models / 60 GLBs (trees, groundcover, fungi), actual root 3-angle RGB and LOD comparisons, per-model independent geometric checks and agent validators pass. Human approval and native integration remain open; no production files changed. Exact scopes kept for one additional meaningful nature variant each as explicitly requested by Lasse.",
+      "commit": "17d5a92",
+      "at": "2026-12-27T22:20:38+00:00"
     }
   ],
   "claims": [
@@ -391,8 +399,8 @@
       "scopes": [
         "art/vegetation/trees"
       ],
-      "note": "Original birch_a/b and recommended frost willow, broad deciduous, dead tree. Existing geometry as reference, separate originals, IDs/anchors/clipping/Lods. No runtime.",
-      "updated": "2026-12-27T22:04:36+00:00"
+      "note": "7 approved candidate-level, saved Main17d5a92. Additional original mountain dwarf birch (wind-pruned alpine tree), separate ID and stable low silhouette; no existing model changes.",
+      "updated": "2026-12-27T22:20:39+00:00"
     },
     {
       "task": "E226-VEG-SHRUB-FLOWER",
@@ -411,8 +419,8 @@
       "scopes": [
         "art/vegetation/groundcover"
       ],
-      "note": "Original grass_a, grass_sparse, moss_patch_a, coastal_reed, dry_tuft; new lichen, succulent and marsh growth. Real volume clipping/anchor/LOD checks, no runtime.",
-      "updated": "2026-12-27T22:04:36+00:00"
+      "note": "8 approved candidate-level, saved Main17d5a92. Additional original alpine cushion plant with small pale blooms; not moss or flower carpet. No existing model changes.",
+      "updated": "2026-12-27T22:20:39+00:00"
     },
     {
       "task": "E226-VEG-FUNGI",
@@ -421,8 +429,8 @@
       "scopes": [
         "art/vegetation/fungi"
       ],
-      "note": "Original fungus_spire/canopy/cluster and recommended small luminous group and low fungal mat. Original Cozy shapes, stable anchor and LOD. No runtime.",
-      "updated": "2026-12-27T22:04:37+00:00"
+      "note": "5 approved candidate-level, saved Main17d5a92. Additional original branching coral fungus with muted organic silhouette; no existing model changes.",
+      "updated": "2026-12-27T22:20:39+00:00"
     },
     {
       "task": "E226-VEG-GEOLOGY",
@@ -462,5 +470,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T22:04:37+00:00"
+  "reported_at": "2026-12-27T22:20:39+00:00"
 }
