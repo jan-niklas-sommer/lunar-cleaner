@@ -1,6 +1,6 @@
-//! E226 optional static atmosphere using the handed-off E235 painting in the
-//! one existing E169 pass, source-over the unchanged native starfield cubemap.
-//! No day/night clock, weather simulation or second global light rig.
+//! E235 static clear atmosphere for genuine ordinary/sandbox Volume rounds
+//! and the explicit E226 art candidate. Existing one E169 pass over the unchanged
+//! native starfield cubemap; no day/night clock, weather or second light rig.
 use crate::{
     local_presentation::LocalPresentationSet,
     palette::e226_preview_enabled,
@@ -10,6 +10,7 @@ use crate::{
         StudioInputs, StudioSet,
         sky::{self, PaintedSky, RadialFrame, SkyInput, SkyMood, SkyPresentation},
     },
+    test_world::{self, Mode},
     world_origin::MainCamera,
 };
 use bevy::{camera::visibility::RenderLayers, light::Skybox, math::DVec3, prelude::*};
@@ -27,7 +28,7 @@ fn orbit_at(camera: DVec3, surface_radius_m: f64) -> Result<f32, &'static str> {
         || !surface_radius_m.is_finite()
         || surface_radius_m <= 0.
     {
-        return Err("E226 invalid real radial camera/surface radius");
+        return Err("E235 invalid real radial camera/surface radius");
     }
     let height = radius - surface_radius_m;
     // The E235 shader applies its own continuous smoothstep to this normalized
@@ -43,11 +44,11 @@ fn static_sky(
     let orbit = orbit_at(camera, surface_radius_m)?;
     let up = camera
         .try_normalize()
-        .ok_or("E226 invalid real radial up")?
+        .ok_or("E235 invalid real radial up")?
         .as_vec3();
     let sun = sun
         .try_normalize()
-        .ok_or("E226 invalid real light direction")?;
+        .ok_or("E235 invalid real light direction")?;
     // Canonical world axes provide a view-independent tangent; exact poles
     // fall back to another orthogonal world axis without singularity.
     let east = Vec3::Y.cross(up).try_normalize().unwrap_or(Vec3::X);
@@ -75,20 +76,68 @@ fn camera_sky(
 ) -> Result<(SkyInput, PaintedSky), &'static str> {
     // One exact gameplay column sample, not the current render LOD, nominal
     // planet radius, camera-relative origin or a visual depth approximation.
-    // The existing helper deliberately refuses failed volume samples. Only
-    // actual legacy/sphere mode uses the original exact spherical surface.
+    // Legacy has no static atmosphere. A failed real volume lookup must not
+    // silently become the nominal sphere (including during load/rejoin).
+    if ice.volume().is_none() {
+        return Err("E235 no genuine Volume round");
+    }
     let surface =
-        outer_radius_world(grid, Some(ice), camera).ok_or("E226 missing real radial surface")?;
+        outer_radius_world(grid, Some(ice), camera).ok_or("E235 missing real radial surface")?;
     static_sky(camera, surface, sun)
 }
 
-#[derive(Component)]
-struct PreviewSkyCamera;
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+enum StaticSkyMode {
+    OrdinaryVolume,
+    ArtReview,
+}
+impl StaticSkyMode {
+    /// E234 bootstrap already validates all explicit review flags and refuses
+    /// them without a matching isolated context. Use that single authority;
+    /// do not infer real round mode from CLI flags, setup request or save name.
+    fn select(mode: Mode, art_candidate: bool) -> Option<Self> {
+        match (mode, art_candidate) {
+            (Mode::Normal | Mode::Sandbox, false) => Some(Self::OrdinaryVolume),
+            (Mode::Review, true) => Some(Self::ArtReview),
+            _ => None,
+        }
+    }
+}
+
+/// The exact one camera layer owned by our adapter. Never restore an entire
+/// stale RenderLayers mask over unrelated effects, map, or photo changes.
+#[derive(Component, Clone, Copy)]
+struct StaticSkyCamera {
+    added_layer: bool,
+    originally_implicit: bool,
+}
+fn detach_layer(
+    commands: &mut Commands,
+    entity: Entity,
+    layers: Option<&RenderLayers>,
+    owner: &StaticSkyCamera,
+) {
+    let mut camera = commands.entity(entity);
+    if owner.added_layer {
+        if let Some(layers) = layers.filter(|l| l.iter().any(|i| i == sky::SKY_LAYER)) {
+            let remaining = layers.clone().without(sky::SKY_LAYER);
+            if owner.originally_implicit && remaining == RenderLayers::default() {
+                camera.try_remove::<RenderLayers>();
+            } else {
+                camera.try_insert(remaining);
+            }
+        }
+    }
+    camera.try_remove::<StaticSkyCamera>();
+}
+
 fn feed(
     mut commands: Commands,
+    mode: Res<StaticSkyMode>,
     state: Res<State<GameState>>,
     mut inputs: ResMut<StudioInputs>,
-    mut painted: ResMut<PaintedSky>,
+    mut painted: Option<ResMut<PaintedSky>>,
+    mut owns_painting: Local<bool>,
     grid: Option<Res<PlanetGrid>>,
     ice: Option<Res<IceWorld>>,
     suns: Query<&Transform, With<DirectionalLight>>,
@@ -97,49 +146,89 @@ fn feed(
             Entity,
             Option<&RenderLayers>,
             Option<&Skybox>,
-            Has<PreviewSkyCamera>,
+            Option<&StaticSkyCamera>,
         ),
         With<MainCamera>,
     >,
+    owners: Query<(Entity, Option<&RenderLayers>, &StaticSkyCamera)>,
 ) {
-    inputs.sky = None;
-    if *state.get() != GameState::Playing {
+    // The current core owns this optional resource. Do not silently override
+    // a separately supplied painting if a future adapter has installed one.
+    if painted.is_some() && !*owns_painting {
         return;
     }
-    let Some(c) = inputs.camera.filter(|c| c.valid()) else {
-        return;
-    };
-    let Ok((entity, layers, cubemap, owned)) = cameras.get(c.entity) else {
-        return;
-    };
-    // Wait for the real existing native cubemap. Never remove/replace it; the
-    // E235 pass fades over that exact skybox and hides itself at full orbit.
-    if cubemap.is_none_or(|sky| sky.image.is_none()) {
-        return;
+    let current = (|| {
+        if *state.get() != GameState::Playing {
+            return None;
+        }
+        let c = inputs.camera.filter(|c| c.valid())?;
+        let (entity, layers, cubemap, owner) = cameras.get(c.entity).ok()?;
+        // Wait for the real existing native cubemap. Never remove/replace it;
+        // at full orbit the E235 pass hides, exposing precisely this skybox.
+        if cubemap.is_none_or(|sky| sky.image.is_none()) {
+            return None;
+        }
+        // Single real directional world light, not a local preview light.
+        let (sun, grid, ice) = (suns.single().ok()?, grid.as_deref()?, ice.as_deref()?);
+        let (input, art) =
+            camera_sky(grid, ice, c.absolute_position, sun.rotation * Vec3::Z).ok()?;
+        Some((entity, layers, owner, input, art))
+    })();
+    let selected = current.as_ref().map(|(entity, ..)| *entity);
+    for (entity, layers, owner) in &owners {
+        if Some(entity) != selected {
+            detach_layer(&mut commands, entity, layers, owner);
+        }
     }
-    // A single real directional world light is a prerequisite. Do not
-    // silently select between multiple rigs or create a preview sun.
-    let (Ok(sun), Some(grid), Some(ice)) = (suns.single(), grid, ice) else {
-        return;
-    };
-    let Ok((input, art)) = camera_sky(&grid, &ice, c.absolute_position, sun.rotation * Vec3::Z)
-    else {
+    let Some((entity, layers, owner, input, art)) = current else {
+        // Actual main menu, legacy/load or missing/invalid camera/surface:
+        // the Studio integration disables its one pass and leaves native sky.
+        inputs.sky = None;
+        if *owns_painting {
+            commands.remove_resource::<PaintedSky>();
+            *owns_painting = false;
+        }
         return;
     };
     if layers.is_none_or(|mask| !mask.iter().any(|i| i == sky::SKY_LAYER)) {
         let mask = layers.cloned().unwrap_or_default().with(sky::SKY_LAYER);
-        commands.entity(entity).insert(mask);
+        commands.entity(entity).try_insert((
+            mask,
+            StaticSkyCamera {
+                added_layer: true,
+                originally_implicit: layers.is_none(),
+            },
+        ));
+    } else if owner.is_none() {
+        commands.entity(entity).try_insert(StaticSkyCamera {
+            added_layer: false,
+            originally_implicit: false,
+        });
     }
-    if !owned {
-        commands.entity(entity).insert(PreviewSkyCamera);
-        info!(
-            "REVIEW E226 existing Studio E235 clear reference over original Skybox: actual sun elevation_deg={:.3} azimuth_deg={:.3} radial orbit={:.4} fixed decorative phase; no weather/clock",
-            input.sun_elevation_deg, input.sun_azimuth_deg, art.orbit
-        );
+    if owner.is_none() {
+        // Preserve the established native review log contract; ordinary play
+        // has its own one-per-activation line, never a fake review marker.
+        match *mode {
+            StaticSkyMode::ArtReview => info!(
+                "REVIEW E226 existing Studio E235 clear reference over original Skybox: actual sun elevation_deg={:.3} azimuth_deg={:.3} radial orbit={:.4} fixed decorative phase; no weather/clock",
+                input.sun_elevation_deg, input.sun_azimuth_deg, art.orbit
+            ),
+            StaticSkyMode::OrdinaryVolume => info!(
+                "E235 CORE Volume static clear over original Skybox: actual sun elevation_deg={:.3} azimuth_deg={:.3} radial orbit={:.4} fixed decorative phase; no weather/clock",
+                input.sun_elevation_deg, input.sun_azimuth_deg, art.orbit
+            ),
+        }
     }
-    painted.set_if_neq(art);
-    // One writer to the already registered Studio integration. E176 optics,
-    // when genuinely supplied in the future, remain Studio's responsibility.
+    if let Some(ref mut painting) = painted {
+        painting.set_if_neq(art);
+    } else {
+        commands.insert_resource(art);
+    }
+    *owns_painting = true;
+    // One writer to the already registered Studio integration. Photo and
+    // pause remain the same playing view; local photo capture copies this
+    // existing layer, and StarfieldPlugin owns the same native cubemap.
+    // No additional camera, material registry, solar rig, or local clock.
     inputs.sky = Some(SkyPresentation {
         enabled: true,
         input,
@@ -149,21 +238,24 @@ fn feed(
 }
 pub struct ArtSkyPreviewPlugin;
 impl ArtSkyPreviewPlugin {
-    fn install(app: &mut App, enabled: bool) {
-        if !enabled {
-            return;
-        }
-        app.insert_resource(SkyMood::ClearIceDay.reference().1)
-            .add_systems(
-                Update,
-                feed.after(LocalPresentationSet::Feed)
-                    .before(StudioSet::ApplyInputs),
-            );
+    fn install(app: &mut App, mode: Option<StaticSkyMode>) {
+        let Some(mode) = mode else { return };
+        // The resource selects the painted variant only during a genuine
+        // valid Volume view. No painted resource/layer left in menu/legacy.
+        app.insert_resource(mode).add_systems(
+            Update,
+            feed.after(LocalPresentationSet::Feed)
+                .before(StudioSet::ApplyInputs),
+        );
     }
 }
 impl Plugin for ArtSkyPreviewPlugin {
     fn build(&self, app: &mut App) {
-        Self::install(app, e226_preview_enabled());
+        let mode = app
+            .world()
+            .get_resource::<test_world::Context>()
+            .map_or_else(|| test_world::active().mode(), |ctx| ctx.mode());
+        Self::install(app, StaticSkyMode::select(mode, e226_preview_enabled()));
     }
 }
 #[cfg(test)]
@@ -255,83 +347,311 @@ mod tests {
         assert!(before < 0.5 && after > 0.5 && after - before < 0.001);
     }
 
-    #[test]
-    fn e235_core_gate_preserves_existing_cubemap_and_default_camera_layers() {
-        for enabled in [false, true] {
-            let (grid, ice) = volume_world();
-            let dir = DVec3::Y;
-            let ground = outer_radius_world(&grid, Some(&ice), dir).unwrap();
-            let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
-                .insert_resource(State::new(GameState::Playing))
-                .insert_resource(grid)
-                .insert_resource(ice)
-                .init_resource::<StudioInputs>()
-                .init_resource::<Assets<Image>>();
-            let w = app.world_mut();
-            let original = w.resource_mut::<Assets<Image>>().add(Image::default());
-            let box_component = Skybox {
-                image: Some(original.clone()),
-                brightness: crate::starfield::SKY_BRIGHTNESS,
-                ..default()
-            };
-            let base_layers = RenderLayers::from_layers(&[0, 28]);
-            let camera = w
-                .spawn((MainCamera, box_component.clone(), base_layers.clone()))
-                .id();
-            let other = w.spawn((box_component, RenderLayers::layer(0))).id();
-            w.spawn((DirectionalLight::default(), Transform::IDENTITY));
-            let mut c = CameraFeed {
-                entity: camera,
-                authoritative: Transform::IDENTITY,
-                absolute_position: dir * (ground + 39.),
-                render_origin: dir * (ground + 39.),
-            };
+    fn check_actual_volume_gate(launch: Mode, art_candidate: bool, enabled: bool) {
+        let mode = StaticSkyMode::select(launch, art_candidate);
+        assert_eq!(mode.is_some(), enabled);
+        let (grid, ice) = volume_world();
+        let dir = DVec3::Y;
+        let ground = outer_radius_world(&grid, Some(&ice), dir).unwrap();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(State::new(GameState::Playing))
+            .insert_resource(grid)
+            .insert_resource(ice)
+            .init_resource::<StudioInputs>()
+            .init_resource::<Assets<Image>>();
+        let w = app.world_mut();
+        let original = w.resource_mut::<Assets<Image>>().add(Image::default());
+        let box_component = Skybox {
+            image: Some(original.clone()),
+            brightness: crate::starfield::SKY_BRIGHTNESS,
+            ..default()
+        };
+        let base_layers = RenderLayers::from_layers(&[0, 28]);
+        let camera = w
+            .spawn((MainCamera, box_component.clone(), base_layers.clone()))
+            .id();
+        let other = w.spawn((box_component, RenderLayers::layer(0))).id();
+        w.spawn((DirectionalLight::default(), Transform::IDENTITY));
+        let mut c = CameraFeed {
+            entity: camera,
+            authoritative: Transform::IDENTITY,
+            absolute_position: dir * (ground + 39.),
+            render_origin: dir * (ground + 39.),
+        };
+        w.resource_mut::<StudioInputs>().camera = Some(c);
+        ArtSkyPreviewPlugin::install(&mut app, mode);
+        app.update();
+        let w = app.world_mut();
+        assert_eq!(w.resource::<StudioInputs>().sky.is_some(), enabled);
+        assert_eq!(w.contains_resource::<PaintedSky>(), enabled);
+        let expected = if enabled {
+            base_layers.clone().with(sky::SKY_LAYER)
+        } else {
+            base_layers.clone()
+        };
+        assert_eq!(*w.get::<RenderLayers>(camera).unwrap(), expected);
+        assert_eq!(
+            *w.get::<RenderLayers>(other).unwrap(),
+            RenderLayers::layer(0)
+        );
+        assert_eq!(
+            w.get::<Skybox>(camera).unwrap().image.as_ref(),
+            Some(&original)
+        );
+        assert_eq!(
+            w.get::<Skybox>(other).unwrap().image.as_ref(),
+            Some(&original)
+        );
+        if enabled {
+            assert!((w.resource::<PaintedSky>().orbit - 0.5).abs() < 1e-6);
+            c.absolute_position = dir * (ground + 120.);
+            // Actual world position changes, render-relative camera remains zero.
+            c.render_origin = c.absolute_position;
             w.resource_mut::<StudioInputs>().camera = Some(c);
-            ArtSkyPreviewPlugin::install(&mut app, enabled);
             app.update();
             let w = app.world_mut();
-            assert_eq!(w.resource::<StudioInputs>().sky.is_some(), enabled);
-            assert_eq!(w.contains_resource::<PaintedSky>(), enabled);
-            let expected = if enabled {
-                base_layers.clone().with(sky::SKY_LAYER)
-            } else {
-                base_layers.clone()
-            };
-            assert_eq!(*w.get::<RenderLayers>(camera).unwrap(), expected);
+            assert_eq!(w.resource::<PaintedSky>().orbit, 1.);
             assert_eq!(
-                *w.get::<RenderLayers>(other).unwrap(),
-                RenderLayers::layer(0)
+                w.get::<Skybox>(camera).unwrap().image.as_ref(),
+                Some(&original)
+            );
+            w.resource_mut::<StudioInputs>().camera = None;
+            app.update();
+            assert!(app.world().resource::<StudioInputs>().sky.is_none());
+            assert!(!app.world().contains_resource::<PaintedSky>());
+            assert!(app.world().get::<StaticSkyCamera>(camera).is_none());
+            assert_eq!(app.world().get::<RenderLayers>(camera), Some(&base_layers));
+            assert_eq!(
+                app.world().get::<Skybox>(camera).unwrap().image.as_ref(),
+                Some(&original)
+            );
+        }
+    }
+
+    #[test]
+    fn e235_core_gate_preserves_existing_cubemap_and_default_camera_layers() {
+        check_actual_volume_gate(Mode::Normal, false, true);
+        check_actual_volume_gate(Mode::Review, false, false);
+        check_actual_volume_gate(Mode::Review, true, true);
+        check_actual_volume_gate(Mode::Demo, false, false);
+    }
+
+    #[test]
+    fn e235_sandbox_real_volume_uses_same_static_look_but_not_review_override() {
+        check_actual_volume_gate(Mode::Sandbox, false, true);
+        check_actual_volume_gate(Mode::Sandbox, true, false);
+    }
+
+    #[test]
+    fn e235_normal_and_sandbox_policy_excludes_demo_and_other_reviews() {
+        use StaticSkyMode::*;
+        assert_eq!(
+            StaticSkyMode::select(Mode::Normal, false),
+            Some(OrdinaryVolume)
+        );
+        // A contradictory normal context + review candidate fails closed;
+        // production E234 bootstrap already refuses it before plugin setup.
+        assert_eq!(StaticSkyMode::select(Mode::Normal, true), None);
+        assert_eq!(StaticSkyMode::select(Mode::Review, true), Some(ArtReview));
+        // E226_ART=0 and all other explicit native review cases are unchanged.
+        assert_eq!(StaticSkyMode::select(Mode::Review, false), None);
+        assert_eq!(
+            StaticSkyMode::select(Mode::Sandbox, false),
+            Some(OrdinaryVolume)
+        );
+        // E234 forbids review overrides in a sandbox; its normal appearance
+        // is the same as ordinary Volume. No sandbox wallet/state read here.
+        assert_eq!(StaticSkyMode::select(Mode::Sandbox, true), None);
+        for art in [false, true] {
+            assert_eq!(StaticSkyMode::select(Mode::Demo, art), None);
+        }
+    }
+
+    #[test]
+    fn e235_real_normal_volume_legacy_menu_and_invalid_column_lifecycle() {
+        let (grid, ice) = volume_world();
+        let dir = DVec3::Y;
+        let ground = outer_radius_world(&grid, Some(&ice), dir).unwrap();
+        let legacy = IceWorld::new(&grid, 98.);
+        assert!(camera_sky(&grid, &legacy, dir * (grid.radius() + 1.7), Vec3::Z).is_err());
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(State::new(GameState::Playing))
+            .insert_resource(grid)
+            .insert_resource(legacy)
+            .init_resource::<StudioInputs>()
+            .init_resource::<Assets<Image>>()
+            .insert_resource(crate::input::InputMode::Play);
+        let w = app.world_mut();
+        let original = w.resource_mut::<Assets<Image>>().add(Image::default());
+        let camera = w
+            .spawn((
+                MainCamera,
+                Skybox {
+                    image: Some(original.clone()),
+                    brightness: crate::starfield::SKY_BRIGHTNESS,
+                    ..default()
+                },
+            ))
+            .id();
+        let sun = w
+            .spawn((DirectionalLight::default(), Transform::IDENTITY))
+            .id();
+        let mut c = CameraFeed {
+            entity: camera,
+            authoritative: Transform::IDENTITY,
+            absolute_position: dir * (ground + 1.7),
+            render_origin: dir * (ground + 1.7),
+        };
+        w.resource_mut::<StudioInputs>().camera = Some(c);
+        ArtSkyPreviewPlugin::install(&mut app, StaticSkyMode::select(Mode::Normal, false));
+        let verify_legacy = |w: &World| {
+            assert!(w.resource::<StudioInputs>().sky.is_none());
+            assert!(!w.contains_resource::<PaintedSky>());
+            assert!(w.get::<StaticSkyCamera>(camera).is_none());
+            assert!(w.get::<RenderLayers>(camera).is_none());
+            assert_eq!(
+                w.get::<Skybox>(camera).unwrap().image.as_ref(),
+                Some(&original)
+            );
+        };
+        let verify_volume = |w: &World| {
+            let sky = w.resource::<StudioInputs>().sky.as_ref().unwrap();
+            assert!(sky.enabled && sky.reduced_motion);
+            assert!(
+                (sky.input.sun_direction(sky.input.frame().unwrap()) - Vec3::Z).length() < 1e-5
+            );
+            assert_eq!(w.resource::<PaintedSky>().orbit, 0.);
+            assert_eq!(
+                w.get::<RenderLayers>(camera),
+                Some(&RenderLayers::from_layers(&[0, sky::SKY_LAYER]))
             );
             assert_eq!(
                 w.get::<Skybox>(camera).unwrap().image.as_ref(),
                 Some(&original)
             );
+        };
+        app.update();
+        verify_legacy(app.world());
+        let legacy = app.world_mut().remove_resource::<IceWorld>().unwrap();
+        app.world_mut().insert_resource(ice);
+        app.update();
+        verify_volume(app.world());
+        // The actual photo/pause contexts retain the same scene and main layer;
+        // the existing photo system may copy that layer to its own safe target.
+        app.world_mut()
+            .insert_resource(crate::input::InputMode::Photo);
+        app.update();
+        verify_volume(app.world());
+        app.world_mut()
+            .insert_resource(crate::input::InputMode::Menu);
+        app.update();
+        verify_volume(app.world());
+        app.world_mut().insert_resource(State::new(GameState::Menu));
+        app.update();
+        verify_legacy(app.world());
+        app.world_mut()
+            .insert_resource(State::new(GameState::Playing));
+        app.update();
+        verify_volume(app.world());
+        // Invalid exact radial sample: fail closed, never use nominal sphere.
+        let saved = c;
+        c.absolute_position = DVec3::ZERO;
+        c.render_origin = DVec3::ZERO;
+        app.world_mut().resource_mut::<StudioInputs>().camera = Some(c);
+        app.update();
+        verify_legacy(app.world());
+        app.world_mut().resource_mut::<StudioInputs>().camera = Some(saved);
+        app.update();
+        verify_volume(app.world());
+        // A missing real light or missing volume (load/rejoin) is also closed.
+        app.world_mut().despawn(sun);
+        app.update();
+        verify_legacy(app.world());
+        app.world_mut()
+            .spawn((DirectionalLight::default(), Transform::IDENTITY));
+        app.update();
+        verify_volume(app.world());
+        let volume = app.world_mut().remove_resource::<IceWorld>().unwrap();
+        app.world_mut().insert_resource(legacy);
+        app.update();
+        verify_legacy(app.world());
+        app.world_mut().insert_resource(volume);
+        app.update();
+        verify_volume(app.world());
+    }
+
+    #[test]
+    fn e235_camera_replacement_restores_only_owned_layer_and_never_uses_photo_target() {
+        let (grid, ice) = volume_world();
+        let dir = DVec3::Y;
+        let ground = outer_radius_world(&grid, Some(&ice), dir).unwrap();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(State::new(GameState::Playing))
+            .insert_resource(grid)
+            .insert_resource(ice)
+            .init_resource::<StudioInputs>()
+            .init_resource::<Assets<Image>>();
+        let w = app.world_mut();
+        let original = w.resource_mut::<Assets<Image>>().add(Image::default());
+        let skybox = Skybox {
+            image: Some(original.clone()),
+            ..default()
+        };
+        let old = w
+            .spawn((MainCamera, skybox.clone(), RenderLayers::layer(0)))
+            .id();
+        w.spawn((DirectionalLight::default(), Transform::IDENTITY));
+        let mut c = CameraFeed {
+            entity: old,
+            authoritative: Transform::IDENTITY,
+            absolute_position: dir * (ground + 39.),
+            render_origin: dir * (ground + 39.),
+        };
+        w.resource_mut::<StudioInputs>().camera = Some(c);
+        ArtSkyPreviewPlugin::install(&mut app, Some(StaticSkyMode::OrdinaryVolume));
+        app.update();
+        let w = app.world_mut();
+        let preexisting = RenderLayers::from_layers(&[0, 28, sky::SKY_LAYER]);
+        // An unrelated local effect changes existing layers while our marker
+        // owns only SKY_LAYER. The old camera is no longer the main camera.
+        w.entity_mut(old)
+            .insert(preexisting.clone())
+            .remove::<MainCamera>();
+        let replacement = w
+            .spawn((MainCamera, skybox.clone(), preexisting.clone()))
+            .id();
+        let photo_target = w.spawn((skybox, preexisting.clone())).id();
+        c.entity = replacement;
+        w.resource_mut::<StudioInputs>().camera = Some(c);
+        app.update();
+        let w = app.world_mut();
+        assert!(w.get::<StaticSkyCamera>(old).is_none());
+        assert_eq!(
+            w.get::<RenderLayers>(old),
+            Some(&preexisting.clone().without(sky::SKY_LAYER))
+        );
+        assert_eq!(w.get::<RenderLayers>(replacement), Some(&preexisting));
+        assert_eq!(w.get::<RenderLayers>(photo_target), Some(&preexisting));
+        assert!(w.get::<StaticSkyCamera>(photo_target).is_none());
+        assert!((w.resource::<PaintedSky>().orbit - 0.5).abs() < 1e-6);
+        // Even a well-formed secondary camera feed is not the actual MainCamera.
+        c.entity = photo_target;
+        w.resource_mut::<StudioInputs>().camera = Some(c);
+        app.update();
+        let w = app.world();
+        assert!(w.resource::<StudioInputs>().sky.is_none());
+        assert!(!w.contains_resource::<PaintedSky>());
+        assert!(w.get::<StaticSkyCamera>(replacement).is_none());
+        assert_eq!(w.get::<RenderLayers>(replacement), Some(&preexisting));
+        assert_eq!(w.get::<RenderLayers>(photo_target), Some(&preexisting));
+        for entity in [old, replacement, photo_target] {
             assert_eq!(
-                w.get::<Skybox>(other).unwrap().image.as_ref(),
+                w.get::<Skybox>(entity).unwrap().image.as_ref(),
                 Some(&original)
             );
-            if enabled {
-                assert!((w.resource::<PaintedSky>().orbit - 0.5).abs() < 1e-6);
-                c.absolute_position = dir * (ground + 120.);
-                // Actual world position changes, render-relative camera remains zero.
-                c.render_origin = c.absolute_position;
-                w.resource_mut::<StudioInputs>().camera = Some(c);
-                app.update();
-                let w = app.world_mut();
-                assert_eq!(w.resource::<PaintedSky>().orbit, 1.);
-                assert_eq!(
-                    w.get::<Skybox>(camera).unwrap().image.as_ref(),
-                    Some(&original)
-                );
-                w.resource_mut::<StudioInputs>().camera = None;
-                app.update();
-                assert!(app.world().resource::<StudioInputs>().sky.is_none());
-                assert_eq!(
-                    app.world().get::<Skybox>(camera).unwrap().image.as_ref(),
-                    Some(&original)
-                );
-            }
         }
     }
 }

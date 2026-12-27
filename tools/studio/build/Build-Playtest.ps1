@@ -88,10 +88,11 @@ try {
     foreach($relative in $plan.Files){
         $src=Get-SafePath $repo $relative;$dst=Get-SafePath $stage $relative
         Copy-Safe $src $dst
-        if((Get-Sha $src) -ne (Get-Sha $dst)){throw "Asset kopiert sich nicht identisch: $relative"}
+        $destHash=Get-Sha $dst
+        if((Get-Sha $src) -ne $destHash){throw "Asset kopiert sich nicht identisch: $relative"}
         # Compare the exact reviewed runtime contract and its bytes to the immutable
         # planning snapshot as well as against the live source. No late substitution.
-        if($plan.RuntimeHashes.ContainsKey($relative) -and (Get-Sha $dst) -cne $plan.RuntimeHashes[$relative]){
+        if($plan.RuntimeHashes.ContainsKey($relative) -and $destHash -cne $plan.RuntimeHashes[$relative]){
             throw "E191-Laufzeitdatei änderte sich während der Paketierung: $relative"
         }
     }

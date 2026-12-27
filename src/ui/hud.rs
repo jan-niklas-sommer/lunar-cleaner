@@ -1,6 +1,7 @@
 //! Spielanzeige: Fortschritt, Konto, Zielfeld, nächstes Werkzeug, Meldungen.
 //! Liest nur gemeinsame Zustände und ist daher bei Host und Gast gleich.
 
+use super::status_icons::{self, StatusIcon};
 use crate::{
     balancing::{Balancing, catalog},
     economy::ledger::{BuyError, Ledger},
@@ -8,7 +9,7 @@ use crate::{
     menu::{
         illustration::{IndustrialIcon, icon_node},
         shop::equipment_key,
-        theme::{self, TypeRole},
+        theme::TypeRole,
     },
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
@@ -30,7 +31,6 @@ use bevy::{
     window::PrimaryWindow,
 };
 use std::collections::VecDeque;
-use super::status_icons::{self, StatusIcon};
 
 /// Zeitraum für „zuletzt eingenommen“
 const RECENT_SECS: f64 = 10.0;
@@ -51,13 +51,145 @@ const BANNER_LIFE: f32 = 6.0;
 /// Abschlüsse kurz nacheinander erscheinen als eine Meldung.
 const BANNER_MERGE: f32 = 2.0;
 
-const PANEL_WIDTH: f32 = 290.0;
-const BAR_WIDTH: f32 = 266.0;
-const PANEL: Color = Color::srgba(0.022, 0.051, 0.075, 0.86);
-const BAR_BACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.16);
-const TEXT: Color = Color::srgb(0.95, 0.97, 1.0);
-const DIM: Color = Color::srgb(0.72, 0.78, 0.88);
-const GOLD: Color = theme::WARM;
+// Doti's approved Feldtasche paper/ink palette. The skin never formats a
+// second account, scanner, vehicle or notification snapshot.
+const PANEL_WIDTH: f32 = 270.0;
+const BAR_WIDTH: f32 = 228.0;
+const BAR_BACK: Color = Color::srgb_u8(185, 176, 144);
+const PAPER: Color = Color::srgb_u8(255, 241, 207);
+const PRICE_PAPER: Color = Color::srgb_u8(241, 203, 144);
+const TEAL_POCKET: Color = Color::srgb_u8(40, 82, 83);
+const INK: Color = Color::srgb_u8(23, 61, 66);
+const MUTED: Color = Color::srgb_u8(66, 90, 81);
+const RUST: Color = Color::srgb_u8(126, 65, 41);
+const SEA: Color = Color::srgb_u8(213, 232, 217);
+const TRACK_TEAL: Color = Color::srgb_u8(35, 91, 83);
+const TOAST_WIDTH: f32 = 410.0;
+const EQUIPMENT_BADGE_PX: f32 = 36.0;
+
+/// The exact runtime art contract; not a wildcard over Studio assets. Nine
+/// slices preserve illustrated corners while labels can wrap to full length.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+enum HudArt {
+    Pouch,
+    Radio,
+    Instrument,
+    Scan,
+    Notice,
+    Price,
+    Reticle,
+    Track,
+}
+impl HudArt {
+    fn path(self) -> &'static str {
+        match self {
+            Self::Pouch => "studio/cozy/hud/pouch.png",
+            Self::Radio => "studio/cozy/hud/radio.png",
+            Self::Instrument => "studio/cozy/hud/instrument.png",
+            Self::Scan => "studio/cozy/hud/scan.png",
+            Self::Notice => "studio/cozy/hud/notice.png",
+            Self::Price => "studio/cozy/hud/price.png",
+            Self::Reticle => "studio/cozy/hud/reticle.png",
+            Self::Track => "studio/cozy/hud/track.png",
+        }
+    }
+    fn mode(self) -> NodeImageMode {
+        let insets = match self {
+            // Source PNGs are 2x; preserve the pouch, radio and badge frames
+            // on the left instead of distorting them to fit long text.
+            Self::Pouch => [132., 32., 106., 25.],
+            Self::Radio => [105., 32., 104., 16.],
+            Self::Instrument => [151., 30., 134., 22.],
+            Self::Scan => [122., 35., 65., 27.],
+            Self::Notice => [65., 38., 29., 25.],
+            Self::Price => [66., 30., 21., 20.],
+            Self::Reticle | Self::Track => return NodeImageMode::Stretch,
+        };
+        NodeImageMode::Sliced(TextureSlicer {
+            border: BorderRect::from(insets),
+            max_corner_scale: 0.5,
+            ..default()
+        })
+    }
+    fn fallback(self) -> Color {
+        match self {
+            Self::Radio | Self::Instrument => TEAL_POCKET,
+            Self::Price => PRICE_PAPER,
+            Self::Pouch | Self::Scan | Self::Notice => PAPER,
+            Self::Reticle | Self::Track => Color::NONE,
+        }
+    }
+}
+
+#[derive(Component)]
+struct HudSkin {
+    fallback: Color,
+    requested: bool,
+}
+#[derive(Component)]
+struct ReticleFallback;
+
+fn skin(
+    server: Option<&AssetServer>,
+    art: HudArt,
+) -> (HudArt, HudSkin, ImageNode, BackgroundColor) {
+    let mut image = ImageNode::default()
+        .with_mode(art.mode())
+        .with_visual_box(VisualBox::BorderBox);
+    if let Some(server) = server {
+        image.image = server.load(art.path());
+    }
+    (
+        art,
+        HudSkin {
+            fallback: art.fallback(),
+            requested: server.is_some(),
+        },
+        image,
+        BackgroundColor(art.fallback()),
+    )
+}
+
+/// Until the PNG has arrived, compatible solid-color backing keeps text
+/// readable. The actual texture replaces it, not another layer of UI. Fade
+/// uses the *same* Note age that drives the existing toast text.
+fn refresh_skin_backings(
+    images: Option<Res<Assets<Image>>>,
+    mut skins: Query<(
+        &HudArt,
+        &HudSkin,
+        &mut ImageNode,
+        &mut BackgroundColor,
+        Option<&Note>,
+    )>,
+    mut reticle: Query<&mut Visibility, With<ReticleFallback>>,
+) {
+    let mut reticle_ready = false;
+    for (art, skin, mut image, mut background, note) in &mut skins {
+        let ready = skin.requested
+            && images
+                .as_ref()
+                .is_some_and(|images| images.get(&image.image).is_some());
+        if *art == HudArt::Reticle {
+            reticle_ready = ready;
+        }
+        let alpha = note.map_or(1., |note| ((note.life - note.age) / FADE).clamp(0., 1.));
+        let mut fallback = skin.fallback;
+        fallback.set_alpha(fallback.alpha() * alpha);
+        background.set_if_neq(BackgroundColor(if ready { Color::NONE } else { fallback }));
+        if image.color.alpha() != alpha {
+            image.color.set_alpha(alpha);
+        }
+    }
+    let visibility = if reticle_ready {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut fallback in &mut reticle {
+        fallback.set_if_neq(visibility);
+    }
+}
 
 pub struct HudPlugin;
 
@@ -68,7 +200,12 @@ impl Plugin for HudPlugin {
             .add_systems(RoundSetup, reset)
             .add_systems(OnEnter(GameState::Playing), spawn_hud)
             .add_systems(FixedUpdate, collect.in_set(SimSet::Output))
-            .add_systems(Update, adapt_compact_hud.after(refresh_nodes).run_if(in_state(GameState::Playing)))
+            .add_systems(
+                Update,
+                adapt_compact_hud
+                    .after(refresh_nodes)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 Update,
                 (
@@ -77,6 +214,7 @@ impl Plugin for HudPlugin {
                     sync_toast_visibility,
                     show_popups,
                     fade_notes,
+                    refresh_skin_backings.after(fade_notes),
                     hide_world_hud,
                     refresh_equipment_badges,
                 )
@@ -313,7 +451,7 @@ fn badge(vehicle_slot: bool) -> impl Bundle {
         icon_node(
             "equipment",
             if vehicle_slot { "g_klasse" } else { "atem" },
-            24.,
+            EQUIPMENT_BADGE_PX,
         ),
     )
 }
@@ -342,7 +480,7 @@ fn refresh_equipment_badges(
         });
         if key != badge.current.as_deref() {
             if let Some(k) = key {
-                *icon = IndustrialIcon::new("equipment", k, 24.);
+                *icon = IndustrialIcon::new("equipment", k, EQUIPMENT_BADGE_PX);
             }
             badge.current = key.map(str::to_owned);
         }
@@ -353,16 +491,26 @@ fn refresh_equipment_badges(
 struct WorldHudRoot;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
-enum HudDock { UpperLeft, LowerRight }
+enum HudDock {
+    UpperLeft,
+    LowerRight,
+}
 #[derive(Component)]
 struct ToastList;
 
 /// Review-only read: wait for actual notification queue and visible toast
 /// entities to expire, never hide/remove a player's UI for a screenshot.
-pub(crate) fn review_toasts_clear(world:&mut World)->bool {
-    if world.get_resource::<Toasts>().is_some_and(|t|!t.0.is_empty()){return false;}
-    let mut query=world.query_filtered::<Option<&Children>,With<ToastList>>();
-    query.iter(world).all(|c|c.is_none_or(|children|children.is_empty()))
+pub(crate) fn review_toasts_clear(world: &mut World) -> bool {
+    if world
+        .get_resource::<Toasts>()
+        .is_some_and(|t| !t.0.is_empty())
+    {
+        return false;
+    }
+    let mut query = world.query_filtered::<Option<&Children>, With<ToastList>>();
+    query
+        .iter(world)
+        .all(|c| c.is_none_or(|children| children.is_empty()))
 }
 
 /// Verblassender Text, wahlweise aufsteigend.
@@ -397,17 +545,29 @@ fn label(kind: HudText, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn panel() -> impl Bundle {
+fn panel_node(padding: UiRect) -> Node {
+    Node {
+        width: px(PANEL_WIDTH),
+        padding,
+        flex_direction: FlexDirection::Column,
+        row_gap: px(2),
+        flex_shrink: 0.,
+        ..default()
+    }
+}
+fn paper_panel(server: Option<&AssetServer>) -> impl Bundle {
     (
-        Node {
-            width: px(PANEL_WIDTH),
-            padding: UiRect::axes(px(12), px(8)),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(3),
-            border_radius: BorderRadius::all(px(7)),
-            ..default()
-        },
-        BackgroundColor(PANEL),
+        panel_node(UiRect::new(px(21), px(21), px(15), px(10))),
+        skin(server, HudArt::Scan),
+        Pickable::IGNORE,
+    )
+}
+fn caption(text: &str, color: Color) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont::from_font_size(12.),
+        TextColor(color),
+        TypeRole::Overline,
         Pickable::IGNORE,
     )
 }
@@ -431,21 +591,34 @@ fn centered(top: Val, bottom: Val) -> impl Bundle {
     )
 }
 
-fn bar(parent: &mut ChildSpawnerCommands, fill: HudNode, color: Color, mark: Option<HudNode>) {
+fn bar(
+    parent: &mut ChildSpawnerCommands,
+    server: Option<&AssetServer>,
+    fill: HudNode,
+    color: Color,
+    mark: Option<HudNode>,
+) {
     parent
         .spawn((
             Node {
                 width: px(BAR_WIDTH),
-                height: px(12),
-                margin: UiRect::vertical(px(4)),
+                height: px(8),
+                margin: UiRect::vertical(px(3)),
+                border_radius: BorderRadius::all(px(3)),
                 ..default()
             },
             BackgroundColor(BAR_BACK),
             Pickable::IGNORE,
         ))
         .with_children(|bar| {
+            let (art, mut backing, mut image, _) = skin(server, HudArt::Track);
+            backing.fallback = color;
+            image.color = color;
             bar.spawn((
                 fill,
+                art,
+                backing,
+                image,
                 Node {
                     width: px(0),
                     height: percent(100),
@@ -459,20 +632,23 @@ fn bar(parent: &mut ChildSpawnerCommands, fill: HudNode, color: Color, mark: Opt
                     mark,
                     Node {
                         position_type: PositionType::Absolute,
-                        top: px(-3),
+                        top: px(-2),
                         width: px(2),
-                        height: px(18),
+                        height: px(12),
                         ..default()
                     },
-                    BackgroundColor(GOLD),
+                    BackgroundColor(RUST),
                     Pickable::IGNORE,
                 ));
             }
         });
 }
 
-fn spawn_hud(mut commands: Commands) {
-    // Unter Shop, Karte und Menü, aber über der Welt
+/// All old semantic text nodes remain exactly once. The Doti artwork is
+/// attached to the same passive flex layout, not a second HUD or input stack.
+fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
+    let server = server.as_deref();
+    // Unter Shop, Karte und Menü, aber über der Welt.
     let below_menus = GlobalZIndex(-1);
     commands
         .spawn((
@@ -481,7 +657,7 @@ fn spawn_hud(mut commands: Commands) {
                 left: px(14),
                 top: px(14),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6),
+                row_gap: px(4),
                 ..default()
             },
             below_menus,
@@ -492,93 +668,123 @@ fn spawn_hud(mut commands: Commands) {
             DespawnOnExit(GameState::Playing),
         ))
         .with_children(|column| {
-            column.spawn((panel(), HudNode::StatsPanel)).with_children(|p| {
-                status_icons::heading(p, StatusIcon::Money, "TEAMGELD", TypeRole::Overline);
-                p.spawn(label(HudText::Money, 25.0, GOLD));
-                p.spawn(label(HudText::Recent, 14.0, DIM));
-                p.spawn((
-                    label(HudText::IncomeBreakdown, 12.0, DIM),
-                    HudNode::VolumeIncome,
-                ));
-                status_icons::heading(p, StatusIcon::Statistics, "PLANET · FREIGELEGT", TypeRole::Overline);
-                p.spawn(label(HudText::Planet, 18.0, TEXT));
-                bar(p, HudNode::PlanetFill, palette::ACCENT_TEAL, None);
-                p.spawn(label(HudText::Area, 16.0, TEXT));
-                p.spawn(label(HudText::Fields, 16.0, TEXT));
-                p.spawn(label(HudText::Bonus, 16.0, TEXT));
-            });
             column
-                .spawn((panel(), HudNode::TargetPanel))
+                .spawn((
+                    HudNode::StatsPanel,
+                    Node {
+                        width: px(PANEL_WIDTH),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(4),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
                 .with_children(|p| {
-                    status_icons::label_row(p, StatusIcon::Map, 18., label(HudText::TargetTitle, 16.0, TEXT));
-                    bar(
-                        p,
-                        HudNode::TargetFill,
-                        palette::ACCENT_TEAL,
-                        Some(HudNode::TargetMark),
-                    );
-                    p.spawn(label(HudText::TargetProgress, 14.0, TEXT));
-                    p.spawn(label(HudText::TargetHint, 14.0, DIM));
-                    p.spawn(label(HudText::Scanner, 14.0, palette::ACCENT_TEAL));
+                    p.spawn((
+                        Node {
+                            min_height: px(72.),
+                            ..panel_node(UiRect::new(px(76), px(16), px(11), px(9)))
+                        },
+                        skin(server, HudArt::Pouch),
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|wallet| {
+                        status_icons::label_row(
+                            wallet,
+                            StatusIcon::Money,
+                            16.,
+                            caption("TEAMKASSE", MUTED),
+                        );
+                        wallet.spawn(label(HudText::Money, 23., INK));
+                        wallet.spawn(label(HudText::Recent, 12., MUTED));
+                    });
+                    p.spawn(paper_panel(server)).with_children(|details| {
+                        status_icons::label_row(
+                            details,
+                            StatusIcon::Statistics,
+                            16.,
+                            caption("PLANET / FREIGELEGT", MUTED),
+                        );
+                        details.spawn(label(HudText::Planet, 15., INK));
+                        bar(details, server, HudNode::PlanetFill, TRACK_TEAL, None);
+                        details.spawn(label(HudText::Area, 14., INK));
+                        details.spawn(label(HudText::Fields, 14., INK));
+                        details.spawn(label(HudText::Bonus, 14., RUST));
+                        details.spawn((
+                            label(HudText::IncomeBreakdown, 12., MUTED),
+                            HudNode::VolumeIncome,
+                        ));
+                    });
                 });
             column
-                .spawn((panel(), HudNode::ToolPanel))
+                .spawn((
+                    panel_node(UiRect::new(px(28), px(14), px(7), px(7))),
+                    skin(server, HudArt::Price),
+                    HudNode::ToolPanel,
+                    Pickable::IGNORE,
+                ))
                 .with_children(|p| {
-                    p.spawn(label(HudText::ToolTitle, 16.0, TEXT));
-                    bar(p, HudNode::ToolFill, GOLD, None);
-                    status_icons::label_row(p, StatusIcon::Shop, 18., label(HudText::ToolPrice, 14.0, DIM));
+                    p.spawn(label(HudText::ToolTitle, 14., INK));
+                    bar(p, server, HudNode::ToolFill, RUST, None);
+                    status_icons::label_row(
+                        p,
+                        StatusIcon::Shop,
+                        16.,
+                        label(HudText::ToolPrice, 13., INK),
+                    );
                 });
         });
 
+    // Radio-lined contextual hints and the selected tool remain on one edge
+    // rather than stretching into the reticle or hands. Every hint survives.
     commands
         .spawn((
-            HudNode::Lines,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(14),
                 bottom: px(14),
-                max_width: percent(32),
-                padding: UiRect::axes(px(12), px(8)),
-                border_radius: BorderRadius::all(px(7)),
+                width: px(PANEL_WIDTH),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
                 ..default()
             },
-            BackgroundColor(PANEL),
             below_menus,
             WorldHudRoot,
             Visibility::Inherited,
             Pickable::IGNORE,
             DespawnOnExit(GameState::Playing),
         ))
-        .with_child(label(HudText::Lines, 16.0, TEXT));
-
-    commands
-        .spawn((
-            centered(auto(), px(14)),
-            below_menus,
-            WorldHudRoot,
-            Visibility::Inherited,
-        ))
-        .with_children(|row| {
-            row.spawn((
-                HudNode::Selected,
-                Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(8.),
-                    padding: UiRect::axes(px(14), px(7)),
-                    border_radius: BorderRadius::all(px(7)),
-                    ..default()
-                },
-                BackgroundColor(PANEL),
-                Pickable::IGNORE,
-            ))
-            .with_children(|row| {
-                row.spawn(badge(false));
-                row.spawn(label(HudText::Selected, 16.0, TEXT));
-            });
+        .with_children(|column| {
+            column
+                .spawn((
+                    HudNode::Lines,
+                    Node {
+                        min_height: px(63.),
+                        ..panel_node(UiRect::new(px(59), px(15), px(11), px(11)))
+                    },
+                    skin(server, HudArt::Radio),
+                    Pickable::IGNORE,
+                ))
+                .with_child(label(HudText::Lines, 14., PAPER));
+            column
+                .spawn((
+                    HudNode::Selected,
+                    Node {
+                        min_height: px(81.),
+                        ..panel_node(UiRect::new(px(82), px(18), px(11), px(13)))
+                    },
+                    skin(server, HudArt::Instrument),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|device| {
+                    equipment_badge(device, false);
+                    device.spawn(caption("WERKZEUG", SEA));
+                    device.spawn(label(HudText::Selected, 15., PAPER));
+                });
         });
 
-    // Compact contextual instrument cluster stays at the lower right, away
-    // from the working edge, hands and reticle.
+    // Measurement paper stays below the empty upper-right companion slot.
+    // It expands for the actual unlocked scanner layers, never truncates them.
     commands
         .spawn((
             Node {
@@ -586,7 +792,7 @@ fn spawn_hud(mut commands: Commands) {
                 right: px(14),
                 bottom: px(14),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6),
+                row_gap: px(4),
                 ..default()
             },
             below_menus,
@@ -598,59 +804,98 @@ fn spawn_hud(mut commands: Commands) {
         ))
         .with_children(|column| {
             column
-                .spawn((panel(), HudNode::VehiclePanel))
+                .spawn((paper_panel(server), HudNode::TargetPanel))
                 .with_children(|p| {
-                    theme::label(p, "FAHRT / TELEMETRIE", TypeRole::Overline);
-                    p.spawn(Node {
-                        align_items: AlignItems::Center,
-                        column_gap: px(8.),
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        row.spawn(badge(true));
-                        row.spawn(label(HudText::VehicleName, 18., TEXT));
-                    });
-                    p.spawn(label(HudText::Speed, 38., TEXT));
-                    p.spawn((
-                        HudNode::RoadPanel,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(2),
-                            ..default()
-                        },
-                    ))
-                    .with_children(|road| {
-                        road.spawn(label(HudText::Road, 17., GOLD));
-                        bar(road, HudNode::RoadFill, GOLD, None);
-                        road.spawn(label(HudText::Load, 14., DIM));
-                    });
-                    p.spawn((
-                        HudNode::EnergyPanel,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(2),
-                            ..default()
-                        },
-                    ))
-                    .with_children(|energy| {
-                        status_icons::energy_row(energy, label(HudText::VehicleEnergy, 16., TEXT));
-                        bar(energy, HudNode::EnergyFill, palette::ACCENT_TEAL, None);
-                    });
-                    p.spawn(label(HudText::VehicleMode, 15., DIM));
+                    status_icons::label_row(
+                        p,
+                        StatusIcon::Map,
+                        18.,
+                        label(HudText::TargetTitle, 15., INK),
+                    );
+                    bar(
+                        p,
+                        server,
+                        HudNode::TargetFill,
+                        TRACK_TEAL,
+                        Some(HudNode::TargetMark),
+                    );
+                    p.spawn(label(HudText::TargetProgress, 14., INK));
+                    p.spawn(label(HudText::TargetHint, 13., MUTED));
+                    p.spawn(label(HudText::Scanner, 14., INK));
                 });
             column
-                .spawn((panel(), HudNode::JetPanel))
+                .spawn((
+                    HudNode::VehiclePanel,
+                    Node {
+                        width: px(PANEL_WIDTH),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(3),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(|vehicle| {
+                    vehicle
+                        .spawn((
+                            Node {
+                                min_height: px(81.),
+                                ..panel_node(UiRect::new(px(82), px(18), px(10), px(15)))
+                            },
+                            skin(server, HudArt::Instrument),
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|p| {
+                            equipment_badge(p, true);
+                            p.spawn(caption("FAHRT / TELEMETRIE", SEA));
+                            p.spawn(label(HudText::VehicleName, 16., PAPER));
+                            p.spawn(label(HudText::Speed, 27., PAPER));
+                        });
+                    vehicle.spawn(paper_panel(server)).with_children(|p| {
+                        p.spawn((
+                            HudNode::RoadPanel,
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(1),
+                                ..default()
+                            },
+                        ))
+                        .with_children(|road| {
+                            road.spawn(label(HudText::Road, 15., RUST));
+                            bar(road, server, HudNode::RoadFill, RUST, None);
+                            road.spawn(label(HudText::Load, 13., MUTED));
+                        });
+                        p.spawn((
+                            HudNode::EnergyPanel,
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(1),
+                                ..default()
+                            },
+                        ))
+                        .with_children(|energy| {
+                            status_icons::energy_row(
+                                energy,
+                                label(HudText::VehicleEnergy, 14., INK),
+                            );
+                            bar(energy, server, HudNode::EnergyFill, TRACK_TEAL, None);
+                        });
+                        p.spawn(label(HudText::VehicleMode, 14., INK));
+                    });
+                });
+            column
+                .spawn((paper_panel(server), HudNode::JetPanel))
                 .with_children(|p| {
-                    theme::label(p, "JETPACK / FLUG", TypeRole::Overline);
-                    p.spawn(label(HudText::JetReserve, 21., GOLD));
-                    bar(p, HudNode::JetFill, GOLD, None);
-                    p.spawn(label(HudText::JetHeight, 16., TEXT));
-                    p.spawn(label(HudText::JetMode, 14., DIM));
+                    p.spawn(caption("JETPACK / FLUG", MUTED));
+                    p.spawn(label(HudText::JetReserve, 19., RUST));
+                    bar(p, server, HudNode::JetFill, RUST, None);
+                    p.spawn(label(HudText::JetHeight, 14., INK));
+                    p.spawn(label(HudText::JetMode, 13., MUTED));
                 });
         });
-    // Meldungen bleiben auch über Karte und Shop sichtbar.
-    commands.spawn((centered(px(14), auto()), GlobalZIndex(100), ToastList));
 
+    // The global single toast owner remains above map/shop (shop hides and
+    // pauses it as before). Completion banner remains a distinct world HUD.
+    commands.spawn((centered(px(14), auto()), GlobalZIndex(100), ToastList));
     commands
         .spawn((
             centered(percent(27), auto()),
@@ -663,23 +908,24 @@ fn spawn_hud(mut commands: Commands) {
                 HudNode::Banner,
                 Node {
                     display: Display::None,
-                    padding: UiRect::axes(px(28), px(10)),
+                    max_width: percent(75),
+                    padding: UiRect::new(px(39), px(24), px(11), px(11)),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    border_radius: BorderRadius::all(px(6)),
                     ..default()
                 },
-                BackgroundColor(PANEL),
+                skin(server, HudArt::Notice),
                 Pickable::IGNORE,
             ))
             .with_children(|p| {
-                p.spawn(label(HudText::BannerTitle, 30.0, palette::ACCENT_TEAL));
-                p.spawn(label(HudText::BannerCredit, 16.0, GOLD));
-                p.spawn(label(HudText::BannerNext, 16.0, TEXT));
+                p.spawn(label(HudText::BannerTitle, 25., INK));
+                p.spawn(label(HudText::BannerCredit, 16., RUST));
+                p.spawn(label(HudText::BannerNext, 15., INK));
             });
         });
 
-    // Fadenkreuz: dunkler Rand, damit es auf Eis sichtbar bleibt
+    // Exactly centered by the old percentage anchor, independent of dock
+    // dimensions and DPI. Keep the old contrast cross as missing-art fallback.
     commands
         .spawn((
             HudNode::Crosshair,
@@ -696,17 +942,31 @@ fn spawn_hud(mut commands: Commands) {
             DespawnOnExit(GameState::Playing),
         ))
         .with_children(|cross| {
+            cross.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(-13.),
+                    top: px(-13.),
+                    width: px(26.),
+                    height: px(26.),
+                    ..default()
+                },
+                skin(server, HudArt::Reticle),
+                Pickable::IGNORE,
+            ));
             for (width, height, color) in [
-                (18.0, 4.0, Color::BLACK),
-                (4.0, 18.0, Color::BLACK),
-                (16.0, 2.0, Color::WHITE),
-                (2.0, 16.0, Color::WHITE),
+                (18., 4., Color::BLACK),
+                (4., 18., Color::BLACK),
+                (16., 2., Color::WHITE),
+                (2., 16., Color::WHITE),
             ] {
                 cross.spawn((
+                    ReticleFallback,
+                    Visibility::Inherited,
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(-width / 2.0),
-                        top: px(-height / 2.0),
+                        left: px(-width / 2.),
+                        top: px(-height / 2.),
                         width: px(width),
                         height: px(height),
                         ..default()
@@ -716,6 +976,25 @@ fn spawn_hud(mut commands: Commands) {
                 ));
             }
         });
+}
+
+fn equipment_badge(parent: &mut ChildSpawnerCommands, vehicle: bool) {
+    // The instrument's illustrated square is preserved at 2x source/1x UI.
+    parent
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(12.),
+                top: px(11.),
+                width: px(57.),
+                height: px(50.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_child(badge(vehicle));
 }
 
 // ---------------------------------------------------------------- Anzeige
@@ -925,7 +1204,10 @@ fn tool_fill_fraction(ledger: &Ledger, price: f64) -> f64 {
     match ledger.affordability(price) {
         Ok(()) => 1.0,
         Err(BuyError::NotEnoughMoney)
-            if price.is_finite() && price > 0.0 && ledger.money.is_finite() && ledger.money >= 0.0 =>
+            if price.is_finite()
+                && price > 0.0
+                && ledger.money.is_finite()
+                && ledger.money >= 0.0 =>
         {
             (ledger.money / price).clamp(0.0, 1.0)
         }
@@ -1058,9 +1340,9 @@ fn refresh_texts(
             HudText::ToolTitle => tool.as_ref().map_or_else(String::new, |(key, _)| {
                 format!("Als Nächstes: {}", catalog::display_name(key))
             }),
-            HudText::ToolPrice => tool.as_ref().map_or_else(String::new, |(_, price)| {
-                tool_price_text(&ledger, *price)
-            }),
+            HudText::ToolPrice => tool
+                .as_ref()
+                .map_or_else(String::new, |(_, price)| tool_price_text(&ledger, *price)),
             HudText::Lines => visible_lines_context(&lines, vehicle.is_some(), pack.is_some()),
             HudText::Selected => selected_tool(&players, local.0, &inventory, &fleet, &values),
             HudText::VehicleName => {
@@ -1200,7 +1482,7 @@ fn refresh_nodes(
         let mut left = node.left;
         let mut visible = true;
         match kind {
-            HudNode::StatsPanel => {},
+            HudNode::StatsPanel => {}
             HudNode::VolumeIncome => visible = ice.volume().is_some(),
             HudNode::PlanetFill => width = filled(ice.total_progress()),
             HudNode::TargetPanel => visible = vehicle.is_none_or(|v| !v.flying),
@@ -1246,9 +1528,10 @@ fn refresh_nodes(
                     tool.is_some() && players.get(local.0).is_some_and(|p| p.vehicle.is_none())
             }
             HudNode::ToolFill => {
-                width = filled(tool.as_ref().map_or(0.0, |(_, price)| {
-                    tool_fill_fraction(&ledger, *price)
-                }));
+                width = filled(
+                    tool.as_ref()
+                        .map_or(0.0, |(_, price)| tool_fill_fraction(&ledger, *price)),
+                );
             }
             HudNode::Lines => {
                 visible =
@@ -1276,40 +1559,69 @@ fn refresh_nodes(
     }
 }
 
-/// At 720p with 150% desktop DPI the old tool panel sat on top of the
-/// instruction block. Reparent it into the lower-right contextual dock only
-/// on short logical viewports. The existing text/icon children and panel
-/// identity stay unchanged; restoring a tall view restores the original dock.
+/// The goal tag uses the original compact reparenting rule. The left
+/// account and hints never occupy the same vertical stack as the scanner;
+/// keep the central view free. No new layout state or per-frame entity churn.
 fn adapt_compact_hud(
     mut commands: Commands,
     window: Single<&Window, With<PrimaryWindow>>,
     prefs: Res<Preferences>,
     docks: Query<(Entity, &HudDock)>,
     mut nodes: Query<(Entity, &HudNode, &mut Node, Option<&ChildOf>)>,
+    mut toast: Single<&mut Node, (With<ToastList>, Without<HudNode>)>,
 ) {
-    let (width, height) = (window.width()/prefs.ui_scale, window.height()/prefs.ui_scale);
+    let (width, height) = (
+        window.width() / prefs.ui_scale,
+        window.height() / prefs.ui_scale,
+    );
     let compact = height < 620.;
-    let wanted = if compact { HudDock::LowerRight } else { HudDock::UpperLeft };
-    let Some(dock) = docks.iter().find_map(|(id, kind)| (*kind == wanted).then_some(id)) else { return; };
-    for (entity, kind, mut node, parent) in &mut nodes {
-        match kind {
-            HudNode::ToolPanel if parent.is_some_and(|p| p.parent() != dock) => {
-                commands.entity(entity).insert(ChildOf(dock));
+    let wanted = if compact {
+        HudDock::LowerRight
+    } else {
+        HudDock::UpperLeft
+    };
+    if let Some(dock) = docks
+        .iter()
+        .find_map(|(id, kind)| (*kind == wanted).then_some(id))
+    {
+        for (entity, kind, mut node, parent) in &mut nodes {
+            match kind {
+                HudNode::ToolPanel if parent.is_some_and(|p| p.parent() != dock) => {
+                    commands.entity(entity).insert(ChildOf(dock));
+                }
+                HudNode::TargetPanel => {
+                    let padding =
+                        UiRect::new(px(21), px(21), px(if compact { 12. } else { 15. }), px(10));
+                    if node.padding != padding {
+                        node.padding = padding;
+                    }
+                }
+                _ => {}
             }
-            HudNode::StatsPanel | HudNode::TargetPanel => {
-                let padding = UiRect::axes(px(12.), px(if compact {5.} else {8.}));
-                let row_gap=px(if compact {2.} else {3.});
-                if node.padding != padding { node.padding = padding; }
-                if node.row_gap != row_gap { node.row_gap = row_gap; }
-            }
-            // Make the selected tool's centrally anchored chip wrap before it
-            // can run underneath either side's instruments at narrow 720p.
-            HudNode::Selected => {
-                let want = if compact && width >= 780. { px((width - 2.*(PANEL_WIDTH+22.)).max(140.)) } else { Val::Auto };
-                if node.max_width != want { node.max_width = want; }
-            }
-            _ => {}
         }
+    }
+    // Centre notices between the two docks when there is room. At short
+    // logical widths wrap in the available centre; no fixed-width text clips.
+    let (inset, top) = toast_bounds(width);
+    if toast.left != inset {
+        toast.left = inset;
+    }
+    if toast.right != inset {
+        toast.right = inset;
+    }
+    if toast.top != top {
+        toast.top = top;
+    }
+}
+
+fn toast_bounds(width: f32) -> (Val, Val) {
+    let side = PANEL_WIDTH + 22.;
+    if width >= side * 2. + 165. {
+        (px(side.max((width - TOAST_WIDTH) * 0.5)), px(14.))
+    } else {
+        // Extremely narrow windows retain complete, wrapping notifications;
+        // preserve the pouch header even if the remaining surface is small.
+        (px((width * 0.18).max(8.)), px(96.))
     }
 }
 
@@ -1441,6 +1753,7 @@ fn show_toasts(
     mut commands: Commands,
     mut toasts: ResMut<Toasts>,
     fonts: Res<Assets<Font>>,
+    server: Option<Res<AssetServer>>,
     list: Single<(Entity, Option<&Children>), With<ToastList>>,
     mut notes: Query<(&mut Note, &Text)>,
 ) {
@@ -1483,13 +1796,12 @@ fn show_toasts(
                 },
                 Text::new(message),
                 TextFont::from_font_size(17.0),
-                TextColor(TEXT),
+                TextColor(INK),
                 TextLayout::justify(Justify::Center),
-                BackgroundColor(PANEL),
+                skin(server.as_deref(), HudArt::Notice),
                 Node {
-                    max_width: percent(42),
-                    padding: UiRect::axes(px(14), px(5)),
-                    border_radius: BorderRadius::all(px(7)),
+                    max_width: percent(100),
+                    padding: UiRect::new(px(39), px(18), px(10), px(9)),
                     ..default()
                 },
                 Pickable::IGNORE,
@@ -1579,13 +1891,10 @@ fn fade_notes(
         &mut Node,
         &mut TextColor,
         Option<&mut TextShadow>,
-        Option<&mut BackgroundColor>,
     )>,
 ) {
-    for (entity, parent, mut note, mut node, mut color, shadow, background) in &mut notes {
-        if *mode == InputMode::Shop
-            && parent.is_some_and(|p| toast_lists.contains(p.parent()))
-        {
+    for (entity, parent, mut note, mut node, mut color, shadow) in &mut notes {
+        if *mode == InputMode::Shop && parent.is_some_and(|p| toast_lists.contains(p.parent())) {
             continue;
         }
         note.age += time.delta_secs();
@@ -1603,9 +1912,6 @@ fn fade_notes(
         color.0.set_alpha(alpha);
         if let Some(mut shadow) = shadow {
             shadow.color.set_alpha(alpha);
-        }
-        if let Some(mut background) = background {
-            background.0.set_alpha(PANEL.alpha() * alpha);
         }
     }
 }
@@ -1953,6 +2259,164 @@ mod affordability_parity_tests {
         }
         for price in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             hud_offer_case("feuerstock", Some(price), 1.0, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod cozy_hud_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::collections::HashSet;
+
+    fn spawned() -> World {
+        let mut world = World::new();
+        world.run_system_once(spawn_hud).unwrap();
+        world
+    }
+
+    #[test]
+    fn cozy_hud_has_one_existing_semantic_display_and_exact_approved_skin_paths() {
+        let mut world = spawned();
+        let mut text_query = world.query::<&HudText>();
+        let texts: Vec<_> = text_query
+            .iter(&world)
+            .map(std::mem::discriminant)
+            .collect();
+        assert_eq!(texts.len(), 27);
+        assert_eq!(texts.iter().collect::<HashSet<_>>().len(), texts.len());
+        let mut node_query = world.query::<&HudNode>();
+        let nodes: Vec<_> = node_query
+            .iter(&world)
+            .map(std::mem::discriminant)
+            .collect();
+        assert_eq!(nodes.len(), 19);
+        assert_eq!(nodes.iter().collect::<HashSet<_>>().len(), nodes.len());
+        let mut skins = world.query::<(&HudArt, &HudSkin, &Node, &Pickable)>();
+        let paths: HashSet<_> = skins
+            .iter(&world)
+            .map(|(art, backing, node, pick)| {
+                assert!(!backing.requested, "no headless asset server");
+                assert!(!pick.should_block_lower && !pick.is_hoverable);
+                if *art == HudArt::Reticle {
+                    assert_eq!(node.left, px(-13.));
+                    assert_eq!(node.top, px(-13.));
+                    assert_eq!(node.width, px(26.));
+                    assert_eq!(node.height, px(26.));
+                }
+                art.path()
+            })
+            .collect();
+        assert_eq!(
+            paths,
+            HashSet::from([
+                "studio/cozy/hud/pouch.png",
+                "studio/cozy/hud/radio.png",
+                "studio/cozy/hud/instrument.png",
+                "studio/cozy/hud/scan.png",
+                "studio/cozy/hud/notice.png",
+                "studio/cozy/hud/price.png",
+                "studio/cozy/hud/reticle.png",
+                "studio/cozy/hud/track.png",
+            ])
+        );
+        let mut root = world.query_filtered::<&Node, With<ToastList>>();
+        assert_eq!(root.iter(&world).count(), 1);
+        assert_eq!(BAR_WIDTH, PANEL_WIDTH - 42.);
+    }
+
+    #[test]
+    fn cozy_hud_keeps_world_mode_gates_and_exact_reticle_fallback() {
+        let mut world = spawned();
+        for mode in [
+            InputMode::Play,
+            InputMode::Map,
+            InputMode::Shop,
+            InputMode::Menu,
+            InputMode::Loading,
+            InputMode::Photo,
+        ] {
+            world.insert_resource(mode);
+            world.run_system_once(hide_world_hud).unwrap();
+            world.run_system_once(sync_toast_visibility).unwrap();
+            let mut roots = world.query_filtered::<&Visibility, With<WorldHudRoot>>();
+            let wanted = if mode == InputMode::Play {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            assert!(roots.iter(&world).all(|v| *v == wanted));
+            let mut toast = world.query_filtered::<&Visibility, With<ToastList>>();
+            assert_eq!(
+                *toast.single(&world).unwrap(),
+                if mode == InputMode::Shop {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                }
+            );
+        }
+        world.run_system_once(refresh_skin_backings).unwrap();
+        let mut fallback = world.query_filtered::<&Visibility, With<ReticleFallback>>();
+        assert_eq!(fallback.iter(&world).count(), 4);
+        assert!(fallback.iter(&world).all(|v| *v == Visibility::Inherited));
+        let mut art = world.query::<(&HudArt, &mut HudSkin, &mut ImageNode)>();
+        let mut images = Assets::<Image>::default();
+        let handle = images.add(Image::default());
+        for (kind, mut skin, mut image) in art.iter_mut(&mut world) {
+            if *kind == HudArt::Reticle {
+                skin.requested = true;
+                image.image = handle.clone();
+            }
+        }
+        world.insert_resource(images);
+        world.run_system_once(refresh_skin_backings).unwrap();
+        assert!(fallback.iter(&world).all(|v| *v == Visibility::Hidden));
+    }
+
+    #[test]
+    fn cozy_toast_still_consumes_once_preserves_repetition_and_fades_its_paper() {
+        let mut world = spawned();
+        world.init_resource::<Assets<Font>>();
+        world.insert_resource(Toasts(vec![
+            "Preis bestaetigt".into(),
+            "Preis bestaetigt".into(),
+        ]));
+        world.run_system_once(show_toasts).unwrap();
+        assert!(world.resource::<Toasts>().0.is_empty());
+        let mut notes = world.query::<(&Note, &Text, &HudArt)>();
+        assert_eq!(notes.iter(&world).count(), 1);
+        let (note, text, art) = notes.single(&world).unwrap();
+        assert_eq!(note.age, 0.);
+        assert_eq!(note.life, TOAST_LIFE);
+        assert_eq!(text.0, "Preis bestaetigt");
+        assert_eq!(*art, HudArt::Notice);
+        let mut note_query = world.query::<&mut Note>();
+        note_query.single_mut(&mut world).unwrap().age = 3.;
+        world
+            .resource_mut::<Toasts>()
+            .0
+            .push("Preis bestaetigt".into());
+        world.run_system_once(show_toasts).unwrap();
+        assert_eq!(notes.single(&world).unwrap().0.age, 0.);
+        assert!(world.resource::<Toasts>().0.is_empty());
+        note_query.single_mut(&mut world).unwrap().age = TOAST_LIFE - FADE * 0.5;
+        world.run_system_once(refresh_skin_backings).unwrap();
+        let mut paper = world.query_filtered::<(&ImageNode, &BackgroundColor), With<Note>>();
+        let (image, back) = paper.single(&world).unwrap();
+        assert!((image.color.alpha() - 0.5).abs() < 1e-5);
+        assert!((back.0.alpha() - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn compact_notice_bounds_leave_room_between_docks_at_720p_and_ultrawide() {
+        for width in [1280., 1280. / 1.3, 1280. / 1.5, 2560., 3440. / 1.3] {
+            let (Val::Px(inset), Val::Px(top)) = toast_bounds(width) else {
+                panic!("pixel bounds")
+            };
+            assert_eq!(top, 14.);
+            assert!(inset >= PANEL_WIDTH + 22.);
+            assert!((165. - 1e-3..=TOAST_WIDTH + 1e-3).contains(&(width - 2. * inset)));
         }
     }
 }
