@@ -1,0 +1,7 @@
+Finished `dev` profile [optimized] target(s) in 17.00s
+Finished `test` profile [optimized] target(s) in 6.08s
+test metrics::tests::percentiles_and_bad_samples ... ok
+test metrics::tests::net_clears_and_expires ... ok
+test metrics::tests::rejects_nonfinite_and_negative_network_values ... ok
+test metrics::tests::native_panel_visibility_tracks_settings ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

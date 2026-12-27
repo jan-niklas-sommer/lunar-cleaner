@@ -1,0 +1,1 @@
+scene=machines visible=false imported=110 resolution=1280x720 seed=172 warmup=120 samples=600 cycle=true block=4 vsync=off mean_ms=2.7741 p50_ms=2.7081 p95_ms=3.3007 p99_ms=3.7149
