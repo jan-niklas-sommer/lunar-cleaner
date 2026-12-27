@@ -637,6 +637,7 @@ fn move_robots(
     mut routes: ResMut<Routes>,
     mut contacts: ResMut<RobotContacts>,
     epoch: Option<Res<SnapshotEpoch>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut hits: ResMut<TickHits>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
@@ -731,7 +732,20 @@ fn move_robots(
         };
         let up = current.pos.normalize();
         let distance = ground_distance(up, aim, grid.radius());
-        let step = (s.tempo_m_pro_s * dt).min(distance);
+        // Robotics improves repositioning on actual non-work route legs.
+        // Working speed, heat per worked metre, support checks and settling
+        // remain exact; no bonus on parked/idle bots or legacy surface worlds.
+        let route_speed = if !work && terrain.is_some() {
+            crate::economy::research::checked_scale(
+                s.tempo_m_pro_s,
+                crate::economy::research::ResearchEffects::from_state(research.as_deref())
+                    .autonomous_route_efficiency,
+                "Roboter-Verlegeweg",
+            )
+        } else {
+            s.tempo_m_pro_s
+        };
+        let step = (route_speed * dt).min(distance);
         if step <= f64::EPSILON {
             if let (Some(c), Some(spec)) = (&terrain, &spec) {
                 let a = traverse_ground(
@@ -2073,6 +2087,92 @@ mod placement_tests {
 mod volume_producer_tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn e128_robotics_real_detour_transit_more_distance_without_extra_heat() {
+        use crate::economy::research::{ResearchNode, ResearchTrack, fixture_research};
+        let run = |research: Option<crate::economy::research::ResearchState>| {
+            let b = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+            let grid = PlanetGrid::new(f64::from(b.welt.radius_m), b.welt.hex_ziel_m2);
+            let r = grid.radius();
+            let mut ice = thermal::fixture_volume_ice(&b, &grid);
+            let mut profile = ice.volume().unwrap().profile.clone();
+            profile.strata.relief.start_korridor_radius_m = 250.;
+            let home = HomeBase::preview(&grid, &b.homebase);
+            ice.install_volume(
+                crate::planet::volume_round::VolumeRound::new(profile, &grid, &home).unwrap(),
+            );
+            let up = thermal::fixture_work_direction(&ice, &grid, 26.);
+            let heading = up.any_orthonormal_vector();
+            let target = crate::tools::use_tool::travel(up, heading, 15., r);
+            let key = "kleiner_roboter";
+            let config = settings(&b, key).unwrap();
+            let width = config.breite_m;
+            let terrain = VolumeContact::new(&grid, Some(&ice)).unwrap();
+            let spec = terrain.profile().strata.fahrwerk.robot(key, width).unwrap();
+            let support = support_frame(&terrain, &spec, up * r, heading).unwrap();
+            let pos = up * (support.radius_m + spec.abstand_m);
+            let id = RobotId(0);
+            let hex = grid.hex_at(target);
+            let mut robots = Robots::default();
+            robots.all.insert(
+                id,
+                Robot {
+                    id,
+                    key: key.into(),
+                    pos,
+                    forward: heading,
+                    hex: Some(hex),
+                    working: false,
+                },
+            );
+            let mut routes = Routes::default();
+            let mut route = SweepRoute::new(hex, width);
+            route.set_detour(target);
+            routes.0.insert(id, route);
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(100));
+            let mut w = World::new();
+            w.insert_resource(b);
+            w.insert_resource(grid);
+            w.insert_resource(ice);
+            w.insert_resource(robots);
+            w.insert_resource(routes);
+            w.insert_resource(time);
+            w.init_resource::<RobotContacts>();
+            w.init_resource::<TickHits>();
+            if let Some(state) = research {
+                w.insert_resource(state);
+            }
+            w.run_system_once(move_robots).unwrap();
+            let bot = &w.resource::<Robots>().all[&id];
+            assert!(!bot.working);
+            assert!(w.resource::<TickHits>().0.is_empty());
+            let distance = ground_distance(pos, bot.pos, r);
+            assert!(distance > 0., "real accepted support must move on detour");
+            // Parked bots do not travel or emit heat on this same flat support.
+            let after = bot.pos;
+            w.resource_mut::<Robots>().all.get_mut(&id).unwrap().hex = None;
+            w.run_system_once(move_robots).unwrap();
+            assert!(ground_distance(after, w.resource::<Robots>().all[&id].pos, r) < 1e-9);
+            assert!(w.resource::<TickHits>().0.is_empty());
+            distance
+        };
+        let old = run(None);
+        let zero = run(Some(fixture_research(&[])));
+        let state = fixture_research(&[
+            ResearchNode::new(ResearchTrack::Engineering, 1),
+            ResearchNode::new(ResearchTrack::Robotics, 1),
+        ]);
+        let factor = state.effects().autonomous_route_efficiency;
+        let upgraded = run(Some(state));
+        assert_eq!(old.to_bits(), zero.to_bits());
+        assert!(upgraded > old);
+        assert!((upgraded / old - factor).abs() < 1e-4);
+        println!(
+            "E128 actual supported robot route transit: {old:.9}m -> {upgraded:.9}m, no extra heat"
+        );
+    }
+
     #[test]
     fn actual_robot_route_only_work_legs_emit_distance_scaled_heat() {
         let b = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();

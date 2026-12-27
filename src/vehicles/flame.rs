@@ -238,6 +238,7 @@ pub(super) fn supply_need(
     values: &Balancing,
     max_speed: f64,
     min_wanted: f64,
+    research: Option<&crate::economy::research::ResearchState>,
 ) -> Option<(DVec3, f64, f64)> {
     if !vehicle.speed.is_finite()
         || vehicle.speed.abs() > max_speed
@@ -247,7 +248,7 @@ pub(super) fn supply_need(
         return None;
     }
     let direction = vehicle.pos.try_normalize()?;
-    let capacity = vehicle.capacity(values);
+    let capacity = vehicle.capacity_researched(values, research);
     let wanted = capacity - vehicle.energy;
     (capacity.is_finite() && capacity > 0.0 && wanted.is_finite() && wanted > min_wanted)
         .then_some((direction, capacity, wanted))
@@ -263,6 +264,7 @@ fn refuel(
     grid: Option<Res<PlanetGrid>>,
     ice: Option<Res<IceWorld>>,
     epoch: Option<Res<SnapshotEpoch>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut turn: Local<SupplyTurn>,
 ) {
     let dt = time.delta_secs_f64();
@@ -279,9 +281,13 @@ fn refuel(
         if id != vehicle.id || front_m(vehicle.kind).is_none() || vehicle.flying {
             continue;
         }
-        let Some((direction, capacity, wanted)) =
-            supply_need(vehicle, &values, TANKTEMPO_MAX_M_PRO_S, 1e-9)
-        else {
+        let Some((direction, capacity, wanted)) = supply_need(
+            vehicle,
+            &values,
+            TANKTEMPO_MAX_M_PRO_S,
+            1e-9,
+            research.as_deref().filter(|_| contact.is_some()),
+        ) else {
             continue;
         };
         let pos = if let Some(t) = contact.as_ref() {
@@ -412,6 +418,7 @@ fn burn(
     ice: Option<Res<IceWorld>>,
     mut trails: ResMut<Trails>,
     mut hits: ResMut<TickHits>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
 ) {
     let dt = time.delta_secs_f64();
     let volume = ice.as_deref().and_then(IceWorld::volume);
@@ -435,7 +442,10 @@ fn burn(
             trails.0.remove(&vehicle.id);
             continue;
         }
-        let need = vehicle.settings(&values).gas_l_pro_s.unwrap_or(0.0) * dt;
+        let need = vehicle.work_demand_researched(
+            vehicle.settings(&values).gas_l_pro_s.unwrap_or(0.0) * dt,
+            research.as_deref().filter(|_| volume.is_some()),
+        );
         let burning = if need > vehicle.energy {
             vehicle.energy / need
         } else {
@@ -831,13 +841,14 @@ fn tank_hint(
     values: Res<Balancing>,
     buildings: Res<Buildings>,
     gas: Res<GasNetwork>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut hud: ResMut<HudLines>,
 ) {
     let text = fleet
         .all
         .values()
         .find(|v| v.driver == Some(Driver::Player(local.0)) && front_m(v.kind).is_some())
-        .map(|v| tank_text(v, &values, &buildings, &gas));
+        .map(|v| tank_text(v, &values, &buildings, &gas, research.as_deref()));
     if hud.0.get(HUD_KEY) == text.as_ref() {
         return;
     }
@@ -856,6 +867,7 @@ fn tank_text(
     values: &Balancing,
     buildings: &Buildings,
     gas: &GasNetwork,
+    research: Option<&crate::economy::research::ResearchState>,
 ) -> String {
     let radius = values.welt.radius_m as f64;
     let nearest = |points: &mut dyn Iterator<Item = DVec3>| {
@@ -870,7 +882,7 @@ fn tank_text(
         )
     };
     let tap = nearest(&mut buildings.all.values().filter(is_tap).map(|b| b.pos));
-    let capacity = vehicle.capacity(values);
+    let capacity = vehicle.capacity_researched(values, research);
     let share = if capacity > 0.0 {
         vehicle.energy / capacity
     } else {
@@ -1169,6 +1181,59 @@ pub(super) mod supply_fair_tests {
     }
 
     #[test]
+    fn e128_engineering_gas_capacity_never_refills_without_actual_supply() {
+        use crate::economy::research::{ResearchNode, ResearchTrack, fixture_research};
+        let kinds = [VehicleKind::Unimog, VehicleKind::Hovercraft];
+        let (mut app, points) = fixture(kinds, kinds.map(altitude_m), true);
+        app.add_plugins(GasPlugin)
+            .add_systems(FixedUpdate, refuel.in_set(SimSet::Systems));
+        let (_, buildings) = gas_at(points[0]);
+        // Same previously full machine. Rank 1 expands only the capacity,
+        // leaving the actual amount unchanged until a real source supplies it.
+        let base = app.world().resource::<Fleet>().all[&FIRST]
+            .capacity(app.world().resource::<Balancing>());
+        app.world_mut()
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&FIRST)
+            .unwrap()
+            .energy = base;
+        app.world_mut()
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&SECOND)
+            .unwrap()
+            .speed = 3.;
+        app.insert_resource(GasNetwork::default())
+            .insert_resource(buildings);
+        let research = fixture_research(&[ResearchNode::new(ResearchTrack::Engineering, 1)]);
+        let cap = app.world().resource::<Fleet>().all[&FIRST]
+            .capacity_researched(app.world().resource::<Balancing>(), Some(&research));
+        assert!(cap > base);
+        app.insert_resource(research);
+        assert_eq!(energies(app.world())[&FIRST], base);
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(energies(app.world())[&FIRST], base);
+        assert!(
+            app.world()
+                .resource::<MachineSupply>()
+                .transferred
+                .is_empty()
+        );
+        let (gas, buildings) = gas_at(points[0]);
+        app.insert_resource(gas).insert_resource(buildings);
+        app.world_mut().run_schedule(FixedUpdate);
+        let w = app.world();
+        let actual = w.resource::<MachineSupply>().transferred[&FIRST];
+        assert!(actual > 0. && actual <= cap - base);
+        assert_eq!(energies(w)[&FIRST], base + actual);
+        assert_eq!(w.resource::<GasFlow>().0, BTreeSet::from([BuildingId(1)]));
+        println!(
+            "E128 true gas transfer: base {base}, capacity {cap}, after no source {base}, real source {actual}"
+        );
+    }
+
+    #[test]
     fn e231_gas_real_callers_rotate_shared_source_and_use_both_independent_sources() {
         let mut expected_sequence = None;
         for volume in [false, true] {
@@ -1446,6 +1511,75 @@ mod volume_producer_tests {
     use super::*;
     use crate::vehicles::fleet::vehicle_supply_tests::{clock, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn e128_engineering_lowers_only_actual_gas_work_consumption() {
+        use crate::economy::research::{ResearchNode, ResearchTrack, fixture_research};
+        let run = |research: Option<crate::economy::research::ResearchState>| {
+            let b = values();
+            let r = f64::from(b.welt.radius_m);
+            let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+            let ice = thermal::fixture_volume_ice(&b, &grid);
+            let up = thermal::fixture_work_direction(&ice, &grid, 24.);
+            let heading = up.any_orthonormal_vector();
+            let kind = VehicleKind::Unimog;
+            let clearance = ice
+                .volume()
+                .unwrap()
+                .profile
+                .strata
+                .fahrwerk
+                .vehicle(kind)
+                .abstand_m;
+            let mut v = vehicle(kind, up * (r + clearance));
+            v.forward = heading;
+            v.last_pos = crate::tools::use_tool::travel(up, heading, -2., r) * (r + clearance);
+            v.intent.work = true;
+            v.energy = 10.;
+            let id = v.id;
+            let mut fleet = Fleet::default();
+            fleet.all.insert(id, v);
+            let mut w = World::new();
+            w.insert_resource(b);
+            w.insert_resource(grid);
+            w.insert_resource(ice);
+            w.insert_resource(fleet);
+            w.insert_resource(clock());
+            w.init_resource::<Trails>();
+            w.init_resource::<TickHits>();
+            if let Some(state) = research {
+                w.insert_resource(state);
+            }
+            w.run_system_once(burn).unwrap();
+            let spent = 10. - w.resource::<Fleet>().all[&id].energy;
+            assert_eq!(w.resource::<TickHits>().0.len(), 1);
+            let hit = w.resource::<TickHits>().0[0];
+            w.resource_mut::<Fleet>()
+                .all
+                .get_mut(&id)
+                .unwrap()
+                .intent
+                .work = false;
+            w.resource_mut::<TickHits>().0.clear();
+            w.run_system_once(burn).unwrap();
+            assert!(w.resource::<TickHits>().0.is_empty());
+            assert_eq!(w.resource::<Fleet>().all[&id].energy, 10. - spent);
+            (spent, hit)
+        };
+        let old = run(None);
+        let zero = run(Some(fixture_research(&[])));
+        let state = fixture_research(&[ResearchNode::new(ResearchTrack::Engineering, 1)]);
+        let factor = state.effects().machine_drive_efficiency;
+        let upgraded = run(Some(state));
+        assert_eq!(old, zero);
+        assert_eq!(upgraded.1, old.1);
+        assert!((upgraded.0 - old.0 / factor).abs() < 1e-12);
+        assert!(upgraded.0 < old.0);
+        println!(
+            "E128 real gas work with same accepted game lane: baseline {:.9}, engineering {:.9}",
+            old.0, upgraded.0
+        );
+    }
 
     #[test]
     fn gas_producer_uses_only_partially_fueled_unexpanded_lane() {

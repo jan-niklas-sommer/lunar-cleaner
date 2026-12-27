@@ -958,6 +958,14 @@ impl Plugin for SessionPlugin {
             .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
             .add_systems(
                 FixedUpdate,
+                crate::tools::thermal::campaign_melt_bonus
+                    .after(SimSet::Tools)
+                    .before(SimSet::Thaw)
+                    .run_if(simulation_advances)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                FixedUpdate,
                 discard_stale_purchase_transmissions
                     .after(SimSet::AfterThaw)
                     .before(SimSet::Output)

@@ -647,6 +647,7 @@ fn show_state(
     drive: Res<LocalDrive>,
     fleet: Res<Fleet>,
     values: Res<Balancing>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut lines: ResMut<HudLines>,
 ) {
     let Some(vehicle) = drive.vehicle.and_then(|id| fleet.all.get(&id)) else {
@@ -660,7 +661,7 @@ fn show_state(
         catalog::display_name(vehicle.kind.key()),
         vehicle.speed.abs() * 3.6
     );
-    let capacity = vehicle.capacity(&values);
+    let capacity = vehicle.capacity_researched(&values, research.as_deref());
     if capacity > 0.0 {
         let store = if vehicle.settings(&values).tank_l.is_some() {
             "Tank"
