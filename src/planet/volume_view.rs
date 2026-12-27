@@ -247,6 +247,9 @@ pub struct MeshStats {
     /// Interior macro polygon edge without two published owners after
     /// collinear T-junction matching. Never counted as legitimate fine/chart seam.
     pub macro_open_edges: usize,
+    pub macro_open_length_m: f64,
+    pub macro_max_open_m: f64,
+    pub macro_unmatched_segments: usize,
     pub macro_overlaps: usize,
     pub macro_fallbacks: usize,
     pub vertices: usize,
@@ -1830,10 +1833,10 @@ fn render_natural_pieces<S: MeshSource>(
     }
     type EdgeRef = (usize, DVec2, DVec2);
     let mut unmatched = Vec::<EdgeRef>::new();
-    let mut pair = |ctx: &mut FieldContext<S>,
-                    mesh: &mut MeshBuilder,
-                    one: EdgeRef,
-                    two: EdgeRef|
+    let pair = |ctx: &mut FieldContext<S>,
+                mesh: &mut MeshBuilder,
+                one: EdgeRef,
+                two: EdgeRef|
      -> Result<(), String> {
         let (i, a, b) = one;
         let (j, c, d) = two;
@@ -1886,57 +1889,102 @@ fn render_natural_pieces<S: MeshSource>(
             _ => mesh.stats.macro_overlaps += 1,
         }
     }
-    // Exact endpoint equality handles almost every edge. If one adjacent
-    // polygon had an extra collinear macro-plane vertex, split its long
-    // neighbor at that actual vertex before comparing two layer profiles.
-    // This is an edge-only T junction repair, not another surface or skirt.
-    let mut lines = BTreeMap::<(i64, i64, i64), Vec<EdgeRef>>::new();
-    for e @ (_, a, b) in unmatched {
-        let mut dir = (b - a).normalize();
-        if dir.x < -1e-9 || (dir.x.abs() < 1e-9 && dir.y < 0.) {
-            dir = -dir;
+    // Exact endpoint equality handles almost every edge. For the residual
+    // T junctions, compare actual collinear intervals instead of rounding
+    // the direction/intercept into a single hash bucket. Two very small
+    // differences in independently clipped endpoints must not separate an
+    // otherwise identical physical edge merely at a bucket boundary.
+    mesh.stats.macro_unmatched_segments += unmatched.len();
+    const WELD_EPS: f64 = 2e-6; // < local render precision, < CELL_M/10,000.
+    // Sparse broad phase for the rare unmatched segments. A real overlap
+    // must share an AABB bin; no global quadratic comparison of all tiles.
+    let bins = |a: DVec2, b: DVec2| {
+        let lo = ((a.min(b) - DVec2::splat(WELD_EPS)) / PATCH_M).floor();
+        let hi = ((a.max(b) + DVec2::splat(WELD_EPS)) / PATCH_M).floor();
+        (lo.x as i32..=hi.x as i32)
+            .flat_map(move |x| (lo.y as i32..=hi.y as i32).map(move |y| (x, y)))
+    };
+    let mut spatial = BTreeMap::<(i32, i32), Vec<usize>>::new();
+    for (i, &(_, a, b)) in unmatched.iter().enumerate() {
+        for k in bins(a, b) {
+            spatial.entry(k).or_default().push(i);
         }
-        let key = (
-            (dir.x * 1e7).round() as i64,
-            (dir.y * 1e7).round() as i64,
-            (cross(dir, a) * 1e5).round() as i64,
-        );
-        lines.entry(key).or_default().push(e);
     }
-    for edges in lines.into_values() {
-        let (_, a, b) = edges[0];
-        let dir = (b - a).normalize();
-        let mut points = edges
-            .iter()
-            .flat_map(|&(_, a, b)| [a.dot(dir), b.dot(dir)])
-            .collect::<Vec<_>>();
-        points.sort_by(f64::total_cmp);
-        points.dedup_by(|a, b| (*a - *b).abs() < 2e-7);
-        for p in points.windows(2) {
-            if p[1] - p[0] < 2e-7 {
+    for (index, &(i, a, b)) in unmatched.iter().enumerate() {
+        let len = a.distance(b);
+        if len <= 1e-10 {
+            continue;
+        }
+        let dir = (b - a) / len;
+        let mut cuts = vec![0., len];
+        let mut neighbours = Vec::new();
+        let candidates = bins(a, b)
+            .filter_map(|k| spatial.get(&k))
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        for other in candidates {
+            let (j, c, d) = unmatched[other];
+            if index == other || i == j {
+                continue;
+            }
+            let segment = d - c;
+            if segment.dot(dir) >= 0.
+                || cross(dir, c - a).abs() > WELD_EPS
+                || cross(dir, d - a).abs() > WELD_EPS
+            {
+                continue;
+            }
+            let (s, t) = ((c - a).dot(dir), (d - a).dot(dir));
+            // Every other edge is oppositely directed, so t <= s.
+            let lo = t.max(0.);
+            let hi = s.min(len);
+            if hi - lo > 1e-10 {
+                cuts.extend([lo, hi]);
+                neighbours.push((other, j, c, d, s, t, lo, hi));
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        for p in cuts.windows(2) {
+            let width = p[1] - p[0];
+            if width < 1e-9 {
                 continue;
             }
             let mid = (p[0] + p[1]) * 0.5;
-            let owners = edges
+            let neighbours = neighbours
                 .iter()
-                .filter_map(|&(i, a, b)| {
-                    let (ta, tb) = (a.dot(dir), b.dot(dir));
-                    if mid < ta.min(tb) - 1e-8 || mid > ta.max(tb) + 1e-8 {
-                        return None;
-                    }
-                    let q = |x: f64| a.lerp(b, ((x - ta) / (tb - ta)).clamp(0., 1.));
-                    let (x, y) = if ta < tb {
-                        (q(p[0]), q(p[1]))
-                    } else {
-                        (q(p[1]), q(p[0]))
-                    };
-                    Some((i, x, y))
-                })
+                .filter(|n| mid >= n.6 - 1e-9 && mid <= n.7 + 1e-9)
                 .collect::<Vec<_>>();
-            match owners.as_slice() {
-                &[one, two] => pair(ctx, mesh, one, two)?,
-                &[_] => mesh.stats.macro_open_edges += 1,
-                [] => {}
+            match neighbours.as_slice() {
+                [other] => {
+                    let &(other, j, c, d, s, t, _, _) = *other;
+                    if index < other {
+                        let point = |u: f64| a + dir * u;
+                        let opposite = |u: f64| c.lerp(d, ((u - s) / (t - s)).clamp(0., 1.));
+                        pair(
+                            ctx,
+                            mesh,
+                            (i, point(p[0]), point(p[1])),
+                            (j, opposite(p[1]), opposite(p[0])),
+                        )?;
+                    }
+                }
+                [] => {
+                    mesh.stats.macro_open_edges += 1;
+                    mesh.stats.macro_open_length_m += width;
+                    mesh.stats.macro_max_open_m = mesh.stats.macro_max_open_m.max(width);
+                    #[cfg(test)]
+                    if width > 1e-6 {
+                        eprintln!(
+                            "E99 macro unmatched field={:?} width={width:.9} endpoints={:?} {:?} depth_mm={}",
+                            ctx.hex,
+                            a + dir * p[0],
+                            a + dir * p[1],
+                            pieces[i].column.total_mm
+                        );
+                    }
+                }
                 _ => mesh.stats.macro_overlaps += 1,
             }
         }
@@ -4311,6 +4359,9 @@ mod tests {
             let mut tile_count = 0;
             let mut coarse_triangles = 0;
             let mut open = 0;
+            let mut open_length = 0.;
+            let mut max_open = 0.0f64;
+            let mut unmatched = 0;
             let mut overlaps = 0;
             let mut fallback = 0;
             for h in fields {
@@ -4331,6 +4382,9 @@ mod tests {
                 coarse_triangles +=
                     background.stats.top_triangles + background.stats.wall_triangles;
                 open += background.stats.macro_open_edges;
+                open_length += background.stats.macro_open_length_m;
+                max_open = max_open.max(background.stats.macro_max_open_m);
+                unmatched += background.stats.macro_unmatched_segments;
                 overlaps += background.stats.macro_overlaps;
                 fallback += background.stats.macro_fallbacks;
                 if background.stats.macro_open_edges
@@ -4376,7 +4430,7 @@ mod tests {
             }
             let error = (nearest - physical.distance_m).abs();
             eprintln!(
-                "E99 actual {case} physical={:.6} rendered={nearest:.6} ray_error_m={error:.6} bounded_tiles={tile_count} coarse_tris={coarse_triangles} macro_open_edges={open} macro_overlaps={overlaps} macro_fallbacks={fallback} removed_m3={:.6}",
+                "E99 actual {case} physical={:.6} rendered={nearest:.6} ray_error_m={error:.6} bounded_tiles={tile_count} coarse_tris={coarse_triangles} macro_open_edges={open} macro_open_length={open_length:.9} macro_max_open={max_open:.9} macro_unmatched_input={unmatched} macro_overlaps={overlaps} macro_fallbacks={fallback} removed_m3={:.6}",
                 physical.distance_m,
                 volume.removed_m3()
             );
