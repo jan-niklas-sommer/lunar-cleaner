@@ -1452,8 +1452,10 @@ fn station_header(
         Node {
             width: percent(100.),
             flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
             align_items: AlignItems::Center,
-            column_gap: px(6.),
+            column_gap: px(8.),
+            row_gap: px(4.),
             padding: UiRect {
                 left: px(16.),
                 ..default()
@@ -1471,43 +1473,72 @@ fn station_header(
                 Node {
                     flex_direction: FlexDirection::Column,
                     flex_grow: 1.,
+                    // Reserve the title's entire real text column before
+                    // laying out Glütchen. At small viewport/high UiScale
+                    // the mascot wraps rather than covering the title.
+                    flex_basis: if show_heater { px(260.) } else { Val::Auto },
                     min_width: px(0.),
+                    max_width: percent(100.),
                     row_gap: px(4.),
                     ..default()
                 },
                 Pickable::IGNORE,
-            )).with_children(|copy| {
-            copy.spawn((
-                Node {
-                    column_gap: px(4.),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                Pickable::IGNORE,
             ))
-            .with_children(|line| {
-                for i in 0..4 {
-                    line.spawn((
-                        Node {
-                            width: px(13.),
-                            height: px(4.),
-                            ..default()
-                        },
-                        BackgroundColor(if i == 0 { theme::WARM } else { theme::ICE }),
-                        Pickable::IGNORE,
-                    ));
-                }
-                theme::label(line, caption, TypeRole::Overline);
-            });
-            theme::label(copy, heading, TypeRole::Display);
-            theme::label(copy, sub, TypeRole::Body);
+            .with_children(|copy| {
+                copy.spawn((
+                    Node {
+                        column_gap: px(4.),
+                        row_gap: px(3.),
+                        align_items: AlignItems::Center,
+                        flex_wrap: FlexWrap::Wrap,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(|line| {
+                    for i in 0..4 {
+                        line.spawn((
+                            Node {
+                                width: px(13.),
+                                height: px(4.),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                            BackgroundColor(if i == 0 { theme::WARM } else { theme::ICE }),
+                            Pickable::IGNORE,
+                        ));
+                    }
+                    theme::label(line, caption, TypeRole::Overline);
+                });
+                theme::label(copy, heading, TypeRole::Display);
+                theme::label(copy, sub, TypeRole::Body);
             });
             if show_heater {
-                hero.spawn(crate::menu::heater::slot(crate::menu::heater::Placement::Home, 96.));
+                // Keep the existing animated 96px mascot as a real separate
+                // flex item. No absolute positioning over the letters and
+                // no temporary shrink while the existing atlas is loading.
+                hero.spawn((
+                    Node {
+                        width: px(96.),
+                        height: px(96.),
+                        flex_shrink: 0.,
+                        margin: UiRect {
+                            left: Val::Auto,
+                            ..default()
+                        },
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_child(crate::menu::heater::slot(
+                    crate::menu::heater::Placement::Home,
+                    96.,
+                ));
             }
         },
     );
 }
+
 fn tr<'a>(view: &View, de: &'a str, en: &'a str) -> &'a str {
     view.prefs.language.text(de, en)
 }
@@ -1817,6 +1848,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     panel
         .spawn(Node {
             width: percent(100.),
+            flex_wrap: FlexWrap::Wrap,
             align_items: AlignItems::Center,
             column_gap: px(8.),
             ..default()
@@ -1825,6 +1857,8 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
             header
                 .spawn(Node {
                     flex_grow: 1.,
+                    flex_basis: px(220.),
+                    max_width: percent(100.),
                     min_width: px(0.),
                     flex_direction: FlexDirection::Column,
                     ..default()
@@ -2524,8 +2558,13 @@ mod cozy {
                 min_width: px(0.),
                 min_height: px(0.),
                 padding: UiRect {
-                    left: percent(12.),
-                    right: percent(10.),
+                    // CSS/Taffy percent paddings resolve against the
+                    // *containing* viewport width, not this 560px book.
+                    // On 1280x720 that ate >270px of the paper. These insets
+                    // match the book art in logical pixels at its max size,
+                    // and remain bounded even on ultrawide screens.
+                    left: px(70.),
+                    right: px(58.),
                     top: px(35.),
                     bottom: px(35.),
                 },
@@ -2583,6 +2622,47 @@ mod cozy {
             INK
         }
     }
+    /// Only actual local text: stronger hierarchy using the existing
+    /// embedded Fira Sans Bold for action labels, regular Fira Sans for
+    /// prose, and Fira Mono Medium for page captions/technical values.
+    /// No new font dependency/registry, fake glyphs, or global theme change.
+    fn apply_text_style(world: &mut World, entity: Entity) {
+        let role = world.get::<TypeRole>(entity).copied();
+        let caption = world.get::<theme::ButtonCaption>(entity).is_some();
+        if let Some(mut color) = world.get_mut::<TextColor>(entity) {
+            // Keep semantic rust/teal states, but do not mute ordinary page
+            // copy or actual controls: the ink on warm paper should read
+            // cleanly, rather than a grey technical-console remnant.
+            color.0 = if color.0 == theme::DANGER || color.0 == theme::WARM {
+                RUST
+            } else if color.0 == palette::ACCENT_TEAL {
+                SECONDARY
+            } else {
+                INK
+            };
+        }
+        let size = match (role, caption) {
+            (Some(TypeRole::Display), _) => 42.,
+            (Some(TypeRole::Heading), _) => 24.,
+            (Some(TypeRole::Body), _) => 18.,
+            (Some(TypeRole::Caption), _) => 16.,
+            (Some(TypeRole::Metric), _) => 17.,
+            (Some(TypeRole::Overline), true) => 18.,
+            (Some(TypeRole::Overline), false) => 15.,
+            (None, _) => return,
+        };
+        if let Some(mut font) = world.get_mut::<TextFont>(entity) {
+            font.font_size = TextFont::from_font_size(size).font_size;
+        }
+        if caption && role == Some(TypeRole::Body) {
+            // TypeRole is solely the shared ThemePlugin's visual-font
+            // selection. The new entity still has Added<TypeRole> when
+            // that plugin runs on PostUpdate. Reuse its existing Bold
+            // handle, without duplicate loaded fonts or a new type system.
+            world.entity_mut(entity).insert(TypeRole::Heading);
+        }
+    }
+
     fn icon(action: MenuAction) -> Option<Picture> {
         match action {
             MenuAction::Solo | MenuAction::LoadSolo => Some(Picture::Solo),
@@ -2713,14 +2793,7 @@ mod cozy {
                     add_ring(world, &art, entity, Picture::Error);
                     continue;
                 }
-                if let Some(mut color) = world.get_mut::<TextColor>(entity) {
-                    color.0 = ink_for(color.0);
-                }
-                if world.get::<TypeRole>(entity) == Some(&TypeRole::Display) {
-                    if let Some(mut font) = world.get_mut::<TextFont>(entity) {
-                        font.font_size = TextFont::from_font_size(42.).font_size;
-                    }
-                }
+                apply_text_style(world, entity);
                 // Restyle the existing status/section cards and header marks,
                 // never arbitrary image/material colors.
                 if let Some(mut fill) = world.get_mut::<BackgroundColor>(entity) {
@@ -3022,6 +3095,55 @@ mod cozy {
         }
         fn has_action(app: &mut App, name: MenuAction) -> bool {
             key(app, action_key(name)).is_some()
+        }
+
+        #[test]
+        fn e191_cozy_real_book_local_padding_and_readable_type_roles() {
+            let mut app = production_book_fixture();
+            let world = app.world_mut();
+            let book = world
+                .query_filtered::<&Node, With<Book>>()
+                .single(world)
+                .unwrap();
+            assert_eq!(book.padding.left, px(70.));
+            assert_eq!(book.padding.right, px(58.));
+            assert_eq!(book.width, px(560.));
+            let (title, title_font) = world
+                .query::<(Entity, &Text, &TextFont)>()
+                .iter(world)
+                .find_map(|(entity, text, font)| {
+                    (text.0 == "EISPLANET").then_some((entity, font.font_size))
+                })
+                .expect("real localized home title");
+            assert!(matches!(title_font, bevy::text::FontSize::Px(size) if size == 42.));
+            let copy = world.get::<ChildOf>(title).unwrap().parent();
+            let copy_node = world.get::<Node>(copy).unwrap();
+            assert_eq!(copy_node.flex_basis, px(260.));
+            assert_eq!(copy_node.max_width, percent(100.));
+            let header = world.get::<ChildOf>(copy).unwrap().parent();
+            let header_node = world.get::<Node>(header).unwrap();
+            assert_eq!(header_node.flex_wrap, FlexWrap::Wrap);
+            assert!(world.get::<Children>(header).unwrap().iter().any(|child| {
+                world.get::<Node>(child).is_some_and(|node| {
+                    node.width == px(96.) && node.height == px(96.) && node.flex_shrink == 0.
+                })
+            }));
+            let mut captions = world
+                .query_filtered::<(&Text, &TextFont, &TypeRole, &TextColor), With<theme::ButtonCaption>>();
+            let mut found = 0;
+            for (text, font, role, color) in captions.iter(world) {
+                if text.0.chars().count() > 2 {
+                    assert_eq!(
+                        *role,
+                        TypeRole::Heading,
+                        "real action uses existing bold font"
+                    );
+                    assert!(matches!(font.font_size, bevy::text::FontSize::Px(size) if size == 18.));
+                    assert_eq!(color.0, INK);
+                    found += 1;
+                }
+            }
+            assert!(found >= 7);
         }
 
         #[test]
