@@ -224,10 +224,11 @@
         "src/studio/report/ui.rs",
         "src/studio/report/mod.rs",
         "src/playtest_report.rs",
-        "docs/abnahme/E191-report-locale-doti.md"
+        "docs/abnahme/E191-report-locale-doti.md",
+        "src/e191_local_review.rs"
       ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Previously agreed native EN/DE report presentation; preserve privacy, consent and export bytes.",
-      "updated": "2026-12-27T17:06:29+00:00"
+      "note": "Owner assigned Core+Studio locale presentation and actual native report gate; preserve all privacy, data/export, other E191 gates.",
+      "updated": "2026-12-27T17:10:02+00:00"
     }
   ],
   "acks": [
@@ -255,5 +256,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:06:30+00:00"
+  "reported_at": "2026-12-27T17:10:02+00:00"
 }
