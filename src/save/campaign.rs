@@ -10,9 +10,11 @@ use crate::{
     economy::research::ResearchState,
     session::{FrozenCampaignProfile, Role, RoundInfo, SnapshotEpoch},
     test_world::{self, Context},
+    victory::timelapse::{HistoryArchive, MAX_HISTORY_BYTES},
 };
 use bevy::prelude::*;
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -24,7 +26,11 @@ const MAGIC: &[u8; 4] = b"CP01";
 const MAGIC_PROFILE: &[u8; 4] = b"CP02";
 const META_HEADER: usize = 12;
 const RESEARCH_META_MAGIC: &[u8; 4] = b"RCP1";
-const MAX_META_BYTES: usize = 2 * FrozenCampaignProfile::MAX_BYTES + 8;
+const MAX_PROFILE_META_BYTES: usize = 2 * FrozenCampaignProfile::MAX_BYTES + 8;
+// CP02 outer envelope is unchanged. The nested HCP1 tag extends its old
+// profile-only FCP1 or RCP1 data with per-planet history. No new V4 fields.
+const HISTORY_META_MAGIC: &[u8; 4] = b"HCP1";
+const HISTORY_META_HEADER: usize = 12;
 const HEADER: usize = 40;
 const ENTRY: usize = 20;
 const MAX_PLANETS: usize = 256;
@@ -57,6 +63,7 @@ struct Archive {
     planets: Vec<Planet>,
     frozen_profile: Option<FrozenCampaignProfile>,
     research: Option<ResearchState>,
+    histories: BTreeMap<PlanetId, Vec<u8>>,
 }
 impl Archive {
     fn new(body: Vec<u8>) -> Result<Self, String> {
@@ -71,6 +78,7 @@ impl Archive {
             next: 2,
             frozen_profile: None,
             research: None,
+            histories: BTreeMap::new(),
             planets: vec![Planet {
                 id: PlanetId(1),
                 body,
@@ -109,9 +117,8 @@ impl Archive {
         self.planets.push(Planet { id, body });
         Ok(id)
     }
-    fn encode(&self) -> Result<Vec<u8>, String> {
-        self.body(self.active)?;
-        let meta = match (&self.frozen_profile, &self.research) {
+    fn profile_metadata(&self) -> Result<Option<Vec<u8>>, String> {
+        Ok(match (&self.frozen_profile, &self.research) {
             (None, None) => None,
             (Some(p), None) => Some(p.encode()?), // exact historical CP02/FCP1
             (Some(p), Some(r)) => {
@@ -126,7 +133,66 @@ impl Archive {
                 Some(bytes)
             }
             (None, Some(_)) => return Err("Forschungsstand ohne eingefrorenes Profil".into()),
-        };
+        })
+    }
+    fn history_budget(&self, selected: PlanetId) -> Result<usize, String> {
+        self.body(selected)?;
+        let profile_len = self.profile_metadata()?.map_or(0, |p| p.len());
+        let base = HEADER + META_HEADER + HISTORY_META_HEADER + profile_len + ENTRY;
+        let body_bytes = self
+            .planets
+            .iter()
+            .try_fold(base, |n, p| n.checked_add(ENTRY)?.checked_add(p.body.len()));
+        self.histories
+            .iter()
+            .filter(|(id, _)| **id != selected)
+            .try_fold(
+                body_bytes.ok_or("Kampagnengroesse uebergelaufen")?,
+                |n, (_, b)| n.checked_add(ENTRY)?.checked_add(b.len()),
+            )
+            .and_then(|n| depth::MAX_SAVE_PAYLOAD.checked_sub(n))
+            .map(|n| n.min(MAX_HISTORY_BYTES))
+            .ok_or("Kein Platz fuer bestaetigten Verlauf im 256-MiB-Kampagnenlimit.".into())
+    }
+    fn metadata(&self) -> Result<Option<Vec<u8>>, String> {
+        let profile = self.profile_metadata()?;
+        if self.histories.is_empty() {
+            return Ok(profile);
+        }
+        if self.histories.len() > self.planets.len() {
+            return Err("Zu viele Zeitrafferabschnitte".into());
+        }
+        let p = profile.as_deref().unwrap_or(&[]);
+        let len = self
+            .histories
+            .values()
+            .try_fold(HISTORY_META_HEADER + p.len(), |n, b| {
+                n.checked_add(ENTRY)?.checked_add(b.len())
+            })
+            .filter(|&n| n <= depth::MAX_SAVE_PAYLOAD)
+            .ok_or("Zeitraffermetadaten zu gross")?;
+        let mut b = Vec::new();
+        b.try_reserve_exact(len)
+            .map_err(|_| "Zu wenig Speicher fuer Kampagnenverlauf")?;
+        b.extend_from_slice(HISTORY_META_MAGIC);
+        b.extend_from_slice(&(p.len() as u32).to_le_bytes());
+        b.extend_from_slice(&(self.histories.len() as u32).to_le_bytes());
+        b.extend_from_slice(p);
+        for (id, history) in &self.histories {
+            self.body(*id)?;
+            if history.len() > MAX_HISTORY_BYTES {
+                return Err("Zeitraffer zu gross".into());
+            }
+            b.extend_from_slice(&id.0.to_le_bytes());
+            b.extend_from_slice(&(history.len() as u32).to_le_bytes());
+            b.extend_from_slice(&depth::checksum(history).to_le_bytes());
+            b.extend_from_slice(history);
+        }
+        Ok(Some(b))
+    }
+    fn encode(&self) -> Result<Vec<u8>, String> {
+        self.body(self.active)?;
+        let meta = self.metadata()?;
         let initial = HEADER + meta.as_ref().map_or(0, |p| META_HEADER + p.len());
         let len = self
             .planets
@@ -172,28 +238,63 @@ impl Archive {
         if id.0 == [0; 16] || count == 0 || count > MAX_PLANETS || count > b.len() / ENTRY {
             return Err("Ungültiger Kampagnenkopf.".into());
         }
+        let mut histories = BTreeMap::new();
         let (frozen_profile, research) = if &h[..4] == MAGIC_PROFILE {
             let mh = take(&mut b, META_HEADER)?;
             let n = u32::from_le_bytes(mh[..4].try_into().unwrap()) as usize;
-            if n > MAX_META_BYTES {
-                return Err("Kampagnenprofil-Metadaten zu gross.".into());
+            if n > depth::MAX_SAVE_PAYLOAD {
+                return Err("Kampagnenmetadaten zu gross.".into());
             }
             let raw = take(&mut b, n)?;
             if depth::checksum(raw) != u64::from_le_bytes(mh[4..].try_into().unwrap()) {
-                return Err("Beschaedigtes Kampagnenprofil.".into());
+                return Err("Beschaedigte Kampagnenmetadaten.".into());
             }
-            if raw.starts_with(RESEARCH_META_MAGIC) {
+            if raw.starts_with(HISTORY_META_MAGIC) {
                 let mut data = &raw[4..];
-                let n = u32::from_le_bytes(take(&mut data, 4)?.try_into().unwrap()) as usize;
-                if n > FrozenCampaignProfile::MAX_BYTES {
-                    return Err("Kampagnenprofil-Metadaten zu gross".into());
+                let profile_len =
+                    u32::from_le_bytes(take(&mut data, 4)?.try_into().unwrap()) as usize;
+                let history_count =
+                    u32::from_le_bytes(take(&mut data, 4)?.try_into().unwrap()) as usize;
+                if profile_len > MAX_PROFILE_META_BYTES
+                    || history_count == 0
+                    || history_count > count
+                {
+                    return Err("Ungueltige Zeitraffermetadatenlaenge.".into());
                 }
-                let profile = FrozenCampaignProfile::decode(take(&mut data, n)?)?;
-                let research = ResearchState::decode_snapshot(profile.settings(), data)?;
-                (Some(profile), Some(research))
+                let profile = take(&mut data, profile_len)?;
+                let decoded = if profile.is_empty() {
+                    (None, None)
+                } else {
+                    decode_profile(profile)?
+                };
+                let mut last = 0;
+                for _ in 0..history_count {
+                    let e = take(&mut data, ENTRY)?;
+                    let id = PlanetId(u64::from_le_bytes(e[..8].try_into().unwrap()));
+                    let n = u32::from_le_bytes(e[8..12].try_into().unwrap()) as usize;
+                    let hash = u64::from_le_bytes(e[12..].try_into().unwrap());
+                    if id.0 <= last || id.0 >= next || n > MAX_HISTORY_BYTES {
+                        return Err("Ungueltige Zeitraffer-Planet-ID/Laenge.".into());
+                    }
+                    last = id.0;
+                    let raw_history = take(&mut data, n)?;
+                    if depth::checksum(raw_history) != hash {
+                        return Err("Beschaedigter Zeitraffer.".into());
+                    }
+                    HistoryArchive::decode(raw_history)?;
+                    let mut owned = Vec::new();
+                    owned
+                        .try_reserve_exact(n)
+                        .map_err(|_| "Zu wenig Speicher fuer Zeitraffer")?;
+                    owned.extend_from_slice(raw_history);
+                    histories.insert(id, owned);
+                }
+                if !data.is_empty() {
+                    return Err("Unerwartete Zeitraffer-Restbytes.".into());
+                }
+                decoded
             } else {
-                // E114 profile-only CP02/FCP1 is supported exactly.
-                (Some(FrozenCampaignProfile::decode(raw)?), None)
+                decode_profile(raw)?
             }
         } else {
             (None, None)
@@ -232,9 +333,32 @@ impl Archive {
             planets,
             frozen_profile,
             research,
+            histories,
         };
         a.body(active)?;
+        for id in a.histories.keys() {
+            a.body(*id)?;
+        }
         Ok(a)
+    }
+}
+fn decode_profile(
+    raw: &[u8],
+) -> Result<(Option<FrozenCampaignProfile>, Option<ResearchState>), String> {
+    if raw.len() > MAX_PROFILE_META_BYTES {
+        return Err("Kampagnenprofil-Metadaten zu gross.".into());
+    }
+    if raw.starts_with(RESEARCH_META_MAGIC) {
+        let mut data = &raw[4..];
+        let n = u32::from_le_bytes(take(&mut data, 4)?.try_into().unwrap()) as usize;
+        if n > FrozenCampaignProfile::MAX_BYTES {
+            return Err("Kampagnenprofil-Metadaten zu gross".into());
+        }
+        let profile = FrozenCampaignProfile::decode(take(&mut data, n)?)?;
+        let research = ResearchState::decode_snapshot(profile.settings(), data)?;
+        Ok((Some(profile), Some(research)))
+    } else {
+        Ok((Some(FrozenCampaignProfile::decode(raw)?), None))
     }
 }
 fn take<'a>(b: &mut &'a [u8], n: usize) -> Result<&'a [u8], String> {
@@ -415,17 +539,19 @@ pub(super) fn stage_round(
     active: Option<ActivePlanet>,
     frozen_profile: Option<FrozenCampaignProfile>,
     research: Option<ResearchState>,
+    history: Option<HistoryArchive>,
     cancel: Option<&AtomicBool>,
 ) -> Result<(PendingFile, PendingCampaign), String> {
     if frozen_profile.is_some() && !matches!(&snapshot.world, format_v4::SavedWorld::Volume(_)) {
         return Err("Eingefrorene Kampagne braucht eine Volumenrunde.".into());
     }
     let identity = frozen_identity(&snapshot)?;
-    prepare_cancellable(registry, snapshot, cancel)?;
+    let prepared = prepare_cancellable(registry, snapshot, cancel)?;
+    let current_history = history.map(|h| prepared.validate_history(h)).transpose()?;
     let old = existing_head(path, ctx)?
         .map(|_| read(path, ctx))
         .transpose()?;
-    let a = if let Some((h, bytes)) = &old {
+    let mut a = if let Some((h, bytes)) = &old {
         if h.version != VERSION {
             return Err(
                 "Einzelspielstand zunächst ausdrücklich in neue Kampagnendatei migrieren.".into(),
@@ -457,7 +583,19 @@ pub(super) fn stage_round(
         } else {
             a.checked_snapshot(a.active)?
         };
-        prepare_cancellable(registry, prev_active, cancel)?;
+        let previous = prepare_cancellable(registry, prev_active, cancel)?;
+        if let Some(raw) = a.histories.get(&a.active) {
+            previous.validate_history(HistoryArchive::decode(raw)?)?;
+        }
+        if let Some(raw) = a.histories.get(&planet) {
+            let old_history = HistoryArchive::decode(raw)?;
+            if !current_history
+                .as_ref()
+                .is_some_and(|new| new.extends_observations(&old_history))
+            {
+                return Err("Vorheriger bestaetigter Zeitraffer wuerde verloren gehen; Kampagne zuerst laden.".into());
+            }
+        }
         a.planets.iter_mut().find(|p| p.id == planet).unwrap().body = body;
         a.active = planet;
         a.research = research;
@@ -468,6 +606,11 @@ pub(super) fn stage_round(
         a.research = research;
         a
     };
+    if let Some(history) = current_history {
+        let budget = a.history_budget(a.active)?;
+        let bytes = history.encode_bounded(budget)?;
+        a.histories.insert(a.active, bytes);
+    }
     stage(path, ctx, &a, old, cancel)
 }
 
@@ -485,6 +628,9 @@ pub(super) fn prepare_loaded(
         .as_ref()
         .map(|p| ResearchState::from_frozen(p.settings()))
         .transpose()?);
+    if let Some(raw) = a.histories.get(&planet) {
+        p.attach_history(HistoryArchive::decode(raw)?)?;
+    }
     p.campaign = Some(ActivePlanet {
         id: a.id,
         planet,
@@ -607,7 +753,10 @@ pub fn restore_previous_as(
     }
     let a = Archive::decode(&b)?;
     for planet in &a.planets {
-        prepare_cancellable(world, a.checked_snapshot(planet.id)?, None)?;
+        let p = prepare_cancellable(world, a.checked_snapshot(planet.id)?, None)?;
+        if let Some(raw) = a.histories.get(&planet.id) {
+            p.validate_history(HistoryArchive::decode(raw)?)?;
+        }
     }
     let (file, pending) = stage(destination, ctx, &a, None, None)?;
     pending.publish(file, ctx)?;
@@ -630,6 +779,7 @@ mod tests {
             next: 2,
             frozen_profile: None,
             research: None,
+            histories: BTreeMap::new(),
             planets: vec![Planet {
                 id: PlanetId(1),
                 body: bytes(5),
