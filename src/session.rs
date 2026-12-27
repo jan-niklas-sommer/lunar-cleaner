@@ -17,6 +17,7 @@ use bevy::{
     prelude::*,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::{BTreeMap, BTreeSet};
 use types::*;
 
 use crate::{
@@ -75,23 +76,140 @@ pub enum SimSet {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoundSetup;
 
-/// Eingaben des lokalen Spielers bis zum nächsten Tick.
+/// Local click identity while an ordinary Action is still queued. This is
+/// NOT another network order id: begin_tick assigns the existing Action.seq
+/// in normal queue order. The scope prevents reusing an old click or retry
+/// when the world/connection/player changes (guest sequence resets on join).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct LocalPurchaseToken {
+    epoch: u64,
+    player: PlayerId,
+    role: u8,
+    serial: u64,
+}
+impl LocalPurchaseToken {
+    pub(crate) fn matches(self, epoch: u64, player: PlayerId, role: Role) -> bool {
+        self.epoch == epoch && self.player == player && self.role == Self::role_tag(role)
+    }
+    fn role_tag(role: Role) -> u8 {
+        match role {
+            Role::Solo => 0,
+            Role::Host => 1,
+            Role::Guest => 2,
+        }
+    }
+}
+struct QueuedAction {
+    kind: ActionKind,
+    purchase: Option<LocalPurchaseToken>,
+}
+/// Local inputs while waiting for the next tick. Tracked purchases get the
+/// same numbering as all other input; nothing here is replicated or saved.
 #[derive(Resource, Default)]
-pub struct Outbox(Vec<ActionKind>);
-
+pub struct Outbox {
+    queue: Vec<QueuedAction>,
+    tracked: BTreeMap<LocalPurchaseToken, Option<Action>>,
+    retries: BTreeSet<LocalPurchaseToken>,
+    serial: u64,
+}
 impl Outbox {
     /// Dauerzustände ersetzen ihren Vorgänger, Aufträge werden angehängt.
     pub fn push(&mut self, kind: ActionKind) {
         if kind.is_continuous()
             && let Some(old) = self
-                .0
+                .queue
                 .iter_mut()
-                .find(|old| std::mem::discriminant(*old) == std::mem::discriminant(&kind))
+                .find(|old| std::mem::discriminant(&old.kind) == std::mem::discriminant(&kind))
         {
-            *old = kind;
+            old.kind = kind;
         } else {
-            self.0.push(kind);
+            self.queue.push(QueuedAction {
+                kind,
+                purchase: None,
+            });
         }
+    }
+    /// Shop click -> concrete ordinary Action, numbered only by begin_tick.
+    /// At most one UI request is normally open; the small bound prevents an
+    /// orphaned presentation client from accumulating an unbounded mapping.
+    pub(crate) fn push_purchase(
+        &mut self,
+        kind: ActionKind,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+    ) -> Option<LocalPurchaseToken> {
+        if !matches!(&kind, ActionKind::Buy { .. } | ActionKind::Upgrade { .. })
+            || self.tracked.len() >= 32
+        {
+            return None;
+        }
+        self.serial = self.serial.checked_add(1)?;
+        let token = LocalPurchaseToken {
+            epoch,
+            player,
+            role: LocalPurchaseToken::role_tag(role),
+            serial: self.serial,
+        };
+        self.tracked.insert(token, None);
+        self.queue.push(QueuedAction {
+            kind,
+            purchase: Some(token),
+        });
+        Some(token)
+    }
+    pub(crate) fn purchase_action(&self, token: LocalPurchaseToken) -> Option<&Action> {
+        self.tracked.get(&token).and_then(Option::as_ref)
+    }
+    pub(crate) fn knows_purchase(&self, token: LocalPurchaseToken) -> bool {
+        self.tracked.contains_key(&token)
+    }
+    /// No new Action/seq and no local Host retry: guest transport already
+    /// rejects all repeated/non-increasing Action.seq in one connection.
+    /// This does not promise that retry will recover a missing result; a
+    /// subsequent input may have advanced the host's high-water mark.
+    pub(crate) fn retry_purchase(
+        &mut self,
+        token: LocalPurchaseToken,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+    ) -> bool {
+        if role != Role::Guest
+            || !token.matches(epoch, player, role)
+            || self.purchase_action(token).is_none()
+        {
+            return false;
+        }
+        self.retries.insert(token)
+    }
+    pub(crate) fn finish_purchase(&mut self, token: LocalPurchaseToken) {
+        self.tracked.remove(&token);
+        self.retries.remove(&token);
+        self.queue.retain(|q| q.purchase != Some(token));
+    }
+    fn discard_old_purchases(
+        &mut self,
+        epoch: u64,
+        player: PlayerId,
+        role: Role,
+    ) -> BTreeSet<OrderId> {
+        let stale = self
+            .tracked
+            .iter()
+            .filter(|(token, _)| !token.matches(epoch, player, role))
+            .filter_map(|(_, action)| action.as_ref().map(Action::order))
+            .collect();
+        self.tracked
+            .retain(|token, _| token.matches(epoch, player, role));
+        self.retries
+            .retain(|token| token.matches(epoch, player, role));
+        self.queue.retain(|q| {
+            q.purchase.is_none_or(|token| {
+                token.matches(epoch, player, role) && self.tracked.contains_key(&token)
+            })
+        });
+        stale
     }
 }
 
@@ -554,6 +672,13 @@ impl Plugin for SessionPlugin {
             .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
             .add_systems(
                 FixedUpdate,
+                discard_stale_purchase_transmissions
+                    .after(SimSet::AfterThaw)
+                    .before(SimSet::Output)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                FixedUpdate,
                 (apply_player_actions, crate::player::locomotion::host_step)
                     .chain()
                     .in_set(SimSet::Movement),
@@ -567,6 +692,7 @@ pub fn begin_tick(
     role: Res<Role>,
     local: Res<LocalPlayer>,
     mut seq: ResMut<NextSeq>,
+    epoch: Option<Res<SnapshotEpoch>>,
     mut outbox: ResMut<Outbox>,
     mut inbox: ResMut<Inbox>,
     mut to_host: ResMut<ToHost>,
@@ -578,20 +704,65 @@ pub fn begin_tick(
     actions.0.clear();
     hits.0.clear();
     thaw.0.clear();
-    if let Some(mut volume)=volume { volume.deltas.clear(); volume.receipt=None; volume.contacts.clear(); }
-    let own = outbox.0.drain(..).map(|kind| {
+    if let Some(mut volume) = volume {
+        volume.deltas.clear();
+        volume.receipt = None;
+        volume.contacts.clear();
+    }
+    let current_epoch = epoch.map_or(0, |e| e.0);
+    let stale = outbox.discard_old_purchases(current_epoch, local.0, *role);
+    if !stale.is_empty() {
+        to_host.0.retain(|action| !stale.contains(&action.order()));
+    }
+    let mut own = Vec::new();
+    // Same assigned guest retry can never consume a fresh sequence. Existing
+    // queued/sent input order is preserved; retry precedes new local numbers
+    // in this tick to give it the best chance before the host high-water mark.
+    let retries = std::mem::take(&mut outbox.retries);
+    if *role == Role::Guest {
+        for token in retries {
+            if let Some(action) = outbox.purchase_action(token) {
+                own.push(action.clone());
+            }
+        }
+    }
+    for queued in std::mem::take(&mut outbox.queue) {
         seq.0 += 1;
-        Action {
+        let action = Action {
             player: local.0,
             seq: seq.0,
-            kind,
+            kind: queued.kind,
+        };
+        if let Some(token) = queued.purchase {
+            // Exactly the Action that will enter TickActions/ToHost, not a
+            // prediction from button order or the latest receipt's seq.
+            if let Some(assignment) = outbox.tracked.get_mut(&token) {
+                *assignment = Some(action.clone());
+            }
         }
-    });
+        own.push(action);
+    }
     if *role == Role::Guest {
         to_host.0.extend(own);
     } else {
         actions.0.extend(own);
         actions.0.append(&mut inbox.0);
+    }
+}
+
+/// A guest can install a snapshot between Input and Output of the same tick.
+/// Do not send a numbered purchase from the previous scope over the new
+/// connection's reset sequence/ledger. Ordinary inputs are untouched.
+pub(crate) fn discard_stale_purchase_transmissions(
+    role: Res<Role>,
+    local: Res<LocalPlayer>,
+    epoch: Res<SnapshotEpoch>,
+    mut outbox: ResMut<Outbox>,
+    mut to_host: ResMut<ToHost>,
+) {
+    let stale = outbox.discard_old_purchases(epoch.0, local.0, *role);
+    if !stale.is_empty() {
+        to_host.0.retain(|action| !stale.contains(&action.order()));
     }
 }
 
