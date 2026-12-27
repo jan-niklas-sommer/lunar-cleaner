@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-27",
+  "purpose": "User requested no local-only work. Prior archive parent preserves every committed feature tip. These additional actual old project-only stashes preserve the previously uncommitted material, not merged into production.",
+  "committed_archive": "4ddc16f3dd1aad9a2d259822dda9266eee0a8265",
+  "stashes": [
+    {
+      "former_worktree": "eisplanet-cozy-ui-probe",
+      "stash_commit": "1540dbf2a7a309a86bda2d2fabe20cfb8bdc651b",
+      "status_at_archive": "?? assets/studio/cozy-ui-probe/\n?? docs/studio/cozy-ui-probe/\n?? examples/studio_cozy_ui.rs\n?? examples/support/cozy_fieldbook.rs\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    },
+    {
+      "former_worktree": "eisplanet-e107-e108-e111-check",
+      "stash_commit": "db2530bae6c3ab3cee5451a2133fcca70664d19f",
+      "status_at_archive": " M src/game/volume_balance_tests.rs\n M src/planet/coast/render.rs\n M src/planet/nature_view.rs\n?? src/planet/coast/water_budget_test.rs\n?? src/planet/e107_nature_regression.rs\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    },
+    {
+      "former_worktree": "eisplanet-e149",
+      "stash_commit": "5a6b882b68c391e9a94062ac5c9ac09df460bc1c",
+      "status_at_archive": " M src/ui/hud.rs\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    },
+    {
+      "former_worktree": "eisplanet-e234-cozy-plan",
+      "stash_commit": "e363d0415f4c9337e6b9ffc14d2292dbc549961a",
+      "status_at_archive": " M tools/studio/build/Build-Playtest.ps1\n M tools/studio/build/Package-Library.ps1\n M tools/studio/build/Test-PackageRules.ps1\n?? docs/studio/e234/cozy-runtime-plan.md\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    },
+    {
+      "former_worktree": "eisplanet-e234-cozy-qa",
+      "stash_commit": "5f3b9e9e27ae693c6fd0aa08832d022f16d52a76",
+      "status_at_archive": " M tools/studio/build/Test-E234RuntimeContract.ps1\n?? docs/studio/e234/cozy-runtime-review.md\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    },
+    {
+      "former_worktree": "eisplanet-e234-cozy-verify",
+      "stash_commit": "a8fb7d7f44423d2cb1f4cbb0260e8bd9e0818e00",
+      "status_at_archive": " M tools/studio/build/Test-E234RuntimeAssets.ps1\n M tools/studio/build/Verify-Playtest.ps1\n?? docs/studio/e234/cozy-runtime-verify.md\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    },
+    {
+      "former_worktree": "eisplanet-skybox-probe",
+      "stash_commit": "1af34cdb823d7bfeab9c96d16151665d9e15f9ff",
+      "status_at_archive": "?? docs/studio/skybox-probe/proof-r1/\n?? docs/studio/skybox-probe/proof-r2/\n?? docs/studio/skybox-probe/run-r1.log\n?? docs/studio/skybox-probe/run-r2.log\n?? docs/studio/skybox-probe/run-r3.log\n",
+      "restore": "git stash apply --index <stash_commit> in isolated worktree at the stash first parent"
+    }
+  ]
+}
