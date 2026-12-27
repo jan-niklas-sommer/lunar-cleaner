@@ -304,18 +304,6 @@
       "updated": "2026-12-27T18:57:16+00:00"
     },
     {
-      "task": "E227-DOT-R4-MOTION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/review_volume.rs",
-        "src/review_r4_motion.rs",
-        "docs/abnahme/E227-r4-motion.md"
-      ],
-      "note": "Source 015a405 focused marked 4-take native witness, compile/run pending",
-      "updated": "2026-12-27T19:04:43+00:00"
-    },
-    {
       "task": "E134-DOT-LIVE-COCKPIT",
       "slot": null,
       "state": "ready",
@@ -402,15 +390,15 @@
     },
     {
       "task": "E134-DOT-NATIVE-REVIEW",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/review_ui.rs",
         "src/review_cockpit.rs",
         "docs/abnahme/E134-native-doti.md"
       ],
-      "note": "One focused marked native cockpit review over five original vehicles, actual normal purchase/seat/camera and instruments, no broad GPU or model mutations",
-      "updated": "2026-12-27T19:22:53+00:00"
+      "note": "Source b10f92a targeted actual five-cockpit fixture, real native run pending",
+      "updated": "2026-12-27T19:37:05+00:00"
     },
     {
       "task": "E199-E163-DOT-EXPEDITION-CONFIG",
@@ -481,6 +469,17 @@
       ],
       "note": "Root-cause actual R5 native image unchanged: trace chart seam/near-far geometry and actual draw path, propose smallest true geometry correction; do not touch active volume material",
       "updated": "2026-12-27T19:35:13+00:00"
+    },
+    {
+      "task": "E227-DOT-R4-MOTION-REFINE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/review_r4_motion.rs",
+        "docs/abnahme/E227-r4-motion.md"
+      ],
+      "note": "Refine actual fourth motion witness with verified finite vehicle geometry and fix isolated synthetic-history gate; preserve true wall/low-lip evidence, no gameplay modification",
+      "updated": "2026-12-27T19:37:10+00:00"
     }
   ],
   "acks": [
@@ -508,5 +507,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:35:13+00:00"
+  "reported_at": "2026-12-27T19:37:10+00:00"
 }
