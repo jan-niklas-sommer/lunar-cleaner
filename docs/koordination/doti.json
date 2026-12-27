@@ -272,18 +272,6 @@
       "updated": "2026-12-27T18:15:59+00:00"
     },
     {
-      "task": "E125-DOT-TIMELAPSE-UI",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/ui/timelapse.rs",
-        "src/victory.rs",
-        "docs/abnahme/E125-ui-doti.md"
-      ],
-      "note": "Actual existing orbital presentation adapter for immutable history, no new simulation clock or fake global progress; coordinate E125 runtime",
-      "updated": "2026-12-27T18:15:59+00:00"
-    },
-    {
       "task": "E121-DOT-CONTROLLER",
       "slot": 6,
       "state": "working",
@@ -319,6 +307,22 @@
       ],
       "note": "Actual shared continuous renderer contour on existing exact/coarse owners, eliminate sawtooth not only finer cells; coordinate SurfaceQuery and preserve old fallback and real budget",
       "updated": "2026-12-27T18:17:01+00:00"
+    },
+    {
+      "task": "E125-DOT-TIMELAPSE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/timelapse.rs",
+        "src/victory.rs",
+        "src/victory/timelapse.rs",
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "docs/abnahme/E125-doti.md",
+        "docs/abnahme/E125-ui-doti.md"
+      ],
+      "note": "Runtime authoritative record and separate bounded campaign persistence first, real orbital/playback UI if feasible; research save base 4098d9b; user priority R4 other agents",
+      "updated": "2026-12-27T18:17:57+00:00"
     }
   ],
   "acks": [
@@ -346,5 +350,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:17:01+00:00"
+  "reported_at": "2026-12-27T18:17:57+00:00"
 }
