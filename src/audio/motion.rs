@@ -8,9 +8,10 @@ use crate::{
     balancing::Balancing,
     fx::speed::{SpeedSample, ice_fraction},
     input::{CameraMode, InputMode},
+    net::sync::NetStatus,
     planet::{grid::PlanetGrid, ice::IceWorld},
     player::jetpack::Jetpacks,
-    session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::VehicleId},
+    session::{GameState, LocalPlayer, Players, Role, RoundSetup, SnapshotEpoch, types::VehicleId},
     vehicles::fleet::{Fleet, VehicleKind},
     world_origin::{MainCamera, WorldOrigin},
 };
@@ -81,7 +82,7 @@ fn collect(
     camera: Query<&Transform, With<MainCamera>>,
     origin: Res<WorldOrigin>,
     epoch: Option<Res<SnapshotEpoch>>,
-    mode: Res<InputMode>,
+    lifecycle:(Res<InputMode>,Option<Res<Role>>,Option<Res<NetStatus>>),
     camera_mode: Res<CameraMode>,
     mut state: ResMut<MotionAudio>,
     research: Option<Res<crate::economy::research::ResearchState>>,
@@ -95,6 +96,11 @@ fn collect(
         state.active.clear();
         state.warning = WarningState::default();
         state.epoch = Some(now);
+    }
+    let(mode,role,net)=lifecycle;
+    if !super::world::confirmed_world_active(role.as_deref().copied().unwrap_or(Role::Solo),Some(*mode),net.as_deref()){
+        for key in std::mem::take(&mut state.active){req.stop(key);}
+        state.warning=WarningState::default();return;
     }
     let player = players.get(local.0).filter(|p| p.connected);
     let own = player.and_then(|p| p.vehicle);
@@ -239,6 +245,27 @@ impl Plugin for MotionAudioPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn e51_existing_tyre_collector_stops_on_guest_loss_without_altering_fleet(){
+        use crate::{session::types::{PlayerId,PlayerPose,DriveIntent},vehicles::fleet::{Driver,Vehicle}};
+        use bevy::{ecs::system::RunSystemOnce,math::DVec3};
+        let mut world=World::new();let id=VehicleId(3);let pos=DVec3::Y*1000.;
+        let mut players=Players::default();players.join(PlayerId::HOST,PlayerPose{pos,look:DVec3::X});players.get_mut(PlayerId::HOST).unwrap().vehicle=Some(id);
+        players.join(PlayerId::GUEST,PlayerPose{pos:pos+DVec3::X*4.,look:DVec3::X});
+        let mut fleet=Fleet::default();fleet.all.insert(id,Vehicle{id,kind:VehicleKind::GKlasse,pos,last_pos:pos,forward:DVec3::X,speed:5.,breite_stufe:0,tempo_stufe:0,driver:Some(Driver::Player(PlayerId::HOST)),intent:DriveIntent::default(),energy:20.,working:false,flying:false});
+        let grid=PlanetGrid::new(1000.,20000.);world.insert_resource(IceWorld::new(&grid,98.));world.insert_resource(grid);
+        world.insert_resource(players);world.insert_resource(fleet);world.insert_resource(LocalPlayer(PlayerId::GUEST));world.insert_resource(WorldOrigin(pos));
+        world.insert_resource(Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap());
+        world.init_resource::<Time<Real>>();world.init_resource::<MotionAudio>();world.init_resource::<AudioRequests>();world.init_resource::<SnapshotEpoch>();
+        world.insert_resource(Role::Guest);world.insert_resource(InputMode::Play);world.insert_resource(CameraMode::Walk);world.insert_resource(NetStatus::Connected);
+        world.run_system_once(collect).unwrap();let n=world.resource::<MotionAudio>().active.len();assert!(n>0);
+        let before=world.resource::<AudioRequests>().queued();
+        world.insert_resource(NetStatus::Lost("fixture".into()));world.insert_resource(InputMode::Menu);
+        for p in &mut world.resource_mut::<Players>().0{p.connected=false;}
+        world.run_system_once(collect).unwrap();assert_eq!(world.resource::<AudioRequests>().queued(),before+n);
+        assert!(world.resource::<MotionAudio>().active.is_empty());assert_eq!(world.resource::<Fleet>().all[&id].speed,5.);
+        world.run_system_once(collect).unwrap();assert_eq!(world.resource::<AudioRequests>().queued(),before+n);
+    }
     #[test]
     fn e87_wind_reifen_warning_sind_zustandsgebunden() {
         assert_eq!(wind_gain(0., false), 0.);
