@@ -1,0 +1,65 @@
+[
+  {
+    "file": "models/lichen_mat_a_lod0.glb",
+    "triangles": 1120,
+    "vertices": 1493,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.3284742832183838,
+      0.0,
+      -0.2384651154279709
+    ],
+    "bounds_max_m": [
+      0.32746660709381104,
+      0.041999999433755875,
+      0.2572896182537079
+    ],
+    "height_m": 0.041999999433755875,
+    "radius_m": 0.36000001227087536,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/lichen_mat_a_lod1.glb",
+    "triangles": 448,
+    "vertices": 592,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.3170366585254669,
+      0.0,
+      -0.23695392906665802
+    ],
+    "bounds_max_m": [
+      0.33272767066955566,
+      0.041999999433755875,
+      0.2608121633529663
+    ],
+    "height_m": 0.041999999433755875,
+    "radius_m": 0.36000000606685334,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/lichen_mat_a_lod2.glb",
+    "triangles": 240,
+    "vertices": 248,
+    "mesh_nodes": 2,
+    "bounds_min_m": [
+      -0.2929403483867645,
+      0.0,
+      -0.22542887926101685
+    ],
+    "bounds_max_m": [
+      0.3459673523902893,
+      0.041999999433755875,
+      0.26349297165870667
+    ],
+    "height_m": 0.041999999433755875,
+    "radius_m": 0.3600000113042489,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

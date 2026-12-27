@@ -1,0 +1,65 @@
+[
+  {
+    "file": "models/dry_tuft_lod0.glb",
+    "triangles": 308,
+    "vertices": 461,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.09184359759092331,
+      -0.004999999888241291,
+      -0.08115547150373459
+    ],
+    "bounds_max_m": [
+      0.06544440239667892,
+      0.32679998874664307,
+      0.1251644790172577
+    ],
+    "height_m": 0.33179998863488436,
+    "radius_m": 0.1253999937616209,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/dry_tuft_lod1.glb",
+    "triangles": 168,
+    "vertices": 291,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.09184359759092331,
+      -0.004999999888241291,
+      -0.08115547150373459
+    ],
+    "bounds_max_m": [
+      0.06544440239667892,
+      0.32679998874664307,
+      0.1251644790172577
+    ],
+    "height_m": 0.33179998863488436,
+    "radius_m": 0.1253999937616209,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/dry_tuft_lod2.glb",
+    "triangles": 112,
+    "vertices": 197,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.08380097150802612,
+      -0.004999999888241291,
+      -0.07859383523464203
+    ],
+    "bounds_max_m": [
+      0.026449207216501236,
+      0.32679998874664307,
+      0.1251644790172577
+    ],
+    "height_m": 0.33179998863488436,
+    "radius_m": 0.1253999937616209,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

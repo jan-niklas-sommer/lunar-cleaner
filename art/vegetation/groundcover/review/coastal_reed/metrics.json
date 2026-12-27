@@ -1,0 +1,65 @@
+[
+  {
+    "file": "models/coastal_reed_lod0.glb",
+    "triangles": 444,
+    "vertices": 558,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.16570989787578583,
+      -0.004999999888241291,
+      -0.18076972663402557
+    ],
+    "bounds_max_m": [
+      0.1286771297454834,
+      0.490200012922287,
+      0.13973459601402283
+    ],
+    "height_m": 0.4952000128105283,
+    "radius_m": 0.18810000543418853,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/coastal_reed_lod1.glb",
+    "triangles": 216,
+    "vertices": 357,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.10847114771604538,
+      -0.004999999888241291,
+      -0.16732339560985565
+    ],
+    "bounds_max_m": [
+      0.14346298575401306,
+      0.490200012922287,
+      0.1557910144329071
+    ],
+    "height_m": 0.4952000128105283,
+    "radius_m": 0.188099998370931,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/coastal_reed_lod2.glb",
+    "triangles": 128,
+    "vertices": 222,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.12194891273975372,
+      -0.004999999888241291,
+      -0.04011225700378418
+    ],
+    "bounds_max_m": [
+      0.16132012009620667,
+      0.490200012922287,
+      0.17518267035484314
+    ],
+    "height_m": 0.4952000128105283,
+    "radius_m": 0.18809999555725262,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

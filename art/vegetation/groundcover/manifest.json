@@ -1,0 +1,654 @@
+{
+  "schema": 1,
+  "authoring": "Original deterministic geometry. Legacy files unchanged.",
+  "models": [
+    {
+      "key": "grass_a",
+      "variant": "replacement_candidate",
+      "legacy_reference": "assets/nature/models/grass_a.glb",
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/grass_a_lod0.glb",
+          "triangles": 816,
+          "materials": [
+            "grass_deep",
+            "grass_jade",
+            "grass_tip"
+          ],
+          "bounds_min_m": [
+            -0.308343,
+            -0.0032,
+            -0.384933
+          ],
+          "bounds_max_m": [
+            0.348525,
+            0.5057,
+            0.473663
+          ],
+          "footprint_radius_m": 0.4808,
+          "height_m": 0.5057,
+          "sha256": "5086340ece510aacea584943eeb560c3d7a8a6b51447a8b39704a4de924ddc15"
+        },
+        {
+          "lod": 1,
+          "path": "models/grass_a_lod1.glb",
+          "triangles": 384,
+          "materials": [
+            "grass_deep",
+            "grass_jade",
+            "grass_tip"
+          ],
+          "bounds_min_m": [
+            -0.308343,
+            -0.0032,
+            -0.384933
+          ],
+          "bounds_max_m": [
+            0.294435,
+            0.5057,
+            0.473663
+          ],
+          "footprint_radius_m": 0.4808,
+          "height_m": 0.5057,
+          "sha256": "19b40a26aa25689d020dce17f49603d75a6d8d19351b0fa5879532f9b842bcd0"
+        },
+        {
+          "lod": 2,
+          "path": "models/grass_a_lod2.glb",
+          "triangles": 192,
+          "materials": [
+            "grass_deep",
+            "grass_jade",
+            "grass_tip"
+          ],
+          "bounds_min_m": [
+            -0.302151,
+            -0.0032,
+            -0.320646
+          ],
+          "bounds_max_m": [
+            0.258745,
+            0.5057,
+            0.473663
+          ],
+          "footprint_radius_m": 0.4808,
+          "height_m": 0.5057,
+          "sha256": "68b29c24bf5d0ff08e086ec99960a38a6012fd09a312d3e43e856b49cebb5acd"
+        }
+      ]
+    },
+    {
+      "key": "grass_sparse",
+      "variant": "replacement_candidate",
+      "legacy_reference": "assets/nature/models/grass_sparse.glb",
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/grass_sparse_lod0.glb",
+          "triangles": 224,
+          "materials": [
+            "sparse_dark",
+            "sparse_light",
+            "sparse_tip"
+          ],
+          "bounds_min_m": [
+            -0.180113,
+            -0.0055,
+            -0.185987
+          ],
+          "bounds_max_m": [
+            0.161276,
+            0.3886,
+            0.278146
+          ],
+          "footprint_radius_m": 0.2786,
+          "height_m": 0.3886,
+          "sha256": "4075f0f3193fc6773bade261a25beceb59c6d76ed9b5cada000d7237a03b56e4"
+        },
+        {
+          "lod": 1,
+          "path": "models/grass_sparse_lod1.glb",
+          "triangles": 120,
+          "materials": [
+            "sparse_dark",
+            "sparse_light",
+            "sparse_tip"
+          ],
+          "bounds_min_m": [
+            -0.180113,
+            -0.0055,
+            -0.185893
+          ],
+          "bounds_max_m": [
+            0.138411,
+            0.3886,
+            0.278146
+          ],
+          "footprint_radius_m": 0.2786,
+          "height_m": 0.3886,
+          "sha256": "a4dcb3c80f967f34d69859ffab5977124f7ad3beb2acd18cce9013611c87141d"
+        },
+        {
+          "lod": 2,
+          "path": "models/grass_sparse_lod2.glb",
+          "triangles": 96,
+          "materials": [
+            "sparse_dark",
+            "sparse_light",
+            "sparse_tip"
+          ],
+          "bounds_min_m": [
+            -0.177722,
+            -0.0055,
+            -0.185893
+          ],
+          "bounds_max_m": [
+            0.138411,
+            0.3886,
+            0.278146
+          ],
+          "footprint_radius_m": 0.2786,
+          "height_m": 0.3886,
+          "sha256": "aa5199ee3283f82d18c3d790161509dfabc534a1ea0d499dbc2bd583661b8dc2"
+        }
+      ]
+    },
+    {
+      "key": "dry_tuft",
+      "variant": "replacement_candidate",
+      "legacy_reference": "assets/nature/models/dry_tuft.glb",
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/dry_tuft_lod0.glb",
+          "triangles": 308,
+          "materials": [
+            "dry_base",
+            "dry_gold",
+            "dry_pale",
+            "dry_seed"
+          ],
+          "bounds_min_m": [
+            -0.091844,
+            -0.005,
+            -0.081155
+          ],
+          "bounds_max_m": [
+            0.065444,
+            0.3268,
+            0.125164
+          ],
+          "footprint_radius_m": 0.1254,
+          "height_m": 0.3268,
+          "sha256": "a4785553d49c4552436d61b77d1b6f6a38382a7ca07ae3c6b66aaccbd5959ed5"
+        },
+        {
+          "lod": 1,
+          "path": "models/dry_tuft_lod1.glb",
+          "triangles": 168,
+          "materials": [
+            "dry_base",
+            "dry_gold",
+            "dry_pale",
+            "dry_seed"
+          ],
+          "bounds_min_m": [
+            -0.091844,
+            -0.005,
+            -0.081155
+          ],
+          "bounds_max_m": [
+            0.065444,
+            0.3268,
+            0.125164
+          ],
+          "footprint_radius_m": 0.1254,
+          "height_m": 0.3268,
+          "sha256": "7daece1e0516b1e0ba9596421824637566dbc0a8ba503d62e6c36d5b68065518"
+        },
+        {
+          "lod": 2,
+          "path": "models/dry_tuft_lod2.glb",
+          "triangles": 112,
+          "materials": [
+            "dry_base",
+            "dry_gold",
+            "dry_pale",
+            "dry_seed"
+          ],
+          "bounds_min_m": [
+            -0.083801,
+            -0.005,
+            -0.078594
+          ],
+          "bounds_max_m": [
+            0.026449,
+            0.3268,
+            0.125164
+          ],
+          "footprint_radius_m": 0.1254,
+          "height_m": 0.3268,
+          "sha256": "6a410be997337299c26e4351d20474b695bab3e5e1ce6bbebb483ca81fa3489f"
+        }
+      ]
+    },
+    {
+      "key": "moss_patch_a",
+      "variant": "replacement_candidate",
+      "legacy_reference": "assets/nature/models/moss_patch_a.glb",
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/moss_patch_a_lod0.glb",
+          "triangles": 1440,
+          "materials": [
+            "moss_deep",
+            "moss_green",
+            "moss_soft",
+            "moss_tip"
+          ],
+          "bounds_min_m": [
+            -0.335813,
+            -0.0009,
+            -0.304014
+          ],
+          "bounds_max_m": [
+            0.3699,
+            0.0661,
+            0.287037
+          ],
+          "footprint_radius_m": 0.3699,
+          "height_m": 0.0661,
+          "sha256": "3aa2f91fef84feba6d101d2b06ffc83f0933501089712fb57cc04ee5154013b6"
+        },
+        {
+          "lod": 1,
+          "path": "models/moss_patch_a_lod1.glb",
+          "triangles": 496,
+          "materials": [
+            "moss_deep",
+            "moss_green",
+            "moss_soft"
+          ],
+          "bounds_min_m": [
+            -0.332538,
+            -0.0009,
+            -0.291409
+          ],
+          "bounds_max_m": [
+            0.3699,
+            0.0661,
+            0.291385
+          ],
+          "footprint_radius_m": 0.3699,
+          "height_m": 0.0661,
+          "sha256": "210893b3432527dc83b6a4aa0fb9d9f70340e3e1494851fb657b020bb3138332"
+        },
+        {
+          "lod": 2,
+          "path": "models/moss_patch_a_lod2.glb",
+          "triangles": 192,
+          "materials": [
+            "moss_deep",
+            "moss_green"
+          ],
+          "bounds_min_m": [
+            -0.320941,
+            -0.0009,
+            -0.266489
+          ],
+          "bounds_max_m": [
+            0.3699,
+            0.0661,
+            0.246762
+          ],
+          "footprint_radius_m": 0.3699,
+          "height_m": 0.0661,
+          "sha256": "3c7efce406f498d180cecb9c622383f3a888e4d9257d83850fc19deb5b1fad2f"
+        }
+      ]
+    },
+    {
+      "key": "lichen_mat_a",
+      "variant": "new_original_candidate",
+      "legacy_reference": null,
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/lichen_mat_a_lod0.glb",
+          "triangles": 1120,
+          "materials": [
+            "lichen_center",
+            "lichen_edge",
+            "lichen_gold",
+            "lichen_mint"
+          ],
+          "bounds_min_m": [
+            -0.328474,
+            0.0,
+            -0.238465
+          ],
+          "bounds_max_m": [
+            0.327467,
+            0.042,
+            0.25729
+          ],
+          "footprint_radius_m": 0.36,
+          "height_m": 0.042,
+          "sha256": "98ca81cae05d0fb01715cd0f5df6468c00f096da171670854e072bae45e543dc"
+        },
+        {
+          "lod": 1,
+          "path": "models/lichen_mat_a_lod1.glb",
+          "triangles": 448,
+          "materials": [
+            "lichen_center",
+            "lichen_edge",
+            "lichen_gold",
+            "lichen_mint"
+          ],
+          "bounds_min_m": [
+            -0.317037,
+            0.0,
+            -0.236954
+          ],
+          "bounds_max_m": [
+            0.332728,
+            0.042,
+            0.260812
+          ],
+          "footprint_radius_m": 0.36,
+          "height_m": 0.042,
+          "sha256": "63e9f62a3cd8068f479aac9e14d028250fcad0319534ada43ee9e4be2efb6b32"
+        },
+        {
+          "lod": 2,
+          "path": "models/lichen_mat_a_lod2.glb",
+          "triangles": 240,
+          "materials": [
+            "lichen_edge",
+            "lichen_gold"
+          ],
+          "bounds_min_m": [
+            -0.29294,
+            0.0,
+            -0.225429
+          ],
+          "bounds_max_m": [
+            0.345967,
+            0.042,
+            0.263493
+          ],
+          "footprint_radius_m": 0.36,
+          "height_m": 0.042,
+          "sha256": "99ecec3610a3fc1d774cd059f30dc76e27c2351d0824ebba04a81e2465c1fa51"
+        }
+      ]
+    },
+    {
+      "key": "coastal_reed",
+      "variant": "replacement_candidate",
+      "legacy_reference": "assets/nature/models/coastal_reed.glb",
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/coastal_reed_lod0.glb",
+          "triangles": 444,
+          "materials": [
+            "reed_green",
+            "reed_head",
+            "reed_stem",
+            "reed_tips",
+            "reed_top"
+          ],
+          "bounds_min_m": [
+            -0.16571,
+            -0.005,
+            -0.18077
+          ],
+          "bounds_max_m": [
+            0.128677,
+            0.4902,
+            0.139735
+          ],
+          "footprint_radius_m": 0.1881,
+          "height_m": 0.4902,
+          "sha256": "14f4d5c5240a609767b3c1b2153420c2cac51686114ac638cec833fbdff0ecf0"
+        },
+        {
+          "lod": 1,
+          "path": "models/coastal_reed_lod1.glb",
+          "triangles": 216,
+          "materials": [
+            "reed_green",
+            "reed_head",
+            "reed_stem",
+            "reed_tips",
+            "reed_top"
+          ],
+          "bounds_min_m": [
+            -0.108471,
+            -0.005,
+            -0.167323
+          ],
+          "bounds_max_m": [
+            0.143463,
+            0.4902,
+            0.155791
+          ],
+          "footprint_radius_m": 0.1881,
+          "height_m": 0.4902,
+          "sha256": "8cb8412545226f175195f3800bebe8b450b0fc19e4fbc660d324998d11093190"
+        },
+        {
+          "lod": 2,
+          "path": "models/coastal_reed_lod2.glb",
+          "triangles": 128,
+          "materials": [
+            "reed_green",
+            "reed_head",
+            "reed_stem",
+            "reed_tips",
+            "reed_top"
+          ],
+          "bounds_min_m": [
+            -0.121949,
+            -0.005,
+            -0.040112
+          ],
+          "bounds_max_m": [
+            0.16132,
+            0.4902,
+            0.175183
+          ],
+          "footprint_radius_m": 0.1881,
+          "height_m": 0.4902,
+          "sha256": "43f905a16e185e6ec9b52628856f2622766a8204198ad3a7ff32f24cd303a2e8"
+        }
+      ]
+    },
+    {
+      "key": "marsh_plant_low_a",
+      "variant": "new_original_candidate",
+      "legacy_reference": null,
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/marsh_plant_low_a_lod0.glb",
+          "triangles": 684,
+          "materials": [
+            "marsh_base",
+            "marsh_leaf",
+            "marsh_seed",
+            "marsh_tip"
+          ],
+          "bounds_min_m": [
+            -0.202473,
+            0.0,
+            -0.221185
+          ],
+          "bounds_max_m": [
+            0.15745,
+            0.3,
+            0.170877
+          ],
+          "footprint_radius_m": 0.23,
+          "height_m": 0.3,
+          "sha256": "f5b47716866be31526a622b7211e023e4e5dcf57b2cc944b065ee90729be1241"
+        },
+        {
+          "lod": 1,
+          "path": "models/marsh_plant_low_a_lod1.glb",
+          "triangles": 240,
+          "materials": [
+            "marsh_base",
+            "marsh_leaf",
+            "marsh_seed",
+            "marsh_tip"
+          ],
+          "bounds_min_m": [
+            -0.135151,
+            0.0,
+            -0.206901
+          ],
+          "bounds_max_m": [
+            0.175501,
+            0.3,
+            0.190468
+          ],
+          "footprint_radius_m": 0.23,
+          "height_m": 0.3,
+          "sha256": "40f2711d510c4ffccb1c8889729a8da158b7e495097435a67a0b6a2894453075"
+        },
+        {
+          "lod": 2,
+          "path": "models/marsh_plant_low_a_lod2.glb",
+          "triangles": 128,
+          "materials": [
+            "marsh_base",
+            "marsh_leaf",
+            "marsh_seed",
+            "marsh_tip"
+          ],
+          "bounds_min_m": [
+            -0.15199,
+            0.0,
+            -0.049674
+          ],
+          "bounds_max_m": [
+            0.197368,
+            0.3,
+            0.2142
+          ],
+          "footprint_radius_m": 0.23,
+          "height_m": 0.3,
+          "sha256": "f1b4d9ea973cfe02ea57f535499797107dabaf776cd7cc876c1b8bb5271daa47"
+        }
+      ]
+    },
+    {
+      "key": "succulent_rosette_a",
+      "variant": "new_original_candidate",
+      "legacy_reference": null,
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/succulent_rosette_a_lod0.glb",
+          "triangles": 576,
+          "materials": [
+            "succulent_base",
+            "succulent_core",
+            "succulent_leaf",
+            "succulent_tip"
+          ],
+          "bounds_min_m": [
+            -0.256188,
+            0.0,
+            -0.253616
+          ],
+          "bounds_max_m": [
+            0.221998,
+            0.235,
+            0.258931
+          ],
+          "footprint_radius_m": 0.26,
+          "height_m": 0.235,
+          "sha256": "2fd733b184f84dadc4318d144a13a1c0866413409eef7f1d8bea110f8a87d4b3"
+        },
+        {
+          "lod": 1,
+          "path": "models/succulent_rosette_a_lod1.glb",
+          "triangles": 216,
+          "materials": [
+            "succulent_base",
+            "succulent_core",
+            "succulent_leaf",
+            "succulent_tip"
+          ],
+          "bounds_min_m": [
+            -0.256189,
+            0.0,
+            -0.253617
+          ],
+          "bounds_max_m": [
+            0.221998,
+            0.235,
+            0.258931
+          ],
+          "footprint_radius_m": 0.26,
+          "height_m": 0.235,
+          "sha256": "8d152c817cc05ff73ba840aee0d843c1418864f0d1b6018534933c5f3c5fa425"
+        },
+        {
+          "lod": 2,
+          "path": "models/succulent_rosette_a_lod2.glb",
+          "triangles": 168,
+          "materials": [
+            "succulent_base",
+            "succulent_core",
+            "succulent_leaf",
+            "succulent_tip"
+          ],
+          "bounds_min_m": [
+            -0.256189,
+            0.0,
+            -0.188022
+          ],
+          "bounds_max_m": [
+            0.221998,
+            0.235,
+            0.258931
+          ],
+          "footprint_radius_m": 0.26,
+          "height_m": 0.235,
+          "sha256": "6eb75c0864bdf29b23c185edd4b62fa3613a251da723d35dfea1acf81d8ed737"
+        }
+      ]
+    }
+  ]
+}

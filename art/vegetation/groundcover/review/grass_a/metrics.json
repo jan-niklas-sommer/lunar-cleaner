@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/groundcover/models/grass_a_lod0.glb",
+    "triangles": 816,
+    "vertices": 1207,
+    "mesh_nodes": 3,
+    "bounds_min_m": [
+      -0.3083430230617523,
+      -0.0031999999191612005,
+      -0.38493281602859497
+    ],
+    "bounds_max_m": [
+      0.34852516651153564,
+      0.5056999921798706,
+      0.47366294264793396
+    ],
+    "height_m": 0.5088999920990318,
+    "radius_m": 0.48079998835103094,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/groundcover/models/grass_a_lod1.glb",
+    "triangles": 384,
+    "vertices": 660,
+    "mesh_nodes": 3,
+    "bounds_min_m": [
+      -0.3083430230617523,
+      -0.0031999999191612005,
+      -0.38493281602859497
+    ],
+    "bounds_max_m": [
+      0.2944348454475403,
+      0.5056999921798706,
+      0.47366294264793396
+    ],
+    "height_m": 0.5088999920990318,
+    "radius_m": 0.48079998835103094,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/groundcover/models/grass_a_lod2.glb",
+    "triangles": 192,
+    "vertices": 344,
+    "mesh_nodes": 3,
+    "bounds_min_m": [
+      -0.3021506667137146,
+      -0.0031999999191612005,
+      -0.32064560055732727
+    ],
+    "bounds_max_m": [
+      0.25874531269073486,
+      0.5056999921798706,
+      0.47366294264793396
+    ],
+    "height_m": 0.5088999920990318,
+    "radius_m": 0.48079998835103094,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

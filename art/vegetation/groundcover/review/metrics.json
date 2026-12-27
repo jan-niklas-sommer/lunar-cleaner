@@ -1,0 +1,170 @@
+[
+  {
+    "file": "models/coastal_reed_lod0.glb",
+    "triangles": 444,
+    "vertices": 558,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.16570989787578583,
+      -0.004999999888241291,
+      -0.18076972663402557
+    ],
+    "bounds_max_m": [
+      0.1286771297454834,
+      0.490200012922287,
+      0.13973459601402283
+    ],
+    "height_m": 0.4952000128105283,
+    "radius_m": 0.18810000543418853,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/dry_tuft_lod0.glb",
+    "triangles": 308,
+    "vertices": 461,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.09184359759092331,
+      -0.004999999888241291,
+      -0.08115547150373459
+    ],
+    "bounds_max_m": [
+      0.06544440239667892,
+      0.32679998874664307,
+      0.1251644790172577
+    ],
+    "height_m": 0.33179998863488436,
+    "radius_m": 0.1253999937616209,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/grass_a_lod0.glb",
+    "triangles": 816,
+    "vertices": 1207,
+    "mesh_nodes": 3,
+    "bounds_min_m": [
+      -0.3083430230617523,
+      -0.0031999999191612005,
+      -0.38493281602859497
+    ],
+    "bounds_max_m": [
+      0.34852516651153564,
+      0.5056999921798706,
+      0.47366294264793396
+    ],
+    "height_m": 0.5088999920990318,
+    "radius_m": 0.48079998835103094,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/grass_sparse_lod0.glb",
+    "triangles": 224,
+    "vertices": 385,
+    "mesh_nodes": 3,
+    "bounds_min_m": [
+      -0.18011267483234406,
+      -0.005499999970197678,
+      -0.18598733842372894
+    ],
+    "bounds_max_m": [
+      0.1612759679555893,
+      0.3885999917984009,
+      0.27814626693725586
+    ],
+    "height_m": 0.39409999176859856,
+    "radius_m": 0.2786000144481977,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/lichen_mat_a_lod0.glb",
+    "triangles": 1120,
+    "vertices": 1493,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.3284742832183838,
+      0.0,
+      -0.2384651154279709
+    ],
+    "bounds_max_m": [
+      0.32746660709381104,
+      0.041999999433755875,
+      0.2572896182537079
+    ],
+    "height_m": 0.041999999433755875,
+    "radius_m": 0.36000001227087536,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/marsh_plant_low_a_lod0.glb",
+    "triangles": 684,
+    "vertices": 840,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.20247280597686768,
+      0.0,
+      -0.2211853265762329
+    ],
+    "bounds_max_m": [
+      0.15744952857494354,
+      0.30000001192092896,
+      0.17087708413600922
+    ],
+    "height_m": 0.30000001192092896,
+    "radius_m": 0.23000000013660427,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/moss_patch_a_lod0.glb",
+    "triangles": 1440,
+    "vertices": 1668,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.3358127474784851,
+      -0.0008999999845400453,
+      -0.3040139675140381
+    ],
+    "bounds_max_m": [
+      0.3698999881744385,
+      0.06610000133514404,
+      0.28703659772872925
+    ],
+    "height_m": 0.06700000131968409,
+    "radius_m": 0.3698999881744385,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/succulent_rosette_a_lod0.glb",
+    "triangles": 576,
+    "vertices": 909,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.2561883330345154,
+      0.0,
+      -0.25361648201942444
+    ],
+    "bounds_max_m": [
+      0.2219976782798767,
+      0.23499999940395355,
+      0.2589305639266968
+    ],
+    "height_m": 0.23499999940395355,
+    "radius_m": 0.2600000047437521,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]
