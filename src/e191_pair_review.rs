@@ -1812,13 +1812,21 @@ fn menu_photo(world:&mut World,r:&mut MenuReview,name:&str,labels:Vec<Label>,emp
     let attempt=match &r.photo{None=>1,Some(p)if p.path==path=>match p.state{PhotoState::Pending=>return Ok(false),PhotoState::Accepted=>return Ok(regular(&path)),PhotoState::Failed=>return Err("E237 screenshot write failed"),PhotoState::Retry(at)=>{if p.attempt>=MAX_ATTEMPTS{return Err("E237 actual visible pixel/semantic capture failed");}if at.elapsed()<Duration::from_millis(600){return Ok(false);}p.attempt+1}},_=>return Err("E237 screenshot step mismatch")};
     let before={let mut state=SystemState::<Probe>::new(world);state.get(world).ok().and_then(|p|p.witness_at(&labels,"",r.size,empty_join))};
     let Some(before)=before else{return Ok(false)};
+    let atlas=if name=="05-freeplay-editor.png"{
+        let Some(proof)=crate::menu::freeplay_world::atlas_review_witness(world,r.size)else{return Ok(false)};
+        Some(proof)
+    }else{None};
     if !absent(&path){return Err("E237 screenshot already exists");}
     let size=r.size;let stage=r.step;r.photo=Some(Photo{path:path.clone(),attempt,state:PhotoState::Pending});
-    world.spawn(Screenshot::primary_window()).observe(move|event:On<ScreenshotCaptured>,mut review:ResMut<MenuReview>,probe:Probe|{
+    world.spawn(Screenshot::primary_window()).observe(move|event:On<ScreenshotCaptured>,mut review:ResMut<MenuReview>,probe:Probe,
+        maps:Query<&crate::menu::freeplay_world::EditorAtlas>|{
         if review.step!=stage{return;}
         let Some(p)=review.photo.as_mut().filter(|p|p.path==path&&p.attempt==attempt&&matches!(p.state,PhotoState::Pending))else{return;};
         let Ok(img)=event.image.clone().try_into_dynamic()else{p.state=PhotoState::Failed;return;};let rgb=img.to_rgb8();
-        if probe.witness_at(&labels,"",size,empty_join).as_ref()!=Some(&before)||!pixels_at(rgb.width(),rgb.height(),rgb.as_raw(),&before,false,size){p.state=PhotoState::Retry(Instant::now());return;}
+        if probe.witness_at(&labels,"",size,empty_join).as_ref()!=Some(&before)||!pixels_at(rgb.width(),rgb.height(),rgb.as_raw(),&before,false,size)
+            ||atlas.as_ref().is_some_and(|proof|maps.get(proof.entity).ok()!=Some(&proof.marker)||!proof.matches_pixels(rgb.width(),rgb.height(),rgb.as_raw())){
+            p.state=PhotoState::Retry(Instant::now());return;
+        }
         let tmp=path.with_extension("pending.png");if create_file(&tmp,b"").is_err(){p.state=PhotoState::Failed;return;}
         let mut owned=false;
         let ok=(||->Option<()>{rgb.save(&tmp).ok()?;if !regular(&tmp)||!path.parent().is_some_and(local_folder){return None;}let mut src=fs::File::open(&tmp).ok()?;let mut target=fs::OpenOptions::new().create_new(true).write(true).open(&path).ok()?;owned=true;io::copy(&mut src,&mut target).ok()?;target.sync_all().ok()?;Some(())})().is_some();let _=fs::remove_file(&tmp);
@@ -1857,7 +1865,7 @@ fn menu_state(world:&mut World,r:&mut MenuReview,w:Entity)->Result<bool,&'static
         5=>{if let Some(e)=menu_arm(world,r,"field:Seed"){let text=world.get::<EditableText>(e).ok_or("E237 seed is not actual native input")?;if text.value().to_string().is_empty(){menu_press(world,r,w,KeyCode::Digit4,Key::Character("4".into()),Some("42"));r.next(6);}}}
         6=>{
             let seed=widget(world,"field:Seed").and_then(|e|world.get::<EditableText>(e)).is_some_and(|t|t.value()=="42");
-            if seed&&menu_photo(world,r,"04-create.png",vec![label("Neue Welt","New world",None),label("Kampagne starten","Start campaign",Some("menu:CampaignSolo"))],false)?{menu_action(world,r,w,"menu:FreeplaySolo",7);}
+            if seed&&menu_photo(world,r,"04-create.png",vec![label("Neue Welt","New world",None),label("Kampagne starten","Start campaign",Some("menu:CampaignSolo")),label("Weltregeln einstellen","Configure world rules",Some("menu:FreeplaySolo")),label("Sandbox","Sandbox",None),label("Zurück","Back",Some("menu:Back"))],false)?{menu_action(world,r,w,"menu:FreeplaySolo",7);}
         }
         7 if world.get_resource::<FreeplayEditor>().is_some_and(FreeplayEditor::is_open)&&widget(world,"freeplay:cancel").is_some()=>{
             if widget(world,"menu:CampaignSolo").is_some(){return Err("E237 hidden base button remains active under editor");}
