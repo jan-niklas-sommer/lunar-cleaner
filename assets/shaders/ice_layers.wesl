@@ -148,6 +148,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // but no geometry can be seen through opaque thick deposits.
     let thin = select(0.0,1.0-smoothstep(0.015,0.18,thickness),solid_ice);
     var color = mix(base,pigment(8u)*vec3<f32>(0.65,0.9,1.0),thin*0.30);
+    // E226 candidate: the warm clear-day key bleaches the previous snow
+    // pigment to almost neutral grey. Balance only its diffuse albedo back
+    // toward powder blue-white; keep base (existing bounce/rim), depth,
+    // wetness and actual nature contribution independent of this correction.
+    if snow && params.w > 0.0 {
+        color += vec3<f32>(-0.07,-0.03,0.07)*clamp(params.w,0.0,1.0);
+    }
     let absorption = 1.0-exp(-max(depth,0.0)*0.45);
     color *= 1.0-0.42*absorption;
     var roughness = select(select(0.24,0.88,snow),0.89,bed);
@@ -172,7 +179,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Candidate keeps broad dune shading with less high-frequency
         // dirty speckle. Fine detail disappears naturally with distance.
         let art=clamp(params.w,0.0,1.0);
-        let broad=0.94+0.16*distant+0.18*cloud;
+        var broad=0.94+0.16*distant+0.18*cloud;
+        // A little more resolved matte powder/loam tonal relief at the
+        // existing coarse scales. Retain the quieter fine frost, no extra
+        // noise sample, no fake flora/texture, no change to solid ice.
+        if art>0.0 && (snow || bed) {
+            broad += art*(0.055*distant+0.075*cloud);
+        }
         let grain_detail=0.14*medium+select(0.13,0.22,snow)*frost;
         color *= broad+grain_detail*mix(1.0,0.67,art);
         // Air bubbles are relatively pale rounded inclusions in clear layers;
