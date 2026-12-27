@@ -28,7 +28,7 @@ use crate::{
     test_world::{self, Mode},
     vehicles::{
         fleet::{Driver, Fleet, VehicleKind},
-        terrain_contact::VolumeContact,
+        terrain_contact::{ContactSurface, VolumeContact},
     },
     world_origin::MainCamera,
 };
@@ -752,11 +752,25 @@ fn advance(world: &mut World, r: &mut Review) -> Result<(), String> {
             if r.accepted.len() != 11 {
                 return Err("E126 incomplete native sequence".into());
             }
-            let json = serde_json::json!({"commit":r.commit,"seed":SEED,"frozen_day_seconds":SECONDS,"actual_dynamic_profile":"E234 Sandbox; E157 frozen short cycle; real fixed simulation; stable default weather","physical_rejoin":"not tested by this local run","forest_transition":"not tested unless visually confirmed in actual route","images":r.accepted});
-            create_new(
-                &r.proof.join("receipt.json"),
-                &serde_json::to_vec_pretty(&json).map_err(|e| e.to_string())?,
-            )?;
+            #[derive(Serialize)]
+            struct NativeReceipt<'a> {
+                commit: &'a str,
+                seed: u64,
+                frozen_day_seconds: f64,
+                actual_dynamic_profile: &'static str,
+                physical_rejoin: &'static str,
+                forest_transition: &'static str,
+                images: &'a [Proof],
+            }
+            let receipt = NativeReceipt {
+                commit: &r.commit, seed: SEED, frozen_day_seconds: SECONDS,
+                actual_dynamic_profile: "E234 Sandbox; E157 frozen short cycle; real fixed simulation; stable default weather",
+                physical_rejoin: "not tested by this local run",
+                forest_transition: "not tested unless visually confirmed in actual route",
+                images: &r.accepted,
+            };
+            let encoded = toml::to_string_pretty(&receipt).map_err(|e| e.to_string())?;
+            create_new(&r.proof.join("receipt.toml"), encoded.as_bytes())?;
             r.done = true;
             world.write_message(AppExit::Success);
         }
