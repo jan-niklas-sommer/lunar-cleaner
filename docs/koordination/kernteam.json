@@ -87,16 +87,16 @@
     },
     {
       "task": "E109-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/review/e99/dfd7769",
         "docs/abnahme/E109.md",
         "tickets/E109.md"
       ],
-      "note": "planet_visual: einziger echter native Machines-Lauf nach eingefrorenem Build 326bfc4, striktes 8-Reifen-Gate <=2mm; kein fremder Prozess",
-      "updated": "2026-12-27T14:06:44+00:00"
+      "note": "planet_visual: 326bfc4 native strict PASS, Host max 0.005578mm, Helfer 0.0000298mm, alle88 Rays positiv, echte bezahlte Bewegung, Evidence 68715ec; root Integration folgt",
+      "updated": "2026-12-27T14:12:29+00:00"
     },
     {
       "task": "E110-CORE",
@@ -119,6 +119,17 @@
       ],
       "note": "automation_game: rein lesende produktive Schnittstellen-/Assetmanifest-Vorbereitung anhand gelieferter isolierter Main-Studio-Pakete; kein Studio/Produktiv-Edit vor Handoff",
       "updated": "2026-12-27T14:06:44+00:00"
+    },
+    {
+      "task": "E232-HUD-PARITY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/ui/hud.rs",
+        "docs/abnahme/E232-hud-parity.md"
+      ],
+      "note": "coop_session: bestätigter Core-HUD-Rundungsrestvergleich widerspricht E232 Ledger::affordability; gleiche produktive Prüfung, isolierter CPU-Test, kein Preis/Shop/Economy/Studio-Edit",
+      "updated": "2026-12-27T14:12:29+00:00"
     }
   ],
   "acks": [
@@ -130,5 +141,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:10:58+00:00"
+  "reported_at": "2026-12-27T14:12:29+00:00"
 }
