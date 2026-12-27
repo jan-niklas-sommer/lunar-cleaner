@@ -35,7 +35,7 @@ use crate::{
     vehicles::{
         drive::{CockpitView, SmoothFleet},
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
-        terrain_contact::{VolumeContact, parking_pose},
+        terrain_contact::{VolumeContact, traverse_vehicle_ground, vehicle_parking_pose},
     },
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
@@ -96,7 +96,9 @@ struct Pair {
     active_png: bool,
     active_pending: bool,
     active_attempts: u8,
-    motor_ready_since: Option<f64>,
+    warmup_png: bool,
+    pilot: DrivePilot,
+    observed_speed: f64,
     view_gate: GuestViewGate,
     final_png: bool,
     result: bool,
@@ -104,6 +106,12 @@ struct Pair {
 }
 impl Pair {
     fn transition(&mut self, phase: Phase, now: f64) {
+        if phase == Phase::Active {
+            // Warmup/idle engine frames or speed are never counted as a
+            // measured real tool+moving-vehicle overlap.
+            self.max_speed = 0.0;
+            self.overlap_frames = 0;
+        }
         self.phase = phase;
         self.since = now;
     }
@@ -187,7 +195,9 @@ pub(super) fn install(app: &mut App, case: &str) {
         active_png: false,
         active_pending: false,
         active_attempts: 0,
-        motor_ready_since: None,
+        warmup_png: false,
+        pilot: DrivePilot::default(),
+        observed_speed: 0.0,
         view_gate: GuestViewGate::default(),
         final_png: false,
         result: false,
@@ -220,7 +230,9 @@ fn track(events: Res<ConfirmedLayerEvents>, mut r: ResMut<Pair>) {
                 info!(
                     "ICE_MIX_RECEIPT kind={:?} seq={seq} material={} direct_m3={direct:.9}",
                     r.kind,
-                    r.material.key()
++
++                );+
++                actual_action(world, r.plan.as_ref().unwrap(), true)?;
                 );
             }
             r.direct_m3 += direct;
@@ -250,13 +262,30 @@ fn buy(world: &mut World, category: Category, key: &str, at: DVec3) {
         at,
     });
 }
-/// Choose the actual car park first. Real E109 support-frame eligibility and
-/// a nearby supported continuation, not a fictional flat plane in a crater.
+/// Use the actual tire-shell traversal, same as the normal moving car. This
+/// is a read-only route test, not a velocity/position override. A partial
+/// path can be used to select a shorter direction, but is never a full lane.
+fn corridor(contact: &VolumeContact<'_>, pos:DVec3, forward:DVec3, sign:f64, metres:f64)->f64 {
+    let cfg=&contact.profile().strata.fahrwerk;
+    let spec=cfg.vehicle(VehicleKind::GKlasse);
+    let Some(up)=pos.try_normalize() else{return 0.};
+    let Some(heading)=tangent(up,forward) else{return 0.};
+    let radius=contact.profile().radius_m;
+    let (sin,cos)=(sign*metres/radius).sin_cos();
+    let wanted=(up*cos+heading*sin).normalize()*pos.length();
+    let ahead=(heading*cos-up*sin).normalize();
+    let result=traverse_vehicle_ground(contact,spec,VehicleKind::GKlasse,0.0,pos,heading,wanted,ahead,0.3,cfg.absinken_m_pro_s);
+    if !result.supported{return 0.;}
+    let distance=up.angle_between(result.pos.normalize())*radius;
+    if result.blocked.is_some(){(distance-0.18).max(0.)}else{distance}
+}
+/// Pick a genuinely supported straight moving lane, not merely two parking
+/// samples. Host-only placement is of the initially connected player; the
+/// actual vehicle is still bought/entered/moved by the remote guest.
 fn parking(world: &World, p: &Plan) -> Option<PlayerPose> {
     let grid = world.resource::<PlanetGrid>();
     let ice = world.resource::<IceWorld>();
     let c = VolumeContact::new(grid, Some(ice))?;
-    let spec = c.profile().strata.fahrwerk.vehicle(VehicleKind::GKlasse);
     let u = p.center.any_orthonormal_vector();
     let w = p.center.cross(u);
     for m in [6., 9., 12.] {
@@ -265,23 +294,57 @@ fn parking(world: &World, p: &Plan) -> Option<PlayerPose> {
             let h = u * a.cos() + w * a.sin();
             let d = travel(p.center, h, m, grid.radius());
             let forward = d.cross(h).normalize_or(d.any_orthonormal_vector());
-            if parking_pose(&c, spec, d, forward).is_none() {
-                continue;
-            }
-            let ahead = travel(d, forward, 1.8, grid.radius());
-            if parking_pose(&c, spec, ahead, forward).is_none() {
-                continue;
-            }
+            let Some(pos)=vehicle_parking_pose(&c,VehicleKind::GKlasse,d,forward) else{continue};
+            // Full lane is longer than the 4.2s measured 1.6m/s drive and
+            // includes room for a supported reversal near the initial pose.
+            let forward_m=corridor(&c,pos,forward,1.0,10.5);
+            if forward_m<10.4 || corridor(&c,pos,forward,-1.0,3.8)<3.7 {continue;}
             let feet_dir = travel(d, -forward, 3.8, grid.radius());
-            if feet_dir.distance(p.center) * grid.radius() < 3. {
-                continue;
-            }
+            if feet_dir.distance(p.center) * grid.radius() < 3. {continue;}
             let feet = feet_dir * c.volume.outer_radius(grid, feet_dir)?;
             let look = tangent(feet_dir, forward)?;
+            info!("ICE_MIX_SUPPORTED_LANE planned_forward_m={forward_m:.3} real_tire_traverse=true angle={i} offset_m={m}");
             return Some(PlayerPose { pos: feet, look });
         }
     }
     None
+}
+#[derive(Default)]
+struct DrivePilot {
+    sign: f64,
+    since: Option<f64>,
+    last_moving: f64,
+    last_probe: f64,
+    reversals: u8,
+}
+impl DrivePilot {
+    fn command(&mut self,world:&World,car:&Vehicle,partner:DVec3,now:f64)->Result<f32,String>{
+        let contact=VolumeContact::new(world.resource::<PlanetGrid>(),Some(world.resource::<IceWorld>())).ok_or("actual guest terrain unavailable")?;
+        let started=self.since.is_some();
+        if !started {
+            let f=corridor(&contact,car.pos,car.forward,1.0,10.0);
+            let b=corridor(&contact,car.pos,car.forward,-1.0,10.0);
+            if f.max(b)<8.0{return Err(format!("actual purchased car has no supported moving corridor: forward={f:.3} reverse={b:.3}"));}
+            self.sign=if f>=b{1.}else{-1.};self.since=Some(now);self.last_moving=now;self.last_probe=now;
+            info!("ICE_MIX_ACTUAL_LANE forward_m={f:.3} reverse_m={b:.3} selected={} actual_purchase_pose=true",self.sign);
+        }
+        if car.speed.abs()>0.12 {self.last_moving=now;}
+        let stalled=now-self.last_moving>0.75;
+        if (stalled || car.pos.distance(partner)>20.) && now-self.last_probe>0.40 {
+            self.last_probe=now;
+            let f=corridor(&contact,car.pos,car.forward,self.sign,3.0);
+            let b=corridor(&contact,car.pos,car.forward,-self.sign,3.0);
+            if b>=2.0 && (stalled || car.pos.distance(partner)>20. || f<1.4) {
+                if self.reversals>=4{return Err("bounded real lane reversal attempts exhausted".into());}
+                self.sign=-self.sign;self.reversals+=1;self.last_moving=now;
+                info!("ICE_MIX_ACTUAL_LANE_REVERSE count={} signed_direction={} old_clear_m={f:.3} new_clear_m={b:.3} normal_drive_only=true",self.reversals,self.sign);
+            }else if f<0.7 && b<0.7 {return Err("actual road lane blocked in both directions".into());}
+        }
+        if car.pos.distance(partner)>=23.0{return Ok(0.0);}
+        // Negative throttle is an actual reverse gear request. Never set speed,
+        // transform, collision, gear, or support state from this review.
+        Ok(if car.speed*self.sign<1.6{(0.35*self.sign) as f32}else{0.0})
+    }
 }
 fn scene(world: &World, material: MaterialId) -> Option<(Plan, PlayerPose)> {
     let grid = world.resource::<PlanetGrid>();
@@ -495,11 +558,12 @@ fn observe(world: &mut World, r: &mut Pair) {
     r.live_layer_any = has_layer;
     r.live_material = has_material;
     r.live_motor = has_motor;
-    if has_material && has_motor && r.kind != Kind::Rejoin {
-        r.overlap_frames += 1;
-    }
-    if let Some(v) = car(world) {
-        r.max_speed = r.max_speed.max(v.speed.abs());
+    r.observed_speed=car(world).map_or(0.0,|v|v.speed.abs());
+    if r.phase==Phase::Active {
+        r.max_speed=r.max_speed.max(r.observed_speed);
+        if has_material && has_motor && r.kind!=Kind::Rejoin && r.observed_speed>0.12 {
+            r.overlap_frames+=1;
+        }
     }
     if r.kind == Kind::Host && !r.scanner {
         let p = world.resource::<Players>().get(PlayerId::HOST);
@@ -555,9 +619,9 @@ struct GuestCameraProbe {
     outside_seat: bool,
 }
 impl GuestCameraProbe {
-    fn ready(&self) -> bool {
+    fn ready(&self) -> bool { self.scene_ready() && self.speed_m_s.abs()>0.12 }
+    fn scene_ready(&self) -> bool {
         self.outside_seat
-            && self.speed_m_s.abs() > 0.12
             && self.eye.distance(self.local_eye) < 0.5
             && self.shown.distance(self.vehicle) < 3.0
             && (3.0..=24.0).contains(&self.distance_m)
@@ -832,14 +896,17 @@ fn ground_pixel_coverage(
         ground[1] as f64 / total[1].max(1) as f64,
     )
 }
-fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), String> {
-    if r.active_png || r.active_pending {
+fn active_picture(world:&mut World,r:&mut Pair,now:f64,frame:u32)->Result<(),String>{
+    capture_picture(world,r,now,frame,false)
+}
+fn capture_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32, warmup:bool) -> Result<(), String> {
+    if (if warmup {r.warmup_png}else{r.active_png}) || r.active_pending {
         return Ok(());
     }
     if r.kind == Kind::Guest {
         let since = *r.view_gate.since.get_or_insert(now);
         let probe = guest_camera_probe(world);
-        let basic = probe.as_ref().is_some_and(GuestCameraProbe::ready);
+        let basic = probe.as_ref().is_some_and(|p|if warmup {p.scene_ready()} else {p.ready()});
         let report_due = r.view_gate.last_log.is_none_or(|t| now - t >= 0.5);
         // Do not repeatedly walk actual triangles for every unready/audio
         // frame. On first attempt and recovery, use bounded actual mesh data.
@@ -879,14 +946,14 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
             if report_due {
                 r.view_gate.last_log = Some(now);
                 info!(
-                    "ICE_MIX_CAMERA_WAIT frame={frame} wait_s={:.4} blocked_frames={} stable_frames={} probe={probe:?} published_eye_surface={rendered:?}",
+                    "ICE_MIX_CAMERA_WAIT warmup={warmup} frame={frame} wait_s={:.4} blocked_frames={} stable_frames={} probe={probe:?} published_eye_surface={rendered:?}",
                     now - since,
                     r.view_gate.blocked_frames,
                     r.view_gate.stable_frames
                 );
             }
             if visual_failure && !r.view_gate.unready_png {
-                let path = picture_path(r, "active-unready")?;
+                let path = picture_path(r, if warmup{"warmup-unready"}else{"active-unready"})?;
                 if path.exists() {
                     return Err("unready diagnostic PNG already exists".into());
                 }
@@ -898,7 +965,7 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
             return Ok(());
         }
         info!(
-            "ICE_MIX_CAMERA_READY frame={frame} wait_s={:.4} blocked_frames={} stable_frames={} probe={probe:?} published_eye_surface={rendered:?}",
+            "ICE_MIX_CAMERA_READY warmup={warmup} frame={frame} wait_s={:.4} blocked_frames={} stable_frames={} probe={probe:?} published_eye_surface={rendered:?}",
             now - since,
             r.view_gate.blocked_frames,
             r.view_gate.stable_frames
@@ -916,8 +983,8 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
         let attempt = r.active_attempts;
         r.active_pending = true;
         r.view_gate.last_capture = Some(now);
-        let accepted = picture_path(r, "active")?;
-        let rejected = picture_path(r, &format!("active-rejected-{attempt}"))?;
+        let label=if warmup{"warmup"}else{"active"}; let accepted = picture_path(r, label)?;
+        let rejected = picture_path(r, &format!("{label}-rejected-{attempt}"))?;
         if accepted.exists() || rejected.exists() {
             return Err("active screenshot path already exists".into());
         }
@@ -925,7 +992,7 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
         // image. Each failed screenshot remains as a diagnostic; subsequent
         // attempts use new real frames only while material+motor overlap.
         world.spawn(Screenshot::primary_window()).observe(
-            move |shot: On<ScreenshotCaptured>, mut pair: ResMut<Pair>, mut exit: MessageWriter<AppExit>| {
+            move |shot: On<ScreenshotCaptured>, mut pair: ResMut<Pair>, fleet:Res<Fleet>, mut exit: MessageWriter<AppExit>| {
                 pair.active_pending = false;
                 let Ok(dynamic) = shot.image.clone().try_into_dynamic() else {
                     error!("ICE_MIX_FAILED cannot decode actual active screenshot");
@@ -937,8 +1004,9 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
                 let (w,h) = rgb.dimensions();
                 let (left,right) = ground_pixel_coverage(w,h,|x,y| rgb.get_pixel(x,y).0);
                 let visible = left >= 0.35 && right >= 0.35;
-                let overlap = pair.phase == Phase::Active && pair.live_material && pair.live_motor;
-                let pass = visible && overlap;
+                let moving=fleet.all.values().any(|v|v.kind==VehicleKind::GKlasse && v.driver==Some(Driver::Player(PlayerId::GUEST)) && v.speed.abs()>0.12);
+                let overlap = pair.phase == Phase::Active && pair.live_material && pair.live_motor && moving;
+                let pass = visible && if warmup {pair.phase==Phase::Ready && !moving}else{overlap};
                 let path = if pass { &accepted } else { &rejected };
                 if path.exists() || rgb.save(path).is_err() {
                     pair.failed = true;
@@ -946,8 +1014,12 @@ fn active_picture(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Resu
                     exit.write(AppExit::error());
                     return;
                 }
-                info!("ICE_MIX_RENDERED_FRAME kind=Guest request_frame={frame} attempt={attempt} left_ground={left:.4} right_ground={right:.4} actual_overlap={overlap} accepted={pass}");
-                pair.active_png = pass;
+                info!("ICE_MIX_RENDERED_FRAME kind=Guest warmup={warmup} moving={moving} request_frame={frame} attempt={attempt} left_ground={left:.4} right_ground={right:.4} actual_overlap={overlap} accepted={pass}");
+                if warmup && pass {
+                    pair.warmup_png=true;
+                    pair.active_attempts=0;
+                    pair.view_gate=GuestViewGate::default();
+                } else if !warmup {pair.active_png=pass;}
             });
         return Ok(());
     }
@@ -1013,22 +1085,19 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
                 && r.scanner
                 && car(world).is_some_and(|v| v.driver == Some(Driver::Player(PlayerId::GUEST)))
                 && r.live_motor
-                && r.max_speed > 0.12;
-            let motor_ready = if ready {
-                let start = *r.motor_ready_since.get_or_insert(now);
-                now - start >= 1.5
-            } else {
-                r.motor_ready_since = None;
-                false
-            };
-            if motor_ready {
+                && r.observed_speed > 0.45;
+            // Guest sends actual driving input only AFTER stationary renderer
+            // readiness. Start during CURRENT motion, never historical warmup.
+            if ready {
                 let v = world.resource::<IceWorld>().volume().unwrap();
                 r.before_m3 = v.removed_m3();
                 r.before_earned = world.resource::<Ledger>().earned;
                 info!(
-                    "ICE_REVIEW_ACTUAL_BEGIN frame={frame} time_s={now:.6} tool={} material={} role=Host actual_partner_motor=true",
+                    "ICE_REVIEW_ACTUAL_BEGIN frame={frame} time_s={now:.6} tool={} material={} role=Host actual_partner_motor=true actual_current_speed={:.3}",
                     tool(r.material),
-                    r.material.key()
++
++                );+
++                actual_action(world, r.plan.as_ref().unwrap(), true)?;
                 );
                 actual_action(world, r.plan.as_ref().unwrap(), true)?;
                 r.transition(Phase::Active, now);
@@ -1036,7 +1105,7 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
         }
         Phase::Active => {
             let p = r.plan.as_ref().ok_or("missing plan")?.clone();
-            if !r.events.is_empty() && r.live_motor && r.live_material && r.scanner {
+            if !r.events.is_empty() && r.live_motor && r.live_material && r.scanner && r.observed_speed>0.12 {
                 active_picture(world, r, now, frame)?;
             }
             if now - r.since < 4.2 {
@@ -1056,14 +1125,17 @@ fn host(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), Str
                     && r.duplicate_receipts == 0
                     && r.material_break
                     && r.material_loop
-                    && r.overlap_frames > 0
++
++                    && active_picture_written(r)
                     && active_picture_written(r)
                     && r.scanner
                     && delta > 0.
                     && income > 0.;
                 info!(
                     "ICE_REVIEW_RESULT material={} contacts={} break_sink={} contact_sink={} m3_delta={delta:.9} income_delta={income:.9} overlap_frames={} scanner={} guest_speed={:.3} duplicate_receipts={} stopped=true role=Host",
-                    r.material.key(),
++
++                );+
++                actual_action(world, r.plan.as_ref().unwrap(), true)?;,
                     r.events.len(),
                     r.material_break,
                     r.material_loop,
@@ -1180,13 +1252,20 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
                 .push(ActionKind::EnterVehicle(v.id));
         }
         if v.driver == Some(Driver::Player(PlayerId::GUEST)) {
-            let near = v.pos.distance(partner.pose.pos) < 23.;
+            if r.phase==Phase::Ready && !r.warmup_png {
+                // No drive before an actual rendered stationary 3D frame.
+                capture_picture(world,r,now,frame,true)?;
+                world.resource_mut::<Outbox>().push(ActionKind::Drive(DriveIntent::default()));
+                return Ok(());
+            }
             if partner.using_tool && !r.saw_remote_active {
                 r.saw_remote_active = true;
                 r.transition(Phase::Active, now);
                 info!(
                     "ICE_REVIEW_ACTUAL_BEGIN frame={frame} time_s={now:.6} role=Guest remote_host_tool=true material={}",
-                    r.material.key()
++
++                );+
++                actual_action(world, r.plan.as_ref().unwrap(), true)?;
                 );
             }
             if r.phase == Phase::Active && !partner.using_tool {
@@ -1195,12 +1274,9 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
             }
             // Short real drive request through normal network Outbox. Idle
             // while out of range; no moving vehicle positions are ever edited.
-            let throttle =
-                if near && matches!(r.phase, Phase::Ready | Phase::Active) && v.speed.abs() < 2.4 {
-                    0.45
-                } else {
-                    0.0
-                };
+            let throttle = if matches!(r.phase,Phase::Ready|Phase::Active) {
+                r.pilot.command(world,&v,partner.pose.pos,now)?
+            }else{0.0};
             world
                 .resource_mut::<Outbox>()
                 .push(ActionKind::Drive(DriveIntent {
@@ -1215,12 +1291,15 @@ fn guest(world: &mut World, r: &mut Pair, now: f64, frame: u32) -> Result<(), St
                     && r.duplicate_receipts == 0
                     && r.material_break
                     && r.material_loop
-                    && r.overlap_frames > 0
++
++                    && active_picture_written(r)
                     && r.max_speed > 0.12
                     && active_picture_written(r);
                 info!(
                     "ICE_REVIEW_RESULT material={} contacts={} break_sink={} contact_sink={} overlap_frames={} guest_speed={:.3} duplicate_receipts={} stopped=true role=Guest remote_direct_m3={:.9}",
-                    r.material.key(),
++
++                );+
++                actual_action(world, r.plan.as_ref().unwrap(), true)?;,
                     r.events.len(),
                     r.material_break,
                     r.material_loop,
