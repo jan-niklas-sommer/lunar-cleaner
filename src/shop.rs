@@ -981,7 +981,7 @@ impl Stock<'_> {
     fn automation(&self) -> Vec<Row> {
         let auto = &self.values.automatisierung;
         let mut rows = vec![Row::heading(
-            "Zuweisen gilt für das Feld, auf dem du gerade stehst.",
+            "Roboter: Der Host sucht einen freien, tragfähigen Platz in Reichweite. Ohne Platz kein Kauf. Zuweisen gilt für das Feld unter deinen Füßen.",
         )];
         for item in catalog::items(&self.values, Category::Roboter) {
             let s = match item.key.as_str() {
@@ -2121,8 +2121,9 @@ fn assigned(title: &str, assign: bool, hex: HexId) -> String {
     }
 }
 
-/// Oberflächenpunkt in Blickrichtung, `distance_m` Bogenlänge vor den Füßen.
-fn point_ahead(pose: &PlayerPose, radius: f64, distance_m: f64) -> DVec3 {
+/// Gewünschter Oberflächenpunkt in Blickrichtung, kein bereits genehmigter
+/// Stellplatz. Der Host prüft insbesondere Roboterplätze vor der Abbuchung.
+pub(crate) fn point_ahead(pose: &PlayerPose, radius: f64, distance_m: f64) -> DVec3 {
     let up = pose.pos.normalize_or(DVec3::Z);
     let forward = pose
         .look

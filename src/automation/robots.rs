@@ -3,6 +3,7 @@ use super::routes::{SweepRoute, ground_distance};
 use crate::{
     balancing::{Balancing, RobotSettings, strata::ToolFamily},
     economy::ledger::{BuyError, Ledger},
+    game::home_base::HomeBase,
     models::{
         bots::{RobotModelId, robot_slot},
         registry::ModelFallback,
@@ -10,12 +11,18 @@ use crate::{
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{
-        GameState, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions, TickHits, types::*,
+        GameState, PlayerState, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
+        TickHits, types::*,
     },
     shop::PurchaseFeedback,
+    supply::placement::Buildings,
     tools::thermal,
-    vehicles::terrain_contact::{
-        BlockReason, VolumeContact, detour, parking_pose, support_frame, traverse_ground,
+    vehicles::{
+        fleet::{Fleet, tangent},
+        terrain_contact::{
+            BlockReason, ContactSpec, VolumeContact, detour, parking_pose, support_frame,
+            traverse_ground,
+        },
     },
     world_origin::AbsolutePosition,
 };
@@ -68,6 +75,246 @@ pub(super) fn buy_reason(error: BuyError) -> &'static str {
     }
 }
 
+// Sampling resolution, not game range or model size. Every candidate must
+// remain inside the original Balancing interaction distance. At most 1 + 7×16
+// support checks per ordinary purchase; occupied candidates never query ice.
+const PARKING_ANGLES: usize = 16;
+const PARKING_RADII: usize = 6;
+const NO_PARKING: &str =
+    "Kein freier, tragfähiger Roboter-Stellplatz in Reichweite. Geh ein Stück weiter.";
+
+fn robot_radius(settings: &RobotSettings, spec: Option<&ContactSpec>) -> Option<f64> {
+    // All current robot art and the loading blockout scale uniformly by
+    // breite_m. A full width circumscribes the asymmetric front nozzles and
+    // tracks (not merely the smaller contact points), in every orientation.
+    // Include a larger frozen support footprint if the profile specifies one.
+    let width = settings.breite_m;
+    if !width.is_finite() || width <= 0.0 {
+        return None;
+    }
+    Some(width.max(spec.map_or(0.0, ContactSpec::half_extent)))
+}
+
+#[derive(Clone, Copy)]
+struct OccupiedPoint {
+    pos: DVec3,
+    radius: f64,
+}
+impl OccupiedPoint {
+    fn new(pos: DVec3, radius: f64) -> Option<Self> {
+        (pos.is_finite() && pos.try_normalize().is_some() && radius.is_finite() && radius >= 0.0)
+            .then_some(Self { pos, radius })
+    }
+    fn clear(self, pos: DVec3, clearance: f64, reference: f64) -> bool {
+        // On exposed depressions the local radial metre can be shorter than
+        // the reference-sphere metre. Never overestimate the angular gap.
+        let local = reference.min(pos.length()).min(self.pos.length());
+        let angle = ground_distance(self.pos, pos, 1.0);
+        2.0 * local * (angle * 0.5).sin() >= self.radius + clearance
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PipeFootprint {
+    from: DVec3,
+    to: DVec3,
+    radius: f64,
+}
+impl PipeFootprint {
+    fn clear(self, pos: DVec3, clearance: f64, reference: f64) -> bool {
+        let local = reference
+            .min(pos.length())
+            .min(self.from.length())
+            .min(self.to.length());
+        let (a, b, point) = (self.from.normalize(), self.to.normalize(), pos.normalize());
+        let mut angle = point.angle_between(a).min(point.angle_between(b));
+        // Existing pipes follow the shorter great circle, including their
+        // volume-mode support path. Protect the entire surface projection,
+        // not just two tap centres. No duplicate expensive terrain survey.
+        if let Some(axis) = a.cross(b).try_normalize() {
+            if let Some(closest) = point.reject_from_normalized(axis).try_normalize() {
+                if a.cross(closest).dot(axis) >= 0.0 && closest.cross(b).dot(axis) >= 0.0 {
+                    angle = angle.min(point.angle_between(closest));
+                }
+            }
+        }
+        2.0 * local * (angle * 0.5).sin() >= self.radius + clearance
+    }
+}
+
+struct Occupancy {
+    points: Vec<OccupiedPoint>,
+    pipes: Vec<PipeFootprint>,
+}
+impl Occupancy {
+    fn gather(
+        b: &Balancing,
+        players: &Players,
+        robots: &Robots,
+        fleet: &Fleet,
+        buildings: &Buildings,
+        contact: Option<&VolumeContact<'_>>,
+    ) -> Option<Self> {
+        let mut points = Vec::new();
+        let mut pipes = Vec::new();
+        let profile = contact.map(|c| &c.profile().strata.fahrwerk);
+        let mut push = |pos, radius| {
+            points.push(OccupiedPoint::new(pos, radius)?);
+            Some(())
+        };
+        // Same player footprint configured for homebase walking/contact.
+        for p in players.0.iter().filter(|p| p.connected) {
+            push(p.pose.pos, b.homebase.collision_radius_m)?;
+        }
+        for r in robots.all.values() {
+            let config = settings(b, &r.key)?;
+            let spec = if let Some(profile) = profile {
+                Some(profile.robot(&r.key, config.breite_m)?)
+            } else {
+                None
+            };
+            push(r.pos, robot_radius(config, spec.as_ref())?)?;
+        }
+        for v in fleet.all.values() {
+            // Existing canonical vehicle hull clearance; flying/hovering
+            // vehicles are conservatively reserved in projection as before.
+            let radius = v
+                .kind
+                .hull_radius_m()
+                .max(profile.map_or(0.0, |p| p.vehicle(v.kind).half_extent()));
+            push(v.pos, radius)?;
+        }
+        let building_clearance = b.versorgung.bauabstand_m * 0.5;
+        for building in buildings.all.values() {
+            let key = match building.kind {
+                BuildKind::Gasanschluss { .. } => "gasanschluss",
+                BuildKind::Pipeline { .. } => "pipeline",
+                BuildKind::Speicher => "speicher",
+                BuildKind::Solarzelle { .. } => "solarzelle",
+            };
+            let footprint = profile.and_then(|p| p.fundamente.get(key));
+            let radius = building_clearance
+                .max(footprint.map_or(0.0, |f| f.half_extent().max(f.modell_breite_m)));
+            push(building.pos, radius)?;
+            if let BuildKind::Pipeline { from } = building.kind {
+                let from = buildings.all.get(&from)?.pos;
+                // Existing support footprint in volume mode, and half the
+                // configured building separation in legacy area mode.
+                let radius = footprint.map_or(building_clearance, ContactSpec::half_extent);
+                OccupiedPoint::new(from, radius)?;
+                OccupiedPoint::new(building.pos, radius)?;
+                pipes.push(PipeFootprint {
+                    from,
+                    to: building.pos,
+                    radius,
+                });
+            }
+        }
+        Some(Self { points, pipes })
+    }
+    fn clear(&self, pos: DVec3, clearance: f64, reference_radius: f64) -> bool {
+        self.points
+            .iter()
+            .all(|p| p.clear(pos, clearance, reference_radius))
+            && self
+                .pipes
+                .iter()
+                .all(|p| p.clear(pos, clearance, reference_radius))
+    }
+}
+
+/// Deterministic host-owned search. Request is merely a preferred coordinate;
+/// try closest tested free points in range, using the existing E109 support
+/// check and exactly the pose which will actually be replicated. No second
+/// shop/ledger, no movement or paid spawn until every precondition passes.
+fn find_parking(
+    b: &Balancing,
+    key: &str,
+    buyer: &PlayerState,
+    requested: DVec3,
+    grid: &PlanetGrid,
+    contact: Option<&VolumeContact<'_>>,
+    base: Option<&HomeBase>,
+    occupancy: &Occupancy,
+) -> Option<(DVec3, DVec3)> {
+    let radius = grid.radius();
+    let from = buyer.pose.pos.try_normalize()?;
+    let wish = requested.try_normalize()?;
+    let config = settings(b, key)?;
+    let spec = if let Some(contact) = contact {
+        Some(
+            contact
+                .profile()
+                .strata
+                .fahrwerk
+                .robot(key, config.breite_m)?,
+        )
+    } else {
+        None
+    };
+    let envelope = robot_radius(config, spec.as_ref())?;
+    let reach = b.bewegung.interaktion_m.min(radius * std::f64::consts::PI);
+    if !reach.is_finite() || reach <= 0.0 || radius <= 0.0 {
+        return None;
+    }
+    let near = envelope + b.homebase.collision_radius_m;
+    // A very large configured robot may not fit anywhere in reach.
+    if near > reach {
+        return None;
+    }
+    let wanted = ground_distance(from, wish, radius);
+    let heading = (wish - from * from.dot(wish))
+        .try_normalize()
+        .filter(|_| wanted > 1e-6)
+        .unwrap_or_else(|| tangent(buyer.pose.look, from));
+    let mut radii = vec![wanted.clamp(near, reach)];
+    radii.extend(
+        (0..PARKING_RADII).map(|i| near + (reach - near) * i as f64 / (PARKING_RADII - 1) as f64),
+    );
+    radii.sort_by(f64::total_cmp);
+    radii.dedup_by(|a, b| (*a - *b).abs() <= 1e-9);
+    let mut candidates = Vec::with_capacity(radii.len() * PARKING_ANGLES);
+    // Keep an exact eligible request first, not a numerically rounded
+    // reconstruction; otherwise sample alternating clockwise/counterclockwise.
+    if wanted >= near && wanted <= reach + 1e-6 {
+        candidates.push((0.0, wish));
+    }
+    for distance in radii {
+        let (sin, cos) = (distance / radius).sin_cos();
+        for step in 0..PARKING_ANGLES {
+            let side = if step % 2 == 0 { 1.0 } else { -1.0 };
+            let angle =
+                side * step.div_ceil(2) as f64 * std::f64::consts::TAU / PARKING_ANGLES as f64;
+            let (side_sin, side_cos) = angle.sin_cos();
+            let tangent = heading * side_cos + heading.cross(from) * side_sin;
+            let dir = (from * cos + tangent * sin).normalize();
+            candidates.push((ground_distance(wish, dir, radius), dir));
+        }
+    }
+    // Stable sort preserves the fixed angular order for exact ties.
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    candidates.into_iter().find_map(|(_, dir)| {
+        let spot = dir * radius;
+        if ground_distance(from, dir, radius) > reach + 1e-6
+            || base.is_some_and(|b| b.reserves_surface(spot, envelope))
+            || !occupancy.clear(spot, envelope, radius)
+        {
+            return None;
+        }
+        let forward = tangent(buyer.pose.look, dir);
+        let pos = match (contact, spec.as_ref()) {
+            (Some(contact), Some(spec)) => parking_pose(contact, spec, dir, forward)?,
+            (None, None) => spot,
+            _ => return None,
+        };
+        // Second clearance check at the *actual* signed support radius,
+        // including both old bots and any vehicles/buildings placed this tick.
+        occupancy
+            .clear(pos, envelope, radius)
+            .then_some((pos, forward))
+    })
+}
+
 fn orders(
     actions: Res<TickActions>,
     players: Res<Players>,
@@ -77,7 +324,9 @@ fn orders(
     mut ledger: ResMut<Ledger>,
     mut robots: ResMut<Robots>,
     mut routes: ResMut<Routes>,
-    base: Option<Res<crate::game::home_base::HomeBase>>,
+    base: Option<Res<HomeBase>>,
+    fleet: Res<Fleet>,
+    buildings: Res<Buildings>,
     mut feedback: Option<ResMut<PurchaseFeedback>>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
@@ -105,11 +354,6 @@ fn orders(
                     {
                         return Err("Roboter muss in Reichweite aufgestellt werden");
                     }
-                    if base.as_ref().is_some_and(|base| {
-                        base.reserves_surface(up * grid.radius(), s.breite_m.max(1.0) * 0.5)
-                    }) {
-                        return Err("Roboter außerhalb der Homebase platzieren");
-                    }
                     let id = RobotId(robots.next);
                     let next = robots
                         .next
@@ -118,24 +362,26 @@ fn orders(
                     if robots.all.contains_key(&id) {
                         return Err("Roboternummer bereits vergeben");
                     }
-                    let forward = p
-                        .pose
-                        .look
-                        .reject_from_normalized(up)
-                        .try_normalize()
-                        .unwrap_or_else(|| up.any_orthonormal_vector());
-                    let pos = if let Some(contact) = &terrain {
-                        let spec = contact
-                            .profile()
-                            .strata
-                            .fahrwerk
-                            .robot(&item.key, s.breite_m)
-                            .ok_or("Roboter-Aufstandsprofil fehlt")?;
-                        parking_pose(contact, &spec, up, forward)
-                            .ok_or("Roboter braucht einen tragfähigen Stellplatz")?
-                    } else {
-                        up * grid.radius()
-                    };
+                    let occupancy = Occupancy::gather(
+                        &b,
+                        &players,
+                        &robots,
+                        &fleet,
+                        &buildings,
+                        terrain.as_ref(),
+                    )
+                    .ok_or("Vorhandener Stellplatz ungültig")?;
+                    let (pos, forward) = find_parking(
+                        &b,
+                        &item.key,
+                        p,
+                        up,
+                        &grid,
+                        terrain.as_ref(),
+                        base.as_deref(),
+                        &occupancy,
+                    )
+                    .ok_or(NO_PARKING)?;
                     ledger
                         .bypass_change_detection()
                         .buy(a.order(), s.preis)
@@ -505,10 +751,406 @@ impl Plugin for RobotsPlugin {
             .init_resource::<Routes>()
             .add_systems(Startup, assets)
             .add_systems(RoundSetup, reset_round)
-            .add_systems(FixedUpdate, orders.in_set(SimSet::Systems))
-            .add_systems(FixedUpdate, move_robots.in_set(SimSet::Tools))
+            // All Fleet/Buildings Systems purchases this tick are visible
+            // before robot placement. Same authoritative tick, before work,
+            // thaw and payout; no alternate guest path.
+            .add_systems(
+                FixedUpdate,
+                (orders, move_robots).chain().in_set(SimSet::Tools),
+            )
             .add_systems(FixedUpdate, stop_completed.in_set(SimSet::AfterThaw))
             .add_systems(Update, render.run_if(in_state(GameState::Playing)));
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::{
+        session::{Replication, types::PlayerPose},
+        shop::point_ahead,
+        supply::placement::Building,
+        vehicles::fleet::{Vehicle, VehicleKind},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn registry() -> App {
+        let mut a = App::new();
+        // Same state registry keys and encoders as production plugins; no
+        // renderer, transport, fake settlement or shared personal save file.
+        a.replicate::<Robots>("roboter")
+            .replicate::<Ledger>("konto")
+            .replicate::<Fleet>("flotte")
+            .replicate::<Buildings>("bauten")
+            .replicate_transient::<PurchaseFeedback>("kauf_resultat");
+        a
+    }
+    fn fixture(volume: bool) -> App {
+        let b = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(b.welt.radius_m as f64, b.welt.hex_ziel_m2);
+        let base = HomeBase::preview(&grid, &b.homebase);
+        let ice = if volume {
+            thermal::fixture_volume_ice(&b, &grid)
+        } else {
+            IceWorld::new(&grid, b.welt.abschluss_prozent)
+        };
+        // Genuine untouched starter plane, well beyond the station footprint
+        // but inside the 40m flat corridor for all in-reach candidates.
+        let up = if volume {
+            thermal::fixture_work_direction(&ice, &grid, 26.0)
+        } else {
+            -base.anchor
+        };
+        let pose = PlayerPose {
+            pos: up * grid.radius(),
+            look: up.any_orthonormal_vector(),
+        };
+        let mut players = Players::default();
+        players.join(PlayerId::HOST, pose);
+        let mut a = registry();
+        a.insert_resource(b)
+            .insert_resource(grid)
+            .insert_resource(base)
+            .insert_resource(ice)
+            .insert_resource(players)
+            .init_resource::<Routes>()
+            .init_resource::<TickActions>();
+        a.world_mut().resource_mut::<Ledger>().money = 1_000_000.0;
+        a
+    }
+    fn desired(a: &App, player: PlayerId) -> DVec3 {
+        let w = a.world();
+        point_ahead(
+            &w.resource::<Players>().get(player).unwrap().pose,
+            w.resource::<PlanetGrid>().radius(),
+            w.resource::<Balancing>().bewegung.interaktion_m,
+        )
+    }
+    fn buy(player: PlayerId, seq: u32, key: &str, at: DVec3) -> Action {
+        Action {
+            player,
+            seq,
+            kind: ActionKind::Buy {
+                item: ItemKey {
+                    category: Category::Roboter,
+                    key: key.into(),
+                },
+                at,
+            },
+        }
+    }
+    fn tick(a: &mut App, actions: Vec<Action>) {
+        a.world_mut().resource_mut::<TickActions>().0 = actions;
+        a.world_mut().run_system_once(orders).unwrap();
+    }
+    fn check_all_pairwise(a: &App) {
+        let w = a.world();
+        let grid = w.resource::<PlanetGrid>();
+        let r = grid.radius();
+        let b = w.resource::<Balancing>();
+        let robots = w.resource::<Robots>();
+        for (i, one) in robots.all.values().enumerate() {
+            assert!(one.pos.is_finite() && one.forward.is_finite());
+            assert!(
+                !w.resource::<HomeBase>()
+                    .reserves_surface(one.pos, settings(b, &one.key).unwrap().breite_m)
+            );
+            assert!(one.hex.is_none() && !one.working);
+            for two in robots.all.values().skip(i + 1) {
+                let one_radius = settings(b, &one.key).unwrap().breite_m;
+                let two_radius = settings(b, &two.key).unwrap().breite_m;
+                let distance = ground_distance(
+                    one.pos,
+                    two.pos,
+                    r.min(one.pos.length()).min(two.pos.length()),
+                );
+                assert!(
+                    distance + 1e-8 >= one_radius + two_radius,
+                    "colliding {:?}, {:?}: {distance}",
+                    one.id,
+                    two.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn e231_two_ordinary_same_pose_volume_buys_are_distinct_paid_and_replicated() {
+        let mut host = fixture(true);
+        let requested = desired(&host, PlayerId::HOST);
+        let original_pose = host
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::HOST)
+            .unwrap()
+            .pose;
+        let price = host
+            .world()
+            .resource::<Balancing>()
+            .automatisierung
+            .kleiner_roboter
+            .preis;
+        let money = host.world().resource::<Ledger>().money;
+        let first = buy(PlayerId::HOST, 1, "kleiner_roboter", requested);
+        let second = buy(PlayerId::HOST, 2, "kleiner_roboter", requested);
+        tick(&mut host, vec![first.clone()]);
+        let first_pos = host.world().resource::<Robots>().all[&RobotId(0)].pos;
+        // Byte-identical shop wish because player has not moved at all.
+        assert_eq!(desired(&host, PlayerId::HOST), requested);
+        tick(&mut host, vec![second.clone(), first]);
+        let w = host.world();
+        assert_eq!(w.resource::<Robots>().next, 2);
+        assert_eq!(w.resource::<Robots>().all.len(), 2);
+        assert_eq!(w.resource::<Ledger>().money, money - 2. * price);
+        assert_eq!(w.resource::<Robots>().all[&RobotId(0)].pos, first_pos);
+        assert_ne!(w.resource::<Robots>().all[&RobotId(1)].pos, first_pos);
+        assert_eq!(
+            w.resource::<Players>().get(PlayerId::HOST).unwrap().pose,
+            original_pose
+        );
+        let receipt = &w.resource::<PurchaseFeedback>().0[&PlayerId::HOST];
+        assert_eq!(receipt.seq, 2);
+        assert!(receipt.reason.is_none());
+        let b = w.resource::<Balancing>();
+        let grid = w.resource::<PlanetGrid>();
+        let ice = w.resource::<IceWorld>();
+        let terrain = VolumeContact::new(grid, Some(ice)).unwrap();
+        for bot in w.resource::<Robots>().all.values() {
+            let config = settings(b, &bot.key).unwrap();
+            let spec = terrain
+                .profile()
+                .strata
+                .fahrwerk
+                .robot(&bot.key, config.breite_m)
+                .unwrap();
+            assert!(
+                ground_distance(bot.pos, original_pose.pos, grid.radius())
+                    <= b.bewegung.interaktion_m + 1e-6
+            );
+            let actual = parking_pose(&terrain, &spec, bot.pos.normalize(), bot.forward)
+                .expect("actual E109 support");
+            assert!(
+                bot.pos.distance(actual) < 1e-7,
+                "parked pose must match actual signed support"
+            );
+        }
+        check_all_pairwise(&host);
+
+        // A guest and a fresh rejoin world receive actual encoded authoritative
+        // state, not an independently recomputed parking choice. Save payload
+        // continues using the unchanged persistent keys; receipts are transient.
+        let snapshot = Replication::encode_all(host.world());
+        let persisted = Replication::encode_persistent(host.world());
+        let mut guest = registry();
+        Replication::apply(guest.world_mut(), &snapshot).unwrap();
+        assert_eq!(Replication::encode_all(guest.world()), snapshot);
+        let mut rejoin = registry();
+        Replication::apply(rejoin.world_mut(), &snapshot).unwrap();
+        assert_eq!(Replication::encode_all(rejoin.world()), snapshot);
+        let mut loaded = registry();
+        Replication::apply(loaded.world_mut(), &persisted).unwrap();
+        assert_eq!(Replication::encode_persistent(loaded.world()), persisted);
+        assert!(loaded.world().resource::<PurchaseFeedback>().0.is_empty());
+        // Replay of the already booked second request is never another buy.
+        tick(&mut host, vec![second]);
+        assert_eq!(Replication::encode_all(host.world()), snapshot);
+    }
+
+    #[test]
+    fn e231_real_buys_fill_legacy_space_then_fail_without_booking_or_number() {
+        let mut a = fixture(false);
+        let requested = desired(&a, PlayerId::HOST);
+        let price = a
+            .world()
+            .resource::<Balancing>()
+            .automatisierung
+            .grosser_roboter
+            .preis;
+        let original_money = a.world().resource::<Ledger>().money;
+        let mut rejected = false;
+        // Fill only through real Host buy Actions. At least two large robots
+        // must fit; eventually the bounded six-metre disk is genuinely full.
+        for seq in 1..=12u32 {
+            let before = Replication::encode_persistent(a.world());
+            let count = a.world().resource::<Robots>().all.len();
+            tick(
+                &mut a,
+                vec![buy(PlayerId::HOST, seq, "grosser_roboter", requested)],
+            );
+            let w = a.world();
+            let receipt = &w.resource::<PurchaseFeedback>().0[&PlayerId::HOST];
+            assert_eq!(receipt.seq, seq);
+            if let Some(reason) = receipt.reason.as_deref() {
+                assert_eq!(reason, NO_PARKING);
+                assert!(
+                    count >= 2,
+                    "two ordinary same-pose large purchases should fit"
+                );
+                assert_eq!(
+                    Replication::encode_persistent(w),
+                    before,
+                    "failed purchase must not change balance/robot IDs"
+                );
+                rejected = true;
+                break;
+            }
+            assert_eq!(w.resource::<Robots>().all.len(), count + 1);
+            assert_eq!(w.resource::<Robots>().next as usize, count + 1);
+            assert_eq!(
+                w.resource::<Ledger>().money,
+                original_money - (count + 1) as f64 * price
+            );
+            check_all_pairwise(&a);
+        }
+        assert!(
+            rejected,
+            "packing the tested disk must eventually exhaust space"
+        );
+
+        // Actual base envelope, not an arbitrary artificial no-spawn radius.
+        let mut blocked = fixture(false);
+        let pos = {
+            let w = blocked.world();
+            w.resource::<HomeBase>().anchor * w.resource::<PlanetGrid>().radius()
+        };
+        {
+            let mut players = blocked.world_mut().resource_mut::<Players>();
+            let p = players.get_mut(PlayerId::HOST).unwrap();
+            p.pose = PlayerPose {
+                pos,
+                look: pos.normalize().any_orthonormal_vector(),
+            };
+        }
+        let wish = desired(&blocked, PlayerId::HOST);
+        let before = Replication::encode_persistent(blocked.world());
+        tick(
+            &mut blocked,
+            vec![buy(PlayerId::HOST, 1, "grosser_roboter", wish)],
+        );
+        assert_eq!(Replication::encode_persistent(blocked.world()), before);
+        assert_eq!(
+            blocked.world().resource::<PurchaseFeedback>().0[&PlayerId::HOST]
+                .reason
+                .as_deref(),
+            Some(NO_PARKING)
+        );
+    }
+
+    #[test]
+    fn e231_simultaneous_host_guest_avoid_fleet_building_pipe_and_preserve_host_receipts() {
+        let mut a = fixture(false);
+        let wish = desired(&a, PlayerId::HOST);
+        let (r, pose) = {
+            let w = a.world();
+            (
+                w.resource::<PlanetGrid>().radius(),
+                w.resource::<Players>().get(PlayerId::HOST).unwrap().pose,
+            )
+        };
+        // A parked vehicle on the requested point, with a pre-existing
+        // transverse pipe between buyer and car. Its physical source/end
+        // points and the car are distinct (no pre-existing model overlap).
+        // Isolate occupancy from their tested purchase/foundation rules.
+        let up = wish.normalize();
+        let pipe_center = point_ahead(&pose, r, 2.0).normalize();
+        let side = tangent(pose.pos.cross(wish), pipe_center);
+        let around = |distance: f64| {
+            let (sin, cos) = (distance / r).sin_cos();
+            (pipe_center * cos + side * sin).normalize() * r
+        };
+        let from = around(4.);
+        let to = around(-4.);
+        let car = Vehicle {
+            id: VehicleId(0),
+            kind: VehicleKind::GKlasse,
+            pos: wish,
+            last_pos: wish,
+            forward: tangent(pose.look, up),
+            speed: 0.,
+            breite_stufe: 0,
+            tempo_stufe: 0,
+            driver: None,
+            intent: DriveIntent::default(),
+            energy: 0.,
+            working: false,
+            flying: false,
+        };
+        {
+            let w = a.world_mut();
+            let mut fleet = w.resource_mut::<Fleet>();
+            fleet.all.insert(car.id, car);
+            fleet.next = 1;
+            let mut buildings = w.resource_mut::<Buildings>();
+            buildings.all.insert(
+                BuildingId(0),
+                Building {
+                    id: BuildingId(0),
+                    kind: BuildKind::Gasanschluss {
+                        field: GasFieldId(0),
+                    },
+                    pos: from,
+                    heading: tangent(pose.look, from.normalize()),
+                },
+            );
+            buildings.all.insert(
+                BuildingId(1),
+                Building {
+                    id: BuildingId(1),
+                    kind: BuildKind::Pipeline {
+                        from: BuildingId(0),
+                    },
+                    pos: to,
+                    heading: tangent(pose.look, to.normalize()),
+                },
+            );
+            buildings.next = 2;
+            // Host and Guest also both occupy the purchase origin.
+            w.resource_mut::<Players>().join(PlayerId::GUEST, pose);
+        }
+        let price = a
+            .world()
+            .resource::<Balancing>()
+            .automatisierung
+            .kleiner_roboter
+            .preis;
+        let money = a.world().resource::<Ledger>().money;
+        tick(
+            &mut a,
+            vec![
+                buy(PlayerId::HOST, 1, "kleiner_roboter", wish),
+                buy(PlayerId::GUEST, 1, "kleiner_roboter", wish),
+            ],
+        );
+        let w = a.world();
+        assert_eq!(w.resource::<Robots>().all.len(), 2);
+        assert_eq!(w.resource::<Ledger>().money, money - 2. * price);
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            assert!(w.resource::<PurchaseFeedback>().0[&id].reason.is_none());
+        }
+        let b = w.resource::<Balancing>();
+        let radius = b.automatisierung.kleiner_roboter.breite_m;
+        // Independent source checks: car hull, both built objects, and
+        // every point between them (not just endpoint distances).
+        for bot in w.resource::<Robots>().all.values() {
+            assert!(
+                ground_distance(wish, bot.pos, r) >= radius + VehicleKind::GKlasse.hull_radius_m()
+            );
+            assert!(ground_distance(from, bot.pos, r) >= radius + b.versorgung.bauabstand_m * 0.5);
+            assert!(ground_distance(to, bot.pos, r) >= radius + b.versorgung.bauabstand_m * 0.5);
+            for i in 0..=32 {
+                let pipe = crate::supply::placement::great_circle(from, to, i as f64 / 32.);
+                assert!(
+                    ground_distance(pipe, bot.pos, r) + 1e-8
+                        >= radius + b.versorgung.bauabstand_m * 0.5
+                );
+            }
+            assert!(ground_distance(pose.pos, bot.pos, r) <= b.bewegung.interaktion_m + 1e-6);
+        }
+        check_all_pairwise(&a);
+        let snapshot = Replication::encode_all(a.world());
+        let mut fresh_guest = registry();
+        Replication::apply(fresh_guest.world_mut(), &snapshot).unwrap();
+        assert_eq!(Replication::encode_all(fresh_guest.world()), snapshot);
     }
 }
 
