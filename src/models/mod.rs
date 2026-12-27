@@ -11,6 +11,7 @@ pub mod supply;
 mod tech_finish;
 pub mod terrain;
 pub mod transport;
+pub mod wear;
 pub mod work;
 
 use bevy::prelude::*;
@@ -30,6 +31,7 @@ impl Plugin for ModelsPlugin {
             crate::fx::jetpack::JetpackFxPlugin,
             supply::SupplyModelsPlugin,
             tech_finish::TechFinishPlugin,
+            wear::WearPlugin,
         ));
     }
 }

@@ -23,10 +23,17 @@ use std::{path::PathBuf, time::Instant};
 
 #[path = "review_shop.rs"]
 mod shop_review;
+#[path = "review_gate_route.rs"]
+mod gate_route;
 #[path = "review_volume.rs"]
 mod volume_review;
 #[path="review_surface.rs"] mod surface_review;
 use crate::planet::scanner_review;
+#[path = "review_wear.rs"]
+pub(crate) mod wear_review;
+#[path = "review_wear_gpu.rs"]
+mod wear_gpu;
+pub(crate) fn wear_seed() -> Option<u64> { wear_review::enabled().then_some(20261226) }
 
 #[derive(Resource)]
 struct Capture {
@@ -91,6 +98,7 @@ struct FirstMinuteReview {
     shop_open: bool,
     clicked: Option<Instant>,
     bought: Option<Instant>,
+    gate: Option<gate_route::GateRoute>,
 }
 #[derive(bevy::ecs::system::SystemParam)]
 struct FirstMinuteScene<'w, 's> {
@@ -199,6 +207,7 @@ pub fn install(app: &mut App) {
         }
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
         shop_review::install(app, &case);
+        let gate = gate_route::make(&case, &path);
         volume_review::install(app, &case);
         surface_review::install(app,&case);
         scanner_review::install(app,&case);
@@ -223,10 +232,12 @@ pub fn install(app: &mut App) {
         })
         .init_resource::<JetpackReview>()
         .init_resource::<ToolReview>()
-        .init_resource::<FirstMinuteReview>()
+        .insert_resource(FirstMinuteReview { gate, ..default() })
+        .add_systems(Update, gate_route::milestones)
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, (capture, local_pair_review))
         .add_systems(PostUpdate, fixture_actions.after(crate::tools::use_tool::ToolFrame::Input));
+        wear_review::install(app);
     }
 }
 /// Synthetic native keyboard messages go through InputSystems, native focus and
@@ -259,16 +270,24 @@ fn scripted_input(
             window,
         });
     };
+    if c.case == "first-minute" {
+        let bought = first.bought;
+        if let (Some(bought), Some(route)) = (bought, first.gate.as_mut()) {
+            gate_route::input(route, bought, &scene, *mode, &mut key, &mut motion);
+            return;
+        }
+    }
     match c.case.as_str() {
         "first-minute" => {
-            if c.frames == 30 {
+            let solo_frame = if first.gate.is_some() { 520 } else { 30 };
+            if c.frames == solo_frame {
                 if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:Solo") {
                     focus.set(entity, FocusCause::Navigated);
                     key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
                     info!("REVIEW: normal fresh round via native Solo action");
                 }
             }
-            if c.frames == 31 {
+            if c.frames == solo_frame + 1 {
                 key(KeyCode::Enter, Key::Enter, ButtonState::Released);
             }
             if *game.get() == GameState::Playing {
@@ -638,6 +657,7 @@ fn scripted_input(
             }
         }
         case if case.starts_with("tool:") => {
+            if wear_review::enabled() { return; }
             if c.frames == 75 {
                 mouse.write(MouseButtonInput {
                     button: MouseButton::Left,
@@ -679,6 +699,7 @@ fn scripted_input(
             }
         }
         case if case.starts_with("vehicle:") => {
+            if wear_review::enabled() { return; }
             if std::env::var("EISPLANET_REVIEW_COCKPIT").is_ok_and(|v| v == "1") {
                 if c.frames == 105 {
                     key(
@@ -790,6 +811,13 @@ fn fixture_actions(world: &mut World) {
     if case.starts_with("ice-sound:"){crate::planet::ice_review::frame(world,frame,&case);return;}
     if case.starts_with("scanner:"){scanner_review::frame(world,frame,&case);return;}
     if case.starts_with("volume:surface") { surface_review::step(world,frame,&case);return;}
+    if case == "first-minute" {
+        world.resource_scope(|world, mut first: Mut<FirstMinuteReview>| {
+            let ready = first.bought.is_some() && first.affordable.is_some();
+            if let Some(route) = first.gate.as_mut() { gate_route::fixture(world, route, ready); }
+        });
+        return;
+    }
     if case.starts_with("volume:coast") { crate::planet::coast::review_step(world, frame, &case); return; }
     if case.starts_with("volume:") {
         volume_review::frame(world, frame, &case);
@@ -869,7 +897,7 @@ fn fixture_actions(world: &mut World) {
         });
         info!("REVIEW: isolated fixture buy {kind}:{key}");
     }
-    if kind == "tool" && frame >= 75 {
+    if kind == "tool" && frame >= 75 && !wear_review::enabled() {
         let switch = {
             let mut s = world.resource_mut::<ToolReview>();
             let switch = tool_timeline()
@@ -912,7 +940,7 @@ fn fixture_actions(world: &mut World) {
                     .push(ActionKind::EnterVehicle(vehicle));
             }
         }
-        if frame >= 90 && frame < end.saturating_sub(1) {
+        if frame >= 90 && frame < end.saturating_sub(1) && !wear_review::enabled() {
             // The very same host drive intent as a local driver's input.
             let throttle = if case.ends_with(":g_klasse") && frame > end.saturating_sub(45) {
                 -1.0
@@ -1016,7 +1044,8 @@ fn partner_tool_fixture(world: &mut World, frame: u32, key: &str) {
             p.pose = host_pose;
             p.reset_motion(radius);
         }
-        let guest = crate::tools::use_tool::travel(target, direction, 3.8, radius);
+        let guest_distance=if wear_review::enabled() { 2.0 } else { 3.8 };
+        let guest = crate::tools::use_tool::travel(target, direction, guest_distance, radius);
         let f =
             (direction - guest * guest.dot(direction)).normalize_or(guest.any_orthonormal_vector());
         let side = guest.cross(f).normalize();
@@ -1059,7 +1088,7 @@ fn partner_tool_fixture(world: &mut World, frame: u32, key: &str) {
             });
         info!("REVIEW: synthetic partner fixture actual purchase/select {key}");
     }
-    if frame < 75 {
+    if frame < 75 || wear_review::enabled() {
         return;
     }
     let Some(p) = world.resource::<Players>().get(PlayerId::GUEST) else {
@@ -1320,6 +1349,7 @@ fn capture(
     first: Res<FirstMinuteReview>,
     mode: Res<crate::input::InputMode>,
     mut last_motion_capture: Local<f64>,
+    wear: Option<Res<wear_review::ReviewState>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
@@ -1330,13 +1360,16 @@ fn capture(
     let toolcase = toolcase(&c.case);
     let sequence = toolcase && tool_timeline();
     let normalcase = c.case == "first-minute";
-    let final_due = (c.frames >= c.target_frames
+    let route_case = normalcase && first.gate.is_some();
+    let wear_done=wear.as_ref().is_some_and(|w|w.done);
+    let final_due = (wear_done || c.frames >= c.target_frames
         || (normalcase && c.start.elapsed().as_secs() > 65)
         || (normalcase
             && first
                 .bought
                 .is_some_and(|t| t.elapsed().as_secs_f64() > 0.75)))
         && !c.requested
+        && (wear.is_none() || wear_done)
         && (!jetcase || jet.finished() || c.start.elapsed().as_secs() > 45)
         && (!normalcase
             || first
@@ -1349,10 +1382,15 @@ fn capture(
                     .launch
                     .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
             || c.start.elapsed().as_secs() > 45);
+    let final_due = if route_case {
+        !c.requested && (first.gate.as_ref().is_some_and(|r| r.terminal()) || c.start.elapsed().as_secs() > 120)
+    } else { final_due };
     // Optional screenshot strip for motion analysis; separate from performance runs.
     let motioncase = c.case.starts_with("shop-review:motion");
     let movie_frame = motioncase && *mode == crate::input::InputMode::Shop && time.elapsed_secs_f64() - *last_motion_capture >= 0.030;
     if !final_due
+        && (!route_case || first.gate.as_ref().is_some_and(|r| r.driving()))
+        && wear.is_none()
         && !c.requested
         && c.frames >= 40
         && (movie_frame || (!motioncase && c.frames % if normalcase || c.case.starts_with("shop-review:") { 24 } else { 8 } == 0))
@@ -1371,6 +1409,7 @@ fn capture(
         }
     }
     if final_due {
+        if let Some(route) = &first.gate { route.report(); }
         if normalcase {
             info!(
                 "REVIEW: normal sequence affordable={} bought={}",
@@ -1389,7 +1428,7 @@ fn capture(
                 jet.max_height
             );
         }
-        if toolcase {
+        if toolcase && wear.is_none() {
             info!(
                 "REVIEW: tool result active={} confirmed_hit={} new_thaw={} switched={} native_or_synthetic_fixture",
                 tools.saw_active, tools.saw_hit, tools.saw_thaw, tools.switched
@@ -1418,15 +1457,19 @@ fn capture(
         c.requested = true;
     }
     if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
-        if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
+        if route_case && !first.gate.as_ref().is_some_and(|r| r.done()) {
+            eprintln!("E155 continuous gate route failed: native purchase/entry/moving gate view not confirmed");
+            exit.write(AppExit::error());
+        } else if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
             eprintln!("First-minute review failed: native purchase not confirmed");
             exit.write(AppExit::error());
         } else {
             exit.write(AppExit::Success);
         }
-    } else if (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
+    } else if (wear.is_some() && (c.start.elapsed().as_secs() > 145 || c.frames > c.target_frames+900))
+        || (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
         || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
-        || (normalcase && c.start.elapsed().as_secs() > 95)
+        || (normalcase && c.start.elapsed().as_secs() > if route_case { 145 } else { 95 })
     {
         eprintln!("UI review timed out");
         exit.write(AppExit::error());

@@ -1,0 +1,67 @@
+{
+  "start_commit": "d9bbde3",
+  "binary_sha256": "93adfd8a801b5919ec9d73b3617d8512e4a2fb015aa917226b662eeff30adcef",
+  "binary_name": "studio_e169_r5.exe",
+  "bevy": "0.20.1",
+  "backend": "Vulkan",
+  "gpu": "NVIDIA GeForce RTX 5080, driver 617.14",
+  "cpu": "AMD Ryzen 7 9800X3D",
+  "build_command": "CARGO_PROFILE_DEV_DEBUG=0; CARGO_INCREMENTAL=0; cargo rustc --locked --offline --example studio_e169 -j4 -- --cfg eisplanet_e169_audit_r5",
+  "test_command": "cargo test --locked --offline --example studio_e169 -j4 (same flags)",
+  "native_launch": "studio_e169_r5.exe <new absolute proof dir>; WGPU_BACKEND=vulkan",
+  "raw_dir_external": "C:\\dev\\eisplanet-graphics-target\\proof-e169-r5",
+  "previous_raw_external": "C:\\dev\\eisplanet-graphics-target\\proof-e169-r3",
+  "source_sha256_lf": {
+    "src/studio/sky/mod.rs": "2cbd3dabdff566da83215abc46a01ff43bb3357fd0f3652c6602f2359e6c4af6",
+    "assets/studio/e169/sky.wesl": "5f7669725ecb159ddcd1f559a6d79864a19308aacaeb5d0884235803ad88771e",
+    "examples/studio_e169.rs": "1c7de82fe92f8657b87b1ce91f442bb704d88703c4ecc770a3128c8cb48d3cdb",
+    "tools/studio/e169/review.py": "18066b0a27a2e9a5be2e2037d5cea1e08cc894377fb29b34224b67dc99f3b3f3"
+  },
+  "independent_source_comparison_png_sha256": {
+    "r3": {
+      "eq-12": "9872beeeb02720792291b5593586e1d5b4edd8334b2029c640fbc629c489f228",
+      "eq-24": "ed088b14cb671e5c1f670021616762dbf0fc0250e3acf1dec34809ac27857bca",
+      "pole-24": "72048914657f8b46a4e3a6865dcbe488ed9fc70bcb5ee7d14ffa827005068934"
+    },
+    "r5": {
+      "eq-12": "33175a8b581c0e925a63d96b9f6032ead35236cf13976b8d58f0033d7df08c6c",
+      "eq-24": "9e72f8eccab69039ac6060e910febfde69630d03fb8a918dbdcee2eddb0f92d9",
+      "pole-24": "5d1610fdb02fc8cf952870669f7999800ec867f115b2833ef8e57298d4532bb1"
+    }
+  },
+  "archived_files_sha256": {
+    "build-r5.log.gz": "d766066ee9c9f61abcf25de6ec81c338e7b9988551271c06ecfe32193609d55e",
+    "comparison-r3-r5.jpg": "64368acadceacb1b501841738fed8ede3a9ddbae15e35a47cc55bc4eba78771b",
+    "contact.jpg": "8800bebe1b93d50420a3250460f99619a5622cd520de6a9e4b5fa1e0423feeed",
+    "eq-00.jpg": "3e95ad7dbeb310bedda2b33fd86be82bdf2834f9baabe9f1a4cea12a36a90ca9",
+    "eq-12.jpg": "c9ff347ac38a66880275652d5ba36022f360669cdbf0c96ba51d62148b3f2237",
+    "eq-16.jpg": "0934f5dbdc71b70b8393ce679728a7301f1746be778768851f5cffe5357b36d2",
+    "eq-24.jpg": "d2f3068d4ce9232d1faeeddc33fc03b3c730c6d064f76881335e1710ca7a4a04",
+    "eq-35.jpg": "2ad497750094553b1057cc7eada61f316a77c8dd06553f2d06a3533568d25a6f",
+    "eq-39.jpg": "c6c6b05b366026942ace1d2bfc7a466527be8d9fab2427f0397fa60a7f69fe11",
+    "eq.mp4": "913e517cf174c41e5a26a84f00976d775699610f549f50b7d29afead4c176d3f",
+    "metrics.json": "8a09af621f925be8812438c5b06740b17b63b3cf6aeb84abeb030297d3406661",
+    "native-r5.log.gz": "b82d1797ce1e81d2f7efdfa923a68e6817d7651c5cf55b7065f5ebf273b6802e",
+    "off-after.jpg": "280f645cb147b07821954fd8454de9494cbeadb2c4cf9b559c3696d160aa8dd2",
+    "off-before.jpg": "280f645cb147b07821954fd8454de9494cbeadb2c4cf9b559c3696d160aa8dd2",
+    "pan-00.jpg": "3bb4abc80fd968b80ce75ec539c12bbe8d8090e061d3b69170dd0dcdd59d90ae",
+    "pan-06.jpg": "842756a265774cc82cfdf695ec3abe8afb5acd51425dfcb18350454a6439766a",
+    "pan-12.jpg": "14428d676ec225fd77bd599f4c4c170de94f87f0b4e62b40faceb320bc5551cf",
+    "pan-18.jpg": "fb45024f99c7c4d925da3c006f9d144b6889f4113a1bbb5338646f81729d041a",
+    "pan-24.jpg": "addb1fba4c7ff8f8203f6e3851fa82fa61a62b5fa68300ddd1aaeba170214dd1",
+    "pan.mp4": "193c030ac5c03643d9b0bb55378e6b82904bbb08e6acdd12d570d80dde725735",
+    "pole-00.jpg": "082dbc1ed77f575e898cdeff33151becc525cc56b0936b4115ea6453f88e98ee",
+    "pole-12.jpg": "189d30fb8b8fd0525e21d936bd6cfed36e25b310bc6cd1e422517d7e76cd8344",
+    "pole-24.jpg": "a0e8317dc0e3f26f45f91493151de3f26ee8da3db7af804105e9f03d21bb318c",
+    "pole-36.jpg": "17ef0fb6ed615e5d1fbe428612e1d5752a8960558603e1a31546c1ebe13b9b47",
+    "pole-48.jpg": "082dbc1ed77f575e898cdeff33151becc525cc56b0936b4115ea6453f88e98ee",
+    "pole.mp4": "133b5f97a45035359ba4177d7ce9181ea511b8d7b7e27311d0ba0733af30c9c3",
+    "ready.json": "9fbedeb0f2a6f168846e30a2d7cb237fc9c819b5bd2889523aaecdb34cd4e250",
+    "reduced-a.jpg": "3bb4abc80fd968b80ce75ec539c12bbe8d8090e061d3b69170dd0dcdd59d90ae",
+    "reduced-b.jpg": "3bb4abc80fd968b80ce75ec539c12bbe8d8090e061d3b69170dd0dcdd59d90ae",
+    "samples.csv": "f847eb28486966cf1d03416adf82b4881f263732bdcc9276b9d68e8a895d50aa",
+    "test-r5.log.gz": "05df78f80ed6874a50bdd2729fa753b35e1b683a1c2e48a138417ad8dd0c265c"
+  },
+  "known_log_warning": "Third-party EOS Vulkan overlay references its missing manifest; NVIDIA Vulkan adapter selected and actual 127 frames completed. No project shader, asset or pipeline errors.",
+  "rejected_intermediate": "R4 early screenshots were clear-color before GPU preparation despite CPU-ready events, archived solely outside repo; R5 introduces minimum real-time warmup, asset/load visibility and screenshot-content validation."
+}

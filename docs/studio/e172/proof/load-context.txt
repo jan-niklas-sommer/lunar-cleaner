@@ -1,0 +1,8 @@
+base-cycle-1280x720 before Rust process count=12
+base-cycle-1280x720 after Rust process count=8
+forest-cycle-1280x720 before Rust process count=8
+forest-cycle-1280x720 after Rust process count=8
+machines-cycle-1280x720 before Rust process count=8
+machines-cycle-1280x720 after Rust process count=8
+base-cycle-2520x1080 before Rust process count=8
+base-cycle-2520x1080 after Rust process count=6

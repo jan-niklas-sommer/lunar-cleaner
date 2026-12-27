@@ -1,0 +1,86 @@
+[
+  {
+    "id": "after-menu-e145-1280x720",
+    "exe_sha256": "13339628ef27f05fbdbb9c9a0b99e92447723dd6ed6312736c587ae3517c2581",
+    "checkout_revision": "3a4da172535e1559d0d006f2b558f87632e2da8f",
+    "actual_pixels": [
+      1280,
+      720
+    ],
+    "wall_s": 3.506,
+    "paired_save_sha256": null,
+    "game_evidence": [
+      "2026-12-27T09:33:18.608824Z  INFO eisplanet::review_ui: REVIEW: case=menu-e145 frames=520 p50_ms=4.044 p95_ms=9.731 elapsed_s=2.720 focus=Some(\"menu:Solo\")"
+    ]
+  },
+  {
+    "id": "after-shop-1280x720",
+    "exe_sha256": "13339628ef27f05fbdbb9c9a0b99e92447723dd6ed6312736c587ae3517c2581",
+    "checkout_revision": "3a4da172535e1559d0d006f2b558f87632e2da8f",
+    "actual_pixels": [
+      1280,
+      720
+    ],
+    "wall_s": 3.517,
+    "paired_save_sha256": null,
+    "game_evidence": [
+      "2026-12-27T09:33:22.112856Z  INFO eisplanet::review_ui: REVIEW: case=shop frames=520 p50_ms=4.164 p95_ms=4.838 elapsed_s=2.712 focus=Some(\"shop:Tab(Werkzeuge)\")"
+    ]
+  },
+  {
+    "id": "after-station-paired-1280x720",
+    "exe_sha256": "13339628ef27f05fbdbb9c9a0b99e92447723dd6ed6312736c587ae3517c2581",
+    "checkout_revision": "3a4da172535e1559d0d006f2b558f87632e2da8f",
+    "actual_pixels": [
+      1280,
+      720
+    ],
+    "wall_s": 8.061,
+    "paired_save_sha256": "44c050fbe460a590e708b17608e20448736fa5ddeaf993e827c0aeee5a90421b",
+    "game_evidence": [
+      "2026-12-27T09:33:30.138022Z  INFO eisplanet::review_ui: REVIEW: case=station:paired frames=1600 p50_ms=4.158 p95_ms=4.724 elapsed_s=7.232 focus=None"
+    ]
+  },
+  {
+    "id": "after-menu-e145-2520x1080",
+    "exe_sha256": "13339628ef27f05fbdbb9c9a0b99e92447723dd6ed6312736c587ae3517c2581",
+    "checkout_revision": "3a4da172535e1559d0d006f2b558f87632e2da8f",
+    "actual_pixels": [
+      2520,
+      1080
+    ],
+    "wall_s": 4.086,
+    "paired_save_sha256": null,
+    "game_evidence": [
+      "2026-12-27T09:33:34.200104Z  INFO eisplanet::review_ui: REVIEW: case=menu-e145 frames=520 p50_ms=4.161 p95_ms=8.433 elapsed_s=2.995 focus=Some(\"menu:Solo\")"
+    ]
+  },
+  {
+    "id": "after-shop-2520x1080",
+    "exe_sha256": "13339628ef27f05fbdbb9c9a0b99e92447723dd6ed6312736c587ae3517c2581",
+    "checkout_revision": "3a4da172535e1559d0d006f2b558f87632e2da8f",
+    "actual_pixels": [
+      2520,
+      1080
+    ],
+    "wall_s": 3.917,
+    "paired_save_sha256": null,
+    "game_evidence": [
+      "2026-12-27T09:33:38.079635Z  INFO eisplanet::review_ui: REVIEW: case=shop frames=520 p50_ms=4.107 p95_ms=7.527 elapsed_s=2.967 focus=Some(\"shop:Tab(Werkzeuge)\")"
+    ]
+  },
+  {
+    "id": "after-station-paired-2520x1080",
+    "exe_sha256": "13339628ef27f05fbdbb9c9a0b99e92447723dd6ed6312736c587ae3517c2581",
+    "checkout_revision": "3a4da172535e1559d0d006f2b558f87632e2da8f",
+    "actual_pixels": [
+      2520,
+      1080
+    ],
+    "wall_s": 8.512,
+    "paired_save_sha256": "44c050fbe460a590e708b17608e20448736fa5ddeaf993e827c0aeee5a90421b",
+    "game_evidence": [
+      "2026-12-27T09:33:46.607831Z  INFO eisplanet::review_ui: REVIEW: case=station:paired frames=1600 p50_ms=4.146 p95_ms=5.226 elapsed_s=7.502 focus=None"
+    ]
+  }
+]

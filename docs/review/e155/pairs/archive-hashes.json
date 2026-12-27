@@ -1,0 +1,118 @@
+{
+  "after-summary.json": {
+    "sha256": "d07a4392c5c4f63789e6a5dc3b2aa453453ebfc0f678887abb9ab613eaa1cb99",
+    "bytes": 3136
+  },
+  "baseline-manifest.json": {
+    "sha256": "8deedc05475385ba565cf70bada1db03010990838c36a017ccee92705f7c3cd8",
+    "bytes": 107015
+  },
+  "before-summary.json": {
+    "sha256": "e3482e014ab833acebd350d7068023ef4ae7d667b67c02325b1c2fb69efec398",
+    "bytes": 3142
+  },
+  "capture-audit.json": {
+    "sha256": "b77495c4cb277768503bd486d6a8179f91fc49769eadc4370dd97416a8db95b1",
+    "bytes": 12761
+  },
+  "compare_native_pair.py": {
+    "sha256": "3ffbeb19392c2ecf3a2fd9be5d1388e23efb2511853354e67c36b174a3520039",
+    "bytes": 5017
+  },
+  "menu-e145-1280x720-AB.jpg": {
+    "sha256": "772bcf22b922ccb3a56cd33f7f0d9228e40ef487fc7a1e39025581d67c3d515f",
+    "bytes": 302785
+  },
+  "menu-e145-2520x1080-AB.jpg": {
+    "sha256": "3eea65c488957bc20241cde354ba77f922ac947a245031486c9e73cb89cfbfe4",
+    "bytes": 261553
+  },
+  "native-logs/after-menu-e145-1280x720.log": {
+    "sha256": "500e69e018aaaea5f570146a10d21de72553d5f204ac952a58b4f525535ea8af",
+    "bytes": 14585
+  },
+  "native-logs/after-menu-e145-2520x1080.log": {
+    "sha256": "ca63c06072d595482a53eaa31a90b265fe2858e37ea2c86987e498eaa9f09110",
+    "bytes": 2646
+  },
+  "native-logs/after-shop-1280x720.log": {
+    "sha256": "274ead107d51d07c2f6ef5c0c58c212941625412d445eb01e08a151645068b64",
+    "bytes": 2920
+  },
+  "native-logs/after-shop-2520x1080.log": {
+    "sha256": "bfe86d72b37da5e974985ae33b7815c938d2753197e7006e9371965fc029d9d0",
+    "bytes": 2921
+  },
+  "native-logs/after-station-paired-1280x720.log": {
+    "sha256": "3646b1fbb7936d1854edd85da6d202b67f0aeda5097079d799e10924adad114e",
+    "bytes": 3061
+  },
+  "native-logs/after-station-paired-2520x1080.log": {
+    "sha256": "585f65e001bd978315478f96a9ba5116640b71108e0281b3a06c7d80f2d4b57d",
+    "bytes": 3062
+  },
+  "native-logs/before-menu-e145-1280x720.log": {
+    "sha256": "c6574b98e314717d1305580068ce98c6944ccdeab562f5424e7a087f5ba9d807",
+    "bytes": 1671
+  },
+  "native-logs/before-menu-e145-2520x1080.log": {
+    "sha256": "c120f9010278b1bd417bae5d0b2812b6ad03500d82918ecb8191f702b3da0f14",
+    "bytes": 1672
+  },
+  "native-logs/before-shop-1280x720.log": {
+    "sha256": "56d916369f694b4e07091f66f798376a1cc279b9f437b4a5d5de1298def7a4a1",
+    "bytes": 1671
+  },
+  "native-logs/before-shop-2520x1080.log": {
+    "sha256": "2650a2f5c6c72732978b19c7c7837c0d3faff187af0609cb185e1b580f413ca1",
+    "bytes": 1672
+  },
+  "native-logs/before-station-paired-1280x720.log": {
+    "sha256": "e896542f9d0d0fb3002d43a5054a7dcabf6eb66079cb8d65ad0851edf9e63b8e",
+    "bytes": 1812
+  },
+  "native-logs/before-station-paired-2520x1080.log": {
+    "sha256": "65ac11cda5491e31c7587d67f4f62e8beb73b946c58f12e8457e109398ec4328",
+    "bytes": 1813
+  },
+  "pack_native_details.py": {
+    "sha256": "119c239883fd850067456a0de652df4cb3487a08e35e945ee8127cf026fd7a68",
+    "bytes": 910
+  },
+  "proof_e155.py": {
+    "sha256": "b81e8139694bead55626c15d3c029c8f991bb75c34261f4a1cbbe21d396b90eb",
+    "bytes": 6041
+  },
+  "proof_e155_27a.py": {
+    "sha256": "6d749b19d289adf5b1a3a6069cee7c212e55123ec3715f25c0b35401f8b15329",
+    "bytes": 6178
+  },
+  "README.md": {
+    "sha256": "82c45b93c67a14e59f631f5f45cdb4210e7661caf9d37fa9d6bb9da7a5e42b7e",
+    "bytes": 8194
+  },
+  "shop-1280x720-AB.jpg": {
+    "sha256": "27370c1d9ff3abc041bed8371c4b44ea953b4ca0933a86e17a7a359f2e233d26",
+    "bytes": 364217
+  },
+  "shop-2520x1080-AB.jpg": {
+    "sha256": "1d403183bcf5c4908762ad484a84f897fea05bb0b36184052262b079a8e68e51",
+    "bytes": 315217
+  },
+  "shop-2520x1080-detail.jpg": {
+    "sha256": "7c17be511cb811b1e0e07f108e78f2abdf3ff21325b196a357062b809f6b1719",
+    "bytes": 192427
+  },
+  "station-paired-1280x720-AB.jpg": {
+    "sha256": "1639f1892ecc088c1598412f018199a19122d4d1878b8222249dfc2524f11c08",
+    "bytes": 369146
+  },
+  "station-paired-2520x1080-AB.jpg": {
+    "sha256": "2f1e77037a7406940c35e9479762cca91dbcb6d5a77242e5a68b50b7c331b72f",
+    "bytes": 290267
+  },
+  "station-paired-2520x1080-detail.jpg": {
+    "sha256": "2b43b5175315224fb29a1deed0851d64a7913192695154c19fdbea2acae48fb5",
+    "bytes": 119756
+  }
+}

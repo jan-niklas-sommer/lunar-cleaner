@@ -1,0 +1,45 @@
+Cargo test
+   Compiling eisplanet v0.1.0 (C:\dev\eisplanet-e168)
+    Finished `test` profile [optimized] target(s) in 4.78s
+     Running unittests examples\studio_e168.rs (C:\dev\eisplanet-graphics-target\debug\examples\studio_e168-72a229e4839111cd.exe)
+
+running 3 tests
+test nature::tests::up_axis_tracks_planet_normal ... ok
+test nature::tests::recipes_reuse_catalog_and_are_deterministic ... ok
+test nature::tests::stable_spacing_covers_all_weighted_alternatives ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+Cargo build
+   Compiling eisplanet v0.1.0 (C:\dev\eisplanet-e168)
+    Finished `dev` profile [optimized] target(s) in 7.51s
+
+Native stdout
+E168 FrostblÃ¼ten-Lichtung: maximum authored height 6.58 m
+E168 forest_clearing: 111 E92 instances, 87722 source triangles
+E168 Kupferfarn-KÃ¼ste: maximum authored height 6.51 m
+E168 rocky_coast: 71 E92 instances, 45760 source triangles
+E168 complete: 184 imported instances, 22 cached tint-materials, eight light/shade frames + ten native walkthrough frames
+
+Native stderr
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:02:43.202826Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:02:45.590439Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-sun.png
+2026-12-27T10:02:45.609304Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-sun.png
+2026-12-27T10:02:45.634846Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-overview-sun.png
+2026-12-27T10:02:45.661355Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-overview-sun.png
+2026-12-27T10:02:48.024015Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-shade.png
+2026-12-27T10:02:48.040522Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-shade.png
+2026-12-27T10:02:48.063585Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-overview-shade.png
+2026-12-27T10:02:48.083994Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-overview-shade.png
+2026-12-27T10:02:48.895587Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-walk-00.png
+2026-12-27T10:02:48.912834Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-walk-00.png
+2026-12-27T10:02:49.590188Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-walk-01.png
+2026-12-27T10:02:49.605714Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-walk-01.png
+2026-12-27T10:02:50.284007Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-walk-02.png
+2026-12-27T10:02:50.293873Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-walk-02.png
+2026-12-27T10:02:50.976693Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-walk-03.png
+2026-12-27T10:02:50.989790Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-walk-03.png
+2026-12-27T10:02:51.672830Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\forest_clearing-detail-walk-04.png
+2026-12-27T10:02:51.684680Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e168-r3\rocky_coast-detail-walk-04.png

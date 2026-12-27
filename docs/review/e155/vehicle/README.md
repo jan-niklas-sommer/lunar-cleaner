@@ -1,0 +1,18 @@
+# E155 – Fahrzeugprüfung bei der echten Torfahrt
+
+Die G-Klasse wurde in beiden nativen Solo-Runden tatsächlich gekauft und bestiegen. Die normale Außenkamera blieb beim Fahren aktiv. Reifen, Heckscheibe, Rückleuchten und Dachträger blieben als getrennte Teile erkennbar. Dachfrost saß auf den Außenflächen; am Heckfenster war keine mitwandernde Frostschicht zu sehen. HUD und Torachse verdeckten das Fahrzeug nicht. Die kleinen hellen Wolken links hinter der Stoßstange sind der bestehende Auspuffeffekt: Die Animation in `src/fx/machines.rs` sitzt an der modellierten Öffnung, nicht am Rad.
+
+| Native Auflösung | Sequenz der Fahrt | Durchgehende Strecke / Abschluss-Geschwindigkeit |
+| --- | ---: | ---: |
+| 1280 × 720 | 29 Frames, Eintritt und Schluss zusätzlich | 5,058 m / 1,869 m/s |
+| 2520 × 1080 | 23 Frames, Eintritt und Schluss zusätzlich | 5,058 m / 1,869 m/s |
+
+[Heck-, Rad- und Dachdetail in je drei echten Fahrtframes](g-klasse-kontakt.webp) · [SHA-256, native Quittungen und zugehörige Frame-Namen](native-quellen.json). Ganze Fahrtansichten ohne Beschnitt: [720p: Fahrt](../route/720p-drive.webp), [Ultrawide: Fahrt](../route/ultrawide-drive.webp), [720p: Bewegung](../route/720p-motion.webp), [Ultrawide: Bewegung](../route/ultrawide-motion.webp). Die vollständigen, unbeschnittenen PNGs, Sequenzen und Logs liegen unter `C:\dev\eisplanet-graphics-target\proof-e155-route-r2\{1280x720,2520x1080}\`. Die hellen Eiskörner, die Beschattung am Boden und die Rampe wandern in der Fahrt; kein sprunghaftes Abheben, Abschneiden des Fahrzeugs oder Aufblitzen der Dach-/Radmaterialien in den geprüften Frames. Das Heck liegt im Eigenschatten. Hinter der Heckscheibe sind die Sitze schemenhaft; dieser Blick allein taugt **nicht** als Nachweis eines erkennbaren Beifahrers.
+
+**Frisch gegen die exportierten Spielmodelle geprüft:** 10/10 GLB-Dateien entsprechen bytegenau der [E154-SHA-Liste](../../e154/vehicle/sha256.txt); keine Geometrie- oder Materialregression gegenüber der abgenommenen E152/E154-Kette. Alle drei CPU-Läufe endeten mit Status 0:
+
+- [Modell-, Cockpit-, Sitz-/Handanker- und Freigangprüfung](model.txt): fünf Fahrzeugfamilien, je Full/LOD. G-Klasse: bei geprüften Lenkwinkeln mindestens 0,169 m zur Chassisseite und 0,071 m zum Radhaus; Reifenaufstand −0,012 m gegenüber der Modellebene. Unimog: 0,227 m / 0,068 m / −0,011 m. Glas- und Blickstrahlen sowie Fahrerhelm/-sitz wurden an der importierten Geometrie geprüft.
+- [Orientierte Dreiecke, geschützte Materialien, Normalen, UVs und Tangenten](trim.txt): Referenz `43872f2`, maximale Anisotropie 1,350. [E152: alle fünf Innenansichten und realer Außenvergleich](../../e152/gameplay.jpg).
+- [Dachmasken und LOD-Vergleich](weather.txt): Referenz `fd37c01`, maximal 3,81 % Abweichung der orientierungsgewichteten Frostfläche, +16 Primitive insgesamt in zehn GLBs. Die [abgenommene reale Unimog-Kabine während der Fahrt](../../e154/native/vehicle-cabin-on/phase-cabin_driving.jpg) zeigt getrennte Zeiger/Instrumente, saubere Scheiben und freie Vorwärtssicht. Die [E152-Bewegungsprobe](../../e152/g_klasse-sweep.jpg) ergänzt die aktuelle Hinteransicht.
+
+**Reichweite:** Die E155-Nahfahrt hat bewusst keine LOD-Schwelle erzwungen und keinen zweiten Spieler gesetzt. Aus den Aufnahmen lässt sich keine Aussage über einen besetzten Beifahrersitz oder jede mögliche LOD-Umschaltung ableiten. Innen-/Außen-/LOD-Prüfungen aus E152/E154 und die unveränderten GLB-Digests sind oben getrennt nachgewiesen. Die beiden Läufe bestätigen das Verhalten der regulären Eisoberfläche ohne experimentelles Volumenprofil; Volumen-/Koop-Gameplay sind nicht Gegenstand dieses Nachweises.

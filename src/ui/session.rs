@@ -727,9 +727,9 @@ fn run_commands(
                 state.focus_target = Some(action_key(MenuAction::ToggleTunnelHelp));
             }
             MenuAction::Solo => commands.queue(|world: &mut World| {
-                let seed = SystemTime::now()
+                let seed = crate::review_ui::wear_seed().unwrap_or_else(|| SystemTime::now()
                     .duration_since(UNIX_EPOCH)
-                    .map_or(0, |time| time.as_nanos() as u64);
+                    .map_or(0, |time| time.as_nanos() as u64));
                 if let Err(e)=crate::session::begin_new_solo(world,seed){error!("Runde kann nicht gestartet werden: {e}"); if let Some(mut toasts)=world.get_resource_mut::<crate::input::Toasts>(){toasts.0.push(e);}}
             }),
             MenuAction::Save => {

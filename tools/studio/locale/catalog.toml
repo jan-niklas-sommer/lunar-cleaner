@@ -1,0 +1,3920 @@
+# E170 translation proposals only; E120 owns runtime localization.
+# Stable semantic keys. Rust source literals mapped by validate.py, never translated IDs.
+schema = 1
+
+[[messages]]
+key = "home.subtitle"
+source_path = "src/menu/home.rs"
+source_text = "Aufbrechen. Auftauen. Zusammen."
+context = "home"
+de = "Aufbrechen. Auftauen. Zusammen."
+en = "Set out. Thaw the world. Together."
+variables = {  }
+control = false
+
+[[messages]]
+key = "home.offline_help"
+source_path = "src/menu/home.rs"
+source_text = "Solo läuft auf diesem Rechner. Für lokale Koop-Tests sind weder Konto noch Tunnel nötig."
+context = "home"
+de = "Solo läuft auf diesem Rechner. Für lokale Koop-Tests sind weder Konto noch Tunnel nötig."
+en = "Solo play runs on this computer. No account or tunnel is needed for local co-op tests."
+variables = {  }
+control = false
+
+[[messages]]
+key = "home.title"
+source_path = "src/ui/session.rs"
+source_text = "EISPLANET"
+context = "home"
+de = "EISPLANET"
+en = "EISPLANET"
+variables = {  }
+control = false
+
+[[messages]]
+key = "home.ready"
+source_path = "src/ui/session.rs"
+source_text = "STATION / BEREIT"
+context = "home"
+de = "STATION / BEREIT"
+en = "STATION / READY"
+variables = {  }
+control = false
+
+[[messages]]
+key = "home.load_error"
+source_path = "src/ui/session.rs"
+source_text = "SPIELSTAND NICHT LADBAR"
+context = "home"
+de = "SPIELSTAND NICHT LADBAR"
+en = "SAVE COULD NOT BE LOADED"
+variables = {  }
+control = false
+
+[[messages]]
+key = "home.mission"
+source_path = "src/ui/session.rs"
+source_text = "01 / MISSION"
+context = "home"
+de = "01 / MISSION"
+en = "01 / MISSION"
+variables = {  }
+control = false
+
+[[messages]]
+key = "home.button.resume_save"
+source_path = "src/ui/session.rs"
+source_text = "Spielstand fortsetzen"
+context = "home.button"
+de = "Spielstand fortsetzen"
+en = "Continue saved game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "home.button.new_solo"
+source_path = "src/ui/session.rs"
+source_text = "Neue Solo-Runde"
+context = "home.button"
+de = "Neue Solo-Runde"
+en = "New solo game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "home.button.solo"
+source_path = "src/ui/session.rs"
+source_text = "Solo spielen"
+context = "home.button"
+de = "Solo spielen"
+en = "Play solo"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "home.coop"
+source_path = "src/ui/session.rs"
+source_text = "02 / KOOP"
+context = "home"
+de = "02 / KOOP"
+en = "02 / CO-OP"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.button.host"
+source_path = "src/ui/session.rs"
+source_text = "Runde hosten"
+context = "coop.button"
+de = "Runde hosten"
+en = "Host a game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "home.button.join_invite"
+source_path = "src/ui/session.rs"
+source_text = "Einladung einlösen"
+context = "home.button"
+de = "Einladung einlösen"
+en = "Use an invitation"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "home.console"
+source_path = "src/ui/session.rs"
+source_text = "03 / KONSOLE"
+context = "home"
+de = "03 / KONSOLE"
+en = "03 / CONSOLE"
+variables = {  }
+control = false
+
+[[messages]]
+key = "common.button.settings"
+source_path = "src/ui/session.rs"
+source_text = "Einstellungen"
+context = "common.button"
+de = "Einstellungen"
+en = "Settings"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "common.button.quit"
+source_path = "src/ui/session.rs"
+source_text = "Beenden"
+context = "common.button"
+de = "Beenden"
+en = "Quit"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "home.keys"
+source_path = "src/ui/session.rs"
+source_text = "TAB  NAVIGIEREN   ENTER  WÄHLEN"
+context = "home"
+de = "TAB  NAVIGIEREN   ENTER  WÄHLEN"
+en = "TAB  NAVIGATE   ENTER  SELECT"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.host.subtitle"
+source_path = "src/ui/session.rs"
+source_text = "Eine Mission für zwei Spieler."
+context = "coop.host"
+de = "Eine Mission für zwei Spieler."
+en = "One mission, two players."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.host.caption"
+source_path = "src/ui/session.rs"
+source_text = "KOOP / HOST"
+context = "coop.host"
+de = "KOOP / HOST"
+en = "CO-OP / HOST"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.host.failed"
+source_path = "src/ui/session.rs"
+source_text = "HOSTSTART FEHLGESCHLAGEN"
+context = "coop.host"
+de = "HOSTSTART FEHLGESCHLAGEN"
+en = "COULD NOT START HOST"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.host.help"
+source_path = "src/ui/session.rs"
+source_text = "Du startest die Runde. Die Einladung öffnet sich anschließend direkt im Spielmenü."
+context = "coop.host"
+de = "Du startest die Runde. Die Einladung öffnet sich anschließend direkt im Spielmenü."
+en = "Start the game, then find your invitation in the game menu."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.button.new_host"
+source_path = "src/ui/session.rs"
+source_text = "Neue Runde hosten"
+context = "coop.button"
+de = "Neue Runde hosten"
+en = "Host a new game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.load_host"
+source_path = "src/ui/session.rs"
+source_text = "Spielstand hosten"
+context = "coop.button"
+de = "Spielstand hosten"
+en = "Host saved game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.port_settings"
+source_path = "src/ui/session.rs"
+source_text = "Port-Einstellungen"
+context = "coop.button"
+de = "Port-Einstellungen"
+en = "Port settings"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.port_expand"
+source_path = "src/ui/session.rs"
+source_text = "Port einstellen +"
+context = "coop.button"
+de = "Port einstellen +"
+en = "Set port +"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.port.label"
+source_path = "src/ui/session.rs"
+source_text = "Lokaler Port"
+context = "coop.port"
+de = "Lokaler Port"
+en = "Local port"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.port.help"
+source_path = "src/ui/session.rs"
+source_text = "0 wählt automatisch einen freien Port. Für Online-Koop kannst du später einen Tunnel starten."
+context = "coop.port"
+de = "0 wählt automatisch einen freien Port. Für Online-Koop kannst du später einen Tunnel starten."
+en = "Use 0 to pick a free port automatically. You can start a tunnel for online co-op later."
+variables = {  }
+control = false
+
+[[messages]]
+key = "common.button.back"
+source_path = "src/ui/session.rs"
+source_text = "Zurück"
+context = "common.button"
+de = "Zurück"
+en = "Back"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.join.title"
+source_path = "src/ui/session.rs"
+source_text = "Einladung"
+context = "coop.join"
+de = "Einladung"
+en = "Invitation"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.join.subtitle"
+source_path = "src/ui/session.rs"
+source_text = "Mit einem Freund dieselbe Welt auftauen."
+context = "coop.join"
+de = "Mit einem Freund dieselbe Welt auftauen."
+en = "Thaw the same world with a friend."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.join.caption"
+source_path = "src/ui/session.rs"
+source_text = "KOOP / GAST"
+context = "coop.join"
+de = "KOOP / GAST"
+en = "CO-OP / GUEST"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.join.connecting"
+source_path = "src/ui/session.rs"
+source_text = "VERBINDUNG WIRD AUFGEBAUT"
+context = "coop.join"
+de = "VERBINDUNG WIRD AUFGEBAUT"
+en = "CONNECTING"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.join.keep_input"
+source_path = "src/ui/session.rs"
+source_text = "Die Eingaben bleiben beim Abbrechen und bei einem Fehler erhalten."
+context = "coop.join"
+de = "Die Eingaben bleiben beim Abbrechen und bei einem Fehler erhalten."
+en = "Your entries are kept if you cancel or the connection fails."
+variables = {  }
+control = false
+
+[[messages]]
+key = "common.button.cancel"
+source_path = "src/ui/session.rs"
+source_text = "Abbrechen"
+context = "common.button"
+de = "Abbrechen"
+en = "Cancel"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.join.failed"
+source_path = "src/ui/session.rs"
+source_text = "VERBINDUNG FEHLGESCHLAGEN"
+context = "coop.join"
+de = "VERBINDUNG FEHLGESCHLAGEN"
+en = "CONNECTION FAILED"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.join.paste_help"
+source_path = "src/ui/session.rs"
+source_text = "Komplette Einladung kopiert? In das Adressfeld klicken und Strg+V drücken. Adresse und Code werden zusammen übernommen."
+context = "coop.join"
+de = "Komplette Einladung kopiert? In das Adressfeld klicken und Strg+V drücken. Adresse und Code werden zusammen übernommen."
+en = "Copied a full invitation? Click the address field and press Ctrl+V to paste both the address and the code."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.address.label"
+source_path = "src/ui/session.rs"
+source_text = "Adresse / komplette Einladung"
+context = "coop.address"
+de = "Adresse / komplette Einladung"
+en = "Address / full invitation"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.code.label"
+source_path = "src/ui/session.rs"
+source_text = "Einladungscode"
+context = "coop.code"
+de = "Einladungscode"
+en = "Invitation code"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.button.retry"
+source_path = "src/ui/session.rs"
+source_text = "Erneut verbinden"
+context = "coop.button"
+de = "Erneut verbinden"
+en = "Reconnect"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.join"
+source_path = "src/ui/session.rs"
+source_text = "Beitreten"
+context = "coop.button"
+de = "Beitreten"
+en = "Join"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.join.keys"
+source_path = "src/ui/session.rs"
+source_text = "TAB  FELD WECHSELN"
+context = "coop.join"
+de = "TAB  FELD WECHSELN"
+en = "TAB  SWITCH FIELD"
+variables = {  }
+control = false
+
+[[messages]]
+key = "pause.caption"
+source_path = "src/ui/session.rs"
+source_text = "STATION / SPIELPAUSE"
+context = "pause"
+de = "STATION / SPIELPAUSE"
+en = "STATION / PAUSE"
+variables = {  }
+control = false
+
+[[messages]]
+key = "pause.title"
+source_path = "src/ui/session.rs"
+source_text = "Pause"
+context = "pause"
+de = "Pause"
+en = "Paused"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.solo"
+source_path = "src/ui/session.rs"
+source_text = "Solo-Runde"
+context = "coop.status"
+de = "Solo-Runde"
+en = "Solo game"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.offline"
+source_path = "src/ui/session.rs"
+source_text = "Nicht verbunden"
+context = "coop.status"
+de = "Nicht verbunden"
+en = "Not connected"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.waiting"
+source_path = "src/ui/session.rs"
+source_text = "Wartet auf den Mitspieler"
+context = "coop.status"
+de = "Wartet auf den Mitspieler"
+en = "Waiting for the other player"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.connected_host"
+source_path = "src/ui/session.rs"
+source_text = "Mitspieler verbunden"
+context = "coop.status"
+de = "Mitspieler verbunden"
+en = "Other player connected"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.connected_guest"
+source_path = "src/ui/session.rs"
+source_text = "Mit dem Host verbunden"
+context = "coop.status"
+de = "Mit dem Host verbunden"
+en = "Connected to host"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.connecting"
+source_path = "src/ui/session.rs"
+source_text = "Verbindung wird aufgebaut …"
+context = "coop.status"
+de = "Verbindung wird aufgebaut …"
+en = "Connecting…"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.status.lost"
+source_path = "src/ui/session.rs"
+source_text = "Verbindung unterbrochen: {cause}"
+context = "coop.status"
+de = "Verbindung unterbrochen: {cause}"
+en = "Connection lost: {cause}"
+variables = { cause = "raw" }
+control = false
+
+[[messages]]
+key = "pause.button.resume"
+source_path = "src/ui/session.rs"
+source_text = "Weiter"
+context = "pause.button"
+de = "Weiter"
+en = "Resume"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "pause.button.leave"
+source_path = "src/ui/session.rs"
+source_text = "Runde verlassen"
+context = "pause.button"
+de = "Runde verlassen"
+en = "Leave game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "pause.button.save"
+source_path = "src/ui/session.rs"
+source_text = "Spielstand speichern/ersetzen"
+context = "pause.button"
+de = "Spielstand speichern/ersetzen"
+en = "Save / replace saved game"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "pause.save_help"
+source_path = "src/ui/session.rs"
+source_text = "Ein lokaler Speicherplatz. Zum Laden zuerst ins Hauptmenü."
+context = "pause"
+de = "Ein lokaler Speicherplatz. Zum Laden zuerst ins Hauptmenü."
+en = "One local save slot. Return to the main menu to load it."
+variables = {  }
+control = false
+
+[[messages]]
+key = "pause.coop_continues"
+source_path = "src/ui/session.rs"
+source_text = "Koop läuft im Menü weiter."
+context = "pause"
+de = "Koop läuft im Menü weiter."
+en = "Co-op continues while the menu is open."
+variables = {  }
+control = false
+
+[[messages]]
+key = "pause.controls"
+source_path = "src/ui/session.rs"
+source_text = "Tasten"
+context = "pause"
+de = "Tasten"
+en = "Controls"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.invite.caption"
+source_path = "src/ui/session.rs"
+source_text = "KOOP / EINLADUNG"
+context = "coop.invite"
+de = "KOOP / EINLADUNG"
+en = "CO-OP / INVITATION"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.invite.expired"
+source_path = "src/ui/session.rs"
+source_text = "abgelaufen"
+context = "coop.invite"
+de = "abgelaufen"
+en = "expired"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.invite.code"
+source_path = "src/ui/session.rs"
+source_text = "CODE  {code}"
+context = "coop.invite"
+de = "CODE  {code}"
+en = "CODE  {code}"
+variables = { code = "raw" }
+control = false
+
+[[messages]]
+key = "coop.tunnel.ready"
+source_path = "src/ui/session.rs"
+source_text = "Online-Verbindung bereit"
+context = "coop.tunnel"
+de = "Online-Verbindung bereit"
+en = "Online connection ready"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.tunnel.missing"
+source_path = "src/ui/session.rs"
+source_text = "CLOUDFLARED FEHLT"
+context = "coop.tunnel"
+de = "CLOUDFLARED FEHLT"
+en = "CLOUDFLARED NOT FOUND"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.tunnel.missing_help"
+source_path = "src/ui/session.rs"
+source_text = "Du kannst lokal weiterspielen oder das Hilfsprogramm installieren und erneut starten."
+context = "coop.tunnel"
+de = "Du kannst lokal weiterspielen oder das Hilfsprogramm installieren und erneut starten."
+en = "You can keep playing locally, or install the helper and try again."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.tunnel.unavailable"
+source_path = "src/ui/session.rs"
+source_text = "TUNNEL NICHT VERFÜGBAR"
+context = "coop.tunnel"
+de = "TUNNEL NICHT VERFÜGBAR"
+en = "TUNNEL UNAVAILABLE"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.tunnel.stale_address"
+source_path = "src/ui/session.rs"
+source_text = "{cause} · Die alte Online-Adresse gilt nicht mehr."
+context = "coop.tunnel"
+de = "{cause} · Die alte Online-Adresse gilt nicht mehr."
+en = "{cause} · The previous online address no longer works."
+variables = { cause = "raw" }
+control = false
+
+[[messages]]
+key = "coop.tunnel.starting"
+source_path = "src/ui/session.rs"
+source_text = "Tunnel wird gestartet …"
+context = "coop.tunnel"
+de = "Tunnel wird gestartet …"
+en = "Starting tunnel…"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.tunnel.local_only"
+source_path = "src/ui/session.rs"
+source_text = "Lokal: nur auf diesem Rechner. Für einen zweiten Rechner den Online-Tunnel starten."
+context = "coop.tunnel"
+de = "Lokal: nur auf diesem Rechner. Für einen zweiten Rechner den Online-Tunnel starten."
+en = "Local: on this computer only. Start the online tunnel to play on a second computer."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.button.copy_online"
+source_path = "src/ui/session.rs"
+source_text = "Online-Einladung kopieren"
+context = "coop.button"
+de = "Online-Einladung kopieren"
+en = "Copy online invitation"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.copy_local"
+source_path = "src/ui/session.rs"
+source_text = "Lokale Einladung kopieren"
+context = "coop.button"
+de = "Lokale Einladung kopieren"
+en = "Copy local invitation"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.no_valid_code"
+source_path = "src/ui/session.rs"
+source_text = "Kein gültiger Einladungscode"
+context = "coop.button"
+de = "Kein gültiger Einladungscode"
+en = "No valid invitation code"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.stop_tunnel"
+source_path = "src/ui/session.rs"
+source_text = "Tunnel stoppen"
+context = "coop.button"
+de = "Tunnel stoppen"
+en = "Stop tunnel"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.restart_tunnel"
+source_path = "src/ui/session.rs"
+source_text = "Tunnel erneut starten"
+context = "coop.button"
+de = "Tunnel erneut starten"
+en = "Restart tunnel"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.start_tunnel"
+source_path = "src/ui/session.rs"
+source_text = "Online-Tunnel starten"
+context = "coop.button"
+de = "Online-Tunnel starten"
+en = "Start online tunnel"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.new_code"
+source_path = "src/ui/session.rs"
+source_text = "Neuen Code erstellen"
+context = "coop.button"
+de = "Neuen Code erstellen"
+en = "Generate new code"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.hide_help"
+source_path = "src/ui/session.rs"
+source_text = "Hilfe ausblenden"
+context = "coop.button"
+de = "Hilfe ausblenden"
+en = "Hide help"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.connection_help"
+source_path = "src/ui/session.rs"
+source_text = "Verbindungshilfe +"
+context = "coop.button"
+de = "Verbindungshilfe +"
+en = "Connection help +"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.local_address"
+source_path = "src/ui/session.rs"
+source_text = "Lokale Adresse: 127.0.0.1:{port}"
+context = "coop"
+de = "Lokale Adresse: 127.0.0.1:{port}"
+en = "Local address: 127.0.0.1:{port}"
+variables = { port = "raw" }
+control = false
+
+[[messages]]
+key = "coop.button.copy_address"
+source_path = "src/ui/session.rs"
+source_text = "Nur Adresse kopieren"
+context = "coop.button"
+de = "Nur Adresse kopieren"
+en = "Copy address only"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.button.copy_code"
+source_path = "src/ui/session.rs"
+source_text = "Nur Code kopieren"
+context = "coop.button"
+de = "Nur Code kopieren"
+en = "Copy code only"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "coop.error.port"
+source_path = "src/ui/session.rs"
+source_text = "Der Port muss eine Zahl von 0 bis 65535 sein."
+context = "coop.error"
+de = "Der Port muss eine Zahl von 0 bis 65535 sein."
+en = "Enter a port number from 0 to 65535."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.missing_address_code"
+source_path = "src/ui/session.rs"
+source_text = "Bitte Adresse und Code des Hosts eingeben."
+context = "coop.error"
+de = "Bitte Adresse und Code des Hosts eingeben."
+en = "Enter the host's address and invitation code."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.clipboard.read_error"
+source_path = "src/ui/session.rs"
+source_text = "Die Zwischenablage ließ sich nicht lesen."
+context = "coop.clipboard"
+de = "Die Zwischenablage ließ sich nicht lesen."
+en = "Could not read the clipboard."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.clipboard.copied"
+source_path = "src/ui/session.rs"
+source_text = "Kopiert."
+context = "coop.clipboard"
+de = "Kopiert."
+en = "Copied."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.clipboard.copy_error"
+source_path = "src/ui/session.rs"
+source_text = "Einladung konnte nicht in die Zwischenablage kopiert werden."
+context = "coop.clipboard"
+de = "Einladung konnte nicht in die Zwischenablage kopiert werden."
+en = "Could not copy the invitation to the clipboard."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.clipboard.write_error"
+source_path = "src/ui/session.rs"
+source_text = "Zwischenablage konnte nicht geschrieben werden."
+context = "coop.clipboard"
+de = "Zwischenablage konnte nicht geschrieben werden."
+en = "Could not write to the clipboard."
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.caption"
+source_path = "src/ui/session.rs"
+source_text = "SICHERHEITSABFRAGE"
+context = "confirm"
+de = "SICHERHEITSABFRAGE"
+en = "CONFIRM ACTION"
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.prompt"
+source_path = "src/ui/session.rs"
+source_text = "BITTE BESTÄTIGEN"
+context = "confirm"
+de = "BITTE BESTÄTIGEN"
+en = "PLEASE CONFIRM"
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.button.confirm"
+source_path = "src/ui/session.rs"
+source_text = "Bestätigen"
+context = "confirm.button"
+de = "Bestätigen"
+en = "Confirm"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "confirm.replace_save"
+source_path = "src/ui/session.rs"
+source_text = "Spielstand ersetzen?"
+context = "confirm"
+de = "Spielstand ersetzen?"
+en = "Replace saved game?"
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.replace_help"
+source_path = "src/ui/session.rs"
+source_text = "Der vorhandene lokale Spielstand wird durch den aktuellen Stand ersetzt."
+context = "confirm"
+de = "Der vorhandene lokale Spielstand wird durch den aktuellen Stand ersetzt."
+en = "The current game will replace your local saved game."
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.leave_game"
+source_path = "src/ui/session.rs"
+source_text = "Runde verlassen?"
+context = "confirm"
+de = "Runde verlassen?"
+en = "Leave this game?"
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.leave_host"
+source_path = "src/ui/session.rs"
+source_text = "Der Mitspieler wird getrennt. Nur ein gespeicherter Stand bleibt erhalten."
+context = "confirm"
+de = "Der Mitspieler wird getrennt. Nur ein gespeicherter Stand bleibt erhalten."
+en = "The other player will be disconnected. Only saved progress is kept."
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.leave_guest"
+source_path = "src/ui/session.rs"
+source_text = "Die Runde des Hosts läuft ohne dich weiter."
+context = "confirm"
+de = "Die Runde des Hosts läuft ohne dich weiter."
+en = "The host's game continues without you."
+variables = {  }
+control = false
+
+[[messages]]
+key = "confirm.leave_solo"
+source_path = "src/ui/session.rs"
+source_text = "Nicht gespeicherter Fortschritt geht verloren."
+context = "confirm"
+de = "Nicht gespeicherter Fortschritt geht verloren."
+en = "Unsaved progress will be lost."
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.caption"
+source_path = "src/ui/session.rs"
+source_text = "STATION / LOKALE OPTIONEN"
+context = "settings"
+de = "STATION / LOKALE OPTIONEN"
+en = "STATION / LOCAL OPTIONS"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.help"
+source_path = "src/ui/session.rs"
+source_text = "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her."
+context = "settings"
+de = "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her."
+en = "These settings affect this computer only. Volume changes play immediately; Cancel restores previous values."
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.audio"
+source_path = "src/ui/session.rs"
+source_text = "01 / TON"
+context = "settings"
+de = "01 / TON"
+en = "01 / AUDIO"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.controls"
+source_path = "src/ui/session.rs"
+source_text = "02 / STEUERUNG UND SICHT"
+context = "settings"
+de = "02 / STEUERUNG UND SICHT"
+en = "02 / CONTROLS AND VIEW"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.accessibility"
+source_path = "src/ui/session.rs"
+source_text = "03 / BARRIEREARM SPIELEN"
+context = "settings"
+de = "03 / BARRIEREARM SPIELEN"
+en = "03 / ACCESSIBILITY"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.button.disable"
+source_path = "src/ui/session.rs"
+source_text = "Ausschalten"
+context = "settings.button"
+de = "Ausschalten"
+en = "Turn off"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "settings.button.enable"
+source_path = "src/ui/session.rs"
+source_text = "Einschalten"
+context = "settings.button"
+de = "Einschalten"
+en = "Turn on"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "settings.button.preview"
+source_path = "src/ui/session.rs"
+source_text = "Anhören  >"
+context = "settings.button"
+de = "Anhören  >"
+en = "Listen  >"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "settings.button.apply"
+source_path = "src/ui/session.rs"
+source_text = "Übernehmen"
+context = "settings.button"
+de = "Übernehmen"
+en = "Apply"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "settings.saved"
+source_path = "src/ui/session.rs"
+source_text = "Einstellungen gespeichert."
+context = "settings"
+de = "Einstellungen gespeichert."
+en = "Settings saved."
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.error"
+source_path = "src/ui/session.rs"
+source_text = "Einstellungen: {error}"
+context = "settings"
+de = "Einstellungen: {error}"
+en = "Settings: {error}"
+variables = { error = "raw" }
+control = false
+
+[[messages]]
+key = "common.success"
+source_path = "src/ui/session.rs"
+source_text = "BESTÄTIGT"
+context = "common"
+de = "BESTÄTIGT"
+en = "CONFIRMED"
+variables = {  }
+control = false
+
+[[messages]]
+key = "common.notice"
+source_path = "src/ui/session.rs"
+source_text = "HINWEIS / EINGABE PRÜFEN"
+context = "common"
+de = "HINWEIS / EINGABE PRÜFEN"
+en = "NOTICE / CHECK INPUT"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.master"
+source_path = "src/menu/options.rs"
+source_text = "Master"
+context = "settings"
+de = "Master"
+en = "Master"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.ui"
+source_path = "src/menu/options.rs"
+source_text = "Menü"
+context = "settings"
+de = "Menü"
+en = "Menu"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.world"
+source_path = "src/menu/options.rs"
+source_text = "Welt"
+context = "settings"
+de = "Welt"
+en = "World"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.tools"
+source_path = "src/menu/options.rs"
+source_text = "Werkzeuge"
+context = "settings"
+de = "Werkzeuge"
+en = "Tools"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.machines"
+source_path = "src/menu/options.rs"
+source_text = "Maschinen"
+context = "settings"
+de = "Maschinen"
+en = "Machines"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.ambience"
+source_path = "src/menu/options.rs"
+source_text = "Umgebung"
+context = "settings"
+de = "Umgebung"
+en = "Ambience"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.mouse"
+source_path = "src/menu/options.rs"
+source_text = "Mausempfindlichkeit"
+context = "settings"
+de = "Mausempfindlichkeit"
+en = "Mouse sensitivity"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.fov"
+source_path = "src/menu/options.rs"
+source_text = "Sichtfeld"
+context = "settings"
+de = "Sichtfeld"
+en = "Field of view"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.speed_fx"
+source_path = "src/menu/options.rs"
+source_text = "Tempo-Effekte"
+context = "settings"
+de = "Tempo-Effekte"
+en = "Speed effects"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.scale"
+source_path = "src/menu/options.rs"
+source_text = "UI-Größe"
+context = "settings"
+de = "UI-Größe"
+en = "UI scale"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.reduced_motion"
+source_path = "src/menu/options.rs"
+source_text = "Reduzierte Bewegung"
+context = "settings"
+de = "Reduzierte Bewegung"
+en = "Reduced motion"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.hints"
+source_path = "src/menu/options.rs"
+source_text = "Einstiegshinweise"
+context = "settings"
+de = "Einstiegshinweise"
+en = "Getting started hints"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.heater"
+source_path = "src/menu/options.rs"
+source_text = "Heizroboter Glutchen"
+context = "settings"
+de = "Heizroboter Glutchen"
+en = "Glutchen the heating robot"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.on"
+source_path = "src/menu/options.rs"
+source_text = "Ein"
+context = "settings"
+de = "Ein"
+en = "On"
+variables = {  }
+control = false
+
+[[messages]]
+key = "settings.off"
+source_path = "src/menu/options.rs"
+source_text = "Aus"
+context = "settings"
+de = "Aus"
+en = "Off"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.home_here"
+source_path = "src/game/home_intro.rs"
+source_text = "Homebase · hier"
+context = "onboarding"
+de = "Homebase · hier"
+en = "Home base · here"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.straight"
+source_path = "src/game/home_intro.rs"
+source_text = "geradeaus"
+context = "onboarding"
+de = "geradeaus"
+en = "straight ahead"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.behind"
+source_path = "src/game/home_intro.rs"
+source_text = "hinter dir"
+context = "onboarding"
+de = "hinter dir"
+en = "behind you"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.right"
+source_path = "src/game/home_intro.rs"
+source_text = "rechts"
+context = "onboarding"
+de = "rechts"
+en = "right"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.left"
+source_path = "src/game/home_intro.rs"
+source_text = "links"
+context = "onboarding"
+de = "links"
+en = "left"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.opposite"
+source_path = "src/game/home_intro.rs"
+source_text = "gegenüberliegende Planetenseite"
+context = "onboarding"
+de = "gegenüberliegende Planetenseite"
+en = "opposite side of the planet"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.home_direction"
+source_path = "src/game/home_intro.rs"
+source_text = "Homebase · {dist} · {side} · M Karte"
+context = "onboarding"
+de = "Homebase · {distance} · {direction} · M Karte"
+en = "Home base · {distance} · {direction} · M Map"
+variables = { distance = "raw", direction = "text" }
+control = false
+
+[[messages]]
+key = "onboarding.workbench"
+source_path = "src/game/home_intro.rs"
+source_text = "F · Werkbank öffnen · B mobiler Shop"
+context = "onboarding"
+de = "F · Werkbank öffnen · B mobiler Shop"
+en = "F · Open workbench · B mobile shop"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.hangar"
+source_path = "src/game/home_intro.rs"
+source_text = "Homebase · Werkbank im Hangar, Ausgang über die Rampe"
+context = "onboarding"
+de = "Homebase · Werkbank im Hangar, Ausgang über die Rampe"
+en = "Home base · Workbench in hangar, exit down the ramp"
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.first_mission"
+source_path = "src/game/home_intro.rs"
+source_text = "Erster Einsatz: durch das offene Tor die Rampe hinunter; auf Eis zielen und linke Maustaste halten."
+context = "onboarding"
+de = "Erster Einsatz: durch das offene Tor die Rampe hinunter; auf Eis zielen und linke Maustaste halten."
+en = "First mission: head down the ramp through the open gate. Aim at ice and hold the left mouse button."
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.team_removal"
+source_path = "src/menu/first_steps.rs"
+source_text = "Team-Abtrag: {}/s"
+context = "onboarding"
+de = "Team-Abtrag: {volume}/s"
+en = "Team removal: {volume}/s"
+variables = { volume = "raw" }
+control = false
+
+[[messages]]
+key = "onboarding.actual_rate"
+source_path = "src/menu/first_steps.rs"
+source_text = "tatsächlich neu: {:.3} m²/s"
+context = "onboarding"
+de = "tatsächlich neu: {rate} m²/s"
+en = "newly cleared: {rate} m²/s"
+variables = { rate = "decimal3" }
+control = false
+
+[[messages]]
+key = "onboarding.unlocked_volume"
+source_path = "src/menu/first_steps.rs"
+source_text = "{} für beide frei · {}. Im Shop ausrüsten oder 2 drücken; Wirkung hängt vom Material ab."
+context = "onboarding"
+de = "{tool} für beide frei · {rate}. Im Shop ausrüsten oder 2 drücken; Wirkung hängt vom Material ab."
+en = "{tool} unlocked for both players · {rate}. Equip in the shop or press 2; effectiveness depends on the material."
+variables = { tool = "text", rate = "text" }
+control = false
+
+[[messages]]
+key = "onboarding.unlocked_area"
+source_path = "src/menu/first_steps.rs"
+source_text = "{} für beide frei · {:.1}× nominelle Atem-Leistung · {}. Im Shop ausrüsten oder 2 drücken."
+context = "onboarding"
+de = "{tool} für beide frei · {multiplier}× nominelle Atem-Leistung · {rate}. Im Shop ausrüsten oder 2 drücken."
+en = "{tool} unlocked for both · {multiplier}× nominal breath output · {rate}. Equip in the shop or press 2."
+variables = { tool = "text", multiplier = "decimal1", rate = "text" }
+control = false
+
+[[messages]]
+key = "onboarding.first_buy_ready"
+source_path = "src/menu/first_steps.rs"
+source_text = "Erster Kauf bereit: {}. B → Shop öffnen."
+context = "onboarding"
+de = "Erster Kauf bereit: {tool}. B → Shop öffnen."
+en = "Ready for your first purchase: {tool}. Press B to open the shop."
+variables = { tool = "text" }
+control = false
+
+[[messages]]
+key = "onboarding.first_buy_volume"
+source_path = "src/menu/first_steps.rs"
+source_text = "Noch {} Geld bis zum ersten Kauf; {}."
+context = "onboarding"
+de = "Noch {missing} Geld bis zum ersten Kauf; {rate}."
+en = "Earn {missing} more for your first purchase; {rate}."
+variables = { missing = "money", rate = "text" }
+control = false
+
+[[messages]]
+key = "onboarding.ineffective"
+source_path = "src/menu/first_steps.rs"
+source_text = " {}: unwirksam. Weicheres Eis suchen."
+context = "onboarding"
+de = " {material}: unwirksam. Weicheres Eis suchen."
+en = " {material}: ineffective. Look for softer ice."
+variables = { material = "text" }
+control = false
+
+[[messages]]
+key = "onboarding.material_target"
+source_path = "src/menu/first_steps.rs"
+source_text = " Bei {} ({:.0}% Wirkung): etwa {} neu abbauen."
+context = "onboarding"
+de = " Bei {material} ({effect}% Wirkung): etwa {volume} neu abbauen."
+en = " At {effect}% effectiveness on {material}: remove about {volume}."
+variables = { material = "text", effect = "decimal0", volume = "raw" }
+control = false
+
+[[messages]]
+key = "onboarding.clear_ground"
+source_path = "src/menu/first_steps.rs"
+source_text = " Freier Boden bringt kein Geld."
+context = "onboarding"
+de = " Freier Boden bringt kein Geld."
+en = " Exposed ground earns no money."
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.aim_ice"
+source_path = "src/menu/first_steps.rs"
+source_text = " Auf Eis zielen und linke Maustaste halten."
+context = "onboarding"
+de = " Auf Eis zielen und linke Maustaste halten."
+en = " Aim at ice and hold the left mouse button."
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.no_new_ice"
+source_path = "src/menu/first_steps.rs"
+source_text = "Kein neues Eis getroffen. Zielen und zur nächsten unberührten Fläche bewegen – freier Boden bringt kein Geld."
+context = "onboarding"
+de = "Kein neues Eis getroffen. Zielen und zur nächsten unberührten Fläche bewegen – freier Boden bringt kein Geld."
+en = "No fresh ice hit. Aim at an untouched area and move towards it. Exposed ground earns no money."
+variables = {  }
+control = false
+
+[[messages]]
+key = "onboarding.first_buy_area"
+source_path = "src/menu/first_steps.rs"
+source_text = "Auf Eis zielen und linke Maustaste halten. Noch {:.3} m² neues Eis bis zum ersten Kauf; tatsächlich neu: {:.3} m²/s."
+context = "onboarding"
+de = "Auf Eis zielen und linke Maustaste halten. Noch {area} m² neues Eis bis zum ersten Kauf; tatsächlich neu: {rate} m²/s."
+en = "Aim at ice and hold the left mouse button. Clear {area} m² more for your first purchase; currently clearing {rate} m²/s."
+variables = { area = "decimal3", rate = "decimal3" }
+control = false
+
+[[messages]]
+key = "shop.error.previous_scanner"
+source_path = "src/shop.rs"
+source_text = "Erst die vorherige Scannerstufe kaufen."
+context = "shop.error"
+de = "Erst die vorherige Scannerstufe kaufen."
+en = "Buy the previous scanner level first."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.duplicate_purchase"
+source_path = "src/shop.rs"
+source_text = "Kauf wurde bereits verbucht."
+context = "shop.error"
+de = "Kauf wurde bereits verbucht."
+en = "Purchase already recorded."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.money"
+source_path = "src/shop.rs"
+source_text = "Nicht genug Teamgeld."
+context = "shop.error"
+de = "Nicht genug Teamgeld."
+en = "Not enough team funds."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.scanner_price"
+source_path = "src/shop.rs"
+source_text = "Ungültiger Scannerpreis."
+context = "shop.error"
+de = "Ungültiger Scannerpreis."
+en = "Invalid scanner price."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.scanner_volume"
+source_path = "src/shop.rs"
+source_text = "Scanner nur in Volumenwelten verfügbar."
+context = "shop.error"
+de = "Scanner nur in Volumenwelten verfügbar."
+en = "Scanners are available in volume worlds only."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.unknown_tool"
+source_path = "src/shop.rs"
+source_text = "Unbekanntes Werkzeug."
+context = "shop.error"
+de = "Unbekanntes Werkzeug."
+en = "Unknown tool."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.tool_price"
+source_path = "src/shop.rs"
+source_text = "Werkzeug hat keinen gültigen Preis."
+context = "shop.error"
+de = "Werkzeug hat keinen gültigen Preis."
+en = "This tool has no valid price."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.error.price"
+source_path = "src/shop.rs"
+source_text = "Ungültiger Preis."
+context = "shop.error"
+de = "Ungültiger Preis."
+en = "Invalid price."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.shared_unlock"
+source_path = "src/shop.rs"
+source_text = "Neu für euch beide: {}"
+context = "shop"
+de = "Neu für euch beide: {item}"
+en = "New for both players: {item}"
+variables = { item = "text" }
+control = false
+
+[[messages]]
+key = "shop.tab.tools"
+source_path = "src/shop.rs"
+source_text = "Werkzeuge"
+context = "shop.tab"
+de = "Werkzeuge"
+en = "Tools"
+variables = {  }
+control = true
+max_control_px = 205
+
+[[messages]]
+key = "shop.tab.equipment"
+source_path = "src/shop.rs"
+source_text = "Ausrüstung"
+context = "shop.tab"
+de = "Ausrüstung"
+en = "Equipment"
+variables = {  }
+control = true
+max_control_px = 205
+
+[[messages]]
+key = "shop.tab.vehicles"
+source_path = "src/shop.rs"
+source_text = "Fahrzeuge"
+context = "shop.tab"
+de = "Fahrzeuge"
+en = "Vehicles"
+variables = {  }
+control = true
+max_control_px = 205
+
+[[messages]]
+key = "shop.tab.supply"
+source_path = "src/shop.rs"
+source_text = "Versorgung"
+context = "shop.tab"
+de = "Versorgung"
+en = "Supplies"
+variables = {  }
+control = true
+max_control_px = 205
+
+[[messages]]
+key = "shop.tab.automation"
+source_path = "src/shop.rs"
+source_text = "Automatisierung"
+context = "shop.tab"
+de = "Automatisierung"
+en = "Automation"
+variables = {  }
+control = true
+max_control_px = 205
+
+[[messages]]
+key = "shop.error.afford"
+source_path = "src/shop.rs"
+source_text = "Dafür reicht das Geld nicht."
+context = "shop.error"
+de = "Dafür reicht das Geld nicht."
+en = "You can't afford this yet."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.tools_help"
+source_path = "src/shop.rs"
+source_text = "Einmal kaufen, beide dürfen es benutzen. Wechseln mit Mausrad oder 1–9."
+context = "shop"
+de = "Einmal kaufen, beide dürfen es benutzen. Wechseln mit Mausrad oder 1–9."
+en = "Buy once for both players. Switch with the mouse wheel or keys 1–9."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.button.equipped"
+source_path = "src/shop.rs"
+source_text = "Ausgerüstet"
+context = "shop.button"
+de = "Ausgerüstet"
+en = "Equipped"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.button.equip"
+source_path = "src/shop.rs"
+source_text = "Ausrüsten"
+context = "shop.button"
+de = "Ausrüsten"
+en = "Equip"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.equipped_help"
+source_path = "src/shop.rs"
+source_text = "Das hältst du schon in der Hand."
+context = "shop"
+de = "Das hältst du schon in der Hand."
+en = "You're already holding this."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.button.buy_price"
+source_path = "src/shop.rs"
+source_text = "Kaufen · {}"
+context = "shop.button"
+de = "Kaufen · {price}"
+en = "Buy · {price}"
+variables = { price = "money" }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.heat_compare"
+source_path = "src/shop.rs"
+source_text = "{} → {} SWE/s Wärmeangebot ({}×)"
+context = "shop"
+de = "{before} → {after} SWE/s Wärmeangebot ({gain}×)"
+en = "{before} → {after} SWE/s heat output ({gain}×)"
+variables = { before = "decimal3", after = "decimal3", gain = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.heat_amount"
+source_path = "src/shop.rs"
+source_text = "{} SWE/s Wärmeangebot"
+context = "shop"
+de = "{rate} SWE/s Wärmeangebot"
+en = "{rate} SWE/s heat output"
+variables = { rate = "decimal3" }
+control = false
+
+[[messages]]
+key = "shop.heat_unavailable"
+source_path = "src/shop.rs"
+source_text = "Wärmeangebot nicht verfügbar"
+context = "shop"
+de = "Wärmeangebot nicht verfügbar"
+en = "Heat output unavailable"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.area_compare"
+source_path = "src/shop.rs"
+source_text = "{} → {} m²/s Nennleistung ({}×)"
+context = "shop"
+de = "{before} → {after} m²/s Nennleistung ({gain}×)"
+en = "{before} → {after} m²/s nominal output ({gain}×)"
+variables = { before = "decimal2", after = "decimal2", gain = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.area_amount"
+source_path = "src/shop.rs"
+source_text = "{} m²/s Nennleistung"
+context = "shop"
+de = "{rate} m²/s Nennleistung"
+en = "{rate} m²/s nominal output"
+variables = { rate = "decimal2" }
+control = false
+
+[[messages]]
+key = "shop.tool_details"
+source_path = "src/shop.rs"
+source_text = "{comparison} · Reichweite {} m · {}"
+context = "shop"
+de = "{comparison} · Reichweite {range} m · {state}"
+en = "{comparison} · Range {range} m · {state}"
+variables = { comparison = "text", range = "decimal2", state = "text" }
+control = false
+
+[[messages]]
+key = "shop.unlocked"
+source_path = "src/shop.rs"
+source_text = "freigeschaltet"
+context = "shop"
+de = "freigeschaltet"
+en = "unlocked"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.one_time_unlock"
+source_path = "src/shop.rs"
+source_text = "einmalige Freischaltung"
+context = "shop"
+de = "einmalige Freischaltung"
+en = "one-time unlock"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.equipment_help"
+source_path = "src/shop.rs"
+source_text = "Einmalige Teamausrüstung · kein auswählbares Handwerkzeug"
+context = "shop"
+de = "Einmalige Teamausrüstung · kein auswählbares Handwerkzeug"
+en = "One-time team equipment · not a selectable hand tool"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.jetpack.title"
+source_path = "src/shop.rs"
+source_text = "Jetpack · Teamausrüstung"
+context = "shop.jetpack"
+de = "Jetpack · Teamausrüstung"
+en = "Jetpack · team equipment"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.jetpack.stats"
+source_path = "src/shop.rs"
+source_text = "{} → {} s Schubreserve je Spieler · Lufttempo bis {} m/s · keine Auftauwirkung · am Boden aufladen"
+context = "shop.jetpack"
+de = "{before} → {after} s Schubreserve je Spieler · Lufttempo bis {speed} m/s · keine Auftauwirkung · am Boden aufladen"
+en = "{before} → {after} s thrust reserve per player · Up to {speed} m/s in the air · Does not thaw ice · Recharge on the ground"
+variables = { before = "decimal1", after = "decimal1", speed = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.button.team_unlocked"
+source_path = "src/shop.rs"
+source_text = "Team freigeschaltet"
+context = "shop.button"
+de = "Team freigeschaltet"
+en = "Team unlocked"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.team_unlocked_help"
+source_path = "src/shop.rs"
+source_text = "Bereits für beide freigeschaltet."
+context = "shop"
+de = "Bereits für beide freigeschaltet."
+en = "Already unlocked for both players."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.jetpack.blocked"
+source_path = "src/shop.rs"
+source_text = "Erst ein anderes Werkzeug als Atem freischalten."
+context = "shop.jetpack"
+de = "Erst ein anderes Werkzeug als Atem freischalten."
+en = "Unlock a tool other than Breath first."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.scanner.depth"
+source_path = "src/shop.rs"
+source_text = "Resttiefe am Ziel"
+context = "shop.scanner"
+de = "Resttiefe am Ziel"
+en = "Remaining depth at target"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.scanner.layers"
+source_path = "src/shop.rs"
+source_text = "Verbleibendes Schichtprofil"
+context = "shop.scanner"
+de = "Verbleibendes Schichtprofil"
+en = "Remaining layer profile"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.scanner.veins"
+source_path = "src/shop.rs"
+source_text = "Adern im lokalen Scan"
+context = "shop.scanner"
+de = "Adern im lokalen Scan"
+en = "Veins in local scan"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.scanner.global"
+source_path = "src/shop.rs"
+source_text = "Globale Vorkommenskarte"
+context = "shop.scanner"
+de = "Globale Vorkommenskarte"
+en = "Global deposit map"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.already_unlocked"
+source_path = "src/shop.rs"
+source_text = "Bereits freigeschaltet."
+context = "shop"
+de = "Bereits freigeschaltet."
+en = "Already unlocked."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.previous_level"
+source_path = "src/shop.rs"
+source_text = "Vorherige Stufe erforderlich."
+context = "shop"
+de = "Vorherige Stufe erforderlich."
+en = "Previous level required."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.owned"
+source_path = "src/shop.rs"
+source_text = "{stats} · mehrfach kaufbar · vorhanden: {owned}"
+context = "shop"
+de = "{stats} · mehrfach kaufbar · vorhanden: {owned}"
+en = "{stats} · Multiple purchases allowed · Owned: {owned}"
+variables = { stats = "text", owned = "int" }
+control = false
+
+[[messages]]
+key = "shop.vehicles_help"
+source_path = "src/shop.rs"
+source_text = "Neue Fahrzeuge stehen gleich vor dir."
+context = "shop"
+de = "Neue Fahrzeuge stehen gleich vor dir."
+en = "New vehicles appear right in front of you."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.vehicle.output"
+source_path = "src/shop.rs"
+source_text = " · +{} m²/s pro eingesetztem Fahrzeug"
+context = "shop.vehicle"
+de = " · +{rate} m²/s pro eingesetztem Fahrzeug"
+en = " · +{rate} m²/s per vehicle in use"
+variables = { rate = "decimal3" }
+control = false
+
+[[messages]]
+key = "shop.vehicle.walk_speed"
+source_path = "src/shop.rs"
+source_text = " · zu Fuß {} → {} m/s"
+context = "shop.vehicle"
+de = " · zu Fuß {before} → {after} m/s"
+en = " · Walking {before} → {after} m/s"
+variables = { before = "decimal1", after = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.vehicle.fuel"
+source_path = "src/shop.rs"
+source_text = " · Tank {} l"
+context = "shop.vehicle"
+de = " · Tank {capacity} l"
+en = " · Fuel tank {capacity} L"
+variables = { capacity = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.vehicle.battery"
+source_path = "src/shop.rs"
+source_text = " · Akku {} kWh"
+context = "shop.vehicle"
+de = " · Akku {capacity} kWh"
+en = " · Battery {capacity} kWh"
+variables = { capacity = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.vehicle.flight"
+source_path = "src/shop.rs"
+source_text = " · Flug {} m/s"
+context = "shop.vehicle"
+de = " · Flug {speed} m/s"
+en = " · Flight {speed} m/s"
+variables = { speed = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.fleet"
+source_path = "src/shop.rs"
+source_text = "Eure Flotte · jede Ausbaustufe einmalig"
+context = "shop"
+de = "Eure Flotte · jede Ausbaustufe einmalig"
+en = "Your fleet · each upgrade level is a one-time purchase"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.width"
+source_path = "src/shop.rs"
+source_text = "Breite"
+context = "shop.upgrade"
+de = "Breite"
+en = "Width"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.speed"
+source_path = "src/shop.rs"
+source_text = "Tempo"
+context = "shop.upgrade"
+de = "Tempo"
+en = "Speed"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.full"
+source_path = "src/shop.rs"
+source_text = "voll"
+context = "shop.upgrade"
+de = "voll"
+en = "maxed out"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.blocked"
+source_path = "src/shop.rs"
+source_text = "gesperrt"
+context = "shop.upgrade"
+de = "gesperrt"
+en = "locked"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.full_help"
+source_path = "src/shop.rs"
+source_text = "Schon voll ausgebaut."
+context = "shop.upgrade"
+de = "Schon voll ausgebaut."
+en = "Already fully upgraded."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.blocked_help"
+source_path = "src/shop.rs"
+source_text = "Bringt diesem Fahrzeug nichts."
+context = "shop.upgrade"
+de = "Bringt diesem Fahrzeug nichts."
+en = "This vehicle does not benefit from that upgrade."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.upgrade.label"
+source_path = "src/shop.rs"
+source_text = "{name} {comparison}{gain} · {text}"
+context = "shop.upgrade"
+de = "{name} {comparison}{gain} · {state}"
+en = "{name} {comparison}{gain} · {state}"
+variables = { name = "text", comparison = "text", gain = "text", state = "text" }
+control = false
+
+[[messages]]
+key = "shop.button.build_price"
+source_path = "src/shop.rs"
+source_text = "Bauen · {}{unit}"
+context = "shop.button"
+de = "Bauen · {price}{unit}"
+en = "Build · {price}{unit}"
+variables = { price = "money", unit = "text" }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.build.help"
+source_path = "src/shop.rs"
+source_text = "Bezahlt wird beim Bestätigen des Bauorts (G), Abbrechen mit X."
+context = "shop.build"
+de = "Bezahlt wird beim Bestätigen des Bauorts (G), Abbrechen mit X."
+en = "Pay when the build site is confirmed (G); cancel with X."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.gas"
+source_path = "src/shop.rs"
+source_text = "Gasanschluss"
+context = "shop.build"
+de = "Gasanschluss"
+en = "Gas connection"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.gas_stats"
+source_path = "src/shop.rs"
+source_text = "{} l/s · auf ein freies Gasfeld"
+context = "shop.build"
+de = "{rate} l/s · auf ein freies Gasfeld"
+en = "{rate} L/s · on an available gas field"
+variables = { rate = "decimal2" }
+control = false
+
+[[messages]]
+key = "shop.build.pipeline"
+source_path = "src/shop.rs"
+source_text = "Pipeline"
+context = "shop.build"
+de = "Pipeline"
+en = "Pipeline"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.pipeline_help"
+source_path = "src/shop.rs"
+source_text = "Verlängert einen Gasanschluss"
+context = "shop.build"
+de = "Verlängert einen Gasanschluss"
+en = "Extends a gas connection"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.per_meter"
+source_path = "src/shop.rs"
+source_text = " pro m"
+context = "shop.build"
+de = " pro m"
+en = " per m"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.storage"
+source_path = "src/shop.rs"
+source_text = "Speicher"
+context = "shop.build"
+de = "Speicher"
+en = "Storage"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.storage_stats"
+source_path = "src/shop.rs"
+source_text = "{} kWh · lädt mit {} kW"
+context = "shop.build"
+de = "{capacity} kWh · lädt mit {rate} kW"
+en = "{capacity} kWh · charges at {rate} kW"
+variables = { capacity = "decimal1", rate = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.build.solar"
+source_path = "src/shop.rs"
+source_text = "Solarzelle"
+context = "shop.build"
+de = "Solarzelle"
+en = "Solar panel"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.build.solar_stats"
+source_path = "src/shop.rs"
+source_text = "{} kW · höchstens {} m vom Speicher"
+context = "shop.build"
+de = "{power} kW · höchstens {range} m vom Speicher"
+en = "{power} kW · no more than {range} m from storage"
+variables = { power = "decimal1", range = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.automation.help"
+source_path = "src/shop.rs"
+source_text = "Zuweisen gilt für das Feld, auf dem du gerade stehst."
+context = "shop.automation"
+de = "Zuweisen gilt für das Feld, auf dem du gerade stehst."
+en = "Assign applies to the field you're standing on."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.helper_stats"
+source_path = "src/shop.rs"
+source_text = "Fährt Arbeitsfahrzeuge ab Unimog · frei: {free}"
+context = "shop.automation"
+de = "Fährt Arbeitsfahrzeuge ab Unimog · frei: {free}"
+en = "Drives work vehicles, Unimog and up · Available: {free}"
+variables = { free = "int" }
+control = false
+
+[[messages]]
+key = "shop.button.assign_field"
+source_path = "src/shop.rs"
+source_text = "Auf dieses Feld"
+context = "shop.button"
+de = "Auf dieses Feld"
+en = "Assign to this field"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.button.unassign"
+source_path = "src/shop.rs"
+source_text = "Abberufen"
+context = "shop.button"
+de = "Abberufen"
+en = "Recall"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.automation.no_assignment"
+source_path = "src/shop.rs"
+source_text = "Hat gerade keinen Auftrag."
+context = "shop.automation"
+de = "Hat gerade keinen Auftrag."
+en = "Currently has no assignment."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.field"
+source_path = "src/shop.rs"
+source_text = "Feld {}"
+context = "shop.automation"
+de = "Feld {field}"
+en = "Field {field}"
+variables = { field = "int" }
+control = false
+
+[[messages]]
+key = "shop.automation.unassigned"
+source_path = "src/shop.rs"
+source_text = "ohne Auftrag"
+context = "shop.automation"
+de = "ohne Auftrag"
+en = "unassigned"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.robots"
+source_path = "src/shop.rs"
+source_text = "Eure Roboter"
+context = "shop.automation"
+de = "Eure Roboter"
+en = "Your robots"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.working"
+source_path = "src/shop.rs"
+source_text = " · arbeitet"
+context = "shop.automation"
+de = " · arbeitet"
+en = " · working"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.vehicle_helpers"
+source_path = "src/shop.rs"
+source_text = "Helfer auf euren Fahrzeugen"
+context = "shop.automation"
+de = "Helfer auf euren Fahrzeugen"
+en = "Helpers in your vehicles"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.occupied"
+source_path = "src/shop.rs"
+source_text = "Da sitzt schon jemand am Steuer."
+context = "shop.automation"
+de = "Da sitzt schon jemand am Steuer."
+en = "Someone is already at the wheel."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.automation.no_helper"
+source_path = "src/shop.rs"
+source_text = "Kein freier Helfer."
+context = "shop.automation"
+de = "Kein freier Helfer."
+en = "No available helper."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.vehicle.player_driver"
+source_path = "src/shop.rs"
+source_text = "Spieler {} fährt"
+context = "shop.vehicle"
+de = "Spieler {number} fährt"
+en = "Player {number} is driving"
+variables = { number = "int" }
+control = false
+
+[[messages]]
+key = "shop.vehicle.helper_driver"
+source_path = "src/shop.rs"
+source_text = "Helfer fährt"
+context = "shop.vehicle"
+de = "Helfer fährt"
+en = "Helper driving"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.vehicle.free"
+source_path = "src/shop.rs"
+source_text = "steht frei"
+context = "shop.vehicle"
+de = "steht frei"
+en = "available"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.vehicle.thaw_stats"
+source_path = "src/shop.rs"
+source_text = "{} m²/s · {} m breit · {} m/s"
+context = "shop.vehicle"
+de = "{rate} m²/s · {width} m breit · {speed} m/s"
+en = "{rate} m²/s · {width} m wide · {speed} m/s"
+variables = { rate = "decimal2", width = "decimal1", speed = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.vehicle.transport_stats"
+source_path = "src/shop.rs"
+source_text = "Transport, taut nicht auf · {} m/s"
+context = "shop.vehicle"
+de = "Transport, taut nicht auf · {speed} m/s"
+en = "Transport, does not thaw ice · {speed} m/s"
+variables = { speed = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.button.buy"
+source_path = "src/shop.rs"
+source_text = "Kaufen  >"
+context = "shop.button"
+de = "Kaufen  >"
+en = "Buy  >"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.button.site"
+source_path = "src/shop.rs"
+source_text = "Bauort wählen  >"
+context = "shop.button"
+de = "Bauort wählen  >"
+en = "Choose build site  >"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.quote.per_meter"
+source_path = "src/shop.rs"
+source_text = "{} / m · Endpreis am Bauort"
+context = "shop.quote"
+de = "{price} / m · Endpreis am Bauort"
+en = "{price} / m · Final price at build site"
+variables = { price = "money" }
+control = false
+
+[[messages]]
+key = "shop.quote.price"
+source_path = "src/shop.rs"
+source_text = "Preis {}"
+context = "shop.quote"
+de = "Preis {price}"
+en = "Price {price}"
+variables = { price = "money" }
+control = false
+
+[[messages]]
+key = "shop.quote.missing"
+source_path = "src/shop.rs"
+source_text = "Fehlen {}"
+context = "shop.quote"
+de = "Fehlen {missing}"
+en = "Need {missing} more"
+variables = { missing = "money" }
+control = false
+
+[[messages]]
+key = "shop.quote.new_ice"
+source_path = "src/shop.rs"
+source_text = " · {} m² frisches Eis"
+context = "shop.quote"
+de = " · {area} m² frisches Eis"
+en = " · {area} m² of fresh ice"
+variables = { area = "decimal3" }
+control = false
+
+[[messages]]
+key = "shop.quote.detail"
+source_path = "src/shop.rs"
+source_text = "{price}  |  {missing}{area}"
+context = "shop.quote"
+de = "{price}  |  {missing}{area}"
+en = "{price}  |  {missing}{area}"
+variables = { price = "text", missing = "text", area = "text" }
+control = false
+
+[[messages]]
+key = "shop.quote.covered"
+source_path = "src/shop.rs"
+source_text = "{price}  |  gedeckt"
+context = "shop.quote"
+de = "{price}  |  gedeckt"
+en = "{price}  |  affordable"
+variables = { price = "text" }
+control = false
+
+[[messages]]
+key = "shop.host_receipt_wait"
+source_path = "src/shop.rs"
+source_text = "Warte auf vorige Hostquittung."
+context = "shop"
+de = "Warte auf vorige Hostquittung."
+en = "Waiting for the previous host receipt."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.workbench.caption"
+source_path = "src/shop.rs"
+source_text = "STATION / WERKBANK"
+context = "shop.workbench"
+de = "STATION / WERKBANK"
+en = "STATION / WORKBENCH"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.mobile.caption"
+source_path = "src/shop.rs"
+source_text = "MISSION / MOBILER KATALOG"
+context = "shop.mobile"
+de = "MISSION / MOBILER KATALOG"
+en = "MISSION / MOBILE CATALOG"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.title"
+source_path = "src/shop.rs"
+source_text = "Ausrüstung"
+context = "shop"
+de = "Ausrüstung"
+en = "Equipment"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.account"
+source_path = "src/shop.rs"
+source_text = "TEAMKONTO"
+context = "shop"
+de = "TEAMKONTO"
+en = "TEAM FUNDS"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.button.close"
+source_path = "src/shop.rs"
+source_text = "Schließen [B / Esc]"
+context = "shop.button"
+de = "Schließen [B / Esc]"
+en = "Close [B / Esc]"
+variables = {  }
+control = true
+max_control_px = 360
+
+[[messages]]
+key = "shop.preview_missing"
+source_path = "src/shop.rs"
+source_text = "Modellvorschau noch nicht verfügbar"
+context = "shop"
+de = "Modellvorschau noch nicht verfügbar"
+en = "Model preview not available yet"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.receipt.confirmed"
+source_path = "src/shop.rs"
+source_text = "Bestätigt: {title}"
+context = "shop.receipt"
+de = "Bestätigt: {title}"
+en = "Confirmed: {title}"
+variables = { title = "text" }
+control = false
+
+[[messages]]
+key = "shop.receipt.reason"
+source_path = "src/shop.rs"
+source_text = "{title}: {reason}"
+context = "shop.receipt"
+de = "{title}: {reason}"
+en = "{title}: {reason}"
+variables = { title = "text", reason = "raw" }
+control = false
+
+[[messages]]
+key = "shop.receipt.not_received"
+source_path = "src/shop.rs"
+source_text = "Keine eigene Hostquittung für {} erhalten. Gemeinsamen Bestand prüfen."
+context = "shop.receipt"
+de = "Keine eigene Hostquittung für {item} erhalten. Gemeinsamen Bestand prüfen."
+en = "No host receipt received for {item}. Check the team's shared inventory."
+variables = { item = "text" }
+control = false
+
+[[messages]]
+key = "shop.receipt.build_denied"
+source_path = "src/shop.rs"
+source_text = "Bau abgelehnt: {reason}"
+context = "shop.receipt"
+de = "Bau abgelehnt: {reason}"
+en = "Build rejected: {reason}"
+variables = { reason = "raw" }
+control = false
+
+[[messages]]
+key = "shop.footer"
+source_path = "src/shop.rs"
+source_text = "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern"
+context = "shop"
+de = "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern"
+en = "Host confirms purchases · Mouse wheel or Page Up/Down: scroll"
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.empty"
+source_path = "src/shop.rs"
+source_text = "Hier gibt es noch nichts zu kaufen."
+context = "shop"
+de = "Hier gibt es noch nichts zu kaufen."
+en = "There is nothing to buy here yet."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.wait_order"
+source_path = "src/shop.rs"
+source_text = "Vorherigen Auftrag abwarten."
+context = "shop"
+de = "Vorherigen Auftrag abwarten."
+en = "Wait for the previous action to finish."
+variables = {  }
+control = false
+
+[[messages]]
+key = "shop.receipt.requested"
+source_path = "src/shop.rs"
+source_text = "Kauf angefragt: {title} · warte auf Host"
+context = "shop.receipt"
+de = "Kauf angefragt: {title} · warte auf Host"
+en = "Purchase requested: {title} · Waiting for host"
+variables = { title = "text" }
+control = false
+
+[[messages]]
+key = "catalog.atem"
+source_path = "src/balancing/catalog.rs"
+source_text = "Atem"
+context = "catalog"
+de = "Atem"
+en = "Breath"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.feuerstock"
+source_path = "src/balancing/catalog.rs"
+source_text = "Feuerstein und Stahl"
+context = "catalog"
+de = "Feuerstein und Stahl"
+en = "Flint and steel"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.feuerzeug"
+source_path = "src/balancing/catalog.rs"
+source_text = "Feuerzeug"
+context = "catalog"
+de = "Feuerzeug"
+en = "Lighter"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.sturmfeuerzeug"
+source_path = "src/balancing/catalog.rs"
+source_text = "Sturmfeuerzeug"
+context = "catalog"
+de = "Sturmfeuerzeug"
+en = "Windproof lighter"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.bunsenbrenner"
+source_path = "src/balancing/catalog.rs"
+source_text = "Bunsenbrenner"
+context = "catalog"
+de = "Bunsenbrenner"
+en = "Bunsen burner"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.unkrautbrenner"
+source_path = "src/balancing/catalog.rs"
+source_text = "Unkrautbrenner"
+context = "catalog"
+de = "Unkrautbrenner"
+en = "Weed torch"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.doppel_unkrautbrenner"
+source_path = "src/balancing/catalog.rs"
+source_text = "Doppelter Unkrautbrenner"
+context = "catalog"
+de = "Doppelter Unkrautbrenner"
+en = "Dual weed torch"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.flammenwerfer"
+source_path = "src/balancing/catalog.rs"
+source_text = "Flammenwerfer"
+context = "catalog"
+de = "Flammenwerfer"
+en = "Flamethrower"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.grosser_flammenwerfer"
+source_path = "src/balancing/catalog.rs"
+source_text = "Großer Flammenwerfer"
+context = "catalog"
+de = "Großer Flammenwerfer"
+en = "Heavy flamethrower"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.lava_gun"
+source_path = "src/balancing/catalog.rs"
+source_text = "Lava-Gun"
+context = "catalog"
+de = "Lava-Gun"
+en = "Lava gun"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.lavawerfer"
+source_path = "src/balancing/catalog.rs"
+source_text = "Lavawerfer"
+context = "catalog"
+de = "Lavawerfer"
+en = "Lava thrower"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.plasmapistole"
+source_path = "src/balancing/catalog.rs"
+source_text = "Plasmapistole"
+context = "catalog"
+de = "Plasmapistole"
+en = "Plasma pistol"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.plasmagewehr"
+source_path = "src/balancing/catalog.rs"
+source_text = "Plasmagewehr"
+context = "catalog"
+de = "Plasmagewehr"
+en = "Plasma rifle"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.plasmawerfer"
+source_path = "src/balancing/catalog.rs"
+source_text = "Plasmawerfer"
+context = "catalog"
+de = "Plasmawerfer"
+en = "Plasma launcher"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.lava"
+source_path = "src/balancing/catalog.rs"
+source_text = "Lavaball"
+context = "catalog"
+de = "Lavaball"
+en = "Lava ball"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.plasma"
+source_path = "src/balancing/catalog.rs"
+source_text = "Plasmaschuss"
+context = "catalog"
+de = "Plasmaschuss"
+en = "Plasma shot"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.plasmaball"
+source_path = "src/balancing/catalog.rs"
+source_text = "Plasmaball"
+context = "catalog"
+de = "Plasmaball"
+en = "Plasma ball"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.g_klasse"
+source_path = "src/balancing/catalog.rs"
+source_text = "G-Klasse"
+context = "catalog"
+de = "G-Klasse"
+en = "G-Class"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.cessna"
+source_path = "src/balancing/catalog.rs"
+source_text = "Cessna"
+context = "catalog"
+de = "Cessna"
+en = "Cessna"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.unimog"
+source_path = "src/balancing/catalog.rs"
+source_text = "Unimog"
+context = "catalog"
+de = "Unimog"
+en = "Unimog"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.hovercraft"
+source_path = "src/balancing/catalog.rs"
+source_text = "Hovercraft"
+context = "catalog"
+de = "Hovercraft"
+en = "Hovercraft"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.raumschiff"
+source_path = "src/balancing/catalog.rs"
+source_text = "Plasma-Raumschiff"
+context = "catalog"
+de = "Plasma-Raumschiff"
+en = "Plasma spaceship"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.kleiner_roboter"
+source_path = "src/balancing/catalog.rs"
+source_text = "Kleiner Roboter"
+context = "catalog"
+de = "Kleiner Roboter"
+en = "Small robot"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.grosser_roboter"
+source_path = "src/balancing/catalog.rs"
+source_text = "Großer Roboter"
+context = "catalog"
+de = "Großer Roboter"
+en = "Large robot"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.fahrzeughelfer"
+source_path = "src/balancing/catalog.rs"
+source_text = "Fahrzeughelfer"
+context = "catalog"
+de = "Fahrzeughelfer"
+en = "Vehicle helper"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.jetpack"
+source_path = "src/balancing/catalog.rs"
+source_text = "Jetpack"
+context = "catalog"
+de = "Jetpack"
+en = "Jetpack"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.gasanschluss"
+source_path = "src/balancing/catalog.rs"
+source_text = "Gasanschluss"
+context = "catalog"
+de = "Gasanschluss"
+en = "Gas connection"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.pipeline"
+source_path = "src/balancing/catalog.rs"
+source_text = "Pipeline"
+context = "catalog"
+de = "Pipeline"
+en = "Pipeline"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.solarzelle"
+source_path = "src/balancing/catalog.rs"
+source_text = "Solarzelle"
+context = "catalog"
+de = "Solarzelle"
+en = "Solar panel"
+variables = {  }
+control = false
+
+[[messages]]
+key = "catalog.speicher"
+source_path = "src/balancing/catalog.rs"
+source_text = "Stromspeicher"
+context = "catalog"
+de = "Stromspeicher"
+en = "Power storage"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.money"
+source_path = "src/ui/hud.rs"
+source_text = "TEAMGELD"
+context = "hud"
+de = "TEAMGELD"
+en = "TEAM FUNDS"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.planet"
+source_path = "src/ui/hud.rs"
+source_text = "PLANET · FREIGELEGT"
+context = "hud"
+de = "PLANET · FREIGELEGT"
+en = "PLANET · CLEARED"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.caption"
+source_path = "src/ui/hud.rs"
+source_text = "FAHRT / TELEMETRIE"
+context = "hud.vehicle"
+de = "FAHRT / TELEMETRIE"
+en = "DRIVING / TELEMETRY"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.jetpack.caption"
+source_path = "src/ui/hud.rs"
+source_text = "JETPACK / FLUG"
+context = "hud.jetpack"
+de = "JETPACK / FLUG"
+en = "JETPACK / FLIGHT"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.searching"
+source_path = "src/ui/hud.rs"
+source_text = "Zielsuche"
+context = "hud.scan"
+de = "Zielsuche"
+en = "Searching for target"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.no_target"
+source_path = "src/ui/hud.rs"
+source_text = "Kein Ziel"
+context = "hud.scan"
+de = "Kein Ziel"
+en = "No target"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.clear_ground"
+source_path = "src/ui/hud.rs"
+source_text = "Freier Boden"
+context = "hud.scan"
+de = "Freier Boden"
+en = "Exposed ground"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.head"
+source_path = "src/ui/hud.rs"
+source_text = "SCAN {lvl} | {label}"
+context = "hud.scan"
+de = "SCAN {level} | {material}"
+en = "SCAN {level} | {material}"
+variables = { level = "int", material = "text" }
+control = false
+
+[[messages]]
+key = "hud.scan.ineffective"
+source_path = "src/ui/hud.rs"
+source_text = "\nUnwirksam – Werkzeug wechseln"
+context = "hud.scan"
+de = "\nUnwirksam – Werkzeug wechseln"
+en = "\nIneffective – switch tools"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.effectiveness"
+source_path = "src/ui/hud.rs"
+source_text = "\nWirkung: {} %"
+context = "hud.scan"
+de = "\nWirkung: {effect} %"
+en = "\nEffectiveness: {effect}%"
+variables = { effect = "decimal1" }
+control = false
+
+[[messages]]
+key = "hud.scan.tariff"
+source_path = "src/ui/hud.rs"
+source_text = " | {} / m³"
+context = "hud.scan"
+de = " | {tariff} / m³"
+en = " | {tariff} / m³"
+variables = { tariff = "money" }
+control = false
+
+[[messages]]
+key = "hud.scan.depth"
+source_path = "src/ui/hud.rs"
+source_text = "\nResttiefe: {}"
+context = "hud.scan"
+de = "\nResttiefe: {depth}"
+en = "\nRemaining depth: {depth}"
+variables = { depth = "raw" }
+control = false
+
+[[messages]]
+key = "hud.scan.layers"
+source_path = "src/ui/hud.rs"
+source_text = "\nSchichten:"
+context = "hud.scan"
+de = "\nSchichten:"
+en = "\nLayers:"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.veins"
+source_path = "src/ui/hud.rs"
+source_text = "\nAdern: {}"
+context = "hud.scan"
+de = "\nAdern: {summary}"
+en = "\nVeins: {summary}"
+variables = { summary = "text" }
+control = false
+
+[[messages]]
+key = "hud.scan.map_hint"
+source_path = "src/ui/hud.rs"
+source_text = "\nM / V: Vorkommen"
+context = "hud.scan"
+de = "\nM / V: Vorkommen"
+en = "\nM / V: Deposits"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.recent_money"
+source_path = "src/ui/hud.rs"
+source_text = "+{} in den letzten 10 s"
+context = "hud"
+de = "+{money} in den letzten 10 s"
+en = "+{money} in the last 10 s"
+variables = { money = "money" }
+control = false
+
+[[messages]]
+key = "hud.income_split"
+source_path = "src/ui/hud.rs"
+source_text = "Direkt {} | Automatikrest {}\nBonus {}"
+context = "hud"
+de = "Direkt {direct} | Automatikrest {automatic}\nBonus {bonus}"
+en = "Direct {direct} | Automation remainder {automatic}\nBonus {bonus}"
+variables = { direct = "money", automatic = "money", bonus = "money" }
+control = false
+
+[[messages]]
+key = "hud.field.progress"
+source_path = "src/ui/hud.rs"
+source_text = "Feldfortschritt {}"
+context = "hud.field"
+de = "Feldfortschritt {percent}"
+en = "Field progress {percent}"
+variables = { percent = "raw" }
+control = false
+
+[[messages]]
+key = "hud.area.cleared"
+source_path = "src/ui/hud.rs"
+source_text = "Frei {}"
+context = "hud.area"
+de = "Frei {area}"
+en = "Cleared {area}"
+variables = { area = "raw" }
+control = false
+
+[[messages]]
+key = "hud.volume.removed"
+source_path = "src/ui/hud.rs"
+source_text = "Abtrag {}"
+context = "hud.volume"
+de = "Abtrag {volume}"
+en = "Removed {volume}"
+variables = { volume = "raw" }
+control = false
+
+[[messages]]
+key = "hud.field.total"
+source_path = "src/ui/hud.rs"
+source_text = "Felder fertig {} / {}"
+context = "hud.field"
+de = "Felder fertig {completed} / {total}"
+en = "Fields completed {completed} / {total}"
+variables = { completed = "int", total = "int" }
+control = false
+
+[[messages]]
+key = "hud.next_bonus"
+source_path = "src/ui/hud.rs"
+source_text = "Nächster Bonus {}"
+context = "hud"
+de = "Nächster Bonus {money}"
+en = "Next bonus {money}"
+variables = { money = "money" }
+control = false
+
+[[messages]]
+key = "hud.field.target"
+source_path = "src/ui/hud.rs"
+source_text = "Zielfeld {}"
+context = "hud.field"
+de = "Zielfeld {id}"
+en = "Target field {id}"
+variables = { id = "int" }
+control = false
+
+[[messages]]
+key = "hud.field.here"
+source_path = "src/ui/hud.rs"
+source_text = "Feld unter dir {}"
+context = "hud.field"
+de = "Feld unter dir {id}"
+en = "Field beneath you {id}"
+variables = { id = "int" }
+control = false
+
+[[messages]]
+key = "hud.field.none"
+source_path = "src/ui/hud.rs"
+source_text = "Kein Zielfeld"
+context = "hud.field"
+de = "Kein Zielfeld"
+en = "No target field"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.field.removed"
+source_path = "src/ui/hud.rs"
+source_text = "{} | {} entfernt"
+context = "hud.field"
+de = "{percent} | {volume} entfernt"
+en = "{percent} | {volume} removed"
+variables = { percent = "raw", volume = "raw" }
+control = false
+
+[[messages]]
+key = "hud.field.amount"
+source_path = "src/ui/hud.rs"
+source_text = "{} · {} von {}"
+context = "hud.field"
+de = "{percent} · {cleared} von {total}"
+en = "{percent} · {cleared} of {total}"
+variables = { percent = "raw", cleared = "raw", total = "raw" }
+control = false
+
+[[messages]]
+key = "hud.field.done"
+source_path = "src/ui/hud.rs"
+source_text = "FERTIG – Bonus ausgezahlt"
+context = "hud.field"
+de = "FERTIG – Bonus ausgezahlt"
+en = "COMPLETE – Bonus paid"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.field.almost"
+source_path = "src/ui/hud.rs"
+source_text = "FAST FERTIG · Marke bei {} %"
+context = "hud.field"
+de = "FAST FERTIG · Marke bei {threshold} %"
+en = "ALMOST DONE · Marker at {threshold}%"
+variables = { threshold = "decimal1" }
+control = false
+
+[[messages]]
+key = "hud.field.marker"
+source_path = "src/ui/hud.rs"
+source_text = "Marke: fertig ab {} %"
+context = "hud.field"
+de = "Marke: fertig ab {threshold} %"
+en = "Marker: complete from {threshold}%"
+variables = { threshold = "decimal1" }
+control = false
+
+[[messages]]
+key = "hud.upgrade.next"
+source_path = "src/ui/hud.rs"
+source_text = "Als Nächstes: {}"
+context = "hud.upgrade"
+de = "Als Nächstes: {item}"
+en = "Next up: {item}"
+variables = { item = "text" }
+control = false
+
+[[messages]]
+key = "hud.upgrade.price"
+source_path = "src/ui/hud.rs"
+source_text = "Preis {} · kaufbar im Shop (B)"
+context = "hud.upgrade"
+de = "Preis {price} · kaufbar im Shop (B)"
+en = "Price {price} · Available in the shop (B)"
+variables = { price = "money" }
+control = false
+
+[[messages]]
+key = "hud.upgrade.progress"
+source_path = "src/ui/hud.rs"
+source_text = "{} von {}"
+context = "hud.upgrade"
+de = "{have} von {need}"
+en = "{have} of {need}"
+variables = { have = "money", need = "money" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.load"
+source_path = "src/ui/hud.rs"
+source_text = "LAST {:02.0}% · {:03.0} km/h"
+context = "hud.vehicle"
+de = "LAST {load}% · {speed} km/h"
+en = "LOAD {load}% · {speed} km/h"
+variables = { load = "decimal0", speed = "decimal0" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.battery"
+source_path = "src/ui/hud.rs"
+source_text = "AKKU"
+context = "hud.vehicle"
+de = "AKKU"
+en = "BATTERY"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.tank"
+source_path = "src/ui/hud.rs"
+source_text = "TANK"
+context = "hud.vehicle"
+de = "TANK"
+en = "FUEL"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.flight"
+source_path = "src/ui/hud.rs"
+source_text = "FLUG"
+context = "hud.vehicle"
+de = "FLUG"
+en = "FLIGHT"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.thaw"
+source_path = "src/ui/hud.rs"
+source_text = "AUFTAUEN"
+context = "hud.vehicle"
+de = "AUFTAUEN"
+en = "THAWING"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.ground"
+source_path = "src/ui/hud.rs"
+source_text = "BODEN"
+context = "hud.vehicle"
+de = "BODEN"
+en = "GROUND"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.track"
+source_path = "src/ui/hud.rs"
+source_text = "Spur {:.1} m{}"
+context = "hud.vehicle"
+de = "Spur {width} m{state}"
+en = "Track {width} m{state}"
+variables = { width = "decimal1", state = "text" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.off_suffix"
+source_path = "src/ui/hud.rs"
+source_text = " / AUS"
+context = "hud.vehicle"
+de = " / AUS"
+en = " / OFF"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.transport"
+source_path = "src/ui/hud.rs"
+source_text = "Transport"
+context = "hud.vehicle"
+de = "Transport"
+en = "Transport"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.jetpack.reserve"
+source_path = "src/ui/hud.rs"
+source_text = "{:.1} / {:.1} s"
+context = "hud.jetpack"
+de = "{remaining} / {total} s"
+en = "{remaining} / {total} s"
+variables = { remaining = "decimal1", total = "decimal1" }
+control = false
+
+[[messages]]
+key = "hud.jetpack.altitude"
+source_path = "src/ui/hud.rs"
+source_text = "HÖHE {:.1} m · VERT {:+.1} m/s"
+context = "hud.jetpack"
+de = "HÖHE {height} m · VERT {speed} m/s"
+en = "ALT {height} m · VERT {speed} m/s"
+variables = { height = "decimal1", speed = "signed1" }
+control = false
+
+[[messages]]
+key = "hud.jetpack.recharge"
+source_path = "src/ui/hud.rs"
+source_text = "Reserve lädt am Boden"
+context = "hud.jetpack"
+de = "Reserve lädt am Boden"
+en = "Reserve recharges on the ground"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.jetpack.hint"
+source_path = "src/ui/hud.rs"
+source_text = "Leertaste halten nach dem Sprung"
+context = "hud.jetpack"
+de = "Leertaste halten nach dem Sprung"
+en = "Hold Space after jumping"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.jetpack.active"
+source_path = "src/ui/hud.rs"
+source_text = "SCHUB AKTIV"
+context = "hud.jetpack"
+de = "SCHUB AKTIV"
+en = "THRUST ACTIVE"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.jetpack.empty"
+source_path = "src/ui/hud.rs"
+source_text = "RESERVE LEER · Landung vorbereiten ({:+.1} m/s)"
+context = "hud.jetpack"
+de = "RESERVE LEER · Landung vorbereiten ({speed} m/s)"
+en = "RESERVE EMPTY · Prepare to land ({speed} m/s)"
+variables = { speed = "signed1" }
+control = false
+
+[[messages]]
+key = "hud.jetpack.landing"
+source_path = "src/ui/hud.rs"
+source_text = "Schub aus · Landung vorbereiten"
+context = "hud.jetpack"
+de = "Schub aus · Landung vorbereiten"
+en = "Thrust off · Prepare to land"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.field.complete_one"
+source_path = "src/ui/hud.rs"
+source_text = "Feld {} fertig!"
+context = "hud.field"
+de = "Feld {id} fertig!"
+en = "Field {id} completed!"
+variables = { id = "int" }
+control = false
+
+[[messages]]
+key = "hud.field.complete_many"
+source_path = "src/ui/hud.rs"
+source_text = "{count} Felder fertig!"
+context = "hud.field"
+de = "{count} Felder fertig!"
+en = "{count} fields completed!"
+variables = { count = "int" }
+control = false
+
+[[messages]]
+key = "hud.credit"
+source_path = "src/ui/hud.rs"
+source_text = "Gutschrift +{} (Bonus {} + Abtrag {})"
+context = "hud"
+de = "Gutschrift +{amount} (Bonus {bonus} + Abtrag {removal})"
+en = "Credit +{amount} (bonus {bonus} + removal {removal})"
+variables = { amount = "money", bonus = "money", removal = "money" }
+control = false
+
+[[messages]]
+key = "hud.new_bonus"
+source_path = "src/ui/hud.rs"
+source_text = "Neuer Bonus fürs nächste Feld: {}"
+context = "hud"
+de = "Neuer Bonus fürs nächste Feld: {money}"
+en = "New bonus for the next field: {money}"
+variables = { money = "money" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.empty"
+source_path = "src/ui/hud.rs"
+source_text = "LEER"
+context = "hud.vehicle"
+de = "LEER"
+en = "EMPTY"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.reserve"
+source_path = "src/ui/hud.rs"
+source_text = "RESERVE"
+context = "hud.vehicle"
+de = "RESERVE"
+en = "RESERVE"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.supplied"
+source_path = "src/ui/hud.rs"
+source_text = "VERSORGT"
+context = "hud.vehicle"
+de = "VERSORGT"
+en = "SUPPLIED"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.no_fuel"
+source_path = "src/ui/hud.rs"
+source_text = "kein Tank erforderlich"
+context = "hud.vehicle"
+de = "kein Tank erforderlich"
+en = "no fuel tank required"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.vehicle.device_off"
+source_path = "src/ui/hud.rs"
+source_text = "BODEN · GERÄT AUS"
+context = "hud.vehicle"
+de = "BODEN · GERÄT AUS"
+en = "GROUND · DEVICE OFF"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.tool.selected"
+source_path = "src/ui/hud.rs"
+source_text = "Werkzeug: {name}"
+context = "hud.tool"
+de = "Werkzeug: {name}"
+en = "Tool: {name}"
+variables = { name = "text" }
+control = false
+
+[[messages]]
+key = "hud.tool.not_purchased"
+source_path = "src/ui/hud.rs"
+source_text = "Nicht gekauft: {name}"
+context = "hud.tool"
+de = "Nicht gekauft: {name}"
+en = "Not purchased: {name}"
+variables = { name = "text" }
+control = false
+
+[[messages]]
+key = "hud.earned"
+source_path = "src/ui/hud.rs"
+source_text = "  +{} Geld"
+context = "hud"
+de = "  +{money} Geld"
+en = "  +{money} funds"
+variables = { money = "money" }
+control = false
+
+[[messages]]
+key = "coop.tunnel.help"
+source_path = "src/ui/session.rs"
+source_text = "Online spielen: Einmalig im Terminal \"winget install Cloudflare.cloudflared\" ausführen, dann hier den Tunnel starten. Adresse und Code nur privat an deinen Mitspieler schicken. Die Adresse gilt nur bis zum Beenden des Tunnels."
+context = "coop.tunnel"
+de = "Online spielen: Einmalig im Terminal \"winget install Cloudflare.cloudflared\" ausführen, dann hier den Tunnel starten. Adresse und Code nur privat an deinen Mitspieler schicken. Die Adresse gilt nur bis zum Beenden des Tunnels."
+en = "Online play: run \"winget install Cloudflare.cloudflared\" once in a terminal, then start the tunnel here. Only share the address and code privately with your fellow player. The address remains valid until the tunnel stops."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.join.help"
+source_path = "src/ui/session.rs"
+source_text = "Der Host schickt dir Adresse und Code. Einfügen mit Strg+V, beides zusammen verteilt sich auf die Felder."
+context = "coop.join"
+de = "Der Host schickt dir Adresse und Code. Einfügen mit Strg+V, beides zusammen verteilt sich auf die Felder."
+en = "The host sends you an address and code. Paste them together with Ctrl+V to fill both fields."
+variables = {  }
+control = false
+
+[[messages]]
+key = "pause.controls_help"
+source_path = "src/ui/session.rs"
+source_text = "WASD laufen und fahren · Shift sprinten · Maus umsehen · Linke Maustaste Werkzeug · Mausrad oder 1-9 Werkzeug wählen\nE ein-/aussteigen · B Shop · M Karte · G Bauort bestätigen · X Bau abbrechen · H Roboter oder Helfer zuweisen\nIm Fahrzeug: Leertaste Auftaugerät · R/F steigen/sinken · Q Flug- oder Schwebemodus"
+context = "pause"
+de = "WASD laufen und fahren · Shift sprinten · Maus umsehen · Linke Maustaste Werkzeug · Mausrad oder 1-9 Werkzeug wählen\nE ein-/aussteigen · B Shop · M Karte · G Bauort bestätigen · X Bau abbrechen · H Roboter oder Helfer zuweisen\nIm Fahrzeug: Leertaste Auftaugerät · R/F steigen/sinken · Q Flug- oder Schwebemodus"
+en = "WASD walk and drive · Shift sprint · Mouse look · Left mouse button use tool · Mouse wheel or 1–9 select tool\nE enter/exit · B shop · M map · G confirm build site · X cancel build · H assign robot or helper\nIn vehicle: Space use thawing tool · R/F ascend/descend · Q flight or hover mode"
+variables = {  }
+control = false
+
+[[messages]]
+key = "hud.scan.head_status"
+source_path = "src/ui/hud.rs"
+source_text = "SCAN {lvl} | {}"
+context = "hud.scan"
+de = "SCAN {level} | {state}"
+en = "SCAN {level} | {state}"
+variables = { level = "int", state = "text" }
+control = false
+
+[[messages]]
+key = "hud.scan.layer_line"
+source_path = "src/ui/hud.rs"
+source_text = "\n{} {}"
+context = "hud.scan"
+de = "\n{material} {depth}"
+en = "\n{material} {depth}"
+variables = { material = "text", depth = "raw" }
+control = false
+
+[[messages]]
+key = "hud.scan.sample"
+source_path = "src/ui/hud.rs"
+source_text = "{} {n}/{}"
+context = "hud.scan"
+de = "{material} {count}/{samples}"
+en = "{material} {count}/{samples}"
+variables = { material = "text", count = "int", samples = "int" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.speed"
+source_path = "src/ui/hud.rs"
+source_text = "{:03.0} km/h"
+context = "hud.vehicle"
+de = "{speed} km/h"
+en = "{speed} km/h"
+variables = { speed = "decimal0" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.shift"
+source_path = "src/ui/hud.rs"
+source_text = "GANG {} › {}  ·  {:04.0} rpm"
+context = "hud.vehicle"
+de = "GANG {from} › {to}  ·  {rpm} rpm"
+en = "GEAR {from} › {to}  ·  {rpm} rpm"
+variables = { from = "raw", to = "raw", rpm = "int" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.gear"
+source_path = "src/ui/hud.rs"
+source_text = "GANG {}  ·  {:04.0} rpm"
+context = "hud.vehicle"
+de = "GANG {gear}  ·  {rpm} rpm"
+en = "GEAR {gear}  ·  {rpm} rpm"
+variables = { gear = "raw", rpm = "int" }
+control = false
+
+[[messages]]
+key = "hud.vehicle.selected"
+source_path = "src/ui/hud.rs"
+source_text = "{} · {} · {} · {:.1} m Spur"
+context = "hud.vehicle"
+de = "{name} · {state} · {supply} · {width} m Spur"
+en = "{name} · {state} · {supply} · {width} m track"
+variables = { name = "text", state = "text", supply = "text", width = "decimal1" }
+control = false
+
+[[messages]]
+key = "shop.receipt.equip_requested"
+source_path = "src/shop.rs"
+source_text = "Ausrüsten angefragt: {title}"
+context = "shop.receipt"
+de = "Ausrüsten angefragt: {title}"
+en = "Equip requested: {title}"
+variables = { title = "text" }
+control = false
+
+[[messages]]
+key = "shop.receipt.upgrade_requested"
+source_path = "src/shop.rs"
+source_text = "Ausbau angefragt: {title} · warte auf Host"
+context = "shop.receipt"
+de = "Ausbau angefragt: {title} · warte auf Host"
+en = "Upgrade requested: {title} · Waiting for host"
+variables = { title = "text" }
+control = false
+
+[[messages]]
+key = "shop.receipt.assigned"
+source_path = "src/shop.rs"
+source_text = "{title}: Auftrag für Feld {}"
+context = "shop.receipt"
+de = "{title}: Auftrag für Feld {id}"
+en = "{title}: assigned to field {id}"
+variables = { title = "text", id = "int" }
+control = false
+
+[[messages]]
+key = "shop.receipt.recalled"
+source_path = "src/shop.rs"
+source_text = "{title}: abberufen"
+context = "shop.receipt"
+de = "{title}: abberufen"
+en = "{title}: recalled"
+variables = { title = "text" }
+control = false
+
+[[messages]]
+key = "coop.error.cli_load"
+source_path = "src/ui/session.rs"
+source_text = "--load-save braucht einen Dateipfad."
+context = "coop.error"
+de = "--load-save braucht einen Dateipfad."
+en = "--load-save requires a file path."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.cli_load_mode"
+source_path = "src/ui/session.rs"
+source_text = "--load-save nur mit --host oder --solo verwenden."
+context = "coop.error"
+de = "--load-save nur mit --host oder --solo verwenden."
+en = "Use --load-save only with --host or --solo."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.cli_port"
+source_path = "src/ui/session.rs"
+source_text = "--host: \"{port}\" ist kein Port."
+context = "coop.error"
+de = "--host: \"{port}\" ist kein Port."
+en = "--host: \"{port}\" is not a valid port."
+variables = { port = "raw" }
+control = false
+
+[[messages]]
+key = "coop.error.cli_join"
+source_path = "src/ui/session.rs"
+source_text = "--join braucht Adresse und Code."
+context = "coop.error"
+de = "--join braucht Adresse und Code."
+en = "--join requires an address and code."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.cli_argument"
+source_path = "src/ui/session.rs"
+source_text = "Unbekanntes Startargument {other}."
+context = "coop.error"
+de = "Unbekanntes Startargument {other}."
+en = "Unknown startup argument {other}."
+variables = { other = "raw" }
+control = false
+
+[[messages]]
+key = "coop.error.cli_save"
+source_path = "src/ui/session.rs"
+source_text = "--save-and-exit braucht einen Dateipfad."
+context = "coop.error"
+de = "--save-and-exit braucht einen Dateipfad."
+en = "--save-and-exit requires a file path."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.cli_save_mode"
+source_path = "src/ui/session.rs"
+source_text = "--save-and-exit braucht eine Solo- oder Hostrunde."
+context = "coop.error"
+de = "--save-and-exit braucht eine Solo- oder Hostrunde."
+en = "--save-and-exit requires a solo or hosted game."
+variables = {  }
+control = false
+[[messages]]
+key = "material.schnee"
+source_path = "src/balancing/strata.rs"
+source_text = "Schnee"
+context = "material"
+de = "Schnee"
+en = "Snow"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.eis"
+source_path = "src/balancing/strata.rs"
+source_text = "Normales Eis"
+context = "material"
+de = "Normales Eis"
+en = "Ordinary ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.gletschereis"
+source_path = "src/balancing/strata.rs"
+source_text = "Gletschereis"
+context = "material"
+de = "Gletschereis"
+en = "Glacier ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.blaueis"
+source_path = "src/balancing/strata.rs"
+source_text = "Blaueis"
+context = "material"
+de = "Blaueis"
+en = "Blue ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.schwarzeis"
+source_path = "src/balancing/strata.rs"
+source_text = "Schwarzeis"
+context = "material"
+de = "Schwarzeis"
+en = "Black ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.kristalleis"
+source_path = "src/balancing/strata.rs"
+source_text = "Kristalleis"
+context = "material"
+de = "Kristalleis"
+en = "Crystal ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.uralt_eis"
+source_path = "src/balancing/strata.rs"
+source_text = "Uraltes Eis"
+context = "material"
+de = "Uraltes Eis"
+en = "Ancient ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "material.alien_eis"
+source_path = "src/balancing/strata.rs"
+source_text = "Alien-Eis"
+context = "material"
+de = "Alien-Eis"
+en = "Alien ice"
+variables = { }
+control = false
+
+[[messages]]
+key = "biome.nadelwald"
+source_path = "src/planet/biomes.rs"
+source_text = "Nadelwald"
+context = "biome"
+de = "Nadelwald"
+en = "Conifer forest"
+variables = { }
+control = false
+
+[[messages]]
+key = "biome.kuesteninseln"
+source_path = "src/planet/biomes.rs"
+source_text = "Küsteninseln"
+context = "biome"
+de = "Küsteninseln"
+en = "Coastal islands"
+variables = { }
+control = false
+
+[[messages]]
+key = "biome.trockenland"
+source_path = "src/planet/biomes.rs"
+source_text = "Trockenland"
+context = "biome"
+de = "Trockenland"
+en = "Drylands"
+variables = { }
+control = false
+
+[[messages]]
+key = "biome.hochgebirge"
+source_path = "src/planet/biomes.rs"
+source_text = "Hochgebirge"
+context = "biome"
+de = "Hochgebirge"
+en = "High mountains"
+variables = { }
+control = false
+
+[[messages]]
+key = "biome.vulkanregion"
+source_path = "src/planet/biomes.rs"
+source_text = "Vulkanregion"
+context = "biome"
+de = "Vulkanregion"
+en = "Volcanic region"
+variables = { }
+control = false
+
+[[messages]]
+key = "biome.pilzwald"
+source_path = "src/planet/biomes.rs"
+source_text = "Pilzwald"
+context = "biome"
+de = "Pilzwald"
+en = "Mushroom forest"
+variables = { }
+control = false
+[[messages]]
+key = "save.saved"
+source_path = "src/net/sync.rs"
+source_text = "Spielstand gespeichert: {}"
+context = "save"
+de = "Spielstand gespeichert: {path}"
+en = "Game saved: {path}"
+variables = { path = "raw" }
+control = false
+
+[[messages]]
+key = "save.loaded"
+source_path = "src/net/sync.rs"
+source_text = "Spielstand geladen: {}"
+context = "save"
+de = "Spielstand geladen: {path}"
+en = "Game loaded: {path}"
+variables = { path = "raw" }
+control = false
+
+[[messages]]
+key = "save.load_menu"
+source_path = "src/net/sync.rs"
+source_text = "Zum Laden zuerst ins Hauptmenü zurückkehren."
+context = "save"
+de = "Zum Laden zuerst ins Hauptmenü zurückkehren."
+en = "Return to the main menu before loading a saved game."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.toast.joined"
+source_path = "src/net/sync.rs"
+source_text = "Mitspieler ist beigetreten"
+context = "coop.toast"
+de = "Mitspieler ist beigetreten"
+en = "Other player joined"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.toast.disconnected"
+source_path = "src/net/sync.rs"
+source_text = "Mitspieler getrennt: {reason}"
+context = "coop.toast"
+de = "Mitspieler getrennt: {reason}"
+en = "Other player disconnected: {reason}"
+variables = { reason = "raw" }
+control = false
+
+[[messages]]
+key = "coop.error.unreadable"
+source_path = "src/net/sync.rs"
+source_text = "Unverständliche Nachricht der Gegenseite"
+context = "coop.error"
+de = "Unverständliche Nachricht der Gegenseite"
+en = "Could not read the other player's message"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.version"
+source_path = "src/net/sync.rs"
+source_text = "Unverständliche Nachricht ({e}). Haben beide dieselbe Version des Spiels?"
+context = "coop.error"
+de = "Unverständliche Nachricht ({error}). Haben beide dieselbe Version des Spiels?"
+en = "Could not read message ({error}). Are both players using the same game version?"
+variables = { error = "raw" }
+control = false
+
+[[messages]]
+key = "coop.error.host_left"
+source_path = "src/net/sync.rs"
+source_text = "Der Host tritt woanders bei"
+context = "coop.error"
+de = "Der Host tritt woanders bei"
+en = "The host is joining another game"
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.error.volume_sync"
+source_path = "src/net/sync.rs"
+source_text = "Volumensynchronisation fehlgeschlagen: {reason}"
+context = "coop.error"
+de = "Volumensynchronisation fehlgeschlagen: {reason}"
+en = "Volume synchronization failed: {reason}"
+variables = { reason = "raw" }
+control = false
+
+[[messages]]
+key = "coop.error.host_config"
+source_path = "src/net/sync.rs"
+source_text = "Ungültige Rundenwerte des Hosts: {e}"
+context = "coop.error"
+de = "Ungültige Rundenwerte des Hosts: {error}"
+en = "Invalid game settings from host: {error}"
+variables = { error = "raw" }
+control = false
+
+[[messages]]
+key = "coop.error.role"
+source_path = "src/net/sync.rs"
+source_text = "Unerwartete Rollenzuweisung vom Host."
+context = "coop.error"
+de = "Unerwartete Rollenzuweisung vom Host."
+en = "Unexpected role assignment from host."
+variables = {  }
+control = false
+
+[[messages]]
+key = "coop.tunnel.start_failed"
+source_path = "src/net/tunnel.rs"
+source_text = "cloudflared startet nicht: {e}"
+context = "coop.tunnel"
+de = "cloudflared startet nicht: {error}"
+en = "cloudflared failed to start: {error}"
+variables = { error = "raw" }
+control = false
+
+[[messages]]
+key = "coop.tunnel.ended"
+source_path = "src/net/tunnel.rs"
+source_text = "cloudflared wurde beendet."
+context = "coop.tunnel"
+de = "cloudflared wurde beendet."
+en = "cloudflared stopped."
+variables = {  }
+control = false

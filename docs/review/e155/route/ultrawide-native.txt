@@ -1,0 +1,15 @@
+2026-12-27T09:36:24.876143Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T09:36:27.729981Z  INFO eisplanet::review_ui: REVIEW: normal fresh round via native Solo action
+2026-12-27T09:36:33.346592Z  INFO eisplanet::review_ui: REVIEW: native route reached actual open ice; stop on ground
+2026-12-27T09:37:02.744972Z  INFO eisplanet::review_ui: REVIEW: normal first upgrade affordable at 34.953s ledger=0.30000
+2026-12-27T09:37:03.075531Z  INFO eisplanet::review_ui: REVIEW: first tool purchase confirmed from normal income 35.284s ledger=0.00000
+2026-12-27T09:37:07.844741Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 gate approach reached via actual walking, local=DVec3(-0.04477589453953357, -0.2474072476802487, -31.457364407966487)
+2026-12-27T09:37:07.845391Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 genuine first tool receipt=2992 earned=0.30000; explicitly isolated test-budget top-up=300.00000 for live vehicle price=300.00
+2026-12-27T09:37:07.874798Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 authoritative car purchase seq=3281 id=VehicleId(0) local=DVec3(-0.051728444207960855, -0.3107858120488274, -35.256828906497915) reach_m=1.300
+2026-12-27T09:37:08.908537Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 actual vehicle entry confirmed id=VehicleId(0) owner=PlayerId(0) real_model=true fine_terrain=true camera_dwell=true
+2026-12-27T09:37:09.085338Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 route-state phase=Drive player_local=DVec3(-0.051728444207960855, -0.3107858120488274, -35.256828906497915) speed_mps=0.000 grounded=true seed=1798364187730311400
+2026-12-27T09:37:10.086133Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 route-state phase=Drive player_local=DVec3(-0.04890744351708198, -0.28419762947817695, -33.715090948745285) speed_mps=2.132 grounded=true seed=1798364187730311400
+2026-12-27T09:37:11.097805Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 route-state phase=Drive player_local=DVec3(-0.045693763172673485, -0.2553570893556465, -31.95873999799285) speed_mps=1.595 grounded=true seed=1798364187730311400
+2026-12-27T09:37:11.874299Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 gate drive confirmed local=DVec3(-0.04247433583311144, -0.22801201446513808, -30.19924277714697) distance=5.058 speed=1.869 gate_in_view=true native_chase=true
+2026-12-27T09:37:11.876445Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 route: tool_receipt=Some(2992) vehicle_receipt=Some(3281) vehicle=Some(VehicleId(0)) distance_m=5.058 speed_m_s=1.869 complete=true
+2026-12-27T09:37:11.876475Z  INFO eisplanet::review_ui: REVIEW: normal sequence affordable=true bought=true

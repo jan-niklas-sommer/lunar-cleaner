@@ -1,0 +1,334 @@
+{
+  "schema": "eisplanet.studio.export",
+  "schema_version": 1,
+  "source": {
+    "name": "authoring_snapshot.blend",
+    "format": "blend",
+    "sha256": "2621bc80e24b35a310419c88627d68c3e9d5a36ff3b2e3a5d34b97c5b22fef0e",
+    "external_images": {}
+  },
+  "artifact": {
+    "file": "asset.glb",
+    "sha256": "69dcfb9704e15018a9677c95a05017e9e4eb9681c3b8e409d2062c23e78898c0",
+    "bytes": 126780
+  },
+  "request": {
+    "collection": null,
+    "objects": [
+      "RoundedHeater",
+      "Grip_R",
+      "Nozzle"
+    ],
+    "required_anchors": [
+      "Grip_R",
+      "Nozzle"
+    ],
+    "scene": null
+  },
+  "authoring": {
+    "blender_version": "5.2.0 LTS",
+    "blender_version_tuple": [
+      5,
+      2,
+      0
+    ],
+    "scene": "Scene",
+    "selection": [
+      {
+        "name": "Grip_R",
+        "type": "EMPTY",
+        "parent": null,
+        "matrix_world_blender": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      {
+        "name": "Nozzle",
+        "type": "EMPTY",
+        "parent": null,
+        "matrix_world_blender": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.04500000178813934
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.08299999684095383
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      {
+        "name": "RoundedHeater",
+        "type": "MESH",
+        "parent": null,
+        "matrix_world_blender": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      }
+    ],
+    "units": {
+      "name": "metre",
+      "scale_length": 1.0,
+      "authoring": "METRIC"
+    },
+    "axes": {
+      "source_up": "+Z",
+      "source_forward": "+Y",
+      "glb_up": "+Y",
+      "glb_forward": "-Z",
+      "handedness": "right",
+      "blender_to_glb": [
+        "x",
+        "z",
+        "-y"
+      ]
+    },
+    "source_unit_policy": "reject non-unit scale or imperial scene",
+    "material_names_authoring": [
+      "E154_SootExterior_common",
+      "ivory"
+    ],
+    "animation_policy": "none",
+    "fps": 24.0,
+    "export_settings": {
+      "export_format": "GLB",
+      "use_selection": true,
+      "use_active_scene": true,
+      "export_yup": true,
+      "export_cameras": false,
+      "export_lights": false,
+      "export_extras": true,
+      "export_texcoords": true,
+      "export_normals": true,
+      "export_tangents": true,
+      "export_materials": "EXPORT",
+      "export_animations": false
+    }
+  },
+  "glb": {
+    "gltf_version": "2.0",
+    "generator": "Khronos glTF Blender I/O v5.2.39",
+    "triangle_count": 128,
+    "anchors": {
+      "Grip_R": {
+        "parent": null,
+        "local_matrix": [
+          1,
+          0,
+          0,
+          0.0,
+          0,
+          1,
+          0,
+          0.0,
+          0,
+          0,
+          1,
+          0.0,
+          0,
+          0,
+          0,
+          1.0
+        ],
+        "world_matrix": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "node": 0,
+        "world_translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "Nozzle": {
+        "parent": null,
+        "local_matrix": [
+          1,
+          0,
+          0,
+          0.0,
+          0,
+          1,
+          0,
+          0.0,
+          0,
+          0,
+          1,
+          0.0,
+          0,
+          0.08299999684095383,
+          -0.04500000178813934,
+          1.0
+        ],
+        "world_matrix": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.08299999684095383,
+          -0.04500000178813934,
+          1.0
+        ],
+        "node": 1,
+        "world_translation": [
+          0.0,
+          0.08299999684095383,
+          -0.04500000178813934
+        ]
+      }
+    },
+    "materials": [
+      {
+        "name": "E154_SootExterior_common",
+        "textures": {
+          "baseColorTexture": {
+            "image": "base_color",
+            "mime_type": "image/png",
+            "sha256": "10c2a1cb4d67330780b1ba3d7faeb7a15964d0e433f57b4e36bd7b02fe0f9190",
+            "texcoord": 0
+          },
+          "metallicRoughnessTexture": {
+            "image": "orm",
+            "mime_type": "image/png",
+            "sha256": "02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36",
+            "texcoord": 0
+          },
+          "normalTexture": {
+            "image": "normal",
+            "mime_type": "image/png",
+            "sha256": "dc315d9050e441ff3f8e69cb31419fbdb3bb99779a935a70b88b9c7a598e80ea",
+            "texcoord": 0
+          },
+          "occlusionTexture": {
+            "image": "orm",
+            "mime_type": "image/png",
+            "sha256": "02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36",
+            "texcoord": 0
+          }
+        },
+        "base_color": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "ivory",
+        "textures": {},
+        "base_color": [
+          0.7200000286102295,
+          0.7900000214576721,
+          0.8600000143051147,
+          1
+        ],
+        "metallic": 0.15000000596046448,
+        "roughness": 0.3400000035762787,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      }
+    ],
+    "animations": [],
+    "image_count": 3
+  }
+}
