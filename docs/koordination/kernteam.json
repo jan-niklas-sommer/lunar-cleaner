@@ -88,13 +88,13 @@
     },
     {
       "task": "E191-COZY-CORE-PREP",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E191-cozy-integration-plan.md"
       ],
-      "note": "automation_game: rein lesende produktive Schnittstellen-/Assetmanifest-Vorbereitung anhand gelieferter isolierter Main-Studio-Pakete; kein Studio/Produktiv-Edit vor Handoff",
-      "updated": "2026-12-27T14:06:44+00:00"
+      "note": "automation_game 6d18641: exakter Adapter-/Assetvertrag, 448 Iconvarianten, optionale Trim ausgeschlossen, keine direkte zweite Session/Draft; bereit Integration",
+      "updated": "2026-12-27T14:19:36+00:00"
     },
     {
       "task": "E232-HUD-PARITY",
@@ -122,6 +122,39 @@
       ],
       "note": "heat_tools: initial guard rejected blank REVIEW_SEQUENCE from PowerShell (no render). Scratch env Remove-Item correction, unmodified product safety, fresh Rim A/B strictly one pair, actual rendering now authorized; parallel CPU compile no perf claim",
       "updated": "2026-12-27T14:18:37+00:00"
+    },
+    {
+      "task": "E191-COZY-ICONS-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/menu/illustration.rs",
+        "docs/abnahme/E191-cozy-icons-core.md"
+      ],
+      "note": "coop_session: produktiver eng begrenzter 22 Status/19 Equipment-ID Resolver, 4 physische Tiers, fallback, CPU-Regression; keine Studio-/Manifest-Edits",
+      "updated": "2026-12-27T14:19:36+00:00"
+    },
+    {
+      "task": "E191-COZY-MENU-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/ui/session.rs",
+        "docs/abnahme/E191-cozy-menu-core.md"
+      ],
+      "note": "automation_game: produktiver Feldbuch-Skin auf bestehender Core-Session/Home/Host/Join/Pause, echte Actions/Bedingungen/Text/Fokus unveraendert. Keine parallele Studio-Registrierung, keine Asset/Manifest-Edits",
+      "updated": "2026-12-27T14:19:36+00:00"
+    },
+    {
+      "task": "E191-COZY-REVIEW-GATE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/e191_local_review.rs",
+        "docs/abnahme/E191-cozy-review-gate.md"
+      ],
+      "note": "ice_sim: Pixel-Gate CPU, vorhandene echte Cozy menu/HUD world-only vs sichtbares UI; keine globalen falschen Fail/Pass, keine native Serie/Studio-Edits",
+      "updated": "2026-12-27T14:19:36+00:00"
     }
   ],
   "acks": [
@@ -134,5 +167,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:18:37+00:00"
+  "reported_at": "2026-12-27T14:19:36+00:00"
 }
