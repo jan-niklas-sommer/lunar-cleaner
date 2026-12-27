@@ -657,8 +657,8 @@
     },
     {
       "task": "E120-DOT-LOCALE-FINAL",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/locale.rs",
         "src/ui/hud.rs",
@@ -667,8 +667,8 @@
         "src/ui/join_ready.rs",
         "docs/abnahme/E120-live-localization-doti.md"
       ],
-      "note": "Complete actual missing known dynamic gameplay/save/connection localization at presentation boundary; central Session UI and victory owned by other agents",
-      "updated": "2026-12-27T20:10:31+00:00"
+      "note": "Source 9421041 and fixture-only f73ae5c; 861/862 R25, final retry pending",
+      "updated": "2026-12-27T20:29:45+00:00"
     },
     {
       "task": "E129-E130-DOT-DRIVE-ADAPTER",
@@ -688,8 +688,8 @@
         "src/planet/reaction_runtime.rs",
         "docs/abnahme/E202-live-doti.md"
       ],
-      "note": "Actual natural environment heat source lifecycle and precise confirmed receipts, existing Doti-ready reactions.rs reused; no artificial sources, no payment duplicate",
-      "updated": "2026-12-27T20:12:15+00:00"
+      "note": "Source 82124a3 ready; now original natural geological source art, bounded lifecycle and explicit distinct environment cause contract",
+      "updated": "2026-12-27T20:29:46+00:00"
     },
     {
       "task": "E162-DOT-SANDBOX-TOOLS",
@@ -712,8 +712,8 @@
         "src/economy/research.rs",
         "docs/abnahme/E128-geology-live-doti.md"
       ],
-      "note": "Actual prospective confirmed geology research revenue using exact E101 receipt accounting without retroactive payout or old-save corruption; coordinate shared economy and persistence",
-      "updated": "2026-12-27T20:16:51+00:00"
+      "note": "Source 1737838 ready; central actual E101 prospective premium, bounded optional save/net and exact statistics integration in isolated branch",
+      "updated": "2026-12-27T20:29:46+00:00"
     },
     {
       "task": "E129-E130-DOT-CENTRAL-STATION",
@@ -737,6 +737,18 @@
       ],
       "note": "Actual local per-vehicle camera trim/preferences and safe original anchor constraints; existing cockpit ready scope reused; no fake mirrors",
       "updated": "2026-12-27T20:23:44+00:00"
+    },
+    {
+      "task": "E51-DOT-LIVE-WORLD-AUDIO",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/audio/world.rs",
+        "assets/audio/world/",
+        "docs/abnahme/E51-live-doti.md"
+      ],
+      "note": "Actual distance/landing/supply/robot/world loops with existing asset bank; no synthetic audio proof",
+      "updated": "2026-12-27T20:29:45+00:00"
     }
   ],
   "acks": [
@@ -764,5 +776,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:23:44+00:00"
+  "reported_at": "2026-12-27T20:29:46+00:00"
 }
