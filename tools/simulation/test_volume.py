@@ -6,14 +6,14 @@ import sys
 import unittest
 
 sys.dont_write_bytecode=True
-from volume import (Field, IDS, Model, PROFILE_DIR, ProfileError, Settings,
+from volume import (FROZEN_E111_PROFILE, Field, IDS, Model, PROFILE_DIR, ProfileError, Settings,
                     compare, controlled, load_model, simulate)
 
 
 class VolumeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.model=load_model()
+        cls.model=load_model(FROZEN_E111_PROFILE)
         cls.evidence=json.loads((PROFILE_DIR/"baseline-e111.json").read_text(encoding="utf-8"))
 
     def test_no_area_currency_or_free_deeper_layers(self):

@@ -1,0 +1,400 @@
+# Eisplanet · Zentrale Werte für Playtests
+# Dezimalpunkt verwenden. Einheiten stehen im Namen. Unterstriche in Zahlen
+# dienen der Lesbarkeit. Alle Preise sind in derselben Spielwährung.
+# Das Spiel liest die Datei beim Start und prüft alle Abschnitte. Fehler
+# nennen den Schlüssel. Im Koop gelten die Werte des Hosts.
+
+[welt]
+radius_m = 2_000.0                # Radius in m; Verdopplung = vierfache Oberfläche (4*pi*r²).
+hex_ziel_m2 = 10_000.0            # Unabhängige Zielfläche pro Feld in m²; ändert nur die Rasterfeinheit.
+# Beide Werte direkt hier ändern, ohne Neukompilieren. Wirkung nur in neuen Welten;
+# Saves/Koop-Snapshots behalten ihre Geometrie. Das Raster rundet auf 10*n²+2 (max. 100.000).
+abschluss_prozent = 98.0          # Nur dieses Feld abschließen, niemals Nachbarn.
+gasfeld_chance_pro_hex = 0.08     # 0 bis 1, nur bei der Welterzeugung auswürfeln.
+
+[wirtschaft]
+startgeld = 0.01                  # Muss mindestens für den Atem reichen.
+geld_pro_m2 = 1.0                 # Nur neu freigelegte Fläche.
+restflaeche_bezahlen = true
+bonus_grundwert = 100.0
+bonus_anstieg = 25.0              # Pro zuvor abgeschlossenem Feld.
+
+[bewegung]
+gehtempo_m_pro_s = 4.0
+sprinttempo_m_pro_s = 8.0
+augenhoehe_m = 1.7
+sprung_hoehe_m = 0.9
+schwerkraft_m_pro_s2 = 9.81
+sprung_puffer_s = 0.12
+boden_beschleunigung_m_pro_s2 = 30.0
+boden_bremse_m_pro_s2 = 40.0
+luft_beschleunigung_m_pro_s2 = 7.0
+schrittweite_m = 1.55
+sprint_schrittweite_m = 2.2
+interaktion_m = 6.0               # Höchster Abstand zum Einsteigen, Tanken und Laden.
+
+# Fiktive Spielmechanik: Teamkauf nach erster Werkzeugfreischaltung,
+# kurze Ortswechsel, keine Auftauwirkung. Pro Spieler eigene Reserve.
+[jetpack]
+preis = 5.0
+reserve_s = 5.0
+regeneration_s_pro_s = 0.55
+zuendverzoegerung_s = 0.18
+schub_m_pro_s2 = 17.5
+max_steigrate_m_pro_s = 7.0
+lufttempo_m_pro_s = 11.0
+luft_beschleunigung_m_pro_s2 = 11.0
+
+# Handwerkzeuge brauchen keine Energie. Bei Dauerwerkzeugen begrenzt
+# m2_pro_s die Leistung. Breite und Reichweite bestimmen, wo sie ankommt.
+# Beim Atem entspricht ein Impuls der Fläche m2_pro_s × intervall_s.
+# Feuerstein und Stahl (ID feuerstock) arbeiten in Schlagimpulsen; alle echten Dauerwerkzeuge ohne intervall_s.
+[werkzeuge]
+atem                  = { preis = 0.01, m2_pro_s = 0.01, reichweite_m = 0.5, intervall_s = 1.0 }
+feuerstock            = { preis = 0.30, m2_pro_s = 0.06, reichweite_m = 0.7, breite_m = 0.15, intervall_s = 0.25 }
+feuerzeug             = { preis = 2.40, m2_pro_s = 0.18, reichweite_m = 0.8, breite_m = 0.20 }
+sturmfeuerzeug        = { preis = 9.00, m2_pro_s = 0.45, reichweite_m = 1.2, breite_m = 0.25 }
+bunsenbrenner         = { preis = 27.0, m2_pro_s = 1.0,  reichweite_m = 2.0, breite_m = 0.35 }
+unkrautbrenner        = { preis = 75.0, m2_pro_s = 2.5,  reichweite_m = 2.5, breite_m = 0.8 }
+doppel_unkrautbrenner = { preis = 225.0, m2_pro_s = 5.0, reichweite_m = 2.5, breite_m = 1.6 }
+flammenwerfer         = { preis = 500.0, m2_pro_s = 10.0, reichweite_m = 6.0, breite_m = 3.0 }
+grosser_flammenwerfer = { preis = 1_200.0, m2_pro_s = 20.0, reichweite_m = 9.0, breite_m = 5.0 }
+lava_gun              = { preis = 3_000.0, m2_pro_s = 35.0, reichweite_m = 30.0, breite_m = 0.5 }
+
+# Geschosse. Fläche je Treffer ÷ Schussintervall ergibt die ideale Leistung.
+# Pistole und Gewehr verwenden dasselbe Projektil. Geschosse brauchen
+# projektil und intervall_s, aber weder m2_pro_s noch breite_m.
+lavawerfer     = { preis = 6_000.0,  projektil = "lava", intervall_s = 1.0, reichweite_m = 40.0 }
+plasmapistole  = { preis = 12_000.0, projektil = "plasma", intervall_s = 0.5, reichweite_m = 60.0 }
+plasmagewehr   = { preis = 25_000.0, projektil = "plasma", intervall_s = 0.25, reichweite_m = 60.0 }
+plasmawerfer   = { preis = 60_000.0, projektil = "plasmaball", intervall_s = 2.0, reichweite_m = 100.0 }
+
+[projektile]
+lava       = { flaeche_m2 = 60.0, tempo_m_pro_s = 25.0 }
+plasma     = { flaeche_m2 = 50.0, tempo_m_pro_s = 60.0 }
+plasmaball = { flaeche_m2 = 800.0, tempo_m_pro_s = 40.0 }
+
+# Fahrzeugwerte je Liste in der Reihenfolge Basis, Upgrade 1, 2 und 3.
+# Die Stufen steigen durchgehend oder sind alle gleich (nicht ausbaubar).
+# Beide Upgradepfade getrennt kaufen. Preise als Anteil des Kaufpreises.
+# Transportfahrzeuge haben Breite 0 und damit keinen Breitenausbau.
+[upgrades]
+breite_preisanteil = [0.20, 0.40, 0.80]
+tempo_preisanteil = [0.15, 0.30, 0.60]
+
+[fahrzeuge.g_klasse]
+preis = 300.0
+tempo_m_pro_s = [18.0, 23.0, 27.0, 32.0]
+breite_m = [0.0, 0.0, 0.0, 0.0]
+
+[fahrzeuge.cessna]
+preis = 1_000.0
+tempo_m_pro_s = [30.0, 40.0, 50.0, 60.0]
+breite_m = [0.0, 0.0, 0.0, 0.0]
+flughoehe_m = 120.0                   # Höchste Flughöhe.
+
+[fahrzeuge.unimog]
+preis = 2_000.0
+tempo_m_pro_s = [13.0, 16.0, 18.0, 21.0]
+breite_m = [5.0, 6.0, 7.0, 8.0]
+tank_l = 120.0
+gas_l_pro_s = 0.5
+
+[fahrzeuge.hovercraft]
+preis = 10_000.0
+tempo_m_pro_s = [16.0, 18.0, 20.0, 24.0]
+breite_m = [10.0, 12.0, 14.0, 16.0]
+tank_l = 200.0
+gas_l_pro_s = 1.0
+
+[fahrzeuge.raumschiff]
+preis = 150_000.0
+tempo_m_pro_s = [10.0, 13.0, 16.0, 20.0] # Schwebemodus
+breite_m = [20.0, 30.0, 40.0, 50.0]
+flugtempo_m_pro_s = 80.0              # Im Flugmodus immer 0 m²/s.
+flughoehe_m = 60.0
+akku_kwh = 100.0
+verbrauch_kw = 1_200.0
+
+# Spielgetriebe: Drehmomentkurve (Nm über RPM), Fahrzeugmasse, Verluste und
+# echte Schaltpause. Keine Hersteller-Spezifikationen; kurze, auf Eisplanet
+# abgesprochene Übersetzungen. Tempo-Upgrades verlängern die Achsübersetzung.
+[strassenantrieb.g_klasse]
+masse_kg = 2300.0
+rad_radius_m = 0.43
+gaenge = [7.6, 5.25, 3.8, 2.85, 2.2, 1.75]
+achse = 5.2
+referenztempo_m_pro_s = 18.0
+rueckwaerts = 4.8
+wirkungsgrad = 0.88
+drehmoment_rpm = [750.0, 1800.0, 4100.0, 5800.0]
+drehmoment_nm = [280.0, 560.0, 520.0, 340.0]
+rollkoeffizient = 0.024
+luftwiderstand_n_pro_mps2 = 0.72
+zugkraft_limit_m_pro_s2 = 5.2
+brems_m_pro_s2 = 8.5
+motorbremse_m_pro_s2 = 1.35
+leerlauf_rpm = 750.0
+max_rpm = 5800.0
+hochschalten_rpm = 4300.0
+runterschalten_rpm = 2000.0
+schaltpause_s = 0.20
+gang_halten_s = 0.30
+kickdown_last = 0.72
+rpm_reaktion_s = 0.10
+rueckwaerts_max_m_pro_s = 7.0
+
+[strassenantrieb.unimog]
+masse_kg = 6800.0
+rad_radius_m = 0.62
+gaenge = [8.8, 6.1, 4.4, 3.35, 2.6, 2.0]
+achse = 5.2
+referenztempo_m_pro_s = 13.0
+rueckwaerts = 5.2
+wirkungsgrad = 0.86
+drehmoment_rpm = [650.0, 1150.0, 1900.0, 2600.0]
+drehmoment_nm = [700.0, 1200.0, 1100.0, 650.0]
+rollkoeffizient = 0.035
+luftwiderstand_n_pro_mps2 = 2.3
+zugkraft_limit_m_pro_s2 = 3.4
+brems_m_pro_s2 = 6.0
+motorbremse_m_pro_s2 = 0.8
+leerlauf_rpm = 650.0
+max_rpm = 2600.0
+hochschalten_rpm = 2100.0
+runterschalten_rpm = 1050.0
+schaltpause_s = 0.33
+gang_halten_s = 0.45
+kickdown_last = 0.76
+rpm_reaktion_s = 0.18
+rueckwaerts_max_m_pro_s = 5.5
+
+[versorgung]
+gasanschluss_preis = 200.0
+pipeline_preis_pro_m = 2.0
+gas_l_pro_s = 2.0
+solarzelle_preis = 1_500.0
+solarzelle_kw = 100.0
+speicher_preis = 5_000.0
+speicher_kwh = 300.0
+ladeleistung_kw = 3_600.0
+baureichweite_m = 200.0           # Abstand vom Spieler zum Bauort.
+versorgungsradius_m = 25.0        # Fahrzeuge tanken und laden in diesem Umkreis.
+bauabstand_m = 4.0
+kabel_max_m = 60.0                # Solarzelle bis Speicher.
+
+[automatisierung]
+kleiner_roboter = { preis = 1_500.0, breite_m = 1.0, tempo_m_pro_s = 2.0 }
+grosser_roboter = { preis = 12_000.0, breite_m = 3.0, tempo_m_pro_s = 4.0 }
+fahrzeughelfer = { preis = 20_000.0 } # Nutzt das zugewiesene Fahrzeug ab Unimog.
+
+# Die Homebase liegt auf der lokalen Planeten-Tangentialebene.
+# Die Modellreferenz E81 nutzt diese Nominalmaße. Alle Maße in Metern.
+[homebase]
+deck_width_m = 12.0
+deck_length_m = 14.0
+deck_height_m = 2.8
+deck_thickness_m = 0.25
+ramp_width_m = 4.0
+ramp_length_m = 10.0
+post_width_m = 0.30
+collision_radius_m = 0.35
+step_height_m = 0.35
+hangar_clear_height_m = 2.45
+roof_thickness_m = 0.20
+rail_height_m = 1.05
+rail_thickness_m = 0.10
+bench_width_m = 2.0
+bench_depth_m = 0.80
+bench_height_m = 1.10
+
+# E93 Volumen-Weltprofil. Neue WorldProfile frieren diese Werte ein; weder
+# alte Flächenspielstände noch der Gast übernehmen nachträglich lokale Werte.
+# Wärmeangaben sind abstrakte Spielwärmeeinheiten (SWE), keine realen Energiedaten.
+[eisschichten]
+scanner_preise = [300.0, 2500.0, 12000.0, 75000.0]
+scanner_reichweite_m = 32.0
+scanner_ader_radius_m = 6.0
+generator_version = 1
+rest_bezahlen = true            # Volumenmodus, unabhängig von altem Flächenmodus
+rest_basis_erloes_pro_m3 = 25.0  # Maximaler Tarif automatischer lokaler Restmengen
+# Top -> bottom, einzelne Dicken werden genau einmal auf ganze mm gerundet.
+# Startaußenhaut = Referenzradius; Starterbett liegt 60 mm darunter.
+start = [
+    { material = "schnee", dicke_m = 0.020 },
+    { material = "eis", dicke_m = 0.040 },
+]
+# Abstimmbare Beispielsäule, keine globale verpflichtende Materialfolge.
+tiefgletscher = [
+    { material = "schnee", dicke_m = 0.120 },
+    { material = "eis", dicke_m = 0.250 },
+    { material = "gletschereis", dicke_m = 6.000 },
+    { material = "blaueis", dicke_m = 1.800 },
+    { material = "schwarzeis", dicke_m = 1.200 },
+    { material = "kristalleis", dicke_m = 0.500 },
+    { material = "uralt_eis", dicke_m = 0.700 },
+    { material = "alien_eis", dicke_m = 0.080 },
+]
+
+[eisschichten.relief]
+hoehe_min_m = -8.0
+hoehe_max_m = 14.0
+grob_wellenlaenge_m = 333.3333333333
+fein_wellenlaenge_m = 27.7777777778
+feuchte_wellenlaenge_m = 666.6666666667
+fein_anteil = 0.18
+kueste_hoehe_m = -1.5
+start_korridor_radius_m = 40.0    # glatte Startebene inklusive Basis/Rampe
+start_uebergang_m = 60.0         # zusätzliche sanfte Übergangsbreite
+start_relief_max_m = 0.35
+start_max_steigung = 0.2         # Verhältnis Höhe/Länge
+
+[eisschichten.verteilung]
+schicht_wellenlaenge_m = 240.0
+ader_wellenlaenge_m = 28.0
+warp_wellenlaenge_m = 100.0
+warp_amplitude_m = 14.0
+polar_start_abs_y = 0.65
+polar_dickenfaktor = 2.5
+max_saeule_m = 24.0
+max_schichten = 8
+
+# Alle acht Gewichte summieren sich auf 1. Effizienz: 0 = wirkt nicht,
+# 1 = volle Wärme wirkt; unterschiedliche Wärmebedarfe bleiben je Sorte.
+# Nominale Werkzeugleistung und Materialeffizienz werden NICHT multipliziert,
+# bevor die tatsächlich erreichte Schicht bekannt ist.
+[eisschichten.materialien.schnee]
+dicke_min_m = 0.020
+dicke_max_m = 0.220
+verteilungsgewicht = 0.220
+waerme_pro_m3 = 1.0
+erloes_pro_m3 = 50.0
+effizienz = { atem = 1.0, funke = 0.75, flamme = 0.90, lava = 0.55, plasma = 0.45, gasmaschine = 0.95, roboter = 0.80 }
+
+[eisschichten.materialien.eis]
+dicke_min_m = 0.040
+dicke_max_m = 1.600
+verteilungsgewicht = 0.350
+waerme_pro_m3 = 2.0
+erloes_pro_m3 = 25.0
+effizienz = { atem = 0.55, funke = 0.80, flamme = 1.0, lava = 0.75, plasma = 0.65, gasmaschine = 0.95, roboter = 0.70 }
+
+[eisschichten.materialien.gletschereis]
+dicke_min_m = 0.300
+dicke_max_m = 12.0
+verteilungsgewicht = 0.200
+waerme_pro_m3 = 5.0
+erloes_pro_m3 = 30.0
+effizienz = { atem = 0.04, funke = 0.15, flamme = 0.85, lava = 1.0, plasma = 0.90, gasmaschine = 0.80, roboter = 0.45 }
+
+[eisschichten.materialien.blaueis]
+dicke_min_m = 0.200
+dicke_max_m = 5.0
+verteilungsgewicht = 0.110
+waerme_pro_m3 = 8.0
+erloes_pro_m3 = 50.0
+effizienz = { atem = 0.02, funke = 0.10, flamme = 0.55, lava = 0.95, plasma = 1.0, gasmaschine = 0.60, roboter = 0.35 }
+
+[eisschichten.materialien.schwarzeis]
+dicke_min_m = 0.200
+dicke_max_m = 4.0
+verteilungsgewicht = 0.060
+waerme_pro_m3 = 14.0
+erloes_pro_m3 = 100.0
+effizienz = { atem = 0.0, funke = 0.02, flamme = 0.20, lava = 0.75, plasma = 1.0, gasmaschine = 0.30, roboter = 0.15 }
+
+[eisschichten.materialien.kristalleis]
+dicke_min_m = 0.060
+dicke_max_m = 1.000
+verteilungsgewicht = 0.035
+waerme_pro_m3 = 20.0
+erloes_pro_m3 = 220.0
+effizienz = { atem = 0.0, funke = 0.0, flamme = 0.05, lava = 0.60, plasma = 1.0, gasmaschine = 0.17, roboter = 0.10 }
+
+[eisschichten.materialien.uralt_eis]
+dicke_min_m = 0.100
+dicke_max_m = 2.500
+verteilungsgewicht = 0.020
+waerme_pro_m3 = 34.0
+erloes_pro_m3 = 380.0
+effizienz = { atem = 0.0, funke = 0.0, flamme = 0.04, lava = 0.45, plasma = 1.0, gasmaschine = 0.10, roboter = 0.05 }
+
+[eisschichten.materialien.alien_eis]
+dicke_min_m = 0.040
+dicke_max_m = 0.500
+verteilungsgewicht = 0.005
+waerme_pro_m3 = 50.0
+erloes_pro_m3 = 900.0
+effizienz = { atem = 0.0, funke = 0.0, flamme = 0.01, lava = 0.25, plasma = 1.0, gasmaschine = 0.03, roboter = 0.01 }
+
+# E100 Spielwärme je Sekunde bzw. Impuls: vorhandene Nennfläche ×
+# äquivalente Referenztiefe × Wärmebedarf des Referenzmaterials.
+[eisschichten.thermal]
+referenzmaterial = "schnee"
+handwerkzeug_tiefe_m = { atem = 0.020, feuerstock = 0.035, feuerzeug = 0.050, sturmfeuerzeug = 0.070, bunsenbrenner = 0.120, unkrautbrenner = 0.100, doppel_unkrautbrenner = 0.120, flammenwerfer = 0.170, grosser_flammenwerfer = 0.220, lava_gun = 0.550 }
+projektil_tiefe_m = { lava = 0.800, plasma = 0.500, plasmaball = 0.950 }
+maschinen_tiefe_m = { gasmaschine = 0.180, plasma = 0.330, roboter = 0.100 }
+
+# E107 frozen deterministic climate and regrowth habitat blend.
+[eisschichten.biome]
+kuesten_uebergang_m = 3.0
+berg_hoehe_start = 0.56
+berg_hoehe_voll = 0.78
+polar_start = 0.76
+polar_voll = 0.97
+temperatur_hoehen_abzug = 0.28
+trocken_feuchte_start = 0.36
+trocken_feuchte_ende = 0.49
+pilz_feuchte_start = 0.53
+pilz_feuchte_voll = 0.69
+region_wellenlaenge_m = 440.0
+vulkan_region_start = 0.59
+vulkan_region_voll = 0.71
+pilz_region_start = 0.43
+pilz_region_voll = 0.62
+vulkan_hoehe_start = 0.40
+vulkan_hoehe_voll = 0.61
+warm_start = 0.22
+warm_voll = 0.49
+habitat_gewichte = [[0.19,0.25,0.12,0.32,0.12],[0.15,0.28,0.35,0.08,0.14],[0.04,0.20,0.63,0.03,0.10],[0.10,0.12,0.74,0.03,0.01],[0.05,0.07,0.83,0.01,0.04],[0.25,0.18,0.16,0.29,0.12]]
+habitat_dichte = [0.78,0.52,0.28,0.25,0.23,0.65]
+
+[eisschichten.bewuchs]
+abstand_m = 3.0
+mindestabstand_m = 1.2
+dichte = 0.8
+toenung_rest_m = 0.02
+max_steigung_grad = 32.0
+boden_toleranz_m = 0.25
+basis_abstand_m = 2.0
+spieler_abstand_m = 1.5
+fahrzeug_abstand_m = 2.5
+fahrweg_reserve_m = 1.5
+skala_min = 0.85
+skala_max = 1.2
+
+
+# E109: Aufstandspunkte (rechts, vorwärts) in Metern. Räder aus Original-GLB
+# Achsankern, Schwebeflächen innerhalb der tatsächlichen Rumpfabmessungen.
+# Kompakte Flächen für Fundamentprüfung. Ausschließlich neue Volumenwelten.
+[eisschichten.fahrwerk]
+absinken_m_pro_s = 2.0
+umweg_m = 4.0
+leitungsauflager_m = 3.0
+
+[eisschichten.fahrwerk.fahrzeuge]
+g_klasse = { aufstand_m = [[-0.99,-1.42],[0.99,-1.42],[-0.99,1.42],[0.99,1.42]], stufe_m = 0.30, neigung_grad = 28.0, unebenheit_m = 0.22, waten_m = 0.30, schwebend = false, abstand_m = 0.0, modell_breite_m = 1.98 }
+unimog = { aufstand_m = [[-1.29,-1.55],[1.29,-1.55],[-1.29,1.55],[1.29,1.55]], stufe_m = 0.42, neigung_grad = 34.0, unebenheit_m = 0.32, waten_m = 0.55, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.58 }
+cessna = { aufstand_m = [[-1.22,-0.23],[1.22,-0.23],[0.0,2.44]], stufe_m = 0.12, neigung_grad = 9.0, unebenheit_m = 0.10, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.44 }
+hovercraft = { aufstand_m = [[-3.5,-3.3],[3.5,-3.3],[-3.5,3.8],[3.5,3.8]], stufe_m = 0.75, neigung_grad = 25.0, unebenheit_m = 0.65, waten_m = 0.0, schwebend = true, abstand_m = 0.5, modell_breite_m = 7.0 }
+raumschiff = { aufstand_m = [[-8.0,-7.0],[8.0,-7.0],[-8.0,7.0],[8.0,7.0]], stufe_m = 3.0, neigung_grad = 65.0, unebenheit_m = 5.0, waten_m = 0.0, schwebend = true, abstand_m = 5.0, modell_breite_m = 16.0 }
+
+[eisschichten.fahrwerk.roboter]
+kleiner_roboter = { aufstand_m = [[-0.52,-0.31],[0.52,-0.31],[-0.52,0.0],[0.52,0.0],[-0.52,0.31],[0.52,0.31]], stufe_m = 0.12, neigung_grad = 22.0, unebenheit_m = 0.12, waten_m = 0.05, schwebend = false, abstand_m = 0.0, modell_breite_m = 1.0 }
+grosser_roboter = { aufstand_m = [[-1.56,-0.93],[1.56,-0.93],[-1.56,0.0],[1.56,0.0],[-1.56,0.93],[1.56,0.93]], stufe_m = 0.26, neigung_grad = 26.0, unebenheit_m = 0.25, waten_m = 0.12, schwebend = false, abstand_m = 0.0, modell_breite_m = 3.0 }
+
+[eisschichten.fahrwerk.fundamente]
+gasanschluss = { aufstand_m = [[-0.65,-0.62],[0.65,-0.62],[-0.65,0.62],[0.65,0.62]], stufe_m = 0.05, neigung_grad = 8.0, unebenheit_m = 0.08, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 1.3 }
+pipeline = { aufstand_m = [[-0.45,-0.45],[0.45,-0.45],[-0.45,0.45],[0.45,0.45]], stufe_m = 0.10, neigung_grad = 15.0, unebenheit_m = 0.12, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 0.9 }
+speicher = { aufstand_m = [[-1.4,-0.9],[1.4,-0.9],[-1.4,0.9],[1.4,0.9]], stufe_m = 0.05, neigung_grad = 6.0, unebenheit_m = 0.07, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.8 }
+solarzelle = { aufstand_m = [[-1.35,-0.75],[1.35,-0.75],[-1.35,0.75],[1.35,0.75]], stufe_m = 0.05, neigung_grad = 10.0, unebenheit_m = 0.10, waten_m = 0.0, schwebend = false, abstand_m = 0.0, modell_breite_m = 2.7 }

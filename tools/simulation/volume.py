@@ -22,6 +22,7 @@ from balancing import DATEI, feldzahl, rund_positiv, volumen_waermeraten, wirkun
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE_DIR = Path(__file__).with_name("volume_profiles")
+FROZEN_E111_PROFILE = PROFILE_DIR / "e111-frozen-balancing.toml"
 IDS = ("schnee", "eis", "gletschereis", "blaueis", "schwarzeis",
        "kristalleis", "uralt_eis", "alien_eis")
 TICK_HZ = 30  # Rust session::TICK_HZ; benchmarks only
@@ -532,7 +533,7 @@ def compare(model, evidence, *, duration=7200.):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile",default=str(DATEI),help="read-only full balancing TOML")
+    parser.add_argument("--profile",help="read-only full balancing TOML; default frozen E111 for calibration, current game profile for scenario-only")
     parser.add_argument("--evidence",default=str(PROFILE_DIR/"baseline-e111.json"))
     parser.add_argument("--seconds",type=float,default=7200.)
     parser.add_argument("--scenario-only",action="store_true",help="unverified exploratory profile; no calibration claim")
@@ -542,7 +543,7 @@ def main():
     parser.add_argument("--no-supply",action="store_true")
     parser.add_argument("--tariff",nargs=2,metavar=("MATERIAL","MULTIPLIER"),help="comparison copy; scenario-only")
     args=parser.parse_args()
-    model=load_model(args.profile)
+    model=load_model(args.profile or (DATEI if args.scenario_only else FROZEN_E111_PROFILE))
     if args.scenario_only:
         cfg=Settings(seed=args.seed,players=args.players,seconds=args.seconds,strategy=args.strategy,supply_available=not args.no_supply)
         result={"schema":"eisplanet-volume/1","scope":"unverified scenario", "baseline":simulate(model,cfg)}
