@@ -29,6 +29,7 @@ PALETTE = {
     'glow_cap': (151, 194, 148), 'glow_high': (151, 194, 148),
     'mat_root': (94, 112, 95), 'mat_mid': (121, 143, 111),
     'mat_top': (158, 167, 130), 'mat_light': (181, 185, 143),
+    'coral_vertex_color': (255,255,255),
 }
 
 
@@ -206,14 +207,21 @@ SPECS={
 }
 
 
+SPECS['fungus_coral_cluster']={'original':None,'height':.62,'radius':.44,'kind':'shrub','body':[]}
+
 def make(key,lod):
     s=SPECS[key];bodies=[mat_body(lod)] if s.get('mat') else []
+    if key=='fungus_coral_cluster':
+        from coral import coral_body
+        bodies=[coral_body(lod,Body,linear,dot,sub,cross)]
     for name,x,z,h,r,lx,lz,seed,theme,shape,base,stout in s['body']:
         bodies.append(fungus(name,x,z,h,r,(lx,lz),seed,theme,shape,lod,base,stout))
     # Same world scale and exact top/radial extent at every LOD. Root stays y=0.
     allv=[v for b in bodies for v in b.v]
     sy=s['height']/max(v[1] for v in allv); sx=s['radius']/max(math.hypot(v[0],v[2]) for v in allv)
-    for b in bodies:b.v=[(x*sx,y*sy,z*sx) for x,y,z in b.v]
+    for b in bodies:
+        b.v=[(x*sx,y*sy,z*sx) for x,y,z in b.v]
+        if hasattr(b,'smooth_normals'):b.smooth_normals=[(x/sx,y/sy,z/sx) for x,y,z in b.smooth_normals]
     return bodies
 
 
@@ -227,7 +235,7 @@ def glb(key,lod,bodies):
             for q in (i,j,k):
                 for a in range(3):accum[q][a]+=norm[a]
             indices[mat].extend((offset+i,offset+j,offset+k))
-        normals.extend(unit(x) for x in accum)
+        normals.extend(unit(x) for x in getattr(b,'smooth_normals',accum))
         uv.extend(((x*.2+.5,z*.2+.5) for x,y,z in b.v))
         body_metrics.append({'name':b.name,'vertices':len(b.v),'triangles':len(b.f),'closed_signed_volume_m3':round(volume,8)})
     if not all(math.isfinite(x) for v in verts for x in v):raise ValueError('nonfinite geometry')

@@ -300,6 +300,47 @@
       "sha256": "331d85fc9006db60d38867bfa5786f0cf1c030cf34f47692f8017282b29940e9"
     }
   ],
+  "fungus_coral_cluster": [
+    {
+      "clearance": [],
+      "closed_edges": 6774,
+      "colors_finite": true,
+      "connected_components": 1,
+      "consistent_edge_orientation": true,
+      "euler_characteristic": 2,
+      "lod": 0,
+      "normals_unit": true,
+      "serialized_triangles": 4516,
+      "serialized_vertices": 2260,
+      "sha256": "5430eb1a28633d6dabe4c0a94c493a9aea47605b8f8292559c7be995f276677d"
+    },
+    {
+      "clearance": [],
+      "closed_edges": 3726,
+      "colors_finite": true,
+      "connected_components": 1,
+      "consistent_edge_orientation": true,
+      "euler_characteristic": 2,
+      "lod": 1,
+      "normals_unit": true,
+      "serialized_triangles": 2484,
+      "serialized_vertices": 1244,
+      "sha256": "2e806d209f03fc38db12c9ef10aa4a8915678423418153ff99e9a94b19c64cfc"
+    },
+    {
+      "clearance": [],
+      "closed_edges": 2856,
+      "colors_finite": true,
+      "connected_components": 1,
+      "consistent_edge_orientation": true,
+      "euler_characteristic": 2,
+      "lod": 2,
+      "normals_unit": true,
+      "serialized_triangles": 1904,
+      "serialized_vertices": 954,
+      "sha256": "3ea0e53cfc5788ad50bc50b04ebb36f7ea814e4e295f3452c59dbdbb5c88de31"
+    }
+  ],
   "fungus_low_mat": [
     {
       "clearance": [

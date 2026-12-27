@@ -390,6 +390,113 @@
       "target_height_m": 0.9072,
       "target_radius_m": 0.5675
     },
+    "fungus_coral_cluster": {
+      "kind": "shrub",
+      "lods": [
+        {
+          "body_metrics": [
+            {
+              "closed_signed_volume_m3": 0.0487372,
+              "name": "coral_connected_colony",
+              "triangles": 4516,
+              "vertices": 2260
+            }
+          ],
+          "bounds_max_m": [
+            0.4212006157478649,
+            0.62,
+            0.37874829075349786
+          ],
+          "bounds_min_m": [
+            -0.3264799872241366,
+            -0.017940160422994834,
+            -0.4281317967810545
+          ],
+          "bytes": 164100,
+          "footprint_radius_m": 0.44000000000000006,
+          "ground_anchor": "Ground",
+          "height_m": 0.62,
+          "lod": 0,
+          "materials": [
+            "coral_vertex_color"
+          ],
+          "min_y_m": -0.017940160422994834,
+          "path": "fungus_coral_cluster_lod0.glb",
+          "sha256": "5430eb1a28633d6dabe4c0a94c493a9aea47605b8f8292559c7be995f276677d",
+          "triangles": 4516,
+          "unique_vertices": 2260
+        },
+        {
+          "body_metrics": [
+            {
+              "closed_signed_volume_m3": 0.0464211,
+              "name": "coral_connected_colony",
+              "triangles": 2484,
+              "vertices": 1244
+            }
+          ],
+          "bounds_max_m": [
+            0.42000471648536936,
+            0.62,
+            0.3683233772235306
+          ],
+          "bounds_min_m": [
+            -0.330519878228915,
+            -0.01788269813152934,
+            -0.4303085175162876
+          ],
+          "bytes": 90944,
+          "footprint_radius_m": 0.43999999999999995,
+          "ground_anchor": "Ground",
+          "height_m": 0.62,
+          "lod": 1,
+          "materials": [
+            "coral_vertex_color"
+          ],
+          "min_y_m": -0.01788269813152934,
+          "path": "fungus_coral_cluster_lod1.glb",
+          "sha256": "2e806d209f03fc38db12c9ef10aa4a8915678423418153ff99e9a94b19c64cfc",
+          "triangles": 2484,
+          "unique_vertices": 1244
+        },
+        {
+          "body_metrics": [
+            {
+              "closed_signed_volume_m3": 0.04496311,
+              "name": "coral_connected_colony",
+              "triangles": 1904,
+              "vertices": 954
+            }
+          ],
+          "bounds_max_m": [
+            0.4215627329315497,
+            0.62,
+            0.3859358790536058
+          ],
+          "bounds_min_m": [
+            -0.3342818218998328,
+            -0.017856910961902478,
+            -0.4295886182970708
+          ],
+          "bytes": 70060,
+          "footprint_radius_m": 0.44,
+          "ground_anchor": "Ground",
+          "height_m": 0.62,
+          "lod": 2,
+          "materials": [
+            "coral_vertex_color"
+          ],
+          "min_y_m": -0.017856910961902478,
+          "path": "fungus_coral_cluster_lod2.glb",
+          "sha256": "3ea0e53cfc5788ad50bc50b04ebb36f7ea814e4e295f3452c59dbdbb5c88de31",
+          "triangles": 1904,
+          "unique_vertices": 954
+        }
+      ],
+      "runtime_key_candidate": null,
+      "target_height_m": 0.62,
+      "target_radius_m": 0.44
+    },
     "fungus_low_mat": {
       "kind": "groundcover",
       "lods": [

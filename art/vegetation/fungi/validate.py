@@ -98,7 +98,19 @@ def inspect_file(row):
         for a,b in ((i,j),(j,k),(k,i)):
             q=tuple(sorted((a,b)));ec[q]=ec.get(q,0)+1
     assert all(n==2 for n in ec.values())
-    return {'serialized_triangles':len(faces),'serialized_vertices':len(verts),'closed_edges':len(ec),'sha256':row['sha256'],'normals_unit':True,'colors_finite':True}
+    result={'serialized_triangles':len(faces),'serialized_vertices':len(verts),'closed_edges':len(ec),'sha256':row['sha256'],'normals_unit':True,'colors_finite':True}
+    if row['path'].startswith('fungus_coral_cluster_'):
+        adj={i:set() for i in range(len(verts))};direction={}
+        for a,b,c in faces:
+            for i,j in ((a,b),(b,c),(c,a)):
+                adj[i].add(j);adj[j].add(i);key=tuple(sorted((i,j)));direction[key]=direction.get(key,0)+(1 if i<j else -1)
+        seen={0};todo=[0]
+        while todo:
+            for n in adj[todo.pop()]-seen:seen.add(n);todo.append(n)
+        chi=len(verts)-len(ec)+len(faces)
+        assert len(seen)==len(verts) and chi==2 and all(v==0 for v in direction.values())
+        result.update({'connected_components':1,'euler_characteristic':chi,'consistent_edge_orientation':True})
+    return result
 
 
 def main():

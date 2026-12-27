@@ -1,0 +1,65 @@
+[
+  {
+    "file": "fungus_coral_cluster_lod0.glb",
+    "triangles": 4516,
+    "vertices": 2260,
+    "mesh_nodes": 1,
+    "bounds_min_m": [
+      -0.3264800012111664,
+      -0.017940159887075424,
+      -0.4281317889690399
+    ],
+    "bounds_max_m": [
+      0.42120060324668884,
+      0.6200000047683716,
+      0.3787482976913452
+    ],
+    "height_m": 0.637940164655447,
+    "radius_m": 0.4399999922685128,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_coral_cluster_lod1.glb",
+    "triangles": 2484,
+    "vertices": 1244,
+    "mesh_nodes": 1,
+    "bounds_min_m": [
+      -0.3305198848247528,
+      -0.01788269728422165,
+      -0.4303085207939148
+    ],
+    "bounds_max_m": [
+      0.4200047254562378,
+      0.6200000047683716,
+      0.3683233857154846
+    ],
+    "height_m": 0.6378827020525932,
+    "radius_m": 0.44000000341229667,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_coral_cluster_lod2.glb",
+    "triangles": 1904,
+    "vertices": 954,
+    "mesh_nodes": 1,
+    "bounds_min_m": [
+      -0.3342818319797516,
+      -0.017856910824775696,
+      -0.4295886158943176
+    ],
+    "bounds_max_m": [
+      0.42156273126602173,
+      0.6200000047683716,
+      0.38593587279319763
+    ],
+    "height_m": 0.6378569155931473,
+    "radius_m": 0.4399999978137423,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]
