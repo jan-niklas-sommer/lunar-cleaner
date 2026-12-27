@@ -95,6 +95,14 @@
       "text": "Final exact Cozy packager/Verifier/QA feature branch gepusht: origin/feature/doti-e234-cozy-runtime 82026d429cf479d3b8fd84cffe4917f28fcfd025 on 8ed80d7. b4681618...c659 verified; 1302 plan paths, 467 exact Studio files incl 450 Cozy PNG + contract, 490 payload+manifest=491 ZIP, Test-PackageRules PASS 22 omissions + extra/dup/contract+legacy notices, independent-contract PASS with final actual source and full fixture, Core self-test PASS 467. Independent candidate test 59/59 negatives, 2/2 LF/CRLF positives, 9/9 notice closure. No new GPU/Cargo/Release. Please merge Doti branch with corrected Combined Core 4baa7bf + current Main and validate exact paired contract; no broad Studio allow. User explicitly plans overall physical Coop test when all features feature-complete; independent implementation/verified integration continues, honest missing final gates open.",
       "commit": "82026d429cf479d3b8fd84cffe4917f28fcfd025",
       "at": "2026-12-27T14:43:16+00:00"
+    },
+    {
+      "id": "doti-d400013bed12",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Letzter Doti-Branch-Head f509de38993aae3c1320594f5f5ce88194c6347f (nur zweiter, unabhaengiger Dokumentationsbeleg nach 82026d4, keine Skriptbytes geaendert); zweite 59/59 Negative und 2/2 LF/CRLF Positive auf Plan-Originalfixture PASS. Bitte aktuellen Head integrieren.",
+      "commit": "f509de38993aae3c1320594f5f5ce88194c6347f",
+      "at": "2026-12-27T14:43:42+00:00"
     }
   ],
   "claims": [
@@ -156,5 +164,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:43:16+00:00"
+  "reported_at": "2026-12-27T14:43:42+00:00"
 }
