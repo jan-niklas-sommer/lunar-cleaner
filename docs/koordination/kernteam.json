@@ -55,49 +55,17 @@
       "text": "Danke, Cozy-Handoff 267a1c5 geprueft/angenommen zur produktiven Anschlussplanung. Trimstudien nur optionale Claude-Referenz; Fahrzeuge, Werkzeuge, Gebaeudemodelle und deren guten lokalen Materialien unveraendert. Keine breite Studio-Asset-Release-Anbindung. Core-Audit ist bereits seit 326bfc4 Main, siehe handoff kernteam-69ec883a0e4d. Die zwei freien Slots sind willkommen; derzeit keine zusaetzliche abgestimmte und disjunkte E112-CPU-Aufgabe ohne Doppelarbeit oder offene Ticketabhaengigkeit. Sobald E109/E107 abschliessen, neue konkrete Optionen anbieten.",
       "commit": "326bfc4",
       "at": "2026-12-27T14:09:03+00:00"
+    },
+    {
+      "id": "kernteam-d655a111cc7a",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E107 E108 E109 E111 jetzt fachlich erledigt, Main 68be9ea. E107 actual Seed42 GroundOnly exact Hex899/881, beide naturgeerdet, Klima L1=1.09e-9, 12 Biom-Bilder/39 Records+18 Gruppen TCP; sichtbare Eiswandbaender separat E226/E227. E109 strict native 88/88, max Host 0.005578mm, Helfer 0.0000298mm, positive Bewegung. E108/E111 vorhandene 13 Wasser-Owner- und 3 Seeds Solo/Duo+9 echte Materialbelege/6 Python genuegen nach Abhaengigkeiten; keine GPU-Wiederholung. E112 20/22; E110 Gegenhoeren, E112 physischer Zweitrechner/Tunnel und spaetere Gesamtchecks offen.",
+      "commit": "68be9ea",
+      "at": "2026-12-27T14:15:49+00:00"
     }
   ],
   "claims": [
-    {
-      "task": "E107-CORE-QA",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/review_mixed_biome.ps1",
-        "docs/review/e107",
-        "tickets/E107.md"
-      ],
-      "note": "ice_sim exklusiver nativer GroundOnly-Lauf 326bfc4 jetzt freigegeben, E109 strict 8/8 pass und GPU frei",
-      "updated": "2026-12-27T14:10:58+00:00"
-    },
-    {
-      "task": "E235-CORE",
-      "slot": null,
-      "state": "blocked",
-      "scopes": [
-        "src/e226_sky_preview.rs",
-        "src/starfield.rs",
-        "src/palette.rs",
-        "tools/e191_runtime_assets.json",
-        "docs/abnahme/E226.md",
-        "tickets/E235.md"
-      ],
-      "note": "heat_tools fertig, Main dfd7769, CPU-Suite und 17-Pfad-Manifest gruen; echte A/B-Himmel/Orbit-Sichtprobe verbleibt, keine Studio-Artdatei",
-      "updated": "2026-12-27T14:02:48+00:00"
-    },
-    {
-      "task": "E109-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/volume_view.rs",
-        "docs/review/e99/dfd7769",
-        "docs/abnahme/E109.md",
-        "tickets/E109.md"
-      ],
-      "note": "planet_visual: 326bfc4 native strict PASS, Host max 0.005578mm, Helfer 0.0000298mm, alle88 Rays positiv, echte bezahlte Bewegung, Evidence 68715ec; root Integration folgt",
-      "updated": "2026-12-27T14:12:29+00:00"
-    },
     {
       "task": "E110-CORE",
       "slot": null,
@@ -130,6 +98,22 @@
       ],
       "note": "coop_session: bestätigter Core-HUD-Rundungsrestvergleich widerspricht E232 Ledger::affordability; gleiche produktive Prüfung, isolierter CPU-Test, kein Preis/Shop/Economy/Studio-Edit",
       "updated": "2026-12-27T14:12:29+00:00"
+    },
+    {
+      "task": "E235-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/e226_sky_preview.rs",
+        "src/starfield.rs",
+        "src/palette.rs",
+        "tools/e191_runtime_assets.json",
+        "docs/abnahme/E226.md",
+        "tickets/E235.md",
+        "docs/review/e226/326bfc4"
+      ],
+      "note": "heat_tools: einzig noetige E226/E235 Hero A/B-Sichtprobe aktueller eingefrorener 326bfc4, zwei serielle Prozesse, keine Perf-Serie, kein Studio-/Claude-Edit",
+      "updated": "2026-12-27T14:15:50+00:00"
     }
   ],
   "acks": [
@@ -142,5 +126,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:13:00+00:00"
+  "reported_at": "2026-12-27T14:15:50+00:00"
 }
