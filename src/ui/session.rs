@@ -46,8 +46,12 @@ use crate::{
 };
 
 use super::production::{self, ProductionSelection, Scope};
-use super::research::{self,ResearchArt,ResearchDisplay,ResearchPage};
-use crate::input::gamepad::{ControlAction,ControllerContext,ControllerFrame};
+use super::research::{self, ResearchArt, ResearchDisplay, ResearchPage};
+use crate::input::gamepad::{
+    BindingOffer, ControlAction, ControllerCapture, ControllerContext, ControllerFrame,
+    ControllerSettingsOpen, GamepadConfig, PadStyle,
+};
+use crate::studio::bindings::model::Alternative;
 
 /// Vorgeschlagener lokaler Port. 0 nimmt einen freien.
 const DEFAULT_PORT: u16 = 7777;
@@ -108,12 +112,19 @@ impl Plugin for SessionMenuPlugin {
                     toggle_pause,
                     sync_report_modal,
                     follow_status,
-                    (read_fields,controller_menu,paste).chain(),
+                    (read_fields, controller_menu, receive_binding_capture, paste).chain(),
                     finish_copy,
                     submit_with_enter,
                     run_commands,
+                    publish_binding_capture,
                     publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
-                    (log_invite,refresh_research_view,rebuild,research::refresh_wallet).chain(),
+                    (
+                        log_invite,
+                        refresh_research_view,
+                        rebuild,
+                        research::refresh_wallet,
+                    )
+                        .chain(),
                     production::refresh_page,
                     cozy::decorate_new_books,
                     restore_focus,
@@ -208,6 +219,12 @@ enum MenuAction {
     LoadSolo,
     LoadHost,
     Options,
+    Bindings,
+    BindCapture(ControlAction, Alternative),
+    BindClear(ControlAction, Alternative),
+    BindReset,
+    BindAccept,
+    BindCancel,
     Production,
     Research,
     Report,
@@ -231,6 +248,13 @@ enum MenuAction {
 
 type Pasted = Arc<Mutex<Option<Result<String, String>>>>;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum BindingPage {
+    List,
+    Listening(ControlAction, Alternative),
+    Confirm(BindingOffer),
+}
+
 #[derive(Resource, Default)]
 struct MenuState {
     page: HomePage,
@@ -242,6 +266,11 @@ struct MenuState {
     save_preview: Option<String>,
     save_problem: Option<String>,
     options_before: Option<Preferences>,
+    /// Mapping edits are isolated from the active input scheme until the
+    /// existing settings Apply successfully writes the local profile.
+    controller_draft: Option<GamepadConfig>,
+    binding_page: Option<BindingPage>,
+    binding_message: Option<String>,
     /// Modus am Ende des vorigen Frames. So öffnet das Escape, das einen Shop
     /// oder die Karte schließt, nicht zusätzlich das Pausenmenü.
     previous: InputMode,
@@ -318,7 +347,10 @@ fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut pro
     // End the old dialog transaction on an intentional Menu boundary. Live
     // preferences remain local; only a deliberate Back cancels them and only
     // Apply persists them. Do not retain a hidden rollback snapshot.
-    state.options_before=None;
+    state.options_before = None;
+    state.controller_draft = None;
+    state.binding_page = None;
+    state.binding_message = None;
     *mode = InputMode::Menu;
     state.page = HomePage::Home;
     state.modal = Modal::None;
@@ -350,7 +382,10 @@ fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<M
     state.notice = None;
     state.opened_by_loss = false;
     state.modal = Modal::None;
-    state.options_before=None;
+    state.options_before = None;
+    state.controller_draft = None;
+    state.binding_page = None;
+    state.binding_message = None;
     state.page = HomePage::Home;
     if invitation {
         state.focus_target = Some(action_key(MenuAction::CopyBoth));
@@ -690,6 +725,12 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
                 | MenuAction::SaveNow
                 | MenuAction::LeaveNow
                 | MenuAction::ApplyOptions
+                | MenuAction::Bindings
+                | MenuAction::BindCapture(..)
+                | MenuAction::BindClear(..)
+                | MenuAction::BindReset
+                | MenuAction::BindAccept
+                | MenuAction::BindCancel
         ),
         Modal::Settings => matches!(
             action,
@@ -697,6 +738,12 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
                 | MenuAction::Preview(..)
                 | MenuAction::Back
                 | MenuAction::ApplyOptions
+                | MenuAction::Bindings
+                | MenuAction::BindCapture(..)
+                | MenuAction::BindClear(..)
+                | MenuAction::BindReset
+                | MenuAction::BindAccept
+                | MenuAction::BindCancel
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
@@ -760,6 +807,34 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
         ),
     }
 }
+/// Stale entities from the previous editor stage cannot dispatch another
+/// change or Apply. Back is always the stage-local escape, not gameplay.
+fn allowed_binding_action(state: &MenuState, action: MenuAction) -> bool {
+    match state.binding_page.as_ref() {
+        Some(BindingPage::List) => matches!(
+            action,
+            MenuAction::BindCapture(..)
+                | MenuAction::BindClear(..)
+                | MenuAction::BindReset
+                | MenuAction::Back
+        ),
+        Some(BindingPage::Listening(..)) => {
+            matches!(action, MenuAction::BindCancel | MenuAction::Back)
+        }
+        Some(BindingPage::Confirm(offer)) => {
+            matches!(action, MenuAction::BindCancel | MenuAction::Back)
+                || (action == MenuAction::BindAccept && offer.proposal.is_some())
+        }
+        None => !matches!(
+            action,
+            MenuAction::BindCapture(..)
+                | MenuAction::BindClear(..)
+                | MenuAction::BindReset
+                | MenuAction::BindAccept
+                | MenuAction::BindCancel
+        ),
+    }
+}
 fn on_activate(
     event: On<Activate>,
     buttons: Query<&MenuAction, Without<InteractionDisabled>>,
@@ -769,6 +844,7 @@ fn on_activate(
 ) {
     if let Ok(action) = buttons.get(event.entity)
         && allowed_page_action(state.modal, state.page, *game.get(), *action)
+        && allowed_binding_action(&state, *action)
     {
         state.commands.push(*action);
         // Preview itself is the requested cue at the slider's real gain.
@@ -814,6 +890,13 @@ fn publish_settings_preview(
         );
     }
 }
+fn settings_candidate(state: &MenuState, prefs: &Preferences) -> Preferences {
+    let mut candidate = prefs.clone();
+    if let Some(draft) = state.controller_draft.as_ref() {
+        candidate.controller = draft.clone();
+    }
+    candidate
+}
 fn run_commands(
     mut commands: Commands,
     mut state: ResMut<MenuState>,
@@ -835,7 +918,9 @@ fn run_commands(
         return;
     }
     for action in std::mem::take(&mut state.commands) {
-        if !allowed_page_action(state.modal, state.page, *game.get(), action) {
+        if !allowed_page_action(state.modal, state.page, *game.get(), action)
+            || !allowed_binding_action(&state, action)
+        {
             continue;
         }
         if interrupts_loss_autoresume(action) {
@@ -935,11 +1020,129 @@ fn run_commands(
                     audio.cancel_preview();
                 }
                 state.options_before = Some(prefs.clone());
+                state.controller_draft = Some(prefs.controller.clone());
+                state.binding_page = None;
+                state.binding_message = None;
                 state.modal = Modal::Settings;
                 state.focus_target = Some(action_key(MenuAction::Back));
             }
             MenuAction::Change(setting, d) => {
                 setting.adjust(&mut prefs, d);
+                // Ordinary local options retain the established live preview;
+                // mapping proposals are not active until successful Apply.
+                if let Some(draft) = state.controller_draft.as_mut() {
+                    draft.deadzone = prefs.controller.deadzone;
+                    draft.look_sensitivity = prefs.controller.look_sensitivity;
+                }
+            }
+            MenuAction::Bindings => {
+                state
+                    .controller_draft
+                    .get_or_insert_with(|| prefs.controller.clone());
+                state.binding_page = Some(BindingPage::List);
+                state.binding_message = None;
+                state.focus_target = Some(action_key(MenuAction::Back));
+            }
+            MenuAction::BindCapture(action, alt) => {
+                state.binding_page = Some(BindingPage::Listening(action, alt));
+                state.binding_message = None;
+                state.focus_target = Some(action_key(MenuAction::BindCancel));
+            }
+            MenuAction::BindClear(action, alt) => {
+                let result = state
+                    .controller_draft
+                    .as_mut()
+                    .expect("settings controller draft")
+                    .clear_native_slot(action, alt);
+                state.binding_message = Some(match result {
+                    Ok(()) => prefs
+                        .language
+                        .text(
+                            "Belegung im Entwurf entfernt.",
+                            "Binding removed from draft.",
+                        )
+                        .into(),
+                    Err(_) => {
+                        signals.emit(UiSignal::Reject);
+                        prefs
+                            .language
+                            .text(
+                                "Mindestens eine Taste pro Aktion behalten.",
+                                "Keep at least one button per action.",
+                            )
+                            .into()
+                    }
+                });
+                state.focus_target = Some(action_key(MenuAction::BindCapture(action, alt)));
+            }
+            MenuAction::BindReset => {
+                let result = state
+                    .controller_draft
+                    .as_mut()
+                    .expect("settings controller draft")
+                    .reset_native_buttons();
+                state.binding_message = Some(match result {
+                    Ok(()) => prefs
+                        .language
+                        .text(
+                            "Standardbelegung im Entwurf wiederhergestellt.",
+                            "Default bindings restored in draft.",
+                        )
+                        .into(),
+                    Err(_) => {
+                        signals.emit(UiSignal::Reject);
+                        prefs
+                            .language
+                            .text(
+                                "Standardbelegung konnte nicht wiederhergestellt werden.",
+                                "Could not restore default bindings.",
+                            )
+                            .into()
+                    }
+                });
+                state.focus_target = Some(action_key(MenuAction::BindReset));
+            }
+            MenuAction::BindAccept => {
+                if let Some(BindingPage::Confirm(offer)) = state.binding_page.take() {
+                    let result = offer
+                        .proposal
+                        .as_ref()
+                        .ok_or("no valid proposal".to_owned())
+                        .and_then(|p| {
+                            state
+                                .controller_draft
+                                .as_mut()
+                                .expect("settings controller draft")
+                                .apply_controller_proposal(p)
+                        });
+                    state.binding_message = Some(match result {
+                        Ok(()) => prefs
+                            .language
+                            .text(
+                                "Belegung im Entwurf übernommen. In Einstellungen speichern.",
+                                "Binding added to draft. Save in Settings.",
+                            )
+                            .into(),
+                        Err(_) => {
+                            signals.emit(UiSignal::Reject);
+                            prefs
+                                .language
+                                .text(
+                                    "Konflikt oder veralteter Entwurf – keine Änderung.",
+                                    "Conflict or stale draft – no change made.",
+                                )
+                                .into()
+                        }
+                    });
+                    state.binding_page = Some(BindingPage::List);
+                    state.focus_target = Some(action_key(MenuAction::BindCapture(
+                        offer.action,
+                        offer.alternative,
+                    )));
+                }
+            }
+            MenuAction::BindCancel => {
+                cancel_binding_stage(&mut state);
             }
             MenuAction::Preview(setting) => {
                 if let (Some(target), Some(audio)) =
@@ -948,19 +1151,30 @@ fn run_commands(
                     audio.preview(target);
                 }
             }
-            MenuAction::ApplyOptions => match prefs.save() {
-                Ok(()) => {
-                    state.modal = Modal::None;
-                    state.options_before = None;
-                    state.focus_target = Some(action_key(MenuAction::Options));
-                    state.notice = Some("Einstellungen gespeichert.".into());
+            MenuAction::ApplyOptions => {
+                let candidate = settings_candidate(&state, &prefs);
+                match candidate.save() {
+                    Ok(()) => {
+                        *prefs = candidate;
+                        state.modal = Modal::None;
+                        state.options_before = None;
+                        state.controller_draft = None;
+                        state.binding_page = None;
+                        state.binding_message = None;
+                        state.focus_target = Some(action_key(MenuAction::Options));
+                        state.notice = Some("Einstellungen gespeichert.".into());
+                    }
+                    Err(error) => {
+                        state.notice = Some(format!("Einstellungen: {error}"));
+                        signals.emit(UiSignal::Reject);
+                    }
                 }
-                Err(error) => {
-                    state.notice = Some(format!("Einstellungen: {error}"));
-                    signals.emit(UiSignal::Reject);
-                }
-            },
+            }
             MenuAction::Back => {
+                if state.binding_page.is_some() {
+                    cancel_binding_stage(&mut state);
+                    continue;
+                }
                 let old = state.modal;
                 if old == Modal::None
                     && *game.get() == GameState::Menu
@@ -983,6 +1197,10 @@ fn run_commands(
                     && let Some(previous) = state.options_before.take()
                 {
                     *prefs = previous;
+                }
+                if old == Modal::Settings {
+                    state.controller_draft = None;
+                    state.binding_message = None;
                 }
                 state.modal = Modal::None;
                 state.focus_target = Some(action_key(match old {
@@ -1094,26 +1312,147 @@ fn read_fields(fields: Query<(&Field, &EditableText)>, mut inputs: ResMut<Inputs
 
 /// Controller supplies edges to the same current menu producer. The
 /// E121 native navigation plugin remains the *only* Activate producer.
+fn cancel_binding_stage(state: &mut MenuState) {
+    let target = match state.binding_page.take() {
+        Some(BindingPage::Listening(action, alt)) => {
+            state.binding_page = Some(BindingPage::List);
+            MenuAction::BindCapture(action, alt)
+        }
+        Some(BindingPage::Confirm(offer)) => {
+            state.binding_page = Some(BindingPage::List);
+            MenuAction::BindCapture(offer.action, offer.alternative)
+        }
+        _ => MenuAction::Bindings,
+    };
+    state.binding_message = None;
+    state.focus_target = Some(action_key(target));
+}
+
+/// The actual adapter publishes at most one fresh physical button. While
+/// listening, the native gameplay/menu edge fields are empty by construction.
+fn receive_binding_capture(
+    mut state: ResMut<MenuState>,
+    mode: Res<InputMode>,
+    prefs: Res<Preferences>,
+    frame: Option<Res<ControllerFrame>>,
+    capture: Option<Res<ControllerCapture>>,
+    mut signals: ResMut<UiSignals>,
+) {
+    if state.modal != Modal::Settings
+        || *mode != InputMode::Menu
+        || !capture.as_ref().is_some_and(|c| c.0)
+        || state
+            .commands
+            .iter()
+            .any(|a| matches!(a, MenuAction::Back | MenuAction::BindCancel))
+    {
+        return;
+    }
+    let Some(BindingPage::Listening(action, alt)) = state.binding_page.as_ref().cloned() else {
+        return;
+    };
+    let Some(button) = frame
+        .as_ref()
+        .filter(|f| f.armed && f.context == ControllerContext::Menu)
+        .and_then(|f| f.candidate)
+    else {
+        return;
+    };
+    let Some(draft) = state.controller_draft.as_ref() else {
+        return;
+    };
+    match draft.offer_native_button(action, alt, button) {
+        Ok(offer) => {
+            state.focus_target = Some(action_key(if offer.proposal.is_some() {
+                MenuAction::BindAccept
+            } else {
+                MenuAction::BindCancel
+            }));
+            state.binding_page = Some(BindingPage::Confirm(offer));
+            state.binding_message = None;
+        }
+        Err(_) => {
+            signals.emit(UiSignal::Reject);
+            state.binding_message = Some(
+                prefs
+                    .language
+                    .text(
+                        "Taste konnte nicht zugeordnet werden. Nochmals drücken.",
+                        "Could not assign button. Try again.",
+                    )
+                    .into(),
+            );
+        }
+    }
+}
+fn publish_binding_capture(
+    state: Res<MenuState>,
+    mode: Res<InputMode>,
+    mut capture: Option<ResMut<ControllerCapture>>,
+    mut settings: Option<ResMut<ControllerSettingsOpen>>,
+) {
+    let open = state.modal == Modal::Settings && *mode == InputMode::Menu;
+    if let Some(settings) = settings.as_deref_mut() {
+        settings.0 = open;
+    }
+    if let Some(capture) = capture.as_deref_mut() {
+        capture.0 = open && matches!(state.binding_page, Some(BindingPage::Listening(..)));
+    }
+}
+
 fn controller_menu(
-    frame:Option<Res<ControllerFrame>>,
-    mode:Res<InputMode>,
-    focus:Res<InputFocus>,
-    mut state:ResMut<MenuState>,
-    mut signals:ResMut<UiSignals>,
-    focused_actions:Query<&MenuAction,Without<InteractionDisabled>>,
-    mut fields:Query<(&Field,&mut EditableText)>,
-    mut scrolls:Query<(&ComputedNode,&mut ScrollPosition),With<MenuScroll>>,
-){
-    let Some(f)=frame.as_deref().filter(|f|f.armed&&f.context==ControllerContext::Menu) else{return;};
-    if *mode!=InputMode::Menu||state.modal==Modal::Report{return;}
-    if [ControlAction::Back,ControlAction::Pause,ControlAction::UiActivate,ControlAction::UiPrevious,ControlAction::UiNext]
-        .into_iter().any(|a|f.pressed(a)){return;}
-    let down=f.pressed(ControlAction::UiValueDown);
-    let up=f.pressed(ControlAction::UiValueUp);
-    if state.modal==Modal::Settings && down!=up {
-        if let Some(MenuAction::Change(setting,_))=focus.get().and_then(|e|focused_actions.get(e).ok()).copied(){
-            if !state.commands.iter().any(|a|matches!(a,MenuAction::Change(s,_) if *s==setting)){
-                state.commands.push(MenuAction::Change(setting,if up{1}else{-1}));
+    frame: Option<Res<ControllerFrame>>,
+    mode: Res<InputMode>,
+    focus: Res<InputFocus>,
+    mut state: ResMut<MenuState>,
+    mut signals: ResMut<UiSignals>,
+    focused_actions: Query<&MenuAction, Without<InteractionDisabled>>,
+    mut fields: Query<(&Field, &mut EditableText)>,
+    mut scrolls: Query<(&ComputedNode, &mut ScrollPosition), With<MenuScroll>>,
+) {
+    let Some(f) = frame
+        .as_deref()
+        .filter(|f| f.armed && f.context == ControllerContext::Menu)
+    else {
+        return;
+    };
+    if *mode != InputMode::Menu
+        || state.modal == Modal::Report
+        || matches!(
+            state.binding_page,
+            Some(BindingPage::Listening(..) | BindingPage::Confirm(_))
+        )
+    {
+        return;
+    }
+    if [
+        ControlAction::Back,
+        ControlAction::Pause,
+        ControlAction::UiActivate,
+        ControlAction::UiPrevious,
+        ControlAction::UiNext,
+    ]
+    .into_iter()
+    .any(|a| f.pressed(a))
+    {
+        return;
+    }
+    let down = f.pressed(ControlAction::UiValueDown);
+    let up = f.pressed(ControlAction::UiValueUp);
+    if state.modal == Modal::Settings && down != up {
+        if let Some(MenuAction::Change(setting, _)) = focus
+            .get()
+            .and_then(|e| focused_actions.get(e).ok())
+            .copied()
+        {
+            if !state
+                .commands
+                .iter()
+                .any(|a| matches!(a,MenuAction::Change(s,_) if *s==setting))
+            {
+                state
+                    .commands
+                    .push(MenuAction::Change(setting, if up { 1 } else { -1 }));
                 signals.emit(UiSignal::Activate);
             }
         }
@@ -1296,6 +1635,10 @@ struct View {
     tunnel_help: bool,
     modal: Modal,
     prefs: Preferences,
+    binding_page: Option<BindingPage>,
+    binding_draft: Option<GamepadConfig>,
+    binding_message: Option<String>,
+    binding_style: Option<PadStyle>,
     save_preview: Option<String>,
     save_problem: Option<String>,
     campaign_research:bool,
@@ -1338,7 +1681,12 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    (scrolls,research_display,research_art):(Query<&ScrollPosition, With<MenuScroll>>,Option<Res<ResearchDisplay>>,Option<Res<ResearchArt>>),
+    (scrolls, research_display, research_art, controller): (
+        Query<&ScrollPosition, With<MenuScroll>>,
+        Option<Res<ResearchDisplay>>,
+        Option<Res<ResearchArt>>,
+        Option<Res<ControllerFrame>>,
+    ),
 ) {
     let main = *game.get() == GameState::Menu;
     let production_open=matches!(state.modal,Modal::Production|Modal::Research);
@@ -1360,6 +1708,16 @@ fn rebuild(
         tunnel_help: state.tunnel_help,
         modal: state.modal,
         prefs: prefs.clone(),
+        binding_page: state.binding_page.clone(),
+        binding_draft: state
+            .binding_page
+            .as_ref()
+            .and(state.controller_draft.clone()),
+        binding_message: state.binding_message.clone(),
+        binding_style: state
+            .binding_page
+            .as_ref()
+            .and(controller.as_ref().and_then(|f| f.pad_style)),
         save_preview: state.save_preview.clone(),
         save_problem: state.save_problem.clone(),
         campaign_research:research_display.as_ref().is_some_and(|d|d.explicit_campaign),
@@ -1370,7 +1728,11 @@ fn rebuild(
     }
     let animate = match (shown.as_ref(), view.as_ref()) {
         (Some(old), Some(next)) => {
-            old.modal != next.modal || old.main != next.main || old.page != next.page
+            old.modal != next.modal
+                || old.main != next.main
+                || old.page != next.page
+                || old.binding_page.as_ref().map(std::mem::discriminant)
+                    != next.binding_page.as_ref().map(std::mem::discriminant)
         }
         (_, Some(_)) => true,
         _ => false,
@@ -2312,11 +2674,270 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
     );
 }
 
+fn binding_header(panel: &mut ChildSpawnerCommands, view: &View) {
+    row(panel, |line| {
+        cozy::settings_icon(line);
+        theme::label_color(
+            line,
+            tr(view, "06 / EINGABE · CONTROLLER", "06 / INPUT · CONTROLLER"),
+            TypeRole::Overline,
+            theme::WARM,
+        );
+    });
+    theme::label(
+        panel,
+        tr(view, "Controllerbelegung", "Controller bindings"),
+        TypeRole::Display,
+    );
+    theme::label(
+        panel,
+        tr(
+            view,
+            "Entwurf – aktive Belegung bleibt bis zum Übernehmen in den Einstellungen erhalten.",
+            "Draft – active bindings remain unchanged until you Apply in Settings.",
+        ),
+        TypeRole::Caption,
+    );
+}
+fn binding_slot_name(view: &View, alt: Alternative) -> &'static str {
+    match alt {
+        Alternative::Primary => tr(view, "Primär", "Primary"),
+        Alternative::Secondary => tr(view, "Alternativ", "Alternate"),
+    }
+}
+fn binding_body(panel: &mut ChildSpawnerCommands, view: &View) {
+    let Some(page) = view.binding_page.as_ref() else {
+        return;
+    };
+    let Some(draft) = view.binding_draft.as_ref() else {
+        return;
+    };
+    let style = view.binding_style.unwrap_or_default();
+    let action_name = |a| options::controller_action_title(a, view.prefs.language);
+    match page {
+        BindingPage::List => {
+            theme::label(
+                panel,
+                tr(
+                    view,
+                    "Wähle eine Taste, lasse alle Tasten los und drücke die gewünschte neue Taste. Konflikte werden vor dem Übernehmen angezeigt. Jede Aktion behält mindestens eine Taste.",
+                    "Choose a button slot, release all buttons, then press the new button. Conflicts are shown before confirmation. Every action must keep at least one button.",
+                ),
+                TypeRole::Body,
+            );
+            theme::label_color(
+                panel,
+                tr(
+                    view,
+                    "AKTIONEN · PRIMÄR / ALTERNATIV",
+                    "ACTIONS · PRIMARY / ALTERNATE",
+                ),
+                TypeRole::Overline,
+                theme::WARM,
+            );
+            panel
+                .spawn((
+                    ResponsiveGroup {
+                        min_column_width: cozy::SETTINGS_GRID_MIN,
+                    },
+                    ResponsiveGroup::node(),
+                ))
+                .with_children(|grid| {
+                    for action in ControlAction::ALL {
+                        let pair = draft.binding(action);
+                        grid.spawn(cozy::settings_card()).with_children(|item| {
+                            cozy::settings_title(item, action_name(action));
+                            for alt in Alternative::ALL {
+                                let at = alt.index();
+                                let current = pair[at].map(|b| b.symbol(style)).unwrap_or(tr(
+                                    view,
+                                    "Nicht belegt",
+                                    "Unassigned",
+                                ));
+                                row(item, |buttons| {
+                                    button(
+                                        buttons,
+                                        &format!("{} · {current}", binding_slot_name(view, alt)),
+                                        MenuAction::BindCapture(action, alt),
+                                    );
+                                    if pair[at].is_some() && pair[1 - at].is_some() {
+                                        button_with_style(
+                                            buttons,
+                                            tr(view, "Entfernen", "Remove"),
+                                            MenuAction::BindClear(action, alt),
+                                            ButtonStyle::Quiet,
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+        }
+        BindingPage::Listening(action, alt) => {
+            theme::label_color(
+                panel,
+                tr(view, "WARTE AUF CONTROLLER", "WAITING FOR CONTROLLER"),
+                TypeRole::Overline,
+                theme::WARM,
+            );
+            theme::label(
+                panel,
+                format!(
+                    "{} · {}",
+                    action_name(*action),
+                    binding_slot_name(view, *alt)
+                ),
+                TypeRole::Display,
+            );
+            theme::status(
+                panel,
+                tr(view, "TASTE DRÜCKEN", "PRESS A BUTTON"),
+                if view.binding_style.is_some() {
+                    tr(view,"Alle Tasten und Sticks loslassen, dann genau eine gewünschte Taste drücken. Auch Zurück und Bestätigen sind belegbar.","Release all buttons and sticks, then press exactly one desired button. Back and Activate can also be assigned.").to_owned()
+                } else {
+                    tr(
+                        view,
+                        "Controller verbinden, alle Tasten loslassen und eine neue Taste drücken.",
+                        "Connect a controller, release all buttons and press a new button.",
+                    )
+                    .to_owned()
+                },
+                false,
+            );
+            theme::label(
+                panel,
+                tr(
+                    view,
+                    "Abbruch per Escape, Maus oder nach der Tastenwahl mit deiner bisherigen Zurück-Taste.",
+                    "Cancel with Escape, mouse, or with your existing Back button after choosing a button.",
+                ),
+                TypeRole::Caption,
+            );
+        }
+        BindingPage::Confirm(offer) => {
+            theme::label(
+                panel,
+                format!(
+                    "{} · {} → {}",
+                    action_name(offer.action),
+                    binding_slot_name(view, offer.alternative),
+                    offer.button.symbol(style)
+                ),
+                TypeRole::Display,
+            );
+            if offer.conflicts.is_empty() {
+                theme::status(
+                    panel,
+                    tr(view, "KEIN KONFLIKT", "NO CONFLICT"),
+                    tr(
+                        view,
+                        "Mit Übernehmen wird nur der Entwurf verändert.",
+                        "Confirm updates only the draft.",
+                    )
+                    .to_owned(),
+                    false,
+                );
+            } else {
+                let conflicts = offer
+                    .conflicts
+                    .iter()
+                    .map(|(a, alt)| {
+                        format!("{} · {}", action_name(*a), binding_slot_name(view, *alt))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(
+                        "
+",
+                    );
+                theme::status(
+                    panel,
+                    tr(view, "TASTENKONFLIKT", "BINDING CONFLICT"),
+                    conflicts,
+                    true,
+                );
+                if offer.proposal.is_some() {
+                    theme::label(
+                        panel,
+                        tr(
+                            view,
+                            "Sicherer Tausch: beide Belegungen werden gemeinsam geändert. Kein Duplikat und keine Aktion ohne Taste.",
+                            "Safe swap: both bindings change together. No duplicate and no action left without a button.",
+                        ),
+                        TypeRole::Body,
+                    );
+                } else {
+                    theme::label(
+                        panel,
+                        tr(
+                            view,
+                            "Dieser Tausch ist nicht möglich: mehrere aktive Kontexte oder eine nötige Taste würden kollidieren. Abbrechen und eine andere Taste wählen.",
+                            "This swap is unavailable: multiple active contexts or a required button would conflict. Cancel and choose another button.",
+                        ),
+                        TypeRole::Body,
+                    );
+                }
+            }
+        }
+    }
+}
+fn binding_footer(panel: &mut ChildSpawnerCommands, view: &View) {
+    if let Some(message) = view.binding_message.as_ref() {
+        theme::label(panel, message, TypeRole::Caption);
+    }
+    match view.binding_page.as_ref() {
+        Some(BindingPage::List) => row(panel, |buttons| {
+            button(
+                buttons,
+                tr(view, "Zurück zu Einstellungen", "Back to settings"),
+                MenuAction::Back,
+            );
+            button_with_style(
+                buttons,
+                tr(view, "Standardbelegung", "Defaults"),
+                MenuAction::BindReset,
+                ButtonStyle::Secondary,
+            );
+        }),
+        Some(BindingPage::Listening(..)) => row(panel, |buttons| {
+            button(
+                buttons,
+                tr(view, "Abbrechen", "Cancel capture"),
+                MenuAction::BindCancel,
+            );
+        }),
+        Some(BindingPage::Confirm(offer)) => row(panel, |buttons| {
+            button(
+                buttons,
+                tr(view, "Abbrechen", "Cancel"),
+                MenuAction::BindCancel,
+            );
+            if offer.proposal.is_some() {
+                button_with_style(
+                    buttons,
+                    if offer.conflicts.is_empty() {
+                        tr(view, "Übernehmen", "Confirm")
+                    } else {
+                        tr(view, "Tauschen", "Swap")
+                    },
+                    MenuAction::BindAccept,
+                    ButtonStyle::Primary,
+                );
+            }
+        }),
+        None => {}
+    }
+}
 fn settings_footer(panel: &mut ChildSpawnerCommands, view: &View) {
     // A real save error stays close to the actual Apply/Cancel buttons,
     // irrespective of the current ScrollArea position.
     notice(panel, view);
     row(panel, |row| {
+        button(
+            row,
+            tr(view, "Controllerbelegung", "Controller bindings"),
+            MenuAction::Bindings,
+        );
         button(row, tr(view, "Abbrechen", "Cancel"), MenuAction::Back);
         button(
             row,
@@ -2796,7 +3417,13 @@ mod cozy {
                     ..default()
                 },
             ))
-            .with_children(|header| settings_header(header, view));
+            .with_children(|header| {
+                if view.binding_page.is_some() {
+                    binding_header(header, view)
+                } else {
+                    settings_header(header, view)
+                }
+            });
             // One real scrolling content section. Only the settings entries
             // scroll. The native keyboard focus follows their existing
             // WidgetKeys, and fixed title/footer are never clipped by it.
@@ -2819,7 +3446,13 @@ mod cozy {
                     ..default()
                 },
             ))
-            .with_children(|body| settings_sections(body, view));
+            .with_children(|body| {
+                if view.binding_page.is_some() {
+                    binding_body(body, view)
+                } else {
+                    settings_sections(body, view)
+                }
+            });
             book.spawn((
                 Name::new("Feldbuch · feste Übernahme/Abbrechen"),
                 SettingsFooter,
@@ -2842,7 +3475,13 @@ mod cozy {
                 },
                 BorderColor::all(theme::MUTED),
             ))
-            .with_children(|footer| settings_footer(footer, view));
+            .with_children(|footer| {
+                if view.binding_page.is_some() {
+                    binding_footer(footer, view)
+                } else {
+                    settings_footer(footer, view)
+                }
+            });
         });
     }
 
@@ -3384,7 +4023,9 @@ mod cozy {
                         toggle_pause,
                         read_fields,
                         controller_menu,
+                        receive_binding_capture,
                         run_commands,
+                        publish_binding_capture,
                         refresh_research_view,
                         rebuild,
                         research::refresh_wallet,
@@ -3563,8 +4204,265 @@ mod cozy {
             activate(&mut app,MenuAction::Research);
             app.world_mut().remove_resource::<FrozenCampaignProfile>();
             app.update();
-            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
-            assert!(!has_action(&mut app,MenuAction::Research));
+            assert_eq!(app.world().resource::<MenuState>().modal, Modal::None);
+            assert!(!has_action(&mut app, MenuAction::Research));
+        }
+
+        #[test]
+        fn e121_toggle_off_in_settings_keeps_controller_cancel_reachable() {
+            use crate::input::gamepad::PadControl;
+            use bevy::input::gamepad::{
+                GamepadConnection, GamepadConnectionEvent, RawGamepadButtonChangedEvent,
+                RawGamepadEvent,
+            };
+            let mut app = book_fixture_with_controller(false, true);
+            let id = app.world_mut().spawn_empty().id();
+            app.world_mut().write_message(GamepadConnectionEvent::new(
+                id,
+                GamepadConnection::Connected {
+                    name: "controller settings fixture".into(),
+                    vendor_id: None,
+                    product_id: None,
+                },
+            ));
+            app.update();
+            app.update();
+            activate(&mut app, MenuAction::Options);
+            activate(&mut app, MenuAction::Change(Setting::Gamepad, 1));
+            assert!(!app.world().resource::<Preferences>().gamepad);
+            assert!(app.world().resource::<ControllerSettingsOpen>().0);
+            app.update();
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(id, PadControl::East.button(), 1.),
+            ));
+            app.update();
+            assert_eq!(app.world().resource::<MenuState>().modal, Modal::None);
+            assert!(app.world().resource::<Preferences>().gamepad);
+            assert!(!app.world().resource::<ControllerSettingsOpen>().0);
+        }
+
+        #[test]
+        fn e121_native_rebinding_capture_replug_conflict_swap_cancel_and_profile_reload() {
+            use crate::input::gamepad::PadControl;
+            use crate::preferences::LocalLanguage;
+            use bevy::input::gamepad::{
+                GamepadConnection, GamepadConnectionEvent, RawGamepadButtonChangedEvent,
+                RawGamepadEvent,
+            };
+            let mut app = book_fixture_with_controller(false, true);
+            let connect = |a: &mut App| {
+                let id = a.world_mut().spawn_empty().id();
+                a.world_mut().write_message(GamepadConnectionEvent::new(
+                    id,
+                    GamepadConnection::Connected {
+                        name: "native binding fixture".into(),
+                        vendor_id: None,
+                        product_id: None,
+                    },
+                ));
+                a.update();
+                a.update();
+                id
+            };
+            let press = |a: &mut App, id: Entity, p: PadControl, v: f32| {
+                a.world_mut().write_message(RawGamepadEvent::Button(
+                    RawGamepadButtonChangedEvent::new(id, p.button(), v),
+                ));
+                a.update();
+            };
+            // Headless fixture has no visibility/layout propagation. Mark only
+            // the actual focused native button visible; activation still goes
+            // through the real Bevy input sampler and MenuAction observer.
+            let focus_action = |a: &mut App, name: MenuAction| {
+                let e = action(a, name);
+                a.world_mut()
+                    .entity_mut(e)
+                    .insert(InheritedVisibility::VISIBLE);
+                a.world_mut()
+                    .resource_mut::<InputFocus>()
+                    .set(e, FocusCause::Navigated);
+            };
+            let first = connect(&mut app);
+            let original = app.world().resource::<Preferences>().clone();
+            activate(&mut app, MenuAction::Options);
+            activate(&mut app, MenuAction::Bindings);
+            assert!(matches!(
+                app.world().resource::<MenuState>().binding_page,
+                Some(BindingPage::List)
+            ));
+            let capture = MenuAction::BindCapture(ControlAction::UiPrevious, Alternative::Primary);
+            focus_action(&mut app, capture);
+            press(&mut app, first, PadControl::South, 1.);
+            assert!(matches!(
+                app.world().resource::<MenuState>().binding_page,
+                Some(BindingPage::Listening(..))
+            ));
+            assert!(app.world().resource::<ControllerCapture>().0);
+            app.update();
+            assert!(
+                app.world()
+                    .resource::<ControllerFrame>()
+                    .candidate
+                    .is_none(),
+                "held activation cannot bind itself"
+            );
+            let second = connect(&mut app);
+            press(&mut app, second, PadControl::Down, 1.);
+            assert_eq!(
+                app.world().resource::<ControllerFrame>().device,
+                Some(first)
+            );
+            app.world_mut().write_message(GamepadConnectionEvent::new(
+                first,
+                GamepadConnection::Disconnected,
+            ));
+            app.update();
+            app.update();
+            assert_eq!(
+                app.world().resource::<ControllerFrame>().device,
+                Some(second)
+            );
+            assert!(!app.world().resource::<ControllerFrame>().armed);
+            assert!(matches!(
+                app.world().resource::<MenuState>().binding_page,
+                Some(BindingPage::Listening(..))
+            ));
+            press(&mut app, second, PadControl::Down, 0.);
+            press(&mut app, second, PadControl::Down, 1.);
+            let state = app.world().resource::<MenuState>();
+            let Some(BindingPage::Confirm(offer)) = state.binding_page.as_ref() else {
+                panic!("actual capture did not show offer")
+            };
+            assert_eq!(
+                offer.conflicts,
+                vec![(ControlAction::UiNext, Alternative::Primary)]
+            );
+            assert!(offer.proposal.is_some());
+            assert!(!app.world().resource::<ControllerCapture>().0);
+            assert_eq!(state.controller_draft.as_ref(), Some(&original.controller));
+            let w = app.world_mut();
+            assert!(
+                w.query::<&Text>()
+                    .iter(w)
+                    .any(|t| t.0.contains("TASTENKONFLIKT"))
+            );
+            assert_eq!(w.resource::<Preferences>().controller, original.controller);
+            let confirm = action(&mut app, MenuAction::BindAccept);
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(confirm));
+            focus_action(&mut app, MenuAction::BindAccept);
+            app.update(); // incoming held button cannot re-activate a new target
+            press(&mut app, second, PadControl::Down, 0.);
+            press(&mut app, second, PadControl::South, 1.);
+            let state = app.world().resource::<MenuState>();
+            assert!(matches!(state.binding_page, Some(BindingPage::List)));
+            let draft = state.controller_draft.clone().unwrap();
+            assert_eq!(
+                draft.binding(ControlAction::UiPrevious)[0],
+                Some(PadControl::Down)
+            );
+            assert_eq!(
+                draft.binding(ControlAction::UiNext)[0],
+                Some(PadControl::Up)
+            );
+            assert_eq!(draft.revision, original.controller.revision + 1);
+            assert_eq!(
+                app.world().resource::<Preferences>().controller,
+                original.controller
+            );
+            assert_eq!(
+                app.world().resource::<GamepadConfig>().clone(),
+                original.controller
+            );
+            press(&mut app, second, PadControl::South, 0.);
+            // Interact overlaps both Jump and VehicleWork; South cannot safely swap.
+            activate(
+                &mut app,
+                MenuAction::BindCapture(ControlAction::Interact, Alternative::Primary),
+            );
+            app.update();
+            press(&mut app, second, PadControl::South, 1.);
+            let state = app.world().resource::<MenuState>();
+            let Some(BindingPage::Confirm(offer)) = state.binding_page.as_ref() else {
+                panic!("missing conflict")
+            };
+            assert!(offer.conflicts.len() > 1 && offer.proposal.is_none());
+            assert!(!has_action(&mut app, MenuAction::BindAccept));
+            press(&mut app, second, PadControl::South, 0.);
+            press(&mut app, second, PadControl::East, 1.);
+            assert!(matches!(
+                app.world().resource::<MenuState>().binding_page,
+                Some(BindingPage::List)
+            ));
+            press(&mut app, second, PadControl::East, 0.);
+            assert_eq!(
+                app.world()
+                    .resource::<MenuState>()
+                    .controller_draft
+                    .as_ref(),
+                Some(&draft)
+            );
+            // English, native alternate capture; clear it again via existing menu action.
+            app.world_mut().resource_mut::<Preferences>().language = LocalLanguage::En;
+            app.update();
+            activate(
+                &mut app,
+                MenuAction::BindCapture(ControlAction::JumpJetpack, Alternative::Secondary),
+            );
+            app.update();
+            press(&mut app, second, PadControl::North, 1.);
+            let w = app.world_mut();
+            assert!(
+                w.query::<&Text>()
+                    .iter(w)
+                    .any(|t| t.0.contains("NO CONFLICT"))
+            );
+            press(&mut app, second, PadControl::North, 0.);
+            activate(&mut app, MenuAction::BindAccept);
+            assert_eq!(
+                app.world()
+                    .resource::<MenuState>()
+                    .controller_draft
+                    .as_ref()
+                    .unwrap()
+                    .binding(ControlAction::JumpJetpack)[1],
+                Some(PadControl::North)
+            );
+            activate(
+                &mut app,
+                MenuAction::BindClear(ControlAction::JumpJetpack, Alternative::Secondary),
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<MenuState>()
+                    .controller_draft
+                    .as_ref()
+                    .unwrap()
+                    .binding(ControlAction::JumpJetpack)[1],
+                None
+            );
+            activate(&mut app, MenuAction::Back); // editor returns to the real Settings
+            let candidate = settings_candidate(
+                app.world().resource::<MenuState>(),
+                app.world().resource::<Preferences>(),
+            );
+            // Real atomic Preferences writer + normal loader, but an explicitly
+            // isolated temp profile instead of the user's current settings.
+            let restarted = candidate.isolated_roundtrip().unwrap();
+            assert_eq!(restarted, candidate);
+            assert_eq!(
+                restarted.controller.binding(ControlAction::UiPrevious)[0],
+                Some(PadControl::Down)
+            );
+            // Cancel entire transaction: release focus, keep active map intact.
+            activate(&mut app, MenuAction::Back);
+            assert_eq!(app.world().resource::<Preferences>().clone(), original);
+            assert!(
+                app.world()
+                    .resource::<MenuState>()
+                    .controller_draft
+                    .is_none()
+            );
+            assert!(!app.world().resource::<ControllerCapture>().0);
         }
 
         #[test]
@@ -3974,7 +4872,8 @@ mod cozy {
             );
             // All 21 authentic settings have the exact existing action IDs,
             // including six preview buses. No Studio demo subset/second UI.
-            let mut expected = 2;
+            let mut expected = 3;
+            assert!(has_action(&mut app, MenuAction::Bindings));
             let mut preview_count = 0;
             for (setting, _) in options::SETTINGS {
                 let plus = action(&mut app, MenuAction::Change(setting, 1));
