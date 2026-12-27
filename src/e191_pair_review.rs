@@ -1027,7 +1027,7 @@ fn edit_field(world: &mut World, r: &mut Review, w: Entity, name: &str, wanted: 
     let Some(edit) = world.get::<EditableText>(e) else {
         return;
     };
-    let actual = edit.value().to_owned();
+    let actual = edit.value().to_string();
     if actual == wanted {
         r.next(next);
         return;
