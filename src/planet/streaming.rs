@@ -3,7 +3,13 @@
 //! simulation clock. The authoritative world supplies camera/player positions,
 //! current requests, snapshot epoch, and per-job revisions.
 use super::grid::PlanetGrid;
-use crate::session::types::{HexId, PlayerId};
+use crate::{
+    session::{
+        Players,
+        types::{HexId, PlayerId},
+    },
+    vehicles::fleet::Fleet,
+};
 use bevy::math::DVec3;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -21,6 +27,104 @@ pub struct ViewDemand {
     pub velocity_mps: DVec3,
     /// Existing persisted/local graphics sight budget in metres.
     pub sight_m: f64,
+}
+
+/// Take the actual absolute camera and the separate connected peer's body
+/// pose. A vehicle provides its confirmed forward/speed rather than using the
+/// seated player's zero walking velocity. No guessed flight at spawn/rejoin.
+pub fn live_view_demands(
+    eye: DVec3,
+    local: PlayerId,
+    players: Option<&Players>,
+    fleet: Option<&Fleet>,
+    sight_m: f64,
+) -> Vec<ViewDemand> {
+    let motion = |p: &crate::session::PlayerState| {
+        let v = p.vehicle.and_then(|id| fleet?.all.get(&id));
+        let velocity = v.map_or_else(
+            || p.motion.velocity + p.pose.pos.normalize_or_zero() * p.motion.vertical_m_s,
+            |v| v.forward * v.speed,
+        );
+        if velocity.is_finite() {
+            velocity
+        } else {
+            DVec3::ZERO
+        }
+    };
+    let local_state = players.and_then(|p| p.get(local)).filter(|p| p.connected);
+    let local_motion = local_state.map_or(DVec3::ZERO, motion);
+    let mut views = vec![ViewDemand {
+        player: local,
+        eye,
+        velocity_mps: local_motion,
+        sight_m,
+    }];
+    if let Some(players) = players {
+        if let Some(remote) = players.0.iter().find(|p| {
+            p.connected && p.id != local && p.pose.pos.is_finite() && p.pose.pos.length() > 0.
+        }) {
+            let remote_eye = remote
+                .vehicle
+                .and_then(|id| fleet?.all.get(&id))
+                .map_or(remote.pose.pos, |v| v.pos);
+            if remote_eye.is_finite() && remote_eye.length() > 0. {
+                views.push(ViewDemand {
+                    player: remote.id,
+                    eye: remote_eye,
+                    velocity_mps: motion(remote),
+                    sight_m,
+                });
+            }
+        }
+    }
+    views
+}
+
+/// Cache only a bounded demand plan, not world state; do not walk the grid
+/// each simulation tick. Heading reversal / takeoff / landing / rejoin and
+/// graphics-profile changes bypass spatial hysteresis.
+#[derive(Default)]
+pub struct LiveStreamPlan {
+    views: Vec<ViewDemand>,
+    epoch: Option<u64>,
+    plan: Option<StreamPlan>,
+}
+impl LiveStreamPlan {
+    pub fn refresh(
+        &mut self,
+        grid: &PlanetGrid,
+        epoch: u64,
+        views: &[ViewDemand],
+        limits: StreamLimits,
+    ) -> bool {
+        let changed = self.epoch != Some(epoch)
+            || self.plan.as_ref().is_none_or(|p| p.limits != limits)
+            || self.views.len() != views.len()
+            || self.views.iter().zip(views).any(|(old, now)| {
+                old.player != now.player
+                    || old.sight_m != now.sight_m
+                    || old.eye.distance(now.eye) > 20.
+                    || old.velocity_mps.distance(now.velocity_mps) > 3.
+                    || !now.eye.is_finite()
+                    || !now.velocity_mps.is_finite()
+            });
+        if changed {
+            self.plan = StreamPlan::from_viewers(grid, views, limits).ok();
+            self.views = views.to_vec();
+            self.epoch = Some(epoch);
+        }
+        changed
+    }
+    pub fn get(&self) -> Option<&StreamPlan> {
+        self.plan.as_ref()
+    }
+    pub fn has_movement_or_peer(&self) -> bool {
+        self.views.len() > 1
+            || self
+                .views
+                .first()
+                .is_some_and(|v| v.velocity_mps.length() > 2.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -379,6 +483,15 @@ impl StreamPlan {
             StreamKind::Nature => &self.nature,
         }
     }
+    /// Dirty already-resident nature in the hysteresis band still needs a
+    /// real evaluation; admission includes that finite retain list after the
+    /// actual wanted corridor, not an all-world job queue.
+    pub fn keep_order(&self, kind: StreamKind) -> &[HexId] {
+        match kind {
+            StreamKind::TerrainDetail => &self.terrain_keep,
+            StreamKind::Nature => &self.nature_keep,
+        }
+    }
     /// Resident detailed meshes should downgrade using the existing atomic
     /// coarse owner swap. Never despawn a planet's canonical background.
     /// Nature caches/groups may be evicted with their existing cleanup paths.
@@ -410,22 +523,33 @@ impl StreamPlan {
             .into_iter()
             .filter(|h| (h.0 as usize) < grid.len())
             .collect::<BTreeSet<_>>();
+        // A small predicted corridor comes first; do not score every
+        // unloaded globally coarse field against ten trajectory points on
+        // every camera turn. Preserve ALL remaining canonical owners in
+        // the cheap former nearest-camera order.
         let lists = self
-            .forecasts
+            .per_viewer
             .iter()
-            .map(|(_, f)| {
-                sorted(
-                    needed
-                        .iter()
-                        .map(|&field| Ranked {
-                            field,
-                            score: metrics(grid, field, f).0.score(),
-                        })
-                        .collect(),
-                )
+            .map(|v| {
+                v.terrain
+                    .iter()
+                    .copied()
+                    .filter(|h| needed.contains(h))
+                    .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        fair_union(&lists, needed.len())
+        let mut out = fair_union(&lists, self.limits.terrain_fields);
+        let selected = out.iter().copied().collect::<BTreeSet<_>>();
+        let up = self.forecasts[0].1.eye[0].normalize_or(DVec3::Y);
+        let mut rest = needed.difference(&selected).copied().collect::<Vec<_>>();
+        rest.sort_by(|a, b| {
+            grid.center(*b)
+                .dot(up)
+                .total_cmp(&grid.center(*a).dot(up))
+                .then(a.cmp(b))
+        });
+        out.extend(rest);
+        out
     }
     pub fn score_for(&self, grid: &PlanetGrid, id: PlayerId, key: WorkKey) -> Option<f64> {
         if key.field.0 as usize >= grid.len() {
@@ -487,7 +611,10 @@ impl StreamQueue {
         }
         let mut need = BTreeMap::<WorkKey, u64>::new();
         for r in requests {
-            if plan.wanted(r.key) {
+            if match r.key.kind {
+                StreamKind::TerrainDetail => plan.wanted(r.key),
+                StreamKind::Nature => plan.keep_order(r.key.kind).contains(&r.key.field),
+            } {
                 need.entry(r.key)
                     .and_modify(|v| *v = (*v).max(r.source_revision))
                     .or_insert(r.source_revision);
@@ -536,7 +663,7 @@ impl StreamQueue {
                 .map(|view| {
                     let ranked = match kind {
                         StreamKind::TerrainDetail => &view.terrain,
-                        StreamKind::Nature => &view.nature,
+                        StreamKind::Nature => &view.retain_nature,
                     };
                     ranked
                         .iter()
