@@ -1477,7 +1477,8 @@ fn frame(world: &mut World) {
                     return;
                 }
                 if photo(world,&mut r,"draft-en.png"){
-                    r.next(if r.cozy_home_capture{44}else{5});
+                    let next=if r.cozy_home_capture{44}else{5};
+                    r.next(next);
                 }
             }
             44 if p.language==LocalLanguage::En&&p.graphics.profile==Profile::Balanced&&untouched(&r)=>{if photo(world,&mut r,"draft-graphics-en.png"){r.next(5);}}
@@ -1659,7 +1660,8 @@ fn frame(world: &mut World) {
                     }
                 }
                 if photo(world,&mut r,"restart-settings-en.png"){
-                    r.next(if r.cozy_home_capture{45}else{33});
+                    let next=if r.cozy_home_capture{45}else{33};
+                    r.next(next);
                 }
             }
             45 if changed(&p)&&persisted(&r,&p)=>{if photo(world,&mut r,"restart-graphics-en.png"){r.next(33);}}

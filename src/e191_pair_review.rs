@@ -608,7 +608,7 @@ impl Probe<'_, '_> {
                 && matches!(
                     key.0.as_str(),
                     "field:Address" | "field:Code" | "field:Port"
-                ) && !(empty_join&&text.value().is_empty()&&matches!(key.0.as_str(),"field:Address"|"field:Code"))
+                ) && !(empty_join&&text.value().to_string().is_empty()&&matches!(key.0.as_str(),"field:Address"|"field:Code"))
         }) {
             return None;
         }
@@ -1749,7 +1749,7 @@ fn menu_state(world:&mut World,r:&mut MenuReview,w:Entity)->Result<bool,&'static
             if widget(world,"menu:LoadSolo").is_some(){return Err("E237 false resume in empty world list");}
             if menu_photo(world,r,"03-empty-worlds.png",vec![label("Einzelspieler","Singleplayer",None),label("Noch keine gespeicherte Welt.","No saved worlds yet.",None),label("Neue Welt erstellen","Create new world",Some("menu:OpenCreate"))],false)?{menu_action(world,r,w,"menu:OpenCreate",5);}
         }
-        5=>{if let Some(e)=menu_arm(world,r,"field:Seed"){let text=world.get::<EditableText>(e).ok_or("E237 seed is not actual native input")?;if text.value().is_empty(){menu_press(world,r,w,KeyCode::Digit4,Key::Character("4".into()),Some("42"));r.next(6);}}}
+        5=>{if let Some(e)=menu_arm(world,r,"field:Seed"){let text=world.get::<EditableText>(e).ok_or("E237 seed is not actual native input")?;if text.value().to_string().is_empty(){menu_press(world,r,w,KeyCode::Digit4,Key::Character("4".into()),Some("42"));r.next(6);}}}
         6=>{
             let seed=widget(world,"field:Seed").and_then(|e|world.get::<EditableText>(e)).is_some_and(|t|t.value()=="42");
             if seed&&menu_photo(world,r,"04-create.png",vec![label("Neue Welt","New world",None),label("Kampagne starten","Start campaign",Some("menu:CampaignSolo"))],false)?{menu_action(world,r,w,"menu:FreeplaySolo",7);}
