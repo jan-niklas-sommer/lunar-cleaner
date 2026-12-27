@@ -118,6 +118,15 @@ pub trait MeshSource {
     fn changed_patches(&self, _hex: HexId) -> BTreeSet<PatchKey> {
         BTreeSet::new()
     }
+    // E96 natural baseline uses global Cartesian macro columns. Generic
+    // fixtures, edited cells, and the smooth starter corridor have no such
+    // contour contract; their actual local rectangular geometry is unchanged.
+    fn natural_macro_key(&self, _hex: HexId, _p: DVec2) -> Option<[i64; 3]> {
+        None
+    }
+    fn natural_macro_column(&self, _key: [i64; 3]) -> Option<VisualColumn> {
+        None
+    }
 }
 pub struct ExcavationSource<'a> {
     pub grid: &'a PlanetGrid,
@@ -166,6 +175,28 @@ impl MeshSource for ExcavationSource<'_> {
         };
         Ok(VisualColumn::from_state(&column, cell))
     }
+    fn natural_macro_key(&self, hex: HexId, p: DVec2) -> Option<[i64; 3]> {
+        let xy = (p / CELL_M).floor();
+        let d = self
+            .grid
+            .from_local(hex, cell_center(xy.x as i32, xy.y as i32));
+        let r = self.grid.radius();
+        if d.distance(self.relief.start_direction()) * r <= self.relief.start_radius_m() {
+            return None;
+        }
+        Some(
+            ((d * r + DVec3::splat(1e-9)) / super::strata::BASELINE_BLOCK_M)
+                .floor()
+                .to_array()
+                .map(|x| x as i64),
+        )
+    }
+    fn natural_macro_column(&self, key: [i64; 3]) -> Option<VisualColumn> {
+        Some(VisualColumn::from_state(
+            &self.strata.macro_column(self.relief, key),
+            DepthCell::UNCHANGED,
+        ))
+    }
     fn changed_patches(&self, hex: HexId) -> BTreeSet<PatchKey> {
         if self.excavation.is_complete(hex) {
             BTreeSet::new()
@@ -213,6 +244,11 @@ pub struct MeshStats {
     pub top_triangles: usize,
     pub wall_triangles: usize,
     pub skirt_triangles: usize,
+    /// Interior macro polygon edge without two published owners after
+    /// collinear T-junction matching. Never counted as legitimate fine/chart seam.
+    pub macro_open_edges: usize,
+    pub macro_overlaps: usize,
+    pub macro_fallbacks: usize,
     pub vertices: usize,
 }
 pub struct RenderedMesh {
@@ -1404,6 +1440,509 @@ fn tile_edge_runs(
     }
     out
 }
+/// Clip an actual immutable E96 natural column boundary inside coarse
+/// tiles rather than moving its entire wall to the nearest 0.4m grid edge.
+/// The 2.5cm reference-cell ownership determines each intersection;
+/// both sides use exactly the same polygon edge. No extra top shell.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct NaturalPlane {
+    axis: usize,
+    upper_key: i64,
+}
+#[derive(Clone, Debug)]
+struct MacroVertex {
+    p: DVec2,
+    on: BTreeSet<NaturalPlane>,
+}
+impl MacroVertex {
+    fn new(p: DVec2) -> Self {
+        Self {
+            p,
+            on: BTreeSet::new(),
+        }
+    }
+}
+fn local_node(p: DVec2) -> (i64, i64) {
+    ((p.x * 1e7).round() as i64, (p.y * 1e7).round() as i64)
+}
+fn macro_side<S: MeshSource>(ctx: &FieldContext<S>, v: &MacroVertex, plane: NaturalPlane) -> i8 {
+    if v.on.contains(&plane) {
+        0
+    } else if ctx
+        .source
+        .natural_macro_key(ctx.hex, v.p)
+        .is_some_and(|k| k[plane.axis] >= plane.upper_key)
+    {
+        1
+    } else {
+        -1
+    }
+}
+/// Symmetric root on a reference-cell ownership edge. Both charts inside
+/// one field and both tiles use the same local normalized segment.
+fn macro_cross<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    a: &MacroVertex,
+    b: &MacroVertex,
+    plane: NaturalPlane,
+) -> MacroVertex {
+    let (a, b) = if local_node(a.p) <= local_node(b.p) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    if a.on.contains(&plane) {
+        return a.clone();
+    }
+    if b.on.contains(&plane) {
+        return b.clone();
+    }
+    let sign = macro_side(ctx, a, plane);
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..28 {
+        let t = (lo + hi) * 0.5;
+        let p = a.p.lerp(b.p, t);
+        let same = ctx
+            .source
+            .natural_macro_key(ctx.hex, p)
+            .is_some_and(|k| k[plane.axis] >= plane.upper_key)
+            == (sign > 0);
+        if same {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    let mut on = a.on.intersection(&b.on).copied().collect::<BTreeSet<_>>();
+    on.insert(plane);
+    MacroVertex {
+        p: a.p.lerp(b.p, (lo + hi) * 0.5),
+        on,
+    }
+}
+fn push_macro_vertex(out: &mut Vec<MacroVertex>, v: MacroVertex) {
+    if let Some(last) = out
+        .last_mut()
+        .filter(|last| last.p.distance_squared(v.p) < 1e-14)
+    {
+        last.on.extend(v.on);
+    } else {
+        out.push(v);
+    }
+}
+fn clean_macro_poly(mut p: Vec<MacroVertex>) -> Vec<MacroVertex> {
+    if p.len() > 1 && p[0].p.distance_squared(p.last().unwrap().p) < 1e-14 {
+        let last = p.pop().unwrap();
+        p[0].on.extend(last.on);
+    }
+    p
+}
+fn macro_clip<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    poly: &[MacroVertex],
+    plane: NaturalPlane,
+    side: i8,
+) -> Vec<MacroVertex> {
+    let mut out = Vec::new();
+    if poly.len() < 3 {
+        return out;
+    }
+    let mut a = poly.last().unwrap();
+    let mut sa = macro_side(ctx, a, plane);
+    for b in poly {
+        let sb = macro_side(ctx, b, plane);
+        if sa * sb < 0 {
+            push_macro_vertex(&mut out, macro_cross(ctx, a, b, plane));
+        }
+        if sb * side >= 0 {
+            push_macro_vertex(&mut out, b.clone());
+        }
+        a = b;
+        sa = sb;
+    }
+    clean_macro_poly(out)
+}
+fn macro_poly_area(poly: &[MacroVertex]) -> f64 {
+    if poly.len() < 3 {
+        return 0.;
+    }
+    let anchor = poly[0].p;
+    poly.windows(2)
+        .map(|p| cross(p[0].p - anchor, p[1].p - anchor))
+        .sum::<f64>()
+        * 0.5
+}
+fn macro_convex(poly: &[MacroVertex]) -> bool {
+    poly.len() >= 3
+        && (0..poly.len()).all(|i| {
+            let a = poly[i].p;
+            let b = poly[(i + 1) % poly.len()].p;
+            let c = poly[(i + 2) % poly.len()].p;
+            cross(b - a, c - b) >= -1e-10
+        })
+}
+fn natural_tile_planes<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    tile: &CoarseTile,
+    changed: &BTreeSet<PatchKey>,
+    touches_fine: bool,
+) -> Option<BTreeSet<NaturalPlane>> {
+    if touches_fine || tile.block.column.edited {
+        return None;
+    }
+    let n = PATCH_CELLS as i32;
+    for y in tile.gy.div_euclid(n)..=(tile.gy + tile.size - 1).div_euclid(n) {
+        for x in tile.gx.div_euclid(n)..=(tile.gx + tile.size - 1).div_euclid(n) {
+            let k = PatchKey {
+                hex: ctx.hex,
+                x: i16::try_from(x).ok()?,
+                y: i16::try_from(y).ok()?,
+            };
+            if changed.contains(&k) {
+                return None;
+            }
+        }
+    }
+    let centre = tile.block.poly.iter().copied().sum::<DVec2>() / tile.block.poly.len() as f64;
+    let mut lo = [i64::MAX; 3];
+    let mut hi = [i64::MIN; 3];
+    for p in tile
+        .block
+        .poly
+        .iter()
+        .copied()
+        .chain(std::iter::once(centre))
+    {
+        let key = ctx.source.natural_macro_key(ctx.hex, p)?;
+        for axis in 0..3 {
+            lo[axis] = lo[axis].min(key[axis]);
+            hi[axis] = hi[axis].max(key[axis]);
+        }
+    }
+    let mut planes = BTreeSet::new();
+    for axis in 0..3 {
+        // A 6.4m tile cannot span more than a few global 8m cells.
+        if hi[axis] - lo[axis] > 3 {
+            return None;
+        }
+        for upper_key in lo[axis] + 1..=hi[axis] {
+            planes.insert(NaturalPlane { axis, upper_key });
+        }
+    }
+    Some(planes)
+}
+type TileEdge = (DVec2, DVec2, Option<usize>, TileNeighbor);
+#[derive(Clone)]
+struct NaturalPiece {
+    poly: Vec<MacroVertex>,
+    column: VisualColumn,
+}
+/// A triangle is split by a chord spanning its actual macro crossings.
+/// Its two children cover exactly the same area even when the true
+/// quantized contour is slightly stepped. Keep bounds per plane so a
+/// very small polygon's centroid cannot select the opposite material.
+fn natural_triangle<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    tri: Vec<MacroVertex>,
+    planes: &BTreeSet<NaturalPlane>,
+    columns: &mut BTreeMap<[i64; 3], VisualColumn>,
+) -> Vec<NaturalPiece> {
+    let mut pending = vec![(tri, [i64::MIN; 3], [i64::MAX; 3])];
+    for &plane in planes {
+        let mut next = Vec::new();
+        for (poly, lo, hi) in pending {
+            let signs = poly
+                .iter()
+                .map(|p| macro_side(ctx, p, plane))
+                .collect::<Vec<_>>();
+            // Each triangle and its split polygons keep one shared contour.
+            // An all-on-plane zero-area child cannot own a separate top.
+            let positive = signs.iter().any(|&s| s > 0);
+            let negative = signs.iter().any(|&s| s < 0);
+            if !positive && !negative {
+                // Preserve topology in the rare quantized corner case; the
+                // centre key still deterministically selects a real column.
+                next.push((poly, lo, hi));
+                continue;
+            }
+            if positive && negative {
+                for side in [-1, 1] {
+                    let clipped = macro_clip(ctx, &poly, plane, side);
+                    if macro_poly_area(&clipped) > 1e-12 {
+                        let (mut l, mut h) = (lo, hi);
+                        if side < 0 {
+                            h[plane.axis] = h[plane.axis].min(plane.upper_key - 1);
+                        } else {
+                            l[plane.axis] = l[plane.axis].max(plane.upper_key);
+                        }
+                        if l[plane.axis] <= h[plane.axis] {
+                            next.push((clipped, l, h));
+                        }
+                    }
+                }
+            } else {
+                let (mut l, mut h) = (lo, hi);
+                if positive {
+                    l[plane.axis] = l[plane.axis].max(plane.upper_key);
+                } else {
+                    h[plane.axis] = h[plane.axis].min(plane.upper_key - 1);
+                }
+                if l[plane.axis] <= h[plane.axis] {
+                    next.push((poly, l, h));
+                }
+            }
+        }
+        pending = next;
+    }
+    pending
+        .into_iter()
+        .filter_map(|(poly, lo, hi)| {
+            let centre = poly.iter().map(|v| v.p).sum::<DVec2>() / poly.len() as f64;
+            let mut key = ctx.source.natural_macro_key(ctx.hex, centre)?;
+            for axis in 0..3 {
+                key[axis] = key[axis].clamp(lo[axis], hi[axis]);
+            }
+            let column = if let Some(c) = columns.get(&key) {
+                c.clone()
+            } else {
+                let c = ctx.source.natural_macro_column(key)?;
+                columns.insert(key, c.clone());
+                c
+            };
+            Some(NaturalPiece { poly, column })
+        })
+        .collect()
+}
+/// Shared rectangle edges are first segmented at all real macro crossings
+/// relevant to either adjacent tile. This also splits the unedited/edited
+/// tile seam; the subsequent polygon graph has two owners per interior edge.
+fn macro_boundary_vertices<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    a: DVec2,
+    b: DVec2,
+    planes: &BTreeSet<NaturalPlane>,
+) -> Vec<MacroVertex> {
+    let mut pts = vec![MacroVertex::new(a), MacroVertex::new(b)];
+    for &plane in planes {
+        let mut next = Vec::new();
+        for v in pts.windows(2) {
+            push_macro_vertex(&mut next, v[0].clone());
+            if macro_side(ctx, &v[0], plane) * macro_side(ctx, &v[1], plane) < 0 {
+                push_macro_vertex(&mut next, macro_cross(ctx, &v[0], &v[1], plane));
+            }
+        }
+        push_macro_vertex(&mut next, pts.last().unwrap().clone());
+        pts = next;
+    }
+    pts
+}
+fn render_natural_pieces<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    tiles: &[CoarseTile],
+    fine: &BTreeSet<PatchKey>,
+    edges: &[Vec<TileEdge>],
+    planes: &[Option<BTreeSet<NaturalPlane>>],
+) -> Result<(), String> {
+    let mut columns = BTreeMap::new();
+    let mut pieces = Vec::new();
+    for (i, tile) in tiles.iter().enumerate() {
+        let b = &tile.block;
+        let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
+        for &(a, q, _, neighbour) in &edges[i] {
+            let mut segment_planes = planes[i].clone().unwrap_or_default();
+            if let TileNeighbor::Tile(j) = neighbour {
+                if let Some(p) = &planes[j] {
+                    segment_planes.extend(p);
+                }
+            }
+            let boundary = macro_boundary_vertices(ctx, a, q, &segment_planes);
+            for v in boundary.windows(2) {
+                let tri = vec![MacroVertex::new(centre), v[0].clone(), v[1].clone()];
+                if macro_poly_area(&tri) <= 1e-12 {
+                    continue;
+                }
+                if let Some(planes) = &planes[i] {
+                    let cut = natural_triangle(ctx, tri.clone(), planes, &mut columns);
+                    let area = macro_poly_area(&tri);
+                    let child_area = cut.iter().map(|p| macro_poly_area(&p.poly)).sum::<f64>();
+                    // Do not publish an open top if a numerical corner case
+                    // lost a split child. Preserve the measured representative
+                    // as the bounded LOD fallback and expose the defect count.
+                    if cut.is_empty()
+                        || cut.iter().any(|p| !macro_convex(&p.poly))
+                        || (area - child_area).abs() > 1e-7 * area.max(1.)
+                    {
+                        mesh.stats.macro_fallbacks += 1;
+                        pieces.push(NaturalPiece {
+                            poly: tri,
+                            column: b.column.clone(),
+                        });
+                    } else {
+                        pieces.extend(cut);
+                    }
+                } else {
+                    pieces.push(NaturalPiece {
+                        poly: tri,
+                        column: b.column.clone(),
+                    });
+                }
+            }
+        }
+    }
+    // Each triangle/polygon contributes an actual directed edge. Matching
+    // two pieces by canonical local endpoints yields an exactly shared
+    // profile and one high-column wall. No duplicate top triangles.
+    let mut graph = BTreeMap::<((i64, i64), (i64, i64)), Vec<(usize, DVec2, DVec2)>>::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        let col = &piece.column;
+        let (mat, thickness) = col.top();
+        let vertices = piece
+            .poly
+            .iter()
+            .map(|v| {
+                let mut p = top_vertex(ctx.local_point(v.p), col);
+                p.body = block_top(ctx, v.p, col);
+                p
+            })
+            .collect::<Vec<_>>();
+        mesh.face(
+            ctx.hex,
+            anchor,
+            &vertices,
+            mat,
+            if col.edited { 0.15 } else { 0. },
+            thickness,
+            col.total_mm,
+            Face::Top,
+        );
+        for (j, a) in piece.poly.iter().enumerate() {
+            let b = &piece.poly[(j + 1) % piece.poly.len()];
+            let (ka, kb) = (local_node(a.p), local_node(b.p));
+            if ka != kb {
+                graph
+                    .entry((ka.min(kb), ka.max(kb)))
+                    .or_default()
+                    .push((i, a.p, b.p));
+            }
+        }
+    }
+    type EdgeRef = (usize, DVec2, DVec2);
+    let mut unmatched = Vec::<EdgeRef>::new();
+    let mut pair = |ctx: &mut FieldContext<S>,
+                    mesh: &mut MeshBuilder,
+                    one: EdgeRef,
+                    two: EdgeRef|
+     -> Result<(), String> {
+        let (i, a, b) = one;
+        let (j, c, d) = two;
+        if i == j || (b - a).dot(d - c) >= 0. {
+            mesh.stats.macro_overlaps += 1;
+            return Ok(());
+        }
+        let (high, low, a, b) = if pieces[i].column.total_mm >= pieces[j].column.total_mm {
+            (&pieces[i].column, &pieces[j].column, a, b)
+        } else {
+            (&pieces[j].column, &pieces[i].column, c, d)
+        };
+        if high.total_mm > low.total_mm {
+            let edge = b - a;
+            coarse_block_wall_outward(
+                ctx,
+                mesh,
+                anchor,
+                a,
+                b,
+                high,
+                low,
+                DVec2::new(edge.y, -edge.x).normalize(),
+            )?;
+        }
+        Ok(())
+    };
+    for refs in graph.into_values() {
+        match refs.as_slice() {
+            &[one, two] => pair(ctx, mesh, one, two)?,
+            &[(i, a, b)] => {
+                let c = &pieces[i].column;
+                let edge = b - a;
+                let outward = DVec2::new(edge.y, -edge.x).normalize_or_zero();
+                let midpoint = (a + b) * 0.5;
+                if ctx.boundary_body(midpoint).is_some() {
+                    boundary_skirt(ctx, mesh, anchor, a, b, c, c, true);
+                } else if owner_patch(
+                    ctx.source.grid(),
+                    ctx.source
+                        .grid()
+                        .from_local(ctx.hex, midpoint + outward * (CELL_M * 0.1)),
+                )
+                .is_some_and(|k| fine.contains(&k))
+                {
+                } else {
+                    unmatched.push((i, a, b));
+                }
+            }
+            _ => mesh.stats.macro_overlaps += 1,
+        }
+    }
+    // Exact endpoint equality handles almost every edge. If one adjacent
+    // polygon had an extra collinear macro-plane vertex, split its long
+    // neighbor at that actual vertex before comparing two layer profiles.
+    // This is an edge-only T junction repair, not another surface or skirt.
+    let mut lines = BTreeMap::<(i64, i64, i64), Vec<EdgeRef>>::new();
+    for e @ (_, a, b) in unmatched {
+        let mut dir = (b - a).normalize();
+        if dir.x < -1e-9 || (dir.x.abs() < 1e-9 && dir.y < 0.) {
+            dir = -dir;
+        }
+        let key = (
+            (dir.x * 1e7).round() as i64,
+            (dir.y * 1e7).round() as i64,
+            (cross(dir, a) * 1e5).round() as i64,
+        );
+        lines.entry(key).or_default().push(e);
+    }
+    for edges in lines.into_values() {
+        let (_, a, b) = edges[0];
+        let dir = (b - a).normalize();
+        let mut points = edges
+            .iter()
+            .flat_map(|&(_, a, b)| [a.dot(dir), b.dot(dir)])
+            .collect::<Vec<_>>();
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|a, b| (*a - *b).abs() < 2e-7);
+        for p in points.windows(2) {
+            if p[1] - p[0] < 2e-7 {
+                continue;
+            }
+            let mid = (p[0] + p[1]) * 0.5;
+            let owners = edges
+                .iter()
+                .filter_map(|&(i, a, b)| {
+                    let (ta, tb) = (a.dot(dir), b.dot(dir));
+                    if mid < ta.min(tb) - 1e-8 || mid > ta.max(tb) + 1e-8 {
+                        return None;
+                    }
+                    let q = |x: f64| a.lerp(b, ((x - ta) / (tb - ta)).clamp(0., 1.));
+                    let (x, y) = if ta < tb {
+                        (q(p[0]), q(p[1]))
+                    } else {
+                        (q(p[1]), q(p[0]))
+                    };
+                    Some((i, x, y))
+                })
+                .collect::<Vec<_>>();
+            match owners.as_slice() {
+                &[one, two] => pair(ctx, mesh, one, two)?,
+                &[_] => mesh.stats.macro_open_edges += 1,
+                [] => {}
+                _ => mesh.stats.macro_overlaps += 1,
+            }
+        }
+    }
+    Ok(())
+}
 /// Each real tile has a constant representative *physical* layer depth.
 /// Both adjacent tiles tessellate at the same ownership run endpoints;
 /// only the high column emits its actual layered vertical face. This is
@@ -1419,22 +1958,45 @@ fn render_background_tiles<S: MeshSource>(
 ) -> Result<(), String> {
     let step = (PATCH_CELLS as i32 / plan.divisions).min(MIN_NATURAL_COARSE_CELLS);
     let lookup = TileLookup::new(tiles, step);
-    for (i, tile) in tiles.iter().enumerate() {
+    let all_edges = tiles
+        .iter()
+        .map(|tile| {
+            let b = &tile.block;
+            let mut edges = Vec::new();
+            for (j, &a) in b.poly.iter().enumerate() {
+                let q = b.poly[(j + 1) % b.poly.len()];
+                if let Some(side) = rect_edge_side(a, q, b.lo, b.hi) {
+                    edges.extend(
+                        tile_edge_runs(&lookup, ctx.hex, fine, a, q, side)
+                            .into_iter()
+                            .map(|(a, b, n)| (a, b, Some(side), n)),
+                    );
+                } else {
+                    edges.push((a, q, None, TileNeighbor::Boundary));
+                }
+            }
+            edges
+        })
+        .collect::<Vec<_>>();
+    let changed = ctx.source.changed_patches(ctx.hex);
+    let planes = tiles
+        .iter()
+        .zip(&all_edges)
+        .map(|(t, e)| {
+            natural_tile_planes(
+                ctx,
+                t,
+                &changed,
+                e.iter().any(|e| matches!(e.3, TileNeighbor::Fine(_))),
+            )
+        })
+        .collect::<Vec<_>>();
+    if planes.iter().any(Option::is_some) {
+        return render_natural_pieces(ctx, mesh, anchor, tiles, fine, &all_edges, &planes);
+    }
+    for (i, (tile, edges)) in tiles.iter().zip(all_edges).enumerate() {
         let b = &tile.block;
         let c = &b.column;
-        let mut edges = Vec::new();
-        for (j, &a) in b.poly.iter().enumerate() {
-            let q = b.poly[(j + 1) % b.poly.len()];
-            if let Some(side) = rect_edge_side(a, q, b.lo, b.hi) {
-                edges.extend(
-                    tile_edge_runs(&lookup, ctx.hex, fine, a, q, side)
-                        .into_iter()
-                        .map(|(a, b, n)| (a, b, Some(side), n)),
-                );
-            } else {
-                edges.push((a, q, None, TileNeighbor::Boundary));
-            }
-        }
         let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
         let middle = top_vertex(ctx.local_point(centre), c);
         let (m, thickness) = c.top();
@@ -1748,6 +2310,27 @@ fn coarse_block_wall<S: MeshSource>(
     low: &VisualColumn,
     side: usize,
 ) -> Result<(), String> {
+    coarse_block_wall_outward(
+        ctx,
+        mesh,
+        anchor,
+        a,
+        b,
+        high,
+        low,
+        [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side],
+    )
+}
+fn coarse_block_wall_outward<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    a: DVec2,
+    b: DVec2,
+    high: &VisualColumn,
+    low: &VisualColumn,
+    outward: DVec2,
+) -> Result<(), String> {
     if high.total_mm <= low.total_mm || a.distance_squared(b) < 1e-18 {
         return Ok(());
     }
@@ -1758,7 +2341,6 @@ fn coarse_block_wall<S: MeshSource>(
     let mut n = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
-    let outward = [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side];
     let mid = (a + b) * 0.5;
     let grid = ctx.source.grid();
     let toward_low =
@@ -3728,6 +4310,9 @@ mod tests {
             let mut nearest = f64::INFINITY;
             let mut tile_count = 0;
             let mut coarse_triangles = 0;
+            let mut open = 0;
+            let mut overlaps = 0;
+            let mut fallback = 0;
             for h in fields {
                 let keys = wanted.get(&h).cloned().unwrap_or_default();
                 let plan = freeze_coarse_interfaces(
@@ -3745,23 +4330,53 @@ mod tests {
                 };
                 coarse_triangles +=
                     background.stats.top_triangles + background.stats.wall_triangles;
-                nearest = nearest.min(ProbeMesh::new(background).first_hit(
-                    eye,
-                    ray,
-                    physical.distance_m + 6.,
-                ));
+                open += background.stats.macro_open_edges;
+                overlaps += background.stats.macro_overlaps;
+                fallback += background.stats.macro_fallbacks;
+                if background.stats.macro_open_edges
+                    + background.stats.macro_overlaps
+                    + background.stats.macro_fallbacks
+                    > 0
+                {
+                    eprintln!(
+                        "E99 {case} graph field={h:?} open={} overlaps={} fallback={}",
+                        background.stats.macro_open_edges,
+                        background.stats.macro_overlaps,
+                        background.stats.macro_fallbacks
+                    );
+                }
+                let mut inspect = |mesh: ProbeMesh, key: Option<PatchKey>| {
+                    let (t, index) = mesh.hit_index(eye, ray, physical.distance_m + 6., true);
+                    if let Some(i) = index.filter(|_| t < nearest) {
+                        nearest = t;
+                        let point = eye + ray * t;
+                        let local = grid.to_local(h, point.normalize());
+                        let actual = source.at(point.normalize()).unwrap();
+                        let actual_radius = source.bed_radius(point.normalize()).unwrap()
+                            + f64::from(actual.total_mm) * 0.001;
+                        let tri = mesh.tris[i];
+                        eprintln!(
+                            "E99 {case} first field={h:?} exact={key:?} t={t:.6} uv={:?} point={point:?} local={local:?} actual_mm={} radial_error={} tri_local_radius={:?} physical={physical:?}",
+                            mesh.uv[i],
+                            actual.total_mm,
+                            point.length() - actual_radius,
+                            tri.map(|p| (grid.to_local(h, p.normalize()), p.length())),
+                        );
+                    }
+                };
+                inspect(ProbeMesh::new(background), None);
                 for k in keys {
-                    nearest = nearest.min(
+                    inspect(
                         ProbeMesh::new(
                             exact_patch_mesh_with_plan(&source, k, &owned, &plan, true).unwrap(),
-                        )
-                        .first_hit(eye, ray, physical.distance_m + 6.),
+                        ),
+                        Some(k),
                     );
                 }
             }
             let error = (nearest - physical.distance_m).abs();
             eprintln!(
-                "E99 actual {case} physical={:.6} rendered={nearest:.6} ray_error_m={error:.6} bounded_tiles={tile_count} coarse_tris={coarse_triangles} removed_m3={:.6}",
+                "E99 actual {case} physical={:.6} rendered={nearest:.6} ray_error_m={error:.6} bounded_tiles={tile_count} coarse_tris={coarse_triangles} macro_open_edges={open} macro_overlaps={overlaps} macro_fallbacks={fallback} removed_m3={:.6}",
                 physical.distance_m,
                 volume.removed_m3()
             );

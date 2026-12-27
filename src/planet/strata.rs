@@ -182,6 +182,11 @@ impl StrataWorld {
         let dir = direction(dir);
         self.column_for_key(relief, self.key_at(relief, dir))
     }
+    /// Immutable E96 column for an actual Cartesian macro region identified
+    /// by the terrain tessellator. Same cached generation as cell queries.
+    pub(crate) fn macro_column(&self, relief: &ReliefWorld, key: [i64; 3]) -> Column {
+        self.column_for_key(relief, Key::Cube(key))
+    }
 
     pub fn baseline<'a>(
         &'a self,
