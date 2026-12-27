@@ -1,0 +1,1 @@
+scene=base visible=true imported=13 resolution=1280x720 seed=172 warmup=120 samples=600 cycle=true block=3 vsync=off mean_ms=2.7420 p50_ms=2.5171 p95_ms=3.6572 p99_ms=7.7403
