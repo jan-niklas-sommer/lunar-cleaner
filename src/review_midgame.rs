@@ -4,8 +4,11 @@
 //! Buy, Assign, Enter and Drive. Observe real resource/volume receipts and
 //! native frame timing; actual local V4 write/load checked separately.
 use crate::{
-    automation::{drivers::Helpers, robots::Robots},
-    balancing::{Balancing, strata::MaterialId},
+    automation::{drivers::Helpers, robots::Robots, routes::SweepRoute},
+    balancing::{
+        Balancing,
+        strata::{MaterialId, ToolFamily},
+    },
     economy::ledger::Ledger,
     fx::machines::MachineSupply,
     game::home_base::HomeBase,
@@ -25,7 +28,7 @@ use crate::{
     tools::use_tool::{ToolFrame, travel},
     vehicles::{
         fleet::{Fleet, VehicleKind, tangent},
-        terrain_contact::{VolumeContact, parking_pose, vehicle_parking_pose},
+        terrain_contact::{VolumeContact, parking_pose, traverse_ground, vehicle_parking_pose},
     },
     volume_machine_review::{Site, clear_disc, utility_setup_hits, utility_site},
     world_origin::{MainCamera, WorldOrigin, render_translation},
@@ -322,6 +325,176 @@ fn picture(world: &mut World, path: &Path) -> Result<(), String> {
 fn written(path: &Path) -> bool {
     path.metadata().is_ok_and(|m| m.len() > 1024)
 }
+/// A slow robot does not start heating immediately: its production SweepRoute
+/// first drives to an outer field lane with heat off. A site cannot be chosen
+/// solely because its parking support is valid. Preview the real first approach
+/// and work leg read-only, before any paid purchase. No route, actor, terrain or
+/// receipt is installed by this survey; the actual FixedUpdate proof is still
+/// mandatory for all four workers.
+fn survey_small_robot(
+    world: &World,
+    nominal: DVec3,
+    host: DVec3,
+    helper: DVec3,
+    large: DVec3,
+    heading: DVec3,
+    has_room: impl Fn(DVec3, f64) -> bool,
+) -> Option<DVec3> {
+    let grid = world.resource::<PlanetGrid>();
+    let ice = world.resource::<IceWorld>();
+    let v = ice.volume()?;
+    let contact = VolumeContact { grid, volume: v };
+    let b = world.resource::<Balancing>();
+    let s = &b.automatisierung.kleiner_roboter;
+    let spec = v
+        .profile
+        .strata
+        .fahrwerk
+        .robot("kleiner_roboter", s.breite_m)?;
+    let radius = grid.radius();
+    let valid_site = |d: DVec3| {
+        surface_distance(host, d, radius) <= 90.
+            && [host, helper, large]
+                .into_iter()
+                .all(|other| surface_distance(other, d, radius) > 9.)
+            && has_room(d, s.breite_m * 0.5 + 1.)
+            && v.sample(grid, d).is_ok_and(|at| {
+                at.remaining_m > 0.02
+                    && at
+                        .material
+                        .is_some_and(|m| v.profile.material(m).efficiency(ToolFamily::Robot) > 0.)
+            })
+    };
+    let mut seeds = vec![nominal];
+    let east = heading
+        .reject_from_normalized(host)
+        .normalize_or(host.any_orthonormal_vector());
+    let north = host.cross(east).normalize();
+    for distance in [18., 30., 44., 60., 75.] {
+        for k in 0..12 {
+            let a = f64::from(k) * std::f64::consts::TAU / 12.;
+            seeds.push(travel(
+                host,
+                east * a.cos() + north * a.sin(),
+                distance,
+                radius,
+            ));
+        }
+    }
+    let mut attempted = BTreeSet::new();
+    for seed in seeds {
+        let hex = grid.hex_at(seed);
+        let local = grid.to_local(hex, seed);
+        if !attempted.insert((hex, local.x >= 0., local.y >= 0.))
+            || attempted.len() > 24
+            || ice.is_complete(hex)
+        {
+            continue;
+        }
+        let mut plan = SweepRoute::new(hex, s.breite_m);
+        plan.set_family(ToolFamily::Robot);
+        let Some((aim, _)) = plan.target(grid, ice, seed * radius) else {
+            continue;
+        };
+        // The lane's geometric endpoint may sit just outside its assigned hex
+        // (part extension by spacing). Survey nearby in-field supports toward
+        // the actual center and along the endpoint, not an arbitrary new route.
+        let aim = aim.normalize();
+        if surface_distance(host, aim, radius) > 95. {
+            continue;
+        }
+        let inward = tangent(grid.center(hex), aim);
+        let side = inward.cross(aim).normalize_or(aim.any_orthonormal_vector());
+        let mut candidates = vec![seed, aim];
+        for offset in [0.35, 0.75, 1.5, 2.5, 4., 6.] {
+            for bias in [0., -0.55, 0.55] {
+                let f = (inward + side * bias).normalize_or(inward);
+                candidates.push(travel(aim, f, offset, radius));
+            }
+        }
+        candidates.sort_by(|a, b| {
+            surface_distance(*a, aim, radius).total_cmp(&surface_distance(*b, aim, radius))
+        });
+        for d in candidates {
+            if grid.hex_at(d) != hex || !valid_site(d) {
+                continue;
+            }
+            let mut f = tangent(heading, d);
+            let Some(mut pos) = parking_pose(&contact, &spec, d, f) else {
+                continue;
+            };
+            let mut route = SweepRoute::new(hex, s.breite_m);
+            route.set_family(ToolFamily::Robot);
+            let Some((start, _)) = route.target(grid, ice, pos) else {
+                continue;
+            };
+            // Short viable approach and >=1 m of exposed, supported work over
+            // the actual material. Forecast uses unchanged world/route and
+            // existing movement support; only real later E97 work can pay.
+            let approach = surface_distance(pos, start, radius);
+            if approach > 4.5 {
+                continue;
+            }
+            let mut work_m = 0.;
+            for _ in 0..120 {
+                let Some((target, work)) = route.target(grid, ice, pos) else {
+                    break;
+                };
+                let up = pos.normalize();
+                let length = surface_distance(pos, target, radius);
+                let step = (s.tempo_m_pro_s / 30.).min(length);
+                if step <= f64::EPSILON {
+                    break;
+                }
+                let forward = tangent(target, up);
+                let next = travel(up, forward, step, radius);
+                let wanted_forward = tangent(forward, next);
+                let accepted = traverse_ground(
+                    &contact,
+                    &spec,
+                    pos,
+                    f,
+                    next * radius,
+                    wanted_forward,
+                    1. / 30.,
+                    v.profile.strata.fahrwerk.absinken_m_pro_s,
+                );
+                if !accepted.supported || accepted.blocked.is_some() {
+                    break;
+                }
+                let moved = surface_distance(pos, accepted.pos, radius);
+                if moved <= 1e-5 {
+                    break;
+                }
+                if work
+                    && v.sample(grid, accepted.pos.normalize()).is_ok_and(|at| {
+                        at.remaining_m > 0.02
+                            && at.material.is_some_and(|m| {
+                                v.profile.material(m).efficiency(ToolFamily::Robot) > 0.
+                            })
+                    })
+                {
+                    work_m += moved;
+                }
+                pos = accepted.pos;
+                f = accepted.forward;
+                if work_m >= 1. {
+                    info!(
+                        "E112_MIDGAME_SMALL_SURVEY hex={} park={d:?} preview_approach_m={approach:.4} preview_supported_work_m={work_m:.4} actual_proof_pending=true",
+                        hex.0
+                    );
+                    #[cfg(test)]
+                    println!(
+                        "E112 functional small survey hex={} park={d:?} approach={approach:.4} preview_supported_work={work_m:.4}",
+                        hex.0
+                    );
+                    return Some(d);
+                }
+            }
+        }
+    }
+    None
+}
 fn work_site(world: &World, utility: Site, gas: DVec3) -> Result<WorkSite, String> {
     let grid = world.resource::<PlanetGrid>();
     let v = world.resource::<IceWorld>().volume().unwrap();
@@ -403,6 +576,11 @@ fn work_site(world: &World, utility: Site, gas: DVec3) -> Result<WorkSite, Strin
                 if surface_distance(helper, gas, r) > values.versorgung.versorgungsradius_m + 5. {
                     continue;
                 }
+                let Some(small) =
+                    survey_small_robot(world, small, host, helper, large, forward, room)
+                else {
+                    return Err("no nearby real supported small robot work-leg approach after bounded survey".into());
+                };
                 return Ok(WorkSite {
                     host,
                     helper,
