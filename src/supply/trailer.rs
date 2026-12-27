@@ -12,6 +12,7 @@ use crate::{
     session::{Players, Role, types::*},
     vehicles::{
         fleet::{Driver, Fleet, Vehicle, tangent},
+        powertrain_parts::PowertrainState,
         terrain_contact::{
             ContactSpec, VolumeContact, parking_pose, support_frame, traverse_ground,
         },
@@ -27,7 +28,7 @@ pub struct TrailerId(pub u32);
 /// Ground-relative grant from the verified model importer, not a runtime
 /// guessed mesh. Its three source paths and digests must match the imported
 /// actual GLBs before the central adapter installs it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AuthoredTrailer {
     pub asset_key: String,
     pub lod_paths: [String; 3],
@@ -44,7 +45,13 @@ pub struct TrailerAssets(Option<AuthoredTrailer>);
 impl TrailerAssets {
     /// Trusted importer boundary: GLB, contact pivots, coupling geometry,
     /// animation markers and all LOD equivalences are verified externally.
-    pub fn from_verified_import(asset: AuthoredTrailer) -> Result<Self, TrailerError> {
+    // Current source contains no reviewed trailer GLBs or required vehicle
+    // coupling/service markers. No production constructor can promote arbitrary
+    // caller-authored metadata. Retain the checked constructor for existing
+    // isolated contact/stock tests; future actual importer must positively
+    // authorize loaded model bytes and anchors before enabling it.
+    #[cfg(test)]
+    fn from_verified_import(asset: AuthoredTrailer) -> Result<Self, TrailerError> {
         let c = &asset.contact;
         let anchors = [asset.hitch_local, asset.service_local];
         let contact_extent = c.half_extent();
@@ -55,11 +62,8 @@ impl TrailerAssets {
                 let b = c.aufstand_m[1];
                 ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])).abs() > 1e-8
             });
-        if asset.asset_key.is_empty()
-            || asset
-                .lod_paths
-                .iter()
-                .any(|p| !p.ends_with(".glb") || !p.starts_with("models/"))
+        if !valid_asset_key(&asset.asset_key)
+            || asset.lod_paths.iter().any(|p| !valid_asset_path(p))
             || asset.lod_paths[0] == asset.lod_paths[1]
             || asset.lod_paths[1] == asset.lod_paths[2]
             || asset.lod_paths[0] == asset.lod_paths[2]
@@ -95,6 +99,33 @@ impl TrailerAssets {
         self.0.as_ref()
     }
 }
+/// Honest native availability for the existing workshop card. No new UI
+/// action, economy rule, model, or wire field is created on this baseline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrailerAvailability {
+    NoReviewedTrailerAndPorts,
+}
+pub(crate) fn availability() -> TrailerAvailability {
+    TrailerAvailability::NoReviewedTrailerAndPorts
+}
+#[cfg(test)]
+fn valid_asset_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+}
+#[cfg(test)]
+fn valid_asset_path(path: &str) -> bool {
+    path.starts_with("models/")
+        && path.ends_with(".glb")
+        && !path.contains('\\')
+        && !path.contains(':')
+        && path
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..")
+}
 
 /// E133/E135 render/import adapter. A missing, occupied or otherwise
 /// incompatible actual authored game anchor must return None. No inferred
@@ -102,6 +133,16 @@ impl TrailerAssets {
 pub trait TrailerPorts {
     fn rear_hitch(&self, vehicle: &Vehicle, contact: &VolumeContact<'_>) -> Option<DVec3>;
     fn service_port(&self, vehicle: &Vehicle, contact: &VolumeContact<'_>) -> Option<DVec3>;
+    /// Genuine imported network service connector, selected by actual tap
+    /// identity (not nearest geometry). Absence cannot make a fake hose.
+    fn network_service_port(
+        &self,
+        _tap: BuildingId,
+        _buildings: &Buildings,
+        _contact: &VolumeContact<'_>,
+    ) -> Option<DVec3> {
+        None
+    }
 }
 
 /// Future frozen game tuning; no values are invented or installed here.
@@ -319,8 +360,71 @@ pub enum TrailerOutcome {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrailerReceipt {
     pub order: OrderId,
+    pub peer_generation: u64,
+    pub action: TrailerAction,
     pub outcome: TrailerOutcome,
     pub replayed: bool,
+}
+/// Only an authenticated host connection lifecycle can create this handle.
+/// Sequence numbers can restart only on an explicitly newer real connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrailerPeer {
+    player: PlayerId,
+    epoch: u64,
+    generation: u64,
+}
+#[derive(Clone, Copy, Debug)]
+struct PeerState {
+    generation: u64,
+    connected: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+struct FrozenContract {
+    asset: AuthoredTrailer,
+    rules: TrailerRules,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TransferPeer {
+    Network {
+        source: BuildingId,
+        tap: BuildingId,
+        network_position: DVec3,
+        authored_connector: Option<DVec3>,
+    },
+    Vehicle {
+        target: VehicleId,
+        authored_connector: DVec3,
+    },
+}
+/// Pure actual confirmed service presentation metadata, not save/wire data.
+/// A network tap's ground/reference position is never an invented hose end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrailerTransferView {
+    pub trailer: TrailerId,
+    pub epoch: u64,
+    pub tick: u64,
+    pub order: OrderId,
+    pub peer_generation: u64,
+    pub actual_l: f64,
+    pub rounding_l: f64,
+    pub trailer_port: DVec3,
+    pub peer: TransferPeer,
+}
+impl TrailerTransferView {
+    /// Both positions must be real authored service ports. Fill and delivery
+    /// use opposite endpoints; caller can hide if a later visual sweep fails.
+    pub fn hose_endpoints(&self) -> Option<(DVec3, DVec3)> {
+        match self.peer {
+            TransferPeer::Network {
+                authored_connector: Some(port),
+                ..
+            } => Some((port, self.trailer_port)),
+            TransferPeer::Vehicle {
+                authored_connector, ..
+            } => Some((self.trailer_port, authored_connector)),
+            _ => None,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrailerTick {
@@ -341,6 +445,7 @@ pub struct TrailerWorld<'a, 'terrain> {
     pub gas: &'a mut GasNetwork,
     pub ledger: &'a mut Ledger,
     pub research: Option<&'a ResearchState>,
+    pub powertrain: Option<&'a PowertrainState>,
     pub assets: &'a TrailerAssets,
     pub ports: &'a dyn TrailerPorts,
 }
@@ -353,6 +458,9 @@ pub struct TrailerFleet {
     tick: Option<TrailerTick>,
     last_follow_tick: Option<u64>,
     last_order: BTreeMap<PlayerId, TrailerReceipt>,
+    peers: BTreeMap<PlayerId, PeerState>,
+    frozen: Option<FrozenContract>,
+    transfers: Vec<TrailerTransferView>,
 }
 fn world_point(
     contact: &VolumeContact<'_>,
@@ -435,6 +543,8 @@ impl TrailerFleet {
         self.tick = None;
         self.last_follow_tick = None;
         self.last_order.clear();
+        self.peers.clear();
+        self.transfers.clear();
         for t in self.all.values_mut() {
             t.coupled = None;
             t.speed = 0.;
@@ -447,13 +557,94 @@ impl TrailerFleet {
         if role == Role::Guest {
             return;
         }
-        // No resetting the order floor on reconnect in the same epoch.
+        // Keep the generation floor until an explicitly newer verified
+        // connection is installed. No transient hose survives loss.
+        if let Some(peer) = self.peers.get_mut(&player) {
+            peer.connected = false;
+        }
+        // Cosmetic connections are cheap to rebuild on their next real
+        // delivery; don't leave another player's hose on a lost endpoint.
+        self.transfers.clear();
         for t in self.all.values_mut() {
             if t.coupled.is_some_and(|c| c.player == player) {
                 t.coupled = None;
                 t.speed = 0.;
             }
         }
+    }
+    /// Host must call only after the actual authenticated local/remote
+    /// connection generation and ordinary ledger order reset were installed.
+    /// This does not reset Ledger orders or permit a guest to mint a lease.
+    pub(crate) fn admit_peer(
+        &mut self,
+        role: Role,
+        player: PlayerId,
+        generation: u64,
+    ) -> Result<TrailerPeer, TrailerError> {
+        let epoch = self.epoch.ok_or(TrailerError::OldEpoch)?;
+        if role == Role::Guest
+            || generation == 0
+            || (role == Role::Solo && player != PlayerId::HOST)
+        {
+            return Err(TrailerError::Unauthorized);
+        }
+        if self
+            .peers
+            .get(&player)
+            .is_some_and(|p| generation <= p.generation)
+        {
+            return Err(TrailerError::StaleOrder);
+        }
+        self.disconnect(role, player);
+        self.last_order.remove(&player);
+        self.peers.insert(
+            player,
+            PeerState {
+                generation,
+                connected: true,
+            },
+        );
+        Ok(TrailerPeer {
+            player,
+            epoch,
+            generation,
+        })
+    }
+    fn contract_matches(&self, rules: &TrailerRules, assets: &TrailerAssets) -> bool {
+        self.frozen
+            .as_ref()
+            .is_some_and(|f| f.rules == *rules && assets.get() == Some(&f.asset))
+    }
+    fn bind_contract(
+        &mut self,
+        rules: &TrailerRules,
+        assets: &TrailerAssets,
+    ) -> Result<(), TrailerError> {
+        if !rules.valid() {
+            return Err(TrailerError::InvalidRules);
+        }
+        let asset = assets.get().ok_or(TrailerError::AssetUnavailable)?;
+        if self.frozen.is_none() {
+            self.frozen = Some(FrozenContract {
+                asset: asset.clone(),
+                rules: rules.clone(),
+            });
+        }
+        if !self.contract_matches(rules, assets) {
+            return Err(TrailerError::InvalidRules);
+        }
+        Ok(())
+    }
+    fn record_transfer(&mut self, view: TrailerTransferView) {
+        const MAX_TRANSFER_VIEWS: usize = 32;
+        // Presentation cap does not affect accepted physical in-game stock.
+        if self.transfers.len() == MAX_TRANSFER_VIEWS {
+            self.transfers.remove(0);
+        }
+        self.transfers.push(view);
+    }
+    pub fn confirmed_transfers(&self) -> impl Iterator<Item = &TrailerTransferView> {
+        self.transfers.iter()
     }
     fn prepare_tick(&mut self, role: Role, tick: TrailerTick) -> Result<(), TrailerError> {
         if role == Role::Guest {
@@ -476,6 +667,7 @@ impl TrailerFleet {
                 t.used = Stock::default();
             }
             self.tick = Some(tick);
+            self.transfers.clear();
         }
         Ok(())
     }
@@ -564,19 +756,27 @@ impl TrailerFleet {
     pub fn request(
         &mut self,
         role: Role,
-        actor: PlayerId,
+        peer: TrailerPeer,
         order: OrderId,
         tick: TrailerTick,
         action: TrailerAction,
         rules: &TrailerRules,
         world: &mut TrailerWorld<'_, '_>,
     ) -> TrailerReceipt {
+        let actor = peer.player;
         let reject = |e| TrailerReceipt {
             order,
+            peer_generation: peer.generation,
+            action,
             outcome: TrailerOutcome::Rejected(e),
             replayed: false,
         };
         if role == Role::Guest
+            || peer.epoch != tick.epoch
+            || !self
+                .peers
+                .get(&actor)
+                .is_some_and(|p| p.connected && p.generation == peer.generation)
             || actor != order.player
             || (role == Role::Solo && actor != PlayerId::HOST)
             || actor_position(world, actor).is_none()
@@ -591,6 +791,9 @@ impl TrailerFleet {
         }
         if let Some(old) = self.last_order.get(&actor) {
             if old.order.seq == order.seq {
+                if old.action != action || old.peer_generation != peer.generation {
+                    return reject(TrailerError::Duplicate);
+                }
                 return TrailerReceipt {
                     replayed: true,
                     ..*old
@@ -603,12 +806,29 @@ impl TrailerFleet {
         if !rules.valid() {
             return reject(TrailerError::InvalidRules);
         }
-        if let Err(e) = self.prepare_tick(role, tick) {
-            return reject(e);
+        if self.frozen.is_some() && !self.contract_matches(rules, world.assets) {
+            return reject(if world.assets.get().is_none() {
+                TrailerError::AssetUnavailable
+            } else {
+                TrailerError::InvalidRules
+            });
         }
-        let result = self.apply(actor, order, tick, action, rules, world);
+        if !finite_positive(tick.dt)
+            || tick.dt > 1.
+            || self.tick.is_some_and(|t| {
+                tick.tick < t.tick || (tick.tick == t.tick && tick.dt.to_bits() != t.dt.to_bits())
+            })
+        {
+            return reject(TrailerError::InvalidTick);
+        }
+        let result = self
+            .bind_contract(rules, world.assets)
+            .and_then(|_| self.prepare_tick(role, tick))
+            .and_then(|_| self.apply(peer, order, tick, action, rules, world));
         let receipt = TrailerReceipt {
             order,
+            peer_generation: peer.generation,
+            action,
             outcome: result.unwrap_or_else(TrailerOutcome::Rejected),
             replayed: false,
         };
@@ -617,13 +837,14 @@ impl TrailerFleet {
     }
     fn apply(
         &mut self,
-        actor: PlayerId,
+        peer: TrailerPeer,
         order: OrderId,
         tick: TrailerTick,
         action: TrailerAction,
         rules: &TrailerRules,
         world: &mut TrailerWorld<'_, '_>,
     ) -> Result<TrailerOutcome, TrailerError> {
+        let actor = peer.player;
         let asset = world.assets.get().ok_or(TrailerError::AssetUnavailable)?;
         use TrailerAction::*;
         match action {
@@ -739,12 +960,15 @@ impl TrailerFleet {
                 if !stationary(v, rules) || t.speed > rules.service_speed_m_s {
                     return Err(TrailerError::Moving);
                 }
-                if parking_pose(world.contact, &asset.contact, t.pos, t.forward).is_none() {
+                if parking_pose(world.contact, &asset.contact, t.pos, t.forward)
+                    .is_none_or(|p| p.distance(t.pos) > 1e-5)
+                {
                     return Err(TrailerError::UnsafeGround);
                 }
                 let t = self.all.get_mut(&trailer).unwrap();
                 t.coupled = None;
                 t.speed = 0.;
+                self.transfers.retain(|v| v.trailer != trailer);
                 Ok(TrailerOutcome::Released(trailer))
             }
             Fill { trailer, wanted_l } => {
@@ -772,16 +996,46 @@ impl TrailerFleet {
                 .ok_or(TrailerError::UnsafeGround)?;
                 // Original GasNetwork chooses a real tap and consumes its
                 // shared per-tick budget, also including existing vehicles.
-                let got =
-                    world
-                        .gas
-                        .request_at(world.buildings, world.values, port, want, tick.dt, true);
-                if !finite_positive(got) {
-                    return Err(TrailerError::NoSupply);
-                }
+                let delivery = world
+                    .gas
+                    .request_at_receipt(world.buildings, world.values, port, want, tick.dt, true)
+                    .ok_or(TrailerError::NoSupply)?;
+                let got = delivery.delivered_l;
+                // The authoritative API only returns a finite positive
+                // delivery <= requested quantity; never drop a booked unit
+                // after commit by performing another fallible allocation.
+                debug_assert!(finite_positive(got) && got <= want);
                 let t = self.all.get_mut(&trailer).unwrap();
                 t.stock.add(got);
                 t.used.add(got);
+                // The actual selected tap and root are now available from the
+                // very same single transaction, even if a different port
+                // happened to be nearer. A missing named port stays invisible.
+                let connector = world
+                    .ports
+                    .network_service_port(delivery.tap, world.buildings, world.contact)
+                    .filter(|p| {
+                        p.is_finite()
+                            && p.length() > 0.
+                            && p.distance(port) <= rules.service_radius_m
+                            && clear_line(world, port, *p)
+                    });
+                self.record_transfer(TrailerTransferView {
+                    trailer,
+                    epoch: tick.epoch,
+                    tick: tick.tick,
+                    order,
+                    peer_generation: peer.generation,
+                    actual_l: got,
+                    rounding_l: 0.,
+                    trailer_port: port,
+                    peer: TransferPeer::Network {
+                        source: delivery.source,
+                        tap: delivery.tap,
+                        network_position: delivery.position,
+                        authored_connector: connector,
+                    },
+                });
                 Ok(TrailerOutcome::Filled {
                     trailer,
                     delivered_l: got,
@@ -807,7 +1061,9 @@ impl TrailerFleet {
                 if !stationary(v, rules) {
                     return Err(TrailerError::Moving);
                 }
-                let cap = v.capacity_researched(world.values, world.research);
+                let cap = v
+                    .capacity_upgraded(world.values, world.research, world.powertrain)
+                    .map_err(|_| TrailerError::InvalidRules)?;
                 if !finite_positive(cap)
                     || !v.energy.is_finite()
                     || v.energy < 0.
@@ -857,6 +1113,20 @@ impl TrailerFleet {
                 t.used.add(transfer.0);
                 t.used.add(transfer.1);
                 world.fleet.all.get_mut(&target).unwrap().energy = next;
+                self.record_transfer(TrailerTransferView {
+                    trailer,
+                    epoch: tick.epoch,
+                    tick: tick.tick,
+                    order,
+                    peer_generation: peer.generation,
+                    actual_l: transfer.0,
+                    rounding_l: transfer.1,
+                    trailer_port: a,
+                    peer: TransferPeer::Vehicle {
+                        target,
+                        authored_connector: b,
+                    },
+                });
                 Ok(TrailerOutcome::Supplied {
                     trailer,
                     target,
@@ -911,11 +1181,24 @@ impl TrailerFleet {
         rules: &TrailerRules,
         world: &TrailerWorld<'_, '_>,
     ) -> Vec<(TrailerId, TrailerError)> {
-        if !rules.valid()
+        if role == Role::Guest
             || self.prepare_tick(role, tick).is_err()
             || self.last_follow_tick.is_some_and(|old| tick.tick <= old)
         {
             return Vec::new();
+        }
+        if !self.all.is_empty() && (!rules.valid() || !self.contract_matches(rules, world.assets)) {
+            // Revoked asset/rules never move or refill an existing stock.
+            // Keep it recoverable for a later verified import; only links end.
+            let mut lost = Vec::new();
+            for t in self.all.values_mut() {
+                if t.coupled.take().is_some() {
+                    lost.push((t.id, TrailerError::InvalidRules));
+                }
+                t.speed = 0.;
+            }
+            self.transfers.clear();
+            return lost;
         }
         self.last_follow_tick = Some(tick.tick);
         let ids = self.all.keys().copied().collect::<Vec<_>>();
@@ -978,6 +1261,41 @@ impl TrailerFleet {
                 }
             }
         }
+        let all = &self.all;
+        let asset = world.assets.get();
+        self.transfers.retain(|view| {
+            let Some(t) = all.get(&view.trailer) else {
+                return false;
+            };
+            if t.speed > rules.service_speed_m_s || broken.iter().any(|(id, _)| *id == view.trailer)
+            {
+                return false;
+            }
+            // No hose or flow witness survives a moved/unsupported endpoint.
+            let Some(a) = asset else {
+                return false;
+            };
+            if world_point(world.contact, &a.contact, t.pos, t.forward, a.service_local)
+                .is_none_or(|p| p.distance(view.trailer_port) > 1e-5)
+            {
+                return false;
+            }
+            match view.peer {
+                TransferPeer::Network { tap, source, .. } => {
+                    world.gas.source(world.buildings, tap) == Some(source)
+                }
+                TransferPeer::Vehicle {
+                    target,
+                    authored_connector,
+                } => world.fleet.all.get(&target).is_some_and(|v| {
+                    stationary(v, rules)
+                        && world
+                            .ports
+                            .service_port(v, world.contact)
+                            .is_some_and(|p| p.distance(authored_connector) <= 1e-5)
+                }),
+            }
+        });
         broken
     }
     fn follow_pose(
@@ -1098,12 +1416,17 @@ impl TrailerFleet {
         if !rules.valid()
             || !finite_positive(tick.dt)
             || tick.dt > 1.
-            || self.tick.is_some_and(|t| tick.tick < t.tick)
+            || self.tick.is_some_and(|t| {
+                tick.tick < t.tick || (tick.tick == t.tick && tick.dt.to_bits() != t.dt.to_bits())
+            })
         {
             return Err(TrailerError::InvalidTick);
         }
         if self.all.is_empty() {
             return Ok(());
+        }
+        if !self.contract_matches(rules, world.assets) {
+            return Err(TrailerError::InvalidRules);
         }
         let asset = world.assets.get().ok_or(TrailerError::AssetUnavailable)?;
         let current = world
@@ -1161,7 +1484,7 @@ impl TrailerFleet {
     ) -> impl Iterator<Item = TrailerView> + 'a {
         self.all.values().filter_map(move |t| {
             let a = assets.get()?;
-            if !rules.valid() {
+            if !self.contract_matches(rules, assets) || !t.stock.valid(rules.capacity_l) {
                 return None;
             }
             Some(TrailerView {
@@ -1184,7 +1507,12 @@ impl TrailerFleet {
         rules: &TrailerRules,
     ) -> Option<TrailerSnapshot> {
         let a = assets.get()?;
-        if !rules.valid() {
+        if !self.contract_matches(rules, assets)
+            || self
+                .all
+                .values()
+                .any(|t| !finite_pose(t.pos, t.forward) || !t.stock.valid(rules.capacity_l))
+        {
             return None;
         }
         Some(TrailerSnapshot {
@@ -1203,6 +1531,32 @@ impl TrailerFleet {
                 })
                 .collect(),
         })
+    }
+    /// Actual persistence preflight. If a freshly excavated support is still
+    /// settling, the caller defers the save instead of serializing an invalid
+    /// pose or dropping virtual gas. This check is entirely non-mutating.
+    pub fn prepare_snapshot(
+        &self,
+        role: Role,
+        rules: &TrailerRules,
+        world: &TrailerWorld<'_, '_>,
+    ) -> Result<TrailerSnapshot, TrailerError> {
+        if role == Role::Guest {
+            return Err(TrailerError::Unauthorized);
+        }
+        let snapshot = self
+            .snapshot(world.assets, rules)
+            .ok_or(TrailerError::InvalidSnapshot)?;
+        let asset = world.assets.get().ok_or(TrailerError::AssetUnavailable)?;
+        for t in self.all.values() {
+            if parking_pose(world.contact, &asset.contact, t.pos, t.forward)
+                .is_none_or(|p| p.distance(t.pos) > 1e-5)
+                || !self.clear_pose(Some(t.id), t.pos, asset, rules, world)
+            {
+                return Err(TrailerError::UnsafeGround);
+            }
+        }
+        Ok(snapshot)
     }
     pub fn restore(
         role: Role,
@@ -1225,6 +1579,10 @@ impl TrailerFleet {
         }
         let mut out = Self {
             next: snapshot.next,
+            frozen: Some(FrozenContract {
+                asset: a.clone(),
+                rules: rules.clone(),
+            }),
             ..Default::default()
         };
         out.begin_epoch(role, epoch);
@@ -1331,9 +1689,14 @@ mod tests {
         r: &TrailerRules,
         w: &mut TrailerWorld<'_, '_>,
     ) -> TrailerReceipt {
+        let peer = TrailerPeer {
+            player: actor,
+            epoch: 7,
+            generation: f.peers.get(&actor).unwrap().generation,
+        };
         f.request(
             Role::Host,
-            actor,
+            peer,
             OrderId { player: actor, seq },
             tick(time),
             action,
@@ -1371,12 +1734,19 @@ mod tests {
         let coast = relief.kueste_hoehe_m;
         // The supported starter is deliberately shallow (60 mm), so choose
         // a real natural dry column outside its transition for the negative.
-        let trench = grid.ids().map(|id| grid.center(id)).find(|dir| {
-            dir.distance(home.anchor) * grid.radius() > cutoff &&
-            volume.sample(&grid, *dir).is_ok_and(|s|
-                s.remaining_m >= 1.6 && s.remaining_m <= 5.0 &&
-                s.normal.dot(*dir) > 0.98 && s.ground_radius_m > grid.radius() + coast + 0.5)
-        }).expect("actual natural dry deep column outside starter");
+        let trench = grid
+            .ids()
+            .map(|id| grid.center(id))
+            .find(|dir| {
+                dir.distance(home.anchor) * grid.radius() > cutoff
+                    && volume.sample(&grid, *dir).is_ok_and(|s| {
+                        s.remaining_m >= 1.6
+                            && s.remaining_m <= 5.0
+                            && s.normal.dot(*dir) > 0.98
+                            && s.ground_radius_m > grid.radius() + coast + 0.5
+                    })
+            })
+            .expect("actual natural dry deep column outside starter");
         assert!(volume.sample(&grid, trench).unwrap().remaining_m >= 1.6);
         let thermal = ThermalHit {
             family: ToolFamily::Plasma,
@@ -1456,9 +1826,32 @@ mod tests {
             fleet.all.insert(v.id, v);
         }
         fleet.next = 3;
-        (values, grid, home, volume, fleet, players, d, f, trench, assets)
+        (
+            values, grid, home, volume, fleet, players, d, f, trench, assets,
+        )
     }
 
+    #[test]
+    fn e136_no_production_art_or_guessed_ports_and_relative_paths_fail_closed() {
+        assert_eq!(
+            availability(),
+            TrailerAvailability::NoReviewedTrailerAndPorts
+        );
+        assert!(TrailerAssets::default().get().is_none());
+        for path in [
+            "../trailer.glb",
+            "models/../a.glb",
+            "models/a/../../x.glb",
+            "models//a.glb",
+            "models/C:/a.glb",
+            "models/a\\b.glb",
+        ] {
+            assert!(!valid_asset_path(path), "{path}");
+        }
+        assert!(valid_asset_path("models/e226/gas_trailer_lod0.glb"));
+        assert!(valid_asset_key("gas_trailer"));
+        assert!(!valid_asset_key("gas/trailer"));
+    }
     #[test]
     fn e136_actual_shared_gas_budget_and_atomic_wallet_stock_rejoin() {
         let (values, grid, home, volume, mut vehicles, players, d, f, _trench, assets) = fixture();
@@ -1483,18 +1876,21 @@ mod tests {
             gas: &mut gas,
             ledger: &mut ledger,
             research: None,
+            powertrain: None,
             assets: &missing,
             ports: &TestPorts,
         };
         let mut trailers = TrailerFleet::default();
         assert!(trailers.begin_epoch(Role::Host, 7));
+        let host_peer = trailers.admit_peer(Role::Host, PlayerId::HOST, 1).unwrap();
+        trailers.admit_peer(Role::Host, PlayerId::GUEST, 1).unwrap();
         let purchase = TrailerAction::Purchase {
             direction: d,
             forward: f,
         };
         let forged = trailers.request(
             Role::Guest,
-            PlayerId::HOST,
+            host_peer,
             OrderId {
                 player: PlayerId::HOST,
                 seq: 1,
@@ -1547,6 +1943,15 @@ mod tests {
             panic!("actual source: {got:?}")
         };
         assert_eq!(delivered_l + direct, rate);
+        let actual_fill = *trailers.confirmed_transfers().next().unwrap();
+        assert_eq!(actual_fill.actual_l, delivered_l);
+        assert!(
+            matches!(actual_fill.peer,TransferPeer::Network{source:BuildingId(1),tap:BuildingId(1),network_position,authored_connector:None} if network_position==gas_pos)
+        );
+        assert!(
+            actual_fill.hose_endpoints().is_none(),
+            "no real named network port fixture; no guessed hose"
+        );
         assert_eq!(
             w.gas
                 .request_at(w.buildings, w.values, gas_pos, rate, 1., true),
@@ -1570,7 +1975,22 @@ mod tests {
         assert_eq!(rounding_l, 0.);
         assert_eq!(w.fleet.all[&TARGET].energy, 1.);
         assert_eq!(trailers.all[&TRAILER].stock.value(), delivered_l - 1.);
+        assert_eq!(trailers.confirmed_transfers().count(), 2);
+        let actual_sink = *trailers.confirmed_transfers().last().unwrap();
+        assert!(matches!(
+            actual_sink.peer,
+            TransferPeer::Vehicle { target: TARGET, .. }
+        ));
+        assert!(
+            actual_sink.hose_endpoints().is_some(),
+            "only fixture-authored actual endpoints"
+        );
         assert!(request(&mut trailers, PlayerId::GUEST, 1, 1, supply, &r, &mut w).replayed);
+        assert_eq!(
+            trailers.confirmed_transfers().count(),
+            2,
+            "duplicate never adds a second hose receipt"
+        );
         assert_eq!(w.fleet.all[&TARGET].energy, 1.);
         // Reverse duplicate and a second mobile fill cannot reset source flow.
         assert_eq!(
@@ -1590,7 +2010,12 @@ mod tests {
             .outcome,
             TrailerOutcome::Released(TRAILER)
         );
-        let snap = trailers.snapshot(&assets, &r).unwrap();
+        assert_eq!(
+            trailers.confirmed_transfers().count(),
+            0,
+            "uncouple removes live service view"
+        );
+        let snap = trailers.prepare_snapshot(Role::Host, &r, &w).unwrap();
         let bytes = postcard::to_stdvec(&snap).unwrap();
         let reloaded: TrailerSnapshot = postcard::from_bytes(&bytes).unwrap();
         assert_eq!(snap, reloaded);
@@ -1599,6 +2024,145 @@ mod tests {
         assert!(restored.all[&TRAILER].coupled.is_none());
         assert_eq!(restored.all[&TRAILER].stock.value(), delivered_l - 1.);
         assert_eq!(w.ledger.money, 80.);
+        assert_eq!(restored.confirmed_transfers().count(), 0);
+
+        // The same guest connection number cannot request another liter,
+        // even after an apparent reconnect. An explicitly newer actual
+        // connection generation is the only way to reuse guest order 1.
+        let old_peer = TrailerPeer {
+            player: PlayerId::GUEST,
+            epoch: 7,
+            generation: 1,
+        };
+        let before = trailers.all[&TRAILER].stock.value();
+        trailers.disconnect(Role::Host, PlayerId::GUEST);
+        assert!(trailers.admit_peer(Role::Host, PlayerId::GUEST, 1).is_err());
+        let small = TrailerAction::Supply {
+            trailer: TRAILER,
+            target: TARGET,
+            wanted_l: 0.20,
+        };
+        let old_after_loss = trailers.request(
+            Role::Host,
+            old_peer,
+            OrderId {
+                player: PlayerId::GUEST,
+                seq: 99,
+            },
+            tick(2),
+            small,
+            &r,
+            &mut w,
+        );
+        assert_eq!(
+            old_after_loss.outcome,
+            TrailerOutcome::Rejected(TrailerError::Unauthorized)
+        );
+        assert_eq!(trailers.all[&TRAILER].stock.value(), before);
+        // Existing real session clears the guest ordinary order ledger on
+        // auth before calling this adapter; the adapter never does so itself.
+        w.ledger.forget_orders(PlayerId::GUEST);
+        let fresh = trailers.admit_peer(Role::Host, PlayerId::GUEST, 2).unwrap();
+        let id = OrderId {
+            player: PlayerId::GUEST,
+            seq: 1,
+        };
+        let result = trailers.request(Role::Host, fresh, id, tick(2), small, &r, &mut w);
+        let TrailerOutcome::Supplied {
+            delivered_l,
+            rounding_l,
+            ..
+        } = result.outcome
+        else {
+            panic!("new actual peer must operate: {result:?}")
+        };
+        assert!(delivered_l + rounding_l > 0. && delivered_l + rounding_l <= 0.20);
+        let after = trailers.all[&TRAILER].stock.value();
+        assert!(after < before && after >= 0.);
+        assert!(
+            trailers
+                .request(Role::Host, fresh, id, tick(2), small, &r, &mut w)
+                .replayed
+        );
+        assert_eq!(
+            trailers
+                .request(Role::Host, fresh, id, tick(2), fill, &r, &mut w)
+                .outcome,
+            TrailerOutcome::Rejected(TrailerError::Duplicate)
+        );
+        assert_eq!(trailers.all[&TRAILER].stock.value(), after);
+        assert_eq!(trailers.confirmed_transfers().count(), 1);
+        let mut wrong = r.clone();
+        wrong.capacity_l += 1.;
+        assert_eq!(
+            request(&mut trailers, PlayerId::HOST, 7, 3, fill, &wrong, &mut w).outcome,
+            TrailerOutcome::Rejected(TrailerError::InvalidRules)
+        );
+        assert_eq!(trailers.all[&TRAILER].stock.value(), after);
+        assert_eq!(w.ledger.money, 80.);
+        assert_eq!(trailers.snapshot(&assets, &wrong), None);
+        assert!(trailers.prepare_snapshot(Role::Host, &r, &w).is_ok());
+
+        // Exercise the real typed E132 paid virtual capacity path. Preload
+        // the fixture with its old full tank and enough fixture funds, then
+        // use the ordinary authoritative E132 purchase (no fake part values).
+        use crate::vehicles::powertrain_parts::{
+            GarageReadiness, MachineFactors, Part, PurchaseRequest, Status, Target,
+        };
+        let campaign = Balancing::load_campaign_bundle(crate::balancing::PATH).unwrap();
+        let mut powertrain =
+            PowertrainState::from_frozen(campaign.require_campaign().unwrap()).unwrap();
+        let full_old = w.fleet.all[&TARGET].capacity(w.values);
+        {
+            let v = w.fleet.all.get_mut(&TARGET).unwrap();
+            v.driver = None;
+            v.energy = full_old;
+        }
+        w.ledger.money = 1000.;
+        let actual = powertrain.purchase(
+            PurchaseRequest {
+                order: OrderId {
+                    player: PlayerId::HOST,
+                    seq: 8,
+                },
+                target: Target {
+                    vehicle: TARGET,
+                    part: Part::Tank,
+                    rank: 1,
+                },
+            },
+            Role::Host,
+            w.players,
+            GarageReadiness::Ready { vehicle: TARGET },
+            w.fleet,
+            w.ledger,
+            w.values,
+            MachineFactors::default(),
+        );
+        assert_eq!(actual.status, Status::Purchased);
+        assert_eq!(
+            w.fleet.all[&TARGET].energy, full_old,
+            "paid upgrade cannot itself fill the virtual tank"
+        );
+        assert!(
+            w.fleet.all[&TARGET]
+                .capacity_upgraded(w.values, None, Some(&powertrain))
+                .unwrap()
+                > full_old
+        );
+        w.powertrain = Some(&powertrain);
+        let stock = trailers.all[&TRAILER].stock.value();
+        let extra = TrailerAction::Supply {
+            trailer: TRAILER,
+            target: TARGET,
+            wanted_l: 0.15,
+        };
+        let delivered = request(&mut trailers, PlayerId::HOST, 9, 3, extra, &r, &mut w);
+        assert!(
+            matches!(delivered.outcome,TrailerOutcome::Supplied{delivered_l,..} if delivered_l>0.)
+        );
+        assert!(w.fleet.all[&TARGET].energy > full_old);
+        assert!(trailers.all[&TRAILER].stock.value() < stock);
     }
     #[test]
     fn e136_real_e97_trailer_sweep_and_preflight_do_not_move_or_debit_on_rejection() {
@@ -1622,11 +2186,14 @@ mod tests {
             gas: &mut gas,
             ledger: &mut ledger,
             research: None,
+            powertrain: None,
             assets: &assets,
             ports: &TestPorts,
         };
         let mut trailers = TrailerFleet::default();
         trailers.begin_epoch(Role::Host, 7);
+        trailers.admit_peer(Role::Host, PlayerId::HOST, 1).unwrap();
+        trailers.admit_peer(Role::Host, PlayerId::GUEST, 1).unwrap();
         let p = request(
             &mut trailers,
             PlayerId::HOST,
@@ -1657,11 +2224,12 @@ mod tests {
         let along = tangent(f, trench);
         let across = trench.cross(along).normalize();
         let planet_radius = grid.radius();
-        let rim = (0..8).flat_map(|sector| {
-            let a = sector as f64 * std::f64::consts::TAU / 8.;
-            let h = along * a.cos() + across * a.sin();
-            (0..41).map(move |i| travel(trench, h, 1.0 + i as f64 * 0.075, planet_radius))
-        })
+        let rim = (0..8)
+            .flat_map(|sector| {
+                let a = sector as f64 * std::f64::consts::TAU / 8.;
+                let h = along * a.cos() + across * a.sin();
+                (0..41).map(move |i| travel(trench, h, 1.0 + i as f64 * 0.075, planet_radius))
+            })
             .find(|&dir| parking_pose(&c, &asset.contact, dir, tangent(f, dir)).is_none())
             .expect("actual E97 altered rim contains a nontraversable support");
         let bad = request(
