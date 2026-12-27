@@ -13,13 +13,18 @@ use super::{
 };
 use crate::{
     balancing::{Balancing, catalog},
-    input::{CameraMode, HudLines, InputMode},
+    input::{
+        CameraMode, HudLines, InputMode,
+        gamepad::{ControlAction, ControllerFrame},
+    },
     models::{
         registry::{ModelReady, anchor},
         transport::{VehicleArtSet, VehicleModel},
     },
     planet::{grid::PlanetGrid, ice::IceWorld, surface_query::outer_radius_world},
-    session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, TICK_HZ, types::*},
+    session::{
+        GameState, LocalPlayer, Outbox, Players, RoundSetup, SnapshotEpoch, TICK_HZ, types::*,
+    },
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{input::mouse::AccumulatedMouseMotion, math::DVec3, prelude::*};
@@ -466,6 +471,11 @@ fn follow_seat(
 
 fn toggle_cockpit(
     keys: Res<ButtonInput<KeyCode>>,
+    (controller, local, epoch): (
+        Option<Res<ControllerFrame>>,
+        Option<Res<LocalPlayer>>,
+        Option<Res<SnapshotEpoch>>,
+    ),
     input: Res<InputMode>,
     mode: Res<CameraMode>,
     drive: Res<LocalDrive>,
@@ -482,7 +492,14 @@ fn toggle_cockpit(
         cockpit.active = false;
         return;
     }
-    if *input == InputMode::Play && keys.just_pressed(KeyCode::KeyC) {
+    let requested = controller.as_deref().is_some_and(|frame| {
+        local
+            .as_ref()
+            .is_some_and(|p| frame.current_for(p.0, epoch.as_ref().map_or(0, |e| e.0)))
+            && frame.seat == drive.vehicle
+            && frame.pressed(ControlAction::CameraCycle)
+    });
+    if *input == InputMode::Play && (keys.just_pressed(KeyCode::KeyC) || requested) {
         cockpit.requested = !cockpit.requested;
         cockpit.yaw = 0.0;
         cockpit.pitch = -0.32;
@@ -500,6 +517,8 @@ fn set_line(lines: &mut ResMut<HudLines>, key: &'static str, text: Option<String
 
 fn enter_or_exit(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Option<Res<ControllerFrame>>,
+    epoch: Option<Res<SnapshotEpoch>>,
     mode: Res<InputMode>,
     camera: Res<CameraMode>,
     local: Res<LocalPlayer>,
@@ -546,7 +565,14 @@ fn enter_or_exit(
             }
         }
     }
-    if keys.just_pressed(KeyCode::KeyE)
+    let pad_request = controller.as_deref().is_some_and(|frame| {
+        frame.current_for(local.0, epoch.as_ref().map_or(0, |e| e.0))
+            && players
+                .get(local.0)
+                .is_some_and(|p| p.vehicle == frame.seat)
+            && frame.pressed(ControlAction::Interact)
+    });
+    if (keys.just_pressed(KeyCode::KeyE) || pad_request)
         && let Some(action) = action
     {
         outbox.push(action);
@@ -562,7 +588,11 @@ fn send_drive(
     fleet: Res<Fleet>,
     values: Res<Balancing>,
     prefs: Option<Res<crate::preferences::Preferences>>,
-    pads: Query<(Entity, &Gamepad)>,
+    (controller, local, epoch): (
+        Option<Res<ControllerFrame>>,
+        Option<Res<LocalPlayer>>,
+        Option<Res<SnapshotEpoch>>,
+    ),
     window: Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
     mut drive: ResMut<LocalDrive>,
     mut outbox: ResMut<Outbox>,
@@ -576,33 +606,33 @@ fn send_drive(
         && window.single().is_ok_and(|w| w.focused)
     {
         let axis = |plus, minus| keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32;
-        let pad = crate::input::primary_pad(&pads, prefs.as_ref().is_none_or(|p| p.gamepad));
+        let pad = controller.as_deref().filter(|frame| {
+            local
+                .as_ref()
+                .is_some_and(|p| frame.current_for(p.0, epoch.as_ref().map_or(0, |e| e.0)))
+                && frame.vehicle_context(vehicle.id, vehicle.kind)
+        });
         let layout = prefs
             .as_ref()
             .map_or(crate::preferences::WalkLayout::Wasd, |p| p.walk_layout);
-        let axes = crate::input::select_axes(
-            crate::input::movement_axes(&keys, layout),
-            pad.map_or(Vec2::ZERO, |(_, p)| p.left_stick()),
-        );
+        let keyboard = crate::input::movement_axes(&keys, layout);
+        let axes = pad.map_or(keyboard, |p| p.choose_move(keyboard));
         intent.throttle = axes.y;
         intent.steer = axes.x;
         let climb = axis(KeyCode::KeyR, KeyCode::KeyF);
-        intent.climb = if climb != 0. {
+        intent.climb = if climb != 0.0 {
             climb
         } else {
-            pad.map_or(0., |(_, p)| {
-                p.pressed(GamepadButton::RightTrigger) as i8 as f32
-                    - p.pressed(GamepadButton::LeftTrigger) as i8 as f32
-            })
+            pad.map_or(0.0, |p| p.climb)
         };
         if (keys.just_pressed(KeyCode::Space)
-            || pad.is_some_and(|(_, p)| p.just_pressed(GamepadButton::South)))
+            || pad.is_some_and(|p| p.pressed(ControlAction::VehicleWork)))
             && vehicle.width_m(&values) > 0.0
         {
             drive.work = !drive.work;
         }
         if (keys.just_pressed(KeyCode::KeyQ)
-            || pad.is_some_and(|(_, p)| p.just_pressed(GamepadButton::North)))
+            || pad.is_some_and(|p| p.pressed(ControlAction::FlightToggle)))
             && vehicle.kind == VehicleKind::Raumschiff
         {
             drive.fly = !drive.fly;
@@ -707,8 +737,13 @@ fn cockpit_anchor(
 }
 
 fn chase_camera(
-    time: Res<Time>,
-    motion: Res<AccumulatedMouseMotion>,
+    (time, motion, controller, local, epoch): (
+        Res<Time>,
+        Res<AccumulatedMouseMotion>,
+        Option<Res<ControllerFrame>>,
+        Option<Res<LocalPlayer>>,
+        Option<Res<SnapshotEpoch>>,
+    ),
     input: Res<InputMode>,
     mode: Res<CameraMode>,
     fleet: Res<Fleet>,
@@ -739,7 +774,22 @@ fn chase_camera(
     // uses this frame's vehicle direction, not the heading from before entering.
     drive.distance += (distance - drive.distance) * blend(HEADING_PER_S);
     drive.heading = turn_towards(drive.heading, shown.forward, up, blend(HEADING_PER_S));
-    let delta = motion.delta.as_dvec2();
+    let pad = controller.as_deref().filter(|frame| {
+        local
+            .as_ref()
+            .is_some_and(|p| frame.current_for(p.0, epoch.as_ref().map_or(0, |e| e.0)))
+            && frame.vehicle_context(id, vehicle.kind)
+    });
+    // Same camera heading/pitch clamps and existing cursor/mode owner. Mouse
+    // displacement wins; analog look is angular velocity, not fake events.
+    let delta = if motion.delta != Vec2::ZERO {
+        motion.delta
+    } else {
+        pad.map_or(Vec2::ZERO, |p| {
+            p.look_pixels(time.delta_secs(), LOOK_SENSITIVITY)
+        })
+    }
+    .as_dvec2();
     if cockpit.requested
         && let Some((point, orientation)) =
             cockpit_anchor(id, &models, &children, &names, &transforms)
@@ -788,4 +838,150 @@ fn chase_camera(
     }
     camera.translation = (eye - origin.0).as_vec3();
     camera.look_to((anchor - eye).as_vec3(), up.as_vec3());
+}
+
+#[cfg(test)]
+mod controller_vehicle_producer_tests {
+    use super::*;
+    use crate::{
+        input::gamepad::{PadControl, producer_fixture as f},
+        session::Role,
+    };
+    use bevy::{ecs::system::RunSystemOnce, input::gamepad::GamepadAxis};
+    #[test]
+    fn e121_actual_vehicle_intents_and_stale_seat_reject_duplicate_controls() {
+        for kind in [
+            VehicleKind::GKlasse,
+            VehicleKind::Unimog,
+            VehicleKind::Hovercraft,
+            VehicleKind::Cessna,
+            VehicleKind::Raumschiff,
+        ] {
+            let mut a = f::app(Role::Guest);
+            let id = VehicleId(2);
+            f::vehicle(&mut a, id, kind, true);
+            a.world_mut().init_resource::<LocalDrive>();
+            a.world_mut().run_system_once(follow_seat).unwrap();
+            let pad = f::connect(&mut a);
+            f::axis(&mut a, pad, GamepadAxis::LeftStickY, 1.0);
+            f::button(&mut a, pad, PadControl::Rt, 1.0);
+            // Both native edges in one frame; retain exact local action family.
+            use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+            for control in [PadControl::South, PadControl::North] {
+                a.world_mut().write_message(RawGamepadEvent::Button(
+                    RawGamepadButtonChangedEvent::new(pad, control.button(), 1.0),
+                ));
+            }
+            a.update();
+            // The identical existing keyboard action in the same frame is an OR,
+            // not two toggles; do not press a keyboard action for irrelevant kinds.
+            {
+                let mut k = a.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                if kind.is_worker() {
+                    k.press(KeyCode::Space);
+                }
+                if kind == VehicleKind::Raumschiff {
+                    k.press(KeyCode::KeyQ);
+                }
+            }
+            a.world_mut().run_system_once(send_drive).unwrap();
+            let actions = f::actions(&mut a);
+            let [ActionKind::Drive(intent)] = actions.as_slice() else {
+                panic!("one real drive intent, got {actions:?}")
+            };
+            assert!(intent.throttle > 0.8);
+            assert_eq!(intent.work, kind.is_worker());
+            assert_eq!(intent.fly, kind == VehicleKind::Raumschiff);
+            assert_eq!(
+                intent.climb,
+                if matches!(kind, VehicleKind::Cessna | VehicleKind::Raumschiff) {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
+            a.update();
+            a.world_mut().run_system_once(send_drive).unwrap();
+            let actions = f::actions(&mut a);
+            let [ActionKind::Drive(next)] = actions.as_slice() else {
+                panic!("one drive intent")
+            };
+            assert_eq!(next.work, intent.work);
+            assert_eq!(next.fly, intent.fly);
+            // Same vehicle *kind* changed after the PreUpdate frame was sampled:
+            // a real host snapshot seat can not inherit the previous pad frame.
+            f::vehicle(&mut a, VehicleId(3), kind, true);
+            a.world_mut().run_system_once(follow_seat).unwrap();
+            a.world_mut().run_system_once(send_drive).unwrap();
+            let actions = f::actions(&mut a);
+            let [ActionKind::Drive(neutral)] = actions.as_slice() else {
+                panic!("neutral drive intent")
+            };
+            assert_eq!(*neutral, DriveIntent::default());
+        }
+    }
+
+    #[test]
+    fn e121_existing_chase_camera_accepts_real_right_stick_and_camera_toggle() {
+        let mut a = f::app(Role::Guest);
+        let id = VehicleId(19);
+        f::vehicle(&mut a, id, VehicleKind::GKlasse, true);
+        a.world_mut().init_resource::<LocalDrive>();
+        a.world_mut().init_resource::<CockpitView>();
+        a.world_mut().init_resource::<SmoothFleet>();
+        a.world_mut()
+            .insert_resource(PlanetGrid::new(300.0, 1000.0));
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f32(0.05));
+        a.world_mut().insert_resource(time);
+        a.world_mut().run_system_once(follow_seat).unwrap();
+        // Existing SmoothFleet seeded from actual vehicle (no mesh required for chase).
+        let vehicle = a.world().resource::<Fleet>().all[&id].clone();
+        a.world_mut()
+            .resource_mut::<SmoothFleet>()
+            .0
+            .insert(id, SmoothVehicle::new(&vehicle));
+        let pad = f::connect(&mut a);
+        f::axis(&mut a, pad, GamepadAxis::RightStickX, 1.0);
+        a.world_mut().run_system_once(chase_camera).unwrap();
+        assert!(a.world().resource::<LocalDrive>().yaw.abs() > 0.05);
+        f::button(&mut a, pad, PadControl::Rs, 1.0);
+        a.world_mut().run_system_once(toggle_cockpit).unwrap();
+        assert!(a.world().resource::<CockpitView>().requested);
+        a.update();
+        a.world_mut().run_system_once(toggle_cockpit).unwrap();
+        assert!(
+            a.world().resource::<CockpitView>().requested,
+            "held input must not toggle twice"
+        );
+        assert!(f::actions(&mut a).is_empty());
+    }
+
+    #[test]
+    fn e121_existing_interaction_producer_combines_controller_and_keyboard_once() {
+        let mut a = f::app(Role::Guest);
+        let id = VehicleId(2);
+        f::vehicle(&mut a, id, VehicleKind::GKlasse, false);
+        a.world_mut()
+            .insert_resource(PlanetGrid::new(300.0, 1000.0));
+        let pad = f::connect(&mut a);
+        f::button(&mut a, pad, PadControl::West, 1.0);
+        a.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyE);
+        a.world_mut().run_system_once(enter_or_exit).unwrap();
+        assert_eq!(f::actions(&mut a), vec![ActionKind::EnterVehicle(id)]);
+        f::vehicle(&mut a, id, VehicleKind::GKlasse, true);
+        a.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyE);
+        a.update(); // held West cannot issue exit immediately across the seat switch.
+        a.world_mut().run_system_once(enter_or_exit).unwrap();
+        assert!(f::actions(&mut a).is_empty());
+        f::button(&mut a, pad, PadControl::West, 0.0);
+        a.update();
+        f::button(&mut a, pad, PadControl::West, 1.0);
+        a.world_mut().run_system_once(enter_or_exit).unwrap();
+        assert_eq!(f::actions(&mut a), vec![ActionKind::ExitVehicle]);
+    }
 }

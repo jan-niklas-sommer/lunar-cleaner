@@ -15,7 +15,10 @@ use bevy::{
 
 use crate::{
     balancing::Balancing,
-    input::{CameraMode, InputMode},
+    input::{
+        CameraMode, InputMode,
+        gamepad::{ControlAction, ControllerFrame},
+    },
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, Outbox, Players, RoundSetup, SnapshotEpoch, types::*},
     world_origin::{MainCamera, WorldOrigin, render_translation},
@@ -163,7 +166,6 @@ pub struct LocalBody {
     vehicle: Option<VehicleId>,
     epoch: u64,
     space_held: bool,
-    pad_device: Option<Entity>,
     jetpack_armed: bool,
 }
 
@@ -176,7 +178,6 @@ impl LocalBody {
         self.epoch = epoch;
         self.vehicle = None;
         self.space_held = false;
-        self.pad_device = None;
         self.jetpack_armed = false;
     }
     pub fn pose(&self, _radius_m: f64) -> Option<PlayerPose> {
@@ -297,22 +298,28 @@ fn walk(
     mode: Res<InputMode>,
     camera: Res<CameraMode>,
     prefs: Option<Res<crate::preferences::Preferences>>,
-    pads: Query<(Entity, &Gamepad)>,
+    controller: Option<Res<ControllerFrame>>,
+    local: Option<Res<LocalPlayer>>,
     time: Res<Time<Real>>,
     mut body: ResMut<LocalBody>,
     mut outbox: ResMut<Outbox>,
 ) {
-    use crate::input::{movement_axes, pad_axes, primary_pad, select_axes};
-    let pad = primary_pad(&pads, prefs.as_ref().is_none_or(|p| p.gamepad));
-    let device = pad.map(|(id, _)| id);
-    let pad_held = pad.is_some_and(|(_, p)| p.pressed(GamepadButton::South));
+    use crate::input::movement_axes;
+    let pad = controller.as_deref().filter(|frame| {
+        local
+            .as_ref()
+            .is_some_and(|p| frame.current_for(p.0, body.epoch))
+            && frame.walk_context()
+    });
+    let pad_held = pad.is_some_and(|p| p.held(ControlAction::JumpJetpack));
+    let pad_pressed = pad.is_some_and(|p| p.pressed(ControlAction::JumpJetpack));
     let key_held = keys.pressed(KeyCode::Space);
     let held = key_held || pad_held;
-    // Hot connect or device switch must not synthesize a fresh jump from a
-    // button already down. Existing held semantics remain unchanged.
-    let pressed = held && !body.space_held && (key_held || device == body.pad_device);
+    // The adapter disarms hot connects, modal/epoch and device swaps. The
+    // existing shared hold latch combines keyboard and pad without a double
+    // jump (including a native press+release within one frame).
+    let pressed = !body.space_held && (key_held || pad_pressed);
     body.space_held = held;
-    body.pad_device = device;
     let active = body.vehicle.is_none()
         && *mode == InputMode::Play
         && *camera == CameraMode::Walk
@@ -328,23 +335,16 @@ fn walk(
         let sensitivity = prefs.as_ref().map_or(1.0, |p| p.mouse_sensitivity);
         if motion.delta != Vec2::ZERO {
             view.turn(motion.delta * sensitivity);
-        } else if let Some((_, p)) = pad {
-            // Right stick is an angular speed, not frame-rate-dependent
-            // synthetic mouse events. 2rad/s at full deflection.
-            let stick = pad_axes(p.right_stick());
-            let pseudo = Vec2::new(stick.x, -stick.y)
-                * (2.0 * time.delta_secs().min(0.05) / SENSITIVITY as f32);
-            view.turn(pseudo * sensitivity);
+        } else if let Some(p) = pad {
+            view.turn(p.look_pixels(time.delta_secs(), SENSITIVITY));
         }
     }
     let axes = if active {
         let layout = prefs
             .as_ref()
             .map_or(crate::preferences::WalkLayout::Wasd, |p| p.walk_layout);
-        select_axes(
-            movement_axes(&keys, layout),
-            pad.map_or(Vec2::ZERO, |(_, p)| p.left_stick()),
-        )
+        let keyboard = movement_axes(&keys, layout);
+        pad.map_or(keyboard, |p| p.choose_move(keyboard))
     } else {
         Vec2::ZERO
     };
@@ -353,7 +353,7 @@ fn walk(
         strafe: axes.x,
         sprint: active
             && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-                || pad.is_some_and(|(_, p)| p.pressed(GamepadButton::LeftThumb))),
+                || pad.is_some_and(|p| p.held(ControlAction::Sprint))),
         look: view.look(),
         enabled: active,
     }));
@@ -418,5 +418,94 @@ fn capture_mouse(
             mouse.clear_just_pressed(button);
         }
         *swallow_s -= time.delta_secs();
+    }
+}
+
+#[cfg(test)]
+mod controller_pad_producer_tests {
+    use super::*;
+    use crate::{
+        input::gamepad::{PadControl, producer_fixture as f},
+        session::Role,
+    };
+    use bevy::{ecs::system::RunSystemOnce, input::gamepad::GamepadAxis};
+    #[test]
+    fn e121_real_walk_producer_queues_one_jump_and_neutralizes_device_swap() {
+        let mut a = f::app(Role::Guest);
+        let pose = a
+            .world()
+            .resource::<Players>()
+            .get(f::local(&a))
+            .unwrap()
+            .pose;
+        let mut body = LocalBody::default();
+        body.review_snap(pose, 7);
+        a.world_mut().insert_resource(body);
+        let first = f::connect(&mut a);
+        let second = f::connect(&mut a);
+        f::axis(&mut a, first, GamepadAxis::LeftStickY, 1.0);
+        f::button(&mut a, first, PadControl::South, 1.0);
+        // Fixture simultaneously holds real controller Jump and an existing
+        // physical keyboard-equivalent input state; production emits one.
+        {
+            let mut keys = a.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::Space);
+            keys.press(KeyCode::KeyA);
+        }
+        a.world_mut().run_system_once(walk).unwrap();
+        let actions = f::actions(&mut a);
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|a| matches!(a, ActionKind::Jump))
+                .count(),
+            1
+        );
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|a| matches!(a, ActionKind::Walk(_)))
+                .count(),
+            1
+        );
+        assert!(
+            actions.iter().any(
+                |a| matches!(a,ActionKind::Walk(w)if w.enabled&&w.forward==0.0&&w.strafe== -1.0)
+            )
+        );
+        assert!(actions.contains(&ActionKind::JetpackHeld(true)));
+        a.update();
+        a.world_mut().run_system_once(walk).unwrap();
+        assert!(!f::actions(&mut a).contains(&ActionKind::Jump));
+        // Second device held at takeover; must not sustain or reissue jump.
+        f::button(&mut a, second, PadControl::South, 1.0);
+        {
+            let mut keys = a.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::Space);
+            keys.release(KeyCode::KeyA);
+        }
+        f::disconnect(&mut a, first);
+        a.world_mut().run_system_once(walk).unwrap();
+        let actions = f::actions(&mut a);
+        assert!(
+            actions.contains(&ActionKind::JetpackHeld(false))
+                && !actions.contains(&ActionKind::Jump)
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a,ActionKind::Walk(w)if w.forward==0.0&&w.strafe==0.0))
+        );
+        f::button(&mut a, second, PadControl::South, 0.0);
+        a.update();
+        f::button(&mut a, second, PadControl::South, 1.0);
+        a.world_mut().run_system_once(walk).unwrap();
+        assert_eq!(
+            f::actions(&mut a)
+                .iter()
+                .filter(|a| matches!(a, ActionKind::Jump))
+                .count(),
+            1
+        );
     }
 }

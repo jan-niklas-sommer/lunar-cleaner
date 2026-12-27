@@ -9,9 +9,12 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::{
-    input::{CameraMode, InputMode},
+    input::{
+        CameraMode, InputMode,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame},
+    },
     palette,
-    player::controller::{ControllerSet, View},
+    player::controller::{ControllerSet, SENSITIVITY, View},
     session::GameState,
     world_origin::{MainCamera, WorldOrigin},
 };
@@ -71,6 +74,8 @@ fn active(state: Res<State<GameState>>, camera: Res<CameraMode>, mode: Res<Input
 /// Oben ist wie beim Laufen die lokale Kugelnormale.
 fn look(
     motion: Res<AccumulatedMouseMotion>,
+    time: Res<Time>,
+    controller: Option<Res<ControllerFrame>>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
     origin: Res<WorldOrigin>,
     mut camera: Single<&mut Transform, (With<MainCamera>, With<FlyCam>)>,
@@ -81,7 +86,17 @@ fn look(
     let edge = camera.up().as_dvec3() * -forward.dot(up).signum();
     let mut view = View::new(up, forward, edge);
     if cursor.grab_mode != CursorGrabMode::None {
-        view.turn(motion.delta);
+        let delta = if motion.delta != Vec2::ZERO {
+            motion.delta
+        } else {
+            controller
+                .as_deref()
+                .filter(|p| p.context == ControllerContext::DeveloperFly)
+                .map_or(Vec2::ZERO, |p| {
+                    p.look_pixels(time.delta_secs(), SENSITIVITY)
+                })
+        };
+        view.turn(delta);
     }
     camera.rotation = view.rotation();
 }
@@ -90,14 +105,24 @@ fn fly(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     scroll: Res<AccumulatedMouseScroll>,
+    controller: Option<Res<ControllerFrame>>,
     origin: Res<WorldOrigin>,
     camera: Single<(&mut Transform, &mut FlyCam), With<MainCamera>>,
 ) {
     let (mut transform, mut cam) = camera.into_inner();
-    let ticks = match scroll.unit {
+    let pad = controller
+        .as_deref()
+        .filter(|p| p.context == ControllerContext::DeveloperFly);
+    let mut ticks = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_TICK,
     };
+    if ticks == 0.0 {
+        ticks = pad.map_or(0.0, |p| {
+            p.pressed(ControlAction::FlyFaster) as i8 as f32
+                - p.pressed(ControlAction::FlySlower) as i8 as f32
+        });
+    }
     if ticks != 0.0 {
         cam.speed = (cam.speed * SPEED_STEP.powf(ticks.signum())).clamp(2.0, 4_000.0);
     }
@@ -128,5 +153,48 @@ fn fly(
     }
     if let Some(direction) = direction.try_normalize() {
         transform.translation += direction * cam.speed * time.delta_secs();
+    } else if let Some(p) = pad {
+        let d = *forward * p.move_axes.y + *right * p.move_axes.x + up * p.climb;
+        if d.is_finite() {
+            transform.translation += d.clamp_length_max(1.0) * cam.speed * time.delta_secs();
+        }
+    }
+}
+
+#[cfg(test)]
+mod controller_local_camera_tests {
+    use super::*;
+    use crate::{
+        input::gamepad::{PadControl, producer_fixture as f},
+        session::Role,
+    };
+    use bevy::{ecs::system::RunSystemOnce, input::gamepad::GamepadAxis};
+    #[test]
+    fn e121_existing_development_camera_uses_real_pad_without_host_intents() {
+        let mut a = f::app(Role::Guest);
+        a.world_mut().insert_resource(CameraMode::Fly);
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f32(0.05));
+        a.world_mut().insert_resource(time);
+        let cam = a
+            .world_mut()
+            .query_filtered::<Entity, With<MainCamera>>()
+            .single(a.world())
+            .unwrap();
+        a.world_mut()
+            .entity_mut(cam)
+            .insert(FlyCam { speed: START_SPEED });
+        let before = *a.world().get::<Transform>(cam).unwrap();
+        let pad = f::connect(&mut a);
+        f::axis(&mut a, pad, GamepadAxis::RightStickX, 0.9);
+        f::axis(&mut a, pad, GamepadAxis::LeftStickY, 1.0);
+        f::button(&mut a, pad, PadControl::Rb, 1.0);
+        a.world_mut().run_system_once(look).unwrap();
+        a.world_mut().run_system_once(fly).unwrap();
+        let after = a.world().get::<Transform>(cam).unwrap();
+        assert_ne!(before.rotation, after.rotation);
+        assert!(after.translation.distance(before.translation) > 0.1);
+        assert!(a.world().get::<FlyCam>(cam).unwrap().speed > START_SPEED);
+        assert!(f::actions(&mut a).is_empty());
     }
 }
