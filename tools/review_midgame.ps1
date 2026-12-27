@@ -85,7 +85,7 @@ $artifactResults=@(foreach ($name in $paths) {
     } else { [pscustomobject]@{name=$name;bytes=0;sha256=$null;valid=$false} }
 })
 $unchanged=((Get-FileHash -LiteralPath $exePath -Algorithm SHA256).Hash -eq $hash) -and ((Get-FileHash -LiteralPath $balance -Algorithm SHA256).Hash -eq $balanceHash)
-$success=$null -eq $problem -and $exitCode -eq 0 -and $unchanged -and @($samples).Count -gt 1 -and @($marks | Where-Object {$_ -match 'E112_MIDGAME_NATIVE_COMPLETE'}).Count -eq 1 -and @($marks | Where-Object {$_ -match 'E112_MIDGAME_FAILED'}).Count -eq 0 -and @($artifactResults | Where-Object {-not $_.valid}).Count -eq 0
+$success=$null -eq $problem -and $exitCode -eq 0 -and $unchanged -and $samples.Count -gt 1 -and @($marks | Where-Object {$_ -match 'E112_MIDGAME_NATIVE_COMPLETE'}).Count -eq 1 -and @($marks | Where-Object {$_ -match 'E112_MIDGAME_FAILED'}).Count -eq 0 -and @($artifactResults | Where-Object {-not $_.valid}).Count -eq 0
 $result=[ordered]@{
     commit=$Commit;exe_sha256=$hash;balance_sha256=$balanceHash;hashes_unchanged=$unchanged;success=$success;error=$problem;exit_code=$exitCode
     elapsed_process_s=$timer.Elapsed.TotalSeconds;sample_interval_ms=500;process_samples=$samples.Count
