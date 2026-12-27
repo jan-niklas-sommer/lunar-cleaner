@@ -372,8 +372,8 @@
     },
     {
       "task": "E132-E133-DOT-LIVE-UPGRADES",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/powertrain_parts.rs",
         "src/vehicles/attachments.rs",
@@ -383,8 +383,8 @@
         "src/models/vehicle_customization.rs",
         "docs/abnahme/E132-E133-live-doti.md"
       ],
-      "note": "Actual game vehicle part and paint purchase/menu/presentation using real frozen profile and garage authority; no replacement model or real weapon engineering",
-      "updated": "2026-12-27T19:19:48+00:00"
+      "note": "Source 812b2f0 + 14f95fe actual garage UI/host order/paint variant; central dispatch and garage art gate pending",
+      "updated": "2026-12-27T19:35:11+00:00"
     },
     {
       "task": "E200-E227-DOT-MASKS",
@@ -470,6 +470,17 @@
       ],
       "note": "Owner-requested mandatory Minecraft-inspired intuitive menu architecture with existing Cozy Lunex and actual world/coop/save paths; no duplicate menus or copied assets",
       "updated": "2026-12-27T19:33:47+00:00"
+    },
+    {
+      "task": "E227-DOT-R6-DIAGNOSTIC",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/rim_diagnostics.rs",
+        "docs/abnahme/E227-r6-diagnostic.md"
+      ],
+      "note": "Root-cause actual R5 native image unchanged: trace chart seam/near-far geometry and actual draw path, propose smallest true geometry correction; do not touch active volume material",
+      "updated": "2026-12-27T19:35:13+00:00"
     }
   ],
   "acks": [
@@ -497,5 +508,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:33:47+00:00"
+  "reported_at": "2026-12-27T19:35:13+00:00"
 }
