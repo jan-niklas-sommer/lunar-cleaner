@@ -276,17 +276,6 @@
       "updated": "2026-12-27T17:37:46+00:00"
     },
     {
-      "task": "E128-DOT-RESEARCH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/economy/research.rs",
-        "docs/abnahme/E128-doti.md"
-      ],
-      "note": "Source 3625bab ready; actual wallet verification and persistence/real HUD adapter pending",
-      "updated": "2026-12-27T17:40:00+00:00"
-    },
-    {
       "task": "E116-DOT-STREAM",
       "slot": null,
       "state": "ready",
@@ -330,31 +319,15 @@
       "updated": "2026-12-27T17:41:53+00:00"
     },
     {
-      "task": "E114-DOT-CAMPAIGN-SAVE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "src/session.rs",
-        "src/net/sync.rs",
-        "src/net/depth_sync.rs",
-        "src/net/systems.rs",
-        "docs/abnahme/E114-doti.md"
-      ],
-      "note": "Bind exact E113 frozen campaign profile to real new-host/solo creation, versioned disk archive and validated guest/rejoin snapshots; preserve old formats and no accidental legacy progression; E128 state later",
-      "updated": "2026-12-27T17:45:47+00:00"
-    },
-    {
       "task": "E127-DOT-WEATHER",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/weather.rs",
         "docs/abnahme/E127-doti.md"
       ],
-      "note": "Deterministic tick/seed weather zones and real presentation inputs for existing sky/audio; no separate clock or gameplay changes",
-      "updated": "2026-12-27T17:46:48+00:00"
+      "note": "Source fca83a9 ready, actual seed tests queued; real sky/audio adapter pending",
+      "updated": "2026-12-27T17:57:33+00:00"
     },
     {
       "task": "E125-DOT-TIMELAPSE",
@@ -406,6 +379,36 @@
       ],
       "note": "Actual Lunex research graph view, typed quote and host-action adapter, no fabricated UI purchase/results",
       "updated": "2026-12-27T17:49:40+00:00"
+    },
+    {
+      "task": "E117-DOT-INSTANCING",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/models/instances.rs",
+        "docs/abnahme/E117-doti.md"
+      ],
+      "note": "Existing Bevy mesh/material batching audit and actual shared group planning, no visual placeholders or duplicate renderer",
+      "updated": "2026-12-27T17:57:33+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/economy/research.rs",
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "src/session.rs",
+        "src/session/types.rs",
+        "src/net/sync.rs",
+        "src/net/depth_sync.rs",
+        "src/net/systems.rs",
+        "docs/abnahme/E114-doti.md",
+        "docs/abnahme/E128-doti.md"
+      ],
+      "note": "Bind research to real frozen campaign host, typed actions and receipts, strictly versioned snapshot/save roundtrip; no legacy behavior change",
+      "updated": "2026-12-27T17:57:33+00:00"
     }
   ],
   "acks": [
@@ -433,5 +436,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:56:41+00:00"
+  "reported_at": "2026-12-27T17:57:33+00:00"
 }
