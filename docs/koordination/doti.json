@@ -383,14 +383,14 @@
     },
     {
       "task": "E135-DOT-RECOVERY",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/recovery.rs",
         "docs/abnahme/E135-doti.md"
       ],
-      "note": "Fictional vehicle recovery/rope physics on actual curved terrain, mutual authority and safe disconnect/load; no teleport or real device guidance",
-      "updated": "2026-12-27T18:33:16+00:00"
+      "note": "Source a68588b typed actual in-game support and consent; missing authored Tow anchors and integration gates",
+      "updated": "2026-12-27T18:43:31+00:00"
     },
     {
       "task": "E157-DOT-PROFILE",
@@ -437,6 +437,17 @@
       ],
       "note": "Cozy illustrated achievement icons and gallery presentation; no unlock authority or false claims",
       "updated": "2026-12-27T18:42:35+00:00"
+    },
+    {
+      "task": "E136-DOT-TRAILER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/supply/trailer.rs",
+        "docs/abnahme/E136-doti.md"
+      ],
+      "note": "Game-only mobile supply trailer state and virtual terrain support, no real-world engineering; preserve actual in-game resource accounting and existing asset gating",
+      "updated": "2026-12-27T18:43:31+00:00"
     }
   ],
   "acks": [
@@ -464,5 +475,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:42:35+00:00"
+  "reported_at": "2026-12-27T18:43:32+00:00"
 }
