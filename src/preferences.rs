@@ -93,10 +93,12 @@ impl Default for Preferences {
 }
 impl Preferences {
     pub fn path() -> Result<PathBuf, String> {
-        crate::save::default_path()?
+        let path = crate::save::default_path()?
             .parent()
             .map(|p| p.join("einstellungen.toml"))
-            .ok_or("Kein Einstellungsverzeichnis.".into())
+            .ok_or_else(|| "Kein Einstellungsverzeichnis.".to_string())?;
+        crate::test_world::active().check_preferences_path(&path)?;
+        Ok(path)
     }
     fn normalize(&mut self) {
         let d = Self::default();

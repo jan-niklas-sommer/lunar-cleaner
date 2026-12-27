@@ -92,6 +92,29 @@ impl Context {
             .as_ref()
             .map(|p| p.join("Eisplanet").join("spielstand.eis"))
     }
+    /// Recheck the real local preferences target on every load/write, rather
+    /// than relying exclusively on the successful process-start validation.
+    /// A regular game keeps its historical path behaviour unchanged.
+    pub fn check_preferences_path(&self, path: &Path) -> Result<(), String> {
+        if !self.is_isolated() {
+            return Ok(());
+        }
+        let expected = self
+            .data_root()
+            .ok_or_else(|| fail("Testprofil fehlt"))?
+            .join("Eisplanet/einstellungen.toml");
+        let actual = self.contained(path, false)?;
+        if actual != self.contained(&expected, false)? {
+            return Err(fail(
+                "Einstellungen liegen nicht im freigegebenen Testprofil",
+            ));
+        }
+        if !absent(path) {
+            regular(path)?;
+        }
+        Ok(())
+    }
+
     /// All actual isolated file I/O must remain inside the same marked root.
     /// Official paths may not be marked test paths, including canonical targets.
     pub fn check_save_path(&self, path: &Path, write: bool) -> Result<(), String> {
@@ -913,6 +936,24 @@ pub(crate) mod fixture {
         assert!(!f.profile.join(CLAIM).exists());
         f.startup.args.clear();
         assert!(preflight(&f.startup).is_ok());
+    }
+    #[test]
+    fn preferences_rechecked_after_successful_preflight_reject_later_hardlink() {
+        let f = Fixture::new(Mode::Review);
+        let ctx = f.context();
+        let expected = f.profile.join("Eisplanet/einstellungen.toml");
+        assert!(ctx.check_preferences_path(&expected).is_ok());
+        fs::create_dir(expected.parent().unwrap()).unwrap();
+        let outside = f.dir.join("ordinary-preferences.toml");
+        fs::write(&outside, b"master = 0.8").unwrap();
+        fs::hard_link(&outside, &expected).unwrap();
+        assert!(ctx.check_preferences_path(&expected).is_err());
+        assert!(ctx.check_preferences_path(&outside).is_err());
+        assert_eq!(fs::read(&outside).unwrap(), b"master = 0.8");
+        assert!(Context::NORMAL.check_preferences_path(&outside).is_ok());
+        fs::remove_file(&expected).unwrap();
+        fs::write(&expected, b"master = 0.0").unwrap();
+        assert!(ctx.check_preferences_path(&expected).is_ok());
     }
     #[test]
     fn real_profile_lease_restart_and_local_protocol_boundary() {
