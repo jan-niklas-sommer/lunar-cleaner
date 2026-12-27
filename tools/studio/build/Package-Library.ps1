@@ -41,8 +41,19 @@ function Assert-Source([string]$Root,[string]$Commit) {
     if ((Get-Git $Root @('rev-parse','HEAD')) -ne $Commit) {throw 'HEAD änderte sich während der Paketierung.'}
     # Own uncommitted tooling/documentation may be developed; build inputs may not.
     # Unknown, ignored compilation files are not allowed by the explicit entry-point structure.
-    $dirty=Get-Git $Root @('status','--porcelain','--untracked-files=all','--','src','assets','Cargo.toml','Cargo.lock','build.rs','.cargo','rust-toolchain','rust-toolchain.toml')
+    $dirty=Get-Git $Root @('status','--porcelain','--untracked-files=all','--','src','assets','tools/firing_order/upstream/LICENSE','Cargo.toml','Cargo.lock','build.rs','.cargo','rust-toolchain','rust-toolchain.toml')
     if ($dirty) {throw "Buildquellen müssen mit Commit übereinstimmen:`n$($dirty -join "`n")"}
+}
+# Original legal documents only: names vary (LICENSE-MIT, FiraSans-License.txt,
+# OFL.txt). Accept the legal basename in a runtime asset family, not a whole
+# source tree and not arbitrary *license* or *README* files in the repository.
+function Test-AssetNoticeName([string]$Path) {
+    if ($Path -notmatch '^assets/(audio|fonts|ui|nature|models|materials)/') {return $false}
+    $name=[IO.Path]::GetFileName($Path)
+    if ([IO.Path]::GetExtension($name) -notin @('.md','.txt','')) {return $false}
+    # Preserve the original LICENSE*/NOTICE* prefix rules as well as common
+    # suffix forms and bare OFL/COPYING/COPYRIGHT notices.
+    $name -match '^(?:CREDITS\.(?:md|txt)|QUELLE\.(?:md|txt)|LICEN[CS]E.*|NOTICE.*|(?:[^/]+[-_.])?(?:LICEN[CS]E|NOTICE|OFL|COPYING|COPYRIGHT)(?:[-_.].*)?)$'
 }
 function Get-AssetPlan([string]$Repo,[string]$Commit) {
     $tracked=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -64,12 +75,33 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
              $p -match '^assets/materials/.+\.(png|ktx2|rgba8)$' -or
              $p -match '^assets/ui/(catalog|svg/.+/raster)/.+\.png$' -or
              $p -match '^assets/licenses/[^/]+\.txt$' -or
-             $p -match '^assets/(audio|fonts|ui|nature|models|materials)/.+/(CREDITS|QUELLE|LICENSE[^/]*|NOTICE[^/]*)\.(md|txt)$' -or
-             $p -match '^assets/(audio|fonts|nature)/(CREDITS|QUELLE|LICENSE[^/]*|NOTICE[^/]*)\.(md|txt)$' -or
+             (Test-AssetNoticeName $p) -or
              $p -eq 'assets/nature/README.md' -or $p -eq 'assets/ui/catalog/QUELLE.md' -or
              $p -eq 'assets/audio/ice_layers/README.md'
         if ($yes) {[void]$keep.Add($p)}
     }
+    # Some original family provenance accompanies a runtime export as README.md
+    # rather than CREDITS.md (equipment cites the model sources and catalog;
+    # station decals cite the two Fira families). Only pair with shipped assets.
+    $sourceDocs=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($p in $keep) {
+        if ($p -match '^(assets/(?:models/[^/]+|materials/trims/[^/]+))/.+\.(?:glb|png|ktx2|rgba8)$') {
+            $candidate=$Matches[1]+'/README.md'
+            if ($tracked.Contains($candidate)) { [void]$sourceDocs.Add($candidate) }
+        }
+        if ($p -match '^assets/ui/svg/equipment/raster/.+\.png$') { [void]$sourceDocs.Add('assets/ui/svg/equipment/README.md') }
+    }
+    foreach($doc in $sourceDocs) {
+        if (!$tracked.Contains($doc)) {throw "Asset-Quellnachweis fehlt in Git: $doc"}
+        [void]$keep.Add($doc)
+    }
+    # The shipped engine credits literally name this original MIT notice. Keep
+    # its exact repo-relative path; do NOT open a general tools/ packaging rule.
+    $engineNotice='tools/firing_order/upstream/LICENSE'
+    if ((Get-Git $Repo @('ls-tree','-r','--name-only',$Commit,'--',$engineNotice)) -cne $engineNotice) {
+        throw "Referenzierte Originalbeilage fehlt in Git: $engineNotice"
+    }
+    [void]$keep.Add($engineNotice)
     # GLB external references are an explicit transitive closure, not a generic directory copy.
     $refs=@()
     foreach($p in @($keep|Where-Object {$_ -match '\.glb$'}|Sort-Object)) {
@@ -98,7 +130,11 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
     }
     $required=@('assets/balancing.toml','assets/fonts/FiraSans-Regular.ttf','assets/shaders/planet_surface.wesl',
         'assets/shaders/e154_wear_surface.wesl','assets/audio/engines/mix.toml','assets/nature/manifest.toml',
-        'assets/models/transport/g_klasse.glb','assets/materials/trims/vehicles/base_color.png')
+        'assets/models/transport/g_klasse.glb','assets/materials/trims/vehicles/base_color.png',
+        'assets/fonts/FiraSans-Bold.ttf','assets/fonts/FiraMono-Medium.ttf','assets/fonts/QUELLE.md',
+        'assets/fonts/FiraSans-License.txt','assets/fonts/FiraMono-License.txt','assets/audio/engines/CREDITS.md',
+        'assets/audio/CREDITS.md','assets/nature/README.md','assets/licenses/fastnoise-lite-1.1.1.txt',
+        'assets/licenses/bevy-planet-engine-0.1.1.txt')
     foreach($p in $required){if(!$keep.Contains($p)){throw "Pflichtasset fehlt: $p"}}
     [ordered]@{Files=@($keep|Sort-Object -CaseSensitive);Refs=$refs;Tracked=$tracked.Count}
 }

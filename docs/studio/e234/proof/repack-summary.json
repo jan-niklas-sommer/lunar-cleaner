@@ -1,0 +1,33 @@
+{
+  "baseline_executable": "8defdfafe0072e42c5335259ac25f475727b32ca97745e46d1efa8a2164e3c89",
+  "gameplay_commit": "88899ed0297d3ba0757ad1ef0b2a217fa1bc5f9a",
+  "no_recompile": true,
+  "source_archive_sha256": "f59a06727f3920a46c0ccfbae044d987566460f0a474bdc79f21d68b8fe310d7",
+  "proof_archive_sha256": "25ba1b99773609437956ac8910cb5597583259459f81fc5d7f144c9225177090",
+  "proof_manifest_sha256": "f896625da97c40ee12ad6d0122b1907e2b3d68e8a36d622499d4859fd5f84621",
+  "proof_archive_bytes": 83875808,
+  "payload_count": 2041,
+  "dependency_notices": 415,
+  "added_relative_paths": [
+    "assets/fonts/FiraMono-License.txt",
+    "assets/fonts/FiraSans-License.txt",
+    "assets/materials/trims/common/README.md",
+    "assets/materials/trims/station/README.md",
+    "assets/materials/trims/tech/README.md",
+    "assets/materials/trims/vehicles/README.md",
+    "assets/materials/trims/wear/README.md",
+    "assets/models/bots/README.md",
+    "assets/models/early/README.md",
+    "assets/models/heavy/README.md",
+    "assets/models/jetpack/README.md",
+    "assets/models/player/README.md",
+    "assets/models/registry/README.md",
+    "assets/models/supply/README.md",
+    "assets/models/terrain/README.md",
+    "assets/models/transport/README.md",
+    "assets/models/work/README.md",
+    "assets/ui/svg/equipment/README.md",
+    "tools/firing_order/upstream/LICENSE"
+  ],
+  "verified_in_fresh_unzip": true
+}
