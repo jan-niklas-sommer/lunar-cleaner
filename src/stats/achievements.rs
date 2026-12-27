@@ -304,7 +304,7 @@ struct Before {
 }
 /// One archive for this actual validated world; no parallel gameplay clock,
 /// personal wallet, account-level assumptions, or startup unlocks.
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Default, Debug, Clone)]
 pub struct AchievementState {
     binding: Option<Binding>,
     status: AchievementEligibility,

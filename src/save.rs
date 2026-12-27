@@ -213,6 +213,7 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     let balancing = world.resource::<Balancing>().clone();
     let mut states = Replication::encode_persistent(world);
     session::mode::append_active(world,&mut states)?;
+        session::append_expedition(world,&mut states)?;
     if let Some(volume) = ice.volume() {
         let saved = VolumeSave::from_excavation(
             &volume.profile,
@@ -270,6 +271,7 @@ impl CapturedRound {
         let balancing = world.resource::<Balancing>().clone();
         let mut states = Replication::encode_persistent(world);
         session::mode::append_active(world,&mut states)?;
+        session::append_expedition(world,&mut states)?;
         let stored = if let Some(volume) = ice.volume() {
             let depth = volume.excavation.depth();
             // DPT1 uses an 8-byte batch header plus a 28-byte record
@@ -577,6 +579,7 @@ impl SaveWork {
         // state before any write, including independent generator field sums.
         // The sanitized Prepared value is discarded, never installed or encoded.
         let new_mode=session::mode::mode_blob(&snapshot.states)?.map(<[u8]>::to_vec);
+        let new_expedition=session::expedition_identity(&snapshot.states)?;
         let prepared=prepare_cancellable(&registry_only, snapshot, cancel)?;
         check_cancel(cancel)?;
         if path.exists(){
@@ -587,6 +590,9 @@ impl SaveWork {
             let len=existing.metadata().map_err(|e|e.to_string())?.len();
             let (h,raw)=depth::read_envelope_for(&mut existing,len,versions(kind(&ctx)),kind(&ctx))?;
             let prior=decode_payload(h.version,&raw)?;
+            if session::expedition_identity(&prior.states)? != new_expedition {
+                return Err("expedition profile may not be changed or discarded in existing world slot".into());
+            }
             if session::mode::mode_blob(&prior.states)?!=new_mode.as_deref(){
                 // Permit a same-world *strengthening* of locks after a
                 // compatible unknown profile-version load, not a mode swap.
@@ -652,6 +658,7 @@ pub struct Prepared {
     research: Option<crate::economy::research::ResearchState>,
     history: Option<HistoryRecorder>,
     mode: Option<session::mode::ModeRecord>,
+    expedition: Option<session::PreparedExpedition>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -675,6 +682,7 @@ fn prepare_cancellable_profile(
         world: stored,
     } = snapshot;
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
+    let expedition_archive=session::take_expedition(&mut blobs)?;
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
@@ -744,6 +752,9 @@ fn prepare_cancellable_profile(
         }
     };
     check_cancel(cancel)?;
+    let expedition=session::prepare_expedition(expedition_archive,mode.as_ref(),crate::test_world::for_world(world),
+        volume.as_ref(),&grid,&states,&values)?;
+    check_cancel(cancel)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
     for player in &mut states.resource_mut::<Players>().0 {
@@ -797,6 +808,7 @@ fn prepare_cancellable_profile(
         research: None,
         history: None,
         mode,
+        expedition,
     })
 }
 
@@ -993,6 +1005,8 @@ impl Prepared {
         if let Some(mut epoch) = world.get_resource_mut::<session::SnapshotEpoch>() {
             epoch.0 = epoch.0.wrapping_add(1);
         }
+        session::install_expedition(world,self.expedition.take())
+            .expect("exact expedition prepared and validated before save publication");
         let history_epoch = world.resource::<session::SnapshotEpoch>().0;
         if world.contains_resource::<HistoryRuntime>() || self.history.is_some() {
             world.insert_resource(HistoryRuntime::loaded(
@@ -1145,7 +1159,10 @@ mod tests {
         let mut a=test_app();a.insert_resource(ctx.clone());
         let mut draft=FreeplayDraft::standard(WorldSeed(0x9898)).unwrap();
         draft.edit_batch(draft.revision(),&[Edit::number("welt.radius_m",100.),Edit::number("welt.hex_ziel_m2",500.)]).unwrap();
-        let frozen=draft.freeze();let plan=session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Sandbox,&ctx).unwrap();
+        let candidate=draft.freeze();
+        let frozen=FreeplayDraft::from_frozen_copy(candidate.balancing(),candidate.volume(),candidate.campaign()).unwrap().freeze();
+        assert!(frozen.expedition().is_none());
+        let plan=session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Sandbox,&ctx).unwrap();
         plan.install(a.world_mut(),Role::Solo).unwrap();a.world_mut().run_schedule(StateTransition);
         a.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
         let spawn=crate::game::home_base::spawn_for(a.world(),PlayerId::HOST);
@@ -1173,6 +1190,55 @@ mod tests {
         b.world_mut().resource_mut::<Players>().join(PlayerId::HOST,spawn);
         assert_ne!(b.world().resource::<ModeRecord>().id(),record.id());
         assert!(save(b.world(),&slot).is_err());assert_eq!(fs::read(&slot).unwrap(),old);
+    }
+    #[test]
+    fn e199_e163_actual_explicit_world_save_restore_and_no_legacy_upgrade() {
+        use crate::{balancing::{campaign::ExpeditionSettings,freeplay::FreeplayDraft,strata::WorldSeed},
+            planet::discovery_runtime, session::mode::WorldMode, stats::achievements::{AchievementState,AchievementThresholds},
+            supply::gas::GasNetwork};
+        let fixture=crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Sandbox);
+        let ctx=fixture.context();
+        let mut a=test_app();
+        a.insert_resource(ctx.clone()).replicate::<GasNetwork>("gas");
+        let frozen=FreeplayDraft::standard(WorldSeed(42)).unwrap().freeze();
+        let expected=frozen.expedition().unwrap().clone();
+        session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Sandbox,&ctx).unwrap().install(a.world_mut(),Role::Solo).unwrap();
+        a.world_mut().run_schedule(StateTransition);
+        a.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        let spawn=crate::game::home_base::spawn_for(a.world(),PlayerId::HOST);
+        a.world_mut().resource_mut::<Players>().join(PlayerId::HOST,spawn);
+        let discovery=discovery_runtime::capture(a.world()).unwrap().unwrap();
+        assert_eq!(a.world().resource::<ExpeditionSettings>(),&expected);
+        assert!(a.world().get_resource::<AchievementThresholds>().is_none());
+        assert_eq!(a.world().get_resource::<AchievementState>().and_then(AchievementState::snapshot),None);
+        let path=default_path_for_world(a.world()).unwrap();
+        save(a.world(),&path).unwrap();
+        let mut b=test_app();
+        b.insert_resource(ctx.clone()).replicate::<GasNetwork>("gas");
+        load(b.world(),&path).unwrap().install(b.world_mut(),Role::Solo);
+        b.world_mut().run_schedule(StateTransition);
+        assert_eq!(b.world().resource::<ExpeditionSettings>(),&expected);
+        assert_eq!(discovery_runtime::capture(b.world()).unwrap(),Some(discovery));
+        assert!(b.world().get_resource::<AchievementThresholds>().is_none());
+        let mut old=capture(b.world()).unwrap();
+        old.states.retain(|b|!b.key.starts_with("__expedition_"));
+        let frozen=b.world().get_resource::<session::FrozenCampaignProfile>().cloned();
+        let research=b.world().get_resource::<crate::economy::research::ResearchState>().cloned();
+        let mut historical=prepare_cancellable_profile(b.world(),old,None,frozen.as_ref()).unwrap();
+        historical.frozen_profile=frozen;
+        historical.research=research;
+        assert!(historical.expedition.is_none());
+        // Loading old explicit mode without the config never reads current stock
+        // or silently creates progress; existing active save cannot lose it.
+        historical.install(b.world_mut(),Role::Solo);
+        b.world_mut().run_schedule(StateTransition);
+        assert!(b.world().get_resource::<ExpeditionSettings>().is_none());
+        assert!(discovery_runtime::capture(b.world()).unwrap().is_none());
+        // This is the same mode/profile with an old absent expedition tag.
+        // The new writer must not erase the existing frozen expedition.
+        let bytes=fs::read(&path).unwrap();
+        assert!(save(b.world(),&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(),bytes);
     }
     #[test]
     fn e156_explicit_mode_slots_parse_exact_namespace_only(){

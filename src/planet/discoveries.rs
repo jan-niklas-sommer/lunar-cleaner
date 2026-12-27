@@ -720,6 +720,44 @@ impl DiscoveryJournal {
             entries,
         })
     }
+    /// Strict incremental validation against the actual candidate excavation
+    /// before its sparse checkpoint is committed. A previous validated guest
+    /// journal remains the proof for untouched fields; newly affected sites
+    /// must match the new committed depth, and old entries never disappear.
+    pub(crate) fn stage_guest_delta(
+        &self, layout:&DiscoveryLayout, round:&VolumeRound, grid:&PlanetGrid,
+        snapshot:DiscoverySnapshot, confirmed_floor:Option<u64>, fields:&[HexId],
+    ) -> Result<Self,String> {
+        if !layout.same_world(round,grid) || snapshot.world != layout.world || self.world != layout.world
+            || snapshot.last_seen_seq != confirmed_floor || snapshot.last_seen_seq < self.last_seen_seq
+            || snapshot.entries.len() > layout.sites.len() {
+            return Err("E199 invalid incremental journal scope or receipt".into());
+        }
+        let affected = fields.iter().flat_map(|&f| layout.field_sites(f)).collect::<BTreeSet<_>>();
+        let mut entries = BTreeMap::new();
+        for e in snapshot.entries {
+            let site=layout.site(e.id).ok_or("E199 unknown delta discovery")?;
+            if self.entries.get(&e.id).is_some_and(|prior| prior!=&e)
+                || Some(e.confirmed_seq)>confirmed_floor || e.batch_causes.is_empty()
+                || e.batch_causes.windows(2).any(|p|p[0]>=p[1])
+                || (!self.entries.contains_key(&e.id)
+                    && (!affected.contains(&e.id) || Some(e.confirmed_seq)<=self.last_seen_seq
+                        || !site.fully_clear(round,grid)?))
+                || entries.insert(e.id,e).is_some() {
+                return Err("E199 invalid or rewritten incremental discovery".into());
+            }
+        }
+        if self.entries.keys().any(|id|!entries.contains_key(id)){
+            return Err("E199 delta dropped a confirmed discovery".into());
+        }
+        for id in affected {
+            let site=layout.site(id).ok_or("E199 invalid field index")?;
+            if site.fully_clear(round,grid)? != entries.contains_key(&id) {
+                return Err("E199 changed field has omitted or invented discovery".into());
+            }
+        }
+        Ok(Self{world:snapshot.world,last_seen_seq:snapshot.last_seen_seq,entries})
+    }
     /// Call once after the ordinary authoritative E97/E101 transaction and
     /// before the confirmed report goes away. Guests never originate logs,
     /// and replaying a receipt is idempotent. Return only newly added entries.

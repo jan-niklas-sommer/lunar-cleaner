@@ -13,6 +13,12 @@
 pub mod mode;
 pub mod types;
 
+// Optional, explicitly frozen expedition metadata in the established V4 state channel.
+use crate::balancing::campaign::ExpeditionSettings;
+use crate::planet::discovery_runtime::{self, DiscoveryStateDto, PreparedDiscovery};
+use crate::planet::discoveries::{DiscoveryJournal, DiscoverySnapshot};
+use crate::stats::achievements::{AchievementSnapshot, AchievementThresholds, AchievementState};
+
 use bevy::{
     ecs::{change_detection::Tick, schedule::ScheduleLabel},
     prelude::*,
@@ -681,6 +687,236 @@ pub(crate) fn begin_session_with_campaign_geometry(
         world, role, player, balancing, seed, grid, campaign, research,
     );
 }
+const EXPEDITION_PREFIX: &str = "__expedition_";
+const EXPEDITION_KEY: &str = "__expedition_v1";
+const EXPEDITION_DELTA_KEY: &str = "__expedition_delta_v1";
+const MAX_EXPEDITION_BYTES: usize = 2 << 20;
+const MAX_EXPEDITION_DELTA_BYTES: usize = 512 << 10;
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct ExpeditionArchive {
+    settings: ExpeditionSettings,
+    discovery: DiscoveryStateDto,
+    achievement: Option<Vec<u8>>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct ExpeditionDelta {
+    journal: DiscoverySnapshot,
+    achievement: Option<Vec<u8>>,
+}
+pub(crate) struct PreparedExpedition {
+    pub(crate) settings: ExpeditionSettings,
+    pub(crate) discovery: PreparedDiscovery,
+    pub(crate) journal: DiscoverySnapshot,
+    pub(crate) achievement: Option<AchievementSnapshot>,
+}
+fn remove_expedition(world: &mut World) {
+    world.remove_resource::<ExpeditionSettings>();
+    world.remove_resource::<AchievementThresholds>();
+    if world.contains_resource::<AchievementState>() {
+        world.insert_resource(AchievementState::default());
+    }
+    world.remove_resource::<discovery_runtime::DiscoveryRuntime>();
+    world.remove_resource::<crate::planet::discoveries::DiscoveryLayout>();
+    world.remove_resource::<DiscoveryJournal>();
+    if world.contains_resource::<discovery_runtime::NewDiscoveries>() {
+        world.insert_resource(discovery_runtime::NewDiscoveries::default());
+    }
+}
+fn expedition_eligible(
+    settings: &ExpeditionSettings,
+    radius: f64,
+    mode: &mode::ModeRecord,
+    ctx: &crate::test_world::Context,
+) -> Result<bool, String> {
+    Ok(!ctx.is_isolated() && mode.prospectively_eligible()
+        && settings.is_official_stock(radius)?)
+}
+fn take_tag<T: DeserializeOwned>(
+    blobs: &mut Vec<StateBlob>, key: &str, limit: usize,
+) -> Result<Option<T>, String> {
+    let ids = blobs.iter().enumerate().filter(|(_, b)| b.key.starts_with(EXPEDITION_PREFIX))
+        .map(|(i, _)| i).collect::<Vec<_>>();
+    match ids.as_slice() {
+        [] => Ok(None),
+        [i] if blobs[*i].key == key && blobs[*i].data.len() <= limit => {
+            let (value, rest) = postcard::take_from_bytes(&blobs[*i].data).map_err(|e| e.to_string())?;
+            if !rest.is_empty() { return Err("E199 invalid trailing expedition bytes".into()); }
+            blobs.remove(*i);
+            Ok(Some(value))
+        }
+        _ => Err("E199 unknown, oversized, mixed or duplicate expedition section".into()),
+    }
+}
+fn append_tag<T: Serialize>(blobs: &mut Vec<StateBlob>, key: &str, value: &T, limit: usize) -> Result<(), String> {
+    if blobs.iter().any(|b| b.key.starts_with(EXPEDITION_PREFIX)) {
+        return Err("E199 duplicate expedition metadata".into());
+    }
+    let data = postcard::to_stdvec(value).map_err(|e| e.to_string())?;
+    if data.len() > limit { return Err("E199 expedition section exceeds wire budget".into()); }
+    blobs.push(StateBlob { key: key.into(), data });
+    Ok(())
+}
+fn capture_expedition(world: &World) -> Result<Option<ExpeditionArchive>, String> {
+    let discovered = discovery_runtime::capture(world)?;
+    let Some(settings) = world.get_resource::<ExpeditionSettings>() else {
+        if discovered.is_some() || world.contains_resource::<AchievementThresholds>() {
+            return Err("E199 active state without frozen expedition config".into());
+        }
+        return Ok(None);
+    };
+    let discovery = discovered.ok_or("E199 missing active discovery archive")?;
+    let round = world.resource::<IceWorld>().volume().ok_or("E199 no active volume")?;
+    let mode = world.get_resource::<mode::ModeRecord>().ok_or("E199 explicit world mode missing")?;
+    let radius = round.profile.radius_m;
+    if settings.validated_canonical(radius)? != *settings || discovery.config != settings.discovery {
+        return Err("E199 frozen config changed".into());
+    }
+    let eligible = expedition_eligible(settings, radius, mode, crate::test_world::for_world(world))?;
+    let achievement = capture_achievement(world,settings,mode,round.accounting.last_seq(),eligible)?;
+    Ok(Some(ExpeditionArchive { settings: settings.clone(), discovery, achievement }))
+}
+fn capture_achievement(world:&World,settings:&ExpeditionSettings,mode:&mode::ModeRecord,floor:Option<u64>,eligible:bool)->Result<Option<Vec<u8>>,String>{
+    let actual_state = world.get_resource::<AchievementState>();
+    let threshold = world.get_resource::<AchievementThresholds>().copied();
+    Ok(if eligible {
+        if threshold != Some(settings.achievements) {
+            return Err("E163 frozen achievement thresholds missing".into());
+        }
+        let state = actual_state.ok_or("E163 missing state")?;
+        if state.epoch() != Some(world.resource::<SnapshotEpoch>().0) {
+            return Err("E163 stale achievement epoch".into());
+        }
+        let data = state.snapshot().ok_or("E163 missing committed archive")?.encode()?;
+        AchievementSnapshot::decode(&data, mode, settings.achievements, floor)?;
+        Some(data)
+    } else {
+        if threshold.is_some() || actual_state.and_then(AchievementState::snapshot).is_some() {
+            return Err("E163 achievement archive in ineligible world".into());
+        }
+        None
+    })
+}
+pub(crate) fn append_expedition(world: &World, blobs: &mut Vec<StateBlob>) -> Result<(), String> {
+    if blobs.iter().any(|b|b.key.starts_with(EXPEDITION_PREFIX)){return Err("E199 duplicate expedition metadata".into());}
+    if let Some(archive) = capture_expedition(world)? {
+        append_tag(blobs, EXPEDITION_KEY, &archive, MAX_EXPEDITION_BYTES)?;
+    }
+    Ok(())
+}
+pub(crate) fn take_expedition(blobs: &mut Vec<StateBlob>) -> Result<Option<ExpeditionArchive>, String> {
+    take_tag(blobs, EXPEDITION_KEY, MAX_EXPEDITION_BYTES)
+}
+pub(crate) fn expedition_identity(blobs: &[StateBlob]) -> Result<Option<ExpeditionSettings>, String> {
+    let mut tags=blobs.iter().filter(|b|b.key.starts_with(EXPEDITION_PREFIX));
+    let Some(tag)=tags.next() else{return Ok(None)};
+    if tags.next().is_some()||tag.key!=EXPEDITION_KEY||tag.data.len()>MAX_EXPEDITION_BYTES{
+        return Err("E199 invalid expedition identity section".into());
+    }
+    let (a,tail)=postcard::take_from_bytes::<ExpeditionArchive>(&tag.data).map_err(|e|e.to_string())?;
+    if !tail.is_empty(){return Err("E199 trailing expedition identity bytes".into());}
+    Ok(Some(a.settings))
+}
+pub(crate) fn prepare_expedition(
+    archive: Option<ExpeditionArchive>, mode: Option<&mode::ModeRecord>, ctx: &crate::test_world::Context,
+    volume: Option<&crate::planet::volume_round::VolumeRound>, grid: &PlanetGrid,
+    states: &World, values: &Balancing,
+) -> Result<Option<PreparedExpedition>, String> {
+    let Some(a) = archive else { return Ok(None); }; // exact legacy absence
+    let round = volume.ok_or("E199 expedition requires volume")?;
+    let mode = mode.ok_or("E199 expedition requires explicit mode")?;
+    if a.settings.validated_canonical(grid.radius())? != a.settings || a.discovery.config != a.settings.discovery {
+        return Err("E199 incompatible or noncanonical frozen discovery settings".into());
+    }
+    let home = states.get_resource::<crate::game::home_base::HomeBase>().ok_or("E199 missing frozen HomeBase")?;
+    let gas = states.get_resource::<crate::supply::gas::GasNetwork>().ok_or("E199 missing frozen gas fields")?;
+    let discovery = discovery_runtime::restore_before_publish(&a.discovery, round, grid, home, gas, values)?;
+    let eligible = expedition_eligible(&a.settings, grid.radius(), mode, ctx)?;
+    let achievement = match (eligible, a.achievement) {
+        (true, Some(b)) => Some(AchievementSnapshot::decode(&b,mode,a.settings.achievements,round.accounting.last_seq())?),
+        (false, None) => None,
+        _ => return Err("E163 missing or ineligible achievement section".into()),
+    };
+    Ok(Some(PreparedExpedition { settings: a.settings, discovery, journal: a.discovery.journal, achievement }))
+}
+pub(crate) fn install_expedition(world: &mut World, prepared: Option<PreparedExpedition>) -> Result<(), String> {
+    remove_expedition(world);
+    let Some(p) = prepared else { return Ok(()); };
+    let state = p.achievement.map(|snapshot| {
+        let mode = world.resource::<mode::ModeRecord>();
+        let mut state = AchievementState::default();
+        state.install_confirmed(snapshot, mode, crate::test_world::for_world(world), p.settings.achievements,
+            world.resource::<IceWorld>().volume().unwrap().accounting.last_seq(),
+            world.resource::<SnapshotEpoch>().0, *world.resource::<Role>())?;
+        Ok::<_, String>(state)
+    }).transpose()?;
+    discovery_runtime::install_prepared(world,p.discovery)?;
+    if let Some(state) = state {
+        world.insert_resource(p.settings.achievements);
+        world.insert_resource(state);
+    }
+    world.insert_resource(p.settings);
+    Ok(())
+}
+pub(crate) fn append_expedition_delta(world: &World, blobs: &mut Vec<StateBlob>) -> Result<(), String> {
+    if blobs.iter().any(|b|b.key.starts_with(EXPEDITION_PREFIX)){return Err("E199 duplicate expedition metadata".into());}
+    let journal=discovery_runtime::capture_journal(world)?;
+    match (world.get_resource::<ExpeditionSettings>(),journal) {
+        (None,None)=>Ok(()),
+        (Some(settings),Some(journal))=>{
+            let mode=world.get_resource::<mode::ModeRecord>().ok_or("E199 no mode")?;
+            let floor=world.resource::<IceWorld>().volume().ok_or("E199 no volume")?.accounting.last_seq();
+            // The threshold marker is a validated stock-eligibility certificate
+            // from the exact initial/loaded session, not a local TOML lookup.
+            let eligible=world.contains_resource::<AchievementThresholds>();
+            let achievement=capture_achievement(world,settings,mode,floor,eligible)?;
+            append_tag(blobs,EXPEDITION_DELTA_KEY,&ExpeditionDelta{journal,achievement},MAX_EXPEDITION_DELTA_BYTES)
+        }
+        _=>Err("E199 incomplete expedition delta".into()),
+    }
+}
+pub(crate) fn take_expedition_delta(blobs: &mut Vec<StateBlob>) -> Result<Option<ExpeditionDelta>, String> {
+    take_tag(blobs, EXPEDITION_DELTA_KEY, MAX_EXPEDITION_DELTA_BYTES)
+}
+pub(crate) fn prepare_expedition_delta(
+    world: &World, round: &crate::planet::volume_round::VolumeRound, grid: &PlanetGrid,
+    gas: Option<&crate::supply::gas::GasNetwork>, delta: Option<ExpeditionDelta>,
+    floor: Option<u64>, fields:&[HexId],
+) -> Result<Option<(DiscoveryJournal, Option<AchievementState>)>, String> {
+    let settings = world.get_resource::<ExpeditionSettings>();
+    let (settings, delta) = match (settings, delta) {
+        (None,None) => return Ok(None),
+        (Some(s),Some(d)) => (s,d),
+        _ => return Err("E199 delta cannot add or remove expedition".into()),
+    };
+    let mode = world.get_resource::<mode::ModeRecord>().ok_or("E199 missing mode")?;
+    let values = world.resource::<Balancing>();
+    let journal=discovery_runtime::prepare_guest_delta_at(world,round,grid,gas,values,delta.journal,floor,fields)?;
+    let ctx=crate::test_world::for_world(world);
+    let eligible=world.contains_resource::<AchievementThresholds>();
+    let state = match (eligible, delta.achievement) {
+        (true,Some(b)) => {
+            let mut state = world.get_resource::<AchievementState>().ok_or("E163 no guest baseline")?.clone();
+            let next=AchievementSnapshot::decode(&b,mode,settings.achievements,floor)?;
+            let previous=state.snapshot().ok_or("E163 no guest archive")?.unlock_floor();
+            let notices=next.awards().iter().filter(|r| r.serial>previous).copied().collect::<Vec<_>>();
+            state.apply_guest_live(next,&notices,mode,ctx,settings.achievements,floor,world.resource::<SnapshotEpoch>().0)?;
+            Some(state)
+        }
+        (false,None) => None,
+        _ => return Err("E163 invalid guest award section".into()),
+    };
+    Ok(Some((journal,state)))
+}
+pub(crate) fn install_expedition_delta(world: &mut World, prepared: Option<(DiscoveryJournal, Option<AchievementState>)>) {
+    if let Some((journal,state)) = prepared {
+        // Already checked against the exact staged terrain and receipt before
+        // committing them; the following ECS replacements are infallible.
+        world.insert_resource(journal);
+        world.insert_resource(discovery_runtime::NewDiscoveries::default());
+        if let Some(state) = state { world.insert_resource(state); }
+    }
+}
+
 pub(crate) fn begin_session_with_research_geometry(
     world: &mut World,
     role: Role,
@@ -691,6 +927,7 @@ pub(crate) fn begin_session_with_research_geometry(
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
 ) {
+    remove_expedition(world);
     world.remove_resource::<mode::ModeRecord>();
     world.remove_resource::<FrozenCampaignProfile>();
     world.remove_resource::<crate::economy::research::ResearchState>();
@@ -853,6 +1090,7 @@ pub(crate) struct LocalRoundPlan {
     volume: Option<crate::balancing::strata::WorldProfile>,
     campaign: Option<FrozenCampaignProfile>,
     mode: Option<mode::ModeRecord>,
+    expedition: Option<PreparedFreshExpedition>,
 }
 impl LocalRoundPlan {
     pub(crate) fn prepare(seed: u64) -> Result<Self, String> {
@@ -884,6 +1122,7 @@ impl LocalRoundPlan {
             volume,
             campaign,
             mode: None,
+            expedition: None,
         })
     }
     /// The native mode selector supplies only an E157-frozen, validated candidate.
@@ -899,8 +1138,9 @@ impl LocalRoundPlan {
         let preview=mode::ModePreview::inspect(requested,rules,ctx)?;
         let record=mode::ModeRecord::create(&preview,rules,ctx)?;
         let seed=candidate.seed().0;
-        let (values,volume,campaign)=candidate.into_parts();
-        Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record)})
+        let (values,volume,campaign,expedition)=candidate.into_parts_with_expedition();
+        let expedition=expedition.map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx)).transpose()?;
+        Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record),expedition})
     }
     pub(crate) fn prepare_standard_mode(seed:u64,requested:mode::WorldMode,ctx:&crate::test_world::Context)->Result<Self,String>{
         let candidate=crate::balancing::freeplay::FreeplayDraft::standard(crate::balancing::strata::WorldSeed(seed))?.freeze();
@@ -916,6 +1156,10 @@ impl LocalRoundPlan {
             Some(mode::ModeRecord::restore_snapshot(&record.encode_snapshot()?,rules,crate::test_world::for_world(world))?)
         }else{None};
         if let Some(profile) = self.volume {
+            if let Some(prepared) = self.expedition {
+                let mode = checked_mode.ok_or("E199 expedition requires a validated mode")?;
+                return begin_expedition_session(world,role,self.values,profile,self.campaign,mode,prepared);
+            }
             begin_volume_session_inner(
                 world,
                 role,
@@ -932,6 +1176,85 @@ impl LocalRoundPlan {
         }
     }
 }
+/// New mode-created world. Exact canonical base, gas and E199 layout are
+/// preflighted in detached ECS **before** the new-world plan is queued or a
+/// host port is rebound. Invalid seed/config/budget leaves old play untouched.
+struct PreparedFreshExpedition {
+    grid:PlanetGrid,
+    home:crate::game::home_base::HomeBase,
+    gas:crate::supply::gas::GasNetwork,
+    ice:IceWorld,
+    discovery:PreparedDiscovery,
+    settings:ExpeditionSettings,
+    eligible:bool,
+}
+fn prepare_fresh_expedition(values:&Balancing,profile:&crate::balancing::strata::WorldProfile,
+    settings:ExpeditionSettings,mode:&mode::ModeRecord,ctx:&crate::test_world::Context
+)->Result<PreparedFreshExpedition,String>{
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::{game::home_base::HomeBase,supply::gas::GasNetwork};
+    let grid=PlanetGrid::new(profile.radius_m,profile.hex_ziel_m2);
+    let settings=settings.validated_canonical(grid.radius())?;
+    let eligible=expedition_eligible(&settings,grid.radius(),mode,ctx)?;
+    let seed=profile.seed.0;
+    let mut detached = World::new();
+    detached.insert_resource(grid.clone());
+    detached.insert_resource(values.clone());
+    detached.insert_resource(RoundInfo { seed });
+    detached.init_resource::<HomeBase>();
+    detached.init_resource::<GasNetwork>();
+    detached.run_system_once(crate::game::home_base::setup_base).map_err(|e|e.to_string())?;
+    detached.run_system_once(crate::supply::gas::place_fields).map_err(|e|e.to_string())?;
+    let round = crate::planet::volume_round::VolumeRound::new(profile.clone(),&grid,detached.resource::<HomeBase>())?;
+    let mut ice = IceWorld::new(&grid,values.welt.abschluss_prozent);
+    ice.install_volume(round);
+    detached.insert_resource(ice);
+    crate::supply::gas::prepare_new_volume_fields(&mut detached);
+    let prepared = discovery_runtime::prepare_new(settings.discovery.clone(),
+        detached.resource::<IceWorld>().volume().unwrap(),&grid,detached.resource::<HomeBase>(),
+        detached.resource::<GasNetwork>(), values)?;
+    Ok(PreparedFreshExpedition{
+        grid, home:detached.remove_resource::<HomeBase>().unwrap(),
+        gas:detached.remove_resource::<GasNetwork>().unwrap(),
+        ice:detached.remove_resource::<IceWorld>().unwrap(),
+        discovery:prepared, settings, eligible,
+    })
+}
+fn begin_expedition_session(
+    world:&mut World,role:Role,values:Balancing,profile:crate::balancing::strata::WorldProfile,
+    campaign:Option<FrozenCampaignProfile>,mode:mode::ModeRecord,prepared:PreparedFreshExpedition,
+)->Result<(),String>{
+    let PreparedFreshExpedition{grid,home,gas,ice,discovery,settings,eligible}=prepared;
+    let ctx=crate::test_world::for_world(world).clone();
+    if eligible!=expedition_eligible(&settings,grid.radius(),&mode,&ctx)?
+        || ice.volume().is_none_or(|v|v.profile!=profile)
+        || !world.resource::<Replication>().0.iter().any(|r|r.key=="gas"&&r.persist) {
+        return Err("E199 preflight scope or registered gas changed".into());
+    }
+    let seed=profile.seed.0;
+    let mut achievement = AchievementState::default();
+    // Call the genuine award constructor pre-publication. The next local
+    // session epoch is deterministic and any validation failure is harmless.
+    let epoch = world.get_resource::<SnapshotEpoch>().map_or(1,|e|e.0.wrapping_add(1));
+    if eligible {
+        achievement.start_fresh(&mode,&ctx,settings.achievements,None,epoch,role)?;
+    }
+    begin_session_with_campaign_geometry(world,role,PlayerId::HOST,values,seed,grid,campaign);
+    // RoundSetup uses the same deterministic setup_base and gas generator.
+    // Install the exact staged resources, not a second random candidate.
+    world.insert_resource(home);
+    world.insert_resource(gas);
+    world.insert_resource(ice);
+    world.insert_resource(mode);
+    discovery_runtime::install_prepared(world,discovery)?;
+    if eligible {
+        world.insert_resource(settings.achievements);
+        world.insert_resource(achievement);
+    }
+    world.insert_resource(settings);
+    Ok(())
+}
+
 pub fn begin_new_solo(world: &mut World, seed: u64) -> Result<(), String> {
     LocalRoundPlan::prepare(seed)?.install(world, Role::Solo)
 }
