@@ -288,3 +288,12 @@ GPU-/Alpha-/Fog-Abnahme dieser neuen Variante **nicht** ausgeführt.
 Keine zusätzliche native Probe, keine Performance- oder finale
 E226-/E108-Abnahme; dieses Teilpaket bleibt ein fachlich begründeter
 Candidate-Entwurf.
+
+### Reale opt-in Wasser-Teilprobe e3b4204
+Ein B-only-Run 1280x720, frame900, tatsächliches WESL gerendert, Exit0.
+Gleiches echtes Volumen/Teich/Terrain und Kamera. Unverdeckte ROI
+(726,369,782,401) RGB 155.732/165.804/164.811 -> 151.065/169.297/170.219,
+mittlere HSV-Sättigung .06121 -> .11351; sichtbar klareres Türkis.
+[Original](../review/e226/e3b4204/README.md), darin ist das neue HUD
+ausdrücklich wegen vertikalen Zeichenumbruchs verworfen. Nur die
+isolierte Wasser-Optik auf Main, nicht das untersuchte HUD. E226 bleibt offen.
