@@ -37,6 +37,9 @@ mod mixed_review;
 #[path = "review_volume_pair.rs"]
 mod grove_pair;
 
+#[path = "review_r4_motion.rs"]
+mod r4_motion;
+
 #[derive(Resource, Default)]
 pub(super) struct VolumeReview {
     started: bool,
@@ -80,6 +83,7 @@ struct Plan {
     grove: Option<GroveTarget>,
 }
 pub(super) fn install(app: &mut App, case: &str) {
+    if case == r4_motion::CASE { r4_motion::install(app); return; }
     if case.starts_with("volume:mixed") { mixed_review::install(app); return; }
     if grove_pair::install(app, case) { return; }
     if case.starts_with("volume:") && !case.starts_with("volume:coast") {
@@ -763,6 +767,7 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
     );
 }
 pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
+    if case == r4_motion::CASE { r4_motion::frame(world, frame); return; }
     if case.starts_with("volume:mixed") { mixed_review::frame(world, frame, case); return; }
     if grove_pair::frame(world, frame, case) { return; }
     if *world.resource::<Role>() != Role::Solo
