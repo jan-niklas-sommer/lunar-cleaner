@@ -584,15 +584,15 @@
     },
     {
       "task": "E161-DOT-LIVE-RULES",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/net/mode_sync.rs",
         "src/session/rules.rs",
         "docs/abnahme/E161-live-doti.md"
       ],
-      "note": "Actual host-only validated profile revision same lineage and tick, no geometry/remuneration/achievement retroactivity, coordinate E197 and central net hooks",
-      "updated": "2026-12-27T19:56:53+00:00"
+      "note": "Source 9cff076/f825c88/8bc4b1b + exact supporting hooks central candidate; native and corrected fixture checks pending",
+      "updated": "2026-12-27T20:23:43+00:00"
     },
     {
       "task": "E126-DOT-STATION-LIGHT",
@@ -672,13 +672,13 @@
     },
     {
       "task": "E129-E130-DOT-DRIVE-ADAPTER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E129-E130-drive-adapter-doti.md"
       ],
-      "note": "Actual station structure support and collision in E109, no invisible buildings or debit, maintain source original models and ordinary terrain; existing Doti-ready drive.rs/terrain_contact.rs/homebase/station scope coordinated",
-      "updated": "2026-12-27T20:10:50+00:00"
+      "note": "Source 433f5a7 + a3be1ca true station support vehicle/robot paths, original model and native route gates remain",
+      "updated": "2026-12-27T20:23:43+00:00"
     },
     {
       "task": "E202-DOT-LIVE-REACTIONS",
@@ -714,6 +714,29 @@
       ],
       "note": "Actual prospective confirmed geology research revenue using exact E101 receipt accounting without retroactive payout or old-save corruption; coordinate shared economy and persistence",
       "updated": "2026-12-27T20:16:51+00:00"
+    },
+    {
+      "task": "E129-E130-DOT-CENTRAL-STATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/game.rs",
+        "docs/abnahme/E129-E130-central-doti.md"
+      ],
+      "note": "Real station and existing upgrade authority registration/save/delta hooks, existing Doti-ready station and session/save/net scopes reused; fail-closed missing Claude art",
+      "updated": "2026-12-27T20:23:43+00:00"
+    },
+    {
+      "task": "E134-DOT-COCKPIT-COMFORT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/ui/cockpit_settings.rs",
+        "src/preferences.rs",
+        "docs/abnahme/E134-cockpit-comfort-doti.md"
+      ],
+      "note": "Actual local per-vehicle camera trim/preferences and safe original anchor constraints; existing cockpit ready scope reused; no fake mirrors",
+      "updated": "2026-12-27T20:23:44+00:00"
     }
   ],
   "acks": [
@@ -741,5 +764,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:16:51+00:00"
+  "reported_at": "2026-12-27T20:23:44+00:00"
 }
