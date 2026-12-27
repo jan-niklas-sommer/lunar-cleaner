@@ -303,23 +303,152 @@ struct Vertex {
     border: f64,
     depth_m: f64,
 }
-/// Keep the entire footprint of an authoritative cliff. Shifting it even
-/// two millimetres in XY could move a radial aim ray several metres vertically.
+/// Keep shallow critical contact geometry within the old sub-mm envelope.
 const MAX_MELT_LIP_M: f64 = 0.00070;
+/// For taller cliffs, visual bevel displacement is smaller than the physical
+/// 2.5cm lattice. A coarse contour may move at most the ordinary 5cm support
+/// tolerance; exact sample centers and every ownership boundary stay fixed.
+const DEEP_RIM_MM: u32 = 250;
 #[derive(Clone, Copy)]
 struct MeltLip {
     floor_mm: u32,
     span_mm: u32,
     max_drop_m: f64,
     normal: DVec3,
+    /// Real local bed samples at the shared contour and shoulder.
+    contour: Option<SurfacePoint>,
+    shoulder: Option<SurfacePoint>,
 }
 impl MeltLip {
     fn weight(self, mm: u32) -> f64 {
         (f64::from(mm.saturating_sub(self.floor_mm)) / f64::from(self.span_mm)).min(1.)
     }
-    fn body(self, p: SurfacePoint, mm: u32) -> DVec3 {
-        p.at_mm(mm) - p.dir * (self.max_drop_m * self.weight(mm))
+    fn knots(self) -> [u32; 3] {
+        let width = (self.span_mm / 8).clamp(1, 120);
+        let high = self.floor_mm + self.span_mm;
+        [high - width, high - width * 2 / 3, high - width / 3]
     }
+    fn body(self, p: SurfacePoint, mm: u32) -> DVec3 {
+        // Piecewise-linear in absolute millimetres. Every incident wall
+        // samples these SAME knots, even with different material sections or
+        // shorter neighboring walls. A T subdivision lies on precisely
+        // the adjacent segment, not off a differently sampled curved edge.
+        let q = self.contour.unwrap_or(p);
+        let high = self.floor_mm + self.span_mm;
+        let [a, b, c] = self.knots();
+        let phase = if mm <= a {
+            0.
+        } else if mm <= b {
+            0.20 * f64::from(mm - a) / f64::from((b - a).max(1))
+        } else if mm <= c {
+            0.20 + 0.60 * f64::from(mm - b) / f64::from((c - b).max(1))
+        } else {
+            0.80 + 0.20 * f64::from(mm.min(high) - c) / f64::from((high - c).max(1))
+        };
+        let at = self.floor_mm;
+        let delta = q.at_mm(at) - p.at_mm(at);
+        let shoulder = self.shoulder.unwrap_or(q).at_mm(at) - q.at_mm(at);
+        p.at_mm(mm) + delta + shoulder * phase - p.dir * (self.max_drop_m * self.weight(mm))
+    }
+}
+/// Four incident *actual* column heights, same integer corner for every face.
+/// At a one-vs-three turn move the shared contour towards the minority cell,
+/// collapsing the sawtooth instead of marching up each cardinal voxel edge.
+/// A level-dependent second shoulder curves the actual top of a tall wall.
+/// Never change cell identity, sampled collision or accounted volume.
+fn prepare_melt_lip<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    at: DVec2,
+    h: [u32; 4],
+    g: DVec2,
+    cell_m: f64,
+    pin: bool,
+) {
+    let floor = *h.iter().min().unwrap();
+    let span = *h.iter().max().unwrap() - floor;
+    if span == 0 {
+        return;
+    }
+    let p = ctx.local_point(at);
+    let [sw, se, ne, nw] = h.map(f64::from);
+    let slope_xy = DVec2::new(sw + nw - se - ne, sw + se - nw - ne) / (2. * 1000. * cell_m);
+    let (axis, _) = ctx.source.grid().basis(ctx.hex);
+    let tx = (axis - p.dir * axis.dot(p.dir)).normalize_or(p.dir.any_orthonormal_vector());
+    let ty = p.dir.cross(tx);
+    let local_normal = (p.normal + tx * slope_xy.x + ty * slope_xy.y).normalize_or(p.normal);
+    let wide = wall_gradient_world(ctx, p, g).unwrap_or(p.normal);
+    let normal = local_normal.lerp(wide, 0.38).normalize_or(p.normal);
+    let mut contour = None;
+    let mut shoulder = None;
+    let deep = span >= DEEP_RIM_MM;
+    if deep && !pin {
+        let upper = h.map(|v| v - floor > span / 2);
+        let count = upper.iter().filter(|v| **v).count();
+        let dirs = [
+            DVec2::NEG_ONE,
+            DVec2::new(1., -1.),
+            DVec2::ONE,
+            DVec2::new(-1., 1.),
+        ];
+        let corner = if count == 1 || count == 3 {
+            upper
+                .iter()
+                .position(|v| *v == (count == 1))
+                .map(|i| dirs[i])
+                .unwrap_or(DVec2::ZERO)
+        } else {
+            DVec2::ZERO
+        };
+        // Total movement is bounded *including* the rounded shoulder.
+        // Fine contour <=0.35 cell; coarse <=0.040m.
+        let limit = (cell_m * 0.42).min(0.040);
+        let turn = corner.normalize_or_zero() * (limit * 0.76);
+        let gradient = if g.length_squared() > 1e-8 {
+            g
+        } else {
+            slope_xy
+        };
+        let lip = -gradient.normalize_or_zero() * (limit * 0.24);
+        if turn.length_squared() > 0. {
+            contour = Some(ctx.local_point(at + turn));
+        }
+        if lip.length_squared() > 0. {
+            shoulder = Some(ctx.local_point(at + turn + lip));
+        }
+    }
+    let deep_drop = if deep {
+        (f64::from(span - DEEP_RIM_MM) * 0.00012).min(0.017)
+    } else {
+        0.
+    };
+    let max_drop_m = if pin {
+        0.
+    } else {
+        MAX_MELT_LIP_M.min(f64::from(span) * 0.00018) + deep_drop
+    };
+    ctx.melt_lips.insert(
+        at.to_array().map(f64::to_bits),
+        MeltLip {
+            floor_mm: floor,
+            span_mm: span,
+            max_drop_m,
+            normal,
+            contour,
+            shoulder,
+        },
+    );
+}
+fn lip_vertex<S: MeshSource>(ctx: &mut FieldContext<S>, at: DVec2, c: &VisualColumn) -> Vertex {
+    let p = ctx.local_point(at);
+    let mut v = top_vertex(p, c);
+    if let Some(l) = ctx.melt_lips.get(&at.to_array().map(f64::to_bits)) {
+        v.body = l.body(p, c.total_mm);
+        v.normal = p
+            .normal
+            .lerp(l.normal, l.weight(c.total_mm))
+            .normalize_or(p.normal);
+    }
+    v
 }
 struct FieldContext<'a, S: MeshSource> {
     source: &'a S,
@@ -700,26 +829,14 @@ fn top_polygon<S: MeshSource>(
     {
         let centre = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
         let middle = top_vertex(ctx.local_point(centre), column);
-        let edge = |ctx: &mut FieldContext<S>, at: DVec2| {
-            let p = ctx.local_point(at);
-            let mut v = top_vertex(p, column);
-            if let Some(l) = ctx.melt_lips.get(&at.to_array().map(f64::to_bits)) {
-                v.body = l.body(p, column.total_mm);
-                v.normal = p
-                    .normal
-                    .lerp(l.normal, l.weight(column.total_mm))
-                    .normalize_or(p.normal);
-            }
-            v
-        };
         let (mat, t) = column.top();
-        let first = edge(ctx, poly[0]);
+        let first = lip_vertex(ctx, poly[0], column);
         let mut last = first;
         for i in 1..=poly.len() {
             let next = if i == poly.len() {
                 first
             } else {
-                edge(ctx, poly[i])
+                lip_vertex(ctx, poly[i], column)
             };
             mesh.face(
                 ctx.hex,
@@ -738,12 +855,12 @@ fn top_polygon<S: MeshSource>(
     let quad: [Vertex; 4];
     let clipped;
     let v: &[Vertex] = if poly.len() == 4 {
-        quad = std::array::from_fn(|i| top_vertex(ctx.local_point(poly[i]), column));
+        quad = std::array::from_fn(|i| lip_vertex(ctx, poly[i], column));
         &quad
     } else {
         clipped = poly
             .iter()
-            .map(|&p| top_vertex(ctx.local_point(p), column))
+            .map(|&p| lip_vertex(ctx, p, column))
             .collect::<Vec<_>>();
         &clipped
     };
@@ -2311,6 +2428,34 @@ fn coarse_edited_patch<S: MeshSource>(
         }
         blocks[(y * divisions + x) as usize].as_ref()
     };
+    if e227_enabled() {
+        for y in 1..divisions {
+            for x in 1..divisions {
+                let [Some(sw), Some(se), Some(ne), Some(nw)] = [
+                    block(x - 1, y - 1),
+                    block(x, y - 1),
+                    block(x, y),
+                    block(x - 1, y),
+                ] else {
+                    continue;
+                };
+                let cols = [&sw.column, &se.column, &ne.column, &nw.column];
+                if !cols.iter().any(|c| c.edited) {
+                    continue;
+                }
+                let at = lattice_corner(gx + x * cells, gy + y * cells);
+                if ctx.local_point(at).border < 2. * CELL_M {
+                    continue;
+                }
+                let h = cols.map(|c| c.total_mm);
+                if h.iter().min() == h.iter().max() {
+                    continue;
+                }
+                let gradient = ctx.wall_gradient(at)?;
+                prepare_melt_lip(ctx, at, h, gradient, f64::from(cells) * CELL_M, false);
+            }
+        }
+    }
     for y in 0..divisions {
         for x in 0..divisions {
             let Some(b) = block(x, y) else {
@@ -2339,7 +2484,7 @@ fn coarse_edited_patch<S: MeshSource>(
             }
             let mut verts = Vec::with_capacity(top_edge.len());
             for &p in &top_edge {
-                let mut v = top_vertex(ctx.local_point(p), c);
+                let mut v = lip_vertex(ctx, p, c);
                 if let Some(at) = coarse_boundary(ctx, p) {
                     v.body = at;
                 }
@@ -2347,7 +2492,11 @@ fn coarse_edited_patch<S: MeshSource>(
             }
             let (m, t) = c.top();
             let wet = if c.edited { 0.15 } else { 0. };
-            if top_edge.len() > b.poly.len() {
+            if top_edge.len() > b.poly.len()
+                || top_edge
+                    .iter()
+                    .any(|p| ctx.melt_lips.contains_key(&p.to_array().map(f64::to_bits)))
+            {
                 // Fan from actual block interior so all fine-edge segments
                 // survive triangulation even on nearly planar terrain.
                 let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
@@ -2479,6 +2628,8 @@ fn coarse_block_wall_outward<S: MeshSource>(
     }
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
+    let la = ctx.melt_lips.get(&a.to_array().map(f64::to_bits)).copied();
+    let lb = ctx.melt_lips.get(&b.to_array().map(f64::to_bits)).copied();
     let ea = coarse_boundary(ctx, a);
     let eb = coarse_boundary(ctx, b);
     let mut n = (pb.dir - pa.dir)
@@ -2494,8 +2645,8 @@ fn coarse_block_wall_outward<S: MeshSource>(
     let (na, nb) = if high.edited || low.edited {
         let shades = [ctx.wall_gradient(a)?, ctx.wall_gradient(b)?];
         (
-            wall_lighting_normal(ctx, pa, n, Some(shades[0])),
-            wall_lighting_normal(ctx, pb, n, Some(shades[1])),
+            wall_appearance(ctx, pa, n, Some(shades[0]), la, high, low),
+            wall_appearance(ctx, pb, n, Some(shades[1]), lb, high, low),
         )
     } else {
         // Coarse natural step geometry is a genuine representative column,
@@ -2504,37 +2655,57 @@ fn coarse_block_wall_outward<S: MeshSource>(
         let slope = f64::from(high.total_mm - low.total_mm)
             / 1000.
             / (2. * f64::from(WALL_NORMAL_HALO) * CELL_M);
+        // The global E96 field is genuinely quantized. Before any removal a
+        // natural ice blanket still scatters light around its large offsets;
+        // it must not look like black separated, machined blocks. Keep the
+        // actual layer-wall positions and smoothly saturate this optical
+        // slope instead of replacing its height with an invented one.
+        let slope = if e227_enabled() {
+            0.85 * slope / (0.85 + slope)
+        } else {
+            slope
+        };
         (
             (pa.normal + n * slope).normalize(),
             (pb.normal + n * slope).normalize(),
         )
     };
-    let vertex = |p: SurfacePoint, e: Option<DVec3>, normal: DVec3, mm: u32, upper: u32| Vertex {
-        body: e.unwrap_or(p.at_mm(mm)),
-        normal,
+    let vertex = |p: SurfacePoint,
+                  e: Option<DVec3>,
+                  l: Option<MeltLip>,
+                  normal: DVec3,
+                  mm: u32,
+                  upper: u32| Vertex {
+        body: e.unwrap_or_else(|| l.map_or_else(|| p.at_mm(mm), |l| l.body(p, mm))),
+        normal: wall_band_normal(normal, p, high, low, mm),
         border: p.border,
         depth_m: f64::from(upper - mm) / 1000.,
     };
     for seg in wall_segments(high, low.total_mm) {
         let na = snow_crust_normal(pa, na, seg, high, low);
         let nb = snow_crust_normal(pb, nb, seg, high, low);
-        let v = [
-            vertex(pa, ea, na, seg.lower_mm, seg.layer_upper_mm),
-            vertex(pb, eb, nb, seg.lower_mm, seg.layer_upper_mm),
-            vertex(pb, eb, nb, seg.upper_mm, seg.layer_upper_mm),
-            vertex(pa, ea, na, seg.upper_mm, seg.layer_upper_mm),
-        ];
-        mesh.face_oriented(
-            ctx.hex,
-            anchor,
-            &v,
-            seg.material,
-            if high.edited || low.edited { 1. } else { 0. },
-            seg.layer_thickness_mm,
-            high.total_mm,
-            Face::Wall,
-            Some(n),
-        );
+        for band in wall_bands(seg, high, low, la, lb).windows(2) {
+            if band[0] == band[1] {
+                continue;
+            }
+            let v = [
+                vertex(pa, ea, la, na, band[0], seg.layer_upper_mm),
+                vertex(pb, eb, lb, nb, band[0], seg.layer_upper_mm),
+                vertex(pb, eb, lb, nb, band[1], seg.layer_upper_mm),
+                vertex(pa, ea, la, na, band[1], seg.layer_upper_mm),
+            ];
+            mesh.face_oriented(
+                ctx.hex,
+                anchor,
+                &v,
+                seg.material,
+                if high.edited || low.edited { 1. } else { 0. },
+                seg.layer_thickness_mm,
+                high.total_mm,
+                Face::Wall,
+                Some(n),
+            );
+        }
     }
     Ok(())
 }
@@ -2874,6 +3045,90 @@ fn wall_lighting_normal<S: MeshSource>(
 /// soft crust across its actual thickness instead of bright mirror-like
 /// cardinal risers at every quantized 2.5cm stair. Real exposed ice and all
 /// excavated wall layers keep their physical contour lighting.
+fn deep_contour_shade(front: DVec3, shared: DVec3, radial: DVec3) -> DVec3 {
+    // Do not clamp a slightly concave tiny voxel facet independently: that
+    // creates a high-contrast bright column over the full 8m wall. Actual
+    // geometric winding still uses front. Reserve a local outward component
+    // only for severe opposing notches; blend continuously, not categorically.
+    let bad = ((-shared.dot(front) - 0.58) / 0.42).clamp(0., 1.);
+    shared
+        .lerp((front + radial * 0.3).normalize_or(front), bad * bad)
+        .normalize_or(front)
+}
+fn wall_appearance<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    p: SurfacePoint,
+    front: DVec3,
+    gradient: Option<DVec2>,
+    lip: Option<MeltLip>,
+    high: &VisualColumn,
+    low: &VisualColumn,
+) -> DVec3 {
+    if e227_enabled() && high.total_mm - low.total_mm >= DEEP_RIM_MM && (high.edited || low.edited)
+    {
+        if let Some(shared) = gradient
+            .and_then(|g| wall_gradient_world(ctx, p, g))
+            .or(lip.map(|l| l.normal))
+        {
+            return deep_contour_shade(front, shared, p.dir);
+        }
+    }
+    let normal = wall_lighting_normal(ctx, p, front, gradient);
+    if e227_enabled() && !high.edited && !low.edited {
+        // Do not smooth away an authoritative natural stratum position,
+        // but approximate the soft intact snow/ice diffuse lobe as above.
+        return p.normal.lerp(normal, 0.44).normalize_or(p.normal);
+    }
+    normal
+}
+fn wall_bands(
+    seg: WallSegment,
+    high: &VisualColumn,
+    low: &VisualColumn,
+    a: Option<MeltLip>,
+    b: Option<MeltLip>,
+) -> [u32; 10] {
+    // Bounded stack, not a heap allocation per one-cell wall face.
+    let mut levels = [seg.lower_mm; 10];
+    levels[1] = seg.upper_mm;
+    let mut cursor = 2;
+    if e227_enabled() && high.total_mm - low.total_mm >= DEEP_RIM_MM && (high.edited || low.edited)
+    {
+        let span = high.total_mm - low.total_mm;
+        let width = (span / 8).clamp(1, 120);
+        levels[cursor] = (low.total_mm + width).clamp(seg.lower_mm, seg.upper_mm);
+        cursor += 1;
+        levels[cursor] = (high.total_mm - width).clamp(seg.lower_mm, seg.upper_mm);
+        cursor += 1;
+    }
+    for l in [a, b]
+        .into_iter()
+        .flatten()
+        .filter(|l| l.shoulder.is_some())
+    {
+        for knot in l.knots() {
+            levels[cursor] = knot.clamp(seg.lower_mm, seg.upper_mm);
+            cursor += 1;
+        }
+    }
+    levels.sort_unstable();
+    levels
+}
+fn wall_band_normal(
+    shade: DVec3,
+    p: SurfacePoint,
+    high: &VisualColumn,
+    low: &VisualColumn,
+    mm: u32,
+) -> DVec3 {
+    let span = high.total_mm - low.total_mm;
+    if !e227_enabled() || span < DEEP_RIM_MM || !(high.edited || low.edited) {
+        return shade;
+    }
+    let width = f64::from((span / 8).clamp(1, 120));
+    let ramp = (1. - f64::from((mm - low.total_mm).min(high.total_mm - mm)) / width).clamp(0., 1.);
+    shade.lerp(p.normal, 0.32 * ramp * ramp).normalize_or(shade)
+}
 fn snow_crust_normal(
     p: SurfacePoint,
     shade: DVec3,
@@ -2912,49 +3167,56 @@ fn wall<S: MeshSource>(
     let normal = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
-    let na = wall_lighting_normal(ctx, pa, normal, gradients.map(|g| g[0]));
-    let nb = wall_lighting_normal(ctx, pb, normal, gradients.map(|g| g[1]));
+    let na = wall_appearance(ctx, pa, normal, gradients.map(|g| g[0]), la, high, low);
+    let nb = wall_appearance(ctx, pb, normal, gradients.map(|g| g[1]), lb, high, low);
     let wet = if high.edited || low.edited { 1.0 } else { 0.0 };
     for seg in wall_segments(high, low.total_mm) {
         let na = snow_crust_normal(pa, na, seg, high, low);
         let nb = snow_crust_normal(pb, nb, seg, high, low);
-        let v = [
-            Vertex {
-                body: body(pa, la, seg.lower_mm),
-                normal: na,
-                border: pa.border,
-                depth_m: f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.,
-            },
-            Vertex {
-                body: body(pb, lb, seg.lower_mm),
-                normal: nb,
-                border: pb.border,
-                depth_m: f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.,
-            },
-            Vertex {
-                body: body(pb, lb, seg.upper_mm),
-                normal: nb,
-                border: pb.border,
-                depth_m: f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.,
-            },
-            Vertex {
-                body: body(pa, la, seg.upper_mm),
-                normal: na,
-                border: pa.border,
-                depth_m: f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.,
-            },
-        ];
-        mesh.face_oriented(
-            ctx.hex,
-            anchor,
-            &v,
-            seg.material,
-            wet,
-            seg.layer_thickness_mm,
-            high.total_mm,
-            Face::Wall,
-            Some(normal),
-        );
+        for band in wall_bands(seg, high, low, la, lb).windows(2) {
+            if band[0] == band[1] {
+                continue;
+            }
+            let lo = band[0];
+            let hi = band[1];
+            let v = [
+                Vertex {
+                    body: body(pa, la, lo),
+                    normal: wall_band_normal(na, pa, high, low, lo),
+                    border: pa.border,
+                    depth_m: f64::from(seg.layer_upper_mm - lo) / 1000.,
+                },
+                Vertex {
+                    body: body(pb, lb, lo),
+                    normal: wall_band_normal(nb, pb, high, low, lo),
+                    border: pb.border,
+                    depth_m: f64::from(seg.layer_upper_mm - lo) / 1000.,
+                },
+                Vertex {
+                    body: body(pb, lb, hi),
+                    normal: wall_band_normal(nb, pb, high, low, hi),
+                    border: pb.border,
+                    depth_m: f64::from(seg.layer_upper_mm - hi) / 1000.,
+                },
+                Vertex {
+                    body: body(pa, la, hi),
+                    normal: wall_band_normal(na, pa, high, low, hi),
+                    border: pa.border,
+                    depth_m: f64::from(seg.layer_upper_mm - hi) / 1000.,
+                },
+            ];
+            mesh.face_oriented(
+                ctx.hex,
+                anchor,
+                &v,
+                seg.material,
+                wet,
+                seg.layer_thickness_mm,
+                high.total_mm,
+                Face::Wall,
+                Some(normal),
+            );
+        }
     }
 }
 /// Bridge a fine top to its actual neighboring coarse edge. The two linear
@@ -3027,10 +3289,23 @@ fn stitch_profiles(
                 pa.normal.lerp(pb.normal, t1).normalize(),
             ]
         } else {
-            [
-                wall_shade_in_hemisphere(n, shade_at(t0)),
-                wall_shade_in_hemisphere(n, shade_at(t1)),
-            ]
+            let shade = |t: f64| {
+                let v = shade_at(t);
+                if e227_enabled()
+                    && h.total_mm.saturating_sub(l.total_mm) >= DEEP_RIM_MM
+                    && (h.edited || l.edited)
+                {
+                    if let Some(shared) = v {
+                        return deep_contour_shade(
+                            n,
+                            shared,
+                            pa.dir.lerp(pb.dir, t).normalize_or(pa.dir),
+                        );
+                    }
+                }
+                wall_shade_in_hemisphere(n, v)
+            };
+            [shade(t0), shade(t1)]
         };
         let vertex = |i: usize, t: f64, depth: f64| Vertex {
             body: lo[i].lerp(hi[i], t),
@@ -3249,7 +3524,6 @@ fn exact_patch_mesh_with_plan(
     // already live in its halo. No foreign mesh jobs or reads of distant ice.
     if e227_enabled() && cols.iter().any(|c| c.edited) {
         let size = PATCH_CELLS as i32;
-        let (axis, _) = g.basis(hex);
         for y in 0..=size {
             for x in 0..=size {
                 let ns = [col(x - 1, y - 1), col(x, y - 1), col(x, y), col(x - 1, y)];
@@ -3257,9 +3531,7 @@ fn exact_patch_mesh_with_plan(
                     continue;
                 }
                 let h = ns.map(|c| c.total_mm);
-                let floor = *h.iter().min().unwrap();
-                let span = *h.iter().max().unwrap() - floor;
-                if span == 0 {
+                if h.iter().min() == h.iter().max() {
                     continue;
                 }
                 if (y == 0 && !adjacent_owned[0])
@@ -3270,36 +3542,11 @@ fn exact_patch_mesh_with_plan(
                     continue;
                 }
                 let local = lattice_corner(gx + x, gy + y);
-                let p = ctx.local_point(local);
-                if !interior && p.border < 2. * CELL_M {
+                if !interior && ctx.local_point(local).border < 2. * CELL_M {
                     continue;
                 }
-                let [sw, se, ne, nw] = h.map(f64::from);
-                let tx =
-                    (axis - p.dir * axis.dot(p.dir)).normalize_or(p.dir.any_orthonormal_vector());
-                let ty = p.dir.cross(tx);
-                let slope =
-                    (tx * (sw + nw - se - ne) + ty * (sw + se - nw - ne)) / (2. * 1000. * CELL_M);
-                let local_normal = (p.normal + slope).normalize_or(p.normal);
-                let wide = wall_gradient_world(&ctx, p, gradients.vertex(x, y)).unwrap_or(p.normal);
-                let normal = local_normal.lerp(wide, 0.42).normalize_or(p.normal);
-                // Across a 3-frame staged owner swap a neighbor can still be
-                // old. Pin border geometry even between two exact owners.
-                let edge = x == 0 || y == 0 || x == size || y == size;
-                let max_drop_m = if edge {
-                    0.
-                } else {
-                    MAX_MELT_LIP_M.min(f64::from(span) * 0.00018)
-                };
-                ctx.melt_lips.insert(
-                    local.to_array().map(f64::to_bits),
-                    MeltLip {
-                        floor_mm: floor,
-                        span_mm: span,
-                        max_drop_m,
-                        normal,
-                    },
-                );
+                let pin = x == 0 || y == 0 || x == size || y == size;
+                prepare_melt_lip(&mut ctx, local, h, gradients.vertex(x, y), CELL_M, pin);
             }
         }
     }
@@ -4812,6 +5059,138 @@ mod tests {
             (best, index)
         }
     }
+    #[test]
+    fn e227_deep_real_rim_shared_knots_preserve_contacts_and_geometry() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = strata.unwrap().freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        // This is the actual Hex881 from the native E227 before/release
+        // comparison. A field-center patch has generous room around the
+        // small cut, so its physical perimeter is not mixed-LOD fallback.
+        let h = HexId(881);
+        let key = PatchKey { hex: h, x: 0, y: 0 };
+        let corner = |x, y| lattice_corner(x, y);
+        let dir = grid.from_local(h, DVec2::splat(PATCH_M * 0.5));
+        assert!(volume.sample(&grid, dir).unwrap().remaining_m > 0.25);
+        let heat = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 1_000_000_000_000_000,
+        };
+        let hit = VolumeHit {
+            thermal: heat,
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m: 0.19,
+                },
+                max_area_m2: None,
+                thermal: Some(heat),
+            },
+        };
+        let mut ledger = Ledger::default();
+        let (_, receipt) = volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+        assert!(receipt.is_some());
+        assert_eq!(volume.sample(&grid, dir).unwrap().remaining_m, 0.);
+        let stamp = (volume.removed_m3(), ledger.earned, volume.net_dirty.clone());
+        let src = ExcavationSource {
+            grid: &grid,
+            relief: &volume.relief,
+            strata: &volume.strata,
+            excavation: &volume.excavation,
+        };
+        let mut selected = None;
+        'nodes: for y in 1..64 {
+            for x in 1..64 {
+                let ids = [(x - 1, y - 1), (x, y - 1), (x, y), (x - 1, y)];
+                let heights = ids.map(|(i, j)| src.cell_at(h, i, j).unwrap().total_mm);
+                let floor = *heights.iter().min().unwrap();
+                let span = *heights.iter().max().unwrap() - floor;
+                let minority = heights.iter().filter(|v| **v - floor > span / 2).count();
+                if floor == 0 && span > 1000 && matches!(minority, 1 | 3) {
+                    selected = Some((corner(x, y), ids, heights));
+                    break 'nodes;
+                }
+            }
+        }
+        let (at, ids, heights) = selected.expect("actual deep concave or convex contour corner");
+        let mut ctx = FieldContext::new(&src, h);
+        let gradient = ctx.wall_gradient(at).unwrap();
+        prepare_melt_lip(&mut ctx, at, heights, gradient, CELL_M, false);
+        let lip = *ctx.melt_lips.get(&at.to_array().map(f64::to_bits)).unwrap();
+        let p = ctx.local_point(at);
+        let mm = *heights.iter().max().unwrap();
+        let high = lip.body(p, mm);
+        let moved = high.distance(p.at_mm(mm));
+        assert!(
+            moved > 0.010 && moved < 0.040,
+            "actual high shoulder displacement {moved}"
+        );
+        assert!((lip.body(p, 0) - p.at_mm(0)).length() < 0.015);
+        let [a, b, c] = lip.knots();
+        assert!(a < b && b < c && c < mm);
+        for (lo, hi) in [(0, a), (a, b), (b, c), (c, mm)] {
+            let mid = (lo + hi) / 2;
+            let want = lip
+                .body(p, lo)
+                .lerp(lip.body(p, hi), f64::from(mid - lo) / f64::from(hi - lo));
+            assert!(
+                lip.body(p, mid).distance(want) < 1e-10,
+                "different layers must T-subdivide the same geometric segment"
+            );
+        }
+        let owned = BTreeSet::from([key]);
+        let mesh = ProbeMesh::new(exact_patch_mesh_owned(&src, key, &owned).unwrap());
+        if e227_enabled() {
+            for mm in [0, a, b, c, mm] {
+                let want = lip.body(p, mm);
+                let distance = mesh
+                    .tris
+                    .iter()
+                    .flat_map(|t| t.iter())
+                    .map(|v| v.distance(want))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    distance < 1e-4,
+                    "real published mesh is missing a shared wall/bed/shoulder knot at {mm}mm: {distance}"
+                );
+            }
+        }
+        // Every *authoritative sampled center* of the four incident cells
+        // remains clear or solid at the same actual radius; the local bevel
+        // is not a second mass or collider. Includes high and cleared floor.
+        for (x, y) in ids {
+            let d = grid.from_local(h, cell_center(x, y));
+            let outer = volume.outer_radius(&grid, d).unwrap();
+            let hit = mesh.first_hit(d * (outer + 1.), -d, 2.);
+            assert!(
+                (hit - 1.).abs() < 0.002,
+                "true cell center changed {x},{y}: {hit}"
+            );
+        }
+        assert_eq!(
+            (volume.removed_m3(), ledger.earned, volume.net_dirty.clone()),
+            stamp
+        );
+        eprintln!(
+            "E227 deep actual Hex881 rim movement {moved:.6} m; four center rays <2mm, shared wall knots T-linear, unchanged paid volume"
+        );
+    }
+
     #[test]
     fn diagonal_cut_shared_vertex_uses_same_actual_lighting_gradient() {
         let flat = Flat {
