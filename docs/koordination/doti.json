@@ -177,19 +177,6 @@
       "updated": "2026-12-27T17:06:29+00:00"
     },
     {
-      "task": "E227-DOT-NATURE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/planet/nature_view.rs",
-        "src/planet/regrowth.rs",
-        "src/planet/e107_nature_regression.rs",
-        "docs/abnahme/E227-nature-doti.md"
-      ],
-      "note": "Owner explicitly transferred Core work while colleague offline. Stable existing nature identities and bounded near-ice silhouette/reveal, no duplication/pop-in.",
-      "updated": "2026-12-27T17:06:29+00:00"
-    },
-    {
       "task": "E227-DOT-SHELL",
       "slot": 4,
       "state": "working",
@@ -229,6 +216,21 @@
       ],
       "note": "Owner assigned Core+Studio locale presentation and actual native report gate; preserve all privacy, data/export, other E191 gates.",
       "updated": "2026-12-27T17:10:02+00:00"
+    },
+    {
+      "task": "E227-DOT-NATURE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/nature_view.rs",
+        "src/planet/regrowth.rs",
+        "src/planet/e107_nature_regression.rs",
+        "docs/abnahme/E227-nature-doti.md",
+        "src/review_mixed_biomes.rs",
+        "tools/review_e227_mixed.ps1"
+      ],
+      "note": "Nature source ready; add isolated native before/thin/released actual E107 fixture and safe runner, no production gameplay or user data changes.",
+      "updated": "2026-12-27T17:12:27+00:00"
     }
   ],
   "acks": [
@@ -256,5 +258,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:10:02+00:00"
+  "reported_at": "2026-12-27T17:12:27+00:00"
 }
