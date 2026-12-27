@@ -167,7 +167,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let stratum = sin(length(p)*2.1+cloud*2.7+medium*0.35);
         color = mix(color,color*vec3<f32>(0.62,0.87,1.06),0.10*wall*(stratum*0.5+0.5));
         if solid_ice {
-            color = mix(color,vec3<f32>(0.71,0.85,0.91),0.22*bubble+0.09*density);
+            // Entrained air is a subtle interior optical feature, not a
+            // bright polka-dot coating on every newly exposed wall strip.
+            color = mix(color,vec3<f32>(0.71,0.85,0.91),mix(0.18,0.10,wall)*bubble+0.08*density);
             roughness += 0.14*density;
         }
         // Crystal facets reflect warm and cool highlights differently.
@@ -187,14 +189,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tint=nature_tint(p,hex,total_m,wall);
     color=mix(color,tint.rgb,tint.a);
     roughness=mix(roughness,max(roughness,0.78),tint.a);
-    roughness = mix(clamp(roughness,0.17,0.96),0.12,wet*0.74);
+    // Wet material remains visibly slick, but an entire deep cut must not
+    // become a mirror of every 2.5cm stair face. The actual wet mask remains.
+    roughness = mix(clamp(roughness,0.17,0.96),0.19,wet*0.62);
     // Microrelief changes the surface normal only on resolved foreground
     // pixels. Blending with the geometric normal is more stable than letting
     // the screen-space derivative determinant amplify a grazing-view slope.
     let micro_normal = fine_normal(n,dx,dy,dpdx(relief),dpdy(relief));
     let micro_fade = (1.0-smoothstep(0.012,0.12,footprint))
         *(1.0-smoothstep(5.0,25.0,camera_distance))
-        *smoothstep(0.035,0.32,abs(dot(n,pbr_input.V)));
+        *smoothstep(0.035,0.32,abs(dot(n,pbr_input.V)))
+        *mix(1.0,0.35,wall);
     pbr_input.N = normalize(mix(n,micro_normal,micro_fade));
     pbr_input.clearcoat_N = pbr_input.N;
     // Same visible field language as the legacy surface, actual material
@@ -209,9 +214,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr_input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)),1.0);
     pbr_input.material.perceptual_roughness = roughness;
     pbr_input.material.reflectance = vec3<f32>(select(select(0.49,0.29,snow),0.24,bed));
-    pbr_input.material.clearcoat = clamp(select(0.19,0.0,snow || bed)+0.41*wet,0.0,0.62);
-    pbr_input.material.clearcoat_perceptual_roughness = mix(0.25,0.12,wet);
-    pbr_input.material.emissive = vec4<f32>(select(vec3<f32>(0.001,0.002,0.003),base*0.021,mineral)+teal*border*select(0.0,0.09,selected),0.0);
+    pbr_input.material.clearcoat = clamp(select(0.19,0.0,snow || bed)+0.25*wet,0.0,0.45);
+    pbr_input.material.clearcoat_perceptual_roughness = mix(0.25,0.19,wet);
+    // Bounded indirect cold bounce for readability at the bed of a deep,
+    // icy cavity on the dark hemisphere (not another light or fake surface).
+    // Keep exposed soil charcoal/earth-colored rather than jet black; this
+    // tiny linear HDR reserve is negligible in direct sunlight.
+    let bounced = select(vec3<f32>(0.001,0.002,0.003)+base*0.006,
+                         base*0.045+vec3<f32>(0.002,0.003,0.004),bed);
+    pbr_input.material.emissive = vec4<f32>(select(bounced,base*0.021,mineral)+teal*border*select(0.0,0.09,selected),0.0);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
     out.color = main_pass_post_lighting_processing(pbr_input,out.color);

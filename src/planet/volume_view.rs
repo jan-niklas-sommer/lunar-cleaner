@@ -433,6 +433,31 @@ impl MeshBuilder {
         total_mm: u32,
         face: Face,
     ) {
+        self.face_oriented(
+            hex,
+            anchor,
+            vertices,
+            material,
+            wet,
+            thickness_mm,
+            total_mm,
+            face,
+            None,
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn face_oriented(
+        &mut self,
+        hex: HexId,
+        anchor: DVec3,
+        vertices: &[Vertex],
+        material: u8,
+        wet: f32,
+        thickness_mm: u32,
+        total_mm: u32,
+        face: Face,
+        wall_front: Option<DVec3>,
+    ) {
         if vertices.len() < 3 {
             return;
         }
@@ -468,7 +493,7 @@ impl MeshBuilder {
             let front = match face {
                 Face::Top => (vertices[0].body + vertices[i].body + vertices[i + 1].body)
                     .normalize_or(vertices[0].normal),
-                Face::Wall | Face::Skirt => vertices[0].normal,
+                Face::Wall | Face::Skirt => wall_front.unwrap_or(vertices[0].normal),
             };
             let indices = if a.cross(b).dot(front) >= 0.0 {
                 [first, first + i as u32, first + i as u32 + 1]
@@ -1484,6 +1509,90 @@ fn partitioned_field_mesh_with_plan(
     Ok(mesh.finish(anchor))
 }
 
+/// Small shared physical-depth stencil for wall LIGHTING, not geometry.
+/// Smooth a staircase's alternating 2.5cm face normals using the actual
+/// high→low depth field around each shared vertex. A summed-area table
+/// makes each 20cm-wide box gradient O(1), regardless of wall height/layers.
+const WALL_NORMAL_HALO: i32 = 4;
+struct WallGradients {
+    prefix: Vec<u64>,
+    stride: usize,
+    gx: i32,
+    gy: i32,
+}
+impl WallGradients {
+    fn new(cols: &[VisualColumn], n: usize, gx: i32, gy: i32) -> Self {
+        let stride = n + 1;
+        let mut prefix = vec![0u64; stride * stride];
+        for y in 0..n {
+            let mut row = 0u64;
+            for x in 0..n {
+                row += u64::from(cols[y * n + x].total_mm);
+                prefix[(y + 1) * stride + x + 1] = prefix[y * stride + x + 1] + row;
+            }
+        }
+        Self {
+            prefix,
+            stride,
+            gx,
+            gy,
+        }
+    }
+    fn sum(&self, x0: i32, y0: i32, x1: i32, y1: i32) -> f64 {
+        let a = |x: i32, y: i32| {
+            self.prefix
+                [(y + WALL_NORMAL_HALO) as usize * self.stride + (x + WALL_NORMAL_HALO) as usize]
+        };
+        (a(x1, y1) + a(x0, y0) - a(x0, y1) - a(x1, y0)) as f64
+    }
+    fn vertex(&self, x: i32, y: i32) -> DVec2 {
+        let r = WALL_NORMAL_HALO;
+        let left = self.sum(x - r, y - r, x, y + r);
+        let right = self.sum(x, y - r, x + r, y + r);
+        let down = self.sum(x - r, y - r, x + r, y);
+        let up = self.sum(x - r, y, x + r, y + r);
+        DVec2::new(left - right, down - up)
+    }
+    fn at(&self, p: DVec2) -> DVec2 {
+        // Same integer stencil at every vertex; linear interpolation is only
+        // for field clipping intersections. Adjacent exact patches use the
+        // same real neighboring columns, including outside their own patch.
+        let q = (p / CELL_M - DVec2::new(f64::from(self.gx), f64::from(self.gy)))
+            .clamp(DVec2::ZERO, DVec2::splat(PATCH_CELLS as f64));
+        let a = q.floor();
+        let b = (a + DVec2::ONE).min(DVec2::splat(PATCH_CELLS as f64));
+        let t = q - a;
+        let x = a.x as i32;
+        let y = a.y as i32;
+        let xx = b.x as i32;
+        let yy = b.y as i32;
+        self.vertex(x, y)
+            .lerp(self.vertex(xx, y), t.x)
+            .lerp(self.vertex(x, yy).lerp(self.vertex(xx, yy), t.x), t.y)
+    }
+}
+fn wall_lighting_normal<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    p: SurfacePoint,
+    front: DVec3,
+    gradient: Option<DVec2>,
+) -> DVec3 {
+    let Some(g) = gradient.filter(|g| g.length_squared() > 1e-8) else {
+        return front;
+    };
+    let (x, _) = ctx.source.grid().basis(ctx.hex);
+    let tx = (x - p.dir * x.dot(p.dir)).normalize_or(p.dir.any_orthonormal_vector());
+    let ty = p.dir.cross(tx).normalize();
+    let shade = (tx * g.x + ty * g.y).normalize_or(front);
+    // Never smooth through an opposite set of layers or shade the exposed
+    // side inward. At a real diagonal contour, both alternating step faces
+    // share this exact same outward gradient at their common vertex.
+    if shade.dot(front) > 0.20 {
+        shade
+    } else {
+        front
+    }
+}
 fn wall<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -1492,6 +1601,7 @@ fn wall<S: MeshSource>(
     b: DVec2,
     high: &VisualColumn,
     low: &VisualColumn,
+    gradients: Option<[DVec2; 2]>,
 ) {
     if a.distance_squared(b) < 1e-18 || high.total_mm <= low.total_mm {
         return;
@@ -1501,35 +1611,37 @@ fn wall<S: MeshSource>(
     let normal = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
+    let na = wall_lighting_normal(ctx, pa, normal, gradients.map(|g| g[0]));
+    let nb = wall_lighting_normal(ctx, pb, normal, gradients.map(|g| g[1]));
     let wet = if high.edited || low.edited { 1.0 } else { 0.0 };
     for seg in wall_segments(high, low.total_mm) {
         let v = [
             Vertex {
                 body: pa.at_mm(seg.lower_mm),
-                normal,
+                normal: na,
                 border: pa.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.,
             },
             Vertex {
                 body: pb.at_mm(seg.lower_mm),
-                normal,
+                normal: nb,
                 border: pb.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.,
             },
             Vertex {
                 body: pb.at_mm(seg.upper_mm),
-                normal,
+                normal: nb,
                 border: pb.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.,
             },
             Vertex {
                 body: pa.at_mm(seg.upper_mm),
-                normal,
+                normal: na,
                 border: pa.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.,
             },
         ];
-        mesh.face(
+        mesh.face_oriented(
             ctx.hex,
             anchor,
             &v,
@@ -1538,6 +1650,7 @@ fn wall<S: MeshSource>(
             seg.layer_thickness_mm,
             high.total_mm,
             Face::Wall,
+            Some(normal),
         );
     }
 }
@@ -1740,14 +1853,16 @@ fn exact_patch_mesh_with_plan(
     let neighbors = std::array::from_fn::<_, 4, _>(|side| patch_neighbor(key, side));
     let adjacent_owned = neighbors.map(|k| k.is_some_and(|k| owned.contains(&k)));
     let block_cells = PATCH_CELLS as i32 / plan.divisions;
-    let n = PATCH_CELLS + 2;
+    let halo = WALL_NORMAL_HALO;
+    let n = PATCH_CELLS + 2 * halo as usize;
     let mut cols = Vec::with_capacity(n * n);
-    for y in -1..=PATCH_CELLS as i32 {
-        for x in -1..=PATCH_CELLS as i32 {
+    for y in -halo..PATCH_CELLS as i32 + halo {
+        for x in -halo..PATCH_CELLS as i32 + halo {
             cols.push(source.cell_at(hex, gx + x, gy + y)?);
         }
     }
-    let col = |x: i32, y: i32| &cols[(y + 1) as usize * n + (x + 1) as usize];
+    let col = |x: i32, y: i32| &cols[(y + halo) as usize * n + (x + halo) as usize];
+    let gradients = WallGradients::new(&cols, n, gx, gy);
     for y in 0..PATCH_CELLS as i32 {
         for x in 0..PATCH_CELLS as i32 {
             let c = col(x, y);
@@ -1849,7 +1964,18 @@ fn exact_patch_mesh_with_plan(
                     }
                 }
                 if let Some(low) = neighbour {
-                    wall(&mut ctx, &mut mesh, anchor, a, b, c, low);
+                    if c.total_mm > low.total_mm {
+                        wall(
+                            &mut ctx,
+                            &mut mesh,
+                            anchor,
+                            a,
+                            b,
+                            c,
+                            low,
+                            Some([gradients.at(a), gradients.at(b)]),
+                        );
+                    }
                 } else {
                     // On a shared chart edge, stitch to the same canonical
                     // coarse profile only when the true neighbor is not exact.
@@ -1865,7 +1991,18 @@ fn exact_patch_mesh_with_plan(
                             continue;
                         }
                         let low = source.at(d)?;
-                        wall(&mut ctx, &mut mesh, anchor, a, b, c, &low);
+                        if c.total_mm > low.total_mm {
+                            wall(
+                                &mut ctx,
+                                &mut mesh,
+                                anchor,
+                                a,
+                                b,
+                                c,
+                                &low,
+                                Some([gradients.at(a), gradients.at(b)]),
+                            );
+                        }
                         if !fine_neighbour {
                             boundary_skirt(&mut ctx, &mut mesh, anchor, a, b, c, c, false);
                         }
@@ -2196,6 +2333,44 @@ mod tests {
             }
             best
         }
+    }
+    #[test]
+    fn diagonal_cut_shared_vertex_uses_same_actual_lighting_gradient() {
+        let flat = Flat {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let halo = WALL_NORMAL_HALO;
+        let n = PATCH_CELLS + 2 * halo as usize;
+        let mut cols = Vec::new();
+        for y in -halo..PATCH_CELLS as i32 + halo {
+            for x in -halo..PATCH_CELLS as i32 + halo {
+                cols.push(if x + y < 64 {
+                    col(&[(2, 5000)], false)
+                } else {
+                    col(&[], true)
+                });
+            }
+        }
+        let gradients = WallGradients::new(&cols, n, 0, 0);
+        let g = gradients.at(DVec2::splat(32. * CELL_M));
+        assert!(g.x > 0. && g.y > 0.);
+        assert!((g.normalize().x - g.normalize().y).abs() < 1e-10);
+        let mut ctx = FieldContext::new(&flat, flat.hex);
+        let p = ctx.local_point(DVec2::splat(32. * CELL_M));
+        let (x, _) = flat.grid.basis(flat.hex);
+        let tx = (x - p.dir * x.dot(p.dir)).normalize();
+        let ty = p.dir.cross(tx).normalize();
+        let na = wall_lighting_normal(&ctx, p, tx, Some(g));
+        let nb = wall_lighting_normal(&ctx, p, ty, Some(g));
+        assert!(
+            na.distance(nb) < 1e-10,
+            "adjacent real step walls must share lighting normal"
+        );
+        assert!(
+            na.dot(tx) > 0.5 && nb.dot(ty) > 0.5,
+            "lighting stays toward exposed air"
+        );
     }
     #[test]
     fn steep_top_taper_winding_is_radial_not_tilted_bed_normal() {
