@@ -1,0 +1,25 @@
+# Entwicklungsübergabe – 27.12.2026, Tagesabschluss
+
+Jan hat die laufenden Arbeiten pausiert; keine neuen Tickets/Agenten heute Abend. Alle sechs Doti-Agenten sind beendet. **Das Kernteam darf morgen, falls Jan/Doti noch nicht verfügbar ist, vom aktuellen origin/main aus eigenständig weiterarbeiten.** Vor dem Start AGENTS.md, docs/teamarbeit.md und docs/koordination/README.md lesen; `python tools/coordination.py status` ausführen, Inbox prüfen, konkrete Dateigrenzen reservieren und veröffentlichen. Keine Doppelarbeit; Claudes Originalmodelle respektieren.
+
+## Integrierter Stand und Nachweise
+- Geprüfter Quellstand: `000b87c9`. `cargo test --offline --locked --features dev-tools --bin eisplanet -- --test-threads=4 --nocapture`: 941 bestanden, 0 Fehler, 15 ignoriert. Vorheriger Typecheck grün. Keine vollständige neue native Abnahme dieses Standes.
+- Zwei zusätzliche vorher ignorierte Tests explizit erfolgreich: `e137_controlled_two_paid_research_paths_and_true_garage_night_supply_gates` und `station_authoring_export::e129_e130_export_actual_authoring_contract`. Export der realen Anker-/Kollisionsvorgaben: [E129-E130-station-authoring.toml](../abnahme/E129-E130-station-authoring.toml); nur Authoring-Vertrag, keine Art-Abnahme.
+- E137 tatsächliche bezahlte Thermodynamik/Geologie: 1560 repräsentierte Finanzierungssekunden, jeweils 0.0339276 m³/s, Einkommen 1.13092/1.22139 pro s. Nachtfahrt 2.083531 m; Gas freigelegt (0.06 m auf 0, 0.369516 m³), realer Gasanschluss 0.066666667 L, Fahrzeugnachfüllung 120->122 L. Fehlender Workshop korrekt ohne Abbuchung blockiert. Industrie-Core **nicht vollständig fertig**: Original-Workshop/Hangar-GLBs und echte Trailer-/Tow-Anker fehlen; siehe [Art-Gates](../abnahme/E129-E130-E135-E136-art-gates.md). Keine Platzhalter als Freigabe.
+- UI: echte fünf Forschungspfad-Selektoren, Produktionsjournal, kompakte Geh-/Cockpit-Hinweise und isolierter Same-Seed-Sandbox-Reset. Native R30b (1c8cd139) DE 720p 11/11; R31 8/11, Stage 201 Focus-Timeout; Korrektur 966869a im finalen CPU-geprüften Stand, neue native Sichtprüfung offen. Für Koop/Locale `tools/review_e191_pair.ps1 -ConsentCancel -LocalePurchase` in zwei echten Prozessen. E126 Native Tageslicht-Receipt offen; kein erfundener Rendernachweis.
+- E227: echte R25/R28/R30b-Eisbelege zeigen Verbesserung, aber verbleibende Terrassen und Nähte. R9 Shoulder bleibt opt-in (`EISPLANET_E227_SMOOTH=1`, `EISPLANET_E227_EDIT_SHOULDER=1`); neuer Native-Nachweis vor Default-Aktivierung nötig. Siehe [R9-Gates](../abnahme/E227-r9-native-final-gates.md), [Natur-Silhouetten](../abnahme/E227-original-nature-silhouettes-doti.md), [Naturübergänge](../abnahme/E227-original-nature-transition-doti.md). E239 Dither/LOD-Überblendung neu (19283af6); noch nicht umgesetzt.
+- Audio: Jan bevorzugt echte vorgebackene Firing-Order-PCM-Datei 2; keine Live-FFI-Hybridlösung. E86 PCM-Smoothing ist im Stand, native Gesamtaudition ausstehend; echte PID-spezifische `e63:engine-audition`.
+- Nächste Priorität: Industrie-Core, UI/HUD, Eis-Feinschliff. CPU/headless zuerst, gezieltes Native-QA statt großer GPU-Benchmarkserie. Koop erst nach Feature-Integration gemeinsam testen.
+
+## Remote gesicherte, noch nicht vollständig geprüfte Arbeiten
+Alle exakten Zustände sind remote unter dem Tag `archive/eisplanet-complete-2026-12-27` (de987f74756310b9071a6791aa832b44a0e33192) erreichbar. Es ist **kein Integrationsbranch**: nicht als Ganzes in Main mergen. Vor Wiederaufnahme neuesten Main holen; in separatem Ticket-Worktree gezielt übernehmen und testen. Keine lokale Arbeitskopie nötig.
+- 78d95ef9: E237 optionaler Welttitel/Metadaten; Typecheck/CPU/native ausstehend.
+- b2ea8ab3: E202 kombinierter Naturquellen-Lifecycle/Null-Credit; E128 v2 beachten, Wire-Protokoll 8 erst bei kompatiblem neuen Wire erhöhen.
+- cce3aead, 6d61e661: E204 optionale endliche Ressourcenbasis; E202 GasField-Adapter noch nicht aktivieren.
+- b8519c68: E136 Trailer-Backend, abhängig von E132/E204 und Original-Art-Gate.
+- d07253d8: E163/164 Meilensteine und Kaufnachweis; zentrale gestufte Kaufvalidierung und Same-World-Extends noch erforderlich.
+- 6336a52a, f72b14f2: E200 Reveal/isolierte Recovery; Reward-Kategorie/Konto/Authority-Gates offen.
+- 1c1d7aae: E203 kosmetischer Eis-/Runoff-Effekt; zentrale Registrierung von glacier in fx/mod.rs und GlacierFxPlugin, E202 Trigger und Native-QA offen.
+- Vollständige Archive: `git fetch origin refs/tags/archive/eisplanet-complete-2026-12-27:refs/tags/archive/eisplanet-complete-2026-12-27`; `git show archive/eisplanet-complete-2026-12-27:UNCOMMITTED-PROJECT-ARCHIVE.json` (sieben ältere Projekt-Stashes); `git show archive/eisplanet-local-2026-12-27:ARCHIVE-MANIFEST.json` (alte Branch-/Worktree-Tips). Stashes nur in isoliertem Worktree auf ihrem ersten Parent mit `git stash apply --index <SHA>` wiederherstellen. Keine ungetesteten Archive blind übernehmen.
+
+Die bisherigen Ticket-Abhängigkeiten und technischen/visuellen Abnahme-Gates bestehen weiter; keine persönliche Freigabe als künstlichen Blocker nutzen. Koordinationsboard ist die maßgebliche Übergabe für den nächsten Start.

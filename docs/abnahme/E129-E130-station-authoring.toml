@@ -1,0 +1,7890 @@
+schema_version = 1
+deliverable_kind = "Authoring measurement only; not a GLB, paid object, model review, ready-route proof or user save"
+art_approval = "None. Each of the six runtime paths needs its actual original approved native GLB; all paid readiness rules remain unchanged."
+coordinate_basis = "Metres in the actual E81 HomeBase/glTF frame: +X right, +Y outward/up, +Z back. Marker positions are accumulated transforms relative to canonical HomeBase root, not world coordinates. Rotations/scales of individual marker empties are not specified by current importer."
+blender_z_up_inverse = "For a Blender Z-up guide using standard glTF export, local game XYZ -> Blender (x,-z,y). Keep origin and apply real unit scale; do not mirror with negative scale or bake world placement into the model."
+static_geometry_rule = "Only named COL_* solid closed meshes are collider geometry. All Zone_*, Bay_* and Min/Max markers are reference empty points; never fill sweep/parking/corridor envelopes with collision. Include original visible support, roof, authentic machinery and real open door/flush lift descendants. Anchor/corner +/-0.02m; closed solid edges at 1mm weld quantization; collider volume error <= 3% + 0.001m┬│ (actual current importer)."
+stock_workshop_result = "models/home_base/workshop_right.glb"
+stock_hangar_result = "models/home_base/hangar_rear_left.glb"
+stock_gas_count = 374
+stock_start_gas_local_xyz_m = [
+    -34.04409826206635,
+    -0.3422402388561796,
+    -14.485965641484928,
+]
+stock_ledger_money = 0.0
+stock_tick = 0
+selector_probe_count = 667
+missing_variants = []
+
+[metadata]
+profile_id = "standard"
+seed_decimal = "42"
+profile_postcard_fnv1a64 = "c103826fd24bf380"
+campaign_postcard_fnv1a64 = "ce02f72f5c1db98e"
+planet_radius_m = 2000.0
+target_hex_area_m2 = 10000.0
+layout_version = 1
+start_direction_xyz = [
+    0.03567011719682657,
+    0.5440710921434293,
+    0.8382805553232288,
+]
+forward_exit_xyz = [
+    0.3114578028661077,
+    -0.8030893613356311,
+    0.5079778683597793,
+]
+right_xyz = [
+    -0.9495902694178062,
+    -0.242969389848566,
+    0.19810147860032268,
+]
+back_xyz = [
+    -0.3114578028661077,
+    0.8030893613356311,
+    -0.5079778683597793,
+]
+world_origin_xyz_m = [
+    71.34023439365313,
+    1088.1421842868585,
+    1676.5611106464576,
+]
+e81_root_rotation_xyzw = [
+    -0.0598258,
+    0.86626196,
+    0.47369325,
+    -0.1470569,
+]
+starter_depth_mm = 60
+starter_radius_m = 40.0
+starter_max_slope = 0.2
+placement_clearance_m = 4.0
+marker_position_tolerance_m = 0.02
+foundation_sample_tolerance_m = 0.005
+collider_weld_quantization_m = 0.001
+
+[metadata.source_fnv1a64]
+"assets/balancing.toml" = "0b4ef7d957028e7e"
+"assets/campaign-profiles/standard.toml" = "42110330c2399b62"
+"src/game/base_hangar.rs" = "0f17f0345183b938"
+"src/game/home_base.rs" = "d57520c0f02bbfb9"
+"src/game/station_runtime.rs" = "72cfddc5b4e4296b"
+"src/models/base_workshop.rs" = "d6b2cff1ff9e5770"
+"src/models/home_base.rs" = "44701f36c1fbf197"
+
+[metadata.e81_home_settings]
+deck_width_m = 12.0
+deck_length_m = 14.0
+deck_height_m = 2.8
+deck_thickness_m = 0.25
+ramp_width_m = 4.0
+ramp_length_m = 10.0
+post_width_m = 0.3
+collision_radius_m = 0.35
+step_height_m = 0.35
+hangar_clear_height_m = 2.45
+roof_thickness_m = 0.2
+rail_height_m = 1.05
+rail_thickness_m = 0.1
+bench_width_m = 2.0
+bench_depth_m = 0.8
+bench_height_m = 1.1
+
+[[model_assets]]
+asset_path = "models/home_base/hangar_left.glb"
+layout_version = 1
+workshop_side = 1
+rear_site = false
+source_case = "selector_unblocked"
+
+[model_assets.marker_translations_xyz_m]
+Bay_Aircraft_Berth_Max = [
+    -7.35,
+    3.416,
+    5.3,
+]
+Bay_Aircraft_Berth_Min = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    -5.3,
+]
+Bay_Aircraft_Corridor_Max = [
+    -7.35,
+    3.416,
+    19.335777511526423,
+]
+Bay_Aircraft_Corridor_Min = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    -5.3,
+]
+Bay_Aircraft_DoorSweep_Max = [
+    -7.35,
+    3.416,
+    6.59,
+]
+Bay_Aircraft_DoorSweep_Min = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    5.99,
+]
+Bay_RobotLeft_Berth_Max = [
+    -20.552841853201812,
+    3.416,
+    3.366259438443583,
+]
+Bay_RobotLeft_Berth_Min = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotLeft_Corridor_Max = [
+    -20.552841853201812,
+    3.416,
+    13.372518876887167,
+]
+Bay_RobotLeft_Corridor_Min = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotLeft_DoorSweep_Max = [
+    -20.552841853201812,
+    3.416,
+    6.59,
+]
+Bay_RobotLeft_DoorSweep_Min = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    5.99,
+]
+Bay_RobotRight_Berth_Max = [
+    -27.93536073008898,
+    3.416,
+    3.366259438443583,
+]
+Bay_RobotRight_Berth_Min = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotRight_Corridor_Max = [
+    -27.93536073008898,
+    3.416,
+    13.372518876887167,
+]
+Bay_RobotRight_Corridor_Min = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotRight_DoorSweep_Max = [
+    -27.93536073008898,
+    3.416,
+    6.59,
+]
+Bay_RobotRight_DoorSweep_Min = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    5.99,
+]
+Bay_StoreLeft_Berth_Max = [
+    -21.692166556498755,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreLeft_Berth_Min = [
+    -26.14603602679204,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Bay_StoreLeft_Corridor_Max = [
+    -21.692166556498755,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreLeft_Corridor_Min = [
+    -26.14603602679204,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Bay_StoreRight_Berth_Max = [
+    -29.074685433385923,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreRight_Berth_Min = [
+    -33.52855490367921,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Bay_StoreRight_Corridor_Max = [
+    -29.074685433385923,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreRight_Corridor_Min = [
+    -33.52855490367921,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Berth_Aircraft = [
+    -13.626420926600908,
+    0.0,
+    0.0,
+]
+Berth_RobotLeft = [
+    -23.919101291645397,
+    0.0,
+    0.0,
+]
+Berth_RobotRight = [
+    -31.301620168532565,
+    0.0,
+    0.0,
+]
+Berth_StoreLeft = [
+    -23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+Berth_StoreRight = [
+    -31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+Door_Lower_Aircraft = [
+    -13.626420926600908,
+    0.0,
+    6.29,
+]
+Door_Lower_RobotLeft = [
+    -23.919101291645397,
+    0.0,
+    6.29,
+]
+Door_Lower_RobotRight = [
+    -31.301620168532565,
+    0.0,
+    6.29,
+]
+Door_Upper_Aircraft = [
+    -13.626420926600908,
+    3.416,
+    6.29,
+]
+Door_Upper_RobotLeft = [
+    -23.919101291645397,
+    3.416,
+    6.29,
+]
+Door_Upper_RobotRight = [
+    -31.301620168532565,
+    3.416,
+    6.29,
+]
+Exit_Aircraft = [
+    -13.626420926600908,
+    0.0,
+    14.035777511526424,
+]
+Exit_RobotLeft = [
+    -23.919101291645397,
+    0.0,
+    10.006259438443584,
+]
+Exit_RobotRight = [
+    -31.301620168532565,
+    0.0,
+    10.006259438443584,
+]
+Exit_StoreLeft = [
+    -23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+Exit_StoreRight = [
+    -31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+HangarRoot = [
+    0.0,
+    0.0,
+    0.0,
+]
+Post_Foot_0 = [
+    -6.8500000000000005,
+    -0.0811562715848595,
+    -6.14,
+]
+Post_Foot_1 = [
+    -6.8500000000000005,
+    -0.0811562715848595,
+    6.14,
+]
+Post_Foot_2 = [
+    -20.227841853201813,
+    -0.17172276868677727,
+    -6.14,
+]
+Post_Foot_3 = [
+    -20.227841853201813,
+    -0.17172276868677727,
+    6.14,
+]
+Post_Foot_4 = [
+    -27.61036073008898,
+    -0.2600239080195479,
+    -6.14,
+]
+Post_Foot_5 = [
+    -27.61036073008898,
+    -0.2600239080195479,
+    6.14,
+]
+Post_Foot_6 = [
+    -35.16787960697615,
+    -0.3786547838737988,
+    -6.14,
+]
+Post_Foot_7 = [
+    -35.16787960697615,
+    -0.3786547838737988,
+    6.14,
+]
+Post_Top_0 = [
+    -6.8500000000000005,
+    3.416,
+    -6.14,
+]
+Post_Top_1 = [
+    -6.8500000000000005,
+    3.416,
+    6.14,
+]
+Post_Top_2 = [
+    -20.227841853201813,
+    3.416,
+    -6.14,
+]
+Post_Top_3 = [
+    -20.227841853201813,
+    3.416,
+    6.14,
+]
+Post_Top_4 = [
+    -27.61036073008898,
+    3.416,
+    -6.14,
+]
+Post_Top_5 = [
+    -27.61036073008898,
+    3.416,
+    6.14,
+]
+Post_Top_6 = [
+    -35.16787960697615,
+    3.416,
+    -6.14,
+]
+Post_Top_7 = [
+    -35.16787960697615,
+    3.416,
+    6.14,
+]
+Zone_Roof_Max = [
+    -6.7,
+    3.616,
+    6.29,
+]
+Zone_Roof_Min = [
+    -35.31787960697615,
+    -0.4114075260960523,
+    -6.29,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Berth]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    5.3,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Corridor]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    19.335777511526423,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_DoorSweep]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    6.59,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Berth]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Corridor]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_DoorSweep]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    6.59,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Berth]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Corridor]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_DoorSweep]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    6.59,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Berth]
+min_xyz_m = [
+    -26.14603602679204,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -21.692166556498755,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Corridor]
+min_xyz_m = [
+    -26.14603602679204,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -21.692166556498755,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Berth]
+min_xyz_m = [
+    -33.52855490367921,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -29.074685433385923,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Corridor]
+min_xyz_m = [
+    -33.52855490367921,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -29.074685433385923,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Zone_Roof]
+min_xyz_m = [
+    -35.31787960697615,
+    -0.4114075260960523,
+    -6.29,
+]
+max_xyz_m = [
+    -6.7,
+    3.616,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Roof"
+wall = false
+corners_xyz_m = [
+    [
+    -35.31787960697615,
+    3.416,
+    -6.29,
+],
+    [
+    -35.31787960697615,
+    3.616,
+    -6.29,
+],
+    [
+    -35.31787960697615,
+    3.416,
+    6.29,
+],
+    [
+    -35.31787960697615,
+    3.616,
+    6.29,
+],
+    [
+    -6.7,
+    3.416,
+    -6.29,
+],
+    [
+    -6.7,
+    3.616,
+    -6.29,
+],
+    [
+    -6.7,
+    3.416,
+    6.29,
+],
+    [
+    -6.7,
+    3.616,
+    6.29,
+],
+]
+enclosed_volume_m3 = 72.00258509115206
+allowed_volume_error_m3 = 2.1610775527345614
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -35.31787960697615,
+    3.416,
+    -6.29,
+]
+max_xyz_m = [
+    -6.7,
+    3.616,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_0"
+wall = true
+corners_xyz_m = [
+    [
+    -7.000000000000001,
+    -0.0811562715848595,
+    -6.29,
+],
+    [
+    -7.000000000000001,
+    3.416,
+    -6.29,
+],
+    [
+    -7.000000000000001,
+    -0.0811562715848595,
+    -5.989999999999999,
+],
+    [
+    -7.000000000000001,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    -6.7,
+    -0.0811562715848595,
+    -6.29,
+],
+    [
+    -6.7,
+    3.416,
+    -6.29,
+],
+    [
+    -6.7,
+    -0.0811562715848595,
+    -5.989999999999999,
+],
+    [
+    -6.7,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.31474406444263886
+allowed_volume_error_m3 = 0.010442321933279167
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -7.000000000000001,
+    -0.0811562715848595,
+    -6.29,
+]
+max_xyz_m = [
+    -6.7,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_1"
+wall = true
+corners_xyz_m = [
+    [
+    -7.000000000000001,
+    -0.0811562715848595,
+    5.989999999999999,
+],
+    [
+    -7.000000000000001,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -7.000000000000001,
+    -0.0811562715848595,
+    6.29,
+],
+    [
+    -7.000000000000001,
+    3.416,
+    6.29,
+],
+    [
+    -6.7,
+    -0.0811562715848595,
+    5.989999999999999,
+],
+    [
+    -6.7,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -6.7,
+    -0.0811562715848595,
+    6.29,
+],
+    [
+    -6.7,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.31474406444263886
+allowed_volume_error_m3 = 0.010442321933279167
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -7.000000000000001,
+    -0.0811562715848595,
+    5.989999999999999,
+]
+max_xyz_m = [
+    -6.7,
+    3.416,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_2"
+wall = true
+corners_xyz_m = [
+    [
+    -20.37784185320181,
+    -0.17172276868677727,
+    -6.29,
+],
+    [
+    -20.37784185320181,
+    3.416,
+    -6.29,
+],
+    [
+    -20.37784185320181,
+    -0.17172276868677727,
+    -5.989999999999999,
+],
+    [
+    -20.37784185320181,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    -20.077841853201814,
+    -0.17172276868677727,
+    -6.29,
+],
+    [
+    -20.077841853201814,
+    3.416,
+    -6.29,
+],
+    [
+    -20.077841853201814,
+    -0.17172276868677727,
+    -5.989999999999999,
+],
+    [
+    -20.077841853201814,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.32289504918180767
+allowed_volume_error_m3 = 0.010686851475454229
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -20.37784185320181,
+    -0.17172276868677727,
+    -6.29,
+]
+max_xyz_m = [
+    -20.077841853201814,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_3"
+wall = true
+corners_xyz_m = [
+    [
+    -20.37784185320181,
+    -0.17172276868677727,
+    5.989999999999999,
+],
+    [
+    -20.37784185320181,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -20.37784185320181,
+    -0.17172276868677727,
+    6.29,
+],
+    [
+    -20.37784185320181,
+    3.416,
+    6.29,
+],
+    [
+    -20.077841853201814,
+    -0.17172276868677727,
+    5.989999999999999,
+],
+    [
+    -20.077841853201814,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -20.077841853201814,
+    -0.17172276868677727,
+    6.29,
+],
+    [
+    -20.077841853201814,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.32289504918180767
+allowed_volume_error_m3 = 0.010686851475454229
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -20.37784185320181,
+    -0.17172276868677727,
+    5.989999999999999,
+]
+max_xyz_m = [
+    -20.077841853201814,
+    3.416,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_4"
+wall = true
+corners_xyz_m = [
+    [
+    -27.76036073008898,
+    -0.2600239080195479,
+    -6.29,
+],
+    [
+    -27.76036073008898,
+    3.416,
+    -6.29,
+],
+    [
+    -27.76036073008898,
+    -0.2600239080195479,
+    -5.989999999999999,
+],
+    [
+    -27.76036073008898,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    -27.460360730088983,
+    -0.2600239080195479,
+    -6.29,
+],
+    [
+    -27.460360730088983,
+    3.416,
+    -6.29,
+],
+    [
+    -27.460360730088983,
+    -0.2600239080195479,
+    -5.989999999999999,
+],
+    [
+    -27.460360730088983,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.33084215172175696
+allowed_volume_error_m3 = 0.01092526455165271
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -27.76036073008898,
+    -0.2600239080195479,
+    -6.29,
+]
+max_xyz_m = [
+    -27.460360730088983,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_5"
+wall = true
+corners_xyz_m = [
+    [
+    -27.76036073008898,
+    -0.2600239080195479,
+    5.989999999999999,
+],
+    [
+    -27.76036073008898,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -27.76036073008898,
+    -0.2600239080195479,
+    6.29,
+],
+    [
+    -27.76036073008898,
+    3.416,
+    6.29,
+],
+    [
+    -27.460360730088983,
+    -0.2600239080195479,
+    5.989999999999999,
+],
+    [
+    -27.460360730088983,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -27.460360730088983,
+    -0.2600239080195479,
+    6.29,
+],
+    [
+    -27.460360730088983,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.33084215172175696
+allowed_volume_error_m3 = 0.01092526455165271
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -27.76036073008898,
+    -0.2600239080195479,
+    5.989999999999999,
+]
+max_xyz_m = [
+    -27.460360730088983,
+    3.416,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_6"
+wall = true
+corners_xyz_m = [
+    [
+    -35.31787960697615,
+    -0.3786547838737988,
+    -6.29,
+],
+    [
+    -35.31787960697615,
+    3.416,
+    -6.29,
+],
+    [
+    -35.31787960697615,
+    -0.3786547838737988,
+    -5.989999999999999,
+],
+    [
+    -35.31787960697615,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    -35.01787960697615,
+    -0.3786547838737988,
+    -6.29,
+],
+    [
+    -35.01787960697615,
+    3.416,
+    -6.29,
+],
+    [
+    -35.01787960697615,
+    -0.3786547838737988,
+    -5.989999999999999,
+],
+    [
+    -35.01787960697615,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.34151893054863947
+allowed_volume_error_m3 = 0.011245567916459184
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -35.31787960697615,
+    -0.3786547838737988,
+    -6.29,
+]
+max_xyz_m = [
+    -35.01787960697615,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_7"
+wall = true
+corners_xyz_m = [
+    [
+    -35.31787960697615,
+    -0.3786547838737988,
+    5.989999999999999,
+],
+    [
+    -35.31787960697615,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -35.31787960697615,
+    -0.3786547838737988,
+    6.29,
+],
+    [
+    -35.31787960697615,
+    3.416,
+    6.29,
+],
+    [
+    -35.01787960697615,
+    -0.3786547838737988,
+    5.989999999999999,
+],
+    [
+    -35.01787960697615,
+    3.416,
+    5.989999999999999,
+],
+    [
+    -35.01787960697615,
+    -0.3786547838737988,
+    6.29,
+],
+    [
+    -35.01787960697615,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.34151893054863947
+allowed_volume_error_m3 = 0.011245567916459184
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -35.31787960697615,
+    -0.3786547838737988,
+    5.989999999999999,
+]
+max_xyz_m = [
+    -35.01787960697615,
+    3.416,
+    6.29,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_Aircraft"
+low_anchor = "Door_Lower_Aircraft"
+upper_anchor = "Door_Upper_Aircraft"
+low_xyz_m = [
+    -13.626420926600908,
+    0.0,
+    6.29,
+]
+upper_xyz_m = [
+    -13.626420926600908,
+    3.416,
+    6.29,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_Aircraft"
+recommended_pivot_xyz_m = [
+    -13.626420926600908,
+    3.416,
+    6.29,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    6.59,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotLeft"
+low_anchor = "Door_Lower_RobotLeft"
+upper_anchor = "Door_Upper_RobotLeft"
+low_xyz_m = [
+    -23.919101291645397,
+    0.0,
+    6.29,
+]
+upper_xyz_m = [
+    -23.919101291645397,
+    3.416,
+    6.29,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotLeft"
+recommended_pivot_xyz_m = [
+    -23.919101291645397,
+    3.416,
+    6.29,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    6.59,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotRight"
+low_anchor = "Door_Lower_RobotRight"
+upper_anchor = "Door_Upper_RobotRight"
+low_xyz_m = [
+    -31.301620168532565,
+    0.0,
+    6.29,
+]
+upper_xyz_m = [
+    -31.301620168532565,
+    3.416,
+    6.29,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotRight"
+recommended_pivot_xyz_m = [
+    -31.301620168532565,
+    3.416,
+    6.29,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "Aircraft"
+site_xyz_m = [
+    -13.626420926600908,
+    0.0,
+    0.0,
+]
+exit_xyz_m = [
+    -13.626420926600908,
+    0.0,
+    14.035777511526424,
+]
+half_width_m = 6.276420926600908
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    19.335777511526423,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    5.3,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    -19.902841853201814,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -7.35,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotLeft"
+site_xyz_m = [
+    -23.919101291645397,
+    0.0,
+    0.0,
+]
+exit_xyz_m = [
+    -23.919101291645397,
+    0.0,
+    10.006259438443584,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    -27.285360730088982,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -20.552841853201812,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotRight"
+site_xyz_m = [
+    -31.301620168532565,
+    0.0,
+    0.0,
+]
+exit_xyz_m = [
+    -31.301620168532565,
+    0.0,
+    10.006259438443584,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    -34.66787960697615,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    -27.93536073008898,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreLeft"
+site_xyz_m = [
+    -23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+exit_xyz_m = [
+    -23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -26.14603602679204,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -21.692166556498755,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -26.14603602679204,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -21.692166556498755,
+    3.416,
+    -6.639999999999999,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreRight"
+site_xyz_m = [
+    -31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+exit_xyz_m = [
+    -31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -33.52855490367921,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -29.074685433385923,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -33.52855490367921,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    -29.074685433385923,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.contact_specs_z_forward.aircraft]
+aufstand_m = [
+    [
+    -1.22,
+    -0.23,
+],
+    [
+    1.22,
+    -0.23,
+],
+    [
+    0.0,
+    2.44,
+],
+]
+stufe_m = 0.12
+neigung_grad = 9.0
+unebenheit_m = 0.1
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.44
+
+[model_assets.contact_specs_z_forward.robot_large]
+aufstand_m = [
+    [
+    -1.56,
+    -0.93,
+],
+    [
+    1.56,
+    -0.93,
+],
+    [
+    -1.56,
+    0.0,
+],
+    [
+    1.56,
+    0.0,
+],
+    [
+    -1.56,
+    0.93,
+],
+    [
+    1.56,
+    0.93,
+],
+]
+stufe_m = 0.26
+neigung_grad = 26.0
+unebenheit_m = 0.25
+waten_m = 0.12
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 3.0
+
+[model_assets.contact_specs_z_forward.robot_small]
+aufstand_m = [
+    [
+    -0.52,
+    -0.31,
+],
+    [
+    0.52,
+    -0.31,
+],
+    [
+    -0.52,
+    0.0,
+],
+    [
+    0.52,
+    0.0,
+],
+    [
+    -0.52,
+    0.31,
+],
+    [
+    0.52,
+    0.31,
+],
+]
+stufe_m = 0.12
+neigung_grad = 22.0
+unebenheit_m = 0.12
+waten_m = 0.05
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 1.0
+
+[model_assets.contact_specs_z_forward.store]
+aufstand_m = [
+    [
+    -1.4,
+    -0.9,
+],
+    [
+    1.4,
+    -0.9,
+],
+    [
+    -1.4,
+    0.9,
+],
+    [
+    1.4,
+    0.9,
+],
+]
+stufe_m = 0.05
+neigung_grad = 6.0
+unebenheit_m = 0.07
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.8
+
+[model_assets.details]
+cessna_half_wingspan_m = 5.495
+cessna_height_m = 3.066
+cessna_nose_m = 3.53
+cessna_prop_sweep_radius_m = 1.31
+cessna_tail_m = 4.95
+robot_large_width_m = 3.0
+robot_small_width_m = 1.0
+roof_top_y_m = 3.616
+
+[[model_assets]]
+asset_path = "models/home_base/hangar_rear_left.glb"
+layout_version = 1
+workshop_side = 1
+rear_site = true
+source_case = "seed42_stock"
+
+[model_assets.marker_translations_xyz_m]
+Bay_Aircraft_Berth_Max = [
+    -1.3499999999999996,
+    3.416,
+    19.29,
+]
+Bay_Aircraft_Berth_Min = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+Bay_Aircraft_Corridor_Max = [
+    -1.3499999999999996,
+    3.416,
+    33.325777511526425,
+]
+Bay_Aircraft_Corridor_Min = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+Bay_Aircraft_DoorSweep_Max = [
+    -1.3499999999999996,
+    3.416,
+    20.58,
+]
+Bay_Aircraft_DoorSweep_Min = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+Bay_RobotLeft_Berth_Max = [
+    -14.552841853201814,
+    3.416,
+    17.35625943844358,
+]
+Bay_RobotLeft_Berth_Min = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotLeft_Corridor_Max = [
+    -14.552841853201814,
+    3.416,
+    27.362518876887165,
+]
+Bay_RobotLeft_Corridor_Min = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotLeft_DoorSweep_Max = [
+    -14.552841853201814,
+    3.416,
+    20.58,
+]
+Bay_RobotLeft_DoorSweep_Min = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+Bay_RobotRight_Berth_Max = [
+    -21.93536073008898,
+    3.416,
+    17.35625943844358,
+]
+Bay_RobotRight_Berth_Min = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotRight_Corridor_Max = [
+    -21.93536073008898,
+    3.416,
+    27.362518876887165,
+]
+Bay_RobotRight_Corridor_Min = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotRight_DoorSweep_Max = [
+    -21.93536073008898,
+    3.416,
+    20.58,
+]
+Bay_RobotRight_DoorSweep_Min = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+Bay_StoreLeft_Berth_Max = [
+    -15.692166556498753,
+    3.416,
+    7.35,
+]
+Bay_StoreLeft_Berth_Min = [
+    -20.14603602679204,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Bay_StoreLeft_Corridor_Max = [
+    -15.692166556498753,
+    3.416,
+    7.35,
+]
+Bay_StoreLeft_Corridor_Min = [
+    -20.14603602679204,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Bay_StoreRight_Berth_Max = [
+    -23.074685433385923,
+    3.416,
+    7.35,
+]
+Bay_StoreRight_Berth_Min = [
+    -27.528554903679208,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Bay_StoreRight_Corridor_Max = [
+    -23.074685433385923,
+    3.416,
+    7.35,
+]
+Bay_StoreRight_Corridor_Min = [
+    -27.528554903679208,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Berth_Aircraft = [
+    -7.6264209266009075,
+    0.0,
+    13.989999999999998,
+]
+Berth_RobotLeft = [
+    -17.919101291645397,
+    0.0,
+    13.989999999999998,
+]
+Berth_RobotRight = [
+    -25.301620168532565,
+    0.0,
+    13.989999999999998,
+]
+Berth_StoreLeft = [
+    -17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+Berth_StoreRight = [
+    -25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+Door_Lower_Aircraft = [
+    -7.6264209266009075,
+    0.0,
+    20.279999999999998,
+]
+Door_Lower_RobotLeft = [
+    -17.919101291645397,
+    0.0,
+    20.279999999999998,
+]
+Door_Lower_RobotRight = [
+    -25.301620168532565,
+    0.0,
+    20.279999999999998,
+]
+Door_Upper_Aircraft = [
+    -7.6264209266009075,
+    3.416,
+    20.279999999999998,
+]
+Door_Upper_RobotLeft = [
+    -17.919101291645397,
+    3.416,
+    20.279999999999998,
+]
+Door_Upper_RobotRight = [
+    -25.301620168532565,
+    3.416,
+    20.279999999999998,
+]
+Exit_Aircraft = [
+    -7.6264209266009075,
+    0.0,
+    28.025777511526424,
+]
+Exit_RobotLeft = [
+    -17.919101291645397,
+    0.0,
+    23.99625943844358,
+]
+Exit_RobotRight = [
+    -25.301620168532565,
+    0.0,
+    23.99625943844358,
+]
+Exit_StoreLeft = [
+    -17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+Exit_StoreRight = [
+    -25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+HangarRoot = [
+    0.0,
+    0.0,
+    0.0,
+]
+Post_Foot_0 = [
+    -0.85,
+    -0.07558677834026639,
+    7.849999999999999,
+]
+Post_Foot_1 = [
+    -0.85,
+    -0.1614904697928523,
+    20.13,
+]
+Post_Foot_2 = [
+    -14.227841853201815,
+    -0.12601656599349553,
+    7.849999999999999,
+]
+Post_Foot_3 = [
+    -14.227841853201815,
+    -0.21192242372808323,
+    20.13,
+]
+Post_Foot_4 = [
+    -21.61036073008898,
+    -0.19216587965229337,
+    7.849999999999999,
+]
+Post_Foot_5 = [
+    -21.61036073008898,
+    -0.2780745790889796,
+    20.13,
+]
+Post_Foot_6 = [
+    -29.16787960697615,
+    -0.2881167780110445,
+    7.849999999999999,
+]
+Post_Foot_7 = [
+    -29.16787960697615,
+    -0.37402959972700955,
+    20.13,
+]
+Post_Top_0 = [
+    -0.85,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_1 = [
+    -0.85,
+    3.416,
+    20.13,
+]
+Post_Top_2 = [
+    -14.227841853201815,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_3 = [
+    -14.227841853201815,
+    3.416,
+    20.13,
+]
+Post_Top_4 = [
+    -21.61036073008898,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_5 = [
+    -21.61036073008898,
+    3.416,
+    20.13,
+]
+Post_Top_6 = [
+    -29.16787960697615,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_7 = [
+    -29.16787960697615,
+    3.416,
+    20.13,
+]
+Zone_Roof_Max = [
+    -0.7,
+    3.616,
+    20.279999999999998,
+]
+Zone_Roof_Min = [
+    -29.31787960697615,
+    -0.4513816118864107,
+    7.699999999999998,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Berth]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    19.29,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Corridor]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    33.325777511526425,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_DoorSweep]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    20.58,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Berth]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Corridor]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_DoorSweep]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    20.58,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Berth]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Corridor]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_DoorSweep]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    20.58,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Berth]
+min_xyz_m = [
+    -20.14603602679204,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -15.692166556498753,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Corridor]
+min_xyz_m = [
+    -20.14603602679204,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -15.692166556498753,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Berth]
+min_xyz_m = [
+    -27.528554903679208,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -23.074685433385923,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Corridor]
+min_xyz_m = [
+    -27.528554903679208,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -23.074685433385923,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Zone_Roof]
+min_xyz_m = [
+    -29.31787960697615,
+    -0.4513816118864107,
+    7.699999999999998,
+]
+max_xyz_m = [
+    -0.7,
+    3.616,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Roof"
+wall = false
+corners_xyz_m = [
+    [
+    -29.31787960697615,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -29.31787960697615,
+    3.616,
+    7.699999999999998,
+],
+    [
+    -29.31787960697615,
+    3.416,
+    20.279999999999998,
+],
+    [
+    -29.31787960697615,
+    3.616,
+    20.279999999999998,
+],
+    [
+    -0.7,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -0.7,
+    3.616,
+    7.699999999999998,
+],
+    [
+    -0.7,
+    3.416,
+    20.279999999999998,
+],
+    [
+    -0.7,
+    3.616,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 72.00258509115204
+allowed_volume_error_m3 = 2.161077552734561
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -29.31787960697615,
+    3.416,
+    7.699999999999998,
+]
+max_xyz_m = [
+    -0.7,
+    3.616,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_0"
+wall = true
+corners_xyz_m = [
+    [
+    -1.0,
+    -0.07558677834026639,
+    7.699999999999998,
+],
+    [
+    -1.0,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -1.0,
+    -0.07558677834026639,
+    7.999999999999999,
+],
+    [
+    -1.0,
+    3.416,
+    7.999999999999999,
+],
+    [
+    -0.7,
+    -0.07558677834026639,
+    7.699999999999998,
+],
+    [
+    -0.7,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -0.7,
+    -0.07558677834026639,
+    7.999999999999999,
+],
+    [
+    -0.7,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.31424281005062477
+allowed_volume_error_m3 = 0.010427284301518742
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -1.0,
+    -0.07558677834026639,
+    7.699999999999998,
+]
+max_xyz_m = [
+    -0.7,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_1"
+wall = true
+corners_xyz_m = [
+    [
+    -1.0,
+    -0.1614904697928523,
+    19.98,
+],
+    [
+    -1.0,
+    3.416,
+    19.98,
+],
+    [
+    -1.0,
+    -0.1614904697928523,
+    20.279999999999998,
+],
+    [
+    -1.0,
+    3.416,
+    20.279999999999998,
+],
+    [
+    -0.7,
+    -0.1614904697928523,
+    19.98,
+],
+    [
+    -0.7,
+    3.416,
+    19.98,
+],
+    [
+    -0.7,
+    -0.1614904697928523,
+    20.279999999999998,
+],
+    [
+    -0.7,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.32197414228135374
+allowed_volume_error_m3 = 0.010659224268440612
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -1.0,
+    -0.1614904697928523,
+    19.98,
+]
+max_xyz_m = [
+    -0.7,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_2"
+wall = true
+corners_xyz_m = [
+    [
+    -14.377841853201815,
+    -0.12601656599349553,
+    7.699999999999998,
+],
+    [
+    -14.377841853201815,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -14.377841853201815,
+    -0.12601656599349553,
+    7.999999999999999,
+],
+    [
+    -14.377841853201815,
+    3.416,
+    7.999999999999999,
+],
+    [
+    -14.077841853201814,
+    -0.12601656599349553,
+    7.699999999999998,
+],
+    [
+    -14.077841853201814,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -14.077841853201814,
+    -0.12601656599349553,
+    7.999999999999999,
+],
+    [
+    -14.077841853201814,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.3187814909394161
+allowed_volume_error_m3 = 0.010563444728182481
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -14.377841853201815,
+    -0.12601656599349553,
+    7.699999999999998,
+]
+max_xyz_m = [
+    -14.077841853201814,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_3"
+wall = true
+corners_xyz_m = [
+    [
+    -14.377841853201815,
+    -0.21192242372808323,
+    19.98,
+],
+    [
+    -14.377841853201815,
+    3.416,
+    19.98,
+],
+    [
+    -14.377841853201815,
+    -0.21192242372808323,
+    20.279999999999998,
+],
+    [
+    -14.377841853201815,
+    3.416,
+    20.279999999999998,
+],
+    [
+    -14.077841853201814,
+    -0.21192242372808323,
+    19.98,
+],
+    [
+    -14.077841853201814,
+    3.416,
+    19.98,
+],
+    [
+    -14.077841853201814,
+    -0.21192242372808323,
+    20.279999999999998,
+],
+    [
+    -14.077841853201814,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.32651301813552513
+allowed_volume_error_m3 = 0.010795390544065753
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -14.377841853201815,
+    -0.21192242372808323,
+    19.98,
+]
+max_xyz_m = [
+    -14.077841853201814,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_4"
+wall = true
+corners_xyz_m = [
+    [
+    -21.76036073008898,
+    -0.19216587965229337,
+    7.699999999999998,
+],
+    [
+    -21.76036073008898,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -21.76036073008898,
+    -0.19216587965229337,
+    7.999999999999999,
+],
+    [
+    -21.76036073008898,
+    3.416,
+    7.999999999999999,
+],
+    [
+    -21.460360730088983,
+    -0.19216587965229337,
+    7.699999999999998,
+],
+    [
+    -21.460360730088983,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -21.460360730088983,
+    -0.19216587965229337,
+    7.999999999999999,
+],
+    [
+    -21.460360730088983,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.32473492916870406
+allowed_volume_error_m3 = 0.010742047875061122
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -21.76036073008898,
+    -0.19216587965229337,
+    7.699999999999998,
+]
+max_xyz_m = [
+    -21.460360730088983,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_5"
+wall = true
+corners_xyz_m = [
+    [
+    -21.76036073008898,
+    -0.2780745790889796,
+    19.98,
+],
+    [
+    -21.76036073008898,
+    3.416,
+    19.98,
+],
+    [
+    -21.76036073008898,
+    -0.2780745790889796,
+    20.279999999999998,
+],
+    [
+    -21.76036073008898,
+    3.416,
+    20.279999999999998,
+],
+    [
+    -21.460360730088983,
+    -0.2780745790889796,
+    19.98,
+],
+    [
+    -21.460360730088983,
+    3.416,
+    19.98,
+],
+    [
+    -21.460360730088983,
+    -0.2780745790889796,
+    20.279999999999998,
+],
+    [
+    -21.460360730088983,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.33246671211800183
+allowed_volume_error_m3 = 0.010974001363540053
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -21.76036073008898,
+    -0.2780745790889796,
+    19.98,
+]
+max_xyz_m = [
+    -21.460360730088983,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_6"
+wall = true
+corners_xyz_m = [
+    [
+    -29.31787960697615,
+    -0.2881167780110445,
+    7.699999999999998,
+],
+    [
+    -29.31787960697615,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -29.31787960697615,
+    -0.2881167780110445,
+    7.999999999999999,
+],
+    [
+    -29.31787960697615,
+    3.416,
+    7.999999999999999,
+],
+    [
+    -29.01787960697615,
+    -0.2881167780110445,
+    7.699999999999998,
+],
+    [
+    -29.01787960697615,
+    3.416,
+    7.699999999999998,
+],
+    [
+    -29.01787960697615,
+    -0.2881167780110445,
+    7.999999999999999,
+],
+    [
+    -29.01787960697615,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.3333705100209916
+allowed_volume_error_m3 = 0.011001115300629749
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -29.31787960697615,
+    -0.2881167780110445,
+    7.699999999999998,
+]
+max_xyz_m = [
+    -29.01787960697615,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_7"
+wall = true
+corners_xyz_m = [
+    [
+    -29.31787960697615,
+    -0.37402959972700955,
+    19.98,
+],
+    [
+    -29.31787960697615,
+    3.416,
+    19.98,
+],
+    [
+    -29.31787960697615,
+    -0.37402959972700955,
+    20.279999999999998,
+],
+    [
+    -29.31787960697615,
+    3.416,
+    20.279999999999998,
+],
+    [
+    -29.01787960697615,
+    -0.37402959972700955,
+    19.98,
+],
+    [
+    -29.01787960697615,
+    3.416,
+    19.98,
+],
+    [
+    -29.01787960697615,
+    -0.37402959972700955,
+    20.279999999999998,
+],
+    [
+    -29.01787960697615,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.3411026639754244
+allowed_volume_error_m3 = 0.011233079919262732
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -29.31787960697615,
+    -0.37402959972700955,
+    19.98,
+]
+max_xyz_m = [
+    -29.01787960697615,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_Aircraft"
+low_anchor = "Door_Lower_Aircraft"
+upper_anchor = "Door_Upper_Aircraft"
+low_xyz_m = [
+    -7.6264209266009075,
+    0.0,
+    20.279999999999998,
+]
+upper_xyz_m = [
+    -7.6264209266009075,
+    3.416,
+    20.279999999999998,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_Aircraft"
+recommended_pivot_xyz_m = [
+    -7.6264209266009075,
+    3.416,
+    20.279999999999998,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    20.58,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotLeft"
+low_anchor = "Door_Lower_RobotLeft"
+upper_anchor = "Door_Upper_RobotLeft"
+low_xyz_m = [
+    -17.919101291645397,
+    0.0,
+    20.279999999999998,
+]
+upper_xyz_m = [
+    -17.919101291645397,
+    3.416,
+    20.279999999999998,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotLeft"
+recommended_pivot_xyz_m = [
+    -17.919101291645397,
+    3.416,
+    20.279999999999998,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    20.58,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotRight"
+low_anchor = "Door_Lower_RobotRight"
+upper_anchor = "Door_Upper_RobotRight"
+low_xyz_m = [
+    -25.301620168532565,
+    0.0,
+    20.279999999999998,
+]
+upper_xyz_m = [
+    -25.301620168532565,
+    3.416,
+    20.279999999999998,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotRight"
+recommended_pivot_xyz_m = [
+    -25.301620168532565,
+    3.416,
+    20.279999999999998,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "Aircraft"
+site_xyz_m = [
+    -7.6264209266009075,
+    0.0,
+    13.989999999999998,
+]
+exit_xyz_m = [
+    -7.6264209266009075,
+    0.0,
+    28.025777511526424,
+]
+half_width_m = 6.276420926600908
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    33.325777511526425,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    19.29,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    -13.902841853201815,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -1.3499999999999996,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotLeft"
+site_xyz_m = [
+    -17.919101291645397,
+    0.0,
+    13.989999999999998,
+]
+exit_xyz_m = [
+    -17.919101291645397,
+    0.0,
+    23.99625943844358,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    -21.285360730088982,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -14.552841853201814,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotRight"
+site_xyz_m = [
+    -25.301620168532565,
+    0.0,
+    13.989999999999998,
+]
+exit_xyz_m = [
+    -25.301620168532565,
+    0.0,
+    23.99625943844358,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    -28.66787960697615,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    -21.93536073008898,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreLeft"
+site_xyz_m = [
+    -17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+exit_xyz_m = [
+    -17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -20.14603602679204,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -15.692166556498753,
+    3.416,
+    7.35,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -20.14603602679204,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -15.692166556498753,
+    3.416,
+    7.35,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreRight"
+site_xyz_m = [
+    -25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+exit_xyz_m = [
+    -25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    -27.528554903679208,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -23.074685433385923,
+    3.416,
+    7.35,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    -27.528554903679208,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    -23.074685433385923,
+    3.416,
+    7.35,
+]
+
+[model_assets.contact_specs_z_forward.aircraft]
+aufstand_m = [
+    [
+    -1.22,
+    -0.23,
+],
+    [
+    1.22,
+    -0.23,
+],
+    [
+    0.0,
+    2.44,
+],
+]
+stufe_m = 0.12
+neigung_grad = 9.0
+unebenheit_m = 0.1
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.44
+
+[model_assets.contact_specs_z_forward.robot_large]
+aufstand_m = [
+    [
+    -1.56,
+    -0.93,
+],
+    [
+    1.56,
+    -0.93,
+],
+    [
+    -1.56,
+    0.0,
+],
+    [
+    1.56,
+    0.0,
+],
+    [
+    -1.56,
+    0.93,
+],
+    [
+    1.56,
+    0.93,
+],
+]
+stufe_m = 0.26
+neigung_grad = 26.0
+unebenheit_m = 0.25
+waten_m = 0.12
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 3.0
+
+[model_assets.contact_specs_z_forward.robot_small]
+aufstand_m = [
+    [
+    -0.52,
+    -0.31,
+],
+    [
+    0.52,
+    -0.31,
+],
+    [
+    -0.52,
+    0.0,
+],
+    [
+    0.52,
+    0.0,
+],
+    [
+    -0.52,
+    0.31,
+],
+    [
+    0.52,
+    0.31,
+],
+]
+stufe_m = 0.12
+neigung_grad = 22.0
+unebenheit_m = 0.12
+waten_m = 0.05
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 1.0
+
+[model_assets.contact_specs_z_forward.store]
+aufstand_m = [
+    [
+    -1.4,
+    -0.9,
+],
+    [
+    1.4,
+    -0.9,
+],
+    [
+    -1.4,
+    0.9,
+],
+    [
+    1.4,
+    0.9,
+],
+]
+stufe_m = 0.05
+neigung_grad = 6.0
+unebenheit_m = 0.07
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.8
+
+[model_assets.details]
+cessna_half_wingspan_m = 5.495
+cessna_height_m = 3.066
+cessna_nose_m = 3.53
+cessna_prop_sweep_radius_m = 1.31
+cessna_tail_m = 4.95
+robot_large_width_m = 3.0
+robot_small_width_m = 1.0
+roof_top_y_m = 3.616
+
+[[model_assets]]
+asset_path = "models/home_base/hangar_rear_right.glb"
+layout_version = 1
+workshop_side = -1
+rear_site = true
+source_case = "selector_rear_right"
+
+[model_assets.marker_translations_xyz_m]
+Bay_Aircraft_Berth_Max = [
+    13.902841853201815,
+    3.416,
+    19.29,
+]
+Bay_Aircraft_Berth_Min = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+Bay_Aircraft_Corridor_Max = [
+    13.902841853201815,
+    3.416,
+    33.325777511526425,
+]
+Bay_Aircraft_Corridor_Min = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+Bay_Aircraft_DoorSweep_Max = [
+    13.902841853201815,
+    3.416,
+    20.58,
+]
+Bay_Aircraft_DoorSweep_Min = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+Bay_RobotLeft_Berth_Max = [
+    21.285360730088982,
+    3.416,
+    17.35625943844358,
+]
+Bay_RobotLeft_Berth_Min = [
+    14.552841853201814,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotLeft_Corridor_Max = [
+    21.285360730088982,
+    3.416,
+    27.362518876887165,
+]
+Bay_RobotLeft_Corridor_Min = [
+    14.552841853201814,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotLeft_DoorSweep_Max = [
+    21.285360730088982,
+    3.416,
+    20.58,
+]
+Bay_RobotLeft_DoorSweep_Min = [
+    14.552841853201814,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+Bay_RobotRight_Berth_Max = [
+    28.66787960697615,
+    3.416,
+    17.35625943844358,
+]
+Bay_RobotRight_Berth_Min = [
+    21.93536073008898,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotRight_Corridor_Max = [
+    28.66787960697615,
+    3.416,
+    27.362518876887165,
+]
+Bay_RobotRight_Corridor_Min = [
+    21.93536073008898,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+Bay_RobotRight_DoorSweep_Max = [
+    28.66787960697615,
+    3.416,
+    20.58,
+]
+Bay_RobotRight_DoorSweep_Min = [
+    21.93536073008898,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+Bay_StoreLeft_Berth_Max = [
+    20.14603602679204,
+    3.416,
+    7.35,
+]
+Bay_StoreLeft_Berth_Min = [
+    15.692166556498753,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Bay_StoreLeft_Corridor_Max = [
+    20.14603602679204,
+    3.416,
+    7.35,
+]
+Bay_StoreLeft_Corridor_Min = [
+    15.692166556498753,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Bay_StoreRight_Berth_Max = [
+    27.528554903679208,
+    3.416,
+    7.35,
+]
+Bay_StoreRight_Berth_Min = [
+    23.074685433385923,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Bay_StoreRight_Corridor_Max = [
+    27.528554903679208,
+    3.416,
+    7.35,
+]
+Bay_StoreRight_Corridor_Min = [
+    23.074685433385923,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+Berth_Aircraft = [
+    7.6264209266009075,
+    0.0,
+    13.989999999999998,
+]
+Berth_RobotLeft = [
+    17.919101291645397,
+    0.0,
+    13.989999999999998,
+]
+Berth_RobotRight = [
+    25.301620168532565,
+    0.0,
+    13.989999999999998,
+]
+Berth_StoreLeft = [
+    17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+Berth_StoreRight = [
+    25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+Door_Lower_Aircraft = [
+    7.6264209266009075,
+    0.0,
+    20.279999999999998,
+]
+Door_Lower_RobotLeft = [
+    17.919101291645397,
+    0.0,
+    20.279999999999998,
+]
+Door_Lower_RobotRight = [
+    25.301620168532565,
+    0.0,
+    20.279999999999998,
+]
+Door_Upper_Aircraft = [
+    7.6264209266009075,
+    3.416,
+    20.279999999999998,
+]
+Door_Upper_RobotLeft = [
+    17.919101291645397,
+    3.416,
+    20.279999999999998,
+]
+Door_Upper_RobotRight = [
+    25.301620168532565,
+    3.416,
+    20.279999999999998,
+]
+Exit_Aircraft = [
+    7.6264209266009075,
+    0.0,
+    28.025777511526424,
+]
+Exit_RobotLeft = [
+    17.919101291645397,
+    0.0,
+    23.99625943844358,
+]
+Exit_RobotRight = [
+    25.301620168532565,
+    0.0,
+    23.99625943844358,
+]
+Exit_StoreLeft = [
+    17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+Exit_StoreRight = [
+    25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+HangarRoot = [
+    0.0,
+    0.0,
+    0.0,
+]
+Post_Foot_0 = [
+    0.85,
+    -0.07558677834026639,
+    7.849999999999999,
+]
+Post_Foot_1 = [
+    0.85,
+    -0.1614904697928523,
+    20.13,
+]
+Post_Foot_2 = [
+    14.227841853201815,
+    -0.12601656599349553,
+    7.849999999999999,
+]
+Post_Foot_3 = [
+    14.227841853201815,
+    -0.21192242372808323,
+    20.13,
+]
+Post_Foot_4 = [
+    21.61036073008898,
+    -0.19216587965229337,
+    7.849999999999999,
+]
+Post_Foot_5 = [
+    21.61036073008898,
+    -0.2780745790889796,
+    20.13,
+]
+Post_Foot_6 = [
+    29.16787960697615,
+    -0.2881167780110445,
+    7.849999999999999,
+]
+Post_Foot_7 = [
+    29.16787960697615,
+    -0.37402959972700955,
+    20.13,
+]
+Post_Top_0 = [
+    0.85,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_1 = [
+    0.85,
+    3.416,
+    20.13,
+]
+Post_Top_2 = [
+    14.227841853201815,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_3 = [
+    14.227841853201815,
+    3.416,
+    20.13,
+]
+Post_Top_4 = [
+    21.61036073008898,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_5 = [
+    21.61036073008898,
+    3.416,
+    20.13,
+]
+Post_Top_6 = [
+    29.16787960697615,
+    3.416,
+    7.849999999999999,
+]
+Post_Top_7 = [
+    29.16787960697615,
+    3.416,
+    20.13,
+]
+Zone_Roof_Max = [
+    29.31787960697615,
+    3.616,
+    20.279999999999998,
+]
+Zone_Roof_Min = [
+    0.7,
+    -0.4513816118864107,
+    7.699999999999998,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Berth]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    19.29,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Corridor]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    33.325777511526425,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_DoorSweep]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    20.58,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Berth]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Corridor]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_DoorSweep]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    20.58,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Berth]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Corridor]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_DoorSweep]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    20.58,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Berth]
+min_xyz_m = [
+    15.692166556498753,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    20.14603602679204,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Corridor]
+min_xyz_m = [
+    15.692166556498753,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    20.14603602679204,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Berth]
+min_xyz_m = [
+    23.074685433385923,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    27.528554903679208,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Corridor]
+min_xyz_m = [
+    23.074685433385923,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    27.528554903679208,
+    3.416,
+    7.35,
+]
+
+[model_assets.measured_zones.Zone_Roof]
+min_xyz_m = [
+    0.7,
+    -0.4513816118864107,
+    7.699999999999998,
+]
+max_xyz_m = [
+    29.31787960697615,
+    3.616,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Roof"
+wall = false
+corners_xyz_m = [
+    [
+    0.7,
+    3.416,
+    7.699999999999998,
+],
+    [
+    0.7,
+    3.616,
+    7.699999999999998,
+],
+    [
+    0.7,
+    3.416,
+    20.279999999999998,
+],
+    [
+    0.7,
+    3.616,
+    20.279999999999998,
+],
+    [
+    29.31787960697615,
+    3.416,
+    7.699999999999998,
+],
+    [
+    29.31787960697615,
+    3.616,
+    7.699999999999998,
+],
+    [
+    29.31787960697615,
+    3.416,
+    20.279999999999998,
+],
+    [
+    29.31787960697615,
+    3.616,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 72.00258509115204
+allowed_volume_error_m3 = 2.161077552734561
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    0.7,
+    3.416,
+    7.699999999999998,
+]
+max_xyz_m = [
+    29.31787960697615,
+    3.616,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_0"
+wall = true
+corners_xyz_m = [
+    [
+    0.7,
+    -0.07558677834026639,
+    7.699999999999998,
+],
+    [
+    0.7,
+    3.416,
+    7.699999999999998,
+],
+    [
+    0.7,
+    -0.07558677834026639,
+    7.999999999999999,
+],
+    [
+    0.7,
+    3.416,
+    7.999999999999999,
+],
+    [
+    1.0,
+    -0.07558677834026639,
+    7.699999999999998,
+],
+    [
+    1.0,
+    3.416,
+    7.699999999999998,
+],
+    [
+    1.0,
+    -0.07558677834026639,
+    7.999999999999999,
+],
+    [
+    1.0,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.31424281005062477
+allowed_volume_error_m3 = 0.010427284301518742
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    0.7,
+    -0.07558677834026639,
+    7.699999999999998,
+]
+max_xyz_m = [
+    1.0,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_1"
+wall = true
+corners_xyz_m = [
+    [
+    0.7,
+    -0.1614904697928523,
+    19.98,
+],
+    [
+    0.7,
+    3.416,
+    19.98,
+],
+    [
+    0.7,
+    -0.1614904697928523,
+    20.279999999999998,
+],
+    [
+    0.7,
+    3.416,
+    20.279999999999998,
+],
+    [
+    1.0,
+    -0.1614904697928523,
+    19.98,
+],
+    [
+    1.0,
+    3.416,
+    19.98,
+],
+    [
+    1.0,
+    -0.1614904697928523,
+    20.279999999999998,
+],
+    [
+    1.0,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.32197414228135374
+allowed_volume_error_m3 = 0.010659224268440612
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    0.7,
+    -0.1614904697928523,
+    19.98,
+]
+max_xyz_m = [
+    1.0,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_2"
+wall = true
+corners_xyz_m = [
+    [
+    14.077841853201814,
+    -0.12601656599349553,
+    7.699999999999998,
+],
+    [
+    14.077841853201814,
+    3.416,
+    7.699999999999998,
+],
+    [
+    14.077841853201814,
+    -0.12601656599349553,
+    7.999999999999999,
+],
+    [
+    14.077841853201814,
+    3.416,
+    7.999999999999999,
+],
+    [
+    14.377841853201815,
+    -0.12601656599349553,
+    7.699999999999998,
+],
+    [
+    14.377841853201815,
+    3.416,
+    7.699999999999998,
+],
+    [
+    14.377841853201815,
+    -0.12601656599349553,
+    7.999999999999999,
+],
+    [
+    14.377841853201815,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.3187814909394161
+allowed_volume_error_m3 = 0.010563444728182481
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    14.077841853201814,
+    -0.12601656599349553,
+    7.699999999999998,
+]
+max_xyz_m = [
+    14.377841853201815,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_3"
+wall = true
+corners_xyz_m = [
+    [
+    14.077841853201814,
+    -0.21192242372808323,
+    19.98,
+],
+    [
+    14.077841853201814,
+    3.416,
+    19.98,
+],
+    [
+    14.077841853201814,
+    -0.21192242372808323,
+    20.279999999999998,
+],
+    [
+    14.077841853201814,
+    3.416,
+    20.279999999999998,
+],
+    [
+    14.377841853201815,
+    -0.21192242372808323,
+    19.98,
+],
+    [
+    14.377841853201815,
+    3.416,
+    19.98,
+],
+    [
+    14.377841853201815,
+    -0.21192242372808323,
+    20.279999999999998,
+],
+    [
+    14.377841853201815,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.32651301813552513
+allowed_volume_error_m3 = 0.010795390544065753
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    14.077841853201814,
+    -0.21192242372808323,
+    19.98,
+]
+max_xyz_m = [
+    14.377841853201815,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_4"
+wall = true
+corners_xyz_m = [
+    [
+    21.460360730088983,
+    -0.19216587965229337,
+    7.699999999999998,
+],
+    [
+    21.460360730088983,
+    3.416,
+    7.699999999999998,
+],
+    [
+    21.460360730088983,
+    -0.19216587965229337,
+    7.999999999999999,
+],
+    [
+    21.460360730088983,
+    3.416,
+    7.999999999999999,
+],
+    [
+    21.76036073008898,
+    -0.19216587965229337,
+    7.699999999999998,
+],
+    [
+    21.76036073008898,
+    3.416,
+    7.699999999999998,
+],
+    [
+    21.76036073008898,
+    -0.19216587965229337,
+    7.999999999999999,
+],
+    [
+    21.76036073008898,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.32473492916870406
+allowed_volume_error_m3 = 0.010742047875061122
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    21.460360730088983,
+    -0.19216587965229337,
+    7.699999999999998,
+]
+max_xyz_m = [
+    21.76036073008898,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_5"
+wall = true
+corners_xyz_m = [
+    [
+    21.460360730088983,
+    -0.2780745790889796,
+    19.98,
+],
+    [
+    21.460360730088983,
+    3.416,
+    19.98,
+],
+    [
+    21.460360730088983,
+    -0.2780745790889796,
+    20.279999999999998,
+],
+    [
+    21.460360730088983,
+    3.416,
+    20.279999999999998,
+],
+    [
+    21.76036073008898,
+    -0.2780745790889796,
+    19.98,
+],
+    [
+    21.76036073008898,
+    3.416,
+    19.98,
+],
+    [
+    21.76036073008898,
+    -0.2780745790889796,
+    20.279999999999998,
+],
+    [
+    21.76036073008898,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.33246671211800183
+allowed_volume_error_m3 = 0.010974001363540053
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    21.460360730088983,
+    -0.2780745790889796,
+    19.98,
+]
+max_xyz_m = [
+    21.76036073008898,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_6"
+wall = true
+corners_xyz_m = [
+    [
+    29.01787960697615,
+    -0.2881167780110445,
+    7.699999999999998,
+],
+    [
+    29.01787960697615,
+    3.416,
+    7.699999999999998,
+],
+    [
+    29.01787960697615,
+    -0.2881167780110445,
+    7.999999999999999,
+],
+    [
+    29.01787960697615,
+    3.416,
+    7.999999999999999,
+],
+    [
+    29.31787960697615,
+    -0.2881167780110445,
+    7.699999999999998,
+],
+    [
+    29.31787960697615,
+    3.416,
+    7.699999999999998,
+],
+    [
+    29.31787960697615,
+    -0.2881167780110445,
+    7.999999999999999,
+],
+    [
+    29.31787960697615,
+    3.416,
+    7.999999999999999,
+],
+]
+enclosed_volume_m3 = 0.3333705100209916
+allowed_volume_error_m3 = 0.011001115300629749
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    29.01787960697615,
+    -0.2881167780110445,
+    7.699999999999998,
+]
+max_xyz_m = [
+    29.31787960697615,
+    3.416,
+    7.999999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_7"
+wall = true
+corners_xyz_m = [
+    [
+    29.01787960697615,
+    -0.37402959972700955,
+    19.98,
+],
+    [
+    29.01787960697615,
+    3.416,
+    19.98,
+],
+    [
+    29.01787960697615,
+    -0.37402959972700955,
+    20.279999999999998,
+],
+    [
+    29.01787960697615,
+    3.416,
+    20.279999999999998,
+],
+    [
+    29.31787960697615,
+    -0.37402959972700955,
+    19.98,
+],
+    [
+    29.31787960697615,
+    3.416,
+    19.98,
+],
+    [
+    29.31787960697615,
+    -0.37402959972700955,
+    20.279999999999998,
+],
+    [
+    29.31787960697615,
+    3.416,
+    20.279999999999998,
+],
+]
+enclosed_volume_m3 = 0.3411026639754244
+allowed_volume_error_m3 = 0.011233079919262732
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    29.01787960697615,
+    -0.37402959972700955,
+    19.98,
+]
+max_xyz_m = [
+    29.31787960697615,
+    3.416,
+    20.279999999999998,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_Aircraft"
+low_anchor = "Door_Lower_Aircraft"
+upper_anchor = "Door_Upper_Aircraft"
+low_xyz_m = [
+    7.6264209266009075,
+    0.0,
+    20.279999999999998,
+]
+upper_xyz_m = [
+    7.6264209266009075,
+    3.416,
+    20.279999999999998,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_Aircraft"
+recommended_pivot_xyz_m = [
+    7.6264209266009075,
+    3.416,
+    20.279999999999998,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    20.58,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotLeft"
+low_anchor = "Door_Lower_RobotLeft"
+upper_anchor = "Door_Upper_RobotLeft"
+low_xyz_m = [
+    17.919101291645397,
+    0.0,
+    20.279999999999998,
+]
+upper_xyz_m = [
+    17.919101291645397,
+    3.416,
+    20.279999999999998,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotLeft"
+recommended_pivot_xyz_m = [
+    17.919101291645397,
+    3.416,
+    20.279999999999998,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    20.58,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotRight"
+low_anchor = "Door_Lower_RobotRight"
+upper_anchor = "Door_Upper_RobotRight"
+low_xyz_m = [
+    25.301620168532565,
+    0.0,
+    20.279999999999998,
+]
+upper_xyz_m = [
+    25.301620168532565,
+    3.416,
+    20.279999999999998,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotRight"
+recommended_pivot_xyz_m = [
+    25.301620168532565,
+    3.416,
+    20.279999999999998,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "Aircraft"
+site_xyz_m = [
+    7.6264209266009075,
+    0.0,
+    13.989999999999998,
+]
+exit_xyz_m = [
+    7.6264209266009075,
+    0.0,
+    28.025777511526424,
+]
+half_width_m = 6.276420926600908
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    33.325777511526425,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    8.689999999999998,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    19.29,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    1.3499999999999996,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    13.902841853201815,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotLeft"
+site_xyz_m = [
+    17.919101291645397,
+    0.0,
+    13.989999999999998,
+]
+exit_xyz_m = [
+    17.919101291645397,
+    0.0,
+    23.99625943844358,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    14.552841853201814,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    21.285360730088982,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotRight"
+site_xyz_m = [
+    25.301620168532565,
+    0.0,
+    13.989999999999998,
+]
+exit_xyz_m = [
+    25.301620168532565,
+    0.0,
+    23.99625943844358,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    27.362518876887165,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    10.623740561556415,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    17.35625943844358,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    21.93536073008898,
+    -0.4513816118864107,
+    19.979999999999997,
+]
+max_xyz_m = [
+    28.66787960697615,
+    3.416,
+    20.58,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreLeft"
+site_xyz_m = [
+    17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+exit_xyz_m = [
+    17.919101291645397,
+    0.0,
+    5.123065264853356,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    15.692166556498753,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    20.14603602679204,
+    3.416,
+    7.35,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    15.692166556498753,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    20.14603602679204,
+    3.416,
+    7.35,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreRight"
+site_xyz_m = [
+    25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+exit_xyz_m = [
+    25.301620168532565,
+    0.0,
+    5.123065264853356,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    23.074685433385923,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    27.528554903679208,
+    3.416,
+    7.35,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    23.074685433385923,
+    -0.4513816118864107,
+    2.896130529706712,
+]
+max_xyz_m = [
+    27.528554903679208,
+    3.416,
+    7.35,
+]
+
+[model_assets.contact_specs_z_forward.aircraft]
+aufstand_m = [
+    [
+    -1.22,
+    -0.23,
+],
+    [
+    1.22,
+    -0.23,
+],
+    [
+    0.0,
+    2.44,
+],
+]
+stufe_m = 0.12
+neigung_grad = 9.0
+unebenheit_m = 0.1
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.44
+
+[model_assets.contact_specs_z_forward.robot_large]
+aufstand_m = [
+    [
+    -1.56,
+    -0.93,
+],
+    [
+    1.56,
+    -0.93,
+],
+    [
+    -1.56,
+    0.0,
+],
+    [
+    1.56,
+    0.0,
+],
+    [
+    -1.56,
+    0.93,
+],
+    [
+    1.56,
+    0.93,
+],
+]
+stufe_m = 0.26
+neigung_grad = 26.0
+unebenheit_m = 0.25
+waten_m = 0.12
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 3.0
+
+[model_assets.contact_specs_z_forward.robot_small]
+aufstand_m = [
+    [
+    -0.52,
+    -0.31,
+],
+    [
+    0.52,
+    -0.31,
+],
+    [
+    -0.52,
+    0.0,
+],
+    [
+    0.52,
+    0.0,
+],
+    [
+    -0.52,
+    0.31,
+],
+    [
+    0.52,
+    0.31,
+],
+]
+stufe_m = 0.12
+neigung_grad = 22.0
+unebenheit_m = 0.12
+waten_m = 0.05
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 1.0
+
+[model_assets.contact_specs_z_forward.store]
+aufstand_m = [
+    [
+    -1.4,
+    -0.9,
+],
+    [
+    1.4,
+    -0.9,
+],
+    [
+    -1.4,
+    0.9,
+],
+    [
+    1.4,
+    0.9,
+],
+]
+stufe_m = 0.05
+neigung_grad = 6.0
+unebenheit_m = 0.07
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.8
+
+[model_assets.details]
+cessna_half_wingspan_m = 5.495
+cessna_height_m = 3.066
+cessna_nose_m = 3.53
+cessna_prop_sweep_radius_m = 1.31
+cessna_tail_m = 4.95
+robot_large_width_m = 3.0
+robot_small_width_m = 1.0
+roof_top_y_m = 3.616
+
+[[model_assets]]
+asset_path = "models/home_base/hangar_right.glb"
+layout_version = 1
+workshop_side = -1
+rear_site = false
+source_case = "selector_right"
+
+[model_assets.marker_translations_xyz_m]
+Bay_Aircraft_Berth_Max = [
+    19.902841853201814,
+    3.416,
+    5.3,
+]
+Bay_Aircraft_Berth_Min = [
+    7.35,
+    -0.4114075260960523,
+    -5.3,
+]
+Bay_Aircraft_Corridor_Max = [
+    19.902841853201814,
+    3.416,
+    19.335777511526423,
+]
+Bay_Aircraft_Corridor_Min = [
+    7.35,
+    -0.4114075260960523,
+    -5.3,
+]
+Bay_Aircraft_DoorSweep_Max = [
+    19.902841853201814,
+    3.416,
+    6.59,
+]
+Bay_Aircraft_DoorSweep_Min = [
+    7.35,
+    -0.4114075260960523,
+    5.99,
+]
+Bay_RobotLeft_Berth_Max = [
+    27.285360730088982,
+    3.416,
+    3.366259438443583,
+]
+Bay_RobotLeft_Berth_Min = [
+    20.552841853201812,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotLeft_Corridor_Max = [
+    27.285360730088982,
+    3.416,
+    13.372518876887167,
+]
+Bay_RobotLeft_Corridor_Min = [
+    20.552841853201812,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotLeft_DoorSweep_Max = [
+    27.285360730088982,
+    3.416,
+    6.59,
+]
+Bay_RobotLeft_DoorSweep_Min = [
+    20.552841853201812,
+    -0.4114075260960523,
+    5.99,
+]
+Bay_RobotRight_Berth_Max = [
+    34.66787960697615,
+    3.416,
+    3.366259438443583,
+]
+Bay_RobotRight_Berth_Min = [
+    27.93536073008898,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotRight_Corridor_Max = [
+    34.66787960697615,
+    3.416,
+    13.372518876887167,
+]
+Bay_RobotRight_Corridor_Min = [
+    27.93536073008898,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+Bay_RobotRight_DoorSweep_Max = [
+    34.66787960697615,
+    3.416,
+    6.59,
+]
+Bay_RobotRight_DoorSweep_Min = [
+    27.93536073008898,
+    -0.4114075260960523,
+    5.99,
+]
+Bay_StoreLeft_Berth_Max = [
+    26.14603602679204,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreLeft_Berth_Min = [
+    21.692166556498755,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Bay_StoreLeft_Corridor_Max = [
+    26.14603602679204,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreLeft_Corridor_Min = [
+    21.692166556498755,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Bay_StoreRight_Berth_Max = [
+    33.52855490367921,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreRight_Berth_Min = [
+    29.074685433385923,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Bay_StoreRight_Corridor_Max = [
+    33.52855490367921,
+    3.416,
+    -6.639999999999999,
+]
+Bay_StoreRight_Corridor_Min = [
+    29.074685433385923,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+Berth_Aircraft = [
+    13.626420926600908,
+    0.0,
+    0.0,
+]
+Berth_RobotLeft = [
+    23.919101291645397,
+    0.0,
+    0.0,
+]
+Berth_RobotRight = [
+    31.301620168532565,
+    0.0,
+    0.0,
+]
+Berth_StoreLeft = [
+    23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+Berth_StoreRight = [
+    31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+Door_Lower_Aircraft = [
+    13.626420926600908,
+    0.0,
+    6.29,
+]
+Door_Lower_RobotLeft = [
+    23.919101291645397,
+    0.0,
+    6.29,
+]
+Door_Lower_RobotRight = [
+    31.301620168532565,
+    0.0,
+    6.29,
+]
+Door_Upper_Aircraft = [
+    13.626420926600908,
+    3.416,
+    6.29,
+]
+Door_Upper_RobotLeft = [
+    23.919101291645397,
+    3.416,
+    6.29,
+]
+Door_Upper_RobotRight = [
+    31.301620168532565,
+    3.416,
+    6.29,
+]
+Exit_Aircraft = [
+    13.626420926600908,
+    0.0,
+    14.035777511526424,
+]
+Exit_RobotLeft = [
+    23.919101291645397,
+    0.0,
+    10.006259438443584,
+]
+Exit_RobotRight = [
+    31.301620168532565,
+    0.0,
+    10.006259438443584,
+]
+Exit_StoreLeft = [
+    23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+Exit_StoreRight = [
+    31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+HangarRoot = [
+    0.0,
+    0.0,
+    0.0,
+]
+Post_Foot_0 = [
+    6.8500000000000005,
+    -0.0811562715848595,
+    -6.14,
+]
+Post_Foot_1 = [
+    6.8500000000000005,
+    -0.0811562715848595,
+    6.14,
+]
+Post_Foot_2 = [
+    20.227841853201813,
+    -0.17172276868677727,
+    -6.14,
+]
+Post_Foot_3 = [
+    20.227841853201813,
+    -0.17172276868677727,
+    6.14,
+]
+Post_Foot_4 = [
+    27.61036073008898,
+    -0.2600239080195479,
+    -6.14,
+]
+Post_Foot_5 = [
+    27.61036073008898,
+    -0.2600239080195479,
+    6.14,
+]
+Post_Foot_6 = [
+    35.16787960697615,
+    -0.3786547838737988,
+    -6.14,
+]
+Post_Foot_7 = [
+    35.16787960697615,
+    -0.3786547838737988,
+    6.14,
+]
+Post_Top_0 = [
+    6.8500000000000005,
+    3.416,
+    -6.14,
+]
+Post_Top_1 = [
+    6.8500000000000005,
+    3.416,
+    6.14,
+]
+Post_Top_2 = [
+    20.227841853201813,
+    3.416,
+    -6.14,
+]
+Post_Top_3 = [
+    20.227841853201813,
+    3.416,
+    6.14,
+]
+Post_Top_4 = [
+    27.61036073008898,
+    3.416,
+    -6.14,
+]
+Post_Top_5 = [
+    27.61036073008898,
+    3.416,
+    6.14,
+]
+Post_Top_6 = [
+    35.16787960697615,
+    3.416,
+    -6.14,
+]
+Post_Top_7 = [
+    35.16787960697615,
+    3.416,
+    6.14,
+]
+Zone_Roof_Max = [
+    35.31787960697615,
+    3.616,
+    6.29,
+]
+Zone_Roof_Min = [
+    6.7,
+    -0.4114075260960523,
+    -6.29,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Berth]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    5.3,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_Corridor]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    19.335777511526423,
+]
+
+[model_assets.measured_zones.Bay_Aircraft_DoorSweep]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    6.59,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Berth]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_Corridor]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.measured_zones.Bay_RobotLeft_DoorSweep]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    6.59,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Berth]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_Corridor]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.measured_zones.Bay_RobotRight_DoorSweep]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    6.59,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Berth]
+min_xyz_m = [
+    21.692166556498755,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    26.14603602679204,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Bay_StoreLeft_Corridor]
+min_xyz_m = [
+    21.692166556498755,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    26.14603602679204,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Berth]
+min_xyz_m = [
+    29.074685433385923,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    33.52855490367921,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Bay_StoreRight_Corridor]
+min_xyz_m = [
+    29.074685433385923,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    33.52855490367921,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.measured_zones.Zone_Roof]
+min_xyz_m = [
+    6.7,
+    -0.4114075260960523,
+    -6.29,
+]
+max_xyz_m = [
+    35.31787960697615,
+    3.616,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Roof"
+wall = false
+corners_xyz_m = [
+    [
+    6.7,
+    3.416,
+    -6.29,
+],
+    [
+    6.7,
+    3.616,
+    -6.29,
+],
+    [
+    6.7,
+    3.416,
+    6.29,
+],
+    [
+    6.7,
+    3.616,
+    6.29,
+],
+    [
+    35.31787960697615,
+    3.416,
+    -6.29,
+],
+    [
+    35.31787960697615,
+    3.616,
+    -6.29,
+],
+    [
+    35.31787960697615,
+    3.416,
+    6.29,
+],
+    [
+    35.31787960697615,
+    3.616,
+    6.29,
+],
+]
+enclosed_volume_m3 = 72.00258509115206
+allowed_volume_error_m3 = 2.1610775527345614
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    6.7,
+    3.416,
+    -6.29,
+]
+max_xyz_m = [
+    35.31787960697615,
+    3.616,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_0"
+wall = true
+corners_xyz_m = [
+    [
+    6.7,
+    -0.0811562715848595,
+    -6.29,
+],
+    [
+    6.7,
+    3.416,
+    -6.29,
+],
+    [
+    6.7,
+    -0.0811562715848595,
+    -5.989999999999999,
+],
+    [
+    6.7,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    7.000000000000001,
+    -0.0811562715848595,
+    -6.29,
+],
+    [
+    7.000000000000001,
+    3.416,
+    -6.29,
+],
+    [
+    7.000000000000001,
+    -0.0811562715848595,
+    -5.989999999999999,
+],
+    [
+    7.000000000000001,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.31474406444263886
+allowed_volume_error_m3 = 0.010442321933279167
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    6.7,
+    -0.0811562715848595,
+    -6.29,
+]
+max_xyz_m = [
+    7.000000000000001,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_1"
+wall = true
+corners_xyz_m = [
+    [
+    6.7,
+    -0.0811562715848595,
+    5.989999999999999,
+],
+    [
+    6.7,
+    3.416,
+    5.989999999999999,
+],
+    [
+    6.7,
+    -0.0811562715848595,
+    6.29,
+],
+    [
+    6.7,
+    3.416,
+    6.29,
+],
+    [
+    7.000000000000001,
+    -0.0811562715848595,
+    5.989999999999999,
+],
+    [
+    7.000000000000001,
+    3.416,
+    5.989999999999999,
+],
+    [
+    7.000000000000001,
+    -0.0811562715848595,
+    6.29,
+],
+    [
+    7.000000000000001,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.31474406444263886
+allowed_volume_error_m3 = 0.010442321933279167
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    6.7,
+    -0.0811562715848595,
+    5.989999999999999,
+]
+max_xyz_m = [
+    7.000000000000001,
+    3.416,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_2"
+wall = true
+corners_xyz_m = [
+    [
+    20.077841853201814,
+    -0.17172276868677727,
+    -6.29,
+],
+    [
+    20.077841853201814,
+    3.416,
+    -6.29,
+],
+    [
+    20.077841853201814,
+    -0.17172276868677727,
+    -5.989999999999999,
+],
+    [
+    20.077841853201814,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    20.37784185320181,
+    -0.17172276868677727,
+    -6.29,
+],
+    [
+    20.37784185320181,
+    3.416,
+    -6.29,
+],
+    [
+    20.37784185320181,
+    -0.17172276868677727,
+    -5.989999999999999,
+],
+    [
+    20.37784185320181,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.32289504918180767
+allowed_volume_error_m3 = 0.010686851475454229
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    20.077841853201814,
+    -0.17172276868677727,
+    -6.29,
+]
+max_xyz_m = [
+    20.37784185320181,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_3"
+wall = true
+corners_xyz_m = [
+    [
+    20.077841853201814,
+    -0.17172276868677727,
+    5.989999999999999,
+],
+    [
+    20.077841853201814,
+    3.416,
+    5.989999999999999,
+],
+    [
+    20.077841853201814,
+    -0.17172276868677727,
+    6.29,
+],
+    [
+    20.077841853201814,
+    3.416,
+    6.29,
+],
+    [
+    20.37784185320181,
+    -0.17172276868677727,
+    5.989999999999999,
+],
+    [
+    20.37784185320181,
+    3.416,
+    5.989999999999999,
+],
+    [
+    20.37784185320181,
+    -0.17172276868677727,
+    6.29,
+],
+    [
+    20.37784185320181,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.32289504918180767
+allowed_volume_error_m3 = 0.010686851475454229
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    20.077841853201814,
+    -0.17172276868677727,
+    5.989999999999999,
+]
+max_xyz_m = [
+    20.37784185320181,
+    3.416,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_4"
+wall = true
+corners_xyz_m = [
+    [
+    27.460360730088983,
+    -0.2600239080195479,
+    -6.29,
+],
+    [
+    27.460360730088983,
+    3.416,
+    -6.29,
+],
+    [
+    27.460360730088983,
+    -0.2600239080195479,
+    -5.989999999999999,
+],
+    [
+    27.460360730088983,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    27.76036073008898,
+    -0.2600239080195479,
+    -6.29,
+],
+    [
+    27.76036073008898,
+    3.416,
+    -6.29,
+],
+    [
+    27.76036073008898,
+    -0.2600239080195479,
+    -5.989999999999999,
+],
+    [
+    27.76036073008898,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.33084215172175696
+allowed_volume_error_m3 = 0.01092526455165271
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    27.460360730088983,
+    -0.2600239080195479,
+    -6.29,
+]
+max_xyz_m = [
+    27.76036073008898,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_5"
+wall = true
+corners_xyz_m = [
+    [
+    27.460360730088983,
+    -0.2600239080195479,
+    5.989999999999999,
+],
+    [
+    27.460360730088983,
+    3.416,
+    5.989999999999999,
+],
+    [
+    27.460360730088983,
+    -0.2600239080195479,
+    6.29,
+],
+    [
+    27.460360730088983,
+    3.416,
+    6.29,
+],
+    [
+    27.76036073008898,
+    -0.2600239080195479,
+    5.989999999999999,
+],
+    [
+    27.76036073008898,
+    3.416,
+    5.989999999999999,
+],
+    [
+    27.76036073008898,
+    -0.2600239080195479,
+    6.29,
+],
+    [
+    27.76036073008898,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.33084215172175696
+allowed_volume_error_m3 = 0.01092526455165271
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    27.460360730088983,
+    -0.2600239080195479,
+    5.989999999999999,
+]
+max_xyz_m = [
+    27.76036073008898,
+    3.416,
+    6.29,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_6"
+wall = true
+corners_xyz_m = [
+    [
+    35.01787960697615,
+    -0.3786547838737988,
+    -6.29,
+],
+    [
+    35.01787960697615,
+    3.416,
+    -6.29,
+],
+    [
+    35.01787960697615,
+    -0.3786547838737988,
+    -5.989999999999999,
+],
+    [
+    35.01787960697615,
+    3.416,
+    -5.989999999999999,
+],
+    [
+    35.31787960697615,
+    -0.3786547838737988,
+    -6.29,
+],
+    [
+    35.31787960697615,
+    3.416,
+    -6.29,
+],
+    [
+    35.31787960697615,
+    -0.3786547838737988,
+    -5.989999999999999,
+],
+    [
+    35.31787960697615,
+    3.416,
+    -5.989999999999999,
+],
+]
+enclosed_volume_m3 = 0.34151893054863947
+allowed_volume_error_m3 = 0.011245567916459184
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    35.01787960697615,
+    -0.3786547838737988,
+    -6.29,
+]
+max_xyz_m = [
+    35.31787960697615,
+    3.416,
+    -5.989999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_7"
+wall = true
+corners_xyz_m = [
+    [
+    35.01787960697615,
+    -0.3786547838737988,
+    5.989999999999999,
+],
+    [
+    35.01787960697615,
+    3.416,
+    5.989999999999999,
+],
+    [
+    35.01787960697615,
+    -0.3786547838737988,
+    6.29,
+],
+    [
+    35.01787960697615,
+    3.416,
+    6.29,
+],
+    [
+    35.31787960697615,
+    -0.3786547838737988,
+    5.989999999999999,
+],
+    [
+    35.31787960697615,
+    3.416,
+    5.989999999999999,
+],
+    [
+    35.31787960697615,
+    -0.3786547838737988,
+    6.29,
+],
+    [
+    35.31787960697615,
+    3.416,
+    6.29,
+],
+]
+enclosed_volume_m3 = 0.34151893054863947
+allowed_volume_error_m3 = 0.011245567916459184
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    35.01787960697615,
+    -0.3786547838737988,
+    5.989999999999999,
+]
+max_xyz_m = [
+    35.31787960697615,
+    3.416,
+    6.29,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_Aircraft"
+low_anchor = "Door_Lower_Aircraft"
+upper_anchor = "Door_Upper_Aircraft"
+low_xyz_m = [
+    13.626420926600908,
+    0.0,
+    6.29,
+]
+upper_xyz_m = [
+    13.626420926600908,
+    3.416,
+    6.29,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_Aircraft"
+recommended_pivot_xyz_m = [
+    13.626420926600908,
+    3.416,
+    6.29,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    6.59,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotLeft"
+low_anchor = "Door_Lower_RobotLeft"
+upper_anchor = "Door_Upper_RobotLeft"
+low_xyz_m = [
+    23.919101291645397,
+    0.0,
+    6.29,
+]
+upper_xyz_m = [
+    23.919101291645397,
+    3.416,
+    6.29,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotLeft"
+recommended_pivot_xyz_m = [
+    23.919101291645397,
+    3.416,
+    6.29,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    6.59,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Door_RobotRight"
+low_anchor = "Door_Lower_RobotRight"
+upper_anchor = "Door_Upper_RobotRight"
+low_xyz_m = [
+    31.301620168532565,
+    0.0,
+    6.29,
+]
+upper_xyz_m = [
+    31.301620168532565,
+    3.416,
+    6.29,
+]
+axis_delta_xyz_m = [
+    0.0,
+    3.416,
+    0.0,
+]
+axis_distance_m = 3.416
+recommended_pivot_marker = "Door_Upper_RobotRight"
+recommended_pivot_xyz_m = [
+    31.301620168532565,
+    3.416,
+    6.29,
+]
+neutral_mesh_requirement = "Real visible leaf descendants in OPEN neutral; bounds must not overlap actual DoorSweep interior (0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "Aircraft"
+site_xyz_m = [
+    13.626420926600908,
+    0.0,
+    0.0,
+]
+exit_xyz_m = [
+    13.626420926600908,
+    0.0,
+    14.035777511526424,
+]
+half_width_m = 6.276420926600908
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    19.335777511526423,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    -5.3,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    5.3,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    7.35,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    19.902841853201814,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotLeft"
+site_xyz_m = [
+    23.919101291645397,
+    0.0,
+    0.0,
+]
+exit_xyz_m = [
+    23.919101291645397,
+    0.0,
+    10.006259438443584,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    20.552841853201812,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    27.285360730088982,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "RobotRight"
+site_xyz_m = [
+    31.301620168532565,
+    0.0,
+    0.0,
+]
+exit_xyz_m = [
+    31.301620168532565,
+    0.0,
+    10.006259438443584,
+]
+half_width_m = 3.366259438443583
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    13.372518876887167,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    -3.366259438443583,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    3.366259438443583,
+]
+
+[model_assets.hangar_lanes.door_sweep]
+min_xyz_m = [
+    27.93536073008898,
+    -0.4114075260960523,
+    5.99,
+]
+max_xyz_m = [
+    34.66787960697615,
+    3.416,
+    6.59,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreLeft"
+site_xyz_m = [
+    23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+exit_xyz_m = [
+    23.919101291645397,
+    0.0,
+    -8.866934735146643,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    21.692166556498755,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    26.14603602679204,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    21.692166556498755,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    26.14603602679204,
+    3.416,
+    -6.639999999999999,
+]
+
+[[model_assets.hangar_lanes]]
+id = "StoreRight"
+site_xyz_m = [
+    31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+exit_xyz_m = [
+    31.301620168532565,
+    0.0,
+    -8.866934735146643,
+]
+half_width_m = 2.2269347351466435
+runtime_ground_rule = "The authored site/exit Y marker is a reference. Actual parking/route ground height is sampled by E109; do not model a fictitious full flat floor or fill corridor volume."
+
+[model_assets.hangar_lanes.corridor]
+min_xyz_m = [
+    29.074685433385923,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    33.52855490367921,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.hangar_lanes.berth]
+min_xyz_m = [
+    29.074685433385923,
+    -0.4114075260960523,
+    -11.093869470293287,
+]
+max_xyz_m = [
+    33.52855490367921,
+    3.416,
+    -6.639999999999999,
+]
+
+[model_assets.contact_specs_z_forward.aircraft]
+aufstand_m = [
+    [
+    -1.22,
+    -0.23,
+],
+    [
+    1.22,
+    -0.23,
+],
+    [
+    0.0,
+    2.44,
+],
+]
+stufe_m = 0.12
+neigung_grad = 9.0
+unebenheit_m = 0.1
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.44
+
+[model_assets.contact_specs_z_forward.robot_large]
+aufstand_m = [
+    [
+    -1.56,
+    -0.93,
+],
+    [
+    1.56,
+    -0.93,
+],
+    [
+    -1.56,
+    0.0,
+],
+    [
+    1.56,
+    0.0,
+],
+    [
+    -1.56,
+    0.93,
+],
+    [
+    1.56,
+    0.93,
+],
+]
+stufe_m = 0.26
+neigung_grad = 26.0
+unebenheit_m = 0.25
+waten_m = 0.12
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 3.0
+
+[model_assets.contact_specs_z_forward.robot_small]
+aufstand_m = [
+    [
+    -0.52,
+    -0.31,
+],
+    [
+    0.52,
+    -0.31,
+],
+    [
+    -0.52,
+    0.0,
+],
+    [
+    0.52,
+    0.0,
+],
+    [
+    -0.52,
+    0.31,
+],
+    [
+    0.52,
+    0.31,
+],
+]
+stufe_m = 0.12
+neigung_grad = 22.0
+unebenheit_m = 0.12
+waten_m = 0.05
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 1.0
+
+[model_assets.contact_specs_z_forward.store]
+aufstand_m = [
+    [
+    -1.4,
+    -0.9,
+],
+    [
+    1.4,
+    -0.9,
+],
+    [
+    -1.4,
+    0.9,
+],
+    [
+    1.4,
+    0.9,
+],
+]
+stufe_m = 0.05
+neigung_grad = 6.0
+unebenheit_m = 0.07
+waten_m = 0.0
+schwebend = false
+abstand_m = 0.0
+modell_breite_m = 2.8
+
+[model_assets.details]
+cessna_half_wingspan_m = 5.495
+cessna_height_m = 3.066
+cessna_nose_m = 3.53
+cessna_prop_sweep_radius_m = 1.31
+cessna_tail_m = 4.95
+robot_large_width_m = 3.0
+robot_small_width_m = 1.0
+roof_top_y_m = 3.616
+
+[[model_assets]]
+asset_path = "models/home_base/workshop_left.glb"
+layout_version = 1
+workshop_side = -1
+rear_site = false
+source_case = "selector_left"
+hangar_lanes = []
+
+[model_assets.marker_translations_xyz_m]
+Deck_Origin = [
+    -6.7,
+    2.8,
+    -7.0,
+]
+Door_Lower = [
+    -16.475,
+    2.8,
+    7.0,
+]
+Door_Upper = [
+    -16.475,
+    9.375,
+    7.0,
+]
+ExistingBench = [
+    -4.4,
+    2.8,
+    4.5,
+]
+Join_E81_0 = [
+    -5.800000000000001,
+    2.675,
+    -6.65,
+]
+Join_E81_1 = [
+    -5.800000000000001,
+    2.675,
+    6.65,
+]
+Join_Workshop_0 = [
+    -7.199999999999999,
+    2.675,
+    -6.35,
+]
+Join_Workshop_1 = [
+    -7.199999999999999,
+    2.675,
+    6.35,
+]
+Lift_Base = [
+    -10.2,
+    2.8,
+    -4.15,
+]
+Lift_Max = [
+    -10.2,
+    4.025,
+    -4.15,
+]
+Parking_0 = [
+    -15.899999999999999,
+    2.8,
+    -4.15,
+]
+Parking_1 = [
+    -21.599999999999998,
+    2.8,
+    -4.15,
+]
+Post_Foot_0 = [
+    -7.35,
+    -0.08358709670051212,
+    -6.35,
+]
+Post_Foot_1 = [
+    -7.35,
+    -0.08358709670051212,
+    6.35,
+]
+Post_Foot_2 = [
+    -25.600000000000005,
+    -0.23393340620941672,
+    -6.35,
+]
+Post_Foot_3 = [
+    -25.600000000000005,
+    -0.23393340620941672,
+    6.35,
+]
+Post_Top_0 = [
+    -7.35,
+    9.375,
+    -6.35,
+]
+Post_Top_1 = [
+    -7.35,
+    9.375,
+    6.35,
+]
+Post_Top_2 = [
+    -25.600000000000005,
+    9.375,
+    -6.35,
+]
+Post_Top_3 = [
+    -25.600000000000005,
+    9.375,
+    6.35,
+]
+Ramp_Hinge = [
+    -16.475,
+    2.8,
+    7.0,
+]
+Ramp_Toe = [
+    -16.475,
+    -0.36802411515100175,
+    23.30026005981699,
+]
+Workbench = [
+    -25.200000000000006,
+    2.8,
+    -5.65,
+]
+WorkshopRoot = [
+    -0.0,
+    0.0,
+    0.0,
+]
+Zone_DoorTravel_Max = [
+    -7.35,
+    9.375,
+    7.3,
+]
+Zone_DoorTravel_Min = [
+    -25.600000000000005,
+    2.8,
+    6.7,
+]
+Zone_Join_Max = [
+    -5.5,
+    3.0999999999999996,
+    7.0,
+]
+Zone_Join_Min = [
+    -7.5,
+    2.55,
+    -7.0,
+]
+Zone_LiftTravel_Max = [
+    -7.35,
+    9.024999999999999,
+    -1.3000000000000003,
+]
+Zone_LiftTravel_Min = [
+    -13.049999999999999,
+    2.55,
+    -7.0,
+]
+Zone_Parking_Max = [
+    -13.049999999999999,
+    7.8,
+    -1.3000000000000003,
+]
+Zone_Parking_Min = [
+    -24.45,
+    2.8,
+    -7.0,
+]
+Zone_Ramp_Max = [
+    -6.7,
+    7.8,
+    23.30026005981699,
+]
+Zone_Ramp_Min = [
+    -26.250000000000004,
+    -0.6180241151510018,
+    7.0,
+]
+Zone_Structure_Max = [
+    -6.7,
+    9.575,
+    7.0,
+]
+Zone_Structure_Min = [
+    -26.250000000000004,
+    -0.23393340620941672,
+    -7.0,
+]
+Zone_Workbench_Max = [
+    -24.800000000000008,
+    3.9,
+    -4.65,
+]
+Zone_Workbench_Min = [
+    -25.600000000000005,
+    2.8,
+    -6.65,
+]
+
+[model_assets.measured_zones.Zone_DoorTravel]
+min_xyz_m = [
+    -25.600000000000005,
+    2.8,
+    6.7,
+]
+max_xyz_m = [
+    -7.35,
+    9.375,
+    7.3,
+]
+
+[model_assets.measured_zones.Zone_Join]
+min_xyz_m = [
+    -7.5,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    -5.5,
+    3.0999999999999996,
+    7.0,
+]
+
+[model_assets.measured_zones.Zone_LiftTravel]
+min_xyz_m = [
+    -13.049999999999999,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    -7.35,
+    9.024999999999999,
+    -1.3000000000000003,
+]
+
+[model_assets.measured_zones.Zone_Parking]
+min_xyz_m = [
+    -24.45,
+    2.8,
+    -7.0,
+]
+max_xyz_m = [
+    -13.049999999999999,
+    7.8,
+    -1.3000000000000003,
+]
+
+[model_assets.measured_zones.Zone_Ramp]
+min_xyz_m = [
+    -26.250000000000004,
+    -0.6180241151510018,
+    7.0,
+]
+max_xyz_m = [
+    -6.7,
+    7.8,
+    23.30026005981699,
+]
+
+[model_assets.measured_zones.Zone_Structure]
+min_xyz_m = [
+    -26.250000000000004,
+    -0.23393340620941672,
+    -7.0,
+]
+max_xyz_m = [
+    -6.7,
+    9.575,
+    7.0,
+]
+
+[model_assets.measured_zones.Zone_Workbench]
+min_xyz_m = [
+    -25.600000000000005,
+    2.8,
+    -6.65,
+]
+max_xyz_m = [
+    -24.800000000000008,
+    3.9,
+    -4.65,
+]
+
+[[model_assets.colliders]]
+name = "COL_Deck"
+wall = false
+corners_xyz_m = [
+    [
+    -26.250000000000004,
+    2.55,
+    -7.0,
+],
+    [
+    -26.250000000000004,
+    2.8,
+    -7.0,
+],
+    [
+    -26.250000000000004,
+    2.55,
+    7.0,
+],
+    [
+    -26.250000000000004,
+    2.8,
+    7.0,
+],
+    [
+    -6.7,
+    2.55,
+    -7.0,
+],
+    [
+    -6.7,
+    2.8,
+    -7.0,
+],
+    [
+    -6.7,
+    2.55,
+    7.0,
+],
+    [
+    -6.7,
+    2.8,
+    7.0,
+],
+]
+enclosed_volume_m3 = 68.42500000000001
+allowed_volume_error_m3 = 2.05375
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -26.250000000000004,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    -6.7,
+    2.8,
+    7.0,
+]
+
+[[model_assets.colliders]]
+name = "COL_Ramp"
+wall = false
+corners_xyz_m = [
+    [
+    -26.250000000000004,
+    2.5499999999999994,
+    7.0,
+],
+    [
+    -26.250000000000004,
+    2.7999999999999994,
+    7.0,
+],
+    [
+    -26.250000000000004,
+    -0.6180241151510026,
+    23.30026005981699,
+],
+    [
+    -26.250000000000004,
+    -0.36802411515100264,
+    23.30026005981699,
+],
+    [
+    -6.7,
+    2.5499999999999994,
+    7.0,
+],
+    [
+    -6.7,
+    2.7999999999999994,
+    7.0,
+],
+    [
+    -6.7,
+    -0.6180241151510026,
+    23.30026005981699,
+],
+    [
+    -6.7,
+    -0.36802411515100264,
+    23.30026005981699,
+],
+]
+enclosed_volume_m3 = 79.66752104235555
+allowed_volume_error_m3 = 2.3910256312706664
+ramp_slope_intercept_thickness = [
+    -0.19435420683629084,
+    4.160479447854035,
+    0.25,
+]
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -26.250000000000004,
+    -0.6180241151510018,
+    7.0,
+]
+max_xyz_m = [
+    -6.7,
+    2.8,
+    23.30026005981699,
+]
+
+[[model_assets.colliders]]
+name = "COL_Roof"
+wall = false
+corners_xyz_m = [
+    [
+    -26.250000000000004,
+    9.375,
+    -7.0,
+],
+    [
+    -26.250000000000004,
+    9.575,
+    -7.0,
+],
+    [
+    -26.250000000000004,
+    9.375,
+    7.0,
+],
+    [
+    -26.250000000000004,
+    9.575,
+    7.0,
+],
+    [
+    -6.7,
+    9.375,
+    -7.0,
+],
+    [
+    -6.7,
+    9.575,
+    -7.0,
+],
+    [
+    -6.7,
+    9.375,
+    7.0,
+],
+    [
+    -6.7,
+    9.575,
+    7.0,
+],
+]
+enclosed_volume_m3 = 54.73999999999982
+allowed_volume_error_m3 = 1.6431999999999944
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -26.250000000000004,
+    9.375,
+    -7.0,
+]
+max_xyz_m = [
+    -6.7,
+    9.575,
+    7.0,
+]
+
+[[model_assets.colliders]]
+name = "COL_Workbench"
+wall = true
+corners_xyz_m = [
+    [
+    -25.600000000000005,
+    2.8,
+    -6.65,
+],
+    [
+    -25.600000000000005,
+    3.9,
+    -6.65,
+],
+    [
+    -25.600000000000005,
+    2.8,
+    -4.65,
+],
+    [
+    -25.600000000000005,
+    3.9,
+    -4.65,
+],
+    [
+    -24.800000000000008,
+    2.8,
+    -6.65,
+],
+    [
+    -24.800000000000008,
+    3.9,
+    -6.65,
+],
+    [
+    -24.800000000000008,
+    2.8,
+    -4.65,
+],
+    [
+    -24.800000000000008,
+    3.9,
+    -4.65,
+],
+]
+enclosed_volume_m3 = 1.7599999999999938
+allowed_volume_error_m3 = 0.05379999999999981
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -25.600000000000005,
+    2.8,
+    -6.65,
+]
+max_xyz_m = [
+    -24.800000000000008,
+    3.9,
+    -4.65,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_0"
+wall = true
+corners_xyz_m = [
+    [
+    -7.5,
+    -0.08358709670051212,
+    -6.5,
+],
+    [
+    -7.5,
+    9.375,
+    -6.5,
+],
+    [
+    -7.5,
+    -0.08358709670051212,
+    -6.199999999999999,
+],
+    [
+    -7.5,
+    9.375,
+    -6.199999999999999,
+],
+    [
+    -7.199999999999999,
+    -0.08358709670051212,
+    -6.5,
+],
+    [
+    -7.199999999999999,
+    9.375,
+    -6.5,
+],
+    [
+    -7.199999999999999,
+    -0.08358709670051212,
+    -6.199999999999999,
+],
+    [
+    -7.199999999999999,
+    9.375,
+    -6.199999999999999,
+],
+]
+enclosed_volume_m3 = 0.8512728387030501
+allowed_volume_error_m3 = 0.026538185161091504
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -7.5,
+    -0.08358709670051212,
+    -6.5,
+]
+max_xyz_m = [
+    -7.199999999999999,
+    9.375,
+    -6.199999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_1"
+wall = true
+corners_xyz_m = [
+    [
+    -7.5,
+    -0.08358709670051212,
+    6.199999999999999,
+],
+    [
+    -7.5,
+    9.375,
+    6.199999999999999,
+],
+    [
+    -7.5,
+    -0.08358709670051212,
+    6.5,
+],
+    [
+    -7.5,
+    9.375,
+    6.5,
+],
+    [
+    -7.199999999999999,
+    -0.08358709670051212,
+    6.199999999999999,
+],
+    [
+    -7.199999999999999,
+    9.375,
+    6.199999999999999,
+],
+    [
+    -7.199999999999999,
+    -0.08358709670051212,
+    6.5,
+],
+    [
+    -7.199999999999999,
+    9.375,
+    6.5,
+],
+]
+enclosed_volume_m3 = 0.8512728387030501
+allowed_volume_error_m3 = 0.026538185161091504
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -7.5,
+    -0.08358709670051212,
+    6.199999999999999,
+]
+max_xyz_m = [
+    -7.199999999999999,
+    9.375,
+    6.5,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_2"
+wall = true
+corners_xyz_m = [
+    [
+    -25.750000000000004,
+    -0.23393340620941672,
+    -6.5,
+],
+    [
+    -25.750000000000004,
+    9.375,
+    -6.5,
+],
+    [
+    -25.750000000000004,
+    -0.23393340620941672,
+    -6.199999999999999,
+],
+    [
+    -25.750000000000004,
+    9.375,
+    -6.199999999999999,
+],
+    [
+    -25.450000000000006,
+    -0.23393340620941672,
+    -6.5,
+],
+    [
+    -25.450000000000006,
+    9.375,
+    -6.5,
+],
+    [
+    -25.450000000000006,
+    -0.23393340620941672,
+    -6.199999999999999,
+],
+    [
+    -25.450000000000006,
+    9.375,
+    -6.199999999999999,
+],
+]
+enclosed_volume_m3 = 0.8648040065588414
+allowed_volume_error_m3 = 0.02694412019676524
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -25.750000000000004,
+    -0.23393340620941672,
+    -6.5,
+]
+max_xyz_m = [
+    -25.450000000000006,
+    9.375,
+    -6.199999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_3"
+wall = true
+corners_xyz_m = [
+    [
+    -25.750000000000004,
+    -0.23393340620941672,
+    6.199999999999999,
+],
+    [
+    -25.750000000000004,
+    9.375,
+    6.199999999999999,
+],
+    [
+    -25.750000000000004,
+    -0.23393340620941672,
+    6.5,
+],
+    [
+    -25.750000000000004,
+    9.375,
+    6.5,
+],
+    [
+    -25.450000000000006,
+    -0.23393340620941672,
+    6.199999999999999,
+],
+    [
+    -25.450000000000006,
+    9.375,
+    6.199999999999999,
+],
+    [
+    -25.450000000000006,
+    -0.23393340620941672,
+    6.5,
+],
+    [
+    -25.450000000000006,
+    9.375,
+    6.5,
+],
+]
+enclosed_volume_m3 = 0.8648040065588414
+allowed_volume_error_m3 = 0.02694412019676524
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    -25.750000000000004,
+    -0.23393340620941672,
+    6.199999999999999,
+]
+max_xyz_m = [
+    -25.450000000000006,
+    9.375,
+    6.5,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Lift"
+low_anchor = "Lift_Base"
+upper_anchor = "Lift_Max"
+low_xyz_m = [
+    -10.2,
+    2.8,
+    -4.15,
+]
+upper_xyz_m = [
+    -10.2,
+    4.025,
+    -4.15,
+]
+axis_delta_xyz_m = [
+    0.0,
+    1.2250000000000005,
+    0.0,
+]
+axis_distance_m = 1.2250000000000005
+recommended_pivot_marker = "Lift_Base"
+recommended_pivot_xyz_m = [
+    -10.2,
+    2.8,
+    -4.15,
+]
+neutral_mesh_requirement = "Real visible lift descendants overlap LiftTravel at rest; max Y <= deck.max.Y + 0.02m (flush). Preserve clear walk/drive route."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -13.049999999999999,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    -7.35,
+    9.024999999999999,
+    -1.3000000000000003,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_GarageDoor"
+low_anchor = "Door_Lower"
+upper_anchor = "Door_Upper"
+low_xyz_m = [
+    -16.475,
+    2.8,
+    7.0,
+]
+upper_xyz_m = [
+    -16.475,
+    9.375,
+    7.0,
+]
+axis_delta_xyz_m = [
+    0.0,
+    6.575,
+    0.0,
+]
+axis_distance_m = 6.575
+recommended_pivot_marker = "Door_Upper"
+recommended_pivot_xyz_m = [
+    -16.475,
+    9.375,
+    7.0,
+]
+neutral_mesh_requirement = "Real visible door descendants in OPEN neutral; bounds must not overlap DoorTravel interior (per actual 0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    -25.600000000000005,
+    2.8,
+    6.7,
+]
+max_xyz_m = [
+    -7.35,
+    9.375,
+    7.3,
+]
+
+[model_assets.contact_specs_z_forward]
+
+[model_assets.details]
+deck_top_y_m = 2.8
+lane_width_m = 5.7
+lift_travel_m = 1.225
+ramp_rise_over_run = 0.19435420683629084
+roof_bottom_y_m = 9.375
+
+[[model_assets]]
+asset_path = "models/home_base/workshop_right.glb"
+layout_version = 1
+workshop_side = 1
+rear_site = false
+source_case = "seed42_stock"
+hangar_lanes = []
+
+[model_assets.marker_translations_xyz_m]
+Deck_Origin = [
+    6.7,
+    2.8,
+    -7.0,
+]
+Door_Lower = [
+    16.475,
+    2.8,
+    7.0,
+]
+Door_Upper = [
+    16.475,
+    9.375,
+    7.0,
+]
+ExistingBench = [
+    -4.4,
+    2.8,
+    4.5,
+]
+Join_E81_0 = [
+    5.800000000000001,
+    2.675,
+    -6.65,
+]
+Join_E81_1 = [
+    5.800000000000001,
+    2.675,
+    6.65,
+]
+Join_Workshop_0 = [
+    7.199999999999999,
+    2.675,
+    -6.35,
+]
+Join_Workshop_1 = [
+    7.199999999999999,
+    2.675,
+    6.35,
+]
+Lift_Base = [
+    10.2,
+    2.8,
+    -4.15,
+]
+Lift_Max = [
+    10.2,
+    4.025,
+    -4.15,
+]
+Parking_0 = [
+    15.899999999999999,
+    2.8,
+    -4.15,
+]
+Parking_1 = [
+    21.599999999999998,
+    2.8,
+    -4.15,
+]
+Post_Foot_0 = [
+    7.35,
+    -0.08358709670051212,
+    -6.35,
+]
+Post_Foot_1 = [
+    7.35,
+    -0.08358709670051212,
+    6.35,
+]
+Post_Foot_2 = [
+    25.600000000000005,
+    -0.23393340620941672,
+    -6.35,
+]
+Post_Foot_3 = [
+    25.600000000000005,
+    -0.23393340620941672,
+    6.35,
+]
+Post_Top_0 = [
+    7.35,
+    9.375,
+    -6.35,
+]
+Post_Top_1 = [
+    7.35,
+    9.375,
+    6.35,
+]
+Post_Top_2 = [
+    25.600000000000005,
+    9.375,
+    -6.35,
+]
+Post_Top_3 = [
+    25.600000000000005,
+    9.375,
+    6.35,
+]
+Ramp_Hinge = [
+    16.475,
+    2.8,
+    7.0,
+]
+Ramp_Toe = [
+    16.475,
+    -0.36802411515100175,
+    23.30026005981699,
+]
+Workbench = [
+    25.200000000000006,
+    2.8,
+    -5.65,
+]
+WorkshopRoot = [
+    0.0,
+    0.0,
+    0.0,
+]
+Zone_DoorTravel_Max = [
+    25.600000000000005,
+    9.375,
+    7.3,
+]
+Zone_DoorTravel_Min = [
+    7.35,
+    2.8,
+    6.7,
+]
+Zone_Join_Max = [
+    7.5,
+    3.0999999999999996,
+    7.0,
+]
+Zone_Join_Min = [
+    5.5,
+    2.55,
+    -7.0,
+]
+Zone_LiftTravel_Max = [
+    13.049999999999999,
+    9.024999999999999,
+    -1.3000000000000003,
+]
+Zone_LiftTravel_Min = [
+    7.35,
+    2.55,
+    -7.0,
+]
+Zone_Parking_Max = [
+    24.45,
+    7.8,
+    -1.3000000000000003,
+]
+Zone_Parking_Min = [
+    13.049999999999999,
+    2.8,
+    -7.0,
+]
+Zone_Ramp_Max = [
+    26.250000000000004,
+    7.8,
+    23.30026005981699,
+]
+Zone_Ramp_Min = [
+    6.7,
+    -0.6180241151510018,
+    7.0,
+]
+Zone_Structure_Max = [
+    26.250000000000004,
+    9.575,
+    7.0,
+]
+Zone_Structure_Min = [
+    6.7,
+    -0.23393340620941672,
+    -7.0,
+]
+Zone_Workbench_Max = [
+    25.600000000000005,
+    3.9,
+    -4.65,
+]
+Zone_Workbench_Min = [
+    24.800000000000008,
+    2.8,
+    -6.65,
+]
+
+[model_assets.measured_zones.Zone_DoorTravel]
+min_xyz_m = [
+    7.35,
+    2.8,
+    6.7,
+]
+max_xyz_m = [
+    25.600000000000005,
+    9.375,
+    7.3,
+]
+
+[model_assets.measured_zones.Zone_Join]
+min_xyz_m = [
+    5.5,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    7.5,
+    3.0999999999999996,
+    7.0,
+]
+
+[model_assets.measured_zones.Zone_LiftTravel]
+min_xyz_m = [
+    7.35,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    13.049999999999999,
+    9.024999999999999,
+    -1.3000000000000003,
+]
+
+[model_assets.measured_zones.Zone_Parking]
+min_xyz_m = [
+    13.049999999999999,
+    2.8,
+    -7.0,
+]
+max_xyz_m = [
+    24.45,
+    7.8,
+    -1.3000000000000003,
+]
+
+[model_assets.measured_zones.Zone_Ramp]
+min_xyz_m = [
+    6.7,
+    -0.6180241151510018,
+    7.0,
+]
+max_xyz_m = [
+    26.250000000000004,
+    7.8,
+    23.30026005981699,
+]
+
+[model_assets.measured_zones.Zone_Structure]
+min_xyz_m = [
+    6.7,
+    -0.23393340620941672,
+    -7.0,
+]
+max_xyz_m = [
+    26.250000000000004,
+    9.575,
+    7.0,
+]
+
+[model_assets.measured_zones.Zone_Workbench]
+min_xyz_m = [
+    24.800000000000008,
+    2.8,
+    -6.65,
+]
+max_xyz_m = [
+    25.600000000000005,
+    3.9,
+    -4.65,
+]
+
+[[model_assets.colliders]]
+name = "COL_Deck"
+wall = false
+corners_xyz_m = [
+    [
+    6.7,
+    2.55,
+    -7.0,
+],
+    [
+    6.7,
+    2.8,
+    -7.0,
+],
+    [
+    6.7,
+    2.55,
+    7.0,
+],
+    [
+    6.7,
+    2.8,
+    7.0,
+],
+    [
+    26.250000000000004,
+    2.55,
+    -7.0,
+],
+    [
+    26.250000000000004,
+    2.8,
+    -7.0,
+],
+    [
+    26.250000000000004,
+    2.55,
+    7.0,
+],
+    [
+    26.250000000000004,
+    2.8,
+    7.0,
+],
+]
+enclosed_volume_m3 = 68.42500000000001
+allowed_volume_error_m3 = 2.05375
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    6.7,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    26.250000000000004,
+    2.8,
+    7.0,
+]
+
+[[model_assets.colliders]]
+name = "COL_Ramp"
+wall = false
+corners_xyz_m = [
+    [
+    6.7,
+    2.5499999999999994,
+    7.0,
+],
+    [
+    6.7,
+    2.7999999999999994,
+    7.0,
+],
+    [
+    6.7,
+    -0.6180241151510026,
+    23.30026005981699,
+],
+    [
+    6.7,
+    -0.36802411515100264,
+    23.30026005981699,
+],
+    [
+    26.250000000000004,
+    2.5499999999999994,
+    7.0,
+],
+    [
+    26.250000000000004,
+    2.7999999999999994,
+    7.0,
+],
+    [
+    26.250000000000004,
+    -0.6180241151510026,
+    23.30026005981699,
+],
+    [
+    26.250000000000004,
+    -0.36802411515100264,
+    23.30026005981699,
+],
+]
+enclosed_volume_m3 = 79.66752104235555
+allowed_volume_error_m3 = 2.3910256312706664
+ramp_slope_intercept_thickness = [
+    -0.19435420683629084,
+    4.160479447854035,
+    0.25,
+]
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    6.7,
+    -0.6180241151510018,
+    7.0,
+]
+max_xyz_m = [
+    26.250000000000004,
+    2.8,
+    23.30026005981699,
+]
+
+[[model_assets.colliders]]
+name = "COL_Roof"
+wall = false
+corners_xyz_m = [
+    [
+    6.7,
+    9.375,
+    -7.0,
+],
+    [
+    6.7,
+    9.575,
+    -7.0,
+],
+    [
+    6.7,
+    9.375,
+    7.0,
+],
+    [
+    6.7,
+    9.575,
+    7.0,
+],
+    [
+    26.250000000000004,
+    9.375,
+    -7.0,
+],
+    [
+    26.250000000000004,
+    9.575,
+    -7.0,
+],
+    [
+    26.250000000000004,
+    9.375,
+    7.0,
+],
+    [
+    26.250000000000004,
+    9.575,
+    7.0,
+],
+]
+enclosed_volume_m3 = 54.73999999999982
+allowed_volume_error_m3 = 1.6431999999999944
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    6.7,
+    9.375,
+    -7.0,
+]
+max_xyz_m = [
+    26.250000000000004,
+    9.575,
+    7.0,
+]
+
+[[model_assets.colliders]]
+name = "COL_Workbench"
+wall = true
+corners_xyz_m = [
+    [
+    24.800000000000008,
+    2.8,
+    -6.65,
+],
+    [
+    24.800000000000008,
+    3.9,
+    -6.65,
+],
+    [
+    24.800000000000008,
+    2.8,
+    -4.65,
+],
+    [
+    24.800000000000008,
+    3.9,
+    -4.65,
+],
+    [
+    25.600000000000005,
+    2.8,
+    -6.65,
+],
+    [
+    25.600000000000005,
+    3.9,
+    -6.65,
+],
+    [
+    25.600000000000005,
+    2.8,
+    -4.65,
+],
+    [
+    25.600000000000005,
+    3.9,
+    -4.65,
+],
+]
+enclosed_volume_m3 = 1.7599999999999938
+allowed_volume_error_m3 = 0.05379999999999981
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    24.800000000000008,
+    2.8,
+    -6.65,
+]
+max_xyz_m = [
+    25.600000000000005,
+    3.9,
+    -4.65,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_0"
+wall = true
+corners_xyz_m = [
+    [
+    7.199999999999999,
+    -0.08358709670051212,
+    -6.5,
+],
+    [
+    7.199999999999999,
+    9.375,
+    -6.5,
+],
+    [
+    7.199999999999999,
+    -0.08358709670051212,
+    -6.199999999999999,
+],
+    [
+    7.199999999999999,
+    9.375,
+    -6.199999999999999,
+],
+    [
+    7.5,
+    -0.08358709670051212,
+    -6.5,
+],
+    [
+    7.5,
+    9.375,
+    -6.5,
+],
+    [
+    7.5,
+    -0.08358709670051212,
+    -6.199999999999999,
+],
+    [
+    7.5,
+    9.375,
+    -6.199999999999999,
+],
+]
+enclosed_volume_m3 = 0.8512728387030501
+allowed_volume_error_m3 = 0.026538185161091504
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    7.199999999999999,
+    -0.08358709670051212,
+    -6.5,
+]
+max_xyz_m = [
+    7.5,
+    9.375,
+    -6.199999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_1"
+wall = true
+corners_xyz_m = [
+    [
+    7.199999999999999,
+    -0.08358709670051212,
+    6.199999999999999,
+],
+    [
+    7.199999999999999,
+    9.375,
+    6.199999999999999,
+],
+    [
+    7.199999999999999,
+    -0.08358709670051212,
+    6.5,
+],
+    [
+    7.199999999999999,
+    9.375,
+    6.5,
+],
+    [
+    7.5,
+    -0.08358709670051212,
+    6.199999999999999,
+],
+    [
+    7.5,
+    9.375,
+    6.199999999999999,
+],
+    [
+    7.5,
+    -0.08358709670051212,
+    6.5,
+],
+    [
+    7.5,
+    9.375,
+    6.5,
+],
+]
+enclosed_volume_m3 = 0.8512728387030501
+allowed_volume_error_m3 = 0.026538185161091504
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    7.199999999999999,
+    -0.08358709670051212,
+    6.199999999999999,
+]
+max_xyz_m = [
+    7.5,
+    9.375,
+    6.5,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_2"
+wall = true
+corners_xyz_m = [
+    [
+    25.450000000000006,
+    -0.23393340620941672,
+    -6.5,
+],
+    [
+    25.450000000000006,
+    9.375,
+    -6.5,
+],
+    [
+    25.450000000000006,
+    -0.23393340620941672,
+    -6.199999999999999,
+],
+    [
+    25.450000000000006,
+    9.375,
+    -6.199999999999999,
+],
+    [
+    25.750000000000004,
+    -0.23393340620941672,
+    -6.5,
+],
+    [
+    25.750000000000004,
+    9.375,
+    -6.5,
+],
+    [
+    25.750000000000004,
+    -0.23393340620941672,
+    -6.199999999999999,
+],
+    [
+    25.750000000000004,
+    9.375,
+    -6.199999999999999,
+],
+]
+enclosed_volume_m3 = 0.8648040065588414
+allowed_volume_error_m3 = 0.02694412019676524
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    25.450000000000006,
+    -0.23393340620941672,
+    -6.5,
+]
+max_xyz_m = [
+    25.750000000000004,
+    9.375,
+    -6.199999999999999,
+]
+
+[[model_assets.colliders]]
+name = "COL_Post_3"
+wall = true
+corners_xyz_m = [
+    [
+    25.450000000000006,
+    -0.23393340620941672,
+    6.199999999999999,
+],
+    [
+    25.450000000000006,
+    9.375,
+    6.199999999999999,
+],
+    [
+    25.450000000000006,
+    -0.23393340620941672,
+    6.5,
+],
+    [
+    25.450000000000006,
+    9.375,
+    6.5,
+],
+    [
+    25.750000000000004,
+    -0.23393340620941672,
+    6.199999999999999,
+],
+    [
+    25.750000000000004,
+    9.375,
+    6.199999999999999,
+],
+    [
+    25.750000000000004,
+    -0.23393340620941672,
+    6.5,
+],
+    [
+    25.750000000000004,
+    9.375,
+    6.5,
+],
+]
+enclosed_volume_m3 = 0.8648040065588414
+allowed_volume_error_m3 = 0.02694412019676524
+
+[model_assets.colliders.bounds]
+min_xyz_m = [
+    25.450000000000006,
+    -0.23393340620941672,
+    6.199999999999999,
+]
+max_xyz_m = [
+    25.750000000000004,
+    9.375,
+    6.5,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_Lift"
+low_anchor = "Lift_Base"
+upper_anchor = "Lift_Max"
+low_xyz_m = [
+    10.2,
+    2.8,
+    -4.15,
+]
+upper_xyz_m = [
+    10.2,
+    4.025,
+    -4.15,
+]
+axis_delta_xyz_m = [
+    0.0,
+    1.2250000000000005,
+    0.0,
+]
+axis_distance_m = 1.2250000000000005
+recommended_pivot_marker = "Lift_Base"
+recommended_pivot_xyz_m = [
+    10.2,
+    2.8,
+    -4.15,
+]
+neutral_mesh_requirement = "Real visible lift descendants overlap LiftTravel at rest; max Y <= deck.max.Y + 0.02m (flush). Preserve clear walk/drive route."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    7.35,
+    2.55,
+    -7.0,
+]
+max_xyz_m = [
+    13.049999999999999,
+    9.024999999999999,
+    -1.3000000000000003,
+]
+
+[[model_assets.moving_joints]]
+name = "Joint_GarageDoor"
+low_anchor = "Door_Lower"
+upper_anchor = "Door_Upper"
+low_xyz_m = [
+    16.475,
+    2.8,
+    7.0,
+]
+upper_xyz_m = [
+    16.475,
+    9.375,
+    7.0,
+]
+axis_delta_xyz_m = [
+    0.0,
+    6.575,
+    0.0,
+]
+axis_distance_m = 6.575
+recommended_pivot_marker = "Door_Upper"
+recommended_pivot_xyz_m = [
+    16.475,
+    9.375,
+    7.0,
+]
+neutral_mesh_requirement = "Real visible door descendants in OPEN neutral; bounds must not overlap DoorTravel interior (per actual 0.02m importer tolerance)."
+runtime_motion_contract = "The current importer measures actual visible neutral mesh bounds, not a prescribed animation path or exact joint pivot. Authoring must preserve the open/flush neutral and freedom of the whole real travel envelope."
+
+[model_assets.moving_joints.movement_envelope]
+min_xyz_m = [
+    7.35,
+    2.8,
+    6.7,
+]
+max_xyz_m = [
+    25.600000000000005,
+    9.375,
+    7.3,
+]
+
+[model_assets.contact_specs_z_forward]
+
+[model_assets.details]
+deck_top_y_m = 2.8
+lane_width_m = 5.7
+lift_travel_m = 1.225
+ramp_rise_over_run = 0.19435420683629084
+roof_bottom_y_m = 9.375
+
+[[surveys]]
+case = "selector_unblocked"
+kind = "isolated gas-clearance selector fixture"
+authored_asset_path = "models/home_base/hangar_left.glb"
+gas_field_count = 0
+artificial_blockers_local_xyz_m = []
+
+[[surveys]]
+case = "seed42_stock"
+kind = "real stock Seed42 gas survey"
+authored_asset_path = "models/home_base/hangar_rear_left.glb"
+gas_field_count = 374
+artificial_blockers_local_xyz_m = []
+
+[[surveys]]
+case = "selector_rear_right"
+kind = "isolated gas-clearance selector fixture"
+authored_asset_path = "models/home_base/hangar_rear_right.glb"
+gas_field_count = 1
+artificial_blockers_local_xyz_m = [[
+    16.475,
+    0.0,
+    -7.0,
+]]
+
+[[surveys]]
+case = "selector_right"
+kind = "isolated gas-clearance selector fixture"
+authored_asset_path = "models/home_base/hangar_right.glb"
+gas_field_count = 1
+artificial_blockers_local_xyz_m = [[
+    26.250000000000004,
+    0.0,
+    23.30026005981699,
+]]
+
+[[surveys]]
+case = "selector_left"
+kind = "isolated gas-clearance selector fixture"
+authored_asset_path = "models/home_base/workshop_left.glb"
+gas_field_count = 1
+artificial_blockers_local_xyz_m = [[
+    16.475,
+    0.0,
+    7.0,
+]]
+
+[[surveys]]
+case = "seed42_stock"
+kind = "real stock Seed42 gas survey"
+authored_asset_path = "models/home_base/workshop_right.glb"
+gas_field_count = 374
+artificial_blockers_local_xyz_m = []
