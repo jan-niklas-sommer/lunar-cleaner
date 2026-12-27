@@ -250,93 +250,6 @@
       "updated": "2026-12-27T17:37:46+00:00"
     },
     {
-      "task": "E125-DOT-TIMELAPSE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/victory/timelapse.rs",
-        "docs/abnahme/E125-doti.md"
-      ],
-      "note": "Source b6f32dc, true confirmed history; central tests and archive/menu adapter queued",
-      "updated": "2026-12-27T17:56:41+00:00"
-    },
-    {
-      "task": "E117-DOT-INSTANCING",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/instances.rs",
-        "docs/abnahme/E117-doti.md"
-      ],
-      "note": "Source 7a7ab5d, actual Bevy headless 5/5, central registration and native comparative performance pending",
-      "updated": "2026-12-27T18:09:00+00:00"
-    },
-    {
-      "task": "E128-DOT-RESEARCH-UI",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/ui/research.rs",
-        "src/ui.rs",
-        "src/ui/session.rs",
-        "docs/abnahme/E128-ui-doti.md"
-      ],
-      "note": "Live reachability of existing Cozy research menu, actual correlated host intent, Controller Back/Pause/Value/Paste integration with E121",
-      "updated": "2026-12-27T17:58:49+00:00"
-    },
-    {
-      "task": "E127-DOT-WEATHER",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/planet/weather.rs",
-        "src/e226_sky_preview.rs",
-        "src/palette.rs",
-        "src/studio_weather_adapter.rs",
-        "src/audio/studio_ambience.rs",
-        "docs/abnahme/E127-doti.md"
-      ],
-      "note": "Bind genuine campaign tick weather to existing one sky/FX/Ambience system with local reduced flash/quality; no second clock",
-      "updated": "2026-12-27T18:02:48+00:00"
-    },
-    {
-      "task": "E121-DOT-CONTROLLER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/input.rs",
-        "src/input/gamepad.rs",
-        "src/preferences.rs",
-        "src/shop.rs",
-        "src/planet_map.rs",
-        "src/ui/hud.rs",
-        "src/menu/widgets.rs",
-        "src/menu/options.rs",
-        "src/game/pings.rs",
-        "src/victory.rs",
-        "src/game/home_intro.rs",
-        "src/automation/drivers.rs",
-        "src/supply/placement.rs",
-        "docs/abnahme/E121-doti.md"
-      ],
-      "note": "Remaining controller UI actions plus actual Settings deadzone/sensitivity draft apply, coordinate true capture with E128 menu",
-      "updated": "2026-12-27T18:02:48+00:00"
-    },
-    {
-      "task": "E116-DOT-STREAM",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/planet/streaming.rs",
-        "src/planet/volume_view.rs",
-        "src/planet/nature_view.rs",
-        "docs/abnahme/E116-doti.md",
-        "docs/abnahme/E227-mesh-doti.md"
-      ],
-      "note": "Integrate real existing renderer background priorities/budget, exact R3 geometry candidate base, preserve authority/collision and E227 review. R3 validation root.",
-      "updated": "2026-12-27T18:05:28+00:00"
-    },
-    {
       "task": "E128-DOT-RESEARCH",
       "slot": 3,
       "state": "working",
@@ -366,6 +279,56 @@
       ],
       "note": "Safe repeatable local two-process soak orchestration using existing real game protocol/test routes and actual metrics; no long GPU benchmark now",
       "updated": "2026-12-27T18:09:00+00:00"
+    },
+    {
+      "task": "E125-DOT-TIMELAPSE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/victory/timelapse.rs",
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "docs/abnahme/E125-doti.md"
+      ],
+      "note": "Runtime authoritative record and versioned separate campaign history persistence, real receipts and bounded archive; do not touch central session/net currently research",
+      "updated": "2026-12-27T18:15:59+00:00"
+    },
+    {
+      "task": "E129-DOT-WORKSHOP",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/models/base_workshop.rs",
+        "docs/abnahme/E129-doti.md"
+      ],
+      "note": "Actual typed paid base workshop expansion, existing measured HomeBase anchors, safe occupancy, preserve Claude model assets; no placeholder art",
+      "updated": "2026-12-27T18:15:59+00:00"
+    },
+    {
+      "task": "E125-DOT-TIMELAPSE-UI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/timelapse.rs",
+        "src/victory.rs",
+        "docs/abnahme/E125-ui-doti.md"
+      ],
+      "note": "Actual existing orbital presentation adapter for immutable history, no new simulation clock or fake global progress; coordinate E125 runtime",
+      "updated": "2026-12-27T18:15:59+00:00"
+    },
+    {
+      "task": "E121-DOT-CONTROLLER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/ui/session.rs",
+        "src/menu/options.rs",
+        "src/input/gamepad.rs",
+        "src/preferences.rs",
+        "docs/abnahme/E121-doti.md"
+      ],
+      "note": "Complete actual native binding capture conflict/draft/apply/cancel UI using typed controller API; integrate R11 baseline, preserve E128 modal",
+      "updated": "2026-12-27T18:15:59+00:00"
     }
   ],
   "acks": [
@@ -393,5 +356,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:09:00+00:00"
+  "reported_at": "2026-12-27T18:15:59+00:00"
 }
