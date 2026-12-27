@@ -360,13 +360,13 @@
     },
     {
       "task": "E191-TRACKS-REVIEW-ROUTE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/surface_tracks/review.rs"
       ],
-      "note": "Scoped opt-in test harness repair: actual native E178 fails seed42 no bounded real wide snow route. Preserve production tracks, terrain and all real movement/contact/melt acceptance gates. Find bounded genuine route using actual current planet sampling, improve fail-closed exit if needed, add CPU regression where feasible; no GPU or separate heavy build. Independent isolated worktree.",
-      "updated": "2026-12-27T16:53:37+00:00"
+      "note": "572c9e3 source ready, 1f6844c core cherry-pick; bounded genuine 48m x12m route with actual park support and independent cap/funding path, true seed42 CPU regression; scoped failure exit1. No gameplay or asset changes. Central actual CPU targeted build running; single native review only if CPU passes.",
+      "updated": "2026-12-27T17:02:10+00:00"
     }
   ],
   "acks": [
@@ -391,5 +391,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:55:13+00:00"
+  "reported_at": "2026-12-27T17:02:10+00:00"
 }
