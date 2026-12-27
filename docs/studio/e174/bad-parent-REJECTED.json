@@ -1,0 +1,71 @@
+{
+  "case": "cheaper_lod_with_valid_own_manifest_shifted_parent",
+  "original_triangles": 32504,
+  "bad_triangles": 27888,
+  "local_matrix_identical": true,
+  "named_parent_identical": true,
+  "original_world_translation": [
+    -0.34,
+    1.26,
+    -0.25
+  ],
+  "bad_world_translation": [
+    -0.24000000000000002,
+    1.26,
+    -0.25
+  ],
+  "self_manifest_lint_pass": true,
+  "cross_stage_rejected": true,
+  "issues": [
+    [
+      "Ground/Joint_Chassis/Camera",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Joint_Control/ControlGrip_L",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Joint_Control/ControlGrip_R",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Effect",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Joint_Control",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Joint_Gauge_Load",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Joint_Gauge_Speed",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Nozzle",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/NozzlePivot",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Seat_Driver",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ],
+    [
+      "Ground/Joint_Chassis/Seat_Helper",
+      "Local/world matrix deviation 0.1 exceeds 5e-05"
+    ]
+  ],
+  "mutant_glb_sha256": "439368b6becd080942132fa11cd066d2b3f024c555ec1c5f99ccbc5b548aa76c",
+  "mutant_manifest_sha256": "5109691c7b5631d91b1d29b38a4fe2ed46cb917fd5e79f71f0b238f9d7ab451e"
+}

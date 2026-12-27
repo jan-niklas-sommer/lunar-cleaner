@@ -1,0 +1,21 @@
+vehicle raw log 0dc4152dc4c67f8cefebef48bfc6d8bbdf0877fbd3facefa6eabd8c9d1e8f299
+E174 native scenes ready=4 seat_matrix_delta=0e0 actual_original_avatar=true
+E174_SWITCH step=14 from=0 to=1 projected_px=171.641 seat_error=0e0
+E174_SWITCH step=33 from=1 to=2 projected_px=62.814 seat_error=0e0
+E174_SWITCH step=60 from=2 to=1 projected_px=81.836 seat_error=0e0
+E174_SWITCH step=80 from=1 to=0 projected_px=235.768 seat_error=0e0
+E174_NATIVE_PASS vehicle switches=4 images=36 seat_error=0e0
+
+tree raw log fed06bfb87da00ff75148c0ad01d659e812f9441de7a0a5652baf6fb6c75755b
+E174 native scenes ready=2 seat_matrix_delta=0e0 actual_original_avatar=false
+E174_SWITCH step=25 from=0 to=1 projected_px=165.619 seat_error=0e0
+E174_SWITCH step=72 from=1 to=0 projected_px=219.028 seat_error=0e0
+E174_NATIVE_PASS tree switches=2 images=34 seat_error=0e0
+
+machine raw log 74dc6c5e9450713ae6f1dab6d190ed9e896fbc42388a87eadd25671e95e50595
+E174 native scenes ready=3 seat_matrix_delta=0e0 actual_original_avatar=false
+E174_SWITCH step=15 from=0 to=1 projected_px=162.796 seat_error=0e0
+E174_SWITCH step=33 from=1 to=2 projected_px=62.814 seat_error=0e0
+E174_SWITCH step=60 from=2 to=1 projected_px=81.836 seat_error=0e0
+E174_SWITCH step=79 from=1 to=0 projected_px=223.619 seat_error=0e0
+E174_NATIVE_PASS machine switches=4 images=35 seat_error=0e0

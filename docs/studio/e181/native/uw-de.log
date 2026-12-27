@@ -1,0 +1,52 @@
+E181 NATIVE stage=00-start lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=180 action=Capture(Slot { action: "map", device: KeyboardMouse, alternative: Primary }) via focused button / Enter
+E181 NATIVE stage=01-capturing lang=de physical=2520x1080 state=true texts=25 controls=20 errors=0
+E181 NATIVE CAPTURE frame=215 key=KeyB
+E181 NATIVE stage=02-conflict lang=de physical=2520x1080 state=true texts=10 controls=4 errors=0
+E181 NATIVE ACTIVATE frame=260 action=Swap via focused button / Enter
+E181 NATIVE stage=03-swapped lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=300 action=Confirm via focused button / Enter
+E181 proposal validated: revision=181 changed_slots=2, no application or config write
+E181 NATIVE ACTIVATE frame=340 action=Device(Controller) via focused button / Enter
+E181 NATIVE stage=04-controller lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=380 action=Capture(Slot { action: "map", device: Controller, alternative: Secondary }) via focused button / Enter
+E181 NATIVE ACTIVATE frame=400 action=Pick(Token { device: Controller, code: "DPadLeft" }) via focused button / Enter
+E181 NATIVE stage=05-controller-edit lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=440 action=Reset via focused button / Enter
+E181 NATIVE stage=06-device-reset lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=480 action=Back via focused button / Enter
+E181 NATIVE stage=07-discard-dialog lang=de physical=2520x1080 state=true texts=8 controls=4 errors=0
+E181 NATIVE ACTIVATE frame=520 action=Abort via focused button / Enter
+E181 NATIVE stage=08-discard-canceled lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=560 action=Back via focused button / Enter
+E181 NATIVE ACTIVATE frame=580 action=Discard via focused button / Enter
+E181 NATIVE stage=09-discarded lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=620 action=Device(KeyboardMouse) via focused button / Enter
+E181 NATIVE stage=10-restored-keyboard lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=660 action=NextPage via focused button / Enter
+E181 NATIVE stage=11-second-page lang=de physical=2520x1080 state=true texts=34 controls=17 errors=0
+E181 NATIVE ACTIVATE frame=700 action=NextPage via focused button / Enter
+E181 NATIVE stage=12-third-page lang=de physical=2520x1080 state=true texts=22 controls=11 errors=0
+E181 NATIVE COMPLETE lang=de screens=13 errors=0 no_persistence=true
+
+2026-12-27T10:27:13.858346Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T10:27:14.066605Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:27:14.066633Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x1b054edef10, name: ?)
+2026-12-27T10:27:14.825116Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:27:14.992328Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T10:27:14.993823Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T10:27:14.994588Z  INFO bevy_winit::system: Creating new window E181 · native bindings review (69v0)
+2026-12-27T10:27:16.612370Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\00-start.png
+2026-12-27T10:27:16.896010Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\01-capturing.png
+2026-12-27T10:27:17.114169Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\02-conflict.png
+2026-12-27T10:27:17.297032Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\03-swapped.png
+2026-12-27T10:27:17.634391Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\04-controller.png
+2026-12-27T10:27:17.884147Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\05-controller-edit.png
+2026-12-27T10:27:18.052661Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\06-device-reset.png
+2026-12-27T10:27:18.214186Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\07-discard-dialog.png
+2026-12-27T10:27:18.389722Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\08-discard-canceled.png
+2026-12-27T10:27:18.642263Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\09-discarded.png
+2026-12-27T10:27:18.805828Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\10-restored-keyboard.png
+2026-12-27T10:27:18.984040Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\11-second-page.png
+2026-12-27T10:27:19.153393Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e181-r1\uw-de\12-third-page.png
