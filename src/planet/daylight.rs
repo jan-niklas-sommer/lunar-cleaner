@@ -7,6 +7,7 @@ use crate::{
     studio::sky::{PaintedSky, RadialFrame, SkyInput, SkyLightSample},
 };
 use bevy::{math::DVec3, prelude::*};
+pub(crate) mod review;
 
 const TAU: f64 = std::f64::consts::TAU;
 /// At f64's last integer precision step the phase is still deterministic.
@@ -78,20 +79,32 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 fn unit_interval(x: f32) -> bool {
     (0.0..=1.0).contains(&x)
 }
+/// Floating remainder of a tiny negative number can round up to exactly 1.
+/// Midnight must remain in the canonical half-open domain after longitude
+/// projection, sandbox rebase or a very long real tick history.
+fn phase01(x: f64) -> f64 {
+    let p = x.rem_euclid(1.0);
+    if p == 1.0 || p == 0.0 { 0.0 } else { p }
+}
 
 /// Rebase only the existing frozen-cycle presentation phase at a confirmed
 /// shared sandbox tick. Neither the simulation tick nor stored campaign
 /// settings change. All real clients and station/sky consumers still use the
 /// same DaylightCycle and actual advancing u64 tick.
 pub fn sandbox_day_settings(
-    settings:&DayNightSettings, station_radial:DVec3, tick:u64, phase:f64,
-)->Result<DayNightSettings,&'static str>{
-    if !phase.is_finite()||!(0.0..1.0).contains(&phase){return Err("invalid sandbox solar phase")}
-    let cycle=DaylightCycle::from_settings(settings,station_radial)?;
-    let period=cycle.period_ticks();
-    let mut effective=settings.clone();
-    effective.startphase=(phase-(tick%period)as f64/period as f64).rem_euclid(1.);
-    DaylightCycle::from_settings(&effective,station_radial)?;
+    settings: &DayNightSettings,
+    station_radial: DVec3,
+    tick: u64,
+    phase: f64,
+) -> Result<DayNightSettings, &'static str> {
+    if !phase.is_finite() || !(0.0..1.0).contains(&phase) {
+        return Err("invalid sandbox solar phase");
+    }
+    let cycle = DaylightCycle::from_settings(settings, station_radial)?;
+    let period = cycle.period_ticks();
+    let mut effective = settings.clone();
+    effective.startphase = phase01(phase - (tick % period) as f64 / period as f64);
+    DaylightCycle::from_settings(&effective, station_radial)?;
     Ok(effective)
 }
 
@@ -136,9 +149,10 @@ impl DaylightCycle {
     /// Keep the modulo in integer space. Directly converting a long-running
     /// save's u64 to f32/f64 would lose the final ticks and introduce drift.
     pub fn instant(self, simulation_tick: u64) -> SolarInstant {
-        let phase = (self.start_phase
-            + (simulation_tick % self.period_ticks) as f64 / self.period_ticks as f64)
-            .rem_euclid(1.0);
+        let phase = phase01(
+            self.start_phase
+                + (simulation_tick % self.period_ticks) as f64 / self.period_ticks as f64,
+        );
         // East at sunrise (quarter phase), west at sunset. At exact polar
         // declinations, the body-space vector approaches the fixed pole.
         let (s, c) = (TAU * (phase - 0.5)).sin_cos();
@@ -178,7 +192,7 @@ impl SolarInstant {
             eq.dot(self.reference_east)
                 .atan2(eq.dot(self.reference_meridian))
         };
-        Ok((self.phase + longitude / TAU).rem_euclid(1.0))
+        Ok(phase01(self.phase + longitude / TAU))
     }
 
     /// A presentation multiplier for the actual station/work lamps, sampled
@@ -533,6 +547,29 @@ mod tests {
             "E126 actual V4 seed42 saved tick {}: identical solar/body phase/sky at night after detached snapshot stage. Campaign settings decoded separately; no new V4 data or actual network session.",
             after.tick
         );
+    }
+
+    #[test]
+    fn e126_midnight_fraction_never_rounds_outside_half_open_domain() {
+        let epsilon = f64::EPSILON / 32.;
+        assert_eq!((-epsilon).rem_euclid(1.), 1.);
+        assert_eq!(phase01(-epsilon), 0.);
+        let settings = settings(23., 720., 0.);
+        let cycle = DaylightCycle::from_settings(&settings, DVec3::Z).unwrap();
+        let time = 1. / cycle.period_ticks() as f64;
+        let requested = f64::from_bits(time.to_bits() - 1);
+        let effective = sandbox_day_settings(&settings, DVec3::Z, 1, requested).unwrap();
+        assert!((0.0..1.0).contains(&effective.startphase));
+        let actual = DaylightCycle::from_settings(&effective, DVec3::Z)
+            .unwrap()
+            .instant(1);
+        assert!((actual.phase - requested).abs() < 1e-12);
+        for tick in [0, 1, u64::MAX - 1, u64::MAX] {
+            let instant = cycle.instant(tick);
+            let almost_meridian = DVec3::new(-epsilon, 0., 1.);
+            let local = instant.local_phase(almost_meridian).unwrap();
+            assert!((0.0..1.0).contains(&local));
+        }
     }
 
     #[test]
