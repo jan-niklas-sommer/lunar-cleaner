@@ -234,20 +234,20 @@
     },
     {
       "task": "E114-DOT-CAMPAIGN-SAVE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/save/campaign.rs",
         "src/save.rs",
         "docs/abnahme/E114-doti.md"
       ],
-      "note": "Explicit owner Core takeover. Prepare actual versioned campaign/planet persistence independently of formal physical E112 gate; preserve V1-V4 and isolated test-world guards. No overwrite normal saves, no other files.",
-      "updated": "2026-12-27T17:13:53+00:00"
+      "note": "CP01 source 7d7b784 plus f524ee4 ready; central CPU gate queued",
+      "updated": "2026-12-27T17:24:20+00:00"
     },
     {
       "task": "E113-DOT-CAMPAIGN-BALANCE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/balancing/campaign.rs",
         "src/balancing.rs",
@@ -255,8 +255,8 @@
         "docs/abnahme/E113-doti.md",
         "assets/campaign-profiles"
       ],
-      "note": "Owner Core takeover; production typed campaign balancing and reusable profiles, preserve legacy serialized Balancing bytes; central TOML proposal coordinated separately with E227-SHELL.",
-      "updated": "2026-12-27T17:16:06+00:00"
+      "note": "Typed campaign profile 7eaaadc source ready, Python 6/6; central TOML fragment and combined CPU gate queued",
+      "updated": "2026-12-27T17:24:20+00:00"
     },
     {
       "task": "E118-DOT-VOICE-VIRTUAL",
@@ -320,6 +320,29 @@
       ],
       "note": "Explicit owner Core takeover. Fictional in-game visual pooling only, preserve all game simulation state and effects behavior. No audio or actual device/weapon function changes.",
       "updated": "2026-12-27T17:19:13+00:00"
+    },
+    {
+      "task": "E123-DOT-PRODUCTION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/stats",
+        "src/stats.rs",
+        "docs/abnahme/E123-doti.md"
+      ],
+      "note": "Production telemetry, rolling statistics, exact confirmed host accounting, stage integration contract; main.rs centrally coordinated with E115",
+      "updated": "2026-12-27T17:24:20+00:00"
+    },
+    {
+      "task": "E126-DOT-DAYLIGHT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/daylight.rs",
+        "docs/abnahme/E126-doti.md"
+      ],
+      "note": "Authoritative tick-derived day phase, existing sky pass integration contract, no second sky/clock; module registration centrally coordinated",
+      "updated": "2026-12-27T17:24:20+00:00"
     }
   ],
   "acks": [
@@ -347,5 +370,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:19:13+00:00"
+  "reported_at": "2026-12-27T17:24:20+00:00"
 }
