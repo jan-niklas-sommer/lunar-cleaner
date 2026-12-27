@@ -60,15 +60,15 @@
   "claims": [
     {
       "task": "E107-CORE-QA",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "tools/review_mixed_biome.ps1",
         "docs/review/e107",
         "tickets/E107.md"
       ],
-      "note": "ice_sim Vorbereitungspruefung fertig, Originalidentitaeten/Manifest identisch; wartet auf exklusiven GPU-Slot nach E109, bislang kein Lauf",
-      "updated": "2026-12-27T14:08:22+00:00"
+      "note": "ice_sim exklusiver nativer GroundOnly-Lauf 326bfc4 jetzt freigegeben, E109 strict 8/8 pass und GPU frei",
+      "updated": "2026-12-27T14:10:58+00:00"
     },
     {
       "task": "E235-CORE",
@@ -130,5 +130,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:09:03+00:00"
+  "reported_at": "2026-12-27T14:10:58+00:00"
 }
