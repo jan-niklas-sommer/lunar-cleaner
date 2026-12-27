@@ -415,6 +415,14 @@ fn sync_report_modal(
     };
 }
 
+/// Retrying a connection from the automatic loss menu is the only menu
+/// action that intentionally keeps its auto-resume ownership. Any other
+/// accepted UI action makes that menu a conscious local choice, even if
+/// its dialog is closed again before the host's Ready arrives.
+fn interrupts_loss_autoresume(action: MenuAction) -> bool {
+    !matches!(action, MenuAction::Retry | MenuAction::Join)
+}
+
 /// Verliert der Gast den Host, öffnet sich das Menü mit der Ursache.
 fn follow_status(
     status: Res<NetStatus>,
@@ -425,6 +433,14 @@ fn follow_status(
     mut state: ResMut<MenuState>,
     mut signals: ResMut<UiSignals>,
 ) {
+    // A replacement snapshot with different frozen geometry can perform
+    // RoundSetup and reset InputMode without a second NetStatus transition.
+    // Keep an existing conscious dialog visible and its unsaved local values
+    // intact; an invisible Settings modal must never own the next Escape.
+    if *game.get()==GameState::Playing && *role==Role::Guest && state.modal!=Modal::None {
+        state.opened_by_loss=false;
+        if *mode!=InputMode::Menu {*mode=InputMode::Menu;}
+    }
     if *last == *status {
         return;
     }
@@ -449,7 +465,14 @@ fn follow_status(
             // A consciously opened settings/report/confirmation modal owns
             // local input; retain Menu until that owner closes. The report's
             // separate privacy lifecycle can discard on snapshot/status change.
-            if *mode == InputMode::Menu && state.modal == Modal::None {
+            // Activate can be queued earlier in this same frame, while
+            // run_commands follows this status system. Do not hide a dialog
+            // which is about to be opened by that already accepted action.
+            let deliberate_pending = state.commands.iter().copied().any(|action| {
+                interrupts_loss_autoresume(action)
+                    && allowed_page_action(state.modal,state.page,*game.get(),action)
+            });
+            if *mode == InputMode::Menu && state.modal == Modal::None && !deliberate_pending {
                 *mode = InputMode::Play;
             }
         }
@@ -749,6 +772,9 @@ fn run_commands(
     for action in std::mem::take(&mut state.commands) {
         if !allowed_page_action(state.modal, state.page, *game.get(), action) {
             continue;
+        }
+        if interrupts_loss_autoresume(action) {
+            state.opened_by_loss=false;
         }
         state.notice = None;
         save_notice.0 = None;
@@ -2287,6 +2313,121 @@ fn update_availability(
 mod tests {
     use super::*;
 
+    // Real menu observer, queue, status and Escape systems in the production
+    // order. No window/renderer, network, clipboard, preferences file or
+    // external test state. The settings values are edited by actual actions.
+    fn reconnect_ui() -> App {
+        let mut app=App::new();
+        app.insert_resource(State::new(GameState::Playing))
+            .insert_resource(Role::Guest)
+            .insert_resource(NetStatus::Connected)
+            .insert_resource(InputMode::Play)
+            .init_resource::<MenuState>()
+            .init_resource::<Inputs>()
+            .init_resource::<NetRequests>()
+            .init_resource::<HostInfo>()
+            .init_resource::<HostTunnel>()
+            .init_resource::<SaveNotice>()
+            .init_resource::<Preferences>()
+            .init_resource::<UiSignals>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<AppExit>()
+            .add_observer(on_activate)
+            .add_systems(First,remember_mode)
+            .add_systems(Update,(toggle_pause,sync_report_modal,follow_status,run_commands).chain());
+        app.update();app
+    }
+    fn reconnect_status(app:&mut App,status:NetStatus){
+        *app.world_mut().resource_mut::<NetStatus>()=status;
+        app.update();
+    }
+    fn activate_queued(app:&mut App,action:MenuAction){
+        let button=app.world_mut().spawn(action).id();
+        app.world_mut().trigger(Activate{entity:button});
+        assert!(app.world().resource::<MenuState>().commands.contains(&action));
+        let _=app.world_mut().despawn(button);
+    }
+    fn activate_action(app:&mut App,action:MenuAction){activate_queued(app,action);app.update();}
+    fn press_escape(app:&mut App){
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+        app.update();
+        let mut keys=app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::Escape);keys.clear();
+    }
+    #[test]
+    fn e233_settings_live_values_and_visible_escape_survive_real_menu_reconnect_sequence(){
+        let mut app=reconnect_ui();
+        let original=app.world().resource::<Preferences>().clone();
+        reconnect_status(&mut app,NetStatus::Lost("fixture".into()));
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        assert!(app.world().resource::<MenuState>().opened_by_loss);
+        activate_action(&mut app,MenuAction::Options);
+        activate_action(&mut app,MenuAction::Change(Setting::Master,-1));
+        activate_action(&mut app,MenuAction::Change(Setting::Motion,1));
+        let live=app.world().resource::<Preferences>().clone();
+        assert_ne!(live,original);
+        assert_eq!(app.world().resource::<MenuState>().options_before.as_ref(),Some(&original));
+        assert!(!app.world().resource::<MenuState>().opened_by_loss);
+        reconnect_status(&mut app,NetStatus::Connecting);
+        // The new-round snapshot entry path resets InputMode on a changed
+        // frozen world even while Connecting. The conscious modal remains a
+        // UI owner; follow_status must restore it with unchanged status too.
+        *app.world_mut().resource_mut::<InputMode>()=InputMode::Play;
+        app.update();
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        reconnect_status(&mut app,NetStatus::Connected);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
+        assert_eq!(*app.world().resource::<Preferences>(),live);
+        assert_eq!(app.world().resource::<MenuState>().options_before.as_ref(),Some(&original));
+        // Now Escape is a deliberate cancellation of the still visible
+        // settings dialog, not a rollback from a concealed modal in Play.
+        press_escape(&mut app);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+        assert_eq!(*app.world().resource::<Preferences>(),original);
+        assert!(app.world().resource::<MenuState>().options_before.is_none());
+        press_escape(&mut app);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
+        assert!(app.world().resource::<NetRequests>().0.is_empty());
+    }
+    #[test]
+    fn e233_same_frame_ready_and_conscious_activation_cannot_hide_new_settings(){
+        let mut app=reconnect_ui();
+        reconnect_status(&mut app,NetStatus::Lost("fixture".into()));
+        activate_queued(&mut app,MenuAction::Options);
+        // This is the real schedule race: Ready is observed before the
+        // already queued Options action would be executed by run_commands.
+        reconnect_status(&mut app,NetStatus::Connected);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
+        assert!(!app.world().resource::<MenuState>().opened_by_loss);
+        assert!(app.world().resource::<MenuState>().options_before.is_some());
+    }
+    #[test]
+    fn e233_closed_conscious_dialog_during_connection_is_not_untouched_loss_menu(){
+        let mut app=reconnect_ui();
+        reconnect_status(&mut app,NetStatus::Lost("fixture".into()));
+        activate_action(&mut app,MenuAction::Options);
+        activate_action(&mut app,MenuAction::Change(Setting::Master,-1));
+        press_escape(&mut app);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+        assert!(!app.world().resource::<MenuState>().opened_by_loss);
+        reconnect_status(&mut app,NetStatus::Connecting);
+        reconnect_status(&mut app,NetStatus::Connected);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        press_escape(&mut app);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
+        // An untouched genuinely automatic loss menu, by contrast, must
+        // still resume normally once the host confirms its connection.
+        reconnect_status(&mut app,NetStatus::Lost("second fixture".into()));
+        assert!(app.world().resource::<MenuState>().opened_by_loss);
+        reconnect_status(&mut app,NetStatus::Connecting);
+        reconnect_status(&mut app,NetStatus::Connected);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
+        assert!(!app.world().resource::<MenuState>().opened_by_loss);
+    }
     #[test]
     fn reconnect_only_resumes_the_automatic_disconnect_menu() {
         for modal in [Modal::None,Modal::Settings,Modal::Report,Modal::ConfirmLeave,Modal::ConfirmSave] {
