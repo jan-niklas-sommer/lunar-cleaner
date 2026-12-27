@@ -1310,4 +1310,131 @@ mod tests {
         );
         assert_eq!(ledger.money, initial_money);
     }
+
+    /// Count actual authoritative surface queries without mocking any height
+    /// or bypassing the real E97 generated column provider.
+    struct Counted<'a, S> {
+        surface: &'a S,
+        calls: std::cell::Cell<u64>,
+    }
+    impl<S: ContactSurface> ContactSurface for Counted<'_, S> {
+        fn reference_radius_m(&self) -> f64 {
+            self.surface.reference_radius_m()
+        }
+        fn sample_step_m(&self) -> f64 {
+            self.surface.sample_step_m()
+        }
+        fn sample(&self, dir: DVec3) -> Option<GroundSample> {
+            self.calls.set(self.calls.get() + 1);
+            self.surface.sample(dir)
+        }
+    }
+    #[test]
+    fn actual_flat_30hz_vehicle_shell_workload_has_bounded_queries_and_same_travel() {
+        use crate::{
+            balancing::Balancing,
+            planet::volume_round::VolumeRound,
+            tools::{thermal, use_tool::travel},
+            vehicles::fleet::vehicle_supply_tests::vehicle,
+        };
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let r = grid.radius();
+        let mut ice = thermal::fixture_volume_ice(&values, &grid);
+        // Controlled wider flat starter avoids a natural field transition in
+        // this like-for-like query measurement; unchanged ordinary strata,
+        // movement distances, actual model geometry and fixed 30-Hz time.
+        let mut profile = ice.volume().unwrap().profile.clone();
+        profile.strata.relief.start_korridor_radius_m = 250.;
+        let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let contact = VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let start = thermal::fixture_work_direction(&ice, &grid, 24.);
+        let heading = start.any_orthonormal_vector();
+        let mut baseline_total = 0u64;
+        let mut shell_total = 0u64;
+        let mut baseline_ns = 0u128;
+        let mut shell_ns = 0u128;
+        for kind in [
+            VehicleKind::GKlasse,
+            VehicleKind::Unimog,
+            VehicleKind::Cessna,
+        ] {
+            let spec = contact.profile().strata.fahrwerk.vehicle(kind);
+            let speed = vehicle(kind, start * r).max_speed(&values);
+            let dt = 1. / 30.;
+            let ds = speed * dt;
+            let run = |shell: bool| {
+                let counted = Counted {
+                    surface: &contact,
+                    calls: std::cell::Cell::new(0),
+                };
+                let now = std::time::Instant::now();
+                let mut pos = start * r;
+                let mut f = heading;
+                for _ in 0..90 {
+                    let to = travel(pos.normalize(), f, ds, r);
+                    let ff = tangent(to, f).unwrap();
+                    let got = if shell {
+                        traverse_vehicle_ground(
+                            &counted,
+                            spec,
+                            kind,
+                            0.,
+                            pos,
+                            f,
+                            to * r,
+                            ff,
+                            dt,
+                            2.,
+                        )
+                    } else {
+                        traverse_ground(&counted, spec, pos, f, to * r, ff, dt, 2.)
+                    };
+                    assert!(
+                        got.blocked.is_none() && got.supported && got.fraction == 1.0,
+                        "normal flat road must remain traversable: {:?}",
+                        got.blocked
+                    );
+                    pos = got.pos;
+                    f = got.forward;
+                }
+                (pos, counted.calls.get(), now.elapsed().as_nanos())
+            };
+            let (old, q0, ns0) = run(false);
+            let (new, q1, ns1) = run(true);
+            assert!(
+                old.distance(new) < 0.0001,
+                "flat movement geometry unchanged"
+            );
+            assert!((arc(start, new.normalize(), r) - ds * 90.).abs() < 0.01);
+            // Flat no-correction frame = existing 5 point queries + at most
+            // 4 x 11 finite tire shell probes. Bounded refinement is only
+            // used at actual uneven contact and is separately tested.
+            assert!(
+                q1 <= q0 * 10,
+                "ordinary flat shell query budget bounded {q1} vs {q0}"
+            );
+            baseline_total += q0;
+            shell_total += q1;
+            baseline_ns += ns0;
+            shell_ns += ns1;
+            println!(
+                "E109 actual flat 30Hz {:?}: 90 ticks {:.3}m, point queries={} {:.3}ms, tire queries={} {:.3}ms",
+                kind,
+                ds * 90.,
+                q0,
+                ns0 as f64 / 1e6,
+                q1,
+                ns1 as f64 / 1e6
+            );
+        }
+        println!(
+            "E109 actual flat 270 fixed vehicle ticks: point queries={} {:.3}ms; tire queries={} {:.3}ms. CPU-only measured, no FPS claim.",
+            baseline_total,
+            baseline_ns as f64 / 1e6,
+            shell_total,
+            shell_ns as f64 / 1e6
+        );
+    }
 }
