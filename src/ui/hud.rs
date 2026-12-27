@@ -27,7 +27,7 @@ use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
     math::DVec3,
     prelude::*,
-    text::{DEFAULT_FONT_DATA, Font},
+    text::{DEFAULT_FONT_DATA, Font, LineBreak, LineHeight},
     window::PrimaryWindow,
 };
 use std::collections::VecDeque;
@@ -60,11 +60,14 @@ const PAPER: Color = Color::srgb_u8(255, 241, 207);
 const PRICE_PAPER: Color = Color::srgb_u8(241, 203, 144);
 const TEAL_POCKET: Color = Color::srgb_u8(40, 82, 83);
 const INK: Color = Color::srgb_u8(23, 61, 66);
-const MUTED: Color = Color::srgb_u8(66, 90, 81);
+const MUTED: Color = Color::srgb_u8(44, 71, 63);
 const RUST: Color = Color::srgb_u8(126, 65, 41);
-const SEA: Color = Color::srgb_u8(213, 232, 217);
+const SEA: Color = Color::srgb_u8(242, 249, 232);
 const TRACK_TEAL: Color = Color::srgb_u8(35, 91, 83);
 const TOAST_WIDTH: f32 = 410.0;
+// More room for real wrapped instructions, without expanding the progress
+// cards, covering the reticle, or making a wide aspect fill the landscape.
+const HINT_MAX_WIDTH: f32 = 318.0;
 const EQUIPMENT_BADGE_PX: f32 = 36.0;
 
 /// The exact runtime art contract; not a wildcard over Studio assets. Nine
@@ -97,9 +100,14 @@ impl HudArt {
         let insets = match self {
             // Source PNGs are 2x; preserve the pouch, radio and badge frames
             // on the left instead of distorting them to fit long text.
-            Self::Pouch => [132., 32., 106., 25.],
-            Self::Radio => [105., 32., 104., 16.],
-            Self::Instrument => [151., 30., 134., 22.],
+            // The old Radio centre was only six source pixels high and
+            // intersected the lower embroidered stitch. Native a494da9
+            // stretched it into vertical bright blades beneath the hint.
+            // Stretch the broad interior instead; keep the entire lower
+            // seam/edge in its fixed bottom slice (same original PNG).
+            Self::Pouch => [132., 32., 40., 36.],
+            Self::Radio => [105., 32., 31., 34.],
+            Self::Instrument => [151., 30., 44., 40.],
             Self::Scan => [122., 35., 65., 27.],
             Self::Notice => [65., 38., 29., 25.],
             Self::Price => [66., 30., 21., 20.],
@@ -521,26 +529,107 @@ struct Note {
     rise: f32,
 }
 
-fn label(kind: HudText, size: f32, color: Color) -> impl Bundle {
+/// A consistent hierarchy across all 27 existing semantic values. Titles
+/// deliberately use the existing FiraSans-Bold role, not just larger thin
+/// glyphs. Keep short headings horizontal; long values stay complete.
+fn hud_type(kind: HudText) -> (f32, TypeRole, Color) {
+    use HudText::*;
+    match kind {
+        Money => (26., TypeRole::Heading, INK),
+        Recent | IncomeBreakdown => (14., TypeRole::Body, MUTED),
+        Planet | TargetTitle | ToolTitle => (16., TypeRole::Heading, INK),
+        Area | Fields | TargetProgress => (16., TypeRole::Body, INK),
+        Bonus => (16., TypeRole::Body, RUST),
+        TargetHint => (14., TypeRole::Body, MUTED),
+        Scanner | ToolPrice => (15., TypeRole::Body, INK),
+        Lines => (16., TypeRole::Body, PAPER),
+        Selected | VehicleName => (17., TypeRole::Heading, PAPER),
+        Speed => (30., TypeRole::Heading, PAPER),
+        Road => (16., TypeRole::Metric, RUST),
+        Load => (15., TypeRole::Metric, MUTED),
+        VehicleEnergy => (16., TypeRole::Metric, INK),
+        VehicleMode => (15., TypeRole::Body, INK),
+        JetReserve => (20., TypeRole::Metric, RUST),
+        JetHeight => (15., TypeRole::Metric, INK),
+        JetMode => (15., TypeRole::Body, MUTED),
+        BannerTitle => (26., TypeRole::Heading, INK),
+        BannerCredit => (17., TypeRole::Body, RUST),
+        BannerNext => (16., TypeRole::Body, INK),
+    }
+}
+// Reserve the icon and the original status_icons::row_node gap explicitly.
+// A text child with WordOrCharacter/min_width=0 inside an auto-sized flex
+// row used to collapse to a one-character lane (native e3b4204 at 720p).
+// A fixed content lane makes intrinsic row sizing independent of glyphs,
+// including the empty strings at spawn, without changing the icon adapter.
+const HUD_STATUS_GAP: f32 = 7.;
+const WALLET_CONTENT_WIDTH: f32 = PANEL_WIDTH - 76. - 16.;
+const PAPER_CONTENT_WIDTH: f32 = PANEL_WIDTH - 21. - 21.;
+const PRICE_CONTENT_WIDTH: f32 = PANEL_WIDTH - 28. - 14.;
+fn status_text_lane(content: f32, icon: f32) -> f32 {
+    if status_icons::enabled() {
+        content - icon - HUD_STATUS_GAP
+    } else {
+        content
+    }
+}
+fn fixed_text_lane(width: f32) -> Node {
+    Node {
+        width: px(width),
+        min_width: px(width),
+        max_width: px(width),
+        flex_shrink: 0.,
+        ..default()
+    }
+}
+fn hud_linebreak(kind: HudText) -> LineBreak {
+    match kind {
+        HudText::TargetTitle => LineBreak::NoWrap,
+        // Only genuine running text can fall back to character wrapping.
+        HudText::Lines | HudText::Scanner | HudText::IncomeBreakdown | HudText::BannerNext => {
+            LineBreak::WordOrCharacter
+        }
+        _ => LineBreak::WordBoundary,
+    }
+}
+fn hud_label_node(kind: HudText) -> Node {
+    let lane = match kind {
+        HudText::ToolPrice => Some(status_text_lane(PRICE_CONTENT_WIDTH, 16.)),
+        HudText::TargetTitle | HudText::VehicleEnergy => {
+            Some(status_text_lane(PAPER_CONTENT_WIDTH, 18.))
+        }
+        _ => None,
+    };
+    if let Some(width) = lane {
+        return fixed_text_lane(width);
+    }
+    Node {
+        // Other labels are direct children of the bounded column cards (or
+        // centred banner). Do not zero their intrinsic minimum indiscriminately.
+        min_width: if hud_linebreak(kind) == LineBreak::WordOrCharacter {
+            px(0)
+        } else {
+            auto()
+        },
+        flex_shrink: 0.,
+        ..default()
+    }
+}
+fn label(kind: HudText) -> impl Bundle {
+    let (size, role, color) = hud_type(kind);
     (
         kind,
-        if size >= 24. {
-            TypeRole::Heading
-        } else if matches!(
-            kind,
-            HudText::Road
-                | HudText::Load
-                | HudText::JetReserve
-                | HudText::JetHeight
-                | HudText::VehicleEnergy
-        ) {
-            TypeRole::Metric
-        } else {
-            TypeRole::Body
-        },
+        role,
         Text::default(),
         TextFont::from_font_size(size),
         TextColor(color),
+        TextLayout::linebreak(hud_linebreak(kind)),
+        LineHeight::RelativeToFont(if matches!(kind, HudText::Lines) {
+            1.28
+        } else {
+            1.20
+        }),
+        hud_label_node(kind),
         Pickable::IGNORE,
     )
 }
@@ -562,14 +651,25 @@ fn paper_panel(server: Option<&AssetServer>) -> impl Bundle {
         Pickable::IGNORE,
     )
 }
-fn caption(text: &str, color: Color) -> impl Bundle {
+fn caption_in_lane(text: &str, color: Color, lane: Option<f32>) -> impl Bundle {
     (
         Text::new(text),
-        TextFont::from_font_size(12.),
+        TextFont::from_font_size(13.),
         TextColor(color),
         TypeRole::Overline,
+        TextLayout::linebreak(LineBreak::NoWrap),
+        lane.map_or_else(
+            || Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+            fixed_text_lane,
+        ),
         Pickable::IGNORE,
     )
+}
+fn caption(text: &str, color: Color) -> impl Bundle {
+    caption_in_lane(text, color, None)
 }
 
 /// Vollflächige, unsichtbare Zeile zum Zentrieren.
@@ -682,8 +782,8 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                 .with_children(|p| {
                     p.spawn((
                         Node {
-                            min_height: px(72.),
-                            ..panel_node(UiRect::new(px(76), px(16), px(11), px(9)))
+                            min_height: px(84.),
+                            ..panel_node(UiRect::new(px(76), px(16), px(12), px(14)))
                         },
                         skin(server, HudArt::Pouch),
                         Pickable::IGNORE,
@@ -693,27 +793,32 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             wallet,
                             StatusIcon::Money,
                             16.,
-                            caption("TEAMKASSE", MUTED),
+                            caption_in_lane(
+                                "TEAMKASSE",
+                                MUTED,
+                                Some(status_text_lane(WALLET_CONTENT_WIDTH, 16.)),
+                            ),
                         );
-                        wallet.spawn(label(HudText::Money, 23., INK));
-                        wallet.spawn(label(HudText::Recent, 12., MUTED));
+                        wallet.spawn(label(HudText::Money));
+                        wallet.spawn(label(HudText::Recent));
                     });
                     p.spawn(paper_panel(server)).with_children(|details| {
                         status_icons::label_row(
                             details,
                             StatusIcon::Statistics,
                             16.,
-                            caption("PLANET / FREIGELEGT", MUTED),
+                            caption_in_lane(
+                                "PLANET / FREIGELEGT",
+                                MUTED,
+                                Some(status_text_lane(PAPER_CONTENT_WIDTH, 16.)),
+                            ),
                         );
-                        details.spawn(label(HudText::Planet, 15., INK));
+                        details.spawn(label(HudText::Planet));
                         bar(details, server, HudNode::PlanetFill, TRACK_TEAL, None);
-                        details.spawn(label(HudText::Area, 14., INK));
-                        details.spawn(label(HudText::Fields, 14., INK));
-                        details.spawn(label(HudText::Bonus, 14., RUST));
-                        details.spawn((
-                            label(HudText::IncomeBreakdown, 12., MUTED),
-                            HudNode::VolumeIncome,
-                        ));
+                        details.spawn(label(HudText::Area));
+                        details.spawn(label(HudText::Fields));
+                        details.spawn(label(HudText::Bonus));
+                        details.spawn((label(HudText::IncomeBreakdown), HudNode::VolumeIncome));
                     });
                 });
             column
@@ -724,14 +829,9 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                     Pickable::IGNORE,
                 ))
                 .with_children(|p| {
-                    p.spawn(label(HudText::ToolTitle, 14., INK));
+                    p.spawn(label(HudText::ToolTitle));
                     bar(p, server, HudNode::ToolFill, RUST, None);
-                    status_icons::label_row(
-                        p,
-                        StatusIcon::Shop,
-                        16.,
-                        label(HudText::ToolPrice, 13., INK),
-                    );
+                    status_icons::label_row(p, StatusIcon::Shop, 16., label(HudText::ToolPrice));
                 });
         });
 
@@ -743,8 +843,8 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                 position_type: PositionType::Absolute,
                 left: px(14),
                 bottom: px(14),
-                width: px(PANEL_WIDTH),
                 flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Start,
                 row_gap: px(4),
                 ..default()
             },
@@ -759,13 +859,14 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                 .spawn((
                     HudNode::Lines,
                     Node {
-                        min_height: px(63.),
-                        ..panel_node(UiRect::new(px(59), px(15), px(11), px(11)))
+                        width: px(HINT_MAX_WIDTH),
+                        min_height: px(75.),
+                        ..panel_node(UiRect::new(px(64), px(18), px(12), px(12)))
                     },
                     skin(server, HudArt::Radio),
                     Pickable::IGNORE,
                 ))
-                .with_child(label(HudText::Lines, 14., PAPER));
+                .with_child(label(HudText::Lines));
             column
                 .spawn((
                     HudNode::Selected,
@@ -779,7 +880,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                 .with_children(|device| {
                     equipment_badge(device, false);
                     device.spawn(caption("WERKZEUG", SEA));
-                    device.spawn(label(HudText::Selected, 15., PAPER));
+                    device.spawn(label(HudText::Selected));
                 });
         });
 
@@ -806,12 +907,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
             column
                 .spawn((paper_panel(server), HudNode::TargetPanel))
                 .with_children(|p| {
-                    status_icons::label_row(
-                        p,
-                        StatusIcon::Map,
-                        18.,
-                        label(HudText::TargetTitle, 15., INK),
-                    );
+                    status_icons::label_row(p, StatusIcon::Map, 18., label(HudText::TargetTitle));
                     bar(
                         p,
                         server,
@@ -819,9 +915,9 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                         TRACK_TEAL,
                         Some(HudNode::TargetMark),
                     );
-                    p.spawn(label(HudText::TargetProgress, 14., INK));
-                    p.spawn(label(HudText::TargetHint, 13., MUTED));
-                    p.spawn(label(HudText::Scanner, 14., INK));
+                    p.spawn(label(HudText::TargetProgress));
+                    p.spawn(label(HudText::TargetHint));
+                    p.spawn(label(HudText::Scanner));
                 });
             column
                 .spawn((
@@ -847,8 +943,8 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                         .with_children(|p| {
                             equipment_badge(p, true);
                             p.spawn(caption("FAHRT / TELEMETRIE", SEA));
-                            p.spawn(label(HudText::VehicleName, 16., PAPER));
-                            p.spawn(label(HudText::Speed, 27., PAPER));
+                            p.spawn(label(HudText::VehicleName));
+                            p.spawn(label(HudText::Speed));
                         });
                     vehicle.spawn(paper_panel(server)).with_children(|p| {
                         p.spawn((
@@ -860,9 +956,9 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             },
                         ))
                         .with_children(|road| {
-                            road.spawn(label(HudText::Road, 15., RUST));
+                            road.spawn(label(HudText::Road));
                             bar(road, server, HudNode::RoadFill, RUST, None);
-                            road.spawn(label(HudText::Load, 13., MUTED));
+                            road.spawn(label(HudText::Load));
                         });
                         p.spawn((
                             HudNode::EnergyPanel,
@@ -873,23 +969,20 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             },
                         ))
                         .with_children(|energy| {
-                            status_icons::energy_row(
-                                energy,
-                                label(HudText::VehicleEnergy, 14., INK),
-                            );
+                            status_icons::energy_row(energy, label(HudText::VehicleEnergy));
                             bar(energy, server, HudNode::EnergyFill, TRACK_TEAL, None);
                         });
-                        p.spawn(label(HudText::VehicleMode, 14., INK));
+                        p.spawn(label(HudText::VehicleMode));
                     });
                 });
             column
                 .spawn((paper_panel(server), HudNode::JetPanel))
                 .with_children(|p| {
                     p.spawn(caption("JETPACK / FLUG", MUTED));
-                    p.spawn(label(HudText::JetReserve, 19., RUST));
+                    p.spawn(label(HudText::JetReserve));
                     bar(p, server, HudNode::JetFill, RUST, None);
-                    p.spawn(label(HudText::JetHeight, 14., INK));
-                    p.spawn(label(HudText::JetMode, 13., MUTED));
+                    p.spawn(label(HudText::JetHeight));
+                    p.spawn(label(HudText::JetMode));
                 });
         });
 
@@ -918,9 +1011,9 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                 Pickable::IGNORE,
             ))
             .with_children(|p| {
-                p.spawn(label(HudText::BannerTitle, 25., INK));
-                p.spawn(label(HudText::BannerCredit, 16., RUST));
-                p.spawn(label(HudText::BannerNext, 15., INK));
+                p.spawn(label(HudText::BannerTitle));
+                p.spawn(label(HudText::BannerCredit));
+                p.spawn(label(HudText::BannerNext));
             });
         });
 
@@ -1272,7 +1365,7 @@ fn refresh_texts(
             HudText::IncomeBreakdown => ice.volume().map_or_else(String::new, |v| {
                 let (direct, auto, bonus) = v.accounting.income_totals();
                 format!(
-                    "Direkt {} | Automatikrest {}\nBonus {}",
+                    "Direkt {}\nAutomatikrest {} | Bonus {}",
                     money(direct),
                     money(auto),
                     money(bonus)
@@ -1568,6 +1661,7 @@ fn adapt_compact_hud(
     prefs: Res<Preferences>,
     docks: Query<(Entity, &HudDock)>,
     mut nodes: Query<(Entity, &HudNode, &mut Node, Option<&ChildOf>)>,
+    mut art_cards: Query<(&HudArt, &mut Node), (Without<HudNode>, Without<ToastList>)>,
     mut toast: Single<&mut Node, (With<ToastList>, Without<HudNode>)>,
 ) {
     let (width, height) = (
@@ -1589,15 +1683,58 @@ fn adapt_compact_hud(
                 HudNode::ToolPanel if parent.is_some_and(|p| p.parent() != dock) => {
                     commands.entity(entity).insert(ChildOf(dock));
                 }
-                HudNode::TargetPanel => {
-                    let padding =
-                        UiRect::new(px(21), px(21), px(if compact { 12. } else { 15. }), px(10));
+                HudNode::TargetPanel | HudNode::JetPanel => {
+                    let padding = UiRect::new(
+                        px(21),
+                        px(21),
+                        px(if compact { 11. } else { 15. }),
+                        px(if compact { 9. } else { 10. }),
+                    );
                     if node.padding != padding {
                         node.padding = padding;
                     }
                 }
+                HudNode::Lines => {
+                    let w = px(hint_width(width));
+                    let y = px(if compact { 9. } else { 12. });
+                    let padding = UiRect::new(px(64), px(18), y, y);
+                    if node.width != w {
+                        node.width = w;
+                    }
+                    if node.padding != padding {
+                        node.padding = padding;
+                    }
+                }
+                HudNode::Selected => {
+                    let min = px(if compact { 72. } else { 81. });
+                    if node.min_height != min {
+                        node.min_height = min;
+                    }
+                }
                 _ => {}
             }
+        }
+    }
+    // Reduce empty artwork margins rather than shrinking the requested
+    // type at a compact logical height (UiScale remains user-controlled).
+    for (art, mut card) in &mut art_cards {
+        let want = match art {
+            HudArt::Pouch => UiRect::new(
+                px(76),
+                px(16),
+                px(if compact { 8. } else { 12. }),
+                px(if compact { 10. } else { 14. }),
+            ),
+            HudArt::Scan => UiRect::new(
+                px(21),
+                px(21),
+                px(if compact { 11. } else { 15. }),
+                px(if compact { 9. } else { 10. }),
+            ),
+            _ => continue,
+        };
+        if card.padding != want {
+            card.padding = want;
         }
     }
     // Centre notices between the two docks when there is room. At short
@@ -1614,8 +1751,14 @@ fn adapt_compact_hud(
     }
 }
 
+fn hint_width(width: f32) -> f32 {
+    // Leave at least 180 logical pixels in the middle when the viewport
+    // permits it; the edge measurement/vehicle paper keeps its fixed width.
+    (width - PANEL_WIDTH - 28. - 180.).clamp(PANEL_WIDTH, HINT_MAX_WIDTH)
+}
+
 fn toast_bounds(width: f32) -> (Val, Val) {
-    let side = PANEL_WIDTH + 22.;
+    let side = hint_width(width) + 22.;
     if width >= side * 2. + 165. {
         (px(side.max((width - TOAST_WIDTH) * 0.5)), px(14.))
     } else {
@@ -1797,7 +1940,8 @@ fn show_toasts(
                 Text::new(message),
                 TextFont::from_font_size(17.0),
                 TextColor(INK),
-                TextLayout::justify(Justify::Center),
+                TextLayout::new(Justify::Center, LineBreak::WordOrCharacter),
+                LineHeight::RelativeToFont(1.22),
                 skin(server.as_deref(), HudArt::Notice),
                 Node {
                     max_width: percent(100),
@@ -2323,6 +2467,246 @@ mod cozy_hud_tests {
         let mut root = world.query_filtered::<&Node, With<ToastList>>();
         assert_eq!(root.iter(&world).count(), 1);
         assert_eq!(BAR_WIDTH, PANEL_WIDTH - 42.);
+    }
+
+    #[test]
+    fn cozy_readability_actual_semantic_typography_wrap_and_contrast() {
+        use bevy::text::FontSize;
+        let mut world = spawned();
+        let mut labels = world.query::<(
+            &HudText,
+            &TextFont,
+            &TypeRole,
+            &TextColor,
+            &TextLayout,
+            &LineHeight,
+            &Node,
+        )>();
+        let mut count = 0;
+        for (kind, font, role, color, layout, line, node) in labels.iter(&world) {
+            let (size, expected_role, expected_color) = hud_type(*kind);
+            assert!(matches!(font.font_size, FontSize::Px(value) if value == size && value >= 14.));
+            assert_eq!(*role, expected_role);
+            assert_eq!(color.0, expected_color);
+            let expected_break = match kind {
+                HudText::TargetTitle => LineBreak::NoWrap,
+                HudText::Lines
+                | HudText::Scanner
+                | HudText::IncomeBreakdown
+                | HudText::BannerNext => LineBreak::WordOrCharacter,
+                _ => LineBreak::WordBoundary,
+            };
+            assert_eq!(layout.linebreak, expected_break);
+            assert_eq!(node.flex_shrink, 0.);
+            if expected_break == LineBreak::WordOrCharacter {
+                assert_eq!(node.min_width, px(0.));
+            }
+            assert_eq!(
+                *line,
+                LineHeight::RelativeToFont(if matches!(kind, HudText::Lines) {
+                    1.28
+                } else {
+                    1.20
+                })
+            );
+            match kind {
+                HudText::Money => assert!(size >= 26. && *role == TypeRole::Heading),
+                HudText::Planet | HudText::TargetTitle | HudText::ToolTitle | HudText::Selected => {
+                    assert!(size >= 16. && *role == TypeRole::Heading)
+                }
+                HudText::Lines | HudText::TargetProgress | HudText::Area | HudText::Fields => {
+                    assert!(size >= 16.)
+                }
+                _ => {}
+            }
+            count += 1;
+        }
+        assert_eq!(count, 27);
+        let luminance = |c: Color| {
+            let v = c.to_linear();
+            0.2126 * v.red + 0.7152 * v.green + 0.0722 * v.blue
+        };
+        let contrast = |a: Color, b: Color| {
+            let (a, b) = (luminance(a), luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        assert!(
+            contrast(MUTED, PAPER) >= 8.0,
+            "secondary ink must read clearly on warm paper"
+        );
+        assert!(contrast(INK, PRICE_PAPER) >= 7.0);
+        // Lightest nominal linen gradient in the approved read-only radio
+        // SVG. Contrast of selected pigment tokens, not a passed GPU image.
+        let linen_light = Color::srgb_u8(70, 119, 115);
+        assert!(contrast(PAPER, linen_light) >= 4.5 && contrast(SEA, linen_light) >= 4.5);
+        // The observed six-source-pixel radio stretch band intersected a
+        // bottom stitched seam. The new broad interior preserves this seam.
+        let NodeImageMode::Sliced(slicer) = HudArt::Radio.mode() else {
+            panic!("radio remains artwork-backed")
+        };
+        assert_eq!(slicer.border.min_inset.y, 31.);
+        assert_eq!(slicer.border.max_inset.y, 34.);
+        assert!(126. - slicer.border.min_inset.y - slicer.border.max_inset.y >= 60.);
+    }
+
+    #[test]
+    fn cozy_readability_icon_rows_have_real_nonshrinking_horizontal_text_lanes() {
+        let mut world = spawned();
+        let mut rows = world.query::<(
+            Entity,
+            &Text,
+            Option<&HudText>,
+            &Node,
+            &TextLayout,
+            &ChildOf,
+        )>();
+        let mut found = 0;
+        let with_icon = status_icons::enabled();
+        for (entity, text, semantic, node, layout, parent) in rows.iter(&world) {
+            // Fixed dimensions are the actual card content width, not the
+            // glyph width. Empty dynamic text must reserve the same space.
+            let (content, icon, no_wrap) = match (text.0.as_str(), semantic) {
+                ("TEAMKASSE", _) => (178., 16., true),
+                ("PLANET / FREIGELEGT", _) => (228., 16., true),
+                (_, Some(HudText::TargetTitle)) => (228., 18., true),
+                (_, Some(HudText::ToolPrice)) => (228., 16., false),
+                (_, Some(HudText::VehicleEnergy)) => (228., 18., false),
+                _ => continue,
+            };
+            let width = if with_icon {
+                content - icon - 7.
+            } else {
+                content
+            };
+            assert_eq!(node.width, px(width));
+            assert_eq!(node.min_width, px(width));
+            assert_eq!(node.max_width, px(width));
+            assert_eq!(node.flex_shrink, 0.);
+            assert_eq!(
+                layout.linebreak,
+                if no_wrap {
+                    LineBreak::NoWrap
+                } else {
+                    LineBreak::WordBoundary
+                }
+            );
+            if with_icon {
+                let row = world.get::<Node>(parent.parent()).unwrap();
+                assert_eq!(row.flex_direction, FlexDirection::Row);
+                assert_eq!(row.column_gap, px(7.));
+                let children = world.get::<Children>(parent.parent()).unwrap();
+                assert_eq!(children.len(), 2);
+                let icon_node = children
+                    .iter()
+                    .find(|child| *child != entity)
+                    .and_then(|child| world.get::<Node>(child))
+                    .expect("existing status icon sibling");
+                assert_eq!(icon_node.width, px(icon));
+                assert_eq!(icon_node.min_width, px(icon));
+                assert_eq!(icon_node.flex_shrink, 0.);
+                // Icon + gap + label fit the original content width exactly.
+                assert_eq!(icon + 7. + width, content);
+                assert!(width >= 155.);
+            }
+            found += 1;
+        }
+        assert_eq!(found, 5, "all original icon rows reserve real text lanes");
+    }
+
+    #[test]
+    fn cozy_readability_actual_adapted_docks_keep_full_long_values_and_center_space() {
+        use bevy::window::WindowResolution;
+        let mut world = spawned();
+        world.init_resource::<Preferences>();
+        let win = world.spawn((Window::default(), PrimaryWindow)).id();
+        // Stress the *actual* semantic entities with long Unicode strings;
+        // this is a layout-only test, not invented gameplay/scanner data.
+        let mut text = world.query::<(&HudText, &mut Text)>();
+        let long_de = "Feuerstein und Stahl: Energieversorgungstelemetrie – nächste Kaufmöglichkeit, vollständig lesbar";
+        let long_en = "Next equipment: extraordinary long compound label with complete confirmed progress and available funds";
+        for (kind, mut t) in text.iter_mut(&mut world) {
+            t.0 = if matches!(kind, HudText::Lines | HudText::Scanner) {
+                format!("{long_de}\n{long_en}")
+            } else {
+                long_de.into()
+            };
+        }
+        for (w, h, dpi, scale) in [
+            (1280, 720, 1., 1.),
+            (1280, 720, 1., 1.3),
+            (1280, 720, 1.5, 1.),
+            (2560, 1080, 1., 1.3),
+            (3440, 1440, 1., 1.3),
+        ] {
+            world.resource_mut::<Preferences>().ui_scale = scale;
+            world.get_mut::<Window>(win).unwrap().resolution =
+                WindowResolution::new(w, h).with_scale_factor_override(dpi);
+            world.run_system_once(adapt_compact_hud).unwrap();
+            let logical_w = w as f32 / dpi / scale;
+            let logical_h = h as f32 / dpi / scale;
+            let compact = logical_h < 620.;
+            let mut query = world.query::<(&HudNode, &Node, Option<&ChildOf>)>();
+            let mut seen = (false, false, false);
+            for (kind, node, parent) in query.iter(&world) {
+                match kind {
+                    HudNode::Lines => {
+                        let Val::Px(width) = node.width else {
+                            panic!("bounded hint width")
+                        };
+                        assert_eq!(width, hint_width(logical_w));
+                        assert!(
+                            width <= HINT_MAX_WIDTH
+                                && logical_w - width - PANEL_WIDTH - 28. >= 180.
+                        );
+                        assert_eq!(
+                            node.padding,
+                            UiRect::new(
+                                px(64),
+                                px(18),
+                                px(if compact { 9. } else { 12. }),
+                                px(if compact { 9. } else { 12. })
+                            )
+                        );
+                        seen.0 = true;
+                    }
+                    HudNode::ToolPanel => {
+                        let dock = world.get::<HudDock>(parent.unwrap().parent()).unwrap();
+                        assert!(
+                            *dock
+                                == if compact {
+                                    HudDock::LowerRight
+                                } else {
+                                    HudDock::UpperLeft
+                                }
+                        );
+                        assert_eq!(node.width, px(PANEL_WIDTH));
+                        seen.1 = true;
+                    }
+                    HudNode::Selected => {
+                        assert_eq!(node.min_height, px(if compact { 72. } else { 81. }));
+                        seen.2 = true;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(seen, (true, true, true));
+            assert!(
+                text.iter_mut(&mut world).all(|(kind, t)| {
+                    if matches!(kind, HudText::Lines | HudText::Scanner) {
+                        t.0 == format!("{long_de}\n{long_en}")
+                    } else {
+                        t.0 == long_de
+                    }
+                }),
+                "adapting layout must not truncate or edit actual label contents"
+            );
+            let mut toasts = world.query_filtered::<&Node, With<ToastList>>();
+            let toast = toasts.single(&world).unwrap();
+            let (inset, top) = toast_bounds(logical_w);
+            assert_eq!(toast.left, inset);
+            assert_eq!(toast.right, inset);
+            assert_eq!(toast.top, top);
+        }
     }
 
     #[test]
