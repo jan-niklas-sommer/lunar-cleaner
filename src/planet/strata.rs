@@ -291,7 +291,8 @@ impl StrataWorld {
                 z += thickness;
             }
         }
-        let shell = settings.generator_version == GeneratorVersion::RADIAL_SHELL;
+        let full_shell = settings.generator_version == GeneratorVersion::FULL_RADIAL_SHELL;
+        let shell = settings.generator_version == GeneratorVersion::RADIAL_SHELL || full_shell;
         if shell {
             // Reserve the ordinary ice layer, but don't crowd out seeded veins:
             // first find the ACTUAL layers that fit the depth/slot budget.
@@ -345,7 +346,32 @@ impl StrataWorld {
                 available -= mm;
             }
         }
-        if shell {
+        if full_shell {
+            // Frozen V3: true radial envelope without sacrificing genuine
+            // rare bands to draw a prettier silhouette. Keep all actually
+            // budgeted natural layers, then fill any deficit with common
+            // ice. A naturally thicker real deposit is NOT truncated just
+            // because it exceeds the nominal shell target at a high ridge.
+            let outer_offset =
+                settings.relief.hoehe_min_m + settings.materialien[&MaterialId::Ice].dicke_max_m;
+            let target = relief.radius_m() + outer_offset * (1. - weight) - ground;
+            let target_mm = ((target * 1000.).round() as u32).min(
+                quantize_depth_mm(settings.materialien[&MaterialId::Ice].dicke_max_m)
+                    .expect("validated V3 ordinary cap"),
+            );
+            let total = layers.iter().map(|l| l.depth_mm).sum::<u32>();
+            let common = layers
+                .iter_mut()
+                .find(|l| l.material == MaterialId::Ice as u8)
+                .expect("validated V3 ordinary layer reservation");
+            let max = quantize_depth_mm(settings.materialien[&MaterialId::Ice].dicke_max_m)
+                .expect("validated V3 ordinary cap");
+            let deficit = target_mm.saturating_sub(total);
+            debug_assert!(deficit <= available && deficit <= max.saturating_sub(common.depth_mm));
+            common.depth_mm += deficit
+                .min(available)
+                .min(max.saturating_sub(common.depth_mm));
+        } else if shell {
             // Frozen V2. Valleys fill toward a spherical level above the
             // coast, ridges retain a mantle, and deeper pre-existing deposits
             // need no infill. Work on actual committed integer millimetres;
@@ -565,6 +591,372 @@ mod tests {
                 grid.radius()
             );
         }
+    }
+
+    fn v3_profile(p: &WorldProfile, transition: f64) -> WorldProfile {
+        let mut p = p.clone();
+        p.strata.generator_version = GeneratorVersion::FULL_RADIAL_SHELL;
+        p.strata
+            .materialien
+            .get_mut(&MaterialId::Ice)
+            .unwrap()
+            .dicke_max_m = 34.;
+        p.strata.verteilung.max_saeule_m = 34.;
+        p.strata.relief.start_uebergang_m = transition;
+        p.validate().unwrap();
+        p
+    }
+
+    #[test]
+    fn e227_v3_round_envelope_preserves_real_deep_deposits_and_ramp() {
+        use super::super::volume_round::VolumeRound;
+        for seed in [42, 43, 44] {
+            let (g, home, _, base) = fixture(seed, false);
+            let mut p1 = base.profile.clone();
+            p1.strata.generator_version = GeneratorVersion::DEPOSITION;
+            p1.strata
+                .materialien
+                .get_mut(&MaterialId::Ice)
+                .unwrap()
+                .dicke_max_m = 1.6;
+            p1.strata.verteilung.max_saeule_m = 24.;
+            p1.strata.relief.start_uebergang_m = 60.;
+            let mut p2 = p1.clone();
+            p2.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
+            p2.strata
+                .materialien
+                .get_mut(&MaterialId::Ice)
+                .unwrap()
+                .dicke_max_m = 6.;
+            let p3 = v3_profile(&p1, 240.);
+            let worlds =
+                [p1.clone(), p2, p3.clone()].map(|p| VolumeRound::new(p, &g, &home).unwrap());
+            let mut radial: [Vec<f64>; 3] = Default::default();
+            let mut thickness: [Vec<f64>; 3] = Default::default();
+            let mut materials = [[0u64; MATERIAL_COUNT]; 3];
+            let mut outside = 0usize;
+            let tick = Instant::now();
+            let mut preserved = 0u64;
+            for i in 0..4096 {
+                let y = 1. - 2. * (f64::from(i) + 0.5) / 4096.;
+                let a = f64::from(i) * 2.399963229728653;
+                let xz = (1. - y * y).sqrt();
+                let d = DVec3::new(xz * a.cos(), y, xz * a.sin());
+                // Safety margin also excludes a neighbouring 8m cube's
+                // centre touching the deliberate start transition.
+                if d.distance(home.anchor) * g.radius()
+                    < home.spec.deck_length_m.max(40.) + 240. + 16.
+                {
+                    continue;
+                }
+                outside += 1;
+                let mut deposits = [[0u64; MATERIAL_COUNT]; 3];
+                for (i, w) in worlds.iter().enumerate() {
+                    let bed = w.relief.ground_radius(d).unwrap();
+                    let outer = w.outer_radius(&g, d).unwrap();
+                    radial[i].push(outer - g.radius());
+                    thickness[i].push(outer - bed);
+                    let baseline = w.strata.baseline(&g, &w.relief);
+                    let col = w.excavation.sample_at(&g, &baseline, d).unwrap();
+                    deposits[i] = col.baseline.material_mm(col.cell);
+                    for (dst, m) in materials[i].iter_mut().zip(deposits[i]) {
+                        *dst += m;
+                    }
+                    if i == 2 {
+                        assert!(outer - bed >= 11.999, "real V3 mantle at natural direction");
+                        assert!(outer - bed <= 34.001);
+                        let old = worlds[0].relief.ground_radius(d).unwrap();
+                        assert!(
+                            (old - bed).abs() < 1e-8,
+                            "bed shifted outside deliberate starter transition"
+                        );
+                    }
+                }
+                // V3 only increases common mantle and never removes already
+                // represented deeper rare layers to force an ideal sphere.
+                for mat in MaterialId::ALL.into_iter().skip(2) {
+                    assert!(
+                        deposits[2][mat.index()] >= deposits[1][mat.index()],
+                        "seed {seed}: lost deeper material {mat:?}"
+                    );
+                    preserved += deposits[2][mat.index()];
+                }
+            }
+            assert!(outside >= 4060 && preserved > 0);
+            let mut spans = [0.; 3];
+            for v in 0..3 {
+                radial[v].sort_by(f64::total_cmp);
+                thickness[v].sort_by(f64::total_cmp);
+                let n = outside - 1;
+                let r = [0, n * 5 / 100, n / 2, n * 95 / 100, n].map(|i| radial[v][i]);
+                let t = [0, n / 10, n / 2, n * 9 / 10, n].map(|i| thickness[v][i]);
+                spans[v] = r[3] - r[1];
+                let mean = materials[v].iter().sum::<u64>() as f64 / (1000. * outside as f64);
+                println!(
+                    "E227 V3 envelope seed={seed} version={} samples={outside} outer_min/p05/med/p95/max={r:?} thickness_min/p10/med/p90/max={t:?} mean_m={mean:.6} inventory_mm={:?}",
+                    v + 1,
+                    materials[v]
+                );
+            }
+            assert!(
+                spans[2] < spans[1] * 0.5,
+                "radial envelope must improve, spans {spans:?}"
+            );
+            // Real center and ramp-anchor contact, not a graphics plane.
+            for d in [
+                home.anchor,
+                home.point(DVec3::new(0., 0., home.ramp_front_z())),
+            ] {
+                let s = worlds[2].sample(&g, d).unwrap();
+                assert!((s.outer_radius_m - g.radius()).abs() < 1e-8);
+                assert!((s.remaining_m - 0.06).abs() < 1e-8);
+            }
+            let mut steps = [[0f64; 3]; 3];
+            // Actual 1m travel sampling across eight azimuths. Separately
+            // report immediate cap, ramp and fully natural macro steps.
+            let tangent = home.anchor.any_orthonormal_vector();
+            let side = home.anchor.cross(tangent);
+            for k in 0..8 {
+                let a = f64::from(k) * std::f64::consts::TAU / 8.;
+                let t = tangent * a.cos() + side * a.sin();
+                let mut prev = [g.radius(); 3];
+                for m in 1..=600 {
+                    let rad = f64::from(m) / g.radius();
+                    let d = home.anchor * rad.cos() + t * rad.sin();
+                    for (v, w) in worlds.iter().enumerate() {
+                        let r = w.outer_radius(&g, d).unwrap();
+                        let group = if m <= 50 {
+                            0
+                        } else if m <= 300 {
+                            1
+                        } else {
+                            2
+                        };
+                        steps[v][group] = steps[v][group].max((r - prev[v]).abs());
+                        prev[v] = r;
+                    }
+                }
+            }
+            assert!(
+                steps[2][0] < 0.35,
+                "giant lip immediately outside starter {:?}",
+                steps[2]
+            );
+            println!(
+                "E227 V3 steps seed={seed} max adjacent 1m [cap+10m/ramp/natural] V1/V2/V3={steps:?}; bounded sample_ms={:.2}",
+                tick.elapsed().as_secs_f64() * 1000.
+            );
+        }
+    }
+
+    #[test]
+    fn e227_v3_coverage_of_actual_frozen_e107_assets() {
+        use super::super::{
+            biomes::NatureManifest,
+            coast::water_sample,
+            regrowth::{
+                CandidateId, ExclusionZones, GrowthKind, Habitat, RegrowthEvaluator,
+                RegrowthSampler,
+            },
+            volume_round::VolumeRound,
+        };
+        use std::collections::BTreeSet;
+        let manifest =
+            NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+        for seed in [42, 43, 44] {
+            let (g, home, _, base) = fixture(seed, false);
+            let mut p2 = base.profile.clone();
+            p2.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
+            p2.strata
+                .materialien
+                .get_mut(&MaterialId::Ice)
+                .unwrap()
+                .dicke_max_m = 6.;
+            p2.strata.relief.start_uebergang_m = 60.;
+            let p3 = v3_profile(&p2, 240.);
+            let old = VolumeRound::new(p2, &g, &home).unwrap();
+            let new = VolumeRound::new(p3.clone(), &g, &home).unwrap();
+            let sampler =
+                RegrowthSampler::new(p3.seed.decoration(), g.radius(), p3.strata.bewuchs.clone())
+                    .unwrap();
+            let ev = RegrowthEvaluator::new(&g, &new, Some(&home), &sampler);
+            let old_ev = RegrowthEvaluator::new(&g, &old, Some(&home), &sampler);
+            let zones = ExclusionZones::default();
+            let mut fields = BTreeSet::new();
+            // Distributed reference fields plus the highest actual sampled
+            // relief locations, not just flat successful tree sites.
+            let mut high = Vec::new();
+            for i in 0..4096 {
+                let y = 1. - 2. * (f64::from(i) + 0.5) / 4096.;
+                let a = f64::from(i) * 2.399963229728653;
+                let xz = (1. - y * y).sqrt();
+                let d = DVec3::new(xz * a.cos(), y, xz * a.sin());
+                if i % 137 == 0 {
+                    fields.insert(g.hex_at(d));
+                }
+                high.push((new.relief.ground_radius(d).unwrap(), g.hex_at(d)));
+            }
+            high.sort_by(|a, b| b.0.total_cmp(&a.0));
+            fields.extend(high.iter().take(24).map(|p| p.1));
+            if seed == 42 {
+                fields.insert(HexId(852));
+            }
+            let mut studied = 0usize;
+            let mut covered = [0usize; 2];
+            let mut tall = 0;
+            let mut covered_tall = [0usize; 2];
+            let mut worst = [f64::INFINITY; 2];
+            let mut tallest = 0f64;
+            let mut highest_bed = f64::NEG_INFINITY;
+            let mut known = false;
+            for hex in fields {
+                let mut selected = Vec::new();
+                for c in sampler.candidates(&g, hex).unwrap() {
+                    let s = new.relief.sample(c.direction).unwrap();
+                    let weights = new.biome.weights(&s);
+                    let habitat = new.biome.habitat(&weights);
+                    let biome = weights.choose(c.selector);
+                    let model = |k| manifest.variant(k, biome, c.selector);
+                    let info = Habitat {
+                        weights: habitat.kinds,
+                        density: habitat.density,
+                        clear_radius_m: std::array::from_fn(|i| model(i).footprint_radius_m),
+                        heights_m: std::array::from_fn(|i| model(i).height_m),
+                    };
+                    let Some(site) = ev.review_site(c, info, &zones).unwrap() else {
+                        continue;
+                    };
+                    if !site.kind.upright() {
+                        continue;
+                    }
+                    // Match E107's actual terrestrial eligibility check.
+                    let mut surface = new.sample(&g, c.direction).unwrap();
+                    surface.outer_radius_m = surface.ground_radius_m;
+                    surface.remaining_m = 0.;
+                    surface.removed_m = 0.;
+                    surface.material = None;
+                    if water_sample(
+                        &new.profile,
+                        new.relief.start_direction(),
+                        c.direction,
+                        &surface,
+                    )
+                    .is_some()
+                    {
+                        continue;
+                    }
+                    let asset = model(site.kind.index());
+                    let radius = site
+                        .model_height_m
+                        .hypot(asset.footprint_radius_m * site.scale);
+                    // The deliberate base/ramp opening is not a frozen
+                    // nature region. Exclude only the actual transition
+                    // plus complete model envelope and macro margin.
+                    let chord = c.direction.distance(home.anchor) * g.radius();
+                    if chord < new.relief.start_radius_m() + 240. + radius + 16. {
+                        continue;
+                    }
+                    let old_site = old_ev
+                        .review_site(c, info, &zones)
+                        .unwrap()
+                        .expect("same unchanged eligible bed");
+                    assert_eq!(site.kind, old_site.kind);
+                    assert_eq!(site.scale.to_bits(), old_site.scale.to_bits());
+                    assert_eq!(site.yaw_rad.to_bits(), old_site.yaw_rad.to_bits());
+                    assert!(
+                        site.ground_pos.distance(old_site.ground_pos) < 1e-8
+                            && site.normal.distance(old_site.normal) < 1e-8
+                    );
+                    let witness = seed == 42
+                        && c.id
+                            == CandidateId {
+                                face: 4,
+                                x: 668,
+                                y: 1157,
+                            };
+                    selected.push((
+                        site.ground_pos.length() + radius,
+                        radius,
+                        c,
+                        site,
+                        witness,
+                        asset.key.clone(),
+                    ));
+                }
+                // Conservative high/top-envelope sample: keep the largest
+                // three radial bounds per selected actual field, and the
+                // already natively witnessed seed42 pine irrespective of size.
+                selected.sort_by(|a, b| b.0.total_cmp(&a.0));
+                for (i, (upper, radius, c, site, witness, key)) in selected.into_iter().enumerate()
+                {
+                    if i >= 3 && !witness {
+                        continue;
+                    }
+                    studied += 1;
+                    tallest = tallest.max(site.model_height_m);
+                    highest_bed = highest_bed.max(site.ground_pos.length() - g.radius());
+                    if witness {
+                        known = true;
+                        assert_eq!(key, "pine_b");
+                    }
+                    // Entire scaled model fits a conservative sphere at
+                    // the physical anchor (height and footprint hypotenuse).
+                    // Probe the angular projection of that sphere, not
+                    // simply remaining thickness at its root.
+                    let angle = (radius / site.ground_pos.length()).asin() + CELL_M / g.radius();
+                    let x = c.direction.any_orthonormal_vector();
+                    let y = c.direction.cross(x);
+                    let mut clearance = [f64::INFINITY; 2];
+                    for ri in 0..=4 {
+                        let rad = angle * f64::from(ri) / 4.;
+                        let sectors = if ri == 0 { 1 } else { 16 };
+                        for k in 0..sectors {
+                            let a = f64::from(k) * std::f64::consts::TAU / f64::from(sectors);
+                            let d =
+                                c.direction * rad.cos() + (x * a.cos() + y * a.sin()) * rad.sin();
+                            for (v, w) in [&old, &new].into_iter().enumerate() {
+                                clearance[v] =
+                                    clearance[v].min(w.outer_radius(&g, d).unwrap() - upper);
+                            }
+                        }
+                    }
+                    let is_tall = site.kind == GrowthKind::Tree && site.model_height_m >= 5.;
+                    tall += usize::from(is_tall);
+                    for v in 0..2 {
+                        covered[v] += usize::from(clearance[v] > 0.);
+                        if is_tall {
+                            covered_tall[v] += usize::from(clearance[v] > 0.);
+                        }
+                        worst[v] = worst[v].min(clearance[v]);
+                    }
+                    assert!(
+                        clearance[1] > 0.,
+                        "V3 exposed sampled real asset {key} {:?}: {clearance:?}",
+                        c.id
+                    );
+                }
+            }
+            assert!(
+                studied > 30 && tall > 0,
+                "seed {seed}: insufficient real nature samples"
+            );
+            if seed == 42 {
+                assert!(known, "previous E107 native pine witness");
+            }
+            println!(
+                "E227 V3 real nature seed={seed} selected={studied} tall={tall} covered V2/V3={covered:?} tall_covered={covered_tall:?} worst_margin_m={worst:?} tallest_m={tallest:.4} highest_bed_m={highest_bed:.4} known_pine={known}"
+            );
+        }
+    }
+
+    #[test]
+    fn e227_v3_exact_field_integral_and_invalid_shell_profile() {
+        let (g, _, relief, base) = fixture(9, true);
+        let mut invalid = base.profile.clone();
+        invalid.strata.generator_version = GeneratorVersion::FULL_RADIAL_SHELL;
+        assert!(invalid.validate().unwrap_err().contains("dicke_max_m"));
+        let p = v3_profile(&base.profile, 2.);
+        check_exact_field(&g, &relief, &StrataWorld::new(&p).unwrap());
     }
 
     #[test]
