@@ -43,6 +43,9 @@ pub struct VolumeExtension {
     pub tint_fields: Handle<ShaderBuffer>,
     #[storage(102, read_only, visibility(fragment))]
     pub tint_data: Handle<ShaderBuffer>,
+    /// Near metres, detail tier, optics enable, maximum uploaded covered height.
+    #[uniform(103)]
+    pub ice_optics: Vec4,
 }
 impl MaterialExtension for VolumeExtension {
     fn fragment_shader() -> ShaderRef {
@@ -59,6 +62,7 @@ pub fn volume_material(
     rich: bool,
     aimed: Option<HexId>,
     tint_limit: f32,
+    ice_optics: Vec4,
     tint_fields: Handle<ShaderBuffer>,
     tint_data: Handle<ShaderBuffer>,
 ) -> VolumeMaterial {
@@ -78,6 +82,7 @@ pub fn volume_material(
             ),
             tint_fields,
             tint_data,
+            ice_optics,
         },
     }
 }
@@ -298,6 +303,24 @@ struct Vertex {
     border: f64,
     depth_m: f64,
 }
+/// Keep the entire footprint of an authoritative cliff. Shifting it even
+/// two millimetres in XY could move a radial aim ray several metres vertically.
+const MAX_MELT_LIP_M: f64 = 0.00070;
+#[derive(Clone, Copy)]
+struct MeltLip {
+    floor_mm: u32,
+    span_mm: u32,
+    max_drop_m: f64,
+    normal: DVec3,
+}
+impl MeltLip {
+    fn weight(self, mm: u32) -> f64 {
+        (f64::from(mm.saturating_sub(self.floor_mm)) / f64::from(self.span_mm)).min(1.)
+    }
+    fn body(self, p: SurfacePoint, mm: u32) -> DVec3 {
+        p.at_mm(mm) - p.dir * (self.max_drop_m * self.weight(mm))
+    }
+}
 struct FieldContext<'a, S: MeshSource> {
     source: &'a S,
     hex: HexId,
@@ -306,6 +329,7 @@ struct FieldContext<'a, S: MeshSource> {
     points: HashMap<[u64; 2], SurfacePoint>,
     directions: HashMap<[u64; 3], (SurfacePoint, VisualColumn)>,
     boundary: Vec<(DVec2, DVec3)>,
+    melt_lips: HashMap<[u64; 2], MeltLip>,
     wall_depths: HashMap<(i32, i32), u32>,
     wall_gradients: HashMap<(i32, i32), DVec2>,
 }
@@ -326,6 +350,7 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
             points: HashMap::new(),
             directions: HashMap::new(),
             boundary: Vec::new(),
+            melt_lips: HashMap::new(),
             wall_depths: HashMap::new(),
             wall_gradients: HashMap::new(),
         }
@@ -664,6 +689,52 @@ fn top_polygon<S: MeshSource>(
     column: &VisualColumn,
     wet: f32,
 ) {
+    // Replace, rather than overlay, the flat cap. All adjoining strata use
+    // the same corner map. Keep each physical sample centre at true height.
+    if !ctx.melt_lips.is_empty()
+        && poly.iter().any(|at| {
+            ctx.melt_lips
+                .get(&at.to_array().map(f64::to_bits))
+                .is_some_and(|l| l.weight(column.total_mm) > 0.)
+        })
+    {
+        let centre = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+        let middle = top_vertex(ctx.local_point(centre), column);
+        let edge = |ctx: &mut FieldContext<S>, at: DVec2| {
+            let p = ctx.local_point(at);
+            let mut v = top_vertex(p, column);
+            if let Some(l) = ctx.melt_lips.get(&at.to_array().map(f64::to_bits)) {
+                v.body = l.body(p, column.total_mm);
+                v.normal = p
+                    .normal
+                    .lerp(l.normal, l.weight(column.total_mm))
+                    .normalize_or(p.normal);
+            }
+            v
+        };
+        let (mat, t) = column.top();
+        let first = edge(ctx, poly[0]);
+        let mut last = first;
+        for i in 1..=poly.len() {
+            let next = if i == poly.len() {
+                first
+            } else {
+                edge(ctx, poly[i])
+            };
+            mesh.face(
+                ctx.hex,
+                anchor,
+                &[middle, last, next],
+                mat,
+                wet,
+                t,
+                column.total_mm,
+                Face::Top,
+            );
+            last = next;
+        }
+        return;
+    }
     let quad: [Vertex; 4];
     let clipped;
     let v: &[Vertex] = if poly.len() == 4 {
@@ -2834,6 +2905,10 @@ fn wall<S: MeshSource>(
     }
     let pa = ctx.local_point(a);
     let pb = ctx.local_point(b);
+    let la = ctx.melt_lips.get(&a.to_array().map(f64::to_bits)).copied();
+    let lb = ctx.melt_lips.get(&b.to_array().map(f64::to_bits)).copied();
+    let body =
+        |p: SurfacePoint, l: Option<MeltLip>, mm| l.map_or_else(|| p.at_mm(mm), |l| l.body(p, mm));
     let normal = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
@@ -2845,25 +2920,25 @@ fn wall<S: MeshSource>(
         let nb = snow_crust_normal(pb, nb, seg, high, low);
         let v = [
             Vertex {
-                body: pa.at_mm(seg.lower_mm),
+                body: body(pa, la, seg.lower_mm),
                 normal: na,
                 border: pa.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.,
             },
             Vertex {
-                body: pb.at_mm(seg.lower_mm),
+                body: body(pb, lb, seg.lower_mm),
                 normal: nb,
                 border: pb.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.,
             },
             Vertex {
-                body: pb.at_mm(seg.upper_mm),
+                body: body(pb, lb, seg.upper_mm),
                 normal: nb,
                 border: pb.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.,
             },
             Vertex {
-                body: pa.at_mm(seg.upper_mm),
+                body: body(pa, la, seg.upper_mm),
                 normal: na,
                 border: pa.border,
                 depth_m: f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.,
@@ -3170,6 +3245,64 @@ fn exact_patch_mesh_with_plan(
     }
     let col = |x: i32, y: i32| &cols[(y + halo) as usize * n + (x + halo) as usize];
     let gradients = WallGradients::new(&cols, n, gx, gy);
+    // Geometry belongs to the existing owner. The 4 true, incident columns
+    // already live in its halo. No foreign mesh jobs or reads of distant ice.
+    if e227_enabled() && cols.iter().any(|c| c.edited) {
+        let size = PATCH_CELLS as i32;
+        let (axis, _) = g.basis(hex);
+        for y in 0..=size {
+            for x in 0..=size {
+                let ns = [col(x - 1, y - 1), col(x, y - 1), col(x, y), col(x - 1, y)];
+                if !ns.iter().any(|c| c.edited) {
+                    continue;
+                }
+                let h = ns.map(|c| c.total_mm);
+                let floor = *h.iter().min().unwrap();
+                let span = *h.iter().max().unwrap() - floor;
+                if span == 0 {
+                    continue;
+                }
+                if (y == 0 && !adjacent_owned[0])
+                    || (x == size && !adjacent_owned[1])
+                    || (y == size && !adjacent_owned[2])
+                    || (x == 0 && !adjacent_owned[3])
+                {
+                    continue;
+                }
+                let local = lattice_corner(gx + x, gy + y);
+                let p = ctx.local_point(local);
+                if !interior && p.border < 2. * CELL_M {
+                    continue;
+                }
+                let [sw, se, ne, nw] = h.map(f64::from);
+                let tx =
+                    (axis - p.dir * axis.dot(p.dir)).normalize_or(p.dir.any_orthonormal_vector());
+                let ty = p.dir.cross(tx);
+                let slope =
+                    (tx * (sw + nw - se - ne) + ty * (sw + se - nw - ne)) / (2. * 1000. * CELL_M);
+                let local_normal = (p.normal + slope).normalize_or(p.normal);
+                let wide = wall_gradient_world(&ctx, p, gradients.vertex(x, y)).unwrap_or(p.normal);
+                let normal = local_normal.lerp(wide, 0.42).normalize_or(p.normal);
+                // Across a 3-frame staged owner swap a neighbor can still be
+                // old. Pin border geometry even between two exact owners.
+                let edge = x == 0 || y == 0 || x == size || y == size;
+                let max_drop_m = if edge {
+                    0.
+                } else {
+                    MAX_MELT_LIP_M.min(f64::from(span) * 0.00018)
+                };
+                ctx.melt_lips.insert(
+                    local.to_array().map(f64::to_bits),
+                    MeltLip {
+                        floor_mm: floor,
+                        span_mm: span,
+                        max_drop_m,
+                        normal,
+                    },
+                );
+            }
+        }
+    }
     for y in 0..PATCH_CELLS as i32 {
         for x in 0..PATCH_CELLS as i32 {
             let c = col(x, y);
@@ -3429,6 +3562,64 @@ fn foreign_halo_sources(source: &ExcavationSource, key: PatchKey) -> BTreeSet<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn e227_optics_records_are_bounded_and_stable_across_profiles() {
+        use super::super::{
+            biomes::Biome,
+            nature_view::{NatureTint, NatureTints},
+            regrowth::{CandidateId, GrowthKind, GrowthStage},
+        };
+        let grid = PlanetGrid::new(2000., 10000.);
+        let make = |height, stage| NatureTint {
+            id: CandidateId {
+                face: 0,
+                x: 0,
+                y: 0,
+            },
+            direction: DVec3::Z,
+            ground_pos: DVec3::Z * 2000.,
+            ground_normal: DVec3::Z,
+            clearance_radius_m: 0.6,
+            footprint_radius_m: 0.4,
+            model_height_m: height,
+            yaw_rad: std::f64::consts::FRAC_PI_2,
+            biome: Biome::Conifer,
+            kind: GrowthKind::Tree,
+            stage,
+        };
+        let mut t = NatureTints::default();
+        t.fields.insert(
+            HexId(0),
+            vec![
+                make(3.0, GrowthStage::Released),
+                make(1.0, GrowthStage::Tint),
+            ],
+        );
+        t.fields
+            .insert(HexId(1), vec![make(2.0, GrowthStage::Tint)]);
+        let (fields, data, max_height) = tint_buffers(&grid, Some(&t));
+        assert_eq!(&fields[0..4], &[0, 2, 2, 1]);
+        assert_eq!(data.len(), 3 * TINT_STRIDE);
+        assert_eq!(data[2][0..3], [3., 0.4, 1.]);
+        assert!(data[2][3].abs() < 1e-6);
+        assert_eq!(data[3], [0., 0., 1., 1.]);
+        assert_eq!(max_height, 2.);
+        let (fields, blank, empty) = tint_buffers(&grid, None);
+        assert!(fields.iter().all(|n| *n == 0));
+        assert_eq!(blank.len(), TINT_STRIDE);
+        assert_eq!(empty, 0.);
+        for (sight, rich, expect) in [
+            (0, true, (0., 0.)),
+            (35, true, (8., 0.)),
+            (70, true, (16., 1.)),
+            (120, true, (26., 2.)),
+            (120, false, (8., 0.)),
+        ] {
+            let p = ice_optics(sight, rich, true, max_height);
+            assert_eq!((p.x, p.y), (expect.0, expect.1));
+            assert_eq!((p.z, p.w), (1., 2.));
+        }
+    }
     fn col(layers: &[(u8, u32)], edited: bool) -> VisualColumn {
         VisualColumn {
             layers: layers
@@ -4939,6 +5130,31 @@ mod tests {
             );
             max_ray_error = max_ray_error.max(err);
         }
+        // A high, diagonally adjacent cell owns the upper shoulder. Both
+        // samples are on its actual ice, not on the discontinuity where a
+        // nearest-cell query has two legitimate one-sided limits.
+        let mut measured = [0.0; 2];
+        for (i, t) in [0.06, 0.5].into_iter().enumerate() {
+            let at = (DVec2::new(f64::from(gx + 1), f64::from(gy + 1)) + DVec2::splat(t)) * CELL_M;
+            let d = grid.from_local(h, at);
+            let outer = volume.outer_radius(&grid, d).unwrap();
+            let hit = probes
+                .iter()
+                .map(|m| m.first_hit(d * (outer + 1.), -d, 2.))
+                .fold(f64::INFINITY, f64::min);
+            measured[i] = hit - 1.;
+            assert!(measured[i].abs() < 0.001, "rim exceeds 1mm: {:?}", measured);
+        }
+        if e227_enabled() {
+            assert!(
+                measured[0] - measured[1] > 0.00020,
+                "rim must actually recede vs the same cell's authoritative centre: {:?}",
+                measured
+            );
+        }
+        eprintln!(
+            "E227 real seed42 staged corner: shoulder and centre radial offsets (m) {measured:?}"
+        );
         assert_eq!((volume.removed_m3(), ledger.earned), stamp);
         eprintln!(
             "E229 real seed42 corner: 4/4 incremental meshes equal full positions/normals/material/index; old diagonal normals changed={changed} max_delta={max_change:.9}; removed_m3={:.9} earned={:.9}; 4 active owners, no stale/duplicate owner; 4 actual corner rays max_error_m={max_ray_error:.9}",
@@ -6324,6 +6540,8 @@ struct VolumeViewState {
     tint_fields: Option<Handle<ShaderBuffer>>,
     tint_data: Option<Handle<ShaderBuffer>>,
     tint_ready: bool,
+    covered_tint_height: f32,
+    rich: bool,
     fields: BTreeMap<HexId, FieldVisual>,
     patches: BTreeMap<PatchKey, Entity>,
     wanted: BTreeMap<HexId, BTreeSet<PatchKey>>,
@@ -7459,6 +7677,25 @@ fn commit_field_swap(
     }
 }
 
+const TINT_STRIDE: usize = 4;
+fn e227_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("EISPLANET_E227_LEGACY").ok().as_deref() != Some("1"))
+}
+fn ice_optics(sight_m: u16, rich: bool, enabled: bool, max_height: f32) -> Vec4 {
+    // All settings local; share the existing persisted graphics sight budget.
+    // 0 near metres explicitly disables the feature; cheap caps the optics.
+    let (near, tier) = if sight_m == 0 {
+        (0., 0.)
+    } else if !rich || sight_m <= 35 {
+        (8., 0.)
+    } else if sight_m <= 70 {
+        (16., 1.)
+    } else {
+        (26., 2.)
+    };
+    Vec4::new(near, tier, if enabled { 1. } else { 0. }, max_height)
+}
 const MAX_TINTS_PER_FIELD: usize = 32;
 const MAX_TINTS_TOTAL: usize = 4096;
 fn nature_tint_rgb(index: usize) -> [f32; 3] {
@@ -7488,16 +7725,17 @@ fn nature_tint_rgb(index: usize) -> [f32; 3] {
 fn tint_buffers(
     grid: &PlanetGrid,
     tints: Option<&super::nature_view::NatureTints>,
-) -> (Vec<u32>, Vec<[f32; 4]>) {
+) -> (Vec<u32>, Vec<[f32; 4]>, f32) {
     use super::regrowth::GrowthStage;
+    let mut max_height = 0.0_f32;
     let mut fields = vec![0u32; grid.len() * 2];
     let mut data = Vec::new();
     if let Some(tints) = tints {
         for (&hex, entries) in &tints.fields {
-            if hex.0 as usize >= grid.len() || data.len() / 2 >= MAX_TINTS_TOTAL {
+            if hex.0 as usize >= grid.len() || data.len() / TINT_STRIDE >= MAX_TINTS_TOTAL {
                 continue;
             }
-            let start = data.len() / 2;
+            let start = data.len() / TINT_STRIDE;
             let limit = MAX_TINTS_PER_FIELD.min(MAX_TINTS_TOTAL - start);
             // Stable presentation order. Prioritize still-covered changes;
             // released GLBs already carry their own authored colors.
@@ -7507,6 +7745,13 @@ fn tint_buffers(
                 .chain(entries.iter().filter(|e| e.stage == GrowthStage::Released));
             for e in candidates.take(limit) {
                 if !e.ground_pos.is_finite()
+                    || !e.ground_normal.is_finite()
+                    || e.ground_normal.length_squared() < 1e-12
+                    || !e.yaw_rad.is_finite()
+                    || !e.footprint_radius_m.is_finite()
+                    || e.footprint_radius_m <= 0.
+                    || !e.model_height_m.is_finite()
+                    || e.model_height_m <= 0.
                     || !e.clearance_radius_m.is_finite()
                     || e.clearance_radius_m <= 0.
                 {
@@ -7529,15 +7774,27 @@ fn tint_buffers(
                         0.67
                     },
                 ]);
+                let (sin, cos) = e.yaw_rad.sin_cos();
+                let n = e.ground_normal.normalize().as_vec3();
+                data.push([
+                    e.kind.index() as f32,
+                    e.footprint_radius_m as f32,
+                    e.model_height_m as f32,
+                    cos as f32,
+                ]);
+                data.push([n.x, n.y, n.z, sin as f32]);
+                if e.stage == GrowthStage::Tint {
+                    max_height = max_height.max(e.model_height_m as f32);
+                }
             }
             fields[hex.0 as usize * 2] = start as u32;
-            fields[hex.0 as usize * 2 + 1] = (data.len() / 2 - start) as u32;
+            fields[hex.0 as usize * 2 + 1] = (data.len() / TINT_STRIDE - start) as u32;
         }
     }
     if data.is_empty() {
-        data = vec![[0.; 4]; 2];
+        data = vec![[0.; 4]; TINT_STRIDE];
     }
-    (fields, data)
+    (fields, data, max_height)
 }
 
 /// The renderer's own dirty stream, shared by actual host edits and guest
@@ -7648,7 +7905,9 @@ fn update_volume_view(
     fleet: Option<Res<Fleet>>,
     smooth: Option<Res<SmoothFleet>>,
     mut state: ResMut<VolumeViewState>,
+    prefs: Option<Res<crate::preferences::Preferences>>,
 ) {
+    let sight = prefs.as_ref().map_or(35, |p| p.graphics.sight_m);
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
         return;
     };
@@ -7673,16 +7932,19 @@ fn update_volume_view(
         *state = VolumeViewState::default();
         state.epoch = Some(epoch.0);
         let rich = std::env::var("EISPLANET_E99_CHEAP").ok().as_deref() != Some("1");
-        let (field_data, tint_data) = tint_buffers(&grid, nature_tints.as_deref());
+        let (field_data, tint_data, max_height) = tint_buffers(&grid, nature_tints.as_deref());
         let field_buffer = buffers.add(ShaderBuffer::new(field_data, RenderAssetUsages::default()));
         let data_buffer = buffers.add(ShaderBuffer::new(tint_data, RenderAssetUsages::default()));
         state.material = Some(materials.add(volume_material(
             rich,
             aimed.0,
             volume.profile.strata.bewuchs.toenung_rest_m as f32,
+            ice_optics(sight, rich, e227_enabled(), max_height),
             field_buffer.clone(),
             data_buffer.clone(),
         )));
+        state.covered_tint_height = max_height;
+        state.rich = rich;
         state.tint_fields = Some(field_buffer);
         state.tint_data = Some(data_buffer);
         state.tint_ready = true;
@@ -7692,13 +7954,9 @@ fn update_volume_view(
     state.frame = state.frame.wrapping_add(1);
     let frame = state.frame;
     let material = state.material.as_ref().unwrap().clone();
-    if aimed.is_changed() {
-        if let Some(mut m) = materials.get_mut(&material) {
-            m.extension.params.y = aimed.0.map_or(-1., |h| h.0 as f32);
-        }
-    }
+
     if !state.tint_ready || nature_tints.as_ref().is_some_and(|t| t.is_changed()) {
-        let (fields, data) = tint_buffers(&grid, nature_tints.as_deref());
+        let (fields, data, max_height) = tint_buffers(&grid, nature_tints.as_deref());
         if let (Some(f), Some(d)) = (state.tint_fields.as_ref(), state.tint_data.as_ref()) {
             if let Some(mut buf) = buffers.get_mut(f) {
                 *buf = ShaderBuffer::new(fields, RenderAssetUsages::default());
@@ -7707,6 +7965,18 @@ fn update_volume_view(
                 *buf = ShaderBuffer::new(data, RenderAssetUsages::default());
             }
             state.tint_ready = true;
+            state.covered_tint_height = max_height;
+        }
+    }
+    let optics = ice_optics(sight, state.rich, e227_enabled(), state.covered_tint_height);
+    let aim = aimed.0.map_or(-1., |h| h.0 as f32);
+    if materials
+        .get(&material)
+        .is_some_and(|m| m.extension.params.y != aim || m.extension.ice_optics != optics)
+    {
+        if let Some(mut m) = materials.get_mut(&material) {
+            m.extension.params.y = aim;
+            m.extension.ice_optics = optics;
         }
     }
     // Rendering receives its own independent set; it may never drain net_dirty.
