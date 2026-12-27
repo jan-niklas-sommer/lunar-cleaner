@@ -216,6 +216,7 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
         crate::game::station_runtime::append_saved_station(world,&mut states)?;
+        crate::vehicles::upgrade_runtime::append_saved(world,&mut states)?;
     if let Some(volume) = ice.volume() {
         let saved = VolumeSave::from_excavation(
             &volume.profile,
@@ -275,6 +276,7 @@ impl CapturedRound {
         session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
         crate::game::station_runtime::append_saved_station(world,&mut states)?;
+        crate::vehicles::upgrade_runtime::append_saved(world,&mut states)?;
         let stored = if let Some(volume) = ice.volume() {
             let depth = volume.excavation.depth();
             // DPT1 uses an 8-byte batch header plus a 28-byte record
@@ -584,6 +586,7 @@ impl SaveWork {
         let new_mode=session::mode::mode_blob(&snapshot.states)?.map(<[u8]>::to_vec);
         let new_expedition=session::expedition_identity(&snapshot.states)?;
         let new_station=crate::game::station_runtime::saved_station_blob(&snapshot.states)?.map(<[u8]>::to_vec);
+        let new_upgrades=crate::vehicles::upgrade_runtime::saved_blob(&snapshot.states)?.map(<[u8]>::to_vec);
         let prepared=prepare_cancellable(&registry_only, snapshot, cancel)?;
         check_cancel(cancel)?;
         if path.exists(){
@@ -599,10 +602,12 @@ impl SaveWork {
             }
             let mode_changed=session::mode::mode_blob(&prior.states)?!=new_mode.as_deref();
             let station_changed=crate::game::station_runtime::saved_station_blob(&prior.states)?!=new_station.as_deref();
-            if mode_changed||station_changed{
+            let upgrades_changed=crate::vehicles::upgrade_runtime::saved_blob(&prior.states)?!=new_upgrades.as_deref();
+            if mode_changed||station_changed||upgrades_changed{
                 let old=prepare_cancellable(&registry_only,prior,cancel)?;
                 if mode_changed{validate_mode_successor(&old,&prepared,None,&ctx)?;}
                 validate_persisted_station_successor(&old,&prepared)?;
+                validate_persisted_upgrade_successor(&old,&prepared)?;
             }
         }
         let file = stage_sections(
@@ -655,6 +660,7 @@ pub struct Prepared {
     mode: Option<session::mode::ModeRecord>,
     expedition: Option<session::PreparedExpedition>,
     station:Option<crate::game::station_runtime::PreparedStation>,
+    upgrades:Option<crate::vehicles::upgrade_runtime::PreparedUpgrades>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -681,6 +687,7 @@ fn prepare_cancellable_profile(
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     let expedition_archive=session::take_expedition(&mut blobs)?;
     let station_saved=crate::game::station_runtime::take_saved_station(&mut blobs)?;
+    let upgrade_bundle=crate::vehicles::upgrade_runtime::take_saved(&mut blobs)?;
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
@@ -758,6 +765,7 @@ fn prepare_cancellable_profile(
         volume.as_ref(),&grid,&states,&values)?;
     let station=crate::game::station_runtime::prepare_saved_station(station_saved,frozen,confirmed_research,
         volume.as_ref(),&grid,&values,&states,None)?;
+    let upgrades=crate::vehicles::upgrade_runtime::prepare_upgrades(upgrade_bundle,frozen,confirmed_research,states.resource::<Fleet>(),&values,station.as_ref().is_some_and(|s|s.paid_workshop()))?;
     check_cancel(cancel)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
@@ -814,6 +822,7 @@ fn prepare_cancellable_profile(
         mode,
         expedition,
         station,
+        upgrades,
     })
 }
 
@@ -823,6 +832,9 @@ fn prepare_cancellable_profile(
 fn validate_persisted_station_successor(old:&Prepared,next:&Prepared)->Result<(),String>{
     let old_state=old.station.as_ref().and_then(|s|s.snapshot());
     crate::game::station_runtime::validate_station_successor(old_state.as_ref(),next.station.as_ref())
+}
+fn validate_persisted_upgrade_successor(old:&Prepared,next:&Prepared)->Result<(),String>{
+    crate::vehicles::upgrade_runtime::validate_successor(old.upgrades.as_ref().map(|p|&p.power),old.upgrades.as_ref().map(|p|&p.paint),next.upgrades.as_ref(),next.states.resource::<Fleet>())
 }
 fn validate_mode_successor(old:&Prepared,next:&Prepared,frozen:Option<&session::FrozenCampaignProfile>,ctx:&crate::test_world::Context)->Result<(),String>{
     let (Some(before),Some(after))=(old.mode.as_ref(),next.mode.as_ref()) else{return Err("world mode/identity mismatch: save to its own world slot".into());};
@@ -1038,6 +1050,7 @@ impl Prepared {
         session::install_expedition(world,self.expedition.take())
             .expect("exact expedition prepared and validated before save publication");
         crate::game::station_runtime::install_prepared_station(world,self.station.take(),true);
+        crate::vehicles::upgrade_runtime::install_prepared(world,self.upgrades.take(),true);
         let history_epoch = world.resource::<session::SnapshotEpoch>().0;
         if world.contains_resource::<HistoryRuntime>() || self.history.is_some() {
             world.insert_resource(HistoryRuntime::loaded(

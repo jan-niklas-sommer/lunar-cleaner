@@ -278,7 +278,7 @@ pub(crate) fn take_host_station(blobs:&mut Vec<StateBlob>)->Result<Option<Statio
 pub(crate) struct PreparedStation {
     workshop:Option<WorkshopState>,hangar:Option<HangarState>,view:Option<StationView>,
 }
-impl PreparedStation{pub(crate) fn snapshot(&self)->Option<StationSave>{self.workshop.as_ref().map(|w|StationSave{schema_version:SNAPSHOT_VERSION,workshop:w.snapshot(),hangar:self.hangar.as_ref().map(HangarState::snapshot)})}}
+impl PreparedStation{pub(crate) fn paid_workshop(&self)->bool{self.workshop.as_ref().is_some_and(|w|w.stage()>=StationStage::Workshop)}pub(crate) fn snapshot(&self)->Option<StationSave>{self.workshop.as_ref().map(|w|StationSave{schema_version:SNAPSHOT_VERSION,workshop:w.snapshot(),hangar:self.hangar.as_ref().map(HangarState::snapshot)})}}
 pub(crate) fn saved_station_blob(blobs:&[StateBlob])->Result<Option<&[u8]>,String>{
     let mut iter=blobs.iter().filter(|b|b.key.starts_with(STATION_PREFIX));
     let Some(b)=iter.next()else{return Ok(None);};

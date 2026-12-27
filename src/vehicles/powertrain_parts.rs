@@ -544,6 +544,7 @@ pub struct PowertrainState {
     entries: BTreeMap<VehicleId, Entry>,
 }
 impl PowertrainState {
+    pub(crate) fn is_empty(&self) -> bool { self.entries.is_empty() }
     pub fn from_frozen(settings: &CampaignSettings) -> Result<Self, String> {
         Ok(Self {
             profile_id: settings.profil_id.clone(),

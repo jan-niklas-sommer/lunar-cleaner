@@ -589,9 +589,11 @@ pub(super) fn stage_round(
             return Err("Seed, Raster oder Weltprofil des Planeten stimmen nicht überein.".into());
         }
         // Pay-state never disappears or changes immutable layout on overwrite.
-        if crate::game::station_runtime::saved_station_blob(&prior.states)?.is_some()||prepared.station.is_some(){
+        if crate::game::station_runtime::saved_station_blob(&prior.states)?.is_some()||prepared.station.is_some()
+            ||crate::vehicles::upgrade_runtime::saved_blob(&prior.states)?.is_some()||prepared.upgrades.as_ref().is_some_and(|p|p.nonempty()){
             let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref(),a.research.as_ref())?;
             super::validate_persisted_station_successor(&old,&prepared)?;
+            super::validate_persisted_upgrade_successor(&old,&prepared)?;
         }
         // Backup is a complete validated previous generation, not corrupted
         // bytes copied solely because their header happens to parse.
