@@ -360,38 +360,6 @@
       "updated": "2026-12-27T17:37:46+00:00"
     },
     {
-      "task": "E120-DOT-LOCALE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui.rs",
-        "src/ui/locale.rs",
-        "src/ui/hud.rs",
-        "src/ui/ice_scanner.rs",
-        "src/ui/session.rs",
-        "src/ui/join_ready.rs",
-        "src/shop.rs",
-        "src/preferences.rs",
-        "src/planet_map.rs",
-        "src/menu",
-        "src/victory.rs",
-        "docs/abnahme/E120-doti.md"
-      ],
-      "note": "Source 5c07d9b; actual native UI and distinct-client purchase tests queued",
-      "updated": "2026-12-27T17:33:51+00:00"
-    },
-    {
-      "task": "E124-DOT-PRODUCTION-UI",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/ui/production.rs",
-        "docs/abnahme/E124-doti.md"
-      ],
-      "note": "Production telemetry Lunex view, reliable estimates and localized responsive labels; use E123 and E120, central registration after locale",
-      "updated": "2026-12-27T17:32:52+00:00"
-    },
-    {
       "task": "E121-DOT-CONTROLLER",
       "slot": 6,
       "state": "working",
@@ -423,6 +391,19 @@
       ],
       "note": "Real local terrain/nature streaming priority planner, authoritative collision untouched; root integrates shared view paths after E227",
       "updated": "2026-12-27T17:40:00+00:00"
+    },
+    {
+      "task": "E124-DOT-PRODUCTION-UI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/production.rs",
+        "src/ui.rs",
+        "src/ui/session.rs",
+        "docs/abnahme/E124-doti.md"
+      ],
+      "note": "Integrate real production view into existing Pause/Cozy Lunex menu, exact tested E120 candidate base, only own modal and bind actual stats",
+      "updated": "2026-12-27T17:41:36+00:00"
     }
   ],
   "acks": [
@@ -450,5 +431,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:40:00+00:00"
+  "reported_at": "2026-12-27T17:41:36+00:00"
 }
