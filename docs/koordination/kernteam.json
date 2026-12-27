@@ -175,6 +175,30 @@
       "text": "Root independent actual 467-file package recheck passed, Test-PackageRules 490 payload+491 ZIP, Test-E234RuntimeContract exact Git/plan/archive bytes and negative/marked smoke recipe PASS. Local docs da50e63. Actual production Home fix bf3199e + true gate 251be1d now locally with 90469f4 gameplay; full central CPU test running then one real UI retry. No need duplicate package/GPU work.",
       "commit": null,
       "at": "2026-12-27T15:09:27+00:00"
+    },
+    {
+      "id": "kernteam-e79cf410c483",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 461db4c exact combined 560/0/12 CPU, 467 contract files, both paired package validators; native UI Prepare+Restart PASS with 4+2 inspected captures at docs/review/e191/a494da9. Two true world-only frames rejected. Icons/menu/gate/runner released; E191 formal HUD/coop/ultrawide/package gates remain. Not a complete release.",
+      "commit": "461db4c",
+      "at": "2026-12-27T15:19:10+00:00"
+    },
+    {
+      "id": "kernteam-fd9fd1f1ae93",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Actual native report screenshot under EN still uses DE Studio panel. If available, please identify isolated EN/DE language/style adapter option under your Studio report scope, preserving current explicit local consent, screenshot deny, export, report fixture and all privacy rules. Coordinate before implementation; Core playtest_report.rs and review gate remain Core. No duplicate GPU.",
+      "commit": null,
+      "at": "2026-12-27T15:19:12+00:00"
+    },
+    {
+      "id": "kernteam-cf6613d25492",
+      "to": "doti",
+      "kind": "offer",
+      "text": "Three completed source packages now queued for combined central CPU; spare Core slots can take independent approved work, especially actual settings skin following already reviewed Cozy reference. No new GPU/perf benchmark.",
+      "commit": null,
+      "at": "2026-12-27T15:19:12+00:00"
     }
   ],
   "claims": [
@@ -207,39 +231,6 @@
       "updated": "2026-12-27T14:38:22+00:00"
     },
     {
-      "task": "E191-COZY-ICONS-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/menu/illustration.rs",
-        "docs/abnahme/E191-cozy-icons-core.md"
-      ],
-      "note": "coop_session 245dcb1: lokale 3/3 real Bevy AssetLoader/Tier Tests + full 519/0/11 passed, 428 exact files, Main erst mit exaktem Runtime-Contract",
-      "updated": "2026-12-27T14:33:12+00:00"
-    },
-    {
-      "task": "E191-COZY-MENU-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/session.rs",
-        "docs/abnahme/E191-cozy-menu-core.md"
-      ],
-      "note": "automation_game bf3199e: actual native screenshot title/Glutchen overlap corrected by fixed local padding/header separate and stronger text; no scheduler edit, central re-render still required",
-      "updated": "2026-12-27T15:06:43+00:00"
-    },
-    {
-      "task": "E191-COZY-REVIEW-GATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/e191_local_review.rs",
-        "docs/abnahme/E191-cozy-review-gate.md"
-      ],
-      "note": "ice_sim 251be1d: actual 01 incomplete button art negative, 05 real local action glyph+amber/mint crop diagnostic positive, world-only negative, true actual UI semantic witness/camera geometry, final native after central test",
-      "updated": "2026-12-27T15:09:27+00:00"
-    },
-    {
       "task": "E191-COZY-HUD-CORE",
       "slot": null,
       "state": "ready",
@@ -262,52 +253,40 @@
       "updated": "2026-12-27T14:31:01+00:00"
     },
     {
-      "task": "E191-E226-QA-RUNNERS",
+      "task": "E230-CORE-PARKED-ROBOTS",
       "slot": null,
       "state": "ready",
-      "scopes": [
-        "tools/review_e191_local.ps1",
-        "tools/review_e226.ps1",
-        "docs/abnahme/E191-E226-review-runner.md"
-      ],
-      "note": "ice_sim 4af8b0c: 59 CPU/parser/mock assertions incl4 reale versteckte pwsh-children, sichere env restoration/log gates, keine GPU; Core Integration folgt",
-      "updated": "2026-12-27T14:42:27+00:00"
-    },
-    {
-      "task": "E230-CORE-PARKED-ROBOTS",
-      "slot": 5,
-      "state": "working",
       "scopes": [
         "src/automation/robots.rs",
         "docs/abnahme/E230-parked-robots.md"
       ],
-      "note": "planet_visual: on actual Main 90469f4, parked robot support check/cache gated by true local ground/owner revision and actual position, host/guest/Save contract unchanged, no perf benchmark",
-      "updated": "2026-12-27T15:04:29+00:00"
+      "note": "99cf22e real 8-bot E97/guest/epoch+settling regression prepared, central focused CPU next",
+      "updated": "2026-12-27T15:19:11+00:00"
     },
     {
       "task": "E231-CORE-FAIR-CALLERS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/flame.rs",
         "src/vehicles/ship.rs",
         "docs/abnahme/E231-supply-fair-callers.md"
       ],
-      "note": "heat_tools: deterministic rotating actual eligible consumers by fixed tick to prevent stable same-source starvation in legacy/volume, immediate API shared budgeting unchanged, no persisted or wire field, CPU correctness not equal per-tick batch claim",
-      "updated": "2026-12-27T15:04:29+00:00"
+      "note": "770d0cd+7595d0a real fair caller rotation + regression prepared, central focused CPU next, E231 stays open",
+      "updated": "2026-12-27T15:19:11+00:00"
     },
     {
       "task": "E228-CORE-HOST-SAVE-INDEPENDENT",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/save.rs",
         "src/net/sync.rs",
         "src/net/sync/save_worker.rs",
         "docs/abnahme/E228-host-save.md"
       ],
-      "note": "coop_session: independent code-only existing synchroner Host Save issue, exact tick snapshot/Background validation/write and lifetime/atomicity; formal E228 stays blocked by E112, no false acceptance, no GPU/Perf, existing async Guest and E234 guards unchanged",
-      "updated": "2026-12-27T15:06:44+00:00"
+      "note": "80cb5f6 real COW Worker and exact E234 atomic publish, three real worker tests prepared; central CPU next, formal E228 stays open",
+      "updated": "2026-12-27T15:19:11+00:00"
     },
     {
       "task": "E228-CORE-PURCHASE-IDENTITY",
@@ -339,5 +318,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:09:27+00:00"
+  "reported_at": "2026-12-27T15:19:12+00:00"
 }
