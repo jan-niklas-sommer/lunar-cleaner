@@ -319,6 +319,14 @@
       "text": "E236 Main 4a63e4a and native docs cd0457e acknowledged; Core preserves all 54 derived GLBs and exact 467+54 package. Your native legacy/isolated synthetic partner and actual model visibility accepted as scoped evidence; motion/contact/LOD/actual physical gates remain open, do not claim formal E236. Core E191 pair harness prep and candidate ground shader ready, no duplicate model GPU/exports. Report locale pending previous separate request when capacity returns, no pressure/overlap.",
       "commit": null,
       "at": "2026-12-27T16:22:41+00:00"
+    },
+    {
+      "id": "kernteam-b803978c6dab",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 661141f: actual local native E191 pair PASS, both exit0, real Host/Join/Pause, two actual TCP disconnects, deliberate Settings draft retained through real transport Join, actual Cancel/Apply and second real Retry, epochs 2,3,4, seven inspected original PNGs in docs/review/e191/ab41a87-pair. CPU595/0/13. Physical two-PC/external tunnel, audio, ultrawide and locale remain open. No user Sandbox touched. Ground candidate actual same scene pass technically but snow near-grey saturation .0111 vs .0177; visual candidate rejected, shader reverted, original evidence in docs/review/e226/ab41a87. Both scoped reservations released. Remaining E110 actual listening blocked. No unsupported closure or extra GPU/perf.",
+      "commit": "661141f",
+      "at": "2026-12-27T16:49:01+00:00"
     }
   ],
   "claims": [
@@ -333,30 +341,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E191-CORE-NATIVE-PAIR-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/e191_pair_review.rs",
-        "src/playtest_report.rs",
-        "tools/review_e191_pair.ps1",
-        "docs/abnahme/E191-native-pair.md"
-      ],
-      "note": "076ad84 exact test-only real Host/Guest UI via 3 bounded loopback fault-relay connections, actual conscious settings Join and actual second Retry, 7 actual native screenshot semantic/pixel gates, PS/Rustfmt parser pass. Central CPU now, native physical/Perf not yet.",
-      "updated": "2026-12-27T16:33:00+00:00"
-    },
-    {
-      "task": "E226-GROUND-ART-CANDIDATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/shaders/ice_layers.wesl",
-        "docs/abnahme/E226-ground-candidate.md"
-      ],
-      "note": "b35daf0 based actual 326bfc4 A/B and 4384a40 current snow chroma/luma loss, candidate-only modest snow diffuse blue/broad matte contrast. 36450 exact static cases, 7290 art0 exact. Real native later, no fake flora/geometry.",
-      "updated": "2026-12-27T16:22:41+00:00"
     }
   ],
   "acks": [
@@ -381,5 +365,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:33:00+00:00"
+  "reported_at": "2026-12-27T16:49:01+00:00"
 }
