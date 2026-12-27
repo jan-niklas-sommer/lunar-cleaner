@@ -2401,7 +2401,7 @@ mod cozy {
     use bevy::{
         picking::hover::Hovered,
         sprite::{BorderRect, TextureSlicer},
-        ui::{NodeImageMode, Pressed, VisualBox},
+        ui::{Pressed, VisualBox},
     };
 
     const PAPER: Color = Color::srgb_u8(255, 241, 207);
