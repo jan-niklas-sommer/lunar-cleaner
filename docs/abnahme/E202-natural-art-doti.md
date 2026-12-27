@@ -20,7 +20,7 @@ No changed E92/E107 ordinary nature manifest, vehicle, tool or building art.
 - `tools/nature/reaction_models.py`: completely reproducible editable
   original geometric profiles / colour and material gradients. Standard
   library to generate/validate GLBs, NumPy/Pillow only for optional CPU proof.
-- `assets/nature/reactions/manifest.json`: exact source hash, authored path,
+- `assets/nature/reactions/manifest.json`: exact canonical UTF-8/LF source hash (checkout line-ending independent), authored path,
   binary SHA256, measured conservative dimensions, triangles, bounds,
   appearance anchor coordinates and provenance. Original in-project art,
   no imported license burden. No claim of actual Bevy native acceptance.

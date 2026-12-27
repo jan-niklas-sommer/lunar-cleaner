@@ -340,7 +340,7 @@ def main():
         else: f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(blob)
         views.append((key,audit(key,f.read_bytes())[1]))
         print(f"{key}: {record['footprint_mm']}mm radius, {record['height_mm']}mm high, {record['triangles']} triangles, closed/wound/anchored, SHA256 {record['sha256']}")
-    data=dict(schema_version=1,source=SOURCE,source_sha256=hashlib.sha256((ROOT/SOURCE).read_bytes()).hexdigest(),provenance='Original project artwork; procedural authored forms; no third-party mesh, texture or image. This manifest is an authored art contract, not an accepted native implementation.',native_acceptance='pending',models=records)
+    data=dict(schema_version=1,source=SOURCE,source_sha256_lf=hashlib.sha256((ROOT/SOURCE).read_text(encoding='utf-8').encode('utf-8')).hexdigest(),provenance='Original project artwork; procedural authored forms; no third-party mesh, texture or image. This manifest is an authored art contract, not an accepted native implementation.',native_acceptance='pending',models=records)
     manifest=json.dumps(data,indent=2,ensure_ascii=True)+'\n';f=OUT/'manifest.json'
     if args.check:
         assert f.read_text(encoding='utf-8')==manifest,'manifest differs'
