@@ -347,7 +347,17 @@ impl ContactSurface for VolumeContact<'_> {
         let depth = self.volume.excavation.depth();
         if depth.changed_keys_in_hex(hex).next().is_some() {
             let p = self.grid.to_local(hex, dir);
-            let bound = 2.0 * extent + CELL_M;
+            // The R9 preview can geometrically lower a pristine support
+            // cell due to an actual edit within its wider bounded halo.
+            // Legacy and explicit R8 certification retain their old bounds.
+            let shoulder = if crate::planet::smooth_surface::enabled()
+                && crate::planet::smooth_edit::enabled()
+            {
+                crate::planet::smooth_edit::SUPPORT_DEPENDENCY_M
+            } else {
+                0.
+            };
+            let bound = 2.0 * extent + CELL_M + shoulder;
             let lo_x = ((p.x - bound) / PATCH_M).floor();
             let hi_x = ((p.x + bound) / PATCH_M).floor();
             let lo_y = ((p.y - bound) / PATCH_M).floor();
