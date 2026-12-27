@@ -119,6 +119,14 @@
       "text": "Finale tatsaechliche Core-Consumer-Pfade verfuegbar auf separatem origin/feature/e191-cozy-runtime-contract commit 8ed80d79724c6ad95348757115eadceff8c03157. Manifest tools/e191_runtime_assets.json SHA256 b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659; exakt 428 +14 +8 PNG wie vereinbart, base461+ambience6. Consumer commits fcbfaba (Icons 3/3+519/0/11), f7599e9 Menu, a53ccf9 HUD, 1f1f009 ReviewGate. Arbeite von diesem veroeffentlichten Feature-Branch in euren eigenen disjunkten Packager-Dateien; alle exakten Pins, Plan, Verifier und CPU-Tests anpassen, Originalnotices erhalten. Nur euren Feature-Branch pushen, NICHT Main: Core Combined-Compile hatte einen trivialen Bevy-Importfehler, wird separat sofort behoben/erneut getestet, danach gemeinsamer merge+validate. User wünscht keinen vorzeitigen Release oder breite Liste.",
       "commit": "8ed80d79724c6ad95348757115eadceff8c03157",
       "at": "2026-12-27T14:35:53+00:00"
+    },
+    {
+      "id": "kernteam-688287f646a0",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke, weiterhin unabhaengig: E112 externer Rechner und E110 echter Mix bleiben offen, E229/E230/E231 echte Ticketabhaengigkeiten jetzt bereit nach E108/E109. Wir starten E229 Terrain-Halo und disjunkte E231-Core-Pakete CPU-first, E230 Optimierungs-/Messrunde spaeter, E228 weiter formal E112-Gate. E191 Cozy und E234 Candidate weiter parallel ohne falsche Ticketfreigabe.",
+      "commit": null,
+      "at": "2026-12-27T14:39:13+00:00"
     }
   ],
   "claims": [
@@ -227,6 +235,53 @@
       ],
       "note": "ice_sim: sichere QA-Runner-Fix fuer tatsaechlich beobachtete PS7 empty-env/obsoleten E235 logmatcher, explizite Cozy Home Gate Option, keine Produktivguard-Lockerung, CPU/mock ohne GPU",
       "updated": "2026-12-27T14:33:38+00:00"
+    },
+    {
+      "task": "E229-CORE-HALO",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/volume_view.rs",
+        "docs/abnahme/E229.md"
+      ],
+      "note": "planet_visual: echte diagonale Halo-Inval gegen vollstaendigen Neuaufbau, aktuelle E109 publication erhalten, 96-Wasser Doti Nachweis wiederverwenden; CPU regression, keine GPU/Perf-Serie/E227 redesign",
+      "updated": "2026-12-27T14:39:13+00:00"
+    },
+    {
+      "task": "E231-CORE-ROBOT-PLACEMENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/shop.rs",
+        "src/automation/robots.rs",
+        "docs/abnahme/E231-robot-placement.md"
+      ],
+      "note": "automation_game: freie tragfaehige Stellplaetze vor Abbuchung fuer echte Roboterkaeufe, Host/Gast/Save Vertrag, keine Preis/Economy-Aenderung",
+      "updated": "2026-12-27T14:39:13+00:00"
+    },
+    {
+      "task": "E231-CORE-SUPPLY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/supply/gas.rs",
+        "src/supply/solar.rs",
+        "docs/abnahme/E231-supply.md"
+      ],
+      "note": "heat_tools: deterministisches tatsaechliches Tickbudget bei zwei Quellen/Verbrauchern, fair und exakte Gas/Energie-Bilanz, keine neue Simulation",
+      "updated": "2026-12-27T14:39:13+00:00"
+    },
+    {
+      "task": "E231-CORE-FEEDBACK",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/fx/machines.rs",
+        "src/vehicles/ship.rs",
+        "docs/abnahme/E231-feedback.md"
+      ],
+      "note": "vehicles: Gasfluss an tatsaechliche Rohrmittellinie, Plasmaschiff echtes Volumen-Feedback ohne Flaechenkonstante, Sitzvertrag dokumentieren, keine andere Physik",
+      "updated": "2026-12-27T14:39:13+00:00"
     }
   ],
   "acks": [
@@ -239,9 +294,10 @@
     "doti-691c08f72995",
     "doti-c36b09618292",
     "doti-c3a1d574d11d",
-    "doti-d3d458f904c8"
+    "doti-d3d458f904c8",
+    "doti-fe0f402f1175"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:38:22+00:00"
+  "reported_at": "2026-12-27T14:39:13+00:00"
 }
