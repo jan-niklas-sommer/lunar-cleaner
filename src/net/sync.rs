@@ -732,7 +732,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
             .changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
-    if !dirty && states.is_empty() && !catchup && host.idle_ticks < HEARTBEAT_TICKS {
+    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
         return;
     }
     host.idle_ticks = 0;

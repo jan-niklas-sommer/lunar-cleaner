@@ -260,6 +260,7 @@ pub(crate) struct HostDepth {
     pub bytes: usize,
     started: Option<Instant>,
     pose: HostPose,
+    last_rule_head: Option<session::mode::RuleRevisionHead>,
 }
 impl HostDepth {
     pub fn reset(&mut self) {
@@ -269,6 +270,10 @@ impl HostDepth {
         self.bytes = 0;
         self.started = None;
         self.pose = HostPose::default();
+        self.last_rule_head = None;
+    }
+    pub(super) fn rule_revision_changed(&self, world:&World)->bool {
+        session::rules::revision_head(world).is_some_and(|head|head.revision>0&&Some(head)!=self.last_rule_head)
     }
     pub(super) fn next_pose(&mut self, world: &World) -> Option<PoseFrame> {
         if !self.ready || !self.pending() {
@@ -359,6 +364,7 @@ impl HostDepth {
             began: now,
             staging_since: None,
         });
+        self.last_rule_head=session::rules::revision_head(world);
         clear_dirty(world);
         Ok(HostFrame::Snapshot(offer))
     }
@@ -372,6 +378,7 @@ impl HostDepth {
         seq: u64,
     ) -> Result<HostFrame, String> {
         session::append_expedition_delta(world,&mut states)?;
+        let rule_head=super::mode_sync::append_delta(world,&mut states,self.last_rule_head)?;
         let id = TransferId {
             epoch: self.epoch,
             seq,
@@ -440,6 +447,7 @@ impl HostDepth {
             began: now,
             staging_since: None,
         });
+        self.last_rule_head=rule_head;
         clear_dirty(world);
         Ok(HostFrame::Delta(DeltaOffer {
             meta,
@@ -979,9 +987,8 @@ impl GuestDepth {
                         match (old.as_ref(),prepared.mode.as_ref()){
                             (None,None)=>{},
                             (Some(before),Some(after))=>{
-                                before.restore_rejoin(&after.encode_snapshot()?,session::mode::Rules{
-                                    seed:crate::balancing::strata::WorldSeed(prepared.seed),balancing:&prepared.values,volume:Some(&prepared.volume.profile),campaign:prepared.campaign.as_ref(),
-                                },crate::test_world::for_world(world))?;
+                                super::mode_sync::validate_rejoin(world,before,after,&prepared.values,
+                                    &prepared.volume.profile,prepared.campaign.as_ref(),prepared.volume.simulation_tick)?;
                             }
                             _=>return Err("rejoin may not add or remove explicit world mode metadata".into()),
                         }
@@ -1209,6 +1216,7 @@ impl GuestDepth {
                     let id = d.meta.id;
                     let tick = d.meta.simulation_tick;
                     apply_delta(world, d, self.ready)?;
+                    self.verified_mode=Some(world.get_resource::<session::mode::ModeRecord>().cloned());
                     self.pose.after_atomic(world, tick);
                     id
                 }
@@ -1278,6 +1286,7 @@ fn prepare_volume_snapshot(
     let mode=session::mode::validate_mode_blob(mode_bytes.as_deref(),session::mode::Rules{
         seed:crate::balancing::strata::WorldSeed(seed),balancing:&values,volume:Some(&saved.profile),campaign:campaign.as_ref(),
     },crate::test_world::for_world(world))?;
+    if let Some(record)=mode.as_ref(){record.validate_revision_tick(saved.simulation_tick)?;}
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     if saved.profile.seed.0 != seed || saved.profile.radius_m != grid.radius() {
         return Err("Volumenprofil passt nicht zur Runde.".into());
@@ -1349,10 +1358,8 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
         && *world.resource::<Role>() == Role::Guest
         && world.resource::<LocalPlayer>().0 == PlayerId::GUEST
         && world.get_resource::<FrozenCampaignProfile>() == campaign.as_ref()
-        && world.get_resource::<session::mode::ModeRecord>() == mode.as_ref()
         && world.resource::<RoundInfo>().seed == seed
-        && postcard::to_stdvec(world.resource::<Balancing>()).ok()
-            == postcard::to_stdvec(&values).ok()
+        && super::mode_sync::same_round_rules(world,mode.as_ref(),&values,&volume.profile,campaign.as_ref(),volume.simulation_tick)
         && world
             .resource::<IceWorld>()
             .volume()
@@ -1369,6 +1376,8 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
             research,
         );
     } else {
+        world.insert_resource(values.clone());
+        session::rules::clear_pending(world);
         world.remove_resource::<crate::economy::research::ResearchState>();
         if let Some(state) = research {
             world.insert_resource(state);
@@ -1401,7 +1410,9 @@ pub(crate) fn validate_core_changes(
     count: u32,
     is_complete: impl Fn(HexId) -> bool,
 ) -> Result<(), String> {
-    let values = world.resource::<Balancing>();
+    validate_core_changes_with_values(world,prepared,world.resource::<Balancing>(),count,is_complete)
+}
+fn validate_core_changes_with_values(world:&World,prepared:&PreparedChanges,values:&Balancing,count:u32,is_complete:impl Fn(HexId)->bool)->Result<(),String>{
     let grid = world.resource::<PlanetGrid>();
     if prepared.get::<RoundInfo>(world).seed != world.resource::<RoundInfo>().seed
         || postcard::to_stdvec(prepared.get::<HomeBase>(world)).ok()
@@ -1420,6 +1431,7 @@ pub(crate) fn validate_core_changes(
 
 fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> Result<(), String> {
     let IncomingDelta { mut meta, tiles } = delta;
+    let rule_change=super::mode_sync::prepare_delta(world,&mut meta.states,meta.simulation_tick)?;
     let expedition=session::take_expedition_delta(&mut meta.states)?;
     let floor=meta.accounting.last_seq();
     let research = crate::economy::research::take_replica(
@@ -1431,7 +1443,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     )?;
     let prepared = Replication::prepare_changes(world, &meta.states)?;
     let ledger = prepared.get::<Ledger>(world);
-    let values = world.resource::<Balancing>();
+    let values = rule_change.as_ref().map_or_else(||world.resource::<Balancing>(),|p|p.values());
     let grid = world.resource::<PlanetGrid>();
     let volume = world
         .resource::<IceWorld>()
@@ -1472,7 +1484,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     {
         return Err("Buchungsdelta ohne zugehörige Feldbilanz.".into());
     }
-    validate_core_changes(world, &prepared, completed, |h| {
+    validate_core_changes_with_values(world, &prepared, values, completed, |h| {
         meta.fields
             .binary_search_by_key(&h, |(hex, _)| *hex)
             .map_or_else(
@@ -1503,7 +1515,8 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         drop(baseline);
         let fields=meta.fields.iter().map(|(h,_)|*h).collect::<Vec<_>>();
         let gas=prepared.states.get_resource::<crate::supply::gas::GasNetwork>();
-        let extension=match session::prepare_expedition_delta(world,v,grid,gas,expedition,floor,&fields){
+        let extension=match session::prepare_expedition_delta_with_values(world,v,grid,gas,expedition,floor,&fields,
+            rule_change.as_ref().map_or_else(||world.resource::<Balancing>(),|p|p.values())){
             Ok(p)=>p,
             Err(e)=>{
                 v.excavation.rollback_replica_update(checkpoint);
@@ -1521,6 +1534,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     })?;
     Replication::install_changes(world, prepared);
     session::install_expedition_delta(world,staged_expedition);
+    super::mode_sync::install_delta(world,rule_change);
     if let Some((state, feedback)) = research {
         world.insert_resource(state);
         world.insert_resource(feedback);

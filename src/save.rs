@@ -598,17 +598,7 @@ impl SaveWork {
                 // Permit a same-world *strengthening* of locks after a
                 // compatible unknown profile-version load, not a mode swap.
                 let old=prepare_cancellable(&registry_only,prior,cancel)?;
-                let valid=match (old.mode.as_ref(),prepared.mode.as_ref()){
-                    (Some(before),Some(after))=>{
-                        let rules=session::mode::Rules{
-                            seed:crate::balancing::strata::WorldSeed(prepared.seed),
-                            balancing:&prepared.values,volume:prepared.volume.as_ref().map(|v|&v.profile),campaign:None,
-                        };
-                        before.restore_rejoin(&after.encode_snapshot()?,rules,&ctx).is_ok()
-                    }
-                    _=>false,
-                };
-                if !valid{return Err("world mode/identity mismatch: save to its own world slot".into())}
+                validate_mode_successor(&old,&prepared,None,&ctx)?;
             }
         }
         let file = stage_sections(
@@ -694,6 +684,10 @@ fn prepare_cancellable_profile(
         seed:crate::balancing::strata::WorldSeed(seed),balancing:&values,
         volume:match &stored{SavedWorld::Volume(v)=>Some(&v.profile),_=>None},campaign:frozen,
     },crate::test_world::for_world(world))?;
+    if let Some(record)=mode.as_ref(){
+        let SavedWorld::Volume(v)=&stored else{return Err("world mode requires actual volume".into())};
+        record.validate_revision_tick(v.simulation_tick)?;
+    }
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     // A real volume world's starter-zone generator is bound to the saved base
     // anchor. Unlike V1/V2 area worlds it may never repair a missing base with
@@ -811,6 +805,27 @@ fn prepare_cancellable_profile(
         mode,
         expedition,
     })
+}
+
+/// Replacing a mode-aware V4 or CP02 planet retains its exact lineage, frozen
+/// geometry/profile and proven previous balance. A new head is admitted only
+/// through the same safe forward E159 rules as the live authenticated guest.
+fn validate_mode_successor(old:&Prepared,next:&Prepared,frozen:Option<&session::FrozenCampaignProfile>,ctx:&crate::test_world::Context)->Result<(),String>{
+    let (Some(before),Some(after))=(old.mode.as_ref(),next.mode.as_ref()) else{return Err("world mode/identity mismatch: save to its own world slot".into());};
+    let rules=session::mode::Rules{seed:crate::balancing::strata::WorldSeed(next.seed),balancing:&next.values,volume:next.volume.as_ref().map(|v|&v.profile),campaign:frozen};
+    let incoming=before.restore_rejoin(&after.encode_snapshot()?,rules,ctx)?;
+    if &incoming!=after{return Err("persisted world mode changes its validated identity".into());}
+    if before.revision_head()==after.revision_head(){
+        if !session::rules::same_values(&old.values,&next.values)?{return Err("same save rule head has different balancing".into());}
+        return Ok(());
+    }
+    let (Some(old_volume),Some(new_volume))=(old.volume.as_ref(),next.volume.as_ref())else{return Err("rule revision requires real volume save".into());};
+    if old.seed!=next.seed||old_volume.profile!=new_volume.profile||old_volume.simulation_tick>new_volume.simulation_tick
+        || after.revision_head().effective_tick<=old_volume.simulation_tick
+        || old.expedition.as_ref().map(|p|&p.settings)!=next.expedition.as_ref().map(|p|&p.settings){return Err("changed frozen or past save rule identity".into());}
+    before.validate_revision_tick(old_volume.simulation_tick)?;
+    after.validate_revision_tick(new_volume.simulation_tick)?;
+    session::rules::validate_transition(session::mode::Rules{seed:old_volume.profile.seed,balancing:&old.values,volume:Some(&old_volume.profile),campaign:frozen},&next.values,old.expedition.as_ref().map(|p|&p.settings),after.revision_head().revision>before.revision_head().revision.saturating_add(1))
 }
 
 pub(crate) fn validate_states(

@@ -392,16 +392,11 @@ mod tests {
         vehicles::fleet::Fleet,
     };
     fn draft() -> FreeplayDraft {
-        let mut d = FreeplayDraft::standard(WorldSeed(42)).unwrap();
-        d.edit_batch(
-            d.revision(),
-            &[
-                Edit::number("welt.radius_m", 100.),
-                Edit::number("welt.hex_ziel_m2", 25.),
-            ],
-        )
-        .unwrap();
-        d
+        let bundle=Balancing::parse_campaign_bundle(include_str!("../../assets/balancing.toml")).unwrap();
+        let campaign=FrozenCampaignProfile::freeze(bundle.require_campaign().unwrap().clone()).unwrap();
+        let mut values=bundle.values;values.welt.radius_m=100.;values.welt.hex_ziel_m2=25.;
+        let profile=bundle.strata.as_ref().unwrap().freeze(WorldSeed(42),&values.welt).unwrap();
+        FreeplayDraft::from_frozen_copy(&values,&profile,Some(&campaign)).unwrap()
     }
     fn app(d: &FreeplayDraft) -> App {
         let mut a = App::new();

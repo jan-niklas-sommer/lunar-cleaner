@@ -11,6 +11,7 @@
 //!   Default und führt [`RoundSetup`] aus (alle Rollen).
 
 pub mod mode;
+pub mod rules;
 pub mod types;
 
 // Optional, explicitly frozen expedition metadata in the established V4 state channel.
@@ -882,6 +883,12 @@ pub(crate) fn prepare_expedition_delta(
     gas: Option<&crate::supply::gas::GasNetwork>, delta: Option<ExpeditionDelta>,
     floor: Option<u64>, fields:&[HexId],
 ) -> Result<Option<(DiscoveryJournal, Option<AchievementState>)>, String> {
+    prepare_expedition_delta_with_values(world,round,grid,gas,delta,floor,fields,world.resource::<Balancing>())
+}
+pub(crate) fn prepare_expedition_delta_with_values(
+    world:&World,round:&crate::planet::volume_round::VolumeRound,grid:&PlanetGrid,
+    gas:Option<&crate::supply::gas::GasNetwork>,delta:Option<ExpeditionDelta>,floor:Option<u64>,fields:&[HexId],values:&Balancing,
+)->Result<Option<(DiscoveryJournal,Option<AchievementState>)>,String>{
     let settings = world.get_resource::<ExpeditionSettings>();
     let (settings, delta) = match (settings, delta) {
         (None,None) => return Ok(None),
@@ -889,7 +896,6 @@ pub(crate) fn prepare_expedition_delta(
         _ => return Err("E199 delta cannot add or remove expedition".into()),
     };
     let mode = world.get_resource::<mode::ModeRecord>().ok_or("E199 missing mode")?;
-    let values = world.resource::<Balancing>();
     let journal=discovery_runtime::prepare_guest_delta_at(world,round,grid,gas,values,delta.journal,floor,fields)?;
     let ctx=crate::test_world::for_world(world);
     let eligible=world.contains_resource::<AchievementThresholds>();
@@ -927,6 +933,7 @@ pub(crate) fn begin_session_with_research_geometry(
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
 ) {
+    rules::clear_pending(world);
     remove_expedition(world);
     world.remove_resource::<mode::ModeRecord>();
     world.remove_resource::<FrozenCampaignProfile>();
@@ -1311,6 +1318,8 @@ impl Plugin for SessionPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
+            .add_systems(FixedUpdate, rules::apply_confirmed.after(SimSet::Input).before(SimSet::Movement)
+                .run_if(simulation_advances).run_if(in_state(GameState::Playing)))
             .add_systems(
                 FixedUpdate,
                 crate::tools::thermal::campaign_melt_bonus
