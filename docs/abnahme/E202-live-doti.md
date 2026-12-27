@@ -1,5 +1,10 @@
 # E202 – new actual frozen geological source catalog and host lifecycle
 
+Historical baseline 07fed15 / 82124a3: original authored source art, actual
+terrain/support and precise reveal were subsequently delivered in
+[E202-natural-art-doti.md](E202-natural-art-doti.md). No native activation
+was claimed by either worker evidence.
+
 Base 07fed15, board f613142. Existing independent E202 kernel + new
 production-adapter-ready source catalog, runtime and guest verification.
 This is the fictional game environmental system only. No real heat/device
