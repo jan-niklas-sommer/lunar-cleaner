@@ -118,9 +118,9 @@ impl StationAssets {
 }
 /// Central E109 vehicle owner may install this only after invoking the real
 /// station support/swept obstruction adapter in ordinary drive+robot routes
-/// and proving the actual paid plan against the existing ContactSpec. No
-/// current driving implementation does that: this gate is deliberately
-/// absent rather than claiming a loaded art asset is a drivable garage.
+/// and proving the actual paid plan against the existing ContactSpec. The
+/// E109 adapter exists; the gate is deliberately absent until actual imported
+/// original station assets and representative real routes are verified.
 #[derive(Resource, Clone, Debug)]
 pub struct StationDriveIntegration {
     epoch: u64,
@@ -948,5 +948,61 @@ mod tests {
         assert_eq!(postcard::to_stdvec(&base).unwrap(), bytes); // exact legacy wire compatibility
         let loaded: HomeBase = postcard::from_bytes(&bytes).unwrap();
         assert!(loaded.station_collision().shapes.is_empty());
+    }
+    #[test]
+    fn e129_e130_real_e109_canonical_deck_contact_and_solid_sweep_contract(){
+        use crate::vehicles::{fleet::vehicle_supply_tests::vehicle,terrain_contact::{
+            self,ContactSurface,StationContact,StationHull,VolumeContact,
+        }};
+        use bevy::math::DVec3;
+        let mut a=live();
+        let w=a.world_mut();
+        let plan=w.resource::<WorkshopState>().plan().clone();
+        let mut base=w.resource::<HomeBase>().clone();
+        let grid=w.resource::<PlanetGrid>();
+        let volume=w.resource::<IceWorld>().volume().unwrap();
+        let c=VolumeContact{grid,volume};
+        let spec=&volume.profile.strata.fahrwerk.vehicle(VehicleKind::GKlasse);
+        let bay=plan.parking[0];
+        let pos=base.point(bay);
+        let f=base.back().reject_from_normalized(pos.normalize()).normalize();
+        let mut old=vehicle(VehicleKind::GKlasse,pos);
+        old.forward=f;
+        let baseline=c.sample(pos).unwrap().terrain_radius_m;
+        // Real geometric contract fixture only; no fabricated model proof or
+        // paid state is installed in the world. The gate remains absent.
+        base.set_station_collision(StationCollision::workshop(&plan));
+        let frame=terrain_contact::station_vehicle_frame(&c,Some(&base),&old).unwrap();
+        assert!(frame.radius_m>baseline+0.5);
+        assert!(frame.obstruction(spec).is_none());
+        old.pos=pos.normalize()*(frame.radius_m+spec.abstand_m);old.last_pos=old.pos;
+        let mut wanted=old.clone();
+        let target=base.point(bay+DVec3::Z*0.50);
+        wanted.pos=target.normalize()*old.pos.length();
+        let moved=terrain_contact::constrain_ground_station(&c,Some(&base),&old,&mut wanted,1./30.);
+        assert!(moved.supported && moved.blocked.is_none() && moved.fraction>0.95,
+            "actual E109 contract deck movement failed: {moved:?}");
+        assert!(wanted.pos.distance(old.pos)>0.4);
+        let probe=StationContact::new(&c,Some(&base),old.pos,spec,StationHull::vehicle(old.kind));
+        assert!(probe.uniform_flat_radius(old.pos,spec.half_extent()).is_none(),"no flat-ice bypass on a deck");
+        let under=pos.normalize()*baseline;
+        let below=StationContact::new(&c,Some(&base),under,spec,StationHull::vehicle(old.kind));
+        assert!((below.sample(pos).unwrap().terrain_radius_m-baseline).abs()<1e-8,"no lower floor teleport");
+        let z=(plan.ramp.min.z+plan.ramp.max.z)*0.5;
+        let x=plan.parking[0].x;
+        let toe=plan.anchors["Ramp_Toe"].y;
+        let t=(z-plan.ramp.min.z)/(plan.ramp.max.z-plan.ramp.min.z);
+        let ramp=base.point(DVec3::new(x,plan.deck.max.y+(toe-plan.deck.max.y)*t,z));
+        let ramp_contact=StationContact::new(&c,Some(&base),ramp,spec,StationHull::vehicle(old.kind));
+        assert!((ramp_contact.sample(ramp).unwrap().terrain_radius_m-ramp.length()).abs()<1e-6);
+        let p=plan.post_feet[0];
+        let post=base.point(DVec3::new(p.x,plan.deck.max.y,p.z));
+        assert!(!probe.pose_clear(post,f,post.normalize()),"actual post is not a traversable parking lane");
+        let mut through=old.clone();through.pos=post;
+        let result=terrain_contact::constrain_ground_station(&c,Some(&base),&old,&mut through,1./30.);
+        assert!(result.blocked.is_some() && result.fraction<1.);
+        assert!(probe.pose_clear(old.pos,old.forward,frame.normal));
+        assert!(w.get_resource::<StationDriveIntegration>().is_none());
+        println!("E129 actual seed canonical deck E109 moved {:.3}m, post swept stop fraction {:.3}; no authored GLB claim",wanted.pos.distance(old.pos),result.fraction);
     }
 }

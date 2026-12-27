@@ -144,8 +144,9 @@ fn move_ships(
     grid: Res<PlanetGrid>,
     ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
+    home:Option<Res<crate::game::home_base::HomeBase>>,
 ) {
-    use super::terrain_contact::{VolumeContact, constrain_flight, constrain_ground, flight_floor};
+    use super::terrain_contact::{VolumeContact,constrain_flight_station,constrain_ground_station,station_flight_floor};
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
     let terrain = VolumeContact::new(&grid, ice.as_deref());
     let ids: Vec<_> = ship_ids(&fleet);
@@ -155,7 +156,7 @@ fn move_ships(
         let before = ship.clone();
         let (floor, hover) = if let Some(contact) = &terrain {
             let spec = contact.profile().strata.fahrwerk.vehicle(ship.kind);
-            let Some(floor) = flight_floor(contact, spec, ship.pos, ship.forward) else {
+            let Some(floor) = station_flight_floor(contact,home.as_deref(),&ship) else {
                 continue;
             };
             (floor, spec.abstand_m)
@@ -194,13 +195,12 @@ fn move_ships(
             ship.pos = ship.pos.normalize() * (floor + height);
             if let Some(contact) = &terrain {
                 if fly || before.flying || height > hover + HOVER_TOLERANCE_M {
-                    constrain_flight(contact, &before, &mut ship, false);
+                    constrain_flight_station(contact,home.as_deref(),&before,&mut ship,false);
                 } else {
-                    constrain_ground(contact, &before, &mut ship, dt);
+                    constrain_ground_station(contact,home.as_deref(),&before,&mut ship,dt);
                 }
-                let spec = contact.profile().strata.fahrwerk.vehicle(ship.kind);
                 ship.flying = fly
-                    || flight_floor(contact, spec, ship.pos, ship.forward).is_none_or(|ground| {
+                    || station_flight_floor(contact,home.as_deref(),&ship).is_none_or(|ground| {
                         ship.pos.length() > ground + hover + HOVER_TOLERANCE_M
                     });
             } else {
