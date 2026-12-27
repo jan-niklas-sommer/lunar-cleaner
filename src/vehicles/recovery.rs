@@ -1,5 +1,6 @@
 //! E135: authority-side recovery of fictional in-game vehicles. Pure runtime
-//! adapter, no model fabrication, no production activation/registration.
+//! adapter and fail-closed native lifecycle; no production coupling until actual art,
+//! frozen rules and authenticated protocol are approved.
 //! Existing E109 swept contact decides every accepted pulled displacement.
 //! A local client submits intent only; no movement, anchor coordinate or
 //! payment is accepted from a remote player.
@@ -18,9 +19,9 @@ use crate::{
         types::{OrderId, PlayerId, VehicleId},
     },
 };
-use bevy::{math::DVec3, prelude::Resource};
+use bevy::{gltf::GltfAssetLabel, math::DVec3, prelude::*, world_serialization::WorldAsset};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const TOW_FRONT: &str = "Tow_Front";
 pub const TOW_REAR: &str = "Tow_Rear";
@@ -91,7 +92,7 @@ impl TowAnchorRegistry {
     /// actual GLB node transforms and content IDs. This method checks the
     /// complete LOD/coordinate contract, not the authenticity of arbitrary
     /// external metadata. No runtime/default registrations exist yet.
-    pub(crate) fn register_authored(&mut self, model: AuthoredTowModel) -> Result<(), String> {
+    fn register_authored(&mut self, model: AuthoredTowModel) -> Result<(), String> {
         let expected = paths(model.kind);
         let first = &model.lod[0];
         let anchor_valid = |v: Option<DVec3>, front: bool| {
@@ -151,6 +152,273 @@ impl TowAnchorRegistry {
             TowPoint::Front => m.front,
             TowPoint::Rear => m.rear,
         }
+    }
+}
+
+/// A future author-approved exact release manifest. An empty set is
+/// intentional for the current actual GLBs. Neither arbitrary DTOs nor
+/// an importer returning a scene with plausible names grants permission.
+#[derive(Clone, Copy)]
+struct ReviewedTowFile {
+    bytes: u64,
+    checksum: u64,
+}
+struct ReviewedTowContent {
+    kind: VehicleKind,
+    lod: [ReviewedTowFile; 3],
+    can_tow: bool,
+    can_be_towed: bool,
+}
+const APPROVED_TOW_CONTENT: &[ReviewedTowContent] = &[];
+const MAX_ORIGINAL_BYTES: u64 = 128 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+struct ImportedTowLod {
+    ground_m: DVec3,
+    front: Option<DVec3>,
+    rear: Option<DVec3>,
+    front_path: Option<Vec<String>>,
+    rear_path: Option<Vec<String>>,
+}
+fn measured_node(scene: &WorldAsset, name: &str) -> Result<Option<Entity>, String> {
+    let w = &scene.world;
+    let Some(mut q) = w.try_query::<(Entity, &Name)>() else {
+        return Ok(None);
+    };
+    let mut ids = q
+        .iter(w)
+        .filter(|(_, n)| n.as_str() == name)
+        .map(|(e, _)| e);
+    let first = ids.next();
+    if ids.next().is_some() {
+        return Err(format!("E135 duplicate named anchor: {name}"));
+    }
+    Ok(first)
+}
+fn rigid_transform(w: &World, e: Entity) -> Result<Mat4, String> {
+    let t = w
+        .get::<Transform>(e)
+        .ok_or("E135 anchor lacks actual transform")?;
+    if !t.translation.is_finite()
+        || !t.rotation.is_finite()
+        || !t.scale.is_finite()
+        || (t.scale - Vec3::ONE).abs().max_element() > 1e-4
+        || (t.rotation.length_squared() - 1.).abs() > 1e-4
+    {
+        return Err("E135 tow path has a non-rigid transform".into());
+    }
+    Ok(t.to_matrix())
+}
+fn inspect_tow_lod(scene: &WorldAsset) -> Result<ImportedTowLod, String> {
+    let w = &scene.world;
+    let ground = measured_node(scene, "Ground")?.ok_or("E135 missing real Ground")?;
+    let mut ground_matrix = Mat4::IDENTITY;
+    let mut seen = BTreeSet::new();
+    let mut node = ground;
+    loop {
+        if seen.len() >= 32 || !seen.insert(node) {
+            return Err("E135 cyclic/bounded Ground hierarchy".into());
+        }
+        ground_matrix = rigid_transform(w, node)? * ground_matrix;
+        let Some(p) = w.get::<ChildOf>(node) else {
+            break;
+        };
+        node = p.parent();
+    }
+    // Existing model convention is rooted at the actual Ground; a root
+    // rotation changes the interpretation of -Z and cannot be guessed away.
+    let axes = ground_matrix.to_cols_array();
+    let canonical =
+        Mat4::from_translation(ground_matrix.transform_point3(Vec3::ZERO)).to_cols_array();
+    if axes
+        .into_iter()
+        .zip(canonical)
+        .any(|(a, b)| !a.is_finite() || (a - b).abs() > 1e-4)
+    {
+        return Err("E135 noncanonical Ground frame".into());
+    }
+    let measure = |name: &str| -> Result<Option<(DVec3, Vec<String>)>, String> {
+        let Some(mut e) = measured_node(scene, name)? else {
+            return Ok(None);
+        };
+        let mut path = Vec::new();
+        let mut relative = Mat4::IDENTITY;
+        let mut seen = BTreeSet::new();
+        loop {
+            if seen.len() >= 32 || !seen.insert(e) {
+                return Err("E135 cyclic or too deep tow hierarchy".into());
+            }
+            let n = w
+                .get::<Name>(e)
+                .ok_or("E135 unnamed tow ancestor")?
+                .as_str();
+            path.push(n.to_owned());
+            if e == ground {
+                path.reverse();
+                let pos = relative.transform_point3(Vec3::ZERO).as_dvec3();
+                if !pos.is_finite() {
+                    return Err("E135 invalid world-relative tow point".into());
+                }
+                return Ok(Some((pos, path)));
+            }
+            let lower = n.to_ascii_lowercase();
+            // The approved original content identity is the final permission.
+            // These common articulation names provide an additional refusal,
+            // never a shortcut to approving a merely static-looking node.
+            if [
+                "joint",
+                "wheel",
+                "suspension",
+                "steer",
+                "propeller",
+                "door",
+                "arm",
+                "hinge",
+                "anim",
+            ]
+            .iter()
+            .any(|k| lower.contains(k))
+            {
+                return Err("E135 tow point attached to a moving/articulated hierarchy".into());
+            }
+            relative = rigid_transform(w, e)? * relative;
+            e = w
+                .get::<ChildOf>(e)
+                .ok_or("E135 anchor not rooted at Ground")?
+                .parent();
+        }
+    };
+    let front = measure(TOW_FRONT)?;
+    let rear = measure(TOW_REAR)?;
+    Ok(ImportedTowLod {
+        ground_m: ground_matrix.transform_point3(Vec3::ZERO).as_dvec3(),
+        front: front.as_ref().map(|(p, _)| *p),
+        rear: rear.as_ref().map(|(p, _)| *p),
+        front_path: front.map(|(_, p)| p),
+        rear_path: rear.map(|(_, p)| p),
+    })
+}
+fn approved_file(path: &str, approved: ReviewedTowFile) -> Result<String, String> {
+    use std::io::Read;
+    let file = std::path::Path::new("assets").join(path);
+    let m = std::fs::symlink_metadata(&file).map_err(|e| e.to_string())?;
+    if !m.is_file() || m.len() != approved.bytes || approved.bytes > MAX_ORIGINAL_BYTES {
+        return Err("E135 wrong original content length".into());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file)
+        .map_err(|e| e.to_string())?
+        .take(approved.bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != approved.bytes
+        || !bytes.starts_with(b"glTF")
+        || crate::save::depth::checksum(&bytes) != approved.checksum
+    {
+        return Err("E135 original content differs from native-reviewed identity".into());
+    }
+    Ok(format!("{:016x}", approved.checksum))
+}
+impl TowAnchorRegistry {
+    /// Future trusted loader calls with actual AssetServer Scene(0) handles;
+    /// current reviewed list is empty. Failed or changed source revokes the
+    /// previous type rather than keeping stale attachment points.
+    pub(crate) fn verify_reviewed_lods(
+        &mut self,
+        kind: VehicleKind,
+        server: &AssetServer,
+        scenes: &Assets<WorldAsset>,
+        handles: [Handle<WorldAsset>; 3],
+    ) -> Result<(), String> {
+        self.0.remove(kind.key());
+        let approved = APPROVED_TOW_CONTENT
+            .iter()
+            .find(|r| r.kind == kind)
+            .ok_or("E135 no approved real tow model")?;
+        let expected = paths(kind);
+        let mut lods = Vec::new();
+        let mut paths_seen = None;
+        for i in 0..3 {
+            if server.get_path(handles[i].id()).as_ref()
+                != Some(&GltfAssetLabel::Scene(0).from_asset(expected[i]))
+            {
+                return Err("E135 handle is not the exact original authored Scene(0)".into());
+            }
+            let content_id = approved_file(expected[i], approved.lod[i])?;
+            let scene = scenes
+                .get(&handles[i])
+                .ok_or("E135 original Scene(0) is not loaded")?;
+            let measurement = inspect_tow_lod(scene)?;
+            let ancestry = (measurement.front_path, measurement.rear_path);
+            if paths_seen.as_ref().is_some_and(|p| p != &ancestry) {
+                return Err("E135 LOD tow hierarchy mismatch".into());
+            }
+            paths_seen = Some(ancestry);
+            lods.push(AuthoredTowLod {
+                path: expected[i].into(),
+                content_id,
+                ground_m: measurement.ground_m,
+                front_ground_relative_m: measurement.front,
+                rear_ground_relative_m: measurement.rear,
+            });
+        }
+        let lod: [AuthoredTowLod; 3] = lods.try_into().map_err(|_| "E135 incomplete LOD")?;
+        self.register_authored(AuthoredTowModel {
+            kind,
+            lod,
+            can_tow: approved.can_tow,
+            can_be_towed: approved.can_be_towed,
+        })
+    }
+}
+/// No new ActionKind on existing protocol7: the actual owned transport cannot
+/// carry these commands today. Even a future content-list change alone is
+/// insufficient. UI deliberately has no button or predictive coupling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecoveryAvailability {
+    NoApprovedAnchors,
+    NoFrozenRulesAndProtocol,
+}
+pub(crate) fn availability() -> RecoveryAvailability {
+    if APPROVED_TOW_CONTENT.is_empty() {
+        RecoveryAvailability::NoApprovedAnchors
+    } else {
+        RecoveryAvailability::NoFrozenRulesAndProtocol
+    }
+}
+pub(crate) struct RecoveryRuntimePlugin;
+impl Plugin for RecoveryRuntimePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<RecoveryRig>()
+            .init_resource::<TowAnchorRegistry>()
+            .add_systems(crate::session::RoundSetup, clear_review_state)
+            .add_systems(
+                OnExit(crate::session::GameState::Playing),
+                clear_review_state,
+            )
+            .add_systems(
+                FixedUpdate,
+                sync_actual_epoch.in_set(crate::session::SimSet::Input),
+            );
+    }
+}
+fn clear_review_state(world: &mut World) {
+    // Local/transient only; never saved or accepted as a host proof. No
+    // current action can create a line because protocol/rules/art are absent.
+    world.insert_resource(RecoveryRig::default());
+    world.insert_resource(TowAnchorRegistry::default());
+}
+fn sync_actual_epoch(
+    epoch: Option<Res<crate::session::SnapshotEpoch>>,
+    mut rig: ResMut<RecoveryRig>,
+) {
+    if let Some(epoch) = epoch {
+        rig.begin_epoch(epoch.0);
+    }
+}
+pub(crate) fn forget_player(world: &mut World, player: PlayerId) {
+    if let Some(mut rig) = world.get_resource_mut::<RecoveryRig>() {
+        rig.forget_player(player);
     }
 }
 
@@ -1131,6 +1399,105 @@ mod tests {
             .register_authored(synthetic(VehicleKind::GKlasse))
             .unwrap();
         (values, grid, home, volume, fleet, players, registry)
+    }
+    #[test]
+    fn e135_actual_fifteen_shipped_lods_and_read_only_gate() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        for kind in [
+            VehicleKind::GKlasse,
+            VehicleKind::Unimog,
+            VehicleKind::Cessna,
+            VehicleKind::Hovercraft,
+            VehicleKind::Raumschiff,
+        ] {
+            for path in paths(kind) {
+                let b = std::fs::read(root.join(path)).unwrap();
+                assert_eq!(&b[..4], b"glTF");
+                let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+                assert_eq!(&b[16..20], b"JSON");
+                let json = std::str::from_utf8(&b[20..20 + n]).unwrap();
+                assert!(json.contains("\"Ground\""));
+                assert!(
+                    !json.contains("\"Tow_Front\"") && !json.contains("\"Tow_Rear\""),
+                    "Real authored content changed; redo native E135 review for {path}"
+                );
+            }
+        }
+        assert_eq!(availability(), RecoveryAvailability::NoApprovedAnchors);
+        let mut world = World::new();
+        world.insert_resource(RecoveryRig::default());
+        world.insert_resource(TowAnchorRegistry::default());
+        let registry = world.resource::<TowAnchorRegistry>();
+        for kind in [
+            VehicleKind::GKlasse,
+            VehicleKind::Unimog,
+            VehicleKind::Cessna,
+            VehicleKind::Hovercraft,
+            VehicleKind::Raumschiff,
+        ] {
+            assert!(!registry.compatible(kind, TowPoint::Front, false));
+            assert!(!registry.compatible(kind, TowPoint::Rear, true));
+        }
+        world.resource_mut::<RecoveryRig>().begin_epoch(8);
+        forget_player(&mut world, PlayerId::GUEST);
+        clear_review_state(&mut world);
+        assert!(world.resource::<RecoveryRig>().views().next().is_none());
+    }
+    #[test]
+    fn e135_imported_scene_tow_hierarchy_exact_and_never_approved_by_name() {
+        let make = |moving: bool, duplicate: bool, scale: bool, detached: bool| {
+            let mut w = World::new();
+            let root = w.spawn((Name::new("Ground"), Transform::IDENTITY)).id();
+            let body = w
+                .spawn((
+                    Name::new(if moving { "Joint_Wheel" } else { "Chassis" }),
+                    Transform::from_xyz(0., 0.4, 0.),
+                    ChildOf(root),
+                ))
+                .id();
+            w.spawn((
+                Name::new(TOW_FRONT),
+                Transform::from_xyz(0., 0.3, -1.7),
+                ChildOf(body),
+            ));
+            let t = Transform::from_xyz(0., 0.3, 1.8).with_scale(if scale {
+                Vec3::splat(1.1)
+            } else {
+                Vec3::ONE
+            });
+            if detached {
+                w.spawn((Name::new(TOW_REAR), t));
+            } else {
+                w.spawn((Name::new(TOW_REAR), t, ChildOf(body)));
+            }
+            if duplicate {
+                w.spawn((Name::new(TOW_FRONT), Transform::IDENTITY, ChildOf(root)));
+            }
+            WorldAsset::new(w)
+        };
+        let inspected = inspect_tow_lod(&make(false, false, false, false)).unwrap();
+        assert!((inspected.front.unwrap() - DVec3::new(0., 0.7, -1.7)).length() < 1e-6);
+        assert!((inspected.rear.unwrap() - DVec3::new(0., 0.7, 1.8)).length() < 1e-6);
+        assert_eq!(
+            inspected.front_path.unwrap(),
+            ["Ground", "Chassis", "Tow_Front"]
+        );
+        for flags in [
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+            (false, false, false, true),
+        ] {
+            assert!(inspect_tow_lod(&make(flags.0, flags.1, flags.2, flags.3)).is_err());
+        }
+        // A structurally plausible test scene never grants an authored model
+        // approval. Actual approved file identity list is still empty.
+        assert_eq!(availability(), RecoveryAvailability::NoApprovedAnchors);
+        assert!(!TowAnchorRegistry::default().compatible(
+            VehicleKind::GKlasse,
+            TowPoint::Rear,
+            true
+        ));
     }
     #[test]
     fn e135_missing_real_model_anchor_fails_closed_and_lod_mismatch_rejected() {

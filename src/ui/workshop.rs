@@ -379,6 +379,16 @@ fn render(p: &mut ChildSpawnerCommands, key: &RefreshKey) {
             TypeRole::Heading,
         );
         theme::label(c, workshop_status(v.workshop_status, l), TypeRole::Body);
+        use crate::vehicles::recovery::{availability,RecoveryAvailability};
+        theme::label_color(c,
+            match availability(){
+                RecoveryAvailability::NoApprovedAnchors=>l.text(
+                    "Fahrzeugbergung: noch gesperrt. Freigegebene Zugpunkte und Bergungsregeln fehlen.",
+                    "Vehicle recovery: locked. Reviewed tow anchors and recovery rules are missing."),
+                RecoveryAvailability::NoFrozenRulesAndProtocol=>l.text(
+                    "Fahrzeugbergung: noch gesperrt. Die bestätigten Regeln und Koop-Aktionsroute fehlen.",
+                    "Vehicle recovery: locked. Confirmed rules and the co-op action route are missing."),
+            },TypeRole::Caption,RUST);
         theme::label_color(
             c,
             label_asset(v.workshop_asset, l),
@@ -692,4 +702,20 @@ mod tests {
         assert!(enabled(&v, StationControl::BuyWorkshop));
         assert!(!enabled(&v, StationControl::Hangar(HangarCommand::Buy)));
     }
+    #[test]
+    fn e135_actual_workshop_read_only_recovery_status_has_no_action(){
+        for lang in [LocalLanguage::De,LocalLanguage::En]{
+            let mut world=World::new();
+            let key=RefreshKey{epoch:1,lang,actor:PlayerId::HOST,access:true,
+                view:StationView{active:true,..default()},selection:Selection::default()};
+            let mut queue=CommandQueue::default();
+            {let mut commands=Commands::new(&mut queue,&world);commands.spawn(Node::default()).with_children(|c|render(c,&key));}
+            queue.apply(&mut world);
+            let name=lang.text("Fahrzeugbergung: noch gesperrt.","Vehicle recovery: locked.");
+            let label=world.query::<(Entity,&Text)>().iter(&world).find_map(|(e,t)|t.0.starts_with(name).then_some(e)).expect("actual localized native status");
+            let mut node=Some(label);
+            while let Some(e)=node{assert!(world.get::<Button>(e).is_none());assert!(world.get::<WidgetKey>(e).is_none());node=world.get::<ChildOf>(e).map(|p|p.parent());}
+        }
+    }
+
 }
