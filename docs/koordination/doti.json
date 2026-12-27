@@ -371,26 +371,6 @@
       "updated": "2026-12-27T19:24:27+00:00"
     },
     {
-      "task": "E156-E158-DOT-LIVE-MODES",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/menu.rs",
-        "src/menu/freeplay_world.rs",
-        "src/ui/session.rs",
-        "src/session.rs",
-        "src/session/mode.rs",
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "src/net/sync.rs",
-        "src/net/depth_sync.rs",
-        "src/net/sync/save_worker.rs",
-        "docs/abnahme/E156-E158-live-doti.md"
-      ],
-      "note": "Actual Freeplay/Sandbox editor world creation and immutable mode persistence/rejoin; preserve normal game legacy/save and achievement lock and tested E121/E125 behavior; no campaign tuning edits",
-      "updated": "2026-12-27T19:14:32+00:00"
-    },
-    {
       "task": "E132-E133-DOT-LIVE-UPGRADES",
       "slot": 5,
       "state": "working",
@@ -462,6 +442,19 @@
       ],
       "note": "Productive actual paid station/garage/hangar and original model readiness, real service proof for vehicle upgrades, no invented building art or free supplies",
       "updated": "2026-12-27T19:25:22+00:00"
+    },
+    {
+      "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/menu/freeplay_rules.rs",
+        "src/menu/freeplay_world.rs",
+        "src/save/presets.rs",
+        "docs/abnahme/E159-E160-doti.md"
+      ],
+      "note": "Actual typed Freeplay rules editor and eight validated profiles import/export, safe future-only pending authority plan; no hidden personal info or campaign mutation",
+      "updated": "2026-12-27T19:30:05+00:00"
     }
   ],
   "acks": [
@@ -489,5 +482,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:25:22+00:00"
+  "reported_at": "2026-12-27T19:30:05+00:00"
 }
