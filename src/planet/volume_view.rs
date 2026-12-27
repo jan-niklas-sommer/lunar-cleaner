@@ -459,7 +459,18 @@ impl MeshBuilder {
             if a.cross(b).length_squared() < 1e-18 {
                 continue;
             }
-            let indices = if a.cross(b).dot(vertices[0].normal) >= 0.0 {
+            // Winding is geometric ownership, NOT a material/shading
+            // normal. A taper from a real high column to a coarse shared
+            // edge can be almost vertical; its analytic bed normal may
+            // tilt the wrong direction and invert a top face. The radial
+            // projection of each top triangle is unambiguous. Wall/skirt
+            // normals separately point from their higher column to air.
+            let front = match face {
+                Face::Top => (vertices[0].body + vertices[i].body + vertices[i + 1].body)
+                    .normalize_or(vertices[0].normal),
+                Face::Wall | Face::Skirt => vertices[0].normal,
+            };
+            let indices = if a.cross(b).dot(front) >= 0.0 {
                 [first, first + i as u32, first + i as u32 + 1]
             } else {
                 [first, first + i as u32 + 1, first + i as u32]
@@ -956,8 +967,8 @@ fn coarse_edited_patch<S: MeshSource>(
                 } else {
                     None
                 };
-                if let Some(low) = side.and_then(|i| ns[i]) {
-                    coarse_block_wall(ctx, mesh, anchor, a, q, c, &low.column, &edge);
+                if let Some((side, low)) = side.and_then(|i| ns[i].map(|low| (i, low))) {
+                    coarse_block_wall(ctx, mesh, anchor, a, q, c, &low.column, &edge, side);
                 } else if side.is_none() {
                     boundary_skirt(ctx, mesh, anchor, a, q, c, c, true);
                 }
@@ -975,6 +986,7 @@ fn coarse_block_wall<S: MeshSource>(
     high: &VisualColumn,
     low: &VisualColumn,
     edge: &CoarsePatchEdge,
+    side: usize,
 ) {
     if high.total_mm <= low.total_mm || a.distance_squared(b) < 1e-18 {
         return;
@@ -983,9 +995,20 @@ fn coarse_block_wall<S: MeshSource>(
     let pb = ctx.local_point(b);
     let ea = coarse_boundary(ctx, edge, a);
     let eb = coarse_boundary(ctx, edge, b);
-    let n = (pb.dir - pa.dir)
+    let mut n = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
+    // Actual high block owns this interface. Verify its oriented wall
+    // against the real neighbor on that side, independent of clipping or
+    // tapered corner shape. A wall always faces the lower-height air.
+    let outward = [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side];
+    let mid = (a + b) * 0.5;
+    let grid = ctx.source.grid();
+    let toward_low =
+        grid.from_local(ctx.hex, mid + outward * CELL_M) - grid.from_local(ctx.hex, mid);
+    if n.dot(toward_low) < 0.0 {
+        n = -n;
+    }
     let vertex = |p: SurfacePoint, e: Option<DVec3>, mm: u32, upper: u32| Vertex {
         body: e.unwrap_or(p.at_mm(mm)),
         normal: n,
@@ -1854,6 +1877,41 @@ mod tests {
             }
             best
         }
+    }
+    #[test]
+    fn steep_top_taper_winding_is_radial_not_tilted_bed_normal() {
+        let flat = Flat {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let mut ctx = FieldContext::new(&flat, flat.hex);
+        let pa = ctx.local_point(DVec2::ZERO);
+        let pb = ctx.local_point(DVec2::new(0.2, 0.));
+        let pc = ctx.local_point(DVec2::new(0., 0.2));
+        let body = [pa.at_mm(0), pb.at_mm(5000), pc.at_mm(0)];
+        let geometric = (body[1] - body[0]).cross(body[2] - body[0]).normalize();
+        let radial = (body[0] + body[1] + body[2]).normalize();
+        // A plausible tilted substrate normal differs from the nearly
+        // vertical top taper. Old winding by this shading normal culled it.
+        let tilt = (pb.dir - pa.dir).normalize();
+        let shade = (radial + tilt * 0.4).normalize();
+        assert!(geometric.dot(radial) > 0.0 && geometric.dot(shade) < 0.0);
+        let v = body.map(|body| Vertex {
+            body,
+            normal: shade,
+            border: 1.,
+            depth_m: 0.,
+        });
+        let anchor = pa.at_mm(0);
+        let mut mesh = MeshBuilder::default();
+        mesh.face(flat.hex, anchor, &v, 0, 0., 150, 5000, Face::Top);
+        let probe = ProbeMesh::new(mesh.finish(anchor));
+        let mid = (body[0] + body[1] + body[2]) / 3.;
+        let hit = probe.first_hit(mid + geometric, -geometric, 2.0);
+        assert!(
+            (hit - 1.).abs() < 1e-4,
+            "steep opaque top face must face air; hit={hit}"
+        );
     }
     #[test]
     fn coarse_parent_chords_and_crossing_stitches_are_closed() {
