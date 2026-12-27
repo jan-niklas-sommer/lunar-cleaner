@@ -43,6 +43,7 @@ pub enum ControllerContext {
     Hovercraft,
     Plane,
     Ship,
+    DeveloperFly,
 }
 impl ControllerContext {
     const fn mask(self) -> u64 {
@@ -61,6 +62,7 @@ impl ControllerContext {
         matches!(self, Self::Menu | Self::Shop)
     }
 }
+pub const DEFAULT_DEADZONE: f32 = 0.18;
 const WALK: u64 = ControllerContext::Walk.mask();
 const BUILD: u64 = ControllerContext::Build.mask();
 const ROAD: u64 = ControllerContext::OffRoad.mask();
@@ -70,6 +72,7 @@ const PLANE: u64 = ControllerContext::Plane.mask();
 const SHIP: u64 = ControllerContext::Ship.mask();
 const MAP: u64 = ControllerContext::Map.mask();
 const PHOTO: u64 = ControllerContext::Photo.mask();
+const DEV: u64 = ControllerContext::DeveloperFly.mask();
 const MENUS: u64 = ControllerContext::Menu.mask() | ControllerContext::Shop.mask();
 const PLAY: u64 = WALK | BUILD | ROAD | TRUCK | HOVER | PLANE | SHIP;
 const VEHICLES: u64 = ROAD | TRUCK | HOVER | PLANE | SHIP;
@@ -264,9 +267,11 @@ pub enum ControlAction {
     MapNext,
     MapZoomIn,
     MapZoomOut,
+    FlyFaster,
+    FlySlower,
 }
 impl ControlAction {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 38] = [
         Self::JumpJetpack,
         Self::Sprint,
         Self::Tool,
@@ -303,6 +308,8 @@ impl ControlAction {
         Self::MapNext,
         Self::MapZoomIn,
         Self::MapZoomOut,
+        Self::FlyFaster,
+        Self::FlySlower,
     ];
     pub fn id(self) -> &'static str {
         use ControlAction::*;
@@ -343,6 +350,8 @@ impl ControlAction {
             MapNext => "map_next",
             MapZoomIn => "map_zoom_in",
             MapZoomOut => "map_zoom_out",
+            FlyFaster => "fly_faster",
+            FlySlower => "fly_slower",
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
@@ -354,13 +363,15 @@ impl ControlAction {
             JumpJetpack | Tool | Workbench | PreviousTool | NextTool => WALK,
             Sprint => WALK | BUILD,
             Interact => WALK | VEHICLES,
-            Pause | OpenMap | OpenShop | Ping => PLAY,
+            Pause => PLAY | DEV,
+            OpenMap | OpenShop | Ping => PLAY,
             AssignHelper => WALK | VEHICLES,
             CameraCycle => VEHICLES,
             BuildConfirm | BuildCancel => BUILD,
             VehicleWork => TRUCK | HOVER | SHIP,
             FlightToggle => SHIP,
-            ClimbUp | ClimbDown => PLANE | SHIP,
+            ClimbUp | ClimbDown => PLANE | SHIP | DEV,
+            FlyFaster | FlySlower => DEV,
             UiPrevious | UiNext | UiActivate | UiValueDown | UiValueUp | UiPaste | PageUp
             | PageDown => MENUS,
             Back => MENUS | MAP | PHOTO,
@@ -377,8 +388,8 @@ impl ControlAction {
             Sprint => Ls,
             Interact | UiPaste | MapPing => West,
             Workbench => Left,
-            PreviousTool | PageUp => Lb,
-            NextTool | PageDown => Rb,
+            PreviousTool | PageUp | FlySlower => Lb,
+            NextTool | PageDown | FlyFaster => Rb,
             Pause => Start,
             OpenMap => Up,
             OpenShop => Right,
@@ -435,7 +446,7 @@ pub struct GamepadConfig {
 impl Default for GamepadConfig {
     fn default() -> Self {
         Self {
-            deadzone: 0.18,
+            deadzone: DEFAULT_DEADZONE,
             look_sensitivity: 1.0,
             revision: 0,
             bindings: ControlAction::ALL
@@ -446,12 +457,25 @@ impl Default for GamepadConfig {
     }
 }
 impl GamepadConfig {
+    pub fn add_developer_defaults(&mut self) {
+        for action in [ControlAction::FlyFaster, ControlAction::FlySlower] {
+            self.bindings
+                .entry(action)
+                .or_insert_with(|| [Some(action.default_control()), None].into());
+        }
+    }
     pub fn binding(&self, action: ControlAction) -> Pair {
         self.bindings
             .get(&action)
             .copied()
             .map(Pair::from)
-            .unwrap_or([None, None])
+            .unwrap_or_else(|| {
+                if matches!(action, ControlAction::FlySlower | ControlAction::FlyFaster) {
+                    [Some(action.default_control()), None]
+                } else {
+                    [None, None]
+                }
+            })
     }
     pub fn validate(&self) -> Result<(), String> {
         if !self.deadzone.is_finite() || !(0.0..=0.45).contains(&self.deadzone) {
@@ -566,6 +590,9 @@ pub struct ControllerFrame {
     /// A single fresh raw physical button for the E181 capture UI; no translated identity.
     pub candidate: Option<PadControl>,
     pub device: Option<Entity>,
+    pub seat: Option<VehicleId>,
+    pub snapshot_epoch: u64,
+    pub local_player: Option<crate::session::types::PlayerId>,
     pub context: ControllerContext,
     pub glyphs: InputGlyphs,
     pub move_axes: Vec2,
@@ -579,6 +606,36 @@ pub struct ControllerFrame {
     pressed: u64,
 }
 impl ControllerFrame {
+    /// The fixed simulation can change local ownership/seat/epoch between
+    /// PreUpdate sampling and gameplay producers. Revalidate it at consumption.
+    pub fn current_for(&self, player: crate::session::types::PlayerId, epoch: u64) -> bool {
+        self.armed
+            && self.device.is_some()
+            && self.local_player == Some(player)
+            && self.snapshot_epoch == epoch
+    }
+    pub fn walk_context(&self) -> bool {
+        self.seat.is_none()
+            && matches!(
+                self.context,
+                ControllerContext::Walk | ControllerContext::Build
+            )
+    }
+    pub fn vehicle_context(&self, id: VehicleId, kind: VehicleKind) -> bool {
+        self.seat == Some(id) && self.context == ControllerContext::vehicle(kind)
+    }
+    pub fn look_pixels(&self, dt: f32, radians_per_pixel: f64) -> Vec2 {
+        if !dt.is_finite()
+            || dt <= 0.0
+            || !radians_per_pixel.is_finite()
+            || radians_per_pixel <= 0.0
+        {
+            return Vec2::ZERO;
+        }
+        Vec2::new(self.look_axes.x, -self.look_axes.y)
+            * (2.0 * dt.min(0.05) / radians_per_pixel as f32)
+    }
+
     pub fn pressed(&self, action: ControlAction) -> bool {
         self.pressed & action.mask() != 0
     }
@@ -713,6 +770,9 @@ impl Sampler {
         }
         let mut frame = ControllerFrame {
             device: gate.device,
+            seat: gate.seat,
+            snapshot_epoch: gate.epoch,
+            local_player: gate.local,
             context: gate.context,
             glyphs: self.glyphs,
             ..default()
@@ -798,7 +858,7 @@ impl Sampler {
                 })
                 .fold(0.0f32, f32::max)
         };
-        if gate.context.mask() & PLAY != 0 {
+        if gate.context.mask() & (PLAY | DEV) != 0 {
             frame.move_axes = left;
             frame.look_axes = right * config.look_sensitivity;
             frame.climb = amount(ControlAction::ClimbUp) - amount(ControlAction::ClimbDown);
@@ -808,7 +868,7 @@ impl Sampler {
         }
         // A context change wins over all competing one-shot and held actions
         // in that frame. E.g. Start+RT opens Pause, never one extra heat pulse.
-        let exclusive = if gate.context.mask() & PLAY != 0 {
+        let exclusive = if gate.context.mask() & (PLAY | DEV) != 0 {
             [
                 ControlAction::Pause,
                 ControlAction::OpenMap,
@@ -923,7 +983,7 @@ fn sample_gamepad(
         InputMode::Map => ControllerContext::Map,
         InputMode::Photo => ControllerContext::Photo,
         InputMode::Play if menu => ControllerContext::Menu,
-        InputMode::Play if camera == CameraMode::Fly => ControllerContext::Inactive,
+        InputMode::Play if camera == CameraMode::Fly => ControllerContext::DeveloperFly,
         InputMode::Play if seat.is_some() => seat
             .and_then(|id| fleet.as_ref()?.all.get(&id))
             .map_or(ControllerContext::Inactive, |v| {
@@ -1016,6 +1076,159 @@ fn navigate_native(
     }
 }
 
+/// Small registered Bevy controller + real game command queue. Tests of the
+/// existing producers run directly to avoid graphics, network or save IO.
+#[cfg(test)]
+pub(crate) mod producer_fixture {
+    use super::*;
+    use crate::{
+        balancing::Balancing,
+        session::{
+            self, Inbox, NextSeq, Outbox, Role, TickActions, TickHits, TickThaw, ToHost, types::*,
+        },
+        vehicles::fleet::{Driver, Vehicle},
+        world_origin::{MainCamera, WorldOrigin},
+    };
+    use bevy::{
+        ecs::system::RunSystemOnce,
+        input::gamepad::{
+            GamepadAxis, GamepadConnection, RawGamepadAxisChangedEvent,
+            RawGamepadButtonChangedEvent, RawGamepadEvent,
+        },
+        math::DVec3,
+        window::{CursorGrabMode, CursorOptions},
+    };
+    pub fn app(role: Role) -> App {
+        let mut a = App::new();
+        a.add_plugins((bevy::input::InputPlugin, crate::input::InputPlugin))
+            .insert_resource(role)
+            .insert_resource(LocalPlayer(if role == Role::Guest {
+                PlayerId::GUEST
+            } else {
+                PlayerId::HOST
+            }))
+            .insert_resource(SnapshotEpoch(7))
+            .init_resource::<Players>()
+            .init_resource::<Outbox>()
+            .init_resource::<Inbox>()
+            .init_resource::<ToHost>()
+            .init_resource::<NextSeq>()
+            .init_resource::<TickActions>()
+            .init_resource::<TickHits>()
+            .init_resource::<TickThaw>()
+            .init_resource::<Fleet>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap())
+            .insert_resource(WorldOrigin(DVec3::ZERO));
+        let id = a.world().resource::<LocalPlayer>().0;
+        a.world_mut().resource_mut::<Players>().join(
+            id,
+            PlayerPose {
+                pos: DVec3::Y * 300.0,
+                look: DVec3::NEG_Z,
+            },
+        );
+        a.world_mut().spawn((
+            Window {
+                focused: true,
+                ..default()
+            },
+            PrimaryWindow,
+            CursorOptions {
+                grab_mode: CursorGrabMode::Locked,
+                ..default()
+            },
+        ));
+        a.world_mut()
+            .spawn((MainCamera, Transform::from_xyz(0.0, 301.0, 0.0)));
+        a
+    }
+    pub fn local(app: &App) -> PlayerId {
+        app.world().resource::<LocalPlayer>().0
+    }
+    pub fn connect(app: &mut App) -> Entity {
+        let id = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(GamepadConnectionEvent::new(
+            id,
+            GamepadConnection::Connected {
+                name: "E121 fixture".into(),
+                vendor_id: None,
+                product_id: None,
+            },
+        ));
+        app.update();
+        app.update();
+        id
+    }
+    pub fn disconnect(app: &mut App, id: Entity) {
+        app.world_mut().write_message(GamepadConnectionEvent::new(
+            id,
+            GamepadConnection::Disconnected,
+        ));
+        app.update();
+        app.update();
+    }
+    pub fn button(app: &mut App, id: Entity, button: PadControl, value: f32) {
+        app.world_mut()
+            .write_message(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(
+                id,
+                button.button(),
+                value,
+            )));
+        app.update();
+    }
+    pub fn axis(app: &mut App, id: Entity, axis: GamepadAxis, value: f32) {
+        app.world_mut()
+            .write_message(RawGamepadEvent::Axis(RawGamepadAxisChangedEvent::new(
+                id, axis, value,
+            )));
+        app.update();
+    }
+    pub fn actions(app: &mut App) -> Vec<ActionKind> {
+        let w = app.world_mut();
+        w.run_system_once(session::begin_tick).unwrap();
+        if *w.resource::<Role>() == Role::Guest {
+            std::mem::take(&mut w.resource_mut::<ToHost>().0)
+                .into_iter()
+                .map(|a| a.kind)
+                .collect()
+        } else {
+            w.resource::<TickActions>()
+                .0
+                .iter()
+                .map(|a| a.kind.clone())
+                .collect()
+        }
+    }
+    pub fn vehicle(app: &mut App, id: VehicleId, kind: VehicleKind, seated: bool) {
+        let player = local(app);
+        let mut w = app.world_mut();
+        w.resource_mut::<Fleet>().all.insert(
+            id,
+            Vehicle {
+                id,
+                kind,
+                pos: DVec3::Y * 300.0,
+                last_pos: DVec3::Y * 300.0,
+                forward: DVec3::NEG_Z,
+                speed: 0.0,
+                breite_stufe: 0,
+                tempo_stufe: 0,
+                driver: seated.then_some(Driver::Player(player)),
+                intent: DriveIntent::default(),
+                energy: 1.0,
+                working: false,
+                flying: false,
+            },
+        );
+        w.resource_mut::<Players>().get_mut(player).unwrap().vehicle = seated.then_some(id);
+        w.insert_resource(if seated {
+            CameraMode::Vehicle(id)
+        } else {
+            CameraMode::Walk
+        });
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
