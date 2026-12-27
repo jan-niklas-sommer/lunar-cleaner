@@ -17,7 +17,7 @@ $ErrorActionPreference='Stop'
 if(Get-Process -Name eisplanet -ErrorAction SilentlyContinue){throw 'Exclusive Eisplanet review slot not free.'}
 $exe=(Resolve-Path -LiteralPath $Exe).Path
 if([IO.Path]::GetFileName($exe)-ine'eisplanet.exe'){throw 'Expected frozen eisplanet.exe'}
-$gameDir=Split-Path -LiteralPath $exe -Parent
+$gameDir=[IO.Path]::GetDirectoryName($exe)
 $balance=Join-Path $gameDir 'assets\balancing.toml'
 $sounds=Join-Path $gameDir 'assets\audio\ice_layers\manifest.json'
 foreach($file in @($balance,$sounds)){if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw 'Missing frozen matching balance/audio assets.'}}
