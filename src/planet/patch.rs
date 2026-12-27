@@ -39,6 +39,15 @@ pub(super) const EMPTY: PatchBits = [0; PATCH_CELLS];
 pub(super) fn cell_center(x: i32, y: i32) -> DVec2 {
     DVec2::new(x as f64 + 0.5, y as f64 + 0.5) * CELL_M
 }
+// Cross-module tests must use the exact production raster cell area/centre
+// without making the internal Rows storage part of the production API.
+#[cfg(test)]
+pub(crate) fn fixture_cell_area(grid: &crate::planet::grid::PlanetGrid, hex: crate::session::types::HexId) -> f64 {
+    grid.area_m2(hex) / Rows::of_hex(grid, hex).cells() as f64
+}
+#[cfg(test)]
+pub(crate) fn fixture_cell_center(x: i32, y: i32) -> DVec2 { cell_center(x, y) }
+
 
 pub(super) fn count(bits: &PatchBits) -> u64 {
     bits.iter().map(|row| row.count_ones() as u64).sum()

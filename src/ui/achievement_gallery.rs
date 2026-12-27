@@ -1042,6 +1042,7 @@ mod tests {
         let mut nav = SystemState::<TabNavigation>::new(app.world_mut());
         let next = nav
             .get(app.world())
+            .expect("actual TabNavigation system parameter")
             .navigate(app.world().resource::<InputFocus>(), NavAction::Next)
             .unwrap();
         assert_eq!(next, second);

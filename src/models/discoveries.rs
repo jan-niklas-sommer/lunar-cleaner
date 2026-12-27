@@ -432,7 +432,7 @@ mod tests {
             economy::ledger::Ledger,
             planet::{
                 excavation::{VolumeHit, melt_cell},
-                patch::{self, CELL_M, Rows},
+                patch::{self, CELL_M},
             },
             session::{
                 Role,
@@ -503,7 +503,7 @@ mod tests {
                 .excavation
                 .sample_at(&grid, &baseline, site.direction)
                 .unwrap();
-            let area = grid.area_m2(col.key.hex) / Rows::of_hex(&grid, col.key.hex).cells() as f64;
+            let area = patch::fixture_cell_area(&grid, col.key.hex);
             let rules = round.rules.for_cell_area(area).unwrap();
             let (mut lo, mut hi) = (0u64, 1_000_000_000u64);
             while lo < hi {
@@ -519,7 +519,7 @@ mod tests {
             let gx = i32::from(col.key.x) * 64 + i32::from(col.x);
             let gy = i32::from(col.key.y) * 64 + i32::from(col.y);
             hit(
-                grid.from_local(col.key.hex, patch::cell_center(gx, gy)),
+                grid.from_local(col.key.hex, patch::fixture_cell_center(gx, gy)),
                 CELL_M * 0.4,
                 lo,
             )
