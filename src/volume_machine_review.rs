@@ -10,7 +10,7 @@ use crate::{
     game::home_base::HomeBase,
     input::CameraMode,
     models::{registry::ModelReady, supply::BuildingVisualId, transport::VehicleModel},
-    planet::{grid::PlanetGrid, ice::IceWorld},
+    planet::{grid::PlanetGrid, ice::IceWorld, volume_view::{VolumeFieldVisible, VolumeFineVisible}},
     player::controller::LocalBody,
     session::{
         GameState, LocalPlayer, Outbox, Players, Role, RoundInfo, SimSet, SnapshotEpoch, TickHits,
@@ -26,18 +26,20 @@ use crate::{
     },
     tools::{thermal, use_tool::travel},
     vehicles::{
+        drive::{SmoothFleet, VehicleVisual},
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
-        terrain_contact::{VolumeContact, work_ready},
+        terrain_contact::{VolumeContact, review_tire_points, vehicle_support_frame, work_ready},
     },
-    world_origin::{MainCamera, WorldOrigin, render_translation},
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{
     math::DVec3,
+    mesh::VertexAttributeValues,
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     transform::TransformSystems,
 };
-use std::{collections::BTreeMap, path::PathBuf, time::Instant};
+use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
@@ -403,6 +405,256 @@ fn ground_ready(world: &mut World, at: DVec3) -> bool {
     crate::planet::volume_view::review_volume_surface_ready(world, grid.hex_at(at))
         && crate::planet::volume_view::review_volume_surface_ready(world, grid.hex_at(eye))
 }
+// Signed tire-shell clearance at the exact screenshot frame. A negative
+// value means the probe lies below the sampled outer surface. The actual
+// terrain query and CPU mesh triangle ray are independent: an apparently
+// buried tire can be a real wheel/pose issue OR a rendered terrain excess.
+const TIRE_PROBE_HEIGHT: f64 = 6.0;
+fn front_ray_triangle(eye: DVec3, ray: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<f64> {
+    let e = b - a;
+    let f = c - a;
+    let p = ray.cross(f);
+    let det = e.dot(p);
+    if det <= 1e-12 {
+        return None;
+    }
+    let d = eye - a;
+    let u = d.dot(p) / det;
+    if !(-1e-8..=1.0 + 1e-8).contains(&u) {
+        return None;
+    }
+    let q = d.cross(e);
+    let v = ray.dot(q) / det;
+    if v < -1e-8 || u + v > 1.0 + 1e-8 {
+        return None;
+    }
+    let t = f.dot(q) / det;
+    (t > 1e-5 && t < 2. * TIRE_PROBE_HEIGHT).then_some(t)
+}
+
+/// Only published, visible field/patch meshes; never hidden staging or
+/// invented analytical geometry. Sample the front face along each radial
+/// ray, preserving misses rather than substituting the authoritative bed.
+fn rendered_tire_gaps(world: &mut World, points: &[(usize, DVec3)]) -> Vec<Option<f64>> {
+    let mut best = vec![None; points.len()];
+    let mut hexes = BTreeSet::new();
+    let rays: Vec<_> = points
+        .iter()
+        .map(|(_, point)| {
+            let dir = point.normalize();
+            (*point + dir * TIRE_PROBE_HEIGHT, -dir)
+        })
+        .collect();
+    let (lo, hi) = rays.iter().fold(
+        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+        |(lo, hi), &(eye, ray)| {
+            let end = eye + ray * (2. * TIRE_PROBE_HEIGHT);
+            (lo.min(eye.min(end)), hi.max(eye.max(end)))
+        },
+    );
+    {
+        let grid = world.resource::<PlanetGrid>();
+        for (_, point) in points {
+            let h = grid.hex_at(point.normalize());
+            hexes.insert(h);
+            hexes.extend(grid.neighbors(h).iter().copied());
+        }
+    }
+    let mut q = world.query::<(
+        &Mesh3d,
+        &AbsolutePosition,
+        &Visibility,
+        Option<&VolumeFieldVisible>,
+        Option<&VolumeFineVisible>,
+    )>();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let mut candidates = 0usize;
+    let mut tested = 0usize;
+    for (handle, anchor, visible, field, patch) in q.iter(world) {
+        if *visible == Visibility::Hidden
+            || !field
+                .map(|x| x.hex)
+                .or_else(|| patch.map(|x| x.key.hex))
+                .is_some_and(|h| hexes.contains(&h))
+        {
+            continue;
+        }
+        let Some(mesh) = meshes.get(&handle.0) else {
+            continue;
+        };
+        let Some(VertexAttributeValues::Float32x3(vertices)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            continue;
+        };
+        let Some(indices) = mesh.indices() else {
+            continue;
+        };
+        candidates += 1;
+        let ids: Vec<_> = indices.iter().collect();
+        for tri in ids.chunks_exact(3) {
+            let a = anchor.0 + DVec3::from_array(vertices[tri[0]].map(f64::from));
+            let b = anchor.0 + DVec3::from_array(vertices[tri[1]].map(f64::from));
+            let c = anchor.0 + DVec3::from_array(vertices[tri[2]].map(f64::from));
+            let tri_lo = a.min(b).min(c);
+            let tri_hi = a.max(b).max(c);
+            if (0..3).any(|axis| tri_hi[axis] < lo[axis] - 1e-4 || tri_lo[axis] > hi[axis] + 1e-4) {
+                continue;
+            }
+            tested += 1;
+            for (i, &(eye, ray)) in rays.iter().enumerate() {
+                if let Some(t) = front_ray_triangle(eye, ray, a, b, c) {
+                    let gap = t - TIRE_PROBE_HEIGHT;
+                    best[i] = Some(best[i].map_or(gap, |old: f64| old.min(gap)));
+                }
+            }
+        }
+    }
+    info!(
+        "REVIEW E109 TIRE visible_meshes={candidates} nearby_triangles={tested} radii_found={}/{}",
+        best.iter().filter(|x| x.is_some()).count(),
+        points.len()
+    );
+    best
+}
+fn tire_minima(
+    points: &[(usize, DVec3)],
+    values: &[Option<f64>],
+    wheels: usize,
+) -> Vec<(Option<f64>, usize)> {
+    let mut result: Vec<(Option<f64>, usize)> = vec![(None, 0); wheels];
+    for (&(wheel, _), &gap) in points.iter().zip(values) {
+        if let Some(gap) = gap {
+            let (low, count) = &mut result[wheel];
+            *low = Some(low.map_or(gap, |old| old.min(gap)));
+            *count += 1;
+        }
+    }
+    result
+}
+fn tire_diagnostic(world: &mut World, v: &Vehicle, label: &str) {
+    let Some(smooth) = world.resource::<SmoothFleet>().0.get(&v.id).copied() else {
+        warn!("REVIEW E109 TIRE {label} no SmoothVehicle");
+        return;
+    };
+    let mut q = world.query::<(&VehicleVisual, &AbsolutePosition, &Transform)>();
+    let Some((root_pos, root_transform)) = q
+        .iter(world)
+        .find_map(|(id, pos, t)| (id.0 == v.id).then_some((pos.0, *t)))
+    else {
+        warn!("REVIEW E109 TIRE {label} no rendered vehicle root");
+        return;
+    };
+    // Compare smooth resource to the actually drawn root; unlike a synthetic
+    // collision frame the rendered quaternion/scale is the one used by art.
+    let (authoritative, displayed, auth, shown, expected_radius, anchors) = {
+        let Some(contact) = VolumeContact::new(
+            world.resource::<PlanetGrid>(),
+            Some(world.resource::<IceWorld>()),
+        ) else {
+            return;
+        };
+        let spec = contact.profile().strata.fahrwerk.vehicle(v.kind);
+        let Some(frame) = vehicle_support_frame(
+            &contact,
+            spec,
+            v.kind,
+            v.pos,
+            v.forward,
+            f64::from(v.intent.steer),
+        ) else {
+            return;
+        };
+        let normal = frame.normal;
+        let f = (v.forward - normal * v.forward.dot(normal)).normalize();
+        let authority = review_tire_points(
+            spec,
+            v.kind,
+            v.pos,
+            f.cross(normal),
+            f,
+            normal,
+            f64::from(v.intent.steer),
+        );
+        let rot = root_transform.rotation;
+        let displayed = review_tire_points(
+            spec,
+            v.kind,
+            root_pos,
+            (rot * Vec3::X * root_transform.scale.x).as_dvec3(),
+            (rot * Vec3::NEG_Z * root_transform.scale.z).as_dvec3(),
+            (rot * Vec3::Y * root_transform.scale.y).as_dvec3(),
+            f64::from(v.intent.steer),
+        );
+        let gaps = |points: &[(usize, DVec3)]| {
+            points
+                .iter()
+                .map(|(_, p)| {
+                    contact
+                        .volume
+                        .outer_radius(contact.grid, p.normalize())
+                        .map(|r| p.length() - r)
+                })
+                .collect::<Vec<_>>()
+        };
+        let auth = gaps(&authority);
+        let shown = gaps(&displayed);
+        (
+            authority,
+            displayed,
+            auth,
+            shown,
+            frame.radius_m + spec.abstand_m,
+            spec.aufstand_m.clone(),
+        )
+    };
+    let wheels = anchors.len();
+    let mesh = rendered_tire_gaps(world, &displayed);
+    let auth_min = tire_minima(&authoritative, &auth, wheels);
+    let shown_min = tire_minima(&displayed, &shown, wheels);
+    let mesh_min = tire_minima(&displayed, &mesh, wheels);
+    let excess: Vec<_> = shown
+        .iter()
+        .zip(&mesh)
+        .map(|(&actual, &rendered)| actual.zip(rendered).map(|(a, b)| b - a))
+        .collect();
+    let excess_min = tire_minima(&displayed, &excess, wheels);
+    info!(
+        "REVIEW E109 TIRE {label} id={} auth_radius={:.6} expected_radius={expected_radius:.6} root_radius={:.6} smooth_dist={:.6}m root_smooth={:.6}m root_rot_delta={:.6}rad scale={:?} steer={:.5} anchors_xz={anchors:?} wheels=(min_gap_m,probe_count) auth={auth_min:?} shown={shown_min:?} mesh={mesh_min:?} mesh_minus_actual_gap={excess_min:?}",
+        v.id.0,
+        v.pos.length(),
+        root_pos.length(),
+        smooth.pos.distance(v.pos),
+        root_pos.distance(smooth.pos),
+        root_transform.rotation.angle_between(smooth.rotation()),
+        root_transform.scale,
+        v.intent.steer
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn review_tire_radial_probe_respects_visible_front_and_gap() {
+    let a = DVec3::new(-1., -1., 0.);
+    let b = DVec3::new(1., -1., 0.);
+    let c = DVec3::new(0., 1., 0.);
+    let eye = DVec3::Z * TIRE_PROBE_HEIGHT;
+    assert_eq!(
+        front_ray_triangle(eye, DVec3::NEG_Z, a, b, c),
+        Some(TIRE_PROBE_HEIGHT)
+    );
+    assert_eq!(front_ray_triangle(eye, DVec3::NEG_Z, c, b, a), None);
+    let shifted = DVec3::Z * 0.25;
+    assert_eq!(
+        front_ray_triangle(eye, DVec3::NEG_Z, a + shifted, b + shifted, c + shifted),
+        Some(TIRE_PROBE_HEIGHT - 0.25)
+    );
+    assert_eq!(
+        front_ray_triangle(eye + DVec3::X * 3., DVec3::NEG_Z, a, b, c),
+        None
+    );
+}
+
 fn buildings_ready(world: &mut World, count: usize) -> bool {
     let mut q = world.query_filtered::<&BuildingVisualId, With<ModelReady>>();
     q.iter(world).count() >= count
@@ -1045,6 +1297,7 @@ fn machines(world: &mut World, s: &mut Review) {
                     e.ticks,
                     positive(world, Cause::Player(PlayerId::GUEST))
                 );
+                tire_diagnostic(world, &v, "HOST");
                 shot(world, s.path.clone());
                 s.next(8);
             }
@@ -1084,6 +1337,7 @@ fn machines(world: &mut World, s: &mut Review) {
                     positive(world, Cause::Vehicle(id)),
                     v.energy
                 );
+                tire_diagnostic(world, &v, "HELPER");
                 shot(world, s.secondary());
                 s.next(10);
             }
