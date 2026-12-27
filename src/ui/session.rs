@@ -32,6 +32,7 @@ use crate::{
         home,
         freeplay_world::{FreeplayEditor,EditorIntent,EditorOutcome},
         options::{self, Setting},
+        navigation::{HomePage, WorldChoice, WorldEntry, WorldListMetadata},
         theme::{self, ButtonStyle, Entrance, StyledField, TypeRole},
         widgets::{self, ResponsiveGroup, ShellPanel, UiSignal, UiSignals, WidgetKey},
     },
@@ -147,6 +148,7 @@ enum Field {
     Port,
     Address,
     Code,
+    Seed,
 }
 
 #[derive(Resource, Clone, Debug)]
@@ -154,6 +156,7 @@ struct Inputs {
     port: String,
     address: String,
     code: String,
+    seed: String,
 }
 
 impl Default for Inputs {
@@ -162,6 +165,7 @@ impl Default for Inputs {
             port: DEFAULT_PORT.to_string(),
             address: String::new(),
             code: String::new(),
+            seed: String::new(),
         }
     }
 }
@@ -172,6 +176,7 @@ impl Inputs {
             Field::Port => &self.port,
             Field::Address => &self.address,
             Field::Code => &self.code,
+            Field::Seed => &self.seed,
         }
     }
 
@@ -180,6 +185,7 @@ impl Inputs {
             Field::Port => &mut self.port,
             Field::Address => &mut self.address,
             Field::Code => &mut self.code,
+            Field::Seed => &mut self.seed,
         }
     }
 
@@ -191,6 +197,12 @@ impl Inputs {
                 .map_err(|_| "Der Port muss eine Zahl von 0 bis 65535 sein.".to_string())?,
         };
         Ok(port)
+    }
+
+    fn seed(&self) -> Result<Option<u64>, String> {
+        let text = self.seed.trim();
+        if text.is_empty() { return Ok(None); }
+        text.parse().map(Some).map_err(|_| "Seed must be an unsigned 64-bit integer".into())
     }
 
     fn host(&self) -> Result<NetRequest, String> {
@@ -213,6 +225,11 @@ enum MenuAction {
     Solo,
     CampaignSolo,CampaignHost,FreeplaySolo,FreeplayHost,SandboxSolo,SandboxHost,
     WorldProfile,LoadModeSolo(crate::save::ModeSlot),LoadModeHost(crate::save::ModeSlot),
+    OpenSolo,
+    OpenCoop,
+    OpenCreate,
+    SelectWorld(WorldChoice),
+    Gallery,
     OpenHost,
     OpenJoin,
     AdvancedHost,
@@ -269,7 +286,11 @@ struct MenuState {
     focus_target: Option<String>,
     save_preview: Option<String>,
     save_problem: Option<String>,
-    mode_slots:Vec<crate::save::ModeSlot>,
+    mode_slots:Vec<WorldEntry>,
+    selected_world:Option<WorldChoice>,
+    legacy_modified:Option<SystemTime>,
+    slot_problem:Option<String>,
+    editor_return_focus:Option<MenuAction>,
     editor_host_port:Option<u16>,
     options_before: Option<Preferences>,
     /// Mapping edits are isolated from the active input scheme until the
@@ -298,14 +319,6 @@ struct MenuState {
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-enum HomePage {
-    #[default]
-    Home,
-    Host,
-    Join,
-}
-
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 enum Modal {
     #[default]
     None,
@@ -316,6 +329,7 @@ enum Modal {
     Research,
     Report,
     WorldEditor,
+    Gallery,
 }
 
 fn action_key(action: MenuAction) -> String {
@@ -326,20 +340,35 @@ fn field_key(field: Field) -> String {
 }
 
 fn refresh_save_header(world: &mut World) {
-    let preview = crate::save::default_path().and_then(|path| crate::save::preview_header(&path));
-    let slots=crate::save::mode_slots(crate::test_world::for_world(world)).unwrap_or_default();
+    let legacy_path = crate::save::default_path();
+    let legacy_modified = legacy_path.as_ref().ok().and_then(|path| std::fs::metadata(path).ok()).and_then(|m| m.modified().ok());
+    let preview = legacy_path.and_then(|path| crate::save::preview_header(&path));
+    let ctx=crate::test_world::for_world(world);
+    let entries=crate::save::mode_slots(ctx).map(|slots| slots.into_iter().map(|slot| {
+        let path=slot.path(ctx).ok();
+        let modified=path.as_ref().and_then(|p|std::fs::metadata(p).ok()).and_then(|m|m.modified().ok());
+        let available=path.as_ref().is_some_and(|p|crate::save::preview_header(p).is_ok_and(|v|v.is_some()));
+        WorldEntry{slot,modified,available}
+    }).collect::<Vec<_>>());
     let mut state = world.resource_mut::<MenuState>();
-    state.mode_slots=slots;
+    match entries { Ok(entries)=>{state.mode_slots=entries;state.slot_problem=None;},Err(e)=>{state.mode_slots.clear();state.slot_problem=Some(e);} }
+    state.legacy_modified=legacy_modified;
     match preview {
-        Ok(label) => {
-            state.save_preview = label;
-            state.save_problem = None;
-        }
-        Err(error) => {
-            state.save_preview = None;
-            state.save_problem = Some(error);
-        }
+        Ok(label) => { state.save_preview = label; state.save_problem = None; }
+        Err(error) => { state.save_preview = None; state.save_problem = Some(error); }
     }
+    if !state.selected_world.is_some_and(|choice| world_available(&state,choice)) {
+        state.selected_world=first_world(&state);
+    }
+}
+fn world_available(state:&MenuState,choice:WorldChoice)->bool{
+    match choice {WorldChoice::Legacy=>state.save_preview.is_some(),WorldChoice::Explicit(slot)=>state.mode_slots.iter().any(|e|e.slot==slot&&e.available)}
+}
+fn first_world(state:&MenuState)->Option<WorldChoice>{
+    state.mode_slots.iter().find(|e|e.available).map(|e|WorldChoice::Explicit(e.slot)).or_else(||state.save_preview.as_ref().map(|_|WorldChoice::Legacy))
+}
+fn active_choice(state:&MenuState)->Option<WorldChoice>{
+    state.selected_world.filter(|c|world_available(state,*c)).or_else(||first_world(state))
 }
 
 /// Tunnel des Hosts. Endet mit der Runde oder dem Spiel.
@@ -353,6 +382,7 @@ fn remember_mode(mode: Res<InputMode>, mut state: ResMut<MenuState>) {
 fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>,mut editor:Option<ResMut<FreeplayEditor>>) {
     if let Some(editor)=editor.as_deref_mut(){editor.cancel();editor.take_outcome();}
     state.editor_host_port=None;
+    state.editor_return_focus=None;
     if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     state.round_ui_active=false;
     // End the old dialog transaction on an intentional Menu boundary. Live
@@ -386,6 +416,7 @@ fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<M
     }
     if let Some(editor)=editor.as_deref_mut(){editor.cancel();editor.take_outcome();}
     state.editor_host_port=None;
+    state.editor_return_focus=None;
     if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     *mode = if invitation {
         InputMode::Menu
@@ -438,8 +469,10 @@ fn toggle_pause(
     if state.modal != Modal::None
         || (*game.get() == GameState::Menu && state.page != HomePage::Home)
     {
-        state.commands.push(MenuAction::Back);
-        signals.emit(UiSignal::Back);
+        if !state.commands.contains(&MenuAction::Back) {
+            state.commands.push(MenuAction::Back);
+            signals.emit(UiSignal::Back);
+        }
         return;
     }
     if *game.get() != GameState::Playing {
@@ -682,10 +715,11 @@ fn apply_start_args(
                 port,
             });
         }
-        Ok(Some(StartArgs::Solo)) => state.commands.push(MenuAction::Solo),
+        Ok(Some(StartArgs::Solo)) => { state.page=HomePage::CreateSolo; state.commands.push(MenuAction::Solo); },
         Ok(Some(StartArgs::Host(port))) => {
             inputs.port = port.to_string();
             state.log_code = true;
+            state.page=HomePage::CreateHost;
             state.commands.push(MenuAction::Host);
         }
         Ok(Some(StartArgs::Join { address, code })) => {
@@ -760,64 +794,28 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
-        Modal::Production | Modal::Research => action==MenuAction::Back,
+        Modal::Production | Modal::Research | Modal::Gallery => action==MenuAction::Back,
         Modal::Report | Modal::WorldEditor => false, // exclusive local modal owners
     }
 }
-/// No queued action from a former route should start a second round or
-/// bypass the currently displayed form. CLI accepts Host directly on Home;
-/// it still uses exactly the same host request and never opens hidden UI.
+/// No queued action from a former route can start a round or bypass a
+/// form. CLI selects the existing explicit create/join route before queuing.
 fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: MenuAction) -> bool {
-    if !allowed_action(modal, action) {
-        return false;
-    }
-    if modal != Modal::None {
-        return true;
-    }
+    if !allowed_action(modal, action) { return false; }
+    if modal != Modal::None { return true; }
+    use MenuAction::*;
     match game {
         GameState::Menu => match page {
-            HomePage::Home => matches!(
-                action,
-                MenuAction::Solo|MenuAction::CampaignSolo|MenuAction::FreeplaySolo|MenuAction::SandboxSolo|MenuAction::LoadModeSolo(_)
-                    | MenuAction::LoadSolo
-                    | MenuAction::Host
-                    | MenuAction::OpenHost
-                    | MenuAction::OpenJoin
-                    | MenuAction::Options
-                    | MenuAction::Report
-                    | MenuAction::Quit
-            ),
-            HomePage::Host => matches!(
-                action,
-                MenuAction::Host|MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost|MenuAction::LoadModeHost(_)
-                    | MenuAction::LoadHost
-                    | MenuAction::AdvancedHost
-                    | MenuAction::Back
-                    | MenuAction::Retry
-            ),
-            HomePage::Join => matches!(
-                action,
-                MenuAction::Join | MenuAction::Back | MenuAction::Retry
-            ),
+            HomePage::Home => matches!(action, OpenSolo|OpenCoop|Options|Report|Quit|Gallery),
+            HomePage::Solo => matches!(action, SelectWorld(_)|LoadSolo|LoadModeSolo(_)|OpenCreate|Back),
+            HomePage::Coop => matches!(action, OpenHost|OpenJoin|Back),
+            HomePage::Host => matches!(action, SelectWorld(_)|LoadHost|LoadModeHost(_)|OpenCreate|AdvancedHost|Back),
+            HomePage::Join => matches!(action, Join|Back|Retry),
+            HomePage::CreateSolo => matches!(action, Solo|CampaignSolo|FreeplaySolo|SandboxSolo|Back),
+            HomePage::CreateHost => matches!(action, Host|CampaignHost|FreeplayHost|SandboxHost|Back),
         },
-        GameState::Playing => matches!(
-            action,
-            MenuAction::Resume|MenuAction::WorldProfile
-                | MenuAction::Production
-                | MenuAction::Research
-                | MenuAction::Options
-                | MenuAction::Report
-                | MenuAction::Leave
-                | MenuAction::Save
-                | MenuAction::Retry
-                | MenuAction::NewInvite
-                | MenuAction::TunnelStart
-                | MenuAction::TunnelStop
-                | MenuAction::ToggleTunnelHelp
-                | MenuAction::CopyAddress
-                | MenuAction::CopyCode
-                | MenuAction::CopyBoth
-        ),
+        GameState::Playing => matches!(action,
+            Resume|WorldProfile|Gallery|Production|Research|Options|Report|Leave|Save|Retry|NewInvite|TunnelStart|TunnelStop|ToggleTunnelHelp|CopyAddress|CopyCode|CopyBoth),
     }
 }
 /// Stale entities from the previous editor stage cannot dispatch another
@@ -852,13 +850,16 @@ fn on_activate(
     event: On<Activate>,
     buttons: Query<&MenuAction, Without<InteractionDisabled>>,
     game: Res<State<GameState>>,
+    mode: Res<InputMode>,
     mut state: ResMut<MenuState>,
     mut signals: ResMut<UiSignals>,
 ) {
+    if *game.get()==GameState::Playing&&*mode!=InputMode::Menu{return;}
     if let Ok(action) = buttons.get(event.entity)
         && allowed_page_action(state.modal, state.page, *game.get(), *action)
         && allowed_binding_action(&state, *action)
     {
+        if state.commands.contains(action) {return;}
         state.commands.push(*action);
         // Preview itself is the requested cue at the slider's real gain.
         if !matches!(action, MenuAction::Preview(_)) {
@@ -876,16 +877,17 @@ fn submit_with_enter(
     focus: Res<InputFocus>,
     fields: Query<&Field>,
     mut state: ResMut<MenuState>,
-    editor:Option<Res<FreeplayEditor>>,
-) {
+ ) {
     if state.modal != Modal::None
         || !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
     {
         return;
     }
     match focus.get().and_then(|entity| fields.get(entity).ok()) {
-        Some(Field::Port) => state.commands.push(if editor.is_some(){MenuAction::CampaignHost}else{MenuAction::Host}),
-        Some(_) => state.commands.push(MenuAction::Join),
+        // Editing Seed/Port is not permission to start a new world.
+        Some(Field::Port|Field::Seed) => {},
+        Some(Field::Address|Field::Code) if !state.commands.contains(&MenuAction::Join) => state.commands.push(MenuAction::Join),
+        Some(_) => {},
         None => {}
     }
 }
@@ -926,12 +928,19 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
-    (mut production,campaign,mut editor,mode_record,ctx):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>),
+    (mut production,campaign,mut editor,mode_record,ctx,role,gallery,status):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,Res<Role>,Option<Res<super::achievement_gallery::AchievementGallery>>,Res<NetStatus>),
 ) {
     if state.commands.is_empty() {
         return;
     }
-    for action in std::mem::take(&mut state.commands) {
+    // One navigation edge per frame, even a simultaneous pointer Activate,
+    // keyboard Escape and pad B. An accepted Back has priority and never
+    // leaks through to the next page or the underlying game.
+    let queued=std::mem::take(&mut state.commands);
+    if *game.get()==GameState::Playing&&*mode!=InputMode::Menu{return;}
+    let valid=|a:MenuAction|(!(*game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting))||a==MenuAction::Back)&&allowed_page_action(state.modal,state.page,*game.get(),a)&&allowed_binding_action(&state,a);
+    let next=queued.iter().copied().find(|a|*a==MenuAction::Back&&valid(*a)).or_else(||queued.iter().copied().find(|a|valid(*a)));
+    for action in next.into_iter() {
         if !allowed_page_action(state.modal, state.page, *game.get(), action)
             || !allowed_binding_action(&state, action)
         {
@@ -947,20 +956,34 @@ fn run_commands(
             action => action,
         };
         match action {
-            MenuAction::OpenHost | MenuAction::OpenJoin => {
-                if *game.get() == GameState::Menu {
-                    state.page = if action == MenuAction::OpenHost {
-                        HomePage::Host
-                    } else {
-                        HomePage::Join
+            MenuAction::OpenSolo | MenuAction::OpenCoop | MenuAction::OpenHost | MenuAction::OpenJoin | MenuAction::OpenCreate => {
+                if *game.get()==GameState::Menu {
+                    state.page=match action {
+                        MenuAction::OpenSolo=>HomePage::Solo,
+                        MenuAction::OpenCoop=>HomePage::Coop,
+                        MenuAction::OpenHost=>HomePage::Host,
+                        MenuAction::OpenJoin=>HomePage::Join,
+                        _ if state.page.hosting()=>HomePage::CreateHost,
+                        _=>HomePage::CreateSolo,
                     };
-                    state.invite_on_entry = false;
-                    state.focus_target = Some(if state.page == HomePage::Host {
-                        action_key(MenuAction::Host)
-                    } else {
-                        field_key(Field::Address)
-                    });
+                    state.invite_on_entry=false;
+                    state.last_attempt=None;
+                    state.focus_target=match state.page {
+                        HomePage::Join=>Some(field_key(Field::Address)),
+                        HomePage::Coop=>Some(action_key(MenuAction::OpenHost)),
+                        HomePage::Solo|HomePage::Host=>active_choice(&state).map(|c|action_key(MenuAction::SelectWorld(c))).or_else(||Some(action_key(MenuAction::OpenCreate))),
+                        HomePage::CreateSolo|HomePage::CreateHost=>Some(field_key(Field::Seed)),
+                        _=>None,
+                    };
+                    if action==MenuAction::OpenCreate {commands.queue(|world:&mut World|world.resource_mut::<Inputs>().seed.clear());}
+                    // The save list is refreshed on each actual Menu entry; no disk reads on every frame.
                 }
+            }
+            MenuAction::SelectWorld(choice)=>{
+                if world_available(&state,choice) { state.selected_world=Some(choice);state.focus_target=Some(action_key(action)); }
+            }
+            MenuAction::Gallery=>{
+                if gallery.is_some(){state.modal=Modal::Gallery;state.focus_target=Some(action_key(MenuAction::Back));}
             }
             MenuAction::AdvancedHost => {
                 state.advanced_host = !state.advanced_host;
@@ -974,19 +997,19 @@ fn run_commands(
                 state.tunnel_help = !state.tunnel_help;
                 state.focus_target = Some(action_key(MenuAction::ToggleTunnelHelp));
             }
-            MenuAction::Solo => commands.queue(|world: &mut World| {
-                let seed = crate::review_ui::wear_seed().unwrap_or_else(|| SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |time| time.as_nanos() as u64));
+            MenuAction::Solo => {
+                let seed=match inputs.seed(){Ok(seed)=>seed.or_else(crate::review_ui::wear_seed).unwrap_or_else(new_world_seed),Err(e)=>{state.notice=Some(e);continue;}};
+                commands.queue(move |world: &mut World| {
                 if let Err(e)=crate::session::begin_new_solo(world,seed){error!("Runde kann nicht gestartet werden: {e}"); if let Some(mut toasts)=world.get_resource_mut::<crate::input::Toasts>(){toasts.0.push(e);}}
-            }),
+                });
+            },
             MenuAction::CampaignSolo|MenuAction::CampaignHost=>{
                 if editor.is_none(){continue}
                 let port=if action==MenuAction::CampaignHost{match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
+                let seed=match inputs.seed(){Ok(seed)=>seed.or_else(crate::review_ui::wear_seed).unwrap_or_else(new_world_seed),Err(e)=>{state.notice=Some(e);continue;}};
                 state.invite_on_entry=port.is_some();
                 commands.queue(move|world:&mut World|{
                     if *world.resource::<State<GameState>>().get()!=GameState::Menu||!matches!(world.resource::<NextState<GameState>>(),NextState::Unchanged){return}
-                    let seed=crate::review_ui::wear_seed().unwrap_or_else(new_world_seed);
                     let result=crate::session::LocalRoundPlan::prepare_standard_mode(seed,crate::session::mode::WorldMode::Campaign,crate::test_world::for_world(world))
                         .and_then(|plan|if let Some(port)=port{crate::net::sync::queue_mode_host(world,port,plan)}else{plan.install(world,Role::Solo)});
                     if let Err(err)=result{world.resource_mut::<MenuState>().notice=Some(err);}
@@ -1001,8 +1024,9 @@ fn run_commands(
                 let host=matches!(action,MenuAction::FreeplayHost|MenuAction::SandboxHost);
                 let port=if host{match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
                 let intent=match (sandbox,host){(true,true)=>EditorIntent::HostSandbox,(true,false)=>EditorIntent::SoloSandbox,(false,true)=>EditorIntent::HostFreeplay,(false,false)=>EditorIntent::SoloFreeplay};
-                match editor.open(crate::balancing::strata::WorldSeed(new_world_seed()),intent){
-                    Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=port;},
+                let seed=match inputs.seed(){Ok(seed)=>seed.unwrap_or_else(new_world_seed),Err(e)=>{state.notice=Some(e);continue;}};
+                match editor.open(crate::balancing::strata::WorldSeed(seed),intent){
+                    Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=port;state.editor_return_focus=Some(action);},
                     Err(err)=>{state.notice=Some(err);signals.emit(UiSignal::Reject);}
                 }
             }
@@ -1016,10 +1040,11 @@ fn run_commands(
                         world.resource_mut::<FreeplayEditor>().open_existing(&values,&volume,campaign.as_ref(),EditorIntent::SoloFreeplay)
                     })();
                     let mut state=world.resource_mut::<MenuState>();
-                    match result{Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=None;},Err(err)=>state.notice=Some(err)}
+                    match result{Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=None;state.editor_return_focus=Some(MenuAction::WorldProfile);},Err(err)=>state.notice=Some(err)}
                 });
             }
             MenuAction::LoadModeSolo(slot)|MenuAction::LoadModeHost(slot)=>{
+                if active_choice(&state)!=Some(WorldChoice::Explicit(slot))||matches!(*status,NetStatus::Connecting){continue;}
                 let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
                 let port=if matches!(action,MenuAction::LoadModeHost(_)){match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
                 match slot.path(local_ctx){
@@ -1028,6 +1053,7 @@ fn run_commands(
                 }
             }
             MenuAction::Save => {
+                if *role==Role::Guest{continue;}
                 let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
                 if crate::save::path_for_active_mode(local_ctx,mode_record.as_deref(),campaign.is_some()).is_ok_and(|p| p.exists()) {
                     state.modal = Modal::ConfirmSave;
@@ -1040,6 +1066,7 @@ fn run_commands(
                 }
             }
             MenuAction::SaveNow => {
+                if *role==Role::Guest{continue;}
                 state.modal = Modal::None;
                 state.focus_target = Some(action_key(MenuAction::Save));
                 requests.0.push(NetRequest::Save {
@@ -1242,17 +1269,23 @@ fn run_commands(
                     && *game.get() == GameState::Menu
                     && state.page != HomePage::Home
                 {
-                    let page = state.page;
-                    state.page = HomePage::Home;
-                    state.invite_on_entry = false;
-                    state.focus_target = Some(action_key(if page == HomePage::Host {
-                        MenuAction::OpenHost
-                    } else {
-                        MenuAction::OpenJoin
+                    let page=state.page;
+                    state.page=page.back().unwrap_or_default();
+                    state.invite_on_entry=false;
+                    state.focus_target=Some(action_key(match page {
+                        HomePage::Solo=>MenuAction::OpenSolo,
+                        HomePage::Coop=>MenuAction::OpenCoop,
+                        HomePage::Host=>MenuAction::OpenHost,
+                        HomePage::Join=>MenuAction::OpenJoin,
+                        HomePage::CreateSolo|HomePage::CreateHost=>MenuAction::OpenCreate,
+                        HomePage::Home=>MenuAction::OpenSolo,
                     }));
-                    // Cancel only an unfinished connection; Inputs survive and
-                    // opening the route again uses the same address/code/port.
-                    requests.0.push(NetRequest::Leave);
+                    // Only connection-owning pages cancel an actual pending
+                    // connection; browsing local worlds never issues Leave.
+                    if page==HomePage::Join || (page.hosting()&&matches!(*status,NetStatus::Connecting)) {
+                        requests.0.push(NetRequest::Leave);
+                    }
+                    state.last_attempt=None;
                     continue;
                 }
                 if old == Modal::Settings
@@ -1269,16 +1302,14 @@ fn run_commands(
                     Modal::Settings => MenuAction::Options,
                     Modal::Production => MenuAction::Production,
                     Modal::Research => MenuAction::Research,
+                    Modal::Gallery => MenuAction::Gallery,
                     Modal::ConfirmSave => MenuAction::Save,
                     Modal::ConfirmLeave => MenuAction::Leave,
                     _ => MenuAction::Resume,
                 }));
             }
-            MenuAction::LoadSolo => requests.0.push(NetRequest::Load {
-                path: None,
-                port: None,
-            }),
-            MenuAction::LoadHost => match inputs.port() {
+            MenuAction::LoadSolo => {if active_choice(&state)==Some(WorldChoice::Legacy){requests.0.push(NetRequest::Load{path:None,port:None});}},
+            MenuAction::LoadHost => {if active_choice(&state)!=Some(WorldChoice::Legacy)||matches!(*status,NetStatus::Connecting){continue;} match inputs.port() {
                 Ok(port) => {
                     state.invite_on_entry = state.page == HomePage::Host;
                     requests.0.push(NetRequest::Load {
@@ -1287,8 +1318,9 @@ fn run_commands(
                     });
                 }
                 Err(error) => state.notice = Some(error),
-            },
+            }},
             MenuAction::Host | MenuAction::Join => {
+                if *game.get()==GameState::Menu&&matches!(*status,NetStatus::Connecting){continue;}
                 state.last_attempt = Some(action);
                 let request = if action == MenuAction::Host {
                     inputs.host()
@@ -1298,7 +1330,7 @@ fn run_commands(
                 match request {
                     Ok(request) => {
                         if action == MenuAction::Host {
-                            state.invite_on_entry = state.page == HomePage::Host;
+                            state.invite_on_entry = state.page.hosting();
                         }
                         requests.0.push(request);
                     }
@@ -1365,7 +1397,9 @@ fn sync_mode_editor(world:&mut World){
         let mut state=world.resource_mut::<MenuState>();
         state.commands.clear();
         state.modal=Modal::None;
-        state.focus_target=Some(action_key(if playing{MenuAction::WorldProfile}else if state.page==HomePage::Host{MenuAction::FreeplayHost}else{MenuAction::FreeplaySolo}));
+        let fallback=if playing{MenuAction::WorldProfile}else if state.page.hosting(){MenuAction::FreeplayHost}else{MenuAction::FreeplaySolo};
+        let origin=state.editor_return_focus.take().unwrap_or(fallback);
+        state.focus_target=Some(action_key(origin));
         state.editor_host_port.take()
     };
     let EditorOutcome::Create{intent,profile}=outcome else{return};
@@ -1743,7 +1777,12 @@ struct View {
     sandbox_available:bool,
     active_mode:Option<crate::session::mode::WorldMode>,
     mode_eligible:bool,
-    mode_slots:Vec<crate::save::ModeSlot>,
+    mode_slots:Vec<WorldEntry>,
+    selected_world:Option<WorldChoice>,
+    legacy_modified:Option<SystemTime>,
+    slot_problem:Option<String>,
+    world_metadata:Option<WorldListMetadata>,
+    gallery_available:bool,
     research_shape:Option<ResearchPage>,
 }
 
@@ -1754,6 +1793,8 @@ struct MenuRoot;
 /// the Lunex ShellPanel. This preserves logical scroll on a status rebuild.
 #[derive(Component)]
 struct MenuScroll;
+#[derive(Component)]
+struct WorldListFooter;
 
 fn refresh_research_view(world:&mut World){
     let visible=world.get_resource::<MenuState>().is_some_and(|s|s.modal==Modal::Research);
@@ -1783,12 +1824,13 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    (scrolls, research_display, research_art, controller,editor,record,ctx): (
+    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery): (
         Query<&ScrollPosition, With<MenuScroll>>,
         Option<Res<ResearchDisplay>>,
         Option<Res<ResearchArt>>,
         Option<Res<ControllerFrame>>,
         Option<Res<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,
+        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,
     ),
 ) {
     let main = *game.get() == GameState::Menu;
@@ -1826,6 +1868,7 @@ fn rebuild(
         campaign_research:research_display.as_ref().is_some_and(|d|d.explicit_campaign),
         mode_available:editor.is_some(),sandbox_available:ctx.as_deref().unwrap_or_else(||crate::test_world::active()).is_isolated(),
         active_mode:record.as_deref().map(crate::session::mode::ModeRecord::mode),mode_eligible:record.as_deref().is_some_and(crate::session::mode::ModeRecord::prospectively_eligible),mode_slots:if main{state.mode_slots.clone()}else{Vec::new()},
+        selected_world:active_choice(&state),legacy_modified:state.legacy_modified,slot_problem:state.slot_problem.clone(),world_metadata:metadata.as_deref().cloned(),gallery_available:gallery.is_some(),
         research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
     });
     if *shown == view {
@@ -1877,12 +1920,10 @@ fn rebuild(
                     field_key(Field::Address)
                 }
             }
-            HomePage::Host => action_key(if view.mode_available{MenuAction::CampaignHost}else{MenuAction::Host}),
-            HomePage::Home => action_key(if view.save_preview.is_some() {
-                MenuAction::LoadSolo
-            } else if view.mode_available {MenuAction::CampaignSolo} else {
-                MenuAction::Solo
-            }),
+            HomePage::Home => action_key(MenuAction::OpenSolo),
+            HomePage::Coop => action_key(MenuAction::OpenHost),
+            HomePage::Solo|HomePage::Host => view.selected_world.map(|choice|action_key(MenuAction::SelectWorld(choice))).unwrap_or_else(||action_key(MenuAction::OpenCreate)),
+            HomePage::CreateSolo|HomePage::CreateHost => field_key(Field::Seed),
         }
     } else {
         action_key(MenuAction::Resume)
@@ -1901,11 +1942,7 @@ fn rebuild(
                 position_type: PositionType::Absolute,
                 width: percent(100.),
                 height: percent(100.),
-                justify_content: if dock {
-                    JustifyContent::FlexStart
-                } else {
-                    JustifyContent::Center
-                },
+                justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 padding: if dock {
                     UiRect::axes(px(14.), px(10.))
@@ -1927,6 +1964,10 @@ fn rebuild(
             // Settings needs its wider book to preserve the entire catalog
             // of native controls. Confirmations remain their old layout.
             if dock {
+                if view.main&&matches!(view.page,HomePage::Solo|HomePage::Host){
+                    cozy::worlds_book(root,scroll,&view,|panel|worlds_screen(panel,&view,&inputs,focused,animate));
+                    return;
+                }
                 cozy::book_shell(root, scroll, |panel| {
                     if view.main {
                         main_menu(panel, &view, &inputs, focused, animate);
@@ -1934,6 +1975,10 @@ fn rebuild(
                         pause_menu(panel, &view);
                     }
                 });
+                return;
+            }
+            if view.modal==Modal::Gallery {
+                cozy::research_book(root,scroll,|panel|{button(panel,tr(&view,"Zurück","Back"),MenuAction::Back);super::achievement_gallery::mount(panel);});
                 return;
             }
             if view.modal == Modal::Research {
@@ -1979,6 +2024,7 @@ fn rebuild(
                 Modal::Settings => unreachable!("settings has one expanded book shell"),
                 Modal::Production => unreachable!("production has one book shell"),
                 Modal::Research => unreachable!("research has one book shell"),
+                Modal::Gallery => unreachable!("gallery has one book shell"),
                 Modal::Report | Modal::WorldEditor => {}, // exclusive external modal
 
                 Modal::ConfirmSave => confirm_menu(
@@ -2029,7 +2075,9 @@ fn main_menu(
 ) {
     match view.page {
         HomePage::Home => home_screen(panel, view, animate),
-        HomePage::Host => host_screen(panel, view, inputs, focused, animate),
+        HomePage::Solo | HomePage::Host => worlds_screen(panel, view, inputs, focused, animate),
+        HomePage::Coop => coop_screen(panel, view, animate),
+        HomePage::CreateSolo|HomePage::CreateHost => create_screen(panel,view,inputs,focused,animate),
         HomePage::Join => join_screen(panel, view, inputs, focused, animate),
     }
 }
@@ -2142,227 +2190,116 @@ fn mode_label(view:&View,mode:crate::session::mode::WorldMode)->&'static str{
 }
 
 fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
-    station_header(
-        panel,
-        animate,
-        "EISPLANET",
-        tr(view, home::SUBTITLE, "Explore. Thaw. Together."),
-        tr(view, "01 / FELDBUCH · BEREIT", "01 / FIELDBOOK · READY"),
-        true,
-    );
-    if let Some(problem) = &view.save_problem {
-        theme::status(
-            panel,
-            tr(view, "SPIELSTAND NICHT LADBAR", "SAVED GAME UNAVAILABLE"),
-            problem.clone(),
-            true,
-        );
-    }
-    notice(panel, view);
-    stage(
-        panel,
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
-            ..default()
-        },
-        animate,
-        1,
-        |mission| {
-            theme::label(
-                mission,
-                tr(view, "01 / MISSION", "01 / MISSION"),
-                TypeRole::Overline,
-            );
-            if let Some(summary) = &view.save_preview {
-                theme::label(mission, summary.clone(), TypeRole::Caption);
-                wide_button(
-                    mission,
-                    tr(view, "Spielstand fortsetzen", "Resume saved game"),
-                    MenuAction::LoadSolo,
-                    ButtonStyle::Primary,
-                );
-                wide_button(
-                    mission,
-                    if view.mode_available{if view.sandbox_available{tr(view,"Neue Testwelt · 3D","New test world · 3D")}else{tr(view,"Neue Kampagne · 3D","New campaign · 3D")}}else{tr(view, "Neue Solo-Runde", "New solo game")},
-                    if view.mode_available{MenuAction::CampaignSolo}else{MenuAction::Solo},
-                    ButtonStyle::Secondary,
-                );
-            } else {
-                wide_button(
-                    mission,
-                    if view.mode_available{if view.sandbox_available{tr(view,"Testwelt spielen · 3D","Play test world · 3D")}else{tr(view,"Kampagne spielen · 3D","Play campaign · 3D")}}else{tr(view, "Solo spielen", "Play solo")},
-                    if view.mode_available{MenuAction::CampaignSolo}else{MenuAction::Solo},
-                    ButtonStyle::Primary,
-                );
-            }
-            if view.mode_available{
-                theme::label(mission,tr(view,"Kampagne: feste offizielle Regeln. Freeplay: frei einstellbare Regeln, keine Erfolge.","Campaign: fixed official rules. Freeplay: custom rules, no achievements."),TypeRole::Caption);
-                wide_button(mission,tr(view,"Freeplay · eigene Weltregeln","Freeplay · custom world rules"),MenuAction::FreeplaySolo,ButtonStyle::Secondary);
-                if view.sandbox_available{wide_button(mission,tr(view,"Sandbox · isolierte Testwelt","Sandbox · isolated test world"),MenuAction::SandboxSolo,ButtonStyle::Quiet);}
-                if !view.mode_slots.is_empty(){
-                    theme::label(mission,tr(view,"GESPEICHERTE WELTEN","SAVED WORLDS"),TypeRole::Overline);
-                    for slot in &view.mode_slots{
-                        let text=format!("{} · {}",mode_label(view,slot.mode),&slot.id.hex()[..8]);
-                        wide_button(mission,&text,MenuAction::LoadModeSolo(*slot),ButtonStyle::Secondary);
-                    }
-                }
-            }
-        },
-    );
-    stage(
-        panel,
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
-            ..default()
-        },
-        animate,
-        2,
-        |coop| {
-            theme::label(
-                coop,
-                tr(view, "02 / KOOP", "02 / CO-OP"),
-                TypeRole::Overline,
-            );
-            wide_button(
-                coop,
-                tr(view, "Runde hosten", "Host a game"),
-                MenuAction::OpenHost,
-                ButtonStyle::Secondary,
-            );
-            wide_button(
-                coop,
-                tr(view, "Einladung einlösen", "Join by invitation"),
-                MenuAction::OpenJoin,
-                ButtonStyle::Secondary,
-            );
-        },
-    );
-    stage(
-        panel,
-        Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
-            ..default()
-        },
-        animate,
-        3,
-        |foot| {
-            theme::label(
-                foot,
-                tr(view, "03 / KONSOLE", "03 / CONSOLE"),
-                TypeRole::Overline,
-            );
-            row(foot, |row| {
-                button(
-                    row,
-                    &super::locale::catalogue_text(view.prefs.language,"common.button.settings",tr(view,"Einstellungen","Settings")),
-                    MenuAction::Options,
-                );
-                button_with_style(
-                    row,
-                    tr(view, "Fehlerbericht", "Report issue"),
-                    MenuAction::Report,
-                    ButtonStyle::Quiet,
-                );
-                button(row, tr(view, "Beenden", "Quit"), MenuAction::Quit);
-            });
-            theme::label(
-                foot,
-                format!("{} · TAB / ENTER", playtest_report::build_label()),
-                TypeRole::Overline,
-            );
-        },
-    );
+    station_header(panel,animate,"EISPLANET",tr(view,home::SUBTITLE,"Explore. Thaw. Together."),tr(view,"FELDBUCH · BEREIT","FIELDBOOK · READY"),true);
+    notice(panel,view);
+    wide_button(panel,tr(view,"Einzelspieler","Singleplayer"),MenuAction::OpenSolo,ButtonStyle::Primary);
+    wide_button(panel,tr(view,"Koop","Multiplayer"),MenuAction::OpenCoop,ButtonStyle::Primary);
+    if view.gallery_available {wide_button(panel,tr(view,"Erfolge","Achievements"),MenuAction::Gallery,ButtonStyle::Secondary);}
+    row(panel,|row|{
+        button(row,tr(view,"Einstellungen","Settings"),MenuAction::Options);
+        button(row,tr(view,"Beenden","Quit"),MenuAction::Quit);
+    });
+    button_with_style(panel,tr(view,"Lokaler Fehlerbericht","Local issue report"),MenuAction::Report,ButtonStyle::Quiet);
+    theme::label(panel,format!("{} · TAB / ENTER",playtest_report::build_label()),TypeRole::Caption);
 }
-fn host_screen(
-    panel: &mut ChildSpawnerCommands,
-    view: &View,
-    inputs: &Inputs,
-    focused: Option<Field>,
-    animate: bool,
-) {
-    station_header(
-        panel,
-        animate,
-        tr(view, "Runde hosten", "Host a game"),
-        tr(
-            view,
-            "Eine Mission für zwei Spieler.",
-            "One mission for two players.",
-        ),
-        tr(view, "02 / FUNKSTATION · HOST", "02 / RADIO · HOST"),
-        false,
-    );
-    if let NetStatus::Lost(cause) = &view.status {
-        theme::status(
-            panel,
-            tr(view, "HOSTSTART FEHLGESCHLAGEN", "FAILED TO START HOST"),
-            super::locale::legacy_notice(view.prefs.language,cause),
-            true,
-        );
+fn coop_screen(panel:&mut ChildSpawnerCommands,view:&View,animate:bool){
+    station_header(panel,animate,tr(view,"Koop","Multiplayer"),tr(view,"Eine gemeinsame Welt für zwei Spieler.","One shared world for two players."),tr(view,"FUNKSTATION","RADIO STATION"),false);
+    wide_button(panel,tr(view,"Eigene Welt hosten","Host your world"),MenuAction::OpenHost,ButtonStyle::Primary);
+    wide_button(panel,tr(view,"Einladung einlösen","Join a friend"),MenuAction::OpenJoin,ButtonStyle::Secondary);
+    cozy::postcard(panel,cozy::Picture::Radio);
+    button_with_style(panel,tr(view,"Zurück","Back"),MenuAction::Back,ButtonStyle::Quiet);
+}
+fn modified_label(view:&View, stamp:Option<SystemTime>)->String{
+    let Some(stamp)=stamp else{return tr(view,"Zeitpunkt unbekannt","Time unknown").into()};
+    let Ok(age)=SystemTime::now().duration_since(stamp) else{return tr(view,"Zeitpunkt unbekannt","Time unknown").into()};
+    if age.as_secs()<60{return tr(view,"Gerade gespeichert","Saved just now").into();}
+    let (count,unit)=if age.as_secs()<3600{(age.as_secs()/60,"min")}else if age.as_secs()<86400{(age.as_secs()/3600,"h")}else{(age.as_secs()/86400,tr(view,"Tage","days"))};
+    if view.prefs.language==crate::preferences::LocalLanguage::De{format!("Gespeichert vor {count} {unit}")}else{format!("Saved {count} {unit} ago")}
+}
+fn worlds_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focused:Option<Field>,animate:bool){
+    let host=view.page.hosting();
+    station_header(panel,animate,if host{tr(view,"Welt hosten","Host a world")}else{tr(view,"Einzelspieler","Singleplayer")},tr(view,"Wähle eine Welt oder erstelle eine neue.","Choose a world or create a new one."),tr(view,"GESPEICHERTE WELTEN","SAVED WORLDS"),false);
+    if view.status==NetStatus::Connecting{
+        theme::status(panel,tr(view,"VERBINDUNG WIRD AUFGEBAUT","CONNECTING"),tr(view,"Bitte warten oder abbrechen.","Please wait or cancel."),false);
+        return;
     }
-    notice(panel, view);
-    cozy::postcard(panel, cozy::Picture::Radio);
-    theme::label(
-        panel,
-        tr(
-            view,
-            "Du startest die Runde. Die Einladung öffnet sich anschließend direkt im Spielmenü.",
-            "Start the game; your invitation appears directly in the in-game menu.",
-        ),
-        TypeRole::Body,
-    );
-    wide_button(
-        panel,
-        if view.mode_available{if view.sandbox_available{tr(view,"Testwelt hosten · 3D","Host test world · 3D")}else{tr(view,"Kampagne hosten · 3D","Host campaign · 3D")}}else{tr(view, "Neue Runde hosten", "Host a new game")},
-        if view.mode_available{MenuAction::CampaignHost}else{MenuAction::Host},
-        ButtonStyle::Primary,
-    );
-    if let Some(summary) = &view.save_preview {
-        theme::label(panel, summary.clone(), TypeRole::Caption);
-        wide_button(
-            panel,
-            tr(view, "Spielstand hosten", "Host saved game"),
-            MenuAction::LoadHost,
-            ButtonStyle::Secondary,
-        );
+    if let NetStatus::Lost(cause)=&view.status{
+        theme::status(panel,tr(view,"START FEHLGESCHLAGEN","START FAILED"),super::locale::legacy_notice(view.prefs.language,cause),true);
     }
-    if view.mode_available{
-        wide_button(panel,tr(view,"Freeplay hosten · eigene Weltregeln","Host freeplay · custom world rules"),MenuAction::FreeplayHost,ButtonStyle::Secondary);
-        if view.sandbox_available{wide_button(panel,tr(view,"Sandbox hosten · isolierte Testwelt","Host sandbox · isolated test world"),MenuAction::SandboxHost,ButtonStyle::Quiet);}
-        for slot in &view.mode_slots{
-            let text=format!("{} · {} · {}",tr(view,"Hosten","Host"),mode_label(view,slot.mode),&slot.id.hex()[..8]);
-            wide_button(panel,&text,MenuAction::LoadModeHost(*slot),ButtonStyle::Secondary);
-        }
+    notice(panel,view);
+    if let Some(problem)=&view.slot_problem{theme::status(panel,tr(view,"WELTENLISTE NICHT LESBAR","WORLD LIST UNAVAILABLE"),problem.clone(),true);}
+    if let Some(problem)=&view.save_problem{theme::status(panel,tr(view,"ALTSPIELSTAND NICHT LADBAR","LEGACY SAVE UNAVAILABLE"),problem.clone(),true);}
+    if host{
+        button_with_style(panel,if view.advanced_host{tr(view,"Port-Einstellungen −","Port settings −")}else{tr(view,"Port-Einstellungen +","Port settings +")},MenuAction::AdvancedHost,ButtonStyle::Quiet);
+        if view.advanced_host{panel.spawn(theme::section_node()).with_children(|section|{
+            field(section,tr(view,"Lokaler Port","Local port"),Field::Port,inputs,focused);
+            theme::label(section,tr(view,"0 wählt einen freien Port. Die echte Einladung erscheint nach dem Hoststart im Spielmenü.","0 picks a free port. The actual invitation appears in the in-game menu after hosting."),TypeRole::Caption);
+        });}
     }
-    let advanced = view.advanced_host;
-    button_with_style(
-        panel,
-        if advanced {
-            tr(view, "Port-Einstellungen", "Port settings")
-        } else {
-            tr(view, "Port einstellen +", "Set port +")
-        },
-        MenuAction::AdvancedHost,
-        ButtonStyle::Quiet,
-    );
-    if advanced {
-        panel.spawn(theme::section_node()).with_children(|section| {
-            field(section,tr(view, "Lokaler Port", "Local port"),Field::Port,inputs,focused);
-            theme::label(section,tr(view, "0 wählt automatisch einen freien Port. Für Online-Koop kannst du später einen Tunnel starten.", "0 picks a free local port automatically. For online co-op, you can start a tunnel later."),TypeRole::Caption);
+    if view.mode_slots.is_empty()&&view.save_preview.is_none(){
+        theme::label(panel,tr(view,"Noch keine gespeicherte Welt.","No saved worlds yet."),TypeRole::Body);
+    }
+    for entry in &view.mode_slots{
+        let choice=WorldChoice::Explicit(entry.slot);
+        let metadata=view.world_metadata.as_ref().and_then(|m|m.for_entry(entry));
+        let title=metadata.and_then(|m|m.name.as_deref()).filter(|n|!n.trim().is_empty()).map(str::to_owned).unwrap_or_else(||format!("{} {}",tr(view,"Welt","World"),&entry.slot.id.hex()[..8]));
+        let progress=metadata.and_then(|m|m.freed_basis_points).filter(|v|*v<=10_000).map(|v|format!("{:.1}% {}",v as f64/100.,tr(view,"aufgetaut","thawed"))).unwrap_or_else(||tr(view,"Fortschritt beim Laden geprüft","Progress verified on load").into());
+        let summary=format!("{}: {} · {}",tr(view,"Speicherplatz","Slot"),mode_label(view,entry.slot.mode),modified_label(view,entry.modified));
+        panel.spawn(theme::section_node()).with_children(|row|{
+            if entry.available{wide_button(row,&title,MenuAction::SelectWorld(choice),if view.selected_world==Some(choice){ButtonStyle::Selected}else{ButtonStyle::Secondary});}
+            else {disabled_button(row,&title);}
+            theme::label(row,summary,TypeRole::Caption);
+            theme::label(row,if entry.available{progress}else{tr(view,"Spielstand nicht lesbar","Save unavailable").into()},TypeRole::Caption);
         });
     }
-    button_with_style(
-        panel,
-        tr(view, "Zurück", "Back"),
-        MenuAction::Back,
-        ButtonStyle::Quiet,
-    );
+    if view.save_preview.is_some(){
+        panel.spawn(theme::section_node()).with_children(|row|{
+            wide_button(row,tr(view,"Früherer Spielstand","Legacy saved game"),MenuAction::SelectWorld(WorldChoice::Legacy),if view.selected_world==Some(WorldChoice::Legacy){ButtonStyle::Selected}else{ButtonStyle::Secondary});
+            theme::label(row,format!("{} · {}",tr(view,"Modus/Fortschritt beim Laden geprüft","Mode/progress verified on load"),modified_label(view,view.legacy_modified)),TypeRole::Caption);
+        });
+    }
+}
+fn worlds_footer(panel:&mut ChildSpawnerCommands,view:&View){
+    let host=view.page.hosting();
+    if view.status==NetStatus::Connecting{button(panel,tr(view,"Abbrechen","Cancel"),MenuAction::Back);return;}
+    if let Some(choice)=view.selected_world{
+        let action=match (host,choice){(true,WorldChoice::Legacy)=>MenuAction::LoadHost,(false,WorldChoice::Legacy)=>MenuAction::LoadSolo,(true,WorldChoice::Explicit(slot))=>MenuAction::LoadModeHost(slot),(false,WorldChoice::Explicit(slot))=>MenuAction::LoadModeSolo(slot)};
+        wide_button(panel,if host{tr(view,"Ausgewählte Welt hosten","Host selected world")}else{tr(view,"Ausgewählte Welt spielen","Play selected world")},action,ButtonStyle::Primary);
+    }
+    wide_button(panel,tr(view,"Neue Welt erstellen","Create new world"),MenuAction::OpenCreate,ButtonStyle::Secondary);
+    button_with_style(panel,tr(view,"Zurück","Back"),MenuAction::Back,ButtonStyle::Quiet);
+}
+fn create_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focused:Option<Field>,animate:bool){
+    let host=view.page.hosting();
+    station_header(panel,animate,tr(view,"Neue Welt","New world"),tr(view,"Wähle die Spielregeln. Erst die bestätigte Aktion startet die neue Welt.","Choose the rules. Only a deliberate action starts the new world."),tr(view,"WELTERSTELLUNG","WORLD CREATION"),false);
+    if view.status==NetStatus::Connecting{theme::status(panel,tr(view,"HOST WIRD GESTARTET","STARTING HOST"),tr(view,"Bitte warten oder abbrechen.","Please wait or cancel."),false);button(panel,tr(view,"Abbrechen","Cancel"),MenuAction::Back);return;}
+    if let NetStatus::Lost(cause)=&view.status{theme::status(panel,tr(view,"START FEHLGESCHLAGEN","START FAILED"),super::locale::legacy_notice(view.prefs.language,cause),true);}
+    notice(panel,view);
+    if view.mode_available||!host{
+        field(panel,tr(view,"Seed (leer = zufällig)","Seed (blank = random)"),Field::Seed,inputs,focused);
+        theme::label(panel,tr(view,"Ganze Zahl zwischen 0 und 18446744073709551615.","Whole number from 0 to 18446744073709551615."),TypeRole::Caption);
+    }
+    if host{field(panel,tr(view,"Lokaler Port","Local port"),Field::Port,inputs,focused);}
+    if view.mode_available{
+        panel.spawn(theme::section_node()).with_children(|card|{
+            theme::label(card,tr(view,"Kampagne","Campaign"),TypeRole::Heading);
+            theme::label(card,tr(view,"Offizielle feste Regeln; Erfolge nur bei bestätigter Kampagnenberechtigung.","Fixed official rules; achievements only with confirmed campaign eligibility."),TypeRole::Caption);
+            wide_button(card,if host{tr(view,"Kampagne hosten","Host campaign")}else{tr(view,"Kampagne starten","Start campaign")},if host{MenuAction::CampaignHost}else{MenuAction::CampaignSolo},ButtonStyle::Primary);
+        });
+        panel.spawn(theme::section_node()).with_children(|card|{
+            theme::label(card,tr(view,"Freeplay","Freeplay"),TypeRole::Heading);
+            theme::label(card,tr(view,"Eigene Weltregeln und Planetenvorschau; keine Erfolge.","Custom rules and planet preview; no achievements."),TypeRole::Caption);
+            wide_button(card,tr(view,"Weltregeln einstellen","Configure world rules"),if host{MenuAction::FreeplayHost}else{MenuAction::FreeplaySolo},ButtonStyle::Secondary);
+        });
+        panel.spawn(theme::section_node()).with_children(|card|{
+            theme::label(card,"Sandbox",TypeRole::Heading);
+            theme::label(card,tr(view,"Isolierte Testwelt ohne Erfolge. Nur mit markiertem Testprofil.","Isolated test world without achievements. Requires a marked test profile."),TypeRole::Caption);
+            if view.sandbox_available{wide_button(card,tr(view,"Sandbox einrichten","Configure sandbox"),if host{MenuAction::SandboxHost}else{MenuAction::SandboxSolo},ButtonStyle::Secondary);}else{disabled_button(card,tr(view,"Sandbox nicht verfügbar","Sandbox unavailable"));}
+        });
+    }else{
+        wide_button(panel,tr(view,"Neue Runde starten","Start new game"),if host{MenuAction::Host}else{MenuAction::Solo},ButtonStyle::Primary);
+    }
+    button_with_style(panel,tr(view,"Zurück","Back"),MenuAction::Back,ButtonStyle::Quiet);
 }
 fn join_screen(
     panel: &mut ChildSpawnerCommands,
@@ -2464,11 +2401,6 @@ fn join_screen(
 }
 
 fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    if let Some(mode)=view.active_mode{
-        theme::label(panel,format!("{} · {}",mode_label(view,mode),if view.mode_eligible{tr(view,"offizielles Regelprofil","official rules profile")}else{tr(view,"Erfolge gesperrt","achievements locked")}),TypeRole::Caption);
-        if view.mode_available{button(panel,tr(view,"Weltprofil ansehen","View world profile"),MenuAction::WorldProfile);}
-    }else if view.mode_available{theme::label(panel,tr(view,"Altspielstand / nicht bestätigter Modus · Erfolge gesperrt","Legacy / unverified mode · achievements locked"),TypeRole::Caption);}else if view.mode_available{theme::label(panel,tr(view,"Altspielstand / nicht bestätigter Modus · Erfolge gesperrt","Legacy / unverified mode · achievements locked"),TypeRole::Caption);}
-
     panel
         .spawn(Node {
             width: percent(100.),
@@ -2530,56 +2462,24 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         ),
     };
     label(panel, text, 17., color);
-    row(panel, |row| {
-        button_with_style(
-            row,
-            tr(view, "Weiter", "Resume"),
-            MenuAction::Resume,
-            ButtonStyle::Primary,
-        );
-        button(
-            row,
-            tr(view, "Einstellungen", "Settings"),
-            MenuAction::Options,
-        );
-        if view.role == Role::Guest && matches!(view.status, NetStatus::Lost(_)) {
-            button(
-                row,
-                tr(view, "Erneut verbinden", "Reconnect"),
-                MenuAction::Retry,
-            );
-        }
-        button(
-            row,
-            tr(view, "Runde verlassen", "Leave game"),
-            MenuAction::Leave,
-        );
-    });
-    button(panel,tr(view,"Produktionsjournal","Production journal"),MenuAction::Production);
-    if view.campaign_research {button(panel,tr(view,"Forschung","Research"),MenuAction::Research);}
-    if view.role != Role::Guest {
-        row(panel, |row| {
-            button(
-                row,
-                tr(
-                    view,
-                    "Spielstand speichern/ersetzen",
-                    "Save / replace saved game",
-                ),
-                MenuAction::Save,
-            )
-        });
-        label(
-            panel,
-            tr(
-                view,
-                "Ein lokaler Speicherplatz. Zum Laden zuerst ins Hauptmenü.",
-                "One local save slot. Return to the main menu to load.",
-            ),
-            14.,
-            DIM,
-        );
+    wide_button(panel,tr(view,"Fortsetzen","Resume"),MenuAction::Resume,ButtonStyle::Primary);
+    wide_button(panel,tr(view,"Einstellungen","Settings"),MenuAction::Options,ButtonStyle::Secondary);
+    if view.role==Role::Guest&&matches!(view.status,NetStatus::Lost(_)){wide_button(panel,tr(view,"Erneut verbinden","Reconnect"),MenuAction::Retry,ButtonStyle::Primary);}
+    if view.role!=Role::Guest {
+        wide_button(panel,tr(view,"Spielstand speichern","Save game"),MenuAction::Save,ButtonStyle::Secondary);
+        theme::label(panel,tr(view,"Warte auf die Speicherbestätigung, bevor du die Runde verlässt.","Wait for the save confirmation before leaving the game."),TypeRole::Caption);
     }
+    wide_button(panel,if view.role==Role::Guest{tr(view,"Verbindung trennen","Disconnect")}else{tr(view,"Runde verlassen","Leave game")},MenuAction::Leave,ButtonStyle::Danger);
+    row(panel,|row|{
+        button(row,tr(view,"Produktionsjournal","Production journal"),MenuAction::Production);
+        if view.campaign_research{button(row,tr(view,"Forschung","Research"),MenuAction::Research);}
+        if view.gallery_available{button(row,tr(view,"Erfolge","Achievements"),MenuAction::Gallery);}
+    });
+    if let Some(mode)=view.active_mode{
+        theme::label(panel,format!("{} · {}",mode_label(view,mode),if view.mode_eligible{tr(view,"offizielles Regelprofil","official rules profile")}else{tr(view,"Erfolge gesperrt","achievements locked")}),TypeRole::Caption);
+        if view.mode_available{button(panel,tr(view,"Weltprofil ansehen","View world profile"),MenuAction::WorldProfile);}
+    }else if view.mode_available{theme::label(panel,tr(view,"Altspielstand / nicht bestätigter Modus · Erfolge gesperrt","Legacy / unverified mode · achievements locked"),TypeRole::Caption);}
+
     cozy::postcard(panel, if view.role == Role::Solo {
         cozy::Picture::Camp
     } else {
@@ -2722,33 +2622,8 @@ fn settings_header(panel: &mut ChildSpawnerCommands, view: &View) {
 }
 
 fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
-    for (heading, settings) in [
-        (tr(view, "01 / TON", "01 / AUDIO"), &options::SETTINGS[..6]),
-        (
-            tr(view, "02 / STEUERUNG UND SICHT", "02 / CONTROLS AND VIEW"),
-            &options::SETTINGS[6..9],
-        ),
-        (
-            tr(view, "03 / ZUGÄNGLICHKEIT", "03 / ACCESSIBILITY"),
-            &options::SETTINGS[9..13],
-        ),
-        (
-            tr(
-                view,
-                "04 / SPRACHE UND GRAFIK",
-                "04 / LANGUAGE AND GRAPHICS",
-            ),
-            &options::SETTINGS[13..15],
-        ),
-        (
-            tr(view, "05 / VISIER UND LICHT", "05 / VISOR AND LIGHT"),
-            &options::SETTINGS[15..19],
-        ),
-        (
-            tr(view, "06 / EINGABE", "06 / INPUT"),
-            &options::SETTINGS[19..],
-        ),
-    ] {
+    for category in options::Category::ALL {
+        let heading=category.title(view.prefs.language);
         theme::label_color(panel, heading, TypeRole::Overline, theme::WARM);
         panel
             .spawn((
@@ -2758,7 +2633,7 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
                 ResponsiveGroup::node(),
             ))
             .with_children(|grid| {
-                for (setting, _) in settings {
+                for (setting, _) in options::SETTINGS.iter().filter(|(s,_)|s.category()==category) {
                     grid.spawn(cozy::settings_card()).with_children(|item| {
                         cozy::settings_title(item, setting.title(&view.prefs));
                         if let Some(volume) = setting.volume(&view.prefs) {
@@ -3212,6 +3087,7 @@ fn field(
                 Field::Port => (px(132.), 5),
                 Field::Address => (percent(100.), 200),
                 Field::Code => (px(208.), 16),
+                Field::Seed => (percent(100.), 20),
             };
             let mut input = group.spawn((
                 TextInput,
@@ -3250,6 +3126,9 @@ fn restore_focus(
                 [
                     MenuAction::Back,
                     MenuAction::CampaignSolo,MenuAction::CampaignHost,MenuAction::FreeplaySolo,MenuAction::FreeplayHost,
+                    MenuAction::OpenSolo,
+                    MenuAction::OpenCoop,
+                    MenuAction::OpenCreate,
                     MenuAction::OpenHost,
                     MenuAction::OpenJoin,
                     MenuAction::LoadSolo,
@@ -3281,6 +3160,7 @@ fn update_availability(
     for (field, style, cozy_style) in &mut fields {
         let invalid = match field {
             Field::Port => inputs.port().is_err(),
+            Field::Seed => inputs.seed().is_err(),
             Field::Address => {
                 !inputs.address.trim().is_empty()
                     && crate::net::transport::checked_address(&inputs.address).is_err()
@@ -3300,7 +3180,9 @@ fn update_availability(
     for (entity, action, disabled) in &buttons {
         let unavailable = match action {
             MenuAction::Join => inputs.join().is_err(),
-            MenuAction::Host | MenuAction::LoadHost | MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost|MenuAction::LoadModeHost(_)=>inputs.port().is_err(),
+            MenuAction::Host | MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost=>inputs.port().is_err()||inputs.seed().is_err(),
+            MenuAction::LoadHost|MenuAction::LoadModeHost(_)=>inputs.port().is_err(),
+            MenuAction::Solo|MenuAction::CampaignSolo|MenuAction::FreeplaySolo|MenuAction::SandboxSolo=>inputs.seed().is_err(),
             _ => false,
         };
         if disabled != unavailable {
@@ -3445,11 +3327,14 @@ mod cozy {
         root: &mut ChildSpawnerCommands,
         scroll: ScrollPosition,
         content: impl FnOnce(&mut ChildSpawnerCommands),
-    ) { book_shell_width(root,scroll,560.,false,content); }
+    ) { book_shell_width(root,scroll,560.,false,None,content); }
     pub(super) fn research_book(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,content:impl FnOnce(&mut ChildSpawnerCommands)){
-        book_shell_width(root,scroll,1080.,true,content);
+        book_shell_width(root,scroll,1080.,true,None,content);
     }
-    fn book_shell_width(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,width:f32,research:bool,content:impl FnOnce(&mut ChildSpawnerCommands)){
+    pub(super) fn worlds_book(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,view:&View,content:impl FnOnce(&mut ChildSpawnerCommands)){
+        book_shell_width(root,scroll,560.,false,Some(view),content);
+    }
+    fn book_shell_width(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,width:f32,research:bool,worlds:Option<&View>,content:impl FnOnce(&mut ChildSpawnerCommands)){
         // The existing WidgetsPlugin computes the shell bounds from Lunex.
         // Art is fixed to this non-scrolling cover; only the real inner
         // content scrolls. A zoomed/small window or a long error cannot bury
@@ -3505,6 +3390,11 @@ mod cozy {
                 },
             ))
             .with_children(content);
+            if let Some(view)=worlds {
+                book.spawn((Name::new("Feldbuch · feste Weltaktionen"),WorldListFooter,Node{
+                    width:percent(100.),flex_shrink:0.,flex_direction:FlexDirection::Column,row_gap:px(5.),padding:px(4.).all(),..default()
+                })).with_children(|footer|worlds_footer(footer,view));
+            }
         });
     }
 
@@ -3760,8 +3650,8 @@ mod cozy {
 
     fn icon(action: MenuAction) -> Option<Picture> {
         match action {
-            MenuAction::Solo | MenuAction::LoadSolo => Some(Picture::Solo),
-            MenuAction::OpenHost
+            MenuAction::OpenSolo | MenuAction::Solo | MenuAction::LoadSolo => Some(Picture::Solo),
+            MenuAction::OpenCoop | MenuAction::OpenHost
             | MenuAction::OpenJoin
             | MenuAction::Host
             | MenuAction::LoadHost
@@ -4236,10 +4126,69 @@ mod cozy {
             app.update();
         }
         #[test]
+        fn e237_native_world_list_create_seed_and_single_back_edge(){
+            let mut app=production_book_fixture();
+            assert!(has_action(&mut app,MenuAction::OpenSolo));
+            assert!(!has_action(&mut app,MenuAction::LoadSolo));
+            activate(&mut app,MenuAction::OpenSolo);
+            assert_eq!(app.world().resource::<MenuState>().page,HomePage::Solo);
+            assert_eq!(count::<WorldListFooter>(&mut app),1);
+            let selected=action(&mut app,MenuAction::SelectWorld(WorldChoice::Legacy));
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(selected));
+            assert!(has_action(&mut app,MenuAction::LoadSolo));
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            activate(&mut app,MenuAction::OpenCreate);
+            assert_eq!(app.world().resource::<MenuState>().page,HomePage::CreateSolo);
+            assert!(!has_action(&mut app,MenuAction::LoadSolo));
+            edit(&mut app,Field::Seed,"18446744073709551616");app.update();
+            let create=action(&mut app,MenuAction::Solo);
+            assert!(app.world().get::<InteractionDisabled>(create).is_some());
+            edit(&mut app,Field::Seed,"42");app.update();
+            assert_eq!(app.world().resource::<Inputs>().seed(),Ok(Some(42)));
+            assert!(app.world().get::<InteractionDisabled>(create).is_none());
+            let back=action(&mut app,MenuAction::Back);
+            app.world_mut().trigger(Activate{entity:back});
+            app.world_mut().trigger(Activate{entity:back});
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+            app.update();
+            assert_eq!(app.world().resource::<MenuState>().page,HomePage::Solo);
+            assert_eq!(count::<WorldListFooter>(&mut app),1);
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(app.world().resource::<MenuState>().page,HomePage::Home);
+            let solo=action(&mut app,MenuAction::OpenSolo);
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(solo));
+        }
+        #[test]
+        fn e237_world_selection_dispatches_only_the_selected_mode_slot(){
+            use crate::{save::ModeSlot,session::mode::{WorldMode,WorldId}};
+            let mut app=production_book_fixture();
+            let a=ModeSlot{mode:WorldMode::Campaign,id:WorldId::checked([1;16]).unwrap(),campaign_container:true};
+            let b=ModeSlot{mode:WorldMode::Freeplay,id:WorldId::checked([2;16]).unwrap(),campaign_container:false};
+            let bad=ModeSlot{mode:WorldMode::Freeplay,id:WorldId::checked([3;16]).unwrap(),campaign_container:false};
+            app.world_mut().resource_mut::<MenuState>().mode_slots=vec![WorldEntry{slot:a,modified:None,available:true},WorldEntry{slot:b,modified:None,available:true},WorldEntry{slot:bad,modified:None,available:false}];
+            activate(&mut app,MenuAction::OpenSolo);
+            assert!(has_action(&mut app,MenuAction::LoadModeSolo(a)));
+            assert!(!has_action(&mut app,MenuAction::SelectWorld(WorldChoice::Explicit(bad))));
+            let stale=app.world_mut().spawn(MenuAction::LoadModeSolo(b)).id();
+            app.world_mut().trigger(Activate{entity:stale});app.world_mut().despawn(stale);app.update();
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            activate(&mut app,MenuAction::SelectWorld(WorldChoice::Explicit(b)));
+            assert!(!has_action(&mut app,MenuAction::LoadModeSolo(a)));
+            assert!(has_action(&mut app,MenuAction::LoadModeSolo(b)));
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            let path=b.path(crate::test_world::active()).unwrap();
+            activate(&mut app,MenuAction::LoadModeSolo(b));
+            assert_eq!(app.world().resource::<NetRequests>().0,[NetRequest::Load{path:Some(path),port:None}]);
+        }
+        #[test]
         fn e156_e158_native_menu_excludes_old_actions_while_freeplay_owns_focus(){
             let mut app=production_book_fixture();
             app.init_resource::<FreeplayEditor>();
             app.update();
+            activate(&mut app,MenuAction::OpenSolo);
+            activate(&mut app,MenuAction::OpenCreate);
             let campaign=action(&mut app,MenuAction::CampaignSolo);
             assert!(app.world().get::<Button>(campaign).is_some());
             activate(&mut app,MenuAction::FreeplaySolo);
@@ -4683,6 +4632,7 @@ mod cozy {
             app.world_mut().insert_resource(State::new(GameState::Menu));
             app.world_mut().insert_resource(InputMode::Menu);
             app.update();app.update();
+            activate(&mut app,MenuAction::OpenCoop);
             activate(&mut app,MenuAction::OpenJoin);
             let addr=key(&mut app,field_key(Field::Address)).unwrap();
             app.world_mut().resource_mut::<InputFocus>().set(addr,FocusCause::Navigated);
@@ -4848,7 +4798,7 @@ mod cozy {
                     found += 1;
                 }
             }
-            assert!(found >= 7);
+            assert!(found >= 5);
         }
 
         #[test]
@@ -4858,10 +4808,8 @@ mod cozy {
             assert_eq!(count::<Book>(&mut app), 1);
             assert_eq!(count::<MenuScroll>(&mut app), 1);
             for name in [
-                MenuAction::LoadSolo,
-                MenuAction::Solo,
-                MenuAction::OpenHost,
-                MenuAction::OpenJoin,
+                MenuAction::OpenSolo,
+                MenuAction::OpenCoop,
                 MenuAction::Options,
                 MenuAction::Report,
                 MenuAction::Quit,
@@ -4872,52 +4820,39 @@ mod cozy {
                 assert!(app.world().get::<TabIndex>(entity).is_some());
                 assert!(app.world().get::<theme::StyledButton>(entity).is_none());
             }
+            activate(&mut app, MenuAction::OpenCoop);
             activate(&mut app, MenuAction::OpenHost);
             assert_eq!(app.world().resource::<MenuState>().page, HomePage::Host);
             assert!(has_action(&mut app, MenuAction::LoadHost));
             activate(&mut app, MenuAction::AdvancedHost);
             let port = edit(&mut app, Field::Port, "abc");
             app.update();
-            let host = action(&mut app, MenuAction::Host);
             let load = action(&mut app, MenuAction::LoadHost);
             assert!(app.world().get::<FieldSkin>(port).unwrap().invalid);
             assert!(app.world().get::<TextInput>(port).is_some());
             assert_eq!(app.world().resource::<InputFocus>().get(), Some(port));
-            assert_eq!(
-                app.world().get::<BorderColor>(port).unwrap(),
-                &BorderColor::all(RUST)
-            );
+            assert_eq!(app.world().get::<BorderColor>(port).unwrap(), &BorderColor::all(RUST));
             assert_eq!(app.world().get::<Outline>(port).unwrap().color, INK);
-            let world = app.world_mut();
-            let rings: Vec<_> = world
-                .query::<(&Ring, &Pickable)>()
-                .iter(world)
-                .filter(|(ring, _)| ring.target == port)
-                .map(|(ring, pick)| (ring.picture, *pick))
-                .collect();
-            assert!(rings.iter().any(|(picture, _)| *picture == Picture::Focus));
-            assert!(rings.iter().any(|(picture, _)| *picture == Picture::Error));
-            assert!(
-                rings
-                    .iter()
-                    .all(|(_, pick)| !pick.is_hoverable && !pick.should_block_lower)
-            );
-            for entity in [host, load] {
-                assert!(app.world().get::<InteractionDisabled>(entity).is_some());
-                assert!(app.world().get::<TabIndex>(entity).is_none());
-            }
-            activate(&mut app, MenuAction::Host);
+            let world=app.world_mut();
+            let rings:Vec<_>=world.query::<(&Ring,&Pickable)>().iter(world).filter(|(ring,_)|ring.target==port).map(|(ring,pick)|(ring.picture,*pick)).collect();
+            assert!(rings.iter().any(|(picture,_)|*picture==Picture::Focus));
+            assert!(rings.iter().any(|(picture,_)|*picture==Picture::Error));
+            assert!(rings.iter().all(|(_,pick)|!pick.is_hoverable&&!pick.should_block_lower));
+            assert!(app.world().get::<InteractionDisabled>(load).is_some());
+            assert!(app.world().get::<TabIndex>(load).is_none());
+            activate(&mut app,MenuAction::LoadHost);
             assert!(app.world().resource::<NetRequests>().0.is_empty());
-            edit(&mut app, Field::Port, "0");
-            app.update();
-            assert!(app.world().get::<InteractionDisabled>(host).is_none());
+            edit(&mut app,Field::Port,"0");app.update();
+            assert!(app.world().get::<InteractionDisabled>(load).is_none());
+            activate(&mut app,MenuAction::OpenCreate);
+            let host=action(&mut app,MenuAction::Host);
             assert!(app.world().get::<TabIndex>(host).is_some());
-            activate(&mut app, MenuAction::Host);
-            assert_eq!(
-                app.world().resource::<NetRequests>().0,
-                [NetRequest::Host { port: 0 }]
-            );
-            activate(&mut app, MenuAction::Back);
+            activate(&mut app,MenuAction::Host);
+            assert_eq!(app.world().resource::<NetRequests>().0,[NetRequest::Host{port:0}]);
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(app.world().resource::<MenuState>().page,HomePage::Host);
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(app.world().resource::<MenuState>().page,HomePage::Coop);
             activate(&mut app, MenuAction::OpenJoin);
             let address = edit(&mut app, Field::Address, "localhost:7777");
             edit(&mut app, Field::Code, "ab-cd efgh");
@@ -5067,7 +5002,7 @@ mod cozy {
             {
                 let w = app.world_mut();
                 let mut groups = w.query::<&ResponsiveGroup>();
-                assert_eq!(groups.iter(w).count(), 6);
+                assert_eq!(groups.iter(w).count(), options::Category::ALL.len());
                 assert!(
                     groups
                         .iter(w)
@@ -5565,7 +5500,7 @@ mod tests {
     fn getrennte_routen_lassen_keine_fremde_aktion_durch() {
         assert!(allowed_page_action(
             Modal::None,
-            HomePage::Home,
+            HomePage::Coop,
             GameState::Menu,
             MenuAction::OpenJoin
         ));

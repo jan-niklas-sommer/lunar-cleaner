@@ -54,7 +54,47 @@ pub const SETTINGS: [(Setting, &str); 23] = [
     (Setting::PadDeadzone, "Controller-Totzone"),
     (Setting::PadLook, "Controller-Blickempfindlichkeit"),
 ];
+/// Every persisted option appears under exactly one familiar category.
+/// This is only the presentation grouping, never a second settings model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Graphics,
+    Sound,
+    Controls,
+    Language,
+    Comfort,
+}
+impl Category {
+    pub const ALL: [Self; 5] = [
+        Self::Graphics,
+        Self::Sound,
+        Self::Controls,
+        Self::Language,
+        Self::Comfort,
+    ];
+    pub fn title(self, language: LocalLanguage) -> &'static str {
+        match self {
+            Self::Graphics => language.text("Grafik", "Graphics"),
+            Self::Sound => language.text("Sound", "Sound"),
+            Self::Controls => language.text("Steuerung", "Controls"),
+            Self::Language => language.text("Sprache", "Language"),
+            Self::Comfort => language.text("Komfort & Barrierefreiheit", "Comfort & accessibility"),
+        }
+    }
+}
 impl Setting {
+    pub fn category(self) -> Category {
+        use Setting::*;
+        match self {
+            Master | Ui | World | Tools | Machines | Ambience => Category::Sound,
+            Mouse | Fov | WalkLayout | Gamepad | PadDeadzone | PadLook => Category::Controls,
+            Graphics | VisorFrost | VisorResidue => Category::Graphics,
+            Language => Category::Language,
+            SpeedEffects | Scale | Motion | Hints | Heater | ReduceFlash | VisorReaction => {
+                Category::Comfort
+            }
+        }
+    }
     pub fn title(self, p: &Preferences) -> &'static str {
         let (de, en) = match self {
             Self::Master => ("Master", "Master"),

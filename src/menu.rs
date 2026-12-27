@@ -8,6 +8,7 @@ pub mod icon_motion;
 pub mod home;
 pub mod markers;
 pub mod options;
+pub mod navigation;
 pub mod overlay;
 pub mod results;
 pub mod shop;
