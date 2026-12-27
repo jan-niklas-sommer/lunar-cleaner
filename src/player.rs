@@ -1,3 +1,4 @@
+pub mod coop_gestures;
 pub mod avatar;
 pub mod camera_motion;
 pub mod controller;

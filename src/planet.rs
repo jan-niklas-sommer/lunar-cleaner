@@ -1,3 +1,4 @@
+pub mod strategy_camera;
 pub mod reactions;
 pub mod coast;
 pub mod daylight;
