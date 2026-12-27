@@ -1,0 +1,79 @@
+{
+  "schema": "eisplanet.studio.lod_catalog",
+  "schema_version": 1,
+  "status": "native_reviewed_studio_candidates_not_registered",
+  "models": [
+    {
+      "id": "vehicle",
+      "original_url": "models/transport/g_klasse.glb",
+      "original_sha256": "bb3b7af5f1246c70092ad2841b486612ccbe133cfecbbcf10887f98d614af91d",
+      "original_triangles": 32504,
+      "original_mesh_bytes": 1783008,
+      "variants": [
+        {
+          "url": "studio/e174/vehicle/lod1/asset.glb",
+          "manifest_url": "studio/e174/vehicle/lod1/manifest.json",
+          "sha256": "4fda907939473e7294f28ce8f788fe66cab49d45dd9981c9cfa33bc2be8b2ad0",
+          "triangles": 27888,
+          "mesh_bytes": 1719912,
+          "switch_px": 180,
+          "return_px": 225.0
+        },
+        {
+          "url": "studio/e174/vehicle/lod2/asset.glb",
+          "manifest_url": "studio/e174/vehicle/lod2/manifest.json",
+          "sha256": "0ee0841e280629f217f8ca22a4f3cef04a1b3ea6d6788c9cf2028a6902b3936b",
+          "triangles": 24651,
+          "mesh_bytes": 1482978,
+          "switch_px": 65,
+          "return_px": 81.25
+        }
+      ]
+    },
+    {
+      "id": "tree",
+      "original_url": "nature/models/pine_b.glb",
+      "original_sha256": "366f6a564385355d5d2861738cd432c72a699a0a87e1cdc8b1a81b364efaa919",
+      "original_triangles": 2716,
+      "original_mesh_bytes": 110544,
+      "variants": [
+        {
+          "url": "studio/e174/tree/lod1/asset.glb",
+          "manifest_url": "studio/e174/tree/lod1/manifest.json",
+          "sha256": "bb870c15d8f069bd612a351df5fddc07bd0b4cd43d26f734fe46a18684734fad",
+          "triangles": 2210,
+          "mesh_bytes": 85764,
+          "switch_px": 170,
+          "return_px": 212.5
+        }
+      ]
+    },
+    {
+      "id": "machine",
+      "original_url": "models/supply/speicher.glb",
+      "original_sha256": "bdd939c13c3d71642a69f412e1158b826f79f6e302c2b96186e0234ad16deeef",
+      "original_triangles": 1532,
+      "original_mesh_bytes": 133008,
+      "variants": [
+        {
+          "url": "studio/e174/machine/lod1/asset.glb",
+          "manifest_url": "studio/e174/machine/lod1/manifest.json",
+          "sha256": "f2a30361387e607b45cf75b622d18e1894348d8021d2480e8a094123591c8d3c",
+          "triangles": 1424,
+          "mesh_bytes": 118584,
+          "switch_px": 170,
+          "return_px": 212.5
+        },
+        {
+          "url": "studio/e174/machine/lod2/asset.glb",
+          "manifest_url": "studio/e174/machine/lod2/manifest.json",
+          "sha256": "488b7b9b90e7d3408967c7b3a7c7bfd81a45d3fd6b44a62a6270ceafa5d98a1e",
+          "triangles": 1334,
+          "mesh_bytes": 113148,
+          "switch_px": 65,
+          "return_px": 81.25
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,600 @@
+{
+  "schema": "eisplanet.studio.export",
+  "schema_version": 1,
+  "source": {
+    "name": "speicher.glb",
+    "format": "glb",
+    "sha256": "bdd939c13c3d71642a69f412e1158b826f79f6e302c2b96186e0234ad16deeef",
+    "external_images": {
+      "../../materials/trims/common/base_color.png": "10c2a1cb4d67330780b1ba3d7faeb7a15964d0e433f57b4e36bd7b02fe0f9190",
+      "../../materials/trims/common/orm.png": "02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36",
+      "../../materials/trims/common/normal.png": "dc315d9050e441ff3f8e69cb31419fbdb3bb99779a935a70b88b9c7a598e80ea",
+      "../../materials/trims/tech/base_color.png": "c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9",
+      "../../materials/trims/tech/orm.png": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+      "../../materials/trims/tech/normal.png": "a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26",
+      "../../materials/trims/tech/emissive.png": "c9935d08435317256c3d7a8338a4c8077d8426c4d44d96b05a2efc72c379cb90"
+    },
+    "asset_path": "models/supply/speicher.glb"
+  },
+  "artifact": {
+    "file": "asset.glb",
+    "sha256": "f2a30361387e607b45cf75b622d18e1894348d8021d2480e8a094123591c8d3c",
+    "bytes": 142692
+  },
+  "request": {
+    "collection": null,
+    "objects": [],
+    "required_anchors": [
+      "Ground",
+      "Effect",
+      "Nozzle"
+    ],
+    "scene": null
+  },
+  "authoring": {
+    "blender_version": "5.2.0 LTS",
+    "scene": "source glTF active scene",
+    "selection": [
+      {
+        "node": 8,
+        "object": "Recessed charge segment",
+        "primitive": 0,
+        "material": "black",
+        "mode": "collapse",
+        "source_triangles": 60,
+        "triangles": 42
+      },
+      {
+        "node": 9,
+        "object": "Recessed charge segment",
+        "primitive": 0,
+        "material": "black",
+        "mode": "collapse",
+        "source_triangles": 60,
+        "triangles": 42
+      },
+      {
+        "node": 10,
+        "object": "Recessed charge segment",
+        "primitive": 0,
+        "material": "black",
+        "mode": "collapse",
+        "source_triangles": 60,
+        "triangles": 42
+      },
+      {
+        "node": 11,
+        "object": "Recessed charge segment",
+        "primitive": 0,
+        "material": "black",
+        "mode": "collapse",
+        "source_triangles": 60,
+        "triangles": 42
+      },
+      {
+        "node": 12,
+        "object": "Recessed charge segment",
+        "primitive": 0,
+        "material": "black",
+        "mode": "collapse",
+        "source_triangles": 60,
+        "triangles": 42
+      },
+      {
+        "node": 13,
+        "object": "Instrument divider",
+        "primitive": 0,
+        "material": "steel",
+        "mode": "collapse",
+        "source_triangles": 60,
+        "triangles": 42
+      }
+    ],
+    "units": {
+      "name": "metre",
+      "scale_length": 1.0,
+      "authoring": "METRIC"
+    },
+    "axes": {
+      "source_up": "+Y",
+      "source_forward": "-Z",
+      "glb_up": "+Y",
+      "glb_forward": "-Z",
+      "handedness": "right"
+    },
+    "animation_policy": "preserve original GLB animation accessors",
+    "export_settings": {
+      "method": "Blender primitive reduction + lossless source hierarchy/material repack",
+      "level": "lod1"
+    }
+  },
+  "glb": {
+    "gltf_version": "2.0",
+    "generator": "Eisplanet original procedural art",
+    "triangle_count": 1424,
+    "anchors": {
+      "Ground": {
+        "parent": null,
+        "local_matrix": [
+          1,
+          0,
+          0,
+          0.0,
+          0,
+          1,
+          0,
+          0.0,
+          0,
+          0,
+          1,
+          0.0,
+          0,
+          0,
+          0,
+          1.0
+        ],
+        "world_matrix": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "node": 0,
+        "world_translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "Effect": {
+        "parent": null,
+        "local_matrix": [
+          1,
+          0,
+          0,
+          0.0,
+          0,
+          1,
+          0,
+          0.0,
+          0,
+          0,
+          1,
+          0.0,
+          0.36,
+          1.55,
+          -1.06,
+          1.0
+        ],
+        "world_matrix": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.36,
+          1.55,
+          -1.06,
+          1.0
+        ],
+        "node": 14,
+        "world_translation": [
+          0.36,
+          1.55,
+          -1.06
+        ]
+      },
+      "Nozzle": {
+        "parent": null,
+        "local_matrix": [
+          1,
+          0,
+          0,
+          0.0,
+          0,
+          1,
+          0,
+          0.0,
+          0,
+          0,
+          1,
+          0.0,
+          -0.64,
+          0.65,
+          -1.1,
+          1.0
+        ],
+        "world_matrix": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          -0.64,
+          0.65,
+          -1.1,
+          1.0
+        ],
+        "node": 19,
+        "world_translation": [
+          -0.64,
+          0.65,
+          -1.1
+        ]
+      }
+    },
+    "materials": [
+      {
+        "name": "industrial_frame",
+        "textures": {},
+        "base_color": [
+          0.035,
+          0.075,
+          0.105,
+          1
+        ],
+        "metallic": 0.38,
+        "roughness": 0.6,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "rubber",
+        "textures": {},
+        "base_color": [
+          0.032,
+          0.046,
+          0.054,
+          1
+        ],
+        "metallic": 0.05,
+        "roughness": 0.86,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "industrial_shell",
+        "textures": {},
+        "base_color": [
+          0.45,
+          0.58,
+          0.64,
+          1
+        ],
+        "metallic": 0.18,
+        "roughness": 0.64,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "steel",
+        "textures": {},
+        "base_color": [
+          0.42,
+          0.52,
+          0.57,
+          1
+        ],
+        "metallic": 0.74,
+        "roughness": 0.34,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "black",
+        "textures": {},
+        "base_color": [
+          0.012,
+          0.025,
+          0.035,
+          1
+        ],
+        "metallic": 0.12,
+        "roughness": 0.7,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "visor",
+        "textures": {},
+        "base_color": [
+          0.042,
+          0.16,
+          0.25,
+          1
+        ],
+        "metallic": 0.55,
+        "roughness": 0.17,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "coated",
+        "textures": {},
+        "base_color": [
+          0.055,
+          0.27,
+          0.27,
+          1
+        ],
+        "metallic": 0.3,
+        "roughness": 0.58,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "E151_Industrial",
+        "textures": {
+          "baseColorTexture": {
+            "image": "../textures/10c2a1cb4d67330780b1ba3d7faeb7a15964d0e433f57b4e36bd7b02fe0f9190.png",
+            "mime_type": "image/png",
+            "sha256": "10c2a1cb4d67330780b1ba3d7faeb7a15964d0e433f57b4e36bd7b02fe0f9190",
+            "texcoord": 0
+          },
+          "metallicRoughnessTexture": {
+            "image": "../textures/02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36.png",
+            "mime_type": "image/png",
+            "sha256": "02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36",
+            "texcoord": 0
+          },
+          "normalTexture": {
+            "image": "../textures/dc315d9050e441ff3f8e69cb31419fbdb3bb99779a935a70b88b9c7a598e80ea.png",
+            "mime_type": "image/png",
+            "sha256": "dc315d9050e441ff3f8e69cb31419fbdb3bb99779a935a70b88b9c7a598e80ea",
+            "texcoord": 0
+          },
+          "occlusionTexture": {
+            "image": "../textures/02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36.png",
+            "mime_type": "image/png",
+            "sha256": "02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36",
+            "texcoord": 0
+          }
+        },
+        "base_color": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "metallic": 1,
+        "roughness": 1,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "E151_Ceramic",
+        "textures": {
+          "baseColorTexture": {
+            "image": "../textures/c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9.png",
+            "mime_type": "image/png",
+            "sha256": "c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9",
+            "texcoord": 0
+          },
+          "metallicRoughnessTexture": {
+            "image": "../textures/0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f.png",
+            "mime_type": "image/png",
+            "sha256": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+            "texcoord": 0
+          },
+          "normalTexture": {
+            "image": "../textures/a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26.png",
+            "mime_type": "image/png",
+            "sha256": "a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26",
+            "texcoord": 0
+          },
+          "occlusionTexture": {
+            "image": "../textures/0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f.png",
+            "mime_type": "image/png",
+            "sha256": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+            "texcoord": 0
+          }
+        },
+        "base_color": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "metallic": 1,
+        "roughness": 1,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "E151_ExteriorPanel",
+        "textures": {
+          "baseColorTexture": {
+            "image": "../textures/c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9.png",
+            "mime_type": "image/png",
+            "sha256": "c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9",
+            "texcoord": 0
+          },
+          "metallicRoughnessTexture": {
+            "image": "../textures/0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f.png",
+            "mime_type": "image/png",
+            "sha256": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+            "texcoord": 0
+          },
+          "normalTexture": {
+            "image": "../textures/a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26.png",
+            "mime_type": "image/png",
+            "sha256": "a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26",
+            "texcoord": 0
+          },
+          "occlusionTexture": {
+            "image": "../textures/0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f.png",
+            "mime_type": "image/png",
+            "sha256": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+            "texcoord": 0
+          }
+        },
+        "base_color": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "metallic": 1,
+        "roughness": 1,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "E151_OpticalStrip_Teal",
+        "textures": {
+          "baseColorTexture": {
+            "image": "../textures/c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9.png",
+            "mime_type": "image/png",
+            "sha256": "c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9",
+            "texcoord": 0
+          },
+          "metallicRoughnessTexture": {
+            "image": "../textures/0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f.png",
+            "mime_type": "image/png",
+            "sha256": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+            "texcoord": 0
+          },
+          "normalTexture": {
+            "image": "../textures/a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26.png",
+            "mime_type": "image/png",
+            "sha256": "a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26",
+            "texcoord": 0
+          },
+          "occlusionTexture": {
+            "image": "../textures/0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f.png",
+            "mime_type": "image/png",
+            "sha256": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+            "texcoord": 0
+          },
+          "emissiveTexture": {
+            "image": "../textures/c9935d08435317256c3d7a8338a4c8077d8426c4d44d96b05a2efc72c379cb90.png",
+            "mime_type": "image/png",
+            "sha256": "c9935d08435317256c3d7a8338a4c8077d8426c4d44d96b05a2efc72c379cb90",
+            "texcoord": 0
+          }
+        },
+        "base_color": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "metallic": 1,
+        "roughness": 1,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      },
+      {
+        "name": "E151_Passive_black",
+        "textures": {},
+        "base_color": [
+          0.012,
+          0.025,
+          0.035,
+          1
+        ],
+        "metallic": 0.12,
+        "roughness": 0.7,
+        "emissive": [
+          0,
+          0,
+          0
+        ],
+        "alpha_mode": "OPAQUE",
+        "double_sided": false
+      }
+    ],
+    "animations": [],
+    "image_count": 7
+  },
+  "lod_review": {
+    "native_reviewed_sha256": "f2a30361387e607b45cf75b622d18e1894348d8021d2480e8a094123591c8d3c",
+    "kind": "machine",
+    "level": "lod1",
+    "switch_px": 170,
+    "return_px": 212.5,
+    "proof": "docs/studio/e174/README.md",
+    "status": "native_reviewed_candidate"
+  }
+}

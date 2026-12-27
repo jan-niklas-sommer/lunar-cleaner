@@ -1,0 +1,339 @@
+{
+  "schema": "eisplanet.studio.lod",
+  "schema_version": 1,
+  "kind": "vehicle",
+  "source": "models/transport/g_klasse.glb",
+  "source_sha256": "bb3b7af5f1246c70092ad2841b486612ccbe133cfecbbcf10887f98d614af91d",
+  "source_mesh_bytes": 1783008,
+  "source_glb_bytes": 1828672,
+  "source_bounds_m": [
+    [
+      -1.199999993443489,
+      -0.011558629274368293,
+      -2.4149999618530273
+    ],
+    [
+      1.199999993443489,
+      2.4860000610351562,
+      2.424999952316284
+    ]
+  ],
+  "span_m": 4.8399999141693115,
+  "blender": "5.2.0 LTS",
+  "shared_textures": {
+    "../../materials/trims/vehicles/base_color.png": {
+      "shared": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97.png",
+      "sha256": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97",
+      "bytes": 24585
+    },
+    "../../materials/trims/vehicles/normal.png": {
+      "shared": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a.png",
+      "sha256": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a",
+      "bytes": 13443
+    },
+    "../../materials/trims/vehicles/orm.png": {
+      "shared": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740.png",
+      "sha256": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740",
+      "bytes": 25675
+    }
+  },
+  "stages": [
+    {
+      "name": "full",
+      "triangles": 32504,
+      "mesh_bytes": 1783008,
+      "glb_bytes": 1828788,
+      "sha256": "8d40907bc2cd88c29f603de8b879d53b9d48aa5653d379b3f7d834db631bb8d3",
+      "switch_px": null
+    },
+    {
+      "name": "lod1",
+      "triangles": 27888,
+      "mesh_bytes": 1719912,
+      "glb_bytes": 1765852,
+      "sha256": "4fda907939473e7294f28ce8f788fe66cab49d45dd9981c9cfa33bc2be8b2ad0",
+      "min_silhouette_iou": 1.0,
+      "silhouette_ious": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "max_sampled_surface_m": 0.0038952603936195374,
+      "switch_px": 180,
+      "return_px": 225.0,
+      "protected_primitives": 53,
+      "changed_primitives": [
+        {
+          "node": 0,
+          "object": "Ground",
+          "primitive": 1,
+          "material": "steel",
+          "mode": "collapse",
+          "source_triangles": 8928,
+          "triangles": 6249
+        },
+        {
+          "node": 7,
+          "object": "Joint_Chassis",
+          "primitive": 8,
+          "material": "steel",
+          "mode": "collapse",
+          "source_triangles": 2436,
+          "triangles": 1705
+        },
+        {
+          "node": 7,
+          "object": "Joint_Chassis",
+          "primitive": 20,
+          "material": "dial_label",
+          "mode": "collapse",
+          "source_triangles": 4020,
+          "triangles": 2814
+        }
+      ],
+      "visual_status": "pending native review"
+    },
+    {
+      "name": "lod2",
+      "triangles": 24651,
+      "mesh_bytes": 1482978,
+      "glb_bytes": 1528920,
+      "sha256": "0ee0841e280629f217f8ca22a4f3cef04a1b3ea6d6788c9cf2028a6902b3936b",
+      "min_silhouette_iou": 1.0,
+      "silhouette_ious": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "max_sampled_surface_m": 0.009785903617739677,
+      "switch_px": 65,
+      "return_px": 81.25,
+      "protected_primitives": 53,
+      "changed_primitives": [
+        {
+          "node": 0,
+          "object": "Ground",
+          "primitive": 1,
+          "material": "steel",
+          "mode": "collapse",
+          "source_triangles": 8928,
+          "triangles": 4017
+        },
+        {
+          "node": 7,
+          "object": "Joint_Chassis",
+          "primitive": 8,
+          "material": "steel",
+          "mode": "collapse",
+          "source_triangles": 2436,
+          "triangles": 1705
+        },
+        {
+          "node": 7,
+          "object": "Joint_Chassis",
+          "primitive": 20,
+          "material": "dial_label",
+          "mode": "collapse",
+          "source_triangles": 4020,
+          "triangles": 1809
+        }
+      ],
+      "visual_status": "pending native review"
+    }
+  ],
+  "decisions": [
+    {
+      "level": "lod1",
+      "object": "Ground",
+      "node": 0,
+      "primitive": 1,
+      "material": "steel",
+      "mode": "collapse",
+      "source_triangles": 8928,
+      "candidate_triangles": 6249,
+      "metrics": {
+        "max_surface_m": 0.0013066880637779832,
+        "p95_surface_m": 0.00029417575569823384,
+        "samples": 93317,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": true,
+      "reason": null
+    },
+    {
+      "level": "lod1",
+      "object": "Joint_Chassis",
+      "node": 7,
+      "primitive": 1,
+      "material": "frame",
+      "mode": "collapse",
+      "source_triangles": 2874,
+      "candidate_triangles": 2011,
+      "metrics": {
+        "max_surface_m": 0.35035014152526855,
+        "p95_surface_m": 0.003243871498852968,
+        "samples": 29581,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": false,
+      "reason": "Surface error 0.350350 m exceeds 0.014"
+    },
+    {
+      "level": "lod1",
+      "object": "Joint_Chassis",
+      "node": 7,
+      "primitive": 8,
+      "material": "steel",
+      "mode": "collapse",
+      "source_triangles": 2436,
+      "candidate_triangles": 1705,
+      "metrics": {
+        "max_surface_m": 0.0038952603936195374,
+        "p95_surface_m": 0.0013684224104508758,
+        "samples": 25096,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": true,
+      "reason": null
+    },
+    {
+      "level": "lod1",
+      "object": "Joint_Chassis",
+      "node": 7,
+      "primitive": 20,
+      "material": "dial_label",
+      "mode": "collapse",
+      "source_triangles": 4020,
+      "candidate_triangles": 2814,
+      "metrics": {
+        "max_surface_m": 0.00013833699631504714,
+        "p95_surface_m": 2.5331974029541016e-05,
+        "samples": 41494,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": true,
+      "reason": null
+    },
+    {
+      "level": "lod2",
+      "object": "Ground",
+      "node": 0,
+      "primitive": 1,
+      "material": "steel",
+      "mode": "collapse",
+      "source_triangles": 8928,
+      "candidate_triangles": 4017,
+      "metrics": {
+        "max_surface_m": 0.009785903617739677,
+        "p95_surface_m": 0.0018548205262050033,
+        "samples": 77951,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": true,
+      "reason": null
+    },
+    {
+      "level": "lod2",
+      "object": "Joint_Chassis",
+      "node": 7,
+      "primitive": 1,
+      "material": "frame",
+      "mode": "collapse",
+      "source_triangles": 2874,
+      "candidate_triangles": 1293,
+      "metrics": {
+        "max_surface_m": 0.35035014152526855,
+        "p95_surface_m": 0.01898152194917202,
+        "samples": 24938,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": false,
+      "reason": "Surface error 0.350350 m exceeds 0.028"
+    },
+    {
+      "level": "lod2",
+      "object": "Joint_Chassis",
+      "node": 7,
+      "primitive": 8,
+      "material": "steel",
+      "mode": "collapse",
+      "source_triangles": 2436,
+      "candidate_triangles": 1096,
+      "metrics": {
+        "max_surface_m": 0.05918207764625549,
+        "p95_surface_m": 0.006997362710535526,
+        "samples": 21241,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": false,
+      "reason": "Surface error 0.059182 m exceeds 0.028"
+    },
+    {
+      "level": "lod2",
+      "object": "Joint_Chassis",
+      "node": 7,
+      "primitive": 20,
+      "material": "dial_label",
+      "mode": "collapse",
+      "source_triangles": 4020,
+      "candidate_triangles": 1809,
+      "metrics": {
+        "max_surface_m": 0.00021435401868075132,
+        "p95_surface_m": 0.00014127623580861837,
+        "samples": 34849,
+        "uv_max": 0.0,
+        "uv_p95": 0.0,
+        "uv_seam_keys": 0,
+        "uv_seam_missing": 0,
+        "uv_seam_edges": 0,
+        "uv_seam_edges_changed": 0
+      },
+      "admitted": true,
+      "reason": null
+    }
+  ],
+  "source_unchanged": true
+}

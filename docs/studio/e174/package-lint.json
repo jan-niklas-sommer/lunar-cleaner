@@ -1,0 +1,2406 @@
+{
+  "schema_version": 1,
+  "packaged": 5,
+  "all_static_pass": true,
+  "reports": [
+    {
+      "asset_url": "studio/e174/vehicle/lod1/asset.glb",
+      "static_pass": true,
+      "anchor_reference": "models/transport/g_klasse.glb",
+      "anchor_issues": [],
+      "sha256": "4fda907939473e7294f28ce8f788fe66cab49d45dd9981c9cfa33bc2be8b2ad0",
+      "report": {
+        "file": "studio/e174/vehicle/lod1/asset.glb",
+        "sha256": "4fda907939473e7294f28ce8f788fe66cab49d45dd9981c9cfa33bc2be8b2ad0",
+        "meshes": 9,
+        "triangles": 27888,
+        "used_materials": 28,
+        "anchors": {
+          "Camera": [
+            {
+              "path": "Ground/Joint_Chassis/Camera",
+              "world_translation": [
+                -0.34,
+                2.04,
+                -0.41
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                2.04,
+                -0.41,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                2.04,
+                -0.41,
+                1.0
+              ]
+            }
+          ],
+          "ControlGrip_L": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Control/ControlGrip_L",
+              "world_translation": [
+                -0.505,
+                1.56,
+                -0.665
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.505,
+                1.56,
+                -0.665,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.165,
+                0,
+                0.035,
+                1.0
+              ]
+            }
+          ],
+          "ControlGrip_R": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Control/ControlGrip_R",
+              "world_translation": [
+                -0.17500000000000002,
+                1.56,
+                -0.665
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.17500000000000002,
+                1.56,
+                -0.665,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.165,
+                0,
+                0.035,
+                1.0
+              ]
+            }
+          ],
+          "Effect": [
+            {
+              "path": "Ground/Joint_Chassis/Effect",
+              "world_translation": [
+                0.0,
+                0.66,
+                2.38
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.66,
+                2.38,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0.66,
+                2.38,
+                1.0
+              ]
+            }
+          ],
+          "Ground": [
+            {
+              "path": "Ground",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Chassis": [
+            {
+              "path": "Ground/Joint_Chassis",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Control": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Control",
+              "world_translation": [
+                -0.34,
+                1.56,
+                -0.7000000000000001
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                1.56,
+                -0.7000000000000001,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                1.56,
+                -0.7000000000000001,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Gauge_Load": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Gauge_Load",
+              "world_translation": [
+                -0.21000000000000002,
+                1.554,
+                -0.933
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.21000000000000002,
+                1.554,
+                -0.933,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.21000000000000002,
+                1.554,
+                -0.933,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Gauge_Speed": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Gauge_Speed",
+              "world_translation": [
+                -0.47000000000000003,
+                1.554,
+                -0.933
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.47000000000000003,
+                1.554,
+                -0.933,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.47000000000000003,
+                1.554,
+                -0.933,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Steer_FL": [
+            {
+              "path": "Ground/Joint_Steer_FL",
+              "world_translation": [
+                -0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.99,
+                0.43,
+                -1.42,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Steer_FR": [
+            {
+              "path": "Ground/Joint_Steer_FR",
+              "world_translation": [
+                0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.99,
+                0.43,
+                -1.42,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_FL": [
+            {
+              "path": "Ground/Joint_Steer_FL/Joint_Wheel_FL",
+              "world_translation": [
+                -0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_FR": [
+            {
+              "path": "Ground/Joint_Steer_FR/Joint_Wheel_FR",
+              "world_translation": [
+                0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_RL": [
+            {
+              "path": "Ground/Joint_Wheel_RL",
+              "world_translation": [
+                -0.99,
+                0.43,
+                1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.99,
+                0.43,
+                1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.99,
+                0.43,
+                1.42,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_RR": [
+            {
+              "path": "Ground/Joint_Wheel_RR",
+              "world_translation": [
+                0.99,
+                0.43,
+                1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.99,
+                0.43,
+                1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.99,
+                0.43,
+                1.42,
+                1.0
+              ]
+            }
+          ],
+          "Nozzle": [
+            {
+              "path": "Ground/Joint_Chassis/Nozzle",
+              "world_translation": [
+                0.0,
+                0.66,
+                2.38
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.66,
+                2.38,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0.66,
+                2.38,
+                1.0
+              ]
+            }
+          ],
+          "NozzlePivot": [
+            {
+              "path": "Ground/Joint_Chassis/NozzlePivot",
+              "world_translation": [
+                0.0,
+                0.66,
+                2.38
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.66,
+                2.38,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0.66,
+                2.38,
+                1.0
+              ]
+            }
+          ],
+          "Seat_Driver": [
+            {
+              "path": "Ground/Joint_Chassis/Seat_Driver",
+              "world_translation": [
+                -0.34,
+                1.26,
+                -0.25
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ]
+            }
+          ],
+          "Seat_Helper": [
+            {
+              "path": "Ground/Joint_Chassis/Seat_Helper",
+              "world_translation": [
+                -0.34,
+                1.26,
+                -0.25
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ]
+            }
+          ]
+        },
+        "bounds_m": [
+          [
+            -1.199999993443489,
+            -0.011558629274368293,
+            -2.4149999618530273
+          ],
+          [
+            1.199999993443489,
+            2.4860000610351562,
+            2.424999952316284
+          ]
+        ],
+        "manifest": "checked",
+        "required_anchors": [
+          "Camera",
+          "ControlGrip_L",
+          "ControlGrip_R",
+          "Effect",
+          "Ground",
+          "Joint_Chassis",
+          "Joint_Control",
+          "Joint_Gauge_Load",
+          "Joint_Gauge_Speed",
+          "Joint_Steer_FL",
+          "Joint_Steer_FR",
+          "Joint_Wheel_FL",
+          "Joint_Wheel_FR",
+          "Joint_Wheel_RL",
+          "Joint_Wheel_RR",
+          "Nozzle",
+          "NozzlePivot",
+          "Seat_Driver",
+          "Seat_Helper"
+        ],
+        "trim_stacked_triangles": 259,
+        "static_pass": true,
+        "counts": {
+          "info": 1,
+          "visual": 1
+        },
+        "diagnostics": [
+          {
+            "severity": "info",
+            "code": "TRIM_STACK_ALLOWED",
+            "file": "studio/e174/vehicle/lod1/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "259 repeated exact UV triangles on documented/policy trim materials; overlap is not an error"
+          },
+          {
+            "severity": "visual",
+            "code": "VISUAL_REQUIRED",
+            "file": "studio/e174/vehicle/lod1/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "Inspect actual Bevy view and movement: clipping, z-fighting, seating/contact, seams, silhouette and materials are not proven by this static audit"
+          }
+        ]
+      }
+    },
+    {
+      "asset_url": "studio/e174/vehicle/lod2/asset.glb",
+      "static_pass": true,
+      "anchor_reference": "models/transport/g_klasse.glb",
+      "anchor_issues": [],
+      "sha256": "0ee0841e280629f217f8ca22a4f3cef04a1b3ea6d6788c9cf2028a6902b3936b",
+      "report": {
+        "file": "studio/e174/vehicle/lod2/asset.glb",
+        "sha256": "0ee0841e280629f217f8ca22a4f3cef04a1b3ea6d6788c9cf2028a6902b3936b",
+        "meshes": 9,
+        "triangles": 24651,
+        "used_materials": 28,
+        "anchors": {
+          "Camera": [
+            {
+              "path": "Ground/Joint_Chassis/Camera",
+              "world_translation": [
+                -0.34,
+                2.04,
+                -0.41
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                2.04,
+                -0.41,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                2.04,
+                -0.41,
+                1.0
+              ]
+            }
+          ],
+          "ControlGrip_L": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Control/ControlGrip_L",
+              "world_translation": [
+                -0.505,
+                1.56,
+                -0.665
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.505,
+                1.56,
+                -0.665,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.165,
+                0,
+                0.035,
+                1.0
+              ]
+            }
+          ],
+          "ControlGrip_R": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Control/ControlGrip_R",
+              "world_translation": [
+                -0.17500000000000002,
+                1.56,
+                -0.665
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.17500000000000002,
+                1.56,
+                -0.665,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.165,
+                0,
+                0.035,
+                1.0
+              ]
+            }
+          ],
+          "Effect": [
+            {
+              "path": "Ground/Joint_Chassis/Effect",
+              "world_translation": [
+                0.0,
+                0.66,
+                2.38
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.66,
+                2.38,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0.66,
+                2.38,
+                1.0
+              ]
+            }
+          ],
+          "Ground": [
+            {
+              "path": "Ground",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Chassis": [
+            {
+              "path": "Ground/Joint_Chassis",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Control": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Control",
+              "world_translation": [
+                -0.34,
+                1.56,
+                -0.7000000000000001
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                1.56,
+                -0.7000000000000001,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                1.56,
+                -0.7000000000000001,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Gauge_Load": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Gauge_Load",
+              "world_translation": [
+                -0.21000000000000002,
+                1.554,
+                -0.933
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.21000000000000002,
+                1.554,
+                -0.933,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.21000000000000002,
+                1.554,
+                -0.933,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Gauge_Speed": [
+            {
+              "path": "Ground/Joint_Chassis/Joint_Gauge_Speed",
+              "world_translation": [
+                -0.47000000000000003,
+                1.554,
+                -0.933
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.47000000000000003,
+                1.554,
+                -0.933,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.47000000000000003,
+                1.554,
+                -0.933,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Steer_FL": [
+            {
+              "path": "Ground/Joint_Steer_FL",
+              "world_translation": [
+                -0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.99,
+                0.43,
+                -1.42,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Steer_FR": [
+            {
+              "path": "Ground/Joint_Steer_FR",
+              "world_translation": [
+                0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.99,
+                0.43,
+                -1.42,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_FL": [
+            {
+              "path": "Ground/Joint_Steer_FL/Joint_Wheel_FL",
+              "world_translation": [
+                -0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_FR": [
+            {
+              "path": "Ground/Joint_Steer_FR/Joint_Wheel_FR",
+              "world_translation": [
+                0.99,
+                0.43,
+                -1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.99,
+                0.43,
+                -1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_RL": [
+            {
+              "path": "Ground/Joint_Wheel_RL",
+              "world_translation": [
+                -0.99,
+                0.43,
+                1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.99,
+                0.43,
+                1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.99,
+                0.43,
+                1.42,
+                1.0
+              ]
+            }
+          ],
+          "Joint_Wheel_RR": [
+            {
+              "path": "Ground/Joint_Wheel_RR",
+              "world_translation": [
+                0.99,
+                0.43,
+                1.42
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.99,
+                0.43,
+                1.42,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.99,
+                0.43,
+                1.42,
+                1.0
+              ]
+            }
+          ],
+          "Nozzle": [
+            {
+              "path": "Ground/Joint_Chassis/Nozzle",
+              "world_translation": [
+                0.0,
+                0.66,
+                2.38
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.66,
+                2.38,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0.66,
+                2.38,
+                1.0
+              ]
+            }
+          ],
+          "NozzlePivot": [
+            {
+              "path": "Ground/Joint_Chassis/NozzlePivot",
+              "world_translation": [
+                0.0,
+                0.66,
+                2.38
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.66,
+                2.38,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0.66,
+                2.38,
+                1.0
+              ]
+            }
+          ],
+          "Seat_Driver": [
+            {
+              "path": "Ground/Joint_Chassis/Seat_Driver",
+              "world_translation": [
+                -0.34,
+                1.26,
+                -0.25
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ]
+            }
+          ],
+          "Seat_Helper": [
+            {
+              "path": "Ground/Joint_Chassis/Seat_Helper",
+              "world_translation": [
+                -0.34,
+                1.26,
+                -0.25
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.34,
+                1.26,
+                -0.25,
+                1.0
+              ]
+            }
+          ]
+        },
+        "bounds_m": [
+          [
+            -1.199999993443489,
+            -0.011558629274368293,
+            -2.4149999618530273
+          ],
+          [
+            1.199999993443489,
+            2.4860000610351562,
+            2.424999952316284
+          ]
+        ],
+        "manifest": "checked",
+        "required_anchors": [
+          "Camera",
+          "ControlGrip_L",
+          "ControlGrip_R",
+          "Effect",
+          "Ground",
+          "Joint_Chassis",
+          "Joint_Control",
+          "Joint_Gauge_Load",
+          "Joint_Gauge_Speed",
+          "Joint_Steer_FL",
+          "Joint_Steer_FR",
+          "Joint_Wheel_FL",
+          "Joint_Wheel_FR",
+          "Joint_Wheel_RL",
+          "Joint_Wheel_RR",
+          "Nozzle",
+          "NozzlePivot",
+          "Seat_Driver",
+          "Seat_Helper"
+        ],
+        "trim_stacked_triangles": 259,
+        "static_pass": true,
+        "counts": {
+          "info": 1,
+          "visual": 1
+        },
+        "diagnostics": [
+          {
+            "severity": "info",
+            "code": "TRIM_STACK_ALLOWED",
+            "file": "studio/e174/vehicle/lod2/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "259 repeated exact UV triangles on documented/policy trim materials; overlap is not an error"
+          },
+          {
+            "severity": "visual",
+            "code": "VISUAL_REQUIRED",
+            "file": "studio/e174/vehicle/lod2/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "Inspect actual Bevy view and movement: clipping, z-fighting, seating/contact, seams, silhouette and materials are not proven by this static audit"
+          }
+        ]
+      }
+    },
+    {
+      "asset_url": "studio/e174/tree/lod1/asset.glb",
+      "static_pass": true,
+      "anchor_reference": "nature/models/pine_b.glb",
+      "anchor_issues": [],
+      "sha256": "bb870c15d8f069bd612a351df5fddc07bd0b4cd43d26f734fe46a18684734fad",
+      "report": {
+        "file": "studio/e174/tree/lod1/asset.glb",
+        "sha256": "bb870c15d8f069bd612a351df5fddc07bd0b4cd43d26f734fe46a18684734fad",
+        "meshes": 1,
+        "triangles": 2210,
+        "used_materials": 2,
+        "anchors": {
+          "Ground": [
+            {
+              "path": "Ground",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "bounds_m": [
+          [
+            -1.5540348291397095,
+            0.004260551184415817,
+            -1.4178136587142944
+          ],
+          [
+            1.7228964567184448,
+            6.912871360778809,
+            1.5616786479949951
+          ]
+        ],
+        "manifest": "checked",
+        "required_anchors": [
+          "Ground"
+        ],
+        "trim_stacked_triangles": 0,
+        "static_pass": true,
+        "counts": {
+          "visual": 2
+        },
+        "diagnostics": [
+          {
+            "severity": "visual",
+            "code": "UV_STACK_REVIEW",
+            "file": "studio/e174/tree/lod1/asset.glb",
+            "object": "Ground/PineTree_2",
+            "material": "PineTree_Leaves / matte cool palette",
+            "primitive": 1,
+            "detail": "1058 exact repeated UV triangles; symmetry/trim overlap may be intentional"
+          },
+          {
+            "severity": "visual",
+            "code": "VISUAL_REQUIRED",
+            "file": "studio/e174/tree/lod1/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "Inspect actual Bevy view and movement: clipping, z-fighting, seating/contact, seams, silhouette and materials are not proven by this static audit"
+          }
+        ]
+      }
+    },
+    {
+      "asset_url": "studio/e174/machine/lod1/asset.glb",
+      "static_pass": true,
+      "anchor_reference": "models/supply/speicher.glb",
+      "anchor_issues": [],
+      "sha256": "f2a30361387e607b45cf75b622d18e1894348d8021d2480e8a094123591c8d3c",
+      "report": {
+        "file": "studio/e174/machine/lod1/asset.glb",
+        "sha256": "f2a30361387e607b45cf75b622d18e1894348d8021d2480e8a094123591c8d3c",
+        "meshes": 21,
+        "triangles": 1424,
+        "used_materials": 12,
+        "anchors": {
+          "Effect": [
+            {
+              "path": "Effect",
+              "world_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.36,
+                1.55,
+                -1.06,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.36,
+                1.55,
+                -1.06,
+                1.0
+              ]
+            }
+          ],
+          "Ground": [
+            {
+              "path": "Ground",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Nozzle": [
+            {
+              "path": "Nozzle",
+              "world_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.64,
+                0.65,
+                -1.1,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.64,
+                0.65,
+                -1.1,
+                1.0
+              ]
+            }
+          ]
+        },
+        "bounds_m": [
+          [
+            -1.527500033378601,
+            -0.02499999582767487,
+            -1.090000033378601
+          ],
+          [
+            1.527500033378601,
+            2.015000002980232,
+            1.0180000066757202
+          ]
+        ],
+        "manifest": "checked",
+        "required_anchors": [
+          "Effect",
+          "Ground",
+          "Nozzle"
+        ],
+        "trim_stacked_triangles": 37,
+        "static_pass": true,
+        "counts": {
+          "info": 1,
+          "visual": 1
+        },
+        "diagnostics": [
+          {
+            "severity": "info",
+            "code": "TRIM_STACK_ALLOWED",
+            "file": "studio/e174/machine/lod1/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "37 repeated exact UV triangles on documented/policy trim materials; overlap is not an error"
+          },
+          {
+            "severity": "visual",
+            "code": "VISUAL_REQUIRED",
+            "file": "studio/e174/machine/lod1/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "Inspect actual Bevy view and movement: clipping, z-fighting, seating/contact, seams, silhouette and materials are not proven by this static audit"
+          }
+        ]
+      }
+    },
+    {
+      "asset_url": "studio/e174/machine/lod2/asset.glb",
+      "static_pass": true,
+      "anchor_reference": "models/supply/speicher.glb",
+      "anchor_issues": [],
+      "sha256": "488b7b9b90e7d3408967c7b3a7c7bfd81a45d3fd6b44a62a6270ceafa5d98a1e",
+      "report": {
+        "file": "studio/e174/machine/lod2/asset.glb",
+        "sha256": "488b7b9b90e7d3408967c7b3a7c7bfd81a45d3fd6b44a62a6270ceafa5d98a1e",
+        "meshes": 21,
+        "triangles": 1334,
+        "used_materials": 12,
+        "anchors": {
+          "Effect": [
+            {
+              "path": "Effect",
+              "world_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.36,
+                1.55,
+                -1.06,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0.36,
+                1.55,
+                -1.06,
+                1.0
+              ]
+            }
+          ],
+          "Ground": [
+            {
+              "path": "Ground",
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                0,
+                0,
+                0,
+                1.0
+              ]
+            }
+          ],
+          "Nozzle": [
+            {
+              "path": "Nozzle",
+              "world_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "world_matrix": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                -0.64,
+                0.65,
+                -1.1,
+                1.0
+              ],
+              "local_matrix": [
+                1,
+                0,
+                0,
+                0.0,
+                0,
+                1,
+                0,
+                0.0,
+                0,
+                0,
+                1,
+                0.0,
+                -0.64,
+                0.65,
+                -1.1,
+                1.0
+              ]
+            }
+          ]
+        },
+        "bounds_m": [
+          [
+            -1.527500033378601,
+            -0.02499999582767487,
+            -1.090000033378601
+          ],
+          [
+            1.527500033378601,
+            2.015000002980232,
+            1.0180000066757202
+          ]
+        ],
+        "manifest": "checked",
+        "required_anchors": [
+          "Effect",
+          "Ground",
+          "Nozzle"
+        ],
+        "trim_stacked_triangles": 37,
+        "static_pass": true,
+        "counts": {
+          "info": 1,
+          "visual": 1
+        },
+        "diagnostics": [
+          {
+            "severity": "info",
+            "code": "TRIM_STACK_ALLOWED",
+            "file": "studio/e174/machine/lod2/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "37 repeated exact UV triangles on documented/policy trim materials; overlap is not an error"
+          },
+          {
+            "severity": "visual",
+            "code": "VISUAL_REQUIRED",
+            "file": "studio/e174/machine/lod2/asset.glb",
+            "object": "-",
+            "material": "-",
+            "primitive": null,
+            "detail": "Inspect actual Bevy view and movement: clipping, z-fighting, seating/contact, seams, silhouette and materials are not proven by this static audit"
+          }
+        ]
+      }
+    }
+  ]
+}
