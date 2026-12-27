@@ -1,5 +1,6 @@
 pub mod volume;
 pub mod ledger;
+pub mod geology_income;
 pub mod research;
 
 use bevy::prelude::*;

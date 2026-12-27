@@ -261,6 +261,7 @@ pub(crate) struct HostDepth {
     started: Option<Instant>,
     pose: HostPose,
     last_rule_head: Option<session::mode::RuleRevisionHead>,
+    last_geology_seq:Option<u64>,
 }
 impl HostDepth {
     pub fn reset(&mut self) {
@@ -271,6 +272,7 @@ impl HostDepth {
         self.started = None;
         self.pose = HostPose::default();
         self.last_rule_head = None;
+        self.last_geology_seq=None;
     }
     pub(super) fn rule_revision_changed(&self, world:&World)->bool {
         session::rules::revision_head(world).is_some_and(|head|head.revision>0&&Some(head)!=self.last_rule_head)
@@ -335,6 +337,8 @@ impl HostDepth {
         session::append_campaign_snapshot(world, &mut states)?;
         session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
+        crate::economy::geology_income::append_state_blob(world,&mut states)?;
+        let geology_seq=volume.geology_income.as_ref().map(|g|g.last_seq());
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
                 states.push(research);
@@ -365,6 +369,7 @@ impl HostDepth {
             staging_since: None,
         });
         self.last_rule_head=session::rules::revision_head(world);
+        self.last_geology_seq=geology_seq;
         clear_dirty(world);
         Ok(HostFrame::Snapshot(offer))
     }
@@ -404,6 +409,11 @@ impl HostDepth {
             .collect::<Result<_, _>>()?;
         let field_ids: Vec<_> = fields.iter().map(|(h, _)| *h).collect();
         let accounting = volume.accounting.update(&field_ids);
+        let geology_seq=volume.geology_income.as_ref().map(|g|g.last_seq());
+        if geology_seq!=self.last_geology_seq {
+            if geology_seq<self.last_geology_seq {return Err("E128 active geology audit changed without a new world snapshot".into());}
+            crate::economy::geology_income::append_state_blob(world,&mut states)?;
+        }
         let mut tiles = BTreeMap::new();
         let mut total = 0usize;
         for &key in &volume.net_dirty {
@@ -448,6 +458,7 @@ impl HostDepth {
             staging_since: None,
         });
         self.last_rule_head=rule_head;
+        self.last_geology_seq=geology_seq;
         clear_dirty(world);
         Ok(HostFrame::Delta(DeltaOffer {
             meta,
@@ -966,6 +977,10 @@ impl GuestDepth {
         }
     }
     fn finish_prepared(&mut self,world:&mut World,prepared:PreparedVolumeSnapshot,id:TransferId,since:Instant,polls:u64,max_poll_ms:f64)->Result<Option<TransferId>,String>{
+        if self.verified_mode.is_some(){
+            let old=world.get_resource::<IceWorld>().and_then(|i|i.volume()).and_then(|v|v.geology_income.as_ref());
+            crate::economy::geology_income::preserve_successor(old,prepared.volume.geology_income.as_ref())?;
+        }
         self.verified_mode=Some(prepared.mode.clone());
         self.verified_expedition=Some(prepared.expedition.as_ref().map(|p|p.settings.clone()));
         super::mode_sync::clear_join_offer(world);
@@ -1308,6 +1323,7 @@ fn prepare_volume_snapshot(
     let campaign = session::take_campaign_snapshot(&mut blobs)?;
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     let expedition_archive=session::take_expedition(&mut blobs)?;
+    let geology=crate::economy::geology_income::take_state_blob(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
         campaign.as_ref().map(|p| p.settings()),
@@ -1350,6 +1366,7 @@ fn prepare_volume_snapshot(
         |h| volume.excavation.is_complete(h),
     )?;
     volume.accounting = saved.accounting;
+    volume.geology_income=crate::economy::geology_income::validate_detached(geology,campaign.as_ref().map(|p|p.settings()),research.as_ref(),&volume.profile,&volume.accounting)?;
     volume.simulation_tick = saved.simulation_tick;
     let keys = volume.excavation.depth().changed_keys().collect::<Vec<_>>();
     let fields = volume
@@ -1470,6 +1487,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     let IncomingDelta { mut meta, tiles } = delta;
     let rule_change=super::mode_sync::prepare_delta(world,&mut meta.states,meta.simulation_tick)?;
     let expedition=session::take_expedition_delta(&mut meta.states)?;
+    let geology_candidate=crate::economy::geology_income::take_state_blob(&mut meta.states)?;
     let floor=meta.accounting.last_seq();
     let research = crate::economy::research::take_replica(
         &mut meta.states,
@@ -1530,6 +1548,28 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
             )
     })?;
     meta.accounting.validate_wallet(ledger, values)?;
+    // Candidate extension is detached and checked before any E97 sparse
+    // checkpoint mutation. A missing sidecar is permitted only with unchanged
+    // receipt sequence when already active (quiet/heat-only/typed delta).
+    let current_geology=volume.geology_income.as_ref();
+    let config=world.get_resource::<FrozenCampaignProfile>().map(|p|p.settings());
+    let next_research=research.as_ref().map(|(state,_)|state).or_else(||world.get_resource::<crate::economy::research::ResearchState>());
+    let staged_geology=if let Some(candidate)=geology_candidate{
+        let config=config.ok_or("E128 delta sidecar requires actual frozen campaign")?;
+        let research=next_research.ok_or("E128 delta sidecar requires actual research")?;
+        let (direct,auto,_)=meta.accounting.income_totals();
+        candidate.validate_update(current_geology,config,research,&volume.profile,&volume.accounting,
+            meta.accounting.fields(),meta.accounting.last_seq(),direct,auto,meta.accounting.last_receipt())?;
+        Some(candidate)
+    }else if let Some(old)=current_geology{
+        if Some(old.last_seq())!=meta.accounting.last_seq(){return Err("E128 active sidecar missing from changed receipt".into());}
+        let(direct,auto,_)=meta.accounting.income_totals();
+        old.validate_booking(config,next_research,&volume.profile,meta.accounting.last_seq(),direct,auto,meta.accounting.last_receipt())?;
+        Some(old.clone())
+    }else{
+        if config.is_some(){crate::economy::geology_income::validate_absence_update(&volume.profile,&volume.accounting,&meta.accounting)?;}
+        None
+    };
     let receipt = if show_receipts && meta.accounting.last_seq() > volume.accounting.last_seq() {
         meta.accounting.last_receipt().cloned()
     } else {
@@ -1562,6 +1602,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         };
         v.excavation.commit_replica_update(checkpoint);
         v.accounting.install_update(account);
+        v.geology_income=staged_geology;
         v.simulation_tick = meta.simulation_tick;
         v.mark_received(
             tiles.iter().map(|(k, _)| *k),
@@ -1948,6 +1989,60 @@ mod tests {
         assert_eq!(guest.world().resource::<AchievementState>().snapshot(),Some(&earned));
         assert!(guest.world().resource::<AchievementState>().live_awards().is_empty());
     }
+    #[test]
+    fn e128_geology_actual_snapshot_sparse_delta_and_same_receipt_no_double_pay(){
+        use crate::{balancing::{campaign::CampaignSettings,strata::{WorldSeed,ToolFamily}},economy::{research::*,geology_income},planet::excavation::VolumeHit,tools::thermal::ThermalHit};
+        let mut host=stage_app();let mut guest=stage_app();
+        let(mut values,strata)=Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();values.welt.radius_m=100.;values.welt.hex_ziel_m2=25.;values.wirtschaft.startgeld=1000.;
+        let profile=strata.unwrap().freeze(WorldSeed(77),&values.welt).unwrap();let config=CampaignSettings::parse_fragment(include_str!("../../assets/campaign-profiles/playtest_kompakt.toml")).unwrap();
+        session::begin_campaign_volume_session(host.world_mut(),Role::Host,PlayerId::HOST,values.clone(),profile,config.clone()).unwrap();host.world_mut().run_schedule(StateTransition);
+        host.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());for id in [PlayerId::HOST,PlayerId::GUEST]{let spawn=crate::game::home_base::spawn_for(host.world(),id);host.world_mut().resource_mut::<Players>().join(id,spawn);}
+        host.world_mut().resource_mut::<Ledger>().money=values.wirtschaft.startgeld;
+        let mut sender=crate::net::systems::StateSender::default();let states=sender.snapshot(host.world());let mut outgoing=HostDepth::default();
+        let HostFrame::Snapshot(offer)=outgoing.start_snapshot(host.world_mut(),states,1).unwrap() else{panic!("actual snapshot")};
+        let Outgoing::Snapshot{bytes:Some(raw),..}=&outgoing.pending.as_ref().unwrap().body else{panic!("actual bytes")};
+        let prepared=prepare_volume_snapshot(guest.world(),format_v4::decode_payload(raw).unwrap(),None).unwrap();install_volume_snapshot(guest.world_mut(),prepared);guest.world_mut().run_schedule(StateTransition);
+        assert!(guest.world().resource::<IceWorld>().volume().unwrap().geology_income.is_none());
+        let original_money=postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap();
+        host.world_mut().increment_change_tick();
+        host.world_mut().resource_scope(|w,mut r:Mut<ResearchState>|w.resource_scope(|w,mut l:Mut<Ledger>|assert_eq!(r.purchase(&mut l,Role::Host,w.resource::<Players>(),ResearchRequest{order:OrderId{player:PlayerId::HOST,seq:1},target:ResearchNode::new(ResearchTrack::Geology,1)}).status,PurchaseStatus::Purchased)));
+        let cut=|host:&mut App,m:f64,cause|{host.world_mut().increment_change_tick();let dir={let home=host.world().resource::<HomeBase>();crate::tools::use_tool::travel(home.anchor,home.forward,m,100.)};let thermal=ThermalHit{family:ToolFamily::Flame,energy_uj:317};let hit=VolumeHit{surface:SurfaceHit{cause,shape:HitShape::Disc{center:dir,radius_m:0.07},max_area_m2:None,thermal:Some(thermal)},thermal};
+            host.world_mut().resource_scope(|w,mut ice:Mut<IceWorld>|w.resource_scope(|w,mut ledger:Mut<Ledger>|{let(_,r)=ice.volume_mut().unwrap().process_with_research(w.resource::<PlanetGrid>(),w.resource::<Balancing>(),&mut ledger,&[hit],Some(&config),Some(w.resource::<ResearchState>())).unwrap();assert!(r.is_some());}));};
+        cut(&mut host,24.,Cause::Player(PlayerId::GUEST));
+        let states=sender.changes(host.world());let HostFrame::Delta(delta)=outgoing.start_delta(host.world_mut(),states,2).unwrap() else{panic!("actual sparse delta")};
+        let Outgoing::Delta(tiles)=&outgoing.pending.as_ref().unwrap().body else{panic!("actual tiles")};let tiles=tiles.clone();
+        assert!(delta.meta.states.iter().any(|b|b.key==geology_income::KEY));
+        assert_eq!(offer.id.epoch,delta.meta.id.epoch);
+        let mut bad=delta.meta.clone();bad.states.retain(|b|b.key!=geology_income::KEY);
+        assert!(apply_delta(guest.world_mut(),IncomingDelta{meta:bad,tiles:tiles.clone()},true).is_err());
+        assert!(guest.world().resource::<IceWorld>().volume().unwrap().geology_income.is_none());
+        assert_eq!(guest.world().resource::<IceWorld>().volume().unwrap().removed_m3(),0.);
+        assert_eq!(postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap(),original_money);
+        assert_eq!(guest.world().resource::<ResearchState>().rank(ResearchTrack::Geology),0);
+        apply_delta(guest.world_mut(),IncomingDelta{meta:delta.meta.clone(),tiles:tiles.clone()},true).unwrap();
+        let audit=host.world().resource::<IceWorld>().volume().unwrap().geology_income.clone().unwrap();assert!(audit.total_premium().unwrap()>0.);
+        let v=guest.world().resource::<IceWorld>().volume().unwrap();assert_eq!(v.geology_income.as_ref(),Some(&audit));assert_eq!(v.accounting,host.world().resource::<IceWorld>().volume().unwrap().accounting);
+        assert_eq!(guest.world().resource::<ResearchState>().rank(ResearchTrack::Geology),1);
+        let actual_money=postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap();
+        assert_eq!(postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap(),actual_money);
+        apply_delta(guest.world_mut(),IncomingDelta{meta:delta.meta,tiles},true).unwrap();
+        assert_eq!(postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap(),actual_money);
+        assert_eq!(guest.world().resource::<IceWorld>().volume().unwrap().geology_income.as_ref(),Some(&audit));
+        // A quiet/heat-free absolute delta does not resend sidecar. A later
+        // Dev-only actual receipt must update its high-water but not payout
+        // any additional geology royalty; missing changed sidecar rejected.
+        let states=sender.changes(host.world());let HostFrame::Delta(quiet)=outgoing.start_delta(host.world_mut(),states,3).unwrap() else{panic!()};let Outgoing::Delta(tiles)=&outgoing.pending.as_ref().unwrap().body else{panic!()};
+        assert!(!quiet.meta.states.iter().any(|b|b.key==geology_income::KEY));apply_delta(guest.world_mut(),IncomingDelta{meta:quiet.meta,tiles:tiles.clone()},true).unwrap();
+        cut(&mut host,25.,Cause::Dev);let states=sender.changes(host.world());let HostFrame::Delta(delta)=outgoing.start_delta(host.world_mut(),states,4).unwrap() else{panic!()};let Outgoing::Delta(tiles)=&outgoing.pending.as_ref().unwrap().body else{panic!()};let tiles=tiles.clone();
+        let mut bad=delta.meta.clone();bad.states.retain(|b|b.key!=geology_income::KEY);assert!(apply_delta(guest.world_mut(),IncomingDelta{meta:bad,tiles:tiles.clone()},true).is_err());
+        apply_delta(guest.world_mut(),IncomingDelta{meta:delta.meta,tiles},true).unwrap();
+        let v=guest.world().resource::<IceWorld>().volume().unwrap();assert_eq!(v.geology_income.as_ref().unwrap().total_premium().unwrap().to_bits(),audit.total_premium().unwrap().to_bits());
+        let states=sender.snapshot(host.world());outgoing.start_snapshot(host.world_mut(),states,5).unwrap();let Outgoing::Snapshot{bytes:Some(raw),..}=&outgoing.pending.as_ref().unwrap().body else{panic!()};let prepared=prepare_volume_snapshot(guest.world(),format_v4::decode_payload(raw).unwrap(),None).unwrap();
+        assert_eq!(prepared.volume.geology_income.as_ref(),v.geology_income.as_ref());geology_income::preserve_successor(v.geology_income.as_ref(),prepared.volume.geology_income.as_ref()).unwrap();
+        assert!(geology_income::preserve_successor(v.geology_income.as_ref(),None).is_err());
+        println!("E128 actual HostDepth/guest transaction sidecar rank1, no duplicate wallet, Dev highwater, full rejoin payload {} B",raw.len());
+    }
+
     #[test]
     fn e114_optional_volume_snapshot_profile_validated_without_legacy_registration_change() {
         let (bytes, _, _) = actual_snapshot(77);

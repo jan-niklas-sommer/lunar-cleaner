@@ -876,12 +876,27 @@ mod campaign_tests {
                 .receipt
                 .clone()
                 .expect("actual melt receipt");
+            let factor=w.get_resource::<ResearchState>().map_or(1.,|r|r.factor(Geology));
+            let confirmed=&w.resource::<TickVolume>().deltas;
+            let eligible_base: f64=confirmed.iter().filter(|d|crate::economy::geology_income::eligible_cause(d.cause))
+                .flat_map(|d|crate::balancing::strata::MaterialId::ALL.map(|m|d.direct_m3(m)*v.profile.material(m).erloes_pro_m3)).sum();
+            let expected=eligible_base*(factor-1.);
+            let actual_premium=v.geology_income.as_ref().and_then(|x|x.latest_for(receipt.seq)).map_or(0.,|r|r.premium_total());
+            assert!((actual_premium-expected).abs()<=1e-12+1e-12*expected);
+            // Every material keeps the old paid base for Dev, plus only the
+            // eligible actual direct team share of the precise frozen factor.
+            for m in crate::balancing::strata::MaterialId::ALL{
+                let part=receipt.materials[m.index()];let base=part.direct_m3*v.profile.material(m).erloes_pro_m3;
+                let eligible: f64=confirmed.iter().filter(|d|crate::economy::geology_income::eligible_cause(d.cause)).map(|d|d.direct_m3(m)*v.profile.material(m).erloes_pro_m3).sum();
+                assert!((part.direct_money-(base+eligible*(factor-1.))).abs()<=1e-12+1e-12*part.direct_money);
+            }
             (
                 actual[0].thermal.unwrap().energy_uj,
                 actual[1].thermal.unwrap().energy_uj,
                 v.removed_m3(),
                 wallet.earned,
                 receipt,
+                expected,
             )
         };
         let old = run(&[], false);
@@ -914,11 +929,14 @@ mod campaign_tests {
             (
                 geology.0,
                 geology.1,
-                geology.2.to_bits(),
-                geology.3.to_bits()
+                geology.2.to_bits()
             ),
-            (rank0.0, rank0.1, rank0.2.to_bits(), rank0.3.to_bits())
+            (rank0.0, rank0.1, rank0.2.to_bits())
         );
+        assert!(geology.5>0.);
+        assert!((geology.3-rank0.3-geology.5).abs()<=1e-12+1e-12*geology.3);
+        assert_eq!(geology.4.auto_money.to_bits(),rank0.4.auto_money.to_bits());
+        assert_eq!(geology.4.bonus_money.to_bits(),rank0.4.bonus_money.to_bits());
         assert_eq!(thermo.0, (317. * 1.17_f64).round() as u64);
         assert_eq!(thermo.1, 317);
         assert_eq!(plasma.0, (317. * 1.08_f64).round() as u64);

@@ -215,6 +215,7 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     let mut states = Replication::encode_persistent(world);
     session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
+        crate::economy::geology_income::append_state_blob(world,&mut states)?;
     if let Some(volume) = ice.volume() {
         let saved = VolumeSave::from_excavation(
             &volume.profile,
@@ -273,6 +274,7 @@ impl CapturedRound {
         let mut states = Replication::encode_persistent(world);
         session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
+        crate::economy::geology_income::append_state_blob(world,&mut states)?;
         let stored = if let Some(volume) = ice.volume() {
             let depth = volume.excavation.depth();
             // DPT1 uses an 8-byte batch header plus a 28-byte record
@@ -660,11 +662,12 @@ fn prepare_cancellable(
     snapshot: SaveSnapshot,
     cancel: Option<&AtomicBool>,
 ) -> Result<Prepared, String> {
-    prepare_cancellable_profile(world,snapshot,cancel,None)
+    prepare_cancellable_profile(world,snapshot,cancel,None,None)
 }
 fn prepare_cancellable_profile(
     world:&World,snapshot:SaveSnapshot,cancel:Option<&AtomicBool>,
     frozen:Option<&session::FrozenCampaignProfile>,
+    research:Option<&crate::economy::research::ResearchState>,
 )->Result<Prepared,String>{
     check_cancel(cancel)?;
     let SaveSnapshot {
@@ -674,6 +677,7 @@ fn prepare_cancellable_profile(
     } = snapshot;
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     let expedition_archive=session::take_expedition(&mut blobs)?;
+    let geology=crate::economy::geology_income::take_state_blob(&mut blobs)?;
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
@@ -707,6 +711,7 @@ fn prepare_cancellable_profile(
     let mut ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
     let volume = match stored {
         SavedWorld::SurfaceLegacy { ice: bytes } => {
+            if geology.is_some(){return Err("E128 geology audit requires the actual volume campaign".into());}
             ice.decode(&grid, &bytes)
                 .map_err(|e| format!("Ungültiger Eisstand: {e}"))?;
             validate_states(&states, &values, &grid, ice.completed_count(), false, |h| {
@@ -734,6 +739,7 @@ fn prepare_cancellable_profile(
                 |h| volume.excavation.is_complete(h),
             )?;
             volume.accounting = saved.accounting;
+            volume.geology_income=crate::economy::geology_income::validate_detached(geology,frozen.map(|p|p.settings()),research,&volume.profile,&volume.accounting)?;
             volume.simulation_tick = saved.simulation_tick;
             // Fresh snapshot redraws all touched patches/field closures. Never
             // replay historical heat or rewards into TickVolume/TickThaw.
@@ -1706,6 +1712,40 @@ mod tests {
             before.latest_tick(),
             observed.first_tick()
         );
+    }
+
+    #[test]
+    fn e128_geology_cp02_actual_paid_sidecar_save_load_and_missing_rejected(){
+        use crate::{balancing::{campaign::CampaignSettings,strata::{WorldSeed,ToolFamily}},economy::{research::*,geology_income},planet::excavation::VolumeHit,tools::thermal::ThermalHit};
+        let f=crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let path=f.root.join("geology.campaign.eis");let mut app=test_app();app.insert_resource(f.context());
+        let(mut values,strata)=Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();values.welt.radius_m=100.;values.welt.hex_ziel_m2=25.;values.wirtschaft.startgeld=1000.;
+        let profile=strata.unwrap().freeze(WorldSeed(77),&values.welt).unwrap();
+        let config=CampaignSettings::parse_fragment(include_str!("../assets/campaign-profiles/playtest_kompakt.toml")).unwrap();
+        session::begin_campaign_volume_session(app.world_mut(),Role::Solo,PlayerId::HOST,values.clone(),profile,config.clone()).unwrap();app.world_mut().run_schedule(StateTransition);
+        app.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        let spawn=crate::game::home_base::spawn_for(app.world(),PlayerId::HOST);app.world_mut().resource_mut::<Players>().join(PlayerId::HOST,spawn);
+        app.world_mut().resource_mut::<Ledger>().money=values.wirtschaft.startgeld;
+        app.world_mut().resource_scope(|w,mut r:Mut<ResearchState>|w.resource_scope(|w,mut l:Mut<Ledger>|assert_eq!(r.purchase(&mut l,Role::Solo,w.resource::<Players>(),ResearchRequest{order:OrderId{player:PlayerId::HOST,seq:1},target:ResearchNode::new(ResearchTrack::Geology,1)}).status,PurchaseStatus::Purchased)));
+        let dir={let base=app.world().resource::<crate::game::home_base::HomeBase>();crate::tools::use_tool::travel(base.anchor,base.forward,24.,100.)};
+        let thermal=ThermalHit{family:ToolFamily::Flame,energy_uj:317};let hit=VolumeHit{surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),shape:HitShape::Disc{center:dir,radius_m:0.07},max_area_m2:None,thermal:Some(thermal)},thermal};
+        app.world_mut().resource_scope(|w,mut ice:Mut<IceWorld>|w.resource_scope(|w,mut ledger:Mut<Ledger>|{
+            let(_,receipt)=ice.volume_mut().unwrap().process_with_research(w.resource::<PlanetGrid>(),w.resource::<Balancing>(),&mut ledger,&[hit],Some(&config),Some(w.resource::<ResearchState>())).unwrap();assert!(receipt.unwrap().direct_money>0.);
+        }));
+        let v=app.world().resource::<IceWorld>().volume().unwrap();let audit=v.geology_income.clone().unwrap();assert!(audit.total_premium().unwrap()>0.);
+        let money=postcard::to_stdvec(app.world().resource::<Ledger>()).unwrap();let mass=v.removed_m3().to_bits();
+        let mut malformed=capture(app.world()).unwrap();assert_eq!(malformed.states.iter().filter(|b|b.key==geology_income::KEY).count(),1);
+        malformed.states.retain(|b|b.key!=geology_income::KEY);
+        assert!(prepare_cancellable_profile(app.world(),malformed,None,app.world().get_resource::<session::FrozenCampaignProfile>(),app.world().get_resource::<ResearchState>()).is_err());
+        save(app.world(),&path).unwrap();let raw=fs::read(&path).unwrap();
+        let mut restored=test_app();restored.insert_resource(f.context());load(restored.world(),&path).unwrap().install(restored.world_mut(),Role::Solo);restored.world_mut().run_schedule(StateTransition);
+        let v=restored.world().resource::<IceWorld>().volume().unwrap();assert_eq!(v.geology_income.as_ref(),Some(&audit));assert_eq!(v.removed_m3().to_bits(),mass);
+        assert_eq!(postcard::to_stdvec(restored.world().resource::<Ledger>()).unwrap(),money);
+        assert_eq!(restored.world().resource::<ResearchState>().rank(ResearchTrack::Geology),1);
+        v.accounting.validate(restored.world().resource::<Ledger>(),restored.world().resource::<PlanetGrid>().len()).unwrap();
+        audit.validate_snapshot(&config,restored.world().resource::<ResearchState>(),&v.profile,&v.accounting).unwrap();
+        assert_eq!(fs::read(&path).unwrap(),raw);
+        println!("E128 real CP02 active geology premium={:.9} persisted sidecar {} bytes",audit.total_premium().unwrap(),audit.encode().unwrap().len());
     }
 
     #[test]

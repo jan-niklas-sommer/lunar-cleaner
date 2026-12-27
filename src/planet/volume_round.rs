@@ -28,6 +28,7 @@ pub struct VolumeRound {
     pub excavation:ExcavationWorld,
     pub rules:ThermalRules,
     pub accounting:VolumeAccounting,
+    pub geology_income:Option<crate::economy::geology_income::GeologyIncome>,
     /// 0-based authoritative tick, advanced only after the actual fixed Thaw phase.
     pub simulation_tick:u64,
     pub render_dirty:BTreeSet<PatchKey>,
@@ -45,7 +46,7 @@ impl VolumeRound {
         let strata=StrataWorld::new(&profile)?;
         let rules=ThermalRules::from_profile(&profile)?;
         let excavation=ExcavationWorld::new(profile.abschluss_prozent)?;
-        Ok(Self{profile,relief,biome,strata,excavation,rules,accounting:VolumeAccounting::default(),simulation_tick:0,
+        Ok(Self{profile,relief,biome,strata,excavation,rules,accounting:VolumeAccounting::default(),geology_income:None,simulation_tick:0,
             render_dirty:BTreeSet::new(),render_dirty_fields:BTreeSet::new(),regrowth_dirty_fields:BTreeSet::new(),
             net_dirty:BTreeSet::new(),net_dirty_fields:BTreeSet::new()})
     }
@@ -92,16 +93,27 @@ impl VolumeRound {
     }
     pub fn process(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,hits:&[VolumeHit])
         ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
+        self.process_with_research(grid,values,ledger,hits,None,None)
+    }
+    pub fn process_with_research(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,hits:&[VolumeHit],
+        frozen:Option<&crate::balancing::campaign::CampaignSettings>,research:Option<&crate::economy::research::ResearchState>)
+        ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
+        match (frozen,research) {
+            (None,None) if self.geology_income.is_none()=>{},
+            (Some(f),Some(r))=>{r.confirmed_geology_rank(f)?;},
+            _=>return Err("E128 active volume requires the matching frozen research authority".into()),
+        }
         self.simulation_tick=self.simulation_tick.checked_add(1).ok_or("Simulationstick übergelaufen")?;
         let baseline=self.strata.baseline(grid,&self.relief);
         let accounting=&mut self.accounting;
+        let geology=&mut self.geology_income;
         let profile=&self.profile;
         let seq=accounting.last_seq().unwrap_or(0).checked_add(1).ok_or("Volumenbeleg übergelaufen")?;
         let mut receipt=None;
         // E97 rolls back changed COW patches and ledgers if the atomic wallet
         // rejects any cumulative volume/bonus information.
         let report=self.excavation.apply_checked(grid,&baseline,&self.rules,hits,|report|{
-            receipt=accounting.book(ledger,seq,&report.deltas,values,profile)?;
+            receipt=accounting.book_with_geology(ledger,seq,&report.deltas,values,profile,geology,frozen,research)?;
             Ok(())
         })?;
         self.publish_dirty(report.deltas.iter().map(|d|d.hex));
