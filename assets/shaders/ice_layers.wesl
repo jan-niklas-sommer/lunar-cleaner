@@ -607,8 +607,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let selected = hex == u32(max(params.y,0.0)) && params.y >= 0.0;
     let w = max(fwidth(border_dist),0.0001);
     let width = max(select(0.047,0.105,selected),w*select(0.5,1.0,selected));
+    // E227 revealed earth should read as one natural ground, not a teal
+    // crack across the bare bed. The target HUD/crosshair remains intact;
+    // preserve every ice-face and legacy indicator. Use this same gate for
+    // pigment AND the selected-border emissive term below.
     let border = (1.0-smoothstep(width,width+w,border_dist))
-        *(1.0-0.85*smoothstep(8.0,30.0,footprint));
+        *(1.0-0.85*smoothstep(8.0,30.0,footprint))
+        *select(1.0,0.0,optics && bed);
     let teal = select(vec3<f32>(0.114,0.768,0.578),vec3<f32>(0.14,0.54,0.45),optics);
     let indicator=border*select(1.0,1.0-smoothstep(0.12,0.56,wall),optics);
     color = mix(color,select(vec3<f32>(0.05,0.16,0.28),teal,selected),indicator*select(0.68,0.36,optics));
