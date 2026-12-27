@@ -28,3 +28,18 @@ Der Seed-Test prüft je 4.096 annähernd flächengleiche Proberichtungen auf See
 Der Bedeckungszähler vergleicht intakte Säulen mit E107-Manifesthöhen bei Maximalskalierung: Basaltspitze **2,582 m**, Jungkiefer **2,818 m**, große Kiefer **8,295 m**. Das ist nur ein Höhenvergleich am Lot, keine Behauptung über jede geneigte Krone an tatsächlich gewählten Spawnorten. Deren Platzierungs- und Konturprüfung, Nahtgeometrie, visuelle Abnahme, Fahrt, realer Zweirechner-Koop und GPU-Kosten gehören zu den koordinierten Nachweisen. Der Starterpreis, Materialmix und die Schichtdicke am Deck bleiben exakt unverändert; zur Zeit bis zum ersten/dritten Kauf und späteren Feldabschluss folgt daraus noch kein Spielergebnis.
 
 Technischer Vorabcheck: Unveränderte E228-Golden-Fixture, 70.877 Bytes, Dateifingerabdruck `48d9f7c1d44ac5d2` identisch mit ihrem ursprünglichen Prüfmanifest. Eigener V2-Feldtest vergleicht den hierarchischen Nenner gegen jede einzelne Referenzzelle und unabhängig gegen E94-DepthStore-Masken.
+
+## Gemessene CPU-Werte im zentralen integrierten Testbuild
+
+Quelle: `eisplanet-graphics-target/e227-combined-cpu-20261227.log` (E227-Ausgabe Zeilen 451–480). Drei Tests bestanden: Höhenvergleich mehrerer Seeds, Verlust von Schichtplätzen, V4-Replay/Absolutreplikation. Der vierte neuere Einzelzelltest lag noch nicht in diesem Testbuild.
+
+| Seed | Version | P10 / Median / P90 Dicke (m) | P05–P95 Außenradius über R (m) | Mittel (m³/m²) | Fels / Jungkiefer / hoher Baum (von 4.096) |
+|---|---:|---|---|---:|---|
+| 42 | V1 | 0,790 / 1,854 / 9,702 | 0,718–15,653 | 3,7032 | 1759 / 1684 / 559 |
+| 42 | V2 | 3,020 / 3,227 / 8,861 | 4,220–14,921 | 4,7462 | 4094 / 4094 / 456 |
+| 43 | V1 | 0,778 / 1,905 / 9,837 | 0,817–15,680 | 3,7042 | 1754 / 1674 / 574 |
+| 43 | V2 | 3,020 / 3,098 / 9,079 | 4,261–14,876 | 4,7433 | 4095 / 4095 / 479 |
+| 44 | V1 | 0,765 / 1,848 / 9,740 | 0,529–15,391 | 3,6453 | 1738 / 1658 / 543 |
+| 44 | V2 | 3,020 / 3,199 / 8,957 | 4,204–14,592 | 4,7355 | 4094 / 4094 / 466 |
+
+Die niedrige Schichtdicke verbessert sich deutlich; der 90-%-Streuabstand der Außenhöhe sinkt von ca. 14,86 auf 10,55 m. Gewöhnliches Eis steigt an, sämtliche Stichprobenmengen der sechs tieferen Materialsorten bleiben je Seed exakt gleich. Die mittlere Dicke steigt um ca. 28–30 %. **Das ist keine unveränderte globale Spielökonomie:** späterer Feldabschluss benötigt zusätzliches Normaleis, dessen Lohn und Wärmewiderstand entsprechend schon aus dem Profil folgen. Große Kiefern sind sogar an weniger Proberichtungen vollständig höhenbedeckt (456–479 statt 543–574); die Deckung von Fels und Jungkiefer nahe 100 % beweist keine vollständige Waldschale oder kreisrunde Orbitdarstellung. Das Schalenprofil bleibt daher opt-in; Abdeckung hoher Assets und vollständige globale Schale bleiben offen. Kein "fertig" aus drei CPU-Tests ableiten.
