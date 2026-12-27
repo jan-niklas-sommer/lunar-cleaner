@@ -46,6 +46,11 @@ pub(super) struct CoastEffect {
     initial_scale: Vec3,
     outward: DVec3,
 }
+impl CoastEffect {
+    pub(super) fn is_steam(&self) -> bool {
+        matches!(self.kind, Kind::Steam)
+    }
+}
 #[derive(Default)]
 pub(super) struct Seen {
     epoch: Option<u64>,

@@ -158,6 +158,9 @@ struct CoastReview {
     saw_thrust: bool,
     max_above_bed: f64,
     max_fx: usize,
+    max_steam: usize,
+    max_runoff: usize,
+    max_water_airborne: usize,
     max_water: usize,
     initial_removed_m3: f64,
     last_summary: u32,
@@ -386,6 +389,9 @@ fn boot(world: &mut World, id: PlayerId, case: &str) -> Result<CoastReview, Stri
         saw_thrust: false,
         max_above_bed: 0.,
         max_fx: 0,
+        max_steam: 0,
+        max_runoff: 0,
+        max_water_airborne: 0,
         max_water: 0,
         initial_removed_m3: removed,
         last_summary: 0,
@@ -451,18 +457,31 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
     s.saw_wading |= state == WaterTraversal::Wading;
     s.saw_dry |= state == WaterTraversal::Dry;
     s.max_above_bed = s.max_above_bed.max(above_bed);
-    s.max_fx = s.max_fx.max(
-        world
-            .query_filtered::<Entity, With<super::fx::CoastEffect>>()
-            .iter(world)
-            .count(),
+    let (steam_now, runoff_now) = world.query::<&super::fx::CoastEffect>().iter(world).fold(
+        (0usize, 0usize),
+        |(steam, runoff), e| {
+            if e.is_steam() {
+                (steam + 1, runoff)
+            } else {
+                (steam, runoff + 1)
+            }
+        },
     );
-    s.max_water = s.max_water.max(
-        world
-            .query_filtered::<Entity, With<super::render::WaterSurface>>()
-            .iter(world)
-            .count(),
-    );
+    let water_now = world
+        .query_filtered::<Entity, With<super::render::WaterSurface>>()
+        .iter(world)
+        .count();
+    s.max_fx = s.max_fx.max(steam_now + runoff_now);
+    s.max_steam = s.max_steam.max(steam_now);
+    s.max_runoff = s.max_runoff.max(runoff_now);
+    s.max_water = s.max_water.max(water_now);
+    if above_bed > 2.0 && !grounded {
+        s.max_water_airborne = s.max_water_airborne.max(water_now);
+    }
+    let thrust_now = world
+        .resource::<Jetpacks>()
+        .state(id)
+        .is_some_and(|p| p.thrust > 0.0);
     let elapsed = s.start.elapsed().as_secs_f64();
     if !case.ends_with(":walk") {
         world
@@ -573,9 +592,12 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
         .map(|t| t.distance_m);
         let receipt = world.resource::<TickVolume>().receipt.is_some();
         info!(
-            "REVIEW E108 coast frame={frame} elapsed={elapsed:.2}s water_mesh_peak={} fx_peak={} submerged={} wading={} dry={} thrust={} max_above_bed={:.3}m new_gameplay_volume={:.6}m3 tool={} target_dist={target:?} live_receipt={receipt}",
+            "REVIEW E108 coast frame={frame} elapsed={elapsed:.2}s water_mesh_peak={} fx_peak={} steam_peak={} runoff_peak={} water_airborne_peak={} water_now={water_now} steam_now={steam_now} runoff_now={runoff_now} above_bed_now={above_bed:.3}m grounded_now={grounded} thrust_now={thrust_now} submerged={} wading={} dry={} thrust={} max_above_bed={:.3}m new_gameplay_volume={:.6}m3 tool={} target_dist={target:?} live_receipt={receipt}",
             s.max_water,
             s.max_fx,
+            s.max_steam,
+            s.max_runoff,
+            s.max_water_airborne,
             s.saw_submerged,
             s.saw_wading,
             s.saw_dry,
