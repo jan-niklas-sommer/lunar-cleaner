@@ -248,6 +248,15 @@ fn step(world: &mut World, p: &mut NormalPair) -> Result<(), String> {
             p.name()
         );
     }
+    // Disconnect intentionally clears ephemeral guest purchase feedback. The
+    // host must use its already verified capture/fingerprint, not require a
+    // transient receipt that production correctly removed on guest departure.
+    if p.role == Role::Host && p.marker && !connected(world) && marker(&p.path("normal-guest.done"))
+    {
+        info!("NORMAL_PAIR_COMPLETE role=host actual_guest_disconnect=true");
+        world.write_message(AppExit::Success);
+        return Ok(());
+    }
     if let Some(guest) = world.resource::<Players>().get(PlayerId::GUEST) {
         p.saw_guest_tool |= guest.using_tool;
     }
