@@ -29,6 +29,9 @@ use std::{
 
 #[path = "sync/save_worker.rs"]
 mod save_worker;
+#[path = "sync/pose.rs"]
+pub(super) mod pose;
+use pose::{PoseFrame, PoseId};
 
 /// Ohne Änderungen kommt trotzdem jede Sekunde ein leeres Delta.
 const HEARTBEAT_TICKS: u32 = 30;
@@ -93,6 +96,7 @@ enum HostMessage {
     Snapshot(Box<GameSnapshot>),
     Delta(WorldDelta),
     Volume(HostFrame),
+    Pose(PoseFrame),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -100,6 +104,7 @@ enum GuestMessage {
     Actions(Vec<Action>),
     Resync,
     Volume(GuestFrame),
+    PoseAck(PoseId),
 }
 
 /// Die Protokollnummer steht unkodiert vorn, damit auch eine Gegenseite mit
@@ -287,6 +292,17 @@ impl NetLink {
         if let Some(transport) = &self.transport {
             transport.send(bytes);
         }
+    }
+
+    fn send_pose(&mut self, frame: PoseFrame) {
+        let id = frame.id;
+        let bytes = encode(&HostMessage::Pose(frame));
+        if bytes.len() > pose::MAX_POSE_BYTES {
+            warn!("Positionsstrom überschreitet das Byte-Limit.");
+            self.host.depth.pose_ack(id);
+            return;
+        }
+        if let Some(transport) = &self.transport { transport.send(bytes); }
     }
 
     fn host_info(&self) -> HostInfo {
@@ -605,6 +621,11 @@ fn guest_message(world: &mut World, link: &mut NetLink, data: &[u8], credits: &m
                 accept_action(inbox, &mut link.host.guest_seq, action);
             }
         }
+        Ok(GuestMessage::PoseAck(id)) if volume && link.host.guest_present => {
+            // Independent, exact one-frame credit; never advances terrain
+            // ACK, input highwater, or any transport generation.
+            link.host.depth.pose_ack(id);
+        }
         Ok(GuestMessage::Volume(frame)) if volume && link.host.guest_present && *credits > 0 => {
             *credits -= 1;
             match link.host.depth.answer(frame) {
@@ -651,6 +672,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
         return;
     }
     if host.depth.pending() {
+        if let Some(frame) = host.depth.next_pose(world) { link.send_pose(frame); }
         return;
     }
     let dirty = world
@@ -661,7 +683,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
     let states = if catchup {
         host.states.snapshot(world)
     } else {
-        host.states.changes(world)
+        host.states.changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
     if !dirty && states.is_empty() && !catchup && host.idle_ticks < HEARTBEAT_TICKS {
@@ -676,6 +698,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
     match host.depth.start_delta(world, states, seq) {
         Ok(frame) => {
             host.seq = seq;
+            host.depth.pose_atomic_captured();
             link.send_depth(frame);
         }
         Err(error) => {
@@ -879,6 +902,15 @@ fn host_message(world: &mut World, link: &mut NetLink, data: &[u8]) -> Result<()
                 link.guest.order = SeqTracker::default();
                 link.guest.ready = false;
                 link.send(&GuestMessage::Resync);
+            }
+        }
+        HostMessage::Pose(frame) => {
+            // A pose cannot establish a volume connection or bypass the
+            // actual Ready gate. Bad optional data changes no state.
+            match link.guest.depth.receive_pose(world, frame, data.len()) {
+                Ok(Some(id)) => link.send(&GuestMessage::PoseAck(id)),
+                Ok(None) => {},
+                Err(reason) => debug!("Positionsstrom verworfen: {reason}"),
             }
         }
         HostMessage::Volume(frame) => {
@@ -1856,6 +1888,411 @@ mod tests {
         assert_eq!(e228_temps(&f.root), 0);
         assert!(host.should_exit().is_none());
         assert!(!e228_notice(&host).starts_with("Spielstand gespeichert:"));
+    }
+    // E228: genuine localhost socket transport, independently withheld actual
+    // immutable delta while the separate pose lane keeps both actors current.
+    // Actual host locomotion and shared vehicle kinematics in a controlled
+    // shallow fixture, not a native input/visual or throughput benchmark.
+    #[test]
+    fn e228_pose_stream_advances_during_withheld_terrain_ack_and_reconciles_exactly() {
+        use crate::{
+            economy::ledger::Ledger,
+            vehicles::{
+                drive::drive_surface,
+                fleet::{Driver, Fleet, Vehicle, VehicleKind},
+            },
+        };
+        use bevy::{ecs::system::RunSystemOnce, math::DVec3};
+        let mut host = volume_net_app();
+        let dir = e228_host_round(&mut host, 77);
+        volume_heat(&mut host, dir, 317);
+        volume_heat(&mut host, dir, 1);
+        let radius = host.world().resource::<PlanetGrid>().radius();
+        let outer = host
+            .world()
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .outer_radius(host.world().resource::<PlanetGrid>(), dir)
+            .unwrap();
+        let pos = dir * (outer + 2.);
+        let vehicle = Vehicle {
+            id: VehicleId(0),
+            kind: VehicleKind::Hovercraft,
+            pos,
+            last_pos: pos,
+            forward: dir.any_orthonormal_vector(),
+            speed: 0.,
+            breite_stufe: 1,
+            tempo_stufe: 2,
+            driver: Some(Driver::Helper),
+            intent: DriveIntent {
+                throttle: 1.,
+                ..default()
+            },
+            energy: 7.,
+            working: false,
+            flying: false,
+        };
+        {
+            let mut f = host.world_mut().resource_mut::<Fleet>();
+            f.next = 1;
+            f.all.insert(vehicle.id, vehicle);
+        }
+        let transport = Transport::host(0).unwrap();
+        let address = format!("127.0.0.1:{}", transport.local_port().unwrap());
+        let code = transport.invite_code().unwrap();
+        host.world_mut()
+            .resource_mut::<NetLink>()
+            .replace(Some(transport));
+        let mut guest = guest_app(address.clone(), code.clone(), 74.);
+        fn settled(h: &App, g: &App) -> bool {
+            let l = h.world().resource::<NetLink>();
+            l.host.depth.ready
+                && !l.host.depth.pending()
+                && g.world().resource::<NetLink>().guest.ready
+        }
+        await_network(&mut host, &mut guest, settled);
+        let epoch = guest.world().resource::<SnapshotEpoch>().0;
+        // Explicit fixture placement on real untouched outer ground away from
+        // the bench and the small heat trench. Subsequent motion is entirely
+        // actual host locomotion, not a series of fabricated positions.
+        let lateral = dir.any_orthonormal_vector();
+        for (id, m) in [(PlayerId::HOST, 3.), (PlayerId::GUEST, -3.)] {
+            let at = crate::tools::use_tool::travel(dir, lateral, m, radius);
+            let floor = host
+                .world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .outer_radius(host.world().resource::<PlanetGrid>(), at)
+                .unwrap();
+            let mut players = host.world_mut().resource_mut::<Players>();
+            let p = players.get_mut(id).unwrap();
+            p.pose = PlayerPose {
+                pos: at * floor,
+                look: at.any_orthonormal_vector(),
+            };
+            p.motion.reset();
+        }
+        // Actual guest input goes through the current connection highwater.
+        // Host's normal begin_tick/locomotion will consume it while the
+        // terrain transfer is pending; held movement is not sent as a pose.
+        let look = host
+            .world()
+            .resource::<Players>()
+            .get(PlayerId::GUEST)
+            .unwrap()
+            .pose
+            .look;
+        guest
+            .world()
+            .resource::<NetLink>()
+            .send(&GuestMessage::Actions(vec![Action {
+                player: PlayerId::GUEST,
+                seq: 1,
+                kind: ActionKind::Walk(WalkIntent {
+                    look,
+                    forward: 1.,
+                    enabled: true,
+                    ..default()
+                }),
+            }]));
+        e228_wait(|| {
+            host_receive(host.world_mut());
+            host.world().resource::<NetLink>().host.guest_seq == 1
+        });
+        fn advance(host: &mut App, dir: DVec3, radius: f64, outer: f64) {
+            // Genuine foot simulation, plus existing shared surface driving
+            // helper on a fixture-owned hovercraft (no fake ownership/payout).
+            let look = host
+                .world()
+                .resource::<Players>()
+                .get(PlayerId::HOST)
+                .unwrap()
+                .pose
+                .look;
+            host.world_mut()
+                .resource_mut::<Outbox>()
+                .push(ActionKind::Walk(WalkIntent {
+                    look,
+                    forward: 1.,
+                    enabled: true,
+                    ..default()
+                }));
+            host.world_mut().run_system_once(begin_tick).unwrap();
+            host.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f64(1. / TICK_HZ));
+            host.world_mut()
+                .run_system_once(crate::player::locomotion::host_step)
+                .unwrap();
+            host.world_mut().resource_scope(|w, mut fleet: Mut<Fleet>| {
+                let v = fleet.all.get_mut(&VehicleId(0)).unwrap();
+                v.last_pos = v.pos;
+                let speed = v.max_speed(w.resource::<Balancing>());
+                drive_surface(v, radius, speed, outer + 2. - radius, 1. / TICK_HZ);
+            });
+            let tick = host
+                .world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .simulation_tick;
+            let heat = crate::tools::use_tool::travel(
+                dir,
+                dir.any_orthonormal_vector(),
+                0.3 * tick as f64,
+                radius,
+            );
+            // Exact small-disc E97 heat at fresh nearby material ensures
+            // this is a real dirty-tile/paid-volume transfer, not a pure
+            // pose-only heartbeat accidentally held by the test adapter.
+            volume_heat(host, heat, 10_000);
+        }
+        // The normal sender streams whole typed Players/Fleet every second
+        // atomic send. Find one real offer carrying both to exercise the
+        // harder late-delta case instead of artificially forcing a test blob.
+        let mut held = None;
+        for _ in 0..4 {
+            advance(&mut host, dir, radius, outer);
+            host_receive(host.world_mut());
+            host_send(host.world_mut());
+            let mut received = None;
+            e228_wait(|| {
+                guest
+                    .world_mut()
+                    .resource_scope(|w, mut link: Mut<NetLink>| {
+                        link.poll();
+                        while let Some(event) = link.events.pop_front() {
+                            if let TransportEvent::Message(data) = event {
+                                if let HostMessage::Volume(HostFrame::Delta(offer)) =
+                                    decode::<HostMessage>(&data).unwrap()
+                                {
+                                    received = Some((offer.has_pose_states_and_tiles(), data));
+                                    break;
+                                }
+                                host_message(w, &mut link, &data).unwrap();
+                            }
+                        }
+                    });
+                received.is_some()
+            });
+            let (exact, data) = received.unwrap();
+            if exact {
+                held = Some(data);
+                break;
+            }
+            guest
+                .world_mut()
+                .resource_scope(|w, mut link: Mut<NetLink>| {
+                    host_message(w, &mut link, &data).unwrap()
+                });
+            await_network(&mut host, &mut guest, settled);
+        }
+        let delta = held.expect("actual pending delta with pose-bearing typed resources");
+        assert!(host.world().resource::<NetLink>().host.depth.pending());
+        let captured = volume_fingerprint(host.world());
+        let captured_wallet = postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap();
+        let atomic_players = host.world().resource::<Players>().clone();
+        let atomic_fleet = host.world().resource::<Fleet>().clone();
+        let before_volume = volume_fingerprint(guest.world());
+        let before_wallet = postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap();
+        assert_ne!(before_volume.tiles, captured.tiles, "must withhold a genuine terrain change");
+        assert_ne!(before_wallet, captured_wallet, "must withhold a genuine paid receipt");
+        let prior_players = guest.world().resource::<Players>().clone();
+        let prior_fleet = guest.world().resource::<Fleet>().clone();
+        // Withhold the actual real socket DeltaOffer from guest processing,
+        // which also withholds its ACK. Later Pose goes through that SAME
+        // live socket. Only the test adapter routes around the held record.
+        // A new actual guest action is admitted even during that blocked
+        // immutable transfer; pose credits do not alter action highwater.
+        guest
+            .world()
+            .resource::<NetLink>()
+            .send(&GuestMessage::Actions(vec![Action {
+                player: PlayerId::GUEST,
+                seq: 2,
+                kind: ActionKind::Walk(WalkIntent {
+                    look,
+                    forward: 1.,
+                    enabled: true,
+                    ..default()
+                }),
+            }]));
+        e228_wait(|| {
+            host_receive(host.world_mut());
+            host.world().resource::<NetLink>().host.guest_seq == 2
+        });
+        assert!(host.world().resource::<NetLink>().host.depth.pending());
+        for _ in 0..3 {
+            advance(&mut host, dir, radius, outer);
+        }
+        host_send(host.world_mut());
+        let latest_players = host.world().resource::<Players>().clone();
+        let latest_fleet = host.world().resource::<Fleet>().clone();
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            assert_ne!(
+                latest_players.get(id).unwrap().pose,
+                atomic_players.get(id).unwrap().pose,
+                "real locomotion while ACK pending"
+            );
+        }
+        assert_ne!(
+            latest_players.get(PlayerId::HOST).unwrap().pose,
+            prior_players.get(PlayerId::HOST).unwrap().pose
+        );
+        assert_ne!(
+            latest_players.get(PlayerId::GUEST).unwrap().pose,
+            prior_players.get(PlayerId::GUEST).unwrap().pose
+        );
+        assert_ne!(
+            latest_fleet.all[&VehicleId(0)].pos,
+            prior_fleet.all[&VehicleId(0)].pos
+        );
+        let mut actual_pose = None;
+        e228_wait(|| {
+            guest
+                .world_mut()
+                .resource_scope(|w, mut link: Mut<NetLink>| {
+                    link.poll();
+                    while let Some(event) = link.events.pop_front() {
+                        if let TransportEvent::Message(data) = event {
+                            if matches!(decode::<HostMessage>(&data).unwrap(), HostMessage::Pose(_))
+                            {
+                                actual_pose = Some(data.clone());
+                            }
+                            host_message(w, &mut link, &data).unwrap();
+                        }
+                    }
+                });
+            actual_pose.is_some()
+        });
+        let actual_pose = actual_pose.unwrap();
+        assert!(actual_pose.len() <= pose::MAX_POSE_BYTES);
+        let g = guest.world();
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            let l = latest_players.get(id).unwrap();
+            let got = g.resource::<Players>().get(id).unwrap();
+            assert_eq!((got.pose, got.motion), (l.pose, l.motion));
+            assert_eq!(got.tool, prior_players.get(id).unwrap().tool);
+            assert_eq!(got.vehicle, prior_players.get(id).unwrap().vehicle);
+        }
+        assert_eq!(
+            g.resource::<Fleet>().all[&VehicleId(0)].pos,
+            latest_fleet.all[&VehicleId(0)].pos
+        );
+        assert_eq!(
+            g.resource::<Fleet>().all[&VehicleId(0)].energy,
+            prior_fleet.all[&VehicleId(0)].energy
+        );
+        assert_eq!(
+            g.resource::<Fleet>().all[&VehicleId(0)].driver,
+            prior_fleet.all[&VehicleId(0)].driver
+        );
+        assert_eq!(volume_fingerprint(g), before_volume);
+        assert_eq!(
+            postcard::to_stdvec(g.resource::<Ledger>()).unwrap(),
+            before_wallet
+        );
+        assert!(host.world().resource::<NetLink>().host.depth.pending());
+        // Now install the original immutable older actual atomic offer. It
+        // advances the exact field/receipt wallet but NEVER rolls either
+        // actor back to its older pose with the same confirmed identity.
+        guest
+            .world_mut()
+            .resource_scope(|w, mut link: Mut<NetLink>| {
+                host_message(w, &mut link, &delta).unwrap()
+            });
+        let g = guest.world();
+        assert_eq!(volume_fingerprint(g), captured);
+        assert_eq!(
+            postcard::to_stdvec(g.resource::<Ledger>()).unwrap(),
+            captured_wallet
+        );
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            let l = latest_players.get(id).unwrap();
+            let got = g.resource::<Players>().get(id).unwrap();
+            assert_eq!((got.pose, got.motion), (l.pose, l.motion));
+        }
+        assert_eq!(
+            g.resource::<Fleet>().all[&VehicleId(0)].pos,
+            latest_fleet.all[&VehicleId(0)].pos
+        );
+        // Return the authoritative motion EXACTLY to the already serialized
+        // state of the earlier delta. A normal byte-equality optimization
+        // would omit both resources and leave the guest at the wrong pose.
+        host.world_mut().insert_resource(atomic_players.clone());
+        host.world_mut().insert_resource(atomic_fleet.clone());
+        let latest_volume = volume_fingerprint(host.world());
+        assert_ne!(latest_volume.tiles, captured.tiles, "later authoritative heat while ACK pending");
+        assert_ne!(postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap(), captured_wallet);
+        await_network(&mut host, &mut guest, |h, g| {
+            settled(h, g)
+                && g.world()
+                    .resource::<IceWorld>()
+                    .volume()
+                    .unwrap()
+                    .simulation_tick
+                    == latest_volume.simulation_tick
+        });
+        same_volume(&host, &guest, dir);
+        assert_eq!(
+            postcard::to_stdvec(guest.world().resource::<Players>()).unwrap(),
+            postcard::to_stdvec(&atomic_players).unwrap()
+        );
+        assert_eq!(
+            postcard::to_stdvec(guest.world().resource::<Fleet>()).unwrap(),
+            postcard::to_stdvec(&atomic_fleet).unwrap()
+        );
+        assert_eq!(
+            guest.world().resource::<SnapshotEpoch>().0,
+            epoch,
+            "no fallback snapshot"
+        );
+        guest
+            .world_mut()
+            .resource_scope(|w, mut link: Mut<NetLink>| {
+                host_message(w, &mut link, &actual_pose).unwrap()
+            });
+        assert_eq!(
+            postcard::to_stdvec(guest.world().resource::<Players>()).unwrap(),
+            postcard::to_stdvec(&atomic_players).unwrap(),
+            "stale actual frame re-applied"
+        );
+        // Fresh real connection to the same host changes the volume epoch;
+        // an old frame must not create/modify any rejoined actor or wallet.
+        guest.world_mut().resource_mut::<NetLink>().replace(None);
+        e228_wait(|| {
+            host_receive(host.world_mut());
+            !host.world().resource::<NetLink>().host.guest_present
+        });
+        let mut replacement = guest_app(address, code, 120.);
+        await_network(&mut host, &mut replacement, settled);
+        let players = postcard::to_stdvec(replacement.world().resource::<Players>()).unwrap();
+        let fleet = postcard::to_stdvec(replacement.world().resource::<Fleet>()).unwrap();
+        let baseline = volume_fingerprint(replacement.world());
+        replacement
+            .world_mut()
+            .resource_scope(|w, mut link: Mut<NetLink>| {
+                host_message(w, &mut link, &actual_pose).unwrap()
+            });
+        assert_eq!(
+            postcard::to_stdvec(replacement.world().resource::<Players>()).unwrap(),
+            players
+        );
+        assert_eq!(
+            postcard::to_stdvec(replacement.world().resource::<Fleet>()).unwrap(),
+            fleet
+        );
+        assert_eq!(volume_fingerprint(replacement.world()), baseline);
+        println!(
+            "E228 actual localhost pose frame {} bytes, guest remained at committed terrain tick {} while player/vehicle motion advanced; late commit {} and next exact convergence {}, fresh rejoin old packet ignored",
+            actual_pose.len(),
+            before_volume.simulation_tick,
+            captured.simulation_tick,
+            latest_volume.simulation_tick
+        );
     }
 }
 

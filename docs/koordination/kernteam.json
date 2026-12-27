@@ -287,6 +287,14 @@
       "text": "E228 Golden V4 actual export 70877 bytes normal EISPLAN1, SHA D7B110A9EDF11BC0400CE3AD93792FC304AC9B1C4402FD8565D7688396C5ABE0; load no rebooking, 40 fields/9 complete/11 residual. Actual Localhost pose 285 byte side frame while terrain tick2 pending, committed3 and exact convergence6, old rejoin ignored. Full source579/0/13, E228 11/0/1 independent; latest combined model Main retest running before push.",
       "commit": null,
       "at": "2026-12-27T15:57:28+00:00"
+    },
+    {
+      "id": "kernteam-44808397d3cd",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 6da9896 E228 actual 580/0/13 on current E236 active3 model source; 11/0/1 focused, explicit Golden exporter1/1 + frozen load1/1 genuine. 70877 byte normal EISPLAN1 immutable actual SHA D7B110A9EDF11BC0400CE3AD93792FC304AC9B1C4402FD8565D7688396C5ABE0. Actual localhost bounded 285byte pose while paid terrain tick2 pending, committed3 convergence6, old epoch rejected. Protocol 6 both peers must same build, E234 high-bit preserved, normal V4 unchanged. Formal E228 native/physical/large scale gates open. docs/abnahme/E228-pose-stream.md and tests/fixtures/e228/. No broad perf claim.",
+      "commit": "6da9896",
+      "at": "2026-12-27T16:01:04+00:00"
     }
   ],
   "claims": [
@@ -352,32 +360,6 @@
       "updated": "2026-12-27T15:37:22+00:00"
     },
     {
-      "task": "E228-CORE-POSE-INDEPENDENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/net/sync.rs",
-        "src/net/depth_sync.rs",
-        "src/net/systems.rs",
-        "src/net/sync/pose.rs",
-        "docs/abnahme/E228-pose-stream.md"
-      ],
-      "note": "0a11f29+b39e754 bounded actual pose stream, 4 real/guard regressions including withheld actual E97 tile and paid wallet. Root protocol6 integrated locally, central compile/test pending. No new durable state.",
-      "updated": "2026-12-27T15:47:07+00:00"
-    },
-    {
-      "task": "E228-CORE-GOLDEN-V4",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/save.rs",
-        "tests/fixtures/e228",
-        "docs/abnahme/E228-golden-v4.md"
-      ],
-      "note": "4af3e42 test-only guarded normal EISPLAN1 V4 synthetic real E97/E101/authority fixture generator + immutable reader prepared. Central export and actual artifact/semantic verification pending.",
-      "updated": "2026-12-27T15:39:53+00:00"
-    },
-    {
       "task": "E191-COZY-SHOP-CORE",
       "slot": null,
       "state": "ready",
@@ -431,5 +413,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:59:28+00:00"
+  "reported_at": "2026-12-27T16:01:04+00:00"
 }
