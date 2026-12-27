@@ -336,16 +336,16 @@
     },
     {
       "task": "E191-CORE-NATIVE-PAIR-PREP",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e191_pair_review.rs",
         "src/playtest_report.rs",
         "tools/review_e191_pair.ps1",
         "docs/abnahme/E191-native-pair.md"
       ],
-      "note": "coop_session: independent test-only real native local Host+Guest UI/Pause/intentional settings Rejoin proof using actual E234 marked isolated two profiles and native WidgetKey/keyboard/real transport, protocol6. No production networking/Save/Studio edits, no global input or external tunnel, actual two-process run reserved later only near final combined, no own GPU.",
-      "updated": "2026-12-27T16:14:44+00:00"
+      "note": "076ad84 exact test-only real Host/Guest UI via 3 bounded loopback fault-relay connections, actual conscious settings Join and actual second Retry, 7 actual native screenshot semantic/pixel gates, PS/Rustfmt parser pass. Central CPU now, native physical/Perf not yet.",
+      "updated": "2026-12-27T16:33:00+00:00"
     },
     {
       "task": "E226-GROUND-ART-CANDIDATE",
@@ -381,5 +381,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:22:41+00:00"
+  "reported_at": "2026-12-27T16:33:00+00:00"
 }
