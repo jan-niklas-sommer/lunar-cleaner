@@ -244,9 +244,7 @@ fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
                 return Err("Volumenprofil passt nicht zur gespeicherten Runde.".into());
             }
             let mut volume = VolumeRound::new(saved.profile.clone(), &grid, &base)?;
-            let baseline = volume.strata.baseline(&grid, &volume.relief);
-            volume.excavation = saved.stage_excavation(&grid, &baseline, &volume.rules)?;
-            drop(baseline);
+            volume.excavation = saved.stage_generated_excavation(&grid, &volume)?;
             saved.validate_accounting(states.resource::<Ledger>(), &values, grid.len())?;
             validate_states(
                 &states,

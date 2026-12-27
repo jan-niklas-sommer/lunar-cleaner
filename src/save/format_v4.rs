@@ -9,10 +9,13 @@ use crate::{
     },
     economy::{ledger::Ledger, volume::VolumeAccounting},
     planet::{
-        depth_store::{Baseline, DepthStore, MAX_PATCH_BYTES, PATCH_FORMAT},
+        depth_store::{Baseline, Column, DepthStore, MAX_PATCH_BYTES, PATCH_FORMAT, Region},
         excavation::{ExcavationWorld, FieldLedger, ThermalRules},
         grid::PlanetGrid,
         patch::{PatchBits, PatchKey},
+        relief::ReliefWorld,
+        strata::{InitialField, StrataWorld},
+        volume_round::VolumeRound,
     },
     session::{
         RoundInfo,
@@ -20,6 +23,116 @@ use crate::{
     },
 };
 use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::Instant,
+};
+
+// Implementation limits, not gameplay values. Each worker owns a bounded
+// E96 column cache; the only shared output is eight exact integer material
+// totals plus a cell count per actually stored field, never a world matrix.
+const MAX_FIELD_VALIDATION_WORKERS: usize = 8;
+const PARALLEL_FIELD_THRESHOLD: usize = 32;
+const FIELD_WORK_CHUNK: usize = 4;
+
+/// Only the frozen generator, geometry, relief and field IDs are available to
+/// these workers. Serialized FieldLedger values are NOT inputs: every
+/// denominator and integer material mass is independently regenerated.
+/// Dynamic small chunks avoid a slow polar or rare-material region holding
+/// up one fixed worker, while retaining some neighboring cache locality.
+fn generated_field_totals(
+    grid: &PlanetGrid,
+    profile: &WorldProfile,
+    relief: &ReliefWorld,
+    keys: &[HexId],
+    worker_limit: usize,
+) -> Result<BTreeMap<HexId, InitialField>, String> {
+    if keys.windows(2).any(|p| p[0] >= p[1]) || keys.iter().any(|h| h.0 as usize >= grid.len()) {
+        return Err("Ungültige Feldschlüssel für exakte Generatorprüfung.".into());
+    }
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let workers = worker_limit
+        .clamp(1, MAX_FIELD_VALIDATION_WORKERS)
+        .min(keys.len());
+    let next = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        let mut jobs = Vec::with_capacity(workers);
+        for id in 0..workers {
+            let next = &next;
+            let name = format!("eisplanet-feldpruefung-{id}");
+            let job = thread::Builder::new()
+                .name(name)
+                .spawn_scoped(
+                    scope,
+                    move || -> Result<Vec<(HexId, InitialField)>, String> {
+                        // No shared mutex around generated columns. All workers
+                        // independently use the same validated profile and ground.
+                        let world = StrataWorld::new(profile)?;
+                        let baseline = world.baseline(grid, relief);
+                        let mut local = Vec::new();
+                        loop {
+                            let start = next.fetch_add(FIELD_WORK_CHUNK, Ordering::Relaxed);
+                            if start >= keys.len() {
+                                break;
+                            }
+                            let end = (start + FIELD_WORK_CHUNK).min(keys.len());
+                            for &hex in &keys[start..end] {
+                                local.push((hex, baseline.initial_field(hex)));
+                            }
+                        }
+                        Ok(local)
+                    },
+                )
+                .map_err(|error| {
+                    format!("Exakte Feldprüfung konnte nicht gestartet werden: {error}")
+                })?;
+            jobs.push(job);
+        }
+        let mut exact = BTreeMap::new();
+        // scope also waits for every started worker on early error.
+        for job in jobs {
+            let local = job
+                .join()
+                .map_err(|_| "Exakte Generator-Feldprüfung abgebrochen.")??;
+            for (hex, mass) in local {
+                if exact.insert(hex, mass).is_some() {
+                    return Err("Doppelte regenerierte Feldbilanz.".into());
+                }
+            }
+        }
+        if exact.len() != keys.len() {
+            return Err("Unvollständige regenerierte Feldbilanz.".into());
+        }
+        Ok(exact)
+    })
+}
+
+/// Delegate all actual column/region queries to the unchanged generator.
+/// E97 still checks actual clipped mask counts against these independently
+/// computed totals and persisted masses, then validates every sparse
+/// patch, remaining material and sub-mm heat; only expensive denominator
+/// re-generation is shared between workers.
+struct GeneratedTotals<'a, B> {
+    baseline: &'a B,
+    exact: BTreeMap<HexId, InitialField>,
+}
+impl<B: Baseline> Baseline for GeneratedTotals<'_, B> {
+    fn column(&self, key: PatchKey, x: u8, y: u8) -> Column {
+        self.baseline.column(key, x, y)
+    }
+    fn uniform(&self, key: PatchKey, region: Region) -> Option<Column> {
+        self.baseline.uniform(key, region)
+    }
+    fn initial_field_totals(&self, hex: HexId) -> Option<(u64, [u128; 8])> {
+        self.exact
+            .get(&hex)
+            .map(|field| (field.cells, field.mm_cells))
+    }
+}
 
 // Body version independent of the EISPLAN1 envelope. Fixed-size section
 // header: metadata bytes, field bytes, world bytes (Area mask or DPT1).
@@ -283,6 +396,52 @@ impl VolumeSave {
         }
         Ok(())
     }
+    /// Production disk/guest staging for an actual frozen volume generator.
+    /// Full shape, size, mode, cross-field/accounting metadata and keys are
+    /// checked before allocating worker caches. Small saves use the existing
+    /// serial exact path; large saves and late-world snapshots independently
+    /// regenerate just their stored fields in bounded parallel workers.
+    pub fn stage_generated_excavation(
+        &self,
+        grid: &PlanetGrid,
+        volume: &VolumeRound,
+    ) -> Result<ExcavationWorld, String> {
+        if self.profile != volume.profile
+            || grid.len() != expected_hex_count(&self.profile)
+            || grid.radius() != self.profile.radius_m
+        {
+            return Err("Volumenprofil passt nicht zum Generator oder Raster.".into());
+        }
+        self.validate_structure()?;
+        let baseline = volume.strata.baseline(grid, &volume.relief);
+        let workers = thread::available_parallelism()
+            .map_or(1, |n| n.get().min(MAX_FIELD_VALIDATION_WORKERS));
+        if self.fields.len() < PARALLEL_FIELD_THRESHOLD || workers < 2 {
+            return self.stage_excavation(grid, &baseline, &volume.rules);
+        }
+        let keys = self
+            .fields
+            .iter()
+            .map(|field| field.hex)
+            .collect::<Vec<_>>();
+        let started = Instant::now();
+        let exact = generated_field_totals(grid, &self.profile, &volume.relief, &keys, workers)?;
+        let totals = GeneratedTotals {
+            baseline: &baseline,
+            exact,
+        };
+        let denominator_secs = started.elapsed().as_secs_f64();
+        let result = self.stage_excavation(grid, &totals, &volume.rules)?;
+        bevy::log::info!(
+            "Volumen exakte Staging-Prüfung {} Felder, {} Worker, Nenner {:.3}s, vollständig {:.3}s",
+            keys.len(),
+            workers,
+            denominator_secs,
+            started.elapsed().as_secs_f64()
+        );
+        Ok(result)
+    }
+
     /// Produce the real authoritative E97 store, still detached from the app.
     pub fn stage_excavation(
         &self,
@@ -669,6 +828,66 @@ mod tests {
             world: SavedWorld::Volume(volume),
         }
     }
+    #[test]
+    fn exact_parallel_generated_field_masses_equal_serial_and_reject_wrong_ledger() {
+        use crate::game::home_base::HomeBase;
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata.unwrap().freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+        let keys = grid.ids().step_by(97).take(48).collect::<Vec<_>>();
+        assert_eq!(keys.len(), 48);
+        let parallel = generated_field_totals(&grid, &profile, &volume.relief, &keys, 4).unwrap();
+        let serial = volume.strata.baseline(&grid, &volume.relief);
+        for &hex in &keys {
+            assert_eq!(
+                parallel[&hex],
+                serial.initial_field(hex),
+                "exact integer mass and clipped cells of {:?}",
+                hex
+            );
+        }
+        assert!(
+            generated_field_totals(&grid, &profile, &volume.relief, &[keys[0], keys[0]], 4)
+                .is_err()
+        );
+        assert!(
+            generated_field_totals(&grid, &profile, &volume.relief, &[HexId(u32::MAX)], 4).is_err()
+        );
+        let target = keys[7];
+        let f = &parallel[&target];
+        let ledger = FieldLedger {
+            initial_mm_cells: f.mm_cells,
+            removed_mm_cells: f.mm_cells,
+            valid_count: f.cells,
+            reference_cell_area_m2: grid.area_m2(target) / f.cells as f64,
+            completed: true,
+        };
+        let baseline = GeneratedTotals {
+            baseline: &serial,
+            exact: parallel,
+        };
+        let mut good = ExcavationWorld::new(profile.abschluss_prozent).unwrap();
+        good.install_field_ledger(&grid, &baseline, target, ledger.clone())
+            .unwrap();
+        // Internally consistent but forged serialized initial/paid mass
+        // must still fail against the regenerated, independent denominator.
+        let mut bad = ledger;
+        bad.initial_mm_cells[0] += 1;
+        bad.removed_mm_cells[0] += 1;
+        let mut rejected = ExcavationWorld::new(profile.abschluss_prozent).unwrap();
+        assert!(
+            rejected
+                .install_field_ledger(&grid, &baseline, target, bad)
+                .is_err()
+        );
+        assert!(rejected.field(target).is_none());
+    }
+
     #[test]
     fn v4_volume_dto_and_actual_e94_patch_roundtrip() {
         // Small *codec fixture* with an E94 test baseline; not a generated

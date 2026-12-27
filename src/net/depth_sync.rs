@@ -925,9 +925,7 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
         return Err("Volumensnapshot ohne verbundenen Gast.".into());
     }
     let mut volume = VolumeRound::new(saved.profile.clone(), &grid, base)?;
-    let baseline = volume.strata.baseline(&grid, &volume.relief);
-    volume.excavation = saved.stage_excavation(&grid, &baseline, &volume.rules)?;
-    drop(baseline);
+    volume.excavation = saved.stage_generated_excavation(&grid, &volume)?;
     saved.validate_accounting(states.resource::<Ledger>(), &values, grid.len())?;
     save::validate_states(
         &states,
