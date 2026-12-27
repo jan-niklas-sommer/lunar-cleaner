@@ -6,7 +6,7 @@
 mod audio;
 mod automation;
 mod balancing;
-#[cfg(any(test, all(debug_assertions, feature = "dev")))]
+#[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
 mod dev;
 mod e226_sky_preview;
 mod economy;
@@ -152,7 +152,7 @@ fn main() {
     review_ui::install(&mut app);
     volume_machine_review::install(&mut app);
     review_midgame::install(&mut app);
-    #[cfg(all(debug_assertions, feature = "dev"))]
+    #[cfg(all(debug_assertions, feature = "dev-tools"))]
     dev::install(&mut app);
     app.run();
 }

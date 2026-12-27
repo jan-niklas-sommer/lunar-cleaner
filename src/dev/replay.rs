@@ -520,7 +520,7 @@ fn run_detached(record: &Recording) -> Result<Option<Divergence>, String> {
 }
 fn isolated(world: &World) -> bool {
     let ctx = test_world::for_world(world);
-    cfg!(all(debug_assertions, feature = "dev"))
+    cfg!(all(debug_assertions, feature = "dev-tools"))
         && std::env::var(ENABLE).is_ok_and(|s| s == "1")
         && matches!(ctx.mode(), Mode::Sandbox | Mode::Review)
         && ctx.data_root().is_some()

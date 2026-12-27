@@ -6,6 +6,8 @@ pub mod hud;
 pub mod ice_scanner;
 pub mod join_ready;
 pub mod locale;
+#[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
+pub mod live_balance;
 pub mod production;
 pub mod research;
 pub mod session;

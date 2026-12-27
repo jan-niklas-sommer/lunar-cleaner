@@ -23,7 +23,8 @@ required-features = ["planet-engine-comparison"]
 planet-engine-comparison = ["dep:bevy-planet-engine"]
 # Schnellere Inkremental-Builds in der Entwicklung: `cargo run --features dev`.
 # Niemals ausliefern damit (benötigt die Bevy-DLL neben der exe).
-dev = ["bevy/dynamic_linking"]
+dev-tools = []
+dev = ["dev-tools", "bevy/dynamic_linking"]
 
 # Dependencies auch im Debug-Build optimieren; sonst ist Bevy unbenutzbar langsam.
 [profile.dev]
