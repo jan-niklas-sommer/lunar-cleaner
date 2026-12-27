@@ -9,7 +9,9 @@ use super::{
 use crate::{
     balancing::Balancing,
     fx::speed::SpeedSample,
-    session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::VehicleId},
+    input::InputMode,
+    net::sync::NetStatus,
+    session::{GameState, LocalPlayer, Players, Role, RoundSetup, SnapshotEpoch, types::VehicleId},
     vehicles::{
         fleet::{Fleet, VehicleKind},
         gearbox::RoadGearboxes,
@@ -39,6 +41,7 @@ fn collect(
     origin: Res<WorldOrigin>,
     camera: Query<&Transform, With<MainCamera>>,
     epoch: Option<Res<SnapshotEpoch>>,
+    lifecycle:(Option<Res<Role>>,Option<Res<InputMode>>,Option<Res<NetStatus>>),
     mut audio: ResMut<CarsAudio>,
     mut requests: ResMut<AudioRequests>,
 ) {
@@ -46,7 +49,7 @@ fn collect(
         .single()
         .map(|t| origin.absolute(t.translation))
         .unwrap_or(origin.0);
-    let own = players.get(local.0).and_then(|p| p.vehicle);
+    let own = players.get(local.0).filter(|p|p.connected).and_then(|p| p.vehicle);
     let epoch = epoch.as_ref().map_or(0, |e| e.0);
     let reset = audio.epoch != Some(epoch);
     if reset {
@@ -56,6 +59,14 @@ fn collect(
         audio.active.clear();
         audio.running.clear();
         audio.epoch = Some(epoch);
+    }
+    let (role,mode,net)=lifecycle;
+    if !super::world::confirmed_world_active(role.as_deref().copied().unwrap_or(Role::Solo),mode.as_deref().copied(),net.as_deref()){
+        // host_lost intentionally keeps the last Fleet snapshot visible. It
+        // is not a live engine anymore. Stop only our existing voice keys;
+        // no synthetic ignition/stop sound or replayed shift on resume.
+        for key in std::mem::take(&mut audio.active){requests.stop(key);}
+        audio.running.clear();return;
     }
     let dt = time.delta_secs().clamp(0.001, 0.10);
     // Entfernungsprüfung ausschließlich in absoluten Spielkoordinaten.
@@ -392,5 +403,31 @@ impl Plugin for VehicleAudioPlugin {
                     .in_set(AudioSet::Collect)
                     .run_if(in_state(GameState::Playing)),
             );
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests{
+    use super::*;
+    use crate::{session::types::{PlayerId,PlayerPose,DriveIntent},vehicles::fleet::{Driver,Vehicle}};
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn e51_existing_engine_collector_stops_on_actual_guest_loss_with_visible_fleet(){
+        let mut world=World::new();let id=VehicleId(7);let pos=DVec3::Y*1000.;
+        let mut players=Players::default();players.join(PlayerId::HOST,PlayerPose{pos,look:DVec3::X});players.get_mut(PlayerId::HOST).unwrap().vehicle=Some(id);
+        players.join(PlayerId::GUEST,PlayerPose{pos:pos+DVec3::X*4.,look:DVec3::X});
+        let mut fleet=Fleet::default();fleet.all.insert(id,Vehicle{id,kind:VehicleKind::GKlasse,pos,last_pos:pos,forward:DVec3::X,speed:5.,breite_stufe:0,tempo_stufe:0,driver:Some(Driver::Player(PlayerId::HOST)),intent:DriveIntent::default(),energy:20.,working:false,flying:false});
+        world.insert_resource(players);world.insert_resource(fleet);world.insert_resource(LocalPlayer(PlayerId::GUEST));world.insert_resource(WorldOrigin(pos));
+        world.insert_resource(Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap());
+        world.init_resource::<Time<Real>>();world.init_resource::<EngineConfig>();world.init_resource::<CarsAudio>();world.init_resource::<AudioRequests>();world.init_resource::<SnapshotEpoch>();
+        world.insert_resource(Role::Guest);world.insert_resource(InputMode::Play);world.insert_resource(NetStatus::Connected);
+        world.run_system_once(collect).unwrap();let n=world.resource::<CarsAudio>().active.len();assert!(n>0);
+        let before=world.resource::<AudioRequests>().queued();
+        world.insert_resource(NetStatus::Lost("fixture".into()));world.insert_resource(InputMode::Menu);
+        for p in &mut world.resource_mut::<Players>().0{p.connected=false;}
+        world.run_system_once(collect).unwrap();assert_eq!(world.resource::<AudioRequests>().queued(),before+n);
+        assert!(world.resource::<CarsAudio>().active.is_empty());assert!(world.resource::<CarsAudio>().running.is_empty());
+        assert_eq!(world.resource::<Fleet>().all[&id].speed,5.);
+        world.run_system_once(collect).unwrap();assert_eq!(world.resource::<AudioRequests>().queued(),before+n);
     }
 }
