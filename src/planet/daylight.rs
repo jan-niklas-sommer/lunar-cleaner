@@ -79,6 +79,22 @@ fn unit_interval(x: f32) -> bool {
     (0.0..=1.0).contains(&x)
 }
 
+/// Rebase only the existing frozen-cycle presentation phase at a confirmed
+/// shared sandbox tick. Neither the simulation tick nor stored campaign
+/// settings change. All real clients and station/sky consumers still use the
+/// same DaylightCycle and actual advancing u64 tick.
+pub fn sandbox_day_settings(
+    settings:&DayNightSettings, station_radial:DVec3, tick:u64, phase:f64,
+)->Result<DayNightSettings,&'static str>{
+    if !phase.is_finite()||!(0.0..1.0).contains(&phase){return Err("invalid sandbox solar phase")}
+    let cycle=DaylightCycle::from_settings(settings,station_radial)?;
+    let period=cycle.period_ticks();
+    let mut effective=settings.clone();
+    effective.startphase=(phase-(tick%period)as f64/period as f64).rem_euclid(1.);
+    DaylightCycle::from_settings(&effective,station_radial)?;
+    Ok(effective)
+}
+
 impl DaylightCycle {
     /// Build once from the host-frozen E113 settings and the actual same
     /// HomeBase.anchor on both sides, never a camera or a guest-local TOML.

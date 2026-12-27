@@ -236,6 +236,8 @@ pub enum ActionKind {
     /// Existing host-authenticated discrete paid station request.
     WorkshopPurchase { target: crate::models::base_workshop::StationStage },
     Hangar { command: crate::game::base_hangar::HangarCommand },
+    /// E162 append only. Authenticated actor comes from Action, not payload.
+    Sandbox { command: crate::game::sandbox::Command },
 }
 
 impl ActionKind {
