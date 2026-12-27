@@ -11,6 +11,7 @@ use std::{sync::Arc, time::Duration};
 pub struct PcmClip {
     data: Arc<[f32]>,
     rate: SampleRate,
+    start_frame: usize,
 }
 impl PcmClip {
     pub fn from_wav(bytes: &[u8]) -> Result<Self, &'static str> {
@@ -88,21 +89,47 @@ impl PcmClip {
         Ok(Self {
             data: data.into(),
             rate,
+            start_frame: 0,
         })
     }
     pub fn seconds(&self) -> f32 {
         self.data.len() as f32 / self.rate.get() as f32
+    }
+    pub(super) fn frames(&self) -> usize {
+        self.data.len()
+    }
+    pub(super) fn sample_rate_hz(&self) -> u32 {
+        self.rate.get()
+    }
+    /// A cheap rotated full-length PCM view. Bevy's normal LOOP repeats
+    /// the entire decoder sequence, offset -> end -> zero -> offset.
+    /// No seek of a running voice or loop of only the remaining tail.
+    pub(super) fn at_phase(&self, frame: u32) -> Self {
+        Self {
+            data: self.data.clone(),
+            rate: self.rate,
+            start_frame: frame as usize % self.data.len(),
+        }
     }
 }
 pub struct PcmStream {
     data: Arc<[f32]>,
     rate: SampleRate,
     at: usize,
+    start_frame: usize,
 }
 impl Iterator for PcmStream {
     type Item = f32;
     fn next(&mut self) -> Option<Self::Item> {
-        let x = *self.data.get(self.at)?;
+        if self.at >= self.data.len() {
+            return None;
+        }
+        let index = self.start_frame + self.at;
+        let x = self.data[if index >= self.data.len() {
+            index - self.data.len()
+        } else {
+            index
+        }];
         self.at += 1;
         Some(x)
     }
@@ -138,6 +165,7 @@ impl Decodable for PcmClip {
             data: self.data.clone(),
             rate: self.rate,
             at: 0,
+            start_frame: self.start_frame,
         }
     }
 }
@@ -164,6 +192,16 @@ mod tests {
         wav.extend((-16384i16).to_le_bytes());
         let clip = PcmClip::from_wav(&wav).unwrap();
         assert_eq!(clip.decoder().collect::<Vec<_>>(), vec![0.5, -0.5]);
+        let rotated = clip.at_phase(1);
+        assert!(std::sync::Arc::ptr_eq(&rotated.data, &clip.data));
+        assert_eq!(rotated.decoder().collect::<Vec<_>>(), vec![-0.5, 0.5]);
+        assert_eq!(rotated.decoder().collect::<Vec<_>>(), vec![-0.5, 0.5]);
+        assert_eq!(rotated.seconds(), clip.seconds());
+        assert_eq!(rotated.frames(), 2);
+        assert_eq!(
+            clip.at_phase(3).decoder().collect::<Vec<_>>(),
+            vec![-0.5, 0.5]
+        );
         assert!(PcmClip::from_wav(&wav[..45]).is_err());
     }
 }

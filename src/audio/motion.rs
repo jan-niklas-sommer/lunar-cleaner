@@ -218,6 +218,8 @@ fn collect(
         req.critical_shot(path, Bus::Ui, None, 0.93, 1.);
     }
 }
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct MotionAudioCollect;
 pub struct MotionAudioPlugin;
 impl Plugin for MotionAudioPlugin {
     fn build(&self, app: &mut App) {
@@ -226,6 +228,7 @@ impl Plugin for MotionAudioPlugin {
             .add_systems(
                 Update,
                 collect
+                    .in_set(MotionAudioCollect)
                     .in_set(AudioSet::Collect)
                     .run_if(in_state(GameState::Playing)),
             );

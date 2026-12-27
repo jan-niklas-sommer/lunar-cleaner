@@ -89,6 +89,10 @@ struct Spec {
     pitch: f32,
     drivetrain: bool,
     confirmed: bool,
+    // Optional phase used only when a planned E180 loop is allocated or
+    // returns after virtualization. Existing running voices never seek.
+    resume_frame: Option<u32>,
+    priority: u8,
 }
 impl Spec {
     fn new(path: String, bus: Bus, pos: Option<DVec3>, gain: f32, rate: f32) -> Self {
@@ -100,7 +104,14 @@ impl Spec {
             pitch: pitch(rate),
             drivetrain: false,
             confirmed: false,
+            resume_frame: None,
+            priority: 0,
         }
+    }
+    fn ranking(&self, eye: DVec3) -> f32 {
+        // Relative E180 ambience preference in the existing bus allocation;
+        // zero for every existing source, never changes volume or budget.
+        self.score(eye) * (1. + f32::from(self.priority) * 0.015)
     }
     fn score(&self, eye: DVec3) -> f32 {
         // Lokale, nicht räumliche Quellen sind vorrangig; entfernte Quellen
@@ -199,6 +210,40 @@ impl AudioRequests {
         spec.drivetrain = true;
         self.0.push(Request::Loop(key.into(), spec));
     }
+    pub(super) fn studio_ambience(&mut self, cue: crate::studio::ambience::AmbienceCue) {
+        let canonical = cue.layer.def();
+        if cue.clip.asset != canonical.asset
+            || cue.clip.key != canonical.key
+            || cue.clip.frames != canonical.frames
+        {
+            return;
+        }
+        let mut spec = Spec::new(
+            canonical.asset.into(),
+            Bus::Ambience,
+            cue.absolute_position_m.map(DVec3::from_array),
+            cue.gain,
+            1.,
+        );
+        spec.resume_frame = Some(cue.resume_frame.min(canonical.frames - 1));
+        spec.priority = canonical.priority;
+        self.0.push(Request::Loop(canonical.key.into(), spec));
+    }
+    /// Only actual confirmed reserve-check requests trigger E180 ducking;
+    /// no low-tank guess, duplicated warning clip or other bus changes.
+    pub(super) fn reserve_warning_seconds(&self) -> f64 {
+        self.0
+            .iter()
+            .filter_map(|r| match r {
+                Request::Shot(s) if s.confirmed && s.bus == Bus::Ui => match s.path.as_str() {
+                    "audio/world/motion_reserve.wav" => Some(0.20_f64),
+                    "audio/world/motion_empty.wav" => Some(0.29_f64),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .fold(0., f64::max)
+    }
     pub fn stop(&mut self, key: impl Into<String>) {
         self.0.push(Request::Stop(key.into()));
     }
@@ -211,13 +256,30 @@ impl ClipBank {
             return h.clone();
         }
         let h = (|| {
-            if !name.starts_with("audio/") || name.contains("..") || !name.ends_with(".wav") {
+            let studio_clip = crate::studio::ambience::LAYERS
+                .into_iter()
+                .map(|layer| layer.def())
+                .find(|def| def.asset == name);
+            if (!name.starts_with("audio/") && studio_clip.is_none())
+                || name.contains("..")
+                || !name.ends_with(".wav")
+            {
                 return None;
             }
             let b = std::fs::read(Path::new("assets").join(name)).ok()?;
             let clip = PcmClip::from_wav(&b)
                 .map_err(|e| warn!("Audio {name}: {e}"))
                 .ok()?;
+            if let Some(def) = studio_clip
+                && (clip.frames() != def.frames as usize
+                    || clip.sample_rate_hz() != crate::studio::ambience::RATE_HZ)
+            {
+                warn!(
+                    "Studio-Audio {}: PCM-Dauer/Samplerate stimmt nicht mit Manifest überein.",
+                    name
+                );
+                return None;
+            }
             Some(assets.add(clip))
         })();
         if h.is_none() {
@@ -252,7 +314,16 @@ fn listener(
         commands.entity(e).insert(SpatialListener::new(0.3));
     }
 }
-fn warm(mut bank: ResMut<ClipBank>, mut assets: ResMut<Assets<PcmClip>>) {
+fn warm(
+    mut bank: ResMut<ClipBank>,
+    mut assets: ResMut<Assets<PcmClip>>,
+    studio: Option<Res<super::studio_ambience::StudioAmbienceOwnership>>,
+) {
+    if studio.is_some() {
+        for layer in crate::studio::ambience::LAYERS {
+            bank.get(layer.def().asset, &mut assets);
+        }
+    }
     for dir in ["menu", "tools", "world", "rewards", "engines/road"] {
         let path = Path::new("assets/audio").join(dir);
         if let Ok(files) = std::fs::read_dir(path) {
@@ -311,7 +382,11 @@ fn mix(
                 }
             }
             Request::Loop(k, s) => {
-                if (playing || s.bus == Bus::Ui) && s.gain > 0. && s.score(eye) > 0. {
+                if (playing || s.bus == Bus::Ui)
+                    && s.gain > 0.
+                    && s.score(eye) > 0.
+                    && (s.resume_frame.is_none() || level(s.bus, preferences) > 0.)
+                {
                     desired.insert(k, s);
                 }
             }
@@ -325,7 +400,7 @@ fn mix(
     // werden gezielt ausgemischt und landen nicht im Audiothread.
     let mut ranked: Vec<_> = desired
         .iter()
-        .map(|(k, s)| (s.score(eye), k.clone(), s.bus))
+        .map(|(k, s)| (s.ranking(eye), k.clone(), s.bus))
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut allowed = [0usize; 4];
@@ -436,7 +511,7 @@ fn mix(
     fresh.sort_by(|a, b| {
         b.1.confirmed
             .cmp(&a.1.confirmed)
-            .then(b.1.score(eye).total_cmp(&a.1.score(eye)))
+            .then(b.1.ranking(eye).total_cmp(&a.1.ranking(eye)))
     });
     for (key, s) in fresh {
         let i = s.bus.index();
@@ -473,6 +548,14 @@ fn mix(
             continue;
         };
         let duration = assets.get(&handle).map_or(1., PcmClip::seconds).max(0.01);
+        let handle = if looped {
+            s.resume_frame
+                .filter(|frame| *frame > 0)
+                .and_then(|frame| assets.get(&handle).map(|clip| clip.at_phase(frame)))
+                .map_or(handle, |rotated| assets.add(rotated))
+        } else {
+            handle
+        };
         let initial = if looped {
             0.
         } else {
@@ -551,6 +634,48 @@ impl Plugin for MixerPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn studio_ambience_uses_exact_four_allowlisted_full_phase_assets() {
+        let mut assets = Assets::<PcmClip>::default();
+        let mut bank = ClipBank::default();
+        for layer in crate::studio::ambience::LAYERS {
+            let def = layer.def();
+            let handle = bank
+                .get(def.asset, &mut assets)
+                .expect("bundled studio PCM");
+            let clip = assets.get(&handle).unwrap();
+            assert_eq!(clip.frames(), def.frames as usize);
+            assert_eq!(clip.at_phase(def.frames - 1).seconds(), clip.seconds());
+        }
+        assert!(
+            bank.get("studio/ambience/../ambience/ice_wind.wav", &mut assets)
+                .is_none()
+        );
+        assert!(
+            bank.get("studio/ambience/not_allowed.wav", &mut assets)
+                .is_none()
+        );
+        let mut req = AudioRequests::default();
+        let layer = crate::studio::ambience::Layer::Forest;
+        let def = layer.def();
+        req.studio_ambience(crate::studio::ambience::AmbienceCue {
+            layer,
+            clip: def,
+            gain: 0.6,
+            absolute_position_m: Some([1., 2., 3.]),
+            resume_frame: 900,
+        });
+        let Request::Loop(key, spec) = &req.0[0] else {
+            panic!("planned loop")
+        };
+        assert_eq!(key, def.key);
+        assert_eq!(spec.resume_frame, Some(900));
+        assert_eq!(spec.bus, Bus::Ambience);
+        assert_eq!(spec.priority, def.priority);
+        req.critical_shot("audio/world/motion_reserve.wav", Bus::Ui, None, 1., 1.);
+        assert_eq!(req.reserve_warning_seconds(), 0.20);
+    }
+
     #[test]
     fn getrennte_busse_und_harte_pegelreserve() {
         let peak: f32 = [Bus::Ui, Bus::Tools, Bus::Machines, Bus::Ambience]

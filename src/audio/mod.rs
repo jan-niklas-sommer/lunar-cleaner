@@ -12,6 +12,7 @@ pub mod rewards;
 pub mod tools;
 pub mod vehicle_mix;
 pub mod world;
+pub mod studio_ambience;
 
 use bevy::prelude::*;
 use events::{AudioEvents, AudioSet};
