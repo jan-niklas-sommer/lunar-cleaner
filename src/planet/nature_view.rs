@@ -365,6 +365,7 @@ impl Plugin for NatureViewPlugin {
                 Update,
                 (refresh_fields, reconcile, report_stats)
                     .chain()
+                    .after(super::strategy_camera_runtime::StrategyCameraSet)
                     .run_if(in_state(GameState::Playing)),
             );
     }
@@ -685,7 +686,7 @@ fn refresh_fields(
     players: Option<Res<Players>>,
     fleet: Option<Res<Fleet>>,
     buildings: Option<Res<Buildings>>,
-    discoveries: Option<Res<super::discoveries::DiscoveryLayout>>,
+    (discoveries, strategy): (Option<Res<super::discoveries::DiscoveryLayout>>, Option<Res<super::strategy_camera_runtime::StrategyCameraRuntime>>),
     values: Res<Balancing>,
     epoch: Option<Res<SnapshotEpoch>>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -728,12 +729,12 @@ fn refresh_fields(
     };
     let direction = eye.normalize_or(DVec3::Y);
     let stream_epoch = epoch.unwrap_or(0);
-    let views = live_view_demands(
+    let views = super::streaming::live_view_demands_with_strategy(
         eye,
         local.as_deref().map_or(PlayerId::HOST, |p| p.0),
         players.as_deref(),
         fleet.as_deref(),
-        120.,
+        120., stream_epoch, strategy.as_deref(),
     );
     let demand_changed = cache
         .stream

@@ -8879,6 +8879,7 @@ impl Plugin for VolumeViewPlugin {
                 Update,
                 update_volume_view
                     .after(DriveCameraSet)
+                    .after(super::strategy_camera_runtime::StrategyCameraSet)
                     .after(super::overlay::aim)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -10534,9 +10535,10 @@ fn update_volume_view(
         Option<Res<crate::preferences::Preferences>>,
         Option<Res<LocalPlayer>>,
         Option<Res<Players>>,
+        Option<Res<super::strategy_camera_runtime::StrategyCameraRuntime>>,
     ),
 ) {
-    let (prefs, local, players) = stream_inputs;
+    let (prefs, local, players, strategy) = stream_inputs;
     let sight = prefs.as_ref().map_or(35, |p| p.graphics.sight_m);
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
         return;
@@ -10581,12 +10583,12 @@ fn update_volume_view(
         state.missing = sorted_fields(&grid, eye, grid.ids()).into();
         state.missing_focus = Some(eye);
     }
-    let views = live_view_demands(
+    let views = super::streaming::live_view_demands_with_strategy(
         eye,
         local.as_deref().map_or(PlayerId::HOST, |p| p.0),
         players.as_deref(),
         fleet.as_deref(),
-        f64::from(sight.max(35)),
+        f64::from(sight.max(35)), epoch.0, strategy.as_deref(),
     );
     let stream_changed = state
         .stream

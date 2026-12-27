@@ -164,6 +164,7 @@ fn sync_drivers(
     fleet: Res<Fleet>,
     local: Res<LocalPlayer>,
     cockpit: Res<CockpitView>,
+    strategy: Option<Res<crate::planet::strategy_camera_runtime::StrategyCameraRuntime>>,
     roots: Query<(Entity, &VehicleModel), With<ModelReady>>,
     children: Query<&Children>,
     names: Query<(&Name, &InheritedVisibility)>,
@@ -184,7 +185,7 @@ fn sync_drivers(
         }) else {
             continue;
         };
-        let visible = if player == local.0 && cockpit.active {
+        let visible = if player == local.0 && cockpit.active && !strategy.as_deref().is_some_and(|r| r.claims_map()) {
             Visibility::Hidden
         } else {
             Visibility::Inherited

@@ -1,3 +1,5 @@
+pub(crate) mod strategy_camera_runtime;
+pub mod discovery_runtime;
 pub mod strategy_camera;
 pub mod reactions;
 pub mod coast;
@@ -35,6 +37,7 @@ impl Plugin for PlanetPlugins {
             overlay::OverlayPlugin,
             nature_view::NatureViewPlugin,
             coast::CoastPlugin,
+            discovery_runtime::DiscoveryRuntimePlugin,
         ));
     }
 }

@@ -893,6 +893,7 @@ fn chase_camera(
         Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
     ),
     mut camera: Single<&mut Transform, With<MainCamera>>,
+    mut written: Option<ResMut<crate::planet::strategy_camera_runtime::OrdinaryCameraWrite>>,
 ) {
     cockpit.clear_active();
     let CameraMode::Vehicle(id) = *mode else {
@@ -985,6 +986,7 @@ fn chase_camera(
                 (cockpit.yaw, cockpit.pitch) = look;
                 cockpit.confirmed_lens = Some(lens);
                 cockpit.active = true;
+                if let Some(s) = written.as_mut() { s.mark(CameraMode::Vehicle(id)); }
                 return;
             }
         }
@@ -1011,6 +1013,7 @@ fn chase_camera(
     if let Some((eye, rotation)) = drive.last_exterior {
         camera.translation = (eye - origin.0).as_vec3();
         camera.rotation = rotation;
+        if let Some(s) = written.as_mut() { s.mark(CameraMode::Vehicle(id)); }
     }
 }
 

@@ -115,6 +115,7 @@ fn main() {
             ui::UiPlugins,
             shop::ShopPlugin,
             planet_map::PlanetMapPlugin,
+            planet::strategy_camera_runtime::StrategyCameraPlugin,
             victory::VictoryPlugin,
             supply::SupplyPlugins,
             vehicles::VehiclePlugins,

@@ -303,6 +303,7 @@ fn walk(
     time: Res<Time<Real>>,
     mut body: ResMut<LocalBody>,
     mut outbox: ResMut<Outbox>,
+    gesture_capture: Option<Res<crate::ui::coop_gestures::GestureCapture>>,
 ) {
     use crate::input::movement_axes;
     let pad = controller.as_deref().filter(|frame| {
@@ -321,6 +322,7 @@ fn walk(
     let pressed = !body.space_held && (key_held || pad_pressed);
     body.space_held = held;
     let active = body.vehicle.is_none()
+        && !gesture_capture.is_some_and(|c| c.0)
         && *mode == InputMode::Play
         && *camera == CameraMode::Walk
         && cursor.grab_mode != CursorGrabMode::None;
@@ -370,6 +372,7 @@ fn place_camera(
     origin: Res<WorldOrigin>,
     effects: Res<super::camera_motion::CameraMotion>,
     mut camera: Single<&mut Transform, With<MainCamera>>,
+    mut written: Option<ResMut<crate::planet::strategy_camera_runtime::OrdinaryCameraWrite>>,
 ) {
     if *mode != CameraMode::Walk || body.vehicle.is_some() {
         return;
@@ -380,6 +383,7 @@ fn place_camera(
     let eye = eye_position(&pose, values.bewegung.augenhoehe_m) + view.up * effects.offset_m;
     camera.translation = render_translation(eye, origin.0);
     camera.rotation = view.rotation();
+    if let Some(s) = written.as_mut() { s.mark(CameraMode::Walk); }
 }
 
 /// Einzige Stelle, die den Mauszeiger fängt und freigibt, für alle Modi.

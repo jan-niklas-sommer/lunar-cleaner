@@ -1,3 +1,4 @@
+pub mod upgrade_runtime;
 pub mod passengers;
 pub mod powertrain_parts;
 pub mod attachments;
@@ -24,6 +25,7 @@ impl Plugin for VehiclePlugins {
             transport::TransportPlugin,
             flame::FlameVehiclesPlugin,
             ship::ShipPlugin,
+            upgrade_runtime::VehicleUpgradeRuntimePlugin,
         ));
     }
 }

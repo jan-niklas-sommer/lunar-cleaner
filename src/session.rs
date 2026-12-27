@@ -145,6 +145,7 @@ impl Outbox {
             ActionKind::Buy { .. }
                 | ActionKind::Upgrade { .. }
                 | ActionKind::ResearchPurchase { .. }
+                | ActionKind::VehicleCustomization { .. }
         ) || self.tracked.len() >= 32
         {
             return None;

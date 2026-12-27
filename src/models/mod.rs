@@ -1,3 +1,4 @@
+pub mod vehicle_customization;
 pub mod discoveries;
 pub mod animation;
 pub mod base_workshop;
@@ -36,6 +37,8 @@ impl Plugin for ModelsPlugin {
             supply::SupplyModelsPlugin,
             tech_finish::TechFinishPlugin,
             wear::WearPlugin,
+            discoveries::DiscoveryModelsPlugin,
+            vehicle_customization::VehicleCustomizationPlugin,
         ));
     }
 }

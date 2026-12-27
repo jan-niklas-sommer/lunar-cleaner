@@ -295,6 +295,7 @@ fn read_input(
     camera: Single<&Transform, With<MainCamera>>,
     mut local: ResMut<LocalAim>,
     mut outbox: ResMut<Outbox>,
+    gesture_capture: Option<Res<crate::ui::coop_gestures::GestureCapture>>,
 ) {
     let on_foot =
         *camera_mode == CameraMode::Walk && players.get(me.0).is_some_and(|p| p.vehicle.is_none());
@@ -306,7 +307,7 @@ fn read_input(
         )
     });
     let allowed =
-        on_foot && *mode == InputMode::Play && window.single().is_ok_and(|window| window.focused);
+        on_foot && !gesture_capture.is_some_and(|c| c.0) && *mode == InputMode::Play && window.single().is_ok_and(|window| window.focused);
     // Nach Menü oder Fokusverlust zählt erst ein neuer Klick.
     local.held = allowed
         && mouse.pressed(MouseButton::Left)

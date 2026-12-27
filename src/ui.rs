@@ -1,3 +1,5 @@
+pub mod coop_gestures;
+pub mod achievement_runtime;
 pub mod achievement_gallery;
 pub mod playtest_feedback;
 pub mod hud;
@@ -22,6 +24,7 @@ impl Plugin for UiPlugins {
             production::ProductionUiPlugin,
             research::ResearchUiPlugin,
             join_ready::GuestPresentationPlugin,
+            achievement_runtime::AchievementRuntimePlugin,
         ));
     }
 }

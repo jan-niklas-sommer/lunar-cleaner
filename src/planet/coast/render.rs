@@ -925,7 +925,7 @@ impl Plugin for CoastPlugin {
                     animate_material,
                     water_status,
                     fx::animate,
-                    underwater_view.after(crate::player::controller::ControllerSet),
+                    underwater_view.after(crate::player::controller::ControllerSet).after(crate::planet::strategy_camera_runtime::StrategyCameraSet),
                 )
                     .run_if(in_state(GameState::Playing)),
             );
