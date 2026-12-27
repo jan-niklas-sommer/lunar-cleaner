@@ -456,7 +456,7 @@ fn upload(world: &mut World, state: &mut SurfaceTracks) {
     let stats = state.pool.stats();
     let active = stats.active > 0;
     if state.uploaded != Some(state.pool.revision()) {
-        if let Some(asset) = world.resource_mut::<Assets<Mesh>>().get_mut(&mesh) {
+        if let Some(mut asset) = world.resource_mut::<Assets<Mesh>>().get_mut(&mesh) {
             *asset = state.pool.mesh();
         }
         state.uploaded = Some(state.pool.revision());
