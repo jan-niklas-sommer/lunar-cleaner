@@ -382,10 +382,19 @@ fn process(world: &mut World) {
                 continue;
             }
             Intent::ConfirmReset => {
-                if !world.resource::<Panel>().reset_confirm || !world.resource::<Panel>().host() {
-                    continue;
-                }
+                // Both deliberate clicks refer to the displayed actual
+                // world/epoch and host role, not a stale pre-rejoin panel.
+                let current={
+                    let m=world.resource::<Panel>();
+                    m.reset_confirm&&m.host()&&m.reset_supported
+                        && world.contains_resource::<ResetCapability>()
+                        &&world.get_resource::<Role>()==Some(&m.role)
+                        &&world.get_resource::<SnapshotEpoch>().map(|e|e.0)==Some(m.epoch)
+                        &&m.snapshot.as_ref().is_some_and(|s|
+                            world.get_resource::<crate::session::mode::ModeRecord>().is_some_and(|r|r.id()==s.world_id))
+                };
                 world.resource_mut::<Panel>().reset_confirm = false;
+                if !current{continue}
                 sandbox::command(world, Request::Reset).and_then(|c| sandbox::queue_local(world, c))
             }
         };
@@ -620,12 +629,18 @@ fn render(
                 p.spawn(card()).with_children(|c|{
                     text(c,l.text("TESTWELT ZURÜCKSETZEN","RESET TEST WORLD"),TypeRole::Overline);
                     if !m.reset_supported{
-                        text(c,l.text("Reset nur im isolierten Solo-Modus. Koop-Welten zunächst verlassen.","Reset is available only in isolated solo mode. Leave a co-op world first."),TypeRole::Caption);
+                        text(c,l.text("Reset nur für den verifizierten Besitzer einer isolierten Testwelt.","Reset requires the verified owner of an isolated test world."),TypeRole::Caption);
                     }
                     if m.reset_confirm{
-                        theme::label_color(c,l.text("Neue Testwelt aus denselben Regeln starten? Nicht gespeicherte Änderungen gehen verloren.","Start a new test world from the same rules? Unsaved changes will be lost."),TypeRole::Body,RUST);
+                        theme::label_color(c,if m.role==Role::Host{
+                            l.text("Neue Testwelt mit denselben Regeln und neuer Einladung starten? Der Gast wird getrennt und muss die alte Runde verlassen, die neue Einladung eingeben und die Regeln bestätigen. Ungespeicherte Änderungen gehen verloren; warte vorher auf die Speicherbestätigung. Der bisher gespeicherte Stand bleibt erhalten.",
+                                "Start a new test world with the same rules and a new invitation? The guest will disconnect and must leave the old game, enter the new invitation and confirm its rules. Unsaved changes will be lost; wait for save confirmation first. The previous saved game remains available.")
+                        }else{
+                            l.text("Neue Testwelt aus denselben Regeln starten? Nicht gespeicherte Änderungen gehen verloren. Warte vorher auf die Speicherbestätigung. Der bisher gespeicherte Stand bleibt erhalten.",
+                                "Start a new test world from the same rules? Unsaved changes will be lost. Wait for save confirmation first. The previous saved game remains available.")
+                        },TypeRole::Body,RUST);
                         c.spawn(row()).with_children(|r|{
-                            button(r,l.text("Neue Testwelt bestätigen","Confirm new test world"),Action::ConfirmReset,"reset-confirm",!m.reset_supported,true,desired,&mut focus_out);
+                            button(r,if m.role==Role::Host{l.text("Gast trennen und neu starten","Disconnect guest and restart")}else{l.text("Neue Testwelt bestätigen","Confirm new test world")},Action::ConfirmReset,"reset-confirm",!m.reset_supported,true,desired,&mut focus_out);
                             button(r,l.text("Abbrechen","Cancel"),Action::CancelReset,"reset-cancel",false,false,desired,&mut focus_out);
                         });
                     }else{

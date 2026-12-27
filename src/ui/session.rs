@@ -444,6 +444,23 @@ fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<M
     }
 }
 
+/// Intentional E162 replacement follows the existing invite-on-entry route
+/// rather than silently accepting a new host world on a former connection.
+pub(crate) fn sandbox_reset_presentation(world:&mut World,host:bool){
+    if let Some(mut tunnel)=world.get_resource_mut::<HostTunnel>(){tunnel.0.stop();}
+    if let Some(mut state)=world.get_resource_mut::<MenuState>(){
+        state.invite_on_entry=host;
+        state.modal=Modal::None;
+        state.commands.clear();
+        state.last_attempt=None;
+        state.opened_by_loss=false;
+        state.copy_pending=None;
+        state.paste=None;
+        state.auto_save=None; // old CLI save path must never cross new identity
+        state.focus_target=Some(action_key(if host{MenuAction::CopyBoth}else{MenuAction::Resume}));
+    }
+    if host{world.insert_resource(InputMode::Menu);}
+}
 fn leave_round(mut tunnel: ResMut<HostTunnel>, mut state: ResMut<MenuState>) {
     tunnel.0.stop();
     state.notice = None;
@@ -2600,7 +2617,15 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
     label(panel, text, 17., color);
     wide_button(panel,tr(view,"Fortsetzen","Resume"),MenuAction::Resume,ButtonStyle::Primary);
     wide_button(panel,tr(view,"Einstellungen","Settings"),MenuAction::Options,ButtonStyle::Secondary);
-    if view.role==Role::Guest&&matches!(view.status,NetStatus::Lost(_)){wide_button(panel,tr(view,"Erneut verbinden","Reconnect"),MenuAction::Retry,ButtonStyle::Primary);}
+    if view.role==Role::Guest&&matches!(view.status,NetStatus::Lost(_)){
+        wide_button(panel,tr(view,"Erneut verbinden","Reconnect"),MenuAction::Retry,ButtonStyle::Primary);
+        if view.active_mode==Some(crate::session::mode::WorldMode::Sandbox){
+            theme::label(panel,tr(view,
+                "Wenn der Host die Testwelt zurückgesetzt hat: alte Runde verlassen, dann im Hauptmenü mit seiner neuen Einladung beitreten und die Weltregeln bestätigen. Erneut verbinden behält absichtlich dieselbe alte Welt bei.",
+                "If the host reset the test world: leave this old game, then join with the new invitation in the main menu and confirm the world rules. Reconnect intentionally retains the same old world."
+            ),TypeRole::Caption);
+        }
+    }
     if view.role!=Role::Guest {
         wide_button(panel,tr(view,"Spielstand speichern","Save game"),MenuAction::Save,ButtonStyle::Secondary);
         theme::label(panel,tr(view,"Warte auf die Speicherbestätigung, bevor du die Runde verlässt.","Wait for the save confirmation before leaving the game."),TypeRole::Caption);
