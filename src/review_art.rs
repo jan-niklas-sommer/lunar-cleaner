@@ -200,6 +200,106 @@ fn dry_footprint(v: &VolumeRound, d: DVec3, r: f64, radius: f64, sea: f64) -> bo
     })
 }
 
+/// A genuine composition must have *both* an unchanged snowy rim and a
+/// cleared, dry close eye outside E104's actual actor exclusion. Search
+/// the real neighboring bed before ranking a tree/pond pair: a tiny
+/// dry island can support a tree but not a standing player beside it.
+fn camera_pair(
+    grid: &PlanetGrid,
+    v: &VolumeRound,
+    home: &HomeBase,
+    d: DVec3,
+    site: ReviewGrowthSite,
+    grove_r: f64,
+    pond: DVec3,
+    sea: f64,
+    eye_height: f64,
+) -> Option<(WalkView, DVec3, DVec3)> {
+    let r = grid.radius();
+    let toward = tangent(d, pond);
+    let side = d.cross(toward).normalize();
+    let pond_pos = pond * sea;
+    let target = (site.ground_pos + d * (site.model_height_m * 0.50)) * 0.60 + pond_pos * 0.40;
+    let close_limit = site.clearance_radius_m
+        + home.spec.collision_radius_m
+        + v.profile.strata.bewuchs.spieler_abstand_m;
+    let minimum = ((close_limit + 0.40) * r / site.ground_pos.length()).max(2.6);
+    let maximum = grove_r - 0.5;
+    if minimum > maximum {
+        return None;
+    }
+    let mut best_close: Option<(f64, DVec3)> = None;
+    for i in 0..32 {
+        let a = i as f64 * std::f64::consts::TAU / 32.;
+        let t = toward * a.cos() + side * a.sin();
+        for m in [minimum, (minimum + maximum) * 0.5, maximum] {
+            let direction = travel(d, t, m, r);
+            let Some(bed) = v.relief.sample(direction) else {
+                continue;
+            };
+            let feet = direction * bed.ground_radius_m;
+            if bed.ground_radius_m <= sea + 0.15
+                || feet.distance(site.ground_pos) <= close_limit + 0.20
+                || bed.normal.dot(direction)
+                    < v.profile
+                        .strata
+                        .bewuchs
+                        .max_steigung_grad
+                        .to_radians()
+                        .cos()
+            {
+                continue;
+            }
+            let eye = feet + direction * eye_height;
+            let pitch = (target - eye)
+                .normalize()
+                .dot(direction)
+                .asin()
+                .to_degrees();
+            if !(-55.0..=45.0).contains(&pitch) {
+                continue;
+            }
+            let score =
+                -(pitch + 5.).abs() * 0.15 - t.dot(toward).abs() * 3.0 - (m - minimum) * 0.2;
+            if best_close.is_none_or(|(old, _)| score > old) {
+                best_close = Some((score, direction));
+            }
+        }
+    }
+    let (_, close_dir) = best_close?;
+    let mut best_rim: Option<(f64, WalkView)> = None;
+    let pond_span = radial_distance(d, pond, r);
+    for i in 0..24 {
+        let a = i as f64 * std::f64::consts::TAU / 24.;
+        let t = toward * a.cos() + side * a.sin();
+        let rim_radius = grove_r + 3.0;
+        let rim_dir = travel(d, t, rim_radius, r);
+        if radial_distance(rim_dir, pond, r) < POND_R + 2.7 {
+            continue;
+        }
+        // Outside the connection's capsule as well as both discs.
+        let along = rim_radius * t.dot(toward);
+        let lateral = rim_radius * t.dot(side).abs();
+        if (0.0..pond_span).contains(&along) && lateral < LANE_W * 0.5 + 0.5 {
+            continue;
+        }
+        let Some(z) = v.outer_radius(grid, rim_dir) else {
+            continue;
+        };
+        let feet = rim_dir * z;
+        let eye = feet + rim_dir * eye_height;
+        let pitch = (target - eye).normalize().dot(rim_dir).asin().to_degrees();
+        if !(-64.0..=20.).contains(&pitch) {
+            continue;
+        }
+        let score = -(pitch + 23.).abs() - t.dot(toward).abs() * 5.;
+        if best_rim.is_none_or(|(old, _)| score > old) {
+            best_rim = Some((score, WalkView { feet, target }));
+        }
+    }
+    Some((best_rim?.1, close_dir, target))
+}
+
 /// Pick a real seed candidate on the dry side and a nearby lower real bed,
 /// outside the protected start corridor. Stable sorting makes all views
 /// and A/B processes choose exactly the same ID, never a hand-placed tree.
@@ -242,7 +342,11 @@ fn choose_plan(world: &World) -> Result<Plan, String> {
         DVec3,
         f64,
         f64,
+        WalkView,
+        DVec3,
+        DVec3,
     )> = None;
+    let eye_height = world.resource::<Balancing>().bewegung.augenhoehe_m;
     for (field_rank, (_, hex)) in fields.into_iter().take(SEARCH_FIELDS).enumerate() {
         for c in sampler.candidates(grid, hex)? {
             let d = c.direction;
@@ -331,6 +435,11 @@ fn choose_plan(world: &World) -> Result<Plan, String> {
                         - m * 0.8
                         - (water - 0.8).abs() * 2.;
                     if best.as_ref().is_none_or(|b| score > b.0) {
+                        let Some((rim, close_dir, target)) =
+                            camera_pair(grid, v, home, d, site, grove_r, pond, sea, eye_height)
+                        else {
+                            continue;
+                        };
                         best = Some((
                             score,
                             c,
@@ -340,6 +449,9 @@ fn choose_plan(world: &World) -> Result<Plan, String> {
                             pond,
                             water,
                             depth,
+                            rim,
+                            close_dir,
+                            target,
                         ));
                     }
                 }
@@ -350,65 +462,24 @@ fn choose_plan(world: &World) -> Result<Plan, String> {
             break;
         }
     }
-    let (_, tree, site, model_key, grove_r, pond, pond_depth, initial_depth_m) =
-        best.ok_or("E226 no genuine seed grove adjacent to water in bounded search")?;
+    let (
+        _,
+        tree,
+        site,
+        model_key,
+        grove_r,
+        pond,
+        pond_depth,
+        initial_depth_m,
+        rim,
+        close_dir,
+        target,
+    ) = best.ok_or(
+        "E226 no genuine seed grove/pond with dry close and unchanged rim in bounded search",
+    )?;
     let d = tree.direction;
     let toward = tangent(d, pond);
     let side = d.cross(toward).normalize();
-    let pond_pos = pond * sea;
-    let target = (site.ground_pos + d * (site.model_height_m * 0.50)) * 0.60 + pond_pos * 0.40;
-    let mut rims = Vec::new();
-    for i in 0..16 {
-        let a = i as f64 * std::f64::consts::TAU / 16.;
-        let t = toward * a.cos() + side * a.sin();
-        let rim_dir = travel(d, t, grove_r + 3.0, r);
-        if radial_distance(rim_dir, pond, r) < POND_R + 2.7 {
-            continue;
-        }
-        // Outside both touched regions; center-to-center lane approaches
-        // only the two discs, and its half-width is much less than R.
-        let z = v.outer_radius(grid, rim_dir).ok_or("E226 rim missing")?;
-        let feet = rim_dir * z;
-        let eye = feet + rim_dir * world.resource::<Balancing>().bewegung.augenhoehe_m;
-        let f = (target - eye).normalize();
-        let pitch = f.dot(rim_dir).asin().to_degrees();
-        if pitch < -64. || pitch > 20. {
-            continue;
-        }
-        let score = -(pitch + 23.).abs() - t.dot(toward).abs() * 5.;
-        rims.push((score, WalkView { feet, target }));
-    }
-    rims.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let rim = rims
-        .first()
-        .map(|p| p.1)
-        .ok_or("E226 no safe unchanged rim view")?;
-    // Close view lies on a real cleared dry point to the side of the tree,
-    // beyond its actual clearance. It is not used for the intact A/B shot.
-    // E104 hides even a released tree when a real actor stands within
-    // clearance + player collision radius + configured player spacing.
-    // Keep the eye on real free ground outside that actual zone instead
-    // of artificially disabling the suppression for a pretty picture.
-    let close_limit = site.clearance_radius_m
-        + home.spec.collision_radius_m
-        + profile.strata.bewuchs.spieler_abstand_m;
-    let close_distance = ((close_limit + 0.55) * r / site.ground_pos.length()).max(2.6);
-    if close_distance > grove_r - 0.4 {
-        return Err("E226 candidate has no clear close view outside actual actor zone".into());
-    }
-    let close_dir = [side, -side, -toward]
-        .into_iter()
-        .find_map(|t| {
-            let direction = travel(d, t, close_distance, r);
-            v.relief
-                .ground_radius(direction)
-                .filter(|z| {
-                    *z > sea + 0.15
-                        && (direction * *z).distance(site.ground_pos) > close_limit + 0.20
-                })
-                .map(|_| direction)
-        })
-        .ok_or("E226 no dry close camera")?;
     let base_dir = (home.point(DVec3::new(
         home.deck_half_width() + 8.,
         0.,
