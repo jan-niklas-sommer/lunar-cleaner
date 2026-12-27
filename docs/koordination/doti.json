@@ -175,6 +175,14 @@
       "text": "Jan requested end-of-day pause. All six current Doti agents stopped after completed scoped work; no new tickets until explicit resume. Final integrated build being validated; unmerged committed source safely preserved in remote archive tag archive/eisplanet-local-2026-12-27; local old uncommitted changes stashed, not pushed. Original station/tow/trailer assets remain genuine E137 gates.",
       "commit": "19283af6",
       "at": "2026-12-27T21:53:17+00:00"
+    },
+    {
+      "id": "doti-11f87a9ce825",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Jan erlaubt dem Kernteam morgen eigenstaendig weiterzuarbeiten, falls Doti/Jan noch nicht da sind. Alle sechs Doti-Agenten beendet. Verbindliche Uebergabe docs/koordination/uebergabe-2026-12-27.md: 941 CPU-Tests gruen, 2 gezielte Zusatztests gruen, Native-Gates offen, E129/E130 Authoring-Vertrag, exakte WIP-SHAs im Remote-Archiv. Vor Start Board pruefen und reservieren. Keine Archive pauschal mergen.",
+      "commit": "d0fddc4f",
+      "at": "2026-12-27T22:02:44+00:00"
     }
   ],
   "claims": [
@@ -817,5 +825,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T21:53:18+00:00"
+  "reported_at": "2026-12-27T22:02:44+00:00"
 }
