@@ -18,6 +18,9 @@ if (!(Test-Path -LiteralPath (Join-Path $wd 'assets') -PathType Container)) {thr
 $root=[IO.Path]::GetFullPath($ReviewRoot)
 if ([IO.Path]::GetFileName($root) -notmatch '^e191-native-[A-Za-z0-9._-]+$' -or (Test-Path -LiteralPath $root) -or !(Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($root)) -PathType Container)) {throw 'Use a fresh explicit e191-native-* review directory.'}
 if (Get-Process -Name 'eisplanet' -ErrorAction SilentlyContinue) {throw 'Another Eisplanet process exists; do not launch or disturb it.'}
+# Existing parents themselves must not redirect this fresh test directory.
+$parent=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($root))
+while($null-ne $parent){if($parent.Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Review root parent is a reparse point.'};$parent=$parent.Parent}
 [IO.Directory]::CreateDirectory($root)|Out-Null
 $profile=Join-Path $root 'profile'
 $proof=Join-Path $root 'proof'

@@ -36,6 +36,7 @@ use std::{
 
 const MARKER: &str = "EISPLANET-E191-LOCAL-REVIEW-V1";
 const STEPS: &str = "E191 test report: open Settings, change language, return to menu.";
+const DISCARD_STEPS: &str = "E191 test draft: intentionally discard this temporary note.";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Prepare,
@@ -106,6 +107,25 @@ fn local_folder(path: &Path) -> bool {
     }
     true
 }
+fn regular_file(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !meta.file_type().is_file() || meta.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    true
+}
+fn absent(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
 fn prepare_review(phase: Phase) -> Option<Review> {
     if std::env::args_os().count() != 1
         || std::env::vars_os().any(|(key, _)| {
@@ -127,17 +147,30 @@ fn prepare_review(phase: Phase) -> Option<Review> {
     let cp = profile.canonicalize().ok()?;
     let ca = actual.canonicalize().ok()?;
     let ce = proof.canonicalize().ok()?;
-    if cp != ca || cp.starts_with(&ce) || ce.starts_with(&cp) {
-        return None;
-    }
-    if fs::read_to_string(profile.join("e191-review.marker"))
-        .ok()?
-        .trim()
-        != MARKER
+    // Both siblings must be inside the explicitly named NEW review root,
+    // not any arbitrary marked LocalAppData or linked real game directory.
+    let parent = cp.parent()?;
+    if cp != ca
+        || cp.file_name()?.to_str()? != "profile"
+        || ce.file_name()?.to_str()? != "proof"
+        || ce.parent() != Some(parent)
+        || !parent.file_name()?.to_str()?.starts_with("e191-native-")
+        || !local_folder(&profile.join("Eisplanet"))
     {
         return None;
     }
-    if profile.join("Eisplanet/spielstand.eis").exists() || proof.join(phase.file()).exists() {
+    let marker = profile.join("e191-review.marker");
+    if !regular_file(&marker) || fs::read_to_string(marker).ok()?.trim() != MARKER {
+        return None;
+    }
+    let failure = match phase {
+        Phase::Prepare => "prepare.fail",
+        Phase::Restart => "restart.fail",
+    };
+    if !absent(&profile.join("Eisplanet/spielstand.eis"))
+        || !absent(&proof.join(phase.file()))
+        || !absent(&proof.join(failure))
+    {
         return None;
     }
     let prefs_path = profile.join("Eisplanet/einstellungen.toml");
@@ -146,7 +179,10 @@ fn prepare_review(phase: Phase) -> Option<Review> {
             if !reports(&profile).ok()?.is_empty() {
                 return None;
             }
-            if prefs_path.exists() {
+            if !absent(&prefs_path) {
+                if !regular_file(&prefs_path) {
+                    return None;
+                }
                 // Only authorized isolated mute preset, no real player prefs.
                 let content = fs::read_to_string(&prefs_path).ok()?;
                 if content.trim() != "master = 0.0" {
@@ -158,9 +194,9 @@ fn prepare_review(phase: Phase) -> Option<Review> {
             }
         }
         Phase::Restart => {
-            if !proof.join(Phase::Prepare.file()).is_file()
+            if !regular_file(&proof.join(Phase::Prepare.file()))
                 || reports(&profile).ok()?.len() != 1
-                || !prefs_path.is_file()
+                || !regular_file(&prefs_path)
             {
                 return None;
             }
@@ -176,7 +212,7 @@ fn prepare_review(phase: Phase) -> Option<Review> {
         ][..],
         Phase::Restart => &["restart-main-en.png", "restart-settings-en.png"][..],
     };
-    if pictures.iter().any(|name| proof.join(name).exists()) {
+    if pictures.iter().any(|name| !absent(&proof.join(name))) {
         return None;
     }
     Some(Review {
@@ -226,7 +262,7 @@ fn checked_package(profile: &Path) -> bool {
     let names: Option<Vec<_>> = entries
         .map(|e| {
             let e = e.ok()?;
-            if !e.file_type().ok()?.is_file() {
+            if !regular_file(&e.path()) {
                 return None;
             }
             Some(e.file_name().to_string_lossy().into_owned())
@@ -274,6 +310,8 @@ fn checked_package(profile: &Path) -> bool {
         && html.contains(build.commit())
         && txt.contains(STEPS)
         && html.contains(STEPS)
+        && !txt.contains(DISCARD_STEPS)
+        && !html.contains(DISCARD_STEPS)
         && txt
             .lines()
             .find_map(|s| s.strip_prefix("Frames im Fenster: "))
@@ -376,7 +414,7 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
         return fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
     }
     let path = r.proof.join(name);
-    if path.exists() {
+    if !absent(&path) {
         return false;
     }
     world
@@ -426,6 +464,15 @@ fn blocked_report(world: &mut World) -> bool {
     let blocked = q.iter(world).any(|a| a.0 == ReportAction::OfferImage);
     blocked && menu_entity(world, "menu:Report").is_none()
 }
+fn fresh_report(world: &mut World) -> bool {
+    blocked_report(world)
+        && world.get_resource::<ReportPanel>().is_some_and(|p| {
+            p.session.steps().is_empty()
+                && MetricGroup::ALL
+                    .iter()
+                    .all(|&g| !p.session.selection().contains(g))
+        })
+}
 fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
     r.done = true;
     info!(
@@ -437,7 +484,7 @@ fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
     let outcome = if pass {
         let id = build_id().unwrap();
         let text = format!(
-            "phase={:?}\nstatus=pass\nbuild_version={}\nbuild_commit={}\nprofile=Balanced\nlanguage=EN\nkeyboard=Arrows\nreports=1\nreport_files=2\nreport_screenshot=blocked\n",
+            "phase={:?}\nstatus=pass\nbuild_version={}\nbuild_commit={}\nprofile=Balanced\nlanguage=EN\nkeyboard=Arrows\nreports=1\nreport_files=2\nreport_screenshot=blocked\ndirty_draft_discarded=true\n",
             r.phase,
             id.version(),
             id.commit()
@@ -575,7 +622,49 @@ fn frame(world: &mut World) {
                 }
             }
             14 => menu(world, &mut r, w, "menu:Report", 15),
-            15 if blocked_report(world) && count == Some(0) => {
+            15 if fresh_report(world) && count == Some(0) => {
+                report(world, &mut r, w, ReportAction::Edit, 40)
+            }
+            // Discard a genuinely edited draft with a selected metric,
+            // not an empty no-op. The reopened report must be clean.
+            40 if world
+                .get_resource::<ReportPanel>()
+                .is_some_and(ReportPanel::editing) =>
+            {
+                press(
+                    world,
+                    &mut r,
+                    w,
+                    KeyCode::KeyA,
+                    Key::Character("a".into()),
+                    Some(DISCARD_STEPS),
+                );
+                r.next(41);
+            }
+            41 if world
+                .get_resource::<ReportPanel>()
+                .is_some_and(|p| p.session.steps().text().contains(DISCARD_STEPS)) =>
+            {
+                press(world, &mut r, w, KeyCode::Escape, Key::Escape, None);
+                r.next(42);
+            }
+            42 if world
+                .get_resource::<ReportPanel>()
+                .is_some_and(|p| !p.editing()) =>
+            {
+                report(
+                    world,
+                    &mut r,
+                    w,
+                    ReportAction::Toggle(MetricGroup::Frame),
+                    43,
+                )
+            }
+            43 if world.get_resource::<ReportPanel>().is_some_and(|p| {
+                p.session.selection().contains(MetricGroup::Frame)
+                    && p.session.steps().text().contains(DISCARD_STEPS)
+            }) && count == Some(0) =>
+            {
                 report(world, &mut r, w, ReportAction::Discard, 16)
             }
             16 if !world.resource::<ReportControl>().open
@@ -584,7 +673,7 @@ fn frame(world: &mut World) {
             {
                 menu(world, &mut r, w, "menu:Report", 17)
             }
-            17 if blocked_report(world) && count == Some(0) => {
+            17 if fresh_report(world) && count == Some(0) => {
                 report(world, &mut r, w, ReportAction::Edit, 18)
             }
             18 if world
