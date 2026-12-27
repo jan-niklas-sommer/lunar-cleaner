@@ -17,69 +17,67 @@
       "lods": [
         {
           "file": "stone_a_lod0.glb",
-          "sha256": "f1ae2d8c9e33ce4a772dd53913cdb25d032ec4d197f0fce6478a719faecec56d",
-          "bytes": 30196,
-          "triangles": 216,
-          "vertices": 648,
+          "sha256": "8f9b67b9078d85e38d1767f3f22049cfb522dc174f5b84d0ab229b6d9325a6ef",
+          "bytes": 17816,
+          "triangles": 112,
+          "vertices": 336,
           "materials": [
             "granite",
             "granite_dark",
-            "granite_lichen",
             "granite_light",
             "granite_moss",
             "granite_vein"
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.4174987783736163,
+            -0.5692893998895564,
             -0.1054,
-            -0.47507266201646825
+            -0.5285212481821997
           ],
           "bounds_max_m": [
-            0.6009880129125734,
+            0.5439838513507266,
             0.9771000000000001,
-            0.5009407557974859
+            0.45723801286155197
           ],
           "height_m": 0.9771000000000001,
-          "footprint_radius_m": 0.6009999999999999,
+          "footprint_radius_m": 0.601,
           "min_y_m": -0.1054,
           "ground_anchor": "Ground"
         },
         {
           "file": "stone_a_lod1.glb",
-          "sha256": "d74c9fe10e280a6809f962b34b0be6c295f956e6247b6074f8741dcb0f2b51c1",
-          "bytes": 16104,
-          "triangles": 96,
-          "vertices": 288,
+          "sha256": "d9fd59078794ac4bc5633e00f2bad0bf154d0cc80d3a17bb8f779414841e33e9",
+          "bytes": 13256,
+          "triangles": 80,
+          "vertices": 240,
           "materials": [
             "granite",
             "granite_dark",
-            "granite_lichen",
             "granite_light",
             "granite_moss"
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.4362218386527078,
+            -0.5693732487995576,
             -0.1054,
-            -0.4949986180778603
+            -0.528599092474718
           ],
           "bounds_max_m": [
-            0.5333378961018855,
+            0.5408472095527754,
             0.9771000000000001,
-            0.5160505887900649
+            0.4573053580624235
           ],
           "height_m": 0.9771000000000001,
-          "footprint_radius_m": 0.601,
+          "footprint_radius_m": 0.6010000000000001,
           "min_y_m": -0.1054,
           "ground_anchor": "Ground"
         },
         {
           "file": "stone_a_lod2.glb",
-          "sha256": "473b65997e217e9f2a12e7126c8b9fe7109877c560d24e9426fb79ca5e9a40e2",
-          "bytes": 9820,
-          "triangles": 48,
-          "vertices": 144,
+          "sha256": "4a247d6a16861ddbcfd14f58976379d961fd7a4b7744415a03ffb45e132358ee",
+          "bytes": 11528,
+          "triangles": 64,
+          "vertices": 192,
           "materials": [
             "granite",
             "granite_dark",
@@ -88,17 +86,17 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.4143250438037236,
+            -0.5693732487995576,
             -0.1054,
-            -0.5041516674929775
+            -0.5071133095011499
           ],
           "bounds_max_m": [
-            0.5352412642391485,
+            0.5408472095527754,
             0.9771000000000001,
-            0.531603136830762
+            0.4573053580624235
           ],
           "height_m": 0.9771000000000001,
-          "footprint_radius_m": 0.601,
+          "footprint_radius_m": 0.6010000000000001,
           "min_y_m": -0.1054,
           "ground_anchor": "Ground"
         }
@@ -116,28 +114,26 @@
       "lods": [
         {
           "file": "stone_b_lod0.glb",
-          "sha256": "6db8f15604782857562c3f40dc117c3d1ba65d78fd62b533b6a2960dee0eeae5",
-          "bytes": 30164,
-          "triangles": 216,
-          "vertices": 648,
+          "sha256": "c3f10253d9c7849be48cdfd3be272d3aa01c763bb1e07d64afb2ca23872c611d",
+          "bytes": 16696,
+          "triangles": 112,
+          "vertices": 336,
           "materials": [
-            "granite",
-            "granite_dark",
-            "granite_lichen",
-            "granite_light",
-            "granite_moss",
-            "granite_vein"
+            "slate",
+            "slate_dark",
+            "slate_light",
+            "slate_vein"
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.789163460796374,
+            -0.628063672306836,
             -0.1214,
-            -0.5974827134027055
+            -0.4899321011339475
           ],
           "bounds_max_m": [
-            0.5638095191471887,
+            0.7637197672938306,
             1.0034,
-            0.521448191543974
+            0.5325810194223508
           ],
           "height_m": 1.0034,
           "footprint_radius_m": 0.79,
@@ -146,27 +142,25 @@
         },
         {
           "file": "stone_b_lod1.glb",
-          "sha256": "cc25e18b65fa418b7c02ea8033682a324aa0c0f5acd465f4948eb2bbf5f9b483",
-          "bytes": 16064,
-          "triangles": 96,
-          "vertices": 288,
+          "sha256": "251817b54c72698b1da9dcded0686b25f9743551162bc3c9a8a93b68d2775efe",
+          "bytes": 12148,
+          "triangles": 80,
+          "vertices": 240,
           "materials": [
-            "granite",
-            "granite_dark",
-            "granite_lichen",
-            "granite_light",
-            "granite_moss"
+            "slate",
+            "slate_dark",
+            "slate_light"
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.789163460796374,
+            -0.628063672306836,
             -0.1214,
-            -0.591119371828573
+            -0.4883760875313855
           ],
           "bounds_max_m": [
-            0.4859000568185815,
+            0.7637197672938306,
             1.0034,
-            0.4990491946384264
+            0.5325810194223508
           ],
           "height_m": 1.0034,
           "footprint_radius_m": 0.79,
@@ -175,26 +169,25 @@
         },
         {
           "file": "stone_b_lod2.glb",
-          "sha256": "a72ed1e2944330a6bc65351c2ddc9ccb2ef3fdf22405b225b5c7fb399adef2a8",
-          "bytes": 9792,
-          "triangles": 48,
-          "vertices": 144,
+          "sha256": "ca1159704499e20bb3f92f9a6de14026fdc5abf5e5be193910817ecc2a1892c1",
+          "bytes": 10420,
+          "triangles": 64,
+          "vertices": 192,
           "materials": [
-            "granite",
-            "granite_dark",
-            "granite_light",
-            "granite_moss"
+            "slate",
+            "slate_dark",
+            "slate_light"
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.7375384683389754,
+            -0.6878199108683758,
             -0.1214,
-            -0.7502123355030165
+            -0.5243852248399667
           ],
           "bounds_max_m": [
-            0.7079315378504635,
+            0.7683753959250323,
             1.0034,
-            0.6547417303408424
+            0.5832526946890619
           ],
           "height_m": 1.0034,
           "footprint_radius_m": 0.7899999999999999,
@@ -598,8 +591,8 @@
       "lods": [
         {
           "file": "fallen_log_lod0.glb",
-          "sha256": "265b469561f9a7878093c441bc7ffd613b652db06f2b68481fca08e43f13ef4c",
-          "bytes": 97440,
+          "sha256": "171c633ff5da8a1c651e873dcc75936b896aeabadf18dfb36af12368f355fd24",
+          "bytes": 97408,
           "triangles": 828,
           "vertices": 2484,
           "materials": [
@@ -613,14 +606,14 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -1.4067082386157315,
+            -1.3936314183225589,
             -0.07,
-            -0.3883660692359472
+            -0.3700403278267513
           ],
           "bounds_max_m": [
-            1.3988843930155863,
+            1.3920752658248061,
             0.6399999999999999,
-            0.4337891268399026
+            0.41454543356623463
           ],
           "height_m": 0.6399999999999999,
           "footprint_radius_m": 1.4199999999999997,
@@ -629,7 +622,7 @@
         },
         {
           "file": "fallen_log_lod1.glb",
-          "sha256": "73922a44599a8a3201e02ade8263deba5bfe71c91dd3619f7cc0170415f1a05d",
+          "sha256": "ced7807b500108b56513e7e8fa2f8c2d2cee7843408a7a01514b195b3c356056",
           "bytes": 41696,
           "triangles": 312,
           "vertices": 936,
@@ -644,24 +637,24 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -1.4051570683785881,
+            -1.3866799129076592,
             -0.07,
-            -0.37457822919489453
+            -0.35249938253307533
           ],
           "bounds_max_m": [
-            1.398404520731209,
+            1.3925388104558383,
             0.6399999999999999,
-            0.43952124671745724
+            0.4199057348561749
           ],
           "height_m": 0.6399999999999999,
-          "footprint_radius_m": 1.4200000000000002,
+          "footprint_radius_m": 1.42,
           "min_y_m": -0.07,
           "ground_anchor": "Ground"
         },
         {
           "file": "fallen_log_lod2.glb",
-          "sha256": "620d891209c8a1986a6b7b05e8c016a2e4994ae5d78d407352dbadb76dd5d631",
-          "bytes": 19584,
+          "sha256": "6b5bbbfa5808dbea0a067cf03d68d8d78e66a9b9042f306ede49f5587319b51e",
+          "bytes": 19572,
           "triangles": 128,
           "vertices": 384,
           "materials": [
@@ -673,17 +666,17 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -1.4155316601552788,
+            -1.3877687969969985,
             -0.07,
-            -0.3773438248025207
+            -0.3502603097119265
           ],
           "bounds_max_m": [
-            1.389409149113029,
+            1.3673784156500863,
             0.6399999999999999,
-            0.45460446515334496
+            0.4283941000034517
           ],
           "height_m": 0.6399999999999999,
-          "footprint_radius_m": 1.4200000000000004,
+          "footprint_radius_m": 1.42,
           "min_y_m": -0.07,
           "ground_anchor": "Ground"
         }
@@ -701,8 +694,8 @@
       "lods": [
         {
           "file": "root_stump_lod0.glb",
-          "sha256": "d1f918982469aabd44f9f9f55a1742c9b4b627568ebffb4282f579d1acf29139",
-          "bytes": 68444,
+          "sha256": "0ee3061a7ddf9e2b2c1ef81a603272a267a4f46039be50923e9260c4d9864307",
+          "bytes": 68436,
           "triangles": 560,
           "vertices": 1680,
           "materials": [
@@ -716,14 +709,14 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.7152498078890789,
+            -0.7137665002948642,
             -0.08,
-            -0.6616308535427213
+            -0.6607376505015602
           ],
           "bounds_max_m": [
-            0.6041611942953773,
+            0.6064154919529422,
             0.82,
-            0.6929264916819378
+            0.6956892444475412
           ],
           "height_m": 0.82,
           "footprint_radius_m": 0.74,
@@ -732,8 +725,8 @@
         },
         {
           "file": "root_stump_lod1.glb",
-          "sha256": "1a08e9e57eb64d969ec736ab8d35a3e48cef4343e71eeb9d7499b08a6e420106",
-          "bytes": 28636,
+          "sha256": "3e1bc3dc56ee4c51a0180f660f2e677adf7e48886742eac6fc57782cfd4c9285",
+          "bytes": 28652,
           "triangles": 192,
           "vertices": 576,
           "materials": [
@@ -747,24 +740,24 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.7264050158815385,
+            -0.7215335594769581,
             -0.08,
-            -0.6157924198069817
+            -0.6133358973154118
           ],
           "bounds_max_m": [
-            0.6795712900470855,
+            0.681791247263446,
             0.82,
-            0.6331269835138217
+            0.6333679487651392
           ],
           "height_m": 0.82,
-          "footprint_radius_m": 0.74,
+          "footprint_radius_m": 0.7399999999999999,
           "min_y_m": -0.08,
           "ground_anchor": "Ground"
         },
         {
           "file": "root_stump_lod2.glb",
-          "sha256": "1a3b27656e0fe48d4223945eeb5c58e22488a12b7354f3345c6f02876f0e56a8",
-          "bytes": 16088,
+          "sha256": "493287989cc3863e43509c299b49cda7a4bc5c0855793c01f98d8a85b8151b08",
+          "bytes": 16092,
           "triangles": 96,
           "vertices": 288,
           "materials": [
@@ -776,14 +769,14 @@
           ],
           "mesh_parts": 1,
           "bounds_min_m": [
-            -0.5886162265777021,
+            -0.5955107608461048,
             -0.08,
-            -0.6329499472400436
+            -0.6384129257506239
           ],
           "bounds_max_m": [
-            0.616654169209403,
+            0.6237750700487595,
             0.82,
-            0.6589079357392497
+            0.664580488144841
           ],
           "height_m": 0.82,
           "footprint_radius_m": 0.7400000000000001,

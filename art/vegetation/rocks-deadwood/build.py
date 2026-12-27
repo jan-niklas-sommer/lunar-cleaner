@@ -122,7 +122,43 @@ def rock(part,cx,cz,ry,rx,rz,seed,lod,style='granite',y0=-.06,tall=False):
             v=(i+1)%n
             part.tri(center,r[v],r[i],mat) if top else part.tri(center,r[i],r[v],mat)
 
+def boulder(key,lod):
+    # Authored irregular eight-sided contours, with broad near-planar fracture faces,
+    # squared lower corners and asymmetrical tilted shoulder. Keep major corners at every LOD.
+    block=key=='stone_a'; p=Part(key+'_mass_01')
+    contour=[(-.83,-.53),(-.32,-.82),(.53,-.75),(.88,-.27),(.77,.54),(.16,.76),(-.66,.58),(-.94,.04)] if block else [(-.93,-.33),(-.45,-.66),(.45,-.59),(.95,-.22),(.64,.39),(.11,.77),(-.62,.65),(-.91,.16)]
+    # Counterclockwise in XZ viewed from below; cap heights include a sloped broken crown.
+    profiles=[(0,.84),(.09,1),(.26,1),(.52,.98),(.58,.93),(.78,.89),(1,.72)] if block else [(0,.86),(.10,1),(.27,.98),(.49,.92),(.54,.87),(.77,.68),(1,.45)]
+    keep=[[0,1,2,3,4,5,6],[0,1,3,5,6],[0,1,5,6]][lod]; rings=[]
+    for k in keep:
+        f,r=profiles[k];row=[]
+        for i,(x,z) in enumerate(contour):
+            shear=(.08 if block else .42)*f; chip= (.14 if i in (2,3) else 0)*f*f if block else (.20 if i in (5,6) else 0)*f*f
+            xx=x*r+shear-chip; zz=z*r+(-.12 if block else -.17)*f
+            y=f+(f**2)*((-.11*x+.08*z) if block else (.26*x-.15*z))
+            y+=.028*math.sin(1.7*i+2.6*f)*min(1,f*4)
+            row.append((xx,y,zz))
+        rings.append(row)
+    for j,(lo,hi) in enumerate(zip(rings,rings[1:])):
+        k=keep[j];k2=keep[j+1]
+        for i in range(8):
+            v=(i+1)%8; m=['granite_dark','granite','granite_light','granite','granite_dark','granite_moss','granite','granite_dark'][i] if block else ['slate_dark','slate','slate_light','slate_light','slate','slate_dark','slate','slate_dark'][i]
+            # Breaks terminate on two unrelated facets, never a circumferential stripe.
+            vein=k==3 and k2==4 and i in ((1,5) if block else (2,))
+            if j==len(rings)-2 and i in (4,5,6):m='granite_moss' if block else 'slate_light'
+            if vein:
+                # Triangular exposed fragments, no straight across-face painted band.
+                p.tri(lo[i],hi[i],hi[v],'granite_vein' if block else 'slate_vein');p.tri(lo[i],hi[v],lo[v],m)
+            else:p.quad(lo[i],hi[i],hi[v],lo[v],m,bool((i+j)%2))
+    for ring,top in ((rings[0],False),(rings[-1],True)):
+        c=tuple(sum(x[i] for x in ring)/8 for i in range(3)); c=add(c,(.06,.02,.03)) if top else c
+        for i in range(8):
+            v=(i+1)%8;m=('granite_light' if i in (0,1,2,3) else 'granite_moss') if block else ('slate_light' if i in (1,2,3) else 'slate')
+            p.tri(c,ring[v],ring[i],m) if top else p.tri(c,ring[i],ring[v],'granite_dark' if block else 'slate_dark')
+    return [p]
+
 def rock_set(key,lod):
+    if key in ('stone_a','stone_b'):return boulder(key,lod)
     specs={
         'stone_a':[(0,0,1.,.36,.40,1.32,'granite',False)],
         'stone_b':[(0,0,1.,.55,.46,5.1,'granite',False)],
@@ -137,7 +173,7 @@ def rock_set(key,lod):
         p=Part(f'{key}_mass_{i+1:02}');rock(p,x,z,h,rx,rz,seed,lod,style,y0=-.07 if style!='basalt' else -.03,tall=tall);parts.append(p)
     return parts
 
-def wood_tube(part,centers,radii,lod,seed,orientation='x',stump=False):
+def wood_tube(part,centers,radii,lod,seed,orientation='x',stump=False,organic=False):
     """Bark skin and mathematically shared annular end grain, one closed surface."""
     n=[20,12,8][lod] if stump else [18,12,8][lod]
     if len(centers)>4 and lod:
@@ -163,6 +199,11 @@ def wood_tube(part,centers,radii,lod,seed,orientation='x',stump=False):
             rad=r*(1+wave+root)
             p=add(c,add(mul(u,rad*math.cos(t)),mul(v,rad*math.sin(t))))
             if stump and k==len(centers)-1:p=add(p,mul(axis,.028*math.cos(3*t+seed)))
+            if organic and (k==0 or k==len(centers)-1):
+                # Uneven fracture lip: a few jagged bark lobes, not a planar saw cut.
+                amp=.085 if stump else (.115 if k==0 else .085)
+                fracture=amp*(.52*math.sin(3*t+seed)+.26*math.sin(5*t-seed)+.18*math.cos(t+seed))
+                p=add(p,mul(axis,fracture))
             row.append(p)
         rings.append(row)
     for j,(lo,hi) in enumerate(zip(rings,rings[1:])):
@@ -182,11 +223,17 @@ def wood_tube(part,centers,radii,lod,seed,orientation='x',stump=False):
         old=outer
         for k,r in enumerate(fractions[1:]):
             new=[add(c,mul(sub(p,c),r)) for p in outer]
+            if organic:
+                # Eccentric, uneven early/late wood rings on a fractured continuous end face.
+                # Radial perturbation smaller than narrowest annulus to preserve topology.
+                new=[add(add(c,mul(sub(point,c),r+.028*math.sin(i*math.tau/n*3+seed+k*.65)*r*(1-r)*4)),mul(sub(outer[(i+2)%n],c),.055*(1-r))) for i,point in enumerate(outer)]
             mat='bark_light' if k==0 else ('wood_ring' if k%2==0 else ('wood_light' if k%3==0 else 'wood'))
             for i in range(n):
                 v=(i+1)%n
-                if top:part.quad(old[i],new[i],new[v],old[v],mat)
-                else:part.quad(old[v],new[v],new[i],old[i],mat)
+                shade=mat
+                if organic and k in (0,2,4,6) and math.sin(i*math.tau/n*2+seed+.6*k)>.45:shade='wood_core' if k else 'bark_dark'
+                if top:part.quad(old[i],new[i],new[v],old[v],shade)
+                else:part.quad(old[v],new[v],new[i],old[i],shade)
             old=new
         for i in range(n):
             v=(i+1)%n
@@ -197,10 +244,10 @@ def wood_set(key,lod):
     if key=='fallen_log':
         p=Part('fallen_log_bark_and_endgrain');
         # Slightly bent log lying on its actual bark circumference. No floating branches.
-        wood_tube(p,[(-1.28,.21,-.11),(-.95,.238,-.07),(-.47,.263,.015),(.04,.258,.12),(.54,.230,.145),(1.0,.184,.12),(1.26,.155,.06)],[.24,.27,.30,.29,.267,.218,.19],lod,1.3)
+        wood_tube(p,[(-1.28,.21,-.11),(-.95,.238,-.07),(-.47,.263,.015),(.04,.258,.12),(.54,.230,.145),(1.0,.184,.12),(1.26,.155,.06)],[.24,.27,.30,.29,.267,.218,.19],lod,1.3,organic=True)
         return [p]
     if key=='root_stump':
-        p=Part('root_stump_integrated_root_flare');wood_tube(p,[(0,-.07,0),(.01,.08,.01),(.04,.23,.015),(.065,.42,.02),(.10,.62,.045),(.10,.80,.03)],[.47,.39,.29,.24,.22,.245],lod,2.8,orientation='y',stump=True);return [p]
+        p=Part('root_stump_integrated_root_flare');wood_tube(p,[(0,-.07,0),(.01,.08,.01),(.04,.23,.015),(.065,.42,.02),(.10,.62,.045),(.10,.80,.03)],[.47,.39,.29,.24,.22,.245],lod,2.8,orientation='y',stump=True,organic=True);return [p]
     if key=='twig_pebble_group':
         p=Part('twig_floor_contact');wood_tube(p,[(-.42,.032,-.18),(-.21,.044,-.12),(.03,.057,-.09),(.22,.048,-.14),(.42,.03,-.12)],[.031,.038,.042,.034,.029],lod,4.4)
         parts=[p]

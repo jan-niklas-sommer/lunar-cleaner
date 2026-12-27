@@ -1,0 +1,86 @@
+[
+  {
+    "file": "stone_a_lod1.glb",
+    "triangles": 80,
+    "vertices": 240,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -0.5693732500076294,
+      -0.10540000349283218,
+      -0.5285990834236145
+    ],
+    "bounds_max_m": [
+      0.5408471822738647,
+      0.9771000146865845,
+      0.457305371761322
+    ],
+    "height_m": 1.0825000181794167,
+    "radius_m": 0.6009999946494575,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "stone_b_lod1.glb",
+    "triangles": 80,
+    "vertices": 240,
+    "mesh_nodes": 3,
+    "bounds_min_m": [
+      -0.6280636787414551,
+      -0.12139999866485596,
+      -0.48837608098983765
+    ],
+    "bounds_max_m": [
+      0.7637197375297546,
+      1.0033999681472778,
+      0.5325810313224792
+    ],
+    "height_m": 1.1247999668121338,
+    "radius_m": 0.7899999701760599,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fallen_log_lod1.glb",
+    "triangles": 312,
+    "vertices": 936,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -1.3866798877716064,
+      -0.07000000029802322,
+      -0.352499395608902
+    ],
+    "bounds_max_m": [
+      1.3925387859344482,
+      0.6399999856948853,
+      0.41990572214126587
+    ],
+    "height_m": 0.7099999859929085,
+    "radius_m": 1.4200000517187479,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "root_stump_lod1.glb",
+    "triangles": 192,
+    "vertices": 576,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -0.7215335369110107,
+      -0.07999999821186066,
+      -0.613335907459259
+    ],
+    "bounds_max_m": [
+      0.6817912459373474,
+      0.8199999928474426,
+      0.6333679556846619
+    ],
+    "height_m": 0.8999999910593033,
+    "radius_m": 0.7399999961298028,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

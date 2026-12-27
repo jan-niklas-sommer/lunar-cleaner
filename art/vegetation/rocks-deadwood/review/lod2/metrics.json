@@ -1,153 +1,48 @@
 [
   {
-    "file": "art/vegetation/rocks-deadwood/basalt_cluster_lod2.glb",
-    "triangles": 192,
-    "vertices": 576,
-    "mesh_nodes": 12,
-    "bounds_min_m": [
-      -0.6709085702896118,
-      -0.029200000688433647,
-      -0.5100387930870056
-    ],
-    "bounds_max_m": [
-      0.708629846572876,
-      1.1015000343322754,
-      0.6935487985610962
-    ],
-    "height_m": 1.130700035020709,
-    "radius_m": 0.8007999950686747,
-    "ground_named": true,
-    "finite": true,
-    "degenerate_faces": 0
-  },
-  {
-    "file": "art/vegetation/rocks-deadwood/basalt_spire_lod2.glb",
-    "triangles": 192,
-    "vertices": 576,
-    "mesh_nodes": 12,
-    "bounds_min_m": [
-      -0.5696332454681396,
-      -0.02930000051856041,
-      -0.40134933590888977
-    ],
-    "bounds_max_m": [
-      0.7369379997253418,
-      2.1512999534606934,
-      0.7364280819892883
-    ],
-    "height_m": 2.1805999539792538,
-    "radius_m": 0.7942999677891333,
-    "ground_named": true,
-    "finite": true,
-    "degenerate_faces": 0
-  },
-  {
-    "file": "art/vegetation/rocks-deadwood/fallen_log_lod2.glb",
-    "triangles": 128,
-    "vertices": 384,
-    "mesh_nodes": 5,
-    "bounds_min_m": [
-      -1.4155316352844238,
-      -0.07000000029802322,
-      -0.3773438334465027
-    ],
-    "bounds_max_m": [
-      1.3894091844558716,
-      0.6399999856948853,
-      0.45460447669029236
-    ],
-    "height_m": 0.7099999859929085,
-    "radius_m": 1.419999974986545,
-    "ground_named": true,
-    "finite": true,
-    "degenerate_faces": 0
-  },
-  {
-    "file": "art/vegetation/rocks-deadwood/root_stump_lod2.glb",
-    "triangles": 96,
-    "vertices": 288,
-    "mesh_nodes": 5,
-    "bounds_min_m": [
-      -0.5886162519454956,
-      -0.07999999821186066,
-      -0.632949948310852
-    ],
-    "bounds_max_m": [
-      0.6166541576385498,
-      0.8199999928474426,
-      0.658907949924469
-    ],
-    "height_m": 0.8999999910593033,
-    "radius_m": 0.7399999818821587,
-    "ground_named": true,
-    "finite": true,
-    "degenerate_faces": 0
-  },
-  {
-    "file": "art/vegetation/rocks-deadwood/stone_a_lod2.glb",
-    "triangles": 48,
-    "vertices": 144,
+    "file": "stone_a_lod2.glb",
+    "triangles": 64,
+    "vertices": 192,
     "mesh_nodes": 4,
     "bounds_min_m": [
-      -0.4143250584602356,
+      -0.5693732500076294,
       -0.10540000349283218,
-      -0.5041516423225403
+      -0.5071133375167847
     ],
     "bounds_max_m": [
-      0.5352412462234497,
+      0.5408471822738647,
       0.9771000146865845,
-      0.5316031575202942
+      0.457305371761322
     ],
     "height_m": 1.0825000181794167,
-    "radius_m": 0.6009999889688671,
+    "radius_m": 0.6009999946494575,
     "ground_named": true,
     "finite": true,
     "degenerate_faces": 0
   },
   {
-    "file": "art/vegetation/rocks-deadwood/stone_b_lod2.glb",
-    "triangles": 48,
-    "vertices": 144,
-    "mesh_nodes": 4,
+    "file": "stone_b_lod2.glb",
+    "triangles": 64,
+    "vertices": 192,
+    "mesh_nodes": 3,
     "bounds_min_m": [
-      -0.7375384569168091,
+      -0.6878198981285095,
       -0.12139999866485596,
-      -0.7502123117446899
+      -0.5243852138519287
     ],
     "bounds_max_m": [
-      0.7079315185546875,
+      0.7683753967285156,
       1.0033999681472778,
-      0.6547417044639587
+      0.5832526683807373
     ],
     "height_m": 1.1247999668121338,
-    "radius_m": 0.7899999904806804,
+    "radius_m": 0.7900000011611868,
     "ground_named": true,
     "finite": true,
     "degenerate_faces": 0
   },
   {
-    "file": "art/vegetation/rocks-deadwood/stone_cluster_lod2.glb",
-    "triangles": 144,
-    "vertices": 432,
-    "mesh_nodes": 12,
-    "bounds_min_m": [
-      -0.6794178485870361,
-      -0.10170000046491623,
-      -0.4420255422592163
-    ],
-    "bounds_max_m": [
-      0.827433168888092,
-      1.592900037765503,
-      0.9333119988441467
-    ],
-    "height_m": 1.6946000382304192,
-    "radius_m": 0.9674999796807309,
-    "ground_named": true,
-    "finite": true,
-    "degenerate_faces": 0
-  },
-  {
-    "file": "art/vegetation/rocks-deadwood/stone_tall_lod2.glb",
+    "file": "stone_tall_lod2.glb",
     "triangles": 48,
     "vertices": 144,
     "mesh_nodes": 3,
@@ -168,7 +63,112 @@
     "degenerate_faces": 0
   },
   {
-    "file": "art/vegetation/rocks-deadwood/twig_pebble_group_lod2.glb",
+    "file": "stone_cluster_lod2.glb",
+    "triangles": 144,
+    "vertices": 432,
+    "mesh_nodes": 12,
+    "bounds_min_m": [
+      -0.6794178485870361,
+      -0.10170000046491623,
+      -0.4420255422592163
+    ],
+    "bounds_max_m": [
+      0.827433168888092,
+      1.592900037765503,
+      0.9333119988441467
+    ],
+    "height_m": 1.6946000382304192,
+    "radius_m": 0.9674999796807309,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "basalt_spire_lod2.glb",
+    "triangles": 192,
+    "vertices": 576,
+    "mesh_nodes": 12,
+    "bounds_min_m": [
+      -0.5696332454681396,
+      -0.02930000051856041,
+      -0.40134933590888977
+    ],
+    "bounds_max_m": [
+      0.7369379997253418,
+      2.1512999534606934,
+      0.7364280819892883
+    ],
+    "height_m": 2.1805999539792538,
+    "radius_m": 0.7942999677891333,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "basalt_cluster_lod2.glb",
+    "triangles": 192,
+    "vertices": 576,
+    "mesh_nodes": 12,
+    "bounds_min_m": [
+      -0.6709085702896118,
+      -0.029200000688433647,
+      -0.5100387930870056
+    ],
+    "bounds_max_m": [
+      0.708629846572876,
+      1.1015000343322754,
+      0.6935487985610962
+    ],
+    "height_m": 1.130700035020709,
+    "radius_m": 0.8007999950686747,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fallen_log_lod2.glb",
+    "triangles": 128,
+    "vertices": 384,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -1.3877687454223633,
+      -0.07000000029802322,
+      -0.35026031732559204
+    ],
+    "bounds_max_m": [
+      1.3673784732818604,
+      0.6399999856948853,
+      0.4283941090106964
+    ],
+    "height_m": 0.7099999859929085,
+    "radius_m": 1.4199999476194205,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "root_stump_lod2.glb",
+    "triangles": 96,
+    "vertices": 288,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.5955107808113098,
+      -0.07999999821186066,
+      -0.6384129524230957
+    ],
+    "bounds_max_m": [
+      0.623775064945221,
+      0.8199999928474426,
+      0.6645804643630981
+    ],
+    "height_m": 0.8999999910593033,
+    "radius_m": 0.7399999897052314,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "twig_pebble_group_lod2.glb",
     "triangles": 256,
     "vertices": 768,
     "mesh_nodes": 17,

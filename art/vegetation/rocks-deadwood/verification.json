@@ -5,9 +5,9 @@
     {
       "model": "stone_a",
       "lod": 0,
-      "triangles": 216,
+      "triangles": 112,
       "height_m": 0.9771000146865845,
-      "radius_m": 0.6010000175201835,
+      "radius_m": 0.6009999989752899,
       "min_y_m": -0.10540000349283218,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -15,7 +15,7 @@
       "parts": [
         {
           "name": "stone_a_mass_01",
-          "volume_m3": 0.526511895420349,
+          "volume_m3": 0.6907415318859907,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.10540000349283218
@@ -26,9 +26,9 @@
     {
       "model": "stone_a",
       "lod": 1,
-      "triangles": 96,
+      "triangles": 80,
       "height_m": 0.9771000146865845,
-      "radius_m": 0.6009999989339948,
+      "radius_m": 0.6009999946494575,
       "min_y_m": -0.10540000349283218,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -36,7 +36,7 @@
       "parts": [
         {
           "name": "stone_a_mass_01",
-          "volume_m3": 0.5323531231231448,
+          "volume_m3": 0.6939634787002399,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.10540000349283218
@@ -47,9 +47,9 @@
     {
       "model": "stone_a",
       "lod": 2,
-      "triangles": 48,
+      "triangles": 64,
       "height_m": 0.9771000146865845,
-      "radius_m": 0.6009999889688671,
+      "radius_m": 0.6009999946494575,
       "min_y_m": -0.10540000349283218,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -57,7 +57,7 @@
       "parts": [
         {
           "name": "stone_a_mass_01",
-          "volume_m3": 0.45705082839386546,
+          "volume_m3": 0.6677200866440391,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.10540000349283218
@@ -68,9 +68,9 @@
     {
       "model": "stone_b",
       "lod": 0,
-      "triangles": 216,
+      "triangles": 112,
       "height_m": 1.0033999681472778,
-      "radius_m": 0.790000009519454,
+      "radius_m": 0.7899999701760599,
       "min_y_m": -0.12139999866485596,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -78,7 +78,7 @@
       "parts": [
         {
           "name": "stone_b_mass_01",
-          "volume_m3": 0.7921265917010736,
+          "volume_m3": 0.5710639372759004,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.12139999866485596
@@ -89,9 +89,9 @@
     {
       "model": "stone_b",
       "lod": 1,
-      "triangles": 96,
+      "triangles": 80,
       "height_m": 1.0033999681472778,
-      "radius_m": 0.790000009519454,
+      "radius_m": 0.7899999701760599,
       "min_y_m": -0.12139999866485596,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -99,7 +99,7 @@
       "parts": [
         {
           "name": "stone_b_mass_01",
-          "volume_m3": 0.7373830587778754,
+          "volume_m3": 0.5672585140215807,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.12139999866485596
@@ -110,9 +110,9 @@
     {
       "model": "stone_b",
       "lod": 2,
-      "triangles": 48,
+      "triangles": 64,
       "height_m": 1.0033999681472778,
-      "radius_m": 0.7899999904806804,
+      "radius_m": 0.7900000011611868,
       "min_y_m": -0.12139999866485596,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -120,7 +120,7 @@
       "parts": [
         {
           "name": "stone_b_mass_01",
-          "volume_m3": 1.0187295601724513,
+          "volume_m3": 0.6167724742410616,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.12139999866485596
@@ -553,7 +553,7 @@
       "lod": 0,
       "triangles": 828,
       "height_m": 0.6399999856948853,
-      "radius_m": 1.4200000416116632,
+      "radius_m": 1.4199999432170278,
       "min_y_m": -0.07000000029802322,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -561,7 +561,7 @@
       "parts": [
         {
           "name": "fallen_log_bark_and_endgrain",
-          "volume_m3": 0.746847224816081,
+          "volume_m3": 0.6840996274984793,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.07000000029802322
@@ -574,7 +574,7 @@
       "lod": 1,
       "triangles": 312,
       "height_m": 0.6399999856948853,
-      "radius_m": 1.4199999587702232,
+      "radius_m": 1.4200000517187479,
       "min_y_m": -0.07000000029802322,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -582,7 +582,7 @@
       "parts": [
         {
           "name": "fallen_log_bark_and_endgrain",
-          "volume_m3": 0.7285152584670872,
+          "volume_m3": 0.6668286659054937,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.07000000029802322
@@ -595,7 +595,7 @@
       "lod": 2,
       "triangles": 128,
       "height_m": 0.6399999856948853,
-      "radius_m": 1.419999974986545,
+      "radius_m": 1.4199999476194205,
       "min_y_m": -0.07000000029802322,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -603,7 +603,7 @@
       "parts": [
         {
           "name": "fallen_log_bark_and_endgrain",
-          "volume_m3": 0.7228585225251237,
+          "volume_m3": 0.639742117290343,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.07000000029802322
@@ -616,7 +616,7 @@
       "lod": 0,
       "triangles": 560,
       "height_m": 0.8199999928474426,
-      "radius_m": 0.7400000014067253,
+      "radius_m": 0.7400000234387474,
       "min_y_m": -0.07999999821186066,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -624,7 +624,7 @@
       "parts": [
         {
           "name": "root_stump_integrated_root_flare",
-          "volume_m3": 0.32761955667858483,
+          "volume_m3": 0.30041522933817427,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.07999999821186066
@@ -637,7 +637,7 @@
       "lod": 1,
       "triangles": 192,
       "height_m": 0.8199999928474426,
-      "radius_m": 0.7399999852672108,
+      "radius_m": 0.7399999961298028,
       "min_y_m": -0.07999999821186066,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -645,7 +645,7 @@
       "parts": [
         {
           "name": "root_stump_integrated_root_flare",
-          "volume_m3": 0.3525285260510164,
+          "volume_m3": 0.32246137895960636,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.07999999821186066
@@ -658,7 +658,7 @@
       "lod": 2,
       "triangles": 96,
       "height_m": 0.8199999928474426,
-      "radius_m": 0.7399999818821587,
+      "radius_m": 0.7399999897052314,
       "min_y_m": -0.07999999821186066,
       "actual_ground_root": true,
       "degenerate_triangles": 0,
@@ -666,7 +666,7 @@
       "parts": [
         {
           "name": "root_stump_integrated_root_flare",
-          "volume_m3": 0.41552414987229924,
+          "volume_m3": 0.40004173143892335,
           "unpaired_edges": 0,
           "wrong_edge_winding": 0,
           "min_y_m": -0.07999999821186066
