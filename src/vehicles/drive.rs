@@ -561,6 +561,9 @@ fn send_drive(
     camera: Res<CameraMode>,
     fleet: Res<Fleet>,
     values: Res<Balancing>,
+    prefs: Option<Res<crate::preferences::Preferences>>,
+    pads: Query<(Entity, &Gamepad)>,
+    window: Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
     mut drive: ResMut<LocalDrive>,
     mut outbox: ResMut<Outbox>,
 ) {
@@ -568,15 +571,40 @@ fn send_drive(
         return;
     };
     let mut intent = DriveIntent::default();
-    if *mode == InputMode::Play && *camera != CameraMode::Fly {
+    if *mode == InputMode::Play
+        && *camera != CameraMode::Fly
+        && window.single().is_ok_and(|w| w.focused)
+    {
         let axis = |plus, minus| keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32;
-        intent.throttle = axis(KeyCode::KeyW, KeyCode::KeyS);
-        intent.steer = axis(KeyCode::KeyD, KeyCode::KeyA);
-        intent.climb = axis(KeyCode::KeyR, KeyCode::KeyF);
-        if keys.just_pressed(KeyCode::Space) && vehicle.width_m(&values) > 0.0 {
+        let pad = crate::input::primary_pad(&pads, prefs.as_ref().is_none_or(|p| p.gamepad));
+        let layout = prefs
+            .as_ref()
+            .map_or(crate::preferences::WalkLayout::Wasd, |p| p.walk_layout);
+        let axes = crate::input::select_axes(
+            crate::input::movement_axes(&keys, layout),
+            pad.map_or(Vec2::ZERO, |(_, p)| p.left_stick()),
+        );
+        intent.throttle = axes.y;
+        intent.steer = axes.x;
+        let climb = axis(KeyCode::KeyR, KeyCode::KeyF);
+        intent.climb = if climb != 0. {
+            climb
+        } else {
+            pad.map_or(0., |(_, p)| {
+                p.pressed(GamepadButton::RightTrigger) as i8 as f32
+                    - p.pressed(GamepadButton::LeftTrigger) as i8 as f32
+            })
+        };
+        if (keys.just_pressed(KeyCode::Space)
+            || pad.is_some_and(|(_, p)| p.just_pressed(GamepadButton::South)))
+            && vehicle.width_m(&values) > 0.0
+        {
             drive.work = !drive.work;
         }
-        if keys.just_pressed(KeyCode::KeyQ) && vehicle.kind == VehicleKind::Raumschiff {
+        if (keys.just_pressed(KeyCode::KeyQ)
+            || pad.is_some_and(|(_, p)| p.just_pressed(GamepadButton::North)))
+            && vehicle.kind == VehicleKind::Raumschiff
+        {
             drive.fly = !drive.fly;
         }
     }
