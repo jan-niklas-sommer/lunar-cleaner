@@ -1,0 +1,32 @@
+{
+  "source_sha256": "5edaf05cb2a9111187d43b7a09f1bad793f62ad25db333eca0078e60bd0f3244",
+  "source_external_images": {
+    "../../materials/trims/common/base_color.png": "10c2a1cb4d67330780b1ba3d7faeb7a15964d0e433f57b4e36bd7b02fe0f9190",
+    "../../materials/trims/common/orm.png": "02f15690728cad2aa742d67147c803ae37228fba09829fb239acbf23f63b2e36",
+    "../../materials/trims/common/normal.png": "dc315d9050e441ff3f8e69cb31419fbdb3bb99779a935a70b88b9c7a598e80ea",
+    "../../materials/trims/tech/base_color.png": "c3f1dfa3c6bca5cf069cd0efa18fa4f2cdf6ba5d1f84bd70ef9b2f9881fc64b9",
+    "../../materials/trims/tech/orm.png": "0f910e1f9e5628a63701ba957e7f0279c27fd6a0e00541f7049c4be2488b128f",
+    "../../materials/trims/tech/normal.png": "a7228d416aa67ca6a2ec46283e1d9c2418d5e2a8702537bd16493c149dc61f26",
+    "../../materials/trims/tech/emissive.png": "c9935d08435317256c3d7a8338a4c8077d8426c4d44d96b05a2efc72c379cb90"
+  },
+  "triangle_count": 1112,
+  "anchors": 5,
+  "materials": 9,
+  "texture_roles": 18,
+  "comparison": [
+    {
+      "artifact_sha256": "59ad25e427428d327620cb7fb14354d2eb4d080ad3e9eb3d02d3f29b3d435017",
+      "max_anchor_matrix_delta": 3.159046177425573e-09,
+      "blender_version": "5.2.0 LTS"
+    },
+    {
+      "artifact_sha256": "59ad25e427428d327620cb7fb14354d2eb4d080ad3e9eb3d02d3f29b3d435017",
+      "max_anchor_matrix_delta": 3.159046177425573e-09,
+      "blender_version": "5.2.0 LTS"
+    },
+    {
+      "repeat_artifact_byte_identical": true,
+      "repeat_max_anchor_matrix_delta": 0.0
+    }
+  ]
+}
