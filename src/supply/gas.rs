@@ -70,9 +70,22 @@ impl<'de> Deserialize<'de> for Delivered {
     }
 }
 
+/// A reachable valid tap and the amount that its shared source can deliver.
+/// The tap is not a second budget, even if several pipeline ends overlap.
+#[derive(Clone, Copy)]
+struct TapOffer {
+    source: BuildingId,
+    tap: BuildingId,
+    position: DVec3,
+    distance: f64,
+    amount: f64,
+}
+
 impl GasNetwork {
     /// Liefert tatsächlich getankte Liter für ein Fahrzeug bei `pos` in diesem
-    /// Tick. 0 ohne Anschluss in Reichweite. Durchfluss je Netz und Tick begrenzt.
+    /// Tick. Ein Anschluss je Anfrage: zuerst größte lieferfähige Menge, dann
+    /// kürzeste Distanz, dann ältere Zapfstelle. Durchfluss je Netz und Tick
+    /// begrenzt; weitere Verbraucher sehen erst das tatsächlich Restbudget.
     ///
     /// Ändert nur das nicht übertragene Tickbudget. Mit
     /// `gas.bypass_change_detection().request(..)` aufrufen, sonst wird das
@@ -96,34 +109,49 @@ impl GasNetwork {
         dt: f64,
         actual_ground: bool,
     ) -> f64 {
-        let budget = values.versorgung.gas_l_pro_s * dt;
-        if !wanted_l.is_finite() || wanted_l <= 0.0 || !budget.is_finite() || budget <= 0.0 {
+        let rate = values.versorgung.gas_l_pro_s;
+        let radius = values.versorgung.versorgungsradius_m;
+        let budget = rate * dt;
+        if !wanted_l.is_finite()
+            || wanted_l <= 0.0
+            || !dt.is_finite()
+            || dt <= 0.0
+            || !rate.is_finite()
+            || rate <= 0.0
+            || !budget.is_finite()
+            || budget <= 0.0
+            || !radius.is_finite()
+            || radius < 0.0
+        {
             return 0.0;
         }
-        let Some((source, tap, _)) = self.tap_at(
-            buildings,
-            pos,
-            values.versorgung.versorgungsradius_m,
-            actual_ground,
-        ) else {
+        // Evaluate each root's real remaining tick budget *before* selecting
+        // the tap. One request is supplied by one real source, as before.
+        let Some(offer) = self.best_tap(buildings, pos, radius, actual_ground, |source| {
+            let used = self.delivered.0.get(&source).copied().unwrap_or(0.0);
+            if !used.is_finite() || used < 0.0 {
+                return 0.0;
+            }
+            let amount = wanted_l.min((budget - used).max(0.0));
+            // Do not credit a sub-representable transfer that cannot actually
+            // advance the budget. A different valid source may still supply it.
+            if used + amount > used { amount } else { 0.0 }
+        }) else {
             return 0.0;
         };
-        let used = self.delivered.0.entry(source).or_default();
-        let litres = wanted_l.min((budget - *used).max(0.0));
-        *used += litres;
-        if litres > 0.0 {
-            // Der Verbraucher bestimmt die tatsächlich benutzte Zapfstelle.
-            // Alle Segmente bis zur Quelle markieren; keine Anzeige bei Nullfluss.
-            let mut id = tap;
-            for _ in 0..buildings.all.len() {
-                self.delivered.1.insert(id);
-                match buildings.all.get(&id).map(|building| building.kind) {
-                    Some(BuildKind::Pipeline { from }) => id = from,
-                    _ => break,
-                }
+        let used = self.delivered.0.entry(offer.source).or_default();
+        *used = (*used + offer.amount).min(budget);
+        // Der Verbraucher bestimmt die tatsächlich benutzte Zapfstelle.
+        // Alle Segmente bis zur Quelle markieren; keine Anzeige bei Nullfluss.
+        let mut id = offer.tap;
+        for _ in 0..buildings.all.len() {
+            self.delivered.1.insert(id);
+            match buildings.all.get(&id).map(|building| building.kind) {
+                Some(BuildKind::Pipeline { from }) => id = from,
+                _ => break,
             }
         }
-        litres
+        offer.amount
     }
 
     /// Ob bei `pos` innerhalb von `radius` Metern getankt werden kann.
@@ -134,7 +162,9 @@ impl GasNetwork {
         pos: DVec3,
         radius: f64,
     ) -> bool {
-        values.versorgung.gas_l_pro_s > 0.0 && self.tap(buildings, pos, radius).is_some()
+        values.versorgung.gas_l_pro_s.is_finite()
+            && values.versorgung.gas_l_pro_s > 0.0
+            && self.tap(buildings, pos, radius).is_some()
     }
 
     /// Nächste versorgte Zapfstelle innerhalb von `radius` Metern Bodenabstand.
@@ -158,33 +188,62 @@ impl GasNetwork {
         radius: f64,
         actual_ground: bool,
     ) -> Option<(BuildingId, BuildingId, DVec3)> {
+        // Geometric/topological inquiry stays independent of the momentary
+        // budget; callers finding a tap are not claiming a transfer.
+        self.best_tap(buildings, pos, radius, actual_ground, |_| 1.0)
+            .map(|offer| (offer.source, offer.tap, offer.position))
+    }
+
+    fn best_tap(
+        &self,
+        buildings: &Buildings,
+        pos: DVec3,
+        radius: f64,
+        actual_ground: bool,
+        attainable: impl Fn(BuildingId) -> f64,
+    ) -> Option<TapOffer> {
         // Unbegrenzte Suche für Helfer ist erlaubt, NaN und der Ursprung nicht.
-        if radius.is_nan() || radius < 0.0 {
+        if radius.is_nan() || radius < 0.0 || !pos.is_finite() {
             return None;
         }
         let direction = pos.try_normalize()?;
-        let mut best = None;
-        let mut best_distance = radius;
-        for building in buildings.all.values() {
-            if !matches!(
-                building.kind,
-                BuildKind::Gasanschluss { .. } | BuildKind::Pipeline { .. }
-            ) {
-                continue;
-            }
-            let distance = if actual_ground {
-                building.pos.distance(pos)
-            } else {
-                ground_distance(building.pos, direction)
-            };
-            // Bei Gleichstand gewinnt der ältere Bau.
-            let closer = distance < best_distance || (best.is_none() && distance <= best_distance);
-            if closer && let Some(source) = self.source(buildings, building.id) {
-                best = Some((source, building.id, building.pos));
-                best_distance = distance;
-            }
-        }
-        best
+        buildings
+            .all
+            .values()
+            .filter_map(|building| {
+                if !matches!(
+                    building.kind,
+                    BuildKind::Gasanschluss { .. } | BuildKind::Pipeline { .. }
+                ) || building.pos.try_normalize().is_none()
+                {
+                    return None;
+                }
+                let distance = if actual_ground {
+                    building.pos.distance(pos)
+                } else {
+                    ground_distance(building.pos, direction)
+                };
+                if !distance.is_finite() || distance > radius {
+                    return None;
+                }
+                let source = self.source(buildings, building.id)?;
+                let amount = attainable(source);
+                (amount.is_finite() && amount > 0.0).then_some(TapOffer {
+                    source,
+                    tap: building.id,
+                    position: building.pos,
+                    distance,
+                    amount,
+                })
+            })
+            .max_by(|a, b| {
+                // Descending deliverable amount, ascending distance, ascending
+                // stable tap ID. Exact distance ties do not depend on insertion order.
+                a.amount
+                    .total_cmp(&b.amount)
+                    .then_with(|| b.distance.total_cmp(&a.distance))
+                    .then_with(|| b.tap.cmp(&a.tap))
+            })
     }
 
     /// Folgt der Leitung bis zum Anschluss auf einem aufgedeckten Feld.
@@ -727,6 +786,285 @@ mod vehicle_supply_tests {
         let mut gas = world.resource_mut::<GasNetwork>();
         assert_eq!(gas.request(&buildings, &b, origin, rate, 1.0), rate);
         assert_eq!(gas.request(&buildings, &b, second, rate, 1.0), rate);
+    }
+
+    fn overlap_gas(b: &Balancing, reverse: bool) -> (GasNetwork, Buildings, [DVec3; 2]) {
+        let r = b.welt.radius_m as f64;
+        let (mut gas, mut buildings) = gas_at(point(r, 0.0));
+        let second = point(r, 20.0);
+        gas.fields.push(GasField {
+            id: GasFieldId(1),
+            hex: HexId(1),
+            pos: second,
+            revealed: true,
+        });
+        let mut builds = [
+            (
+                2,
+                BuildKind::Pipeline {
+                    from: BuildingId(1),
+                },
+                point(r, 5.0),
+            ),
+            (
+                4,
+                BuildKind::Gasanschluss {
+                    field: GasFieldId(1),
+                },
+                second,
+            ),
+            (
+                5,
+                BuildKind::Pipeline {
+                    from: BuildingId(4),
+                },
+                point(r, 18.0),
+            ),
+        ];
+        if reverse {
+            builds.reverse();
+        }
+        for (id, kind, at) in builds {
+            insert_building(&mut buildings, id, kind, at);
+        }
+        (gas, buildings, [point(r, 3.0), point(r, 8.0)])
+    }
+
+    #[test]
+    fn e231_gas_overlapping_sources_supply_two_consumers_and_partial_remainder() {
+        let b = values();
+        let budget = b.versorgung.gas_l_pro_s;
+        // Both existing distance contracts: legacy surface arc, and Volume
+        // actual support-point Euclidean distance. Both initially prefer A.
+        for actual_ground in [false, true] {
+            for first_fraction in [1.0, 0.25] {
+                let mut reference = None;
+                for reverse in [false, true] {
+                    let (mut gas, buildings, consumers) = overlap_gas(&b, reverse);
+                    for pos in consumers {
+                        let nearest = gas
+                            .tap_at(
+                                &buildings,
+                                pos,
+                                b.versorgung.versorgungsradius_m,
+                                actual_ground,
+                            )
+                            .unwrap();
+                        assert_eq!((nearest.0, nearest.1), (BuildingId(1), BuildingId(2)));
+                    }
+                    let first = gas.request_at(
+                        &buildings,
+                        &b,
+                        consumers[0],
+                        budget * first_fraction,
+                        1.0,
+                        actual_ground,
+                    );
+                    assert_eq!(first, budget * first_fraction);
+                    assert_eq!(gas.delivered.0, BTreeMap::from([(BuildingId(1), first)]));
+                    assert_eq!(
+                        gas.delivered.1,
+                        BTreeSet::from([BuildingId(1), BuildingId(2)])
+                    );
+                    let second =
+                        gas.request_at(&buildings, &b, consumers[1], budget, 1.0, actual_ground);
+                    // The second consumer is nearer A, but B can genuinely deliver more.
+                    assert_eq!(second, budget);
+                    assert_eq!(
+                        gas.delivered.0,
+                        BTreeMap::from([(BuildingId(1), first), (BuildingId(4), second)])
+                    );
+                    assert_eq!(
+                        gas.delivered.1,
+                        BTreeSet::from([
+                            BuildingId(1),
+                            BuildingId(2),
+                            BuildingId(4),
+                            BuildingId(5)
+                        ])
+                    );
+                    let rest =
+                        gas.request_at(&buildings, &b, consumers[0], budget, 1.0, actual_ground);
+                    assert_eq!(rest, budget - first);
+                    assert_eq!(first + second + rest, 2.0 * budget);
+                    assert_eq!(
+                        gas.delivered.0,
+                        BTreeMap::from([(BuildingId(1), budget), (BuildingId(4), budget)])
+                    );
+                    assert_eq!(
+                        gas.request_at(&buildings, &b, consumers[1], budget, 1.0, actual_ground),
+                        0.0
+                    );
+                    let result = (gas.delivered.0.clone(), gas.delivered.1.clone());
+                    if let Some(ref expected) = reference {
+                        assert_eq!(&result, expected);
+                    } else {
+                        reference = Some(result);
+                    }
+                    // Only the existing host tick boundary resets the shared budget.
+                    let mut world = World::new();
+                    world.insert_resource(gas);
+                    world.init_resource::<GasFlow>();
+                    world.run_system_once(publish_flows).unwrap();
+                    assert_eq!(world.resource::<GasFlow>().0.len(), 4);
+                    world.run_system_once(reset_budget).unwrap();
+                    world.run_system_once(publish_flows).unwrap();
+                    assert!(world.resource::<GasFlow>().0.is_empty());
+                    assert!(world.resource::<GasNetwork>().delivered.0.is_empty());
+                    assert_eq!(
+                        world.resource_mut::<GasNetwork>().request_at(
+                            &buildings,
+                            &b,
+                            consumers[1],
+                            budget,
+                            1.0,
+                            actual_ground
+                        ),
+                        budget
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn e231_gas_two_taps_share_one_budget_invalid_or_hidden_sources_do_not_supply() {
+        let b = values();
+        let budget = b.versorgung.gas_l_pro_s;
+        let (mut gas, mut buildings, [first, second]) = overlap_gas(&b, false);
+        gas.fields[1].revealed = false;
+        // Closer but orphaned and cyclic tap roots cannot become new budgets.
+        insert_building(
+            &mut buildings,
+            6,
+            BuildKind::Pipeline {
+                from: BuildingId(99),
+            },
+            first,
+        );
+        insert_building(
+            &mut buildings,
+            7,
+            BuildKind::Pipeline {
+                from: BuildingId(8),
+            },
+            second,
+        );
+        insert_building(
+            &mut buildings,
+            8,
+            BuildKind::Pipeline {
+                from: BuildingId(7),
+            },
+            first,
+        );
+        let (one, two) = (
+            gas.request(&buildings, &b, first, budget * 0.25, 1.0),
+            gas.request(&buildings, &b, second, budget * 2.0, 1.0),
+        );
+        assert_eq!((one, two), (budget * 0.25, budget * 0.75));
+        assert_eq!(one + two, budget);
+        assert_eq!(gas.delivered.0, BTreeMap::from([(BuildingId(1), budget)]));
+        assert_eq!(
+            gas.delivered.1,
+            BTreeSet::from([BuildingId(1), BuildingId(2)])
+        );
+        assert_eq!(gas.request(&buildings, &b, second, budget, 1.0), 0.0);
+        // A genuine tap still exists for pathfinding outside the instant budget.
+        assert!(gas.has_supply(&buildings, &b, second, b.versorgung.versorgungsradius_m));
+        assert!(gas.nearest_tap(&buildings, second, f64::INFINITY).is_some());
+        let mut fresh = GasNetwork::default();
+        fresh.fields = gas.fields.clone();
+        for (pos, wanted, dt) in [
+            (first, f64::NAN, 1.0),
+            (first, -1.0, 1.0),
+            (first, 1.0, -1.0),
+            (first, 1.0, f64::INFINITY),
+            (DVec3::ZERO, budget, 1.0),
+            (DVec3::NAN, budget, 1.0),
+        ] {
+            assert_eq!(fresh.request(&buildings, &b, pos, wanted, dt), 0.0);
+        }
+        for invalid in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
+            let mut values = b.clone();
+            values.versorgung.gas_l_pro_s = invalid;
+            assert_eq!(fresh.request(&buildings, &values, first, budget, 1.0), 0.0);
+        }
+        for invalid in [f64::NAN, f64::INFINITY, -1.0] {
+            let mut values = b.clone();
+            values.versorgung.versorgungsradius_m = invalid;
+            assert_eq!(fresh.request(&buildings, &values, first, budget, 1.0), 0.0);
+        }
+        assert!(fresh.delivered.0.is_empty() && fresh.delivered.1.is_empty());
+        // Nonfinite usage on A is not a free budget; confirmed revealed B can supply.
+        fresh.fields[1].revealed = true;
+        fresh.delivered.0.insert(BuildingId(1), f64::NAN);
+        assert_eq!(fresh.request(&buildings, &b, first, budget, 1.0), budget);
+        assert!(fresh.delivered.0[&BuildingId(1)].is_nan());
+        assert_eq!(fresh.delivered.0[&BuildingId(4)], budget);
+        assert_eq!(
+            fresh.delivered.1,
+            BTreeSet::from([BuildingId(4), BuildingId(5)])
+        );
+        assert_eq!(fresh.request(&buildings, &b, second, budget, 1.0), 0.0);
+    }
+
+    #[test]
+    fn e231_gas_equal_amount_and_distance_uses_stable_tap_id() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let at = point(r, 0.0);
+        let budget = b.versorgung.gas_l_pro_s;
+        for actual_ground in [false, true] {
+            let mut gas = GasNetwork::default();
+            gas.fields = vec![
+                GasField {
+                    id: GasFieldId(0),
+                    hex: HexId(0),
+                    pos: point(r, -10.0),
+                    revealed: true,
+                },
+                GasField {
+                    id: GasFieldId(1),
+                    hex: HexId(1),
+                    pos: point(r, 10.0),
+                    revealed: true,
+                },
+            ];
+            let mut buildings = Buildings::default();
+            insert_building(
+                &mut buildings,
+                9,
+                BuildKind::Gasanschluss {
+                    field: GasFieldId(0),
+                },
+                gas.fields[0].pos,
+            );
+            insert_building(
+                &mut buildings,
+                3,
+                BuildKind::Gasanschluss {
+                    field: GasFieldId(1),
+                },
+                gas.fields[1].pos,
+            );
+            assert_eq!(
+                gas.tap_at(
+                    &buildings,
+                    at,
+                    b.versorgung.versorgungsradius_m,
+                    actual_ground
+                )
+                .unwrap()
+                .1,
+                BuildingId(3)
+            );
+            assert_eq!(
+                gas.request_at(&buildings, &b, at, budget, 1.0, actual_ground),
+                budget
+            );
+            assert_eq!(gas.delivered.0, BTreeMap::from([(BuildingId(3), budget)]));
+        }
     }
 
     #[test]

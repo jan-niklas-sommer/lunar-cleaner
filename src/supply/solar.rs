@@ -41,7 +41,9 @@ pub struct SolarFlow(pub BTreeSet<BuildingId>);
 
 impl PowerNetwork {
     /// Entnimmt höchstens `wanted_kwh` aus einem Speicher in Reichweite und
-    /// liefert die übertragene Energie. Ladeleistung je Speicher und Tick begrenzt.
+    /// liefert die übertragene Energie. Größte tatsächlich lieferfähige Menge,
+    /// dann kürzeste Luftlinie, dann ältere Speicher-ID. Ladeleistung je
+    /// Speicher und Tick begrenzt; weitere Anfragen sehen das Restbudget.
     ///
     /// Mit `bypass_change_detection` aufrufen; das Senden übernimmt [`publish`].
     pub fn request(
@@ -52,24 +54,48 @@ impl PowerNetwork {
         wanted_kwh: f64,
         dt: f64,
     ) -> f64 {
-        if !(wanted_kwh > 0.0 && wanted_kwh.is_finite() && dt > 0.0 && dt.is_finite()) {
+        let rate = values.versorgung.ladeleistung_kw;
+        let radius = values.versorgung.versorgungsradius_m;
+        let budget = rate * dt / 3600.0;
+        if !(wanted_kwh > 0.0
+            && wanted_kwh.is_finite()
+            && dt > 0.0
+            && dt.is_finite()
+            && rate > 0.0
+            && rate.is_finite()
+            && budget > 0.0
+            && budget.is_finite()
+            && radius >= 0.0
+            && radius.is_finite())
+        {
             return 0.0;
         }
-        let Some(id) = self.supplier(buildings, values, pos) else {
+        let Some(offer) = best_storage(buildings, pos, radius, |id| {
+            let Some(stored) = self.stored_kwh.get(&id).copied() else {
+                return 0.0;
+            };
+            let delivered = self.delivered_kwh.get(&id).copied().unwrap_or(0.0);
+            if !stored.is_finite() || stored <= 0.0 || !delivered.is_finite() || delivered < 0.0 {
+                return 0.0;
+            }
+            let amount = wanted_kwh.min(stored).min((budget - delivered).max(0.0));
+            // No credited energy when either stock or tick ledger cannot
+            // represent the transfer. Try another genuinely available store.
+            if stored - amount < stored && delivered + amount > delivered {
+                amount
+            } else {
+                0.0
+            }
+        }) else {
             return 0.0;
         };
-        let Some(stored) = self.stored_kwh.get_mut(&id) else {
+        let Some(stored) = self.stored_kwh.get_mut(&offer.id) else {
             return 0.0;
         };
-        let delivered = self.delivered_kwh.get(&id).copied().unwrap_or(0.0);
-        let budget = values.versorgung.ladeleistung_kw * dt / 3600.0 - delivered;
-        let amount = wanted_kwh.min(*stored).min(budget);
-        if amount <= 0.0 {
-            return 0.0;
-        }
-        *stored -= amount;
-        *self.delivered_kwh.entry(id).or_default() += amount;
-        amount
+        *stored -= offer.amount;
+        let delivered = self.delivered_kwh.entry(offer.id).or_default();
+        *delivered = (*delivered + offer.amount).min(budget);
+        offer.amount
     }
 
     /// Steht bei `pos` ein Speicher mit Energie in Reichweite?
@@ -91,7 +117,9 @@ impl PowerNetwork {
         pos: DVec3,
     ) -> Option<BuildingId> {
         nearest(buildings, pos, |id| {
-            self.stored_kwh.get(&id).is_some_and(|kwh| *kwh > 0.0)
+            self.stored_kwh
+                .get(&id)
+                .is_some_and(|kwh| kwh.is_finite() && *kwh > 0.0)
         })
         .filter(|(_, _, distance)| *distance <= values.versorgung.versorgungsradius_m)
         .map(|(id, _, _)| id)
@@ -128,21 +156,62 @@ impl PowerNetwork {
     }
 }
 
+/// A storage's reachable, currently deliverable offer. Distance-only
+/// lookups deliberately use a constant score, never reserving a transfer.
+#[derive(Clone, Copy)]
+struct StorageOffer {
+    id: BuildingId,
+    position: DVec3,
+    distance: f64,
+    amount: f64,
+}
+
+fn best_storage(
+    buildings: &Buildings,
+    pos: DVec3,
+    radius: f64,
+    attainable: impl Fn(BuildingId) -> f64,
+) -> Option<StorageOffer> {
+    if !pos.is_finite() || radius.is_nan() || radius < 0.0 {
+        return None;
+    }
+    buildings
+        .all
+        .values()
+        .filter_map(|b| {
+            if b.kind != BuildKind::Speicher || b.pos.try_normalize().is_none() {
+                return None;
+            }
+            let distance = b.pos.distance(pos);
+            if !distance.is_finite() || distance > radius {
+                return None;
+            }
+            let amount = attainable(b.id);
+            (amount.is_finite() && amount > 0.0).then_some(StorageOffer {
+                id: b.id,
+                position: b.pos,
+                distance,
+                amount,
+            })
+        })
+        .max_by(|a, b| {
+            a.amount
+                .total_cmp(&b.amount)
+                .then_with(|| b.distance.total_cmp(&a.distance))
+                .then_with(|| b.id.cmp(&a.id))
+        })
+}
+
 /// Nächster passender Speicher mit Ort und Luftlinie in Metern.
 fn nearest(
     buildings: &Buildings,
     pos: DVec3,
     accept: impl Fn(BuildingId) -> bool,
 ) -> Option<(BuildingId, DVec3, f64)> {
-    if !pos.is_finite() {
-        return None;
-    }
-    buildings
-        .all
-        .values()
-        .filter(|b| b.kind == BuildKind::Speicher && accept(b.id))
-        .map(|b| (b.id, b.pos, b.pos.distance(pos)))
-        .min_by(|a, b| a.2.total_cmp(&b.2))
+    best_storage(buildings, pos, f64::INFINITY, |id| {
+        if accept(id) { 1.0 } else { 0.0 }
+    })
+    .map(|offer| (offer.id, offer.position, offer.distance))
 }
 
 pub struct SolarPlugin;
@@ -534,6 +603,197 @@ fn update_hud(
 mod vehicle_supply_tests {
     use super::*;
     use crate::vehicles::fleet::vehicle_supply_tests::{insert_building, point, values};
+
+    fn overlap_power(b: &Balancing, reverse: bool) -> (PowerNetwork, Buildings, [DVec3; 2]) {
+        let r = b.welt.radius_m as f64;
+        let mut buildings = Buildings::default();
+        let mut builds = [
+            (1, BuildKind::Speicher, point(r, 0.0)),
+            (
+                2,
+                BuildKind::Solarzelle {
+                    speicher: BuildingId(1),
+                },
+                point(r, -5.0),
+            ),
+            (4, BuildKind::Speicher, point(r, 20.0)),
+            (
+                5,
+                BuildKind::Solarzelle {
+                    speicher: BuildingId(4),
+                },
+                point(r, 25.0),
+            ),
+        ];
+        if reverse {
+            builds.reverse();
+        }
+        for (id, kind, at) in builds {
+            insert_building(&mut buildings, id, kind, at);
+        }
+        // Genuine generation entry point, not forged delivered kWh.
+        let mut power = PowerNetwork::default();
+        assert_eq!(
+            power.charge(&buildings, b, 3600.0),
+            BTreeSet::from([BuildingId(2), BuildingId(5)])
+        );
+        (power, buildings, [point(r, 4.0), point(r, 8.0)])
+    }
+
+    #[test]
+    fn e231_power_two_overlapping_sources_use_real_available_kwh_and_preserve_balance() {
+        let b = values();
+        let budget = b.versorgung.ladeleistung_kw / 3600.0;
+        for first_fraction in [1.0, 0.25] {
+            let mut reference = None;
+            for reverse in [false, true] {
+                let (mut power, buildings, [first, second]) = overlap_power(&b, reverse);
+                let stock = power.stored_kwh.clone();
+                assert_eq!(power.supplier(&buildings, &b, first), Some(BuildingId(1)));
+                assert_eq!(power.supplier(&buildings, &b, second), Some(BuildingId(1)));
+                let a = power.request(&buildings, &b, first, budget * first_fraction, 1.0);
+                assert_eq!(a, budget * first_fraction);
+                assert_eq!(power.delivered_kwh, BTreeMap::from([(BuildingId(1), a)]));
+                assert_eq!(power.stored_kwh[&BuildingId(1)], stock[&BuildingId(1)] - a);
+                let c = power.request(&buildings, &b, second, budget, 1.0);
+                assert_eq!(c, budget);
+                assert_eq!(
+                    power.delivered_kwh,
+                    BTreeMap::from([(BuildingId(1), a), (BuildingId(4), c)])
+                );
+                assert_eq!(power.stored_kwh[&BuildingId(4)], stock[&BuildingId(4)] - c);
+                let rest = power.request(&buildings, &b, first, budget, 1.0);
+                assert_eq!(rest, budget - a);
+                let total = a + c + rest;
+                assert_eq!(total, 2.0 * budget);
+                assert_eq!(
+                    power.delivered_kwh,
+                    BTreeMap::from([(BuildingId(1), budget), (BuildingId(4), budget)])
+                );
+                assert_eq!(
+                    stock.values().sum::<f64>() - power.stored_kwh.values().sum::<f64>(),
+                    total
+                );
+                assert_eq!(power.request(&buildings, &b, second, budget, 1.0), 0.0);
+                if let Some(ref expected) = reference {
+                    assert_eq!(&power, expected);
+                } else {
+                    reference = Some(power.clone());
+                }
+                // The actual next-generation/tick boundary resets delivery and
+                // creates only the two legitimate per-cell generation amounts.
+                let old = power.stored_kwh.values().sum::<f64>();
+                let add = b.versorgung.solarzelle_kw / 3600.0;
+                assert_eq!(
+                    power.charge(&buildings, &b, 1.0),
+                    BTreeSet::from([BuildingId(2), BuildingId(5)])
+                );
+                assert!(power.delivered_kwh.is_empty());
+                assert!((power.stored_kwh.values().sum::<f64>() - old - 2.0 * add).abs() < 1e-10);
+                assert_eq!(power.request(&buildings, &b, second, budget, 1.0), budget);
+            }
+        }
+    }
+
+    #[test]
+    fn e231_power_shared_source_stock_and_nonfinite_requests_do_not_double_book() {
+        let b = values();
+        let budget = b.versorgung.ladeleistung_kw / 3600.0;
+        let (mut power, buildings, [first, second]) = overlap_power(&b, false);
+        // Legitimate finite, depleted stored-state fixture; request is real.
+        power.stored_kwh.insert(BuildingId(4), 0.0);
+        let initial = power.stored_kwh[&BuildingId(1)];
+        let a = power.request(&buildings, &b, first, budget * 0.25, 1.0);
+        let c = power.request(&buildings, &b, second, budget * 2.0, 1.0);
+        assert_eq!((a, c), (budget * 0.25, budget * 0.75));
+        assert_eq!(a + c, budget);
+        assert_eq!(power.stored_kwh[&BuildingId(1)], initial - budget);
+        assert_eq!(power.stored_kwh[&BuildingId(4)], 0.0);
+        assert_eq!(
+            power.delivered_kwh,
+            BTreeMap::from([(BuildingId(1), budget)])
+        );
+        assert_eq!(power.request(&buildings, &b, second, budget, 1.0), 0.0);
+        assert!(power.has_supply(&buildings, &b, first)); // stock, not current tick budget
+        let (mut power, buildings, _) = overlap_power(&b, false);
+        let initial = power.clone();
+        for (pos, wanted, dt) in [
+            (first, f64::NAN, 1.0),
+            (first, -1.0, 1.0),
+            (first, budget, -1.0),
+            (first, budget, 0.0),
+            (first, budget, f64::INFINITY),
+            (DVec3::NAN, budget, 1.0),
+            (DVec3::ZERO, budget, 1.0),
+        ] {
+            assert_eq!(power.request(&buildings, &b, pos, wanted, dt), 0.0);
+        }
+        for rate in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
+            let mut values = b.clone();
+            values.versorgung.ladeleistung_kw = rate;
+            assert_eq!(power.request(&buildings, &values, first, budget, 1.0), 0.0);
+        }
+        for radius in [f64::NAN, f64::INFINITY, -1.0] {
+            let mut values = b.clone();
+            values.versorgung.versorgungsradius_m = radius;
+            assert_eq!(power.request(&buildings, &values, first, budget, 1.0), 0.0);
+        }
+        assert_eq!(power, initial);
+        // A faulty nearer stock must not block/debit valid farther stock. B's
+        // actual finite stock is the limiting amount, not the full rate.
+        power.stored_kwh.insert(BuildingId(1), f64::NAN);
+        power.stored_kwh.insert(BuildingId(4), budget * 0.5);
+        assert_eq!(
+            power.request(&buildings, &b, first, budget, 1.0),
+            budget * 0.5
+        );
+        assert!(power.stored_kwh[&BuildingId(1)].is_nan());
+        assert_eq!(power.stored_kwh[&BuildingId(4)], 0.0);
+        assert_eq!(
+            power.delivered_kwh,
+            BTreeMap::from([(BuildingId(4), budget * 0.5)])
+        );
+        assert_eq!(power.request(&buildings, &b, second, budget, 1.0), 0.0);
+        // A finite stock with invalid used budget also cannot serve.
+        power
+            .stored_kwh
+            .insert(BuildingId(1), initial.stored_kwh[&BuildingId(1)]);
+        for used in [f64::NAN, -1.0, f64::INFINITY] {
+            power.delivered_kwh.insert(BuildingId(1), used);
+            assert_eq!(power.request(&buildings, &b, first, budget, 1.0), 0.0);
+            assert_eq!(
+                power.delivered_kwh[&BuildingId(1)].to_bits(),
+                used.to_bits()
+            );
+            assert_eq!(
+                power.stored_kwh[&BuildingId(1)],
+                initial.stored_kwh[&BuildingId(1)]
+            );
+        }
+    }
+
+    #[test]
+    fn e231_power_equal_amount_and_distance_uses_stable_storage_id() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let at = point(r, 0.0);
+        let budget = b.versorgung.ladeleistung_kw / 3600.;
+        let mut buildings = Buildings::default();
+        insert_building(&mut buildings, 9, BuildKind::Speicher, point(r, -10.0));
+        insert_building(&mut buildings, 3, BuildKind::Speicher, point(r, 10.0));
+        let mut power = PowerNetwork::default();
+        power.stored_kwh = BTreeMap::from([(BuildingId(9), budget), (BuildingId(3), budget)]);
+        assert_eq!(power.supplier(&buildings, &b, at), Some(BuildingId(3)));
+        assert_eq!(power.request(&buildings, &b, at, budget, 1.0), budget);
+        assert_eq!(
+            power.delivered_kwh,
+            BTreeMap::from([(BuildingId(3), budget)])
+        );
+        assert_eq!(
+            power.stored_kwh,
+            BTreeMap::from([(BuildingId(3), 0.0), (BuildingId(9), budget)])
+        );
+    }
 
     #[test]
     fn solar_charge_budgets_and_orphan_cells() {

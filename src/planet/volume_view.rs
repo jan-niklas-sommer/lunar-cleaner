@@ -3102,8 +3102,9 @@ fn owner_patch(grid: &PlanetGrid, d: DVec3) -> Option<PatchKey> {
     })
 }
 /// A complete exact patch from the same reference cells E97 edits. Include
-/// a one-cell halo of REAL neighbor samples, but emit only owned top faces
-/// and walls where our column is the taller one. All layer boundaries come
+/// the one-cell geometric neighbor and eight-cell wall-lighting halo from
+/// REAL neighbor samples, but emit only owned top faces and walls where our
+/// column is the taller one. All layer boundaries come
 /// from the high column's remaining quantized millimetres.
 pub fn exact_patch_mesh(source: &impl MeshSource, key: PatchKey) -> Result<RenderedMesh, String> {
     exact_patch_mesh_owned(source, key, &BTreeSet::from([key]))
@@ -3354,6 +3355,75 @@ pub fn affected_patch_keys(grid: &PlanetGrid, key: PatchKey) -> BTreeSet<PatchKe
         }
     }
     out
+}
+
+/// Geometry and ownership selection use the cardinal neighborhood above.
+/// A changed depth column additionally influences the square 8-cell normal
+/// stencil of a diagonal exact patch. Keep this invalidation-only expansion
+/// separate: selecting more fine slots would steal E109 contact coverage.
+fn affected_depth_patch_keys(grid: &PlanetGrid, key: PatchKey) -> BTreeSet<PatchKey> {
+    let mut out = affected_patch_keys(grid, key);
+    debug_assert!((WALL_NORMAL_HALO as usize) < PATCH_CELLS);
+    for dx in [-1i16, 1] {
+        for dy in [-1i16, 1] {
+            if let (Some(x), Some(y)) = (key.x.checked_add(dx), key.y.checked_add(dy)) {
+                out.insert(PatchKey { hex: key.hex, x, y });
+            }
+        }
+    }
+    out
+}
+
+/// Exact cross-chart read set of the regular depth/normal lattice. The
+/// source in `ExcavationSource::cell_at` resolves out-of-chart cell centers
+/// against the physical owner, not a continuation of this chart's data.
+/// Sample that same stencil only for edge patches; the reverse dependency
+/// makes rotated/corner chart boundaries independent of the sparse geometric
+/// owner samples in `affected_patch_keys`.
+fn foreign_halo_sources(source: &ExcavationSource, key: PatchKey) -> BTreeSet<PatchKey> {
+    let grid = source.grid;
+    let n = PATCH_CELLS as i32;
+    let gx = i32::from(key.x) * n;
+    let gy = i32::from(key.y) * n;
+    let halo = WALL_NORMAL_HALO;
+    let mid = (DVec2::new(f64::from(key.x), f64::from(key.y)) + DVec2::splat(0.5)) * PATCH_M;
+    let half_diagonal = (PATCH_M * 0.5 + f64::from(halo) * CELL_M) * 2.0_f64.sqrt();
+    let radius = grid.radius();
+    // Lambert inverse's largest singular value is 1/(R*sqrt(1-r²/4R²)).
+    // Bound the chord distance from the patch center over the entire expanded
+    // rectangle. If farther than that from every exact Voronoi plane, none
+    // of its lattice samples crosses a chart edge. Near the antipode or a
+    // boundary always fall back to the exact samples (no heuristic skip).
+    let farthest = (mid.length() + half_diagonal) / (2. * radius);
+    if farthest < 1. {
+        let max_delta = half_diagonal / (radius * (1. - farthest * farthest).sqrt()) + 1e-12;
+        let dir = grid.from_local(key.hex, mid);
+        let center = grid.center(key.hex);
+        if grid
+            .neighbors(key.hex)
+            .iter()
+            .all(|&h| dir.dot((center - grid.center(h)).normalize()) > max_delta)
+        {
+            return BTreeSet::new();
+        }
+    }
+    let mut sources = BTreeSet::new();
+    let baseline = source.strata.baseline(grid, source.relief);
+    for y in -halo..n + halo {
+        for x in -halo..n + halo {
+            let dir = grid.from_local(key.hex, cell_center(gx + x, gy + y));
+            if grid.hex_at_from(key.hex, dir) != key.hex {
+                // The authoritative point sample can snap an invalid cell
+                // center to an adjacent valid cell at the clipped chart
+                // edge. Its *returned* key, not the geometric patch floor,
+                // is the actual dependency of ExcavationSource::cell_at.
+                if let Ok(sample) = source.excavation.sample_at(grid, &baseline, dir) {
+                    sources.insert(sample.key);
+                }
+            }
+        }
+    }
+    sources
 }
 
 #[cfg(test)]
@@ -4546,6 +4616,450 @@ mod tests {
         assert!(
             na.dot(tx) > 0.5 && nb.dot(ty) > 0.5,
             "lighting stays toward exposed air"
+        );
+    }
+    #[test]
+    fn e229_real_incremental_corner_normal_halo_matches_full_rebuild() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        use bevy::mesh::VertexAttributeValues;
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let mut ledger = Ledger::default();
+        // Same known 60mm real E109 starter chart as the actual ground-contact
+        // regressions. All four owners meet at the corner (34,12).
+        let h = HexId(0);
+        let sw = PatchKey {
+            hex: h,
+            x: 33,
+            y: 11,
+        };
+        let nw = PatchKey {
+            hex: h,
+            x: 33,
+            y: 12,
+        };
+        let se = PatchKey {
+            hex: h,
+            x: 34,
+            y: 11,
+        };
+        let ne = PatchKey {
+            hex: h,
+            x: 34,
+            y: 12,
+        };
+        let owned = BTreeSet::from([sw, nw, se, ne]);
+        let gx = i32::from(ne.x) * PATCH_CELLS as i32;
+        let gy = i32::from(ne.y) * PATCH_CELLS as i32;
+        let center = |x, y| grid.from_local(h, cell_center(x, y));
+        let heat = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 1_000_000_000_000,
+        };
+        let hit = |dir| VolumeHit {
+            thermal: heat,
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m: 0.010,
+                },
+                max_area_m2: None,
+                thermal: Some(heat),
+            },
+        };
+        let sw_cell = center(gx - 1, gy - 1);
+        let ne_cell = center(gx, gy);
+        assert_eq!(owner_patch(&grid, sw_cell), Some(sw));
+        assert_eq!(owner_patch(&grid, ne_cell), Some(ne));
+        assert!((volume.sample(&grid, sw_cell).unwrap().remaining_m - 0.06).abs() < 1e-12);
+        assert!((volume.sample(&grid, ne_cell).unwrap().remaining_m - 0.06).abs() < 1e-12);
+        // Persistent real wall in NE; the next SW corner cell is diagonal,
+        // not cardinal to it, so topology in NE remains unchanged while its
+        // sampled depth gradient changes. Do not edit the renderer fixture.
+        let (_, receipt) = volume
+            .process(&grid, &values, &mut ledger, &[hit(ne_cell)])
+            .unwrap();
+        assert!(receipt.is_some());
+        assert_eq!(volume.render_dirty, BTreeSet::from([ne]));
+        assert_eq!(volume.sample(&grid, ne_cell).unwrap().remaining_m, 0.);
+        assert!(!volume.excavation.is_complete(h));
+        volume.render_dirty.clear();
+        volume.render_dirty_fields.clear();
+        volume.net_dirty.clear();
+        volume.net_dirty_fields.clear();
+
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut state = VolumeViewState::default();
+        let origin = WorldOrigin(DVec3::ZERO);
+        let material = Handle::<VolumeMaterial>::default();
+        let plan = {
+            let src = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            let plan =
+                freeze_coarse_interfaces(&src, h, &owned, coarse_refinements(&src, h, &owned))
+                    .unwrap();
+            for k in &owned {
+                let data = exact_patch_mesh_with_plan(&src, *k, &owned, &plan, true).unwrap();
+                assert!(data.stats.top_triangles > 0);
+                if *k == ne {
+                    assert!(data.stats.wall_triangles > 0);
+                }
+                let entity = spawn_mesh(
+                    &mut world.commands(),
+                    &mut meshes,
+                    &material,
+                    data,
+                    &origin,
+                    format!("E229 old {k:?}"),
+                    false,
+                );
+                world
+                    .commands()
+                    .entity(entity)
+                    .insert(VolumeFineVisible { key: *k });
+                state.patches.insert(*k, entity);
+            }
+            world.flush();
+            plan
+        };
+        let background = world
+            .spawn((
+                VolumeFieldVisible {
+                    hex: h,
+                    complete: false,
+                },
+                Visibility::Inherited,
+            ))
+            .id();
+        state.fields.insert(
+            h,
+            FieldVisual {
+                entity: background,
+                detail: true,
+                owned: owned.clone(),
+                coarse: plan.clone(),
+                complete: false,
+            },
+        );
+        let old_entities = state.patches.clone();
+        let old_ne = meshes
+            .get(&world.get::<Mesh3d>(old_entities[&ne]).unwrap().0)
+            .unwrap()
+            .clone();
+        let before_volume = volume.removed_m3();
+        let before_money = ledger.earned;
+        let (_, receipt) = volume
+            .process(&grid, &values, &mut ledger, &[hit(sw_cell)])
+            .unwrap();
+        assert!(receipt.is_some());
+        assert_eq!(volume.render_dirty, BTreeSet::from([sw]));
+        assert_eq!(volume.net_dirty, BTreeSet::from([sw]));
+        assert_eq!(volume.sample(&grid, sw_cell).unwrap().remaining_m, 0.);
+        assert_eq!(volume.sample(&grid, ne_cell).unwrap().remaining_m, 0.);
+        assert!(volume.removed_m3() > before_volume && ledger.earned > before_money);
+        let stamp = (volume.removed_m3(), ledger.earned);
+        let dirty = std::mem::take(&mut volume.render_dirty);
+        // Negative control: previous cardinal invalidation omitted NE.
+        assert!(!affected_patch_keys(&grid, sw).contains(&ne));
+        let src = ExcavationSource {
+            grid: &grid,
+            relief: &volume.relief,
+            strata: &volume.strata,
+            excavation: &volume.excavation,
+        };
+        invalidate_depth_meshes(&src, &mut state, &dirty);
+        assert_eq!(state.dirty_patches, owned);
+        assert!(state.dirty_fields.is_empty());
+        assert_eq!(volume.net_dirty, BTreeSet::from([sw]));
+        let full_plan =
+            freeze_coarse_interfaces(&src, h, &owned, coarse_refinements(&src, h, &owned)).unwrap();
+        let full = owned
+            .iter()
+            .map(|&k| {
+                (
+                    k,
+                    exact_patch_mesh_with_plan(&src, k, &owned, &full_plan, true).unwrap(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let want = &full[&ne].mesh;
+        assert_eq!(
+            old_ne.attribute(Mesh::ATTRIBUTE_POSITION),
+            want.attribute(Mesh::ATTRIBUTE_POSITION),
+            "diagonal edit must not change NE geometry"
+        );
+        let normals = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_NORMAL).unwrap() {
+            VertexAttributeValues::Float32x3(v) => v.clone(),
+            _ => panic!("expected actual mesh normals"),
+        };
+        let old_normals = normals(&old_ne);
+        let new_normals = normals(want);
+        assert_eq!(old_normals.len(), new_normals.len());
+        let changed = old_normals
+            .iter()
+            .zip(&new_normals)
+            .filter(|(a, b)| a != b)
+            .count();
+        let max_change = old_normals
+            .iter()
+            .zip(&new_normals)
+            .map(|(a, b)| Vec3::from_array(*a).distance(Vec3::from_array(*b)))
+            .fold(0., f32::max);
+        assert!(
+            changed > 0 && max_change > 1e-4,
+            "old diagonal lighting must actually differ"
+        );
+        // Same incremental mesh builder, old published mask and coarse plan,
+        // real hidden replacement dwell, then production publication helper.
+        for (i, k) in std::mem::take(&mut state.dirty_patches)
+            .into_iter()
+            .enumerate()
+        {
+            let data = exact_patch_mesh_with_plan(&src, k, &owned, &plan, true).unwrap();
+            let entity = spawn_mesh(
+                &mut world.commands(),
+                &mut meshes,
+                &material,
+                data,
+                &origin,
+                format!("E229 current {k:?}"),
+                true,
+            );
+            world
+                .commands()
+                .entity(entity)
+                .insert(VolumeFineVisible { key: k });
+            state.patch_swaps.insert(
+                k,
+                PatchSwap {
+                    entity,
+                    ready_at: i as u64 + STAGE_FRAMES,
+                },
+            );
+        }
+        world.flush();
+        publish_ready_patch_swaps(&mut world.commands(), &mut state, STAGE_FRAMES - 1);
+        world.flush();
+        assert_eq!(state.patches, old_entities);
+        assert!(
+            state
+                .patch_swaps
+                .values()
+                .all(|p| *world.get::<Visibility>(p.entity).unwrap() == Visibility::Hidden)
+        );
+        for frame in STAGE_FRAMES..STAGE_FRAMES + owned.len() as u64 {
+            publish_ready_patch_swaps(&mut world.commands(), &mut state, frame);
+            world.flush();
+            let mut query = world.query::<(&VolumeFineVisible, &Visibility)>();
+            let visible = query
+                .iter(&world)
+                .filter(|(_, v)| **v != Visibility::Hidden)
+                .map(|(p, _)| p.key)
+                .collect::<Vec<_>>();
+            assert_eq!(visible.len(), owned.len());
+            assert_eq!(visible.into_iter().collect::<BTreeSet<_>>(), owned);
+            assert!(state.patches.len() <= MAX_FINE_PATCHES);
+        }
+        assert!(state.patch_swaps.is_empty());
+        for (key, expected) in &full {
+            let entity = state.patches[key];
+            let mesh = meshes.get(&world.get::<Mesh3d>(entity).unwrap().0).unwrap();
+            for attr in [
+                Mesh::ATTRIBUTE_POSITION,
+                Mesh::ATTRIBUTE_NORMAL,
+                Mesh::ATTRIBUTE_UV_0,
+                Mesh::ATTRIBUTE_UV_1,
+                Mesh::ATTRIBUTE_COLOR,
+            ] {
+                assert_eq!(
+                    mesh.attribute(attr),
+                    expected.mesh.attribute(attr),
+                    "incremental {key:?} differs from full attribute {}",
+                    attr.name
+                );
+            }
+            assert_eq!(mesh.indices(), expected.mesh.indices());
+            assert_eq!(
+                world.get::<AbsolutePosition>(entity).unwrap().0,
+                expected.anchor
+            );
+        }
+        // A radial tool/ground ray must encounter the actual reference body
+        // at each of the four corner-adjacent cells; no artificial cap or
+        // open path across the patched corner. Use only visible ECS meshes.
+        let probes = state
+            .patches
+            .values()
+            .map(|&entity| {
+                ProbeMesh::new(RenderedMesh {
+                    anchor: world.get::<AbsolutePosition>(entity).unwrap().0,
+                    mesh: meshes
+                        .get(&world.get::<Mesh3d>(entity).unwrap().0)
+                        .unwrap()
+                        .clone(),
+                    stats: MeshStats::default(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut max_ray_error = 0.0_f64;
+        for dir in [sw_cell, ne_cell, center(gx - 1, gy), center(gx, gy - 1)] {
+            let outer = volume.outer_radius(&grid, dir).unwrap();
+            let eye = dir * (outer + 1.0);
+            let hit = probes
+                .iter()
+                .map(|m| m.first_hit(eye, -dir, 2.))
+                .fold(f64::INFINITY, f64::min);
+            let err = (hit - 1.).abs();
+            assert!(
+                err < 0.001,
+                "actual E97 surface ray across corner has {err}m error"
+            );
+            max_ray_error = max_ray_error.max(err);
+        }
+        assert_eq!((volume.removed_m3(), ledger.earned), stamp);
+        eprintln!(
+            "E229 real seed42 corner: 4/4 incremental meshes equal full positions/normals/material/index; old diagonal normals changed={changed} max_delta={max_change:.9}; removed_m3={:.9} earned={:.9}; 4 active owners, no stale/duplicate owner; 4 actual corner rays max_error_m={max_ray_error:.9}",
+            stamp.0, stamp.1
+        );
+    }
+
+    #[test]
+    fn e229_rotated_chart_halo_uses_actual_foreign_cell_owners_and_bounded_cache() {
+        use crate::{
+            balancing::{Balancing, strata::WorldSeed},
+            game::home_base::HomeBase,
+        };
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = super::super::volume_round::VolumeRound::new(profile, &grid, &home).unwrap();
+        let src = ExcavationSource {
+            grid: &grid,
+            relief: &volume.relief,
+            strata: &volume.strata,
+            excavation: &volume.excavation,
+        };
+        let baseline = volume.strata.baseline(&grid, &volume.relief);
+        let h = HexId(20);
+        let interior = PatchKey { hex: h, x: 0, y: 0 };
+        // Independent, full real read set without the analytical interior
+        // cull. This checks that the optimization cannot hide a foreign cell.
+        let full_reads = |key: PatchKey| {
+            let n = PATCH_CELLS as i32;
+            let r = WALL_NORMAL_HALO;
+            let (gx, gy) = (i32::from(key.x) * n, i32::from(key.y) * n);
+            let mut keys = BTreeSet::new();
+            for y in -r..n + r {
+                for x in -r..n + r {
+                    let d = grid.from_local(key.hex, cell_center(gx + x, gy + y));
+                    if grid.hex_at_from(key.hex, d) != key.hex {
+                        let actual = volume.excavation.sample_at(&grid, &baseline, d).unwrap();
+                        assert_ne!(actual.key.hex, key.hex);
+                        keys.insert(actual.key);
+                    }
+                }
+            }
+            keys
+        };
+        assert_eq!(foreign_halo_sources(&src, interior), full_reads(interior));
+        assert!(foreign_halo_sources(&src, interior).is_empty());
+        let corners = grid.corners(h);
+        let mut state = VolumeViewState::default();
+        let mut dependencies = 0;
+        let mut reverse_only = 0;
+        let unrelated = PatchKey {
+            hex: HexId(1000),
+            x: 0,
+            y: 0,
+        };
+        for i in 0..corners.len() {
+            // Actual canonical edges and three-chart vertices. Locate a
+            // clipped, visible patch whose own fixed halo queries foreign
+            // owner cells (not fake neighboring coordinate offsets).
+            for d in [
+                corners[i],
+                edge_direction(corners[i], corners[(i + 1) % corners.len()], 7, EDGE_STEPS),
+            ] {
+                let p = (grid.to_local(h, d) / PATCH_M).floor();
+                let k = PatchKey {
+                    hex: h,
+                    x: p.x as i16,
+                    y: p.y as i16,
+                };
+                if !intersects_field(&grid, k) {
+                    continue;
+                }
+                let actual = full_reads(k);
+                assert_eq!(foreign_halo_sources(&src, k), actual);
+                if actual.is_empty() {
+                    continue;
+                }
+                // Test not-yet-active but genuinely staged owner too; no
+                // dependency may dirty a remote unrelated published patch.
+                state.patches.clear();
+                state.patches.insert(unrelated, Entity::PLACEHOLDER);
+                state.field_swap = Some(FieldSwap {
+                    hex: k.hex,
+                    target_detail: true,
+                    target: BTreeSet::from([k]),
+                    coarse: CoarsePlan::default(),
+                    complete: false,
+                    background: Entity::PLACEHOLDER,
+                    pending: VecDeque::from([k]),
+                    new_patches: BTreeMap::new(),
+                    ready_at: None,
+                });
+                state.dirty_patches.clear();
+                for source in &actual {
+                    if !affected_depth_patch_keys(&grid, *source).contains(&k) {
+                        reverse_only += 1;
+                    }
+                    invalidate_depth_meshes(&src, &mut state, &BTreeSet::from([*source]));
+                    assert_eq!(
+                        state.dirty_patches,
+                        BTreeSet::from([k]),
+                        "read-set foreign source {source:?} omitted actual dependent {k:?} or dirtied unrelated owner"
+                    );
+                    state.dirty_patches.clear();
+                    dependencies += 1;
+                }
+                assert!(state.foreign_halos.len() <= 2);
+            }
+        }
+        assert!(
+            dependencies > 0,
+            "fixture must exercise rotated actual chart reads"
+        );
+        eprintln!(
+            "E229 rotated chart real stencil: {dependencies} foreign patch dependencies invalidated ({reverse_only} missed by sparse owner mapping); cache bounded by active/staged owners"
         );
     }
     #[test]
@@ -5825,6 +6339,10 @@ struct VolumeViewState {
     missing: VecDeque<HexId>,
     dirty_fields: BTreeSet<HexId>,
     dirty_patches: BTreeSet<PatchKey>,
+    // Static read sets only for currently active/staged exact patch owners.
+    // Reset on SnapshotEpoch; never accumulate departed terrain or affect
+    // the existing geometry-selection/contact budget.
+    foreign_halos: BTreeMap<PatchKey, BTreeSet<PatchKey>>,
     field_swap: Option<FieldSwap>,
     // Independent one-background refresh, same exact mask and identical
     // frozen exact interfaces. No additional active owners or fine meshes.
@@ -6953,7 +7471,7 @@ fn nature_tint_rgb(index: usize) -> [f32; 3] {
             2 => [0.40, 0.265, 0.105],  // golden dry soil
             3 => [0.22, 0.28, 0.34],    // cool heather
             4 => [0.13, 0.085, 0.10],   // warm basalt
-            _ => [0.22, 0.17, 0.32],     // fungal lilac
+            _ => [0.22, 0.17, 0.32],    // fungal lilac
         };
     }
     // E92 muted nature palette, linear RGB. Under thin ice this is a subtle
@@ -7020,6 +7538,97 @@ fn tint_buffers(
         data = vec![[0.; 4]; 2];
     }
     (fields, data)
+}
+
+/// The renderer's own dirty stream, shared by actual host edits and guest
+/// updates. Keep the existing coarse/ownership invalidation unchanged; add
+/// the dependent normal halo only for exact owners which can be published.
+fn invalidate_depth_meshes(
+    source: &ExcavationSource,
+    state: &mut VolumeViewState,
+    dirty: &BTreeSet<PatchKey>,
+) {
+    let grid = source.grid;
+    if dirty.is_empty() {
+        return;
+    }
+    let active_or_staged = state
+        .patches
+        .keys()
+        .copied()
+        .chain(
+            state
+                .field_swap
+                .iter()
+                .flat_map(|s| s.target.iter().copied()),
+        )
+        .chain(
+            state
+                .contact_coarse_swap
+                .iter()
+                .flat_map(|s| s.target.iter().copied()),
+        )
+        .collect::<BTreeSet<_>>();
+    state
+        .foreign_halos
+        .retain(|key, _| active_or_staged.contains(key));
+    for &key in dirty {
+        let own = state
+            .fields
+            .get(&key.hex)
+            .is_some_and(|f| f.owned.contains(&key));
+        if !own {
+            state.dirty_fields.insert(key.hex);
+        }
+        state.dirty_patches.extend(
+            affected_depth_patch_keys(grid, key)
+                .into_iter()
+                .filter(|neighbor| active_or_staged.contains(neighbor)),
+        );
+    }
+    // For a rotated chart edge the dependency is not necessarily a simple
+    // offset in the changed chart. Read the actual fixed stencil once per
+    // active/staged patch, and queue only candidates that really read an
+    // affected foreign key; no new visible/hidden meshes or mesh jobs here.
+    for key in active_or_staged {
+        if !dirty.iter().any(|d| d.hex != key.hex) || state.dirty_patches.contains(&key) {
+            continue;
+        }
+        let sources = state
+            .foreign_halos
+            .entry(key)
+            .or_insert_with(|| foreign_halo_sources(source, key));
+        if !sources.is_disjoint(dirty) {
+            state.dirty_patches.insert(key);
+        }
+    }
+}
+
+/// Every staged exact replacement preserves the previous visible owner
+/// until the existing upload dwell expires. The normal halo uses this
+/// same publication path (including actual E109 support priorities).
+fn publish_ready_patch_swaps(commands: &mut Commands, state: &mut VolumeViewState, frame: u64) {
+    let ready: Vec<_> = state
+        .patch_swaps
+        .iter()
+        .filter(|(_, s)| s.ready_at <= frame)
+        .map(|(&k, _)| k)
+        .collect();
+    for k in ready {
+        let s = state.patch_swaps.remove(&k).unwrap();
+        let still_owned = state
+            .fields
+            .get(&k.hex)
+            .is_some_and(|f| f.owned.contains(&k));
+        if still_owned {
+            if let Some(old) = state.patches.insert(k, s.entity) {
+                remove_entity(commands, old);
+            }
+            publish(commands, s.entity);
+        } else {
+            remove_entity(commands, s.entity);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7110,25 +7719,7 @@ fn update_volume_view(
         excavation: &volume.excavation,
     };
     let changed = !dirty.is_empty() || !fields.is_empty();
-    for key in dirty {
-        let own = state
-            .fields
-            .get(&key.hex)
-            .is_some_and(|f| f.owned.contains(&key));
-        if !own {
-            state.dirty_fields.insert(key.hex);
-        }
-        for neighbor in affected_patch_keys(&grid, key) {
-            if state.patches.contains_key(&neighbor)
-                || state
-                    .field_swap
-                    .as_ref()
-                    .is_some_and(|s| s.target.contains(&neighbor))
-            {
-                state.dirty_patches.insert(neighbor);
-            }
-        }
-    }
+    invalidate_depth_meshes(&source, &mut state, &dirty);
     for h in fields {
         // An ordinary exact patch update needs no far mesh rebuild. A field
         // completion or an edit not yet fine-owned does.
@@ -7218,27 +7809,7 @@ fn update_volume_view(
         let swap = state.field_swap.take().unwrap();
         commit_field_swap(&mut commands, &mut state, &grid, swap);
     }
-    let ready: Vec<_> = state
-        .patch_swaps
-        .iter()
-        .filter(|(_, s)| s.ready_at <= frame)
-        .map(|(&k, _)| k)
-        .collect();
-    for k in ready {
-        let s = state.patch_swaps.remove(&k).unwrap();
-        let still_owned = state
-            .fields
-            .get(&k.hex)
-            .is_some_and(|f| f.owned.contains(&k));
-        if still_owned {
-            if let Some(old) = state.patches.insert(k, s.entity) {
-                remove_entity(&mut commands, old);
-            }
-            publish(&mut commands, s.entity);
-        } else {
-            remove_entity(&mut commands, s.entity);
-        }
-    }
+    publish_ready_patch_swaps(&mut commands, &mut state, frame);
 
     // Low-altitude rejoin/large movement: never leave the camera's own
     // physical field behind the generic far-mesh queue. The original boot

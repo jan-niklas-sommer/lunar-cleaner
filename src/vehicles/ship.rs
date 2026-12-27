@@ -8,11 +8,15 @@ use super::{
     fleet::{Driver, Fleet, Vehicle, VehicleKind},
 };
 use crate::{
+    audio::ice_layers::{ConfirmedLayerEvents, LayerSet},
     balancing::Balancing,
     input::{HudLines, Toasts},
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
-    session::{GameState, LocalPlayer, RoundSetup, SimSet, TickHits, TickThaw, types::*},
+    session::{
+        GameState, LocalPlayer, Players, RoundSetup, SimSet, SnapshotEpoch, TickHits, TickThaw,
+        TickVolume, types::*,
+    },
     supply::{placement::Buildings, solar::PowerNetwork},
     tools::{thermal, use_tool::arc_m},
     world_origin::AbsolutePosition,
@@ -44,6 +48,7 @@ impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShipTracks>()
             .init_resource::<BreathCount>()
+            .init_resource::<ShipVolumeCursor>()
             .add_systems(Startup, create_assets)
             .add_systems(RoundSetup, reset_round)
             .add_systems(
@@ -55,6 +60,7 @@ impl Plugin for ShipPlugin {
                     charge_ships.in_set(SimSet::Systems),
                     thaw_with_ships.in_set(SimSet::Tools),
                     count_breaths.in_set(SimSet::Output),
+                    show_ship_volume.in_set(LayerSet::Feedback),
                 ),
             )
             .add_systems(
@@ -93,10 +99,12 @@ fn reset_round(
     mut commands: Commands,
     mut tracks: ResMut<ShipTracks>,
     mut breaths: ResMut<BreathCount>,
+    mut volume_cursor: ResMut<ShipVolumeCursor>,
     roots: Query<Entity, With<ShipRoot>>,
 ) {
     tracks.0.clear();
     *breaths = BreathCount::default();
+    *volume_cursor = ShipVolumeCursor::default();
     for root in &roots {
         commands.entity(root).try_despawn();
     }
@@ -362,17 +370,114 @@ fn local_ship(fleet: &Fleet, player: PlayerId) -> Option<&Vehicle> {
         .find(|v| is_ship(v) && v.driver == Some(Driver::Player(player)))
 }
 
-/// Eine ununterbrochene Sekunde Arbeit bei vollem Schwebetempo auf frischem Eis.
+/// Local confirmation cursor, not a replicated or saved gameplay state.
+/// E110 already transports and validates bounded material contacts against
+/// their actual E97/E101 receipt on both Host and Guest. Do not invent a new
+/// wire key, infer this driver's amount from a team receipt, or assume a
+/// missing bounded sample means no work.
+#[derive(Resource, Default)]
+struct ShipVolumeCursor {
+    epoch: Option<u64>,
+    player: Option<PlayerId>,
+    seen: Option<u64>,
+    shown: bool,
+}
+fn show_ship_volume(
+    epoch: Res<SnapshotEpoch>,
+    local: Res<LocalPlayer>,
+    ice: Res<IceWorld>,
+    fleet: Res<Fleet>,
+    players: Res<Players>,
+    tick: Res<TickVolume>,
+    events: Option<Res<ConfirmedLayerEvents>>,
+    mut cursor: ResMut<ShipVolumeCursor>,
+    mut toasts: ResMut<Toasts>,
+) {
+    let Some(volume) = ice.volume() else {
+        return;
+    };
+    if cursor.epoch != Some(epoch.0) || cursor.player != Some(local.0) {
+        // A save/join/rejoin may contain an existing accounting summary and
+        // retained contact frame. Baseline to the actual receipt floor and
+        // let only subsequent individual live events create a toast.
+        cursor.epoch = Some(epoch.0);
+        cursor.player = Some(local.0);
+        cursor.seen = volume.accounting.last_seq();
+        cursor.shown = false;
+        return;
+    }
+    let Some(events) = events.as_deref() else {
+        return;
+    };
+    let (Some(seq), Some(receipt)) = (events.seq, tick.receipt.as_ref()) else {
+        return;
+    };
+    if receipt.seq != seq
+        || volume.accounting.last_seq() != Some(seq)
+        || volume.accounting.last_receipt.as_ref() != Some(receipt)
+        || cursor.seen.is_some_and(|last| seq <= last)
+    {
+        return;
+    }
+    cursor.seen = Some(seq);
+    if cursor.shown {
+        return;
+    }
+    let Some(p) = players.get(local.0).filter(|p| p.connected) else {
+        return;
+    };
+    let Some(ship) = p.vehicle.and_then(|id| fleet.all.get(&id)).filter(|v| {
+        is_ship(v)
+            && v.driver == Some(Driver::Player(local.0))
+            && v.working
+            && !v.flying
+            && !v.intent.fly
+    }) else {
+        return;
+    };
+    // Existing bounded E110 samples are individually confirmed by the same
+    // committed direct-material amount, support height and receipt sequence.
+    // Choose the strongest real representative contact for this exact ship;
+    // do not present its sample as all material removed by the vehicle.
+    let Some(c) = events
+        .contacts
+        .iter()
+        .filter(|c| {
+            c.cause == Cause::Vehicle(ship.id)
+                && c.direct_m3.is_finite()
+                && c.direct_m3 > 0.
+                && c.patch_m3.is_finite()
+                && c.patch_m3 > 0.
+                && c.patch_m3 <= c.direct_m3 * (1. + 1e-8)
+        })
+        .max_by(|a, b| a.patch_m3.total_cmp(&b.patch_m3))
+    else {
+        return;
+    };
+    let Some(icon) = crate::ui::status_icons::for_material_key(c.material.key()) else {
+        return;
+    };
+    cursor.shown = true;
+    toasts.0.push(format!(
+        "Schwebearbeit bestätigt: {} direkt abgetragen",
+        icon.label()
+    ));
+}
+
+/// Legacy area worlds retain their original breath-equivalent measure.
+/// In volume worlds the dedicated committed direct-volume notice above is
+/// intentionally independent of the old zero-area completion bridge.
 fn count_breaths(
     time: Res<Time>,
     values: Res<Balancing>,
     local: Res<LocalPlayer>,
     fleet: Res<Fleet>,
     thaw: Res<TickThaw>,
+    ice: Option<Res<IceWorld>>,
     mut count: ResMut<BreathCount>,
     mut toasts: ResMut<Toasts>,
 ) {
-    if count.shown {
+    if count.shown || ice.as_deref().is_some_and(|i| i.volume().is_some()) {
         return;
     }
     let ship = local_ship(&fleet, local.0)
@@ -933,5 +1038,337 @@ mod volume_producer_tests {
         world.resource_mut::<TickHits>().0.clear();
         world.run_system_once(thaw_with_ships).unwrap();
         assert!(world.resource::<TickHits>().0.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod volume_feedback_tests {
+    use super::*;
+    use crate::{
+        audio::{
+            ice_layers::{IceLayerAudioPlugin, LayerContactFrame},
+            mixer::AudioRequests,
+        },
+        balancing::strata::MaterialId,
+        economy::ledger::Ledger,
+        planet::ice::IcePlugin,
+        session::{Replication, Role, is_authority},
+        tools::thermal::{fixture_volume_ice, fixture_work_direction},
+        vehicles::{
+            fleet::vehicle_supply_tests::{clock, values, vehicle},
+            terrain_contact::{VolumeContact, flight_floor},
+        },
+        world_origin::WorldOrigin,
+    };
+    use bevy::{ecs::system::RunSystemOnce, state::app::StatesPlugin};
+    use std::time::Duration;
+
+    fn feedback_app(role: Role, local: PlayerId) -> App {
+        let mut a = App::new();
+        a.add_plugins((MinimalPlugins, StatesPlugin, IceLayerAudioPlugin))
+            .init_state::<GameState>()
+            .init_resource::<AudioRequests>()
+            .init_resource::<WorldOrigin>()
+            .init_resource::<Toasts>()
+            .init_resource::<ShipVolumeCursor>()
+            .init_resource::<TickVolume>()
+            .insert_resource(SnapshotEpoch(1))
+            .insert_resource(role)
+            .insert_resource(LocalPlayer(local))
+            // Exactly the production authority boundary: a Guest receives
+            // a confirmed frame/receipt, never publishes from empty deltas.
+            .configure_sets(
+                FixedUpdate,
+                (
+                    SimSet::Movement,
+                    SimSet::Tools,
+                    SimSet::Thaw,
+                    SimSet::AfterThaw.run_if(is_authority),
+                    SimSet::Output,
+                )
+                    .chain(),
+            )
+            .add_systems(FixedUpdate, show_ship_volume.in_set(LayerSet::Feedback));
+        a
+    }
+    fn playing(w: &mut World) {
+        w.resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        w.run_schedule(StateTransition);
+        w.run_schedule(RoundSetup);
+    }
+    #[test]
+    fn e231_actual_ship_feedback_reuses_confirmed_contact_no_replay() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        let ice = fixture_volume_ice(&b, &grid);
+        let up = fixture_work_direction(&ice, &grid, 22.0);
+        let anchor = ice.volume().unwrap().relief.start_direction();
+        let heading = up.cross(anchor).normalize();
+        let contact = VolumeContact::new(&grid, Some(&ice)).unwrap();
+        let spec = contact
+            .profile()
+            .strata
+            .fahrwerk
+            .vehicle(VehicleKind::Raumschiff);
+        let floor = flight_floor(&contact, spec, up, heading).unwrap();
+        // Controlled starting fixture only. Every measured displacement,
+        // offered heat, material delta and payment comes through real systems.
+        let mut ship = vehicle(VehicleKind::Raumschiff, up * (floor + spec.abstand_m));
+        ship.forward = heading;
+        ship.driver = Some(Driver::Player(PlayerId::GUEST));
+        ship.speed = ship.max_speed(&b);
+        ship.intent.throttle = 1.;
+        ship.intent.work = true;
+        ship.energy = 10.;
+        let id = ship.id;
+        let mut fleet = Fleet::default();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: anchor * r,
+                look: heading,
+            },
+        );
+        players.join(
+            PlayerId::GUEST,
+            PlayerPose {
+                pos: ship.pos,
+                look: heading,
+            },
+        );
+        players.get_mut(PlayerId::GUEST).unwrap().vehicle = Some(id);
+        fleet.all.insert(id, ship);
+        let other_pos = fixture_work_direction(&ice, &grid, -25.);
+        let other_heat = thermal::pulse_hit(&b, &ice.volume().unwrap().profile, "atem").unwrap();
+        let mut app = feedback_app(Role::Host, PlayerId::HOST);
+        app.add_plugins(IcePlugin)
+            .init_resource::<TickHits>()
+            .init_resource::<TickThaw>()
+            .init_resource::<ShipTracks>()
+            .init_resource::<Ledger>()
+            .insert_resource(b.clone())
+            .insert_resource(grid)
+            .insert_resource(ice)
+            .insert_resource(fleet)
+            .insert_resource(players)
+            .add_systems(
+                FixedUpdate,
+                (
+                    move_ships.in_set(SimSet::Movement),
+                    thaw_with_ships.in_set(SimSet::Tools),
+                ),
+            );
+        app.finish();
+        app.cleanup();
+        let w = app.world_mut();
+        playing(w);
+        w.run_system_once(show_ship_volume).unwrap();
+        let mut actual = None;
+        let mut other = 0.;
+        for i in 0..45 {
+            w.resource_mut::<TickHits>().0.clear();
+            *w.resource_mut::<TickVolume>() = TickVolume::default();
+            w.resource_mut::<TickThaw>().0.clear();
+            if i < 8 {
+                // Independent real checked thermal pulse is not the measured
+                // ship's material. E97/E101 book it in the same ordinary tick.
+                let center = crate::tools::use_tool::travel(
+                    other_pos,
+                    other_pos.any_orthonormal_vector(),
+                    0.5 * f64::from(i),
+                    r,
+                );
+                w.resource_mut::<TickHits>().0.push(SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center,
+                        radius_m: 0.12,
+                    },
+                    thermal: Some(other_heat),
+                    max_area_m2: None,
+                });
+            }
+            w.resource_mut::<Time>()
+                .advance_by(Duration::from_secs_f64(1. / 30.));
+            w.run_schedule(FixedUpdate);
+            let tick = w.resource::<TickVolume>();
+            other += tick
+                .deltas
+                .iter()
+                .filter(|d| d.cause == Cause::Player(PlayerId::HOST))
+                .map(|d| {
+                    MaterialId::ALL
+                        .into_iter()
+                        .map(|m| d.direct_m3(m))
+                        .sum::<f64>()
+                })
+                .sum::<f64>();
+            assert!(
+                w.resource::<TickThaw>().0.iter().all(|d| d.direct_m2 == 0.),
+                "real volume bridge never supplies legacy direct area"
+            );
+            let events = w.resource::<ConfirmedLayerEvents>();
+            if let Some(c) = events
+                .contacts
+                .iter()
+                .filter(|c| c.cause == Cause::Vehicle(id))
+                .max_by(|a, b| a.patch_m3.total_cmp(&b.patch_m3))
+                .copied()
+            {
+                let own = tick
+                    .deltas
+                    .iter()
+                    .filter(|d| d.cause == Cause::Vehicle(id))
+                    .map(|d| d.direct_m3(c.material))
+                    .sum::<f64>();
+                assert!(own > 0. && c.patch_m3 > 0. && c.patch_m3 <= own * (1. + 1e-8));
+                assert!((c.direct_m3 - own).abs() < 1e-8 * own.max(1.));
+                assert_eq!(events.seq, tick.receipt.as_ref().map(|r| r.seq));
+                actual = Some((c, tick.receipt.clone().unwrap()));
+                break;
+            }
+        }
+        let (confirmed, receipt) =
+            actual.expect("real E97 ship producer with actual existing E110 confirmed contact");
+        assert!(other > 0. && w.resource::<Ledger>().earned > 0.);
+        assert!(
+            w.resource::<Toasts>().0.is_empty(),
+            "other driver never receives guest's notification"
+        );
+        let cash = w.resource::<Ledger>().money;
+        let snapshots = Replication::encode_all(w);
+        assert_eq!(snapshots.len(), 1, "no additional wire registration");
+        assert_eq!(snapshots[0].key, "e110_kontakt");
+        assert!(Replication::encode_persistent(w).is_empty());
+        assert_eq!(w.resource::<LayerContactFrame>().seq, Some(receipt.seq));
+        w.run_system_once(show_ship_volume).unwrap();
+        assert!(w.resource::<Toasts>().0.is_empty());
+        assert_eq!(
+            w.resource::<Ledger>().money,
+            cash,
+            "presentational feedback must not book another cent"
+        );
+
+        // Existing E110 typed serialized frame + accepted actual volume state
+        // and aggregate receipt, exactly the receiver-side contract (no guest
+        // per-cause TickVolume deltas). This CPU fixture exercises real
+        // publish/confirm systems and state install; it is not a TCP test.
+        let mut guest = feedback_app(Role::Guest, PlayerId::GUEST);
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        guest
+            .insert_resource(fixture_volume_ice(&b, &grid))
+            .insert_resource(grid)
+            .init_resource::<Players>()
+            .init_resource::<Fleet>();
+        guest.finish();
+        guest.cleanup();
+        let g = guest.world_mut();
+        playing(g);
+        g.run_system_once(show_ship_volume).unwrap(); // initial empty live baseline
+        g.insert_resource(w.remove_resource::<IceWorld>().unwrap());
+        g.insert_resource(w.remove_resource::<Fleet>().unwrap());
+        g.insert_resource(w.remove_resource::<Players>().unwrap());
+        g.insert_resource(w.remove_resource::<Ledger>().unwrap());
+        Replication::apply(g, &snapshots).unwrap();
+        g.insert_resource(TickVolume {
+            receipt: Some(receipt.clone()),
+            ..default()
+        });
+        g.run_schedule(FixedUpdate);
+        let expected = format!(
+            "Schwebearbeit bestätigt: {} direkt abgetragen",
+            crate::ui::status_icons::for_material_key(confirmed.material.key())
+                .unwrap()
+                .label()
+        );
+        assert_eq!(g.resource::<Toasts>().0, vec![expected]);
+        g.run_schedule(FixedUpdate);
+        assert_eq!(g.resource::<Toasts>().0.len(), 1);
+        assert_eq!(g.resource::<Ledger>().money, cash);
+        g.resource_mut::<Toasts>().0.clear();
+        // Same result as part of a freshly installed full rejoin snapshot.
+        let mut staging = Replication::prepare_all(g, &snapshots).unwrap();
+        Replication::install_prepared(g, &mut staging);
+        g.resource_mut::<SnapshotEpoch>().0 = 2;
+        g.insert_resource(TickVolume::default());
+        g.run_schedule(FixedUpdate);
+        g.insert_resource(TickVolume {
+            receipt: Some(receipt.clone()),
+            ..default()
+        });
+        g.run_schedule(FixedUpdate);
+        assert!(
+            g.resource::<Toasts>().0.is_empty(),
+            "historical rejoin result must not replay"
+        );
+        // Existing bounded sample may legitimately be missing. Aggregate
+        // receipt alone must never present the team's volume as a ship hit.
+        g.insert_resource(ShipVolumeCursor {
+            epoch: Some(2),
+            player: Some(PlayerId::GUEST),
+            seen: None,
+            shown: false,
+        });
+        g.insert_resource(ConfirmedLayerEvents {
+            seq: Some(receipt.seq),
+            contacts: vec![],
+        });
+        g.run_system_once(show_ship_volume).unwrap();
+        assert!(g.resource::<Toasts>().0.is_empty());
+        println!(
+            "E231 actual E110 ship contact id={} receipt={} material={} representative_patch_m3={:.9} own_material_m3={:.9} other_actual_m3={other:.9} existing_wire_only=true local_guest_once=true rejoin_silent=true missing_sample_silent=true ledger_unchanged=true",
+            id.0,
+            receipt.seq,
+            confirmed.material.key(),
+            confirmed.patch_m3,
+            confirmed.direct_m3
+        );
+    }
+
+    #[test]
+    fn e231_legacy_breath_feedback_keeps_actual_area_contract() {
+        let b = values();
+        let r = b.welt.radius_m as f64;
+        let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+        let dir = grid.center(HexId(0));
+        let mut ice = IceWorld::new(&grid, b.welt.abschluss_prozent);
+        let hit = SurfaceHit {
+            cause: Cause::Vehicle(VehicleId(0)),
+            shape: HitShape::Disc {
+                center: dir,
+                radius_m: 0.35,
+            },
+            thermal: None,
+            max_area_m2: None,
+        };
+        let thaw = ice.apply(&grid, &[hit]);
+        assert!(thaw.iter().any(|d| d.direct_m2 > 0.));
+        let actual_area = thaw.iter().map(|d| d.direct_m2).sum::<f64>();
+        let breath = &b.werkzeuge["atem"];
+        let expected =
+            (actual_area / (breath.m2_pro_s.unwrap() * breath.intervall_s.unwrap())).round() as u64;
+        let mut ship = vehicle(VehicleKind::Raumschiff, dir * (r + HOVER_M));
+        ship.speed = ship.max_speed(&b);
+        ship.working = true;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(ship.id, ship);
+        let mut w = World::new();
+        w.insert_resource(b);
+        w.insert_resource(ice);
+        w.insert_resource(fleet);
+        w.insert_resource(TickThaw(thaw));
+        w.insert_resource(clock());
+        w.insert_resource(LocalPlayer(PlayerId::HOST));
+        w.init_resource::<BreathCount>();
+        w.init_resource::<Toasts>();
+        w.run_system_once(count_breaths).unwrap();
+        w.run_system_once(count_breaths).unwrap();
+        assert_eq!(
+            w.resource::<Toasts>().0,
+            vec![format!("Das waren {} Atemzüge", grouped(expected))]
+        );
     }
 }
