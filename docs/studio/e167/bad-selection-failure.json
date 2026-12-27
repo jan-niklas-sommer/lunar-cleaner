@@ -1,0 +1,6 @@
+{
+  "source": "anim-fixture.blend",
+  "exit": 17,
+  "error": "Blender failed; inspect blender.log for file/object/traceback",
+  "source_unchanged": true
+}
