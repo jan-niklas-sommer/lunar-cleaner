@@ -471,10 +471,12 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
             }
         },
     );
-    let water_now = world
-        .query_filtered::<Entity, With<super::render::WaterSurface>>()
+    let (water_now, coarse_water_now) = world
+        .query::<&super::render::WaterSurface>()
         .iter(world)
-        .count();
+        .fold((0usize, 0usize), |(total, coarse), w| {
+            (total + 1, coarse + usize::from(w.coarse_fallback))
+        });
     s.max_fx = s.max_fx.max(steam_now + runoff_now);
     s.max_steam = s.max_steam.max(steam_now);
     s.max_runoff = s.max_runoff.max(runoff_now);
@@ -596,7 +598,7 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
         .map(|t| t.distance_m);
         let receipt = world.resource::<TickVolume>().receipt.is_some();
         info!(
-            "REVIEW E108 coast frame={frame} elapsed={elapsed:.2}s water_mesh_peak={} fx_peak={} steam_peak={} runoff_peak={} water_airborne_peak={} water_now={water_now} steam_now={steam_now} runoff_now={runoff_now} above_bed_now={above_bed:.3}m grounded_now={grounded} thrust_now={thrust_now} submerged={} wading={} dry={} thrust={} max_above_bed={:.3}m new_gameplay_volume={:.6}m3 tool={} target_dist={target:?} live_receipt={receipt}",
+            "REVIEW E108 coast frame={frame} elapsed={elapsed:.2}s water_mesh_peak={} fx_peak={} steam_peak={} runoff_peak={} water_airborne_peak={} water_now={water_now} coarse_water_now={coarse_water_now} steam_now={steam_now} runoff_now={runoff_now} above_bed_now={above_bed:.3}m grounded_now={grounded} thrust_now={thrust_now} submerged={} wading={} dry={} thrust={} max_above_bed={:.3}m new_gameplay_volume={:.6}m3 tool={} target_dist={target:?} live_receipt={receipt}",
             s.max_water,
             s.max_fx,
             s.max_steam,

@@ -1,7 +1,8 @@
 //! Bounded local E108 water geometry. Neither water nor its optical waves
 //! modify the authoritative bed, depth store, or collision. Active terrain
-//! mesh revisions own partial water patches; complete fields own their own
-//! clipped coarse water only when the matching cleared background is visible.
+//! mesh revisions own exact partial water patches; a nearby active coarse
+//! field may also own its actually FINISHED subpatches when fine LOD drops
+//! them. Complete fields own their clipped local water.
 use super::{CoastSpec, WaterTraversal, fx, water_sample, water_traversal};
 use crate::{
     audio::ice_layers::LayerSet,
@@ -36,6 +37,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// all 80 billion cells and never allocates a spherical ocean.
 const NEAR_PATCH_CAP: usize = 96;
 const COMPLETE_FIELD_CAP: usize = 24;
+// A flight/camera LOD transition must not uncover a rectangular patch of
+// an already cleared pond. Only nearby active coarse field owners may
+// supply the missing exact FINISHED water, under the same overall patch cap.
+const COARSE_FALLBACK_FIELD_CAP: usize = 8;
+const COARSE_FALLBACK_M: f64 = 64.0;
 const BUILDS_PER_FRAME: usize = 2;
 const COAST_VIEW_M: f64 = 650.0;
 const COMPLETE_EDGE_M: f64 = 4.0;
@@ -453,16 +459,73 @@ fn build_complete(grid: &PlanetGrid, volume: &VolumeRound, hex: HexId) -> Option
 }
 
 #[derive(Component)]
-pub(super) struct WaterSurface;
+pub(super) struct WaterSurface {
+    pub(super) coarse_fallback: bool,
+}
 struct Entry {
     owner: Entity,
     entity: Option<Entity>, // empty meshes also memoized for this revision
+}
+#[derive(Default)]
+struct CoarseFallback {
+    // At most eight actual published nearby field revisions, refreshed only
+    // when the camera travels half a patch or a field replaces its mesh.
+    fields: Vec<(HexId, Entity)>,
+    center: Option<DVec3>,
+    patches: Vec<(PatchKey, Entity)>,
 }
 #[derive(Resource, Default)]
 struct CoastViewState {
     epoch: Option<u64>,
     partial: BTreeMap<PatchKey, Entry>,
     complete: BTreeMap<HexId, Entry>,
+    coarse: CoarseFallback,
+}
+fn patch_center(key: PatchKey) -> DVec2 {
+    DVec2::new(f64::from(key.x) + 0.5, f64::from(key.y) + 0.5) * PATCH_M
+}
+
+fn nearby_coarse_patches(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    direction: DVec3,
+    fields: &[(HexId, Entity)],
+) -> Vec<(PatchKey, Entity)> {
+    let mut candidates = Vec::new();
+    for &(hex, owner) in fields.iter().take(COARSE_FALLBACK_FIELD_CAP) {
+        if volume.excavation.is_complete(hex) {
+            continue;
+        }
+        let local = grid.to_local(hex, direction);
+        // Sparse changed keys of the few already published nearby fields,
+        // never the baseline's 80 billion cells or the global dirty stream.
+        for key in volume.excavation.depth().changed_keys_in_hex(hex) {
+            let distance = patch_center(key).distance_squared(local);
+            if distance <= COARSE_FALLBACK_M * COARSE_FALLBACK_M {
+                candidates.push((key, owner, distance));
+            }
+        }
+    }
+    candidates.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+    candidates.truncate(NEAR_PATCH_CAP);
+    candidates
+        .into_iter()
+        .map(|(key, owner, _)| (key, owner))
+        .collect()
+}
+
+fn merge_partial_owners(
+    coarse: &[(PatchKey, Entity)],
+    fine: impl Iterator<Item = (PatchKey, Entity)>,
+) -> BTreeMap<PatchKey, (Entity, bool)> {
+    let mut desired: BTreeMap<_, _> = coarse
+        .iter()
+        .map(|&(key, owner)| (key, (owner, true)))
+        .collect();
+    // Exactly one water owner per key. A published fine mesh wins;
+    // switching LOD never layers two coplanar transparent water surfaces.
+    desired.extend(fine.map(|(key, owner)| (key, (owner, false))));
+    desired
 }
 fn clear_water(
     mut commands: Commands,
@@ -479,13 +542,14 @@ fn spawn_mesh(
     meshes: &mut Assets<Mesh>,
     art: &CoastArt,
     mesh: Option<WaterGeometry>,
+    coarse_fallback: bool,
 ) -> Option<Entity> {
     let mesh = mesh?;
     Some(
         commands
             .spawn((
                 Name::new("Freigelegtes Küstenwasser"),
-                WaterSurface,
+                WaterSurface { coarse_fallback },
                 Mesh3d(meshes.add(mesh.mesh)),
                 MeshMaterial3d(art.water.clone()),
                 AbsolutePosition(mesh.anchor),
@@ -504,7 +568,12 @@ fn prune<K: Ord + Copy>(
     desired: &BTreeMap<K, Entity>,
 ) {
     entries.retain(|key, entry| {
-        let keep = desired.get(key) == Some(&entry.owner);
+        // Same-key revision swaps can take several frames to finish.
+        // Removal is monotone within a snapshot epoch; old emitted water
+        // is still a valid subset, and the replacement will atomically
+        // retire it when its own mesh is ready. Remove immediately only
+        // if the key is no longer desired (or on a snapshot reset).
+        let keep = desired.contains_key(key);
         if !keep && let Some(e) = entry.entity {
             commands.entity(e).try_despawn();
         }
@@ -519,6 +588,7 @@ fn remove_all(commands: &mut Commands, state: &mut CoastViewState) {
     }
     state.partial.clear();
     state.complete.clear();
+    state.coarse = CoarseFallback::default();
 }
 fn sync_water(
     mut commands: Commands,
@@ -562,22 +632,61 @@ fn sync_water(
     complete.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
     complete.truncate(COMPLETE_FIELD_CAP);
     let full: BTreeSet<_> = complete.iter().map(|t| t.0).collect();
-    let mut partial: Vec<_> = fine
+    let Some(direction) = eye.try_normalize() else {
+        return;
+    };
+    let center = direction * grid.radius();
+    let mut coarse_fields: Vec<_> = fields
         .iter()
-        .filter(|(_, p, vis)| **vis != Visibility::Hidden && !full.contains(&p.key.hex))
-        .map(|(e, p, _)| {
-            let local = DVec2::new(f64::from(p.key.x) + 0.5, f64::from(p.key.y) + 0.5) * PATCH_M;
+        .filter(|(_, f, vis)| {
+            !f.complete && **vis != Visibility::Hidden && !volume.excavation.is_complete(f.hex)
+        })
+        .map(|(owner, f, _)| {
             (
-                p.key,
-                e,
-                (grid.from_local(p.key.hex, local) * grid.radius() - eye).length_squared(),
+                f.hex,
+                owner,
+                (grid.center(f.hex) * grid.radius() - center).length_squared(),
             )
         })
         .filter(|t| t.2 <= COAST_VIEW_M * COAST_VIEW_M)
         .collect();
-    partial.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+    coarse_fields.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+    coarse_fields.truncate(COARSE_FALLBACK_FIELD_CAP);
+    let coarse_fields: Vec<_> = coarse_fields.into_iter().map(|(h, e, _)| (h, e)).collect();
+    if state.coarse.fields != coarse_fields
+        || state
+            .coarse
+            .center
+            .is_none_or(|old| old.distance(center) >= PATCH_M * 0.5)
+    {
+        state.coarse.patches = nearby_coarse_patches(&grid, volume, direction, &coarse_fields);
+        state.coarse.fields = coarse_fields;
+        state.coarse.center = Some(center);
+    }
+
+    let owners = merge_partial_owners(
+        &state.coarse.patches,
+        fine.iter()
+            .filter(|(_, p, vis)| {
+                **vis != Visibility::Hidden
+                    && !full.contains(&p.key.hex)
+                    && volume.excavation.depth().patch_has_changes(p.key)
+            })
+            .map(|(e, p, _)| (p.key, e)),
+    );
+    let mut partial: Vec<_> = owners
+        .into_iter()
+        .filter(|(key, _)| !full.contains(&key.hex))
+        .map(|(key, (e, coarse))| {
+            let d2 = (grid.from_local(key.hex, patch_center(key)) * grid.radius() - eye)
+                .length_squared();
+            (key, e, coarse, d2)
+        })
+        .filter(|t| t.3 <= COAST_VIEW_M * COAST_VIEW_M)
+        .collect();
+    partial.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.0.cmp(&b.0)));
     partial.truncate(NEAR_PATCH_CAP);
-    let wanted_partial = partial.iter().map(|&(key, e, _)| (key, e)).collect();
+    let wanted_partial = partial.iter().map(|&(key, e, _, _)| (key, e)).collect();
     let wanted_complete = complete.iter().map(|&(key, e, _)| (key, e)).collect();
     prune(&mut commands, &mut state.partial, &wanted_partial);
     prune(&mut commands, &mut state.complete, &wanted_complete);
@@ -585,11 +694,15 @@ fn sync_water(
     // Independent revision ownership, no stealing terrain or network dirty
     // queues. Water is regenerated only for changed visible mesh entities.
     let mut builds = 0;
-    for (key, owner, _) in partial {
+    for (key, owner, coarse, _) in partial {
         if builds >= BUILDS_PER_FRAME {
             break;
         }
-        if state.partial.contains_key(&key) {
+        if state
+            .partial
+            .get(&key)
+            .is_some_and(|entry| entry.owner == owner)
+        {
             continue;
         }
         let mut any_finished = false;
@@ -598,13 +711,16 @@ fn sync_water(
             .depth()
             .visit_changed_regions(key, |_, cell| any_finished |= cell == DepthCell::FINISHED);
         if !any_finished {
-            state.partial.insert(
+            if let Some(old) = state.partial.insert(
                 key,
                 Entry {
                     owner,
                     entity: None,
                 },
-            );
+            ) && let Some(e) = old.entity
+            {
+                commands.entity(e).try_despawn();
+            }
             continue; // inexpensive negative result; no geometry work
         }
         let entity = spawn_mesh(
@@ -612,14 +728,23 @@ fn sync_water(
             &mut meshes,
             &art,
             build_partial(&grid, volume, key),
+            coarse,
         );
-        state.partial.insert(key, Entry { owner, entity });
+        if let Some(old) = state.partial.insert(key, Entry { owner, entity })
+            && let Some(e) = old.entity
+        {
+            commands.entity(e).try_despawn();
+        }
         builds += 1;
     }
     // Reserve a completed-field build even if the partial queue is busy,
     // but no more than one such large mesh per frame.
     for (hex, owner, _) in complete {
-        if state.complete.contains_key(&hex) {
+        if state
+            .complete
+            .get(&hex)
+            .is_some_and(|entry| entry.owner == owner)
+        {
             continue;
         }
         let entity = spawn_mesh(
@@ -627,8 +752,13 @@ fn sync_water(
             &mut meshes,
             &art,
             build_complete(&grid, volume, hex),
+            false,
         );
-        state.complete.insert(hex, Entry { owner, entity });
+        if let Some(old) = state.complete.insert(hex, Entry { owner, entity })
+            && let Some(e) = old.entity
+        {
+            commands.entity(e).try_despawn();
+        }
         break;
     }
 }
@@ -694,6 +824,112 @@ impl Plugin for CoastPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn seeded_real_coast_water_survives_missing_fine_patch_owners() {
+        use crate::{
+            balancing::strata::{MaterialId, ToolFamily, WorldSeed},
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            planet::excavation::VolumeHit,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, Some(strata)) = Balancing::load_bundle(crate::balancing::PATH).unwrap() else {
+            panic!("bundled coast profile")
+        };
+        let profile = strata.freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, values.welt.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut v = VolumeRound::new(profile, &grid, &home).unwrap();
+        let shore =
+            super::super::review::find_shore(&grid, &v, values.bewegung.augenhoehe_m).unwrap();
+        // Exactly the checked isolated coast demo setup, not painted depth.
+        let rate = MaterialId::ALL
+            .into_iter()
+            .map(|m| {
+                let mat = v.profile.material(m);
+                mat.waerme_pro_m3 / mat.efficiency(ToolFamily::Plasma)
+            })
+            .fold(0., f64::max);
+        let radius_m = 6.2_f64;
+        let energy_uj = (2.
+            * std::f64::consts::PI
+            * (radius_m + 0.1).powi(2)
+            * v.profile.strata.verteilung.max_saeule_m
+            * rate
+            * 1e6)
+            .ceil() as u64;
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj,
+        };
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: shore.center,
+                    radius_m,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        let (_, receipt) = v
+            .process(&grid, &values, &mut Ledger::default(), &[hit])
+            .unwrap();
+        assert!(receipt.is_some());
+        // True generated wet patches can be identified without a render
+        // camera or synthetic water mask; proof survives simulated LOD loss.
+        let changed: Vec<_> = v.excavation.depth().changed_keys().collect();
+        let wet: Vec<_> = changed
+            .iter()
+            .copied()
+            .filter(|&key| build_partial(&grid, &v, key).is_some())
+            .collect();
+        assert!(wet.len() > 25 && wet.len() < NEAR_PATCH_CAP);
+        let mut ecs = World::new();
+        let field_ids: BTreeSet<_> = changed.iter().map(|p| p.hex).collect();
+        let fields: Vec<_> = field_ids
+            .iter()
+            .copied()
+            .map(|h| (h, ecs.spawn_empty().id()))
+            .collect();
+        let fallback = nearby_coarse_patches(&grid, &v, shore.center, &fields);
+        assert!(fallback.len() <= NEAR_PATCH_CAP);
+        let fine: BTreeMap<_, _> = wet
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(index, _)| index % 3 != 0)
+            .map(|(_, key)| (key, ecs.spawn_empty().id()))
+            .collect();
+        let desired = merge_partial_owners(&fallback, fine.iter().map(|(&k, &e)| (k, e)));
+        assert!(desired.len() <= NEAR_PATCH_CAP);
+        let mut inherited = 0;
+        for key in wet {
+            let (owner, coarse) = desired[&key];
+            if let Some(&exact) = fine.get(&key) {
+                assert_eq!((owner, coarse), (exact, false));
+            } else {
+                assert!(coarse);
+                assert!(fields.contains(&(key.hex, owner)));
+                inherited += 1;
+            }
+        }
+        assert!(inherited >= 8, "visible wet squares with no fine owner");
+        assert!(v.sample(&grid, shore.rim).unwrap().remaining_m > 0.);
+        assert!(
+            water_sample(
+                &v.profile,
+                v.relief.start_direction(),
+                shore.rim,
+                &v.sample(&grid, shore.rim).unwrap()
+            )
+            .is_none()
+        );
+    }
+
     #[test]
     fn one_cleared_cell_emits_only_its_local_inset_water() {
         let grid = PlanetGrid::new(2000.0, 10_000.0);

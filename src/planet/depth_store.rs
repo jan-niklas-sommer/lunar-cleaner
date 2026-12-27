@@ -563,6 +563,12 @@ impl DepthStore {
         Self::default()
     }
 
+    /// Read-only sparse membership: unchanged fine render patches should
+    /// not consume the bounded partial-water owner budget.
+    pub fn patch_has_changes(&self, key: PatchKey) -> bool {
+        self.patches.contains_key(&key)
+    }
+
     /// Exact existing root marker, no allocation, baseline generation or
     /// traversal. An interior completely removed patch needs no fine wall
     /// budget; clipped or mixed patches deliberately return false.
