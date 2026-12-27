@@ -234,15 +234,15 @@
     },
     {
       "task": "E191-E226-QA-RUNNERS",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/review_e191_local.ps1",
         "tools/review_e226.ps1",
         "docs/abnahme/E191-E226-review-runner.md"
       ],
-      "note": "ice_sim: sichere QA-Runner-Fix fuer tatsaechlich beobachtete PS7 empty-env/obsoleten E235 logmatcher, explizite Cozy Home Gate Option, keine Produktivguard-Lockerung, CPU/mock ohne GPU",
-      "updated": "2026-12-27T14:33:38+00:00"
+      "note": "ice_sim 4af8b0c: 59 CPU/parser/mock assertions incl4 reale versteckte pwsh-children, sichere env restoration/log gates, keine GPU; Core Integration folgt",
+      "updated": "2026-12-27T14:42:27+00:00"
     },
     {
       "task": "E229-CORE-HALO",
@@ -290,6 +290,18 @@
       ],
       "note": "vehicles: Gasfluss an tatsaechliche Rohrmittellinie, Plasmaschiff echtes Volumen-Feedback ohne Flaechenkonstante, Sitzvertrag dokumentieren, keine andere Physik",
       "updated": "2026-12-27T14:39:13+00:00"
+    },
+    {
+      "task": "E230-CORE-STATS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/excavation.rs",
+        "src/planet/volume_round.rs",
+        "docs/abnahme/E230-stats.md"
+      ],
+      "note": "ice_sim: gemeinsamer abgeleiteter genauer Volumen-Kennwert aus bestaetigten Feldveraenderungen, Rollback/Load/Delta wiederherstellbar, keine Save/schema/Economy-Aenderung, CPU correctness; Performancevergleich nach Nutzerwunsch spaeter",
+      "updated": "2026-12-27T14:42:27+00:00"
     }
   ],
   "acks": [
@@ -307,5 +319,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:40:35+00:00"
+  "reported_at": "2026-12-27T14:42:27+00:00"
 }
