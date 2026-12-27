@@ -3717,9 +3717,14 @@ mod tests {
                 .values()
                 .flat_map(|k| k.iter().copied())
                 .collect::<BTreeSet<_>>();
-            let fields = (0..=((physical.distance_m + 6.) / 2.).ceil() as i32)
+            let mut fields = (0..=((physical.distance_m + 6.) / 2.).ceil() as i32)
                 .map(|i| grid.hex_at(eye + ray * (f64::from(i) * 2.)))
                 .collect::<BTreeSet<_>>();
+            // Include the authoritative hit chart and its actual neighbors
+            // even if the ray clips a very narrow corner between probes.
+            let hit_hex = grid.hex_at(physical.point);
+            fields.insert(hit_hex);
+            fields.extend(grid.neighbors(hit_hex).iter().copied());
             let mut nearest = f64::INFINITY;
             let mut tile_count = 0;
             let mut coarse_triangles = 0;
