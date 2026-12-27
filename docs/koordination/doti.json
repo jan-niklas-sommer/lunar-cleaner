@@ -299,16 +299,16 @@
     },
     {
       "task": "E124-DOT-PRODUCTION-UI",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/production.rs",
         "src/ui.rs",
         "src/ui/session.rs",
         "docs/abnahme/E124-doti.md"
       ],
-      "note": "Integrate real production view into existing Pause/Cozy Lunex menu, exact tested E120 candidate base, only own modal and bind actual stats",
-      "updated": "2026-12-27T17:41:54+00:00"
+      "note": "Live source 7ab7609 plus f88bc32/94941d8, central actual UI test queued",
+      "updated": "2026-12-27T17:49:40+00:00"
     },
     {
       "task": "E120-DOT-LOCALE",
@@ -395,6 +395,17 @@
       ],
       "note": "Attach actual host-frozen profile and existing volume tick to one E235 sky/SunKey/exposure pass; legacy unchanged; coordinate E114",
       "updated": "2026-12-27T17:49:11+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH-UI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/research.rs",
+        "docs/abnahme/E128-ui-doti.md"
+      ],
+      "note": "Actual Lunex research graph view, typed quote and host-action adapter, no fabricated UI purchase/results",
+      "updated": "2026-12-27T17:49:40+00:00"
     }
   ],
   "acks": [
@@ -422,5 +433,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:49:11+00:00"
+  "reported_at": "2026-12-27T17:49:40+00:00"
 }
