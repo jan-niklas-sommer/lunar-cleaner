@@ -25,7 +25,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     thread,
     time::Instant,
 };
@@ -59,50 +59,74 @@ fn generated_field_totals(
         .clamp(1, MAX_FIELD_VALIDATION_WORKERS)
         .min(keys.len());
     let next = AtomicUsize::new(0);
+    let canceled = AtomicBool::new(false);
     thread::scope(|scope| {
         let mut jobs = Vec::with_capacity(workers);
+        let mut first_error = None;
         for id in 0..workers {
             let next = &next;
+            let canceled = &canceled;
             let name = format!("eisplanet-feldpruefung-{id}");
-            let job = thread::Builder::new()
-                .name(name)
-                .spawn_scoped(
-                    scope,
-                    move || -> Result<Vec<(HexId, InitialField)>, String> {
-                        // No shared mutex around generated columns. All workers
-                        // independently use the same validated profile and ground.
-                        let world = StrataWorld::new(profile)?;
-                        let baseline = world.baseline(grid, relief);
-                        let mut local = Vec::new();
-                        loop {
-                            let start = next.fetch_add(FIELD_WORK_CHUNK, Ordering::Relaxed);
-                            if start >= keys.len() {
-                                break;
-                            }
-                            let end = (start + FIELD_WORK_CHUNK).min(keys.len());
-                            for &hex in &keys[start..end] {
-                                local.push((hex, baseline.initial_field(hex)));
-                            }
+            let job = thread::Builder::new().name(name).spawn_scoped(
+                scope,
+                move || -> Result<Vec<(HexId, InitialField)>, String> {
+                    // No shared mutex around generated columns. All workers
+                    // independently use the same validated profile and ground.
+                    let world = StrataWorld::new(profile)?;
+                    let baseline = world.baseline(grid, relief);
+                    let mut local = Vec::new();
+                    while !canceled.load(Ordering::Relaxed) {
+                        let start = next.fetch_add(FIELD_WORK_CHUNK, Ordering::Relaxed);
+                        if start >= keys.len() {
+                            break;
                         }
-                        Ok(local)
-                    },
-                )
-                .map_err(|error| {
-                    format!("Exakte Feldprüfung konnte nicht gestartet werden: {error}")
-                })?;
-            jobs.push(job);
-        }
-        let mut exact = BTreeMap::new();
-        // scope also waits for every started worker on early error.
-        for job in jobs {
-            let local = job
-                .join()
-                .map_err(|_| "Exakte Generator-Feldprüfung abgebrochen.")??;
-            for (hex, mass) in local {
-                if exact.insert(hex, mass).is_some() {
-                    return Err("Doppelte regenerierte Feldbilanz.".into());
+                        let end = (start + FIELD_WORK_CHUNK).min(keys.len());
+                        for &hex in &keys[start..end] {
+                            local.push((hex, baseline.initial_field(hex)));
+                        }
+                    }
+                    Ok(local)
+                },
+            );
+            match job {
+                Ok(job) => jobs.push(job),
+                Err(error) => {
+                    canceled.store(true, Ordering::Relaxed);
+                    first_error = Some(format!(
+                        "Exakte Feldprüfung konnte nicht gestartet werden: {error}"
+                    ));
+                    break;
                 }
             }
+        }
+        let mut exact = BTreeMap::new();
+        // Explicitly join every started worker even on an earlier failure;
+        // otherwise scope's implicit join could rethrow a second worker panic.
+        for job in jobs {
+            match job.join() {
+                Ok(Ok(local)) if first_error.is_none() => {
+                    for (hex, mass) in local {
+                        if exact.insert(hex, mass).is_some() {
+                            first_error = Some("Doppelte regenerierte Feldbilanz.".into());
+                            canceled.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => {
+                    first_error.get_or_insert(error);
+                    canceled.store(true, Ordering::Relaxed);
+                }
+                Err(_) => {
+                    first_error
+                        .get_or_insert_with(|| "Exakte Generator-Feldprüfung abgebrochen.".into());
+                    canceled.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        if let Some(error) = first_error {
+            return Err(error);
         }
         if exact.len() != keys.len() {
             return Err("Unvollständige regenerierte Feldbilanz.".into());
