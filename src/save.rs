@@ -19,7 +19,7 @@ use std::{
 pub(crate) mod depth;
 pub(crate) mod format_v4;
 mod legacy;
-use depth::Envelope;
+use depth::{Envelope, SaveKind};
 #[cfg(test)]
 use depth::{SAVE_HEADER_BYTES as HEADER_BYTES, SAVE_MAGIC as MAGIC, checksum};
 use format_v4::{SaveSnapshot, SavedWorld, VolumeSave};
@@ -31,7 +31,25 @@ static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 #[derive(Resource, Default)]
 pub struct SaveNotice(pub Option<String>);
 
+fn kind(ctx: &crate::test_world::Context) -> SaveKind {
+    if ctx.is_isolated() {
+        SaveKind::Isolated
+    } else {
+        SaveKind::Official
+    }
+}
+fn versions(kind: SaveKind) -> &'static [u32] {
+    if kind == SaveKind::Isolated {
+        &[VERSION]
+    } else {
+        SUPPORTED
+    }
+}
+
 pub fn default_path() -> Result<PathBuf, String> {
+    if let Some(slot) = crate::test_world::active().default_slot() {
+        return Ok(slot);
+    }
     let dir = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
@@ -181,9 +199,11 @@ fn atomic_write_sections(path: &Path, sections: &[&[u8]]) -> Result<(), String> 
 }
 
 pub fn save(world: &World, path: &Path) -> Result<(), String> {
+    let ctx = crate::test_world::for_world(world);
+    ctx.check_save_path(path, true)?;
     let snapshot = capture(world)?;
     let body = format_v4::encode_payload(&snapshot)?;
-    let header = Envelope::for_payload(VERSION, &body)?.header();
+    let header = Envelope::for_payload(VERSION, &body)?.header_kind(kind(ctx));
     // Auch beim Speichern nicht einen gültigen älteren Stand durch eine
     // unvollständige Runde ersetzen (etwa bei einem Modulintegrationsfehler).
     prepare(world, snapshot)?;
@@ -409,6 +429,13 @@ const MENU_SAVE_PREVIEW: &str = "Spielstand vorhanden. Wird erst beim Laden gepr
 /// The explicit Load action independently reopens and fully validates the
 /// current file (including exact generated volume fields) before installation.
 pub fn preview_header(path: &Path) -> Result<Option<String>, String> {
+    preview_header_with_context(path, crate::test_world::active())
+}
+fn preview_header_with_context(
+    path: &Path,
+    ctx: &crate::test_world::Context,
+) -> Result<Option<String>, String> {
+    ctx.check_save_path(path, false)?;
     // Avoid trying to open a directory, named pipe or another non-file path.
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
@@ -432,17 +459,21 @@ pub fn preview_header(path: &Path) -> Result<Option<String>, String> {
     if !metadata.is_file() {
         return Err("Spielstand ist keine reguläre Datei.".into());
     }
-    depth::preview_envelope(&mut file, metadata.len(), SUPPORTED)?;
+    let k = kind(ctx);
+    depth::preview_envelope_for(&mut file, metadata.len(), versions(k), k)?;
     Ok(Some(MENU_SAVE_PREVIEW.into()))
 }
 pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
+    let ctx = crate::test_world::for_world(world);
+    ctx.check_save_path(path, false)?;
+    let k = kind(ctx);
     let mut file =
         File::open(path).map_err(|e| format!("Spielstand konnte nicht gelesen werden: {e}"))?;
     let len = file
         .metadata()
         .map_err(|e| format!("Spielstanddatei: {e}"))?
         .len();
-    let (header, payload) = depth::read_envelope(&mut file, len, SUPPORTED)?;
+    let (header, payload) = depth::read_envelope_for(&mut file, len, versions(k), k)?;
     prepare(world, decode_payload(header.version, &payload)?)
 }
 
@@ -593,6 +624,52 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
         }
+    }
+
+    #[test]
+    fn e234_actual_save_load_isolated_and_regular_state_never_cross() {
+        let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let ctx = f.context();
+        let official = f.dir.join("official.eis");
+        let isolated = f.root.join("explicit-fixture.eis");
+        let copied = f.dir.join("copied-test.eis");
+        let mut normal = test_app();
+        make_round(&mut normal);
+        save(normal.world(), &official).unwrap();
+        let original = fs::read(&official).unwrap();
+        assert_eq!(&original[..8], depth::SAVE_MAGIC);
+        assert!(preview_header(&official).unwrap().is_some());
+        let mut test = test_app();
+        make_round(&mut test);
+        test.insert_resource(ctx.clone());
+        test.world_mut().resource_mut::<Ledger>().money = 777777.;
+        assert!(!crate::test_world::official_progress_allowed(test.world()));
+        assert!(save(test.world(), &official).is_err());
+        assert!(load(test.world(), &official).is_err());
+        let copy_official = f.root.join("official-copy.eis");
+        fs::copy(&official, &copy_official).unwrap();
+        assert!(save(test.world(), &copy_official).is_err());
+        assert_eq!(fs::read(&copy_official).unwrap(), original);
+        save(test.world(), &isolated).unwrap();
+        assert_eq!(&fs::read(&isolated).unwrap()[..8], depth::TEST_SAVE_MAGIC);
+        assert!(
+            preview_header_with_context(&isolated, &ctx)
+                .unwrap()
+                .is_some()
+        );
+        assert!(load(normal.world(), &isolated).is_err());
+        fs::copy(&isolated, &copied).unwrap();
+        assert!(preview_header(&copied).is_err());
+        assert!(load(normal.world(), &copied).is_err());
+        assert!(save(normal.world(), &copied).is_err());
+        assert_eq!(normal.world().resource::<Ledger>().money, 123.45);
+        assert_eq!(fs::read(&official).unwrap(), original);
+        let mut reload = test_app();
+        reload.insert_resource(ctx);
+        let prepared = load(reload.world(), &isolated).unwrap();
+        prepared.install(reload.world_mut(), Role::Solo);
+        assert_eq!(reload.world().resource::<Ledger>().money, 777777.);
+        assert!(crate::test_world::official_progress_allowed(normal.world()));
     }
 
     #[test]
