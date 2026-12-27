@@ -329,6 +329,7 @@ impl HostDepth {
         )?;
         session::append_campaign_snapshot(world, &mut states)?;
         session::mode::append_active(world,&mut states)?;
+        session::append_expedition(world,&mut states)?;
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
                 states.push(research);
@@ -367,9 +368,10 @@ impl HostDepth {
     pub fn start_delta(
         &mut self,
         world: &mut World,
-        states: Vec<StateBlob>,
+        mut states: Vec<StateBlob>,
         seq: u64,
     ) -> Result<HostFrame, String> {
+        session::append_expedition_delta(world,&mut states)?;
         let id = TransferId {
             epoch: self.epoch,
             seq,
@@ -904,6 +906,7 @@ pub(crate) struct GuestDepth {
     /// Never clear on a same-transport resync: missing or changed origin/
     /// identity cannot revoke a previously validated world-mode lock.
     verified_mode: Option<Option<session::mode::ModeRecord>>,
+    verified_expedition: Option<Option<crate::balancing::campaign::ExpeditionSettings>>,
 }
 #[derive(Default)]
 pub(crate) struct Reception {
@@ -983,7 +986,34 @@ impl GuestDepth {
                             _=>return Err("rejoin may not add or remove explicit world mode metadata".into()),
                         }
                     }
+                    let incoming=prepared.expedition.as_ref().map(|p|p.settings.clone());
+                    if self.verified_expedition.as_ref().is_some_and(|old|*old!=incoming){
+                        return Err("rejoin may not add, remove or change frozen expedition".into());
+                    }
+                    // If the same verified connection receives a replacement,
+                    // existing discoveries and awards must be retained. Initial
+                    // joins use only the separately validated host baseline.
+                    if self.verified_expedition.is_some() {
+                        if let Some(p)=prepared.expedition.as_ref(){
+                            if let Some(old)=world.get_resource::<crate::planet::discoveries::DiscoveryJournal>(){
+                                let old=old.snapshot();
+                                if old.world!=p.journal.world || old.last_seen_seq>p.journal.last_seen_seq
+                                    || old.entries.iter().any(|e|!p.journal.entries.contains(e)){
+                                    return Err("E199 rejoin rewrote existing discoveries".into());
+                                }
+                            }
+                            if let Some(old)=world.get_resource::<crate::stats::achievements::AchievementState>().and_then(|s|s.snapshot()){
+                                let next=p.achievement.as_ref().ok_or("E163 rejoin dropped earned state")?;
+                                if next.receipt_floor()<old.receipt_floor() || next.revision()<old.revision()
+                                    || !next.awards().starts_with(old.awards())
+                                    || [PlayerId::HOST,PlayerId::GUEST].into_iter().any(|p|next.breath_m3(p)<old.breath_m3(p)){
+                                    return Err("E163 rejoin rewrote confirmed progress".into());
+                                }
+                            }
+                        }
+                    }
                     self.verified_mode=Some(prepared.mode.clone());
+                    self.verified_expedition=Some(incoming);
                     let install_start = Instant::now();
                     install_volume_snapshot(world, prepared);
                     let install_ms = install_start.elapsed().as_secs_f64() * 1000.;
@@ -1202,6 +1232,7 @@ impl GuestDepth {
 /// disk save, no player positions or current motion are normalized locally.
 struct PreparedVolumeSnapshot {
     mode:Option<session::mode::ModeRecord>,
+    expedition: Option<session::PreparedExpedition>,
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
@@ -1231,6 +1262,7 @@ fn prepare_volume_snapshot(
     values.validate()?;
     let campaign = session::take_campaign_snapshot(&mut blobs)?;
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
+    let expedition_archive=session::take_expedition(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
         campaign.as_ref().map(|p| p.settings()),
@@ -1283,8 +1315,12 @@ fn prepare_volume_snapshot(
     if let Some(cancel) = cancel {
         ensure_not_canceled(cancel)?;
     }
+    let expedition=session::prepare_expedition(expedition_archive,mode.as_ref(),crate::test_world::for_world(world),
+        Some(&volume),&grid,&states,&values)?;
+    if let Some(cancel)=cancel { ensure_not_canceled(cancel)?; }
     Ok(PreparedVolumeSnapshot {
         mode,
+        expedition,
         campaign,
         research,
         values,
@@ -1300,6 +1336,7 @@ fn prepare_volume_snapshot(
 fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) {
     let PreparedVolumeSnapshot {
         mode,
+        expedition,
         campaign,
         research,
         values,
@@ -1350,8 +1387,12 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     tick.deltas.clear();
     tick.contacts.clear();
     tick.receipt = None;
-    let mut epoch = world.resource_mut::<SnapshotEpoch>();
-    epoch.0 = epoch.0.wrapping_add(1);
+    {
+        let mut epoch = world.resource_mut::<SnapshotEpoch>();
+        epoch.0 = epoch.0.wrapping_add(1);
+    }
+    session::install_expedition(world,expedition)
+        .expect("exact expedition prepared and validated before host snapshot publication");
 }
 
 pub(crate) fn validate_core_changes(
@@ -1379,6 +1420,8 @@ pub(crate) fn validate_core_changes(
 
 fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> Result<(), String> {
     let IncomingDelta { mut meta, tiles } = delta;
+    let expedition=session::take_expedition_delta(&mut meta.states)?;
+    let floor=meta.accounting.last_seq();
     let research = crate::economy::research::take_replica(
         &mut meta.states,
         world
@@ -1452,22 +1495,32 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         .collect();
     // E97's touched-field checkpoint is itself atomic: any bad mask,
     // residual, ledger sum or reopened completed field rolls back all tiles.
-    world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+    let staged_expedition=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
         let grid = world.resource::<PlanetGrid>();
         let v = ice.volume_mut().ok_or("Volumenrunde fehlt.")?;
         let baseline = v.strata.baseline(grid, &v.relief);
-        v.excavation
-            .install_replica_update(grid, &baseline, &v.rules, &tiles, &meta.fields)?;
+        let checkpoint=v.excavation.stage_replica_update(grid,&baseline,&v.rules,&tiles,&meta.fields)?;
         drop(baseline);
+        let fields=meta.fields.iter().map(|(h,_)|*h).collect::<Vec<_>>();
+        let gas=prepared.states.get_resource::<crate::supply::gas::GasNetwork>();
+        let extension=match session::prepare_expedition_delta(world,v,grid,gas,expedition,floor,&fields){
+            Ok(p)=>p,
+            Err(e)=>{
+                v.excavation.rollback_replica_update(checkpoint);
+                return Err(e);
+            }
+        };
+        v.excavation.commit_replica_update(checkpoint);
         v.accounting.install_update(account);
         v.simulation_tick = meta.simulation_tick;
         v.mark_received(
             tiles.iter().map(|(k, _)| *k),
             meta.fields.iter().map(|(h, _)| *h),
         );
-        Ok::<(), String>(())
+        Ok::<_, String>(extension)
     })?;
     Replication::install_changes(world, prepared);
+    session::install_expedition_delta(world,staged_expedition);
     if let Some((state, feedback)) = research {
         world.insert_resource(state);
         world.insert_resource(feedback);
@@ -1707,7 +1760,9 @@ mod tests {
         use crate::{balancing::{freeplay::{FreeplayDraft,Edit},strata::WorldSeed},session::mode::{ModeRecord,WorldMode,ModePreview,Rules}};
         let mut host=stage_app();let mut draft=FreeplayDraft::standard(WorldSeed(199)).unwrap();
         draft.edit_batch(draft.revision(),&[Edit::number("welt.radius_m",100.),Edit::number("welt.hex_ziel_m2",500.)]).unwrap();
-        let frozen=draft.freeze();
+        let candidate=draft.freeze();
+        let frozen=FreeplayDraft::from_frozen_copy(candidate.balancing(),candidate.volume(),candidate.campaign()).unwrap().freeze();
+        assert!(frozen.expedition().is_none());
         session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Freeplay,crate::test_world::for_world(host.world())).unwrap()
             .install(host.world_mut(),Role::Host).unwrap();
         host.world_mut().run_schedule(StateTransition);
@@ -1736,6 +1791,99 @@ mod tests {
         let foreign=ModeRecord::create(&preview,rules,crate::test_world::for_world(guest.world())).unwrap();
         assert!(mode.restore_rejoin(&foreign.encode_snapshot().unwrap(),rules,crate::test_world::for_world(guest.world())).is_err());
         assert_eq!(guest.world().resource::<ModeRecord>(),&mode);
+    }
+    #[test]
+    fn e199_e163_live_host_snapshot_sparse_delta_and_real_receipt_rollback() {
+        use crate::{
+            balancing::{freeplay::FreeplayDraft,strata::{ToolFamily,WorldSeed},campaign::ExpeditionSettings},
+            planet::{discovery_runtime,discoveries::{DiscoveryFamily,DiscoveryJournal,DiscoveryLayout},excavation::VolumeHit},
+            session::mode::WorldMode,stats::achievements::{AchievementState,AchievementThresholds},
+            supply::gas::GasNetwork,tools::thermal::ThermalHit,
+        };
+        let ctx=crate::test_world::Context::default(); // RAM only, no user saves
+        let mut host=stage_app();
+        host.insert_resource(ctx.clone()).replicate::<GasNetwork>("gas");
+        let frozen=FreeplayDraft::standard(WorldSeed(42)).unwrap().freeze();
+        let config=frozen.expedition().unwrap().clone();
+        session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Freeplay,&ctx).unwrap().install(host.world_mut(),Role::Host).unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        host.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        for id in [PlayerId::HOST,PlayerId::GUEST] {
+            let spawn=crate::game::home_base::spawn_for(host.world(),id);
+            host.world_mut().resource_mut::<Players>().join(id,spawn);
+        }
+        let site=host.world().resource::<DiscoveryLayout>().sites().find(|s|s.id.family==DiscoveryFamily::Fossil).unwrap().clone();
+        let states=Replication::encode_all(host.world());
+        let mut outgoing=HostDepth::default();
+        outgoing.start_snapshot(host.world_mut(),states,1).unwrap();
+        let Outgoing::Snapshot{bytes:Some(raw),..}=&outgoing.pending.as_ref().unwrap().body else{panic!("actual snapshot missing")};
+        let snapshot=format_v4::decode_payload(raw).unwrap();
+        let mut guest=stage_app();
+        guest.insert_resource(ctx.clone()).replicate::<GasNetwork>("gas");
+        let prepared=prepare_volume_snapshot(guest.world(),snapshot.clone(),None).unwrap();
+        install_volume_snapshot(guest.world_mut(),prepared);
+        assert_eq!(guest.world().resource::<ExpeditionSettings>(),&config);
+        assert_eq!(guest.world().resource::<DiscoveryJournal>().snapshot(),host.world().resource::<DiscoveryJournal>().snapshot());
+        assert!(guest.world().get_resource::<AchievementThresholds>().is_none());
+        let mut bad=snapshot.clone();
+        let extra=bad.states.iter().find(|b|b.key=="__expedition_v1").unwrap().clone();
+        bad.states.push(extra);
+        assert!(prepare_volume_snapshot(guest.world(),bad,None).is_err());
+        let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:8_000_000_000};
+        let hit=VolumeHit{thermal,surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),
+            shape:HitShape::Disc{center:site.direction,radius_m:site.footprint_ref_m+0.2},max_area_m2:None,thermal:Some(thermal)}};
+        let (report,receipt)=host.world_mut().resource_scope(|w,mut ice:Mut<IceWorld>|{
+            w.resource_scope(|w,mut ledger:Mut<Ledger>|ice.volume_mut().unwrap().process(
+                w.resource::<PlanetGrid>(),w.resource::<Balancing>(),&mut ledger,&[hit]))
+        }).unwrap();
+        let receipt=receipt.expect("actual E97/E101 discovery receipt");
+        host.world_mut().resource_scope(|w,mut journal:Mut<DiscoveryJournal>|{
+            let added=journal.observe_confirmed(Role::Host,w.resource::<DiscoveryLayout>(),
+                w.resource::<IceWorld>().volume().unwrap(),w.resource::<PlanetGrid>(),&report,&receipt).unwrap();
+            assert!(added.iter().any(|e|e.id==site.id));
+        });
+        let states=Replication::encode_all(host.world());
+        let HostFrame::Delta(offer)=outgoing.start_delta(host.world_mut(),states,2).unwrap() else{panic!("actual delta missing")};
+        let Outgoing::Delta(tiles)=&outgoing.pending.as_ref().unwrap().body else{panic!("actual tiles missing")};
+        let original=guest.world().resource::<IceWorld>().volume().unwrap();
+        assert_eq!(original.removed_m3(),0.);
+        let original_wallet=guest.world().resource::<Ledger>().clone();
+        let original_journal=guest.world().resource::<DiscoveryJournal>().snapshot();
+        let mut malformed=offer.meta.clone();
+        malformed.states.retain(|b|b.key!="__expedition_delta_v1");
+        assert!(apply_delta(guest.world_mut(),IncomingDelta{meta:malformed,tiles:tiles.clone()},true).is_err());
+        let original=guest.world().resource::<IceWorld>().volume().unwrap();
+        assert_eq!(original.removed_m3(),0.);
+        assert!(original.accounting.last_seq().is_none());
+        assert_eq!(postcard::to_stdvec(guest.world().resource::<Ledger>()).unwrap(),postcard::to_stdvec(&original_wallet).unwrap());
+        assert_eq!(guest.world().resource::<DiscoveryJournal>().snapshot(),original_journal);
+        apply_delta(guest.world_mut(),IncomingDelta{meta:offer.meta,tiles:tiles.clone()},true).unwrap();
+        let expected=discovery_runtime::capture(host.world()).unwrap().unwrap();
+        assert_eq!(discovery_runtime::capture(guest.world()).unwrap(),Some(expected.clone()));
+        assert_eq!(guest.world().resource::<IceWorld>().volume().unwrap().accounting.last_seq(),Some(receipt.seq));
+        assert!(guest.world().resource::<discovery_runtime::NewDiscoveries>().0.is_empty());
+        // Official campaign eligibility, in RAM only; full new host snapshot
+        // carries the actual initialized award archive, never guest-local TOML.
+        let mut official=stage_app();
+        official.insert_resource(ctx.clone()).replicate::<GasNetwork>("gas");
+        let frozen=FreeplayDraft::standard(WorldSeed(42)).unwrap().freeze();
+        session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Campaign,&ctx).unwrap().install(official.world_mut(),Role::Host).unwrap();
+        official.world_mut().run_schedule(StateTransition);
+        official.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        for id in [PlayerId::HOST,PlayerId::GUEST] {
+            let spawn=crate::game::home_base::spawn_for(official.world(),id);
+            official.world_mut().resource_mut::<Players>().join(id,spawn);
+        }
+        assert_eq!(official.world().resource::<AchievementThresholds>(),&config.achievements);
+        let earned=official.world().resource::<AchievementState>().snapshot().unwrap().clone();
+        let states=Replication::encode_all(official.world());
+        let mut outgoing=HostDepth::default();
+        outgoing.start_snapshot(official.world_mut(),states,1).unwrap();
+        let Outgoing::Snapshot{bytes:Some(raw),..}=&outgoing.pending.as_ref().unwrap().body else{panic!("actual campaign snapshot missing")};
+        let prepared=prepare_volume_snapshot(guest.world(),format_v4::decode_payload(raw).unwrap(),None).unwrap();
+        install_volume_snapshot(guest.world_mut(),prepared);
+        assert_eq!(guest.world().resource::<AchievementState>().snapshot(),Some(&earned));
+        assert!(guest.world().resource::<AchievementState>().live_awards().is_empty());
     }
     #[test]
     fn e114_optional_volume_snapshot_profile_validated_without_legacy_registration_change() {

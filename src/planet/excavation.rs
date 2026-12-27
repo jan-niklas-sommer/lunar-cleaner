@@ -411,6 +411,8 @@ struct TickCheckpoint {
     patches: BTreeMap<PatchKey, PatchCheckpoint>,
     fields: BTreeMap<HexId, Option<FieldLedger>>,
 }
+#[must_use = "complete the sparse replica transaction with commit or rollback"]
+pub(crate) struct ReplicaCheckpoint(TickCheckpoint);
 impl TickCheckpoint {
     fn field(&mut self, world: &ExcavationWorld, hex: HexId) {
         self.fields
@@ -814,16 +816,25 @@ impl ExcavationWorld {
         tiles: &[(PatchKey, Vec<u8>)],
         ledgers: &[(HexId, FieldLedger)],
     ) -> Result<(), String> {
-        let mut checkpoint = TickCheckpoint::default();
-        let result =
-            self.install_replica_inner(grid, baseline, rules, tiles, ledgers, &mut checkpoint);
-        if result.is_err() {
-            checkpoint.restore(self);
-        } else {
-            checkpoint.commit(self);
-        }
-        result
+        let staged = self.stage_replica_update(grid, baseline, rules, tiles, ledgers)?;
+        self.commit_replica_update(staged);
+        Ok(())
     }
+    /// Keep the existing sparse undo journal while the network adapter checks
+    /// independent metadata against actual candidate depth. Caller MUST either
+    /// commit or rollback before leaving the same exclusive transaction.
+    pub(crate) fn stage_replica_update(
+        &mut self, grid:&PlanetGrid, baseline:&impl Baseline, rules:&ThermalRules,
+        tiles:&[(PatchKey,Vec<u8>)], ledgers:&[(HexId,FieldLedger)]
+    ) -> Result<ReplicaCheckpoint,String> {
+        let mut checkpoint=TickCheckpoint::default();
+        if let Err(e)=self.install_replica_inner(grid,baseline,rules,tiles,ledgers,&mut checkpoint){
+            checkpoint.restore(self); return Err(e);
+        }
+        Ok(ReplicaCheckpoint(checkpoint))
+    }
+    pub(crate) fn commit_replica_update(&mut self, staged:ReplicaCheckpoint) { staged.0.commit(self); }
+    pub(crate) fn rollback_replica_update(&mut self, staged:ReplicaCheckpoint) { staged.0.restore(self); }
 
     fn install_replica_inner(
         &mut self,

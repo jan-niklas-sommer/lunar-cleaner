@@ -381,6 +381,43 @@ pub fn prepare_guest_delta(
     }
     Ok(next)
 }
+/// Network-specific sparse transactional path. The current accounting remains
+/// untouched: the caller passes its already validated prospective receipt
+/// floor and the actual staged E97 depth, including exactly touched fields.
+pub(crate) fn prepare_guest_delta_at(
+    world:&World, round:&VolumeRound, grid:&PlanetGrid, gas:Option<&GasNetwork>,
+    values:&Balancing, journal:DiscoverySnapshot, floor:Option<u64>,
+    fields:&[crate::session::types::HexId],
+) -> Result<DiscoveryJournal,String> {
+    if world.get_resource::<Role>()!=Some(&Role::Guest) {
+        return Err("E199 only guest accepts host discovery delta".into());
+    }
+    let state=world.get_resource::<DiscoveryRuntime>().ok_or("E199 missing guest runtime")?;
+    let layout=world.get_resource::<DiscoveryLayout>().ok_or("E199 missing guest layout")?;
+    let prior=world.get_resource::<DiscoveryJournal>().ok_or("E199 missing guest journal")?;
+    if !state.active() || gas.map(|g|gas_reservations(grid,round,g,values))
+        .transpose()?.is_some_and(|current|!same_reservations(&state.reserved,&current)) {
+        return Err("E199 guest frozen gas reservations changed".into());
+    }
+    prior.stage_guest_delta(layout,round,grid,journal,floor,fields)
+}
+/// Capture the small increment envelope only. Do not copy all frozen
+/// gas reservations or retransmit mutable settings on every delta.
+pub(crate) fn capture_journal(world:&World) -> Result<Option<DiscoverySnapshot>,String> {
+    match (world.get_resource::<DiscoveryRuntime>(),world.get_resource::<DiscoveryLayout>(),world.get_resource::<DiscoveryJournal>()){
+        (None,None,None)=>Ok(None),
+        (Some(state),Some(layout),Some(journal))=>{
+            let round=world.resource::<IceWorld>().volume().ok_or("E199 missing active volume")?;
+            let grid=world.resource::<PlanetGrid>();
+            if !state.active() || !layout.same_world(round,grid)
+                || journal.last_seen_seq()!=round.accounting.last_seq(){
+                return Err("E199 discovery/receipt sequence mismatch".into());
+            }
+            Ok(Some(journal.snapshot()))
+        }
+        _=>Err("E199 incomplete active discovery resources".into()),
+    }
+}
 /// Central transaction calls after the matching validated staged volume is
 /// committed. No replay of historical announcements.
 pub fn install_guest_delta(world: &mut World, journal: DiscoveryJournal) -> Result<(), String> {

@@ -574,6 +574,10 @@ pub(super) fn stage_round(
             a.active
         };
         let prior = a.checked_snapshot(planet)?;
+        if crate::session::expedition_identity(&prior.states)?
+            != prepared.expedition.as_ref().map(|p|p.settings.clone()) {
+            return Err("expedition profile may not be changed or dropped in existing campaign planet".into());
+        }
         let prior_identity=frozen_identity(&prior)?;
         let same_generation=prior_identity.0==identity.0&&prior_identity.1==identity.1&&prior_identity.2==identity.2&&prior_identity.3==identity.3;
         let mode_same=if prior_identity.4==identity.4{true}else{
