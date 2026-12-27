@@ -1,0 +1,175 @@
+{
+  "build_sha256": "2d327ab3d2f7bc3f2532d92510835ae7e118aee3055ee659750f54d957bcdfb0",
+  "size": "1280x720",
+  "actions": [
+    [
+      "click",
+      270,
+      448
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "key",
+      "0x41"
+    ],
+    [
+      "key",
+      "0x42"
+    ],
+    [
+      "key",
+      "0x43"
+    ],
+    [
+      "key",
+      "0x44"
+    ],
+    [
+      "key",
+      "0x45"
+    ],
+    [
+      "key",
+      "0x46"
+    ],
+    [
+      "key",
+      "0x47"
+    ],
+    [
+      "key",
+      "0x48"
+    ],
+    [
+      "click",
+      270,
+      511
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "click",
+      150,
+      443
+    ],
+    [
+      "key",
+      "0x9"
+    ],
+    [
+      "key",
+      "0xd"
+    ],
+    [
+      "click",
+      100,
+      530
+    ],
+    [
+      "click",
+      50,
+      448
+    ],
+    [
+      "key",
+      "0x1b"
+    ],
+    [
+      "click",
+      270,
+      448
+    ],
+    [
+      "click",
+      82,
+      567
+    ]
+  ],
+  "checks": {
+    "join_opens_two_fields_and_disabled_action": true,
+    "address_visible_focus": true,
+    "tab_moves_ring_to_code": true,
+    "typed_marker_visible": true,
+    "disabled_click_stays_in_form": true,
+    "tab_after_disabled_does_not_escape": true,
+    "pointer_focus_ring": true,
+    "tab_skips_disabled_and_reaches_back": true,
+    "keyboard_back_restores_home": true,
+    "modal_replaces_home": true,
+    "covered_join_did_not_open": true,
+    "escape_restores_home": true,
+    "typed_marker_survives_back": true,
+    "pointer_back_restores_home": true,
+    "native_exit_zero": true,
+    "logical_focus_restored": true
+  },
+  "images": {
+    "01-pointer-join": {
+      "frame": 112,
+      "sha256": "cba6bae81cba4ae00f585f71e16d2a3265da78af4b0c2aa7e90fd1f7f9405e9f"
+    },
+    "02-tab-code": {
+      "frame": 152,
+      "sha256": "5b7cea8433773635303bc34259fe9ea55beb70c1c33826bd5ef09a791107c22a"
+    },
+    "02b-invalid-focus": {
+      "frame": 240,
+      "sha256": "0b5e2007e2014725b01357486352f51f01f7f213be1946e312b2b7083aa325d1"
+    },
+    "03-field-text": {
+      "frame": 312,
+      "sha256": "301e517c01f414bef13a308b2d171cd4308c823c55046a1002b41ed136423173"
+    },
+    "04-disabled-click": {
+      "frame": 376,
+      "sha256": "002981de1ed525c9f0ed18cb9bc03777586982ad4099c4d1766f90e089dffc8e"
+    },
+    "05-after-disabled-tab": {
+      "frame": 416,
+      "sha256": "e13adc0dba2579fedeb32986f5a6b2d949a5cf38df9559c470b1ee3ac9d6bb5f"
+    },
+    "05b-pointer-code": {
+      "frame": 472,
+      "sha256": "dd3e6acb694182bab5543287454a79c4b68dcb8c47cd1cc1f96ced31f7630a27"
+    },
+    "06-back-ring": {
+      "frame": 512,
+      "sha256": "f1a35a248a09a22ad1b39d280d43061661e1d179536283cc432dcc62ecd12f02"
+    },
+    "07-keyboard-back": {
+      "frame": 544,
+      "sha256": "0aed24d2b8990dedd4b8017e91f29f222b5e68d96fe371bfed933cbf640cf474"
+    },
+    "08-options-modal": {
+      "frame": 600,
+      "sha256": "e94f0b4c05b6ea4c46bc794c3afdf911ee6ded1283b7a2d2c46b953de94c7a22"
+    },
+    "09-no-bleed": {
+      "frame": 680,
+      "sha256": "e94f0b4c05b6ea4c46bc794c3afdf911ee6ded1283b7a2d2c46b953de94c7a22"
+    },
+    "10-escape-restore": {
+      "frame": 720,
+      "sha256": "9ab9ef3f46b1d9ddecc4cd9fefd91c23b948a0294880763aed5709daf7155048"
+    },
+    "11-reopen": {
+      "frame": 784,
+      "sha256": "384ac912c8b2421ee3d2200ef6caf4691a5a91650d5016b1691dfb4d7a01fede"
+    },
+    "12-pointer-back": {
+      "frame": 848,
+      "sha256": "dc226dad536c1f55e9a2fdeca88c979727996966178ea306313393a8785e0f43"
+    }
+  },
+  "observations": {
+    "invalid_field_warm_inner_ring": false
+  },
+  "final_focus": [
+    "2026-12-27T13:23:42.825216Z  INFO eisplanet::review_ui: REVIEW: case=e33-native-manual frames=850 p50_ms=4.315 p95_ms=20.580 elapsed_s=6.463 focus=Some(\"menu:OpenJoin\")"
+  ]
+}
