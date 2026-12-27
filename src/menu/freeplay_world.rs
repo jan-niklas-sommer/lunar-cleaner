@@ -517,7 +517,7 @@ impl FreeplayEditor {
         let edits=self.staged.iter().map(|(key,value)|Edit{key:key.clone(),value:value.clone()}).collect::<Vec<_>>();
         let plan=freeplay_rules::prepare_checked(&live.record,live.epoch,live.tick,old,&edits)?;
         self.future_plan=Some(plan);
-        self.status=Some(self.language.text("Host-Vorschlag vorbereitet. Noch keine Spieländerung: E161 muss ihn am gemeinsamen Tick validieren.","Host proposal prepared. No live change: E161 must validate it at a shared tick.").into());
+        self.status=Some(self.language.text("Host-Regeländerung wird für den nächsten gemeinsamen Tick geprüft.","Host rule change is being checked for the next shared tick.").into());
         Ok(())
     }
     fn reset(&mut self, reset: Reset) -> Result<(), String> {
@@ -1959,7 +1959,7 @@ fn render(
             }
             book.spawn(row()).with_children(|r|{
                 button(r,if e.editor_page!=EditorPage::World||e.future.is_some(){l.text("Zurück","Back")}else if e.readonly{l.text("Schließen","Close")}else{l.text("Abbrechen","Cancel")},EditorAction::Cancel,"cancel",false,false,&art);
-                if e.future.is_some(){button(r,l.text("Vorschlag verwerfen","Discard proposal"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);button(r,l.text("Host-Vorschlag vorbereiten","Prepare host proposal"),EditorAction::ConfirmFuture,"confirm-future",true,e.staged.is_empty(),&art);}
+                if e.future.is_some(){button(r,l.text("Vorschlag verwerfen","Discard proposal"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);button(r,l.text("Künftige Regeln bestätigen","Confirm future rules"),EditorAction::ConfirmFuture,"confirm-future",true,e.staged.is_empty(),&art);}
                 if !e.readonly&&e.editor_page!=EditorPage::Presets{
                     button(r,l.text("Profil zurücksetzen","Reset profile"),EditorAction::ResetAll,"reset-all",false,false,&art);
                     button(r,l.text("Vormerkungen verwerfen","Discard staged"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);
@@ -1989,6 +1989,41 @@ fn restore(
         }
     }
 }
+/// The native E159 button has already staged/reviewed visible changes. This
+/// exclusive bridge rechecks the exact actual mode/epoch/tick and queues
+/// only that deliberate confirmation. Solo paused menus don't commit until
+/// returning to the real simulation. Closing the menu does not undo a
+/// knowingly confirmed change; the displayed status distinguishes pending.
+fn confirm_active_rules(world:&mut World){
+    let Some(plan)=world.get_resource_mut::<FreeplayEditor>().and_then(|mut e|e.take_future_plan())else{return;};
+    let result=plan.confirm(world).and_then(|proposal|crate::session::rules::queue_confirmed(world,&proposal));
+    let Some(mut editor)=world.get_resource_mut::<FreeplayEditor>()else{return;};
+    match result{
+        Ok(preview)=>{
+            editor.staged.clear();editor.future.take();editor.editor_page=EditorPage::World;
+            // Return to the read-only profile page. If still paused the old
+            // profile remains visible until the committed tick actually runs.
+            editor.status=Some(match editor.language{LocalLanguage::De=>format!("Bestätigt: Regelrevision {} ab Tick {}. Keine rückwirkenden Änderungen.",preview.revision,preview.effective_tick),_=>format!("Confirmed: rule revision {} from tick {}. No retrospective change.",preview.revision,preview.effective_tick)});
+            editor.error=None;
+        }
+        Err(reason)=>{editor.error=Some(reason);editor.status=None;}
+    }
+    editor.dirty=true;
+}
+/// Keep a read-only active profile view synchronized with the one committed
+/// head. Never overwrite a still reviewed draft or queued confirmation.
+fn refresh_active_rule_view(world:&mut World){
+    let should=world.get_resource::<FreeplayEditor>().is_some_and(|e|e.readonly&&e.is_open()&&e.future.is_none()&&e.staged.is_empty());
+    if !should{return;}
+    let Some(facts)=crate::session::mode::active_rules(world)else{return;};
+    let Some(volume)=facts.volume else{return;};
+    let Some(editor)=world.get_resource::<FreeplayEditor>()else{return;};
+    let Some(old)=editor.draft.as_ref().map(|d|d.freeze())else{return;};
+    if crate::session::rules::same_values(old.balancing(),facts.balancing).unwrap_or(false){return;}
+    let result=FreeplayDraft::from_frozen_copy_with_expedition(facts.balancing,volume,facts.campaign,world.get_resource::<crate::balancing::campaign::ExpeditionSettings>());
+    let mut editor=world.resource_mut::<FreeplayEditor>();
+    match result{Ok(draft)=>{editor.draft=Some(draft);editor.invalidate();},Err(reason)=>{editor.error=Some(reason);editor.dirty=true;}}
+}
 pub struct FreeplayWorldPlugin;
 impl Plugin for FreeplayWorldPlugin {
     fn build(&self, app: &mut App) {
@@ -1999,7 +2034,7 @@ impl Plugin for FreeplayWorldPlugin {
             .add_observer(slider_change)
             .add_systems(
                 Update,
-                (editor_controls, update_worker, render, restore, paint).chain(),
+                (editor_controls, confirm_active_rules, refresh_active_rule_view, update_worker, render, restore, paint).chain(),
             )
             .add_systems(
                 PostUpdate,

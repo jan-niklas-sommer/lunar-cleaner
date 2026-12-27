@@ -1,4 +1,5 @@
 mod depth_sync;
+pub(crate) mod mode_sync;
 pub mod sync;
 pub mod systems;
 pub mod transport;

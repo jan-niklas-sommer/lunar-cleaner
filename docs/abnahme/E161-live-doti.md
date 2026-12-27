@@ -122,3 +122,22 @@ hier nur Rustformat/Quellvertrag; keine parallele Cargo/GPU, kein eigener
 Native- oder Zwei-Rechner-Lauf. Echter Host/Gast-Verbindungsnachweis mit
 abweichender lokaler TOML, Live-Regelfenster, tatsächlicher persistierter
 Save-Roundtrip und Rejoin nach Profilwechsel bleiben fachliche Rest-Gates.
+
+## Produktive Integration – R23
+
+In getrenntem Worktree auf `07fed15` + E161-Quellen: Schritte 1–5 sind jetzt
+angebunden, nicht mehr nur Vorschlag. `HostDepth` erkennt reine Regeländerung
+auch bei idle ohne geänderte Registry; E199/163 nutzt für seinen bestehenden
+reversiblen Sparse-Checkpoint die einmal geprüften künftigen Werte. Gastdeltas
+ersetzen den Modus erst zusammen mit allen bestehenden atomaren Feld-/Ledger-
+Prüfungen. V4- und CP02-Nachfolger vergleichen das bisherige tatsächlich
+validierte Balancing und erlauben nur die sichere Aggregate-Allowlist. Der
+CP02-Vergleich seiner *VolumeProfile*-Bytes bleibt exakt bestehen. Nativer
+E159-Bestätigungsbutton führt über dieselbe Queue; pausiertes Solo zeigt den
+bestätigten künftigen Tick und übernimmt erst bei wirklichem Weiterlaufen.
+Die kleine echte E161-Seed42-Testwelt hat ausdrücklich kein Expeditionprofil
+(die großen offiziellen Fundstellen passen nicht auf 100 m Radius). Standard-
+Kampagne bleibt unverändert. Struktur-Metadatenprüfung der drei E161-Module
+mit gepinnten Bevy/Serde/TOML/Postcard-Bibliotheken und eng begrenzten
+Kompatibilitätsfixtures erfolgreich; keine Aussage über den vollständigen
+R23-Build, native Abnahme oder tatsächlich verbundenen zweiten Rechner.

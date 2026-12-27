@@ -582,16 +582,8 @@ pub(super) fn stage_round(
         let same_generation=prior_identity.0==identity.0&&prior_identity.1==identity.1&&prior_identity.2==identity.2&&prior_identity.3==identity.3;
         let mode_same=if prior_identity.4==identity.4{true}else{
             let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref())?;
-            match (old.mode.as_ref(),prepared.mode.as_ref()){
-                (Some(before),Some(after))=>{
-                    let rules=crate::session::mode::Rules{
-                        seed:crate::balancing::strata::WorldSeed(prepared.seed),balancing:&prepared.values,
-                        volume:prepared.volume.as_ref().map(|v|&v.profile),campaign:frozen_profile.as_ref(),
-                    };
-                    before.restore_rejoin(&after.encode_snapshot()?,rules,ctx).is_ok()
-                }
-                _=>false
-            }
+            super::validate_mode_successor(&old,&prepared,frozen_profile.as_ref(),ctx)?;
+            true
         };
         if !same_generation||!mode_same {
             return Err("Seed, Raster oder Weltprofil des Planeten stimmen nicht überein.".into());
