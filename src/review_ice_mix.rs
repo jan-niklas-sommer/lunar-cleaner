@@ -550,6 +550,53 @@ fn fund(world: &mut World, p: &Plan, need: f64) -> Result<(), String> {
     }
     Ok(())
 }
+/// A fresh real round has already purchased its starting Atem. The
+/// untouched wallet is therefore exactly the amount initialized by
+/// LedgerPlugin's setup_ledger, not the pre-purchase balancing.startgeld.
+/// Keep all other pristine-world checks and never write money to repair a
+/// rejected fixture. The real V4 loader and marked-root guard run separately.
+fn check_fixed_seed(world: &World) -> Result<(), String> {
+    let v = world
+        .resource::<IceWorld>()
+        .volume()
+        .ok_or("fixed E110 seed must be a volume round")?;
+    let l = world.resource::<Ledger>();
+    let values = world.resource::<Balancing>();
+    let starter = values
+        .werkzeuge
+        .get("atem")
+        .ok_or("fixed E110 seed has no configured starter Atem")?;
+    let expected_money = (values.wirtschaft.startgeld - starter.preis).max(0.0);
+    let starter_only = world.resource::<Inventory>().tools.len() == 1
+        && world.resource::<Inventory>().tools.contains("atem");
+    let round_seed = world.resource::<crate::session::RoundInfo>().seed;
+    let marked_review =
+        crate::test_world::for_world(world).mode() == crate::test_world::Mode::Review;
+    if !marked_review
+        || round_seed != 42
+        || v.profile.seed.0 != 42
+        || v.accounting.last_seq().is_some()
+        || v.removed_m3() != 0.0
+        || l.earned != 0.0
+        || l.money != expected_money
+        || l.completed != 0
+        || l.last_bonus.is_some()
+        || !starter_only
+        || !world.resource::<Fleet>().all.is_empty()
+    {
+        return Err(format!(
+            "fixed E110 seed must be actual unmodified seed42 V4 round: marked_review={marked_review} round_seed={round_seed} profile_seed={} receipt={:?} removed_m3={} earned={} money={} expected_after_starter={} completed={} starter_only={starter_only}",
+            v.profile.seed.0,
+            v.accounting.last_seq(),
+            v.removed_m3(),
+            l.earned,
+            l.money,
+            expected_money,
+            l.completed
+        ));
+    }
+    Ok(())
+}
 fn setup_host(world: &mut World, r: &mut Pair, now: f64) -> Result<(), String> {
     // Guard normal state: only a newly started isolated review Host.
     if !world.resource::<Fleet>().all.is_empty()
@@ -561,16 +608,11 @@ fn setup_host(world: &mut World, r: &mut Pair, now: f64) -> Result<(), String> {
         return Err("not fresh isolated Host".into());
     }
     if std::env::var_os("EISPLANET_ICE_REVIEW_SEED_SAVE").is_some() {
-        let v = world.resource::<IceWorld>().volume().unwrap();
-        let l = world.resource::<Ledger>();
-        if v.profile.seed.0 != 42
-            || v.accounting.last_seq().is_some()
-            || l.earned != 0.0
-            || l.money != world.resource::<Balancing>().wirtschaft.startgeld
-        {
-            return Err("fixed E110 seed must be actual unmodified seed42 V4 round".into());
-        }
-        info!("ICE_MIX_FIXED_SEED seed=42 loaded_actual_v4=true no_test_money=true");
+        check_fixed_seed(world)?;
+        info!(
+            "ICE_MIX_FIXED_SEED seed=42 loaded_actual_v4=true no_test_money=true actual_start_wallet_after_atem={:.6}",
+            world.resource::<Ledger>().money
+        );
     }
     let (p, guest) = scene(world, r.material).ok_or("no genuine material/parking pair")?;
     prepare(world, &p)?;
@@ -1541,6 +1583,83 @@ pub(super) fn frame(world: &mut World, frame: u32) {
 #[cfg(test)]
 mod camera_readiness_tests {
     use super::*;
+
+    #[test]
+    fn actual_marked_seed42_v4_guard_accepts_paid_start_and_rejects_modified_wallet_progress() {
+        use crate::{
+            economy::ledger::LedgerPlugin, game::round::RoundPlugin, input::Toasts,
+            planet::ice::IcePlugin, session::SessionPlugin, shop::ShopPlugin,
+            vehicles::fleet::FleetPlugin,
+        };
+        use bevy::state::app::StatesPlugin;
+        let fixture = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let mut a = App::new();
+        a.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SessionPlugin,
+            LedgerPlugin,
+            ShopPlugin,
+            RoundPlugin,
+            FleetPlugin,
+            IcePlugin,
+        ))
+        .init_resource::<Toasts>()
+        .insert_resource(fixture.context());
+        a.finish();
+        a.cleanup();
+        let w = a.world_mut();
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        let start = values.wirtschaft.startgeld;
+        let starter_price = values.werkzeuge["atem"].preis;
+        assert!(starter_price > 0.);
+        let profile = strata
+            .unwrap()
+            .freeze(crate::balancing::strata::WorldSeed(42), &values.welt)
+            .unwrap();
+        crate::session::begin_volume_session(w, Role::Solo, PlayerId::HOST, values, profile)
+            .unwrap();
+        w.run_schedule(StateTransition);
+        // Real production setup_ledger and ShopPlugin, no seeded fake wallet.
+        let actual_start = w.resource::<Ledger>().money;
+        assert_eq!(actual_start, (start - starter_price).max(0.));
+        assert_ne!(actual_start, start);
+        assert_eq!(w.resource::<PlanetGrid>().radius(), 2000.);
+        assert_eq!(w.resource::<PlanetGrid>().len(), 4842);
+        check_fixed_seed(w).unwrap();
+        let path = fixture.root.join("seed42-empty.eis");
+        crate::save::save(w, &path).expect("actual fresh marked V4 seed");
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..8], crate::save::depth::TEST_SAVE_MAGIC);
+        assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
+        let restored = crate::save::load(w, &path).expect("actual validated marked V4 load");
+        restored.install(w, Role::Host);
+        assert_eq!(*w.resource::<Role>(), Role::Host);
+        assert_eq!(w.resource::<Ledger>().money, actual_start);
+        check_fixed_seed(w).expect("ordinary marked fixed host seed accepted");
+        // Isolated negative probes deliberately change only the checked state.
+        // No real review repairs an invalid save or inserts artificial funds.
+        w.resource_mut::<Ledger>().money = start;
+        assert!(check_fixed_seed(w).is_err());
+        w.resource_mut::<Ledger>().money = actual_start;
+        w.resource_mut::<Ledger>().earned = 0.01;
+        assert!(check_fixed_seed(w).is_err());
+        w.resource_mut::<Ledger>().earned = 0.;
+        w.resource_mut::<crate::session::RoundInfo>().seed = 41;
+        assert!(check_fixed_seed(w).is_err());
+        w.resource_mut::<crate::session::RoundInfo>().seed = 42;
+        w.resource_mut::<Inventory>()
+            .tools
+            .insert("feuerzeug".into());
+        assert!(check_fixed_seed(w).is_err());
+        w.resource_mut::<Inventory>().tools.remove("feuerzeug");
+        check_fixed_seed(w).unwrap();
+        println!(
+            "E110 actual marked seed42 V4 accepted startgeld={start:.6} starter_price={starter_price:.6} real_wallet={actual_start:.6} actual_save_bytes={} actual_host_reload=true changed_wallet_progress_seed_inventory_rejected=true",
+            bytes.len()
+        );
+    }
 
     #[test]
     fn actual_scene_pixel_guard_rejects_navy_and_accepts_dark_and_bright_terrain() {
