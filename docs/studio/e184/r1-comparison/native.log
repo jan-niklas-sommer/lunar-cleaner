@@ -1,0 +1,54 @@
+E184 E168 landscape expected=111 group=forest_clearing seed=168
+E184 NATIVE stage=00-loading-terrain lang=de physical=1280x720 state=true texts=3 controls=0 nature=111/111 errors=0
+E184 DELIVER frame=180 fixture=Delivered { role: Solo, connected: false, has_used_breath: false, first_payout_received: false, first_tool_purchased: false, loading: None, native_hint_active: false, guide_enabled: true, reduce_motion: false } presentation=Hint(Breath)
+E184 NATIVE stage=01-new-player lang=de physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 nonblocking native movement count=1
+E184 NATIVE stage=02-movement lang=de physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 NATIVE ACTIVATE frame=260 choice=Skip
+E184 NATIVE stage=03-skipped lang=de physical=1280x720 state=true texts=3 controls=1 nature=111/111 errors=0
+E184 NATIVE ACTIVATE frame=300 choice=Repeat
+E184 NATIVE stage=04-repeated lang=de physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=340 fixture=Delivered { role: Solo, connected: false, has_used_breath: true, first_payout_received: false, first_tool_purchased: false, loading: None, native_hint_active: false, guide_enabled: true, reduce_motion: false } presentation=Hint(Payout)
+E184 NATIVE stage=05-payout lang=de physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=380 fixture=Delivered { role: Solo, connected: false, has_used_breath: true, first_payout_received: true, first_tool_purchased: false, loading: None, native_hint_active: false, guide_enabled: true, reduce_motion: false } presentation=Hint(Purchase)
+E184 NATIVE stage=06-purchase lang=de physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=420 fixture=Delivered { role: Solo, connected: false, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, reduce_motion: false } presentation=Complete
+E184 NATIVE stage=07-purchased lang=de physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=460 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, reduce_motion: true } presentation=Hint(CoopGuest)
+E184 NATIVE stage=08-late-guest lang=de physical=1280x720 state=true texts=11 controls=2 nature=111/111 errors=0
+E184 NATIVE ACTIVATE frame=500 choice=AcknowledgeCoop
+E184 NATIVE stage=09-guest-ack lang=de physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=540 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: true, guide_enabled: true, reduce_motion: true } presentation=Hidden
+E184 NATIVE stage=10-native-hint-hidden lang=de physical=1280x720 state=true texts=0 controls=0 nature=111/111 errors=0
+E184 DELIVER frame=580 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: Some(Assets), native_hint_active: false, guide_enabled: true, reduce_motion: true } presentation=Loading(Assets)
+E184 NATIVE stage=11-loading-assets lang=de physical=1280x720 state=true texts=3 controls=0 nature=111/111 errors=1
+E184 DELIVER frame=630 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: Some(HostSnapshot), native_hint_active: false, guide_enabled: true, reduce_motion: true } presentation=Loading(HostSnapshot)
+E184 NATIVE stage=12-loading-host lang=de physical=1280x720 state=true texts=3 controls=0 nature=111/111 errors=1
+E184 DELIVER frame=680 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, reduce_motion: true } presentation=Complete
+E184 NATIVE stage=13-loading-ended lang=de physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 NATIVE COMPLETE lang=de screens=14 errors=2 animated_distinct_frames=7 movement=1 no_game_writes=true
+
+2026-12-27T10:42:50.187041Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T10:42:50.281187Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:42:50.281209Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x22065ebc190, name: ?)
+2026-12-27T10:42:50.664566Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:42:50.801438Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T10:42:50.801473Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T10:42:50.801947Z  INFO bevy_winit::system: Creating new window E184 / Studio state-fixture review (71v0)
+2026-12-27T10:42:51.690954Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\00-loading-terrain.png
+2026-12-27T10:42:51.902865Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\01-new-player.png
+2026-12-27T10:42:52.069186Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\02-movement.png
+2026-12-27T10:42:52.235963Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\03-skipped.png
+2026-12-27T10:42:52.401962Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\04-repeated.png
+2026-12-27T10:42:52.568729Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\05-payout.png
+2026-12-27T10:42:52.735365Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\06-purchase.png
+2026-12-27T10:42:52.902093Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\07-purchased.png
+2026-12-27T10:42:53.068865Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\08-late-guest.png
+2026-12-27T10:42:53.235871Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\09-guest-ack.png
+2026-12-27T10:42:53.403195Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\10-native-hint-hidden.png
+E184 CHECK ERROR out of bounds text: Wähle ein Werkzeug passend zum Eis. Nicht jedes Material lässt sich mit jeder Ausrüstung bearbeiten.
+2026-12-27T10:42:53.607694Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\11-loading-assets.png
+E184 CHECK ERROR out of bounds text: Ihr arbeitet in derselben Welt. Jede Fläche muss nur einmal freigelegt werden.
+2026-12-27T10:42:53.816252Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\12-loading-host.png
+2026-12-27T10:42:53.985910Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r1\720-de\13-loading-ended.png

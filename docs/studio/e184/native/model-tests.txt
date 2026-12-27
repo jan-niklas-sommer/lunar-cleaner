@@ -1,0 +1,10 @@
+
+running 6 tests
+test tests::delivery_only_advances ... ok
+test tests::loading_never_delays_or_claims_progress ... ok
+test tests::host_coop_ack_then_reconnect ... ok
+test tests::native_guidance_precedence_and_preference ... ok
+test tests::skip_and_repeat_preserve_authority ... ok
+test tests::late_guest_no_replay ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

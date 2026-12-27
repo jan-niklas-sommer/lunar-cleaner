@@ -1,0 +1,56 @@
+E184 E168 landscape expected=111 group=forest_clearing seed=168
+E184 NATIVE stage=00-loading-terrain lang=en physical=1280x720 state=true texts=3 controls=0 nature=111/111 errors=0
+E184 DELIVER frame=180 fixture=Delivered { role: Solo, connected: false, has_used_breath: false, first_payout_received: false, first_tool_purchased: false, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: false } presentation=Hint(Breath)
+E184 NATIVE stage=01-new-player lang=en physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 nonblocking native movement count=1
+E184 NATIVE stage=02-movement lang=en physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 NATIVE ACTIVATE frame=260 choice=Skip
+E184 NATIVE stage=03-skipped lang=en physical=1280x720 state=true texts=3 controls=1 nature=111/111 errors=0
+E184 NATIVE ACTIVATE frame=300 choice=Repeat
+E184 NATIVE stage=04-repeated lang=en physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=340 fixture=Delivered { role: Solo, connected: false, has_used_breath: true, first_payout_received: false, first_tool_purchased: false, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: false } presentation=Hint(Payout)
+E184 NATIVE stage=05-payout lang=en physical=1280x720 state=true texts=11 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=380 fixture=Delivered { role: Solo, connected: false, has_used_breath: true, first_payout_received: true, first_tool_purchased: false, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: false } presentation=Hint(Purchase)
+E184 NATIVE stage=06-purchase lang=en physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=420 fixture=Delivered { role: Solo, connected: false, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: false } presentation=Complete
+E184 NATIVE stage=07-purchased lang=en physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=460 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: true } presentation=Hint(CoopGuest)
+E184 NATIVE stage=08-late-guest lang=en physical=1280x720 state=true texts=12 controls=2 nature=111/111 errors=0
+E184 NATIVE ACTIVATE frame=500 choice=AcknowledgeCoop
+E184 NATIVE stage=09-guest-ack lang=en physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=540 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: true, guide_enabled: true, mascot_enabled: true, reduce_motion: true } presentation=Hidden
+E184 NATIVE stage=10-native-hint-hidden lang=en physical=1280x720 state=true texts=0 controls=0 nature=111/111 errors=0
+E184 DELIVER frame=580 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: Some(Assets), native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: true } presentation=Loading(Assets)
+E184 NATIVE stage=11-loading-assets lang=en physical=1280x720 state=true texts=3 controls=0 nature=111/111 errors=0
+E184 DELIVER frame=630 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: Some(HostSnapshot), native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: true } presentation=Loading(HostSnapshot)
+E184 NATIVE stage=12-loading-host lang=en physical=1280x720 state=true texts=3 controls=0 nature=111/111 errors=0
+E184 DELIVER frame=680 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: true, reduce_motion: true } presentation=Complete
+E184 LOAD CLEARED native same_frame=true
+E184 NATIVE stage=13-loading-ended lang=en physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 DELIVER frame=720 fixture=Delivered { role: Guest, connected: true, has_used_breath: true, first_payout_received: true, first_tool_purchased: true, loading: None, native_hint_active: false, guide_enabled: true, mascot_enabled: false, reduce_motion: true } presentation=Complete
+E184 NATIVE stage=14-mascot-disabled lang=en physical=1280x720 state=true texts=10 controls=1 nature=111/111 errors=0
+E184 NATIVE COMPLETE lang=en screens=15 errors=0 animated_distinct_frames=7 movement=1 no_game_writes=true
+
+2026-12-27T10:49:38.039006Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T10:49:38.114916Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T10:49:38.114934Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x1971e766e80, name: ?)
+2026-12-27T10:49:38.363673Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T10:49:38.459588Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T10:49:38.459623Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T10:49:38.460030Z  INFO bevy_winit::system: Creating new window E184 / Studio state-fixture review (71v0)
+2026-12-27T10:49:39.347957Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\00-loading-terrain.png
+2026-12-27T10:49:39.559457Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\01-new-player.png
+2026-12-27T10:49:39.726633Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\02-movement.png
+2026-12-27T10:49:39.893154Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\03-skipped.png
+2026-12-27T10:49:40.059421Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\04-repeated.png
+2026-12-27T10:49:40.226142Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\05-payout.png
+2026-12-27T10:49:40.393082Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\06-purchase.png
+2026-12-27T10:49:40.559270Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\07-purchased.png
+2026-12-27T10:49:40.726241Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\08-late-guest.png
+2026-12-27T10:49:40.892557Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\09-guest-ack.png
+2026-12-27T10:49:41.060004Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\10-native-hint-hidden.png
+2026-12-27T10:49:41.264110Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\11-loading-assets.png
+2026-12-27T10:49:41.473170Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\12-loading-host.png
+2026-12-27T10:49:41.642785Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\13-loading-ended.png
+2026-12-27T10:49:41.789045Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e184-r2\720-en\14-mascot-disabled.png

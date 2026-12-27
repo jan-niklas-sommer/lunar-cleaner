@@ -1,0 +1,5 @@
+# E184 - Illustrated loading art
+
+Original vector artwork authored for Eisplanet. Three source SVGs (1200x560) and matching optimized PNGs: `field`, `workshop`, `link`. The images are illustrations, not claimed captures of the future gameplay or exact planet layout. The cool-enamel palette, snow, boulders, grouped pine silhouettes, warm signals and outpost forms use the existing E145/E149 art direction and E168 nature grouping as internal visual reference. The native example separately loads the actual E168 `forest_clearing` group from the authoritative E92 asset registry; no copies of GLBs, icons, or Glutchen animation atlas are written here.
+
+No third-party artwork, stock images or fonts are embedded in these vector sources. Authoring only: `resvg-py==0.6.0` (MIT/Apache-2.0) and Pillow (HPND); existing project toolchain, no runtime dependency. Regenerate with `python tools/studio/onboarding/loading_art.py` from a Python environment containing those tools; `--check` compares all SVG/PNG bytes with their deterministic output. Bevy loads three ordinary PNG assets only.
