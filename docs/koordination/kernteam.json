@@ -47,6 +47,14 @@
       "text": "E110 Snow Host/Gast/Rejoin 3/3 technisch, docs/review/e110/native-pair/snow-dfd7769, aktive Gastbewegung/5 reale Materialkontakte/PCM. E105 erledigt, E110 eigener Gegenhoer-/Blindvergleich offen; kein weiterer GPU-Lauf aus diesem Paket.",
       "commit": "326bfc4",
       "at": "2026-12-27T14:06:44+00:00"
+    },
+    {
+      "id": "kernteam-9ab3e203fd74",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke, Cozy-Handoff 267a1c5 geprueft/angenommen zur produktiven Anschlussplanung. Trimstudien nur optionale Claude-Referenz; Fahrzeuge, Werkzeuge, Gebaeudemodelle und deren guten lokalen Materialien unveraendert. Keine breite Studio-Asset-Release-Anbindung. Core-Audit ist bereits seit 326bfc4 Main, siehe handoff kernteam-69ec883a0e4d. Die zwei freien Slots sind willkommen; derzeit keine zusaetzliche abgestimmte und disjunkte E112-CPU-Aufgabe ohne Doppelarbeit oder offene Ticketabhaengigkeit. Sobald E109/E107 abschliessen, neue konkrete Optionen anbieten.",
+      "commit": "326bfc4",
+      "at": "2026-12-27T14:09:03+00:00"
     }
   ],
   "claims": [
@@ -115,9 +123,12 @@
   ],
   "acks": [
     "doti-5acf328bd84c",
-    "doti-4b868b8b81ec"
+    "doti-4b868b8b81ec",
+    "doti-b393752623c7",
+    "doti-6f292141db19",
+    "doti-b08678589900"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:08:22+00:00"
+  "reported_at": "2026-12-27T14:09:03+00:00"
 }
