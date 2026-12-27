@@ -791,6 +791,13 @@ fn boundary_skirt<S: MeshSource>(
     if pa.border > 0.015 || pb.border > 0.015 {
         return;
     }
+    // Both charts already use the identical canonical top chord. An
+    // additional 15cm strip on each side duplicates physical geometry at
+    // that edge and can expose bright back-to-back faces. Keep the true
+    // shared profile itself; retain only the noncanonical clipping fallback.
+    if shared && ctx.boundary_body(a).is_some() && ctx.boundary_body(b).is_some() {
+        return;
+    }
     let n = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
@@ -2419,6 +2426,69 @@ mod tests {
             let two = y.boundary_body(f.grid.to_local(other, d)).unwrap();
             assert!(one.distance(two) < 1e-8);
         }
+    }
+    #[test]
+    fn canonical_background_chord_has_no_redundant_vertical_skirt() {
+        let source = Flat {
+            grid: PlanetGrid::new(2000., 10000.),
+            hex: HexId(20),
+        };
+        let h = source.hex;
+        let other = source.grid.neighbors(h)[0];
+        let mut a = FieldContext::new(&source, h);
+        let mut b = FieldContext::new(&source, other);
+        a.prepare_boundary().unwrap();
+        b.prepare_boundary().unwrap();
+        let corners = source.grid.corners(h);
+        // Every chart edge segment already joins the common canonical
+        // profile, independent of how each near field subdivides its top.
+        for (i, &one) in corners.iter().enumerate() {
+            let two = corners[(i + 1) % corners.len()];
+            for k in 0..EDGE_STEPS {
+                let q = edge_direction(one, two, k, EDGE_STEPS);
+                let r = edge_direction(one, two, k + 1, EDGE_STEPS);
+                let qa = source.grid.to_local(h, q);
+                let ra = source.grid.to_local(h, r);
+                let c = source.at(q).unwrap();
+                let d = source.at(r).unwrap();
+                assert!(a.boundary_body(qa).is_some() && a.boundary_body(ra).is_some());
+                let mut m = MeshBuilder::default();
+                boundary_skirt(
+                    &mut a,
+                    &mut m,
+                    source.grid.center(h) * source.grid.radius(),
+                    qa,
+                    ra,
+                    &c,
+                    &d,
+                    true,
+                );
+                assert_eq!(
+                    m.stats.skirt_triangles, 0,
+                    "canonical edge must have no duplicated wall strips"
+                );
+            }
+        }
+        // The genuinely noncanonical exact-side fallback remains available
+        // where a physical column has no matching published shared profile.
+        let q = corners[0];
+        let r = edge_direction(corners[0], corners[1], 1, EDGE_STEPS);
+        let qa = source.grid.to_local(h, q);
+        let ra = source.grid.to_local(h, r);
+        let c = source.at(q).unwrap();
+        let d = source.at(r).unwrap();
+        let mut m = MeshBuilder::default();
+        boundary_skirt(
+            &mut a,
+            &mut m,
+            source.grid.center(h) * source.grid.radius(),
+            qa,
+            ra,
+            &c,
+            &d,
+            false,
+        );
+        assert_eq!(m.stats.skirt_triangles, 2);
     }
     #[test]
     fn low_camera_relocation_prioritizes_own_missing_or_far_field() {
