@@ -1,0 +1,4 @@
+2026-12-27T16:11:09.049398Z  INFO eisplanet::e226_sky_preview: E235 CORE Volume static clear over original Skybox: actual sun elevation_deg=35.330 azimuth_deg=40.040 radial orbit=0.0000 fixed decorative phase; no weather/clock
+2026-12-27T16:11:13.277282Z  INFO eisplanet::local_presentation: PHOTO local transaction entered epoch=1
+2026-12-27T16:11:14.238626Z  INFO eisplanet::local_presentation: PHOTO isolated callback accepted=true saved=true dims=1600x900
+2026-12-27T16:11:14.490555Z  INFO eisplanet::local_presentation: PHOTO local transaction ended; no gameplay state changed

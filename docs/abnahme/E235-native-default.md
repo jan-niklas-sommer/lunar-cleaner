@@ -129,3 +129,12 @@ Volume-Runde mit tatsächlich freigegebenem Freeze, prüft mechanischen Receipt
 und Originalfoto und dokumentiert den neuen Buildstand und die Bildqualität.
 E235 bleibt bis dahin offen. Keine neue GPU-, Cargo- oder Performancemessung
 in diesem Arbeitsauftrag.
+
+### Reale normal-equivalent Default-Teilabnahme 4384a40
+Ein frischer isolierter Sandbox-Run ohne Review-/Art-Flags, echte
+E235 CORE Volume normal line, F10/F12 E183 tatsächlicher Callback
+accepted=true/saved=true 1600x900, Exit0; Originalfoto einzeln eingesehen:
+hellblauer Wolkenhimmel/Horizont an realer Startstation, keine UI und
+keine Spielzustandsänderung. [Unverändertes Original+Receipt](../review/e235/4384a40/README.md).
+Klarer Standardhimmel im tatsächlichen Spiel nachgewiesen; vollständige
+Stimmungen/Orbit/Koop/Wetter-/Release-/Performance-Gates offen.
