@@ -17,6 +17,7 @@ P = {
     'petal_cream': ('e6cc98', .84), 'petal_ivory': ('e3dbc6', .86),
     'petal_lilac': ('afa5c3', .87), 'pollen': ('c89655', .91),
     'calyx': ('496f61', .92),
+    'berry_amber': ('d3a25d', .82), 'berry_coral': ('bd765e', .84), 'berry_russet': ('ab6254', .87), 'berry_scar': ('8e604d', .92),
 }
 TARGET = {
     # max Y, radius XZ, min Y match the existing manifest, not total height.
@@ -25,6 +26,7 @@ TARGET = {
     'plant_flowering': (.5704, .6593, -.1158),
     'fern': (.62, .68, -.045),
     'alpine_flower_carpet': (.235, .62, -.035),
+    'berry_bush': (.53, .49, -.065),
 }
 ORIGINAL = {'bush_a': 'bush_a','bush_flowering':'bush_flowering','plant_flowering':'plant_flowering'}
 
@@ -199,6 +201,52 @@ def shrub(f,flowering):
             stalk=f.tube('flower stem',[end,lerp(end,center,.55),center],[.006,.005,.0035],'stem',branch,sides=(5,4,4)[f.lod])
             f.flower(center,.052+.006*(i%3),('petal_rose','petal_coral','petal_cream')[i%3],stalk,theta)
 
+def berry_bush(f):
+    # Low, rounded cold-climate fruiting shrub. Branches spread nearly to the
+    # ground; narrow elliptical foliage contrasts with the broad bush leaves.
+    rootpath=[(0,-.045,0),(0,.028,0),(.012,.085,.008)]
+    root=f.tube('root',rootpath,[.026,.025,.018],'twig')
+    for i in range(12):
+        theta=i*2.399963; tier=0 if i<6 else 1 if i<10 else 2
+        r=(.32,.26,.12)[tier]*(.92+.10*math.sin(i*1.93)); h=(.155,.24,.31)[tier]*(.96+.07*math.cos(i*1.64))
+        a=lerp(rootpath[0],rootpath[1],.91) if tier==0 else lerp(rootpath[1],rootpath[2],.28+.09*(i%3))
+        b=polar(theta,r*.43,h*(.28 if tier==0 else .52)); c=polar(theta,r*.78,h*.74); end=polar(theta+.12,r,h)
+        branch=f.tube('berry shoot',[a,b,c,end],[.011,.010,.006,.0035],'twig_light' if i%4==0 else 'twig',root,sides=(5,4,4)[f.lod])
+        for j,(aa,bb) in enumerate(((a,b),(b,c),(c,end))):
+            for k in range(4):
+                if f.lod==1 and k==1:continue
+                if f.lod==2 and (k==1 or (k==3 and j<2)):continue
+                p=lerp(aa,bb,.30+.17*k)
+                th=theta+(-1 if k%2 else 1)*(.64+.46*(k//2))+.13*math.cos(i+j+k)
+                if k==2 and tier>=1 and j>0:th=theta+2.42
+                dy=-.016+.015*k if tier==0 and j==0 else .025+.019*math.sin(j+k+i)
+                if tier==1 and j>0:dy+=.025
+                L=(.10+.014*math.cos(i+j*2-k))*(1+.07*f.lod)
+                f.leaf('berry cluster leaf',p,add(p,polar(th,L,dy)),(.041+.004*math.sin(i+k))*(1+.07*f.lod),.020,'leaf_dark' if j==0 else 'leaf_sage' if (i+j+k)%5==0 else 'leaf_mid',branch,(-1)**k*.30)
+        f.leaf('berry cluster leaf tip',end,add(end,polar(theta,.085,.053 if tier==2 else .025)),.043,.021,'leaf_tip' if i%3==0 else 'leaf_sage',branch)
+        if i not in (0,1,3,5,6,8,10,11):continue
+        # Fruit peduncle is attached to actual woody shoot. Each fruit is
+        # suspended by its own small neck, with faceted rounded volume.
+        start=lerp(c,end,.73); fork=add(start,polar(theta+.35,.044,.040))
+        ped=f.tube('fruit peduncle',[start,lerp(start,fork,.55),fork],[.0042,.0034,.0027],'stem',branch,sides=(5,4,4)[f.lod])
+        count=3 if f.lod==0 else 2
+        for k in range(count):
+            angle=theta+(k-.6)*1.97+.16*i
+            rad=.021+.0025*math.sin(i+k*3.1)
+            seat=add(fork,polar(angle,.030+.006*k,-.004-.011*k))
+            stalk=f.tube('fruit pedicel',[fork,seat],[.0028,.0022],'stem',ped,sides=4)
+            idx=f.part('rounded hanging berry',stalk,seat)
+            n=(7,6,5)[f.lod]
+            rings=[[seat]];centers=[seat]
+            tiers=([(.21,.76),(.48,1),(.76,.83)],[(.28,.88),(.66,1)],[(.33,.82),(.69,.90)])[f.lod]
+            height=rad*1.87
+            for u,rr in tiers:
+                q=add(seat,polar(angle,.003*u,-u*height));centers.append(q)
+                rings.append([add(q,polar(j*math.tau/n,rad*rr)) for j in range(n)])
+            bottom=add(seat,polar(angle,.003,-height));rings.append([bottom]);centers.append(bottom)
+            color=('berry_coral','berry_amber','berry_russet')[(i+k)%3]
+            f.shell(rings,centers,lambda j,k: 'berry_scar' if j==len(rings)-2 and f.lod==0 and k%3==0 else color)
+
 def plant(f,alpine=False):
     rng=random.Random(519 if alpine else 412)
     sites=[(0,0,1.0)] if not alpine else [(0,0,1),(-.19,.07,.84),(.18,.16,.78),(.12,-.19,.91),(-.19,-.17,.70),(.00,.32,.71),(-.25,-.06,.76)]
@@ -247,6 +295,7 @@ def build():
             f=Form(key,lod)
             if key.startswith('bush'):shrub(f,key=='bush_flowering')
             elif key=='fern':fern(f)
+            elif key=='berry_bush':berry_bush(f)
             else:plant(f,key=='alpine_flower_carpet')
             row=f.export();reports.append(row);print(row['file'],row['triangles'],row['bounds_max_m'],row['footprint_radius_m'])
     (HERE/'manifest.json').write_text(json.dumps({'schema':1,'original_art':True,'runtime_registry_changed':False,'units':'m','up':'+Y','ground_anchor':'Ground','models':reports},indent=2)+'\n')

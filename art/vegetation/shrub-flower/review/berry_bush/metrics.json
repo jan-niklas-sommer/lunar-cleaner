@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/shrub-flower/berry_bush_lod0.glb",
+    "triangles": 4650,
+    "vertices": 13824,
+    "mesh_nodes": 11,
+    "bounds_min_m": [
+      -0.4722096621990204,
+      -0.06499999761581421,
+      -0.42021507024765015
+    ],
+    "bounds_max_m": [
+      0.4502094089984894,
+      0.5299999713897705,
+      0.37558719515800476
+    ],
+    "height_m": 0.5949999690055847,
+    "radius_m": 0.4899999873359749,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/berry_bush_lod1.glb",
+    "triangles": 3166,
+    "vertices": 9361,
+    "mesh_nodes": 10,
+    "bounds_min_m": [
+      -0.4722096621990204,
+      -0.06499999761581421,
+      -0.42021507024765015
+    ],
+    "bounds_max_m": [
+      0.4502094089984894,
+      0.5299999713897705,
+      0.3734440803527832
+    ],
+    "height_m": 0.5949999690055847,
+    "radius_m": 0.4899999873359749,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/berry_bush_lod2.glb",
+    "triangles": 1944,
+    "vertices": 5699,
+    "mesh_nodes": 10,
+    "bounds_min_m": [
+      -0.4722096621990204,
+      -0.06499999761581421,
+      -0.42021507024765015
+    ],
+    "bounds_max_m": [
+      0.4502094089984894,
+      0.5299999713897705,
+      0.38078969717025757
+    ],
+    "height_m": 0.5949999690055847,
+    "radius_m": 0.4899999873359749,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

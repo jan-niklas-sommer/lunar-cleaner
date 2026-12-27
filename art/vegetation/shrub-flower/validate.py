@@ -2,7 +2,7 @@
 """Deterministic checks on authored part topology and exported glTF payloads."""
 import collections, json, math, struct, hashlib
 from pathlib import Path
-from build import Form,TARGET,ORIGINAL,shrub,plant,fern,cross,dot,norm,sub,add,mul,unit
+from build import Form,TARGET,ORIGINAL,shrub,plant,fern,berry_bush,cross,dot,norm,sub,add,mul,unit
 HERE=Path(__file__).parent
 
 def inspect_glb(path,row):
@@ -61,6 +61,7 @@ def check_parts(key,lod):
     f=Form(key,lod)
     if key.startswith('bush'):shrub(f,key=='bush_flowering')
     elif key=='fern':fern(f)
+    elif key=='berry_bush':berry_bush(f)
     else:plant(f,key=='alpine_flower_carpet')
     f.normalize();parts=collections.defaultdict(list)
     for arr in f.tris.values():
