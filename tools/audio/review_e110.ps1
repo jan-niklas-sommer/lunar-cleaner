@@ -74,13 +74,13 @@ function Remove-Owned([string]$path){
   try{Remove-Item -LiteralPath $full -ErrorAction Stop;return}catch{if($i -eq 11){throw};Start-Sleep -Milliseconds 200}
  }
 }
-function Log-Lines([object]$r){
+function Log-Lines([object]$r,[switch]$Complete){
  foreach($p in @($r.err,$r.out)){
   if(!(Test-Path -LiteralPath $p -PathType Leaf)){
    $name=if($p -eq $r.out){'game.stdout.log'}else{'game.stderr.log'}
    $p=Join-Path $r.dir $name
   }
-  $txt=Read-Shared $p -Partial
+  $txt=if($Complete){Read-Shared $p}else{Read-Shared $p -Partial}
   if($txt){$txt -split '\r?\n'}
  }
 }
@@ -175,7 +175,7 @@ function Png([string]$file){
 function Sanitize-Run([object]$r){
  # A failed pair capture might be the local code menu, not a played scene.
  # Remove only its exact freshly created PNGs if native completion is absent.
- if($r.case -like 'ice-sound:mix-*' -and !(Has $r 'ICE_MIX_NATIVE_COMPLETE')){
+ if($r.case -like 'ice-sound:mix-*' -and @((Log-Lines $r -Complete)|Where-Object {$_ -match 'ICE_MIX_NATIVE_COMPLETE'}).Count -eq 0){
   foreach($image in @($r.png,$r.active)){Remove-Owned $image}
  }
  foreach($p in @($r.out,$r.err)){
@@ -205,7 +205,7 @@ function Sanitize-Run([object]$r){
  }
 }
 function Proof([object]$r,[bool]$requireActive,[bool]$rejoin){
- $lines=@(Log-Lines $r)
+ $lines=@(Log-Lines $r -Complete)
  $markers=@($lines|Where-Object {$_ -match 'ICE_(?:MIX|REVIEW|LAYER)_'})
  $errors=@($lines|Where-Object {$_ -match '\bERROR\b|panicked at|ICE_(MIX|REVIEW)_FAILED|DeviceLost|shader.*(failed|invalid)|validation error'}|Select-Object -First 20)
  $png=Png $r.png;$active=Png $r.active
