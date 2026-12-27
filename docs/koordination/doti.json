@@ -463,24 +463,6 @@
       "updated": "2026-12-27T19:09:48+00:00"
     },
     {
-      "task": "E156-E158-DOT-LIVE-MODES",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/menu.rs",
-        "src/menu/freeplay_world.rs",
-        "src/ui/session.rs",
-        "src/session.rs",
-        "src/session/mode.rs",
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "src/net/sync.rs",
-        "docs/abnahme/E156-E158-live-doti.md"
-      ],
-      "note": "Actual Freeplay/Sandbox editor world creation and immutable mode persistence/rejoin; preserve normal game legacy/save and achievement lock and tested E121/E125 behavior; no campaign tuning edits",
-      "updated": "2026-12-27T19:11:32+00:00"
-    },
-    {
       "task": "E163-E164-DOT-LIVE",
       "slot": 1,
       "state": "working",
@@ -505,6 +487,26 @@
       ],
       "note": "One focused marked native feedback roundtrip, actual visible UI/explicit export/jump and wrong profile rejection; no user data or broad GPU campaign",
       "updated": "2026-12-27T19:12:21+00:00"
+    },
+    {
+      "task": "E156-E158-DOT-LIVE-MODES",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/menu.rs",
+        "src/menu/freeplay_world.rs",
+        "src/ui/session.rs",
+        "src/session.rs",
+        "src/session/mode.rs",
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "src/net/sync.rs",
+        "src/net/depth_sync.rs",
+        "src/net/sync/save_worker.rs",
+        "docs/abnahme/E156-E158-live-doti.md"
+      ],
+      "note": "Actual Freeplay/Sandbox editor world creation and immutable mode persistence/rejoin; preserve normal game legacy/save and achievement lock and tested E121/E125 behavior; no campaign tuning edits",
+      "updated": "2026-12-27T19:14:32+00:00"
     }
   ],
   "acks": [
@@ -532,5 +534,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:12:22+00:00"
+  "reported_at": "2026-12-27T19:14:32+00:00"
 }
