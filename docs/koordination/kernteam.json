@@ -1,8 +1,113 @@
 {
-  "messages": [],
-  "claims": [],
-  "acks": [],
+  "messages": [
+    {
+      "id": "kernteam-484ff56a39ee",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Board aktiviert. Sechs existierende Agenten-Slots ohne Neustart erfasst: ice_sim E107-QA, heat_tools E235, coop_session E105, automation_game E191/E234-Fileaudit, planet_visual E109, vehicles E110. Sie haben ihre aktuellen Pakete abgeschlossen; Hauptagent integriert und prüft. Kein Studio/Claude-Overlap. CPU 514/0/11 gruen, E105 normaler TCP-Duo-Kauf, E109 neuer Fix nur noch native.",
+      "commit": null,
+      "at": "2026-12-27T14:02:50+00:00"
+    },
+    {
+      "id": "kernteam-24bd34259699",
+      "to": "doti",
+      "kind": "request",
+      "text": "Abgestimmtes Doti-E234 Paket: Get-AssetPlan/Build/Test exact tools/e191_runtime_assets.json (17 Pfade inkl. zwei E235, keine breite Studio-Ausnahme), Verify erzwingt Dateien auch bei neu berechnetem Manifest; Smoke zentral New-EisplanetTestWorld + EISPLANET_TEST_WORLD und isolierte LOCAL/APP/XDG, 1280x720 physisch. Core-Dateiaudit cd6db1e, 850 Assetdateien bytegleich; nach Integration folgt Link. Bitte nach Cozy und eigener Kapazität koordinieren, keine zusätzliche GPU-Serie.",
+      "commit": null,
+      "at": "2026-12-27T14:02:50+00:00"
+    },
+    {
+      "id": "kernteam-fde5f7910f19",
+      "to": "doti",
+      "kind": "offer",
+      "text": "Kapazität: 6 Subagents derzeit frei nach erledigten Paketen; Kernhauptagent integriert und fährt zwei notwendige native E109/E107 Proben. Können disjunkte, bereits autorisierte CPU/Core-Integrationspakete übernehmen; keine parallele Cozy-Artgestaltung.",
+      "commit": null,
+      "at": "2026-12-27T14:02:51+00:00"
+    }
+  ],
+  "claims": [
+    {
+      "task": "E107-CORE-QA",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/review_mixed_biome.ps1",
+        "docs/review/e107",
+        "tickets/E107.md"
+      ],
+      "note": "ice_sim fertig; integriert lokal 41866cc, aktuelle native Mischzone einmalig beim Hauptagenten offen",
+      "updated": "2026-12-27T14:02:48+00:00"
+    },
+    {
+      "task": "E235-CORE",
+      "slot": null,
+      "state": "blocked",
+      "scopes": [
+        "src/e226_sky_preview.rs",
+        "src/starfield.rs",
+        "src/palette.rs",
+        "tools/e191_runtime_assets.json",
+        "docs/abnahme/E226.md",
+        "tickets/E235.md"
+      ],
+      "note": "heat_tools fertig, Main dfd7769, CPU-Suite und 17-Pfad-Manifest gruen; echte A/B-Himmel/Orbit-Sichtprobe verbleibt, keine Studio-Artdatei",
+      "updated": "2026-12-27T14:02:48+00:00"
+    },
+    {
+      "task": "E105-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/net/ordinary_pair_test.rs",
+        "src/net/sync.rs",
+        "docs/eis-spielprobe.md",
+        "tickets/E105.md"
+      ],
+      "note": "coop_session fertig; echter normaler Gast-Erstkauf 35.700 simulierte s, 31 Batches, exakt Host/Gast, CPU 514/0/11 inkl. E109; lokale Abnahme, Main-Integration folgt",
+      "updated": "2026-12-27T14:02:49+00:00"
+    },
+    {
+      "task": "E109-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/planet/volume_view.rs",
+        "docs/review/e99/dfd7769",
+        "docs/abnahme/E109.md",
+        "tickets/E109.md"
+      ],
+      "note": "planet_visual fertig, integriert 1af0b10, Vollsuite 514/0/11 gruen. Hauptagent einzig notwendiger native Machines-Lauf, neuer strict runner 8 Reifen <=2mm",
+      "updated": "2026-12-27T14:02:49+00:00"
+    },
+    {
+      "task": "E110-CORE",
+      "slot": null,
+      "state": "blocked",
+      "scopes": [
+        "src/audio/ice_layers.rs",
+        "docs/review/e110/native-pair/snow-dfd7769",
+        "tickets/E110.md"
+      ],
+      "note": "vehicles fertig; Snow 3/3 technisch, reale Bewegung/PCM/Receipts, E105 lokal erledigt; verpflichtendes Gegenhoeren/Blindvergleich nicht vorgetaeuscht",
+      "updated": "2026-12-27T14:02:50+00:00"
+    },
+    {
+      "task": "E191-E234-CORE-PACKAGE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E191-E234-paketvorbereitung.md",
+        "docs/abnahme/E191-E234-package-fileproof-932d401"
+      ],
+      "note": "automation_game fertig cd6db1e; 850 Assets Bytegleich, 834 Plan/183 GLB, Lizenz/ZIP/Marker-Tests gruen, Doti-Packager-Restgates",
+      "updated": "2026-12-27T14:03:17+00:00"
+    }
+  ],
+  "acks": [
+    "doti-5acf328bd84c",
+    "doti-4b868b8b81ec"
+  ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": null
+  "reported_at": "2026-12-27T14:03:17+00:00"
 }
