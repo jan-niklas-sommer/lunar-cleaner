@@ -22,3 +22,7 @@ Für offline Wiedergabe in erneut gestartetem, markiertem Testprofil (selbes Roo
 `cargo test --locked --offline --bin eisplanet e195_ -- --nocapture`
 
 Tests erzeugen reale E97/E101-Volumenquittung und echte gekaufte Handwerkzeug-Quittungen über ShopPlugin in einer detached App; simulierte Gast-An- und Abmeldung einschließlich erneut beginnender Auftragsnummern; deterministische Datei-Roundtrip-Bytes, Vergleich und erste gezielt fehlerhafte Checkpoints. Separat verwerfen ungültige Regelversion, fehlende Tick-Reihenfolge, NaN-Koordinaten, überzählige/abgeschnittene Bytes und Aufruf außerhalb echten Testkontexts. Das ist noch kein tatsächlicher Zweirechner-Capture und keine native Abnahme; echte isolierte Host-Aufzeichnung und Dateien-Wiedergabe im dev-Build bleiben bis zum zentralen Integrationstest offen. Keine vollständige physikalische Re-Simulation von Hitreg oder Bewegungswünschen: bestätigte Offers werden wieder eingespielt. Zukünftiges E125 bleibt getrennt.
+
+## Zentraler CPU-Nachweis (integrierter Stand)
+
+Log `campaign-combined-cpu-r3-20261227.log`: beide E195-Regressionen bestanden. Reproduzierbare Datei 6.458 Bytes, echte E97/E101-Volumenquittung und echte ShopPlugin-Kaufquittungen, simulierte Gasttrennung/Wiedereintritt, identischer detached Replay. Absichtlich verfälschter Checkpoint meldet zuerst Tick 1. Integrierter CPU-Gesamtstand 622 bestanden, 0 fehlgeschlagen, 13 ignoriert. Native Aufnahme im tatsächlichen isolierten Hostlauf und Playback-Dateilauf bleiben separat offen.
