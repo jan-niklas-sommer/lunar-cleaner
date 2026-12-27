@@ -287,19 +287,19 @@
     },
     {
       "task": "E227-DOT-R4-MESH",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "Actual shared continuous renderer contour on existing exact/coarse owners, eliminate sawtooth not only finer cells; coordinate SurfaceQuery and preserve old fallback and real budget",
-      "updated": "2026-12-27T18:17:01+00:00"
+      "note": "Source 2f397f7 includes shared zero contour and canonical edge; combined CPU/native gates pending",
+      "updated": "2026-12-27T18:32:17+00:00"
     },
     {
       "task": "E125-DOT-TIMELAPSE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/timelapse.rs",
         "src/victory.rs",
@@ -309,8 +309,8 @@
         "docs/abnahme/E125-doti.md",
         "docs/abnahme/E125-ui-doti.md"
       ],
-      "note": "Runtime authoritative record and separate bounded campaign persistence first, real orbital/playback UI if feasible; research save base 4098d9b; user priority R4 other agents",
-      "updated": "2026-12-27T18:17:57+00:00"
+      "note": "Runtime 602f025 and actual UI 2e32125 source ready; central CPU/native and guest transfer pending",
+      "updated": "2026-12-27T18:32:18+00:00"
     },
     {
       "task": "E198-DOT-FEEDBACK",
@@ -358,6 +358,28 @@
       ],
       "note": "Actual hangar/storage/robot dispatch stage using stable existing fleet/robot ownership and true safe geometry; no duplicate inventory or fabricated model readiness",
       "updated": "2026-12-27T18:30:41+00:00"
+    },
+    {
+      "task": "E134-DOT-COCKPIT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/cockpit.rs",
+        "docs/abnahme/E134-doti.md"
+      ],
+      "note": "Use real authored vehicle anchors and true simulation instrument values, useful cockpit camera/input contract; no replacement Claude models",
+      "updated": "2026-12-27T18:32:18+00:00"
+    },
+    {
+      "task": "E132-DOT-POWERTRAIN",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/powertrain_parts.rs",
+        "docs/abnahme/E132-doti.md"
+      ],
+      "note": "Typed frozen campaign powertrain parts, actual safe purchase and current vehicle parameters, no free refills or duplicate upgrade paths",
+      "updated": "2026-12-27T18:32:18+00:00"
     }
   ],
   "acks": [
@@ -385,5 +407,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:30:41+00:00"
+  "reported_at": "2026-12-27T18:32:18+00:00"
 }
