@@ -525,6 +525,55 @@ fn refined_edge_intervals(
         .collect()
 }
 
+/// R5: an edited shared edge already pays for a few fine contour intervals.
+/// Natural macro terraces may cross elsewhere on the same edge. An old long
+/// chord across one real E96 step wrongly stretches the transition for metres.
+/// Refine at most four additional such intervals by actual radial depth spread.
+/// Do not sample every untouched/far planetary edge.
+const R5_NATURAL_EDGE_EXTRA: usize = 4;
+fn canonical_boundary_refinements(
+    source: &impl MeshSource,
+    hex: HexId,
+    a: DVec3,
+    b: DVec3,
+) -> BTreeSet<usize> {
+    let mut selected = refined_edge_intervals(source, hex, a, b);
+    if selected.is_empty() {
+        return selected;
+    }
+    let reversed =
+        a.x.total_cmp(&b.x)
+            .then_with(|| a.y.total_cmp(&b.y))
+            .then_with(|| a.z.total_cmp(&b.z))
+            .is_gt();
+    let (ca, cb) = if reversed { (b, a) } else { (a, b) };
+    let orient = |i| if reversed { EDGE_STEPS - 1 - i } else { i };
+    let mut natural = Vec::new();
+    for i in 0..EDGE_STEPS {
+        if selected.contains(&orient(i)) {
+            continue;
+        }
+        let c = [2 * i, 2 * i + 1, 2 * i + 2]
+            .map(|j| source.at(edge_direction(ca, cb, j, 2 * EDGE_STEPS)));
+        let [Ok(a), Ok(m), Ok(b)] = c else {
+            continue;
+        };
+        let values = [a.total_mm, m.total_mm, b.total_mm];
+        let spread = values.iter().max().unwrap() - values.iter().min().unwrap();
+        if spread >= DEEP_RIM_MM && (!a.edited || !m.edited || !b.edited) {
+            natural.push((spread, i));
+        }
+    }
+    natural.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    selected.extend(
+        natural
+            .into_iter()
+            .take(R5_NATURAL_EDGE_EXTRA)
+            .map(|(_, i)| orient(i)),
+    );
+    selected
+}
+
 struct FieldContext<'a, S: MeshSource> {
     source: &'a S,
     hex: HexId,
@@ -595,7 +644,7 @@ impl<'a, S: MeshSource> FieldContext<'a, S> {
         for i in 0..c.len() {
             let (a, b) = (c[i], c[(i + 1) % c.len()]);
             // Exactly the same set and reversed order on the other chart.
-            let refined = refined_edge_intervals(self.source, self.hex, a, b);
+            let refined = canonical_boundary_refinements(self.source, self.hex, a, b);
             for j in 0..EDGE_STEPS {
                 let sub = if refined.contains(&j) {
                     R4_EDGE_SUBDIVISIONS
@@ -1339,7 +1388,7 @@ pub fn far_field_mesh(
         if steps > 1 {
             coarse_triangle(&mut ctx, &mut mesh, anchor, [center, a, focus])?;
         }
-        let refined = refined_edge_intervals(source, hex, a, b);
+        let refined = canonical_boundary_refinements(source, hex, a, b);
         for k in 0..EDGE_STEPS {
             let sub = if refined.contains(&k) {
                 R4_EDGE_SUBDIVISIONS
@@ -2503,6 +2552,143 @@ fn macro_boundary_vertices<S: MeshSource>(
     }
     pts
 }
+/// R5: the original boundary vertices must meet the canonical near/far/exact
+/// profile, but that projection can be metres away from the adjacent real
+/// column at an E96 terrace crossing. Partition the existing polygons into a
+/// half-cell collar and intact interiors. Every inner wall vertex then keeps
+/// its correct real layer height; only the narrow, closed seam collar tapers
+/// to the common chart profile. No changes to depth, ownership, hit query,
+/// field outline or top area; no second shell and no overlap.
+const R5_CHART_COLLAR_M: f64 = CELL_M * 0.5;
+fn split_chart_collar(
+    poly: &[MacroVertex],
+    a: DVec2,
+    b: DVec2,
+) -> Option<(Vec<MacroVertex>, Vec<MacroVertex>)> {
+    let e = b - a;
+    let len = e.length();
+    if len < 1e-10 || poly.len() < 3 {
+        return None;
+    }
+    let distance = |v: &MacroVertex| cross(e, v.p - a) / len - R5_CHART_COLLAR_M;
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for v in poly {
+        let d = distance(v);
+        lo = lo.min(d);
+        hi = hi.max(d);
+    }
+    if lo >= -1e-9 || hi <= 1e-9 {
+        return None;
+    }
+    let mut inside = Vec::with_capacity(poly.len() + 1);
+    let mut strip = Vec::with_capacity(poly.len() + 1);
+    let mut prev = poly.last().unwrap();
+    let mut dprev = distance(prev);
+    for at in poly {
+        let d = distance(at);
+        if (dprev < 0. && d > 0.) || (dprev > 0. && d < 0.) {
+            // Opposite walks of a shared edge evaluate identical cut points.
+            let ord = prev
+                .p
+                .x
+                .total_cmp(&at.p.x)
+                .then_with(|| prev.p.y.total_cmp(&at.p.y));
+            let (v0, v1, d0, d1) = if ord.is_gt() {
+                (at, prev, d, dprev)
+            } else {
+                (prev, at, dprev, d)
+            };
+            let cut = MacroVertex {
+                p: v0.p.lerp(v1.p, (d0 / (d0 - d1)).clamp(0., 1.)),
+                on: v0.on.intersection(&v1.on).copied().collect(),
+            };
+            push_macro_vertex(&mut inside, cut.clone());
+            push_macro_vertex(&mut strip, cut);
+        }
+        if d >= 0. {
+            push_macro_vertex(&mut inside, at.clone());
+        }
+        if d <= 0. {
+            push_macro_vertex(&mut strip, at.clone());
+        }
+        prev = at;
+        dprev = d;
+    }
+    let inside = clean_macro_poly(inside);
+    let strip = clean_macro_poly(strip);
+    let original = macro_poly_area(poly);
+    let a = macro_poly_area(&inside);
+    let b = macro_poly_area(&strip);
+    if a <= 1e-12
+        || b <= 1e-12
+        || (original - a - b).abs() > 1e-9 * original.max(1.)
+        || !macro_convex(&inside)
+        || !macro_convex(&strip)
+    {
+        return None;
+    }
+    Some((inside, strip))
+}
+fn chart_collar_pieces<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    pieces: Vec<NaturalPiece>,
+) -> Vec<NaturalPiece> {
+    if !ctx.source.continuous_fan() {
+        return pieces;
+    }
+    let mut result = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        let lo = piece
+            .poly
+            .iter()
+            .map(|v| v.p)
+            .fold(DVec2::splat(f64::INFINITY), DVec2::min);
+        let hi = piece
+            .poly
+            .iter()
+            .map(|v| v.p)
+            .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
+        // Real fan cells are strictly within one chart: do not split their
+        // actual shared query triangulation and material intersection.
+        let key = fan_key(piece.poly.iter().map(|v| v.p).sum::<DVec2>() / piece.poly.len() as f64);
+        if ctx.fan_cells.contains_key(&key) {
+            result.push(piece);
+            continue;
+        }
+        let expand = DVec2::splat(R5_CHART_COLLAR_M + 1e-7);
+        let mut pending = vec![piece];
+        // All pieces near an edge use the same local planes, including a
+        // neighbor not touching the outline. Residual collinear interval
+        // junctions use the existing polygon graph, never a new mesh owner.
+        for profile in &ctx.boundary {
+            let pmin = profile.a.min(profile.b) - expand;
+            let pmax = profile.a.max(profile.b) + expand;
+            if lo.x > pmax.x || lo.y > pmax.y || hi.x < pmin.x || hi.y < pmin.y {
+                continue;
+            }
+            let mut next = Vec::with_capacity(pending.len() + 1);
+            for piece in pending {
+                if let Some((inside, strip)) = split_chart_collar(&piece.poly, profile.a, profile.b)
+                {
+                    next.push(NaturalPiece {
+                        poly: inside,
+                        column: piece.column.clone(),
+                    });
+                    next.push(NaturalPiece {
+                        poly: strip,
+                        column: piece.column,
+                    });
+                } else {
+                    next.push(piece);
+                }
+            }
+            pending = next;
+        }
+        result.extend(pending);
+    }
+    result
+}
+
 fn render_natural_pieces<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -2572,6 +2758,8 @@ fn render_natural_pieces<S: MeshSource>(
             }
         }
     }
+    // Restrict canonical projection to actual subcell closure strip.
+    let pieces = chart_collar_pieces(ctx, pieces);
     // Each triangle/polygon contributes an actual directed edge. Matching
     // two pieces by canonical local endpoints yields an exactly shared
     // profile and one high-column wall. No duplicate top triangles.
@@ -6632,6 +6820,14 @@ mod tests {
         });
         let left = refined_edge_intervals(&src, h, a, b);
         let right = refined_edge_intervals(&src, n, b, a);
+        let combined_left = canonical_boundary_refinements(&src, h, a, b);
+        let combined_right = canonical_boundary_refinements(&src, n, b, a);
+        assert!(combined_left.is_superset(&left));
+        assert!(combined_left.len() <= R4_EDGE_REFINED_INTERVALS + R5_NATURAL_EDGE_EXTRA);
+        assert_eq!(
+            combined_left,
+            combined_right.iter().map(|i| EDGE_STEPS - 1 - i).collect()
+        );
         assert!(!left.is_empty() && left.len() <= R4_EDGE_REFINED_INTERVALS);
         assert_eq!(left, right.iter().map(|i| EDGE_STEPS - 1 - i).collect());
         let mut ca = FieldContext::new(&src, h);
@@ -6669,6 +6865,157 @@ mod tests {
         eprintln!(
             "E227 R4 native Hex881/899 chart seam: {samples} real canonical body-edge samples, maximum distance/actual radius error {max_err:.9}m"
         );
+    }
+    #[test]
+    fn e227_r5_seed42_actual_macro_wall_reaches_chart_in_half_cell_collar() {
+        use super::super::volume_round::VolumeRound;
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{GeneratorVersion, WorldSeed},
+            },
+            game::home_base::HomeBase,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut settings = strata.unwrap();
+        settings.generator_version = GeneratorVersion::DEPOSITION;
+        let profile = settings.freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let v = VolumeRound::new(profile, &grid, &home).unwrap();
+        let src = R4Source(ExcavationSource {
+            grid: &grid,
+            relief: &v.relief,
+            strata: &v.strata,
+            excavation: &v.excavation,
+        });
+        let h = HexId(881);
+        let n = HexId(899);
+        let before = (v.removed_m3(), v.net_dirty.clone(), v.simulation_tick);
+        let mut ctx = FieldContext::new(&src, h);
+        ctx.prepare_boundary().unwrap();
+        // Genuine high/low E96 macro pair at a native basin chart seam, not
+        // fabricated heights. Prefer the actual H881/899 edge; both fields
+        // have other true macro crossings in the selected native view.
+        let mut found = None;
+        for desired in [Some(n), None] {
+            for p in &ctx.boundary {
+                let mid = (p.a + p.b) * 0.5;
+                let e = p.b - p.a;
+                let inward = DVec2::new(-e.y, e.x).normalize();
+                if desired
+                    .is_some_and(|n| grid.hex_at(grid.from_local(h, mid - inward * CELL_M)) != n)
+                {
+                    continue;
+                }
+                let a = src
+                    .at(grid.from_local(h, p.a.lerp(p.b, 0.03) + inward * CELL_M))
+                    .unwrap();
+                let b = src
+                    .at(grid.from_local(h, p.a.lerp(p.b, 0.97) + inward * CELL_M))
+                    .unwrap();
+                if a.total_mm.abs_diff(b.total_mm) >= DEEP_RIM_MM {
+                    let (high, low) = if a.total_mm > b.total_mm {
+                        (a, b)
+                    } else {
+                        (b, a)
+                    };
+                    found = Some((p.a, p.b, mid + inward * 0.60, high, low));
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        let (a, b, c, high, low) =
+            found.expect("native basin field has actual macro step at its chart boundary");
+        let original = vec![
+            MacroVertex::new(a),
+            MacroVertex::new(b),
+            MacroVertex::new(c),
+        ];
+        let area = macro_poly_area(&original);
+        assert!(area > 0.);
+        let parts = chart_collar_pieces(
+            &ctx,
+            vec![NaturalPiece {
+                poly: original.clone(),
+                column: high.clone(),
+            }],
+        );
+        assert!(parts.len() >= 2);
+        let sum = parts.iter().map(|p| macro_poly_area(&p.poly)).sum::<f64>();
+        assert!((sum - area).abs() < 1e-9 && parts.iter().all(|p| p.column == high));
+        let distance = |p: DVec2| cross(b - a, p - a) / a.distance(b);
+        let mut strips = 0;
+        for p in &parts {
+            if p.poly.iter().any(|v| distance(v.p).abs() < 1e-8) {
+                strips += 1;
+                assert!(
+                    p.poly
+                        .iter()
+                        .all(|v| distance(v.p) <= R5_CHART_COLLAR_M + 1e-7),
+                    "projection would still reach into physical terrace interior"
+                );
+            }
+        }
+        assert!(strips > 0);
+        let (inner, _) = split_chart_collar(&original, a, b).unwrap();
+        let cut = inner
+            .iter()
+            .filter(|v| (distance(v.p) - R5_CHART_COLLAR_M).abs() < 1e-8)
+            .min_by(|x, y| x.p.distance_squared(a).total_cmp(&y.p.distance_squared(a)))
+            .unwrap()
+            .p;
+        let anchor = grid.center(h) * grid.radius();
+        let outward = DVec2::new((c - a).y, -(c - a).x).normalize();
+        let mut old = MeshBuilder::default();
+        coarse_block_wall_outward(&mut ctx, &mut old, anchor, a, c, &high, &low, outward).unwrap();
+        let mut now = MeshBuilder::default();
+        coarse_block_wall_outward(&mut ctx, &mut now, anchor, cut, c, &high, &low, outward)
+            .unwrap();
+        let endpoint_span = |mesh: &MeshBuilder, p: DVec2| {
+            let mut radial = Vec::new();
+            for xyz in &mesh.positions {
+                let body = anchor + Vec3::from_array(*xyz).as_dvec3();
+                let x = grid.to_local(h, body.normalize());
+                if x.distance(p) < 0.00015 {
+                    radial.push(body.length());
+                }
+            }
+            assert!(radial.len() >= 2, "wall endpoint missing");
+            radial.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+                - radial.iter().copied().fold(f64::INFINITY, f64::min)
+        };
+        let old_span = endpoint_span(&old, a);
+        let new_span = endpoint_span(&now, cut);
+        let physical = f64::from(high.total_mm - low.total_mm) / 1000.;
+        assert!(
+            old_span < 0.00015,
+            "old canonical endpoint not the known pinched wall"
+        );
+        assert!(
+            (new_span - physical).abs() < 0.00015,
+            "new wall must preserve actual complete height"
+        );
+        assert_eq!(
+            before,
+            (v.removed_m3(), v.net_dirty.clone(), v.simulation_tick)
+        );
+        eprintln!(
+            "E227 R5 actual native H881 macro: old endpoint {old_span:.7}m, new physical {new_span:.5}m ({physical:.5}m actual), only {:.5}m chart closure; area preserved {area:.7}m2",
+            R5_CHART_COLLAR_M
+        );
+        for field in [h, n] {
+            let m = partitioned_field_mesh(&src, field, &BTreeSet::new()).unwrap();
+            assert!(
+                m.stats.macro_max_open_m < 1e-4 && m.stats.macro_overlaps == 0,
+                "R5 actual published graph {:?}",
+                m.stats
+            );
+        }
     }
     #[test]
     fn e227_deep_real_rim_shared_knots_preserve_contacts_and_geometry() {
