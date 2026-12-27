@@ -13,9 +13,13 @@ use super::{
     volume_round::VolumeRound,
 };
 use crate::{
+    balancing::strata::MaterialId,
     economy::volume::VolumeReceipt,
     save::depth::{BoundedVec, checksum},
-    session::{Role, types::Cause},
+    session::{
+        Role,
+        types::{Cause, HexId, StateBlob},
+    },
 };
 use bevy::{math::DVec3, prelude::Resource};
 use serde::{
@@ -28,7 +32,11 @@ use std::{
 };
 
 const CATALOG_VERSION: u16 = 2;
-const MAGIC: &[u8; 4] = b"ER02";
+const MAGIC: &[u8; 4] = b"ER03";
+const ARCHIVE_VERSION: u16 = 3;
+pub const NATURAL_SOURCE_KEY: &str = "__e202_sources_v3";
+const NATURAL_PREFIX: &str = "__e202_sources_";
+const N: usize = MaterialId::ALL.len();
 const MAX_CATALOG_BYTES: usize = 512 << 10;
 const MAX_NET_SAVE_BYTES: usize = 3 << 20;
 const MAX_RECORDS: usize = 512;
@@ -480,18 +488,71 @@ fn natural_bindings(
     Ok(bindings)
 }
 
+/// Independent exact cumulative physical natural removal. E128's actual
+/// no-credit accounting sidecar must match both arrays, including a zero-rank
+/// campaign. No reconstruction from budget offered or current geometry.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NaturalMass {
+    pub direct: [u128; N],
+    pub auto: [u128; N],
+}
+impl NaturalMass {
+    fn observe(
+        &mut self,
+        report: &ExcavationReport,
+        batch: &BoundBatch,
+        paid: Option<&VolumeReceipt>,
+    ) -> Result<(), String> {
+        for d in &report.deltas {
+            let Cause::Natural(id) = d.cause else {
+                continue;
+            };
+            if paid.is_none() || !batch.prepared().offers().iter().any(|p| p.source == id) {
+                return Err(
+                    "E202 natural amount lacks the actual prepared confirmed source".into(),
+                );
+            }
+            for i in 0..N {
+                self.direct[i] = self.direct[i]
+                    .checked_add(d.direct_mm_cells[i])
+                    .ok_or("E202 direct natural mass overflow")?;
+                self.auto[i] = self.auto[i]
+                    .checked_add(d.auto_mm_cells[i])
+                    .ok_or("E202 automatic natural mass overflow")?;
+            }
+        }
+        Ok(())
+    }
+    pub fn verify(
+        &self,
+        audit: Option<&crate::economy::geology_income::GeologyIncome>,
+    ) -> Result<(), String> {
+        crate::economy::geology_income::verify_natural_mass(audit, self.direct, self.auto)
+    }
+    fn extends(&self, prior: &Self) -> bool {
+        (0..N).all(|i| self.direct[i] >= prior.direct[i] && self.auto[i] >= prior.auto[i])
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Persisted {
     version: u16,
     catalog: FrozenReactionCatalog,
+    mass: NaturalMass,
     #[serde(deserialize_with = "queue_bytes")]
     queue: Vec<u8>,
 }
-fn encode_state(catalog: &FrozenReactionCatalog, queue: &ReactionQueue) -> Result<Vec<u8>, String> {
+fn encode_state(
+    catalog: &FrozenReactionCatalog,
+    queue: &ReactionQueue,
+    mass: &NaturalMass,
+) -> Result<Vec<u8>, String> {
     let staged = Persisted {
-        version: CATALOG_VERSION,
+        version: ARCHIVE_VERSION,
         catalog: catalog.clone(),
+        mass: mass.clone(),
         queue: queue.encode_snapshot()?,
     };
     let bytes = postcard::to_io(&staged, BoundedVec::new(MAX_NET_SAVE_BYTES - 4))
@@ -507,7 +568,7 @@ fn decode_payload(bytes: &[u8]) -> Result<Persisted, String> {
     }
     let (state, rest): (Persisted, &[u8]) =
         postcard::take_from_bytes(&bytes[4..]).map_err(|e| e.to_string())?;
-    if !rest.is_empty() || state.version != CATALOG_VERSION {
+    if !rest.is_empty() || state.version != ARCHIVE_VERSION {
         return Err("E202 persisted runtime version/trailing data".into());
     }
     Ok(state)
@@ -516,12 +577,21 @@ fn decode_state(
     bytes: &[u8],
     world: &VolumeRound,
     grid: &PlanetGrid,
-) -> Result<(FrozenReactionCatalog, ReactionLayout, ReactionQueue), String> {
+) -> Result<
+    (
+        FrozenReactionCatalog,
+        ReactionLayout,
+        ReactionQueue,
+        NaturalMass,
+    ),
+    String,
+> {
     let state = decode_payload(bytes)?;
     let layout = state.catalog.validate_world(world, grid)?;
     let queue = ReactionQueue::decode_snapshot(&layout, world, grid, &state.queue)?;
     queue.validate_expiry(state.catalog.max_active_ticks)?;
-    Ok((state.catalog, layout, queue))
+    state.mass.verify(world.geology_income.as_ref())?;
+    Ok((state.catalog, layout, queue, state.mass))
 }
 
 struct Installed {
@@ -529,6 +599,7 @@ struct Installed {
     catalog: FrozenReactionCatalog,
     layout: ReactionLayout,
     queue: ReactionQueue,
+    mass: NaturalMass,
     causes: BTreeMap<SourceId, Cause>,
     pending: Option<BoundBatch>,
     revision: u64,
@@ -568,6 +639,7 @@ impl ReactionRuntime {
                 catalog,
                 layout,
                 queue,
+                mass: NaturalMass::default(),
                 causes,
                 pending: None,
                 revision: 0,
@@ -587,7 +659,7 @@ impl ReactionRuntime {
         if role == Role::Guest {
             return Err("E202 guest cannot install host queue".into());
         }
-        let (catalog, layout, queue) = decode_state(bytes, world, grid)?;
+        let (catalog, layout, queue, mass) = decode_state(bytes, world, grid)?;
         verify_asset(catalog.records(), assets)?;
         let causes = natural_bindings(&catalog, cause_for)?;
         Ok(Self {
@@ -596,6 +668,7 @@ impl ReactionRuntime {
                 catalog,
                 layout,
                 queue,
+                mass,
                 causes,
                 pending: None,
                 revision: 0,
@@ -659,6 +732,41 @@ impl ReactionRuntime {
         }
         result
     }
+    pub(crate) fn authorized_pending_offers(
+        &self,
+        role: Role,
+        epoch: u64,
+        world: &VolumeRound,
+    ) -> Result<Vec<VolumeHit>, String> {
+        if role == Role::Guest || !self.active(epoch) {
+            return Err("E202 no active host source authority".into());
+        }
+        let i = self.installed.as_ref().unwrap();
+        let batch = i
+            .pending
+            .as_ref()
+            .filter(|b| b.matches_before(world))
+            .ok_or("E202 stale/missing real prepared source batch")?;
+        Ok(batch.volume_hits())
+    }
+    pub fn natural_mass(&self, epoch: u64) -> Option<&NaturalMass> {
+        self.installed
+            .as_ref()
+            .filter(|i| i.epoch == epoch && self.fault.is_none())
+            .map(|i| &i.mass)
+    }
+    pub fn confirmed_rows(&self, epoch: u64) -> Option<(&[SourceRecord], Vec<SourceState>)> {
+        self.installed
+            .as_ref()
+            .filter(|i| i.epoch == epoch && self.fault.is_none())
+            .map(|i| (i.catalog.records(), i.queue.states().copied().collect()))
+    }
+    pub(crate) fn rebind_epoch(&mut self, epoch: u64) {
+        if let Some(i) = self.installed.as_mut() {
+            i.epoch = epoch;
+        }
+    }
+
     pub fn finish_confirmed(
         &mut self,
         role: Role,
@@ -705,10 +813,14 @@ impl ReactionRuntime {
             let changed_candidates = confirmed.is_some_and(|(r, _)| !r.deltas.is_empty())
                 || !batch.prepared().offers().is_empty();
             let before = changed_candidates.then(|| i.queue.states().copied().collect::<Vec<_>>());
+            let mut natural_mass = i.mass.clone();
             match confirmed {
-                Some((report, receipt)) => i
-                    .queue
-                    .finish_confirmed(role, &i.layout, world, grid, &batch, report, receipt)?,
+                Some((report, receipt)) => {
+                    natural_mass.observe(report, &batch, receipt)?;
+                    natural_mass.verify(world.geology_income.as_ref())?;
+                    i.queue
+                        .finish_confirmed(role, &i.layout, world, grid, &batch, report, receipt)?;
+                }
                 None => {
                     i.queue
                         .finish_rejected_tick(role, &i.layout, world, grid, batch.prepared())?
@@ -722,10 +834,12 @@ impl ReactionRuntime {
                 i.catalog.max_active_ticks,
             )?;
             if expired > 0
+                || natural_mass != i.mass
                 || before.is_some_and(|b| !b.iter().copied().eq(i.queue.states().copied()))
             {
                 i.revision = i.revision.checked_add(1).ok_or("E202 revision overflow")?;
             }
+            i.mass = natural_mass;
             Ok(())
         })();
         if let Err(e) = &result {
@@ -751,19 +865,23 @@ impl ReactionRuntime {
         }
         i.queue.prepare(role, &i.layout, world, grid)?;
         i.queue.validate_expiry(i.catalog.max_active_ticks)?;
-        Ok(Some(encode_state(&i.catalog, &i.queue)?))
+        i.mass.verify(world.geology_income.as_ref())?;
+        Ok(Some(encode_state(&i.catalog, &i.queue, &i.mass)?))
     }
 }
 
 /// Immutable display-only guest snapshot. Integrator must install only
 /// the actual authenticated matching atomic volume/receipt state, and
 /// discard on new local SnapshotEpoch. No methods to plan or mutate work.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct GuestReactionView {
     epoch: u64,
     catalog: FrozenReactionCatalog,
     layout: ReactionLayout,
     rows: Vec<SourceState>,
+    mass: NaturalMass,
+    last_tick: u64,
+    last_seq: Option<u64>,
     digest: u64,
 }
 impl GuestReactionView {
@@ -777,12 +895,15 @@ impl GuestReactionView {
         if role != Role::Guest {
             return Err("E202 guest display requires guest role".into());
         }
-        let (catalog, layout, queue) = decode_state(bytes, world, grid)?;
+        let (catalog, layout, queue, mass) = decode_state(bytes, world, grid)?;
         Ok(Self {
             epoch,
             catalog,
             layout,
             rows: queue.states().copied().collect(),
+            mass,
+            last_tick: world.simulation_tick,
+            last_seq: world.accounting.last_seq(),
             digest: checksum(bytes),
         })
     }
@@ -798,18 +919,98 @@ impl GuestReactionView {
         world: &VolumeRound,
         grid: &PlanetGrid,
     ) -> Result<(), String> {
-        if role != Role::Guest || epoch != self.epoch {
+        *self = self.stage_successor(
+            role,
+            epoch,
+            Some(bytes),
+            world,
+            grid,
+            world.simulation_tick,
+            world.accounting.last_seq(),
+            &[],
+            world.geology_income.as_ref(),
+        )?;
+        Ok(())
+    }
+    /// Called within existing reversible E97 depth checkpoint, with the
+    /// exact prospective E101 tick, receipt floor and E128 audit sidecar.
+    pub(crate) fn stage_successor(
+        &self,
+        role: Role,
+        epoch: u64,
+        bytes: Option<&[u8]>,
+        world: &VolumeRound,
+        grid: &PlanetGrid,
+        candidate_tick: u64,
+        candidate_seq: Option<u64>,
+        changed_fields: &[HexId],
+        audit: Option<&crate::economy::geology_income::GeologyIncome>,
+    ) -> Result<Self, String> {
+        if role != Role::Guest
+            || epoch != self.epoch
+            || candidate_tick < self.last_tick
+            || candidate_seq < self.last_seq
+        {
             return Err("E202 stale guest source view".into());
         }
-        let state = decode_payload(bytes)?;
-        if state.catalog != self.catalog {
-            return Err("E202 changed immutable guest source catalogue".into());
+        let mut next = self.clone();
+        if let Some(bytes) = bytes {
+            let state = decode_payload(bytes)?;
+            if state.catalog != self.catalog || !state.mass.extends(&self.mass) {
+                return Err(
+                    "E202 changed/reversed immutable guest catalogue or natural mass".into(),
+                );
+            }
+            let queue = ReactionQueue::decode_staged_snapshot(
+                &self.layout,
+                world,
+                grid,
+                &state.queue,
+                candidate_tick,
+                candidate_seq,
+            )?;
+            queue.validate_expiry(self.catalog.max_active_ticks)?;
+            let rows = queue.states().copied().collect::<Vec<_>>();
+            use super::reactions::SourceStatus::*;
+            for (old, new) in self.rows.iter().zip(&rows) {
+                let transition = match old.status {
+                    Dormant => true,
+                    Active => matches!(new.status, Active | Expired | Exhausted),
+                    terminal => new.status == terminal,
+                };
+                if old.source != new.source
+                    || !transition
+                    || new.observed_cover_mm > old.observed_cover_mm
+                    || new.remaining_uj > old.remaining_uj
+                    || new.offered_uj < old.offered_uj
+                    || old.trigger.is_some() && new.trigger != old.trigger
+                {
+                    return Err("E202 changed prior confirmed source status or budget".into());
+                }
+            }
+            next.rows = rows;
+            next.mass = state.mass;
+            next.digest = checksum(bytes);
+        } else {
+            self.layout.unchanged_cover_matches(
+                world,
+                grid,
+                &self.rows,
+                changed_fields,
+                candidate_tick,
+                self.catalog.max_active_ticks,
+            )?;
         }
-        let queue = ReactionQueue::decode_snapshot(&self.layout, world, grid, &state.queue)?;
-        queue.validate_expiry(self.catalog.max_active_ticks)?;
-        self.rows = queue.states().copied().collect();
-        self.digest = checksum(bytes);
-        Ok(())
+        next.mass.verify(audit)?;
+        next.last_tick = candidate_tick;
+        next.last_seq = candidate_seq;
+        Ok(next)
+    }
+    pub(crate) fn rebind_epoch(&mut self, epoch: u64) {
+        self.epoch = epoch;
+    }
+    pub fn natural_mass(&self, epoch: u64) -> Option<&NaturalMass> {
+        (self.epoch == epoch).then_some(&self.mass)
     }
     pub fn confirmed(&self, epoch: u64) -> Option<(&[SourceRecord], &[SourceState])> {
         (self.epoch == epoch).then_some((self.catalog.records(), self.rows.as_slice()))
@@ -952,7 +1153,7 @@ mod tests {
         // Actual persisted new logical source rows, still dormant. This
         // checks guest read-only codec/identity, not that any art is visible
         // or a new natural actor has been implemented by a different team.
-        let persisted = encode_state(&stored, &queue).unwrap();
+        let persisted = encode_state(&stored, &queue, &NaturalMass::default()).unwrap();
         let mut guest =
             GuestReactionView::from_confirmed(Role::Guest, 5, &persisted, &world, &grid).unwrap();
         let (records, rows) = guest.confirmed(5).unwrap();
