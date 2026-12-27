@@ -31,3 +31,12 @@ Normaler [erster Werkzeugkauf](../review/e105/first-purchase.png) derselben Buil
 | `scanner:host` + `scanner:guest` | Zwei echte lokale Bevy-Prozesse, Gast-Outbox-Kauf und identische Stufe/Konto, Host-Receipt dem Gast zugeordnet; Wiedereinstieg separat E103 |
 
 Die verbleibende Sichtprüfung ist nicht durch einen Testname ersetzt. Ticketstatus bleibt offen bis die relevanten tatsächlich überprüften Szenen vorliegen. Kein persönliches Freigabewarten und keine erfundene 2-PC-Abnahme.
+
+## Weitere integrierte Qualitätssicherung (27.12.2026)
+
+Aktueller integrierter `e112-winding-retest.log`: **317 bestanden, 0 fehlgeschlagen, 8 ignoriert**, 5,42 s. Die zwei zusätzlichen E106-Prüfungen haben tatsächlich bestanden:
+
+- `planet::scanner_review::tests::native_scanner_plan_real_uniform_cut_and_ineffective_breath_preflight` verwendet dieselbe reale Seed-42-Feldwahl, denselben geprüften E97-Rasterkreis und dieselbe thermische Festkomma-Angebotsberechnung wie der native Review-Hook. Echte E101-Receipts für exakt 1 mm Schnee über generiertem Kristall bzw. tatsächlich freigelegtem Kristall. Der reale Atem-Impuls auf dem erzeugten Kristall ist vollständig blockiert; kein neuer Abtrag, keine neue Auszahlung. CPU-Vorabprüfung, noch kein Input-/Rendererbeleg.
+- `ui::ice_scanner::tests::scanner_uses_vehicle_heat_not_holstered_hand_tool_and_transport_has_no_heat`: Sitzwechsel übernimmt sofort das echte Gas-/Plasma-Maschinenprofil, nicht länger den holsterten Atem. Unimog/Hovercraft/Raumschiff lesen ihre eingefrorene Wirkungsgradfamilie; G-Klasse/Cessna als reine Transportmittel zeigen keinen erfundenen Wärme-Wirkungsgrad. Rückkehr zu Fuß übernimmt unmittelbar das Handwerkzeug, keine tieferen Daten bei Stufe 1. Korrektur `e3b572c`, integrierter Commit `0e113a7`. Tatsächliche Cockpit-Sichtprüfung im nächsten E109-Nativlauf empfohlen.
+
+Der E106-Nativ-Review ergänzt eine explizite Rückmeldung des **tatsächlich umgeschalteten Kartenglobus**, `map_overlay=Some((false, 0))` vor Freischaltung und `Some((true, 288))` nach echtem Stufe-5-Kauf und nativer V-Taste. Ein reiner Tastendruck oder ein separat erfolgreiches Generator-Sampling reicht nicht zum Bestehen. Das isolierte Prüfskript wertet außerdem aus dem eingefrorenen TOML Anfangskonto minus Atempreis, alle Scannerpreise, tatsächliche Quittungen/Abtrag, PNG-IHDR und SHA-256 aus. Keine GPU-Ergebnisse hinzugefügt, solange der native Ablauf noch nicht lief.
