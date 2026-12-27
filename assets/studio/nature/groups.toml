@@ -1,0 +1,738 @@
+# E168 art-direction recipes, not a second model registry.
+schema_version = 1
+
+[[roles]]
+key = "spire"
+models = ["pine_a", "pine_b", "pine_sparse"]
+weights = [5, 4, 1]
+scale = [0.85, 1.12]
+[[roles]]
+key = "crown"
+models = ["birch_a", "birch_b"]
+weights = [1, 8]
+scale = [0.92, 1.16]
+[[roles]]
+key = "young"
+models = ["pine_sapling", "pine_sparse"]
+weights = [7, 1]
+scale = [0.68, 0.9]
+[[roles]]
+key = "shrub"
+models = ["bush_a", "bush_flowering"]
+weights = [5, 3]
+scale = [0.85, 1.27]
+[[roles]]
+key = "flower"
+models = ["bush_flowering", "plant_flowering"]
+weights = [2, 5]
+scale = [0.65, 1.02]
+[[roles]]
+key = "grass"
+models = ["grass_sparse", "moss_patch_a"]
+weights = [8,2]
+scale = [0.86, 1.28]
+[[roles]]
+key = "rock"
+models = ["stone_a", "stone_b", "stone_cluster"]
+weights = [4, 3, 2]
+scale = [0.62, 1.13]
+[[roles]]
+key = "sea_rock"
+models = ["stone_tall", "stone_cluster", "stone_b"]
+weights = [2, 5, 2]
+scale = [1.25, 1.75]
+[[roles]]
+key = "pebble"
+models = ["stone_a", "stone_b"]
+weights = [5,4]
+scale = [0.38, 0.68]
+[[roles]]
+key = "shore_grass"
+models = ["coastal_reed", "dry_tuft", "grass_sparse"]
+weights = [6, 2, 2]
+scale = [0.74, 1.22]
+
+[[roles]]
+key = "shore_form"
+models = ["stone_cluster", "stone_a", "stone_b"]
+weights = [3,4,4]
+scale = [0.88,1.23]
+
+[[roles]]
+key = "path_bloom"
+models = ["grass_sparse", "plant_flowering", "moss_patch_a"]
+weights = [5,5,3]
+scale = [0.66,0.86]
+
+[[groups]]
+id = "forest_clearing"
+title = "FrostblÃ¼ten-Lichtung"
+extent = [15.9, 15.9]
+palette_weights = [1, 5, 4] # native, spring, sage
+# Slots are local x/z metres. Terrain sampling and collision authority stay
+# with the existing placement system. Front is +Z. Clearing stays empty.
+[[groups.slots]]
+role = "spire"
+xz = [-9.1,-6.8]
+[[groups.slots]]
+role = "spire"
+xz = [2.4,-8.0]
+[[groups.slots]]
+role = "spire"
+xz = [10.0,-6.9]
+[[groups.slots]]
+role = "crown"
+xz = [-4.6,-7.0]
+[[groups.slots]]
+role = "crown"
+xz = [6.8,-3.3]
+[[groups.slots]]
+role = "crown"
+xz = [-8.0,-0.5]
+[[groups.slots]]
+role = "young"
+xz = [-12.0,-3.1]
+[[groups.slots]]
+role = "young"
+xz = [12.0,-0.8]
+[[groups.slots]]
+role = "young"
+xz = [-1.3,-4.4]
+[[groups.slots]]
+role = "shrub"
+xz = [-8.8,3.8]
+[[groups.slots]]
+role = "shrub"
+xz = [-4.9,-2.0]
+[[groups.slots]]
+role = "shrub"
+xz = [4.1,-3.0]
+[[groups.slots]]
+role = "shrub"
+xz = [9.7,1.3]
+[[groups.slots]]
+role = "shrub"
+xz = [7.9,5.7]
+[[groups.slots]]
+role = "rock"
+xz = [-7.2,2.4]
+[[groups.slots]]
+role = "rock"
+xz = [8.8,3.8]
+[[groups.slots]]
+role = "rock"
+xz = [-10.7,-8.1]
+[[groups.slots]]
+role = "flower"
+xz = [-4.3,1.8]
+[[groups.slots]]
+role = "flower"
+xz = [-6.0,4.7]
+[[groups.slots]]
+role = "flower"
+xz = [4.7,3.4]
+[[groups.slots]]
+role = "flower"
+xz = [5.7,4.7]
+[[groups.slots]]
+role = "grass"
+xz = [-3.1,-2.0]
+[[groups.slots]]
+role = "grass"
+xz = [-4.6,-0.7]
+[[groups.slots]]
+role = "grass"
+xz = [-5.2,2.8]
+[[groups.slots]]
+role = "grass"
+xz = [-5.6,5.9]
+[[groups.slots]]
+role = "grass"
+xz = [-8.3,7.9]
+[[groups.slots]]
+role = "grass"
+xz = [3.8,0.2]
+[[groups.slots]]
+role = "grass"
+xz = [3.3,3.0]
+[[groups.slots]]
+role = "grass"
+xz = [6.5,2.4]
+[[groups.slots]]
+role = "grass"
+xz = [7.0,4.4]
+[[groups.slots]]
+role = "flower"
+xz = [-5.5,8.0]
+[[groups.slots]]
+role = "shrub"
+xz = [-7.1,7.0]
+[[groups.slots]]
+role = "grass"
+xz = [-4.0,7.5]
+[[groups.slots]]
+role = "grass"
+xz = [4.0,6.4]
+[[groups.slots]]
+role = "flower"
+xz = [5.3,8.1]
+[[groups.slots]]
+role = "grass"
+xz = [9.4,6.7]
+[[groups.slots]]
+role = "grass"
+xz = [-11.2,1.9]
+[[groups.slots]]
+role = "grass"
+xz = [-10.4,5.8]
+
+
+[[groups.slots]]
+role = "grass"
+xz = [5.98,9.38]
+
+[[groups.slots]]
+role = "grass"
+xz = [-6.52,-1.34]
+
+[[groups.slots]]
+role = "grass"
+xz = [5.8,-6.73]
+
+[[groups.slots]]
+role = "grass"
+xz = [-6.63,-5.64]
+
+[[groups.slots]]
+role = "grass"
+xz = [-3.77,9.27]
+
+[[groups.slots]]
+role = "grass"
+xz = [-7.43,4.19]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.35,1.37]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.11,-4.3]
+
+[[groups.slots]]
+role = "grass"
+xz = [-7.87,-5.93]
+
+[[groups.slots]]
+role = "flower"
+xz = [8.71,-1.69]
+
+[[groups.slots]]
+role = "grass"
+xz = [-5.58,9.47]
+
+[[groups.slots]]
+role = "grass"
+xz = [6.09,0.46]
+
+[[groups.slots]]
+role = "grass"
+xz = [-4.8,4.17]
+
+[[groups.slots]]
+role = "grass"
+xz = [-5.95,1.15]
+
+[[groups.slots]]
+role = "grass"
+xz = [7.21,9.35]
+
+[[groups.slots]]
+role = "grass"
+xz = [-6.89,-4.01]
+
+[[groups.slots]]
+role = "grass"
+xz = [7.45,0.49]
+
+[[groups.slots]]
+role = "grass"
+xz = [7.55,1.7]
+
+[[groups.slots]]
+role = "grass"
+xz = [6.53,-0.89]
+
+[[groups.slots]]
+role = "grass"
+xz = [8.06,-5.36]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.54,-1.74]
+
+[[groups.slots]]
+role = "grass"
+xz = [5.45,6.51]
+
+[[groups.slots]]
+role = "flower"
+xz = [7.87,-6.7]
+
+[[groups.slots]]
+role = "grass"
+xz = [7.15,6.89]
+
+[[groups.slots]]
+role = "grass"
+xz = [5.66,-4.83]
+
+[[groups.slots]]
+role = "flower"
+xz = [9.8,-0.24]
+
+[[groups.slots]]
+role = "flower"
+xz = [4.3,-4.58]
+
+[[groups.slots]]
+role = "flower"
+xz = [4.21,-6.48]
+
+[[groups.slots]]
+role = "grass"
+xz = [7.2,-4.47]
+
+[[groups.slots]]
+role = "grass"
+xz = [-3.82,5.47]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.85,-0.38]
+
+[[groups.slots]]
+role = "grass"
+xz = [7.58,8.2]
+
+[[groups.slots]]
+role = "flower"
+xz = [3.62,7.93]
+
+[[groups.slots]]
+role = "grass"
+xz = [3.42,9.34]
+
+[[groups.slots]]
+role = "grass"
+xz = [-2.8,6.26]
+
+[[groups.slots]]
+role = "grass"
+xz = [-8.16,-3.25]
+
+[[groups.slots]]
+role = "grass"
+xz = [-8.12,0.79]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.89,-5.97]
+
+[[groups.slots]]
+role = "crown"
+xz = [-12.5,-11.8]
+
+[[groups.slots]]
+role = "spire"
+xz = [-7.8,-12.1]
+
+[[groups.slots]]
+role = "crown"
+xz = [-2.7,-13.1]
+
+[[groups.slots]]
+role = "spire"
+xz = [2.6,-13.6]
+
+[[groups.slots]]
+role = "crown"
+xz = [7.6,-12.8]
+
+[[groups.slots]]
+role = "spire"
+xz = [12.6,-12.7]
+
+[[groups.slots]]
+role = "crown"
+xz = [-14.0,-6.8]
+
+[[groups.slots]]
+role = "spire"
+xz = [-14.5,0.2]
+
+[[groups.slots]]
+role = "crown"
+xz = [-12.9,5.4]
+
+[[groups.slots]]
+role = "crown"
+xz = [14.2,3.9]
+
+[[groups.slots]]
+role = "spire"
+xz = [11.7,9.0]
+
+[[groups.slots]]
+role = "crown"
+xz = [-9.9,10.1]
+
+[[groups.slots]]
+role = "young"
+xz = [-2.5,-10.0]
+
+[[groups.slots]]
+role = "shrub"
+xz = [-6.0,-11.0]
+
+[[groups.slots]]
+role = "shrub"
+xz = [5.5,-10.3]
+
+[[groups.slots]]
+role = "shrub"
+xz = [-10.7,8.9]
+
+[[groups.slots]]
+role = "flower"
+xz = [-8.6,10.2]
+
+[[groups.slots]]
+role = "shrub"
+xz = [10.0,9.7]
+
+[[groups.slots]]
+role = "flower"
+xz = [8.8,11.0]
+
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-2.56,2.65]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-3.0,1.53]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-2.07,0.71]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [2.17,0.91]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [2.14,2.43]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [3.55,1.58]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-2.06,7.3]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-1.85,5.42]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [2.82,6.27]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [1.97,8.23]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-2.39,-0.67]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [-2.34,-3.0]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [2.65,-1.61]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [1.88,-3.83]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [2.65,-2.8]
+
+[[groups.slots]]
+role = "path_bloom"
+xz = [3.11,-3.97]
+
+[[groups]]
+id = "rocky_coast"
+title = "Kupferfarn-KÃ¼ste"
+extent = [15.9,15.9]
+palette_weights = [3, 2, 5]
+# Water is +X in this reference arrangement, not a runtime water system.
+[[groups.slots]]
+role = "spire"
+xz = [-9.8,-7.4]
+[[groups.slots]]
+role = "crown"
+xz = [-7.9,-2.2]
+[[groups.slots]]
+role = "young"
+xz = [-11.1,2.6]
+[[groups.slots]]
+role = "sea_rock"
+xz = [-3.0,-6.5]
+[[groups.slots]]
+role = "sea_rock"
+xz = [0.1,-8.3]
+[[groups.slots]]
+role = "sea_rock"
+xz = [1.5,-4.2]
+[[groups.slots]]
+role = "rock"
+xz = [-3.9,-3.1]
+[[groups.slots]]
+role = "rock"
+xz = [0.0,-1.7]
+[[groups.slots]]
+role = "shore_form"
+xz = [-0.1,3.4]
+[[groups.slots]]
+role = "shore_form"
+xz = [2.2,6.6]
+[[groups.slots]]
+role = "rock"
+xz = [-1.6,7.2]
+[[groups.slots]]
+role = "pebble"
+xz = [1.6,0.5]
+[[groups.slots]]
+role = "pebble"
+xz = [2.0,2.4]
+[[groups.slots]]
+role = "pebble"
+xz = [-3.0,3.8]
+[[groups.slots]]
+role = "pebble"
+xz = [-2.4,5.7]
+[[groups.slots]]
+role = "pebble"
+xz = [2.6,-0.9]
+[[groups.slots]]
+role = "shrub"
+xz = [-7.4,1.4]
+[[groups.slots]]
+role = "shrub"
+xz = [-8.7,5.7]
+[[groups.slots]]
+role = "flower"
+xz = [-5.8,-0.1]
+[[groups.slots]]
+role = "flower"
+xz = [-6.8,3.2]
+[[groups.slots]]
+role = "flower"
+xz = [-6.9,6.7]
+[[groups.slots]]
+role = "grass"
+xz = [-8.7,2.7]
+[[groups.slots]]
+role = "grass"
+xz = [-5.6,4.7]
+[[groups.slots]]
+role = "grass"
+xz = [-4.9,6.2]
+[[groups.slots]]
+role = "grass"
+xz = [-9.7,-1.0]
+[[groups.slots]]
+role = "shore_grass"
+xz = [-1.7,-4.4]
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.5,-2.1]
+[[groups.slots]]
+role = "shore_grass"
+xz = [1.0,-0.7]
+[[groups.slots]]
+role = "shore_grass"
+xz = [0.8,0.1]
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.6,1.8]
+[[groups.slots]]
+role = "shore_grass"
+xz = [-0.7,6.1]
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.8,7.8]
+[[groups.slots]]
+role = "shore_grass"
+xz = [0.2,8.4]
+[[groups.slots]]
+role = "shore_grass"
+xz = [1.9,8.9]
+[[groups.slots]]
+role = "grass"
+xz = [-4.14,-8.79]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.75,-1.06]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-3.82,-1.02]
+
+[[groups.slots]]
+role = "grass"
+xz = [-8.01,-3.48]
+
+[[groups.slots]]
+role = "grass"
+xz = [-6.87,4.63]
+
+[[groups.slots]]
+role = "grass"
+xz = [-5.09,1.56]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.18,-5.31]
+
+[[groups.slots]]
+role = "grass"
+xz = [-11.64,-4.15]
+
+[[groups.slots]]
+role = "grass"
+xz = [-7.93,-6.14]
+
+[[groups.slots]]
+role = "grass"
+xz = [-4.19,3.69]
+
+[[groups.slots]]
+role = "grass"
+xz = [-11.29,-6.06]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-0.87,-3.68]
+
+[[groups.slots]]
+role = "grass"
+xz = [-9.14,0.42]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.07,-0.28]
+
+[[groups.slots]]
+role = "grass"
+xz = [-7.62,-0.16]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-1.36,-0.94]
+
+[[groups.slots]]
+role = "grass"
+xz = [-10.32,-3.34]
+
+[[groups.slots]]
+role = "grass"
+xz = [-8.17,4.36]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-1.67,-2.14]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.99,-9.65]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-1.54,-3.32]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-2.37,-8.92]
+
+[[groups.slots]]
+role = "shore_grass"
+xz = [-3.13,6.7]
+
+[[groups.slots]]
+role = "crown"
+xz = [-12.7,-12.1]
+
+[[groups.slots]]
+role = "spire"
+xz = [-7.8,-12.2]
+
+[[groups.slots]]
+role = "young"
+xz = [-4.3,-10.4]
+
+[[groups.slots]]
+role = "crown"
+xz = [-14.0,-5.7]
+
+[[groups.slots]]
+role = "spire"
+xz = [-13.2,4.0]
+
+[[groups.slots]]
+role = "crown"
+xz = [-10.8,10.6]
+
+[[groups.slots]]
+role = "sea_rock"
+xz = [2.3,-12.5]
+
+[[groups.slots]]
+role = "rock"
+xz = [-1.4,-12.6]
+
+[[groups.slots]]
+role = "shrub"
+xz = [-6.9,-8.4]
+
+[[groups.slots]]
+role = "shrub"
+xz = [-9.5,-10.9]
+
+
+[[groups.slots]]
+role = "rock"
+xz = [-2.0,10.1]
+
+[[groups.slots]]
+role = "shore_form"
+xz = [0.9,10.9]
+
+[[groups.slots]]
+role = "flower"
+xz = [-7.5,9.5]
+
+[[groups.slots]]
+role = "flower"
+xz = [-9.1,8.2]
