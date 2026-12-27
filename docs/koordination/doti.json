@@ -287,26 +287,6 @@
       "updated": "2026-12-27T17:25:51+00:00"
     },
     {
-      "task": "E120-DOT-LOCALE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/ui.rs",
-        "src/ui/locale.rs",
-        "src/ui/hud.rs",
-        "src/ui/ice_scanner.rs",
-        "src/ui/session.rs",
-        "src/ui/join_ready.rs",
-        "src/shop.rs",
-        "src/preferences.rs",
-        "src/planet_map.rs",
-        "src/menu",
-        "docs/abnahme/E120-doti.md"
-      ],
-      "note": "Owner Core takeover; continue production EN/DE runtime locale; retain exact shop/host semantics, report gate and raw codes; no unrelated UI redesign.",
-      "updated": "2026-12-27T17:16:07+00:00"
-    },
-    {
       "task": "E119-DOT-FX-POOL",
       "slot": null,
       "state": "ready",
@@ -378,6 +358,27 @@
       ],
       "note": "Deterministic discovery placement, frozen existing assets and stable IDs, confirmed reveal semantics; no Claude art asset changes; runtime integration centrally",
       "updated": "2026-12-27T17:27:05+00:00"
+    },
+    {
+      "task": "E120-DOT-LOCALE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/ui.rs",
+        "src/ui/locale.rs",
+        "src/ui/hud.rs",
+        "src/ui/ice_scanner.rs",
+        "src/ui/session.rs",
+        "src/ui/join_ready.rs",
+        "src/shop.rs",
+        "src/preferences.rs",
+        "src/planet_map.rs",
+        "src/menu",
+        "src/victory.rs",
+        "docs/abnahme/E120-doti.md"
+      ],
+      "note": "Runtime EN/DE actual UI across game including victory presentation only; existing purchase keys/raw input preserved",
+      "updated": "2026-12-27T17:29:01+00:00"
     }
   ],
   "acks": [
@@ -405,5 +406,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:27:05+00:00"
+  "reported_at": "2026-12-27T17:29:01+00:00"
 }
