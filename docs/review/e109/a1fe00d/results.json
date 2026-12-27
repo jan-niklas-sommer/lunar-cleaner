@@ -1,0 +1,68 @@
+{
+  "commit": "a1fe00d",
+  "exe_sha256": "05DE33AAF2A2D8E6FE86B17CA36CFCF687FD76362FF07094F46BA86F2FA24C5A",
+  "balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+  "seed": "42",
+  "size": "1280x720",
+  "note": "Isolated native volume gameplay. Muted test profile only; no system volume/input or unrelated processes. Guest cause labels setup heat, not a network player. Logs/images require inspection.",
+  "runs": [
+    {
+      "case": "machines",
+      "exit": 0,
+      "timeout": false,
+      "failure": null,
+      "duration_s": 14.74,
+      "png": true,
+      "secondary_png": true,
+      "helper_png": true,
+      "power_png": false,
+      "automated_conditions_met": true,
+      "numeric_conditions_met": true,
+      "seed_confirmed": true,
+      "metrics": {
+        "host": {
+          "speed": 6.43,
+          "moved": 12.206,
+          "signed": 12.206,
+          "closest_trench": 0.019,
+          "travel": 12.206,
+          "work_move_ticks": 100.0,
+          "paid_age_ticks": 0.0,
+          "fuel": 1.85,
+          "partner_direct": 1.93
+        },
+        "helper": {
+          "speed": -3.299,
+          "travel": 42.186,
+          "work_move_ticks": 1.0,
+          "paid_age_ticks": 0.0,
+          "paid_direct": 0.033
+        }
+      },
+      "actual_review": [
+        "2026-12-27T12:16:16.108782Z  INFO eisplanet::volume_machine_review: REVIEW E109 explicit isolated seed=42",
+        "2026-12-27T12:16:16.785898Z  INFO eisplanet::volume_machine_review: REVIEW E109 isolated fresh machine test wallet; actual authority actions, guest cause is fixture only",
+        "2026-12-27T12:16:16.786113Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=1",
+        "2026-12-27T12:16:16.820346Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=2",
+        "2026-12-27T12:16:16.849416Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=3",
+        "2026-12-27T12:16:16.882907Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=4",
+        "2026-12-27T12:16:16.923626Z  INFO eisplanet::volume_machine_review: REVIEW E109 helper assigned vehicle=1, host vehicle=0, planned trench 0.0600m",
+        "2026-12-27T12:16:16.923883Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=5",
+        "2026-12-27T12:16:17.024416Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=6",
+        "2026-12-27T12:16:17.094760Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=7",
+        "2026-12-27T12:16:20.804701Z  INFO eisplanet::volume_machine_review: REVIEW E109 HOST full-load speed=6.430m/s moved=12.206m signed=12.206m closest_trench=0.019m travel=12.206m work_move_ticks=100 paid_age_ticks=0 fuel=1.85000L ground=true materials=Some([0.6536643214164977, 1.3073286428329953, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]) ticks=139 partner_direct=1.9300m3",
+        "2026-12-27T12:16:20.833334Z  INFO eisplanet::volume_machine_review: REVIEW E109 TIRE visible_meshes=69 nearby_triangles=131504 radii_found=44/44",
+        "2026-12-27T12:16:20.833550Z  INFO eisplanet::volume_machine_review: REVIEW E109 TIRE HOST id=0 auth_radius=1999.940000 expected_radius=1999.940000 root_radius=1999.940000 smooth_dist=0.390593m root_smooth=0.000000m root_rot_delta=0.000000rad scale=Vec3(1.0, 1.0, 1.0) steer=0.00000 anchors_xz=[[-1.29, -1.55], [1.29, -1.55], [-1.29, 1.55], [1.29, 1.55]] wheels=(min_gap_m,probe_count) auth=[(Some(0.0008976767287549592), 11), (Some(0.0008976767289823329), 11), (Some(0.0008976767287549592), 11), (Some(0.0008976767287549592), 11)] shown=[(Some(0.0008978001840205252), 11), (Some(0.0008977646771199943), 11), (Some(0.0008975890448255086), 11), (Some(0.0008975534901765059), 11)] mesh=[(Some(0.0008978267937198581), 11), (Some(0.0008978077752210822), 11), (Some(-0.05910236810873215), 11), (Some(-0.05910239309302856), 11)] mesh_minus_actual_gap=[(Some(2.6609699332880155e-8), 11), (Some(3.6108552592395426e-8), 11), (Some(-0.0599999971215448), 11), (Some(-0.059999946583205066), 11)]",
+        "2026-12-27T12:16:20.833836Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=8",
+        "2026-12-27T12:16:20.902148Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=9",
+        "2026-12-27T12:16:28.793866Z  INFO eisplanet::volume_machine_review: REVIEW E109 HELPER actual working speed=-3.299m/s travel=42.186m work_move_ticks=1 paid_age_ticks=0 paid_direct=0.0330m3 energy=119.9833L grounded=true",
+        "2026-12-27T12:16:28.828331Z  INFO eisplanet::volume_machine_review: REVIEW E109 TIRE visible_meshes=73 nearby_triangles=176889 radii_found=44/44",
+        "2026-12-27T12:16:28.828567Z  INFO eisplanet::volume_machine_review: REVIEW E109 TIRE HELPER id=1 auth_radius=2000.001436 expected_radius=2000.001436 root_radius=2000.001181 smooth_dist=0.292392m root_smooth=0.000000m root_rot_delta=0.000000rad scale=Vec3(1.0, 1.0, 1.0) steer=0.00000 anchors_xz=[[-1.29, -1.55], [1.29, -1.55], [-1.29, 1.55], [1.29, 1.55]] wheels=(min_gap_m,probe_count) auth=[(Some(0.03026978540242453), 11), (Some(9.999995654652594e-6), 11), (Some(0.0002645678869157564), 11), (Some(0.030004336461161074), 11)] shown=[(Some(0.030015258214916685), 11), (Some(0.0021999046748533146), 11), (Some(9.951559150067624e-6), 11), (Some(0.029749727227681433), 11)] mesh=[(Some(0.030015310923984018), 11), (Some(0.0021999491533950533), 11), (Some(9.998215244166886e-6), 11), (Some(0.02974979128249977), 11)] mesh_minus_actual_gap=[(Some(3.099377998694308e-8), 11), (Some(1.902475954551619e-8), 11), (Some(7.501474996729485e-9), 11), (Some(2.5058056074556134e-8), 11)]",
+        "2026-12-27T12:16:28.828723Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=10",
+        "2026-12-27T12:16:28.939557Z  INFO eisplanet::volume_machine_review: REVIEW E109 MACHINES success",
+        "2026-12-27T12:16:28.939712Z  INFO eisplanet::volume_machine_review: REVIEW E109 Machines stage=99"
+      ],
+      "errors": []
+    }
+  ]
+}

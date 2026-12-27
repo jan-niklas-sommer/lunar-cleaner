@@ -10,7 +10,7 @@ use crate::{
     game::home_base::HomeBase,
     input::CameraMode,
     models::{registry::ModelReady, supply::BuildingVisualId, transport::VehicleModel},
-    planet::{grid::PlanetGrid, ice::IceWorld, volume_view::{VolumeFieldVisible, VolumeFineVisible}},
+    planet::{grid::PlanetGrid, ice::IceWorld, patch::PatchKey, volume_view::{VolumeFieldVisible, VolumeFineVisible}},
     player::controller::LocalBody,
     session::{
         GameState, LocalPlayer, Outbox, Players, Role, RoundInfo, SimSet, SnapshotEpoch, TickHits,
@@ -432,10 +432,23 @@ fn front_ray_triangle(eye: DVec3, ray: DVec3, a: DVec3, b: DVec3, c: DVec3) -> O
     (t > 1e-5 && t < 2. * TIRE_PROBE_HEIGHT).then_some(t)
 }
 
+#[derive(Clone, Copy, Debug)]
+struct RenderedTireHit {
+    gap_m: f64,
+    entity: Entity,
+    field: Option<HexId>,
+    patch: Option<PatchKey>,
+    // E99 packs hex*16+material and total_mm+wet*.45 per face.
+    // Retain original authored vertex values, not invented interpolation.
+    uv0: Option<[[f32; 2]; 3]>,
+}
 /// Only published, visible field/patch meshes; never hidden staging or
 /// invented analytical geometry. Sample the front face along each radial
 /// ray, preserving misses rather than substituting the authoritative bed.
-fn rendered_tire_gaps(world: &mut World, points: &[(usize, DVec3)]) -> Vec<Option<f64>> {
+fn rendered_tire_gaps(
+    world: &mut World,
+    points: &[(usize, DVec3)],
+) -> Vec<Option<RenderedTireHit>> {
     let mut best = vec![None; points.len()];
     let mut hexes = BTreeSet::new();
     let rays: Vec<_> = points
@@ -461,6 +474,7 @@ fn rendered_tire_gaps(world: &mut World, points: &[(usize, DVec3)]) -> Vec<Optio
         }
     }
     let mut q = world.query::<(
+        Entity,
         &Mesh3d,
         &AbsolutePosition,
         &Visibility,
@@ -470,7 +484,7 @@ fn rendered_tire_gaps(world: &mut World, points: &[(usize, DVec3)]) -> Vec<Optio
     let meshes = world.resource::<Assets<Mesh>>();
     let mut candidates = 0usize;
     let mut tested = 0usize;
-    for (handle, anchor, visible, field, patch) in q.iter(world) {
+    for (entity, handle, anchor, visible, field, patch) in q.iter(world) {
         if *visible == Visibility::Hidden
             || !field
                 .map(|x| x.hex)
@@ -490,6 +504,10 @@ fn rendered_tire_gaps(world: &mut World, points: &[(usize, DVec3)]) -> Vec<Optio
         let Some(indices) = mesh.indices() else {
             continue;
         };
+        let uv0 = match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+            Some(VertexAttributeValues::Float32x2(uv)) => Some(uv),
+            _ => None,
+        };
         candidates += 1;
         let ids: Vec<_> = indices.iter().collect();
         for tri in ids.chunks_exact(3) {
@@ -505,7 +523,15 @@ fn rendered_tire_gaps(world: &mut World, points: &[(usize, DVec3)]) -> Vec<Optio
             for (i, &(eye, ray)) in rays.iter().enumerate() {
                 if let Some(t) = front_ray_triangle(eye, ray, a, b, c) {
                     let gap = t - TIRE_PROBE_HEIGHT;
-                    best[i] = Some(best[i].map_or(gap, |old: f64| old.min(gap)));
+                    if best[i].is_none_or(|old: RenderedTireHit| gap < old.gap_m) {
+                        best[i] = Some(RenderedTireHit {
+                            gap_m: gap,
+                            entity,
+                            field: field.map(|x| x.hex),
+                            patch: patch.map(|x| x.key),
+                            uv0: uv0.map(|uv| [uv[tri[0]], uv[tri[1]], uv[tri[2]]]),
+                        });
+                    }
                 }
             }
         }
@@ -609,7 +635,38 @@ fn tire_diagnostic(world: &mut World, v: &Vehicle, label: &str) {
         )
     };
     let wheels = anchors.len();
-    let mesh = rendered_tire_gaps(world, &displayed);
+    let hits = rendered_tire_gaps(world, &displayed);
+    let mesh: Vec<_> = hits.iter().map(|h| h.map(|h| h.gap_m)).collect();
+    // For each real wheel, record the exact point where the published
+    // triangle is most over-high relative to actual terrain, even when the
+    // apparent gap is tiny. Identify real owner, face and E99 staging state.
+    for wheel in 0..wheels {
+        let worst = displayed
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.0 == wheel)
+            .filter_map(|(i, (_, p))| Some((i, *p, shown[i]?, hits[i]?)))
+            .min_by(|a, b| (a.3.gap_m - a.2).total_cmp(&(b.3.gap_m - b.2)));
+        if let Some((i, p, real, hit)) = worst {
+            let normal = p.normalize();
+            let mesh_name = world.get::<Name>(hit.entity).map(|name| name.as_str());
+            let decoded = hit.uv0.map(|uv| {
+                let a = uv[0];
+                let packed = a[0].round() as u32;
+                (packed >> 4, packed & 15, a[1].floor() as u32)
+            });
+            let publish = crate::planet::volume_view::review_patch_publication(world, normal);
+            info!(
+                "REVIEW E109 TIRE OWNER {label} wheel={wheel} probe={i} actual_gap_m={real:.9} mesh_gap_m={:.9} mesh_minus_actual_m={:.9} entity={:?} name={mesh_name:?} field={:?} patch={:?} uv0={:?} packed_hex_material_depth_mm={decoded:?} dir={normal:?} publication={publish:?}",
+                hit.gap_m,
+                hit.gap_m - real,
+                hit.entity,
+                hit.field,
+                hit.patch,
+                hit.uv0
+            );
+        }
+    }
     let auth_min = tire_minima(&authoritative, &auth, wheels);
     let shown_min = tire_minima(&displayed, &shown, wheels);
     let mesh_min = tire_minima(&displayed, &mesh, wheels);
