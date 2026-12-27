@@ -223,6 +223,14 @@
       "text": "Main c5c4d0a real combined 567/0/12. E228 Host Save 3/3 true localhost pending terrain delta, captured tick3 exact 7509 bytes, both peers tick5 no replacement snapshot. E230 9/9 real 8 robots 12 idle ticks zero refits/change ticks, actual rim and full support E97/guest; E231 14/14 shared-source rotation. docs/abnahme/E228-E231-independent-cpu.md. All formal native/large scale gates open; independent pose stream next, not a release.",
       "commit": "c5c4d0a",
       "at": "2026-12-27T15:28:07+00:00"
+    },
+    {
+      "id": "kernteam-0f64370e3a31",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 17c5831 actual 570/0/12 complete; E228 focused six passed (3 purchase+3 worker). Exactly same Action.seq, late unknown vs reject, same-ID retry, stale generation handling, no persistent/protocol changes in purchase commit. Actual network delay/native/physical final gate remains.",
+      "commit": "17c5831",
+      "at": "2026-12-27T15:34:38+00:00"
     }
   ],
   "claims": [
@@ -266,38 +274,26 @@
       "updated": "2026-12-27T15:30:07+00:00"
     },
     {
-      "task": "E228-CORE-PURCHASE-IDENTITY",
+      "task": "E191-COZY-SETTINGS-CORE",
       "slot": null,
       "state": "ready",
-      "scopes": [
-        "src/shop.rs",
-        "src/session.rs",
-        "docs/abnahme/E228-purchase-identity.md"
-      ],
-      "note": "0350f90 scoped existing Action.seq, late/unknown/exact retry and stale epoch guard. Combined central build active, 3 actual regression tests prepared.",
-      "updated": "2026-12-27T15:30:07+00:00"
-    },
-    {
-      "task": "E191-COZY-SETTINGS-CORE",
-      "slot": 4,
-      "state": "working",
       "scopes": [
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-settings.md"
       ],
-      "note": "automation_game: actual 720p Settings remains dark console; adapt already approved Studio Fieldbook settings page to existing native Core transactions, readable 720p and responsive scroll, no new assets or Studio redesign; preserve explicit preview/focus/Apply Cancel/Rejoin. CPU tests central, no own GPU.",
-      "updated": "2026-12-27T15:21:45+00:00"
+      "note": "1f5f42d real 21 settings and 6 previews, fixed footer, existing 14 textures, source/actual regression prepared; central combined with gate next.",
+      "updated": "2026-12-27T15:34:38+00:00"
     },
     {
       "task": "E191-COZY-HUD-READABILITY",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/hud.rs",
         "docs/abnahme/E191-cozy-hud-readability.md"
       ],
-      "note": "planet_visual: actual a494da9 rim PNG logged and visible HUD. Improve small/light secondary labels and cramped hint text, preserve all original data and real semantics, approved textures only, no world/model edits. CPU coverage, no own GPU.",
-      "updated": "2026-12-27T15:21:45+00:00"
+      "note": "325e29d 27 texts retained, min14 and bold hierarchy, actual radio seam stretch fix, two ECS regression tests; central native still open.",
+      "updated": "2026-12-27T15:34:38+00:00"
     },
     {
       "task": "E191-COZY-SETTINGS-GATE",
@@ -335,6 +331,17 @@
       ],
       "note": "vehicles: independent synthetic normal V4 Golden fixture generator/load regression, no personal saves, no production format changes, no protocol/purchase changes; only explicit isolated marked export, central actual Cargo/fixture execution. Current tested host-save Main c5c4d0a; formal E228 stays open.",
       "updated": "2026-12-27T15:30:07+00:00"
+    },
+    {
+      "task": "E191-COZY-SHOP-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/shop.rs",
+        "docs/abnahme/E191-cozy-shop.md"
+      ],
+      "note": "automation_game: actual product mobile/Workbench catalog follow approved Doti 07-werkbank design with already activated Cozy assets only, preserve newly tested E228 exact purchase/unknown/retry/ledger and every E232 catalog operation, no asset or shared theme/Studio edits. CPU regression, native central later.",
+      "updated": "2026-12-27T15:34:39+00:00"
     }
   ],
   "acks": [
@@ -355,5 +362,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:30:07+00:00"
+  "reported_at": "2026-12-27T15:34:39+00:00"
 }
