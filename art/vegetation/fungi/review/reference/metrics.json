@@ -1,0 +1,65 @@
+[
+  {
+    "file": "assets/nature/models/fungus_spire.glb",
+    "triangles": 1040,
+    "vertices": 3120,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -1.0131033658981323,
+      -0.057600658386945724,
+      -1.3446322679519653
+    ],
+    "bounds_max_m": [
+      1.5908920764923096,
+      3.830399990081787,
+      1.1939723491668701
+    ],
+    "height_m": 3.888000648468733,
+    "radius_m": 1.596194724275906,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "assets/nature/models/fungus_canopy.glb",
+    "triangles": 1040,
+    "vertices": 3120,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -1.8070682287216187,
+      -0.04770277068018913,
+      -1.481445074081421
+    ],
+    "bounds_max_m": [
+      1.643550157546997,
+      3.1751999855041504,
+      1.801154613494873
+    ],
+    "height_m": 3.2229027561843395,
+    "radius_m": 2.0281923481413036,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "assets/nature/models/fungus_cluster.glb",
+    "triangles": 2600,
+    "vertices": 7800,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -0.4852293133735657,
+      -0.013644994236528873,
+      -0.3487473428249359
+    ],
+    "bounds_max_m": [
+      0.5210732221603394,
+      0.9071999788284302,
+      0.44731399416923523
+    ],
+    "height_m": 0.920844973064959,
+    "radius_m": 0.5674902492835833,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

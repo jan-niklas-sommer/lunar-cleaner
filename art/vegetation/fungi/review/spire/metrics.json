@@ -1,0 +1,65 @@
+[
+  {
+    "file": "fungus_spire_lod0.glb",
+    "triangles": 2192,
+    "vertices": 15400,
+    "mesh_nodes": 14,
+    "bounds_min_m": [
+      -1.0840301513671875,
+      -0.0455097034573555,
+      -1.566500186920166
+    ],
+    "bounds_max_m": [
+      1.516300082206726,
+      3.830399990081787,
+      1.1547423601150513
+    ],
+    "height_m": 3.8759096935391426,
+    "radius_m": 1.5962000590988707,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_spire_lod1.glb",
+    "triangles": 1368,
+    "vertices": 9632,
+    "mesh_nodes": 14,
+    "bounds_min_m": [
+      -1.089731216430664,
+      -0.0455097034573555,
+      -1.5708708763122559
+    ],
+    "bounds_max_m": [
+      1.509131908416748,
+      3.830399990081787,
+      1.1652476787567139
+    ],
+    "height_m": 3.8759096935391426,
+    "radius_m": 1.5961999973044587,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_spire_lod2.glb",
+    "triangles": 440,
+    "vertices": 2464,
+    "mesh_nodes": 11,
+    "bounds_min_m": [
+      -1.0280472040176392,
+      -0.0455097034573555,
+      -1.5608559846878052
+    ],
+    "bounds_max_m": [
+      1.4893336296081543,
+      3.830399990081787,
+      1.1186267137527466
+    ],
+    "height_m": 3.8759096935391426,
+    "radius_m": 1.5962000266890874,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

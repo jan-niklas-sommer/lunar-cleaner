@@ -1,0 +1,65 @@
+[
+  {
+    "file": "fungus_cluster_lod0.glb",
+    "triangles": 4224,
+    "vertices": 38196,
+    "mesh_nodes": 18,
+    "bounds_min_m": [
+      -0.530964732170105,
+      -0.010810725390911102,
+      -0.3769838213920593
+    ],
+    "bounds_max_m": [
+      0.509700357913971,
+      0.9071999788284302,
+      0.4612428843975067
+    ],
+    "height_m": 0.9180107042193413,
+    "radius_m": 0.5674999985080303,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_cluster_lod1.glb",
+    "triangles": 2732,
+    "vertices": 24768,
+    "mesh_nodes": 18,
+    "bounds_min_m": [
+      -0.5343758463859558,
+      -0.010810725390911102,
+      -0.3798009753227234
+    ],
+    "bounds_max_m": [
+      0.5096142888069153,
+      0.9071999788284302,
+      0.45525485277175903
+    ],
+    "height_m": 0.9180107042193413,
+    "radius_m": 0.5674999749965641,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_cluster_lod2.glb",
+    "triangles": 920,
+    "vertices": 6580,
+    "mesh_nodes": 14,
+    "bounds_min_m": [
+      -0.5270416736602783,
+      -0.010810725390911102,
+      -0.3455294966697693
+    ],
+    "bounds_max_m": [
+      0.5019027590751648,
+      0.9071999788284302,
+      0.4472067058086395
+    ],
+    "height_m": 0.9180107042193413,
+    "radius_m": 0.5674999950919459,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

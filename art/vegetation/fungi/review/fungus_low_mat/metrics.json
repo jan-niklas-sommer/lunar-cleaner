@@ -1,0 +1,65 @@
+[
+  {
+    "file": "fungus_low_mat_lod0.glb",
+    "triangles": 2832,
+    "vertices": 35700,
+    "mesh_nodes": 25,
+    "bounds_min_m": [
+      -0.6823890805244446,
+      -0.012685680761933327,
+      -0.4747670590877533
+    ],
+    "bounds_max_m": [
+      0.7041212916374207,
+      0.3799999952316284,
+      0.5264971256256104
+    ],
+    "height_m": 0.39268567599356174,
+    "radius_m": 0.7099999958605139,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_low_mat_lod1.glb",
+    "triangles": 1740,
+    "vertices": 22050,
+    "mesh_nodes": 25,
+    "bounds_min_m": [
+      -0.6906117796897888,
+      -0.012514415197074413,
+      -0.4784855246543884
+    ],
+    "bounds_max_m": [
+      0.6837945580482483,
+      0.3799999952316284,
+      0.5272784233093262
+    ],
+    "height_m": 0.39251441042870283,
+    "radius_m": 0.710000005277178,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_low_mat_lod2.glb",
+    "triangles": 696,
+    "vertices": 7200,
+    "mesh_nodes": 20,
+    "bounds_min_m": [
+      -0.6322439312934875,
+      -0.01208293717354536,
+      -0.4663046598434448
+    ],
+    "bounds_max_m": [
+      0.7099999785423279,
+      0.3799999952316284,
+      0.5474855899810791
+    ],
+    "height_m": 0.3920829324051738,
+    "radius_m": 0.7099999785423279,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

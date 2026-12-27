@@ -1,0 +1,65 @@
+[
+  {
+    "file": "fungus_canopy_lod0.glb",
+    "triangles": 2192,
+    "vertices": 15400,
+    "mesh_nodes": 14,
+    "bounds_min_m": [
+      -1.7766906023025513,
+      -0.03783753886818886,
+      -1.6850498914718628
+    ],
+    "bounds_max_m": [
+      1.5194017887115479,
+      3.1751999855041504,
+      1.7769414186477661
+    ],
+    "height_m": 3.2130375243723392,
+    "radius_m": 2.0282000044026907,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_canopy_lod1.glb",
+    "triangles": 1368,
+    "vertices": 9632,
+    "mesh_nodes": 14,
+    "bounds_min_m": [
+      -1.8141223192214966,
+      -0.03783753886818886,
+      -1.7083414793014526
+    ],
+    "bounds_max_m": [
+      1.5404037237167358,
+      3.1751999855041504,
+      1.8121970891952515
+    ],
+    "height_m": 3.2130375243723392,
+    "radius_m": 2.0282000390963497,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "fungus_canopy_lod2.glb",
+    "triangles": 440,
+    "vertices": 2464,
+    "mesh_nodes": 11,
+    "bounds_min_m": [
+      -1.7926583290100098,
+      -0.03783753886818886,
+      -1.7570645809173584
+    ],
+    "bounds_max_m": [
+      1.5843371152877808,
+      3.1751999855041504,
+      1.7757302522659302
+    ],
+    "height_m": 3.2130375243723392,
+    "radius_m": 2.028200038034855,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]
