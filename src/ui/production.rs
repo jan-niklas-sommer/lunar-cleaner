@@ -1951,7 +1951,10 @@ fn render_garage(p: &mut ChildSpawnerCommands, r: &GarageReport, l: LocalLanguag
                 }
                 label(
                     row,
-                    format!("{} #{}", r.kind.map_or("?", VehicleKind::key), id.0),
+                    r.kind.map_or_else(
+                        || format!("#{}", id.0),
+                        |kind| machine_name(l, MachineName::Vehicle(kind, id)),
+                    ),
                     TypeRole::Heading,
                 );
                 if let Some(next) = k.next {

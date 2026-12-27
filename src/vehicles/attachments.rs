@@ -206,7 +206,7 @@ impl PaintVariants {
     /// deliberate asset reload. Original Paint handles stay immutable.
     pub(crate) fn prune(&mut self, assets: &Assets<StandardMaterial>) {
         self.variants.retain(|(source, _), variant| {
-            assets.get(*source).is_some() && assets.get(variant).is_some()
+            assets.get(*source).is_some() && assets.get(&*variant).is_some()
         });
     }
     pub fn variant(
