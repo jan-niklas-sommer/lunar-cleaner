@@ -364,18 +364,54 @@ fn toggle_pause(
     state.opened_by_loss = false;
 }
 
-fn sync_report_modal(mut state: ResMut<MenuState>, mut report: Option<ResMut<ReportControl>>) {
-    if state.modal != Modal::Report { return; }
-    let Some(report) = report.as_deref_mut() else { state.modal=Modal::None; return; };
-    if report.requested || report.open { return; }
-    state.modal=Modal::None;
-    state.focus_target=Some(action_key(MenuAction::Report));
-    let outcome=report.outcome.take();
-    state.notice=match outcome {
-        Some(ReportOutcome::Saved(name))=>Some(format!("Lokaler Bericht gespeichert: {name} (lokale Anwendungsdaten). Kein Upload.")),
-        Some(ReportOutcome::Unavailable)=>Some("Lokaler Bericht nicht verfügbar: Build-ID oder Ziel fehlt.".into()),
-        Some(ReportOutcome::Interrupted)=>Some("Entwurf nach Zustandswechsel verworfen.".into()),
-        _=>None,
+fn sync_report_modal(
+    mut state: ResMut<MenuState>,
+    mut report: Option<ResMut<ReportControl>>,
+    prefs: Res<Preferences>,
+) {
+    if state.modal != Modal::Report {
+        return;
+    }
+    let Some(report) = report.as_deref_mut() else {
+        state.modal = Modal::None;
+        return;
+    };
+    if report.requested || report.open {
+        return;
+    }
+    state.modal = Modal::None;
+    state.focus_target = Some(action_key(MenuAction::Report));
+    let outcome = report.outcome.take();
+    state.notice = match outcome {
+        Some(ReportOutcome::Saved(name)) => Some(format!(
+            "{}: {name} ({})",
+            prefs
+                .language
+                .text("Lokaler Bericht gespeichert", "Local report saved"),
+            prefs.language.text(
+                "lokale Anwendungsdaten; kein Upload",
+                "local app data; no upload"
+            )
+        )),
+        Some(ReportOutcome::Unavailable) => Some(
+            prefs
+                .language
+                .text(
+                    "Lokaler Bericht nicht verfügbar: Build-ID oder Ziel fehlt.",
+                    "Local report unavailable: build ID or destination missing.",
+                )
+                .into(),
+        ),
+        Some(ReportOutcome::Interrupted) => Some(
+            prefs
+                .language
+                .text(
+                    "Entwurf nach Zustandswechsel verworfen.",
+                    "Draft discarded after session changed.",
+                )
+                .into(),
+        ),
+        _ => None,
     };
 }
 
@@ -771,7 +807,7 @@ fn run_commands(
             }
             MenuAction::Report => {
                 if playtest_report::build_id().is_none() {
-                    state.notice=Some("Keine verifizierbare Build-ID. Bericht nicht verfügbar.".into());
+                    state.notice=Some(prefs.language.text("Keine verifizierbare Build-ID. Bericht nicht verfügbar.","No usable build ID. Report unavailable.").into());
                     signals.emit(UiSignal::Reject);
                 } else if let Some(report)=report.as_deref_mut() {
                     if !report.open && !report.requested {
@@ -781,7 +817,7 @@ fn run_commands(
                         state.focus_target=None;
                     }
                 } else {
-                    state.notice=Some("Lokaler Bericht noch nicht verfügbar.".into());
+                    state.notice=Some(prefs.language.text("Lokaler Bericht noch nicht verfügbar.","Local report not available yet.").into());
                 }
             }
             MenuAction::Options => {
@@ -1258,20 +1294,20 @@ fn rebuild(
                 Modal::Report => {}, // handled by E187, never an ordinary menu
 
                 Modal::ConfirmSave => confirm_menu(
-                    panel,
-                    "Spielstand ersetzen?",
-                    "Der vorhandene lokale Spielstand wird durch den aktuellen Stand ersetzt.",
+                    panel, &view,
+                    tr(&view,"Spielstand ersetzen?","Replace saved game?"),
+                    tr(&view,"Der vorhandene lokale Spielstand wird durch den aktuellen Stand ersetzt.","The existing local save is replaced by the current state."),
                     MenuAction::SaveNow,
                 ),
                 Modal::ConfirmLeave => confirm_menu(
-                    panel,
-                    "Runde verlassen?",
+                    panel, &view,
+                    tr(&view,"Runde verlassen?","Leave game?"),
                     if view.role == Role::Host {
-                        "Der Mitspieler wird getrennt. Nur ein gespeicherter Stand bleibt erhalten."
+                        tr(&view,"Der Mitspieler wird getrennt. Nur ein gespeicherter Stand bleibt erhalten.","The other player disconnects. Only a saved state is retained.")
                     } else if view.role == Role::Guest {
-                        "Die Runde des Hosts läuft ohne dich weiter."
+                        tr(&view,"Die Runde des Hosts läuft ohne dich weiter.","The host's game continues without you.")
                     } else {
-                        "Nicht gespeicherter Fortschritt geht verloren."
+                        tr(&view,"Nicht gespeicherter Fortschritt geht verloren.","Unsaved progress is lost.")
                     },
                     MenuAction::LeaveNow,
                 ),
@@ -1379,17 +1415,25 @@ fn station_header(
         },
     );
 }
+fn tr<'a>(view: &View, de: &'a str, en: &'a str) -> &'a str {
+    view.prefs.language.text(de, en)
+}
 fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
     station_header(
         panel,
         animate,
         "EISPLANET",
-        home::SUBTITLE,
-        "STATION / BEREIT",
+        tr(view, home::SUBTITLE, "Explore. Thaw. Together."),
+        tr(view, "STATION / BEREIT", "STATION / READY"),
         true,
     );
     if let Some(problem) = &view.save_problem {
-        theme::status(panel, "SPIELSTAND NICHT LADBAR", problem.clone(), true);
+        theme::status(
+            panel,
+            tr(view, "SPIELSTAND NICHT LADBAR", "SAVED GAME UNAVAILABLE"),
+            problem.clone(),
+            true,
+        );
     }
     notice(panel, view);
     stage(
@@ -1403,25 +1447,29 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
         animate,
         1,
         |mission| {
-            theme::label(mission, "01 / MISSION", TypeRole::Overline);
+            theme::label(
+                mission,
+                tr(view, "01 / MISSION", "01 / MISSION"),
+                TypeRole::Overline,
+            );
             if let Some(summary) = &view.save_preview {
                 theme::label(mission, summary.clone(), TypeRole::Caption);
                 wide_button(
                     mission,
-                    "Spielstand fortsetzen",
+                    tr(view, "Spielstand fortsetzen", "Resume saved game"),
                     MenuAction::LoadSolo,
                     ButtonStyle::Primary,
                 );
                 wide_button(
                     mission,
-                    "Neue Solo-Runde",
+                    tr(view, "Neue Solo-Runde", "New solo game"),
                     MenuAction::Solo,
                     ButtonStyle::Secondary,
                 );
             } else {
                 wide_button(
                     mission,
-                    "Solo spielen",
+                    tr(view, "Solo spielen", "Play solo"),
                     MenuAction::Solo,
                     ButtonStyle::Primary,
                 );
@@ -1439,16 +1487,20 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
         animate,
         2,
         |coop| {
-            theme::label(coop, "02 / KOOP", TypeRole::Overline);
+            theme::label(
+                coop,
+                tr(view, "02 / KOOP", "02 / CO-OP"),
+                TypeRole::Overline,
+            );
             wide_button(
                 coop,
-                "Runde hosten",
+                tr(view, "Runde hosten", "Host a game"),
                 MenuAction::OpenHost,
                 ButtonStyle::Secondary,
             );
             wide_button(
                 coop,
-                "Einladung einlösen",
+                tr(view, "Einladung einlösen", "Join by invitation"),
                 MenuAction::OpenJoin,
                 ButtonStyle::Secondary,
             );
@@ -1465,14 +1517,30 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
         animate,
         3,
         |foot| {
-            theme::label(foot, "03 / KONSOLE", TypeRole::Overline);
+            theme::label(
+                foot,
+                tr(view, "03 / KONSOLE", "03 / CONSOLE"),
+                TypeRole::Overline,
+            );
             row(foot, |row| {
-                button(row, "Einstellungen", MenuAction::Options);
-                button(row, "Beenden", MenuAction::Quit);
+                button(
+                    row,
+                    tr(view, "Einstellungen", "Settings"),
+                    MenuAction::Options,
+                );
+                button_with_style(
+                    row,
+                    tr(view, "Fehlerbericht", "Report issue"),
+                    MenuAction::Report,
+                    ButtonStyle::Quiet,
+                );
+                button(row, tr(view, "Beenden", "Quit"), MenuAction::Quit);
             });
-            button_with_style(foot, "Lokaler Fehlerbericht", MenuAction::Report, ButtonStyle::Quiet);
-            theme::label(foot, playtest_report::build_label(), TypeRole::Overline);
-            theme::label(foot, "TAB  NAVIGIEREN   ENTER  WÄHLEN", TypeRole::Overline);
+            theme::label(
+                foot,
+                format!("{} · TAB / ENTER", playtest_report::build_label()),
+                TypeRole::Overline,
+            );
         },
     );
 }
@@ -1486,23 +1554,36 @@ fn host_screen(
     station_header(
         panel,
         animate,
-        "Runde hosten",
-        "Eine Mission für zwei Spieler.",
-        "KOOP / HOST",
+        tr(view, "Runde hosten", "Host a game"),
+        tr(
+            view,
+            "Eine Mission für zwei Spieler.",
+            "One mission for two players.",
+        ),
+        tr(view, "KOOP / HOST", "CO-OP / HOST"),
         false,
     );
     if let NetStatus::Lost(cause) = &view.status {
-        theme::status(panel, "HOSTSTART FEHLGESCHLAGEN", cause.clone(), true);
+        theme::status(
+            panel,
+            tr(view, "HOSTSTART FEHLGESCHLAGEN", "FAILED TO START HOST"),
+            cause.clone(),
+            true,
+        );
     }
     notice(panel, view);
     theme::label(
         panel,
-        "Du startest die Runde. Die Einladung öffnet sich anschließend direkt im Spielmenü.",
+        tr(
+            view,
+            "Du startest die Runde. Die Einladung öffnet sich anschließend direkt im Spielmenü.",
+            "Start the game; your invitation appears directly in the in-game menu.",
+        ),
         TypeRole::Body,
     );
     wide_button(
         panel,
-        "Neue Runde hosten",
+        tr(view, "Neue Runde hosten", "Host a new game"),
         MenuAction::Host,
         ButtonStyle::Primary,
     );
@@ -1510,7 +1591,7 @@ fn host_screen(
         theme::label(panel, summary.clone(), TypeRole::Caption);
         wide_button(
             panel,
-            "Spielstand hosten",
+            tr(view, "Spielstand hosten", "Host saved game"),
             MenuAction::LoadHost,
             ButtonStyle::Secondary,
         );
@@ -1519,20 +1600,25 @@ fn host_screen(
     button_with_style(
         panel,
         if advanced {
-            "Port-Einstellungen"
+            tr(view, "Port-Einstellungen", "Port settings")
         } else {
-            "Port einstellen +"
+            tr(view, "Port einstellen +", "Set port +")
         },
         MenuAction::AdvancedHost,
         ButtonStyle::Quiet,
     );
     if advanced {
         panel.spawn(theme::section_node()).with_children(|section| {
-            field(section,"Lokaler Port",Field::Port,inputs,focused);
-            theme::label(section,"0 wählt automatisch einen freien Port. Für Online-Koop kannst du später einen Tunnel starten.",TypeRole::Caption);
+            field(section,tr(view, "Lokaler Port", "Local port"),Field::Port,inputs,focused);
+            theme::label(section,tr(view, "0 wählt automatisch einen freien Port. Für Online-Koop kannst du später einen Tunnel starten.", "0 picks a free local port automatically. For online co-op, you can start a tunnel later."),TypeRole::Caption);
         });
     }
-    button_with_style(panel, "Zurück", MenuAction::Back, ButtonStyle::Quiet);
+    button_with_style(
+        panel,
+        tr(view, "Zurück", "Back"),
+        MenuAction::Back,
+        ButtonStyle::Quiet,
+    );
 }
 fn join_screen(
     panel: &mut ChildSpawnerCommands,
@@ -1544,97 +1630,201 @@ fn join_screen(
     station_header(
         panel,
         animate,
-        "Einladung",
-        "Mit einem Freund dieselbe Welt auftauen.",
-        "KOOP / GAST",
+        tr(view, "Einladung", "Invitation"),
+        tr(
+            view,
+            "Mit einem Freund dieselbe Welt auftauen.",
+            "Thaw the same world with a friend.",
+        ),
+        tr(view, "KOOP / GAST", "CO-OP / GUEST"),
         false,
     );
     if view.status == NetStatus::Connecting {
         theme::status(
             panel,
-            "VERBINDUNG WIRD AUFGEBAUT",
-            "Die Eingaben bleiben beim Abbrechen und bei einem Fehler erhalten.",
+            tr(view, "VERBINDUNG WIRD AUFGEBAUT", "CONNECTING"),
+            tr(
+                view,
+                "Die Eingaben bleiben beim Abbrechen und bei einem Fehler erhalten.",
+                "Your entries are kept if you cancel or the connection fails.",
+            ),
             false,
         );
-        wide_button(panel, "Abbrechen", MenuAction::Back, ButtonStyle::Quiet);
+        wide_button(
+            panel,
+            tr(view, "Abbrechen", "Cancel"),
+            MenuAction::Back,
+            ButtonStyle::Quiet,
+        );
         return;
     }
     if let NetStatus::Lost(cause) = &view.status {
-        theme::status(panel, "VERBINDUNG FEHLGESCHLAGEN", cause.clone(), true);
+        theme::status(
+            panel,
+            tr(view, "VERBINDUNG FEHLGESCHLAGEN", "CONNECTION FAILED"),
+            cause.clone(),
+            true,
+        );
     }
     notice(panel, view);
     theme::label(
         panel,
-        "Komplette Einladung kopiert? In das Adressfeld klicken und Strg+V drücken. Adresse und Code werden zusammen übernommen.",
+        tr(
+            view,
+            "Komplette Einladung kopiert? In das Adressfeld klicken und Strg+V drücken. Adresse und Code werden zusammen übernommen.",
+            "Copied the whole invitation? Click the address field and press Ctrl+V. Address and code are filled together.",
+        ),
         TypeRole::Caption,
     );
     field(
         panel,
-        "Adresse / komplette Einladung",
+        tr(
+            view,
+            "Adresse / komplette Einladung",
+            "Address / full invitation",
+        ),
         Field::Address,
         inputs,
         focused,
     );
-    field(panel, "Einladungscode", Field::Code, inputs, focused);
+    field(
+        panel,
+        tr(view, "Einladungscode", "Invite code"),
+        Field::Code,
+        inputs,
+        focused,
+    );
     wide_button(
         panel,
         if matches!(view.status, NetStatus::Lost(_)) {
-            "Erneut verbinden"
+            tr(view, "Erneut verbinden", "Reconnect")
         } else {
-            "Beitreten"
+            tr(view, "Beitreten", "Join")
         },
         MenuAction::Join,
         ButtonStyle::Primary,
     );
     row(panel, |row| {
-        button_with_style(row, "Zurück", MenuAction::Back, ButtonStyle::Quiet);
-        theme::label(row, "TAB  FELD WECHSELN", TypeRole::Overline);
+        button_with_style(
+            row,
+            tr(view, "Zurück", "Back"),
+            MenuAction::Back,
+            ButtonStyle::Quiet,
+        );
+        theme::label(
+            row,
+            tr(view, "TAB  FELD WECHSELN", "TAB  CHANGE FIELD"),
+            TypeRole::Overline,
+        );
     });
 }
 
 fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    panel.spawn(Node {
-        width: percent(100.),
-        align_items: AlignItems::Center,
-        column_gap: px(8.),
-        ..default()
-    }).with_children(|header| {
-        header.spawn(Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            flex_direction: FlexDirection::Column,
+    panel
+        .spawn(Node {
+            width: percent(100.),
+            align_items: AlignItems::Center,
+            column_gap: px(8.),
             ..default()
-        }).with_children(|copy| {
-            theme::label(copy, "STATION / SPIELPAUSE", TypeRole::Overline);
-            theme::label(copy, "Pause", TypeRole::Display);
+        })
+        .with_children(|header| {
+            header
+                .spawn(Node {
+                    flex_grow: 1.,
+                    min_width: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                })
+                .with_children(|copy| {
+                    theme::label(
+                        copy,
+                        tr(view, "STATION / SPIELPAUSE", "STATION / PAUSE"),
+                        TypeRole::Overline,
+                    );
+                    theme::label(copy, tr(view, "Pause", "Pause"), TypeRole::Display);
+                });
+            header.spawn(crate::menu::heater::slot(
+                crate::menu::heater::Placement::Pause,
+                72.,
+            ));
         });
-        header.spawn(crate::menu::heater::slot(crate::menu::heater::Placement::Pause, 72.));
-    });
     let (text, color) = match (&view.status, view.role) {
-        (_, Role::Solo) => ("Solo-Runde".to_string(), DIM),
-        (NetStatus::Offline, _) => ("Nicht verbunden".into(), DIM),
-        (NetStatus::Waiting, _) => ("Wartet auf den Mitspieler".into(), DIM),
-        (NetStatus::Connecting, _) => ("Verbindung wird aufgebaut …".into(), DIM),
-        (NetStatus::Connected, Role::Host) => ("Mitspieler verbunden".into(), palette::ACCENT_TEAL),
-        (NetStatus::Connected, _) => ("Mit dem Host verbunden".into(), palette::ACCENT_TEAL),
-        (NetStatus::Lost(cause), _) => (format!("Verbindung unterbrochen: {cause}"), WARNING),
+        (_, Role::Solo) => (tr(view, "Solo-Runde", "Solo game").to_string(), DIM),
+        (NetStatus::Offline, _) => (tr(view, "Nicht verbunden", "Not connected").into(), DIM),
+        (NetStatus::Waiting, _) => (
+            tr(
+                view,
+                "Wartet auf den Mitspieler",
+                "Waiting for another player",
+            )
+            .into(),
+            DIM,
+        ),
+        (NetStatus::Connecting, _) => (
+            tr(view, "Verbindung wird aufgebaut …", "Connecting …").into(),
+            DIM,
+        ),
+        (NetStatus::Connected, Role::Host) => (
+            tr(view, "Mitspieler verbunden", "Partner connected").into(),
+            palette::ACCENT_TEAL,
+        ),
+        (NetStatus::Connected, _) => (
+            tr(view, "Mit dem Host verbunden", "Connected to host").into(),
+            palette::ACCENT_TEAL,
+        ),
+        (NetStatus::Lost(cause), _) => (
+            format!(
+                "{}: {cause}",
+                tr(view, "Verbindung unterbrochen", "Connection lost")
+            ),
+            WARNING,
+        ),
     };
     label(panel, text, 17., color);
     row(panel, |row| {
-        button_with_style(row, "Weiter", MenuAction::Resume, ButtonStyle::Primary);
-        button(row, "Einstellungen", MenuAction::Options);
+        button_with_style(
+            row,
+            tr(view, "Weiter", "Resume"),
+            MenuAction::Resume,
+            ButtonStyle::Primary,
+        );
+        button(
+            row,
+            tr(view, "Einstellungen", "Settings"),
+            MenuAction::Options,
+        );
         if view.role == Role::Guest && matches!(view.status, NetStatus::Lost(_)) {
-            button(row, "Erneut verbinden", MenuAction::Retry);
+            button(
+                row,
+                tr(view, "Erneut verbinden", "Reconnect"),
+                MenuAction::Retry,
+            );
         }
-        button(row, "Runde verlassen", MenuAction::Leave);
+        button(
+            row,
+            tr(view, "Runde verlassen", "Leave game"),
+            MenuAction::Leave,
+        );
     });
     if view.role != Role::Guest {
         row(panel, |row| {
-            button(row, "Spielstand speichern/ersetzen", MenuAction::Save)
+            button(
+                row,
+                tr(
+                    view,
+                    "Spielstand speichern/ersetzen",
+                    "Save / replace saved game",
+                ),
+                MenuAction::Save,
+            )
         });
         label(
             panel,
-            "Ein lokaler Speicherplatz. Zum Laden zuerst ins Hauptmenü.",
+            tr(
+                view,
+                "Ein lokaler Speicherplatz. Zum Laden zuerst ins Hauptmenü.",
+                "One local save slot. Return to the main menu to load.",
+            ),
             14.,
             DIM,
         );
@@ -1643,72 +1833,158 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         host_section(panel, view);
     }
     if view.role != Role::Solo {
-        label(panel, "Koop läuft im Menü weiter.", 14., widgets::WARM);
+        label(
+            panel,
+            tr(
+                view,
+                "Koop läuft im Menü weiter.",
+                "Co-op continues while this menu is open.",
+            ),
+            14.,
+            widgets::WARM,
+        );
     }
-    button_with_style(panel, "Lokaler Fehlerbericht", MenuAction::Report, ButtonStyle::Quiet);
+    button_with_style(
+        panel,
+        tr(view, "Lokaler Fehlerbericht", "Local issue report"),
+        MenuAction::Report,
+        ButtonStyle::Quiet,
+    );
     notice(panel, view);
-    label(panel, "Tasten", 18., widgets::ICE);
-    label(panel, KEYS_HELP, 14., DIM);
+    label(panel, tr(view, "Tasten", "Controls"), 18., widgets::ICE);
+    label(
+        panel,
+        tr(
+            view,
+            KEYS_HELP,
+            "WASD / arrow-key preset: walk and drive · Shift sprint · Mouse look · Left mouse tool · Wheel or 1–9 select tool\nE enter/exit · B shop · M map · G confirm placement · X cancel placement · H assign robot/helper\nVehicle: Space heat tool · R/F up/down · Q flight/hover",
+        ),
+        14.,
+        DIM,
+    );
+    theme::label(
+        panel,
+        tr(
+            view,
+            "F10: Fotomodus zu Fuß; F10 / Esc zurück.",
+            "F10: photo mode on foot; F10 / Esc returns.",
+        ),
+        TypeRole::Caption,
+    );
 }
 
 fn host_section(panel: &mut ChildSpawnerCommands, view: &View) {
     panel.spawn(theme::section_node()).with_children(|invite| {
-        theme::label(invite,"KOOP / EINLADUNG",TypeRole::Overline);
-        let code=view.code.as_deref().unwrap_or("abgelaufen");
+        theme::label(invite,tr(view, "KOOP / EINLADUNG", "CO-OP / INVITATION"),TypeRole::Overline);
+        let code=view.code.as_deref().unwrap_or(tr(view, "abgelaufen", "expired"));
         theme::label(invite,format!("CODE  {code}"),TypeRole::Metric);
         let online=matches!(view.tunnel,TunnelStatus::Running(_));
         match &view.tunnel {
-            TunnelStatus::Running(address)=>{theme::label(invite,"Online-Verbindung bereit",TypeRole::Body);theme::label(invite,address.clone(),TypeRole::Metric);}
-            TunnelStatus::Missing=>theme::status(invite,"CLOUDFLARED FEHLT","Du kannst lokal weiterspielen oder das Hilfsprogramm installieren und erneut starten.",true),
-            TunnelStatus::Failed(cause)|TunnelStatus::Ended(cause)=>theme::status(invite,"TUNNEL NICHT VERFÜGBAR",format!("{cause} · Die alte Online-Adresse gilt nicht mehr."),true),
-            TunnelStatus::Starting=>theme::label(invite,"Tunnel wird gestartet …",TypeRole::Body),
-            TunnelStatus::Off=>theme::label(invite,"Lokal: nur auf diesem Rechner. Für einen zweiten Rechner den Online-Tunnel starten.",TypeRole::Caption),
+            TunnelStatus::Running(address)=>{theme::label(invite,tr(view, "Online-Verbindung bereit", "Online connection ready"),TypeRole::Body);theme::label(invite,address.clone(),TypeRole::Metric);}
+            TunnelStatus::Missing=>theme::status(invite,tr(view, "CLOUDFLARED FEHLT", "CLOUDFLARED MISSING"),tr(view, "Du kannst lokal weiterspielen oder das Hilfsprogramm installieren und erneut starten.", "Keep playing locally or install the helper and try again."),true),
+            TunnelStatus::Failed(cause)|TunnelStatus::Ended(cause)=>theme::status(invite,tr(view, "TUNNEL NICHT VERFÜGBAR", "TUNNEL UNAVAILABLE"),format!("{cause} · {}",tr(view,"Die alte Online-Adresse gilt nicht mehr.","The previous online address no longer applies.")),true),
+            TunnelStatus::Starting=>theme::label(invite,tr(view, "Tunnel wird gestartet …", "Starting tunnel …"),TypeRole::Body),
+            TunnelStatus::Off=>theme::label(invite,tr(view, "Lokal: nur auf diesem Rechner. Für einen zweiten Rechner den Online-Tunnel starten.", "Local: this computer only. To use a second computer, start the online tunnel."),TypeRole::Caption),
         }
-        if view.port.is_some()&&view.code.is_some(){wide_button(invite,if online{"Online-Einladung kopieren"}else{"Lokale Einladung kopieren"},MenuAction::CopyBoth,ButtonStyle::Primary);}else{disabled_button(invite,"Kein gültiger Einladungscode");}
+        if view.port.is_some()&&view.code.is_some(){wide_button(invite,if online{tr(view, "Online-Einladung kopieren", "Copy online invitation")}else{tr(view, "Lokale Einladung kopieren", "Copy local invitation")},MenuAction::CopyBoth,ButtonStyle::Primary);}else{disabled_button(invite,tr(view, "Kein gültiger Einladungscode", "No valid invitation"));}
         row(invite,|row| {
-            if matches!(view.tunnel,TunnelStatus::Starting|TunnelStatus::Running(_)){button(row,"Tunnel stoppen",MenuAction::TunnelStop);}else if view.port.is_some(){button(row,if matches!(view.tunnel,TunnelStatus::Missing|TunnelStatus::Failed(_)|TunnelStatus::Ended(_)){"Tunnel erneut starten"}else{"Online-Tunnel starten"},MenuAction::TunnelStart);}
-            button(row,"Neuen Code erstellen",MenuAction::NewInvite);
+            if matches!(view.tunnel,TunnelStatus::Starting|TunnelStatus::Running(_)){button(row,tr(view, "Tunnel stoppen", "Stop tunnel"),MenuAction::TunnelStop);}else if view.port.is_some(){button(row,if matches!(view.tunnel,TunnelStatus::Missing|TunnelStatus::Failed(_)|TunnelStatus::Ended(_)){tr(view, "Tunnel erneut starten", "Restart tunnel")}else{tr(view, "Online-Tunnel starten", "Start online tunnel")},MenuAction::TunnelStart);}
+            button(row,tr(view, "Neuen Code erstellen", "Create new code"),MenuAction::NewInvite);
         });
         let failed=matches!(view.tunnel,TunnelStatus::Missing|TunnelStatus::Failed(_)|TunnelStatus::Ended(_));
-        button_with_style(invite,if view.tunnel_help{"Hilfe ausblenden"}else{"Verbindungshilfe +"},MenuAction::ToggleTunnelHelp,ButtonStyle::Quiet);
+        button_with_style(invite,if view.tunnel_help{tr(view, "Hilfe ausblenden", "Hide help")}else{tr(view, "Verbindungshilfe +", "Connection help +")},MenuAction::ToggleTunnelHelp,ButtonStyle::Quiet);
         if view.tunnel_help||failed {
-            if let Some(port)=view.port {theme::label(invite,format!("Lokale Adresse: 127.0.0.1:{port}"),TypeRole::Metric);}
-            theme::label(invite,TUNNEL_HELP,TypeRole::Caption);
-            row(invite,|row| {if view.port.is_some(){button(row,"Nur Adresse kopieren",MenuAction::CopyAddress);}if view.code.is_some(){button(row,"Nur Code kopieren",MenuAction::CopyCode);}});
+            if let Some(port)=view.port {theme::label(invite,format!("{}: 127.0.0.1:{port}",tr(view,"Lokale Adresse","Local address")),TypeRole::Metric);}
+            theme::label(invite,tr(view,TUNNEL_HELP,"Online play: install Cloudflare cloudflared once, then start the tunnel here. Share address and code only privately with your partner; the address expires when the tunnel stops."),TypeRole::Caption);
+            row(invite,|row| {if view.port.is_some(){button(row,tr(view, "Nur Adresse kopieren", "Copy address only"),MenuAction::CopyAddress);}if view.code.is_some(){button(row,tr(view, "Nur Code kopieren", "Copy code only"),MenuAction::CopyCode);}});
         }
     });
 }
 
-fn confirm_menu(panel: &mut ChildSpawnerCommands, title: &str, text: &str, action: MenuAction) {
-    theme::label(panel, "SICHERHEITSABFRAGE", TypeRole::Overline);
+fn confirm_menu(
+    panel: &mut ChildSpawnerCommands,
+    view: &View,
+    title: &str,
+    text: &str,
+    action: MenuAction,
+) {
+    theme::label(
+        panel,
+        tr(view, "SICHERHEITSABFRAGE", "CONFIRMATION"),
+        TypeRole::Overline,
+    );
     theme::label(panel, title, TypeRole::Display);
-    theme::status(panel, "BITTE BESTÄTIGEN", text, true);
+    theme::status(
+        panel,
+        tr(view, "BITTE BESTÄTIGEN", "PLEASE CONFIRM"),
+        text,
+        true,
+    );
     row(panel, |row| {
-        button(row, "Abbrechen", MenuAction::Back);
-        button_with_style(row, "Bestätigen", action, ButtonStyle::Danger);
+        button(row, tr(view, "Abbrechen", "Cancel"), MenuAction::Back);
+        button_with_style(
+            row,
+            tr(view, "Bestätigen", "Confirm"),
+            action,
+            ButtonStyle::Danger,
+        );
     });
 }
 fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    theme::label(panel, "STATION / LOKALE OPTIONEN", TypeRole::Overline);
-    theme::label(panel, "Einstellungen", TypeRole::Display);
+    theme::label(
+        panel,
+        tr(view, "STATION / LOKALE OPTIONEN", "STATION / LOCAL OPTIONS"),
+        TypeRole::Overline,
+    );
+    theme::label(
+        panel,
+        tr(view, "Einstellungen", "Settings"),
+        TypeRole::Display,
+    );
     label(
         panel,
-        "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her.",
+        tr(
+            view,
+            "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her.",
+            "This computer only. Volume preview is immediate. Cancel restores the previous settings.",
+        ),
         14.,
         DIM,
     );
     for (heading, settings) in [
-        ("01 / TON", &options::SETTINGS[..6]),
-        ("02 / STEUERUNG UND SICHT", &options::SETTINGS[6..9]),
-        ("03 / BARRIEREARM SPIELEN", &options::SETTINGS[9..]),
+        (tr(view, "01 / TON", "01 / AUDIO"), &options::SETTINGS[..6]),
+        (
+            tr(view, "02 / STEUERUNG UND SICHT", "02 / CONTROLS AND VIEW"),
+            &options::SETTINGS[6..9],
+        ),
+        (
+            tr(view, "03 / ZUGÄNGLICHKEIT", "03 / ACCESSIBILITY"),
+            &options::SETTINGS[9..13],
+        ),
+        (
+            tr(
+                view,
+                "04 / SPRACHE UND GRAFIK",
+                "04 / LANGUAGE AND GRAPHICS",
+            ),
+            &options::SETTINGS[13..15],
+        ),
+        (
+            tr(view, "05 / VISIER UND LICHT", "05 / VISOR AND LIGHT"),
+            &options::SETTINGS[15..19],
+        ),
+        (
+            tr(view, "06 / EINGABE", "06 / INPUT"),
+            &options::SETTINGS[19..],
+        ),
     ] {
         theme::label(panel, heading, TypeRole::Overline);
         panel
             .spawn((ResponsiveGroup::default(), ResponsiveGroup::node()))
             .with_children(|grid| {
-                for (setting, title) in settings {
+                for (setting, _) in settings {
                     grid.spawn(theme::section_node()).with_children(|item| {
-                        theme::label(item, *title, TypeRole::Body);
+                        theme::label(item, setting.title(&view.prefs), TypeRole::Body);
                         if let Some(volume) = setting.volume(&view.prefs) {
                             item.spawn((
                                 Node {
@@ -1731,19 +2007,13 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
                         }
                         row(item, |row| {
                             theme::label(row, setting.value(&view.prefs), TypeRole::Metric);
-                            if setting.toggle() {
-                                let enabled = match setting {
-                                    Setting::Motion => view.prefs.reduced_motion,
-                                    Setting::Hints => view.prefs.hints,
-                                    Setting::Heater => view.prefs.heater_companion,
-                                    _ => false,
-                                };
+                            if let Some(enabled) = setting.enabled(&view.prefs) {
                                 button_with_style(
                                     row,
                                     if enabled {
-                                        "Ausschalten"
+                                        tr(view, "Ausschalten", "Turn off")
                                     } else {
-                                        "Einschalten"
+                                        tr(view, "Einschalten", "Turn on")
                                     },
                                     MenuAction::Change(*setting, 1),
                                     if enabled {
@@ -1759,7 +2029,7 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
                             if setting.preview().is_some() {
                                 button_with_style(
                                     row,
-                                    "Anhören  >",
+                                    tr(view, "Anhören  >", "Preview  >"),
                                     MenuAction::Preview(*setting),
                                     ButtonStyle::Quiet,
                                 );
@@ -1769,12 +2039,26 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
                 }
             });
     }
+    theme::label(
+        panel,
+        tr(
+            view,
+            "Tastaturpreset ändert die Bewegungsbelegung. Controller-Option gilt für unterstützte Bewegungsachsen. Fotomodus zu Fuß: F10, zurück F10/Esc.",
+            "The keyboard preset changes movement keys. Controller option applies to supported movement axes. Photo mode on foot: F10, return with F10/Esc.",
+        ),
+        TypeRole::Caption,
+    );
     notice(panel, view);
     row(panel, |row| {
-        button(row, "Abbrechen", MenuAction::Back);
-        button(row, "Übernehmen", MenuAction::ApplyOptions);
+        button(row, tr(view, "Abbrechen", "Cancel"), MenuAction::Back);
+        button(
+            row,
+            tr(view, "Übernehmen", "Apply"),
+            MenuAction::ApplyOptions,
+        );
     });
 }
+
 fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
     if let Some(text) = &view.notice {
         let success = text == "Kopiert."
@@ -1783,7 +2067,7 @@ fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
         theme::status(
             panel,
             if success {
-                "BESTÄTIGT"
+                tr(view,"BESTÄTIGT","CONFIRMED")
             } else {
                 "HINWEIS / EINGABE PRÜFEN"
             },
