@@ -3,6 +3,7 @@ use crate::studio::{
     display::{Graphics, Profile},
     locale::Language,
 };
+use crate::vehicles::{cockpit::CockpitSettings, fleet::VehicleKind};
 use bevy::{prelude::*, ui::UiScale};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -65,6 +66,10 @@ pub struct Preferences {
     pub gamepad: bool,
     /// Typed, local controller configuration. Existing gamepad=true/false remains compatible.
     pub controller: crate::input::gamepad::GamepadConfig,
+    /// Private eye/lens adjustments keyed by the original five vehicle types.
+    pub cockpit: CockpitSettings,
+    /// Last vehicle selected on the local cockpit-comfort settings page.
+    pub cockpit_editor_vehicle: VehicleKind,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -91,6 +96,8 @@ impl Default for Preferences {
             walk_layout: WalkLayout::Wasd,
             gamepad: true,
             controller: Default::default(),
+            cockpit: CockpitSettings::default(),
+            cockpit_editor_vehicle: VehicleKind::GKlasse,
         }
     }
 }
@@ -125,6 +132,7 @@ impl Preferences {
         self.mouse_sensitivity = bounded(self.mouse_sensitivity, d.mouse_sensitivity, 0.2, 3.);
         self.fov = bounded(self.fov, d.fov, 50., 105.);
         self.ui_scale = bounded(self.ui_scale, d.ui_scale, 0.75, 1.3);
+        self.cockpit.normalize();
         self.controller.add_developer_defaults();
         self.controller.deadzone =
             bounded(self.controller.deadzone, d.controller.deadzone, 0., 0.45);
@@ -168,7 +176,9 @@ impl Preferences {
     }
     fn save_profile(&self, path: &Path) -> Result<(), String> {
         self.controller.validate()?;
-        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        let mut normalized = self.clone();
+        normalized.cockpit.normalize();
+        let text = toml::to_string(&normalized).map_err(|e| e.to_string())?;
         let dir = path.parent().ok_or("Kein Einstellungsverzeichnis.")?;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let temp = dir.join(format!("einstellungen.{}.tmp", std::process::id()));
@@ -211,8 +221,28 @@ impl Preferences {
 pub struct PreferencesPlugin;
 impl Plugin for PreferencesPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Preferences::load())
-            .add_systems(Update, apply_scale);
+        let prefs = Preferences::load();
+        let cockpit = prefs.cockpit.clone();
+        app.insert_resource(prefs)
+            .insert_resource(cockpit)
+            .add_systems(Update, apply_scale)
+            .add_systems(
+                Update,
+                apply_cockpit_comfort.before(crate::vehicles::drive::DriveCameraSet),
+            );
+    }
+}
+/// The Settings page writes the same local transaction as all other settings.
+/// Copy only actual cockpit changes into the existing checked camera consumer;
+/// not a second camera writer. Back rolls the preference back, and the next
+/// frame uses that exact previous local setting even while still seated.
+pub(crate) fn apply_cockpit_comfort(prefs: Res<Preferences>, mut applied: ResMut<CockpitSettings>) {
+    if applied.as_ref() != &prefs.cockpit {
+        let mut candidate = prefs.cockpit.clone();
+        candidate.normalize();
+        if applied.as_ref() != &candidate {
+            *applied = candidate;
+        }
     }
 }
 fn apply_scale(prefs: Res<Preferences>, scale: Option<ResMut<UiScale>>) {
@@ -282,6 +312,42 @@ mod tests {
         invalid.normalize();
         assert!(invalid.controller.validate().is_ok());
         assert_eq!(invalid.controller.binding(ControlAction::UiPrevious), b);
+    }
+    #[test]
+    fn e134_valid_partial_and_damaged_cockpit_scalars_recover_without_overwriting_other_prefs() {
+        use crate::vehicles::cockpit::{PITCH_TRIM_LIMIT_DEG, spec};
+        let mut p: Preferences = toml::from_str(
+            r#"
+master = 0.53
+fov = 77.0
+[cockpit.g_klasse]
+offset_m = [nan, 9.0, -100.0]
+fov_deg = nan
+pitch_deg = inf
+look_gain = -100.0
+[cockpit.unimog]
+fov_deg = 500.0
+pitch_deg = -400.0
+look_gain = 1.5
+"#,
+        )
+        .unwrap();
+        p.normalize();
+        let g = VehicleKind::GKlasse;
+        let u = VehicleKind::Unimog;
+        assert_eq!(
+            p.cockpit.trim(g),
+            Vec3::new(0., spec(g).trim_limit_m.y, -spec(g).trim_limit_m.z)
+        );
+        assert_eq!(p.cockpit.fov_override(g), None);
+        assert_eq!(p.cockpit.pitch_trim_deg(g), 0.);
+        assert_eq!(p.cockpit.look_gain(g), 0.25);
+        assert_eq!(p.cockpit.fov_override(u), Some(spec(u).max_fov_deg));
+        assert_eq!(p.cockpit.pitch_trim_deg(u), -PITCH_TRIM_LIMIT_DEG);
+        assert_eq!(p.cockpit.look_gain(u), 1.5);
+        assert!(p.cockpit.is_default(VehicleKind::Cessna));
+        assert_eq!((p.fov, p.master), (77., 0.53));
+        assert_eq!(p.isolated_roundtrip().unwrap(), p);
     }
     #[test]
     fn alte_werte_und_neue_lautstaerken() {

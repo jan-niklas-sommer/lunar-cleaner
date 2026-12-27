@@ -2,6 +2,7 @@
 use crate::{
     preferences::{LocalLanguage, Preferences, WalkLayout},
     studio::display::{Graphics, Profile},
+    ui::cockpit_settings::Control as CockpitControl,
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
@@ -28,8 +29,9 @@ pub enum Setting {
     Gamepad,
     PadDeadzone,
     PadLook,
+    Cockpit(CockpitControl),
 }
-pub const SETTINGS: [(Setting, &str); 23] = [
+pub const SETTINGS: [(Setting, &str); 31] = [
     (Setting::Master, "Master"),
     (Setting::Ui, "Menü"),
     (Setting::World, "Welt"),
@@ -53,6 +55,32 @@ pub const SETTINGS: [(Setting, &str); 23] = [
     (Setting::Gamepad, "Controller"),
     (Setting::PadDeadzone, "Controller-Totzone"),
     (Setting::PadLook, "Controller-Blickempfindlichkeit"),
+    (
+        Setting::Cockpit(CockpitControl::Vehicle),
+        "Cockpit auswählen",
+    ),
+    (
+        Setting::Cockpit(CockpitControl::SeatHeight),
+        "Sitzhöhe (Augenpunkt)",
+    ),
+    (
+        Setting::Cockpit(CockpitControl::SeatForeAft),
+        "Sitz vor / zurück",
+    ),
+    (Setting::Cockpit(CockpitControl::Pitch), "Blickneigung"),
+    (
+        Setting::Cockpit(CockpitControl::FovOverride),
+        "Eigenes Cockpit-Sichtfeld",
+    ),
+    (Setting::Cockpit(CockpitControl::Fov), "Cockpit-Sichtfeld"),
+    (
+        Setting::Cockpit(CockpitControl::LookGain),
+        "Cockpit-Blicktempo",
+    ),
+    (
+        Setting::Cockpit(CockpitControl::Reset),
+        "Cockpit-Standardwerte",
+    ),
 ];
 /// Every persisted option appears under exactly one familiar category.
 /// This is only the presentation grouping, never a second settings model.
@@ -63,14 +91,16 @@ pub enum Category {
     Controls,
     Language,
     Comfort,
+    Cockpit,
 }
 impl Category {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Graphics,
         Self::Sound,
         Self::Controls,
         Self::Language,
         Self::Comfort,
+        Self::Cockpit,
     ];
     pub fn title(self, language: LocalLanguage) -> &'static str {
         match self {
@@ -79,6 +109,7 @@ impl Category {
             Self::Controls => language.text("Steuerung", "Controls"),
             Self::Language => language.text("Sprache", "Language"),
             Self::Comfort => language.text("Komfort & Barrierefreiheit", "Comfort & accessibility"),
+            Self::Cockpit => language.text("Cockpit · je Fahrzeug", "Cockpit · per vehicle"),
         }
     }
 }
@@ -90,6 +121,7 @@ impl Setting {
             Mouse | Fov | WalkLayout | Gamepad | PadDeadzone | PadLook => Category::Controls,
             Graphics | VisorFrost | VisorResidue => Category::Graphics,
             Language => Category::Language,
+            Cockpit(_) => Category::Cockpit,
             SpeedEffects | Scale | Motion | Hints | Heater | ReduceFlash | VisorReaction => {
                 Category::Comfort
             }
@@ -97,6 +129,7 @@ impl Setting {
     }
     pub fn title(self, p: &Preferences) -> &'static str {
         let (de, en) = match self {
+            Self::Cockpit(control) => return control.title(p.language),
             Self::Master => ("Master", "Master"),
             Self::Ui => ("Menü", "Menu"),
             Self::World => ("Welt", "World"),
@@ -128,6 +161,7 @@ impl Setting {
     }
     pub fn enabled(self, p: &Preferences) -> Option<bool> {
         Some(match self {
+            Self::Cockpit(control) => return control.enabled(p),
             Self::Motion => p.reduced_motion,
             Self::Hints => p.hints,
             Self::Heater => p.heater_companion,
@@ -149,6 +183,7 @@ impl Setting {
             .into();
         }
         match self {
+            Self::Cockpit(control) => control.value(p),
             Self::Master => format!("{:.0} %", p.master * 100.),
             Self::Ui => format!("{:.0} %", p.ui * 100.),
             Self::World => format!("{:.0} %", p.world * 100.),
@@ -182,9 +217,13 @@ impl Setting {
         }
     }
     pub fn adjust(self, p: &mut Preferences, d: i8) {
+        if let Self::Cockpit(control) = self {
+            return control.adjust(p, d);
+        }
         let d = d as f32;
         let level = |n: &mut f32| *n = (*n + d * 0.1).clamp(0., 1.);
         match self {
+            Self::Cockpit(_) => unreachable!("handled above"),
             Self::Master => level(&mut p.master),
             Self::Ui => level(&mut p.ui),
             Self::World => level(&mut p.world),
@@ -264,10 +303,15 @@ impl Setting {
             _ => return None,
         })
     }
+    /// One explicit action rather than a misleading pair of +/- controls.
+    pub fn reset_action(self) -> bool {
+        matches!(self, Self::Cockpit(CockpitControl::Reset))
+    }
     pub fn toggle(self) -> bool {
         matches!(
             self,
             Self::Motion
+                | Self::Cockpit(CockpitControl::FovOverride)
                 | Self::Hints
                 | Self::Heater
                 | Self::ReduceFlash

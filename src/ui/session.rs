@@ -1593,7 +1593,7 @@ fn controller_menu(
             .and_then(|e| focused_actions.get(e).ok())
             .copied()
         {
-            if !state
+            if !setting.reset_action() && !state
                 .commands
                 .iter()
                 .any(|a| matches!(a,MenuAction::Change(s,_) if *s==setting))
@@ -2723,6 +2723,11 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
     for category in options::Category::ALL {
         let heading=category.title(view.prefs.language);
         theme::label_color(panel, heading, TypeRole::Overline, theme::WARM);
+        if category == options::Category::Cockpit {
+            theme::label(panel, tr(view,
+                "Je Fahrzeug einstellbar. Der Augenpunkt bleibt in der geprüften Kabine; das Sichtfeld kann bei sehr breiten Fenstern sicher begrenzt werden.",
+                "Adjust each vehicle separately. The eye stays within the verified cabin; very wide displays may safely limit the field of view."), TypeRole::Caption);
+        }
         panel
             .spawn((
                 ResponsiveGroup {
@@ -2739,7 +2744,10 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
                         }
                         row(item, |row| {
                             theme::label(row, setting.value(&view.prefs), TypeRole::Metric);
-                            if let Some(enabled) = setting.enabled(&view.prefs) {
+                            if setting.reset_action() {
+                                button_with_style(row, tr(view, "Zurücksetzen", "Reset"),
+                                    MenuAction::Change(*setting, 1), ButtonStyle::Secondary);
+                            } else if let Some(enabled) = setting.enabled(&view.prefs) {
                                 button_with_style(
                                     row,
                                     if enabled {
@@ -4991,6 +4999,45 @@ mod cozy {
         }
 
         #[test]
+        fn e134_real_lunex_cockpit_comfort_controls_select_per_vehicle_restore_and_focus() {
+            use crate::{ui::cockpit_settings::Control, vehicles::{cockpit::CockpitSettings, fleet::VehicleKind}};
+            let mut app = production_book_fixture();
+            app.init_resource::<CockpitSettings>()
+                .add_systems(Update, crate::preferences::apply_cockpit_comfort.after(run_commands));
+            let original = app.world().resource::<Preferences>().clone();
+            activate(&mut app, MenuAction::Options);
+            let height = MenuAction::Change(Setting::Cockpit(Control::SeatHeight), 1);
+            let height_button = action(&mut app, height);
+            assert!(app.world().get::<ButtonSkin>(height_button).is_some());
+            assert!(app.world().get::<TabIndex>(height_button).is_some());
+            app.world_mut().resource_mut::<InputFocus>().set(height_button, FocusCause::Navigated);
+            activate(&mut app, height);
+            let focused = action(&mut app, height);
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(focused));
+            assert_eq!(app.world().resource::<Preferences>().cockpit.trim(VehicleKind::GKlasse).y, 0.01);
+            assert_eq!(app.world().resource::<CockpitSettings>().trim(VehicleKind::GKlasse).y, 0.01);
+            activate(&mut app, MenuAction::Change(Setting::Cockpit(Control::Vehicle), 1));
+            assert_eq!(app.world().resource::<Preferences>().cockpit_editor_vehicle, VehicleKind::Cessna);
+            activate(&mut app, MenuAction::Change(Setting::Cockpit(Control::SeatForeAft), 1));
+            activate(&mut app, MenuAction::Change(Setting::Cockpit(Control::Pitch), 1));
+            activate(&mut app, MenuAction::Change(Setting::Cockpit(Control::FovOverride), 1));
+            activate(&mut app, MenuAction::Change(Setting::Cockpit(Control::Fov), 1));
+            let candidate = app.world().resource::<Preferences>().clone();
+            assert_eq!(candidate.cockpit.trim(VehicleKind::Cessna).z, -0.01);
+            assert_eq!(candidate.cockpit.pitch_trim_deg(VehicleKind::Cessna), 3.);
+            assert_eq!(candidate.cockpit.fov_override(VehicleKind::Cessna), Some(80.));
+            assert_eq!(candidate.cockpit.trim(VehicleKind::GKlasse).y, 0.01);
+            assert_eq!(candidate.isolated_roundtrip().unwrap(), candidate);
+            let reset = MenuAction::Change(Setting::Cockpit(Control::Reset), 1);
+            assert!(!has_action(&mut app, MenuAction::Change(Setting::Cockpit(Control::Reset), -1)));
+            activate(&mut app, reset);
+            assert!(app.world().resource::<CockpitSettings>().is_default(VehicleKind::Cessna));
+            assert_eq!(app.world().resource::<CockpitSettings>().trim(VehicleKind::GKlasse).y, 0.01);
+            activate(&mut app, MenuAction::Back);
+            assert_eq!(app.world().resource::<Preferences>(), &original);
+            assert_eq!(app.world().resource::<CockpitSettings>(), &original.cockpit);
+        }
+        #[test]
         fn e191_cozy_settings_preserve_full_native_controls_fixed_footer_preview_and_draft() {
             use crate::audio::mixer::AudioRequests;
             let mut app = production_book_fixture();
@@ -5074,7 +5121,7 @@ mod cozy {
                 assert!(w.get::<TabIndex>(plus).is_some());
                 assert!(!w.get::<InteractionDisabled>(plus).is_some());
                 expected += 1;
-                if setting.enabled(&original).is_none() {
+                if setting.enabled(&original).is_none() && !setting.reset_action() {
                     let minus = action(&mut app, MenuAction::Change(setting, -1));
                     assert!(app.world().get::<ButtonSkin>(minus).is_some());
                     expected += 1;
