@@ -519,6 +519,10 @@ enum HudDock {
 }
 #[derive(Component)]
 struct ToastList;
+/// Original confirmed producer notice, retained only for the life of this
+/// visual toast; changing local preferences re-renders without resetting age.
+#[derive(Component)]
+struct RawToast(String);
 
 /// Review-only read: wait for actual notification queue and visible toast
 /// entities to expire, never hide/remove a player's UI for a screenshot.
@@ -1632,9 +1636,9 @@ fn refresh_texts(
                     if v.width_m(&values) > 0. {
                         localized!(
                             lang,
-                            "Spur {:.1} m{}",
-                            "Swath {:.1} m{}",
-                            v.width_m(&values),
+                            "Spur {} m{}",
+                            "Swath {} m{}",
+                            locale::decimal(lang,v.width_m(&values),1),
                             if v.working {
                                 ""
                             } else {
@@ -1647,7 +1651,7 @@ fn refresh_texts(
                 )
             }),
             HudText::JetReserve => pack.map_or_else(String::new, |p| {
-                format!("{:.1} / {:.1} s", p.reserve_s, values.jetpack.reserve_s)
+                format!("{} / {} s", locale::decimal(lang,p.reserve_s,1), locale::decimal(lang,values.jetpack.reserve_s,1))
             }),
             HudText::JetHeight => me.map_or_else(String::new, |p| {
                 let up = p.pose.pos.normalize_or(DVec3::Y);
@@ -1661,10 +1665,11 @@ fn refresh_texts(
                 });
                 localized!(
                     lang,
-                    "HÖHE {:.1} m · VERT {:+.1} m/s",
-                    "HEIGHT {:.1} m · VERT {:+.1} m/s",
-                    (height - floor).max(0.),
-                    p.motion.vertical_m_s
+                    "HÖHE {} m · VERT {}{} m/s",
+                    "HEIGHT {} m · VERT {}{} m/s",
+                    locale::decimal(lang,(height - floor).max(0.),1),
+                    if p.motion.vertical_m_s.is_sign_negative(){"−"}else{"+"},
+                    locale::decimal(lang,p.motion.vertical_m_s.abs(),1)
                 )
             }),
             HudText::JetMode => match (me, pack) {
@@ -2315,8 +2320,8 @@ fn selected_tool_localized(
         };
         return localized!(
             lang,
-            "{} · {} · {} · {:.1} m Spur",
-            "{} · {} · {} · {:.1} m swath",
+            "{} · {} · {} · {} m Spur",
+            "{} · {} · {} · {} m swath",
             locale::equipment(lang, vehicle.kind.key()),
             if vehicle.flying {
                 lang.text("FLUG", "FLIGHT")
@@ -2326,7 +2331,7 @@ fn selected_tool_localized(
                 lang.text("BODEN · GERÄT AUS", "GROUND · TOOL OFF")
             },
             energy,
-            vehicle.width_m(values)
+            locale::decimal(lang,vehicle.width_m(values),1)
         );
     }
     match players.get(id) {
@@ -2360,24 +2365,27 @@ fn show_toasts(
     fonts: Res<Assets<Font>>,
     server: Option<Res<AssetServer>>,
     list: Single<(Entity, Option<&Children>), With<ToastList>>,
-    mut notes: Query<(&mut Note, &Text)>,
+    mut notes: Query<(&mut Note, &mut Text, &RawToast)>,
 ) {
-    if toasts.0.is_empty() {
-        return;
-    }
+    let relocalize = prefs.as_ref().is_some_and(|p|p.is_changed()) || fonts.is_changed();
+    if toasts.0.is_empty() && !relocalize { return; }
     let ascii = ascii_only(&fonts);
+    let lang = locale::active(prefs.as_deref());
+    if relocalize {
+        for (_,mut text,raw) in &mut notes {
+            let translated=printable(locale::legacy_notice(lang,&raw.0),ascii);
+            if text.0!=translated {text.0=translated;}
+        }
+    }
     let (list, children) = list.into_inner();
     let mut shown: VecDeque<Entity> = children.into_iter().flatten().copied().collect();
     let mut fresh: Vec<String> = Vec::new();
     for message in std::mem::take(&mut toasts.0) {
-        let message = printable(
-            locale::legacy_notice(locale::active(prefs.as_deref()), &message),
-            ascii,
-        );
-        // Wiederholungen verlängern die sichtbare Meldung.
+        // Repeat identity is the original producer message, not potentially
+        // equal translated glyphs (different opaque request IDs stay distinct).
         let repeated = shown.iter().any(|&entity| {
-            notes.get_mut(entity).is_ok_and(|(mut note, text)| {
-                let same = text.0 == message;
+            notes.get_mut(entity).is_ok_and(|(mut note, _, raw)| {
+                let same = raw.0 == message;
                 if same {
                     note.age = 0.0;
                 }
@@ -2402,7 +2410,8 @@ fn show_toasts(
                     life: TOAST_LIFE,
                     rise: 0.0,
                 },
-                Text::new(message),
+                Text::new(printable(locale::legacy_notice(lang,&message),ascii)),
+                RawToast(message),
                 TextFont::from_font_size(17.0),
                 TextColor(INK),
                 TextLayout::new(Justify::Center, LineBreak::WordOrCharacter),
@@ -3269,6 +3278,31 @@ mod cozy_hud_tests {
         let (image, back) = paper.single(&world).unwrap();
         assert!((image.color.alpha() - 0.5).abs() < 1e-5);
         assert!((back.0.alpha() - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn e120_live_toast_changes_text_not_original_identity_or_age() {
+        let mut world=spawned();
+        world.init_resource::<Assets<Font>>();
+        world.insert_resource(Preferences::default());
+        let raw="Spielstand gespeichert: C:/eis/slot-A1B2.eis";
+        world.insert_resource(Toasts(vec![raw.into()]));
+        world.run_system_once(show_toasts).unwrap();
+        let toast=world.query_filtered::<Entity,With<RawToast>>().single(&world).unwrap();
+        assert_eq!(world.get::<Text>(toast).unwrap().0,raw);
+        world.get_mut::<Note>(toast).unwrap().age=2.5;
+        world.resource_mut::<Preferences>().language=LocalLanguage::En;
+        world.run_system_once(show_toasts).unwrap();
+        assert_eq!(world.get::<Text>(toast).unwrap().0,"Save game written: C:/eis/slot-A1B2.eis");
+        assert_eq!(world.get::<RawToast>(toast).unwrap().0,raw);
+        assert_eq!(world.get::<Note>(toast).unwrap().age,2.5);
+        world.resource_mut::<Toasts>().0.push(raw.into());
+        world.run_system_once(show_toasts).unwrap();
+        assert_eq!(world.get::<Note>(toast).unwrap().age,0.);
+        assert_eq!(world.query_filtered::<Entity,With<RawToast>>().iter(&world).count(),1);
+        world.resource_mut::<Preferences>().language=LocalLanguage::De;
+        world.run_system_once(show_toasts).unwrap();
+        assert_eq!(world.get::<Text>(toast).unwrap().0,raw);
     }
 
     #[test]

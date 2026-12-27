@@ -174,6 +174,24 @@ fn acknowledge_render(
         probe.acknowledgement.store(req.token, Ordering::Release);
     }
 }
+/// Only these actual loading-cover labels follow the local preferences.
+/// No preparation token, game tick, network role or cover lifetime changes.
+#[derive(Component,Clone,Copy,Debug)]
+enum JoinCaption { Banner, Preparing, Back }
+impl JoinCaption {
+    fn text(self,lang:crate::preferences::LocalLanguage)->&'static str{
+        match self {
+            Self::Banner=>lang.text("KOOP  /  EISPLANET","CO-OP  /  EISPLANET"),
+            Self::Preparing=>lang.text("Umgebung wird dargestellt","Preparing the world"),
+            Self::Back=>lang.text("Esc: Menü","Esc: Menu"),
+        }
+    }
+}
+fn refresh_captions(world:&mut World){
+    let lang=super::locale::active(world.get_resource::<crate::preferences::Preferences>());
+    let mut q=world.query::<(&JoinCaption,&mut Text)>();
+    for (key,mut text) in q.iter_mut(world){let translated=key.text(lang);if text.0!=translated{text.0=translated.into();}}
+}
 fn spawn_overlay(world: &mut World) -> Entity {
     let lang = super::locale::active(world.get_resource::<crate::preferences::Preferences>());
     world
@@ -199,18 +217,21 @@ fn spawn_overlay(world: &mut World) -> Entity {
         ))
         .with_children(|panel| {
             panel.spawn((
-                Text::new(lang.text("KOOP  /  EISPLANET", "CO-OP  /  EISPLANET")),
+                JoinCaption::Banner,
+                Text::new(JoinCaption::Banner.text(lang)),
                 TextFont::from_font_size(15.0),
                 TextColor(Color::srgb(0.37, 0.80, 0.87)),
             ));
             panel.spawn((
-                Text::new(lang.text("Umgebung wird dargestellt", "Preparing the world")),
+                JoinCaption::Preparing,
+                Text::new(JoinCaption::Preparing.text(lang)),
                 TextFont::from_font_size(30.0),
                 TextColor(Color::srgb(0.92, 0.96, 1.0)),
                 TextLayout::justify(Justify::Center),
             ));
             panel.spawn((
-                Text::new(lang.text("Esc: Menü", "Esc: Menu")),
+                JoinCaption::Back,
+                Text::new(JoinCaption::Back.text(lang)),
                 TextFont::from_font_size(16.0),
                 TextColor(Color::srgb(0.65, 0.76, 0.84)),
             ));
@@ -300,6 +321,7 @@ fn presentation(world: &mut World) {
         }
         let Some(began)=p.began else{return;};
         if *world.resource::<InputMode>()!=InputMode::Loading {end_cover(world,&mut p,None);return;}
+        refresh_captions(world);
         if world.resource::<ButtonInput<KeyCode>>().just_pressed(KeyCode::Escape){end_cover(world,&mut p,Some(InputMode::Menu));return;}
         if began.elapsed().as_secs_f64()>=LOCAL_COVER_LIMIT_S {
             warn!("Koop-Darstellung: lokales Zeitlimit {:.1}s; Freigabe ohne Renderer-Nachweis, Netzstatus unveraendert",LOCAL_COVER_LIMIT_S);
@@ -337,6 +359,24 @@ mod tests {
         assert!(!state.observe(3, true));
         assert!(state.observe(3, true));
     }
+    #[test]
+    fn e120_real_loading_cover_relocalizes_without_restarting() {
+        use crate::preferences::{Preferences,LocalLanguage};
+        let mut world=World::new();world.insert_resource(Preferences::default());
+        let overlay=spawn_overlay(&mut world);
+        let mut q=world.query::<(Entity,&JoinCaption,&Text)>();
+        let mut before=q.iter(&world).map(|(e,_,text)|(e,text.0.clone())).collect::<Vec<_>>();
+        before.sort_by_key(|(e,_)|*e);
+        assert_eq!(before.len(),3);
+        assert!(before.iter().any(|(_,t)|t=="Umgebung wird dargestellt"));
+        world.resource_mut::<Preferences>().language=LocalLanguage::En;
+        refresh_captions(&mut world);
+        assert!(world.get_entity(overlay).is_ok());
+        let mut after=q.iter(&world).map(|(e,_,text)|(e,text.0.clone())).collect::<Vec<_>>();after.sort_by_key(|(e,_)|*e);
+        assert_eq!(before.iter().map(|(e,_)|e).collect::<Vec<_>>(),after.iter().map(|(e,_)|e).collect::<Vec<_>>());
+        assert!(after.iter().any(|(_,t)|t=="Preparing the world"));
+    }
+
     #[test]
     fn local_loading_end_does_not_override_conscious_modes() {
         let mut world = World::new();

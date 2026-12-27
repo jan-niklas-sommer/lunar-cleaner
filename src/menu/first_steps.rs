@@ -128,9 +128,9 @@ fn hint(
     } else {
         localized!(
             lang,
-            "tatsächlich neu: {:.3} m²/s",
-            "Newly thawed: {:.3} m²/s",
-            steps.rate
+            "tatsächlich neu: {} m²/s",
+            "Newly thawed: {} m²/s",
+            locale::decimal(lang,steps.rate,3)
         )
     };
     let text = if stock.tools.contains("feuerstock") {
@@ -154,10 +154,10 @@ fn hint(
         } else {
             localized!(
                 lang,
-                "{} für beide frei · {:.1}× nominelle Atem-Leistung · {}. Im Shop ausrüsten oder 2 drücken.",
-                "{} unlocked for both · {:.1}× nominal Breath output · {}. Equip in shop or press 2.",
+                "{} für beide frei · {}× nominelle Atem-Leistung · {}. Im Shop ausrüsten oder 2 drücken.",
+                "{} unlocked for both · {}× nominal Breath output · {}. Equip in shop or press 2.",
                 locale::equipment(lang, "feuerstock"),
-                fire.m2_pro_s.unwrap_or_default() / breath.max(1e-9),
+                locale::decimal(lang,fire.m2_pro_s.unwrap_or_default() / breath.max(1e-9),1),
                 rate
             )
         }
@@ -218,15 +218,14 @@ fn hint(
     } else {
         localized!(
             lang,
-            "Auf Eis zielen und linke Maustaste halten. Noch {:.3} m² neues Eis bis zum ersten Kauf; tatsächlich neu: {:.3} m²/s.",
-            "Aim at ice and hold left mouse. {:.3} m² fresh ice to first purchase; newly thawed: {:.3} m²/s.",
-            crate::menu::shop::missing_area(
+            "Auf Eis zielen und linke Maustaste halten. Noch {} m² neues Eis bis zum ersten Kauf; tatsächlich neu: {} m²/s.",
+            "Aim at ice and hold left mouse. {} m² fresh ice to first purchase; newly thawed: {} m²/s.",
+            locale::decimal(lang,crate::menu::shop::missing_area(
                 fire.preis,
                 ledger.money,
                 values.wirtschaft.geld_pro_m2
-            )
-            .unwrap_or_default(),
-            steps.rate
+            ).unwrap_or_default(),3),
+            locale::decimal(lang,steps.rate,3)
         )
     };
     lines.set("erste_schritte", text);

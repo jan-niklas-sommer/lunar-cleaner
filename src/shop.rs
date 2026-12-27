@@ -4060,10 +4060,33 @@ mod purchase_identity_tests {
         assert_eq!(w.resource::<Ledger>().money, budget - price);
         assert!(w.resource::<Inventory>().tools.contains("feuerstock"));
         assert_eq!(w.resource::<Preferences>().language, LocalLanguage::De);
-        assert_eq!(
-            host.world().resource::<Preferences>().language,
-            LocalLanguage::De
-        );
+        // A genuine confirmed receipt stays canonical and renders in whichever
+        // language this same guest picks next. No new transaction, no debit.
+        let canonical=w.resource::<ShopUi>().message.clone();
+        assert_eq!(canonical,"Bestätigt: Feuerstein und Stahl");
+        w.resource_mut::<Preferences>().language=LocalLanguage::En;
+        render_actual_shop(w);
+        let panel=w.resource::<ShopUi>().panel.unwrap();
+        assert_eq!(w.get::<Text>(panel.message).unwrap().0,"Confirmed: Flint and steel");
+        assert_eq!(w.resource::<ShopUi>().message,canonical);
+        assert!(w.resource::<ShopUi>().pending.is_none());
+        assert_eq!(w.resource::<Ledger>().money,budget-price);
+        w.resource_mut::<Preferences>().language=LocalLanguage::De;
+        render_actual_shop(w);
+        let panel=w.resource::<ShopUi>().panel.unwrap();
+        assert_eq!(w.get::<Text>(panel.message).unwrap().0,canonical);
+        assert_eq!(host.world().resource::<Preferences>().language,LocalLanguage::De);
+    }
+
+    #[test]
+    fn e120_actual_assignment_and_rejection_display_keep_owned_entity_ids() {
+        let title=format!("{} 77",locale::equipment(LocalLanguage::De,"kleiner_roboter"));
+        let assign=assigned(&title,true,HexId(9012));
+        assert_eq!(locale::legacy_notice(LocalLanguage::En,&assign),"Small robot 77: Assignment for field 9012");
+        assert_eq!(locale::legacy_notice(LocalLanguage::De,&assign),assign);
+        let reject=format!("{title}: Kein freier, tragfähiger Roboter-Stellplatz in Reichweite. Geh ein Stück weiter.");
+        assert_eq!(locale::legacy_notice(LocalLanguage::En,&reject),"Small robot 77: No free, stable parking spot for the robot in range. Move a little farther.");
+        assert_eq!(locale::legacy_notice(LocalLanguage::En,&assigned(&title,false,HexId(9012))),"Small robot 77: recalled");
     }
 
     #[test]
