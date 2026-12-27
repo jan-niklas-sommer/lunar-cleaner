@@ -19,7 +19,7 @@ use crate::{
     shop::PurchaseFeedback,
     vehicles::{
         fleet::{Driver, Fleet, Vehicle, VehicleKind},
-        terrain_contact::{VolumeContact, detour, reverse_escape, road_command_blocked},
+        terrain_contact::{VolumeContact, vehicle_detour_station, reverse_escape_station, road_command_blocked_station},
     },
 };
 use bevy::{math::DVec3, prelude::*};
@@ -155,6 +155,7 @@ fn drive(
     mut h: ResMut<Helpers>,
     mut fleet: ResMut<Fleet>,
     mut plans: ResMut<Plans>,
+    base:Option<Res<crate::game::home_base::HomeBase>>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
     let assigned: Vec<_> = h.assigned.iter().map(|(&id, &hex)| (id, hex)).collect();
@@ -253,11 +254,10 @@ fn drive(
                     // At rest a real gearbox may still be shifting, without
                     // any geometric obstruction. Never reverse a road helper
                     // solely because the engine has not started moving yet.
-                    && (v.kind != VehicleKind::Unimog || road_command_blocked(contact,v))
+                    && (v.kind != VehicleKind::Unimog || road_command_blocked_station(contact,base.as_deref(),v))
                 {
-                    let spec = contact.profile().strata.fahrwerk.vehicle(v.kind);
                     if v.kind == VehicleKind::Unimog {
-                        if let Some(back) = reverse_escape(contact, spec, v.pos, v.forward) {
+                        if let Some(back) = reverse_escape_station(contact,base.as_deref(),v) {
                             plan.route.set_detour(back);
                             plan.reverse_to = Some(back);
                             plan.reverse_still_s = 0.;
@@ -273,7 +273,7 @@ fn drive(
                             continue;
                         }
                     }
-                    if let Some(around) = detour(contact, spec, v.pos, v.forward, aim) {
+                    if let Some(around) = vehicle_detour_station(contact,base.as_deref(),v,aim) {
                         plan.route.set_detour(around);
                         aim = around;
                         on = false;
