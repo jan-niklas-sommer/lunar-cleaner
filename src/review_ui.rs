@@ -27,6 +27,8 @@ mod shop_review;
 mod gate_route;
 #[path = "review_progression.rs"]
 mod progression;
+#[path = "review_first_pair.rs"]
+mod normal_pair;
 #[path = "review_volume.rs"]
 mod volume_review;
 #[path = "review_art.rs"]
@@ -121,6 +123,7 @@ struct FirstMinuteScene<'w, 's> {
     window_state:
         Query<'w, 's, (&'static Window, &'static bevy::window::CursorOptions), With<PrimaryWindow>>,
     local_aim: Option<Res<'w, crate::tools::use_tool::LocalAim>>,
+    normal_pair: Option<Res<'w, normal_pair::NormalPair>>,
 }
 fn movement_key(code: KeyCode) -> Key {
     Key::Character(
@@ -167,7 +170,7 @@ fn local_pair_review(
     players: Res<Players>,
     mut invite_written: Local<bool>,
 ) {
-    if (c.case == "koop-host" || c.case == "scanner:host" || c.case.starts_with("ice-sound:mix-host:") || matches!(c.case.as_str(), "volume:grove-pair:host" | "volume:grove-pair:resume-host")) && *role == Role::Host && !*invite_written {
+    if (c.case == "koop-host" || c.case == "first-minute-host" || c.case == "scanner:host" || c.case.starts_with("ice-sound:mix-host:") || matches!(c.case.as_str(), "volume:grove-pair:host" | "volume:grove-pair:resume-host")) && *role == Role::Host && !*invite_written {
         if let (Some(port), Some(code), Some(path)) = (
             host.port,
             host.code.as_ref(),
@@ -215,6 +218,7 @@ pub fn install(app: &mut App) {
         shop_review::install(app, &case);
         let gate = gate_route::make(&case, &path);
         let progression = progression::make(&case, &path);
+        normal_pair::install(app, &case);
         volume_review::install(app, &case);
         art_review::install(app, &case);
         surface_review::install(app,&case);
@@ -291,16 +295,18 @@ fn scripted_input(
         }
     }
     match c.case.as_str() {
-        "first-minute" => {
+        "first-minute" | "first-minute-guest" => {
+            let duo = c.case == "first-minute-guest";
+            if duo && !scene.normal_pair.as_ref().is_some_and(|pair|pair.guest_ready()) { return; }
             let solo_frame = if first.gate.is_some() { 520 } else { 30 };
-            if c.frames == solo_frame {
+            if !duo && c.frames == solo_frame {
                 if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:Solo") {
                     focus.set(entity, FocusCause::Navigated);
                     key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
                     info!("REVIEW: normal fresh round via native Solo action");
                 }
             }
-            if c.frames == solo_frame + 1 {
+            if !duo && c.frames == solo_frame + 1 {
                 key(KeyCode::Enter, Key::Enter, ButtonState::Released);
             }
             if *game.get() == GameState::Playing {
@@ -820,6 +826,7 @@ fn snap_fixture_pose(world: &mut World, pose: PlayerPose) {
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
+    if normal_pair::frame(world, frame, &case) {return;}
     if surface_review::pair(world, frame, &case) {return;}
     if case.starts_with("art:") { art_review::frame(world, frame, end, &case); return; }
     if case.starts_with("ice-sound:"){crate::planet::ice_review::frame(world,frame,&case);return;}
@@ -1370,6 +1377,8 @@ fn capture(
     mut exit: MessageWriter<AppExit>,
 ) {
     c.frames += 1;
+    // Ordinary duo review has its own bounded receipt/peer capture lifecycle.
+    if normal_pair::matches(&c.case) { return; }
     if c.frames > 20 && !c.requested {
         c.frame_ms.push(time.delta_secs_f64() * 1000.0);
     }

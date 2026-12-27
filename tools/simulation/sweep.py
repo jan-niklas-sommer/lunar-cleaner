@@ -25,7 +25,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BASELINE = HERE / "profiles" / "baseline-8733283.toml"
 SCENARIO = HERE / "profiles" / "what-if-feuerstock.toml"
-OUT = HERE / "out" / "e193"
+OUT = HERE / "out" / "e232"
+DEFAULT_ROBOT_LIMIT = Assumptions().robot_limit_per_kind
 TEMPLATE = HERE / "report-template.html"
 SCHEMA = "eisplanet-sweep/1"
 
@@ -57,7 +58,7 @@ def sample_grid(duration_s):
     # Denser first five minutes and fixed ten-minute checkpoints thereafter.
     return sorted({0.,duration_s,*[float(t) for t in (60,120,300) if t < duration_s], *[float(t) for t in range(600,int(duration_s)+1,600) if t < duration_s]})
 
-def policies(seeds=60, stress_seeds=4, duration_s=7200):
+def policies(seeds=60, stress_seeds=4, duration_s=7200, *, robot_limit_per_kind=DEFAULT_ROBOT_LIMIT):
     """Yield stable pair IDs and identical Assumptions across both profiles."""
     if type(seeds) is not int or seeds <= 0 or seeds > 10000:
         raise ValueError("seeds: integer 1..10000")
@@ -69,7 +70,7 @@ def policies(seeds=60, stress_seeds=4, duration_s=7200):
         overrides = {k:v for k,v in desc.items() if k not in ("label", "stress")}
         for seed, players, strategy in itertools.product(range(stress_seeds if desc["stress"] else seeds), (1,2), STRATEGIES):
             pid = f"{cohort}-P{players}-{strategy}-S{seed:03d}"
-            yield pid, cohort, Assumptions(seed=seed, players=players, strategy=strategy, duration_s=duration_s, **overrides)
+            yield pid, cohort, Assumptions(seed=seed, players=players, strategy=strategy, duration_s=duration_s, robot_limit_per_kind=robot_limit_per_kind, **overrides)
 
 
 def path_label(path):
@@ -101,15 +102,8 @@ def row(label, pair, cohort, cfg, result, products):
     first = bought[0] if bought else {}
     state = result["candidate_status"]
     statuses = [state.get(k, "not_modelled") for k in products]
-    # Assumption-disabled options are not counted as economic failures.
-    # This preserves E192's raw categories and distinguishes the stress cohorts.
+    # simulate() is the only classifier; not_modelled means absent from this profile.
     q = result["effective"]
-    for i, key in enumerate(products):
-        p = result["catalog"].get(key)
-        if p and statuses[i] != "purchased":
-            if ((p["category"] == "tool" and q["human_rate_multiplier"] == 0) or
-                (p["category"] == "robot" and (q["robot_rate_multiplier"] == 0 or cfg.robot_limit_per_kind == 0))):
-                statuses[i] = "disabled_by_assumption"
     output = dict(id=f"{label}-{pair}", pair=pair, profile=label, cohort=cohort, players=cfg.players,
                   strategy=cfg.strategy, seed=cfg.seed, activity=cfg.activity,
                   end_reason=result["end_reason"], elapsed_s=result["elapsed_s"],
@@ -205,10 +199,10 @@ def load_both(a, b):
     return profiles, info, products
 
 
-def sweep(a, b, seeds=60, stress_seeds=4, duration_s=7200):
+def sweep(a, b, seeds=60, stress_seeds=4, duration_s=7200, *, robot_limit_per_kind=DEFAULT_ROBOT_LIMIT):
     profiles, info, products = load_both(a, b)
     rows = []
-    for pair, cohort, cfg in policies(seeds, stress_seeds, duration_s):
+    for pair, cohort, cfg in policies(seeds, stress_seeds, duration_s, robot_limit_per_kind=robot_limit_per_kind):
         for label in ("A","B"):
             r = simulate(profiles[label], cfg, include_events=False, sample_times=sample_grid(duration_s))
             rows.append(row(label, pair, cohort, cfg, r, products))
@@ -247,12 +241,12 @@ def safe_csv_cell(value):
     return "" if value is None else value
 
 
-def csv_export(path, rows, info, products, duration_s):
+def csv_export(path, rows, info, products, duration_s, *, robot_limit_per_kind=DEFAULT_ROBOT_LIMIT):
     scalar = METRICS[:-5]
     names = [*scalar,"profile_file","profile_sha256","stress_case","assumptions","replay_command"]
     names += [f"time_{k}_s" for k in products] + [f"status_{k}" for k in products] + [f"work_towards_{k}_s" for k in products]
     names += ["purchase_ledger_json", "sampled_ledger_json"]
-    lookup = {pair:cfg for pair,cohort,cfg in policies(max(r["seed"] for r in rows)+1, max(r["seed"] for r in rows if COHORTS[r["cohort"]]["stress"])+1,duration_s)}
+    lookup = {pair:cfg for pair,cohort,cfg in policies(max(r["seed"] for r in rows)+1, max(r["seed"] for r in rows if COHORTS[r["cohort"]]["stress"])+1,duration_s,robot_limit_per_kind=robot_limit_per_kind)}
     with path.open("w",encoding="utf-8-sig",newline="") as stream:
         writer=csv.writer(stream,lineterminator="\n")
         writer.writerow(names)
@@ -266,16 +260,16 @@ def csv_export(path, rows, info, products, duration_s):
             writer.writerow(map(safe_csv_cell,values))
 
 
-def write_results(out, rows, info, products, seeds, stress_seeds, duration_s):
+def write_results(out, rows, info, products, seeds, stress_seeds, duration_s, *, robot_limit_per_kind=DEFAULT_ROBOT_LIMIT):
     out = Path(out)
     out.mkdir(parents=True,exist_ok=True)
     spec=dict(schema=SCHEMA, seeds=seeds, stress_seeds=stress_seeds, duration_s=duration_s,
-              profiles=info, cohorts=COHORTS, base_assumptions=asdict(Assumptions(duration_s=duration_s)),
+              profiles=info, cohorts=COHORTS, base_assumptions=asdict(Assumptions(duration_s=duration_s,robot_limit_per_kind=robot_limit_per_kind)),
               products=products, metrics=METRICS, purchase_columns=PURCHASE_COLUMNS, ledger_columns=LEDGER_COLUMNS, sample_times=sample_grid(duration_s),
               limits=ESTIMATE_LIMITS, source_hashes={path_label(p):sha(p) for p in (HERE/"progression.py", HERE/"sweep.py", HERE/"report-template.html", HERE/"report.css", HERE/"report-core.js", HERE/"report-timeline.js", HERE/"report-detail.js")},
               calculator_formula_hashes={f"tools/balancing.py::{fn.__name__}": hashlib.sha256(inspect.getsource(fn).replace("\r\n","\n").encode("utf-8")).hexdigest() for fn in (leistung,feldzahl)})
     data=dict(spec=spec, rows=[[r[k] for k in METRICS] for r in rows])
-    csv_export(out/"E193-Runs.csv",rows,info,products,duration_s)
+    csv_export(out/"E193-Runs.csv",rows,info,products,duration_s,robot_limit_per_kind=robot_limit_per_kind)
     json_write(out/"E193-Summary.json",summaries(rows,products),pretty=True)
     # JSON is a non-executable script data block. Escape user-controlled strings
     # so even a custom path containing </script> cannot inject script markup.
@@ -293,12 +287,12 @@ def write_results(out, rows, info, products, seeds, stress_seeds, duration_s):
     return manifest
 
 
-def run_replay(run_id,a,b,seeds,stress_seeds,duration_s):
+def run_replay(run_id,a,b,seeds,stress_seeds,duration_s, *, robot_limit_per_kind=DEFAULT_ROBOT_LIMIT):
     profiles,info,products=load_both(a,b)
     label,sep,pair=run_id.partition("-")
     if not sep or label not in profiles:
         raise ValueError("Replay-ID: A- oder B- mit identischer Pair-ID erwartet")
-    for pid,cohort,cfg in policies(seeds,stress_seeds,duration_s):
+    for pid,cohort,cfg in policies(seeds,stress_seeds,duration_s,robot_limit_per_kind=robot_limit_per_kind):
         if pid==pair:
             result=simulate(profiles[label],cfg,include_events=True,sample_times=sample_grid(duration_s))
             return dict(row=row(label,pair,cohort,cfg,result,products),
@@ -315,14 +309,16 @@ def main():
     p.add_argument("--stress-seeds",type=int,default=4)
     p.add_argument("--duration-s",type=float,default=7200)
     p.add_argument("--out",type=Path,default=OUT)
+    p.add_argument("--robot-limit-per-kind", type=int, default=DEFAULT_ROBOT_LIMIT,
+                   help="Robotergrenze pro Typ und Lauf (0: deaktiviert), auch beim Replay angeben")
     p.add_argument("--replay",help="Lauf-ID, gibt Ergebnis inkl. Ereignissen aus; keine Ausgabedatei")
     args=p.parse_args()
     try:
         if args.replay:
-            print(json.dumps(run_replay(args.replay,args.profile_a,args.profile_b,args.seeds,args.stress_seeds,args.duration_s),ensure_ascii=False,indent=2,allow_nan=False))
+            print(json.dumps(run_replay(args.replay,args.profile_a,args.profile_b,args.seeds,args.stress_seeds,args.duration_s,robot_limit_per_kind=args.robot_limit_per_kind),ensure_ascii=False,indent=2,allow_nan=False))
             return
-        rows,info,products=sweep(args.profile_a,args.profile_b,args.seeds,args.stress_seeds,args.duration_s)
-        manifest=write_results(args.out,rows,info,products,args.seeds,args.stress_seeds,args.duration_s)
+        rows,info,products=sweep(args.profile_a,args.profile_b,args.seeds,args.stress_seeds,args.duration_s,robot_limit_per_kind=args.robot_limit_per_kind)
+        manifest=write_results(args.out,rows,info,products,args.seeds,args.stress_seeds,args.duration_s,robot_limit_per_kind=args.robot_limit_per_kind)
         print(f"{manifest['runs']} reproduzierbare Läufe; HTML, CSV, Summary und Manifest: {args.out}")
         print(json.dumps({"normal":len([r for r in rows if not COHORTS[r["cohort"]]["stress"]]),
                           "stress":len([r for r in rows if COHORTS[r["cohort"]]["stress"]]),
