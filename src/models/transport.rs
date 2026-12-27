@@ -19,27 +19,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct VehicleModel(pub VehicleId);
 
 pub fn slot(vehicle: &Vehicle) -> impl Bundle {
-    let (key, path, far) = match vehicle.kind {
-        VehicleKind::GKlasse => (
-            "g_klasse",
-            "models/e226/gelaendewagen_lod0.glb",
-            "models/e226/gelaendewagen_lod1.glb",
-        ),
-        VehicleKind::Cessna => (
-            "cessna",
-            "models/transport/cessna.glb",
-            "models/transport/cessna_lod.glb",
-        ),
+    let model = match vehicle.kind {
+        VehicleKind::GKlasse => ModelSlot::new("g_klasse", "models/e226/gelaendewagen_lod0.glb")
+            .with_lod("models/e226/gelaendewagen_lod1.glb", 32.)
+            .with_lod("models/e226/gelaendewagen_lod2.glb", 95.),
+        // The wing struts and tricycle landing gear need more distance than the car.
+        VehicleKind::Cessna => ModelSlot::new("cessna", "models/e226/buschflugzeug_lod0.glb")
+            .with_lod("models/e226/buschflugzeug_lod1.glb", 72.)
+            .with_lod("models/e226/buschflugzeug_lod2.glb", 215.),
         _ => unreachable!("transport model must be a transport"),
     };
     (
-        if vehicle.kind == VehicleKind::GKlasse {
-            ModelSlot::new(key, path)
-                .with_lod(far, 32.)
-                .with_lod("models/e226/gelaendewagen_lod2.glb", 95.)
-        } else {
-            ModelSlot::new(key, path).with_lod(far, 100.0)
-        },
+        model,
         VehicleModel(vehicle.id),
         Transform::default(),
         Visibility::default(),
@@ -335,11 +326,8 @@ fn animate(
         let radius = match v.kind {
             VehicleKind::GKlasse => 0.48,
             VehicleKind::Cessna => {
-                if name.ends_with("_N") {
-                    0.23
-                } else {
-                    0.26
-                }
+                // Visual tyre radii of the imported model, not terrain collision radii.
+                if name.ends_with("_N") { 0.30 } else { 0.37 }
             }
             _ => continue,
         };
@@ -379,6 +367,22 @@ mod cockpit_tests {
     use super::*;
     use crate::vehicles::fleet::vehicle_supply_tests::{point, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn plane_uses_three_authored_lods_and_keeps_its_game_id() {
+        let airplane = vehicle(VehicleKind::Cessna, point(1_000.0, 0.0));
+        let mut world = World::new();
+        let entity = world.spawn(slot(&airplane));
+        assert_eq!(
+            entity.get::<ModelSlot>(),
+            Some(
+                &ModelSlot::new("cessna", "models/e226/buschflugzeug_lod0.glb")
+                    .with_lod("models/e226/buschflugzeug_lod1.glb", 72.)
+                    .with_lod("models/e226/buschflugzeug_lod2.glb", 215.)
+            ),
+        );
+        assert_eq!(entity.get::<VehicleModel>().unwrap().0, airplane.id);
+    }
 
     #[test]
     fn driver_hand_reaches_the_real_steering_grip_without_overextension() {
