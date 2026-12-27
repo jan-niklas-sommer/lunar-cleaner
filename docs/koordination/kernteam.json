@@ -98,14 +98,14 @@
     },
     {
       "task": "E232-HUD-PARITY",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/hud.rs",
         "docs/abnahme/E232-hud-parity.md"
       ],
-      "note": "coop_session: bestätigter Core-HUD-Rundungsrestvergleich widerspricht E232 Ledger::affordability; gleiche produktive Prüfung, isolierter CPU-Test, kein Preis/Shop/Economy/Studio-Edit",
-      "updated": "2026-12-27T14:12:29+00:00"
+      "note": "coop_session e3c60ef: beide realen HUD Systeme use Ledger::affordability, 30 gezielte ECS Grenzfaelle vorbereitet; central CPU Lauf ausstehend",
+      "updated": "2026-12-27T14:17:35+00:00"
     },
     {
       "task": "E235-CORE",
@@ -134,5 +134,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:17:15+00:00"
+  "reported_at": "2026-12-27T14:17:35+00:00"
 }
