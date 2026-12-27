@@ -314,19 +314,19 @@
     },
     {
       "task": "E198-DOT-FEEDBACK",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/playtest_feedback.rs",
         "docs/abnahme/E198-doti.md"
       ],
-      "note": "Extend existing E187 local report with deliberate typed location/category/bounded annotation and no private data leakage; no automatic sending",
-      "updated": "2026-12-27T18:23:43+00:00"
+      "note": "Live adapter 8e89c1a + 7d0a95f, isolated 9+1 CPU tests green; central registration/full game tests pending",
+      "updated": "2026-12-27T18:47:30+00:00"
     },
     {
       "task": "E227-DOT-R4-SURFACE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/smooth_surface.rs",
         "src/planet/surface_query.rs",
@@ -334,52 +334,143 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "User approves small class-bounded step-assist; shared explicit opt-in continuous contour queries incl exact vehicle and parked robot cache dependencies, existing exact starter and cliffs preserved",
-      "updated": "2026-12-27T18:24:57+00:00"
+      "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
+      "updated": "2026-12-27T18:33:15+00:00"
     },
     {
       "task": "E156-DOT-MODE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/session/mode.rs",
         "docs/abnahme/E156-doti.md"
       ],
-      "note": "Typed stable world mode/origin/immutable achievements eligibility, existing test-world and campaign semantics, no retroactive or unsupported success",
-      "updated": "2026-12-27T18:29:51+00:00"
+      "note": "Source 97aeeed typed mode, CPU metadata green, live integration pending",
+      "updated": "2026-12-27T18:39:19+00:00"
     },
     {
       "task": "E130-DOT-HANGAR",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/game/base_hangar.rs",
         "docs/abnahme/E130-doti.md"
       ],
-      "note": "Actual hangar/storage/robot dispatch stage using stable existing fleet/robot ownership and true safe geometry; no duplicate inventory or fabricated model readiness",
-      "updated": "2026-12-27T18:30:41+00:00"
+      "note": "Source 0099b88 actual Ledger and occupancy, native asset stage pending",
+      "updated": "2026-12-27T18:42:35+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/cockpit.rs",
         "docs/abnahme/E134-doti.md"
       ],
-      "note": "Use real authored vehicle anchors and true simulation instrument values, useful cockpit camera/input contract; no replacement Claude models",
-      "updated": "2026-12-27T18:32:18+00:00"
+      "note": "Source f935903 actual 15 GLB anchors and pose, integration and native mirror gate pending",
+      "updated": "2026-12-27T18:42:34+00:00"
     },
     {
       "task": "E132-DOT-POWERTRAIN",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/powertrain_parts.rs",
         "docs/abnahme/E132-doti.md"
       ],
-      "note": "Typed frozen campaign powertrain parts, actual safe purchase and current vehicle parameters, no free refills or duplicate upgrade paths",
-      "updated": "2026-12-27T18:32:18+00:00"
+      "note": "Source a32a2b9 typed upgrades, actual Ledger, live integration and tests pending",
+      "updated": "2026-12-27T18:39:19+00:00"
+    },
+    {
+      "task": "E135-DOT-RECOVERY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/vehicles/recovery.rs",
+        "docs/abnahme/E135-doti.md"
+      ],
+      "note": "Source a68588b typed actual in-game support and consent; missing authored Tow anchors and integration gates",
+      "updated": "2026-12-27T18:43:31+00:00"
+    },
+    {
+      "task": "E157-DOT-PROFILE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/balancing/freeplay.rs",
+        "docs/abnahme/E157-doti.md"
+      ],
+      "note": "Typed per-world editable profile grounded in E156, no mutation of campaign TOML, technical bounds",
+      "updated": "2026-12-27T18:39:19+00:00"
+    },
+    {
+      "task": "E133-DOT-ATTACHMENTS",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/vehicles/attachments.rs",
+        "docs/abnahme/E133-doti.md"
+      ],
+      "note": "Source 7774292 existing original work profile and paint, physical art and runtime gates pending",
+      "updated": "2026-12-27T18:48:02+00:00"
+    },
+    {
+      "task": "E164-DOT-BADGES",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "assets/ui/svg/badges",
+        "src/ui/achievement_gallery.rs",
+        "docs/abnahme/E164-doti.md"
+      ],
+      "note": "Cozy illustrated achievement icons and gallery presentation; no unlock authority or false claims",
+      "updated": "2026-12-27T18:42:35+00:00"
+    },
+    {
+      "task": "E136-DOT-TRAILER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/supply/trailer.rs",
+        "docs/abnahme/E136-doti.md"
+      ],
+      "note": "Game-only mobile supply trailer state and virtual terrain support, no real-world engineering; preserve actual in-game resource accounting and existing asset gating",
+      "updated": "2026-12-27T18:43:31+00:00"
+    },
+    {
+      "task": "E200-DOT-DISCOVERIES",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/models/discoveries.rs",
+        "assets/studio/discoveries",
+        "assets/models/discoveries",
+        "docs/abnahme/E200-doti.md"
+      ],
+      "note": "Original find silhouettes and real E199 recovery presentation, canonical discovery family runtime assets only, no Claude vehicle/tool/building models",
+      "updated": "2026-12-27T18:44:02+00:00"
+    },
+    {
+      "task": "E205-DOT-PASSENGERS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/passengers.rs",
+        "docs/abnahme/E205-doti.md"
+      ],
+      "note": "Game-only passenger occupancy and seat transition contract, real Claude seat anchors, host authority; no asset mutations",
+      "updated": "2026-12-27T18:47:34+00:00"
+    },
+    {
+      "task": "E202-DOT-REACTIONS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/reactions.rs",
+        "docs/abnahme/E202-doti.md"
+      ],
+      "note": "Bounded deterministic fictional planet environmental thermal reactions, no real-world weapon or combustion detail, existing volume accounting",
+      "updated": "2026-12-27T18:48:03+00:00"
     }
   ],
   "acks": [
@@ -407,5 +498,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:32:18+00:00"
+  "reported_at": "2026-12-27T18:48:03+00:00"
 }
