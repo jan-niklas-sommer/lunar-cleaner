@@ -728,7 +728,7 @@ mod tests {
         .replicate::<Ledger>("konto")
         .replicate::<Inventory>("bestand")
         .replicate::<Fleet>("flotte");
-        let mut d = FreeplayDraft::standard(WorldSeed(197)).unwrap();
+        let mut d = FreeplayDraft::standard_with_expedition(WorldSeed(197), false).unwrap();
         d.edit_batch(
             d.revision(),
             &[
@@ -738,17 +738,11 @@ mod tests {
         )
         .unwrap();
         let frozen = d.freeze();
-        // Keep actual optional expedition rules if the current central
-        // live installer owns them; do not make test stand-in defaults.
-        let expedition = frozen.expedition().cloned();
         LocalRoundPlan::prepare_mode(frozen, WorldMode::Sandbox, &ctx)
             .unwrap()
             .install(a.world_mut(), Role::Solo)
             .unwrap();
         a.world_mut().run_schedule(StateTransition);
-        if let Some(expedition) = expedition {
-            a.insert_resource(expedition);
-        }
         (fixture, a)
     }
     #[test]

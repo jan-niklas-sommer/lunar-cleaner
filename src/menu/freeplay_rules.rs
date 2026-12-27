@@ -132,6 +132,7 @@ pub struct Metrics {
     pub material_rates: BTreeMap<&'static str, f64>,
     pub max_ice_m: f64,
     pub breath_only: bool,
+    pub expedition_enabled: bool,
 }
 impl Metrics {
     fn from(p: &FrozenFreeplayProfile) -> Self {
@@ -161,6 +162,7 @@ impl Metrics {
                 .collect(),
             max_ice_m: d.max_column_mm as f64 / 1000.,
             breath_only,
+            expedition_enabled:p.expedition().is_some(),
         }
     }
 }
@@ -308,7 +310,7 @@ fn active(world: &World) -> Result<(&ModeRecord, u64, u64, FreeplayDraft), Strin
         .resource::<IceWorld>()
         .volume()
         .ok_or("actual volume required")?;
-    let draft = FreeplayDraft::from_frozen_copy(facts.balancing, &round.profile, facts.campaign)?;
+    let draft = FreeplayDraft::from_frozen_copy_with_expedition(facts.balancing, &round.profile, facts.campaign, world.get_resource::<crate::balancing::campaign::ExpeditionSettings>())?;
     Ok((
         record,
         world.resource::<SnapshotEpoch>().0,
@@ -356,9 +358,10 @@ pub fn prepare_checked(
     if frozen.seed() != before.seed()
         || frozen.volume() != before.volume()
         || frozen.campaign() != before.campaign()
+        || frozen.expedition() != before.expedition()
     {
         return Err(
-            "future plan cannot change seed, geometry, material rates or frozen campaign settings"
+            "future plan cannot change seed, geometry, material rates or frozen campaign / expedition settings"
                 .into(),
         );
     }
