@@ -572,15 +572,15 @@
     },
     {
       "task": "E237-DOT-NATIVE-REVIEW",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e191_pair_review.rs",
         "src/models/home_base/review.rs",
         "docs/abnahme/E237-native-review-doti.md"
       ],
-      "note": "Adapt existing actual review routes to E237 hierarchy with real local input and prior E191 fixture; existing Doti-ready src/review_ui.rs claim coordinated centrally; no broad GPU runs",
-      "updated": "2026-12-27T19:55:05+00:00"
+      "note": "Source 4a35ce4 real native routes, 11 gates and strict E191 pair/local captures; native central run pending",
+      "updated": "2026-12-27T20:10:31+00:00"
     },
     {
       "task": "E161-DOT-LIVE-RULES",
@@ -608,37 +608,88 @@
     },
     {
       "task": "E124-DOT-FULL-REPORT",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/stats/production.rs",
         "docs/abnahme/E124-live-report-doti.md"
       ],
-      "note": "Actual bounded full-world remaining volume and personal/guest confirmed production report. Existing Doti ready src/ui/production.rs scope reused, no persistent mass override",
-      "updated": "2026-12-27T19:58:41+00:00"
+      "note": "Source 085986b exact generated denominator and bounded real guest/personal report, central native gates pending",
+      "updated": "2026-12-27T20:10:31+00:00"
     },
     {
       "task": "E115-DOT-LIVE-WEATHER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E115-weather-live-doti.md"
       ],
-      "note": "Previously reserved Doti console source reused; actual safe isolated weather command, real developer test fixture and compile gate, no normal saves",
-      "updated": "2026-12-27T19:59:55+00:00"
+      "note": "Source fe0afe5 real isolated E127 front and exact fleet purchase receipts; central dev-tools feature and native proof pending",
+      "updated": "2026-12-27T20:09:03+00:00"
     },
     {
       "task": "E125-DOT-GUEST-TIMELAPSE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/victory/timelapse.rs",
         "src/victory/guest_timelapse.rs",
         "src/victory.rs",
         "docs/abnahme/E125-guest-timelapse-doti.md"
       ],
-      "note": "Bounded authentic confirmed host archive for guest playback, no simulated replacement history, real existing victory UI; no central transport changes without coordination",
-      "updated": "2026-12-27T20:02:47+00:00"
+      "note": "Source c8131f0 bounded real guest archive after true victory; central/native gates pending",
+      "updated": "2026-12-27T20:12:15+00:00"
+    },
+    {
+      "task": "E211-DOT-CENTRAL-HOOKS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/automation.rs",
+        "src/automation/drivers.rs",
+        "src/session/types.rs",
+        "src/ui.rs",
+        "src/net/systems.rs",
+        "docs/abnahme/E211-central-doti.md"
+      ],
+      "note": "Actual owner integration following delivered fa846d0; existing Doti-ready strategy runtime, robots.rs and dispatch paths reused, no session/depth/save overlap",
+      "updated": "2026-12-27T20:09:42+00:00"
+    },
+    {
+      "task": "E120-DOT-LOCALE-FINAL",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/ui/locale.rs",
+        "src/ui/hud.rs",
+        "src/shop.rs",
+        "src/menu/first_steps.rs",
+        "src/ui/join_ready.rs",
+        "docs/abnahme/E120-live-localization-doti.md"
+      ],
+      "note": "Complete actual missing known dynamic gameplay/save/connection localization at presentation boundary; central Session UI and victory owned by other agents",
+      "updated": "2026-12-27T20:10:31+00:00"
+    },
+    {
+      "task": "E129-E130-DOT-DRIVE-ADAPTER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E129-E130-drive-adapter-doti.md"
+      ],
+      "note": "Actual station structure support and collision in E109, no invisible buildings or debit, maintain source original models and ordinary terrain; existing Doti-ready drive.rs/terrain_contact.rs/homebase/station scope coordinated",
+      "updated": "2026-12-27T20:10:50+00:00"
+    },
+    {
+      "task": "E202-DOT-LIVE-REACTIONS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/reaction_runtime.rs",
+        "docs/abnahme/E202-live-doti.md"
+      ],
+      "note": "Actual natural environment heat source lifecycle and precise confirmed receipts, existing Doti-ready reactions.rs reused; no artificial sources, no payment duplicate",
+      "updated": "2026-12-27T20:12:15+00:00"
     }
   ],
   "acks": [
@@ -666,5 +717,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:02:48+00:00"
+  "reported_at": "2026-12-27T20:12:16+00:00"
 }
