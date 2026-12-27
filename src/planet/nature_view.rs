@@ -1160,6 +1160,7 @@ fn reconcile(
             let child = commands
                 .spawn((
                     NatureVisual,
+                    crate::models::instances::InstanceSite::nature(*id, *hex),
                     Name::new(record.key.clone()),
                     ChildOf(root.root),
                     candidate_transform(&record.growth, root.anchor),
