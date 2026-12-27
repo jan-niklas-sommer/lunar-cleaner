@@ -1,0 +1,20 @@
+Build=BAA40AE734AB8A6FDDBE05E82C8EAC444CAE0FF1435578CF3CC0A6A35AEFE568 case=motion-reduced logical_size=1680x720 pid=47112
+Audio start_unix_ms=1798364415734
+pid=47112
+
+Open focus=shop:Tab(Werkzeuge) budget=0.3
+Hover shop:Tab(Automatisierung) xy=1400,198 frame=170
+Mouse hover leaves focus=shop:Tab(Werkzeuge)
+Keyboard fast tab focus=shop:Tab(Automatisierung)
+Mouse key=shop:Tab(Automatisierung) xy=1400,198 disabled=False frame=290
+Mouse key=shop:Tab(Werkzeuge) xy=558,198 disabled=False frame=360
+Hover shop:tool:feuerstock xy=1704,504 frame=410
+Mouse key=shop:tool:feuerstock xy=1704,504 disabled=False frame=470
+Host reject seq=223 frame=530 focus=shop:tool:feuerstock
+After rejection focus=shop:tool:feuerstock frame=760
+Confirmed purchase seq=342 frame=800 focus=shop:tool:feuerstock
+Buy->Equip steady focus=shop:tool:feuerstock frame=940
+Mouse key=shop:Tab(Automatisierung) xy=1400,198 disabled=False frame=950
+Mouse key=shop:Tab(Werkzeuge) xy=558,198 disabled=False frame=1000
+Rebuilt purchased card frame=1070; same receipt 342
+PASS: Actual game + targeted native HWND interaction, genuine authority receipts.

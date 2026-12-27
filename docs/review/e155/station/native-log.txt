@@ -1,0 +1,29 @@
+
+flight-1280  [1280, 720]  raw PNG SHA-256 0ee880fd5951091b6c040244965156747dab049ec3c7f4fd20d14fea0236614d
+2026-12-27T09:34:15.221310Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T09:34:15.222761Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T09:34:15.225889Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T09:34:15.227366Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T09:34:15.228472Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T09:34:15.231795Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T09:34:20.021613Z  INFO eisplanet::review_ui: REVIEW: case=station:flight frames=1050 p50_ms=3.331 p95_ms=11.943 elapsed_s=5.154 focus=Some("menu:Solo")
+
+flight-2520  [2520, 1080]  raw PNG SHA-256 c09717474b185ffcb05d9e301bb85200032c31420142a7e8a11b1d09cabfcc71
+2026-12-27T09:34:30.281762Z  INFO eisplanet::review_ui: REVIEW: case=station:flight frames=1050 p50_ms=2.693 p95_ms=38.310 elapsed_s=7.913 focus=Some("menu:Solo")
+
+play-1280  [1280, 720]  raw PNG SHA-256 9f33e8cc00ec8f7abbb0edc56a0b0f3962bd60a8fe281e77f59ea9f1a57c2ed1
+2026-12-27T09:34:36.125659Z  INFO eisplanet::models::home_base::review: REVIEW E153: native Solo button
+2026-12-27T09:34:37.017847Z  INFO eisplanet::models::home_base::review: REVIEW E153: walked to service bay at local pose DVec3(-3.716632841293469, 2.7999999999999643, 2.6878798295304507); door uses real proximity
+2026-12-27T09:34:37.529782Z  INFO eisplanet::models::home_base::shutter: REVIEW E153: actual player-proximity cover opened, travel=0.408m
+2026-12-27T09:34:39.648568Z  INFO eisplanet::review_ui: REVIEW: case=station:play frames=800 p50_ms=2.787 p95_ms=13.731 elapsed_s=4.106 focus=None
+
+bench-1280  [1280, 720]  raw PNG SHA-256 8521962a19ea97c9932c4fc73f2b447cf1718930c9f6eee71dfdb59b2182459a
+2026-12-27T09:34:43.099154Z  INFO eisplanet::review_ui: REVIEW: case=station:bench frames=180 p50_ms=4.166 p95_ms=4.782 elapsed_s=1.268 focus=Some("menu:Solo")
+
+cover-open-1280  [1280, 720]  raw PNG SHA-256 9d5caf0e5f40b2eb8b43d5d2ff6fba5f631ec6aa130737f6a5925e3dbab9ad39
+2026-12-27T09:34:45.116030Z  INFO eisplanet::review_ui: REVIEW: case=station:cover-open frames=180 p50_ms=4.175 p95_ms=4.816 elapsed_s=1.208 focus=Some("menu:Solo")
+
+oblique-2520  [2520, 1080]  raw PNG SHA-256 89ac1fc85be46889a1b5a32e8f3829e888556a55e28f4ee34a1e180a97c2f825
+2026-12-27T09:34:47.370737Z  INFO eisplanet::review_ui: REVIEW: case=station:oblique frames=180 p50_ms=4.085 p95_ms=9.773 elapsed_s=1.405 focus=Some("menu:Solo")
+
+E153 retained station atlas validator on this checkout: 6 512x512 images, 4x97 native UV taps, levels 0-4, PASS.

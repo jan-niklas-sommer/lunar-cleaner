@@ -1,0 +1,32 @@
+g_klasse.glb: 90 FrostTop tris / 12.479 m², 2 frost prims; +2 total prims; 6 baseline-material cache candidates; all geometry/UV/material factors retained
+  Joint_Chassis Vehicle Exterior Paint sage / FrostTop 54 [[-0.8899999856948853, 1.0042500495910645, -2.125], [0.8899999856948853, 2.4200000762939453, 2.0299999713897705]]
+  Joint_Chassis Vehicle Exterior Paint olive / FrostTop 36 [[-0.7749999761581421, 1.1244399547576904, -2.0999999046325684], [0.7749999761581421, 2.44350004196167, 1.184999942779541]]
+g_klasse_lod.glb: 90 FrostTop tris / 12.315 m², 2 frost prims; +2 total prims; 6 baseline-material cache candidates; all geometry/UV/material factors retained
+  Joint_Chassis Vehicle Exterior Paint sage / FrostTop 54 [[-0.8899999856948853, 1.080199956893921, -2.125], [0.8899999856948853, 2.4200000762939453, 2.0299999713897705]]
+  Joint_Chassis Vehicle Exterior Paint olive / FrostTop 36 [[-0.7749999761581421, 1.1244399547576904, -2.0999999046325684], [0.7749999761581421, 2.44350004196167, 1.184999942779541]]
+cessna.glb: 152 FrostTop tris / 30.153 m², 2 frost prims; +2 total prims; 7 baseline-material cache candidates; all geometry/UV/material factors retained
+  Ground Vehicle Exterior Paint red / FrostTop 54 [[-5.449999809265137, 1.3746999502182007, -3.2300000190734863], [5.449999809265137, 2.9179999828338623, 0.350600004196167]]
+  Ground Vehicle Exterior Paint ivory / FrostTop 98 [[-4.850500106811523, 1.5471400022506714, -1.2599999904632568], [4.850500106811523, 2.912719964981079, 4.909999847412109]]
+cessna_lod.glb: 92 FrostTop tris / 28.967 m², 2 frost prims; +2 total prims; 7 baseline-material cache candidates; all geometry/UV/material factors retained
+  Ground Vehicle Exterior Paint red / FrostTop 32 [[-5.449999809265137, 1.4503400325775146, -3.2300000190734863], [5.449999809265137, 2.9179999828338623, 0.350600004196167]]
+  Ground Vehicle Exterior Paint ivory / FrostTop 60 [[-4.850500106811523, 1.6181999444961548, -1.2599999904632568], [4.850500106811523, 2.912719964981079, 4.909999847412109]]
+unimog.glb: 66 FrostTop tris / 9.728 m², 2 frost prims; +2 total prims; 6 baseline-material cache candidates; all geometry/UV/material factors retained
+  Joint_Chassis Vehicle Exterior Paint orange / FrostTop 18 [[-1.0700000524520874, 2.9411799907684326, -2.2699999809265137], [1.0700000524520874, 2.990000009536743, -0.5299999713897705]]
+  Joint_Chassis Vehicle Exterior Paint ochre / FrostTop 48 [[-0.8559499979019165, 2.048330068588257, -0.3499999940395355], [0.8559499979019165, 2.5999999046325684, 2.4800000190734863]]
+unimog_lod.glb: 44 FrostTop tris / 10.641 m², 2 frost prims; +2 total prims; 6 baseline-material cache candidates; all geometry/UV/material factors retained
+  Joint_Chassis Vehicle Exterior Paint orange / FrostTop 18 [[-1.0700000524520874, 2.9651999473571777, -2.2699999809265137], [1.0700000524520874, 2.990000009536743, -0.5299999713897705]]
+  Joint_Chassis Vehicle Exterior Paint ochre / FrostTop 26 [[-0.8999999761581421, 1.899999976158142, -0.3499999940395355], [0.8999999761581421, 2.5657401084899902, 2.4800000190734863]]
+hovercraft.glb: 176 FrostTop tris / 15.841 m², 1 frost prims; +1 total prims; 5 baseline-material cache candidates; all geometry/UV/material factors retained
+  Ground Vehicle Exterior Paint blue / FrostTop 176 [[-2.630000114440918, 0.38999998569488525, -3.930000066757202], [2.630000114440918, 0.8299999833106995, 3.930000066757202]]
+hovercraft_lod.glb: 96 FrostTop tris / 15.757 m², 1 frost prims; +1 total prims; 5 baseline-material cache candidates; all geometry/UV/material factors retained
+  Ground Vehicle Exterior Paint blue / FrostTop 96 [[-2.630000114440918, 0.38999998569488525, -3.930000066757202], [2.630000114440918, 0.8299999833106995, 3.930000066757202]]
+raumschiff.glb: 66 FrostTop tris / 207.610 m², 1 frost prims; +1 total prims; 5 baseline-material cache candidates; all geometry/UV/material factors retained
+  Ground Vehicle Exterior Paint ship / FrostTop 66 [[-9.0, 1.5131399631500244, -9.0], [9.0, 3.440000057220459, 9.050000190734863]]
+raumschiff_lod.glb: 47 FrostTop tris / 224.880 m², 1 frost prims; +1 total prims; 5 baseline-material cache candidates; all geometry/UV/material factors retained
+  Ground Vehicle Exterior Paint ship / FrostTop 47 [[-9.0, 1.2699999809265137, -7.300000190734863], [9.0, 3.440000057220459, 9.050000190734863]]
+g_klasse: full/LOD FrostTop area deviation 1.32%; shader orientation weighted deviation 0.98%
+cessna: full/LOD FrostTop area deviation 3.93%; shader orientation weighted deviation 0.16%
+unimog: full/LOD FrostTop area deviation 9.38%; shader orientation weighted deviation 3.81%
+hovercraft: full/LOD FrostTop area deviation 0.53%; shader orientation weighted deviation 0.80%
+raumschiff: full/LOD FrostTop area deviation 8.32%; shader orientation weighted deviation 3.48%
+Total extra primitives across all ten authored levels: 16

@@ -23,6 +23,8 @@ use std::{path::PathBuf, time::Instant};
 
 #[path = "review_shop.rs"]
 mod shop_review;
+#[path = "review_gate_route.rs"]
+mod gate_route;
 #[path = "review_volume.rs"]
 mod volume_review;
 #[path = "review_wear.rs"]
@@ -94,6 +96,7 @@ struct FirstMinuteReview {
     shop_open: bool,
     clicked: Option<Instant>,
     bought: Option<Instant>,
+    gate: Option<gate_route::GateRoute>,
 }
 #[derive(bevy::ecs::system::SystemParam)]
 struct FirstMinuteScene<'w, 's> {
@@ -202,6 +205,7 @@ pub fn install(app: &mut App) {
         }
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
         shop_review::install(app, &case);
+        let gate = gate_route::make(&case, &path);
         volume_review::install(app, &case);
         let target_frames = std::env::var("EISPLANET_REVIEW_FRAMES")
             .ok()
@@ -223,7 +227,8 @@ pub fn install(app: &mut App) {
         })
         .init_resource::<JetpackReview>()
         .init_resource::<ToolReview>()
-        .init_resource::<FirstMinuteReview>()
+        .insert_resource(FirstMinuteReview { gate, ..default() })
+        .add_systems(Update, gate_route::milestones)
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, (capture, local_pair_review))
         .add_systems(PostUpdate, fixture_actions);
@@ -260,16 +265,24 @@ fn scripted_input(
             window,
         });
     };
+    if c.case == "first-minute" {
+        let bought = first.bought;
+        if let (Some(bought), Some(route)) = (bought, first.gate.as_mut()) {
+            gate_route::input(route, bought, &scene, *mode, &mut key, &mut motion);
+            return;
+        }
+    }
     match c.case.as_str() {
         "first-minute" => {
-            if c.frames == 30 {
+            let solo_frame = if first.gate.is_some() { 520 } else { 30 };
+            if c.frames == solo_frame {
                 if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:Solo") {
                     focus.set(entity, FocusCause::Navigated);
                     key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
                     info!("REVIEW: normal fresh round via native Solo action");
                 }
             }
-            if c.frames == 31 {
+            if c.frames == solo_frame + 1 {
                 key(KeyCode::Enter, Key::Enter, ButtonState::Released);
             }
             if *game.get() == GameState::Playing {
@@ -789,6 +802,13 @@ fn snap_fixture_pose(world: &mut World, pose: PlayerPose) {
 fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
+    if case == "first-minute" {
+        world.resource_scope(|world, mut first: Mut<FirstMinuteReview>| {
+            let ready = first.bought.is_some() && first.affordable.is_some();
+            if let Some(route) = first.gate.as_mut() { gate_route::fixture(world, route, ready); }
+        });
+        return;
+    }
     if case.starts_with("volume:coast") { crate::planet::coast::review_step(world, frame, &case); return; }
     if case.starts_with("volume:") {
         volume_review::frame(world, frame, &case);
@@ -1331,6 +1351,7 @@ fn capture(
     let toolcase = toolcase(&c.case);
     let sequence = toolcase && tool_timeline();
     let normalcase = c.case == "first-minute";
+    let route_case = normalcase && first.gate.is_some();
     let wear_done=wear.as_ref().is_some_and(|w|w.done);
     let final_due = (wear_done || c.frames >= c.target_frames
         || (normalcase && c.start.elapsed().as_secs() > 65)
@@ -1352,10 +1373,14 @@ fn capture(
                     .launch
                     .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
             || c.start.elapsed().as_secs() > 45);
+    let final_due = if route_case {
+        !c.requested && (first.gate.as_ref().is_some_and(|r| r.terminal()) || c.start.elapsed().as_secs() > 120)
+    } else { final_due };
     // Optional screenshot strip for motion analysis; separate from performance runs.
     let motioncase = c.case.starts_with("shop-review:motion");
     let movie_frame = motioncase && *mode == crate::input::InputMode::Shop && time.elapsed_secs_f64() - *last_motion_capture >= 0.030;
     if !final_due
+        && (!route_case || first.gate.as_ref().is_some_and(|r| r.driving()))
         && wear.is_none()
         && !c.requested
         && c.frames >= 40
@@ -1375,6 +1400,7 @@ fn capture(
         }
     }
     if final_due {
+        if let Some(route) = &first.gate { route.report(); }
         if normalcase {
             info!(
                 "REVIEW: normal sequence affordable={} bought={}",
@@ -1422,7 +1448,10 @@ fn capture(
         c.requested = true;
     }
     if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
-        if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
+        if route_case && !first.gate.as_ref().is_some_and(|r| r.done()) {
+            eprintln!("E155 continuous gate route failed: native purchase/entry/moving gate view not confirmed");
+            exit.write(AppExit::error());
+        } else if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
             eprintln!("First-minute review failed: native purchase not confirmed");
             exit.write(AppExit::error());
         } else {
@@ -1431,7 +1460,7 @@ fn capture(
     } else if (wear.is_some() && (c.start.elapsed().as_secs() > 145 || c.frames > c.target_frames+900))
         || (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
         || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
-        || (normalcase && c.start.elapsed().as_secs() > 95)
+        || (normalcase && c.start.elapsed().as_secs() > if route_case { 145 } else { 95 })
     {
         eprintln!("UI review timed out");
         exit.write(AppExit::error());

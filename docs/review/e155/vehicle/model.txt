@@ -1,0 +1,31 @@
+  emitted dial artwork emissive-only relative luminance ratios: ticks 5.39:1, labels 4.45:1 (not rendered contrast)
+g_klasse: 32,504 / 10,572 triangles; 1,828,672 / 649,344 bytes; matching 19 named nodes
+  seated rig/suit envelope: footwell 0.022m, head 0.038m, pack backplate 0.084m, side 0.008m; peak wrist reach 0.545/0.579m; actual eye anchor match
+  seated rig/suit envelope: footwell 0.022m, head 0.038m, pack backplate 0.084m, side 0.008m; peak wrist reach 0.545/0.579m; actual eye anchor match
+  sampled steering/rotation: chassis lateral clearance 0.169m, fender profile clearance 0.071m, tire contact offset -0.012m
+  emitted dial artwork emissive-only relative luminance ratios: ticks 5.39:1, labels 4.45:1 (not rendered contrast)
+cessna: 12,660 / 4,472 triangles; 762,432 / 293,728 bytes; matching 17 named nodes
+  seated rig/suit envelope: footwell 0.032m, head 0.028m, pack backplate 0.084m, side 0.075m; peak wrist reach 0.554/0.579m; actual eye anchor match
+  seated rig/suit envelope: footwell 0.032m, head 0.028m, pack backplate 0.084m, side 0.075m; peak wrist reach 0.554/0.579m; actual eye anchor match
+  recessed shell: 150 lined / 18 glazed cells, 30 reveals, wall 0.035m; forward glass at 0.706m, opaque horizon clear; inward liner at 0.388m
+  recessed shell: 76 lined / 8 glazed cells, 18 reveals, wall 0.035m; forward glass at 0.690m, opaque horizon clear; inward liner at 0.362m
+  propeller circle vs reference ground: 0.277m
+  emitted dial artwork emissive-only relative luminance ratios: ticks 5.39:1, labels 4.45:1 (not rendered contrast)
+unimog: 32,740 / 10,020 triangles; 1,853,212 / 631,444 bytes; matching 30 named nodes
+  seated rig/suit envelope: footwell 0.042m, head 0.018m, pack backplate 0.084m, side 0.010m; peak wrist reach 0.568/0.579m; actual eye anchor match
+  seated rig/suit envelope: footwell 0.042m, head 0.018m, pack backplate 0.084m, side 0.010m; peak wrist reach 0.568/0.579m; actual eye anchor match
+  sampled steering/rotation: chassis lateral clearance 0.227m, fender profile clearance 0.068m, tire contact offset -0.011m
+  telescoping support overlap at full expansion: 0.300m
+  emitted dial artwork emissive-only relative luminance ratios: ticks 5.39:1, labels 4.45:1 (not rendered contrast)
+hovercraft: 22,526 / 6,650 triangles; 1,304,376 / 431,132 bytes; matching 25 named nodes
+  seated rig/suit envelope: footwell 0.020m, head 1.558m, pack backplate 0.084m, side 0.090m; peak wrist reach 0.571/0.579m; actual eye anchor match
+  seated rig/suit envelope: footwell 0.020m, head 1.558m, pack backplate 0.084m, side 0.090m; peak wrist reach 0.571/0.579m; actual eye anchor match
+  rotor radius vs ring inner radius: 0.050m
+  telescoping support overlap at full expansion: 0.600m
+  emitted dial artwork emissive-only relative luminance ratios: ticks 5.39:1, labels 4.45:1 (not rendered contrast)
+raumschiff: 20,948 / 8,796 triangles; 1,224,952 / 555,304 bytes; matching 31 named nodes
+  seated rig/suit envelope: footwell 0.052m, head 0.033m, pack backplate 0.084m, side 0.175m; peak wrist reach 0.567/0.579m; actual eye anchor match
+  seated rig/suit envelope: footwell 0.052m, head 0.033m, pack backplate 0.084m, side 0.175m; peak wrist reach 0.567/0.579m; actual eye anchor match
+  recessed shell: 102 lined / 18 glazed cells, 18 reveals, wall 0.055m; forward glass at 1.591m, opaque horizon clear; inward liner_floor at 3.503m
+  recessed shell: 60 lined / 12 glazed cells, 14 reveals, wall 0.055m; forward glass at 1.524m, opaque horizon clear; inward liner_floor at 3.523m
+  conservative outboard wing gap 0.550m, overhead cradle gap 0.024m

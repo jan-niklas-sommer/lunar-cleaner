@@ -1,0 +1,78 @@
+
+2026-12-27T09:33:15.414130Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T09:33:15.495685Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T09:33:15.495706Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x2126d505b20, name: ?)
+2026-12-27T09:33:15.776974Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T09:33:15.889238Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T09:33:15.889272Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T09:33:15.889854Z  INFO bevy_winit::system: Creating new window Eisplanet – Blockout · Radius 2000 m (70v0)
+2026-12-27T09:33:16.214663Z  INFO eisplanet::menu::heater: E149_MOOD: Home Shiver reduced_motion=false
+2026-12-27T09:33:16.215968Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T09:33:16.216907Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T09:33:16.219947Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T09:33:16.221637Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T09:33:16.224935Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T09:33:16.225856Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T09:33:16.639781Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00040.png
+2026-12-27T09:33:16.699626Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00048.png
+2026-12-27T09:33:16.779574Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00056.png
+2026-12-27T09:33:16.793598Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00064.png
+2026-12-27T09:33:16.846186Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00072.png
+2026-12-27T09:33:16.856610Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00080.png
+2026-12-27T09:33:16.868368Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00088.png
+2026-12-27T09:33:16.878396Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00096.png
+2026-12-27T09:33:16.895157Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00104.png
+2026-12-27T09:33:16.923726Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00112.png
+2026-12-27T09:33:16.957620Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00120.png
+2026-12-27T09:33:16.991119Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00128.png
+2026-12-27T09:33:17.024094Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00136.png
+2026-12-27T09:33:17.057245Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00144.png
+2026-12-27T09:33:17.090512Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00152.png
+2026-12-27T09:33:17.123778Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00160.png
+2026-12-27T09:33:17.156846Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00168.png
+2026-12-27T09:33:17.194789Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00176.png
+2026-12-27T09:33:17.227365Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00184.png
+2026-12-27T09:33:17.260986Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00192.png
+2026-12-27T09:33:17.295199Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00200.png
+2026-12-27T09:33:17.327960Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00208.png
+2026-12-27T09:33:17.361295Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00216.png
+2026-12-27T09:33:17.395686Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00224.png
+2026-12-27T09:33:17.427998Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00232.png
+2026-12-27T09:33:17.461118Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00240.png
+2026-12-27T09:33:17.494359Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00248.png
+2026-12-27T09:33:17.527593Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00256.png
+2026-12-27T09:33:17.561008Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00264.png
+2026-12-27T09:33:17.594647Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00272.png
+2026-12-27T09:33:17.631890Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00280.png
+2026-12-27T09:33:17.665061Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00288.png
+2026-12-27T09:33:17.698686Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00296.png
+2026-12-27T09:33:17.732722Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00304.png
+2026-12-27T09:33:17.765054Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00312.png
+2026-12-27T09:33:17.799097Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00320.png
+2026-12-27T09:33:17.831413Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00328.png
+2026-12-27T09:33:17.865741Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00336.png
+2026-12-27T09:33:17.898067Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00344.png
+2026-12-27T09:33:17.931588Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00352.png
+2026-12-27T09:33:17.964883Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00360.png
+2026-12-27T09:33:17.998434Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00368.png
+2026-12-27T09:33:18.031363Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00376.png
+2026-12-27T09:33:18.064773Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00384.png
+2026-12-27T09:33:18.098580Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00392.png
+2026-12-27T09:33:18.131451Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00400.png
+2026-12-27T09:33:18.164915Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00408.png
+2026-12-27T09:33:18.198072Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00416.png
+2026-12-27T09:33:18.231308Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00424.png
+2026-12-27T09:33:18.265225Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00432.png
+2026-12-27T09:33:18.298470Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00440.png
+2026-12-27T09:33:18.331494Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00448.png
+2026-12-27T09:33:18.364795Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00456.png
+2026-12-27T09:33:18.398721Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00464.png
+2026-12-27T09:33:18.431329Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00472.png
+2026-12-27T09:33:18.465345Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00480.png
+2026-12-27T09:33:18.498118Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00488.png
+2026-12-27T09:33:18.532887Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00496.png
+2026-12-27T09:33:18.565070Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00504.png
+2026-12-27T09:33:18.598147Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\menu-strip\frame-00512.png
+2026-12-27T09:33:18.608824Z  INFO eisplanet::review_ui: REVIEW: case=menu-e145 frames=520 p50_ms=4.044 p95_ms=9.731 elapsed_s=2.720 focus=Some("menu:Solo")
+2026-12-27T09:33:18.631338Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-1280x720\capture.png

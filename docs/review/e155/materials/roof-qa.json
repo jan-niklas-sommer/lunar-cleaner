@@ -1,0 +1,51 @@
+{
+  "off": {
+    "frost_max": 0,
+    "frost_excluded_max": 0,
+    "eligible_meshes": 0,
+    "extended_handles": 0,
+    "wear_sheet_handles": 0,
+    "cache_count": 0
+  },
+  "on": {
+    "frost_max": 209,
+    "frost_excluded_max": 0,
+    "eligible_meshes": 1,
+    "extended_handles": 1,
+    "wear_sheet_handles": 1,
+    "cache_count": 1
+  },
+  "roi": {
+    "roof": {
+      "roi_xyxy": [
+        840,
+        575,
+        1080,
+        745
+      ],
+      "rgb_mae_0_255": 3.557704,
+      "fraction_pixels_changed": 0.84652
+    },
+    "floor": {
+      "roi_xyxy": [
+        1095,
+        775,
+        1160,
+        810
+      ],
+      "rgb_mae_0_255": 0.339341,
+      "fraction_pixels_changed": 0.552527
+    },
+    "ramp": {
+      "roi_xyxy": [
+        940,
+        785,
+        1000,
+        910
+      ],
+      "rgb_mae_0_255": 0.614711,
+      "fraction_pixels_changed": 0.910133
+    }
+  },
+  "note": "No frame synchronization of animated lighting between separate real processes; small floor/ramp differences not claimed byte identical. Frost authorization and crop visual inspection are separate from these descriptive raw pixel statistics."
+}
