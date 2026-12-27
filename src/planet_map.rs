@@ -11,7 +11,10 @@ use crate::ui::status_icons::{self, StatusIcon, Variant as StatusVariant};
 use crate::{
     automation::robots::Robots,
     game::pings::Pings,
-    input::InputMode,
+    input::{
+        InputMode,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame, GamepadConfig, InputGlyphs},
+    },
     palette,
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{GameState, LocalPlayer, Players, RoundSetup, types::*},
@@ -90,6 +93,9 @@ impl PlanetMap {
     }
 }
 
+/// Existing map action producer runs after steer to observe the same-frame selection.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MapSteerSet;
 pub struct PlanetMapPlugin;
 
 impl Plugin for PlanetMapPlugin {
@@ -105,10 +111,11 @@ impl Plugin for PlanetMapPlugin {
                     sync_open,
                     (
                         adapt_map_layout,
-                        steer,
+                        steer.in_set(MapSteerSet),
                         paint_globe,
                         place_icons,
                         write_panel,
+                        controller_map_hints,
                     )
                         .chain()
                         .run_if(resource_equals(InputMode::Map)),
@@ -206,6 +213,14 @@ pub(crate) struct MapCamera;
 
 #[derive(Component)]
 struct MapText;
+#[derive(Component, Clone, Copy)]
+enum MapControlText {
+    Close,
+    Home,
+    Controls,
+}
+#[derive(Component)]
+struct MapPadReticle;
 
 #[derive(Component, Clone, Copy)]
 enum MapResponsive {
@@ -382,14 +397,21 @@ fn toggle(
     mut mode: ResMut<InputMode>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     results: Query<(), With<crate::victory::VictoryPanel>>,
+    frame: Option<Res<ControllerFrame>>,
 ) {
     if !results.is_empty() {
         return;
     }
+    let open = frame
+        .as_ref()
+        .is_some_and(|f| f.play_context() && f.pressed(ControlAction::OpenMap));
+    let back = frame
+        .as_ref()
+        .is_some_and(|f| f.context == ControllerContext::Map && f.pressed(ControlAction::Back));
     let next = match *mode {
-        InputMode::Play if keys.just_pressed(KeyCode::KeyM) => InputMode::Map,
+        InputMode::Play if keys.just_pressed(KeyCode::KeyM) || open => InputMode::Map,
         InputMode::Map
-            if keys.just_pressed(KeyCode::KeyM) || keys.just_pressed(KeyCode::Escape) =>
+            if keys.just_pressed(KeyCode::KeyM) || keys.just_pressed(KeyCode::Escape) || back =>
         {
             InputMode::Play
         }
@@ -587,6 +609,7 @@ fn paint_globe(
     keys: Res<ButtonInput<KeyCode>>,
     inventory: Option<Res<crate::shop::Inventory>>,
     epoch: Option<Res<crate::session::SnapshotEpoch>>,
+    frame: Option<Res<ControllerFrame>>,
 ) {
     let due = view.refresh.tick(time.delta()).just_finished();
     let Some(globe) = &mut view.globe else {
@@ -598,7 +621,12 @@ fn paint_globe(
     let volume = ice.volume().filter(|_| lvl >= 5);
     let allowed = volume.is_some();
     let mut refresh_material = false;
-    if allowed && keys.just_pressed(KeyCode::KeyV) {
+    if allowed
+        && (keys.just_pressed(KeyCode::KeyV)
+            || frame.as_ref().is_some_and(|f| {
+                f.context == ControllerContext::Map && f.pressed(ControlAction::MapMode)
+            }))
+    {
         globe.material_map = !globe.material_map;
         refresh_material = globe.material_map;
         if !globe.material_map {
@@ -713,6 +741,8 @@ fn steer(
     )>,
     mut map: ResMut<PlanetMap>,
     mut view: ResMut<MapView>,
+    frame: Option<Res<ControllerFrame>>,
+    base: Option<Res<crate::game::home_base::HomeBase>>,
 ) {
     let (camera, global, mut transform) = camera.into_inner();
     // Sichtbar hinterlegte Flächen (eigenes Panel, E18, Knöpfe) fangen die Maus ab.
@@ -764,6 +794,43 @@ fn steer(
         && let Some(dir) = sphere_hit(ray.origin.as_dvec3(), ray.direction.as_dvec3())
     {
         map.selected = Some(grid.hex_at(dir));
+    }
+
+    // The card's centre ray is the same perspective centre as the visible
+    // reticle. Controller selection never depends on stale mouse coordinates.
+    if let Some(frame) = frame
+        .as_ref()
+        .filter(|f| f.context == ControllerContext::Map && f.armed)
+    {
+        if frame.pressed(ControlAction::MapHome)
+            && let Some(base) = base.as_ref().filter(|b| b.enabled)
+        {
+            map.focus_hex(grid.hex_at(base.anchor));
+        } else {
+            if frame.map_zoom != 0. {
+                view.altitude = (view.altitude
+                    * ZOOM_STEP.powf(frame.map_zoom * 8. * time.delta_secs().min(0.05)))
+                .clamp(MIN_ALTITUDE, MAX_ALTITUDE);
+            }
+            if frame.map_pan != Vec2::ZERO {
+                let t =
+                    frame.map_pan * (1.65 * time.delta_secs().min(0.05) * view.altitude.max(0.25));
+                view.rotation =
+                    (view.rotation * Quat::from_rotation_y(t.x) * Quat::from_rotation_x(-t.y))
+                        .normalize();
+                map.focus = None;
+                view.press = None;
+            }
+            if frame.pressed(ControlAction::MapSelect) {
+                let t = view.camera_transform();
+                if let Some(direction) =
+                    sphere_hit(t.translation.as_dvec3(), t.forward().as_dvec3())
+                {
+                    map.selected = Some(grid.hex_at(direction));
+                    map.focus = None;
+                }
+            }
+        }
     }
 
     if let Some(hex) = map.focus {
@@ -1085,14 +1152,14 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId, lang: L
         .with_children(|panel| {
             status_icons::label_row(panel, StatusIcon::Map, 24., label(lang.text("Planetenkarte","Planet map"),24.));
             panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
-                .with_child((label(lang.text("Schließen · M / Esc","Close · M / Esc"),15.), MapCompactText { normal: 15., compact: 14. }))
+                .with_child((label(lang.text("Schließen · M / Esc","Close · M / Esc"),15.), MapCompactText { normal: 15., compact: 14. }, MapControlText::Close))
                 .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>|{
                     mouse.reset(MouseButton::Left);*mode=InputMode::Play;
                 });
             panel.spawn((WidgetButton, TabIndex(0), Node { padding: UiRect::all(px(5.)), align_items: AlignItems::Center, column_gap: px(7.), ..default() }, BackgroundColor(crate::menu::widgets::BUTTON)))
                 .with_children(|row| {
                     if status_icons::enabled() { row.spawn(StatusIcon::Homebase.bundle(StatusVariant::Color, 18.)); }
-                    row.spawn((label(lang.text("Homebase anzeigen","Show home base"),15.), MapCompactText { normal: 15., compact: 14. }));
+                    row.spawn((label(lang.text("Homebase anzeigen","Show home base"),15.), MapCompactText { normal: 15., compact: 14. }, MapControlText::Home));
                 })
                 .observe(|_:On<Activate>,base:Res<crate::game::home_base::HomeBase>,grid:Res<PlanetGrid>,mut map:ResMut<PlanetMap>|{
                     if base.enabled {map.focus_hex(grid.hex_at(base.anchor));}
@@ -1149,6 +1216,7 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId, lang: L
                     14.0,
                 ),
                 MapCompactText { normal: 14., compact: 12. },
+                MapControlText::Controls,
                 MapResponsive::Spacer,
                 Node {
                     margin: UiRect::top(px(14)),
@@ -1156,6 +1224,36 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId, lang: L
                 },
             ));
         });
+    commands
+        .spawn((
+            MapEntity,
+            MapPadReticle,
+            Name::new("Controller map centre"),
+            DespawnOnExit(GameState::Playing),
+            UiTargetCamera(camera),
+            Pickable::IGNORE,
+            Visibility::Hidden,
+            GlobalZIndex(22),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .with_child((
+            Pickable::IGNORE,
+            Node {
+                width: px(16.),
+                height: px(16.),
+                border: UiRect::all(px(2.)),
+                ..default()
+            },
+            BorderColor::all(Color::WHITE),
+            Outline::new(px(1.), px(1.), Color::BLACK),
+        ));
 }
 
 /// Reflow the actual native map legend rather than clipping its lower entries
@@ -1247,6 +1345,61 @@ fn percent(progress: f64, complete: bool) -> String {
     }
 }
 
+fn controller_map_hints(
+    frame: Option<Res<ControllerFrame>>,
+    cfg: Option<Res<GamepadConfig>>,
+    prefs: Option<Res<Preferences>>,
+    mut texts: Query<(&MapControlText, &mut Text)>,
+    mut reticles: Query<&mut Visibility, With<MapPadReticle>>,
+) {
+    let lang = locale::active(prefs.as_deref());
+    let active = frame.as_deref().zip(cfg.as_deref()).filter(|(f, _)| {
+        f.context == ControllerContext::Map && matches!(f.glyphs, InputGlyphs::Controller(_))
+    });
+    for mut visibility in &mut reticles {
+        visibility.set_if_neq(if active.is_some() {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
+    }
+    for (kind, mut text) in &mut texts {
+        let next = if let Some((f, c)) = active {
+            let symbol = |a| f.ui_symbol(c, a, "");
+            match kind {
+                MapControlText::Close => format!(
+                    "{} · {}",
+                    lang.text("Schließen", "Close"),
+                    symbol(ControlAction::Back)
+                ),
+                MapControlText::Home => format!(
+                    "{} · {}",
+                    lang.text("Homebase anzeigen", "Show home base"),
+                    symbol(ControlAction::MapHome)
+                ),
+                MapControlText::Controls => format!(
+                    "LS: {}\n{}/{}: Zoom\n{}: {} · {}: Ping\n{}/{}: {}",
+                    lang.text("Drehen", "Rotate"),
+                    symbol(ControlAction::MapZoomIn),
+                    symbol(ControlAction::MapZoomOut),
+                    symbol(ControlAction::MapSelect),
+                    lang.text("Feld wählen", "select field"),
+                    symbol(ControlAction::MapPing),
+                    symbol(ControlAction::MapPrevious),
+                    symbol(ControlAction::MapNext),
+                    lang.text("Restfeld", "remaining field")
+                ),
+            }
+        } else {
+            match kind {
+                MapControlText::Close=>lang.text("Schließen · M / Esc","Close · M / Esc").into(),
+                MapControlText::Home=>lang.text("Homebase anzeigen","Show home base").into(),
+                MapControlText::Controls=>lang.text("Ziehen: drehen\nMausrad: Zoom\nKlick: Feld anzeigen · P: Ping\nM oder Esc: Karte verlassen","Drag: rotate\nMouse wheel: zoom\nClick: inspect field · P: Ping\nM or Esc: close map").into(),
+            }
+        };
+        text.set_if_neq(Text::new(next));
+    }
+}
 fn write_panel(
     grid: Res<PlanetGrid>,
     ice: Res<IceWorld>,
@@ -1257,6 +1410,8 @@ fn write_panel(
     inventory: Option<Res<crate::shop::Inventory>>,
     prefs: Option<Res<Preferences>>,
     text: Single<&mut Text, With<MapText>>,
+    frame: Option<Res<ControllerFrame>>,
+    config: Option<Res<GamepadConfig>>,
 ) {
     let lang = locale::active(prefs.as_deref());
     let percent = |v, c| {
@@ -1373,6 +1528,16 @@ fn write_panel(
             }
         }
     }
+    if let Some((f, c)) = frame
+        .as_deref()
+        .zip(config.as_deref())
+        .filter(|(f, _)| f.context == ControllerContext::Map)
+    {
+        lines = lines.replace(
+            "V:",
+            &format!("{}:", f.ui_symbol(c, ControlAction::MapMode, "V")),
+        );
+    }
     let mut text = text.into_inner();
     if text.0 != lines {
         text.0 = lines;
@@ -1382,6 +1547,52 @@ fn write_panel(
 #[cfg(test)]
 mod map_legend_tests {
     use super::*;
+
+    #[test]
+    fn e121_map_real_controller_opens_pans_zooms_selects_and_closes() {
+        use crate::input::gamepad::{PadControl, producer_fixture as f};
+        use bevy::input::gamepad::GamepadAxis;
+        use std::time::Duration;
+        let mut a = f::app(crate::session::Role::Guest);
+        let mut clock = Time::<()>::default();
+        clock.advance_by(Duration::from_secs_f32(0.05));
+        a.insert_resource(clock);
+        a.insert_resource(PlanetGrid::new(300., 2000.))
+            .init_resource::<PlanetMap>()
+            .init_resource::<MapView>();
+        a.world_mut().spawn((
+            MapCamera,
+            Camera::default(),
+            GlobalTransform::default(),
+            Transform::default(),
+        ));
+        a.add_systems(Update, steer.run_if(resource_equals(InputMode::Map)))
+            .add_systems(PostUpdate, toggle);
+        let pad = f::connect(&mut a);
+        f::button(&mut a, pad, PadControl::Up, 1.);
+        assert_eq!(*a.world().resource::<InputMode>(), InputMode::Map);
+        f::button(&mut a, pad, PadControl::Up, 0.);
+        a.update();
+        let initial = a.world().resource::<MapView>().rotation;
+        f::axis(&mut a, pad, GamepadAxis::LeftStickX, 0.8);
+        assert_ne!(a.world().resource::<MapView>().rotation, initial);
+        f::axis(&mut a, pad, GamepadAxis::LeftStickX, 0.);
+        let altitude = a.world().resource::<MapView>().altitude;
+        f::button(&mut a, pad, PadControl::Rt, 1.);
+        assert!(a.world().resource::<MapView>().altitude < altitude);
+        f::button(&mut a, pad, PadControl::Rt, 0.);
+        f::button(&mut a, pad, PadControl::South, 1.);
+        let view = a.world().resource::<MapView>();
+        let expected = a
+            .world()
+            .resource::<PlanetGrid>()
+            .hex_at((view.rotation * Vec3::Z).as_dvec3());
+        assert_eq!(a.world().resource::<PlanetMap>().selected, Some(expected));
+        f::button(&mut a, pad, PadControl::South, 0.);
+        f::button(&mut a, pad, PadControl::East, 1.);
+        assert_eq!(*a.world().resource::<InputMode>(), InputMode::Play);
+        assert!(f::actions(&mut a).is_empty()); // local map only
+    }
 
     #[test]
     fn material_legend_is_gated_and_supports_compact_720p_without_wrong_progress_swatches() {

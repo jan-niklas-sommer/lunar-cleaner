@@ -63,6 +63,8 @@ pub struct Preferences {
     pub visor_camera_reaction: bool,
     pub walk_layout: WalkLayout,
     pub gamepad: bool,
+    /// Typed, local controller configuration. Existing gamepad=true/false remains compatible.
+    pub controller: crate::input::gamepad::GamepadConfig,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -88,6 +90,7 @@ impl Default for Preferences {
             visor_camera_reaction: false,
             walk_layout: WalkLayout::Wasd,
             gamepad: true,
+            controller: Default::default(),
         }
     }
 }
@@ -122,6 +125,23 @@ impl Preferences {
         self.mouse_sensitivity = bounded(self.mouse_sensitivity, d.mouse_sensitivity, 0.2, 3.);
         self.fov = bounded(self.fov, d.fov, 50., 105.);
         self.ui_scale = bounded(self.ui_scale, d.ui_scale, 0.75, 1.3);
+        self.controller.add_developer_defaults();
+        self.controller.deadzone =
+            bounded(self.controller.deadzone, d.controller.deadzone, 0., 0.45);
+        self.controller.look_sensitivity = bounded(
+            self.controller.look_sensitivity,
+            d.controller.look_sensitivity,
+            0.2,
+            3.,
+        );
+        if let Err(reason) = self.controller.validate() {
+            warn!("Invalid saved controller bindings; restored defaults: {reason}");
+            // Keep valid sensitivity preferences if an individual binding was invalid.
+            let (deadzone, look) = (self.controller.deadzone, self.controller.look_sensitivity);
+            self.controller = d.controller;
+            self.controller.deadzone = deadzone;
+            self.controller.look_sensitivity = look;
+        }
         // Named profiles always refer to the accepted Studio definitions, not
         // arbitrary persisted combinations masquerading as a named profile.
         if let Some(graphics) = Graphics::profile(self.graphics.profile) {
@@ -140,6 +160,7 @@ impl Preferences {
         p
     }
     pub fn save(&self) -> Result<(), String> {
+        self.controller.validate()?;
         let path = Self::path()?;
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         let dir = path.parent().ok_or("Kein Einstellungsverzeichnis.")?;
@@ -198,6 +219,42 @@ mod tests {
         restored.graphics.sight_m = 65535;
         restored.normalize();
         assert_eq!(restored.graphics.sight_m, 35);
+    }
+    #[test]
+    fn e121_controller_prefs_legacy_default_draft_cancel_commit_and_restart_roundtrip() {
+        use crate::input::gamepad::{ControlAction, PadControl};
+        let active: Preferences = toml::from_str("gamepad=true\nmaster=0.6\n").unwrap();
+        assert!(active.gamepad && active.controller.validate().is_ok());
+        let mut draft = active.clone();
+        let a = draft.controller.binding(ControlAction::UiPrevious);
+        let b = draft.controller.binding(ControlAction::UiNext);
+        draft
+            .controller
+            .rebind(
+                draft.controller.revision,
+                &[(ControlAction::UiPrevious, b), (ControlAction::UiNext, a)],
+            )
+            .unwrap();
+        draft.controller.deadzone = 0.32;
+        draft.controller.look_sensitivity = 1.8;
+        assert_eq!(
+            active.controller.binding(ControlAction::UiPrevious)[0],
+            Some(PadControl::Up)
+        );
+        assert_eq!(active.controller.revision, 0); // draft/cancel cannot change active
+        let serialized = toml::to_string(&draft).unwrap();
+        let mut restart: Preferences = toml::from_str(&serialized).unwrap();
+        restart.normalize();
+        assert_eq!(restart, draft);
+        assert_eq!(restart.controller.binding(ControlAction::UiPrevious), b);
+        assert_eq!(restart.controller.revision, 1);
+        let mut invalid = restart;
+        invalid.controller.deadzone = f32::NAN;
+        invalid.controller.look_sensitivity = 10.;
+        assert!(invalid.controller.validate().is_err());
+        invalid.normalize();
+        assert!(invalid.controller.validate().is_ok());
+        assert_eq!(invalid.controller.binding(ControlAction::UiPrevious), b);
     }
     #[test]
     fn alte_werte_und_neue_lautstaerken() {

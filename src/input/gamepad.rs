@@ -614,6 +614,9 @@ impl ControllerFrame {
             && self.local_player == Some(player)
             && self.snapshot_epoch == epoch
     }
+    pub fn play_context(&self) -> bool {
+        self.armed && self.context.mask() & PLAY != 0
+    }
     pub fn walk_context(&self) -> bool {
         self.seat.is_none()
             && matches!(
@@ -915,11 +918,18 @@ impl Plugin for ControllerInputPlugin {
             .add_message::<GamepadConnectionEvent>() // also safe in headless fixtures without physical input
             .add_systems(
                 PreUpdate,
-                (sample_gamepad, navigate_native)
+                (sync_confirmed_preferences, sample_gamepad, navigate_native)
                     .chain()
                     .after(InputSystems)
                     .in_set(ControllerInputSet),
             );
+    }
+}
+/// Only the confirmed Preferences resource is authoritative. Menu edits work
+/// on a draft and do not touch the live mapping before successful save/apply.
+fn sync_confirmed_preferences(prefs: Option<Res<Preferences>>, mut config: ResMut<GamepadConfig>) {
+    if let Some(prefs) = prefs.filter(|p| p.is_changed()) {
+        config.set_if_neq(prefs.controller.clone());
     }
 }
 fn sample_gamepad(
@@ -1065,6 +1075,15 @@ fn navigate_native(
             probe = InputFocus::from_entity(entity);
         }
         return; // move plus confirm cannot activate a different item in one frame
+    }
+    // Value/tab changes and page scroll must settle before activation. In
+    // particular, a simultaneous shop tab edge cannot purchase an old row.
+    if frame.pressed(ControlAction::UiValueDown)
+        || frame.pressed(ControlAction::UiValueUp)
+        || frame.pressed(ControlAction::PageUp)
+        || frame.pressed(ControlAction::PageDown)
+    {
+        return;
     }
     if frame.pressed(ControlAction::UiActivate) {
         if let Some(entity) = focus
@@ -1478,6 +1497,61 @@ mod tests {
     }
     #[derive(Resource, Default)]
     struct Activated(usize);
+    #[test]
+    fn e121_confirmed_preference_update_respects_held_neutral_barrier_and_glyphs() {
+        use producer_fixture as f;
+        let mut a = f::app(crate::session::Role::Guest);
+        a.init_resource::<Preferences>();
+        let pad = f::connect(&mut a);
+        f::button(&mut a, pad, PadControl::South, 1.);
+        assert!(
+            a.world()
+                .resource::<ControllerFrame>()
+                .pressed(ControlAction::JumpJetpack)
+        );
+        let original = a.world().resource::<Preferences>().clone();
+        let mut draft = original.clone();
+        let a_pair = draft.controller.binding(ControlAction::JumpJetpack);
+        let b_pair = draft.controller.binding(ControlAction::PreviousTool);
+        draft
+            .controller
+            .rebind(
+                draft.controller.revision,
+                &[
+                    (ControlAction::JumpJetpack, b_pair),
+                    (ControlAction::PreviousTool, a_pair),
+                ],
+            )
+            .unwrap();
+        assert_eq!(*a.world().resource::<GamepadConfig>(), original.controller);
+        // Existing settings owner replaces the confirmed resource after saving.
+        a.insert_resource(draft);
+        a.update();
+        let frame = a.world().resource::<ControllerFrame>();
+        assert!(!frame.armed && !frame.pressed(ControlAction::PreviousTool));
+        f::button(&mut a, pad, PadControl::South, 0.);
+        f::button(&mut a, pad, PadControl::South, 1.);
+        let frame = a.world().resource::<ControllerFrame>();
+        assert!(frame.pressed(ControlAction::PreviousTool));
+        assert_eq!(
+            frame.ui_symbol(
+                a.world().resource::<GamepadConfig>(),
+                ControlAction::JumpJetpack,
+                "Space"
+            ),
+            "LB"
+        );
+        f::disconnect(&mut a, pad);
+        let frame = a.world().resource::<ControllerFrame>();
+        assert_eq!(
+            frame.ui_symbol(
+                a.world().resource::<GamepadConfig>(),
+                ControlAction::JumpJetpack,
+                "Space"
+            ),
+            "Space"
+        );
+    }
     #[test]
     fn native_gamepad_input_events_own_one_device_and_navigate_real_focus() {
         let mut app = App::new();

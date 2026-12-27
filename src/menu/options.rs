@@ -26,8 +26,10 @@ pub enum Setting {
     VisorReaction,
     WalkLayout,
     Gamepad,
+    PadDeadzone,
+    PadLook,
 }
-pub const SETTINGS: [(Setting, &str); 21] = [
+pub const SETTINGS: [(Setting, &str); 23] = [
     (Setting::Master, "Master"),
     (Setting::Ui, "Menü"),
     (Setting::World, "Welt"),
@@ -48,7 +50,9 @@ pub const SETTINGS: [(Setting, &str); 21] = [
     (Setting::VisorResidue, "Visierspuren"),
     (Setting::VisorReaction, "Visierbewegung"),
     (Setting::WalkLayout, "Tastaturpreset"),
-    (Setting::Gamepad, "Controller-Bewegung"),
+    (Setting::Gamepad, "Controller"),
+    (Setting::PadDeadzone, "Controller-Totzone"),
+    (Setting::PadLook, "Controller-Blickempfindlichkeit"),
 ];
 impl Setting {
     pub fn title(self, p: &Preferences) -> &'static str {
@@ -73,7 +77,12 @@ impl Setting {
             Self::VisorResidue => ("Visierspuren", "Visor residue"),
             Self::VisorReaction => ("Visierbewegung", "Visor camera motion"),
             Self::WalkLayout => ("Tastaturpreset", "Keyboard preset"),
-            Self::Gamepad => ("Controller-Bewegung", "Controller movement"),
+            Self::Gamepad => ("Controller", "Controller"),
+            Self::PadDeadzone => ("Controller-Totzone", "Controller deadzone"),
+            Self::PadLook => (
+                "Controller-Blickempfindlichkeit",
+                "Controller look sensitivity",
+            ),
         };
         p.language.text(de, en)
     }
@@ -107,6 +116,8 @@ impl Setting {
             Self::Machines => format!("{:.0} %", p.machines * 100.),
             Self::Ambience => format!("{:.0} %", p.ambience * 100.),
             Self::Mouse => format!("{:.2}×", p.mouse_sensitivity),
+            Self::PadDeadzone => format!("{:.0} %", p.controller.deadzone * 100.),
+            Self::PadLook => format!("{:.2}×", p.controller.look_sensitivity),
             Self::Fov => format!("{:.0}°", p.fov),
             Self::SpeedEffects => format!("{:.0} %", p.speed_effects * 100.),
             Self::Scale => format!("{:.0} %", p.ui_scale * 100.),
@@ -175,6 +186,13 @@ impl Setting {
                 }
             }
             Self::Gamepad => p.gamepad = !p.gamepad,
+            Self::PadDeadzone => {
+                p.controller.deadzone = (p.controller.deadzone + d * 0.03).clamp(0., 0.45)
+            }
+            Self::PadLook => {
+                p.controller.look_sensitivity =
+                    (p.controller.look_sensitivity + d * 0.1).clamp(0.2, 3.)
+            }
         }
     }
     /// Reale vorhandene Samples durch den ganz normalen lokalen Audiobus.
@@ -242,6 +260,26 @@ mod tests {
         assert_ne!(p.gamepad, before.gamepad);
         let restored: Preferences = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
         assert_eq!(p, restored);
+    }
+    #[test]
+    fn e121_controller_settings_modify_only_the_draft_and_saturate_at_valid_limits() {
+        let active = Preferences::default();
+        let mut draft = active.clone();
+        draft.language = LocalLanguage::En;
+        for _ in 0..50 {
+            Setting::PadDeadzone.adjust(&mut draft, 1);
+            Setting::PadLook.adjust(&mut draft, -1);
+        }
+        assert_eq!(Setting::PadDeadzone.title(&draft), "Controller deadzone");
+        assert_eq!(Setting::PadDeadzone.value(&draft), "45 %");
+        assert_eq!(Setting::PadLook.value(&draft), "0.20×");
+        assert_eq!(
+            active.controller.deadzone,
+            crate::input::gamepad::DEFAULT_DEADZONE
+        );
+        assert!(draft.controller.validate().is_ok());
+        let serialized = toml::to_string(&draft).unwrap();
+        assert_eq!(toml::from_str::<Preferences>(&serialized).unwrap(), draft);
     }
     #[test]
     fn vorschau_nimmt_den_tatsaechlichen_audiobus() {

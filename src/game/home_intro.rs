@@ -3,10 +3,13 @@
 use crate::{
     balancing::Balancing,
     game::home_base::HomeBase,
-    input::{HudLines, InputMode},
+    input::{
+        HudLines, InputMode,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame},
+    },
     planet::ice::IceWorld,
     preferences::Preferences,
-    session::{GameState, LocalPlayer, Players, RoundSetup, types::PlayerPose},
+    session::{GameState, LocalPlayer, Players, RoundSetup, SnapshotEpoch, types::PlayerPose},
     shop::{self, Inventory, ShopOrigin},
 };
 use bevy::{math::DVec3, prelude::*};
@@ -95,6 +98,8 @@ fn interaction(
     mut mode: ResMut<InputMode>,
     mut origin: Option<ResMut<ShopOrigin>>,
     mut lines: ResMut<HudLines>,
+    frame: Option<Res<ControllerFrame>>,
+    epoch: Option<Res<SnapshotEpoch>>,
 ) {
     if *mode != InputMode::Play || !base.enabled {
         lines.clear("homebase");
@@ -108,9 +113,15 @@ fn interaction(
     let near = station && near_workbench(&base, me.pose.pos, values.bewegung.interaktion_m);
     if near {
         lines.set("homebase", "F · Werkbank öffnen · B mobiler Shop");
-        if keys
+        let pad = frame.as_ref().is_some_and(|f| {
+            f.context == ControllerContext::Walk
+                && epoch.as_ref().is_some_and(|e| f.current_for(local.0, e.0))
+                && f.pressed(ControlAction::Workbench)
+        });
+        if (keys
             .as_ref()
             .is_some_and(|keys| keys.just_pressed(KeyCode::KeyF))
+            || pad)
             && let Some(origin) = origin.as_deref_mut()
         {
             shop::open_workbench(&mut mode, origin);
