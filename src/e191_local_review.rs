@@ -135,6 +135,7 @@ struct Review {
     released: Option<KeyCode>,
     armed: Option<(Entity, Instant)>,
     capture: Option<CaptureAttempt>,
+    accepted_captures: u8,
     baseline: Option<Preferences>,
     original: Option<Vec<u8>>,
     done: bool,
@@ -299,6 +300,7 @@ fn prepare_review(phase: Phase) -> Option<Review> {
         released: None,
         armed: None,
         capture: None,
+        accepted_captures: 0,
         baseline: None,
         original,
         done: false,
@@ -520,6 +522,7 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
     }
     let step = r.step;
     let main = name.contains("main-");
+    let expected_size = crate::review_ui::size();
     let rejected = r.proof.join(format!(
         "rejected-{}-{attempt:02}.png",
         name.trim_end_matches(".png")
@@ -536,13 +539,14 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
         let Ok(img)=event.image.clone().try_into_dynamic()else{c.status=CaptureStatus::Failed;return;};
         let rgb=img.to_rgb8();
         let Some(coverage)=CaptureCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw(),main) else {c.status=CaptureStatus::Failed;return;};
-        let accepted=coverage.ready();
+        let accepted=coverage.ready() && (rgb.width(),rgb.height())==expected_size;
         let target=if accepted{&path}else{&rejected};
         // Reject prior evidence rather than overwriting either an accepted or
         // rejected file. Saved RGB is the exact readback measured above.
         if !absent(target)||rgb.save(target).is_err(){c.status=CaptureStatus::Failed;return;}
-        info!("REVIEW E191 screenshot stage={step} attempt={attempt} accepted={accepted} nonblack={:.5} bright={:.5} cyan={:.5} size={}x{}",coverage.nonblack,coverage.bright,coverage.cyan,rgb.width(),rgb.height());
+        info!("REVIEW E191 screenshot stage={step} attempt={attempt} accepted={accepted} nonblack={:.5} bright={:.5} cyan={:.5} size={}x{} expected={:?}",coverage.nonblack,coverage.bright,coverage.cyan,rgb.width(),rgb.height(),expected_size);
         c.status=if accepted{CaptureStatus::Accepted}else{CaptureStatus::Retry(Instant::now())};
+        if accepted {review.accepted_captures=review.accepted_captures.saturating_add(1); }
     });
     false
 }
@@ -597,6 +601,12 @@ fn fresh_report(world: &mut World) -> bool {
         })
 }
 fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
+    let expected = if r.phase == Phase::Prepare { 4 } else { 2 };
+    let (pass, reason) = if pass && r.accepted_captures != expected {
+        (false, "incomplete accepted screenshot count")
+    } else {
+        (pass, reason)
+    };
     r.done = true;
     info!(
         "REVIEW E191 {:?} {} stage={} reason={reason}",
@@ -611,7 +621,7 @@ fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
             r.phase,
             id.version(),
             id.commit(),
-            if r.phase == Phase::Prepare { 4 } else { 2 }
+            r.accepted_captures
         );
         fs::OpenOptions::new()
             .create_new(true)

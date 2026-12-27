@@ -72,6 +72,13 @@ Run-Phase 'restart'
 if((Get-FileHash -LiteralPath $prefPath -Algorithm SHA256).Hash -ne $prefHash -or (Report-Fingerprints) -ne $reportHash){throw 'Preferences/report changed during read-only restart check.'}
 foreach($name in 'main-de.png','draft-en.png','main-en.png','report-review.png','restart-main-en.png','restart-settings-en.png'){
     $file=Get-Item -LiteralPath (Join-Path $proof $name)
-    if($file.Length-le 0){throw "Missing nonempty screenshot $name"}
+    $f=[IO.File]::OpenRead($file.FullName)
+    try {
+        $header=[byte[]]::new(24)
+        if($f.Read($header,0,24)-ne 24 -or [Convert]::ToHexString([byte[]]$header[0..7])-ne '89504E470D0A1A0A' -or [Text.Encoding]::ASCII.GetString($header,12,4)-ne 'IHDR'){throw "Invalid PNG $name"}
+        $w=[int]($header[16]*16777216+$header[17]*65536+$header[18]*256+$header[19])
+        $h=[int]($header[20]*16777216+$header[21]*65536+$header[22]*256+$header[23])
+        if("${w}x${h}"-ne $Size){throw "E191 $name unexpected actual PNG size ${w}x${h}, required $Size"}
+    } finally { $f.Dispose() }
 }
 "E191 native local menu/report/restart proof complete; actual report untouched across restart, no report screenshot."
