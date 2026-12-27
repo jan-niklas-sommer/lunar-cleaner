@@ -251,14 +251,14 @@
     },
     {
       "task": "E196-DOT-SOAK",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/soak",
         "docs/abnahme/E196-doti.md"
       ],
-      "note": "Safe repeatable local two-process soak orchestration using existing real game protocol/test routes and actual metrics; no long GPU benchmark now",
-      "updated": "2026-12-27T18:09:00+00:00"
+      "note": "ea7a29c runner + 8/8 real Python safety tests; actual new short/long game runs pending",
+      "updated": "2026-12-27T18:23:43+00:00"
     },
     {
       "task": "E129-DOT-WORKSHOP",
@@ -324,6 +324,17 @@
       ],
       "note": "User approves small class-bounded step-assist; shared explicit opt-in smooth contour applies both ray/surface and real vehicle contact, existing exact starter and cliffs preserved",
       "updated": "2026-12-27T18:22:01+00:00"
+    },
+    {
+      "task": "E198-DOT-FEEDBACK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/ui/playtest_feedback.rs",
+        "docs/abnahme/E198-doti.md"
+      ],
+      "note": "Extend existing E187 local report with deliberate typed location/category/bounded annotation and no private data leakage; no automatic sending",
+      "updated": "2026-12-27T18:23:43+00:00"
     }
   ],
   "acks": [
@@ -351,5 +362,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:22:01+00:00"
+  "reported_at": "2026-12-27T18:23:43+00:00"
 }
