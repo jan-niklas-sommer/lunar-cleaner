@@ -31,6 +31,9 @@ use crate::{
 };
 use bevy::{math::DVec3, prelude::*};
 
+#[path="review_mixed_biomes.rs"]
+mod mixed_review;
+
 #[path = "review_volume_pair.rs"]
 mod grove_pair;
 
@@ -77,6 +80,7 @@ struct Plan {
     grove: Option<GroveTarget>,
 }
 pub(super) fn install(app: &mut App, case: &str) {
+    if case.starts_with("volume:mixed") { mixed_review::install(app); return; }
     if grove_pair::install(app, case) { return; }
     if case.starts_with("volume:") && !case.starts_with("volume:coast") {
         app.init_resource::<VolumeReview>();
@@ -759,6 +763,7 @@ fn report(world: &mut World, plan: Plan, frame: u32) {
     );
 }
 pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
+    if case.starts_with("volume:mixed") { mixed_review::frame(world, frame, case); return; }
     if grove_pair::frame(world, frame, case) { return; }
     if *world.resource::<Role>() != Role::Solo
         || *world.resource::<State<GameState>>().get() != GameState::Playing
