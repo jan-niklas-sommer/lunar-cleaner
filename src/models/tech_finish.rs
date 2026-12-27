@@ -10,7 +10,7 @@ use crate::{
         animation::{ToolMotion, ToolMotionSet},
         bots::RobotModelId,
         early::{ToolModelSet, ToolMount},
-        registry::{ModelReady, ModelTint},
+        registry::{ModelReady, ModelSlot, ModelTint},
         supply::BuildingVisualId,
     },
     session::{GameState, Players, types::BuildKind},
@@ -29,9 +29,13 @@ enum Tone {
     Warm,
     Plasma,
     Teal,
+    Authored,
 }
 impl Tone {
     fn parse(name: &str) -> Option<Self> {
+        if matches!(name, "Glow" | "Plasma" | "Lava") {
+            return Some(Self::Authored);
+        }
         if !name.starts_with("E151_Optical") {
             return None;
         }
@@ -44,8 +48,11 @@ impl Tone {
         }
     }
 
-    fn emission(self) -> LinearRgba {
+    fn emission(self, base: LinearRgba) -> LinearRgba {
         match self {
+            // The new plasma is cyan, not the legacy violet. Increase only
+            // radiance, retaining each GLB's emissive chromaticity.
+            Self::Authored => LinearRgba::rgb(base.red * 2.4, base.green * 2.4, base.blue * 2.4),
             Self::Warm => LinearRgba::rgb(2.4, 0.62, 0.10),
             Self::Plasma => LinearRgba::rgb(0.65, 0.24, 2.4),
             Self::Teal => LinearRgba::rgb(0.10, 1.15, 0.92),
@@ -84,7 +91,7 @@ impl Variants {
             return Some(h.clone());
         }
         let mut next = materials.get(source.id())?.clone();
-        next.emissive = tone.emission();
+        next.emissive = tone.emission(next.emissive);
         let h = materials.add(next);
         self.active.insert(source.id(), h.clone());
         Some(h)
@@ -123,6 +130,7 @@ fn attach(
         Option<&BuildingVisualId>,
         Has<ModelReady>,
         Has<ModelTint>,
+        Option<&ModelSlot>,
     )>,
 ) {
     for (entity, name, mat) in &mesh {
@@ -132,12 +140,16 @@ fn attach(
         let mut current = entity;
         let mut owner = None;
         for _ in 0..24 {
-            if let Ok((tool, robot, building, ready, tint)) = owners.get(current) {
-                if tint {
+            if let Ok((tool, robot, building, ready, tint, slot)) = owners.get(current) {
+                if tint
+                    || (tone == Tone::Authored
+                        && slot
+                            .is_some_and(|s| tool.is_none() || !s.path.starts_with("models/e226/")))
+                {
                     break;
                 }
                 if tool.is_some() || robot.is_some() || building.is_some() {
-                    if ready {
+                    if ready && (tone != Tone::Authored || slot.is_some()) {
                         owner = if tool.is_some() {
                             Some(Owner::Tool(current))
                         } else if robot.is_some() {
@@ -279,6 +291,18 @@ mod tests {
         assert_eq!(Tone::parse("E151_Passive_plasma"), None);
     }
     #[test]
+    fn e226_lights_preserve_authored_color_and_exclude_gauges() {
+        let cyan = LinearRgba::rgb(0.25, 1., 0.5);
+        for name in ["Glow", "Lava", "Plasma"] {
+            let tone = Tone::parse(name).unwrap();
+            assert_eq!(tone.emission(cyan), LinearRgba::rgb(0.6, 2.4, 1.2));
+        }
+        for name in ["Fuel", "Screen", "Lamp", "Paint"] {
+            assert_eq!(Tone::parse(name), None);
+        }
+    }
+
+    #[test]
     fn active_material_cache_is_immutable_and_bounded() {
         let mut materials = Assets::<StandardMaterial>::default();
         let off = materials.add(StandardMaterial {
@@ -292,7 +316,10 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(variants.active.len(), 1);
         assert_eq!(materials.get(&off).unwrap().emissive, LinearRgba::BLACK);
-        assert_eq!(materials.get(&a).unwrap().emissive, Tone::Warm.emission());
+        assert_eq!(
+            materials.get(&a).unwrap().emissive,
+            Tone::Warm.emission(LinearRgba::BLACK)
+        );
         assert_eq!(materials.get(&a).unwrap().metallic, 0.62);
     }
 }

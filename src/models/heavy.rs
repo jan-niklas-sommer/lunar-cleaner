@@ -41,6 +41,7 @@ pub fn heavy_spec(key: &str) -> Option<ToolModelSpec> {
     };
     Some(ToolModelSpec {
         asset,
+        partner_lods: None,
         left_grip: left,
         outlets: [Some(Vec3::new(0.0, 0.06, z)), None],
     })
