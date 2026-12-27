@@ -264,12 +264,33 @@ fn fill_viewmodels(
     }
 }
 
+/// E191 graphical profiles control the existing sun only; do not install a
+/// competing directional light or alter the authoritative world geometry.
+fn apply_shadow_profile(
+    prefs: Option<Res<crate::preferences::Preferences>>,
+    mut atlas: ResMut<DirectionalLightShadowMap>,
+    mut suns: Query<&mut DirectionalLight, With<SunKey>>,
+) {
+    let Some(prefs) = prefs else { return };
+    let graphics = prefs.graphics;
+    let enabled = graphics.shadows_enabled() && review_effects_enabled();
+    let size = graphics.shadow_map_px() as usize;
+    if atlas.size != size {
+        atlas.size = size;
+    }
+    for mut light in &mut suns {
+        if light.shadow_maps_enabled != enabled {
+            light.shadow_maps_enabled = enabled;
+        }
+    }
+}
 pub struct LightingPlugin;
 impl Plugin for LightingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ViewmodelFillCache>()
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(Startup, spawn_sun)
+            .add_systems(Update, apply_shadow_profile)
             .add_systems(RoundSetup, align_sun)
             .add_systems(Update, align_menu_sun.run_if(in_state(GameState::Menu)))
             .add_systems(PostUpdate, suppress_viewmodel_shadows)
@@ -283,6 +304,48 @@ impl Plugin for LightingPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_profiles_drive_the_original_sun_not_an_extra_light() {
+        use crate::{
+            preferences::Preferences,
+            studio::display::{Graphics, Profile},
+        };
+        let mut a = App::new();
+        a.insert_resource(DirectionalLightShadowMap { size: 2048 });
+        let mut p = Preferences::default();
+        p.graphics = Graphics::profile(Profile::Performance).unwrap();
+        a.insert_resource(p);
+        a.add_systems(Update, apply_shadow_profile);
+        let sun = a
+            .world_mut()
+            .spawn((
+                SunKey,
+                DirectionalLight {
+                    shadow_maps_enabled: true,
+                    ..default()
+                },
+            ))
+            .id();
+        a.update();
+        assert_eq!(a.world().resource::<DirectionalLightShadowMap>().size, 512);
+        assert!(
+            !a.world()
+                .get::<DirectionalLight>(sun)
+                .unwrap()
+                .shadow_maps_enabled
+        );
+        a.world_mut().resource_mut::<Preferences>().graphics =
+            Graphics::profile(Profile::Quality).unwrap();
+        a.update();
+        assert_eq!(a.world().resource::<DirectionalLightShadowMap>().size, 2048);
+        assert_eq!(
+            a.world()
+                .get::<DirectionalLight>(sun)
+                .unwrap()
+                .shadow_maps_enabled,
+            review_effects_enabled()
+        );
+    }
     #[test]
     fn only_ego_meshes_lose_cast_shadows_including_late_imports() {
         let mut app = App::new();
