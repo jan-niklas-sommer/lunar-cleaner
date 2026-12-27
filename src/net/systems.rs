@@ -47,19 +47,34 @@ impl StateSender {
     /// Alles, was sich seit der letzten Sendung geändert hat und fällig ist.
     /// Einmal pro Tick aufrufen.
     pub fn changes(&mut self, world: &World) -> Vec<StateBlob> {
+        self.changes_with_pose_refresh(world, false)
+    }
+
+    /// A volatile frame may have moved confirmed guest poses away from our
+    /// last atomic byte baseline. After sending one, reconfirm complete typed
+    /// Players/Fleet in the *next atomic* delta even if bytes are unchanged.
+    /// Nothing but this explicit follow-up bypasses the normal cadence/dedup.
+    pub fn changes_with_pose_refresh(
+        &mut self,
+        world: &World,
+        refresh_poses: bool,
+    ) -> Vec<StateBlob> {
         self.tick = self.tick.wrapping_add(1);
         let mut blobs = Vec::new();
         for state in &world.resource::<Replication>().0 {
             let changed_at = (state.changed_at)(world);
             let old = self.sent.get(state.key);
-            if !due(state.key, self.tick) || old.is_some_and(|(at, _)| *at == changed_at) {
+            let force = refresh_poses && matches!(state.key, "spieler" | "flotte");
+            if !force
+                && (!due(state.key, self.tick) || old.is_some_and(|(at, _)| *at == changed_at))
+            {
                 continue;
             }
             let data = (state.encode)(world);
             // Mutabler Zugriff ohne echte Änderung kostet keine Bandbreite.
             let differs = old.is_none_or(|(_, sent)| *sent != data);
             self.sent.insert(state.key, (changed_at, data.clone()));
-            if differs {
+            if force || differs {
                 blobs.push(StateBlob {
                     key: state.key.into(),
                     data,
