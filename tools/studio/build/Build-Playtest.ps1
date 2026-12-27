@@ -89,6 +89,11 @@ try {
         $src=Get-SafePath $repo $relative;$dst=Get-SafePath $stage $relative
         Copy-Safe $src $dst
         if((Get-Sha $src) -ne (Get-Sha $dst)){throw "Asset kopiert sich nicht identisch: $relative"}
+        # Compare the exact reviewed runtime contract and its bytes to the immutable
+        # planning snapshot as well as against the live source. No late substitution.
+        if($plan.RuntimeHashes.ContainsKey($relative) -and (Get-Sha $dst) -cne $plan.RuntimeHashes[$relative]){
+            throw "E191-Laufzeitdatei änderte sich während der Paketierung: $relative"
+        }
     }
     $licenseCount=Write-Licenses $metadata $repo $stage
     Copy-Safe (Join-Path $PSScriptRoot 'Play-Eisplanet.cmd') (Join-Path $stage 'Play-Eisplanet.cmd')
@@ -129,6 +134,10 @@ Local playtest package only; no upload or automatic release publication.
         dependency_notices=$licenseCount;files=$assetHashes}
     Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
     & (Join-Path $stage 'Verify-Playtest.ps1') -Directory $stage
+    # Independent Core checker consumes the same approved committed production contract.
+    # Use the actual registered E180 mixer paths, including ambience. No build substitute.
+    & python -B (Join-Path $repo 'tools/verify_e191_package.py') --verify $stage --ambience
+    if($LASTEXITCODE -ne 0){throw "E191-Laufzeitprüfung fehlgeschlagen (Exit $LASTEXITCODE)."}
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zipTmp,[IO.Compression.CompressionLevel]::Optimal,$false)
     Assert-Archive $zipTmp (Join-Path $stage 'manifest.json')
     $name="Eisplanet-$version-$($commit.Substring(0,12))-win-x64-$($started.ToString('yyyyMMddTHHmmssZ'))-$($nonce.Substring(0,8))"
