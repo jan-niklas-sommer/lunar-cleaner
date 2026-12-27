@@ -285,6 +285,7 @@ fn smooth_fleet(
     fleet: Res<Fleet>,
     grid: Option<Res<PlanetGrid>>,
     ice: Option<Res<IceWorld>>,
+    home: Option<Res<crate::game::home_base::HomeBase>>,
     mut smooth: ResMut<SmoothFleet>,
 ) {
     let contact = grid
@@ -297,7 +298,17 @@ fn smooth_fleet(
             .entry(vehicle.id)
             .or_insert_with(|| SmoothVehicle::new(vehicle));
         if let Some(contact) = &contact {
-            shown.advance_volume(vehicle, contact, time.delta_secs_f64());
+            if super::terrain_contact::near_paid_station(contact,home.as_deref(),vehicle){
+                // Narrow paid bays: display the accepted authoritative root,
+                // never interpolate through a post or snap down to underlying ice.
+                *shown=SmoothVehicle::new(vehicle);
+                if !vehicle.flying{
+                    shown.contact_up=super::terrain_contact::station_vehicle_frame(contact,home.as_deref(),vehicle)
+                        .map_or_else(||shown.up(),|f|f.normal);
+                }
+            }else{
+                shown.advance_volume(vehicle, contact, time.delta_secs_f64());
+            }
         } else {
             shown.advance(vehicle, time.delta_secs_f64());
         }

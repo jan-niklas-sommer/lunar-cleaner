@@ -505,7 +505,7 @@ impl HomeBase {
         self.expansion
             .shapes
             .iter()
-            .filter(|s| !s.wall)
+            .filter(|s| !s.wall && matches!(s.collider.as_str(),"COL_Deck"|"COL_Ramp"))
             .filter_map(|s| s.slab(self, dir))
             .filter(|surface| surface.top <= previous_contact_height_m + max_step_m + 0.001)
             .map(|surface| surface.top)
@@ -515,6 +515,56 @@ impl HomeBase {
     /// posts/workbench/roof/ramp. Inputs are existing actor root path and
     /// measured hull envelope from the real vehicle controller; no invented
     /// fleet coordinate or teleport. Conservative on huge invalid leaps.
+    /// Conservative finite bounds of the paid canonical collision set. No
+    /// reservations/parking corridors are solids. Broadphase excludes far
+    /// terrain from station-aware support/sweep work.
+    pub(crate) fn station_collision_extent_m(&self)->Option<f64>{
+        if !self.enabled || self.expansion.shapes.is_empty(){return None;}
+        Some(self.expansion.shapes.iter().map(|s|{
+            let x=s.bounds.min.x.abs().max(s.bounds.max.x.abs());
+            let z=s.bounds.min.z.abs().max(s.bounds.max.z.abs()); x.hypot(z)
+        }).fold(0.,f64::max))
+    }
+    /// Real model envelope in body coordinates (+X right,+Y normal,-Z forward)
+    /// transformed into the exact base chart. The existing E109 swept path
+    /// invokes this at every accepted step, not just at a distant destination.
+    /// The fitted support-plane is allowed to rest on a real deck/ramp; a
+    /// slab above that plane remains a solid (including its underside).
+    pub(crate) fn station_model_clearance(
+        &self,pos:DVec3,forward:DVec3,normal:DVec3,min:DVec3,max:DVec3
+    )->bool{
+        if self.station_collision_extent_m().is_none(){return true;}
+        if !pos.is_finite()||!forward.is_finite()||!normal.is_finite()||!min.is_finite()||!max.is_finite()
+            || min.cmpgt(max).any(){return false;}
+        let Some(n)=normal.try_normalize()else{return false;};
+        let Some(f)=(forward-n*forward.dot(n)).try_normalize()else{return false;};
+        let right=f.cross(n);
+        let mut a=DVec3::splat(f64::INFINITY);let mut b=-a;
+        for x in [min.x,max.x]{for y in [min.y,max.y]{for z in [min.z,max.z]{
+            let q=self.local(pos+right*x+n*y-f*z);a=a.min(q);b=b.max(q);
+        }}}
+        let origin=self.local(pos+n*min.y);
+        let local_n=DVec3::new(n.dot(self.right()),n.dot(self.anchor),n.dot(self.back()));
+        self.expansion.shapes.iter().all(|s|{
+            let q=s.bounds;
+            let x0=a.x.max(q.min.x);let x1=b.x.min(q.max.x);
+            let z0=a.z.max(q.min.z);let z1=b.z.min(q.max.z);
+            if x1<=x0+0.001||z1<=z0+0.001{return true;}
+            let top=s.top(z0).max(s.top(z1));
+            let bottom=s.bottom(z0).min(s.bottom(z1));
+            if b.y<=bottom+0.001||a.y>=top-0.001{return true;}
+            // The analytic support plane must be above the entire overlapped
+            // floor patch. A sloping deck is not a whole vertical AABB.
+            if !s.wall&&matches!(s.collider.as_str(),"COL_Deck"|"COL_Ramp")&&local_n.y>0.1{
+                return [x0,x1].into_iter().all(|x|[z0,z1].into_iter().all(|z|{
+                    let lower=origin.y-(local_n.x*(x-origin.x)+local_n.z*(z-origin.z))/local_n.y;
+                    lower>=s.top(z)-0.025 // existing station contact skin, not class step inflation
+                }));
+            }
+            false
+        })
+    }
+
     pub fn station_vehicle_clearance(
         &self,
         from: DVec3,

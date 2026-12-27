@@ -194,6 +194,11 @@ pub trait ContactSurface {
     fn step_assist_m(&self, _class_step_m: f64) -> f64 {
         0.
     }
+    /// The existing solver supplies each actual accepted support reference to
+    /// layered station platforms. Ordinary terrain is unchanged.
+    fn set_contact_reference(&self,_pos:DVec3,_normal:DVec3,_spec:&ContactSpec){}
+    fn pose_clear(&self,_pos:DVec3,_forward:DVec3,_normal:DVec3)->bool{true}
+
     /// A positive answer is an exact proof of an untouched uniform starter
     /// surface over the ENTIRE queried disk, not a few equal point samples.
     /// Unknown surfaces conservatively require the full contact solver.
@@ -363,6 +368,94 @@ impl ContactSurface for VolumeContact<'_> {
             return self.sample_continuous(dir);
         }
         self.sample_exact(dir)
+    }
+}
+
+/// Outward-rounded transformed primitive bounds of all three actual E226
+/// authored GLB LODs, conservatively expanded for existing animated trim/steer
+/// envelopes. Root orientation is identical to VehicleVisual. No collision
+/// dimensions are inferred from the old coarse boarding radius.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct StationHull{pub min:DVec3,pub max:DVec3}
+impl StationHull{
+    pub(crate) fn vehicle(kind:VehicleKind)->Self{
+        let (min,max)=match kind{
+            VehicleKind::GKlasse=>([-1.45,-0.002,-2.70],[1.45,3.00,2.70]),
+            VehicleKind::Unimog=>([-2.75,-0.004,-3.75],[2.75,3.52,3.25]),
+            VehicleKind::Cessna=>([-5.495,0.002,-3.531],[5.495,3.066,4.950]),
+            VehicleKind::Hovercraft=>([-5.10,-0.41,-5.27],[5.10,3.72,4.15]),
+            VehicleKind::Raumschiff=>([-10.96,-0.66,-9.66],[10.96,5.35,9.63]),
+        };
+        Self{min:DVec3::from_array(min),max:DVec3::from_array(max)}
+    }
+    pub(crate) fn robot(key:&str,width:f64)->Option<Self>{
+        use crate::game::base_hangar::{SMALL_ROBOT_BOUNDS,LARGE_ROBOT_BOUNDS};
+        let b=match key{
+            "kleiner_roboter"=>SMALL_ROBOT_BOUNDS*width,
+            "grosser_roboter"=>LARGE_ROBOT_BOUNDS*(width/3.),
+            _=>return None,
+        };
+        (width.is_finite()&&width>0.).then_some(Self{min:DVec3::new(-b.x,0.,-b.z),max:b})
+    }
+    fn extent(self)->f64{
+        self.min.x.abs().max(self.max.x.abs()).hypot(self.min.z.abs().max(self.max.z.abs()))
+    }
+}
+#[derive(Clone,Copy)]
+struct StationReference{pos:DVec3,normal:DVec3,offset:f64,step:f64}
+/// One E109 adapter; no second movement controller, no copied ice field,
+/// no virtual access surfaces. With no paid geometry all operations delegate.
+pub(crate) struct StationContact<'a>{
+    terrain:&'a VolumeContact<'a>,
+    home:Option<&'a crate::game::home_base::HomeBase>,
+    hull:StationHull,
+    extent:Option<f64>,
+    prior:std::cell::Cell<StationReference>,
+}
+impl<'a> StationContact<'a>{
+    pub(crate) fn new(terrain:&'a VolumeContact<'a>,home:Option<&'a crate::game::home_base::HomeBase>,
+        pos:DVec3,spec:&ContactSpec,hull:StationHull)->Self{
+        let extent=home.and_then(|h|h.station_collision_extent_m()).map(|r|r+hull.extent()+2.);
+        Self{terrain,home,hull,extent,prior:std::cell::Cell::new(StationReference{pos,normal:pos.normalize_or_zero(),offset:spec.abstand_m,step:spec.stufe_m})}
+    }
+    pub(crate) fn near(&self,pos:DVec3,extra:f64)->bool{
+        self.extent.zip(self.home).is_some_and(|(extent,base)|pos.try_normalize().is_some_and(|d|
+            d.distance(base.anchor)*self.terrain.reference_radius_m()<=extent+extra))
+    }
+}
+pub(crate) fn station_robot_contact<'a>(terrain:&'a VolumeContact<'a>,home:Option<&'a crate::game::home_base::HomeBase>,
+    pos:DVec3,spec:&ContactSpec,hull:StationHull)->StationContact<'a>{
+    StationContact::new(terrain,home,pos,spec,hull)
+}
+impl ContactSurface for StationContact<'_>{
+    fn reference_radius_m(&self)->f64{self.terrain.reference_radius_m()}
+    fn sample_step_m(&self)->f64{self.terrain.sample_step_m()}
+    fn step_assist_m(&self,class_step_m:f64)->f64{self.terrain.step_assist_m(class_step_m)}
+    fn uniform_flat_radius(&self,direction:DVec3,extent_m:f64)->Option<f64>{
+        if self.near(direction,extent_m){None}else{self.terrain.uniform_flat_radius(direction,extent_m)}
+    }
+    fn sample(&self,dir:DVec3)->Option<GroundSample>{
+        let mut ground=self.terrain.sample(dir)?;
+        if !self.near(dir,0.){return Some(ground);}
+        let base=self.home?;
+        let p=self.prior.get();let d=dir.try_normalize()?;
+        // Same prior physical support plane across all wheel/tread probes.
+        let denom=p.normal.dot(d);if denom<=0.05{return Some(ground);}
+        let old_floor=(p.pos-p.normal*p.offset).dot(p.normal)/denom;
+        let r=self.reference_radius_m();
+        let top=r+base.station_vehicle_floor(d,old_floor-r,ground.terrain_radius_m-r,p.step);
+        if top>ground.terrain_radius_m+1e-8{
+            ground.terrain_radius_m=top;ground.water_radius_m=None;
+            // Do not claim underlying ice actually melted merely because a
+            // solid deck supports a wheel.
+        }
+        Some(ground)
+    }
+    fn set_contact_reference(&self,pos:DVec3,normal:DVec3,spec:&ContactSpec){
+        self.prior.set(StationReference{pos,normal,offset:spec.abstand_m,step:spec.stufe_m});
+    }
+    fn pose_clear(&self,pos:DVec3,forward:DVec3,normal:DVec3)->bool{
+        !self.near(pos,0.)||self.home.is_some_and(|h|h.station_model_clearance(pos,forward,normal,self.hull.min,self.hull.max))
     }
 }
 
@@ -835,10 +928,14 @@ fn traverse_ground_impl(
             None => support_frame(surface, spec, dir, heading),
         }
     };
+    surface.set_contact_reference(before,a,spec);
     let Some(mut old) = frame_at(a, old_forward) else {
         return stopped(before, old_forward, BlockReason::Invalid);
     };
     let target_radius = old.radius_m + spec.abstand_m;
+    if !surface.pose_clear(a*target_radius,old_forward,old.normal){
+        return stopped(before,old_forward,BlockReason::Invalid);
+    }
     // Partner's excavation under a parked vehicle is a genuine descent,
     // never a horizontal teleport. During settling it cannot emit work.
     let gap = before.length() - target_radius;
@@ -856,6 +953,9 @@ fn traverse_ground_impl(
         } else {
             target_radius
         };
+        if !surface.pose_clear(a*y,old_forward,old.normal){
+            return stopped(before,old_forward,BlockReason::Invalid);
+        }
         return Traversal {
             pos: a * y,
             forward: old_forward,
@@ -886,6 +986,7 @@ fn traverse_ground_impl(
             result.blocked = Some(BlockReason::Invalid);
             break;
         };
+        surface.set_contact_reference(result.pos,old.normal,spec);
         let Some(frame) = frame_at(dir, heading) else {
             result.blocked = Some(BlockReason::Invalid);
             break;
@@ -902,6 +1003,9 @@ fn traverse_ground_impl(
         if (frame.radius_m - old.radius_m).abs() > step_limit {
             result.blocked = Some(BlockReason::Step);
             break;
+        }
+        if !surface.pose_clear(dir*(frame.radius_m+spec.abstand_m),heading,frame.normal){
+            result.blocked=Some(BlockReason::Invalid);break;
         }
         old = frame;
         result = Traversal {
@@ -927,10 +1031,25 @@ pub fn constrain_ground(
     vehicle: &mut Vehicle,
     dt: f64,
 ) -> Traversal {
+    constrain_ground_surface(contact,contact,before,vehicle,dt)
+}
+pub(crate) fn constrain_ground_station(
+    contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,before:&Vehicle,vehicle:&mut Vehicle,dt:f64
+)->Traversal{
+    let spec=contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
+    let surface=StationContact::new(contact,home,before.pos,spec,StationHull::vehicle(vehicle.kind));
+    if !surface.near(before.pos,before.pos.distance(vehicle.pos)) && !surface.near(vehicle.pos,0.){
+        return constrain_ground(contact,before,vehicle,dt);
+    }
+    constrain_ground_surface(contact,&surface,before,vehicle,dt)
+}
+fn constrain_ground_surface(
+    contact:&VolumeContact<'_>,surface:&impl ContactSurface,before:&Vehicle,vehicle:&mut Vehicle,dt:f64
+)->Traversal{
     let settings = &contact.profile().strata.fahrwerk;
     let spec = settings.vehicle(vehicle.kind);
     let result = traverse_vehicle_ground(
-        contact,
+        surface,
         spec,
         vehicle.kind,
         f64::from(vehicle.intent.steer),
@@ -948,6 +1067,25 @@ pub fn constrain_ground(
         vehicle.working = false;
     }
     result
+}
+
+pub(crate) fn station_vehicle_frame(
+    contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,v:&Vehicle,
+)->Option<ContactFrame>{
+    let spec=contact.profile().strata.fahrwerk.vehicle(v.kind);
+    let surface=StationContact::new(contact,home,v.pos,spec,StationHull::vehicle(v.kind));
+    vehicle_support_frame(&surface,spec,v.kind,v.pos,v.forward,f64::from(v.intent.steer))
+}
+pub(crate) fn station_flight_floor(
+    contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,v:&Vehicle,
+)->Option<f64>{
+    let spec=contact.profile().strata.fahrwerk.vehicle(v.kind);
+    let surface=StationContact::new(contact,home,v.pos,spec,StationHull::vehicle(v.kind));
+    flight_floor(&surface,spec,v.pos,v.forward)
+}
+pub(crate) fn near_paid_station(contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,v:&Vehicle)->bool{
+    let spec=contact.profile().strata.fahrwerk.vehicle(v.kind);
+    StationContact::new(contact,home,v.pos,spec,StationHull::vehicle(v.kind)).near(v.pos,0.)
 }
 
 /// Actual valid resting support; work/supply must not treat a settling or
@@ -1068,6 +1206,21 @@ pub fn constrain_flight(
     vehicle: &mut Vehicle,
     landing: bool,
 ) -> bool {
+    constrain_flight_surface(contact,contact,before,vehicle,landing)
+}
+pub(crate) fn constrain_flight_station(
+    contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,before:&Vehicle,vehicle:&mut Vehicle,landing:bool
+)->bool{
+    let spec=contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
+    let surface=StationContact::new(contact,home,before.pos,spec,StationHull::vehicle(vehicle.kind));
+    if !surface.near(before.pos,before.pos.distance(vehicle.pos)) && !surface.near(vehicle.pos,0.){
+        return constrain_flight(contact,before,vehicle,landing);
+    }
+    constrain_flight_surface(contact,&surface,before,vehicle,landing)
+}
+fn constrain_flight_surface(
+    contact:&VolumeContact<'_>,surface:&impl ContactSurface,before:&Vehicle,vehicle:&mut Vehicle,landing:bool
+)->bool{
     let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
     let (Some(a), Some(b)) = (before.pos.try_normalize(), vehicle.pos.try_normalize()) else {
         *vehicle = before.clone();
@@ -1090,12 +1243,13 @@ pub fn constrain_flight(
         let Some(heading) = tangent(dir, before.forward.lerp(vehicle.forward, t)) else {
             break;
         };
-        let Some(mut floor) = flight_floor(contact, spec, dir, heading) else {
+        surface.set_contact_reference(last_pos,last_pos.normalize(),spec);
+        let Some(mut floor) = flight_floor(surface, spec, dir, heading) else {
             break;
         };
         let altitude = before.pos.length() + (vehicle.pos.length() - before.pos.length()) * t;
         if vehicle.kind == VehicleKind::Cessna && altitude - floor < 2.0 {
-            let Some(frame) = vehicle_support_frame(contact, spec, vehicle.kind, dir, heading, 0.0)
+            let Some(frame) = vehicle_support_frame(surface, spec, vehicle.kind, dir, heading, 0.0)
             else {
                 break;
             };
@@ -1104,7 +1258,7 @@ pub fn constrain_flight(
         if altitude < floor + spec.abstand_m - EPS {
             if landing && !spec.schwebend && vehicle.pos.length() <= before.pos.length() {
                 if let Some(frame) = vehicle_support_frame(
-                    contact,
+                    surface,
                     spec,
                     vehicle.kind,
                     dir,
@@ -1113,6 +1267,7 @@ pub fn constrain_flight(
                 )
                 .filter(|frame| frame.obstruction(spec).is_none())
                 {
+                    if !surface.pose_clear(dir*(frame.radius_m+spec.abstand_m),heading,frame.normal){break;}
                     vehicle.pos = dir * (frame.radius_m + spec.abstand_m);
                     vehicle.forward = heading;
                     vehicle.flying = false;
@@ -1121,6 +1276,7 @@ pub fn constrain_flight(
             }
             break;
         }
+        if !surface.pose_clear(dir*altitude,heading,dir){break;}
         last_pos = dir * altitude;
         last_heading = heading;
         if i == count {
@@ -1131,7 +1287,7 @@ pub fn constrain_flight(
                 // must not label a still-airborne plane landed.
                 let landed = landing
                     && vehicle_support_frame(
-                        contact,
+                        surface,
                         spec,
                         vehicle.kind,
                         dir,
