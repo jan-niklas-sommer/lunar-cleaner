@@ -1,0 +1,1243 @@
+{
+  "schema": 1,
+  "raster_sizes": [
+    16,
+    24,
+    48,
+    96
+  ],
+  "assets": [
+    {
+      "category": "status",
+      "id": "ice-alien-ink",
+      "source": "studio/cozy/icons/status/ice-alien-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-alien-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-alien-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-alien-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-alien-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-alien-light",
+      "source": "studio/cozy/icons/status/ice-alien-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-alien-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-alien-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-alien-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-alien-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-alien-snow",
+      "source": "studio/cozy/icons/status/ice-alien-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-alien-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-alien-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-alien-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-alien-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-alien",
+      "source": "studio/cozy/icons/status/ice-alien.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-alien-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-alien-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-alien-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-alien-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-ancient-ink",
+      "source": "studio/cozy/icons/status/ice-ancient-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-ancient-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-ancient-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-ancient-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-ancient-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-ancient-light",
+      "source": "studio/cozy/icons/status/ice-ancient-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-ancient-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-ancient-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-ancient-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-ancient-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-ancient-snow",
+      "source": "studio/cozy/icons/status/ice-ancient-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-ancient-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-ancient-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-ancient-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-ancient-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-ancient",
+      "source": "studio/cozy/icons/status/ice-ancient.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-ancient-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-ancient-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-ancient-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-ancient-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-black-ink",
+      "source": "studio/cozy/icons/status/ice-black-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-black-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-black-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-black-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-black-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-black-light",
+      "source": "studio/cozy/icons/status/ice-black-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-black-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-black-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-black-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-black-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-black-snow",
+      "source": "studio/cozy/icons/status/ice-black-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-black-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-black-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-black-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-black-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-black",
+      "source": "studio/cozy/icons/status/ice-black.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-black-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-black-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-black-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-black-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-blue-ink",
+      "source": "studio/cozy/icons/status/ice-blue-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-blue-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-blue-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-blue-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-blue-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-blue-light",
+      "source": "studio/cozy/icons/status/ice-blue-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-blue-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-blue-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-blue-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-blue-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-blue-snow",
+      "source": "studio/cozy/icons/status/ice-blue-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-blue-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-blue-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-blue-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-blue-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-blue",
+      "source": "studio/cozy/icons/status/ice-blue.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-blue-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-blue-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-blue-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-blue-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-crystal-ink",
+      "source": "studio/cozy/icons/status/ice-crystal-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-crystal-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-crystal-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-crystal-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-crystal-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-crystal-light",
+      "source": "studio/cozy/icons/status/ice-crystal-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-crystal-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-crystal-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-crystal-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-crystal-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-crystal-snow",
+      "source": "studio/cozy/icons/status/ice-crystal-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-crystal-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-crystal-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-crystal-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-crystal-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-crystal",
+      "source": "studio/cozy/icons/status/ice-crystal.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-crystal-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-crystal-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-crystal-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-crystal-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-glacier-ink",
+      "source": "studio/cozy/icons/status/ice-glacier-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-glacier-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-glacier-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-glacier-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-glacier-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-glacier-light",
+      "source": "studio/cozy/icons/status/ice-glacier-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-glacier-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-glacier-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-glacier-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-glacier-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-glacier-snow",
+      "source": "studio/cozy/icons/status/ice-glacier-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-glacier-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-glacier-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-glacier-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-glacier-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-glacier",
+      "source": "studio/cozy/icons/status/ice-glacier.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-glacier-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-glacier-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-glacier-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-glacier-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-normal-ink",
+      "source": "studio/cozy/icons/status/ice-normal-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-normal-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-normal-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-normal-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-normal-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-normal-light",
+      "source": "studio/cozy/icons/status/ice-normal-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-normal-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-normal-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-normal-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-normal-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-normal-snow",
+      "source": "studio/cozy/icons/status/ice-normal-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-normal-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-normal-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-normal-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-normal-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-normal",
+      "source": "studio/cozy/icons/status/ice-normal.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-normal-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-normal-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-normal-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-normal-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-snow-ink",
+      "source": "studio/cozy/icons/status/ice-snow-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-snow-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-snow-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-snow-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-snow-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-snow-light",
+      "source": "studio/cozy/icons/status/ice-snow-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-snow-light-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-snow-light-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-snow-light-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-snow-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-snow-snow",
+      "source": "studio/cozy/icons/status/ice-snow-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-snow-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-snow-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-snow-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-snow-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "ice-snow",
+      "source": "studio/cozy/icons/status/ice-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/ice-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/ice-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/ice-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/ice-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-homebase-ink",
+      "source": "studio/cozy/icons/status/nav-homebase-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-homebase-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-homebase-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-homebase-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-homebase-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-homebase-light",
+      "source": "studio/cozy/icons/status/nav-homebase-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-homebase-light-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-homebase-light-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-homebase-light-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-homebase-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-homebase-snow",
+      "source": "studio/cozy/icons/status/nav-homebase-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-homebase-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-homebase-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-homebase-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-homebase-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-homebase",
+      "source": "studio/cozy/icons/status/nav-homebase.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-homebase-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-homebase-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-homebase-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-homebase-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-map-ink",
+      "source": "studio/cozy/icons/status/nav-map-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-map-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-map-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-map-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-map-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-map-light",
+      "source": "studio/cozy/icons/status/nav-map-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-map-light-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-map-light-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-map-light-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-map-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-map-snow",
+      "source": "studio/cozy/icons/status/nav-map-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-map-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-map-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-map-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-map-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-map",
+      "source": "studio/cozy/icons/status/nav-map.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-map-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-map-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-map-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-map-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-shop-ink",
+      "source": "studio/cozy/icons/status/nav-shop-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-shop-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-shop-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-shop-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-shop-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-shop-light",
+      "source": "studio/cozy/icons/status/nav-shop-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-shop-light-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-shop-light-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-shop-light-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-shop-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-shop-snow",
+      "source": "studio/cozy/icons/status/nav-shop-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-shop-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-shop-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-shop-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-shop-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-shop",
+      "source": "studio/cozy/icons/status/nav-shop.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-shop-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-shop-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-shop-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-shop-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-statistics-ink",
+      "source": "studio/cozy/icons/status/nav-statistics-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-statistics-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-statistics-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-statistics-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-statistics-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-statistics-light",
+      "source": "studio/cozy/icons/status/nav-statistics-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-statistics-light-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-statistics-light-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-statistics-light-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-statistics-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-statistics-snow",
+      "source": "studio/cozy/icons/status/nav-statistics-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-statistics-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-statistics-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-statistics-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-statistics-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "nav-statistics",
+      "source": "studio/cozy/icons/status/nav-statistics.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/nav-statistics-16.png",
+        "24": "studio/cozy/icons/status/raster/nav-statistics-24.png",
+        "48": "studio/cozy/icons/status/raster/nav-statistics-48.png",
+        "96": "studio/cozy/icons/status/raster/nav-statistics-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-gas-ink",
+      "source": "studio/cozy/icons/status/resource-gas-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-gas-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-gas-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-gas-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-gas-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-gas-light",
+      "source": "studio/cozy/icons/status/resource-gas-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-gas-light-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-gas-light-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-gas-light-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-gas-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-gas-snow",
+      "source": "studio/cozy/icons/status/resource-gas-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-gas-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-gas-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-gas-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-gas-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-gas",
+      "source": "studio/cozy/icons/status/resource-gas.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-gas-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-gas-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-gas-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-gas-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-money-ink",
+      "source": "studio/cozy/icons/status/resource-money-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-money-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-money-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-money-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-money-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-money-light",
+      "source": "studio/cozy/icons/status/resource-money-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-money-light-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-money-light-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-money-light-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-money-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-money-snow",
+      "source": "studio/cozy/icons/status/resource-money-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-money-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-money-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-money-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-money-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-money",
+      "source": "studio/cozy/icons/status/resource-money.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-money-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-money-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-money-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-money-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-plasma-ink",
+      "source": "studio/cozy/icons/status/resource-plasma-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-plasma-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-plasma-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-plasma-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-plasma-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-plasma-light",
+      "source": "studio/cozy/icons/status/resource-plasma-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-plasma-light-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-plasma-light-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-plasma-light-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-plasma-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-plasma-snow",
+      "source": "studio/cozy/icons/status/resource-plasma-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-plasma-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-plasma-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-plasma-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-plasma-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-plasma",
+      "source": "studio/cozy/icons/status/resource-plasma.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-plasma-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-plasma-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-plasma-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-plasma-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-power-ink",
+      "source": "studio/cozy/icons/status/resource-power-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-power-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-power-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-power-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-power-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-power-light",
+      "source": "studio/cozy/icons/status/resource-power-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-power-light-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-power-light-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-power-light-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-power-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-power-snow",
+      "source": "studio/cozy/icons/status/resource-power-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-power-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-power-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-power-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-power-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "resource-power",
+      "source": "studio/cozy/icons/status/resource-power.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/resource-power-16.png",
+        "24": "studio/cozy/icons/status/raster/resource-power-24.png",
+        "48": "studio/cozy/icons/status/raster/resource-power-48.png",
+        "96": "studio/cozy/icons/status/raster/resource-power-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "warning-ink",
+      "source": "studio/cozy/icons/status/warning-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/warning-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/warning-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/warning-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/warning-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "warning-light",
+      "source": "studio/cozy/icons/status/warning-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/warning-light-16.png",
+        "24": "studio/cozy/icons/status/raster/warning-light-24.png",
+        "48": "studio/cozy/icons/status/raster/warning-light-48.png",
+        "96": "studio/cozy/icons/status/raster/warning-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "warning-snow",
+      "source": "studio/cozy/icons/status/warning-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/warning-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/warning-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/warning-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/warning-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "warning",
+      "source": "studio/cozy/icons/status/warning.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/warning-16.png",
+        "24": "studio/cozy/icons/status/raster/warning-24.png",
+        "48": "studio/cozy/icons/status/raster/warning-48.png",
+        "96": "studio/cozy/icons/status/raster/warning-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-blizzard-ink",
+      "source": "studio/cozy/icons/status/weather-blizzard-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-blizzard-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-blizzard-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-blizzard-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-blizzard-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-blizzard-light",
+      "source": "studio/cozy/icons/status/weather-blizzard-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-blizzard-light-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-blizzard-light-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-blizzard-light-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-blizzard-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-blizzard-snow",
+      "source": "studio/cozy/icons/status/weather-blizzard-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-blizzard-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-blizzard-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-blizzard-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-blizzard-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-blizzard",
+      "source": "studio/cozy/icons/status/weather-blizzard.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-blizzard-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-blizzard-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-blizzard-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-blizzard-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-clear-ink",
+      "source": "studio/cozy/icons/status/weather-clear-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-clear-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-clear-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-clear-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-clear-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-clear-light",
+      "source": "studio/cozy/icons/status/weather-clear-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-clear-light-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-clear-light-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-clear-light-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-clear-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-clear-snow",
+      "source": "studio/cozy/icons/status/weather-clear-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-clear-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-clear-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-clear-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-clear-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-clear",
+      "source": "studio/cozy/icons/status/weather-clear.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-clear-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-clear-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-clear-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-clear-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-fog-ink",
+      "source": "studio/cozy/icons/status/weather-fog-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-fog-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-fog-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-fog-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-fog-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-fog-light",
+      "source": "studio/cozy/icons/status/weather-fog-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-fog-light-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-fog-light-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-fog-light-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-fog-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-fog-snow",
+      "source": "studio/cozy/icons/status/weather-fog-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-fog-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-fog-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-fog-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-fog-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-fog",
+      "source": "studio/cozy/icons/status/weather-fog.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-fog-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-fog-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-fog-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-fog-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-freezing-rain-ink",
+      "source": "studio/cozy/icons/status/weather-freezing-rain-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-freezing-rain-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-freezing-rain-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-freezing-rain-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-freezing-rain-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-freezing-rain-light",
+      "source": "studio/cozy/icons/status/weather-freezing-rain-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-freezing-rain-light-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-freezing-rain-light-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-freezing-rain-light-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-freezing-rain-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-freezing-rain-snow",
+      "source": "studio/cozy/icons/status/weather-freezing-rain-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-freezing-rain-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-freezing-rain-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-freezing-rain-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-freezing-rain-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-freezing-rain",
+      "source": "studio/cozy/icons/status/weather-freezing-rain.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-freezing-rain-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-freezing-rain-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-freezing-rain-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-freezing-rain-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-thunderstorm-ink",
+      "source": "studio/cozy/icons/status/weather-thunderstorm-ink.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-thunderstorm-ink-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-thunderstorm-ink-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-thunderstorm-ink-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-thunderstorm-ink-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-thunderstorm-light",
+      "source": "studio/cozy/icons/status/weather-thunderstorm-light.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-thunderstorm-light-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-thunderstorm-light-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-thunderstorm-light-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-thunderstorm-light-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-thunderstorm-snow",
+      "source": "studio/cozy/icons/status/weather-thunderstorm-snow.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-thunderstorm-snow-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-thunderstorm-snow-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-thunderstorm-snow-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-thunderstorm-snow-96.png"
+      }
+    },
+    {
+      "category": "status",
+      "id": "weather-thunderstorm",
+      "source": "studio/cozy/icons/status/weather-thunderstorm.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/status/raster/weather-thunderstorm-16.png",
+        "24": "studio/cozy/icons/status/raster/weather-thunderstorm-24.png",
+        "48": "studio/cozy/icons/status/raster/weather-thunderstorm-48.png",
+        "96": "studio/cozy/icons/status/raster/weather-thunderstorm-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "atem",
+      "source": "studio/cozy/icons/equipment/atem.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/atem-16.png",
+        "24": "studio/cozy/icons/equipment/raster/atem-24.png",
+        "48": "studio/cozy/icons/equipment/raster/atem-48.png",
+        "96": "studio/cozy/icons/equipment/raster/atem-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "bunsenbrenner",
+      "source": "studio/cozy/icons/equipment/bunsenbrenner.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/bunsenbrenner-16.png",
+        "24": "studio/cozy/icons/equipment/raster/bunsenbrenner-24.png",
+        "48": "studio/cozy/icons/equipment/raster/bunsenbrenner-48.png",
+        "96": "studio/cozy/icons/equipment/raster/bunsenbrenner-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "cessna",
+      "source": "studio/cozy/icons/equipment/cessna.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/cessna-16.png",
+        "24": "studio/cozy/icons/equipment/raster/cessna-24.png",
+        "48": "studio/cozy/icons/equipment/raster/cessna-48.png",
+        "96": "studio/cozy/icons/equipment/raster/cessna-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "doppel_unkrautbrenner",
+      "source": "studio/cozy/icons/equipment/doppel_unkrautbrenner.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/doppel_unkrautbrenner-16.png",
+        "24": "studio/cozy/icons/equipment/raster/doppel_unkrautbrenner-24.png",
+        "48": "studio/cozy/icons/equipment/raster/doppel_unkrautbrenner-48.png",
+        "96": "studio/cozy/icons/equipment/raster/doppel_unkrautbrenner-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "feuerstock",
+      "source": "studio/cozy/icons/equipment/feuerstock.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/feuerstock-16.png",
+        "24": "studio/cozy/icons/equipment/raster/feuerstock-24.png",
+        "48": "studio/cozy/icons/equipment/raster/feuerstock-48.png",
+        "96": "studio/cozy/icons/equipment/raster/feuerstock-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "feuerzeug",
+      "source": "studio/cozy/icons/equipment/feuerzeug.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/feuerzeug-16.png",
+        "24": "studio/cozy/icons/equipment/raster/feuerzeug-24.png",
+        "48": "studio/cozy/icons/equipment/raster/feuerzeug-48.png",
+        "96": "studio/cozy/icons/equipment/raster/feuerzeug-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "flammenwerfer",
+      "source": "studio/cozy/icons/equipment/flammenwerfer.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/flammenwerfer-16.png",
+        "24": "studio/cozy/icons/equipment/raster/flammenwerfer-24.png",
+        "48": "studio/cozy/icons/equipment/raster/flammenwerfer-48.png",
+        "96": "studio/cozy/icons/equipment/raster/flammenwerfer-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "g_klasse",
+      "source": "studio/cozy/icons/equipment/g_klasse.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/g_klasse-16.png",
+        "24": "studio/cozy/icons/equipment/raster/g_klasse-24.png",
+        "48": "studio/cozy/icons/equipment/raster/g_klasse-48.png",
+        "96": "studio/cozy/icons/equipment/raster/g_klasse-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "grosser_flammenwerfer",
+      "source": "studio/cozy/icons/equipment/grosser_flammenwerfer.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/grosser_flammenwerfer-16.png",
+        "24": "studio/cozy/icons/equipment/raster/grosser_flammenwerfer-24.png",
+        "48": "studio/cozy/icons/equipment/raster/grosser_flammenwerfer-48.png",
+        "96": "studio/cozy/icons/equipment/raster/grosser_flammenwerfer-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "hovercraft",
+      "source": "studio/cozy/icons/equipment/hovercraft.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/hovercraft-16.png",
+        "24": "studio/cozy/icons/equipment/raster/hovercraft-24.png",
+        "48": "studio/cozy/icons/equipment/raster/hovercraft-48.png",
+        "96": "studio/cozy/icons/equipment/raster/hovercraft-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "lava_gun",
+      "source": "studio/cozy/icons/equipment/lava_gun.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/lava_gun-16.png",
+        "24": "studio/cozy/icons/equipment/raster/lava_gun-24.png",
+        "48": "studio/cozy/icons/equipment/raster/lava_gun-48.png",
+        "96": "studio/cozy/icons/equipment/raster/lava_gun-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "lavawerfer",
+      "source": "studio/cozy/icons/equipment/lavawerfer.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/lavawerfer-16.png",
+        "24": "studio/cozy/icons/equipment/raster/lavawerfer-24.png",
+        "48": "studio/cozy/icons/equipment/raster/lavawerfer-48.png",
+        "96": "studio/cozy/icons/equipment/raster/lavawerfer-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "plasmagewehr",
+      "source": "studio/cozy/icons/equipment/plasmagewehr.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/plasmagewehr-16.png",
+        "24": "studio/cozy/icons/equipment/raster/plasmagewehr-24.png",
+        "48": "studio/cozy/icons/equipment/raster/plasmagewehr-48.png",
+        "96": "studio/cozy/icons/equipment/raster/plasmagewehr-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "plasmapistole",
+      "source": "studio/cozy/icons/equipment/plasmapistole.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/plasmapistole-16.png",
+        "24": "studio/cozy/icons/equipment/raster/plasmapistole-24.png",
+        "48": "studio/cozy/icons/equipment/raster/plasmapistole-48.png",
+        "96": "studio/cozy/icons/equipment/raster/plasmapistole-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "plasmawerfer",
+      "source": "studio/cozy/icons/equipment/plasmawerfer.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/plasmawerfer-16.png",
+        "24": "studio/cozy/icons/equipment/raster/plasmawerfer-24.png",
+        "48": "studio/cozy/icons/equipment/raster/plasmawerfer-48.png",
+        "96": "studio/cozy/icons/equipment/raster/plasmawerfer-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "raumschiff",
+      "source": "studio/cozy/icons/equipment/raumschiff.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/raumschiff-16.png",
+        "24": "studio/cozy/icons/equipment/raster/raumschiff-24.png",
+        "48": "studio/cozy/icons/equipment/raster/raumschiff-48.png",
+        "96": "studio/cozy/icons/equipment/raster/raumschiff-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "sturmfeuerzeug",
+      "source": "studio/cozy/icons/equipment/sturmfeuerzeug.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/sturmfeuerzeug-16.png",
+        "24": "studio/cozy/icons/equipment/raster/sturmfeuerzeug-24.png",
+        "48": "studio/cozy/icons/equipment/raster/sturmfeuerzeug-48.png",
+        "96": "studio/cozy/icons/equipment/raster/sturmfeuerzeug-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "unimog",
+      "source": "studio/cozy/icons/equipment/unimog.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/unimog-16.png",
+        "24": "studio/cozy/icons/equipment/raster/unimog-24.png",
+        "48": "studio/cozy/icons/equipment/raster/unimog-48.png",
+        "96": "studio/cozy/icons/equipment/raster/unimog-96.png"
+      }
+    },
+    {
+      "category": "equipment",
+      "id": "unkrautbrenner",
+      "source": "studio/cozy/icons/equipment/unkrautbrenner.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/equipment/raster/unkrautbrenner-16.png",
+        "24": "studio/cozy/icons/equipment/raster/unkrautbrenner-24.png",
+        "48": "studio/cozy/icons/equipment/raster/unkrautbrenner-48.png",
+        "96": "studio/cozy/icons/equipment/raster/unkrautbrenner-96.png"
+      }
+    },
+    {
+      "category": "heater",
+      "id": "erklaeren",
+      "source": "studio/cozy/icons/heater/erklaeren.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/heater/raster/erklaeren-16.png",
+        "24": "studio/cozy/icons/heater/raster/erklaeren-24.png",
+        "48": "studio/cozy/icons/heater/raster/erklaeren-48.png",
+        "96": "studio/cozy/icons/heater/raster/erklaeren-96.png"
+      }
+    },
+    {
+      "category": "heater",
+      "id": "erschrecken",
+      "source": "studio/cozy/icons/heater/erschrecken.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/heater/raster/erschrecken-16.png",
+        "24": "studio/cozy/icons/heater/raster/erschrecken-24.png",
+        "48": "studio/cozy/icons/heater/raster/erschrecken-48.png",
+        "96": "studio/cozy/icons/heater/raster/erschrecken-96.png"
+      }
+    },
+    {
+      "category": "heater",
+      "id": "frieren",
+      "source": "studio/cozy/icons/heater/frieren.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/heater/raster/frieren-16.png",
+        "24": "studio/cozy/icons/heater/raster/frieren-24.png",
+        "48": "studio/cozy/icons/heater/raster/frieren-48.png",
+        "96": "studio/cozy/icons/heater/raster/frieren-96.png"
+      }
+    },
+    {
+      "category": "heater",
+      "id": "jubeln",
+      "source": "studio/cozy/icons/heater/jubeln.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/heater/raster/jubeln-16.png",
+        "24": "studio/cozy/icons/heater/raster/jubeln-24.png",
+        "48": "studio/cozy/icons/heater/raster/jubeln-48.png",
+        "96": "studio/cozy/icons/heater/raster/jubeln-96.png"
+      }
+    },
+    {
+      "category": "heater",
+      "id": "schlafen",
+      "source": "studio/cozy/icons/heater/schlafen.svg",
+      "sizes": {
+        "16": "studio/cozy/icons/heater/raster/schlafen-16.png",
+        "24": "studio/cozy/icons/heater/raster/schlafen-24.png",
+        "48": "studio/cozy/icons/heater/raster/schlafen-48.png",
+        "96": "studio/cozy/icons/heater/raster/schlafen-96.png"
+      }
+    }
+  ]
+}

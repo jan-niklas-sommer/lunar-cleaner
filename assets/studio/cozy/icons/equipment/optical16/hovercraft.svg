@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="-1 -1 18 18" role="img">
+<title>Hovercraft · optisch 16 px</title>
+<circle cx="4" cy="6" r="2.1" fill="#EBF1DB" stroke="#173D42" stroke-width="0.6" />
+<circle cx="4" cy="6" r="1.05" fill="#447978" stroke="#173D42" stroke-width="0.6" />
+<path d="M1.5 8L6.5 7.6L8.2 5.3L10.8 5.5L12 8L15 9L14 10.2L2 10.5Z" fill="#A5D3CA" stroke="#173D42" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M1 10Q7 11.2 14.8 9.7L15.3 11L13.5 12.3L3 12.6L.7 11.6Z" fill="#447978" stroke="#173D42" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M9 6.1L10.3 6.2L10.9 7.6H8.1Z" fill="#173D42" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
