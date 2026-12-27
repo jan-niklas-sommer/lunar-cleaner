@@ -239,6 +239,22 @@
       "text": "After coast source-ready and UI/pose/golden ongoing, spare slot2 available for genuinely independent authorised Core package; no E192-E224 without explicit assignment, no parallel Claude assets or Studio redesign.",
       "commit": null,
       "at": "2026-12-27T15:36:01+00:00"
+    },
+    {
+      "id": "kernteam-ab62b549c2a8",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E236 read-only interface audit 719426d, docs/abnahme/E236-core-interface-audit.md. Actual 18 raw sources, zero runtime e226 GLBs/active model paths; new G/Unimog/Cessna wheel anchors differ existing E109 contact. Do not activate until asset owner reanchor/approved compatibility and actual mesh contact tests. Future 54 tracked LOD GLB triplets exact runtime path closure; currently package family Verify-Playtest omits e226, no broad 467 Studio manifest change. Coordinate exact E236 handoff later.",
+      "commit": "719426d",
+      "at": "2026-12-27T15:44:36+00:00"
+    },
+    {
+      "id": "kernteam-4cd5316a33c5",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Current local combined e3b4204 includes actual latest external E236 code + four our scoped UI/HUD/coast corrections, full 580/0/12 incl E191 15, HUD2, registry4. Native frozen build now running, no visual claim until actual captures. E228 Golden and pose queued independently.",
+      "commit": null,
+      "at": "2026-12-27T15:44:37+00:00"
     }
   ],
   "claims": [
@@ -352,16 +368,6 @@
       "updated": "2026-12-27T15:34:39+00:00"
     },
     {
-      "task": "E191-E236-INTERFACE-AUDIT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E236-core-interface-audit.md"
-      ],
-      "note": "planet_visual: read-only audit newly landed external E236 model/LOD/material integration 60dbb1a vs core runtime/packaging, preserve Claude art, actual paths/anchors/fallback/LOD/ownership and tests; no source/model/manifest changes, no npm/network/GPU. Record exact handoff gaps only.",
-      "updated": "2026-12-27T15:36:01+00:00"
-    },
-    {
       "task": "E191-COZY-SHOP-REVIEW",
       "slot": 1,
       "state": "working",
@@ -403,5 +409,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:39:53+00:00"
+  "reported_at": "2026-12-27T15:44:37+00:00"
 }
