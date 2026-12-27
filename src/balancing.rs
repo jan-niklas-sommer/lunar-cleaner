@@ -285,6 +285,8 @@ impl Balancing {
             expedition: Option<campaign::ExpeditionSettings>,
             #[serde(default)]
             natural_reactions:Option<crate::planet::reaction_runtime::NaturalReactionSettings>,
+            #[serde(default)]
+            finite_gas:Option<crate::supply::gas_pulse::GasReservePolicy>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -303,12 +305,14 @@ impl Balancing {
             settings.validate(f64::from(values.welt.radius_m))?;
         }
         if let Some(settings)=&bundle.natural_reactions {settings.validate(f64::from(values.welt.radius_m))?;}
+        if let Some(policy)=&bundle.finite_gas{policy.validate()?;}
         Ok(campaign::CampaignBundle {
             values,
             strata: bundle.strata,
             campaign: bundle.campaign,
             expedition: bundle.expedition,
             natural_reactions:bundle.natural_reactions,
+            finite_gas:bundle.finite_gas,
         })
     }
 

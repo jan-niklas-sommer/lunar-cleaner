@@ -42,11 +42,24 @@ pub struct GasField {
 }
 
 /// Repliziert als "gas".
-#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, Default)]
 pub struct GasNetwork {
     /// Zuerst die Startquelle, danach nach `hex` sortiert; Index = ID.
     pub fields: Vec<GasField>,
     delivered: Delivered,
+    // The positional legacy wire remains exactly fields + delivered. New
+    // finite mode persists in a separately validated optional sidecar.
+    finite:Option<super::gas_pulse::FiniteGasReserve>,
+}
+#[derive(Serialize)]
+struct LegacyGasRef<'a>{fields:&'a [GasField],delivered:&'a Delivered}
+#[derive(Deserialize)]
+struct LegacyGasOwned{fields:Vec<GasField>,delivered:Delivered}
+impl Serialize for GasNetwork{
+    fn serialize<S:Serializer>(&self,s:S)->Result<S::Ok,S::Error>{LegacyGasRef{fields:&self.fields,delivered:&self.delivered}.serialize(s)}
+}
+impl<'de> Deserialize<'de> for GasNetwork{
+    fn deserialize<D:Deserializer<'de>>(d:D)->Result<Self,D::Error>{let old=LegacyGasOwned::deserialize(d)?;Ok(Self{fields:old.fields,delivered:old.delivered,finite:None})}
 }
 
 /// Liter, die jeder Anschluss in diesem Tick schon geliefert hat. Nur für den
@@ -81,7 +94,28 @@ struct TapOffer {
     amount: f64,
 }
 
+/// Exact actual delivery from the selected existing source/tap. E136
+/// presentation consumes this receipt only, not a second topology query.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct GasDeliveryReceipt{
+    pub source:BuildingId,pub tap:BuildingId,pub position:DVec3,pub delivered_l:f64,
+}
+
 impl GasNetwork {
+    pub fn finite_reserve(&self)->Option<&super::gas_pulse::FiniteGasReserve>{self.finite.as_ref()}
+    pub(crate) fn install_fresh_finite(&mut self,role:crate::session::Role,mode:&crate::session::mode::ModeRecord,world:&crate::planet::volume_round::VolumeRound,grid:&PlanetGrid,policy:super::gas_pulse::GasReservePolicy)->Result<(),String>{
+        if self.finite.is_some()||!self.delivered.0.is_empty(){return Err("E204 cannot refill existing finite/delivered source".into());}
+        let prepared=super::gas_pulse::FiniteGasReserve::fresh(role,mode,world,grid,&self.fields,policy)?;self.finite=Some(prepared);Ok(())
+    }
+    pub(crate) fn restore_finite(&mut self,mode:&crate::session::mode::ModeRecord,world:&crate::planet::volume_round::VolumeRound,grid:&PlanetGrid,bytes:Option<&[u8]>)->Result<(),String>{
+        let next=bytes.map(|b|super::gas_pulse::FiniteGasReserve::decode(b,mode,world,grid,&self.fields)).transpose()?;
+        if let Some(old)=self.finite.as_ref(){next.as_ref().ok_or("E204 cannot discard active finite reserve")?.extends(old)?;}
+        self.finite=next;Ok(())
+    }
+    fn source_field<'a>(&'a self,buildings:&Buildings,source:BuildingId)->Option<&'a GasField>{
+        let BuildKind::Gasanschluss{field}=buildings.all.get(&source)?.kind else{return None};
+        self.fields.get(field.0 as usize).filter(|f|f.id==field&&f.revealed)
+    }
     /// Liefert tatsächlich getankte Liter für ein Fahrzeug bei `pos` in diesem
     /// Tick. Ein Anschluss je Anfrage: zuerst größte lieferfähige Menge, dann
     /// kürzeste Distanz, dann ältere Zapfstelle. Durchfluss je Netz und Tick
@@ -109,6 +143,10 @@ impl GasNetwork {
         dt: f64,
         actual_ground: bool,
     ) -> f64 {
+        self.request_at_receipt(buildings,values,pos,wanted_l,dt,actual_ground).map_or(0.,|r|r.delivered_l)
+    }
+
+    pub(crate) fn request_at_receipt(&mut self,buildings:&Buildings,values:&Balancing,pos:DVec3,wanted_l:f64,dt:f64,actual_ground:bool)->Option<GasDeliveryReceipt>{
         let rate = values.versorgung.gas_l_pro_s;
         let radius = values.versorgung.versorgungsradius_m;
         let budget = rate * dt;
@@ -123,7 +161,7 @@ impl GasNetwork {
             || !radius.is_finite()
             || radius < 0.0
         {
-            return 0.0;
+            return None;
         }
         // Evaluate each root's real remaining tick budget *before* selecting
         // the tap. One request is supplied by one real source, as before.
@@ -133,14 +171,29 @@ impl GasNetwork {
                 return 0.0;
             }
             let amount = wanted_l.min((budget - used).max(0.0));
+            let amount=if let Some(reserve)=self.finite.as_ref(){
+                self.source_field(buildings,source).map_or(0.,|field|reserve.available_tank_l(field,amount))
+            }else{amount};
             // Do not credit a sub-representable transfer that cannot actually
             // advance the budget. A different valid source may still supply it.
             if used + amount > used { amount } else { 0.0 }
         }) else {
-            return 0.0;
+            return None;
         };
+        let amount=if self.finite.is_some(){
+            let field=self.source_field(buildings,offer.source).cloned()?;
+            let used=self.delivered.0.get(&offer.source).copied().unwrap_or(0.);
+            let available=wanted_l.min((budget-used).max(0.));
+            let units=self.finite.as_ref().unwrap().available_tank_units(&field,available);
+            let actual=super::gas_pulse::FiniteGasReserve::tank_l(units);
+            if actual<=0.||used+actual<=used{return None;}
+            // Same exact representable amount used for the real shared
+            // stock, throughput counter, receipt and receiving consumer.
+            self.finite.as_mut().unwrap().debit_tank_units(&field,units)?
+        }else{offer.amount};
+        if amount<=0.{return None;}
         let used = self.delivered.0.entry(offer.source).or_default();
-        *used = (*used + offer.amount).min(budget);
+        *used = (*used + amount).min(budget);
         // Der Verbraucher bestimmt die tatsächlich benutzte Zapfstelle.
         // Alle Segmente bis zur Quelle markieren; keine Anzeige bei Nullfluss.
         let mut id = offer.tap;
@@ -151,7 +204,7 @@ impl GasNetwork {
                 _ => break,
             }
         }
-        offer.amount
+        Some(GasDeliveryReceipt{source:offer.source,tap:offer.tap,position:offer.position,delivered_l:amount})
     }
 
     /// Ob bei `pos` innerhalb von `radius` Metern getankt werden kann.
@@ -190,7 +243,7 @@ impl GasNetwork {
     ) -> Option<(BuildingId, BuildingId, DVec3)> {
         // Geometric/topological inquiry stays independent of the momentary
         // budget; callers finding a tap are not claiming a transfer.
-        self.best_tap(buildings, pos, radius, actual_ground, |_| 1.0)
+        self.best_tap(buildings, pos, radius, actual_ground, |source|self.finite.as_ref().map_or(1.,|reserve|self.source_field(buildings,source).map_or(0.,|field|reserve.available_tank_l(field,1.))))
             .map(|offer| (offer.source, offer.tap, offer.position))
     }
 
@@ -358,6 +411,7 @@ pub(crate) fn place_fields(
         });
     }
     gas.fields = fields;
+    gas.finite=None;
     gas.delivered.0.clear();
     gas.delivered.1.clear();
 }

@@ -1,5 +1,6 @@
 pub mod trailer;
 pub mod gas;
+pub mod gas_pulse;
 pub mod placement;
 pub mod solar;
 

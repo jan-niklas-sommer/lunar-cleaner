@@ -616,6 +616,16 @@ fn spec(path: &[Part]) -> Option<Spec> {
             }
             _ => return None,
         },
+        "finite_gas"=>{
+            let unit=match (keys.len(),field){
+                (2,"enabled")=>"bool",
+                (2,"initial_game_l"|"action_cost_game_l")=>"game l",
+                (2,"preview_radius_m"|"confirmation_distance_m")=>"m",
+                (2,"cooldown_ticks")=>"ticks",
+                _=>return None,
+            };
+            locked("expedition",unit,EXPEDITION,EXPEDITION_LOCK)
+        }
         "natural_reactions"=>{
             let unit=match (subgroup,keys.len(),field){
                 (_,2,"active_ticks")|("config",3,"interval_ticks")=>"ticks",
@@ -744,6 +754,9 @@ fn table_from(bundle: &CampaignBundle) -> Result<Table, String> {
     }
     if let Some(reactions)=bundle.natural_reactions.as_ref(){
         table.insert("natural_reactions".into(),Value::Table(Table::try_from(reactions).map_err(|e|e.to_string())?));
+    }
+    if let Some(policy)=bundle.finite_gas.as_ref(){
+        table.insert("finite_gas".into(),Value::Table(Table::try_from(policy).map_err(|e|e.to_string())?));
     }
     Ok(table)
 }
@@ -1030,6 +1043,7 @@ pub struct FrozenFreeplayProfile {
     campaign: Option<FrozenCampaignProfile>,
     expedition: Option<ExpeditionSettings>,
     natural_reactions:Option<crate::planet::reaction_runtime::NaturalReactionSettings>,
+    finite_gas:Option<crate::supply::gas_pulse::GasReservePolicy>,
     derived: Derived,
 }
 impl FrozenFreeplayProfile {
@@ -1046,6 +1060,7 @@ impl FrozenFreeplayProfile {
         self.expedition.as_ref()
     }
     pub fn natural_reactions(&self)->Option<&crate::planet::reaction_runtime::NaturalReactionSettings>{self.natural_reactions.as_ref()}
+    pub fn finite_gas(&self)->Option<&crate::supply::gas_pulse::GasReservePolicy>{self.finite_gas.as_ref()}
     /// Conservative new-world UI preflight for E199's actual protected
     /// starter/base disk. The real layout generator still validates all
     /// region, cover and placement constraints before installation.
@@ -1110,6 +1125,7 @@ fn frozen(bundle: &CampaignBundle, seed: WorldSeed) -> Result<FrozenFreeplayProf
         campaign,
         expedition,
         natural_reactions:bundle.natural_reactions.clone(),
+        finite_gas:bundle.finite_gas.clone(),
         derived,
     })
 }
@@ -1145,6 +1161,7 @@ impl FreeplayDraft {
         if !expedition {
             bundle.expedition = None;
             bundle.natural_reactions=None;
+            bundle.finite_gas=None;
         }
         Self::new(bundle, seed)
     }
@@ -1193,6 +1210,7 @@ impl FreeplayDraft {
             campaign: campaign.map(|c| c.settings().clone()),
             expedition: expedition.cloned(),
             natural_reactions:None,
+            finite_gas:None,
         };
         let candidate = Self::new(bundle, volume.seed)?;
         if candidate.candidate.volume() != volume {

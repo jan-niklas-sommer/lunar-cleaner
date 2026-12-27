@@ -627,3 +627,14 @@ interval_ticks = 12
 max_offers_per_tick = 4
 max_budget_per_tick_uj = 120000000000
 min_volcanic_weight = 0.20
+
+# E204 - expliziter endlicher Spielvorrat (noch nicht im normalen Spiel aktiv).
+# Neue Freeplay-Testwelt muss den Modus bewusst waehlen; niemals alte Quellen
+# nachtraeglich fuellen. Reine Spielmengen, keine reale Gasphysik.
+[finite_gas]
+enabled = false
+initial_game_l = 12000
+action_cost_game_l = 100
+preview_radius_m = 0.6
+confirmation_distance_m = 4.0
+cooldown_ticks = 180
