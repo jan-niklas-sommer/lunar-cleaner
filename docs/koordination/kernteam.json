@@ -104,8 +104,8 @@
     },
     {
       "task": "E235-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e226_sky_preview.rs",
         "src/starfield.rs",
@@ -115,8 +115,8 @@
         "tickets/E235.md",
         "docs/review/e226/326bfc4"
       ],
-      "note": "heat_tools: initial guard rejected blank REVIEW_SEQUENCE from PowerShell (no render). Scratch env Remove-Item correction, unmodified product safety, fresh Rim A/B strictly one pair, actual rendering now authorized; parallel CPU compile no perf claim",
-      "updated": "2026-12-27T14:18:37+00:00"
+      "note": "heat_tools d4e5b25: echte Rim 2/2 A/B, identische Kamera/Welt, Doti Himmel sichtbar, kein perf/orbit/wetter claim. Agent fertig; Nachweis bei Root, E226/e235 Gesamtgates offen.",
+      "updated": "2026-12-27T14:25:00+00:00"
     },
     {
       "task": "E191-COZY-ICONS-CORE",
@@ -176,5 +176,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:22:55+00:00"
+  "reported_at": "2026-12-27T14:25:00+00:00"
 }
