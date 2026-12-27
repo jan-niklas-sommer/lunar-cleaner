@@ -798,6 +798,13 @@ fn wanted_views(
         .into_iter()
         .filter(|&f| art.model(f).is_some())
         .count();
+    let recovery = world
+        .get_resource::<crate::game::discovery_recovery::DiscoveryRecovery>()
+        .filter(|r| {
+            world
+                .get_resource::<crate::session::SnapshotEpoch>()
+                .is_some_and(|epoch| r.matches_world(layout.world, epoch.0))
+        });
     let sight = f64::from(prefs.graphics.sight_m);
     if !eye.is_finite() || sight <= 0. {
         return (Vec::new(), stats);
@@ -836,11 +843,15 @@ fn wanted_views(
             if !site.visual_clear_of(grid, &occupied).unwrap_or(false) {
                 continue;
             }
-            let Ok(frame) = RecoveryFrame::sample(
-                asset_spec(site.id.family),
-                e.confirmed_seq,
-                RecoveryState::Idle,
-            ) else {
+            let mut state = recovery.map_or(RecoveryState::Idle, |r| {
+                r.visual(site.id, round.simulation_tick)
+            });
+            if prefs.reduced_motion && matches!(state, RecoveryState::Active { .. }) {
+                state = RecoveryState::Idle; // leave genuine portable model grounded during reduced motion
+            }
+            let Ok(frame) =
+                RecoveryFrame::sample(asset_spec(site.id.family), e.confirmed_seq, state)
+            else {
                 continue;
             };
             if let Ok(Some(bundle)) = (DiscoveryPresentation::Exposed {
@@ -932,10 +943,16 @@ impl DiscoveryRevealCues {
 }
 /// Local presentation observation for native inspection. Categories label
 /// the authored find type, never a delivered reward or claimed inventory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscoveryCuePhase {
+    Exposed,
+    Recovering,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DiscoveryRevealFrame {
     pub id: DiscoveryId,
     pub confirmed_seq: u64,
+    pub phase: DiscoveryCuePhase,
     pub style: RecoveryMotion,
     pub category: RewardCategory,
     pub progress: f32,
@@ -1031,6 +1048,7 @@ fn reveal_light(
         frame: DiscoveryRevealFrame {
             id: site.id,
             confirmed_seq: cue.seq,
+            phase: DiscoveryCuePhase::Exposed,
             style: art.recovery,
             category: art.reward,
             progress: t,
@@ -1087,9 +1105,50 @@ fn sync_reveal_lights(world: &mut World) {
         let prefs = world.get_resource::<crate::preferences::Preferences>()?;
         let now = world.get_resource::<Time>()?.elapsed_secs_f64();
         let quiet = prefs.reduced_motion || prefs.reduce_flash;
+        let recovery = world
+            .get_resource::<crate::game::discovery_recovery::DiscoveryRecovery>()
+            .filter(|r| {
+                world
+                    .get_resource::<crate::session::SnapshotEpoch>()
+                    .is_some_and(|epoch| r.matches_world(layout.world, epoch.0))
+            });
+        let round = world
+            .get_resource::<crate::planet::ice::IceWorld>()?
+            .volume()?;
         let mut lights = Vec::new();
+        let mut active_ids = BTreeSet::new();
+        // A genuine host attempt (or centrally validated guest replacement)
+        // owns the sweep; never start it from mere GLB visibility/local time.
+        if let Some(recovery) = recovery {
+            for attempt in recovery.active_attempts() {
+                let id = attempt.id;
+                active_ids.insert(id);
+                if lights.len() >= MAX_VISIBLE_REVEAL_LIGHTS || !roots.contains(&id) {
+                    continue;
+                }
+                let (Some(site), RecoveryState::Active { elapsed_s, .. }) =
+                    (layout.site(id), recovery.visual(id, round.simulation_tick))
+                else {
+                    continue;
+                };
+                let cue = RevealCue {
+                    seq: attempt.reveal_seq,
+                    started_s: now - f64::from(elapsed_s),
+                };
+                if let Some(mut spec) = reveal_light(site, cue, now, quiet) {
+                    spec.frame.phase = DiscoveryCuePhase::Recovering;
+                    lights.push((id, spec, origin));
+                }
+            }
+        }
         for (&id, &cue) in &cues.active {
-            if !roots.contains(&id) {
+            if lights.len() >= MAX_VISIBLE_REVEAL_LIGHTS {
+                break;
+            }
+            if !roots.contains(&id)
+                || active_ids.contains(&id)
+                || recovery.is_some_and(|r| r.receipt(id).is_some())
+            {
                 continue;
             }
             let Some(site) = layout.site(id) else {
