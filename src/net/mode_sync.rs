@@ -439,7 +439,7 @@ mod tests {
     fn draft() -> FreeplayDraft {
         let bundle=Balancing::parse_campaign_bundle(include_str!("../../assets/balancing.toml")).unwrap();
         let campaign=FrozenCampaignProfile::freeze(bundle.require_campaign().unwrap().clone()).unwrap();
-        let mut values=bundle.values;values.welt.radius_m=100.;values.welt.hex_ziel_m2=25.;
+        let mut values=bundle.values;values.welt.radius_m=100.;values.welt.hex_ziel_m2=50.;
         let profile=bundle.strata.as_ref().unwrap().freeze(WorldSeed(42),&values.welt).unwrap();
         FreeplayDraft::from_frozen_copy(&values,&profile,Some(&campaign)).unwrap()
     }
@@ -486,7 +486,7 @@ mod tests {
         let dir = crate::tools::use_tool::travel(base.anchor, base.forward, 24., radius);
         let thermal = ThermalHit {
             family: ToolFamily::Flame,
-            energy_uj: 317,
+            energy_uj: 100_000,
         };
         tick(
             w,
@@ -495,7 +495,7 @@ mod tests {
                     cause: Cause::Player(PlayerId::HOST),
                     shape: HitShape::Disc {
                         center: dir,
-                        radius_m: 0.07,
+                        radius_m: 0.2,
                     },
                     thermal: Some(thermal),
                     max_area_m2: None,
