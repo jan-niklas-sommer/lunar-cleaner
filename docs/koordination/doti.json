@@ -167,6 +167,14 @@
       "text": "E238 acceptance consolidation authorized by Jan on 27 Dec. 383ff3f Main: 105 fully accepted, 13 feature-complete only shared final gates, 120 other. Read AGENTS.md and tickets/E238.md. Feature-complete requires actual integrated validated implementation; missing code/assets/local evidence stays open. Use original ticket fields and exact joint evidence; no blanket closure. Existing E89/E112/E144/E166/E191/E224 final routes can share actual checks. No request to resume tonight.",
       "commit": "383ff3f",
       "at": "2026-12-27T19:56:53+00:00"
+    },
+    {
+      "id": "doti-85831bfb3545",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan requested end-of-day pause. All six current Doti agents stopped after completed scoped work; no new tickets until explicit resume. Final integrated build being validated; unmerged committed source safely preserved in remote archive tag archive/eisplanet-local-2026-12-27; local old uncommitted changes stashed, not pushed. Original station/tow/trailer assets remain genuine E137 gates.",
+      "commit": "19283af6",
+      "at": "2026-12-27T21:53:17+00:00"
     }
   ],
   "claims": [
@@ -244,8 +252,8 @@
     },
     {
       "task": "E227-DOT-R4-SURFACE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/smooth_surface.rs",
         "src/planet/surface_query.rs",
@@ -253,8 +261,8 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "R28 actual R7 test pass but two old seam regressions, targeted correction without tolerance relaxation",
-      "updated": "2026-12-27T21:02:09+00:00"
+      "note": "User requested end-of-day pause; R9 opt-in source and actual regression fixes complete; final native shape remains open, no default activation.",
+      "updated": "2026-12-27T21:53:09+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
@@ -269,25 +277,25 @@
     },
     {
       "task": "E135-DOT-RECOVERY",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/vehicles/recovery.rs",
         "docs/abnahme/E135-doti.md"
       ],
-      "note": "Actual scoped recovery UI/authenticated contract only; missing Tow anchors and RecoveryRules prevents active tow",
-      "updated": "2026-12-27T21:02:09+00:00"
+      "note": "No approved authored Tow anchors or frozen recovery rules; truthful UI and import contract prepared; no new work tonight.",
+      "updated": "2026-12-27T21:53:10+00:00"
     },
     {
       "task": "E136-DOT-TRAILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/supply/trailer.rs",
         "docs/abnahme/E136-doti.md"
       ],
-      "note": "Real trailer/cargo/supply and exact claimed coupling, no invented model anchors",
-      "updated": "2026-12-27T21:02:08+00:00"
+      "note": "Original trailer and service/hitch anchors absent; backend source and actual gas receipt checkpoint preserved; no new work tonight.",
+      "updated": "2026-12-27T21:53:11+00:00"
     },
     {
       "task": "E205-DOT-PASSENGERS",
@@ -441,16 +449,16 @@
     },
     {
       "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu/freeplay_rules.rs",
         "src/menu/freeplay_world.rs",
         "src/save/presets.rs",
         "docs/abnahme/E159-E160-doti.md"
       ],
-      "note": "R27 actual native 11/11 navigation, Freeplay visual blank atlas/nested pane + clipped create footer under targeted fix",
-      "updated": "2026-12-27T21:02:12+00:00"
+      "note": "Actual R30b native 11/11 Atlas and create visual; R31 tab fix under final central validation. Untested world-title WIP 78d95ef9 preserved in archive, not Main.",
+      "updated": "2026-12-27T21:53:12+00:00"
     },
     {
       "task": "E237-DOT-MENU-HIERARCHY",
@@ -763,25 +771,25 @@
     },
     {
       "task": "E137-DOT-CORE-ROUTE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E137-core-route-doti.md",
         "src/game/core_route_review.rs"
       ],
-      "note": "Actual research, drive and supply core proof; paid station art gate remains open",
-      "updated": "2026-12-27T21:02:10+00:00"
+      "note": "Real paid development/research and night drive partial route proven; missing Workshop/Hangar original assets, true gas follow-up and complete native core still open.",
+      "updated": "2026-12-27T21:53:14+00:00"
     },
     {
       "task": "E204-DOT-RESERVE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/supply/gas_pulse.rs",
         "docs/abnahme/E204-live-doti.md"
       ],
-      "note": "Fictional explicit finite field reserve and confirmed game-only resource lifecycle, gas delivery owns real reserve",
-      "updated": "2026-12-27T21:02:11+00:00"
+      "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
+      "updated": "2026-12-27T21:53:15+00:00"
     }
   ],
   "acks": [
@@ -809,5 +817,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T21:02:12+00:00"
+  "reported_at": "2026-12-27T21:53:18+00:00"
 }
