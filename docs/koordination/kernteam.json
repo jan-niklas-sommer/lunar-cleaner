@@ -159,6 +159,14 @@
       "text": "Unabhaengige Kernpakete E229/E230/E231 und expliziter E112-Review-Fixture-Test sind codefertig und gehen separat auf `feature/e229-e231-independent` von aktuellem Main in CPU-Abnahme, ohne den Cozy-Branch mit verbleibender konkreter UI-Qualitaetskorrektur zu blockieren. E191 actual Home aafa60f rendert nach Schedulerfix, semantisch korrekt, lokalisierte Body-Ink-ROI zu streng + sichtbarer Gluetchen/Titel-Overlap -> zwei kleine zielgerichtete Korrekturen, keine falsche Sichtabnahme.",
       "commit": null,
       "at": "2026-12-27T14:59:09+00:00"
+    },
+    {
+      "id": "kernteam-c4df696360e8",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 90469f4 unabhaengige E229/E230/E231 Core-Pakete und sichere E112-Fixture-Vorbereitung tatsaechlich CPU gruen: 539/0/12 gesamte Suite; gezielt E229 2/2, E230 7/7, E231 12/12, E112 Fixture guards 2/2 (voller Export bewusst ignoriert). Terrain 3x3+exact foreign E97 halo/atomic E109, stats/LOD revision, freie Robot-Stellplaetze vor Debit, Gas/Power echte Budgetauswahl, echte Pipe/Ship E110 Kontaktfeedback ohne Wire-Schema. docs/abnahme/E229-E231-cpu.md. E229/E230/E231 Tickets formal offen fuer echte native/Perf und E230 parked/faire supply followups, E112 externer PC/actual UI/mix. Kein Cozy-Blocker fuer diese Arbeit.",
+      "commit": "90469f4",
+      "at": "2026-12-27T15:04:28+00:00"
     }
   ],
   "claims": [
@@ -246,17 +254,6 @@
       "updated": "2026-12-27T14:31:01+00:00"
     },
     {
-      "task": "E112-STAGING-FIXTURE-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/net/sync/e112_test.rs",
-        "docs/abnahme/E112-native-fullworld-fixture.md"
-      ],
-      "note": "coop_session 1becc01: ignored fresh marked EISTEST1 V4 real-e112 fixture export prep + 2 guards, --load-save --host 0 actual loopback; long run/native Cancel still not executed, doc exact invocation",
-      "updated": "2026-12-27T14:44:58+00:00"
-    },
-    {
       "task": "E191-E226-QA-RUNNERS",
       "slot": null,
       "state": "ready",
@@ -269,74 +266,27 @@
       "updated": "2026-12-27T14:42:27+00:00"
     },
     {
-      "task": "E229-CORE-HALO",
-      "slot": null,
-      "state": "ready",
+      "task": "E230-CORE-PARKED-ROBOTS",
+      "slot": 5,
+      "state": "working",
       "scopes": [
-        "src/planet/volume_view.rs",
-        "docs/abnahme/E229.md"
-      ],
-      "note": "planet_visual 16e1be8+619934c: exact diagonal and actual E97 nearest-valid foreign sample invalidation, no ownership/cap change, 2 genuine CPU regression tests pending",
-      "updated": "2026-12-27T14:51:24+00:00"
-    },
-    {
-      "task": "E231-CORE-ROBOT-PLACEMENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/shop.rs",
         "src/automation/robots.rs",
-        "docs/abnahme/E231-robot-placement.md"
+        "docs/abnahme/E230-parked-robots.md"
       ],
-      "note": "automation_game ef6643e: actual authority parking search before debit/ID, grounded/occupied/Fleet/Pipe/players, 3 real CPU tests prepared, central pending",
-      "updated": "2026-12-27T14:55:07+00:00"
+      "note": "planet_visual: on actual Main 90469f4, parked robot support check/cache gated by true local ground/owner revision and actual position, host/guest/Save contract unchanged, no perf benchmark",
+      "updated": "2026-12-27T15:04:29+00:00"
     },
     {
-      "task": "E231-CORE-SUPPLY",
-      "slot": null,
-      "state": "ready",
+      "task": "E231-CORE-FAIR-CALLERS",
+      "slot": 2,
+      "state": "working",
       "scopes": [
-        "src/supply/gas.rs",
-        "src/supply/solar.rs",
-        "docs/abnahme/E231-supply.md"
-      ],
-      "note": "heat_tools 72d45e3+792c42b: feasible delivery first, distance/id stable, same budgets, 6 actual CPU tests pending. No cross-tick fair batching claim, future caller contract documented",
-      "updated": "2026-12-27T14:51:24+00:00"
-    },
-    {
-      "task": "E231-CORE-FEEDBACK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/fx/machines.rs",
+        "src/vehicles/flame.rs",
         "src/vehicles/ship.rs",
-        "docs/abnahme/E231-feedback.md"
+        "docs/abnahme/E231-supply-fair-callers.md"
       ],
-      "note": "vehicles cb163da+f2cfcd8: no new wire key; actual built pipe axis, internal pulse + separate visual surface cue, confirmed E110 contacts/receipt ship feedback no fake total, tests prepared; central pending",
-      "updated": "2026-12-27T14:59:08+00:00"
-    },
-    {
-      "task": "E230-CORE-STATS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/excavation.rs",
-        "src/planet/volume_round.rs",
-        "docs/abnahme/E230-stats.md"
-      ],
-      "note": "ice_sim 10bd69a: confirmed-ledger deterministic sparse aggregation, 4 new +5 extended E97/rollback/V4/delta tests pending, no schema/perf claim",
-      "updated": "2026-12-27T14:55:07+00:00"
-    },
-    {
-      "task": "E230-CORE-NATURE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/nature_view.rs",
-        "docs/abnahme/E230-nature.md"
-      ],
-      "note": "coop_session cf6069a: exact eye/revisions ID cache/settled no fullsort/counters, 3 actual CPU tests including E97/rejoin, central pending",
-      "updated": "2026-12-27T14:55:08+00:00"
+      "note": "heat_tools: deterministic rotating actual eligible consumers by fixed tick to prevent stable same-source starvation in legacy/volume, immediate API shared budgeting unchanged, no persisted or wire field, CPU correctness not equal per-tick batch claim",
+      "updated": "2026-12-27T15:04:29+00:00"
     }
   ],
   "acks": [
@@ -356,5 +306,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:59:09+00:00"
+  "reported_at": "2026-12-27T15:04:29+00:00"
 }
