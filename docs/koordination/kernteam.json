@@ -207,6 +207,18 @@
       ],
       "note": "coop_session: ausschliesslich optionaler ignored Test-Export echte R2000 near-end Marked Review fixture fuer finale native Gast-UI/Cancel, sichere Produktionssave-E234-Gates, keine GPU/Perf/normal profile; genaue spaetere QA-Invocation",
       "updated": "2026-12-27T14:33:12+00:00"
+    },
+    {
+      "task": "E191-E226-QA-RUNNERS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/review_e191_local.ps1",
+        "tools/review_e226.ps1",
+        "docs/abnahme/E191-E226-review-runner.md"
+      ],
+      "note": "ice_sim: sichere QA-Runner-Fix fuer tatsaechlich beobachtete PS7 empty-env/obsoleten E235 logmatcher, explizite Cozy Home Gate Option, keine Produktivguard-Lockerung, CPU/mock ohne GPU",
+      "updated": "2026-12-27T14:33:38+00:00"
     }
   ],
   "acks": [
@@ -218,9 +230,10 @@
     "doti-2f9b2823cab7",
     "doti-691c08f72995",
     "doti-c36b09618292",
-    "doti-c3a1d574d11d"
+    "doti-c3a1d574d11d",
+    "doti-d3d458f904c8"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:33:12+00:00"
+  "reported_at": "2026-12-27T14:33:38+00:00"
 }
