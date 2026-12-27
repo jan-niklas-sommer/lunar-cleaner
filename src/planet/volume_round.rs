@@ -154,18 +154,32 @@ mod tests {
 
     #[test]
     fn e230_generated_volume_statistics_v4_payload_rebuild_and_delta() {
+        generated_volume_v4_case(false);
+    }
+
+    #[test]
+    fn e227_shell_real_v4_save_replay_and_absolute_replication() {
+        generated_volume_v4_case(true);
+    }
+
+    fn generated_volume_v4_case(shell: bool) {
         // The same bounded real world shape/seed and thermal cuts as the
         // existing v4_echter_volumengraben_restwaerme_bonus_und_ladezyklus.
         let (mut values, strata) = Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
         values.welt.radius_m = 100.0;
         values.welt.hex_ziel_m2 = 25.0;
-        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        let mut settings = strata.unwrap();
+        if shell {
+            settings.generator_version = crate::balancing::strata::GeneratorVersion::RADIAL_SHELL;
+            settings.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 6.0;
+        }
+        let profile = settings.freeze(WorldSeed(77), &values.welt).unwrap();
         let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
         let home = HomeBase::preview(&grid, &values.homebase);
         let mut host = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
         let mut wallet = Ledger::default();
         assert_volume_scan(&host, &grid);
-        let partial = travel(home.anchor, home.forward, 24.0, grid.radius());
+        let partial = travel(home.anchor, home.forward, if shell { grid.radius() * 1.7 } else { 24.0 }, grid.radius());
         let other_hex = grid.hex_at(travel(home.anchor, home.right(), 25.0, grid.radius()));
         let other = grid.center(other_hex);
         let radius = grid.corners(other_hex).iter()
@@ -191,7 +205,7 @@ mod tests {
         let decoded = decode_payload(&payload).unwrap();
         let SavedWorld::Volume(snapshot) = decoded.world else { panic!("volume lost") };
         assert_eq!(snapshot, saved);
-        let mut guest = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+        let mut guest = VolumeRound::new(snapshot.profile.clone(), &grid, &home).unwrap();
         // Production V4 and guest snapshot both stage through this validated
         // detached generated excavation path; no cache is on those wires.
         guest.excavation = snapshot.stage_generated_excavation(&grid, &guest).unwrap();
