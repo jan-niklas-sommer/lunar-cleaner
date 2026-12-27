@@ -1029,6 +1029,22 @@ impl FrozenFreeplayProfile {
     pub fn expedition(&self) -> Option<&ExpeditionSettings> {
         self.expedition.as_ref()
     }
+    /// Conservative new-world UI preflight for E199's actual protected
+    /// starter/base disk. The real layout generator still validates all
+    /// region, cover and placement constraints before installation.
+    pub fn expedition_preflight(&self) -> Result<(), String> {
+        if self.expedition.is_none() {
+            return Ok(());
+        }
+        let starter = &self.volume.strata.relief;
+        let home = &self.balancing.homebase;
+        let protected = (starter.start_korridor_radius_m + starter.start_uebergang_m)
+            .max(home.deck_width_m.max(home.deck_length_m + 2. * home.ramp_length_m));
+        if protected >= 0.5 * self.volume.radius_m {
+            return Err(format!("E199 protected base radius {protected:.1} m must be smaller than half the planet radius ({:.1} m). Increase radius or choose the explicit no-expedition Tiny World / Only Breath preset.", self.volume.radius_m * 0.5));
+        }
+        Ok(())
+    }
     pub fn seed(&self) -> WorldSeed {
         self.volume.seed
     }
@@ -1094,6 +1110,12 @@ pub struct FreeplayDraft {
 }
 impl FreeplayDraft {
     pub fn standard(seed: WorldSeed) -> Result<Self, String> {
+        Self::standard_with_expedition(seed, true)
+    }
+    /// For an explicitly chosen small/thin Freeplay preset only. The optional
+    /// frozen expansion section is absent by design, not an altered layout
+    /// validator or a stock achievement/permission override.
+    pub fn standard_with_expedition(seed: WorldSeed, expedition: bool) -> Result<Self, String> {
         let coverage = standard_coverage()?;
         if !coverage.complete() {
             return Err(format!(
@@ -1101,7 +1123,11 @@ impl FreeplayDraft {
                 coverage.missing, coverage.source_only
             ));
         }
-        Self::new(Balancing::parse_campaign_bundle(STANDARD)?, seed)
+        let mut bundle = Balancing::parse_campaign_bundle(STANDARD)?;
+        if !expedition {
+            bundle.expedition = None;
+        }
+        Self::new(bundle, seed)
     }
     fn new(bundle: CampaignBundle, seed: WorldSeed) -> Result<Self, String> {
         let table = table_from(&bundle)?;

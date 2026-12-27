@@ -338,10 +338,11 @@ impl FreeplayEditor {
         intent: EditorIntent,
     ) -> Result<(), String> {
         self.begin(
-            FreeplayDraft::from_frozen_copy(
+            FreeplayDraft::from_frozen_copy_with_expedition(
                 profile.balancing(),
                 profile.volume(),
                 profile.campaign(),
+                profile.expedition(),
             )?,
             intent,
             true,
@@ -371,8 +372,18 @@ impl FreeplayEditor {
         campaign: Option<&crate::session::FrozenCampaignProfile>,
         intent: EditorIntent,
     ) -> Result<(), String> {
+        self.open_existing_with_expedition(values,volume,campaign,None,intent)
+    }
+    pub fn open_existing_with_expedition(
+        &mut self,
+        values: &crate::balancing::Balancing,
+        volume: &crate::balancing::strata::WorldProfile,
+        campaign: Option<&crate::session::FrozenCampaignProfile>,
+        expedition: Option<&crate::balancing::campaign::ExpeditionSettings>,
+        intent: EditorIntent,
+    ) -> Result<(), String> {
         self.begin(
-            FreeplayDraft::from_frozen_copy(values, volume, campaign)?,
+            FreeplayDraft::from_frozen_copy_with_expedition(values, volume, campaign, expedition)?,
             intent,
             true,
         );
@@ -414,6 +425,7 @@ impl FreeplayEditor {
             return Err("finish the current validated draft and preview before starting".into());
         }
         let profile = self.draft.as_ref().ok_or("editor closed")?.freeze();
+        profile.expedition_preflight()?;
         self.outcome = Some(EditorOutcome::Create {
             intent: self.intent,
             profile,
@@ -508,7 +520,7 @@ impl FreeplayEditor {
         let frozen=candidate.freeze();
         // Profile/category/field reset now restores the selected template,
         // not an unrelated compiled standard profile.
-        self.draft=Some(FreeplayDraft::from_frozen_copy(frozen.balancing(),frozen.volume(),frozen.campaign())?);
+        self.draft=Some(FreeplayDraft::from_frozen_copy_with_expedition(frozen.balancing(),frozen.volume(),frozen.campaign(),frozen.expedition())?);
         self.preset_name=Some(name);self.editor_page=EditorPage::World;self.search.clear();self.category=Some("planet");self.selected=Some("welt.radius_m".into());self.page=0;self.invalidate();Ok(())
     }
     fn confirm_future(&mut self)->Result<(),String>{
@@ -1743,6 +1755,9 @@ fn rule_review_card(p:&mut ChildSpawnerCommands,review:&freeplay_rules::RuleRevi
         label(c,format!("{}: {} → {} m²",l.text("Fläche","Area"),fmt(b.area_m2,l,1),fmt(a.area_m2,l,1)),TypeRole::Caption);
         label(c,format!("{}: {} → {} · {}: {} → {}",l.text("Startkonto nach Atemkauf","Starting wallet after Breath"),fmt(b.initial_wallet,l,2),fmt(a.initial_wallet,l,2),l.text("Erster Hexbonus","First field bonus"),fmt(b.next_bonus_at_start,l,2),fmt(a.next_bonus_at_start,l,2)),TypeRole::Caption);
         label(c,format!("{}: {} → {} · {}: {} → {} m",l.text("Bonus je weiterem Feld","Bonus increase per field"),fmt(b.bonus_increment,l,2),fmt(a.bonus_increment,l,2),l.text("Max. Eissäule","Max ice column"),fmt(b.max_ice_m,l,3),fmt(a.max_ice_m,l,3)),TypeRole::Caption);
+        let expedition_label=|enabled|if enabled{l.text("Aktiv","Enabled")}else{l.text("Ohne Expeditionsfunde","No expedition finds")};
+        label(c,format!("{}: {} → {}",l.text("Expedition","Expedition"),expedition_label(b.expedition_enabled),expedition_label(a.expedition_enabled)),TypeRole::Body);
+        if !a.expedition_enabled{theme::label_color(c,l.text("Diese Welt enthält bewusst keine Expeditionsfunde, Museumssammlung oder offizielle Erfolge. Normales Auftauen bleibt aktiv.","This world deliberately has no expedition finds, museum collection or official achievements. Normal thaw gameplay remains enabled."),TypeRole::Caption,RUST);}
         if a.breath_only{theme::label_color(c,l.text("Nur Atem hat echte thermische Wirkung; alle anderen Familien = 0.","Only Breath has actual thermal effect; every other family = 0."),TypeRole::Body,RUST);}
         label(c,format!("{} {}",review.changes.len(),l.text("geänderte effektive Werte","changed effective values")),TypeRole::Heading);
         for change in &review.changes{
@@ -1895,6 +1910,12 @@ fn render(
             label(book,if e.readonly{l.text("Gespeichertes Weltprofil","Saved world profile")}else{l.text("Dein Eisplanet","Your ice planet")},TypeRole::Heading);
             if let Some(name)=&e.preset_name{label(book,format!("{}: {name}",l.text("Profilbasis","Profile baseline")),TypeRole::Caption);}
             label(book,if e.readonly{l.text("Seed, Geometrie, Schichten und Profil bleiben unveränderlich.","Seed, geometry, layers and profile remain immutable.")}else{l.text("Freies Spiel · kein Kampagnenfortschritt oder Erfolge. Werte gelten nur für diese neue Welt.","Freeplay · no campaign progress or achievements. Rules apply only to this new world.")},TypeRole::Caption);
+            let expedition_profile=e.draft.as_ref().unwrap().freeze();
+            if expedition_profile.expedition().is_none(){
+                theme::label_color(book,l.text("OHNE EXPEDITIONSFUNDE · ausgewählte Profilart, kein Ausfall der normalen Schmelzlogik.","NO EXPEDITION FINDS · explicit profile type, regular thaw gameplay unchanged."),TypeRole::Caption,RUST);
+            }else if !e.readonly && expedition_profile.expedition_preflight().is_err(){
+                theme::label_color(book,l.text("Startbereich für Expedition zu groß. Radius erhöhen oder Tiny World / Only Breath ohne Funde wählen.","Starter area too large for expeditions. Increase radius or select Tiny World / Only Breath without finds."),TypeRole::Caption,RUST);
+            }
             book.spawn(row()).with_children(|r|{
                 button(r,l.text("Welt","World"),EditorAction::EditorPage(EditorPage::World),"page-world",e.editor_page==EditorPage::World,false,&art);
                 button(r,l.text("Regeln & Wirtschaft","Rules & economy"),EditorAction::EditorPage(EditorPage::Rules),"page-rules",e.editor_page==EditorPage::Rules,false,&art);
@@ -1964,7 +1985,7 @@ fn render(
                     button(r,l.text("Profil zurücksetzen","Reset profile"),EditorAction::ResetAll,"reset-all",false,false,&art);
                     button(r,l.text("Vormerkungen verwerfen","Discard staged"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);
                     button(r,l.text("Änderungen übernehmen","Apply edits"),EditorAction::Apply,"apply",false,false,&art);
-                    button(r,l.text("Welt erstellen","Create world"),EditorAction::Create,"create",true,!e.staged.is_empty()||e.current_preview().is_none(),&art);
+                    button(r,l.text("Welt erstellen","Create world"),EditorAction::Create,"create",true,!e.staged.is_empty()||e.current_preview().is_none()||e.draft.as_ref().unwrap().freeze().expedition_preflight().is_err(),&art);
                 }
             });
         });
@@ -2012,7 +2033,7 @@ impl Plugin for FreeplayWorldPlugin {
 mod tests {
     use super::*;
     fn small() -> FreeplayDraft {
-        let mut d = FreeplayDraft::standard(WorldSeed(0x1234_5678_89ab_cdef)).unwrap();
+        let mut d = FreeplayDraft::standard_with_expedition(WorldSeed(0x1234_5678_89ab_cdef),false).unwrap();
         d.edit_batch(
             d.revision(),
             &[
@@ -2232,6 +2253,24 @@ mod tests {
         app.world_mut().trigger(Activate { entity: cancel });
         app.update();
         assert!(!app.world().resource::<FreeplayEditor>().is_open());
+    }
+    #[test]
+    fn e160_native_preset_accept_preserves_explicit_expedition_in_both_directions(){
+        let mut editor=FreeplayEditor::default();
+        editor.open(WorldSeed(42),EditorIntent::SoloFreeplay).unwrap();
+        assert!(editor.draft.as_ref().unwrap().freeze().expedition().is_some());
+        editor.choose_preset(PresetKind::TinyWorld).unwrap();
+        assert!(editor.preset_preview.as_ref().unwrap().1.freeze().expedition().is_none());
+        assert!(editor.draft.as_ref().unwrap().freeze().expedition().is_some());
+        editor.accept_preset().unwrap();
+        assert!(editor.draft.as_ref().unwrap().freeze().expedition().is_none());
+        editor.choose_preset(PresetKind::CozyPlanet).unwrap();
+        editor.accept_preset().unwrap();
+        let f=editor.draft.as_ref().unwrap().freeze();
+        assert!(f.expedition().is_some());
+        assert!(f.expedition_preflight().is_ok());
+        editor.open_frozen(&f,EditorIntent::SoloFreeplay).unwrap();
+        assert!(editor.draft.as_ref().unwrap().freeze().expedition().is_some());
     }
     #[test]
     fn e160_native_preset_preview_and_accept_remain_detached_until_confirmation(){

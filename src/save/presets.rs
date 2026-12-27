@@ -17,7 +17,7 @@ use std::{
 };
 use toml::Value;
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const MAX_PRESET_BYTES: usize = 128 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetKind {
@@ -65,16 +65,19 @@ impl PresetKind {
             Self::OnlyBreath => "Only Breath",
         }
     }
+    pub fn expedition_enabled(self) -> bool {
+        !matches!(self, Self::TinyWorld | Self::OnlyBreath)
+    }
     pub fn description(self, l: LocalLanguage) -> &'static str {
         match self{
             Self::CozyPlanet=>l.text("Kleinere Welt, sanftere Eissorten, mehr Startgeld und längerer Tag.","Smaller world, gentler ice, more starting credits and longer days."),
             Self::HardcoreGlacier=>l.text("Großer, tiefer und wärmehungriger Gletscher; kleinere Feldboni.","Large, deep, heat-hungry glacier with smaller field bonuses."),
             Self::Millionaire=>l.text("Genau 1.000.000 Startcredits. Preise und Konto bleiben echte endliche Werte.","Exactly 1,000,000 starting credits. Prices and balance stay finite and real."),
-            Self::TinyWorld=>l.text("100 m Radius, 500 m² Zielfeld; der echte Generator und die Homebase bleiben erhalten.","100 m radius, 500 m² target field; the actual generator and homebase remain."),
+            Self::TinyWorld=>l.text("100 m Radius, 500 m² Zielfeld, echte Homebase. Keine Expeditionsfunde: der geschützte Startbereich ist für diese Welt zu groß.","100 m radius, 500 m² target field, actual homebase. No expedition finds: the protected startup region is too large for this world."),
             Self::IceGiant=>l.text("4 km Radius, deutlich dickere polare Eisschichten und große Felder.","4 km radius, much thicker polar ice and large fields."),
             Self::LowGravity=>l.text("2,45 m/s² Gravitation, angepasste Sprunghöhe und Jetpack-Schub.","2.45 m/s² gravity, adjusted jump height and jetpack thrust."),
             Self::AutomationHeaven=>l.text("Günstigere, leistungsfähigere Roboter und Versorgung; keine erfundene unbegrenzte Flotte.","Cheaper, stronger robots and supply; no fictitious unlimited fleet."),
-            Self::OnlyBreath=>l.text("Nur Atem erzeugt Abtrag: echte Wärmeeffizienz aller anderen Familien 0. Dünne atmungsaktive Schichten. Andere Geräte können noch kaufbar sein und animieren, schmelzen aber kein Eis.","Only Breath removes ice: actual thermal efficiency of every other family is 0. Thin, breath-meltable layers. Other gear may still be purchasable and animate, but cannot thaw ice."),
+            Self::OnlyBreath=>l.text("Nur Atem erzeugt Abtrag: echte Wärmeeffizienz aller anderen Familien 0. Dünne atmungsaktive Schichten. Keine Expeditionsfunde in dieser winzigen, dünn vereisten Welt. Andere Geräte können noch kaufbar sein, schmelzen aber kein Eis.","Only Breath removes ice: actual thermal efficiency of every other family is 0. Thin, breath-meltable layers. No expedition finds in this tiny, thin-ice world. Other gear may still be purchasable but cannot thaw ice."),
         }
     }
 }
@@ -91,7 +94,7 @@ fn add(edits: &mut Vec<Edit>, pairs: &[(&str, f64)]) {
 /// catalogue, not a local overlay of shop/save state. The seed belongs to
 /// the user's new world and is passed explicitly; nothing touches global TOML.
 pub fn build(kind: PresetKind, seed: WorldSeed) -> Result<FreeplayDraft, String> {
-    let mut draft = FreeplayDraft::standard(seed)?;
+    let mut draft = FreeplayDraft::standard_with_expedition(seed, kind.expedition_enabled())?;
     let c = draft.catalog();
     let mut edits = Vec::new();
     match kind {
@@ -214,6 +217,7 @@ pub fn build(kind: PresetKind, seed: WorldSeed) -> Result<FreeplayDraft, String>
         }
     }
     draft.edit_batch(draft.revision(), &edits)?;
+    draft.freeze().expedition_preflight()?;
     Ok(draft)
 }
 
@@ -224,6 +228,10 @@ pub fn build(kind: PresetKind, seed: WorldSeed) -> Result<FreeplayDraft, String>
 #[serde(deny_unknown_fields)]
 struct Document {
     version: u32,
+    // Required in v2. V1 had no selector and means canonical stock, subject
+    // to exact schema compatibility. This is a new-world parameter only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expedition_enabled: Option<bool>,
     rule_schema: String,
     parameters: BTreeMap<String, Value>,
 }
@@ -262,8 +270,10 @@ fn map(draft: &FreeplayDraft) -> Result<BTreeMap<String, Value>, String> {
     Ok(params)
 }
 pub fn export_text(draft: &FreeplayDraft) -> Result<String, String> {
+    draft.freeze().expedition_preflight()?;
     let doc = Document {
         version: VERSION,
+        expedition_enabled: Some(draft.freeze().expedition().is_some()),
         rule_schema: schema(draft),
         parameters: map(draft)?,
     };
@@ -279,12 +289,13 @@ pub fn import_text(bytes: &[u8]) -> Result<FreeplayDraft, String> {
     }
     let text = std::str::from_utf8(bytes).map_err(|_| "preset must be UTF-8 TOML")?;
     let doc: Document = toml::from_str(text).map_err(|e| e.to_string())?;
-    if doc.version != VERSION {
-        return Err(format!(
-            "version: unsupported preset schema {}",
-            doc.version
-        ));
-    }
+    let expedition = match (doc.version, doc.expedition_enabled) {
+        (1, None) => true,
+        (VERSION, Some(enabled)) => enabled,
+        (VERSION, None) => return Err("expedition_enabled: explicit boolean required in v2".into()),
+        (1, Some(_)) => return Err("expedition_enabled: v1 did not support selector; use v2".into()),
+        (v, _) => return Err(format!("version: unsupported preset schema {v}")),
+    };
     let seed = doc
         .parameters
         .get("seed")
@@ -294,7 +305,10 @@ pub fn import_text(bytes: &[u8]) -> Result<FreeplayDraft, String> {
         return Err("seed: unsigned decimal string required".into());
     }
     let seed = WorldSeed(seed.parse::<u64>().map_err(|_| "seed: outside u64")?);
-    let mut draft = FreeplayDraft::standard(seed)?;
+    let mut draft = FreeplayDraft::standard_with_expedition(seed, expedition)?;
+    if draft.freeze().expedition().is_some() != expedition {
+        return Err("expedition_enabled: canonical expansion unavailable".into());
+    }
     if doc.rule_schema != schema(&draft) {
         return Err("rule_schema: locked rules or parameter catalogue no longer match; explicit migration required".into());
     }
@@ -332,6 +346,7 @@ pub fn import_text(bytes: &[u8]) -> Result<FreeplayDraft, String> {
         }
     }
     draft.edit_batch(draft.revision(), &edits)?;
+    draft.freeze().expedition_preflight()?;
     Ok(draft)
 }
 /// Local user-selected path. For a marked test profile, canonical directory
@@ -412,6 +427,8 @@ mod tests {
             let b = restored.freeze();
             assert_eq!(a.volume(), b.volume());
             assert_eq!(a.campaign(), b.campaign());
+            assert_eq!(a.expedition(), b.expedition());
+            assert_eq!(a.expedition().is_some(), kind.expedition_enabled());
             assert_eq!(
                 postcard::to_stdvec(a.balancing()).unwrap(),
                 postcard::to_stdvec(b.balancing()).unwrap()
@@ -430,6 +447,50 @@ mod tests {
                 assert_eq!(values.wirtschaft.startgeld, 1_000_000.);
             }
         }
+    }
+    #[test]
+    fn e160_tiny_templates_explicit_absent_expedition_roundtrip_and_actual_world_start() {
+        use crate::{session::{LocalRoundPlan,SessionPlugin,Role,ReplicateAppExt,mode::{ModeRecord,WorldMode}},
+            planet::ice::IceWorld,economy::ledger::Ledger,shop::Inventory,vehicles::fleet::Fleet};
+        use bevy::prelude::*;
+        let canonical=FreeplayDraft::standard(WorldSeed(42)).unwrap();
+        assert!(canonical.freeze().expedition().is_some(),"stock ordinary expedition unchanged");
+        let mut infeasible=canonical.clone();
+        infeasible.edit_batch(infeasible.revision(),&[Edit::number("welt.radius_m",100.),Edit::number("welt.hex_ziel_m2",500.)]).unwrap();
+        assert!(infeasible.freeze().expedition_preflight().unwrap_err().contains("protected base"));
+        assert!(export_text(&infeasible).is_err());
+        for kind in [PresetKind::TinyWorld,PresetKind::OnlyBreath]{
+            let d=build(kind,WorldSeed(42)).unwrap();
+            let text=export_text(&d).unwrap();
+            let doc:Document=toml::from_str(&text).unwrap();
+            assert_eq!(doc.expedition_enabled,Some(false));
+            assert_eq!(doc.version,VERSION);
+            let restored=import_text(text.as_bytes()).unwrap();
+            let f=restored.freeze();
+            assert!(f.expedition().is_none()&&f.expedition_preflight().is_ok());
+            let mut a=App::new();
+            a.add_plugins((MinimalPlugins,bevy::state::app::StatesPlugin,SessionPlugin))
+                .insert_resource(crate::test_world::Context::default())
+                .replicate::<Ledger>("konto").replicate::<Inventory>("bestand").replicate::<Fleet>("flotte");
+            let plan=LocalRoundPlan::prepare_mode(f.clone(),WorldMode::Freeplay,crate::test_world::for_world(a.world())).unwrap();
+            plan.install(a.world_mut(),Role::Solo).unwrap();
+            a.world_mut().run_schedule(StateTransition);
+            assert_eq!(a.world().resource::<IceWorld>().volume().unwrap().profile,*f.volume());
+            assert!(!a.world().resource::<ModeRecord>().prospectively_eligible());
+            assert!(!a.world().contains_resource::<crate::balancing::campaign::ExpeditionSettings>());
+            // Versioned selector is not a permission and may not silently be
+            // omitted or changed while the technical schema stays identical.
+            let mut bad:Document=toml::from_str(&text).unwrap();
+            bad.expedition_enabled=None;
+            assert!(import_text(toml::to_string(&bad).unwrap().as_bytes()).unwrap_err().contains("expedition_enabled"));
+            bad.expedition_enabled=Some(true);
+            assert!(import_text(toml::to_string(&bad).unwrap().as_bytes()).unwrap_err().contains("rule_schema"));
+        }
+        let text=export_text(&canonical).unwrap();
+        let mut v1:Document=toml::from_str(&text).unwrap();
+        v1.version=1; v1.expedition_enabled=None;
+        let reread=import_text(toml::to_string(&v1).unwrap().as_bytes()).unwrap().freeze();
+        assert_eq!(reread.expedition(),canonical.freeze().expedition());
     }
     #[test]
     fn e160_only_breath_real_thermal_pipeline_blocks_every_other_family() {
