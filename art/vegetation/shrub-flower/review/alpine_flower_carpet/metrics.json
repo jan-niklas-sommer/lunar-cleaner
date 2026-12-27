@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/shrub-flower/alpine_flower_carpet_lod0.glb",
+    "triangles": 2590,
+    "vertices": 7653,
+    "mesh_nodes": 12,
+    "bounds_min_m": [
+      -0.6112250685691833,
+      -0.03500000014901161,
+      -0.5809570550918579
+    ],
+    "bounds_max_m": [
+      0.5354468822479248,
+      0.23499999940395355,
+      0.39473316073417664
+    ],
+    "height_m": 0.26999999955296516,
+    "radius_m": 0.620000024094413,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/alpine_flower_carpet_lod1.glb",
+    "triangles": 1810,
+    "vertices": 5338,
+    "mesh_nodes": 12,
+    "bounds_min_m": [
+      -0.6112250685691833,
+      -0.03500000014901161,
+      -0.5809570550918579
+    ],
+    "bounds_max_m": [
+      0.5354468822479248,
+      0.23499999940395355,
+      0.39473316073417664
+    ],
+    "height_m": 0.26999999955296516,
+    "radius_m": 0.620000024094413,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/alpine_flower_carpet_lod2.glb",
+    "triangles": 1060,
+    "vertices": 3095,
+    "mesh_nodes": 12,
+    "bounds_min_m": [
+      -0.6112250685691833,
+      -0.03500000014901161,
+      -0.5809570550918579
+    ],
+    "bounds_max_m": [
+      0.5354468822479248,
+      0.23499999940395355,
+      0.39473316073417664
+    ],
+    "height_m": 0.26999999955296516,
+    "radius_m": 0.620000024094413,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

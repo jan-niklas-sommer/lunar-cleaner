@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/shrub-flower/fern_lod0.glb",
+    "triangles": 4348,
+    "vertices": 12990,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.6138765215873718,
+      -0.04500000178813934,
+      -0.6004438996315002
+    ],
+    "bounds_max_m": [
+      0.6800000071525574,
+      0.6200000047683716,
+      0.5436503291130066
+    ],
+    "height_m": 0.6650000065565109,
+    "radius_m": 0.6800000071525574,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/fern_lod1.glb",
+    "triangles": 2500,
+    "vertices": 7478,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.6138765215873718,
+      -0.04500000178813934,
+      -0.6004438996315002
+    ],
+    "bounds_max_m": [
+      0.6800000071525574,
+      0.6200000047683716,
+      0.5436503291130066
+    ],
+    "height_m": 0.6650000065565109,
+    "radius_m": 0.6800000071525574,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/fern_lod2.glb",
+    "triangles": 1168,
+    "vertices": 3474,
+    "mesh_nodes": 5,
+    "bounds_min_m": [
+      -0.6138765215873718,
+      -0.04500000178813934,
+      -0.6004438996315002
+    ],
+    "bounds_max_m": [
+      0.6800000071525574,
+      0.6200000047683716,
+      0.5436503291130066
+    ],
+    "height_m": 0.6650000065565109,
+    "radius_m": 0.6800000071525574,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/shrub-flower/plant_flowering_lod0.glb",
+    "triangles": 1498,
+    "vertices": 4462,
+    "mesh_nodes": 10,
+    "bounds_min_m": [
+      -0.5731403827667236,
+      -0.11580000072717667,
+      -0.618297278881073
+    ],
+    "bounds_max_m": [
+      0.600064754486084,
+      0.5703999996185303,
+      0.5956161618232727
+    ],
+    "height_m": 0.6862000003457069,
+    "radius_m": 0.6592999789358438,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/plant_flowering_lod1.glb",
+    "triangles": 974,
+    "vertices": 2905,
+    "mesh_nodes": 10,
+    "bounds_min_m": [
+      -0.5731403827667236,
+      -0.11580000072717667,
+      -0.618297278881073
+    ],
+    "bounds_max_m": [
+      0.600064754486084,
+      0.5703999996185303,
+      0.5956161618232727
+    ],
+    "height_m": 0.6862000003457069,
+    "radius_m": 0.6592999789358438,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/shrub-flower/plant_flowering_lod2.glb",
+    "triangles": 572,
+    "vertices": 1680,
+    "mesh_nodes": 10,
+    "bounds_min_m": [
+      -0.6123621463775635,
+      -0.11580000072717667,
+      -0.5825815200805664
+    ],
+    "bounds_max_m": [
+      0.6411290764808655,
+      0.5703999996185303,
+      0.6363760232925415
+    ],
+    "height_m": 0.6862000003457069,
+    "radius_m": 0.6592999921183252,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]
