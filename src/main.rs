@@ -31,7 +31,9 @@ mod shop;
 mod starfield;
 mod studio;
 mod studio_core;
+mod studio_weather_adapter;
 mod supply;
+mod surface_tracks;
 mod tools;
 mod ui;
 mod vehicles;
@@ -105,6 +107,8 @@ fn main() {
         .add_plugins(studio_core::StudioCorePlugin)
         .add_plugins(playtest_report::PlaytestReportPlugin)
         .add_plugins(fx::studio_bridge::StudioConfirmedFxPlugin)
+        .add_plugins(audio::studio_ambience::StudioAmbiencePlugin)
+        .add_plugins(surface_tracks::SurfaceTrackPlugin)
         .add_plugins((
             audio::GameAudioPlugin,
             audio::ice_layers::IceLayerAudioPlugin,
