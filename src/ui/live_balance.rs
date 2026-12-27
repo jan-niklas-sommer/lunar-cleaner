@@ -217,7 +217,7 @@ fn parse(s: &str) -> Result<f64, String> {
         return Err("invalid decimal number".into());
     }
     let v = s
-        .replace(',', '.')
+        .replace(',', ".")
         .parse::<f64>()
         .map_err(|_| "invalid decimal number")?;
     v.is_finite()
@@ -295,7 +295,9 @@ fn activate(
             return;
         };
         if let Some((_, mut value)) = fields.iter_mut().find(|(f, _)| f.0 == key) {
-            let base = parse(value.value()).unwrap_or(v.value).clamp(v.min, v.max);
+            let base = parse(&value.value().to_string())
+                .unwrap_or(v.value)
+                .clamp(v.min, v.max);
             // Controller +/- uses a bounded useful relative step; it never
             // bypasses the normal exact typed preview.
             let step = (base.abs() * 0.1).max((v.max - v.min) * 0.0001).max(0.001);
@@ -733,7 +735,7 @@ mod tests {
             .get::<EditableText>(field)
             .unwrap()
             .value()
-            .to_owned();
+            .to_string();
         assert!(parse(&edited).unwrap() > 3.25);
         a.world_mut().trigger(Activate { entity: stage });
         let ev = a
@@ -748,7 +750,11 @@ mod tests {
         a.world_mut().trigger(Activate { entity: stage });
         assert!(a.world().resource::<UiQueue>().0.is_empty());
         assert_eq!(
-            a.world().get::<EditableText>(field).unwrap().value(),
+            a.world()
+                .get::<EditableText>(field)
+                .unwrap()
+                .value()
+                .to_string(),
             edited
         );
         for bad in ["NaN", "inf", "1,2.3", "", "1%", "1e999"] {
