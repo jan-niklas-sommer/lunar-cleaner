@@ -199,6 +199,14 @@
       "text": "Three completed source packages now queued for combined central CPU; spare Core slots can take independent approved work, especially actual settings skin following already reviewed Cozy reference. No new GPU/perf benchmark.",
       "commit": null,
       "at": "2026-12-27T15:19:12+00:00"
+    },
+    {
+      "id": "kernteam-bda49b6947a0",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native actual a494da9 Rim candidate at 720p exit0 with active Cozy HUD, team cash 17705.39, removed 360.15m3, scan target present. Exact new shader/sky receipt and true pine/pond. HUD partial visual pass; will improve small secondary labels, hint wrap. No formal full E191/E226/E235 acceptance.",
+      "commit": "461db4c",
+      "at": "2026-12-27T15:21:45+00:00"
     }
   ],
   "claims": [
@@ -229,17 +237,6 @@
       ],
       "note": "heat_tools 792d238+81bf055: normal+Sandbox actual Volume static clear default via existing pass, Legacy/Review/Demo unchanged, 7 actual CPU state/layer/camera regression tests pending central. No new GPU/Perf claim; ordinary native combined later",
       "updated": "2026-12-27T14:38:22+00:00"
-    },
-    {
-      "task": "E191-COZY-HUD-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/hud.rs",
-        "docs/abnahme/E191-cozy-hud-core.md"
-      ],
-      "note": "planet_visual 9a279c3: 8 exact approved PNG, original 27 HudText/19 HudNode, existing E232/Toasts/Scanner/Visibility, 4 CPU tests prepared, central combined pending",
-      "updated": "2026-12-27T14:35:53+00:00"
     },
     {
       "task": "E226-COAST-ART-CANDIDATE",
@@ -299,6 +296,28 @@
       ],
       "note": "vehicles: independent known seq/receipt identity bug; use existing Action.order/seq and local correlation, unknown timeout not rejection, no wire/save/prices; formal E228 stays open E112; NetSync worker separate scope",
       "updated": "2026-12-27T15:08:32+00:00"
+    },
+    {
+      "task": "E191-COZY-SETTINGS-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/ui/session.rs",
+        "docs/abnahme/E191-cozy-settings.md"
+      ],
+      "note": "automation_game: actual 720p Settings remains dark console; adapt already approved Studio Fieldbook settings page to existing native Core transactions, readable 720p and responsive scroll, no new assets or Studio redesign; preserve explicit preview/focus/Apply Cancel/Rejoin. CPU tests central, no own GPU.",
+      "updated": "2026-12-27T15:21:45+00:00"
+    },
+    {
+      "task": "E191-COZY-HUD-READABILITY",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/hud.rs",
+        "docs/abnahme/E191-cozy-hud-readability.md"
+      ],
+      "note": "planet_visual: actual a494da9 rim PNG logged and visible HUD. Improve small/light secondary labels and cramped hint text, preserve all original data and real semantics, approved textures only, no world/model edits. CPU coverage, no own GPU.",
+      "updated": "2026-12-27T15:21:45+00:00"
     }
   ],
   "acks": [
@@ -318,5 +337,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:19:12+00:00"
+  "reported_at": "2026-12-27T15:21:45+00:00"
 }
