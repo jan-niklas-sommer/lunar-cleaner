@@ -2,18 +2,19 @@
 //! shell; no modal/input mode, simulation, independent ledger or network.
 use crate::{
     automation::robots::Robots,
+    input::InputMode,
     menu::{
         theme::{self, ButtonStyle, TypeRole},
         widgets::{ResponsiveGroup, UiSignal, UiSignals, WidgetKey},
     },
     planet::{grid::PlanetGrid, ice::IceWorld},
-    preferences::LocalLanguage,
-    session::{Players, Role, SimSet, SnapshotEpoch, TICK_HZ, types::*},
+    preferences::{LocalLanguage, Preferences},
+    session::{GameState, Players, Role, SimSet, SnapshotEpoch, TICK_HZ, types::*},
     stats::production::{ActorStats, Amounts, HistorySpan, ProductionStats, Unit},
     vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
 };
 use bevy::{
-    ecs::hierarchy::ChildSpawnerCommands,
+    ecs::{hierarchy::ChildSpawnerCommands, world::CommandQueue},
     input_focus::tab_navigation::TabIndex,
     prelude::*,
     ui_widgets::{Activate, Button},
@@ -40,13 +41,20 @@ pub enum Scope {
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProductionSelection(pub Scope);
 #[derive(Component, Clone, Copy)]
-struct Select(Scope);
+pub(super) struct Select(pub Scope);
 fn select(
     event: On<Activate>,
-    buttons: Query<&Select>,
+    buttons: Query<&Select, Without<bevy::ui::InteractionDisabled>>,
+    mode: Option<Res<InputMode>>,
+    game: Option<Res<State<GameState>>>,
     mut selected: ResMut<ProductionSelection>,
     mut signals: ResMut<UiSignals>,
 ) {
+    if mode.as_deref() != Some(&InputMode::Menu)
+        || game.as_ref().is_none_or(|g| *g.get() != GameState::Playing)
+    {
+        return;
+    }
     let Ok(button) = buttons.get(event.entity) else {
         return;
     };
@@ -97,6 +105,9 @@ fn observe_markers(
             epoch: Some(epoch.0),
             ..default()
         };
+    }
+    if s.observed_epoch() != Some(epoch.0) {
+        return;
     }
     if marks.tick == s.elapsed_ticks {
         return;
@@ -393,6 +404,12 @@ impl Report {
         width: Option<f32>,
     ) -> Self {
         let mut selectors = Vec::new();
+        if role != Role::Guest {
+            selectors.push(PlayerId::HOST);
+        }
+        if role == Role::Host {
+            selectors.push(PlayerId::GUEST);
+        }
         if let Some(p) = players {
             selectors.extend(p.0.iter().map(|p| p.id));
         }
@@ -500,13 +517,20 @@ impl Report {
 /// Convenient root-menu adapter. Invoke when opening the page, changing its
 /// selected scope/language/width, or when host elapsed_ticks / TICK_HZ changes.
 pub fn capture_world(world: &World, width: Option<f32>) -> Report {
-    let remaining = world
-        .get_resource::<PlanetGrid>()
-        .zip(world.get_resource::<IceWorld>())
-        .and_then(|(g, i)| remaining_for_world(g, i));
+    let role = world.get_resource::<Role>().copied().unwrap_or_default();
+    let epoch = world.get_resource::<SnapshotEpoch>().map(|e| e.0);
+    let stats = world
+        .get_resource::<ProductionStats>()
+        .filter(|s| epoch.is_some() && s.observed_epoch() == epoch && role != Role::Guest);
+    let remaining = stats.and_then(|_| {
+        world
+            .get_resource::<PlanetGrid>()
+            .zip(world.get_resource::<IceWorld>())
+            .and_then(|(g, i)| remaining_for_world(g, i))
+    });
     Report::capture(
-        world.get_resource::<Role>().copied().unwrap_or_default(),
-        world.get_resource::<ProductionStats>(),
+        role,
+        stats,
         world
             .get_resource::<ProductionSelection>()
             .copied()
@@ -515,7 +539,9 @@ pub fn capture_world(world: &World, width: Option<f32>) -> Report {
         world.get_resource::<Players>(),
         world.get_resource::<Fleet>(),
         world.get_resource::<Robots>(),
-        world.get_resource::<ProductionMarkers>(),
+        world
+            .get_resource::<ProductionMarkers>()
+            .filter(|m| m.epoch == epoch),
         remaining,
         width,
     )
@@ -940,10 +966,7 @@ fn render_machines(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
         );
     }
 }
-/// Content for session::cozy::book_shell (root adapter owns open/back/scroll).
-/// Reuses native focusable menu buttons, type styles and the same responsive
-/// Lunex inner-grid calculations as the existing settings book.
-pub fn build_page(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
+fn heading(p: &mut ChildSpawnerCommands, l: LocalLanguage) {
     section_title(
         p,
         tr(
@@ -960,6 +983,35 @@ pub fn build_page(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
             "Confirmed host receipts since this observation began.",
         ),
     );
+}
+fn tabs(p: &mut ChildSpawnerCommands, selectors: &[PlayerId], scope: Scope, l: LocalLanguage) {
+    p.spawn(theme::row_node()).with_children(|row| {
+        button(
+            row,
+            tr(l, "Team", "Team").into(),
+            Scope::Team,
+            scope == Scope::Team,
+        );
+        for id in selectors {
+            button(
+                row,
+                player_name(l, *id),
+                Scope::Player(*id),
+                scope == Scope::Player(*id),
+            );
+        }
+    });
+}
+/// One static native-control tree, used for the CPU page proof.
+#[cfg(test)]
+pub fn build_page(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
+    heading(p, l);
+    if r.available {
+        tabs(p, &r.selectors, r.scope, l);
+    }
+    render_body(p, r, l);
+}
+fn render_body(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
     if !r.available {
         card(p, |c| {
             soft(
@@ -973,22 +1025,6 @@ pub fn build_page(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
         });
         return;
     }
-    p.spawn(theme::row_node()).with_children(|row| {
-        button(
-            row,
-            tr(l, "Team", "Team").into(),
-            Scope::Team,
-            r.scope == Scope::Team,
-        );
-        for id in &r.selectors {
-            button(
-                row,
-                player_name(l, *id),
-                Scope::Player(*id),
-                r.scope == Scope::Player(*id),
-            );
-        }
-    });
     let selected_title = match r.scope {
         Scope::Team => tr(l, "Teamwerte", "Team metrics").into(),
         Scope::Player(id) => player_name(l, id),
@@ -1137,6 +1173,111 @@ pub fn build_page(p: &mut ChildSpawnerCommands, r: &Report, l: LocalLanguage) {
     render_machines(p, r, l);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RefreshKey {
+    epoch: u64,
+    full_second: u64,
+    available: bool,
+    role: Role,
+    selected: Scope,
+    lang: LocalLanguage,
+    columns: usize,
+}
+#[derive(Component, Default)]
+pub(super) struct LiveBody {
+    key: Option<RefreshKey>,
+}
+/// Static section controls are mounted once per actual menu lifecycle. Only
+/// the noninteractive report body will be replaced by refresh_page.
+pub(super) fn mount_page(p: &mut ChildSpawnerCommands, role: Role, l: LocalLanguage) {
+    heading(p, l);
+    if role != Role::Guest {
+        let selectors = if role == Role::Host {
+            vec![PlayerId::HOST, PlayerId::GUEST]
+        } else {
+            vec![PlayerId::HOST]
+        };
+        tabs(p, &selectors, Scope::Team, l);
+    }
+    p.spawn((
+        LiveBody::default(),
+        Node {
+            min_width: px(0.),
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(10.),
+            ..default()
+        },
+    ));
+}
+/// Runs between the existing menu rebuild and its Cozy decoration. Native
+/// scope buttons/Back, InputFocus, the scroll owner and book remain the exact
+/// same entities while new confirmed values refresh at a completed second.
+pub(super) fn refresh_page(world: &mut World) {
+    let targets: Vec<_> = world
+        .query::<(Entity, &LiveBody, Option<&ComputedNode>)>()
+        .iter(world)
+        .map(|(e, b, n)| {
+            (
+                e,
+                b.key,
+                n.map(|x| x.size().x * x.inverse_scale_factor())
+                    .filter(|w| *w > 0.),
+            )
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    if world.get_resource::<InputMode>() != Some(&InputMode::Menu)
+        || world
+            .get_resource::<State<GameState>>()
+            .is_none_or(|g| *g.get() != GameState::Playing)
+    {
+        return;
+    }
+    let lang = world
+        .get_resource::<Preferences>()
+        .map(|p| p.language)
+        .unwrap_or_default();
+    let role = world.get_resource::<Role>().copied().unwrap_or_default();
+    let selected = world
+        .get_resource::<ProductionSelection>()
+        .copied()
+        .unwrap_or_default()
+        .0;
+    let epoch = world.get_resource::<SnapshotEpoch>().map_or(0, |e| e.0);
+    let elapsed = world
+        .get_resource::<ProductionStats>()
+        .filter(|p| role != Role::Guest && p.observed_epoch() == Some(epoch))
+        .map_or(0, |p| p.elapsed_ticks);
+    for (entity, old, width) in targets {
+        let key = RefreshKey {
+            epoch,
+            full_second: elapsed / HZ,
+            available: role != Role::Guest && elapsed > 0,
+            role,
+            selected,
+            lang,
+            columns: chart_columns(width),
+        };
+        if old == Some(key) {
+            continue;
+        }
+        let report = capture_world(world, width);
+        let mut queue = CommandQueue::default();
+        {
+            let mut commands = Commands::new(&mut queue, world);
+            commands
+                .entity(entity)
+                .despawn_children()
+                .insert(LiveBody { key: Some(key) })
+                .with_children(|p| render_body(p, &report, lang));
+        }
+        queue.apply(world);
+    }
+}
 pub struct ProductionUiPlugin;
 impl Plugin for ProductionUiPlugin {
     fn build(&self, app: &mut App) {
@@ -1313,7 +1454,7 @@ mod tests {
                     .iter(&page)
                     .any(|g| g.min_column_width == 174.)
             );
-            assert_eq!(page.query::<&Select>().iter(&page).count(), 2);
+            assert_eq!(page.query::<&Select>().iter(&page).count(), 3);
             let labels = page
                 .query::<&Text>()
                 .iter(&page)

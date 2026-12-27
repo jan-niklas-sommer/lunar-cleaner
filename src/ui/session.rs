@@ -45,6 +45,8 @@ use crate::{
     session::{GameState, Role, SimSet, begin_session, types::PlayerId},
 };
 
+use super::production::{self, ProductionSelection, Scope};
+
 /// Vorgeschlagener lokaler Port. 0 nimmt einen freien.
 const DEFAULT_PORT: u16 = 7777;
 /// Ersatz für Startargumente, gleiche Schreibweise.
@@ -112,6 +114,7 @@ impl Plugin for SessionMenuPlugin {
                     publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
                     log_invite,
                     rebuild,
+                    production::refresh_page,
                     cozy::decorate_new_books,
                     restore_focus,
                     update_availability,
@@ -205,6 +208,7 @@ enum MenuAction {
     LoadSolo,
     LoadHost,
     Options,
+    Production,
     Report,
     Change(Setting, i8),
     Preview(Setting),
@@ -272,6 +276,7 @@ enum Modal {
     Settings,
     ConfirmSave,
     ConfirmLeave,
+    Production,
     Report,
 }
 
@@ -305,7 +310,8 @@ fn remember_mode(mode: Res<InputMode>, mut state: ResMut<MenuState>) {
     state.previous = *mode;
 }
 
-fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
+fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>) {
+    if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     state.round_ui_active=false;
     // End the old dialog transaction on an intentional Menu boundary. Live
     // preferences remain local; only a deliberate Back cancels them and only
@@ -316,11 +322,14 @@ fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
     state.modal = Modal::None;
     state.focus_target = None;
 }
-fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
+fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>) {
     let guest_snapshot_reentry = state.round_ui_active && *role==Role::Guest;
     state.round_ui_active=true;
     let invitation = std::mem::take(&mut state.invite_on_entry) && *role == Role::Host;
     if guest_snapshot_reentry && state.modal!=Modal::None {
+        if state.modal == Modal::Production {
+            if let Some(p) = production.as_deref_mut() { p.0 = Scope::Team; }
+        }
         // A real guest replacement snapshot may re-enter Playing with a new
         // geometry. Keep the conscious local dialog (including its original
         // settings transaction and focus); report privacy has its own epoch
@@ -330,6 +339,7 @@ fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<M
         state.opened_by_loss=false;
         return;
     }
+    if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     *mode = if invitation {
         InputMode::Menu
     } else {
@@ -681,6 +691,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
+        Modal::Production => action==MenuAction::Back,
         Modal::Report => false, // studio report is the only modal input owner
     }
 }
@@ -723,6 +734,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
         GameState::Playing => matches!(
             action,
             MenuAction::Resume
+                | MenuAction::Production
                 | MenuAction::Options
                 | MenuAction::Report
                 | MenuAction::Leave
@@ -807,6 +819,7 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
+    mut production:Option<ResMut<ProductionSelection>>,
 ) {
     if state.commands.is_empty() {
         return;
@@ -892,6 +905,13 @@ fn run_commands(
                     state.notice=Some(prefs.language.text("Lokaler Bericht noch nicht verfügbar.","Local report not available yet.").into());
                 }
             }
+            MenuAction::Production => {
+                if *game.get()==GameState::Playing && *mode==InputMode::Menu {
+                    state.modal=Modal::Production;
+                    if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
+                    state.focus_target=Some(action_key(MenuAction::Back));
+                }
+            }
             MenuAction::Options => {
                 // A new modal never inherits a previous pending/playing
                 // audition, even if close/reopen commands share one frame.
@@ -951,6 +971,7 @@ fn run_commands(
                 state.modal = Modal::None;
                 state.focus_target = Some(action_key(match old {
                     Modal::Settings => MenuAction::Options,
+                    Modal::Production => MenuAction::Production,
                     Modal::ConfirmSave => MenuAction::Save,
                     Modal::ConfirmLeave => MenuAction::Leave,
                     _ => MenuAction::Resume,
@@ -1243,17 +1264,20 @@ fn rebuild(
     scrolls: Query<&ScrollPosition, With<MenuScroll>>,
 ) {
     let main = *game.get() == GameState::Menu;
+    let production_open=state.modal==Modal::Production;
     // Hide the entire ordinary menu (including host invite/address fields)
     // while the E187 report owns local input. No invisible live buttons.
     let view = ((main || *mode == InputMode::Menu) && state.modal != Modal::Report).then(|| View {
         main,
         role: *role,
-        status: status.clone(),
-        port: host.port,
-        code: host.code.clone(),
-        tunnel: tunnel.0.status(),
-        notice: state.notice.clone().or_else(|| save_notice.0.clone()),
-        can_retry: state.last_attempt.is_some(),
+        // A live production chart has no connection/invite fields. Their
+        // changes must not destroy its focused controls or reset its scroll.
+        status: if production_open{NetStatus::Offline}else{status.clone()},
+        port: if production_open{None}else{host.port},
+        code: if production_open{None}else{host.code.clone()},
+        tunnel: if production_open{TunnelStatus::Off}else{tunnel.0.status()},
+        notice: if production_open{None}else{state.notice.clone().or_else(|| save_notice.0.clone())},
+        can_retry: !production_open&&state.last_attempt.is_some(),
         page: state.page,
         advanced_host: state.advanced_host,
         tunnel_help: state.tunnel_help,
@@ -1287,7 +1311,7 @@ fn rebuild(
             .get()
             .and_then(|entity| widget_keys.get(entity).ok())
             .map(|(_, key)| key)
-            .filter(|key| key.0.starts_with("menu:") || key.0.starts_with("field:"))
+            .filter(|key| key.0.starts_with("menu:") || key.0.starts_with("field:") || key.0.starts_with("production:"))
             .map(|key| key.0.clone());
     }
     for root in &roots {
@@ -1366,6 +1390,15 @@ fn rebuild(
                 });
                 return;
             }
+            if view.modal == Modal::Production {
+                cozy::book_shell(root,scroll,|panel|{
+                    // Reachable immediately on small screens; Escape returns
+                    // to Pause, never sends Resume or private network fields.
+                    button(panel,tr(&view,"Zurück","Back"),MenuAction::Back);
+                    production::mount_page(panel,view.role,view.prefs.language);
+                });
+                return;
+            }
             if view.modal == Modal::Settings {
                 cozy::settings_book(root, scroll, &view);
                 return;
@@ -1389,6 +1422,7 @@ fn rebuild(
             ))
             .with_children(|panel| match view.modal {
                 Modal::Settings => unreachable!("settings has one expanded book shell"),
+                Modal::Production => unreachable!("production has one book shell"),
                 Modal::Report => {}, // handled by E187, never an ordinary menu
 
                 Modal::ConfirmSave => confirm_menu(
@@ -1935,6 +1969,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
             MenuAction::Leave,
         );
     });
+    button(panel,tr(view,"Produktionsjournal","Production journal"),MenuAction::Production);
     if view.role != Role::Guest {
         row(panel, |row| {
             button(
@@ -3094,7 +3129,10 @@ mod cozy {
             &Children,
         )>,
         mut captions: Query<&mut TextColor, With<theme::ButtonCaption>>,
+        production_selection:Option<Res<ProductionSelection>>,
+        production_buttons:Query<&production::Select>,
     ) {
+        let selected=production_selection.as_deref().map_or(Scope::Team,|p|p.0);
         let ring_available = art.ready(server.as_deref(), Picture::Focus);
         for (
             entity,
@@ -3109,7 +3147,9 @@ mod cozy {
             children,
         ) in &mut buttons
         {
-            let picture = button_picture(style.0, hover.get(), press, disabled);
+            let scope_style=production_buttons.get(entity).ok().map_or(style.0,|pick|
+                if pick.0==selected{ButtonStyle::Selected}else{ButtonStyle::Quiet});
+            let picture = button_picture(scope_style, hover.get(), press, disabled);
             let image_ready = art.ready(server.as_deref(), picture);
             let handle = art.handle(picture);
             if image.image != handle {
@@ -3212,7 +3252,8 @@ mod cozy {
     mod tests {
         use super::*;
 
-        fn production_book_fixture() -> App {
+        fn production_book_fixture() -> App { book_fixture(false) }
+        fn book_fixture(live_stats:bool) -> App {
             // Actual production rebuild/observer, validators, queue, and
             // paint systems, with no AssetServer/renderer/network or disk.
             // Art falls back to local colors in this CPU world.
@@ -3233,13 +3274,18 @@ mod cozy {
                 .init_resource::<UiSignals>()
                 .init_resource::<Art>()
                 .add_message::<AppExit>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .add_plugins(production::ProductionUiPlugin)
                 .add_observer(on_activate)
+                .add_systems(First,remember_mode)
                 .add_systems(
                     Update,
                     (
+                        toggle_pause,
                         read_fields,
                         run_commands,
                         rebuild,
+                        production::refresh_page,
                         decorate_new_books,
                         restore_focus,
                         update_availability,
@@ -3260,6 +3306,22 @@ mod cozy {
                     PostUpdate,
                     (|| {}).in_set(bevy::input_focus::InputFocusSystems::FocusChangeEvents),
                 );
+            if live_stats{
+                app.add_plugins((crate::planet::ice::IcePlugin,crate::economy::ledger::LedgerPlugin,crate::stats::ProductionStatsPlugin))
+                    .configure_sets(FixedUpdate,(SimSet::Tools,SimSet::Thaw,SimSet::Ledger,SimSet::AfterThaw,SimSet::Output).chain())
+                    .init_resource::<crate::session::SnapshotEpoch>()
+                    .init_resource::<crate::session::TickHits>()
+                    .init_resource::<crate::session::TickThaw>()
+                    .init_resource::<crate::session::TickVolume>();
+                let mut values=Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+                values.welt.radius_m=4.;values.welt.hex_ziel_m2=12.;
+                let grid=crate::planet::grid::PlanetGrid::new(4.,12.);
+                let ice=crate::planet::ice::IceWorld::new(&grid,values.welt.abschluss_prozent);
+                let mut players=crate::session::Players::default();
+                let center=grid.center(crate::session::types::HexId(0));
+                players.join(PlayerId::HOST,crate::session::types::PlayerPose{pos:center*4.,look:center.any_orthonormal_vector()});
+                app.insert_resource(values).insert_resource(grid).insert_resource(ice).insert_resource(players);
+            }
             register_painters(&mut app);
             app.world_mut().resource_mut::<MenuState>().save_preview =
                 Some("Isolierter Prüfeintrag".into());
@@ -3297,6 +3359,119 @@ mod cozy {
         }
         fn has_action(app: &mut App, name: MenuAction) -> bool {
             key(app, action_key(name)).is_some()
+        }
+
+
+        #[test]
+        fn e124_live_production_pause_navigation_focus_locale_and_epoch(){
+            use crate::{
+                preferences::LocalLanguage,
+                session::{SnapshotEpoch,TickHits,types::{Cause,HexId,SurfaceHit,HitShape}},
+                stats::production::ProductionStats,
+            };
+            let mut app=book_fixture(true);
+            // Real same UI state path, with small historical area fixture and
+            // actual IcePlugin/LedgerPlugin/StatsPlugin schedules.
+            app.world_mut().insert_resource(State::new(GameState::Playing));
+            app.world_mut().insert_resource(Role::Host);
+            app.update();
+            assert!(has_action(&mut app,MenuAction::Production));
+            let center=app.world().resource::<crate::planet::grid::PlanetGrid>().center(HexId(0));
+            app.world_mut().resource_mut::<TickHits>().0=vec![SurfaceHit{
+                cause:Cause::Player(PlayerId::HOST),
+                shape:HitShape::Disc{center,radius_m:0.11},
+                max_area_m2:None,thermal:None,
+            }];
+            app.world_mut().run_schedule(FixedUpdate);
+            assert!(app.world().resource::<ProductionStats>().team.amounts.direct>0.);
+            let ledger=app.world().resource::<crate::economy::ledger::Ledger>().earned;
+            assert!(ledger>0.);
+            activate(&mut app,MenuAction::Production);
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::Production);
+            assert_eq!(count::<Book>(&mut app),1);
+            assert_eq!(count::<MenuScroll>(&mut app),1);
+            assert_eq!(count::<production::LiveBody>(&mut app),1);
+            assert!(!has_action(&mut app,MenuAction::Resume));
+            let body_root={
+                let w=app.world_mut();
+                w.query_filtered::<Entity,With<MenuRoot>>().single(w).unwrap()
+            };
+            let host_button={
+                let w=app.world_mut();
+                w.query::<(Entity,&production::Select)>().iter(w)
+                    .find_map(|(e,c)|(c.0==Scope::Player(PlayerId::HOST)).then_some(e)).unwrap()
+            };
+            app.world_mut().resource_mut::<InputFocus>().set(host_button,FocusCause::Navigated);
+            app.world_mut().trigger(Activate{entity:host_button});
+            app.update();
+            assert_eq!(app.world().resource::<ProductionSelection>().0,Scope::Player(PlayerId::HOST));
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(host_button));
+            {
+                let w=app.world_mut();
+                let mut q=w.query::<&Text>();
+                assert!(q.iter(w).any(|t|t.0=="Gemeinsames Konto"));
+                assert!(q.iter(w).any(|t|t.0.contains("m²")));
+            }
+            // Real host state updates while paused: refresh report body on
+            // a new second without remounting scope tabs or focus/scroll.
+            let (body,old_child)={
+                let w=app.world_mut();
+                let (e,c)=w.query_filtered::<(Entity,&Children),With<production::LiveBody>>().single(w).unwrap();
+                (e,c.iter().next().unwrap())
+            };
+            for _ in 0..30{app.world_mut().run_schedule(FixedUpdate);}
+            app.world_mut().insert_resource(NetStatus::Connected);
+            app.update();
+            {
+                let w=app.world_mut();
+                assert_eq!(w.query_filtered::<Entity,With<MenuRoot>>().single(w).unwrap(),body_root);
+                assert!(w.get_entity(host_button).is_ok());
+                assert_eq!(w.resource::<InputFocus>().get(),Some(host_button));
+                assert!(w.get::<Children>(body).unwrap().iter().all(|e|e!=old_child));
+            }
+            // Live locale change rebuilds only on actual language change and
+            // restores logical scope focus (not an unrelated first action).
+            app.world_mut().resource_mut::<Preferences>().language=LocalLanguage::En;
+            app.update();
+            {
+                let w=app.world_mut();
+                let mut q=w.query::<&Text>();
+                assert!(q.iter(w).any(|t|t.0=="Station journal · production"));
+                assert!(q.iter(w).any(|t|t.0=="Team account"));
+                assert!(!q.iter(w).any(|t|t.0=="Gemeinsames Konto"));
+            }
+            let focused=app.world().resource::<InputFocus>().get().unwrap();
+            assert_eq!(app.world().get::<production::Select>(focused).unwrap().0,Scope::Player(PlayerId::HOST));
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+            let restored=action(&mut app,MenuAction::Production);
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(restored));
+            activate(&mut app,MenuAction::Production);
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+            app.update();
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu,"one Escape is Back, never Resume");
+            // New local epoch before the first new tick, then guest snapshot:
+            // previous Host numbers must not be presented as this new round.
+            activate(&mut app,MenuAction::Production);
+            app.world_mut().resource_mut::<SnapshotEpoch>().0+=1;
+            app.update();
+            {
+                let w=app.world_mut();
+                assert!(!w.query::<&Text>().iter(w).any(|t|t.0=="Team account"));
+            }
+            app.world_mut().insert_resource(Role::Guest);
+            app.update();
+            assert_eq!(count::<production::Select>(&mut app),0);
+            assert_eq!(count::<production::LiveBody>(&mut app),1);
+            {
+                let w=app.world_mut();
+                assert!(w.query::<&Text>().iter(w).any(|t|t.0.contains("Open production on the host")));
+            }
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(count::<production::LiveBody>(&mut app),0);
         }
 
         #[test]
@@ -3982,7 +4157,7 @@ mod tests {
     }
     #[test]
     fn reconnect_only_resumes_the_automatic_disconnect_menu() {
-        for modal in [Modal::None,Modal::Settings,Modal::Report,Modal::ConfirmLeave,Modal::ConfirmSave] {
+        for modal in [Modal::None,Modal::Settings,Modal::Production,Modal::Report,Modal::ConfirmLeave,Modal::ConfirmSave] {
             let mut app=App::new();
             app.insert_resource(State::new(GameState::Playing))
                 .insert_resource(Role::Guest)
@@ -4006,6 +4181,12 @@ mod tests {
 
     #[test]
     fn report_only_from_home_or_pause_and_blocks_all_invites() {
+        assert!(!allowed_page_action(Modal::None,HomePage::Home,GameState::Menu,MenuAction::Production));
+        assert!(allowed_page_action(Modal::None,HomePage::Home,GameState::Playing,MenuAction::Production));
+        assert!(allowed_action(Modal::Production,MenuAction::Back));
+        for action in [MenuAction::Resume,MenuAction::Report,MenuAction::Save,MenuAction::CopyBoth,MenuAction::Options]{
+            assert!(!allowed_action(Modal::Production,action));
+        }
         assert!(allowed_page_action(Modal::None,HomePage::Home,GameState::Menu,MenuAction::Report));
         assert!(allowed_page_action(Modal::None,HomePage::Home,GameState::Playing,MenuAction::Report));
         assert!(!allowed_page_action(Modal::None,HomePage::Join,GameState::Menu,MenuAction::Report));
