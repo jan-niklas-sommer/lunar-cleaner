@@ -150,6 +150,7 @@ struct CoastReview {
     shore: Shore,
     start: Instant,
     launched: Option<Instant>,
+    walk_ready: Option<Instant>,
     equip_requested: bool,
     state: Option<WaterTraversal>,
     saw_submerged: bool,
@@ -381,6 +382,7 @@ fn boot(world: &mut World, id: PlayerId, case: &str) -> Result<CoastReview, Stri
         shore,
         start: Instant::now(),
         launched: None,
+        walk_ready: None,
         equip_requested: false,
         state: None,
         saw_submerged: false,
@@ -471,10 +473,17 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
             }
         },
     );
-    let water_now = world
-        .query_filtered::<Entity, With<super::render::WaterSurface>>()
+    let (water_now, coarse_water_now) = world
+        .query::<&super::render::WaterSurface>()
         .iter(world)
-        .count();
+        .fold((0usize, 0usize), |(total, coarse), w| {
+            (total + 1, coarse + usize::from(w.coarse_fallback))
+        });
+    let submerged_fog = world
+        .query_filtered::<Entity, With<super::render::UnderwaterFog>>()
+        .iter(world)
+        .next()
+        .is_some();
     s.max_fx = s.max_fx.max(steam_now + runoff_now);
     s.max_steam = s.max_steam.max(steam_now);
     s.max_runoff = s.max_runoff.max(runoff_now);
@@ -501,7 +510,14 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
         let distance = dir.distance(s.shore.dry) * world.resource::<PlanetGrid>().radius();
         let arrive = distance < 0.7;
         let heading = (s.shore.dry - dir * dir.dot(s.shore.dry)).normalize_or(-s.shore.downhill);
-        let wish = if !arrive && elapsed > 0.6 && elapsed < 6.0 {
+        // Wait for some actual water publication and hold the true
+        // submerged stance briefly; otherwise the prior native run moved
+        // ashore before the asynchronous visual pipeline was ready.
+        if s.walk_ready.is_none() && water_now > 0 {
+            s.walk_ready = Some(Instant::now());
+        }
+        let walk_elapsed = s.walk_ready.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let wish = if !arrive && walk_elapsed > 0.65 && walk_elapsed < 6.0 {
             1.
         } else {
             0.
@@ -596,7 +612,7 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
         .map(|t| t.distance_m);
         let receipt = world.resource::<TickVolume>().receipt.is_some();
         info!(
-            "REVIEW E108 coast frame={frame} elapsed={elapsed:.2}s water_mesh_peak={} fx_peak={} steam_peak={} runoff_peak={} water_airborne_peak={} water_now={water_now} steam_now={steam_now} runoff_now={runoff_now} above_bed_now={above_bed:.3}m grounded_now={grounded} thrust_now={thrust_now} submerged={} wading={} dry={} thrust={} max_above_bed={:.3}m new_gameplay_volume={:.6}m3 tool={} target_dist={target:?} live_receipt={receipt}",
+            "REVIEW E108 coast frame={frame} elapsed={elapsed:.2}s water_mesh_peak={} fx_peak={} steam_peak={} runoff_peak={} water_airborne_peak={} water_now={water_now} coarse_water_now={coarse_water_now} submerged_fog={submerged_fog} steam_now={steam_now} runoff_now={runoff_now} above_bed_now={above_bed:.3}m grounded_now={grounded} thrust_now={thrust_now} submerged={} wading={} dry={} thrust={} max_above_bed={:.3}m new_gameplay_volume={:.6}m3 tool={} target_dist={target:?} live_receipt={receipt}",
             s.max_water,
             s.max_fx,
             s.max_steam,

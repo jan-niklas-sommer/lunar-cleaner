@@ -1,0 +1,239 @@
+{
+  "head": "19072b4aabf0121d9655a46ce915e0b0bcff314f",
+  "protocol": 5,
+  "exe_sha256": "33D642CE7D72ACD0DAD14DCB46E4D95A37118F64D7E66989812055E2A3795626",
+  "source_changes": false,
+  "only_allowed_untracked_frozen_exe": true,
+  "runtime_network_markers_verified": true,
+  "ray_result_independently_verified": true,
+  "driver_summary_available": false,
+  "driver_summary_failure": "PowerShell typo source_changes=false (missing $) after runtime phases and screenshot/log cleanup. Final result object including process exit codes not serialized. No complete machine-pass/exit-code assertion.",
+  "render_size": [
+    1280,
+    720
+  ],
+  "host_phases": [
+    "Waiting1",
+    "Connected2",
+    "Waiting1",
+    "Connected2",
+    "Waiting1"
+  ],
+  "local_config": {
+    "host_radius_m": 2000,
+    "guest_radius_m": 1000,
+    "guest_target_field_area_m2": 20000,
+    "host_balancing_sha256": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+    "guest_balancing_sha256": "3BECBF030148026779328757B5583186411B2878B35748E2CB65B26701FBDEFE"
+  },
+  "save_proof": {
+    "format": 4,
+    "after_run_bytes": 16721,
+    "after_run_sha256": "D7CE51C57628EE6592AC41BD74919DE959E6B436636914D64DF58430C7E2A310",
+    "actual_save_log": true,
+    "actual_load_log": true,
+    "before_hash_not_serialized": true
+  },
+  "volume_ready": {
+    "host": [
+      {
+        "epoch": 1,
+        "seq": 1,
+        "payload_wire_bytes": 32539,
+        "seconds": 0.575
+      },
+      {
+        "epoch": 2,
+        "seq": 7,
+        "payload_wire_bytes": 32674,
+        "seconds": 0.56
+      }
+    ],
+    "guest_first": [
+      {
+        "epoch": 1,
+        "seq": 1,
+        "payload_wire_bytes": 32547,
+        "seconds": 0.533
+      }
+    ],
+    "guest_rejoin": [
+      {
+        "epoch": 2,
+        "seq": 7,
+        "payload_wire_bytes": 32682,
+        "seconds": 0.495
+      }
+    ]
+  },
+  "staging": {
+    "host_epochs": [
+      1,
+      2
+    ],
+    "guest_first_validation_seconds": [
+      0.006
+    ],
+    "guest_rejoin_validation_seconds": [
+      0.07
+    ]
+  },
+  "e98_ray_proof": {
+    "passed": true,
+    "actual_input": {
+      "seed": "16478347380971158277",
+      "receipt_seq": "1",
+      "center": [
+        -0.8540320844892442,
+        -0.006499931343387405,
+        0.5201797281281613
+      ],
+      "eye": [
+        -1709.0569492031934,
+        -13.007418612854,
+        1040.9641456547156
+      ],
+      "aim": [
+        0.4084336340608681,
+        -0.0008609291775202163,
+        0.9127876124098003
+      ]
+    },
+    "host_preparation": {
+      "receipt_seq": "1",
+      "host_signed_feet_m": -0.5375,
+      "guest_signed_feet_m": -0.6518
+    },
+    "host": {
+      "role": "Host",
+      "seed": "16478347380971158277",
+      "receipt_seq": "1",
+      "kind": "Wall",
+      "point": [
+        -1707.6353954409644,
+        -13.010415077907938,
+        1044.14110405463
+      ],
+      "direction": [
+        -0.8531334860473734,
+        -0.006499994553856529,
+        0.5216521878181435
+      ],
+      "distance_m": 3.480501221447,
+      "signed_hit_m": 1.603997
+    },
+    "guest_first": {
+      "role": "Guest",
+      "seed": "16478347380971158277",
+      "receipt_seq": "1",
+      "kind": "Wall",
+      "point": [
+        -1707.6353954409644,
+        -13.010415077907938,
+        1044.14110405463
+      ],
+      "direction": [
+        -0.8531334860473734,
+        -0.006499994553856529,
+        0.5216521878181435
+      ],
+      "distance_m": 3.480501221447,
+      "signed_hit_m": 1.603997
+    },
+    "guest_rejoin": {
+      "role": "Guest",
+      "seed": "16478347380971158277",
+      "receipt_seq": "1",
+      "kind": "Wall",
+      "point": [
+        -1707.6353954409644,
+        -13.010415077907938,
+        1044.14110405463
+      ],
+      "direction": [
+        -0.8531334860473734,
+        -0.006499994553856529,
+        0.5216521878181435
+      ],
+      "distance_m": 3.480501221447,
+      "signed_hit_m": 1.603997
+    },
+    "guest_first_support": {
+      "signed_feet_m": -0.651792,
+      "support_gap_m": 0.0
+    },
+    "guest_rejoin_support": {
+      "signed_feet_m": -0.674516,
+      "support_gap_m": -0.022724
+    },
+    "errors": {
+      "first": {
+        "point_error_m": 0.0,
+        "direction_error": 0.0,
+        "distance_error_m": 0.0
+      },
+      "rejoin": {
+        "point_error_m": 0.0,
+        "direction_error": 0.0,
+        "distance_error_m": 0.0
+      }
+    },
+    "description": "Actual isolated host E97/E101 prepared natural wall and accepted receipt. Shared canonical INPUT ray only; both actual guests evaluate the authoritative replicated depth independently, including after replacement-process rejoin. No physical two-PC claim."
+  },
+  "render": {
+    "host": {
+      "frames": 2400,
+      "p50_ms": 13.317,
+      "p95_ms": 14.469,
+      "elapsed_s": 32.779,
+      "image": "host.png",
+      "png_size": [
+        1280,
+        720
+      ],
+      "png_bytes": 946249,
+      "png_sha256": "6DE5EF794221812EB1E6ECBABCD6160BA852D556B43C153909656757A58EB90C"
+    },
+    "guest-first": {
+      "frames": 420,
+      "p50_ms": 13.268,
+      "p95_ms": 15.376,
+      "elapsed_s": 7.129,
+      "image": "guest-first.png",
+      "png_size": [
+        1280,
+        720
+      ],
+      "png_bytes": 928609,
+      "png_sha256": "956B9DDAD19F69548E10540CB42259E2E816B33CDD24B0AB5902E5C1EA323844"
+    },
+    "guest-rejoin": {
+      "frames": 420,
+      "p50_ms": 13.333,
+      "p95_ms": 14.288,
+      "elapsed_s": 6.503,
+      "image": "guest-rejoin.png",
+      "png_size": [
+        1280,
+        720
+      ],
+      "png_bytes": 927882,
+      "png_sha256": "8DDACB30D171C03893741ED00A85B249C58D016DB9D670B7C9B5A25A38BCED86"
+    }
+  },
+  "visually_inspected_hud": {
+    "team_money": 5819.67,
+    "direct_money": 5819.67,
+    "removed_m3": 196.88,
+    "completed_fields": 0,
+    "total_fields": 4842,
+    "target_field": 5,
+    "note": "Identical readable actual HUD on all three screenshots; visible repetitive wall stripes are unresolved E99 render issue, not claimed accepted by this physical/network proof."
+  },
+  "retry": {
+    "passed": false,
+    "stage": "first guest connect",
+    "reason": "Safety guard aborted during guest exit. Original PID/start-time not recorded; just-finished native guest screenshot and host Waiting1 mean an own-process enumeration race is plausible, cannot establish user relaunch. Separate partial result retained."
+  },
+  "limits": "Localhost actual native processes, independent ray/finite-segment comparison after accepted depth changes and replacement guest. Accelerated isolated natural crater setup, not normal user earnings/route. No physical two-PC, external tunnel, or audio verification; timings during concurrent native host/guest playback, not E105 comparable."
+}
