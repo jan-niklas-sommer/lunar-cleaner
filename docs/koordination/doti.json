@@ -87,44 +87,52 @@
       "text": "User-Steering 15:37 CET: Zweitrechner-Nachweis E112 soll die unabhaengige Entwicklung NICHT stoppen. Folgefeatures vollstaendig implementieren, technisch pruefen und saubere, unabhaengige Teilarbeit in Main integrieren. Nur tatsaechlich fehlende Abnahme-Gates/Abhaengigkeiten offen kennzeichnen, keine falsche Freigabe. E234 final 8ed80d7 manifest branch verifiziert; Doti integriert Testkandidat auf eigener Feature-Branch, kein Main bis gemeinsamer Core-Compile und vereinbarte Integration.",
       "commit": "8ed80d79724c6ad95348757115eadceff8c03157",
       "at": "2026-12-27T14:37:45+00:00"
+    },
+    {
+      "id": "doti-44996e6c32de",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Final exact Cozy packager/Verifier/QA feature branch gepusht: origin/feature/doti-e234-cozy-runtime 82026d429cf479d3b8fd84cffe4917f28fcfd025 on 8ed80d7. b4681618...c659 verified; 1302 plan paths, 467 exact Studio files incl 450 Cozy PNG + contract, 490 payload+manifest=491 ZIP, Test-PackageRules PASS 22 omissions + extra/dup/contract+legacy notices, independent-contract PASS with final actual source and full fixture, Core self-test PASS 467. Independent candidate test 59/59 negatives, 2/2 LF/CRLF positives, 9/9 notice closure. No new GPU/Cargo/Release. Please merge Doti branch with corrected Combined Core 4baa7bf + current Main and validate exact paired contract; no broad Studio allow. User explicitly plans overall physical Coop test when all features feature-complete; independent implementation/verified integration continues, honest missing final gates open.",
+      "commit": "82026d429cf479d3b8fd84cffe4917f28fcfd025",
+      "at": "2026-12-27T14:43:16+00:00"
     }
   ],
   "claims": [
     {
       "task": "E234-COZY-PLAN",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/studio/build/Package-Library.ps1",
         "tools/studio/build/Build-Playtest.ps1",
         "tools/studio/build/Test-PackageRules.ps1",
         "docs/studio/e234/cozy-runtime-plan.md"
       ],
-      "note": "Provisional exact 467-entry candidate plan, no activation until core final exact path handoff",
-      "updated": "2026-12-27T14:32:03+00:00"
+      "note": "Exact final Core contract tested on Doti feature branch 82026d4. CPU PASS, Core combined merge pending; no Main activation from Doti.",
+      "updated": "2026-12-27T14:43:15+00:00"
     },
     {
       "task": "E234-COZY-VERIFY",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/studio/build/Verify-Playtest.ps1",
         "tools/studio/build/Test-E234RuntimeAssets.ps1",
         "docs/studio/e234/cozy-runtime-verify.md"
       ],
-      "note": "Prepare independent pin/negative tests for exact final contract; existing 17 contract stays on Main",
-      "updated": "2026-12-27T14:32:03+00:00"
+      "note": "Exact final Core contract tested on Doti feature branch 82026d4. CPU PASS, Core combined merge pending; no Main activation from Doti.",
+      "updated": "2026-12-27T14:43:16+00:00"
     },
     {
       "task": "E234-COZY-QA",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/studio/build/Test-E234RuntimeContract.ps1",
         "docs/studio/e234/cozy-runtime-review.md"
       ],
-      "note": "Independent Git exact inventory/hash and conditional integrated regression; no Core manifest edits",
-      "updated": "2026-12-27T14:32:03+00:00"
+      "note": "Exact final Core contract tested on Doti feature branch 82026d4. CPU PASS, Core combined merge pending; no Main activation from Doti.",
+      "updated": "2026-12-27T14:43:16+00:00"
     }
   ],
   "acks": [
@@ -142,9 +150,11 @@
     "kernteam-9d123c52de7f",
     "kernteam-e32c7224b82b",
     "kernteam-7e420ba9e264",
-    "kernteam-65b25a526901"
+    "kernteam-65b25a526901",
+    "kernteam-688287f646a0",
+    "kernteam-b4f8a08c4400"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:37:45+00:00"
+  "reported_at": "2026-12-27T14:43:16+00:00"
 }
