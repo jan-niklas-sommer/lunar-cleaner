@@ -172,15 +172,15 @@
   "claims": [
     {
       "task": "E227-DOT-FX",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/fx/ice_layers.rs",
         "src/planet/coast/fx.rs",
         "docs/abnahme/E227-fx-doti.md"
       ],
-      "note": "E203 actual confirmed terrain presentation: src/fx/glacier.rs + src/fx/ice_layers.rs + src/planet/coast/fx.rs, bounded no-credit decorative ice/runoff; no E108 physics",
-      "updated": "2026-12-27T20:52:27+00:00"
+      "note": "E203 visual source 1c1d7aae ready; confirmed actual event and native registration gates",
+      "updated": "2026-12-27T21:02:07+00:00"
     },
     {
       "task": "E191-DOT-REPORT-LOCALE",
@@ -244,8 +244,8 @@
     },
     {
       "task": "E227-DOT-R4-SURFACE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/planet/smooth_surface.rs",
         "src/planet/surface_query.rs",
@@ -253,8 +253,8 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "R7 source e6dab294 genuine global macro shoulder; combined CPU/native image and contact proof pending",
-      "updated": "2026-12-27T20:52:27+00:00"
+      "note": "R28 actual R7 test pass but two old seam regressions, targeted correction without tolerance relaxation",
+      "updated": "2026-12-27T21:02:09+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
@@ -269,25 +269,25 @@
     },
     {
       "task": "E135-DOT-RECOVERY",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/vehicles/recovery.rs",
         "docs/abnahme/E135-doti.md"
       ],
-      "note": "Source a68588b typed actual in-game support and consent; missing authored Tow anchors and integration gates",
-      "updated": "2026-12-27T18:43:31+00:00"
+      "note": "Actual scoped recovery UI/authenticated contract only; missing Tow anchors and RecoveryRules prevents active tow",
+      "updated": "2026-12-27T21:02:09+00:00"
     },
     {
       "task": "E136-DOT-TRAILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/supply/trailer.rs",
         "docs/abnahme/E136-doti.md"
       ],
-      "note": "Source d31a736 safe virtual trailer and actual accounting, model and productive host integration gates pending",
-      "updated": "2026-12-27T18:55:42+00:00"
+      "note": "Real trailer/cargo/supply and exact claimed coupling, no invented model anchors",
+      "updated": "2026-12-27T21:02:08+00:00"
     },
     {
       "task": "E205-DOT-PASSENGERS",
@@ -354,8 +354,8 @@
     },
     {
       "task": "E163-E164-DOT-LIVE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/stats/achievements.rs",
         "src/stats.rs",
@@ -363,8 +363,8 @@
         "src/ui/achievement_runtime.rs",
         "docs/abnahme/E163-E164-live-doti.md"
       ],
-      "note": "Confirmed actual achievement events and gallery with no fake relay or Steam award",
-      "updated": "2026-12-27T20:52:28+00:00"
+      "note": "d07253d8 actual witness/achievement source; no Orbit/Prestige or synthetic entitlement",
+      "updated": "2026-12-27T21:02:10+00:00"
     },
     {
       "task": "E132-E133-DOT-LIVE-UPGRADES",
@@ -384,8 +384,8 @@
     },
     {
       "task": "E200-E227-DOT-MASKS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "src/models/discoveries.rs",
@@ -393,8 +393,8 @@
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E200-E227-masks-doti.md"
       ],
-      "note": "Actual E199 confirmed reveal and recovery cue; independent bounded claim/reward kernel, missing authority honestly documented",
-      "updated": "2026-12-27T20:52:27+00:00"
+      "note": "6336a52a reveal/actual native proof source; recovery kernel paused at safe boundary while R7 seams repaired",
+      "updated": "2026-12-27T21:02:09+00:00"
     },
     {
       "task": "E134-DOT-NATIVE-REVIEW",
@@ -441,16 +441,16 @@
     },
     {
       "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/menu/freeplay_rules.rs",
         "src/menu/freeplay_world.rs",
         "src/save/presets.rs",
         "docs/abnahme/E159-E160-doti.md"
       ],
-      "note": "Source 445f444 full metadata typecheck passed, central/native gates pending",
-      "updated": "2026-12-27T19:48:19+00:00"
+      "note": "R27 actual native 11/11 navigation, Freeplay visual blank atlas/nested pane + clipped create footer under targeted fix",
+      "updated": "2026-12-27T21:02:12+00:00"
     },
     {
       "task": "E237-DOT-MENU-HIERARCHY",
@@ -682,26 +682,26 @@
     },
     {
       "task": "E202-DOT-LIVE-REACTIONS",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/reaction_runtime.rs",
         "docs/abnahme/E202-live-doti.md"
       ],
-      "note": "Source and two real original GLBs ready; actual environment lifecycle integration and no-credit derivation, in sync with E128",
-      "updated": "2026-12-27T20:39:45+00:00"
+      "note": "R27-based exact natural environment integration chain through b2ea8ab3; central CPU/native and protocol version pending",
+      "updated": "2026-12-27T21:02:11+00:00"
     },
     {
       "task": "E162-DOT-SANDBOX-TOOLS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu/sandbox.rs",
         "src/game/sandbox.rs",
         "docs/abnahme/E162-live-doti.md"
       ],
-      "note": "Source b86d434 ready; actual typed sandbox registration, authorized local mode and atomic optional replica in progress",
-      "updated": "2026-12-27T20:35:43+00:00"
+      "note": "c6233640 reset and 4afb82fe native shop ready; full native pair/reset evidence pending",
+      "updated": "2026-12-27T21:02:12+00:00"
     },
     {
       "task": "E128-DOT-GEOLOGY-REVENUE",
@@ -717,14 +717,14 @@
     },
     {
       "task": "E129-E130-DOT-CENTRAL-STATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/game.rs",
         "docs/abnahme/E129-E130-central-doti.md"
       ],
-      "note": "31f893f central station hooks ready; actual vehicle customization persistence, safe modifiers and explicit missing station art gate",
-      "updated": "2026-12-27T20:39:45+00:00"
+      "note": "31f893f; R27 CPU 894/0 and actual native menu pass; 739215a2 +222f097a E132 consumers ready for next candidate, original art remains missing",
+      "updated": "2026-12-27T21:02:08+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT-COMFORT",
@@ -760,6 +760,28 @@
       ],
       "note": "Source f7a770fd actual confirmed tool audio lifecycle; exact momentary guest wire and hearing gates remain",
       "updated": "2026-12-27T20:52:09+00:00"
+    },
+    {
+      "task": "E137-DOT-CORE-ROUTE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E137-core-route-doti.md",
+        "src/game/core_route_review.rs"
+      ],
+      "note": "Actual research, drive and supply core proof; paid station art gate remains open",
+      "updated": "2026-12-27T21:02:10+00:00"
+    },
+    {
+      "task": "E204-DOT-RESERVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/supply/gas_pulse.rs",
+        "docs/abnahme/E204-live-doti.md"
+      ],
+      "note": "Fictional explicit finite field reserve and confirmed game-only resource lifecycle, gas delivery owns real reserve",
+      "updated": "2026-12-27T21:02:11+00:00"
     }
   ],
   "acks": [
@@ -787,5 +809,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:52:28+00:00"
+  "reported_at": "2026-12-27T21:02:12+00:00"
 }
