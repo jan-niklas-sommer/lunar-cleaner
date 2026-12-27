@@ -404,6 +404,9 @@ pub struct ExcavationWorld {
     statistics: Option<Box<StatisticsNode>>,
     raster_cache: BTreeMap<HexId, Rows>,
     finish_ppm: u128,
+    // Optional bounded, derived R9 presentation/contact cache. Never a
+    // stored/rewarded ice volume and never included in save or network state.
+    edit_shoulder_cache: std::sync::Mutex<super::smooth_edit::EditShoulderCache>,
 }
 
 #[derive(Default)]
@@ -472,9 +475,13 @@ impl ExcavationWorld {
             statistics: None,
             raster_cache: BTreeMap::new(),
             finish_ppm: ppm as u128,
+            edit_shoulder_cache: std::sync::Mutex::new(super::smooth_edit::EditShoulderCache::default()),
         })
     }
 
+    pub(crate) fn edit_shoulder_cache(&self) -> &std::sync::Mutex<super::smooth_edit::EditShoulderCache> {
+        &self.edit_shoulder_cache
+    }
     pub fn depth(&self) -> &DepthStore {
         &self.depth
     }

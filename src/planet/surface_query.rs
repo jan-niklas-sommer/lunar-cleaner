@@ -98,10 +98,20 @@ pub struct DepthSurface<'a> {
     volume: &'a VolumeRound,
     bounds: RadialBounds,
     smooth: bool,
+    edit_shoulder: bool,
 }
 impl<'a> DepthSurface<'a> {
     pub fn new(grid: &'a PlanetGrid, volume: &'a VolumeRound) -> Self {
-        Self::with_smoothing(grid, volume, super::smooth_surface::enabled())
+        let mut s = Self::with_smoothing(grid, volume, super::smooth_surface::enabled());
+        s.edit_shoulder = s.smooth && super::smooth_edit::enabled();
+        s
+    }
+    /// Explicit R9 policy for the real shared query regression, never global
+    /// environment mutation. Existing with_smoothing remains exactly R8.
+    pub(crate) fn with_edit_shoulder(grid: &'a PlanetGrid, volume: &'a VolumeRound) -> Self {
+        let mut s = Self::with_smoothing(grid, volume, true);
+        s.edit_shoulder = true;
+        s
     }
     /// Explicit pure test/review policy, independent of process environment.
     pub fn with_smoothing(grid: &'a PlanetGrid, volume: &'a VolumeRound, smooth: bool) -> Self {
@@ -117,6 +127,7 @@ impl<'a> DepthSurface<'a> {
             grid,
             volume,
             smooth,
+            edit_shoulder: false,
             bounds: RadialBounds {
                 min_m: r + relief.hoehe_min_m.min(starter_bed),
                 max_m: r + relief.hoehe_max_m.max(starter_bed) + max_depth,
@@ -151,8 +162,13 @@ impl RadialSurface for DepthSurface<'_> {
     }
     fn outer_radius_m(&self, direction: DVec3) -> Option<f64> {
         if self.smooth {
-            super::smooth_surface::reconstruct(self.grid, self.volume, direction)
-                .map(|p| p.outer_radius_m)
+            super::smooth_surface::reconstruct_with_edit(
+                self.grid,
+                self.volume,
+                direction,
+                self.edit_shoulder,
+            )
+            .map(|p| p.outer_radius_m)
         } else {
             self.volume.outer_radius(self.grid, direction)
         }

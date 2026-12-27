@@ -152,6 +152,24 @@ pub trait MeshSource {
     fn shape_depth_m(&self, _dir: DVec3, column: &VisualColumn) -> f64 {
         f64::from(column.total_mm) / 1000.
     }
+    /// Optional near-only shared R9 edit geometry. Generic/far source keeps
+    /// exactly the old R8 natural shape; actual near source overrides it.
+    fn edit_shoulder(&self) -> bool {
+        false
+    }
+    fn local_shape_depth_m(&self, dir: DVec3, column: &VisualColumn) -> f64 {
+        self.shape_depth_m(dir, column)
+    }
+    fn center_shape_depth_m(
+        &self,
+        _hex: HexId,
+        _x: i32,
+        _y: i32,
+        dir: DVec3,
+        column: &VisualColumn,
+    ) -> f64 {
+        self.local_shape_depth_m(dir, column)
+    }
 
     // E96 natural baseline uses global Cartesian macro columns. Generic
     // fixtures, edited cells, and the smooth starter corridor have no such
@@ -247,6 +265,48 @@ impl MeshSource for ExcavationSource<'_> {
         )
     }
 
+    fn edit_shoulder(&self) -> bool {
+        self.continuous_fan() && super::smooth_edit::enabled()
+    }
+    fn local_shape_depth_m(&self, dir: DVec3, column: &VisualColumn) -> f64 {
+        if self.edit_shoulder() {
+            if let Some(p) = smooth_surface::reconstruct_edited_with(
+                self.grid,
+                self.relief,
+                self.strata,
+                self.excavation,
+                dir,
+            ) {
+                return (p.outer_radius_m - p.ground_radius_m).max(0.);
+            }
+        }
+        self.shape_depth_m(dir, column)
+    }
+    fn center_shape_depth_m(
+        &self,
+        hex: HexId,
+        x: i32,
+        y: i32,
+        dir: DVec3,
+        column: &VisualColumn,
+    ) -> f64 {
+        let base = self.shape_depth_m(dir, column);
+        if self.edit_shoulder() && base > 0. {
+            if let Some(delta) = super::smooth_edit::center_delta_for_cell(
+                self.grid,
+                self.relief,
+                self.strata,
+                self.excavation,
+                hex,
+                x,
+                y,
+                dir,
+            ) {
+                return super::smooth_edit::apply_center_delta(base, delta);
+            }
+        }
+        base
+    }
     fn contact_depth_stamp(&self, key: PatchKey) -> Option<u64> {
         if self.excavation.is_complete(key.hex) {
             return Some(u64::MAX);
@@ -1027,7 +1087,7 @@ fn fan_column_point<S: MeshSource>(
     let dir = source.grid().from_local(hex, cell_center(x, y));
     let raw = f64::from(c.total_mm) / 1000.;
     let depth = if source.continuous_fan() {
-        source.shape_depth_m(dir, c)
+        source.center_shape_depth_m(hex, x, y, dir, c)
     } else {
         raw
     };
@@ -1072,7 +1132,7 @@ fn fan_depth<S: MeshSource>(
         .unwrap_or_else(|| {
             if ctx.source.continuous_fan() {
                 ctx.source
-                    .shape_depth_m(ctx.source.grid().from_local(ctx.hex, p), col)
+                    .local_shape_depth_m(ctx.source.grid().from_local(ctx.hex, p), col)
             } else {
                 f64::from(col.total_mm) / 1000.
             }
@@ -1335,7 +1395,7 @@ fn top_vertex(p: SurfacePoint, column: &VisualColumn) -> Vertex {
 fn shaped_top_vertex<S: MeshSource>(source: &S, p: SurfacePoint, column: &VisualColumn) -> Vertex {
     let mut v = top_vertex(p, column);
     if source.continuous_fan() {
-        v.body = p.dir * (p.ground + source.shape_depth_m(p.dir, column));
+        v.body = p.dir * (p.ground + source.local_shape_depth_m(p.dir, column));
     }
     v
 }
@@ -1418,7 +1478,11 @@ fn coarse_triangle<S: MeshSource>(
         .into_iter()
         .map(|dir| {
             let (p, col) = ctx.vertex_sample(dir)?;
-            Ok::<Vertex, String>(shaped_top_vertex(ctx.source, p, &col))
+            let mut v = top_vertex(p, &col);
+            if ctx.source.continuous_fan() {
+                v.body = p.dir * (p.ground + ctx.source.shape_depth_m(p.dir, &col));
+            }
+            Ok::<Vertex, String>(v)
         })
         .collect::<Result<_, _>>()?;
     mesh.face(
@@ -1893,6 +1957,10 @@ struct CoarseBlock {
     poly: Vec<DVec2>,
     column: VisualColumn,
     fan: Option<FanCell>,
+    // Only the interface clone: immutable three actual displayed R9 edge
+    // knots. A subsequent staged fine build must not sample a newer shoulder
+    // while the matching coarse background still owns the older edge.
+    frozen_edit_edge: Option<(DVec2, DVec2, [DVec3; 3])>,
 }
 fn block_at<S: MeshSource>(
     ctx: &mut FieldContext<S>,
@@ -1934,6 +2002,7 @@ fn block_at<S: MeshSource>(
         poly,
         column,
         fan,
+        frozen_edit_edge: None,
     }))
 }
 /// Bounded near background tiles. Integer reference-cell bounds make a
@@ -2200,6 +2269,7 @@ fn refine_actual_rim_leaves<S: MeshSource>(
     // budget can be consumed by the newly eligible fine chart shoulder;
     // all earlier genuine edited-rim tests and priorities remain in force.
     let mut seam_extra = 0usize;
+    let mut edit_extra = 0usize;
     let mut out = Vec::new();
     let mut pending = VecDeque::from(tiles);
     while let Some(t) = pending.pop_front() {
@@ -2211,7 +2281,11 @@ fn refine_actual_rim_leaves<S: MeshSource>(
         let near_changed = changed.contains(&key)
             || ctx.source.continuous_fan()
                 && (0..4)
-                    .any(|side| patch_neighbor(key, side).is_some_and(|n| changed.contains(&n)));
+                    .any(|side| patch_neighbor(key, side).is_some_and(|n| changed.contains(&n)))
+            || ctx.source.edit_shoulder()
+                && super::smooth_edit::dependency_patches(key)
+                    .into_iter()
+                    .any(|k| changed.contains(&k));
         let centre = t.block.poly.iter().copied().sum::<DVec2>() / t.block.poly.len() as f64;
         let near_chart = ctx.source.continuous_fan()
             && ctx.local_point(centre).border <= 0.5 + f64::from(t.size) * CELL_M * 0.71;
@@ -2225,6 +2299,9 @@ fn refine_actual_rim_leaves<S: MeshSource>(
         let mut shape_min = f64::INFINITY;
         let mut shape_max = f64::NEG_INFINITY;
         let mut natural = false;
+        let mut local_min = f64::INFINITY;
+        let mut local_max = f64::NEG_INFINITY;
+        let mut edit_curved = false;
         // For each level, sample corners and center on the *true reference
         // cell lattice*. Include one cell on either side of the block's
         // closed edge to refine a contour which lands exactly at that edge.
@@ -2247,13 +2324,23 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             min = min.min(c.total_mm);
             max = max.max(c.total_mm);
             edited |= c.edited;
-            if ctx.source.continuous_fan() && (t.size > 4 || near_chart) {
+            if ctx.source.continuous_fan()
+                && (t.size > 4 || near_chart || ctx.source.edit_shoulder())
+            {
                 let m = ctx
                     .source
                     .shape_depth_m(ctx.source.grid().from_local(ctx.hex, at), &c);
                 shape_min = shape_min.min(m);
                 shape_max = shape_max.max(m);
                 natural |= (m - f64::from(c.total_mm) / 1000.).abs() > 1e-8;
+                if ctx.source.edit_shoulder() {
+                    let local = ctx
+                        .source
+                        .local_shape_depth_m(ctx.source.grid().from_local(ctx.hex, at), &c);
+                    local_min = local_min.min(local);
+                    local_max = local_max.max(local);
+                    edit_curved |= (local - m).abs() > 1e-7;
+                }
             }
         }
         // Existing fine budget and real edited-rim precedence stay intact;
@@ -2268,7 +2355,14 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             && natural
             && seam_extra + 3 <= MAX_EXTRA_R4_FAN_LEAVES / 8
             && (shape_max - shape_min > 0.025 || (edited && max - min >= 50));
-        if ordinary || seam {
+        // Preserve actual R4/R7 deep-boundary precedence; cap new broad
+        // shoulder leaves to one quarter of existing additional allowance.
+        let edit = ctx.source.edit_shoulder()
+            && edit_curved
+            && t.size > 1
+            && local_max - local_min > 0.025
+            && edit_extra + 3 <= MAX_EXTRA_R4_FAN_LEAVES / 4;
+        if ordinary || seam || edit {
             let half = t.size / 2;
             let mut children = Vec::new();
             for dy in [0, half] {
@@ -2280,8 +2374,10 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             }
             if !children.is_empty() {
                 leaves = leaves - 1 + children.len();
-                if !ordinary {
+                if !ordinary && seam {
                     seam_extra += children.len().saturating_sub(1);
+                } else if !ordinary {
+                    edit_extra += children.len().saturating_sub(1);
                 }
                 // Breadth first so a single front cannot consume the entire
                 // allowance before the remaining actual ring is represented.
@@ -2910,7 +3006,7 @@ fn render_natural_pieces<S: MeshSource>(
                     let mut p = lip_vertex(ctx, v.p, col);
                     p.body = block_top(ctx, v.p, col);
                     natural |= ctx.source.continuous_fan()
-                        && (ctx.source.shape_depth_m(at.dir, col)
+                        && (ctx.source.local_shape_depth_m(at.dir, col)
                             - f64::from(col.total_mm) / 1000.)
                             .abs()
                             > 1e-8;
@@ -3370,6 +3466,19 @@ fn block_profile<S: MeshSource>(
         (-1e-8..=1.0 + 1e-8).contains(&t) && cross(edge, p - xy[0]).abs() / edge.length() < 1e-8
     };
     if on(a) && on(b) {
+        if let Some((x, y, body)) = block.frozen_edit_edge {
+            let edge = y - x;
+            let get = |p: DVec2| {
+                let t = (p - x).dot(edge) / edge.length_squared();
+                if t < -1e-8 || t > 1. + 1e-8 || cross(edge, p - x).abs() / edge.length() > 1e-8 {
+                    return None;
+                }
+                let k = t.clamp(0., 1.) * 2.;
+                let i = (k.floor() as usize).min(1);
+                Some(body[i].lerp(body[i + 1], (k - i as f64).clamp(0., 1.)))
+            };
+            return Some([get(a)?, get(b)?]);
+        }
         if let Some(fan) = block.fan.as_ref() {
             let get = |ctx: &mut FieldContext<S>, p: DVec2| {
                 let uv = ((p - block.lo) / CELL_M).clamp(DVec2::ZERO, DVec2::ONE);
@@ -3684,7 +3793,7 @@ fn coarse_block_wall_outward<S: MeshSource>(
     if ctx.source.continuous_fan()
         && [pa, pb].into_iter().any(|p| {
             [high, low].into_iter().any(|col| {
-                (ctx.source.shape_depth_m(p.dir, col) - f64::from(col.total_mm) / 1000.).abs()
+                (ctx.source.local_shape_depth_m(p.dir, col) - f64::from(col.total_mm) / 1000.).abs()
                     > 1e-8
             })
         })
@@ -3964,7 +4073,24 @@ fn freeze_coarse_interfaces(
                     _ => (gx - 1, gy + i),
                 };
                 if let Some(j) = lookup.at(x, y) {
-                    blocks.insert((x, y), tiles[j].block.clone());
+                    let mut block = tiles[j].block.clone();
+                    if source.edit_shoulder() && block.fan.is_none() {
+                        let rect = rectangle(lattice_corner(x, y), lattice_corner(x + 1, y + 1));
+                        let e = (side + 2) % 4;
+                        let a = rect[e];
+                        let b = rect[(e + 1) % 4];
+                        let m = (a + b) * 0.5;
+                        // Full interior reference-cell edge: actual coarse
+                        // background tessellates every such fine-adjacent
+                        // endpoint/midpoint. Chart clipping stays old R8.
+                        if let (Some([aa, mm]), Some([_, bb])) = (
+                            block_profile(&mut ctx, &block, side, a, m),
+                            block_profile(&mut ctx, &block, side, m, b),
+                        ) {
+                            block.frozen_edit_edge = Some((a, b, [aa, mm, bb]));
+                        }
+                    }
+                    blocks.insert((x, y), block);
                 }
             }
             if !blocks.is_empty() {
@@ -3974,8 +4100,16 @@ fn freeze_coarse_interfaces(
     }
     plan.tiles = std::sync::Arc::new(tiles);
     plan.interfaces = std::sync::Arc::new(interfaces);
-    plan.contact_stamps = std::sync::Arc::new(
+    let stamp_keys = if source.edit_shoulder() {
         plan.keys
+            .iter()
+            .flat_map(|&k| super::smooth_edit::dependency_patches(k))
+            .collect::<BTreeSet<_>>()
+    } else {
+        plan.keys.clone()
+    };
+    plan.contact_stamps = std::sync::Arc::new(
+        stamp_keys
             .iter()
             .filter_map(|&k| source.contact_depth_stamp(k).map(|rev| (k, rev)))
             .collect(),
@@ -4248,7 +4382,7 @@ fn wall<S: MeshSource>(
     if ctx.source.continuous_fan()
         && [pa, pb].into_iter().any(|p| {
             [high, low].into_iter().any(|col| {
-                (ctx.source.shape_depth_m(p.dir, col) - f64::from(col.total_mm) / 1000.).abs()
+                (ctx.source.local_shape_depth_m(p.dir, col) - f64::from(col.total_mm) / 1000.).abs()
                     > 1e-8
             })
         })
@@ -6844,6 +6978,236 @@ mod tests {
                 f64::from(c.total_mm) / 1000.
             }
         }
+    }
+    struct R9Source<'a>(R4Source<'a>);
+    impl MeshSource for R9Source<'_> {
+        fn grid(&self) -> &PlanetGrid {
+            self.0.grid()
+        }
+        fn bed(&self, d: DVec3) -> (f64, DVec3) {
+            self.0.bed(d)
+        }
+        fn bed_radius(&self, d: DVec3) -> Option<f64> {
+            self.0.bed_radius(d)
+        }
+        fn at(&self, d: DVec3) -> Result<VisualColumn, String> {
+            self.0.at(d)
+        }
+        fn cell_at(&self, h: HexId, x: i32, y: i32) -> Result<VisualColumn, String> {
+            self.0.cell_at(h, x, y)
+        }
+        fn changed_patches(&self, h: HexId) -> BTreeSet<PatchKey> {
+            self.0.changed_patches(h)
+        }
+        fn natural_macro_key(&self, h: HexId, p: DVec2) -> Option<[i64; 3]> {
+            self.0.natural_macro_key(h, p)
+        }
+        fn natural_macro_column(&self, k: [i64; 3]) -> Option<VisualColumn> {
+            self.0.natural_macro_column(k)
+        }
+        fn contact_depth_stamp(&self, k: PatchKey) -> Option<u64> {
+            self.0.contact_depth_stamp(k)
+        }
+        fn continuous_fan(&self) -> bool {
+            true
+        }
+        fn edit_shoulder(&self) -> bool {
+            true
+        }
+        fn shape_depth_m(&self, d: DVec3, c: &VisualColumn) -> f64 {
+            self.0.shape_depth_m(d, c)
+        }
+        fn local_shape_depth_m(&self, d: DVec3, c: &VisualColumn) -> f64 {
+            let src = &self.0.0;
+            smooth_surface::reconstruct_edited_with(
+                src.grid,
+                src.relief,
+                src.strata,
+                src.excavation,
+                d,
+            )
+            .map_or_else(
+                || self.shape_depth_m(d, c),
+                |p| p.outer_radius_m - p.ground_radius_m,
+            )
+        }
+        fn center_shape_depth_m(
+            &self,
+            hex: HexId,
+            x: i32,
+            y: i32,
+            dir: DVec3,
+            c: &VisualColumn,
+        ) -> f64 {
+            let src = &self.0.0;
+            let base = self.shape_depth_m(dir, c);
+            if let Some(delta) = super::super::smooth_edit::center_delta_for_cell(
+                src.grid,
+                src.relief,
+                src.strata,
+                src.excavation,
+                hex,
+                x,
+                y,
+                dir,
+            ) {
+                return super::super::smooth_edit::apply_center_delta(base, delta);
+            }
+            base
+        }
+    }
+    #[test]
+    fn e227_r9_actual_partial_ring_local_mesh_and_exact_surface_share_shoulder() {
+        use super::super::{
+            excavation::{VolumeHit, melt_cell},
+            patch::fixture_cell_area,
+            surface_query::{DepthSurface, RadialSurface},
+            volume_round::VolumeRound,
+        };
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{GeneratorVersion, ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut settings = strata.unwrap();
+        settings.generator_version = GeneratorVersion::DEPOSITION;
+        let profile = settings.freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut v = VolumeRound::new(profile, &grid, &home).unwrap();
+        let h = HexId(881);
+        let key = PatchKey { hex: h, x: 0, y: 0 };
+        let centre = DVec2::splat(PATCH_M * 0.5);
+        let d = grid.from_local(h, centre);
+        let radius = 0.36;
+        let col = v
+            .excavation
+            .sample_at(&grid, &v.strata.baseline(&grid, &v.relief), d)
+            .unwrap();
+        let initial = col.baseline.total_depth_mm();
+        assert!(initial > 1500);
+        let area = fixture_cell_area(&grid, h);
+        let rules = v.rules.for_cell_area(area).unwrap();
+        let target = initial - 800;
+        let mut lo = 0u64;
+        let mut hi = 1_000_000_000u64;
+        while lo < hi {
+            let e = lo + (hi - lo) / 2;
+            let r = melt_cell(&col.baseline, col.cell, ToolFamily::Plasma, e, &rules).unwrap();
+            if col.baseline.remaining_mm(r.next) <= target {
+                hi = e;
+            } else {
+                lo = e + 1;
+            }
+        }
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: lo * ((std::f64::consts::PI * radius * radius / area).round() as u64),
+        };
+        let mut ledger = Ledger::default();
+        assert!(
+            v.process(
+                &grid,
+                &values,
+                &mut ledger,
+                &[VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Disc {
+                            center: d,
+                            radius_m: radius
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal)
+                    },
+                    thermal
+                }]
+            )
+            .unwrap()
+            .1
+            .is_some()
+        );
+        let removed = v.sample(&grid, d).unwrap().removed_m;
+        assert!(
+            (0.4..1.2).contains(&removed),
+            "actual partial E97 ring {removed}m"
+        );
+        let stamp = (
+            v.simulation_tick,
+            v.removed_m3(),
+            ledger.earned,
+            v.net_dirty.clone(),
+            v.render_dirty.clone(),
+        );
+        let source = R9Source(R4Source(
+            ExcavationSource {
+                grid: &grid,
+                relief: &v.relief,
+                strata: &v.strata,
+                excavation: &v.excavation,
+            },
+            true,
+        ));
+        let old = DepthSurface::with_smoothing(&grid, &v, true);
+        let new = DepthSurface::with_edit_shoulder(&grid, &v);
+        let fine =
+            ProbeMesh::new(exact_patch_mesh_owned(&source, key, &BTreeSet::from([key])).unwrap());
+        let coarse_data = partitioned_field_mesh(&source, h, &BTreeSet::new()).unwrap();
+        assert!(coarse_data.stats.macro_max_open_m < 1e-4 && coarse_data.stats.macro_overlaps == 0);
+        let coarse = ProbeMesh::new(coarse_data);
+        let mut samples = 0;
+        let mut max_fine = 0_f64;
+        let mut max_coarse = 0_f64;
+        let mut previous = None::<(f64, f64)>;
+        let (mut jump_old, mut jump_new) = (0_f64, 0_f64);
+        for i in -12..=20 {
+            let q = grid.from_local(h, centre + DVec2::X * (radius + i as f64 * 0.01));
+            let a = old.outer_radius_m(q).unwrap();
+            let b = new.outer_radius_m(q).unwrap();
+            let raw = v.sample(&grid, q).unwrap();
+            assert!(b <= raw.outer_radius_m + 1e-7 && b > raw.ground_radius_m);
+            if let Some((x, y)) = previous {
+                jump_old = jump_old.max((x - a).abs());
+                jump_new = jump_new.max((y - b).abs());
+            }
+            previous = Some((a, b));
+            if a - b < 0.015 {
+                continue;
+            }
+            let eye = q * (raw.outer_radius_m + 1.);
+            let wanted = eye.length() - b;
+            max_fine = max_fine.max((fine.first_hit(eye, -q, wanted + 1.) - wanted).abs());
+            max_coarse = max_coarse.max((coarse.first_hit(eye, -q, wanted + 1.) - wanted).abs());
+            samples += 1;
+        }
+        assert!(
+            samples >= 4 && jump_new < jump_old * 0.8,
+            "actual shoulder must reduce real ring jump {jump_old:.5}→{jump_new:.5}m, {samples} changed rays"
+        );
+        assert!(
+            max_fine < 0.004 && max_coarse < 0.004,
+            "same actual R9 ray tolerance as prior R4: fine {max_fine} coarse {max_coarse}m"
+        );
+        assert_eq!(
+            (
+                v.simulation_tick,
+                v.removed_m3(),
+                ledger.earned,
+                v.net_dirty.clone(),
+                v.render_dirty.clone()
+            ),
+            stamp
+        );
+        eprintln!(
+            "E227-R9 actual partial ring {removed:.3}m, {samples} actual changed mesh/physics rays, fine {max_fine:.6} coarse {max_coarse:.6}m; neighbour jump {jump_old:.4}→{jump_new:.4}m; mass unchanged"
+        );
     }
     #[test]
     fn e227_r4_actual_deep_rim_zero_corner_matches_shared_fan_and_both_lods() {
@@ -10439,6 +10803,13 @@ fn pending_contact_stamps(
         .iter()
         .copied()
         .filter(|k| k.hex == h && !field.owned.contains(k))
+        .flat_map(|k| {
+            if source.edit_shoulder() {
+                super::smooth_edit::dependency_patches(k)
+            } else {
+                vec![k]
+            }
+        })
         .filter_map(|k| {
             let rev = source.contact_depth_stamp(k)?;
             (rev != 0 && field.coarse.contact_stamps.get(&k) != Some(&rev)).then_some((k, rev))
@@ -11239,7 +11610,14 @@ fn invalidate_depth_meshes(
             .fields
             .get(&key.hex)
             .is_some_and(|f| f.owned.contains(&key));
-        if !own {
+        if !own
+            || (source.edit_shoulder()
+                && state.fields.get(&key.hex).is_some_and(|f| {
+                    super::smooth_edit::dependency_patches(key)
+                        .into_iter()
+                        .any(|k| !f.owned.contains(&k))
+                }))
+        {
             state.dirty_fields.insert(key.hex);
         }
         state.dirty_patches.extend(
