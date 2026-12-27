@@ -15,7 +15,7 @@ use crate::world_origin::MainCamera;
 pub struct ModelSlot {
     pub key: &'static str,
     pub path: &'static str,
-    lod: Option<(&'static str, f32)>,
+    lod: [Option<(&'static str, f32)>; 2],
     scale: Vec3,
 }
 impl ModelSlot {
@@ -23,7 +23,7 @@ impl ModelSlot {
         Self {
             key,
             path,
-            lod: None,
+            lod: [None; 2],
             scale: Vec3::ONE,
         }
     }
@@ -31,7 +31,14 @@ impl ModelSlot {
     /// Die grobe Variante hat denselben Ursprung und dieselben benannten
     /// Anker. Hysterese verhindert ständiges Tauschen an der Schwelle.
     pub const fn with_lod(mut self, path: &'static str, distance_m: f32) -> Self {
-        self.lod = Some((path, distance_m));
+        assert!(distance_m.is_finite() && distance_m > 0.);
+        let index = if let Some((_, first)) = self.lod[0] {
+            assert!(self.lod[1].is_none() && distance_m > first);
+            1
+        } else {
+            0
+        };
+        self.lod[index] = Some((path, distance_m));
         self
     }
 
@@ -42,10 +49,19 @@ impl ModelSlot {
     }
 
     fn desired(self, distance: f32, current: Option<&str>) -> &'static str {
-        match self.lod {
-            Some((lod, d)) if distance > d * if current == Some(lod) { 0.85 } else { 1.15 } => lod,
-            _ => self.path,
+        // A visible LOD2 has already crossed both boundaries.
+        let level = self
+            .lod
+            .iter()
+            .position(|entry| entry.is_some_and(|(path, _)| Some(path) == current));
+        let mut selected = self.path;
+        for (index, (path, threshold)) in self.lod.into_iter().flatten().enumerate() {
+            let passed = level.is_some_and(|old| old >= index);
+            if distance > threshold * if passed { 0.85 } else { 1.15 } {
+                selected = path;
+            }
         }
+        selected
     }
 }
 
@@ -407,6 +423,24 @@ mod tests {
         assert!(app.world().get::<ModelReady>(root).is_some());
         // No unnecessary reload/respawn, even after changing scale.
         assert_eq!(app.world().resource::<ModelRegistry>().cached_count(), 0);
+    }
+
+    #[test]
+    fn two_boundaries_hold_and_allow_direct_jumps() {
+        let slot = ModelSlot::new("x", "a")
+            .with_lod("b", 10.)
+            .with_lod("c", 20.);
+        for (distance, current, expected) in [
+            (24., "a", "c"),
+            (18., "c", "c"),
+            (16., "c", "b"),
+            (10., "c", "b"),
+            (8., "c", "a"),
+            (22., "b", "b"),
+            (24., "b", "c"),
+        ] {
+            assert_eq!(slot.desired(distance, Some(current)), expected);
+        }
     }
 
     #[test]

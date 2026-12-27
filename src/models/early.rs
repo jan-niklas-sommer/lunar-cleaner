@@ -21,9 +21,35 @@ pub const RIGHT_GRIP: Vec3 = Vec3::new(0.25, -0.28, -0.45);
 #[derive(Clone, Copy, Debug)]
 pub struct ToolModelSpec {
     pub asset: &'static str,
+    /// Zwei weitere Modelle mit aufsteigenden Wechselabständen in Metern.
+    pub partner_lods: Option<[(&'static str, f32); 2]>,
     pub left_grip: Option<Vec3>,
     /// Dekorative Austritte in Modellkoordinaten, keine Spielmechanik.
     pub outlets: [Option<Vec3>; 2],
+}
+
+impl ToolModelSpec {
+    pub const fn with_partner_lods(
+        mut self,
+        lod1: (&'static str, f32),
+        lod2: (&'static str, f32),
+    ) -> Self {
+        self.partner_lods = Some([lod1, lod2]);
+        self
+    }
+
+    fn slot(self, local: bool) -> ModelSlot {
+        let file = self.asset.rsplit('/').next().unwrap();
+        let stem = file.strip_suffix(".glb").unwrap_or(file);
+        let key = stem.strip_suffix("_lod0").unwrap_or(stem);
+        let slot = ModelSlot::new(key, self.asset);
+        match (local, self.partner_lods) {
+            (false, Some([(path1, d1), (path2, d2)])) => {
+                slot.with_lod(path1, d1).with_lod(path2, d2)
+            }
+            _ => slot,
+        }
+    }
 }
 
 pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
@@ -66,6 +92,7 @@ pub fn model_spec(key: &str) -> Option<ToolModelSpec> {
     };
     Some(ToolModelSpec {
         asset,
+        partner_lods: None,
         left_grip: left,
         outlets,
     })
@@ -211,14 +238,8 @@ fn sync_mounts(
                 key: p.tool.clone(),
                 ego,
             },
-            ModelSlot::new(
-                spec.asset
-                    .rsplit('/')
-                    .next()
-                    .unwrap()
-                    .trim_end_matches(".glb"),
-                spec.asset,
-            ),
+            // Auch im freien Kameramodus bleibt das eigene Werkzeug auf LOD0.
+            spec.slot(p.id == me.0),
             AbsolutePosition(pos),
             transform,
             Visibility::Inherited,
@@ -267,6 +288,29 @@ fn animate_striker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nur_partner_erhalten_weitere_stufen_bei_stabilem_schluessel() {
+        let mut spec = ToolModelSpec {
+            asset: "models/example/lange_bezeichnung.glb",
+            partner_lods: None,
+            left_grip: None,
+            outlets: [None; 2],
+        };
+        assert_eq!(spec.slot(false), spec.slot(true));
+        assert_eq!(spec.slot(false).key, "lange_bezeichnung");
+
+        spec.asset = "models/e226/lange_bezeichnung_lod0.glb";
+        let lod1 = "models/e226/lange_bezeichnung_lod1.glb";
+        let lod2 = "models/e226/lange_bezeichnung_lod2.glb";
+        let spec = spec.with_partner_lods((lod1, 5.0), (lod2, 15.0));
+        let base = ModelSlot::new("lange_bezeichnung", spec.asset);
+        assert_eq!(spec.slot(true), base);
+        assert_eq!(
+            spec.slot(false),
+            base.with_lod(lod1, 5.0).with_lod(lod2, 15.0)
+        );
+    }
+
     #[test]
     fn alle_sichtbaren_werkzeuge_und_anker() {
         let values =

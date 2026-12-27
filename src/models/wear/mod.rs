@@ -136,6 +136,22 @@ fn reset(mut state: ResMut<WearStates>) {
     *state = WearStates::default();
 }
 
+// The E226 exporter batches by joint and material. Mesh names are no longer
+// surface classes. The shader projects its masks in local metres from position
+// and normal, so this also works without texture coordinates or tangents.
+fn e226_key(owner: SurfaceOwner<'_>, material: &str) -> Option<WearKey> {
+    match (owner, material) {
+        (SurfaceOwner::Vehicle, "Paint" | "Cream") => {
+            Some(WearKey::new(WEAR | SHARED_DUST | FROST, 1.3, 0., 0.))
+        }
+        (SurfaceOwner::Tool("feuerstock"), "Iron") => Some(WearKey::new(WEAR, 5.5, 0., 0.)),
+        (SurfaceOwner::Tool(key), "Paint" | "Cream") if !matches!(key, "atem" | "feuerstock") => {
+            Some(WearKey::new(WEAR | SOOT, 5.5, 0., 0.))
+        }
+        _ => None,
+    }
+}
+
 // A fresh GLTF material primitive exists for every new LOD import as well as
 // the first ModelReady. Do not use Added<ModelReady> alone: LOD swaps retain it.
 // Ordinary UI, fallback cubes, effects and unmarked extras never enter the queue.
@@ -147,7 +163,8 @@ fn is_candidate(
 ) -> bool {
     roof.is_some() && name.is_some_and(|n| n.as_str() == "Hangar / RoofExterior")
         || material.is_some_and(|m| {
-            m.0.starts_with("Vehicle Exterior Paint ")
+            matches!(m.0.as_str(), "Paint" | "Cream" | "Iron")
+                || m.0.starts_with("Vehicle Exterior Paint ")
                 || matches!(
                     m.0.as_str(),
                     "Vehicle Exterior Trim Grille"
@@ -303,7 +320,7 @@ fn advance_states(
 enum FoundOwner {
     Pending,
     Reject,
-    Ready(WearOwner, Option<String>),
+    Ready(WearOwner, Option<String>, &'static str),
 }
 type Ancestry<'w, 's> = Query<
     'w,
@@ -333,7 +350,7 @@ fn closest_owner(mut entity: Entity, parents: &Ancestry) -> FoundOwner {
             return FoundOwner::Reject;
         }
         hidden |= vis.is_some_and(|v| *v == Visibility::Hidden);
-        if slot.is_some() {
+        if let Some(slot) = slot {
             let known = if let Some(t) = tool {
                 Some((WearOwner::Tool(entity, t.player), Some(t.key.clone())))
             } else if let Some(v) = vehicle {
@@ -349,7 +366,7 @@ fn closest_owner(mut entity: Entity, parents: &Ancestry) -> FoundOwner {
             return match known {
                 None => FoundOwner::Reject,
                 Some(_) if ready.is_none() || hidden => FoundOwner::Pending,
-                Some((owner, key)) => FoundOwner::Ready(owner, key),
+                Some((owner, key)) => FoundOwner::Ready(owner, key, slot.path),
             };
         }
         let Some(parent) = parent else {
@@ -392,8 +409,8 @@ fn bind_candidates(
             continue;
         }
         let station = roof.is_some() && name.is_some_and(|n| n.as_str() == "Hangar / RoofExterior");
-        let (owner, toolkey) = if station {
-            (WearOwner::Station, None)
+        let (owner, toolkey, path) = if station {
+            (WearOwner::Station, None, "")
         } else {
             match closest_owner(entity, &ancestry) {
                 FoundOwner::Pending => {
@@ -401,7 +418,7 @@ fn bind_candidates(
                     continue;
                 }
                 FoundOwner::Reject => continue,
-                FoundOwner::Ready(owner, key) => (owner, key),
+                FoundOwner::Ready(owner, key, path) => (owner, key, path),
             }
         };
         let class = match owner {
@@ -423,7 +440,12 @@ fn bind_candidates(
                 Vec3::from(b.center + b.half_extents),
             )
         });
-        let Some(key) = choose_key(class, mat, mesh, min, max) else {
+        let key = if path.starts_with("models/e226/") {
+            e226_key(class, mat)
+        } else {
+            choose_key(class, mat, mesh, min, max)
+        };
+        let Some(key) = key else {
             continue;
         };
         if key.flags() & HOT != 0 && bounds.is_none() {
@@ -510,7 +532,7 @@ mod runtime_tests {
         let q = query.get(&world).unwrap();
         assert!(matches!(
             closest_owner(child, &q),
-            FoundOwner::Ready(WearOwner::Vehicle(VehicleId(4)), None)
+            FoundOwner::Ready(WearOwner::Vehicle(VehicleId(4)), None, "car.glb")
         ));
         assert!(matches!(closest_owner(pilot, &q), FoundOwner::Reject));
         assert!(matches!(closest_owner(late_model, &q), FoundOwner::Pending));
@@ -530,6 +552,40 @@ mod runtime_tests {
         assert_eq!(states.state(old).heat, 1.);
         assert_eq!(states.state(new).heat, 0.);
         assert_eq!(states.state(WearOwner::Tool(a, PlayerId(1))).heat, 0.);
+    }
+
+    #[test]
+    fn e226_wear_separates_housings_from_optics_and_stone() {
+        for name in ["Paint", "Cream"] {
+            assert!(is_candidate(
+                Some(&GltfMaterialName(name.into())),
+                None,
+                None,
+                None
+            ));
+            assert_eq!(
+                e226_key(SurfaceOwner::Vehicle, name).unwrap().flags(),
+                WEAR | SHARED_DUST | FROST
+            );
+            assert_eq!(
+                e226_key(SurfaceOwner::Tool("feuerzeug"), name)
+                    .unwrap()
+                    .flags(),
+                WEAR | SOOT
+            );
+        }
+        let striker = SurfaceOwner::Tool("feuerstock");
+        assert_eq!(e226_key(striker, "Iron").unwrap().flags(), WEAR);
+        for name in ["Glow", "Plasma", "Lava", "Glass", "Flint", "Lamp"] {
+            assert!(!is_candidate(
+                Some(&GltfMaterialName(name.into())),
+                None,
+                None,
+                None
+            ));
+            assert!(e226_key(striker, name).is_none());
+            assert!(e226_key(SurfaceOwner::Vehicle, name).is_none());
+        }
     }
 
     #[test]
