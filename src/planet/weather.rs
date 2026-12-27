@@ -538,6 +538,42 @@ impl WeatherSample {
     }
 }
 
+/// Real deterministic scene witness for the E127 production-app adapter
+/// tests. No fabricated weather injection: both positions derive from the
+/// same seeded storm front, actual generated terrain and confirmed tick.
+#[cfg(test)]
+pub(crate) fn adapter_front_witness(
+    round: &mut VolumeRound,
+    grid: &PlanetGrid,
+) -> (u64, DVec3, DVec3) {
+    let field = WeatherField::from_profile(&round.profile).unwrap();
+    let original_tick = round.simulation_tick;
+    for front in field.fronts.iter().filter(|f| f.kind == FrontKind::Storm) {
+        let peak = (TICK_HZ * 1.1).round() as u64 / 2;
+        let flash_tick =
+            (front.lightning_period - front.lightning_phase + peak) % front.lightning_period;
+        for k in 0..24 {
+            let tick = flash_tick + k * front.lightning_period;
+            round.simulation_tick = tick;
+            let center = front.center(tick);
+            let angle = front.outer_cos.acos() + 0.09;
+            let a = center * (round.outer_radius(grid, center).unwrap() + 2.);
+            for side in [-1., 1.] {
+                let other = center * angle.cos() + front.axis * (angle.sin() * side);
+                let b = other * (round.outer_radius(grid, other).unwrap() + 2.);
+                let sa = field.sample_at(round, grid, a).unwrap();
+                let sb = field.sample_at(round, grid, b).unwrap();
+                if sa.storm - sb.storm > 0.30 && sa.fog > 0.001 && sa.thunder_flash > 0.1 {
+                    round.simulation_tick = original_tick;
+                    return (tick, a, b);
+                }
+            }
+        }
+    }
+    round.simulation_tick = original_tick;
+    panic!("expected a real Seed42 storm/clear front witness with fog and flash");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

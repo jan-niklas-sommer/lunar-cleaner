@@ -7,17 +7,21 @@ use super::{
     motion::MotionAudioCollect,
 };
 use crate::{
+    e226_sky_preview::CampaignWeatherFeed,
     game::home_base::HomeBase,
     input::{CameraMode, InputMode},
     local_presentation::LocalPresentationSet,
     session::{GameState, LocalPlayer, Players, SnapshotEpoch},
     studio::{
         StudioInputs, StudioSet,
-        ambience::{AmbienceInput, AmbiencePlanner},
+        ambience::{AmbienceInput, AmbiencePlanner, Layer},
     },
+    studio_weather_adapter::{CampaignWeather, station_shelter},
     vehicles::fleet::{Fleet, VehicleKind},
 };
-use bevy::{math::DVec3, prelude::*};
+#[cfg(test)]
+use bevy::math::DVec3;
+use bevy::prelude::*;
 
 /// Root explicitly installs this ownership marker with the real adapter.
 /// E110 retains existing call events but no second forest wind bed.
@@ -30,28 +34,7 @@ struct AmbienceState {
     started_at: f64,
     warning_until: f64,
     planner: AmbiencePlanner,
-}
-
-/// E81 current hangar has permanent open sides/ramp; it is not sealed.
-/// Use only the actual covered deck/roof volume and a smooth edge fade.
-/// Neutral diffuse interior air until a real ventilation anchor exists.
-fn station_shelter(home: &HomeBase, eye: DVec3) -> f32 {
-    if !home.initialized || !home.enabled || !eye.is_finite() {
-        return 0.;
-    }
-    let p = home.local(eye);
-    let half_w = home.deck_half_width();
-    let half_l = home.deck_half_length();
-    let bottom = home.spec.deck_height_m;
-    let top = bottom + home.spec.hangar_clear_height_m;
-    if p.y < bottom || p.y > top || !p.is_finite() || half_w <= 0. || half_l <= 0. {
-        return 0.;
-    }
-    let margin = (half_w - p.x.abs()).min(half_l - p.z.abs());
-    let weight = (margin / (0.5 * half_w.min(half_l))).clamp(0., 1.);
-    // The permanent open geometry limits acoustic shelter to partial coverage;
-    // never claim a sealed wall or fabricate a door position.
-    (0.65 * weight * weight * (3. - 2. * weight)) as f32
+    storm_anchor: Option<[f64; 3]>,
 }
 
 fn collect(
@@ -65,6 +48,7 @@ fn collect(
     fleet: Res<Fleet>,
     home: Option<Res<HomeBase>>,
     forest: Option<Res<ForestPresence>>,
+    weather: Option<Res<CampaignWeather>>,
     mut state: ResMut<AmbienceState>,
     mut inputs: ResMut<StudioInputs>,
     mut req: ResMut<AudioRequests>,
@@ -81,33 +65,41 @@ fn collect(
     if warning > 0. {
         state.warning_until = state.warning_until.max(t + warning);
     }
-    let eye = inputs
-        .camera
-        .filter(|c| c.valid())
-        .map(|c| c.absolute_position);
+    let actual_camera = inputs.camera.filter(|c| c.valid());
+    let eye = actual_camera.map(|c| c.absolute_position);
+    let weather = weather
+        .as_deref()
+        .copied()
+        .filter(|w| actual_camera.is_some_and(|c| w.matches(c)));
     let p = players.get(local.0).filter(|p| p.connected);
     // Closed vehicle cabins have their own established real mixer; don't
     // layer a fictitious hangar fan inside them. Hovercraft is open.
-    let cabin = p.and_then(|p| p.vehicle).is_some_and(|id| {
+    let legacy_cabin = p.and_then(|p| p.vehicle).is_some_and(|id| {
         fleet
             .all
             .get(&id)
             .is_none_or(|v| v.kind != VehicleKind::Hovercraft)
     });
+    // Explicit campaign: actual cockpit/chase camera, consistent with visual
+    // shelter. Legacy retains the already accepted occupied-vehicle mixer.
+    let cabin = weather.map_or(legacy_cabin, |w| !w.exterior);
     let enabled = *game.get() == GameState::Playing
         && *mode == InputMode::Play
         && *camera_mode != CameraMode::Fly
         && p.is_some()
         && eye.is_some()
         && !cabin;
-    let shelter = eye
-        .zip(home.as_deref())
-        .map_or(0., |(eye, home)| station_shelter(home, eye));
+    let shelter = weather.map_or_else(
+        || {
+            eye.zip(home.as_deref())
+                .map_or(0., |(eye, home)| station_shelter(home, eye))
+        },
+        |w| w.shelter,
+    );
     let forest = forest.as_deref().filter(|f| f.epoch == Some(epoch.0));
-    // E127 has no authoritative weather resource yet. No invented wind,
-    // snow fronts, storm or time. Zero external weather modulation is
-    // neutral for the proven existing local ice/forest/hangar atmosphere.
-    let input = AmbienceInput {
+    // E127 is a shared confirmed camera sample; no additional wind/clock.
+    // Missing or historic profile retains the proven neutral ambience.
+    let mut input = AmbienceInput {
         epoch: epoch.0,
         since_epoch_s: (t - state.started_at).max(0.),
         enabled,
@@ -120,9 +112,26 @@ fn collect(
         hangar_anchor_abs_m: None,
         warning_active: t < state.warning_until,
     };
+    if let Some(w) = weather {
+        w.sample.apply_ambience(&mut input);
+    }
     inputs.ambience = enabled.then_some(input);
     let cues = state.planner.update(input, now.delta_secs());
-    for cue in cues {
+    for mut cue in cues {
+        if cue.layer == Layer::Storm {
+            if let Some(w) = weather {
+                w.sample.anchor_storm_cue(&mut cue);
+            }
+            // Fade a departing front at its previous real position, rather
+            // than teleport its still audible tail onto the listener.
+            if let Some(anchor) = cue.absolute_position_m {
+                state.storm_anchor = Some(anchor);
+            } else if cue.gain >= 0.005 {
+                cue.absolute_position_m = state.storm_anchor;
+            } else {
+                state.storm_anchor = None;
+            }
+        }
         if cue.gain >= 0.005 {
             req.studio_ambience(cue);
         } else {
@@ -143,6 +152,7 @@ impl Plugin for StudioAmbiencePlugin {
                 collect
                     .in_set(AudioSet::Collect)
                     .after(LocalPresentationSet::Feed)
+                    .after(CampaignWeatherFeed)
                     .after(ForestCollect)
                     .after(MotionAudioCollect)
                     .before(StudioSet::ApplyInputs),
