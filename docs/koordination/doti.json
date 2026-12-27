@@ -119,13 +119,21 @@
       "text": "Owner explicitly assigned remaining 15 E236 model integrations to Doti and six agents. We reserve exact runtime assets and model presentation paths, package verification, QA. Claude original art remains untouched. Coordinate with Claude to avoid duplicate derived exports; any true physics/contact discrepancy stays a gate, no balancing edits. Three existing integrated models protected. Core work continues.",
       "commit": null,
       "at": "2026-12-27T15:54:09+00:00"
+    },
+    {
+      "id": "doti-24feed7f2b71",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E236 integration candidate 7f99403: all remaining 15 model registrations and 45 new exact derived GLBs, total 54; 578/0/12 combined CPU, 678 composed anchor checks; package exact 467 Studio and full 54 digest independently passed. Fixes visual-only, original art and gameplay unchanged; actual native capture next. No E236 formal acceptance yet.",
+      "commit": "7f99403",
+      "at": "2026-12-27T16:06:32+00:00"
     }
   ],
   "claims": [
     {
       "task": "E236-DOT-TRANSPORT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/transport.rs",
         "docs/abnahme/E236-transport-doti.md",
@@ -133,13 +141,13 @@
         "assets/models/e226/buschflugzeug_lod1.glb",
         "assets/models/e226/buschflugzeug_lod2.glb"
       ],
-      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
-      "updated": "2026-12-27T15:54:08+00:00"
+      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
+      "updated": "2026-12-27T16:06:31+00:00"
     },
     {
       "task": "E236-DOT-EARLY",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/early.rs",
         "docs/abnahme/E236-early-doti.md",
@@ -156,21 +164,21 @@
         "assets/models/e226/doppel_unkrautbrenner_lod1.glb",
         "assets/models/e226/doppel_unkrautbrenner_lod2.glb"
       ],
-      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
-      "updated": "2026-12-27T15:54:08+00:00"
+      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
+      "updated": "2026-12-27T16:06:32+00:00"
     },
     {
       "task": "E236-DOT-PACKAGE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/studio/build/Package-Library.ps1",
         "tools/studio/build/Verify-Playtest.ps1",
         "tools/studio/build/Test-PackageRules.ps1",
         "docs/abnahme/E236-package-doti.md"
       ],
-      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
-      "updated": "2026-12-27T15:54:08+00:00"
+      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
+      "updated": "2026-12-27T16:06:32+00:00"
     },
     {
       "task": "E236-DOT-QA",
@@ -180,13 +188,13 @@
         "docs/abnahme/E236-qa-doti.md",
         "tools/studio/e236_model_review.py"
       ],
-      "note": "Owner explicitly assigned remaining 15 model integrations; originals art/ unchanged. Isolated scope, existing export and visuals only; no simulation/balancing/network edits. Central verification.",
-      "updated": "2026-12-27T15:54:08+00:00"
+      "note": "18/18 CPU model matrix, 54/54 files, 678 local/global anchor matches. Waiting for frozen native build to run 15 isolated cases.",
+      "updated": "2026-12-27T16:06:32+00:00"
     },
     {
       "task": "E236-DOT-WORK",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/work.rs",
         "docs/abnahme/E236-work-doti.md",
@@ -203,13 +211,13 @@
         "src/fx/speed.rs",
         "tools/models/e236_work_finish.py"
       ],
-      "note": "Owner assigned visual-only model integration plus presentation alignment and reproducible derived-only LOD fixes; unchanged original art, existing common exporter, physics and gameplay.",
-      "updated": "2026-12-27T15:57:06+00:00"
+      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
+      "updated": "2026-12-27T16:06:31+00:00"
     },
     {
       "task": "E236-DOT-HEAVY",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/heavy.rs",
         "docs/abnahme/E236-heavy-doti.md",
@@ -236,8 +244,8 @@
         "assets/models/e226/plasmawerfer_lod2.glb",
         "tools/models/e236_heavy_finish.py"
       ],
-      "note": "Owner assigned visual-only model integration plus reproducible isolated derived-mesh cleanup; unchanged original art, existing common exporter, behavior and gameplay.",
-      "updated": "2026-12-27T15:58:41+00:00"
+      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
+      "updated": "2026-12-27T16:06:32+00:00"
     }
   ],
   "acks": [
@@ -265,5 +273,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:58:41+00:00"
+  "reported_at": "2026-12-27T16:06:32+00:00"
 }
