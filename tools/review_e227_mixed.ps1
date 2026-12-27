@@ -9,7 +9,8 @@ param(
     [ValidatePattern('^\d+x\d+$')][string]$ExpectedPhysicalSize,
     [ValidateRange(360,1200)][int]$Frames=420,
     [ValidateRange(60,300)][int]$TimeoutSeconds=180,
-    [switch]$LegacyRim
+    [switch]$LegacyRim,
+    [switch]$Smooth
 )
 $ErrorActionPreference='Stop'
 if(!$ExpectedPhysicalSize){$ExpectedPhysicalSize=$Size}
@@ -28,7 +29,7 @@ $summary=[ordered]@{
     commit=$Commit; exe_sha256=$hash[0]; balancing_sha256=$hash[1]
     nature_sha256=$hash[2]; ice_material_sha256=$hash[3]
     seed=42;logical_size=$Size;physical_size=$ExpectedPhysicalSize;frames=$Frames;runs=@();same_plan_and_camera=$null;frozen_unchanged=$null
-    route=$(if($LegacyRim){'legacy_rim_30cm_total'}else{'basin_real_thin_cap'}); visual_acceptance='pending real image inspection'
+    route=$(if($LegacyRim){'legacy_rim_30cm_total'}else{'basin_real_thin_cap'}); smooth_contour=[bool]$Smooth;visual_acceptance='pending real image inspection'
 }
 function WriteManifest {$summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8}
 function Anonymize([string[]]$lines){@($lines|ForEach-Object{$_ -replace [regex]::Escape($game),'<frozen-game>' -replace [regex]::Escape($root),'<review-root>' -replace '(?i)[a-z]:\\users\\[^\\\s]+','<user-home>'})}
@@ -60,6 +61,7 @@ function Capture([string]$name){
         $env:BEVY_ASSET_ROOT=$game;$env:RUST_LOG='info';$env:EISPLANET_VOLUME='1'
         $env:EISPLANET_REVIEW_PNG=$png;$env:EISPLANET_REVIEW_SIZE=$Size;$env:EISPLANET_REVIEW_SEED='42'
         $env:EISPLANET_REVIEW_CASE=$case;$env:EISPLANET_REVIEW_FRAMES=[string]$Frames
+        if($Smooth){$env:EISPLANET_E227_SMOOTH='1'}
         $proc=Start-Process -FilePath $exe -WorkingDirectory $game -ArgumentList @('--solo','--volume') -WindowStyle Hidden -RedirectStandardError $err -RedirectStandardOutput $out -PassThru
     }catch{$failure=$_.Exception.Message}finally{
         foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$saved[$k],'Process')}
