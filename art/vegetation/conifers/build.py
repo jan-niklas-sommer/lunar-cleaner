@@ -26,6 +26,7 @@ SPEC={
  'pine_b':dict(h=6.9129,r=1.9737,old=2716,seed=391,whorls=[(.37,1.00,6),(.47,.93,6),(.58,.80,6),(.69,.64,5),(.80,.45,4),(.89,.27,4),(.95,.13,3)],trunk=.092,lean=.024,spray=.90),
  'pine_sapling':dict(h=2.3486,r=.9262,old=1998,seed=106,whorls=[(.19,1.00,5),(.34,.89,5),(.50,.73,5),(.66,.50,4),(.81,.36,4),(.91,.18,4),(.96,.082,3)],trunk=.065,lean=.019,spray=1.00),
  'pine_sparse':dict(h=4.3008,r=1.7275,old=838,seed=772,whorls=[(.36,1.00,3),(.50,.83,4),(.65,.65,3),(.78,.48,3),(.90,.23,3),(.955,.10,2)],trunk=.086,lean=.050,spray=.72),
+ 'creeping_mountain_pine':dict(h=.78,r=1.48,old=None,seed=512,original=False),
 }
 
 def lerp(a,b,t): return add(a,mul(sub(b,a),t))
@@ -52,7 +53,7 @@ def tapered(m,points,radii,ns,material='bark',phase=0.):
         return 'bark_light' if (i+1)%5==0 else 'bark_shadow' if (i+2)%7==0 else 'bark'
     m.loft(mat,rings,crease=75,caps=True)
 
-def fan(m,p,q,w,th,roll,lod,palette,seed,bend=.055):
+def fan(m,p,q,w,th,roll,lod,palette,seed,bend=.055,rounder=False):
     """One closed elongated needle branch, not a flat billboard.
     Scalloped widths along a curved spine provide a chiseled silhouette;
     highest detail keeps ridge and shallow side lobes. Endpoint widths stay
@@ -66,6 +67,9 @@ def fan(m,p,q,w,th,roll,lod,palette,seed,bend=.055):
     elif lod==1: ts=[0.,.27,.62,.86,1.]; widths=[.12,.91,1.,.55,.10]; n=5
     elif lod==2: ts=[0.,.35,.76,1.]; widths=[.12,1.,.76,.10]; n=4
     else: ts=[0.,.28,.65,1.]; widths=[.12,.96,.93,.10]; n=5
+    if rounder:
+        # Blunt pine needle tufts, rather than spear-shaped succulent leaves.
+        widths=[.12,.84,1.,.83,.24] if len(ts)==5 else [.13,1.,.82,.24]
     rings=[]
     for t,b in zip(ts,widths):
         c=add(lerp(p,q,t),mul(up2,bend*length*math.sin(math.pi*t)))
@@ -100,7 +104,60 @@ def trunk_pos(s,y):
     t=max(0.,(y-.05)/.95)
     return (s['lean']*s['h']*(t**1.55),s['h']*y,-s['lean']*s['h']*.37*t*t)
 
+def make_mountain(s,lod):
+    """Low, multistem alpine pine; woody runners turn upward at their tips.
+    Main boughs and fork tips share coordinates across LODs. A rooted
+    central cluster links the horizontal runners, rather than a tall trunk.
+    """
+    m=Model();m.node('Ground');m.node('Rootstock','Ground')
+    tapered(m,[(0.,0.,0.),(0.,.11,0.),(.05,.24,-.02)],[.085,.11,.045],(8,6,5)[lod],phase=.14)
+    rng=random.Random(s['seed']); stems=[]
+    for i in range(7):
+        a=i*2*math.pi/7+rng.uniform(-.24,.24);d=(math.cos(a),0,math.sin(a));side=(-d[2],0,d[0])
+        reach=rng.uniform(.84,1.32)*(1+.12*math.sin(a+.8)); turn=rng.uniform(-.27,.27)
+        A=(.02,.105,-.012)
+        B=add(mul(d,reach*.32),(0.,.13+rng.random()*.04,0.))
+        C=add(add(mul(d,reach*.68),mul(side,turn*.38)),(0.,.21+rng.random()*.07,0.))
+        D=add(add(mul(d,reach),mul(side,turn)),(0.,.33+rng.random()*.14,0.))
+        stems.append((A,B,C,D,d,side,i))
+    for A,B,C,D,d,side,i in stems:
+        m.node(f'Runner_{i:02d}','Ground')
+        tapered(m,[A,B,C,D] if lod<2 else [A,C,D],[.065,.047,.034,.012] if lod<2 else [.065,.034,.012],(6,5,4)[lod],phase=.1+i*.24)
+        span=vlen(sub(D,B))
+        # Thick rounded sprays follow the runner as it curves upward;
+        # multistem crown tips remain low and asymmetrical.
+        E=add(D,add(mul(d,.17),(0.,.06,0.)))
+        fan(m,lerp(B,C,.36),E,.19,.15,.08*(i%3-1),lod,i%3,s['seed']+i,bend=.04,rounder=True)
+        for j,sign in enumerate((-1,1)):
+            P=lerp(B,C,.40+ .15*j)
+            Q=add(lerp(C,D,.76+.12*j),add(mul(side,sign*(.29+.05*(i%2))),(0.,.07,0.)))
+            WP=lerp(P,Q,.64)
+            if lod==0:tapered(m,[P,WP],[.025,.008],5,phase=.14)
+            # Even lowest LOD retains one side crown per runner.
+            if lod<2 or j==(i%2):
+                fan(m,P,Q,.15,.12,sign*.15,3 if lod==0 else 2,(i+j+1)%3,s['seed']+i*7+j,bend=.025,rounder=True)
+                if lod==0:
+                    T=lerp(P,Q,.45); U=add(lerp(P,Q,.90),add(mul(d,.13),(0.,.065,0.)))
+                    fan(m,T,U,.09,.075,sign*.09,3,(i+j+2)%3,s['seed']+i*8+j,bend=.018,rounder=True)
+        if lod==0:
+            P=lerp(B,C,.66); Q=add(lerp(C,D,.84),add(mul(side,.16*(-1)**i),(0.,.16,0.)))
+            fan(m,P,Q,.16,.13,.17,3,i%3,s['seed']+i*19,bend=.08,rounder=True)
+            P=lerp(B,C,.26); Q=add(lerp(C,D,.42),add(mul(side,-.19*(-1)**i),(0.,.19,0.)))
+            fan(m,P,Q,.145,.12,-.12,3,(i+2)%3,s['seed']+i*17,bend=.05,rounder=True)
+    # Smaller interior stems cover rootstock and create a nested low crown.
+    m.node('Interior','Ground')
+    for i in range(5):
+        a=i*2*math.pi/5+.42;d=(math.cos(a),0,math.sin(a))
+        A=(.02,.14,-.01); B=add(mul(d,.32),(0.,.37,0.)); C=add(mul(d,.64),(0.,.53+(.09 if i%2 else 0.),0.))
+        tapered(m,[A,B,C] if lod==0 else [A,C],[.045,.025,.009] if lod==0 else [.045,.009],(5,4,4)[lod],phase=.08)
+        fan(m,lerp(A,B,.25),C,.18,.16,.12,3 if lod==0 else 2,i%3,s['seed']+i,bend=.035,rounder=True)
+        if lod==0:
+            P=lerp(A,B,.68); Q=add(lerp(B,C,.74),(.22*math.cos(a+1.6),.08,.22*math.sin(a+1.6)))
+            fan(m,P,Q,.11,.102,.2,3,(i+1)%3,s['seed']+i*11,bend=.03,rounder=True)
+    return m,stems
+
 def make(key,s,lod):
+    if key=='creeping_mountain_pine':return make_mountain(s,lod)
     m=Model();m.node('Ground');m.node('Trunk','Ground')
     h,r=s['h'],s['r']; rt=r*s['trunk']; rr=[0.,.05,.18,.38,.57,.76,.9,.985]
     if lod==2: rr=[0.,.05,.38,.69,.9,.985]
@@ -207,7 +264,7 @@ def inspect(m,path,key,lod,ref):
     finite=all(math.isfinite(x) for p in positions for x in p)
     assert finite and not dup and not deg and not bad_norm,(key,lod,dup,deg,bad_norm)
     assert lo[1]>=-.001 and abs(hi[1]-ref['h'])<=ref['h']*.05 and abs(rad-ref['r'])<=ref['r']*.05,(key,lod,lo,hi,rad)
-    return dict(key=key,lod=lod,file=path.name,source_reference=f'assets/nature/models/{key}.glb',ground_anchor='Ground',axis='+Y up; meters; +X right; -Z front',triangles=faces,bounds_min_m=[round(x,6) for x in lo],bounds_max_m=[round(x,6) for x in hi],height_m=round(hi[1],6),footprint_radius_m=round(rad,6),finite=finite,duplicate_faces=dup,degenerate_faces=deg,nonunit_normals=bad_norm,materials=sorted({mat for n in m.nodes.values() for mat in n['prims']}),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    return dict(key=key,lod=lod,file=path.name,source_reference=f'assets/nature/models/{key}.glb' if ref.get('original',True) else None,ground_anchor='Ground',axis='+Y up; meters; +X right; -Z front',triangles=faces,bounds_min_m=[round(x,6) for x in lo],bounds_max_m=[round(x,6) for x in hi],height_m=round(hi[1],6),footprint_radius_m=round(rad,6),finite=finite,duplicate_faces=dup,degenerate_faces=deg,nonunit_normals=bad_norm,materials=sorted({mat for n in m.nodes.values() for mat in n['prims']}),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 def main():
     records=[]

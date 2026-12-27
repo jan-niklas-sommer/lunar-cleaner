@@ -1,6 +1,6 @@
 # E226 vegetation candidate package – conifers
 
-Four original, reproducible sculpted conifer models for review; 12 GLBs in
+Five original, reproducible sculpted conifer models for review; 15 GLBs in
 total. No production model, registry, placement rule, or gameplay code has
 been changed. Do not treat this package as native Bevy acceptance. Human
 per-model approval and productive integration remain separate.
@@ -23,6 +23,7 @@ all three LODs. `manifest.json` records precise metrics and SHA-256 hashes.
 | pine_b (tall raised crown) | 6.9129 | 1.9737 | 2716 | 10296 | 6280 | 2316 |
 | pine_sapling (young low crown) | 2.3486 | 0.9262 | 1998 | 8920 | 5664 | 2140 |
 | pine_sparse (weathered open crown) | 4.3008 | 1.7275 | 838 | 5576 | 3492 | 1342 |
+| creeping_mountain_pine (new low alpine scrub) | 0.78 | 1.48 | — | 3314 | 1354 | 886 |
 
 Ground root exactly at origin, right-handed metre axes +Y up, +X right,
 -Z forward. All LODs share deterministic asymmetrical branch origins and
@@ -33,6 +34,12 @@ triangle budgets are a cost of closed rounded geometry vs thin alpha cards:
 native forest-scale GPU profiling remains an explicit gate, along with
 transition/LOD crossfade checking. Close models have layered rounded needle
 clusters; distant models reduce side shoots and cross section subdivisions.
+
+The new mountain pine has no replaced production model (null source reference).
+Seven spreading woody runners turn upward at their crooked tips; short
+interior branches and layered needle tufts make a broad low crown, adapting
+the conifer foliage palette to alpine ground cover. Its source, LODs,
+measurements and own review are additive; the 12 approved GLBs are byte-identical.
 
 ## Reproduction and checks
 
@@ -51,8 +58,8 @@ Each tree is intentionally built of overlapping closed woody lofts, needle
 root volume and individually rooted curved branch bough lofts. Wood/foliage
 joints and sister sprays meet inside the parent volume; no coplanar exterior
 duplicates. Tested exact final scaled construction geometry with meshkit's
-sampled surface proximity checker: all 12 report zero floating assemblies,
-with 18 mm proximity cell size (12 mm on saplings). This is a conservative
+sampled surface proximity checker: all 15 report zero floating assemblies,
+with 18 mm proximity cell size (12 mm on saplings, 8 mm on the smaller ground scrub). This is a conservative
 sampled connectivity check, not an exact boolean or complete self-intersection
 proof. Independent exported-GLB CPU renderer verifies finite positions,
 Ground marker and zero degenerate triangles; actual 3-angle geometry inspected.

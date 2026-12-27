@@ -455,6 +455,115 @@
         "needle_warm"
       ],
       "sha256": "0d9c95c1b1cdccd892ce1ab8b4d346d30b09062a63089eda32cec4f500cc7fc2"
+    },
+    {
+      "key": "creeping_mountain_pine",
+      "lod": 0,
+      "file": "creeping_mountain_pine_lod0.glb",
+      "source_reference": null,
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 3314,
+      "bounds_min_m": [
+        -1.189046,
+        0.0,
+        -1.17712
+      ],
+      "bounds_max_m": [
+        1.277793,
+        0.78,
+        1.38383
+      ],
+      "height_m": 0.78,
+      "footprint_radius_m": 1.48,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "d2459733ffe5ff8d21ac6c34010776996c7f8779ea20653c9e41736b39073572"
+    },
+    {
+      "key": "creeping_mountain_pine",
+      "lod": 1,
+      "file": "creeping_mountain_pine_lod1.glb",
+      "source_reference": null,
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 1354,
+      "bounds_min_m": [
+        -1.191844,
+        0.0,
+        -1.177775
+      ],
+      "bounds_max_m": [
+        1.278607,
+        0.77641,
+        1.382712
+      ],
+      "height_m": 0.77641,
+      "footprint_radius_m": 1.480486,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "bark_shadow",
+        "needle_deep",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "225ad4d59d4c0626d6c40284c313c339d829d4e08a7c1de0a009bfa928c7f92d"
+    },
+    {
+      "key": "creeping_mountain_pine",
+      "lod": 2,
+      "file": "creeping_mountain_pine_lod2.glb",
+      "source_reference": null,
+      "ground_anchor": "Ground",
+      "axis": "+Y up; meters; +X right; -Z front",
+      "triangles": 886,
+      "bounds_min_m": [
+        -1.189046,
+        0.0,
+        -1.177392
+      ],
+      "bounds_max_m": [
+        1.273999,
+        0.77641,
+        1.382712
+      ],
+      "height_m": 0.77641,
+      "footprint_radius_m": 1.480531,
+      "finite": true,
+      "duplicate_faces": 0,
+      "degenerate_faces": 0,
+      "nonunit_normals": 0,
+      "materials": [
+        "bark",
+        "bark_light",
+        "needle_light",
+        "needle_mid",
+        "needle_shadow",
+        "needle_tip",
+        "needle_warm"
+      ],
+      "sha256": "78f5aa541cca628b8ae666b5ef8f1f413b955b5d955dae88f43015c580a95d99"
     }
   ]
 }

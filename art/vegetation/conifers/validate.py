@@ -27,6 +27,6 @@ for key, spec in build.SPEC.items():
             build.inspect(m,out,key,lod,spec)
         log=io.StringIO()
         with contextlib.redirect_stdout(log):
-            m.schwebend((0,0,0),nah=.012 if key=='pine_sapling' else .018)
+            m.schwebend((0,0,0),nah=.008 if key=='creeping_mountain_pine' else .012 if key=='pine_sapling' else .018)
         assert log.getvalue().strip()=='0 schwebende Baugruppen',(key,lod,log.getvalue())
         print(key,lod,'deterministic GLB; geometry valid; zero floating assemblies',flush=True)

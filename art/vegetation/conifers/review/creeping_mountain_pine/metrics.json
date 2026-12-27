@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/conifers/creeping_mountain_pine_lod0.glb",
+    "triangles": 3314,
+    "vertices": 4809,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.1890461444854736,
+      0.0,
+      -1.1771198511123657
+    ],
+    "bounds_max_m": [
+      1.2777934074401855,
+      0.7799999713897705,
+      1.3838300704956055
+    ],
+    "height_m": 0.7799999713897705,
+    "radius_m": 1.4799999639924484,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/conifers/creeping_mountain_pine_lod1.glb",
+    "triangles": 1354,
+    "vertices": 1973,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.1918439865112305,
+      0.0,
+      -1.177775263786316
+    ],
+    "bounds_max_m": [
+      1.2786070108413696,
+      0.7764096260070801,
+      1.3827121257781982
+    ],
+    "height_m": 0.7764096260070801,
+    "radius_m": 1.480486134374661,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/conifers/creeping_mountain_pine_lod2.glb",
+    "triangles": 886,
+    "vertices": 1381,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -1.1890461444854736,
+      0.0,
+      -1.1773918867111206
+    ],
+    "bounds_max_m": [
+      1.2739992141723633,
+      0.7764096260070801,
+      1.3827121257781982
+    ],
+    "height_m": 0.7764096260070801,
+    "radius_m": 1.4805314228559008,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]
