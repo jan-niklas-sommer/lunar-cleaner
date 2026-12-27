@@ -71,3 +71,9 @@ Für einen wiederholten Run immer neuen Root verwenden. Das bestehende Paar-Scri
 - `cargo test --lib --bins e237_` (bestehende Seiten-/Metadata-, neue Real-Widget-Route- und gesplittete Settings-Spezifikationstests).
 - Vorhandene E191-Review-/Pixel-Negativtests unverändert mitlaufen lassen.
 - Kein alter Screenshot wird als neue Abnahme ausgegeben. Keine Event- oder Pacing-Metrik außerhalb echter produktiver Route verwendet.
+
+## Tatsächlicher R27-Nativlauf (27.12.2026)
+
+- Source `6187aa18f8476e138565facb86193a99aad7625d`, SHA256 `94838ECBFD9392A122EBB587BFE2DDF2EDFEA35B98CA7EE5B80E950F6B58FDD3`, 894 CPU-Tests grün / 0 Fehler / 13 ignoriert. Normaler Spielbuild erfolgreich.
+- Isolierter Review `C:/dev/eisplanet-graphics-target/e237-native-6187aa18-r27b/proof`, Deutsch 1280×720, Prozess exit 0, `navigation.ok`: 11 tatsächlich gerenderte Screenshots; echte Tab-/Zurück-Fokuswege, Editor-Abbruch, namentlicher Sandbox-Slot gespeichert und geladen, gesperrter Modus, Einstellungen, Host-/Join-Wege und inert übersprungener leerer Join bestätigt; keine externe Verbindung. Erster Lauf mit zu kurzer Commit-ID wurde korrekt verweigert und ist kein Nachweis.
+- Visuell einzeln angesehen. Home, Coop, Weltenliste, Pause, Optionen/Sprachseite, leere Einladung lesen sich klar im eigenen Cozy-Stil. **Noch nicht abgenommen:** Screenshot 05 zeigt weißen Atlasbereich während der Vorschau und unharmonisch geschichtete Buch-/Editorflächen; Screenshot 04 Neuerstellung hat unteren Scrollrand sichtbar abgeschnitten. Targeted UI-Korrektur ist vergeben; keine technische oder ästhetische Gesamtabnahme behauptet. Englisch/Ultrawide, physischer Controller/Maus sowie tatsächlicher zweiter Rechner bleiben offen.
