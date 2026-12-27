@@ -1,0 +1,197 @@
+{
+  "source_commit": "16009acae68c8a7cea76a5da011c9cfc6da3a967",
+  "exe_sha256": "FA93DEA372248DA9A93D4971BDEEF9A008001B9BE19F74D8053BB515F4A36168",
+  "native_machine_pass": true,
+  "visual_acceptance": false,
+  "physical_second_pc": false,
+  "public_tunnel": false,
+  "ordinary_duo_first_purchase": false,
+  "seed": 42,
+  "local_guest_radius_m": 1000,
+  "local_guest_hex_goal_m2": 20000,
+  "candidate": "face4/x668/y1157 hex852 pine_b",
+  "anchor_m": [
+    3.1430826701811037,
+    1187.2157551954408,
+    1613.6731864190438
+  ],
+  "scale": 0.904766626,
+  "receipt": 2,
+  "earned": 16707.346781544,
+  "wallet": 1907.346781544,
+  "removed_m3": 349.452554328,
+  "scanner_level": 4,
+  "guest_before_remaining_m": 2.16,
+  "all_eight_fingerprints_equal": true,
+  "fingerprint": "42:852:4:668:1157|pine_b|7e5e7b80a9ba4a1e|4009250886e86ae5,40928cdceeee1171,409936b157c7d79e|bfc43e819648ff5b,3fe2412e9436d6cc,3fe9ca6478d88b63|400a96c5c3dccf11|3fecf3d923b16ce8|4006540e8e14ec4e|2|409dcd631ab37140|40d050d631ab3714|4075d73da99b50a6|0|4",
+  "seed_save": {
+    "name": "seed42-empty.eis",
+    "version": 4,
+    "bytes": 17198,
+    "sha256": "696E53A1358164D15164FD9D39712D9215E3F68F08321F0FDCA647FCEA161948"
+  },
+  "cleared_save": {
+    "name": "cleared-grove.eis",
+    "version": 4,
+    "bytes": 26713,
+    "sha256": "C258CAEC3D2452C44E06F7D9D2C146E341A6E2C60876055ABD4DBF44470F403E"
+  },
+  "save_files_unchanged": true,
+  "frozen_unchanged": true,
+  "coverage_lower_side_strip_ground_then_flight": {
+    "Host": [
+      [
+        0.9887,
+        0.9467
+      ],
+      [
+        0.9781,
+        0.9919
+      ]
+    ],
+    "Guest": [
+      [
+        1.0,
+        0.8766
+      ],
+      [
+        0.9944,
+        1.0
+      ]
+    ],
+    "ResumeHost": [
+      [
+        0.9887,
+        0.9467
+      ],
+      [
+        0.9781,
+        0.9919
+      ]
+    ],
+    "Rejoin": [
+      [
+        0.0169,
+        0.089
+      ],
+      [
+        0.9944,
+        1.0
+      ]
+    ]
+  },
+  "runs": [
+    {
+      "kind": "Seed",
+      "exit_code": 0,
+      "seconds": 3.84,
+      "join": [],
+      "pcm": null,
+      "ground_sha256": null,
+      "flight_sha256": null
+    },
+    {
+      "kind": "Guest",
+      "exit_code": 0,
+      "seconds": 7.62,
+      "join": [
+        "2026-12-27T12:35:20.133341Z  INFO eisplanet::net::depth_sync: Koop-Volumen Gast steuerbar: Generation 1, Delta 1, 29101 Bytes, 0.585s"
+      ],
+      "pcm": {
+        "name": "game-live.wav",
+        "bytes": 776204,
+        "sha256": "E35FD531D53084ECC82E795C6283B7A01889653505B26867B7E5C8A15EBF07F7",
+        "metrics": {
+          "frames": 194040,
+          "rate": 44100,
+          "channels": 2,
+          "seconds": 4.4,
+          "peak": 0.015167236328125,
+          "rms": 0.0004209523690038378,
+          "nonzero": 94032
+        }
+      },
+      "ground_sha256": "A943BEA2DDE8AF4E5A5B0A58C16BBA0745CE4EE6716697F32BA30BDAE78FA384",
+      "flight_sha256": "2BB963A82E39F9BBF27C0DDB9E8AB7EFF1AF582AA049415AD3DCE09B49C16DC5"
+    },
+    {
+      "kind": "Host",
+      "exit_code": 0,
+      "seconds": 9.83,
+      "join": [
+        "2026-12-27T12:35:20.112117Z  INFO eisplanet::net::depth_sync: Koop-Volumen Steuerung bereit: Generation 1, Delta 1, 29093 Bytes, 0.601s"
+      ],
+      "pcm": {
+        "name": "game-live.wav",
+        "bytes": 1173104,
+        "sha256": "0298AC64440347784F83B3A12B21D0EDADE9378DAAF2FC406C84CA139B5B766B",
+        "metrics": {
+          "frames": 293265,
+          "rate": 44100,
+          "channels": 2,
+          "seconds": 6.65,
+          "peak": 0.01513671875,
+          "rms": 0.0003424928665514891,
+          "nonzero": 139962
+        }
+      },
+      "ground_sha256": "59FF7CD4DFCA86B448674342644E1F0E91E8B5CBACA8B2456813A695294ADC51",
+      "flight_sha256": "5BA3B2416325FFBD90B581CADEE184CF5C89A46B05DC8133A7F2E5D887530B7E"
+    },
+    {
+      "kind": "Rejoin",
+      "exit_code": 0,
+      "seconds": 6.24,
+      "join": [
+        "2026-12-27T12:35:29.671686Z  INFO eisplanet::net::depth_sync: Koop-Volumen Gast steuerbar: Generation 1, Delta 1, 38781 Bytes, 0.687s"
+      ],
+      "pcm": {
+        "name": "game-live.wav",
+        "bytes": 633320,
+        "sha256": "E3C3D5AC585DEEF45426520EB8B74564CF77B7AC3D827BE11A15A6CB90993D90",
+        "metrics": {
+          "frames": 158319,
+          "rate": 44100,
+          "channels": 2,
+          "seconds": 3.59,
+          "peak": 0.01513671875,
+          "rms": 0.00046595718005582184,
+          "nonzero": 77453
+        }
+      },
+      "ground_sha256": "3DD31FA989A497970B7AC48CDA420ED73A76921AC7897B96EC51F6166EEBC783",
+      "flight_sha256": "C29AD33B0DD5CFED163B1CDFF7C80C56B9F83EBE99A1E2630F390408630829FC"
+    },
+    {
+      "kind": "ResumeHost",
+      "exit_code": 0,
+      "seconds": 8.45,
+      "join": [
+        "2026-12-27T12:35:29.620123Z  INFO eisplanet::net::depth_sync: Koop-Volumen Steuerung bereit: Generation 1, Delta 1, 38773 Bytes, 0.691s"
+      ],
+      "pcm": {
+        "name": "game-live.wav",
+        "bytes": 989648,
+        "sha256": "7EDA6EA9ACEB2A1CDB16F79F85EEF8E79454384D209E8B5F7422E17A9EF43331",
+        "metrics": {
+          "frames": 247401,
+          "rate": 44100,
+          "channels": 2,
+          "seconds": 5.61,
+          "peak": 0.015167236328125,
+          "rms": 0.0003728128090258819,
+          "nonzero": 118765
+        }
+      },
+      "ground_sha256": "463B25DD87D1F5B739CF62C2E60CCCFEA0971BA85024028FCCC8E5A7F2DFF0D6",
+      "flight_sha256": "34AEE7BE79A91CAAAB1444B977928132DF5947677FF642E71194CBA3F1C82A20"
+    }
+  ],
+  "published_png_sha256": {
+    "host-flight.png": "5BA3B2416325FFBD90B581CADEE184CF5C89A46B05DC8133A7F2E5D887530B7E",
+    "guest-ground.png": "A943BEA2DDE8AF4E5A5B0A58C16BBA0745CE4EE6716697F32BA30BDAE78FA384",
+    "rejoin-ground-render-failure.png": "3DD31FA989A497970B7AC48CDA420ED73A76921AC7897B96EC51F6166EEBC783",
+    "rejoin-flight.png": "C29AD33B0DD5CFED163B1CDFF7C80C56B9F83EBE99A1E2630F390408630829FC"
+  },
+  "note": "Genuine native fixture; all source paths and ephemeral invitations omitted. Visual failed on new guest ground screenshot (starfield). Four process-only PCM files recorded; not normal held-tool sound acceptance or listening claim."
+}
