@@ -1,0 +1,1 @@
+E181 CPU: 12 supplied actions, DE/EN label validation, swap/confirm/device/reset/cancel/discard PASS
