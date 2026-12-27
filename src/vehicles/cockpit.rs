@@ -13,6 +13,7 @@ use crate::{
     planet::{grid::PlanetGrid, ice::IceWorld},
 };
 use bevy::{math::DVec3, prelude::*};
+use serde::{Deserialize, Serialize};
 
 pub const ALL_COCKPITS: [VehicleKind; 5] = [
     VehicleKind::GKlasse,
@@ -229,58 +230,131 @@ pub fn spec(kind: VehicleKind) -> &'static CockpitSpec {
     &SPECS[index(kind)]
 }
 
-/// Local and non-replicated. Existing Preferences.fov and reduced_motion
-/// remain global defaults; optional per-vehicle trim/optics can be adjusted
-/// without touching camera ownership, save data or actual driving intent.
-#[derive(Resource, Clone, Debug)]
-pub struct CockpitSettings {
-    trim_m: [Vec3; 5],
-    fov_override: [Option<f32>; 5],
-    look_gain: [f32; 5],
+/// Maximum local resting head tilt, independent from physical body articulation.
+pub const PITCH_TRIM_LIMIT_DEG: f32 = 12.;
+
+/// Audited local eyes, not a physical displacement of the driver, control or
+/// passenger model. Plain fields use stable TOML names; no ordinal vehicle
+/// mapping and no optional scalar inside a TOML array.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct ComfortTrim {
+    offset_m: [f32; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fov_deg: Option<f32>,
+    pitch_deg: f32,
+    look_gain: f32,
 }
-impl Default for CockpitSettings {
+impl Default for ComfortTrim {
     fn default() -> Self {
         Self {
-            trim_m: [Vec3::ZERO; 5],
-            fov_override: [None; 5],
-            look_gain: [1.; 5],
+            offset_m: [0.; 3],
+            fov_deg: None,
+            pitch_deg: 0.,
+            look_gain: 1.,
         }
     }
 }
+
+/// Local and non-replicated. Preferences owns the serialized copy; the existing
+/// Drive camera resource is the sole applied copy. Stable named vehicle fields
+/// permit old and partially populated local settings documents.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CockpitSettings {
+    g_klasse: ComfortTrim,
+    cessna: ComfortTrim,
+    unimog: ComfortTrim,
+    hovercraft: ComfortTrim,
+    raumschiff: ComfortTrim,
+}
 impl CockpitSettings {
+    fn entry(&self, kind: VehicleKind) -> &ComfortTrim {
+        match kind {
+            VehicleKind::GKlasse => &self.g_klasse,
+            VehicleKind::Cessna => &self.cessna,
+            VehicleKind::Unimog => &self.unimog,
+            VehicleKind::Hovercraft => &self.hovercraft,
+            VehicleKind::Raumschiff => &self.raumschiff,
+        }
+    }
+    fn entry_mut(&mut self, kind: VehicleKind) -> &mut ComfortTrim {
+        match kind {
+            VehicleKind::GKlasse => &mut self.g_klasse,
+            VehicleKind::Cessna => &mut self.cessna,
+            VehicleKind::Unimog => &mut self.unimog,
+            VehicleKind::Hovercraft => &mut self.hovercraft,
+            VehicleKind::Raumschiff => &mut self.raumschiff,
+        }
+    }
     pub fn trim(&self, kind: VehicleKind) -> Vec3 {
-        self.trim_m[index(kind)]
+        Vec3::from_array(self.entry(kind).offset_m)
     }
     pub fn set_trim_m(&mut self, kind: VehicleKind, requested: Vec3) -> bool {
         if !requested.is_finite() {
             return false;
         }
         let cap = spec(kind).trim_limit_m;
-        self.trim_m[index(kind)] = requested.clamp(-cap, cap);
+        self.entry_mut(kind).offset_m = requested.clamp(-cap, cap).to_array();
         true
     }
     pub fn reset_trim(&mut self, kind: VehicleKind) {
-        self.trim_m[index(kind)] = Vec3::ZERO;
+        self.entry_mut(kind).offset_m = [0.; 3];
+    }
+    pub fn fov_override(&self, kind: VehicleKind) -> Option<f32> {
+        self.entry(kind).fov_deg
     }
     pub fn set_fov_deg(&mut self, kind: VehicleKind, value: Option<f32>) -> bool {
         if value.is_some_and(|v| !v.is_finite()) {
             return false;
         }
-        self.fov_override[index(kind)] = value.map(|v| v.clamp(50., spec(kind).max_fov_deg));
+        self.entry_mut(kind).fov_deg = value.map(|v| v.clamp(50., spec(kind).max_fov_deg));
         true
     }
     pub fn requested_fov_deg(&self, kind: VehicleKind, global: f32) -> f32 {
-        self.fov_override[index(kind)].unwrap_or(global)
+        self.fov_override(kind).unwrap_or(global)
     }
     pub fn set_look_gain(&mut self, kind: VehicleKind, gain: f32) -> bool {
         if !gain.is_finite() {
             return false;
         }
-        self.look_gain[index(kind)] = gain.clamp(0.25, 2.);
+        self.entry_mut(kind).look_gain = gain.clamp(0.25, 2.);
         true
     }
     pub fn look_gain(&self, kind: VehicleKind) -> f32 {
-        self.look_gain[index(kind)]
+        self.entry(kind).look_gain
+    }
+    pub fn pitch_trim_deg(&self, kind: VehicleKind) -> f32 {
+        self.entry(kind).pitch_deg
+    }
+    pub fn set_pitch_trim_deg(&mut self, kind: VehicleKind, pitch: f32) -> bool {
+        if !pitch.is_finite() {
+            return false;
+        }
+        self.entry_mut(kind).pitch_deg = pitch.clamp(-PITCH_TRIM_LIMIT_DEG, PITCH_TRIM_LIMIT_DEG);
+        true
+    }
+    pub fn reset(&mut self, kind: VehicleKind) {
+        *self.entry_mut(kind) = ComfortTrim::default();
+    }
+    pub fn is_default(&self, kind: VehicleKind) -> bool {
+        *self.entry(kind) == ComfortTrim::default()
+    }
+    /// A valid but damaged local scalar only resets its own subsetting. Existing
+    /// user preferences and other vehicles are preserved. Clamp again at import,
+    /// never directly rotate/translate an unchecked saved number.
+    pub(crate) fn normalize(&mut self) {
+        for kind in ALL_COCKPITS {
+            let saved = *self.entry(kind);
+            let finite = |v: f32, d: f32| if v.is_finite() { v } else { d };
+            self.set_trim_m(
+                kind,
+                Vec3::from_array(saved.offset_m.map(|n| finite(n, 0.))),
+            );
+            self.set_fov_deg(kind, saved.fov_deg.filter(|n| n.is_finite()));
+            self.set_pitch_trim_deg(kind, finite(saved.pitch_deg, 0.));
+            self.set_look_gain(kind, finite(saved.look_gain, 1.));
+        }
     }
 }
 
@@ -353,8 +427,16 @@ pub fn resolved_pose(
         return None;
     }
     let trim = settings.trim(kind).clamp(-s.trim_limit_m, s.trim_limit_m);
+    if !trim.is_finite() || !settings.pitch_trim_deg(kind).is_finite() {
+        return None;
+    }
     let (yaw, pitch) = (yaw.clamp(-1.45, 1.45), pitch.clamp(-1., 0.65));
-    let rotation = q * Quat::from_rotation_y(-yaw as f32) * Quat::from_rotation_x(pitch as f32);
+    // Tilt is the resting local look offset, not a vehicle torque, not an
+    // accumulated mouse delta. The existing final pitch limits remain binding.
+    let trim_pitch = settings.pitch_trim_deg(kind).to_radians() as f64;
+    let tilted_pitch = (pitch + trim_pitch).clamp(-1., 0.65);
+    let rotation =
+        q * Quat::from_rotation_y(-yaw as f32) * Quat::from_rotation_x(tilted_pitch as f32);
     Some(CockpitPose {
         body_position: point + q * trim,
         body_rotation: rotation,
@@ -869,6 +951,53 @@ mod tests {
             assert_eq!(settings.requested_fov_deg(kind, 90.), 68.);
             settings.set_fov_deg(kind, None);
             assert_eq!(settings.requested_fov_deg(kind, 90.), 90.);
+        }
+    }
+    #[test]
+    fn e134_comfort_resting_tilt_retains_all_five_real_model_clearance_envelopes() {
+        for kind in ALL_COCKPITS {
+            let spec = spec(kind);
+            let mut c = CockpitSettings::default();
+            // Deliberately request every positive/negative cap and both sides of
+            // the actual pitch limit. The earlier complete FNV/triangle witness
+            // fixes the physically available eye sphere for these fifteen GLBs.
+            for trim in [-spec.trim_limit_m, spec.trim_limit_m] {
+                assert!(c.set_trim_m(kind, trim));
+                let q = if kind == VehicleKind::Cessna {
+                    Quat::from_rotation_x(0.20) * Quat::from_rotation_z(-0.45)
+                } else {
+                    Quat::IDENTITY
+                };
+                for requested in [-90., 90., 0.] {
+                    assert!(c.set_pitch_trim_deg(kind, requested));
+                    let bias = requested.clamp(-PITCH_TRIM_LIMIT_DEG, PITCH_TRIM_LIMIT_DEG);
+                    assert_eq!(c.pitch_trim_deg(kind), bias);
+                    for (yaw, pitch) in [(0.5_f64, -0.32_f64), (1.45, 0.65), (-1.45, -1.)] {
+                        let pose =
+                            resolved_pose(kind, q * spec.camera_m, q, yaw, pitch, &c).unwrap();
+                        assert!(
+                            (q.inverse() * pose.body_position - spec.camera_m).distance(trim)
+                                < 1e-5
+                        );
+                        let final_pitch = (pitch + f64::from(bias.to_radians())).clamp(-1., 0.65);
+                        let expected = q
+                            * Quat::from_rotation_y(-yaw as f32)
+                            * Quat::from_rotation_x(final_pitch as f32);
+                        assert!(pose.body_rotation.dot(expected).abs() > 1. - 1e-6);
+                        for aspect in [16. / 9., 32. / 9., 8.] {
+                            let lens = lens(kind, 105., aspect, pose.trim_m).unwrap();
+                            assert!(
+                                lens.near_corner_radius_m + trim.length() + CLEARANCE_MARGIN_M
+                                    <= spec.clearance_m + 1e-5
+                            );
+                            assert!(lens.near_m >= CABIN_MIN_NEAR_M);
+                        }
+                    }
+                }
+            }
+            assert!(!c.set_pitch_trim_deg(kind, f32::NAN));
+            c.reset(kind);
+            assert!(c.is_default(kind));
         }
     }
     #[test]
