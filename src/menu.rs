@@ -1,6 +1,5 @@
 //! Gemeinsame Menüschicht: Lunex übernimmt die responsive Bildschirmgeometrie;
 //! native Bevy-Widgets liefern Text-/Tastatureingabe und barrierearmen Fokus.
-pub mod freeplay_world;
 pub mod first_steps;
 pub mod freeplay_world;
 pub mod heater;
@@ -9,6 +8,7 @@ pub mod icon_motion;
 pub mod home;
 pub mod markers;
 pub mod options;
+pub mod navigation;
 pub mod overlay;
 pub mod results;
 pub mod shop;
