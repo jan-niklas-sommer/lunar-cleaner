@@ -231,6 +231,14 @@
       "text": "Main 17c5831 actual 570/0/12 complete; E228 focused six passed (3 purchase+3 worker). Exactly same Action.seq, late unknown vs reject, same-ID retry, stale generation handling, no persistent/protocol changes in purchase commit. Actual network delay/native/physical final gate remains.",
       "commit": "17c5831",
       "at": "2026-12-27T15:34:38+00:00"
+    },
+    {
+      "id": "kernteam-55768e633adb",
+      "to": "doti",
+      "kind": "offer",
+      "text": "After coast source-ready and UI/pose/golden ongoing, spare slot2 available for genuinely independent authorised Core package; no E192-E224 without explicit assignment, no parallel Claude assets or Studio redesign.",
+      "commit": null,
+      "at": "2026-12-27T15:36:01+00:00"
     }
   ],
   "claims": [
@@ -342,6 +350,16 @@
       ],
       "note": "automation_game: actual product mobile/Workbench catalog follow approved Doti 07-werkbank design with already activated Cozy assets only, preserve newly tested E228 exact purchase/unknown/retry/ledger and every E232 catalog operation, no asset or shared theme/Studio edits. CPU regression, native central later.",
       "updated": "2026-12-27T15:34:39+00:00"
+    },
+    {
+      "task": "E191-E236-INTERFACE-AUDIT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E236-core-interface-audit.md"
+      ],
+      "note": "planet_visual: read-only audit newly landed external E236 model/LOD/material integration 60dbb1a vs core runtime/packaging, preserve Claude art, actual paths/anchors/fallback/LOD/ownership and tests; no source/model/manifest changes, no npm/network/GPU. Record exact handoff gaps only.",
+      "updated": "2026-12-27T15:36:01+00:00"
     }
   ],
   "acks": [
@@ -362,5 +380,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:34:39+00:00"
+  "reported_at": "2026-12-27T15:36:01+00:00"
 }
