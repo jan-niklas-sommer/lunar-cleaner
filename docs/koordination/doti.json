@@ -376,8 +376,8 @@
     },
     {
       "task": "E200-E227-DOT-MASKS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "src/models/discoveries.rs",
@@ -385,8 +385,8 @@
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E200-E227-masks-doti.md"
       ],
-      "note": "Productive real authored discovery outline masks in existing near-ice material; depth-bounded, no false transparency or geometry edits, existing R5 and accounting unchanged",
-      "updated": "2026-12-27T19:22:01+00:00"
+      "note": "Source 1f2865c plus 5495b39 cherry-picked, WESL/Naga structural PASS; native combined gates pending",
+      "updated": "2026-12-27T19:45:17+00:00"
     },
     {
       "task": "E134-DOT-NATIVE-REVIEW",
@@ -417,8 +417,8 @@
     },
     {
       "task": "E129-E130-DOT-LIVE-STATION",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/game/base_hangar.rs",
         "src/models/base_workshop.rs",
@@ -428,8 +428,8 @@
         "src/ui/workshop.rs",
         "docs/abnahme/E129-E130-live-doti.md"
       ],
-      "note": "Productive actual paid station/garage/hangar and original model readiness, real service proof for vehicle upgrades, no invented building art or free supplies",
-      "updated": "2026-12-27T19:25:22+00:00"
+      "note": "Original source fe12864 delivered; Claude station GLBs and actual E109 floor route required, no debit while missing",
+      "updated": "2026-12-27T19:45:17+00:00"
     },
     {
       "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
@@ -480,6 +480,34 @@
       ],
       "note": "Refine actual fourth motion witness with verified finite vehicle geometry and fix isolated synthetic-history gate; preserve true wall/low-lip evidence, no gameplay modification",
       "updated": "2026-12-27T19:37:10+00:00"
+    },
+    {
+      "task": "E199-E163-DOT-LIVE-PERSISTENCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save/depth.rs",
+        "src/save/format_v4.rs",
+        "src/save.rs",
+        "src/session.rs",
+        "src/net/depth_sync.rs",
+        "docs/abnahme/E199-E163-persistence-doti.md"
+      ],
+      "note": "Actual optional versioned save/host start and guest staged publication of discovery and achievement records, preserve old formats, no fake config",
+      "updated": "2026-12-27T19:45:52+00:00"
+    },
+    {
+      "task": "E211-DOT-LIVE-DISPATCH",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/automation/dispatch.rs",
+        "src/ui/strategy_dispatch.rs",
+        "docs/abnahme/E211-live-doti.md"
+      ],
+      "note": "Actual strategy camera selection and bounded authoritative robot/vehicle work assignment, no parallel shared files or fake native proof",
+      "updated": "2026-12-27T19:45:53+00:00"
     }
   ],
   "acks": [
@@ -507,5 +535,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:37:10+00:00"
+  "reported_at": "2026-12-27T19:45:53+00:00"
 }
