@@ -1083,11 +1083,584 @@ fn sync_station(
     }
 }
 
+// E129/E130: only actual approved GLB modules are ever staged. Nothing is
+// constructed here from cubes, and the unchanged E81 base remains visible.
+mod expansion_import {
+    use super::*;
+    use crate::{
+        game::{
+            base_hangar::{BerthId, HangarMeasurement, HangarPlan, HangarState},
+            home_base::{StationCollision, StationShape},
+            station_runtime::{self as runtime, AssetGate, StationAssets},
+        },
+        models::{
+            base_workshop::{
+                InstalledWorkshopMeasurement, LocalBounds, StationStage, WorkshopPlan,
+                WorkshopState, WorkshopZone,
+            },
+            registry::{ModelReady, ModelSlot},
+        },
+        session::{FrozenCampaignProfile, SnapshotEpoch},
+    };
+    use bevy::{math::Affine3A, mesh::VertexAttributeValues, world_serialization::WorldAssetRoot};
+    use std::collections::{BTreeMap, BTreeSet};
+    const TOL: f64 = 0.02;
+    #[derive(Component, Clone, Copy)]
+    struct ModuleVisual {
+        workshop: bool,
+        path: &'static str,
+        epoch: u64,
+        checked: Option<Entity>,
+    }
+    pub(crate) fn asset_exists(path: &str) -> bool {
+        std::path::Path::new("assets").join(path).is_file()
+    }
+    fn nodes(world: &World, root: Entity) -> Vec<Entity> {
+        let mut todo = vec![root];
+        let mut out = Vec::new();
+        while let Some(e) = todo.pop() {
+            if out.len() > 10_000 {
+                break;
+            }
+            out.push(e);
+            if let Some(c) = world.get::<Children>(e) {
+                todo.extend(c.into_iter().copied());
+            }
+        }
+        out
+    }
+    fn named(world: &World, import: Entity, name: &str) -> Result<Entity, String> {
+        let all: Vec<_> = nodes(world, import)
+            .into_iter()
+            .filter(|e| world.get::<Name>(*e).is_some_and(|n| n.as_str() == name))
+            .collect();
+        if all.len() != 1 {
+            Err(format!("eindeutiger GLB-Knoten {name} fehlt"))
+        } else {
+            Ok(all[0])
+        }
+    }
+    fn relative(world: &World, root: Entity, mut node: Entity) -> Option<Affine3A> {
+        let mut a = Affine3A::IDENTITY;
+        for _ in 0..24 {
+            if node == root {
+                return Some(a);
+            }
+            a = world.get::<Transform>(node)?.compute_affine() * a;
+            node = world.get::<ChildOf>(node)?.parent();
+        }
+        None
+    }
+    fn anchor(world: &World, root: Entity, import: Entity, name: &str) -> Result<DVec3, String> {
+        let e = named(world, import, name)?;
+        relative(world, root, e)
+            .map(|a| a.transform_point3(Vec3::ZERO).as_dvec3())
+            .ok_or_else(|| format!("{name} ungültige lokale Transformkette"))
+    }
+    fn measured_anchors(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        want: &BTreeMap<String, DVec3>,
+    ) -> Result<BTreeMap<String, DVec3>, String> {
+        let mut actual = BTreeMap::new();
+        for (name, p) in want {
+            let q = anchor(world, root, import, name)?;
+            if !q.is_finite() || q.distance(*p) > TOL {
+                return Err(format!("{name} Abweichung {}m", q.distance(*p)));
+            }
+            actual.insert(name.clone(), q);
+        }
+        Ok(actual)
+    }
+    fn verify_bounds(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        name: &str,
+        want: LocalBounds,
+    ) -> Result<(), String> {
+        let a = anchor(world, root, import, &format!("{name}_Min"))?;
+        let b = anchor(world, root, import, &format!("{name}_Max"))?;
+        if a.distance(want.min) > TOL || b.distance(want.max) > TOL {
+            return Err(format!("{name} tatsächliche Grenzen weichen ab"));
+        }
+        Ok(())
+    }
+    fn mesh_vertices(world: &World, root: Entity, e: Entity) -> Option<(Vec<DVec3>, Vec<usize>)> {
+        let handle = world.get::<Mesh3d>(e)?;
+        let meshes = world.get_resource::<Assets<Mesh>>()?;
+        let mesh = meshes.get(&handle.0)?;
+        let VertexAttributeValues::Float32x3(p) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)? else {
+            return None;
+        };
+        let a = relative(world, root, e)?;
+        let vertices = p
+            .iter()
+            .map(|p| a.transform_point3(Vec3::from_array(*p)).as_dvec3())
+            .collect();
+        let idx = mesh
+            .indices()
+            .map_or_else(|| (0..p.len()).collect(), |i| i.iter().collect());
+        Some((vertices, idx))
+    }
+    fn subtree_bounds(world: &World, root: Entity, node: Entity) -> Option<LocalBounds> {
+        let mut min = DVec3::splat(f64::INFINITY);
+        let mut max = DVec3::splat(f64::NEG_INFINITY);
+        let mut present = false;
+        for e in nodes(world, node) {
+            if let Some((v, _)) = mesh_vertices(world, root, e) {
+                for p in v {
+                    if !p.is_finite() {
+                        return None;
+                    }
+                    min = min.min(p);
+                    max = max.max(p);
+                    present = true;
+                }
+            }
+        }
+        present.then_some(LocalBounds { min, max })
+    }
+    /// Real collider mesh must be closed, have all eight contractual corner
+    /// witnesses incl. sloping ramp faces, and actual enclosed solid volume.
+    /// Safety envelopes (parking/sweep rooms) are deliberately not colliders.
+    fn measured_collision(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        shape: &StationShape,
+    ) -> Result<Entity, String> {
+        let e = named(world, import, &shape.collider)?;
+        let b = shape.bounds;
+        let mut corners = Vec::new();
+        for x in [b.min.x, b.max.x] {
+            for z in [b.min.z, b.max.z] {
+                for y in [shape.bottom(z), shape.top(z)] {
+                    corners.push(DVec3::new(x, y, z));
+                }
+            }
+        }
+        let mut seen = [false; 8];
+        let mut edges: BTreeMap<([i64; 3], [i64; 3]), u32> = BTreeMap::new();
+        let mut volume = 0.;
+        let mut faces = 0usize;
+        let origin = (b.min + b.max) * 0.5;
+        let key = |p: DVec3| (p * 1000.).round().as_i64vec3().to_array();
+        for n in nodes(world, e) {
+            if world.get::<Mesh3d>(n).is_none() {
+                continue;
+            }
+            let (v, idx) = mesh_vertices(world, root, n)
+                .ok_or_else(|| format!("{} keine geladenen Meshvertices", shape.collider))?;
+            if idx.len() % 3 != 0 || v.len() > 50_000 || idx.len() > 150_000 {
+                return Err(format!("{} ungültige Colliderindices", shape.collider));
+            }
+            for p in &v {
+                if !p.is_finite()
+                    || p.x < b.min.x - TOL
+                    || p.x > b.max.x + TOL
+                    || p.z < b.min.z - TOL
+                    || p.z > b.max.z + TOL
+                    || p.y < shape.bottom(p.z) - TOL
+                    || p.y > shape.top(p.z) + TOL
+                {
+                    return Err(format!(
+                        "{} reicht über gemessene Geometrie hinaus",
+                        shape.collider
+                    ));
+                }
+                for (i, c) in corners.iter().enumerate() {
+                    if p.distance(*c) < TOL {
+                        seen[i] = true;
+                    }
+                }
+            }
+            for row in idx.chunks_exact(3) {
+                let (Some(a), Some(b), Some(c)) = (v.get(row[0]), v.get(row[1]), v.get(row[2]))
+                else {
+                    return Err("Stationscollider ungültiger Index".into());
+                };
+                let ks = [key(*a), key(*b), key(*c)];
+                if ks[0] == ks[1] || ks[1] == ks[2] || ks[2] == ks[0] {
+                    return Err(format!("{} Nullfläche", shape.collider));
+                }
+                for (u, v) in [(ks[0], ks[1]), (ks[1], ks[2]), (ks[2], ks[0])] {
+                    *edges.entry((u.min(v), u.max(v))).or_default() += 1;
+                }
+                volume += (*a - origin).dot((*b - origin).cross(*c - origin)) / 6.;
+                faces += 1;
+            }
+        }
+        let thickness =
+            shape.top((b.min.z + b.max.z) * 0.5) - shape.bottom((b.min.z + b.max.z) * 0.5);
+        let expected = (b.max.x - b.min.x) * (b.max.z - b.min.z) * thickness;
+        if faces < 12
+            || !seen.into_iter().all(|v| v)
+            || edges.values().any(|count| *count != 2)
+            || expected <= 0.
+            || (volume.abs() - expected).abs() > expected * 0.03 + 0.001
+        {
+            return Err(format!(
+                "{} nicht geschlossener tatsächlicher Colliderkörper",
+                shape.collider
+            ));
+        }
+        Ok(e)
+    }
+    fn overlaps(a: LocalBounds, b: LocalBounds) -> bool {
+        a.min.x < b.max.x - TOL
+            && a.max.x > b.min.x + TOL
+            && a.min.z < b.max.z - TOL
+            && a.max.z > b.min.z + TOL
+            && a.min.y < b.max.y - TOL
+            && a.max.y > b.min.y + TOL
+    }
+    fn real_visible_art(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        colliders: &[Entity],
+        top: f64,
+    ) -> bool {
+        let hidden: BTreeSet<_> = colliders.iter().flat_map(|id| nodes(world, *id)).collect();
+        let mut count = 0;
+        let mut y = f64::NEG_INFINITY;
+        for e in nodes(world, import) {
+            if !hidden.contains(&e)
+                && world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some()
+                && world.get::<Visibility>(e) != Some(&Visibility::Hidden)
+            {
+                if let Some((p, _)) = mesh_vertices(world, root, e) {
+                    if !p.is_empty() {
+                        count += 1;
+                        y = y.max(p.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max));
+                    }
+                }
+            }
+        }
+        count >= 3 && y >= top - TOL
+    }
+    fn workshop(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        p: &WorkshopPlan,
+    ) -> Result<(InstalledWorkshopMeasurement, Vec<Entity>), String> {
+        let anchors = measured_anchors(world, root, import, &p.anchors)?;
+        for zone in &p.zones {
+            verify_bounds(
+                world,
+                root,
+                import,
+                &format!("Zone_{:?}", zone.kind),
+                zone.bounds,
+            )?;
+        }
+        let contract = StationCollision::workshop(p);
+        let colliders = contract
+            .shapes
+            .iter()
+            .map(|s| measured_collision(world, root, import, s))
+            .collect::<Result<Vec<_>, _>>()?;
+        // Both actual moving assemblies must exist and start in a physically
+        // clear, flush/open state. No synthetic pose or guessed door opening.
+        let lift = named(world, import, "Joint_Lift")?;
+        let door = named(world, import, "Joint_GarageDoor")?;
+        let lift = subtree_bounds(world, root, lift).ok_or("Joint_Lift ohne reale Meshes")?;
+        let door = subtree_bounds(world, root, door).ok_or("Joint_GarageDoor ohne reale Meshes")?;
+        let zone = p
+            .zones
+            .iter()
+            .find(|z| z.kind == WorkshopZone::DoorTravel)
+            .ok_or("Türvertrag fehlt")?;
+        let travel = p
+            .zones
+            .iter()
+            .find(|z| z.kind == WorkshopZone::LiftTravel)
+            .ok_or("Liftvertrag fehlt")?;
+        if overlaps(door, zone.bounds)
+            || !overlaps(lift, travel.bounds)
+            || lift.max.y > p.deck.max.y + TOL
+            || !real_visible_art(world, root, import, &colliders, p.roof_y)
+        {
+            return Err(
+                "reale Tür, bündige Lift-Ruhestellung oder tragende Sichtgeometrie fehlt".into(),
+            );
+        }
+        Ok((
+            InstalledWorkshopMeasurement {
+                model_asset: runtime::workshop_path(p).into(),
+                anchors,
+                zones: p.zones.clone(),
+            },
+            colliders,
+        ))
+    }
+    fn hangar(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        p: &HangarPlan,
+    ) -> Result<(HangarMeasurement, Vec<Entity>, BTreeSet<BerthId>), String> {
+        let anchors = measured_anchors(world, root, import, &p.anchors)?;
+        verify_bounds(world, root, import, "Zone_Roof", p.roof)?;
+        let mut open = BTreeSet::new();
+        for (id, b) in &p.bays {
+            let k = format!("Bay_{id:?}");
+            verify_bounds(world, root, import, &format!("{k}_Corridor"), b.corridor)?;
+            verify_bounds(world, root, import, &format!("{k}_Berth"), b.berth)?;
+            if let Some(sweep) = b.door_sweep {
+                verify_bounds(world, root, import, &format!("{k}_DoorSweep"), sweep)?;
+                let node = named(world, import, &format!("Joint_Door_{id:?}"))?;
+                let leaf = subtree_bounds(world, root, node).ok_or("physischer Türflügel fehlt")?;
+                if overlaps(leaf, sweep) {
+                    return Err(format!(
+                        "echter Türflügel {id:?} ist nicht aus dem Fahrweg geöffnet"
+                    ));
+                }
+                open.insert(*id);
+            }
+        }
+        let colliders = StationCollision::hangar(p)
+            .shapes
+            .iter()
+            .map(|s| measured_collision(world, root, import, s))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !real_visible_art(world, root, import, &colliders, p.roof.max.y) {
+            return Err("Hangar: native sichtbare Tragstruktur fehlt".into());
+        }
+        Ok((
+            HangarMeasurement {
+                asset: runtime::hangar_path(p).into(),
+                anchors,
+                bays: p.bays.clone(),
+                roof: p.roof,
+            },
+            colliders,
+            open,
+        ))
+    }
+    fn active_import(world: &World, root: Entity) -> Option<Entity> {
+        world.get::<ModelReady>(root)?;
+        let mut matches = world
+            .get::<Children>(root)?
+            .into_iter()
+            .copied()
+            .filter(|n| {
+                world.get::<WorldAssetRoot>(*n).is_some()
+                    && world.get::<Visibility>(*n) != Some(&Visibility::Hidden)
+            });
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+    pub(super) fn sync_modules(world: &mut World) {
+        if !world.contains_resource::<StationAssets>() {
+            return;
+        }
+        let epoch = world.get_resource::<SnapshotEpoch>().map_or(0, |e| e.0);
+        if world.resource::<StationAssets>().epoch != epoch {
+            world.resource_mut::<StationAssets>().reset(epoch);
+            world.remove_resource::<crate::vehicles::upgrade_runtime::GarageProof>();
+        }
+        let playing = world
+            .get_resource::<State<GameState>>()
+            .is_some_and(|s| *s.get() == GameState::Playing)
+            && world.contains_resource::<FrozenCampaignProfile>();
+        let base = world
+            .get_resource::<HomeBase>()
+            .cloned()
+            .filter(|b| playing && b.initialized && b.enabled);
+        let w = world.get_resource::<WorkshopState>().cloned();
+        let h = world.get_resource::<HangarState>().cloned();
+        let mut desired = Vec::new();
+        if let (Some(_), Some(w)) = (&base, &w) {
+            desired.push((
+                true,
+                runtime::workshop_path(w.plan()),
+                w.stage() >= StationStage::Workshop,
+            ));
+            if let Some(h) = &h {
+                desired.push((
+                    false,
+                    runtime::hangar_path(h.plan()),
+                    h.stage(w) >= StationStage::Hangar,
+                ));
+            }
+        }
+        let existing: Vec<_> = {
+            let mut q = world.query::<(Entity, &ModuleVisual)>();
+            q.iter(world).map(|(e, m)| (e, *m)).collect()
+        };
+        for (e, m) in existing.iter().copied() {
+            if !desired
+                .iter()
+                .any(|(is_w, path, _)| *is_w == m.workshop && *path == m.path && m.epoch == epoch)
+                || !asset_exists(m.path)
+            {
+                let _ = world.despawn(e);
+            }
+        }
+        for is_w in [true, false] {
+            let Some((_, path, paid)) = desired.iter().find(|v| v.0 == is_w).copied() else {
+                let mut a = world.resource_mut::<StationAssets>();
+                if is_w {
+                    a.clear_workshop(AssetGate::Missing)
+                } else {
+                    a.clear_hangar(AssetGate::Missing)
+                };
+                continue;
+            };
+            if !asset_exists(path) {
+                let mut a = world.resource_mut::<StationAssets>();
+                if is_w {
+                    a.clear_workshop(AssetGate::Missing)
+                } else {
+                    a.clear_hangar(AssetGate::Missing)
+                };
+                continue;
+            }
+            let base = base.as_ref().unwrap();
+            let origin = world.resource::<WorldOrigin>().0;
+            let entity = existing
+                .iter()
+                .find(|(e, m)| m.path == path && m.epoch == epoch && world.get_entity(*e).is_ok())
+                .map(|(e, _)| *e)
+                .unwrap_or_else(|| {
+                    world
+                        .spawn((
+                            ModuleVisual {
+                                workshop: is_w,
+                                path,
+                                epoch,
+                                checked: None,
+                            },
+                            ModelSlot::new(
+                                if is_w {
+                                    "station_workshop"
+                                } else {
+                                    "station_hangar"
+                                },
+                                path,
+                            ),
+                            AbsolutePosition(base.origin()),
+                            Transform::from_translation(render_translation(base.origin(), origin))
+                                .with_rotation(base.rotation()),
+                            Visibility::Hidden,
+                            DespawnOnExit(GameState::Playing),
+                        ))
+                        .id()
+                });
+            let Some(import) = active_import(world, entity) else {
+                let mut a = world.resource_mut::<StationAssets>();
+                if is_w {
+                    a.clear_workshop(AssetGate::Loading)
+                } else {
+                    a.clear_hangar(AssetGate::Loading)
+                };
+                continue;
+            };
+            let already = world.get::<ModuleVisual>(entity).and_then(|m| m.checked) == Some(import);
+            if !already {
+                let result = if is_w {
+                    workshop(world, entity, import, w.as_ref().unwrap().plan()).and_then(
+                        |(measurement, colliders)| {
+                            world
+                                .resource_mut::<StationAssets>()
+                                .set_workshop(w.as_ref().unwrap().plan(), measurement)?;
+                            Ok(colliders)
+                        },
+                    )
+                } else {
+                    hangar(world, entity, import, h.as_ref().unwrap().plan()).and_then(
+                        |(measurement, colliders, doors)| {
+                            world.resource_mut::<StationAssets>().set_hangar(
+                                h.as_ref().unwrap().plan(),
+                                measurement,
+                                doors,
+                            )?;
+                            Ok(colliders)
+                        },
+                    )
+                };
+                match result {
+                    Ok(colliders) => {
+                        for id in colliders {
+                            world.entity_mut(id).insert(Visibility::Hidden);
+                        }
+                    }
+                    Err(error) => {
+                        warn!("Station {path}: {error}");
+                        let mut a = world.resource_mut::<StationAssets>();
+                        if is_w {
+                            a.clear_workshop(AssetGate::Invalid)
+                        } else {
+                            a.clear_hangar(AssetGate::Invalid)
+                        };
+                    }
+                }
+                world.get_mut::<ModuleVisual>(entity).unwrap().checked = Some(import);
+            }
+            let art = world.resource::<StationAssets>();
+            let valid = if is_w {
+                art.workshop_gate == AssetGate::Verified
+            } else {
+                art.hangar_gate == AssetGate::Verified
+            };
+            world
+                .get_mut::<Visibility>(entity)
+                .unwrap()
+                .set_if_neq(if paid && valid {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+        }
+        // Exact E132/E133 service proof from the real installed local mesh and
+        // paid workshop. Vehicle identity/parked/actor checks stay with its
+        // existing authoritative garage adapter; no duplicative new garage.
+        let proof = if let Some(w) = &w
+            && w.stage() >= StationStage::Workshop
+            && world
+                .get_resource::<runtime::StationDriveIntegration>()
+                .is_some_and(|r| r.workshop(epoch, w.plan()))
+        {
+            world
+                .resource::<StationAssets>()
+                .workshop
+                .as_ref()
+                .and_then(|(m, _)| {
+                    crate::vehicles::upgrade_runtime::GarageProof::from_measurement(
+                        epoch,
+                        w.plan(),
+                        m,
+                    )
+                    .ok()
+                })
+        } else {
+            None
+        };
+        if let Some(proof) = proof {
+            if !world.contains_resource::<crate::vehicles::upgrade_runtime::GarageProof>() {
+                world.insert_resource(proof);
+            }
+        } else {
+            world.remove_resource::<crate::vehicles::upgrade_runtime::GarageProof>();
+        }
+    }
+}
 pub struct HomeBaseModelsPlugin;
 impl Plugin for HomeBaseModelsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup)
-            .add_systems(Update, (sync_station, shutter::animate).chain());
+        app.add_systems(Startup, setup).add_systems(
+            Update,
+            (
+                sync_station,
+                shutter::animate,
+                expansion_import::sync_modules,
+            )
+                .chain(),
+        );
         review::install(app);
     }
 }
