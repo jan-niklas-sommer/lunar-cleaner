@@ -212,6 +212,44 @@ struct Review {
     funding_fields: BTreeSet<HexId>,
 }
 impl Review {
+    fn new(out: PathBuf) -> Self {
+        Self {
+            phase: Phase::Setup,
+            boot: Instant::now(),
+            since: 0.,
+            out,
+            plan: None,
+            stage: 0,
+            sent: false,
+            frames: default(),
+            evidence: default(),
+            host: None,
+            helper: None,
+            small: None,
+            large: None,
+            start_mass: 0.,
+            start_earned: 0.,
+            start_storage: 0.,
+            start_pos: DVec3::ZERO,
+            start_forward: DVec3::ZERO,
+            travel_sign: 1.,
+            last_turn: 0.,
+            live_picture: false,
+            saved_mass: 0.,
+            saved_earned: 0.,
+            saved_seq: None,
+            prep_utility: None,
+            prep_gas: None,
+            setup_hits: vec![],
+            setup_pending: None,
+            setup_count: 0,
+            setup_mass: 0.,
+            setup_earned: 0.,
+            setup_since: 0.,
+            setup_receipt: None,
+            funding_fields: BTreeSet::new(),
+        }
+    }
     fn next(&mut self, p: Phase, now: f64) {
         self.phase = p;
         self.since = now;
@@ -302,7 +340,7 @@ fn work_site(world: &World, utility: Site, gas: DVec3) -> Result<WorkSite, Strin
             .is_ok_and(|s| s.remaining_m > 0.02 && s.remaining_m < 0.32 && s.normal.dot(d) > 0.98)
     };
     let valid_vehicle = |d: DVec3, f: DVec3| {
-        room(d, 3.)
+        room(d, VehicleKind::Unimog.hull_radius_m() + 1.)
             && shallow(d)
             && vehicle_parking_pose(&contact, VehicleKind::Unimog, d, f).is_some()
     };
@@ -702,8 +740,22 @@ fn buy_step(world: &mut World, r: &mut Review, p: Plan, now: f64) -> Result<(), 
         return Ok(());
     }
     if !r.sent {
-        snap(world, at, w.heading)?;
-        let at = at * world.resource::<PlanetGrid>().radius();
+        let radius = world.resource::<PlanetGrid>().radius();
+        // Request the surveyed site from outside the hull. The real purchase
+        // chooses a legal parking spot; using the site as buyer feet would
+        // instead push the vehicle ahead by its minimum stand-off.
+        let buyer = if cat == Category::Fahrzeug {
+            travel(
+                at,
+                -w.heading,
+                VehicleKind::Unimog.hull_radius_m() + 1.2,
+                radius,
+            )
+        } else {
+            at
+        };
+        snap(world, buyer, w.heading)?;
+        let at = at * radius;
         queue(
             world,
             ActionKind::Buy {
@@ -970,55 +1022,20 @@ pub(crate) fn install(app: &mut App) {
     if !app.is_plugin_added::<Sys>() {
         app.add_plugins(Sys);
     }
-    app.insert_resource(Review {
-        phase: Phase::Setup,
-        boot: Instant::now(),
-        since: 0.,
-        out: out.unwrap(),
-        plan: None,
-        stage: 0,
-        sent: false,
-        frames: default(),
-        evidence: default(),
-        host: None,
-        helper: None,
-        small: None,
-        large: None,
-        start_mass: 0.,
-        start_earned: 0.,
-        start_storage: 0.,
-        start_pos: DVec3::ZERO,
-        start_forward: DVec3::ZERO,
-        travel_sign: 1.,
-        last_turn: 0.,
-        live_picture: false,
-        saved_mass: 0.,
-        saved_earned: 0.,
-        saved_seq: None,
-        prep_utility: None,
-        prep_gas: None,
-        setup_hits: vec![],
-        setup_pending: None,
-        setup_count: 0,
-        setup_mass: 0.,
-        setup_earned: 0.,
-        setup_since: 0.,
-        setup_receipt: None,
-        funding_fields: BTreeSet::new(),
-    })
-    .add_systems(
-        FixedUpdate,
-        seed_setup
-            .in_set(SimSet::Tools)
-            .run_if(in_state(GameState::Playing)),
-    )
-    .add_systems(
-        FixedUpdate,
-        observe
-            .after(SimSet::Output)
-            .run_if(in_state(GameState::Playing)),
-    )
-    .add_systems(PostUpdate, frame.after(ToolFrame::Input));
+    app.insert_resource(Review::new(out.unwrap()))
+        .add_systems(
+            FixedUpdate,
+            seed_setup
+                .in_set(SimSet::Tools)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(
+            FixedUpdate,
+            observe
+                .after(SimSet::Output)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(PostUpdate, frame.after(ToolFrame::Input));
 }
 fn drive(world: &mut World, sign: f32, work: bool) {
     queue(
@@ -1324,4 +1341,307 @@ fn frame(world: &mut World) {
             world.write_message(AppExit::error());
         }
     });
+}
+
+#[cfg(test)]
+mod headless {
+    use super::*;
+    use crate::{
+        automation::AutomationPlugins,
+        economy::ledger::LedgerPlugin,
+        fx::machines::MachinesFxPlugin,
+        game::round::RoundPlugin,
+        input::Toasts,
+        planet::ice::IcePlugin,
+        session::{ReplicateAppExt, SessionPlugin},
+        shop::{PurchaseFeedback, ShopPlugin},
+        supply::{SupplyPlugins, placement::build_price},
+        vehicles::{flame::FlameVehiclesPlugin, fleet::FleetPlugin, gearbox::GearboxPlugin},
+    };
+    use bevy::state::app::StatesPlugin;
+    use std::{
+        fs,
+        sync::atomic::{AtomicU64, Ordering},
+        time::Duration,
+    };
+
+    static TEST_DIR: AtomicU64 = AtomicU64::new(0);
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!(
+                "eisplanet-midgame-functional-{}-{}",
+                std::process::id(),
+                TEST_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&p).expect("new isolated functional review directory");
+            Self(p)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(self.0.join("midgame.eisplanet"));
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+    const DT: f64 = 1. / 30.;
+    fn tick(world: &mut World, t: &mut f64) {
+        *t += DT;
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(DT));
+        world.run_schedule(FixedUpdate);
+    }
+    fn action_step(world: &mut World, t: &mut f64, plan: Plan, phase: Phase) {
+        for _ in 0..90 {
+            let result = world.resource_scope(|w, mut r: Mut<Review>| match phase {
+                Phase::Build => place_step(w, &mut r, plan, *t),
+                Phase::Buy => buy_step(w, &mut r, plan, *t),
+                Phase::Assign => assign_step(w, &mut r, *t),
+                _ => unreachable!(),
+            });
+            assert!(
+                result.is_ok(),
+                "normal paid action failed: {result:?}; actual feedback={:?}",
+                world.resource::<PurchaseFeedback>()
+            );
+            if world.resource::<Review>().phase != phase {
+                return;
+            }
+            tick(world, t);
+        }
+        panic!(
+            "normal paid phase {phase:?} timed out stage={}; actual feedback={:?}",
+            world.resource::<Review>().stage,
+            world.resource::<PurchaseFeedback>()
+        );
+    }
+
+    // Explicit R2000 local functional fixture, not a graphics/performance test.
+    // Uses the same installed production fixed systems as native gameplay, but
+    // manually advances an exact bounded simulated tick count without Startup,
+    // rendering, input polling, real-time capture or any fake incoming state.
+    #[test]
+    #[ignore = "targeted full-scale E112 functional gate; no GPU or performance claim"]
+    fn actual_paid_midgame_fleet_automation_resources_v4() {
+        let dir = TempDir::new();
+        let mut a = App::new();
+        a.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SessionPlugin,
+            IcePlugin,
+            LedgerPlugin,
+            ShopPlugin,
+            RoundPlugin,
+            FleetPlugin,
+            GearboxPlugin,
+            FlameVehiclesPlugin,
+            SupplyPlugins,
+            AutomationPlugins,
+            MachinesFxPlugin,
+        ))
+        .init_resource::<Toasts>()
+        .init_resource::<CameraMode>()
+        .init_resource::<LocalBody>()
+        .replicate::<crate::projectiles::Projectiles>("projektile")
+        .add_systems(FixedUpdate, seed_setup.in_set(SimSet::Tools))
+        .add_systems(FixedUpdate, observe.after(SimSet::Output));
+        a.finish();
+        a.cleanup();
+        let w = a.world_mut();
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        let profile = strata
+            .unwrap()
+            .freeze(crate::balancing::strata::WorldSeed(SEED), &values.welt)
+            .unwrap();
+        crate::session::begin_volume_session(w, Role::Solo, PlayerId::HOST, values, profile)
+            .unwrap();
+        w.run_schedule(StateTransition);
+        assert_eq!(w.resource::<PlanetGrid>().radius(), 2000.);
+        assert_eq!(w.resource::<PlanetGrid>().len(), 4842);
+        let initial_money = w.resource::<Ledger>().money;
+        let mut r = Review::new(dir.0.clone());
+        r.phase = Phase::Prepare;
+        w.insert_resource(r);
+        let mut t = 0.;
+        let p = (0..10)
+            .find_map(|_| {
+                let p = w
+                    .resource_scope(|w, mut r: Mut<Review>| prepare(w, &mut r, t))
+                    .expect("actual prepared site/funds");
+                if p.is_none() {
+                    tick(w, &mut t);
+                }
+                p
+            })
+            .expect("bounded positive real E97 setup receipts");
+        assert!(w.resource::<Ledger>().earned > 0.);
+        w.resource_mut::<Review>().next(Phase::Build, t);
+        action_step(w, &mut t, p, Phase::Build);
+        action_step(w, &mut t, p, Phase::Buy);
+        action_step(w, &mut t, p, Phase::Assign);
+        let host = w.resource::<Review>().host.unwrap();
+        let helper = w.resource::<Review>().helper.unwrap();
+        let small = w.resource::<Review>().small.unwrap();
+        let large = w.resource::<Review>().large.unwrap();
+        let v = w.resource::<Fleet>().all[&host].clone();
+        let boarding = travel(
+            v.pos.normalize(),
+            v.forward.cross(v.pos.normalize()),
+            3.,
+            w.resource::<PlanetGrid>().radius(),
+        );
+        snap(w, boarding, v.forward).unwrap();
+        queue(w, ActionKind::EnterVehicle(host));
+        tick(w, &mut t);
+        assert_eq!(player(w).unwrap().vehicle, Some(host));
+        assert_eq!(w.resource::<Fleet>().all.len(), 2);
+        assert_eq!(w.resource::<Robots>().all.len(), 2);
+        assert_eq!(w.resource::<Buildings>().all.len(), 5);
+        assert_eq!(w.resource::<Helpers>().owned, 1);
+        assert_eq!(
+            w.resource::<Fleet>().all[&helper].driver,
+            Some(crate::vehicles::fleet::Driver::Helper)
+        );
+        assert_eq!(w.resource::<Helpers>().assigned.len(), 1);
+        assert!(w.resource::<Robots>().all.values().all(|b| b.hex.is_some()));
+        let b = w.resource::<Balancing>();
+        let buildings = w.resource::<Buildings>();
+        let spent = 2. * b.fahrzeuge["unimog"].preis
+            + b.automatisierung.fahrzeughelfer.preis
+            + b.automatisierung.kleiner_roboter.preis
+            + b.automatisierung.grosser_roboter.preis
+            + buildings
+                .all
+                .values()
+                .map(|building| {
+                    build_price(
+                        b,
+                        buildings,
+                        w.resource::<PlanetGrid>().radius(),
+                        &building.kind,
+                        building.pos,
+                    )
+                    .unwrap()
+                })
+                .sum::<f64>();
+        let earned_before = w.resource::<Ledger>().earned;
+        let mass_before = w.resource::<IceWorld>().volume().unwrap().removed_m3();
+        let stored_before = w
+            .resource::<PowerNetwork>()
+            .stored_kwh
+            .values()
+            .sum::<f64>();
+        let verify_wallet = |w: &World| {
+            let l = w.resource::<Ledger>();
+            assert!(
+                (l.money - (initial_money + l.earned - spent)).abs() < 1e-6,
+                "ordinary purchases not exactly reflected: money={} earned={} actual paid={spent}",
+                l.money,
+                l.earned
+            );
+        };
+        verify_wallet(w);
+        {
+            let mut r = w.resource_mut::<Review>();
+            r.evidence = default();
+            r.phase = Phase::Measure;
+        }
+        let actors = [
+            Cause::Vehicle(host),
+            Cause::Vehicle(helper),
+            Cause::Robot(small),
+            Cause::Robot(large),
+        ];
+        let good = |e: &LoadEvidence| {
+            actors.iter().all(|id| {
+                e.workers.get(id).is_some_and(|x| {
+                    x.travel_m > 0.5 && x.moving_work_ticks > 0 && x.positive_ticks > 0
+                })
+            })
+        };
+        let start = w.resource::<Fleet>().all[&host].pos;
+        let forward = w.resource::<Fleet>().all[&host].forward;
+        let mut sign = 1.;
+        let mut since_turn = 0.;
+        for _ in 0..480 {
+            let v = &w.resource::<Fleet>().all[&host];
+            let x = (v.pos - start).dot(forward);
+            let dist = surface_distance(v.pos, p.work.gas, w.resource::<PlanetGrid>().radius());
+            if t - since_turn > 2.
+                && ((sign > 0. && (x > 10. || dist > 24.))
+                    || (sign < 0. && x < -7.)
+                    || (t - since_turn > 4. && v.speed.abs() < 0.1))
+            {
+                sign = -sign;
+                since_turn = t;
+            }
+            drive(w, 0.48 * sign, true);
+            tick(w, &mut t);
+            let e = &w.resource::<Review>().evidence;
+            if e.ticks >= 90
+                && good(e)
+                && e.gas_l > 0.
+                && e.gas_flow_ticks > 0
+                && e.solar_flow_ticks > 0
+            {
+                break;
+            }
+        }
+        let e = &w.resource::<Review>().evidence;
+        println!(
+            "E112 functional real actors={:?}, ticks={}, positive_ticks={}, refuel_l={}, gas_ticks={}, solar_ticks={}",
+            e.workers, e.ticks, e.positive_ticks, e.gas_l, e.gas_flow_ticks, e.solar_flow_ticks
+        );
+        assert!(
+            good(e),
+            "four real paid workers must actually move and excavate: {:?}",
+            e.workers
+        );
+        assert!(e.gas_l > 0. && e.gas_flow_ticks > 0 && e.solar_flow_ticks > 0);
+        assert!(w.resource::<IceWorld>().volume().unwrap().removed_m3() > mass_before);
+        assert!(w.resource::<Ledger>().earned > earned_before);
+        assert!(
+            w.resource::<PowerNetwork>()
+                .stored_kwh
+                .values()
+                .sum::<f64>()
+                > stored_before
+        );
+        verify_wallet(w);
+        w.resource_mut::<Review>().phase = Phase::Brake;
+        for _ in 0..90 {
+            drive(w, 0., false);
+            tick(w, &mut t);
+            let v = &w.resource::<Fleet>().all[&host];
+            if v.speed.abs() < 0.05 && !v.working {
+                break;
+            }
+        }
+        assert!(
+            w.resource::<Fleet>().all[&host].speed.abs() < 0.05
+                && !w.resource::<Fleet>().all[&host].working
+        );
+        verify_wallet(w);
+        let old_mass = w.resource::<IceWorld>().volume().unwrap().removed_m3();
+        let old_earned = w.resource::<Ledger>().earned;
+        w.resource_scope(|w, mut r: Mut<Review>| save_reload(w, &mut r))
+            .expect("actual validated V4 file and atomic install preserve midgame");
+        assert_eq!(
+            w.resource::<IceWorld>().volume().unwrap().removed_m3(),
+            old_mass
+        );
+        assert_eq!(w.resource::<Ledger>().earned, old_earned);
+        verify_wallet(w);
+        assert!(w.resource::<TickVolume>().receipt.is_none());
+        assert_eq!(w.resource::<Fleet>().all.len(), 2);
+        assert_eq!(w.resource::<Robots>().all.len(), 2);
+        assert_eq!(w.resource::<Buildings>().all.len(), 5);
+        println!(
+            "E112 functional V4 actual save bytes={}, actual earned={old_earned:.6}, actual paid={spent:.6}, actual removed_m3={old_mass:.6}",
+            dir.0.join("midgame.eisplanet").metadata().unwrap().len()
+        );
+    }
 }

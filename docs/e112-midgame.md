@@ -25,3 +25,13 @@ Das Skript prüft EXE-/Balancing-Hashes, isoliert AppData/LocalAppData und start
 `game.out`, `game.err`, `midgame.log`, `process.csv`, `result.json` und `evidence/view-{start,baseline,midgame,reloaded}.png`, `evidence/midgame.eisplanet` werden aus dem echten Lauf erstellt und gehasht. `E112_MIDGAME_FRAMES` berichtet p50/p95/p99/Max/Mittel der echten Frame-Deltas und vorhandene Bevy-Prozessdiagnostik; fehlende GPU-Timestamp-Diagnostik als None, nicht Null. `process.csv` und `result.json` enthalten tatsächliche abgetastete Working-Set-/Private-Bytes- sowie kumulierte CPU-Werte; Stichproben sind keine garantierten kurzzeitigen Maxima. `E112_MIDGAME_ACTOR`, `_LOAD`, `_SAVE`, `_RELOAD` belegen Ursache/Material/Bewegung, Durchsatz, Speicher und wirkliche Save-Wiederaufnahme. Abschlussmarker plus korrekte Dateien sind für technischen Erfolg erforderlich; die PNGs separat visuell beurteilen.
 
 Vergleich: Derselbe Blick und dieselbe Auflösung zwischen vorbereiteten leeren und arbeitenden Szenen sind das kontrollierte Paar. E105-Startspiel und E112-Nah-am-Sieg-Belege mit exakter Hardware-/Build-/Auflösungszuordnung separat gegenüberstellen; unterschiedliche Renderwege und Arbeitsszenen nicht als identischen Benchmark ausgeben. Kein künstlicher Netzwerkpartner und keine geschätzten Netzwerklasten: `None_local_solo`. Mehrspielerübertragung separat mit echter E103-Verbindung messen. Dieser kurze Lauf belegt noch keine stundenlange Stabilität, breite Flotte über viele Regionen, Speicherentladung/Schiffsladung oder tatsächliches vollständiges Midgame-Spiel ohne beschleunigte Vorbereitung.
+
+## CPU-Funktionspfad ohne native Aufnahme
+
+Vor dem aufwendigen Grafik-/Performance-Lauf steht zusätzlich der gezielte, standardmäßig ignorierte Vollmaßstab-Funktionstest zur Verfügung:
+
+```powershell
+cargo test --locked --offline actual_paid_midgame_fleet_automation_resources_v4 -- --ignored --nocapture
+```
+
+Die echten Produktions-FixedUpdate-Systeme von Session, E97/E101, Fuhrpark, Helfer/Robotern, Versorgung und Verkauf/Platzierung werden ohne Startup/Renderer in derselben E90-Welt betrieben. Derselbe echte Vorbereitungs-/Kaufpfad, manuelle 30-Hz-Fixed-Ticks (höchstens 480 für das Arbeitsfenster), mindestens 90 vor dem erfolgreichen Frühabbruch. Alle vier bezahlten Arbeiter müssen tatsächlich fahren und neue Materialmenge abrechnen, Gas/Solar müssen tatsächlich liefern. Kontostand wird gegen den aus tatsächlich platzierten Bauten und Katalogkäufen berechneten Preis vor/nach laufendem E97-Ertrag und nach validiertem V4-Load geprüft. Kein GPU-Lauf, keine Frame-/Langzeit-Performance- oder menschliche Spielabnahme aus CPU-Testwerten ableiten. Ergebnis noch nicht ausgeführt.
