@@ -24,6 +24,7 @@ Neue Aufträge erst nach ausdrücklicher Zuteilung beginnen; laufende Teamziele 
 | --- | --- |
 | [E226 · Art Direction: charmante, lebendige Eisplanet-Welt](E226.md) | - |
 | [E227 · Geschlossene Eiskugel, rundes 3D-Schmelzen und lebendige Welt unter dem Eis](E227.md) | E104 |
+| [E235 · Abgenommene Himmelgestaltung im Spiel integrieren](E235.md) | E169 |
 
 ## Klanggestaltung
 
