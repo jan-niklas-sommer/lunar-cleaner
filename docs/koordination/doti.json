@@ -219,8 +219,8 @@
     },
     {
       "task": "E227-DOT-NATURE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/planet/nature_view.rs",
         "src/planet/regrowth.rs",
@@ -229,8 +229,8 @@
         "src/review_mixed_biomes.rs",
         "tools/review_e227_mixed.ps1"
       ],
-      "note": "Source and test-only mixed fixture ready; combined tests/native proof pending.",
-      "updated": "2026-12-27T17:19:13+00:00"
+      "note": "Refine actual native mixed fixture framing and under-ice marker placement to reveal true visible same assets; preserve receipt semantics, no fake visuals or model edits",
+      "updated": "2026-12-27T17:37:46+00:00"
     },
     {
       "task": "E114-DOT-CAMPAIGN-SAVE",
@@ -350,14 +350,14 @@
     },
     {
       "task": "E199-DOT-DISCOVERIES",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/discoveries.rs",
         "docs/abnahme/E199-doti.md"
       ],
-      "note": "Deterministic discovery placement, frozen existing assets and stable IDs, confirmed reveal semantics; no Claude art asset changes; runtime integration centrally",
-      "updated": "2026-12-27T17:27:05+00:00"
+      "note": "Source 46bdd4b ready, stable frozen placement and confirmed reveal, central CPU and real asset gates pending",
+      "updated": "2026-12-27T17:37:46+00:00"
     },
     {
       "task": "E120-DOT-LOCALE",
@@ -439,5 +439,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:37:02+00:00"
+  "reported_at": "2026-12-27T17:37:46+00:00"
 }
