@@ -8,10 +8,20 @@ the new ProofDirectory. The input archive and the source checkout remain read-on
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ProofDirectory,
-    [Parameter(Mandatory)][string]$FixtureArchive
+    [Parameter(Mandatory)][string]$FixtureArchive,
+    # Only for a disposable local source snapshot; default is the checkout.
+    [string]$SourceRepository
 )
 . (Join-Path $PSScriptRoot 'Package-Library.ps1')
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
+if($SourceRepository){
+    $repo=[IO.Path]::GetFullPath($SourceRepository)
+    $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))+[IO.Path]::DirectorySeparatorChar
+    if(!$repo.StartsWith($temp,[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath (Join-Path $repo '.git') -PathType Container)){
+        throw 'SourceRepository is only for a disposable local Git repository below Temp.'
+    }
+    Assert-NoReparse $repo
+}
 $commit=Get-Git $repo @('rev-parse','HEAD')
 $proof=[IO.Path]::GetFullPath($ProofDirectory)
 $inputZip=[IO.Path]::GetFullPath($FixtureArchive)
@@ -35,23 +45,39 @@ function Assert-ExactNames([string[]]$Expected,[string[]]$Actual,[string]$Contex
     }
 }
 
-# Independently read the core contract, not the package planner's interpretation.
+# Independent test-only support for two reviewed source revisions. Production
+# plan/verifier each have ONE active pin; this harness cannot override either.
 $contractRel='tools/e191_runtime_assets.json'
 $contractFile=Join-Path $repo $contractRel
-$contract=Get-Content -LiteralPath $contractFile -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
+$utf8=[Text.UTF8Encoding]::new($false,$true)
+$raw=$utf8.GetString([IO.File]::ReadAllBytes($contractFile))
+$normalized=$raw.Replace([string]([char]13)+[char]10,[string][char]10)
+$contractDigest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($normalized))).ToLowerInvariant()
+$cozyCandidate=$contractDigest -ceq 'b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659'
+if(!$cozyCandidate -and $contractDigest -cne '392b32f08d307c3ffc5f801ffba0624e51f04781087eedb99cd6745be3413395'){throw 'Unreviewed source runtime contract.'}
+$contract=$raw|ConvertFrom-Json -AsHashtable
 if($contract.schema -cne 'eisplanet.e191-runtime-assets/v1'){throw 'Core runtime schema changed.'}
 $expected=@($contract.base)+@($contract.ambience)
 $sides=@('assets/studio/skybox-probe/painted.wesl','assets/studio/skybox-probe/cloud-relief.png')
-foreach($p in $sides){
-    if($p -cnotin $contract.base){throw "Missing E235 core runtime asset: $p"}
+foreach($p in $sides){if($p -cnotin $contract.base){throw "Missing E235 core runtime asset: $p"}}
+if(@($contract.ambience).Count -ne 6 -or $expected.Count -ne $(if($cozyCandidate){467}else{17})){throw 'Wrong reviewed contract count.'}
+
+# Exact independent ID/tier enumeration, not a broad packaging glob.
+$statusIds='ice-alien ice-ancient ice-black ice-blue ice-crystal ice-glacier ice-normal ice-snow nav-homebase nav-map nav-shop nav-statistics resource-gas resource-money resource-plasma resource-power warning weather-blizzard weather-clear weather-fog weather-freezing-rain weather-thunderstorm' -split ' '
+$equipmentIds='atem bunsenbrenner cessna doppel_unkrautbrenner feuerstock feuerzeug flammenwerfer g_klasse grosser_flammenwerfer hovercraft lava_gun lavawerfer plasmagewehr plasmapistole plasmawerfer raumschiff sturmfeuerzeug unimog unkrautbrenner' -split ' '
+$cozy=@()
+if($cozyCandidate){
+    $cozy=@(foreach($id in $statusIds){foreach($style in '','-ink','-light','-snow'){foreach($tier in 16,24,48,96){"assets/studio/cozy/icons/status/raster/$($id)$($style)-$($tier).png"}}})
+    $cozy+=@(foreach($id in $equipmentIds){foreach($tier in 16,24,48,96){"assets/studio/cozy/icons/equipment/raster/$id-$tier.png"}})
+    $cozy+=@(foreach($name in ('fieldbook button-primary button-rest button-hot button-down button-disabled focus-ring error-ring icon-solo icon-duo icon-settings icon-back postcard-radio postcard-camp' -split ' ')){"assets/studio/cozy/menus/$name.png"})
+    $cozy+=@(foreach($name in ('pouch radio instrument scan notice price reticle track' -split ' ')){"assets/studio/cozy/hud/$name.png"})
+    [string[]]$cozy=$cozy
+    [Array]::Sort($cozy,[StringComparer]::Ordinal)
+    if($cozy.Count -ne 450 -or ($contract.base[11..460] -join '|') -cne ($cozy -join '|')){throw 'Wrong exact Cozy suffix.'}
 }
-if($expected.Count -ne 17 -or @($contract.ambience).Count -ne 6){
-    throw 'E234 reviewed source contract changed - re-audit the production registrations and verifier together.'
-}
+Assert-ExactNames $cozy @($expected|Where-Object {$_ -cmatch '^assets/studio/cozy/'}) 'Reviewed Cozy subset'
 foreach($p in $expected){
-    if($p -cnotmatch '^assets/studio/' -or $p -match '/cozy/|/probes?/|/proofs?/|\.(py|blend|rs)$'){
-        throw "Unreviewed source/proposal in the reviewed runtime list: $p"
-    }
+    if($p -cnotmatch '^assets/studio/' -or $p -match '/probes?/|/proofs?/|/sources?/|/trims/|\.(py|blend|rs|svg)$'){throw "Unexpected source: $p"}
 }
 $plan=Get-AssetPlan $repo $commit
 Assert-ExactNames $expected @($plan.Files|Where-Object {$_ -match '^assets/studio/'}) 'Production Studio plan'
@@ -60,17 +86,49 @@ if($plan.RuntimeContractPath -cne $contractRel){throw 'Wrong contract destinatio
 Assert-ExactNames @($contractRel,'tools/firing_order/upstream/LICENSE') @($plan.Files|Where-Object {$_ -notmatch '^assets/'}) 'Outside-asset plan'
 $allRuntime=@($contractRel)+$expected
 $sourceHashes=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-foreach($p in $allRuntime){
-    # Independent comparison with committed tree (path-filter-aware, no git checkout).
-    $object=Get-Git $repo @('rev-parse',"$($commit):$p")
-    $working=Get-Git $repo @('hash-object',"--path=$p",'--',$p)
-    if($working -cne $object){throw "Source blob mismatch: $p"}
+# Batch Git identities to remain practical for 468 files.
+$tree=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+foreach($row in (Get-Git $repo @('-c','core.quotepath=false','ls-tree','-r',$commit,'--','assets/studio',$contractRel))){
+    if($row -cmatch '^100(?:644|755) blob ([a-f0-9]{40,64})\t(.+)$'){$tree.Add($Matches[2],$Matches[1])}
+}
+$working=@($allRuntime|& git -C $repo hash-object --stdin-paths)
+if($LASTEXITCODE -ne 0 -or $working.Count -ne $allRuntime.Count){throw 'Git source batch hash failed.'}
+for($i=0;$i -lt $allRuntime.Count;$i++){
+    $p=$allRuntime[$i]
+    if(!$tree.ContainsKey($p) -or $working[$i] -cne $tree[$p]){throw "Source blob mismatch: $p"}
     $full=Join-Path $repo $p
     if((Get-Item -LiteralPath $full).Length -le 0){throw "Empty source: $p"}
     $hash=Get-Sha $full
     if($plan.RuntimeHashes[$p] -cne $hash){throw "Wrong plan byte snapshot: $p"}
     $sourceHashes.Add($p,$hash)
 }
+$cozyBytes=0L
+$cozyFamilies=[ordered]@{}
+foreach($p in $cozy){
+    $bytes=[IO.File]::ReadAllBytes((Get-SafePath $repo $p))
+    $cozyBytes+=$bytes.Length
+    if($bytes.Length -lt 33 -or [Convert]::ToHexString([byte[]]$bytes[0..7]) -cne '89504E470D0A1A0A' -or
+       [Text.Encoding]::ASCII.GetString($bytes,12,4) -cne 'IHDR'){throw "Not a real PNG: $p"}
+    if($p -cmatch '/icons/(status|equipment)/raster/.+-(16|24|48|96)\.png$'){
+        $family=$Matches[1];$tier=[int]$Matches[2]
+        $w=[Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes,16))
+        $h=[Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes,20))
+        if($w -ne $tier -or $h -ne $tier){throw "Wrong tier geometry: $p"}
+    }elseif($p -cmatch '/cozy/(menus|hud)/'){$family=$Matches[1]}
+    else{throw "Unreviewed Cozy family: $p"}
+    if(!$cozyFamilies.Contains($family)){$cozyFamilies[$family]=[ordered]@{count=0;bytes=0L}}
+    $cozyFamilies[$family].count++
+    $cozyFamilies[$family].bytes+=$bytes.Length
+}
+if($cozyCandidate -and ($cozyBytes -ne 947136 -or $cozyFamilies.status.count -ne 352 -or
+    $cozyFamilies.equipment.count -ne 76 -or $cozyFamilies.menus.count -ne 14 -or $cozyFamilies.hud.count -ne 8)){
+    throw 'Cozy candidate does not match the reviewed original PNG snapshot.'
+}
+$excludedCozy=@($tree.Keys|Where-Object {$_ -cmatch '^assets/studio/cozy/' -and $_ -cnotin $cozy})
+$excludedHeater=@($excludedCozy|Where-Object {$_ -cmatch '/icons/heater/raster/[^/]+\.png$'})
+if($cozyCandidate -and $excludedHeater.Count -ne 20){throw 'Expected all 20 Heater raster proposals to remain excluded.'}
+foreach($p in $excludedCozy){if($p -in $plan.Files){throw "Excluded Cozy path unexpectedly planned: $p"}}
+
 # The E180 source metadata independently closes the four rendered WAVs and the
 # already packaged five project samples. Credits alone do not prove their identity.
 $audio=Get-Content -LiteralPath (Join-Path $repo 'assets/studio/ambience/manifest.json') -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
@@ -109,7 +167,10 @@ $base=@('assets/balancing.toml','assets/fonts/FiraSans-Regular.ttf',
     'assets/licenses/fastnoise-lite-1.1.1.txt','assets/licenses/bevy-planet-engine-0.1.1.txt','assets/audio/world/CREDITS.md',
     'assets/audio/ice_layers/README.md','tools/firing_order/upstream/LICENSE')
 $unapproved=@('assets/studio/cozy/trims/station/base_color.png','assets/studio/skybox-probe/sculpt_clouds.py',
-    'assets/studio/e177/render_proof.png','assets/studio/ambience/unreviewed.wav','assets/studio/e169/OTHER-README.md')
+    'assets/studio/e177/render_proof.png','assets/studio/ambience/unreviewed.wav','assets/studio/e169/OTHER-README.md',
+    'assets/studio/cozy/icons/heater/raster/jubeln-48.png','assets/studio/cozy/icons/status/raster/unreviewed-96.png',
+    'assets/studio/cozy/icons/equipment/raster/unreviewed-24.png','assets/studio/cozy/menus/postcard-thaw.png',
+    'assets/studio/cozy/hud/source/pouch.svg','assets/studio/cozy/menus/preview-sheet.png')
 foreach($p in ($base+$expected+$unapproved)){
     $destination=Get-SafePath $mini $p
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null
@@ -224,11 +285,13 @@ $reviewProof=Join-Path $proof 'Marked review fixture'
 if((Get-Sha $fakeSave) -cne $fakeHash){throw 'Launch recipe mutated an outside sentinel.'}
 if((Get-Sha $inputZip) -cne $initialZipSha){throw 'Original fixture archive changed.'}
 $summary=[ordered]@{
-    source_commit=$commit;runtime_count=$expected.Count;plan_count=$plan.Files.Count;exact_runtime_contract=$true
+    source_commit=$commit;contract_lf_sha256=$contractDigest;runtime_count=$expected.Count;plan_count=$plan.Files.Count;exact_runtime_contract=$true
+    candidate_snapshot_only=[bool]$SourceRepository;cozy_candidate=$cozyCandidate;cozy_count=$cozy.Count;cozy_bytes=$cozyBytes;cozy_families=$cozyFamilies
+    excluded_cozy_count=$excludedCozy.Count;excluded_heater_raster_count=$excludedHeater.Count
     required_e235_present=$true;no_unapproved_studio=$true;source_git_and_byte_hashes=$sourceHashes
     ambience_output_manifest_hashes=$audio.layers.Count;ambience_project_source_hashes=$audio.project_sources.Count
     tiny_source_positive=$true;tracked_worktree_missing_e235_rejected=$true;committed_missing_e235_rejected_even_if_untracked_on_disk=$true
-    rejected_unapproved_tracked_candidates=$unapproved.Count;fixture_archive_matches_all_18_source_files=$true
+    rejected_unapproved_tracked_candidates=$unapproved.Count;fixture_archive_matches_all_runtime_source_files=$true;runtime_source_files_compared=$allRuntime.Count
     package_verifier_positive=$true;normal_launcher_no_test_optin=$true;smoke_marker_and_recipe_compatible=$true
     fake_official_sentinel_unchanged_during_setup=$true;fixture_archive_unchanged=$true
     native_game_launched=$false;cargo_run=$false;real_save_isolation_demonstrated_by_this_test=$false
