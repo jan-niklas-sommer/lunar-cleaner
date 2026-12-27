@@ -30,3 +30,49 @@ Tatsächlich zusätzlich ausgeführt: Originaltest e128_ui_width_and_exact_decim
 - `cargo test --locked e128_live_research_actual_intent_host_receipt_and_modal_focus` öffnet tatsächliche native Session-UI, kontrolliert Legacy/Unerreichbarkeit, Sperren, Doppel-Aktivierung, unveränderte Wallet/Rang bis zur echten `local_ui` → `begin_tick` → `apply_actions` → `local_ui`-Authority-Kette, genaue Abbuchung, Receipt, stabile Fokus-Entität bei Wallet-Änderung, DE/EN, Back und Profilende.
 - `cargo test --locked e121_controller_menu_actual_pad_pause_value_scroll_back_and_paste` speist echte Bevy `GamepadConnectionEvent`/`RawGamepadEvent` in den Controller-Adapter; prüft Öffnen/Schließen der Pause, einfacher D-Pad-Wertedge ohne Hold-Dopplung, Schulter-Scroll, Settings-Back mit Rollback und fokussierten Paste-Intent (ohne Zwischenablage auszulesen).
 - Diese neuen integrierten CPU-Prüfungen sind im Worktree vorbereitet, nicht separat als bestanden behauptet. Zentraler Cargo-Lauf und tatsächlich sichtbare native Research-/Controller-Endabnahme bleiben gemeinsame Integrationsgates.
+
+
+## E128 Forschungsjournal – gezielte UI-Veredelung (2026-12-27)
+
+- Fünf echte, immer gleich angeordnete native Pfadwähler mit Original-Cozy-Art,
+  bestätigten Rängen und dem tatsächlichen nächsten Rangzustand. Auswahl zieht
+  nur den betreffenden Detailweg nach oben; alle fünf Wege und alle 15
+  ursprünglichen exakten ResearchBuy-Entitäten bleiben erreichbar. Keine
+  zweite Kaufaktion im Pfadwähler, kein Rang-/Ledger-/Netz-/Save-Schreibzugriff.
+  Lokale Wahl gilt nur für die aktuelle Snapshot-Epoche. Die bestehende
+  WidgetKey-Fokuswiederherstellung gilt auch für `research:path:<track>`.
+- Echte Fortschrittszellen unterscheiden vorhandene Ränge, tatsächlich
+  kaufbereiten nächsten Rang, ausstehenden Auftrag, Geldmangel und andere
+  Sperren. Kein orangefarbener Kaufanreiz für eine unerfüllte Voraussetzung.
+  Exaktes aktuelles vs. nächstes Profilangebot; weiter entfernte Ränge zeigen
+  den künftigen Faktor ohne vorgetäuschten Sofortkauf. Querverbindungen bleiben
+  die echten fehlenden/erfüllten Voraussetzungen aus derselben Quote.
+- Bei Geldmangel sowohl exakter eingefrorener Rangpreis als auch aktueller
+  Betrag, der tatsächlich fehlt. Die Zahl aktualisiert sich mit den schon
+  bestätigten Ledger-/Page-Daten in derselben Textentität, wie die Wallet:
+  kein erneuter Quote-Aufruf, kein Fokus-/Scroll-Neuaufbau durch die Zahl.
+  Bereits bestätigte Ränge versprechen keine erneute Abbuchung; nur echte
+  korrelierte Host-Quittung zeigt den tatsächlich abgebuchten Betrag.
+- Prägnante DE/EN-Wirkungslabels und Hinweise entsprechend echten Main-
+  Verbrauchern: Geologie-E101-V1 beeinflusst allein künftigen direkten Ertrag,
+  keine rückwirkende Neubewertung. Maschinenbau bedeutet Kapazität und
+  Arbeitsverbrauch, nicht automatisch Werkstatt, Teile oder Gratis-Tankfüllung.
+  Roboter-Verlegefahrt garantiert keinen Zusatzabtrag; die separate Plasma-
+  Wirkung wird nicht mit normaler Schmelzwärme gleichgesetzt.
+
+Gezielte neue CPU-Pfade `e128_ui_path_picker_is_read_only_epoch_scoped_and_preserves_every_rank`
+und `e128_ui_exact_needed_funds_and_actual_rank_progress_nodes`: native ECS-
+Entitäten, DE/EN, gemessene logische schmale/weite Grid-Verträge, echte
+Ledger-/Quote-Modelle, lokales Activate, keine Kaufmessage/Rangänderung,
+Snapshotwechsel, tatsächliche Zustandsmarker, dynamische Defizitzahl in
+bestehender Entität, identischer Fokus. Zusammen mit den bisherigen
+`e128_ui_` und `e128_live_research_actual_intent_host_receipt_and_modal_focus`.
+Rustfmt-Parser und Diff-Check hier erfolgreich; zentraler CPU-Lauf und echte
+native Sichtprüfung noch offen. Keine visuelle Abnahme aus ECS-Test abgeleitet.
+
+Native Sichtabnahme vorzugsweise reguläre markierte Review-Kampagne mit
+realem E97/E101-Verdienst: Pause → Forschung. In 1280×720 und 3440×1440 (DE/EN)
+Pfadwahl, Ränge, echte Querverbindungen, Geldmangel, kaufbereiten Rang und
+korrelierte Quittung prüfen; per Maus, Tab/Enter, Controller. Kein Kauf
+beim Pfadwechsel, unveränderte Wallet/Graph bei laufender Einnahme solange
+die Quote unverändert bleibt. Alle Originalpfade/Icons weiterhin dieselben.
