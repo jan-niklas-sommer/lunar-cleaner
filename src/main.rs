@@ -46,6 +46,9 @@ mod vehicles;
 mod victory;
 mod volume_machine_review;
 mod world_origin;
+#[cfg(test)]
+#[path="../tools/station_authoring/export.rs"]
+mod station_authoring_export;
 
 use balancing::Balancing;
 use bevy::{prelude::*, window::PresentMode};
