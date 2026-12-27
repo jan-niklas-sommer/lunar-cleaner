@@ -66,3 +66,6 @@ Persönliches Playtest-Feedback ist kein Gate. Fehlende echte technische/Sichtna
 ### Reale native Erstprobe / korrigierter Scheduler
 
 Build a0189f1, SHA256 35DC3B1B419C53849DB5F8D0F7AE2D9A070BEF6ABD6BD42803CB6E420CADC32A, erste E191 Prepare-Probe mit cozy gate: Exit2 vor sichtbarer UI, kein Capture/kein Receipt. Frische diagnostische Wiederholung mit isoliertem Profil und Prozess-Log erreichte echten Vulkan-Renderer/Windows-Fenster, dann **Exit101** vor brauchbarem Bild: Bevy-ECS-Schedule PostUpdate hat FocusChangeEvents/UiSystems::PostLayout und vorm UiSystems::Prepare gleichzeitig angeordnete Paint-Systeme, transitive Zyklusbedingung. Kein positiver nativer UI-Nachweis. d41507f registriert den reinen Paint erst nach nativer Focus-Aktualisierung, ohne unsinniges vor-Prepare; bewahrt reale Actions/Layouts/Fokus. Headless UI-Regression verwendet nun dieselbe Registrierung und echte UI/Fokus-Setordnung. Nachfolgende CPU-/Native-Pruefung erforderlich; kein erfundener Pass.
+
+
+**Zentraler realer CPU-Nachtest 7268533/d41507f:** 533 bestanden, 0 fehlgeschlagen, 11 ignoriert, 10,67 s Gesamttest, einschliesslich derselben drei Core-Feldbuch-ECS-Tests mit jetzt gemeinsamer echter Painter-Reihenfolge/Focus-Set-Graph. Tatsachlicher nativer Nachtest noch ausstehend.
