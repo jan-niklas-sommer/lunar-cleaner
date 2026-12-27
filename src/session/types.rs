@@ -215,6 +215,10 @@ pub enum ActionKind {
     },
     /// Neuester Haltewunsch der Sprungtaste; die Sprungflanke bleibt separat.
     JetpackHeld(bool),
+    /// Typed campaign research target, appended to preserve existing action tags.
+    ResearchPurchase {
+        target: crate::economy::research::ResearchNode,
+    },
 }
 
 impl ActionKind {

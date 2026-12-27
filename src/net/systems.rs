@@ -22,13 +22,14 @@ fn due(key: &str, tick: u32) -> bool {
 pub struct StateSender {
     tick: u32,
     sent: BTreeMap<&'static str, (Tick, Vec<u8>)>,
+    research_sent: Option<Vec<u8>>,
 }
 
 impl StateSender {
     /// Voller Stand; spätere `changes` beziehen sich darauf.
     pub fn snapshot(&mut self, world: &World) -> Vec<StateBlob> {
         self.sent.clear();
-        world
+        let mut blobs: Vec<_> = world
             .resource::<Replication>()
             .0
             .iter()
@@ -41,7 +42,13 @@ impl StateSender {
                     data,
                 }
             })
-            .collect()
+            .collect();
+        let research = crate::economy::research::replica_blob(world);
+        self.research_sent = research.as_ref().map(|b| b.data.clone());
+        if let Some(b) = research {
+            blobs.push(b);
+        }
+        blobs
     }
 
     /// Alles, was sich seit der letzten Sendung geändert hat und fällig ist.
@@ -80,6 +87,15 @@ impl StateSender {
                     data,
                 });
             }
+        }
+        let research = crate::economy::research::replica_blob(world);
+        if let Some(b) = research {
+            if self.research_sent.as_ref() != Some(&b.data) {
+                self.research_sent = Some(b.data.clone());
+                blobs.push(b);
+            }
+        } else {
+            self.research_sent = None;
         }
         blobs
     }
