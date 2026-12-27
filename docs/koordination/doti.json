@@ -262,14 +262,14 @@
     },
     {
       "task": "E129-DOT-WORKSHOP",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/base_workshop.rs",
         "docs/abnahme/E129-doti.md"
       ],
-      "note": "Actual typed paid base workshop expansion, existing measured HomeBase anchors, safe occupancy, preserve Claude model assets; no placeholder art",
-      "updated": "2026-12-27T18:15:59+00:00"
+      "note": "89ccd7f typed paid stage, actual occupancy/anchor tests pending, no actual Claude workshop/lift/garage GLB so visual/debit gate open",
+      "updated": "2026-12-27T18:30:40+00:00"
     },
     {
       "task": "E121-DOT-CONTROLLER",
@@ -347,6 +347,17 @@
       ],
       "note": "Typed stable world mode/origin/immutable achievements eligibility, existing test-world and campaign semantics, no retroactive or unsupported success",
       "updated": "2026-12-27T18:29:51+00:00"
+    },
+    {
+      "task": "E130-DOT-HANGAR",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/game/base_hangar.rs",
+        "docs/abnahme/E130-doti.md"
+      ],
+      "note": "Actual hangar/storage/robot dispatch stage using stable existing fleet/robot ownership and true safe geometry; no duplicate inventory or fabricated model readiness",
+      "updated": "2026-12-27T18:30:41+00:00"
     }
   ],
   "acks": [
@@ -374,5 +385,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:29:51+00:00"
+  "reported_at": "2026-12-27T18:30:41+00:00"
 }
