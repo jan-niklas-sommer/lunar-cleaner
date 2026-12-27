@@ -3,7 +3,7 @@
 
 use crate::{
     balancing::{Balancing, catalog},
-    economy::ledger::Ledger,
+    economy::ledger::{BuyError, Ledger},
     input::{HudLines, InputMode, Toasts},
     menu::{
         illustration::{IndustrialIcon, icon_node},
@@ -906,9 +906,31 @@ fn next_tool(values: &Balancing, inventory: &Inventory) -> Option<(String, f64)>
     (index < open.len()).then(|| open.swap_remove(index))
 }
 
-/// Gleiche Toleranz wie beim Kauf, damit Rundungsreste nichts verstecken.
-fn affordable(money: f64, price: f64) -> bool {
-    money + 1e-9 >= price
+/// The same authoritative affordability decision as the Shop and host. Invalid
+/// input must not look affordable or like a valid amount of money in the HUD.
+fn tool_price_text(ledger: &Ledger, price: f64) -> String {
+    match ledger.affordability(price) {
+        Ok(()) => format!("Preis {} · kaufbar im Shop (B)", money(price)),
+        Err(BuyError::InvalidPrice) => "Ungültiger Preis".into(),
+        Err(BuyError::NotEnoughMoney) if !ledger.money.is_finite() || ledger.money < 0.0 => {
+            "Ungültiger Kontostand".into()
+        }
+        Err(_) => format!("{} von {}", money(ledger.money), money(price)),
+    }
+}
+
+/// Valid free offers are affordable even with zero balance; invalid values
+/// always produce an empty, finite bar (no division by zero or NaN).
+fn tool_fill_fraction(ledger: &Ledger, price: f64) -> f64 {
+    match ledger.affordability(price) {
+        Ok(()) => 1.0,
+        Err(BuyError::NotEnoughMoney)
+            if price.is_finite() && price > 0.0 && ledger.money.is_finite() && ledger.money >= 0.0 =>
+        {
+            (ledger.money / price).clamp(0.0, 1.0)
+        }
+        Err(_) => 0.0,
+    }
 }
 
 fn advance_banner(time: Res<Time>, mut feed: ResMut<HudFeed>) {
@@ -1037,11 +1059,7 @@ fn refresh_texts(
                 format!("Als Nächstes: {}", catalog::display_name(key))
             }),
             HudText::ToolPrice => tool.as_ref().map_or_else(String::new, |(_, price)| {
-                if affordable(ledger.money, *price) {
-                    format!("Preis {} · kaufbar im Shop (B)", money(*price))
-                } else {
-                    format!("{} von {}", money(ledger.money), money(*price))
-                }
+                tool_price_text(&ledger, *price)
             }),
             HudText::Lines => visible_lines_context(&lines, vehicle.is_some(), pack.is_some()),
             HudText::Selected => selected_tool(&players, local.0, &inventory, &fleet, &values),
@@ -1229,11 +1247,7 @@ fn refresh_nodes(
             }
             HudNode::ToolFill => {
                 width = filled(tool.as_ref().map_or(0.0, |(_, price)| {
-                    if affordable(ledger.money, *price) {
-                        1.0
-                    } else {
-                        ledger.money / price
-                    }
+                    tool_fill_fraction(&ledger, *price)
                 }));
             }
             HudNode::Lines => {
@@ -1809,5 +1823,136 @@ mod volume_display_tests {
             )
             .contains("Zielsuche")
         );
+    }
+}
+
+#[cfg(test)]
+mod affordability_parity_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Run the actual production HUD ECS systems against the real catalog and
+    /// compare the text + actual Node width to a genuine Ledger::buy. The
+    /// cloned purchase account is independent of the displayed one.
+    fn hud_offer_case(key: &str, price_override: Option<f64>, balance: f64, expected: bool) {
+        let mut values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        if let Some(price) = price_override {
+            // Deliberately invalid/zero or explicit audit boundary in this
+            // isolated test only; never modify the actual configured price.
+            values.werkzeuge.get_mut(key).unwrap().preis = price;
+        }
+        let price = values.werkzeuge[key].preis;
+        let inventory = Inventory {
+            tools: values
+                .werkzeuge
+                .keys()
+                .filter(|k| k.as_str() != key)
+                .cloned()
+                .collect(),
+        };
+        assert_eq!(next_tool(&values, &inventory).unwrap().0, key);
+        let mut ledger = Ledger::default();
+        ledger.money = balance;
+        let mut host_booking = ledger.clone();
+        assert_eq!(ledger.affordability(price).is_ok(), expected);
+        assert_eq!(
+            host_booking
+                .buy(
+                    OrderId {
+                        player: PlayerId::HOST,
+                        seq: 1
+                    },
+                    price
+                )
+                .is_ok(),
+            expected
+        );
+        let grid = PlanetGrid::new(4.0, 12.0);
+        let ice = IceWorld::new(&grid, values.welt.abschluss_prozent);
+        let mut world = World::new();
+        world.insert_resource(ledger);
+        world.insert_resource(values);
+        world.insert_resource(inventory);
+        world.insert_resource(grid);
+        world.insert_resource(ice);
+        world.init_resource::<Players>();
+        world.init_resource::<LocalPlayer>();
+        world.init_resource::<HudLines>();
+        world.init_resource::<HudFeed>();
+        world.init_resource::<Assets<Font>>();
+        world.init_resource::<Fleet>();
+        world.init_resource::<ScannerFrame>();
+        world.init_resource::<InputMode>();
+        let text = world
+            .spawn((HudText::ToolPrice, Text::new("unchanged")))
+            .id();
+        let fill = world.spawn((HudNode::ToolFill, Node::default())).id();
+        world.run_system_once(refresh_texts).unwrap();
+        world.run_system_once(refresh_nodes).unwrap();
+        let shown = &world.get::<Text>(text).unwrap().0;
+        let Val::Px(width) = world.get::<Node>(fill).unwrap().width else {
+            panic!("HUD ToolFill must have explicit finite pixel width")
+        };
+        assert_eq!(
+            shown.contains("kaufbar im Shop"),
+            expected,
+            "price={price:?} balance={balance:?} {shown}"
+        );
+        assert_eq!(
+            width == BAR_WIDTH,
+            expected,
+            "price={price:?} balance={balance:?} width={width}"
+        );
+        assert!(width.is_finite() && (0.0..=BAR_WIDTH).contains(&width));
+        if !price.is_finite() || price < 0.0 {
+            assert_eq!(width, 0.0);
+            assert_eq!(shown, "Ungueltiger Preis");
+        } else if !balance.is_finite() || balance < 0.0 {
+            assert_eq!(width, 0.0);
+            assert_eq!(shown, "Ungueltiger Kontostand");
+        } else if !expected {
+            assert!(shown.contains(" von "));
+            assert_eq!(
+                width,
+                ((balance / price).clamp(0.0, 1.0) * BAR_WIDTH as f64).floor() as f32
+            );
+        }
+        // Refreshing display is read-only, even for deliberately invalid values.
+        assert_eq!(
+            world.resource::<Ledger>().money.to_bits(),
+            balance.to_bits()
+        );
+    }
+
+    #[test]
+    fn actual_hud_tool_text_and_fill_match_real_small_large_host_bookings() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        for key in ["feuerstock", "plasmawerfer"] {
+            let price = values.werkzeuge[key].preis;
+            let tolerance = (price * 1e-12).max(1e-9);
+            hud_offer_case(key, None, 0.0, false);
+            hud_offer_case(key, None, price * 0.5, false);
+            hud_offer_case(key, None, price - tolerance * 2.0, false);
+            hud_offer_case(key, None, price - tolerance * 0.5, true);
+            hud_offer_case(key, None, price, true);
+            hud_offer_case(key, None, price + tolerance * 2.0, true);
+        }
+        // Explicit E232 audit price: difference 5e-5 was too large, and 5e-8
+        // is accepted by the host but rejected by the former fixed-epsilon HUD.
+        hud_offer_case("plasmawerfer", Some(150_000.0), 149_999.99995, false);
+        hud_offer_case("plasmawerfer", Some(150_000.0), 150_000.0 - 5e-8, true);
+    }
+
+    #[test]
+    fn actual_hud_free_offer_and_invalid_money_or_price_are_safe() {
+        hud_offer_case("feuerstock", Some(0.0), 0.0, true);
+        hud_offer_case("feuerstock", Some(0.0), 1.0, true);
+        for balance in [-0.5e-9, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            hud_offer_case("feuerstock", None, balance, false);
+            hud_offer_case("feuerstock", Some(0.0), balance, false);
+        }
+        for price in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            hud_offer_case("feuerstock", Some(price), 1.0, false);
+        }
     }
 }
