@@ -461,7 +461,14 @@ fn cycle(
             None,
         )
     });
-    let mut intent = Intent::merge(pointer, pad_input);
+    // A held pointer/field click also owns this map interaction even when
+    // its instantaneous angular increment is zero. Back remains an OR-edge.
+    let pointer_owns = pointer.active() || click.is_some() || runtime.press.is_some();
+    let mut intent = if pointer_owns && !pad_input.back {
+        pointer
+    } else {
+        Intent::merge(pointer, pad_input)
+    };
     if back {
         intent = Intent {
             back: true,
@@ -472,9 +479,7 @@ fn cycle(
         let view = cam.logical_viewport_rect();
         let pick = if let Some(click) = click {
             view.and_then(|v| hit_field(&surface, &grid, previous, v, click))
-        } else if !pointer.active()
-            && pad_action.is_some_and(|f| f.pressed(ControlAction::MapSelect))
-        {
+        } else if !pointer_owns && pad_action.is_some_and(|f| f.pressed(ControlAction::MapSelect)) {
             view.and_then(|v| hit_field(&surface, &grid, previous, v, v.center()))
         } else {
             None
@@ -487,9 +492,7 @@ fn cycle(
         if intent.pan_rad != DVec2::ZERO {
             map.focus = None;
         }
-        if !pointer.active()
-            && let Some(FocusRequest::Hex(hex)) = intent.focus
-        {
+        if !pointer_owns && let Some(FocusRequest::Hex(hex)) = intent.focus {
             map.selected = Some(hex);
             map.focus = None;
         }
