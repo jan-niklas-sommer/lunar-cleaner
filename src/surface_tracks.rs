@@ -28,6 +28,8 @@ use crate::{
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, math::DVec3, prelude::*};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod review;
+
 const CAPACITY: usize = 384;
 const DRAW_M: f64 = 120.;
 const EMIT_M: f64 = 65.;
@@ -426,6 +428,7 @@ impl Plugin for SurfaceTrackPlugin {
             .init_resource::<SurfaceTrackStats>()
             .add_systems(Startup, setup)
             .add_systems(Update, update.after(ControllerSet).after(DriveCameraSet));
+        review::install(app);
     }
 }
 fn setup(

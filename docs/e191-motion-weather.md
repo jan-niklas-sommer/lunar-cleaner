@@ -74,3 +74,51 @@ oder Unit-Contract-Test vortäuschen.
 Cargo-/GPU-Abnahme in diesem Feature-Worktree. Hauptagent integriert und
 prüft mit exaktem nativen Build. E191 bleibt offen bis alle Verbindungen
 und tatsächlichen Qualitätsnachweise abgeschlossen sind.
+
+### Native E178-Review-Fall `tracks:native`
+
+Der Hauptagent kann den neuen Fall ohne eigenen Review-Dispatcher starten;
+`SurfaceTrackPlugin` installiert die isolierte Prüfszene ausschließlich bei
+`EISPLANET_REVIEW_CASE=tracks:native`, `EISPLANET_REVIEW_FRAMES=6000`,
+frischem `EISPLANET_REVIEW_PNG` (`view.png`), 1280×720 und explizitem
+`--solo --volume`. Neue isolierte APPDATA/LOCALAPPDATA verwenden,
+kein zweites laufendes Eisplanet. Der normale Benutzerspielstand bleibt
+unangetastet. 75-s reale Fixture-Zeitgrenze und sinnvoll überprüfbare
+Fehlermeldungen, kein Fake-Bild oder durchgespielter Stand ohne Messwerte.
+
+1. Seed42, echtes breites Schneefeld aus E97/Relief/Materialabfrage suchen,
+   tatsächliche E109-Parkstützung prüfen; abseits der Messroute ausschließlich
+   echte verbuchte beschleunigte Finanzierung für Katalogfahrzeug und
+   Werkzeug. Einmalige Test-Ortssetzung auf der realen Oberfläche.
+2. Tatsächlicher `Outbox::Walk`, danach tatsächlicher Sprint (`motion.sprinting`)
+   und tatsächlicher Sprung (`Outbox::Jump`) mit realer Luftbewegung; die
+   Produktionsspurstatistik muss echte Footmarks liefern und während der
+   Luftphase unverändert bleiben. Unveränderte passive Volumen-/Ertragsbilanz.
+   `view-walk.png` ist eine auf dem bestehenden lokalen Freiflug-View
+   aufgenommene reale Übersicht nach den bestätigten Schritten, keine
+   Teleport-/Animationssimulation der Bewegung.
+3. Echter Katalogkauf G-Klasse, echter Einstieg, Renderer-/Modellwartezeit,
+   reale gebogene Fahrt über `Outbox::Drive`, echte Bremsung. Mindestens acht
+   zusätzliche Produktions-Reifenstempel, >3 m tatsächlicher Fahrweg,
+   tatsächlich veränderte Fahrzeugrichtung und bewegte native
+   `view-drive-active.png`; `view-drive.png` ist nach dem Stopp eine reale
+   Übersicht der bestehenden Welt. Tatsächlicher Ausstieg.
+4. Echter Kauf Sturmfeuerzeug, real zu einem nahen vorhandenen tatsächlichen
+   Spurenmittelpunkt laufen, identische lokale Kamera vor/nach tatsächlichem
+   Abtrag: `view-melt-before.png` und `view.png`. Normale autoritative
+   `Outbox::UseTool`-Aktion, positive bestätigte Snow-Menge aus TickVolume
+   von wirklichem lokalem Spieler, danach aktive Spuren deutlich weniger und
+   `invalidated` tatsächlich höher. Nach Loslassen echter Abtrag und keine
+   erfundene Buchung durch Präsentation; tatsächliche Katalogpreise wurden
+   beim passiven Lauf/Fahrzeugkauf gegen den vorbereiteten Ledger geprüft.
+5. Logs `E178_NATIVE_WALK`, `_SPRINT`, `_JUMP`, `_DRIVE`, `_MELT` und
+   `_COMPLETE` enthalten tatsächliche Wegstrecken, Schritt-/Reifenstatistik,
+   Luftphase, bestätigte Materialmenge, Invalidierungen und Kapazitätsgrenze.
+   Alle fünf PNGs direkt ansehen; ein erzeugtes Bild/Stats sind kein
+   garantierter Sichtnachweis. Ein reproduzierbarer Blocker beendet den
+   Lauf ausdrücklich als `_FAILED` und wird anschließend ursächlich behoben.
+
+Diese zusätzliche Fixture ist **lokaler Solo-Nachweis**, kein Host/Gast-
+oder echter Zwei-Rechner-Nachweis. Letzterer kann auf einem nachgewiesenen
+bewegten Koop-Schneefeld dieselbe Produktionsstatistik und tatsächlichen
+Stempeln vor/nach Snapshot-Wechsel prüfen; nicht aus Solo-Probe ableiten.
