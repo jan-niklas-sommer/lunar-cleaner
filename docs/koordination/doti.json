@@ -175,14 +175,14 @@
     },
     {
       "task": "E227-DOT-MATERIAL",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E227-material-doti.md"
       ],
-      "note": "First native image fails look; refine genuine ice optical material, remove overly harsh ribbed wall shading and make real under-ice marker visually legible; no duplicate surface",
-      "updated": "2026-12-27T17:37:02+00:00"
+      "note": "Second source c74e6c7 ready, WESL/Naga and 404 controls; actual GPU proof pending",
+      "updated": "2026-12-27T17:46:48+00:00"
     },
     {
       "task": "E227-DOT-SHELL",
@@ -366,6 +366,17 @@
       ],
       "note": "Bind exact E113 frozen campaign profile to real new-host/solo creation, versioned disk archive and validated guest/rejoin snapshots; preserve old formats and no accidental legacy progression; E128 state later",
       "updated": "2026-12-27T17:45:47+00:00"
+    },
+    {
+      "task": "E127-DOT-WEATHER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/planet/weather.rs",
+        "docs/abnahme/E127-doti.md"
+      ],
+      "note": "Deterministic tick/seed weather zones and real presentation inputs for existing sky/audio; no separate clock or gameplay changes",
+      "updated": "2026-12-27T17:46:48+00:00"
     }
   ],
   "acks": [
@@ -393,5 +404,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:45:47+00:00"
+  "reported_at": "2026-12-27T17:46:48+00:00"
 }
