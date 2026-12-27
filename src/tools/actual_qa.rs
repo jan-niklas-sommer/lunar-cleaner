@@ -73,6 +73,89 @@ fn actual_profile() -> (Balancing, WorldProfile) {
     (b, p)
 }
 
+fn aim_distance(b: &Balancing, key: &str) -> f64 {
+    (b.werkzeuge[key].reichweite_m * 0.65).clamp(0.10, 6.)
+}
+
+/// Natural geology can have real stepped thickness even over a flat relief
+/// bed. Check the same authoritative support and actual initial ray that the
+/// ordinary short tool will use; do not measure an impossible pose/aim.
+fn valid_natural_aim(
+    grid: &PlanetGrid,
+    v: &VolumeRound,
+    d: DVec3,
+    heading: DVec3,
+    b: &Balancing,
+) -> bool {
+    let surface = DepthSurface::new(grid, v);
+    let Ok(floor) = support_radius(&surface, d, b.homebase.collision_radius_m) else {
+        return false;
+    };
+    let Some(center_r) = v.outer_radius(grid, d) else {
+        return false;
+    };
+    if floor - center_r > 0.08 {
+        return false;
+    }
+    let col = v.strata.column_at(&v.relief, d);
+    let eye = d * (floor + b.bewegung.augenhoehe_m);
+    for key in ["atem", "grosser_flammenwerfer", "lava_gun", "plasmagewehr"] {
+        let goal = travel(d, heading, aim_distance(b, key), grid.radius());
+        let Some(radius) = v.outer_radius(grid, goal) else {
+            return false;
+        };
+        if key == "atem" {
+            // The very short Breath footprint must actually be on the
+            // same natural column regime, with room for its real 2s cut.
+            if v.strata.column_at(&v.relief, goal) != col || (floor - radius).abs() > 0.09 {
+                return false;
+            }
+            let h = heading
+                .reject_from_normalized(goal)
+                .normalize_or(goal.any_orthonormal_vector());
+            let side = goal.cross(h).normalize();
+            for vector in [h, -h, side, -side] {
+                let p = travel(goal, vector, 0.10, grid.radius());
+                if v.strata.column_at(&v.relief, p) != col
+                    || v.outer_radius(grid, p)
+                        .is_none_or(|r| (floor - r).abs() > 0.10)
+                {
+                    return false;
+                }
+            }
+        }
+        let aim = (goal * radius - eye).normalize();
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: d * floor,
+                look: aim,
+            },
+        );
+        let p = players.get_mut(PlayerId::HOST).unwrap();
+        p.tool = key.into();
+        p.using_tool = true;
+        p.aim_from = eye;
+        p.aim = aim;
+        let Some(hit) = super::use_tool::tool_aim_on_surface(p, b, &surface).and_then(|a| a.target)
+        else {
+            return false;
+        };
+        let reach = b.werkzeuge[key].reichweite_m;
+        if hit.distance_m > reach * 0.90 {
+            return false;
+        }
+        if key == "atem"
+            && (hit.contact != crate::planet::surface_query::ContactKind::Surface
+                || super::use_tool::arc_m(hit.point, goal, grid.radius()) > 0.03)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn plan(
     grid: &PlanetGrid,
     v: &VolumeRound,
@@ -96,35 +179,50 @@ fn plan(
                 + 45.;
             let sea = v.profile.radius_m + v.profile.strata.relief.kueste_hoehe_m;
             let mut selected = None;
-            for h in grid.ids() {
-                let d = grid.center(h);
-                if d.distance(home.anchor) * grid.radius() < cut {
+            'find: for h in grid.ids() {
+                let center = grid.center(h);
+                if center.distance(home.anchor) * grid.radius() < cut {
                     continue;
                 }
-                let Some(r) = v.relief.sample(d) else {
-                    continue;
-                };
-                if r.ground_radius_m < sea + 0.5 || r.normal.dot(d) < 0.98 {
-                    continue;
+                let (u, w) = grid.basis(h);
+                for (x, y) in [
+                    (0., 0.),
+                    (2., 0.),
+                    (-2., 0.),
+                    (0., 2.),
+                    (0., -2.),
+                    (4., 4.),
+                    (-4., -4.),
+                ] {
+                    let d = grid.from_local(h, DVec2::new(x, y));
+                    let Some(r) = v.relief.sample(d) else {
+                        continue;
+                    };
+                    if r.ground_radius_m < sea + 0.5 || r.normal.dot(d) < 0.98 {
+                        continue;
+                    }
+                    let col = v.strata.column_at(&v.relief, d);
+                    if col.total_depth_mm() < 4000
+                        || col.layers().len() < 3
+                        || !col
+                            .layers()
+                            .iter()
+                            .any(|l| l.material == MaterialId::Glacier as u8)
+                    {
+                        continue;
+                    }
+                    for h in [u, -u, w, -w] {
+                        let heading = h
+                            .reject_from_normalized(d)
+                            .normalize_or(d.any_orthonormal_vector());
+                        if valid_natural_aim(grid, v, d, heading, b) {
+                            selected = Some((d, heading));
+                            break 'find;
+                        }
+                    }
                 }
-                let col = v.strata.column_at(&v.relief, d);
-                if col.total_depth_mm() < 4000
-                    || col.layers().len() < 3
-                    || !col
-                        .layers()
-                        .iter()
-                        .any(|l| l.material == MaterialId::Glacier as u8)
-                {
-                    continue;
-                }
-                let heading = grid
-                    .basis(h)
-                    .0
-                    .reject_from_normalized(d)
-                    .normalize_or(d.any_orthonormal_vector());
-                selected = Some((d, heading));
-                break;
             }
+
             selected.expect("actual seed42 natural layered test site")
         }
     };
@@ -132,7 +230,7 @@ fn plan(
     // Common stationary aiming rule: 65% reach, capped at 6 m so
     // short tools are used within range and long shots hit the same local
     // physical site. This is not a claimed maximum-width/long-range test.
-    let target_m = (b.werkzeuge[key].reichweite_m * 0.65).clamp(0.10, 6.);
+    let target_m = aim_distance(b, key);
     let target_dir = travel(dir, heading, target_m, grid.radius());
     let initial_layers = v.strata.column_at(&v.relief, target_dir).total_depth_mm();
     Plan {
