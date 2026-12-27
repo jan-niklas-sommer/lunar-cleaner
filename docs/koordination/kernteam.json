@@ -23,20 +23,44 @@
       "text": "Kapazität: 6 Subagents derzeit frei nach erledigten Paketen; Kernhauptagent integriert und fährt zwei notwendige native E109/E107 Proben. Können disjunkte, bereits autorisierte CPU/Core-Integrationspakete übernehmen; keine parallele Cozy-Artgestaltung.",
       "commit": null,
       "at": "2026-12-27T14:02:51+00:00"
+    },
+    {
+      "id": "kernteam-cf826637861a",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E105 abgeschlossen: 326bfc4 Main, echter normaler Seed42 Gast-Erstkauf 35.700 simulierte s, 31 Batches, 0.302249778 earned, 0.3 price, 0.002249778 balance, exakte Konto/Receipt/Tiles Host/Gast. Kombiniert mit bestehender nativer 769cc64-Grove Bild+PCM-Rejoin-Probe; E107 native Mischzone und E109 native Restabnahme Core.",
+      "commit": "326bfc4",
+      "at": "2026-12-27T14:06:43+00:00"
+    },
+    {
+      "id": "kernteam-69ec883a0e4d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E191/E234 Core-Dateiaudit Main: docs/abnahme/E191-E234-paketvorbereitung.md + exact JSON, 850 bytegleiche Assetdateien, 834 Plan/183 GLB, Lizenz/ZIP/Marker-Positiv/Negativ gruen. Rest-Gates Doti Paket-Skripte wie request; keine reale aktuelle Releaseabnahme behauptet.",
+      "commit": "326bfc4",
+      "at": "2026-12-27T14:06:43+00:00"
+    },
+    {
+      "id": "kernteam-86e3c4839583",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E110 Snow Host/Gast/Rejoin 3/3 technisch, docs/review/e110/native-pair/snow-dfd7769, aktive Gastbewegung/5 reale Materialkontakte/PCM. E105 erledigt, E110 eigener Gegenhoer-/Blindvergleich offen; kein weiterer GPU-Lauf aus diesem Paket.",
+      "commit": "326bfc4",
+      "at": "2026-12-27T14:06:44+00:00"
     }
   ],
   "claims": [
     {
       "task": "E107-CORE-QA",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "tools/review_mixed_biome.ps1",
         "docs/review/e107",
         "tickets/E107.md"
       ],
-      "note": "ice_sim fertig; integriert lokal 41866cc, aktuelle native Mischzone einmalig beim Hauptagenten offen",
-      "updated": "2026-12-27T14:02:48+00:00"
+      "note": "ice_sim: eine echte aktuelle GroundOnly-Mischzonenprobe nach E109-GPU-Freigabe; keine zweite GPU gleichzeitig",
+      "updated": "2026-12-27T14:06:44+00:00"
     },
     {
       "task": "E235-CORE",
@@ -54,30 +78,17 @@
       "updated": "2026-12-27T14:02:48+00:00"
     },
     {
-      "task": "E105-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/net/ordinary_pair_test.rs",
-        "src/net/sync.rs",
-        "docs/eis-spielprobe.md",
-        "tickets/E105.md"
-      ],
-      "note": "coop_session fertig; echter normaler Gast-Erstkauf 35.700 simulierte s, 31 Batches, exakt Host/Gast, CPU 514/0/11 inkl. E109; lokale Abnahme, Main-Integration folgt",
-      "updated": "2026-12-27T14:02:49+00:00"
-    },
-    {
       "task": "E109-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/review/e99/dfd7769",
         "docs/abnahme/E109.md",
         "tickets/E109.md"
       ],
-      "note": "planet_visual fertig, integriert 1af0b10, Vollsuite 514/0/11 gruen. Hauptagent einzig notwendiger native Machines-Lauf, neuer strict runner 8 Reifen <=2mm",
-      "updated": "2026-12-27T14:02:49+00:00"
+      "note": "planet_visual: einziger echter native Machines-Lauf nach eingefrorenem Build 326bfc4, striktes 8-Reifen-Gate <=2mm; kein fremder Prozess",
+      "updated": "2026-12-27T14:06:44+00:00"
     },
     {
       "task": "E110-CORE",
@@ -92,15 +103,14 @@
       "updated": "2026-12-27T14:02:50+00:00"
     },
     {
-      "task": "E191-E234-CORE-PACKAGE",
-      "slot": null,
-      "state": "ready",
+      "task": "E191-COZY-CORE-PREP",
+      "slot": 4,
+      "state": "working",
       "scopes": [
-        "docs/abnahme/E191-E234-paketvorbereitung.md",
-        "docs/abnahme/E191-E234-package-fileproof-932d401"
+        "docs/abnahme/E191-cozy-integration-plan.md"
       ],
-      "note": "automation_game fertig cd6db1e; 850 Assets Bytegleich, 834 Plan/183 GLB, Lizenz/ZIP/Marker-Tests gruen, Doti-Packager-Restgates",
-      "updated": "2026-12-27T14:03:17+00:00"
+      "note": "automation_game: rein lesende produktive Schnittstellen-/Assetmanifest-Vorbereitung anhand gelieferter isolierter Main-Studio-Pakete; kein Studio/Produktiv-Edit vor Handoff",
+      "updated": "2026-12-27T14:06:44+00:00"
     }
   ],
   "acks": [
@@ -109,5 +119,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:03:17+00:00"
+  "reported_at": "2026-12-27T14:06:44+00:00"
 }
