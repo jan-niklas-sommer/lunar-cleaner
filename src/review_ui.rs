@@ -25,6 +25,8 @@ use std::{path::PathBuf, time::Instant};
 mod shop_review;
 #[path = "review_gate_route.rs"]
 mod gate_route;
+#[path = "review_progression.rs"]
+mod progression;
 #[path = "review_volume.rs"]
 mod volume_review;
 #[path="review_surface.rs"] mod surface_review;
@@ -99,6 +101,7 @@ struct FirstMinuteReview {
     clicked: Option<Instant>,
     bought: Option<Instant>,
     gate: Option<gate_route::GateRoute>,
+    progression: Option<progression::ProgressionRoute>,
 }
 #[derive(bevy::ecs::system::SystemParam)]
 struct FirstMinuteScene<'w, 's> {
@@ -208,6 +211,7 @@ pub fn install(app: &mut App) {
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
         shop_review::install(app, &case);
         let gate = gate_route::make(&case, &path);
+        let progression = progression::make(&case, &path);
         volume_review::install(app, &case);
         surface_review::install(app,&case);
         scanner_review::install(app,&case);
@@ -232,7 +236,7 @@ pub fn install(app: &mut App) {
         })
         .init_resource::<JetpackReview>()
         .init_resource::<ToolReview>()
-        .insert_resource(FirstMinuteReview { gate, ..default() })
+        .insert_resource(FirstMinuteReview { gate, progression, ..default() })
         .add_systems(Update, gate_route::milestones)
         .add_systems(PreUpdate, scripted_input.before(InputSystems))
         .add_systems(Update, (capture, local_pair_review))
@@ -272,6 +276,10 @@ fn scripted_input(
     };
     if c.case == "first-minute" {
         let bought = first.bought;
+        if let (Some(bought), Some(route)) = (bought, first.progression.as_mut()) {
+            progression::input(route, bought, &scene, *mode, &values, window, &mut focus, &widgets, &mut key, &mut mouse, &mut motion);
+            return;
+        }
         if let (Some(bought), Some(route)) = (bought, first.gate.as_mut()) {
             gate_route::input(route, bought, &scene, *mode, &mut key, &mut motion);
             return;
@@ -1361,6 +1369,7 @@ fn capture(
     let sequence = toolcase && tool_timeline();
     let normalcase = c.case == "first-minute";
     let route_case = normalcase && first.gate.is_some();
+    let progression_case = normalcase && first.progression.is_some();
     let wear_done=wear.as_ref().is_some_and(|w|w.done);
     let final_due = (wear_done || c.frames >= c.target_frames
         || (normalcase && c.start.elapsed().as_secs() > 65)
@@ -1382,7 +1391,9 @@ fn capture(
                     .launch
                     .is_some_and(|t| t.elapsed().as_secs_f64() > 3.25))
             || c.start.elapsed().as_secs() > 45);
-    let final_due = if route_case {
+    let final_due = if progression_case {
+        !c.requested && (first.progression.as_ref().is_some_and(|r| r.terminal()) || c.start.elapsed().as_secs() > 180)
+    } else if route_case {
         !c.requested && (first.gate.as_ref().is_some_and(|r| r.terminal()) || c.start.elapsed().as_secs() > 120)
     } else { final_due };
     // Optional screenshot strip for motion analysis; separate from performance runs.
@@ -1410,6 +1421,7 @@ fn capture(
     }
     if final_due {
         if let Some(route) = &first.gate { route.report(); }
+        if let Some(route) = &first.progression { route.report(); }
         if normalcase {
             info!(
                 "REVIEW: normal sequence affordable={} bought={}",
@@ -1457,7 +1469,10 @@ fn capture(
         c.requested = true;
     }
     if c.requested && c.path.metadata().is_ok_and(|m| m.len() > 1024) {
-        if route_case && !first.gate.as_ref().is_some_and(|r| r.done()) {
+        if progression_case && !first.progression.as_ref().is_some_and(|r| r.done()) {
+            eprintln!("E111 native progression failed: earned second tool purchase not confirmed");
+            exit.write(AppExit::error());
+        } else if route_case && !first.gate.as_ref().is_some_and(|r| r.done()) {
             eprintln!("E155 continuous gate route failed: native purchase/entry/moving gate view not confirmed");
             exit.write(AppExit::error());
         } else if normalcase && (first.affordable.is_none() || first.bought.is_none()) {
@@ -1469,7 +1484,7 @@ fn capture(
     } else if (wear.is_some() && (c.start.elapsed().as_secs() > 145 || c.frames > c.target_frames+900))
         || (!jetcase && !sequence && !normalcase && c.frames > c.target_frames + 900)
         || ((jetcase || sequence) && c.start.elapsed().as_secs() > 65)
-        || (normalcase && c.start.elapsed().as_secs() > if route_case { 145 } else { 95 })
+        || (normalcase && c.start.elapsed().as_secs() > if progression_case { 205 } else if route_case { 145 } else { 95 })
     {
         eprintln!("UI review timed out");
         exit.write(AppExit::error());
