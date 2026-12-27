@@ -159,6 +159,14 @@
       "text": "Owner authorized Core takeover. Main af1720a: 622/0/13 combined CPU; E113 profile, V5 E114 opt-in archive, E115, E118/E119, E120, E123, E126 foundation, E195, E194 Python independently integrated. E227 actual first native mechanical pass but rejected visual look, separate refix underway. Keep formal gates open and no physical Coop claim.",
       "commit": "af1720a",
       "at": "2026-12-27T17:45:47+00:00"
+    },
+    {
+      "id": "doti-002d99041844",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E238 acceptance consolidation authorized by Jan on 27 Dec. 383ff3f Main: 105 fully accepted, 13 feature-complete only shared final gates, 120 other. Read AGENTS.md and tickets/E238.md. Feature-complete requires actual integrated validated implementation; missing code/assets/local evidence stays open. Use original ticket fields and exact joint evidence; no blanket closure. Existing E89/E112/E144/E166/E191/E224 final routes can share actual checks. No request to resume tonight.",
+      "commit": "383ff3f",
+      "at": "2026-12-27T19:56:53+00:00"
     }
   ],
   "claims": [
@@ -522,13 +530,13 @@
     },
     {
       "task": "E238-DOT-CAMPAIGN-AUDIT",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E238-campaign-evidence.md"
       ],
-      "note": "Evidence-only E113-E144 open ticket review, A complete B shared final-only C actual incomplete",
-      "updated": "2026-12-27T19:48:20+00:00"
+      "note": "Evidence 5a1f463 integrated into 383ff3f; A2 B7 C23",
+      "updated": "2026-12-27T19:56:52+00:00"
     },
     {
       "task": "E238-DOT-EXPEDITION-AUDIT",
@@ -542,13 +550,13 @@
     },
     {
       "task": "E238-DOT-RECENT-AUDIT",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E238-recent-evidence.md"
       ],
-      "note": "Evidence-only E225-E237 open ticket review, A complete B shared final-only C actual incomplete",
-      "updated": "2026-12-27T19:48:21+00:00"
+      "note": "Evidence 35a6207 integrated; final official counts 105 closed, 13 feature-complete; E238 remains open",
+      "updated": "2026-12-27T19:56:52+00:00"
     },
     {
       "task": "E197-DOT-LIVE-BALANCE",
@@ -573,6 +581,30 @@
       ],
       "note": "Adapt existing actual review routes to E237 hierarchy with real local input and prior E191 fixture; existing Doti-ready src/review_ui.rs claim coordinated centrally; no broad GPU runs",
       "updated": "2026-12-27T19:55:05+00:00"
+    },
+    {
+      "task": "E161-DOT-LIVE-RULES",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/net/mode_sync.rs",
+        "src/session/rules.rs",
+        "docs/abnahme/E161-live-doti.md"
+      ],
+      "note": "Actual host-only validated profile revision same lineage and tick, no geometry/remuneration/achievement retroactivity, coordinate E197 and central net hooks",
+      "updated": "2026-12-27T19:56:53+00:00"
+    },
+    {
+      "task": "E126-DOT-STATION-LIGHT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/daylight.rs",
+        "src/models/home_base/daylight.rs",
+        "docs/abnahme/E126-station-light-doti.md"
+      ],
+      "note": "Actual original station lamp ownership and world-clock night/day visual lighting, reuse existing palette, no separate clock or changed original assets",
+      "updated": "2026-12-27T19:56:53+00:00"
     }
   ],
   "acks": [
@@ -600,5 +632,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:55:05+00:00"
+  "reported_at": "2026-12-27T19:56:53+00:00"
 }
