@@ -65,6 +65,7 @@ pub enum NetRequest {
     Host {
         port: u16,
     },
+    HostMode { port:u16, id:crate::session::mode::WorldId },
     Join {
         address: String,
         code: String,
@@ -82,6 +83,21 @@ pub enum NetRequest {
     Leave,
 }
 
+/// Native menu prepares and validates the whole candidate before the
+/// existing host transport is rebound. The queued ID prevents stale clicks
+/// from consuming a different profile. This is purely local, never wire data.
+#[derive(Resource)]
+struct PendingModeHost{ id:crate::session::mode::WorldId, plan:LocalRoundPlan }
+pub(crate) fn queue_mode_host(world:&mut World,port:u16,plan:LocalRoundPlan)->Result<(),String>{
+    let id=plan.mode_id().ok_or("missing validated explicit host mode")?;
+    if *world.resource::<State<GameState>>().get()!=GameState::Menu||world.contains_resource::<PendingModeHost>()||
+        !matches!(world.resource::<NextState<GameState>>(),NextState::Unchanged){
+        return Err("finish the current round or mode selection first".into())
+    }
+    world.insert_resource(PendingModeHost{id,plan});
+    world.resource_mut::<NetRequests>().0.push(NetRequest::HostMode{port,id});
+    Ok(())
+}
 /// Anzeigewerte des Hosts für das Menü.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct HostInfo {
@@ -340,6 +356,7 @@ fn to_menu(world: &mut World) {
         // Eine eben begonnene Runde zurücknehmen
         next.reset();
     }
+    world.remove_resource::<crate::session::mode::ModeRecord>();
     world.insert_resource(Role::Solo);
 }
 
@@ -354,6 +371,7 @@ fn handle_requests(world: &mut World) {
         for request in requests {
             match request {
                 NetRequest::Host { port } => {
+                    world.remove_resource::<PendingModeHost>();
                     save_worker::cancel(world);
                     // Validate the frozen profile before replacing any round.
                     // A host port already owned by this connection is released
@@ -372,7 +390,24 @@ fn handle_requests(world: &mut World) {
                         Err(reason) => set_status(world, NetStatus::Lost(reason)),
                     }
                 }
+                NetRequest::HostMode{port,id}=>{
+                    let result=(||->Result<(),String>{
+                        if *world.resource::<State<GameState>>().get()!=GameState::Menu||
+                            !matches!(world.resource::<NextState<GameState>>(),NextState::Unchanged){
+                            return Err("native world mode start requires main menu".into())
+                        }
+                        let pending=world.remove_resource::<PendingModeHost>().ok_or("no validated host plan")?;
+                        if pending.id!=id{return Err("stale host mode selection".into())}
+                        save_worker::cancel(world);
+                        link.replace(None);
+                        let transport=Transport::host(port)?;
+                        pending.plan.install(world,Role::Host)?;
+                        link.replace(Some(transport));Ok(())
+                    })();
+                    match result{Ok(())=>set_status(world,NetStatus::Waiting),Err(reason)=>set_status(world,NetStatus::Lost(reason))}
+                }
                 NetRequest::Join { address, code } => {
+                    world.remove_resource::<PendingModeHost>();
                     save_worker::cancel(world);
                     if link.host.guest_present {
                         guest_left(world, &mut link.host, "Der Host tritt woanders bei");
@@ -386,6 +421,7 @@ fn handle_requests(world: &mut World) {
                     save_result(world, result);
                 }
                 NetRequest::Load { path, port } => {
+                    world.remove_resource::<PendingModeHost>();
                     save_worker::cancel(world);
                     let result = load_saved_round(world, &mut link, path, port);
                     save_result(world, result);
@@ -396,6 +432,7 @@ fn handle_requests(world: &mut World) {
                     }
                 }
                 NetRequest::Leave => {
+                    world.remove_resource::<PendingModeHost>();
                     save_worker::cancel(world);
                     link.replace(None);
                     to_menu(world);
@@ -1078,6 +1115,7 @@ fn same_round(world: &World, snapshot: &GameSnapshot, info: &RoundInfo) -> bool 
         && world.resource::<RoundInfo>().seed == info.seed
         && world.resource::<IceWorld>().volume().is_none()
         && world.get_resource::<FrozenCampaignProfile>().is_none()
+        && world.get_resource::<crate::session::mode::ModeRecord>().is_none()
         && postcard::to_stdvec(world.resource::<Balancing>()).ok()
             == postcard::to_stdvec(&snapshot.balancing).ok()
 }

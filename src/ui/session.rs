@@ -30,6 +30,7 @@ use crate::{
     input::InputMode,
     menu::{
         home,
+        freeplay_world::{FreeplayEditor,EditorIntent,EditorOutcome},
         options::{self, Setting},
         theme::{self, ButtonStyle, Entrance, StyledField, TypeRole},
         widgets::{self, ResponsiveGroup, ShellPanel, UiSignal, UiSignals, WidgetKey},
@@ -116,6 +117,7 @@ impl Plugin for SessionMenuPlugin {
                     finish_copy,
                     submit_with_enter,
                     run_commands,
+                    sync_mode_editor,
                     publish_binding_capture,
                     publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
                     (
@@ -209,6 +211,8 @@ impl Inputs {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuAction {
     Solo,
+    CampaignSolo,CampaignHost,FreeplaySolo,FreeplayHost,SandboxSolo,SandboxHost,
+    WorldProfile,LoadModeSolo(crate::save::ModeSlot),LoadModeHost(crate::save::ModeSlot),
     OpenHost,
     OpenJoin,
     AdvancedHost,
@@ -265,6 +269,8 @@ struct MenuState {
     focus_target: Option<String>,
     save_preview: Option<String>,
     save_problem: Option<String>,
+    mode_slots:Vec<crate::save::ModeSlot>,
+    editor_host_port:Option<u16>,
     options_before: Option<Preferences>,
     /// Mapping edits are isolated from the active input scheme until the
     /// existing settings Apply successfully writes the local profile.
@@ -309,6 +315,7 @@ enum Modal {
     Production,
     Research,
     Report,
+    WorldEditor,
 }
 
 fn action_key(action: MenuAction) -> String {
@@ -320,7 +327,9 @@ fn field_key(field: Field) -> String {
 
 fn refresh_save_header(world: &mut World) {
     let preview = crate::save::default_path().and_then(|path| crate::save::preview_header(&path));
+    let slots=crate::save::mode_slots(crate::test_world::for_world(world)).unwrap_or_default();
     let mut state = world.resource_mut::<MenuState>();
+    state.mode_slots=slots;
     match preview {
         Ok(label) => {
             state.save_preview = label;
@@ -341,7 +350,9 @@ fn remember_mode(mode: Res<InputMode>, mut state: ResMut<MenuState>) {
     state.previous = *mode;
 }
 
-fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>) {
+fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>,mut editor:Option<ResMut<FreeplayEditor>>) {
+    if let Some(editor)=editor.as_deref_mut(){editor.cancel();editor.take_outcome();}
+    state.editor_host_port=None;
     if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     state.round_ui_active=false;
     // End the old dialog transaction on an intentional Menu boundary. Live
@@ -356,7 +367,7 @@ fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>, mut pro
     state.modal = Modal::None;
     state.focus_target = None;
 }
-fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>) {
+fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>, mut production:Option<ResMut<ProductionSelection>>,mut editor:Option<ResMut<FreeplayEditor>>) {
     let guest_snapshot_reentry = state.round_ui_active && *role==Role::Guest;
     state.round_ui_active=true;
     let invitation = std::mem::take(&mut state.invite_on_entry) && *role == Role::Host;
@@ -373,6 +384,8 @@ fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<M
         state.opened_by_loss=false;
         return;
     }
+    if let Some(editor)=editor.as_deref_mut(){editor.cancel();editor.take_outcome();}
+    state.editor_host_port=None;
     if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
     *mode = if invitation {
         InputMode::Menu
@@ -417,7 +430,7 @@ fn toggle_pause(
                 ControllerContext::WorkTruck|ControllerContext::Hovercraft|ControllerContext::Plane|ControllerContext::Ship)
             && f.pressed(ControlAction::Pause))
          || (*mode==InputMode::Menu && f.context==ControllerContext::Menu && f.pressed(ControlAction::Back))));
-    if !(keys.just_pressed(KeyCode::Escape)||pad) || state.modal == Modal::Report {
+    if !(keys.just_pressed(KeyCode::Escape)||pad) || matches!(state.modal,Modal::Report|Modal::WorldEditor) {
         // E187 owns report text editing and Escape; never resume gameplay
         // from the same press that closes its isolated local draft.
         return;
@@ -748,7 +761,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
         Modal::Production | Modal::Research => action==MenuAction::Back,
-        Modal::Report => false, // studio report is the only modal input owner
+        Modal::Report | Modal::WorldEditor => false, // exclusive local modal owners
     }
 }
 /// No queued action from a former route should start a second round or
@@ -765,7 +778,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
         GameState::Menu => match page {
             HomePage::Home => matches!(
                 action,
-                MenuAction::Solo
+                MenuAction::Solo|MenuAction::CampaignSolo|MenuAction::FreeplaySolo|MenuAction::SandboxSolo|MenuAction::LoadModeSolo(_)
                     | MenuAction::LoadSolo
                     | MenuAction::Host
                     | MenuAction::OpenHost
@@ -776,7 +789,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
             ),
             HomePage::Host => matches!(
                 action,
-                MenuAction::Host
+                MenuAction::Host|MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost|MenuAction::LoadModeHost(_)
                     | MenuAction::LoadHost
                     | MenuAction::AdvancedHost
                     | MenuAction::Back
@@ -789,7 +802,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
         },
         GameState::Playing => matches!(
             action,
-            MenuAction::Resume
+            MenuAction::Resume|MenuAction::WorldProfile
                 | MenuAction::Production
                 | MenuAction::Research
                 | MenuAction::Options
@@ -863,6 +876,7 @@ fn submit_with_enter(
     focus: Res<InputFocus>,
     fields: Query<&Field>,
     mut state: ResMut<MenuState>,
+    editor:Option<Res<FreeplayEditor>>,
 ) {
     if state.modal != Modal::None
         || !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
@@ -870,7 +884,7 @@ fn submit_with_enter(
         return;
     }
     match focus.get().and_then(|entity| fields.get(entity).ok()) {
-        Some(Field::Port) => state.commands.push(MenuAction::Host),
+        Some(Field::Port) => state.commands.push(if editor.is_some(){MenuAction::CampaignHost}else{MenuAction::Host}),
         Some(_) => state.commands.push(MenuAction::Join),
         None => {}
     }
@@ -912,7 +926,7 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
-    (mut production,campaign):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>),
+    (mut production,campaign,mut editor,mode_record,ctx):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>),
 ) {
     if state.commands.is_empty() {
         return;
@@ -966,8 +980,56 @@ fn run_commands(
                     .map_or(0, |time| time.as_nanos() as u64));
                 if let Err(e)=crate::session::begin_new_solo(world,seed){error!("Runde kann nicht gestartet werden: {e}"); if let Some(mut toasts)=world.get_resource_mut::<crate::input::Toasts>(){toasts.0.push(e);}}
             }),
+            MenuAction::CampaignSolo|MenuAction::CampaignHost=>{
+                if editor.is_none(){continue}
+                let port=if action==MenuAction::CampaignHost{match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
+                state.invite_on_entry=port.is_some();
+                commands.queue(move|world:&mut World|{
+                    if *world.resource::<State<GameState>>().get()!=GameState::Menu||!matches!(world.resource::<NextState<GameState>>(),NextState::Unchanged){return}
+                    let seed=crate::review_ui::wear_seed().unwrap_or_else(new_world_seed);
+                    let result=crate::session::LocalRoundPlan::prepare_standard_mode(seed,crate::session::mode::WorldMode::Campaign,crate::test_world::for_world(world))
+                        .and_then(|plan|if let Some(port)=port{crate::net::sync::queue_mode_host(world,port,plan)}else{plan.install(world,Role::Solo)});
+                    if let Err(err)=result{world.resource_mut::<MenuState>().notice=Some(err);}
+                });
+                break;
+            }
+            MenuAction::FreeplaySolo|MenuAction::FreeplayHost|MenuAction::SandboxSolo|MenuAction::SandboxHost=>{
+                let Some(editor)=editor.as_deref_mut()else{continue};
+                let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
+                let sandbox=matches!(action,MenuAction::SandboxSolo|MenuAction::SandboxHost);
+                if sandbox&&!local_ctx.is_isolated(){state.notice=Some(prefs.language.text("Sandbox nur in markiertem Testprofil.","Sandbox requires a marked test profile.").into());continue}
+                let host=matches!(action,MenuAction::FreeplayHost|MenuAction::SandboxHost);
+                let port=if host{match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
+                let intent=match (sandbox,host){(true,true)=>EditorIntent::HostSandbox,(true,false)=>EditorIntent::SoloSandbox,(false,true)=>EditorIntent::HostFreeplay,(false,false)=>EditorIntent::SoloFreeplay};
+                match editor.open(crate::balancing::strata::WorldSeed(new_world_seed()),intent){
+                    Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=port;},
+                    Err(err)=>{state.notice=Some(err);signals.emit(UiSignal::Reject);}
+                }
+            }
+            MenuAction::WorldProfile=>{
+                if editor.is_none()||mode_record.is_none(){continue}
+                commands.queue(|world:&mut World|{
+                    let result=(||->Result<(),String>{
+                        let values=world.resource::<Balancing>().clone();
+                        let volume=world.resource::<crate::planet::ice::IceWorld>().volume().ok_or("no volume profile")?.profile.clone();
+                        let campaign=world.get_resource::<FrozenCampaignProfile>().cloned();
+                        world.resource_mut::<FreeplayEditor>().open_existing(&values,&volume,campaign.as_ref(),EditorIntent::SoloFreeplay)
+                    })();
+                    let mut state=world.resource_mut::<MenuState>();
+                    match result{Ok(())=>{state.modal=Modal::WorldEditor;state.focus_target=None;state.editor_host_port=None;},Err(err)=>state.notice=Some(err)}
+                });
+            }
+            MenuAction::LoadModeSolo(slot)|MenuAction::LoadModeHost(slot)=>{
+                let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
+                let port=if matches!(action,MenuAction::LoadModeHost(_)){match inputs.port(){Ok(p)=>Some(p),Err(err)=>{state.notice=Some(err);continue;}}}else{None};
+                match slot.path(local_ctx){
+                    Ok(path)=>{state.invite_on_entry=port.is_some();requests.0.push(NetRequest::Load{path:Some(path),port});},
+                    Err(err)=>state.notice=Some(err)
+                }
+            }
             MenuAction::Save => {
-                if crate::save::default_path().is_ok_and(|p| p.exists()) {
+                let local_ctx=ctx.as_deref().unwrap_or_else(||crate::test_world::active());
+                if crate::save::path_for_active_mode(local_ctx,mode_record.as_deref(),campaign.is_some()).is_ok_and(|p| p.exists()) {
                     state.modal = Modal::ConfirmSave;
                     state.focus_target = Some(action_key(MenuAction::Back));
                 } else {
@@ -1289,6 +1351,41 @@ fn run_commands(
     }
 }
 
+fn new_world_seed()->u64{
+    let mut seed=[0u8;8];
+    if getrandom::fill(&mut seed).is_ok(){return u64::from_le_bytes(seed)}
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0,|t|t.as_nanos() as u64)
+}
+fn sync_mode_editor(world:&mut World){
+    if world.resource::<MenuState>().modal!=Modal::WorldEditor{return}
+    let Some(mut editor)=world.get_resource_mut::<FreeplayEditor>()else{return};
+    let Some(outcome)=editor.take_outcome()else{return};
+    let playing=*world.resource::<State<GameState>>().get()==GameState::Playing;
+    let port={
+        let mut state=world.resource_mut::<MenuState>();
+        state.commands.clear();
+        state.modal=Modal::None;
+        state.focus_target=Some(action_key(if playing{MenuAction::WorldProfile}else if state.page==HomePage::Host{MenuAction::FreeplayHost}else{MenuAction::FreeplaySolo}));
+        state.editor_host_port.take()
+    };
+    let EditorOutcome::Create{intent,profile}=outcome else{return};
+    if playing||!matches!(world.resource::<NextState<GameState>>(),NextState::Unchanged){
+        world.resource_mut::<MenuState>().notice=Some("world creation is only available from main menu".into());return
+    }
+    let requested=match intent{EditorIntent::SoloSandbox|EditorIntent::HostSandbox=>crate::session::mode::WorldMode::Sandbox,_=>crate::session::mode::WorldMode::Freeplay};
+    let result=crate::session::LocalRoundPlan::prepare_mode(profile,requested,crate::test_world::for_world(world)).and_then(|plan|{
+        match intent{
+            EditorIntent::SoloFreeplay|EditorIntent::SoloSandbox=>plan.install(world,Role::Solo),
+            EditorIntent::HostFreeplay|EditorIntent::HostSandbox=>{
+                let port=port.ok_or("validated host port missing")?;
+                world.resource_mut::<MenuState>().invite_on_entry=true;
+                crate::net::sync::queue_mode_host(world,port,plan)
+            }
+        }
+    });
+    if let Err(err)=result{world.resource_mut::<MenuState>().notice=Some(err);}
+}
+
 /// Tunneladresse, ohne Tunnel die Adresse für denselben Rechner.
 fn public_address(tunnel: &Tunnel, host: &HostInfo) -> Option<String> {
     tunnel
@@ -1417,7 +1514,7 @@ fn controller_menu(
         return;
     };
     if *mode != InputMode::Menu
-        || state.modal == Modal::Report
+        || matches!(state.modal,Modal::Report|Modal::WorldEditor)
         || matches!(
             state.binding_page,
             Some(BindingPage::Listening(..) | BindingPage::Confirm(_))
@@ -1642,6 +1739,11 @@ struct View {
     save_preview: Option<String>,
     save_problem: Option<String>,
     campaign_research:bool,
+    mode_available:bool,
+    sandbox_available:bool,
+    active_mode:Option<crate::session::mode::WorldMode>,
+    mode_eligible:bool,
+    mode_slots:Vec<crate::save::ModeSlot>,
     research_shape:Option<ResearchPage>,
 }
 
@@ -1681,18 +1783,19 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    (scrolls, research_display, research_art, controller): (
+    (scrolls, research_display, research_art, controller,editor,record,ctx): (
         Query<&ScrollPosition, With<MenuScroll>>,
         Option<Res<ResearchDisplay>>,
         Option<Res<ResearchArt>>,
         Option<Res<ControllerFrame>>,
+        Option<Res<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,
     ),
 ) {
     let main = *game.get() == GameState::Menu;
     let production_open=matches!(state.modal,Modal::Production|Modal::Research);
     // Hide the entire ordinary menu (including host invite/address fields)
     // while the E187 report owns local input. No invisible live buttons.
-    let view = ((main || *mode == InputMode::Menu) && state.modal != Modal::Report).then(|| View {
+    let view = ((main || *mode == InputMode::Menu) && !matches!(state.modal,Modal::Report|Modal::WorldEditor)).then(|| View {
         main,
         role: *role,
         // A live production chart has no connection/invite fields. Their
@@ -1721,6 +1824,8 @@ fn rebuild(
         save_preview: state.save_preview.clone(),
         save_problem: state.save_problem.clone(),
         campaign_research:research_display.as_ref().is_some_and(|d|d.explicit_campaign),
+        mode_available:editor.is_some(),sandbox_available:ctx.as_deref().unwrap_or_else(||crate::test_world::active()).is_isolated(),
+        active_mode:record.as_deref().map(crate::session::mode::ModeRecord::mode),mode_eligible:record.as_deref().is_some_and(crate::session::mode::ModeRecord::prospectively_eligible),mode_slots:if main{state.mode_slots.clone()}else{Vec::new()},
         research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
     });
     if *shown == view {
@@ -1772,10 +1877,10 @@ fn rebuild(
                     field_key(Field::Address)
                 }
             }
-            HomePage::Host => action_key(MenuAction::Host),
+            HomePage::Host => action_key(if view.mode_available{MenuAction::CampaignHost}else{MenuAction::Host}),
             HomePage::Home => action_key(if view.save_preview.is_some() {
                 MenuAction::LoadSolo
-            } else {
+            } else if view.mode_available {MenuAction::CampaignSolo} else {
                 MenuAction::Solo
             }),
         }
@@ -1874,7 +1979,7 @@ fn rebuild(
                 Modal::Settings => unreachable!("settings has one expanded book shell"),
                 Modal::Production => unreachable!("production has one book shell"),
                 Modal::Research => unreachable!("research has one book shell"),
-                Modal::Report => {}, // handled by E187, never an ordinary menu
+                Modal::Report | Modal::WorldEditor => {}, // exclusive external modal
 
                 Modal::ConfirmSave => confirm_menu(
                     panel, &view,
@@ -2031,6 +2136,11 @@ fn station_header(
 fn tr<'a>(view: &View, de: &'a str, en: &'a str) -> &'a str {
     view.prefs.language.text(de, en)
 }
+fn mode_label(view:&View,mode:crate::session::mode::WorldMode)->&'static str{
+    use crate::session::mode::WorldMode::*;
+    match mode{Campaign=>tr(view,"Kampagne","Campaign"),Freeplay=>tr(view,"Freeplay","Freeplay"),Sandbox=>tr(view,"Sandbox","Sandbox")}
+}
+
 fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
     station_header(
         panel,
@@ -2075,17 +2185,29 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
                 );
                 wide_button(
                     mission,
-                    tr(view, "Neue Solo-Runde", "New solo game"),
-                    MenuAction::Solo,
+                    if view.mode_available{if view.sandbox_available{tr(view,"Neue Testwelt · 3D","New test world · 3D")}else{tr(view,"Neue Kampagne · 3D","New campaign · 3D")}}else{tr(view, "Neue Solo-Runde", "New solo game")},
+                    if view.mode_available{MenuAction::CampaignSolo}else{MenuAction::Solo},
                     ButtonStyle::Secondary,
                 );
             } else {
                 wide_button(
                     mission,
-                    tr(view, "Solo spielen", "Play solo"),
-                    MenuAction::Solo,
+                    if view.mode_available{if view.sandbox_available{tr(view,"Testwelt spielen · 3D","Play test world · 3D")}else{tr(view,"Kampagne spielen · 3D","Play campaign · 3D")}}else{tr(view, "Solo spielen", "Play solo")},
+                    if view.mode_available{MenuAction::CampaignSolo}else{MenuAction::Solo},
                     ButtonStyle::Primary,
                 );
+            }
+            if view.mode_available{
+                theme::label(mission,tr(view,"Kampagne: feste offizielle Regeln. Freeplay: frei einstellbare Regeln, keine Erfolge.","Campaign: fixed official rules. Freeplay: custom rules, no achievements."),TypeRole::Caption);
+                wide_button(mission,tr(view,"Freeplay · eigene Weltregeln","Freeplay · custom world rules"),MenuAction::FreeplaySolo,ButtonStyle::Secondary);
+                if view.sandbox_available{wide_button(mission,tr(view,"Sandbox · isolierte Testwelt","Sandbox · isolated test world"),MenuAction::SandboxSolo,ButtonStyle::Quiet);}
+                if !view.mode_slots.is_empty(){
+                    theme::label(mission,tr(view,"GESPEICHERTE WELTEN","SAVED WORLDS"),TypeRole::Overline);
+                    for slot in &view.mode_slots{
+                        let text=format!("{} · {}",mode_label(view,slot.mode),&slot.id.hex()[..8]);
+                        wide_button(mission,&text,MenuAction::LoadModeSolo(*slot),ButtonStyle::Secondary);
+                    }
+                }
             }
         },
     );
@@ -2197,8 +2319,8 @@ fn host_screen(
     );
     wide_button(
         panel,
-        tr(view, "Neue Runde hosten", "Host a new game"),
-        MenuAction::Host,
+        if view.mode_available{if view.sandbox_available{tr(view,"Testwelt hosten · 3D","Host test world · 3D")}else{tr(view,"Kampagne hosten · 3D","Host campaign · 3D")}}else{tr(view, "Neue Runde hosten", "Host a new game")},
+        if view.mode_available{MenuAction::CampaignHost}else{MenuAction::Host},
         ButtonStyle::Primary,
     );
     if let Some(summary) = &view.save_preview {
@@ -2209,6 +2331,14 @@ fn host_screen(
             MenuAction::LoadHost,
             ButtonStyle::Secondary,
         );
+    }
+    if view.mode_available{
+        wide_button(panel,tr(view,"Freeplay hosten · eigene Weltregeln","Host freeplay · custom world rules"),MenuAction::FreeplayHost,ButtonStyle::Secondary);
+        if view.sandbox_available{wide_button(panel,tr(view,"Sandbox hosten · isolierte Testwelt","Host sandbox · isolated test world"),MenuAction::SandboxHost,ButtonStyle::Quiet);}
+        for slot in &view.mode_slots{
+            let text=format!("{} · {} · {}",tr(view,"Hosten","Host"),mode_label(view,slot.mode),&slot.id.hex()[..8]);
+            wide_button(panel,&text,MenuAction::LoadModeHost(*slot),ButtonStyle::Secondary);
+        }
     }
     let advanced = view.advanced_host;
     button_with_style(
@@ -2334,6 +2464,11 @@ fn join_screen(
 }
 
 fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
+    if let Some(mode)=view.active_mode{
+        theme::label(panel,format!("{} · {}",mode_label(view,mode),if view.mode_eligible{tr(view,"offizielles Regelprofil","official rules profile")}else{tr(view,"Erfolge gesperrt","achievements locked")}),TypeRole::Caption);
+        if view.mode_available{button(panel,tr(view,"Weltprofil ansehen","View world profile"),MenuAction::WorldProfile);}
+    }else if view.mode_available{theme::label(panel,tr(view,"Altspielstand / nicht bestätigter Modus · Erfolge gesperrt","Legacy / unverified mode · achievements locked"),TypeRole::Caption);}else if view.mode_available{theme::label(panel,tr(view,"Altspielstand / nicht bestätigter Modus · Erfolge gesperrt","Legacy / unverified mode · achievements locked"),TypeRole::Caption);}
+
     panel
         .spawn(Node {
             width: percent(100.),
@@ -3105,6 +3240,7 @@ fn restore_focus(
     mut focus: ResMut<InputFocus>,
     keys: Query<(Entity, &WidgetKey), Without<InteractionDisabled>>,
 ) {
+    if state.modal==Modal::WorldEditor{return}
     if let Some(target) = state.focus_target.take() {
         let desired = keys
             .iter()
@@ -3113,6 +3249,7 @@ fn restore_focus(
             .or_else(|| {
                 [
                     MenuAction::Back,
+                    MenuAction::CampaignSolo,MenuAction::CampaignHost,MenuAction::FreeplaySolo,MenuAction::FreeplayHost,
                     MenuAction::OpenHost,
                     MenuAction::OpenJoin,
                     MenuAction::LoadSolo,
@@ -3163,7 +3300,7 @@ fn update_availability(
     for (entity, action, disabled) in &buttons {
         let unavailable = match action {
             MenuAction::Join => inputs.join().is_err(),
-            MenuAction::Host | MenuAction::LoadHost => inputs.port().is_err(),
+            MenuAction::Host | MenuAction::LoadHost | MenuAction::CampaignHost|MenuAction::FreeplayHost|MenuAction::SandboxHost|MenuAction::LoadModeHost(_)=>inputs.port().is_err(),
             _ => false,
         };
         if disabled != unavailable {
@@ -4097,6 +4234,27 @@ mod cozy {
             let entity = action(app, name);
             app.world_mut().trigger(Activate { entity });
             app.update();
+        }
+        #[test]
+        fn e156_e158_native_menu_excludes_old_actions_while_freeplay_owns_focus(){
+            let mut app=production_book_fixture();
+            app.init_resource::<FreeplayEditor>();
+            app.update();
+            let campaign=action(&mut app,MenuAction::CampaignSolo);
+            assert!(app.world().get::<Button>(campaign).is_some());
+            activate(&mut app,MenuAction::FreeplaySolo);
+            assert!(app.world().resource::<FreeplayEditor>().is_open());
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::WorldEditor);
+            assert_eq!(count::<MenuRoot>(&mut app),0);
+            assert!(!allowed_page_action(Modal::WorldEditor,HomePage::Home,GameState::Menu,MenuAction::CampaignSolo));
+            assert!(!allowed_page_action(Modal::WorldEditor,HomePage::Home,GameState::Menu,MenuAction::Host));
+            assert!(app.world().resource::<NetRequests>().0.is_empty());
+            app.world_mut().resource_mut::<FreeplayEditor>().cancel();
+            app.world_mut().run_system_once(sync_mode_editor).unwrap();
+            app.update();
+            assert!(!app.world().resource::<FreeplayEditor>().is_open());
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+            assert_eq!(count::<MenuRoot>(&mut app),1);
         }
         fn count<T: Component>(app: &mut App) -> usize {
             let world = app.world_mut();

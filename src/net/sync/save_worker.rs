@@ -56,6 +56,7 @@ impl Guard {
                 NetRequest::Leave
                     | NetRequest::Join { .. }
                     | NetRequest::Host { .. }
+                    | NetRequest::HostMode { .. }
                     | NetRequest::Load { .. }
             )
         }) {
@@ -176,7 +177,7 @@ pub(super) fn begin(
         return Err("Ein vorheriger Speichervorgang läuft noch.".into());
     }
     let guard = Guard::current(world)?;
-    let path = save::path_or_default(path)?;
+    let path = save::path_for_world_or_default(world,path)?;
     let work = SaveWork::capture(world, &path)?;
     world
         .resource_mut::<SaveWorker>()

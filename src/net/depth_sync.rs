@@ -328,6 +328,7 @@ impl HostDepth {
             volume.simulation_tick,
         )?;
         session::append_campaign_snapshot(world, &mut states)?;
+        session::mode::append_active(world,&mut states)?;
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
                 states.push(research);
@@ -809,6 +810,7 @@ impl SnapshotWorkers {
         &mut self,
         pending: PendingStage,
         registry: Replication,
+        context: crate::test_world::Context,
     ) -> Result<StageLease, String> {
         if !self.idle() {
             return Err("Vorherige Volumenpruefung wird noch abgebrochen.".into());
@@ -831,6 +833,7 @@ impl SnapshotWorkers {
                 // Registry functions decode only ordinary replicated resources.
                 let mut registry_only = World::new();
                 registry_only.insert_resource(registry);
+                registry_only.insert_resource(context);
                 let snapshot = format_v4::decode_payload(&bytes)?;
                 drop(bytes);
                 ensure_not_canceled(&token)?;
@@ -898,6 +901,9 @@ pub(crate) struct GuestDepth {
     started: Option<Instant>,
     received: usize,
     pose: GuestPose,
+    /// Never clear on a same-transport resync: missing or changed origin/
+    /// identity cannot revoke a previously validated world-mode lock.
+    verified_mode: Option<Option<session::mode::ModeRecord>>,
 }
 #[derive(Default)]
 pub(crate) struct Reception {
@@ -966,6 +972,18 @@ impl GuestDepth {
                     // job. The live guard was rechecked this invocation;
                     // no other thread can mutate this live ECS or transport.
                     self.stage_lease = None;
+                    if let Some(old)=self.verified_mode.as_ref(){
+                        match (old.as_ref(),prepared.mode.as_ref()){
+                            (None,None)=>{},
+                            (Some(before),Some(after))=>{
+                                before.restore_rejoin(&after.encode_snapshot()?,session::mode::Rules{
+                                    seed:crate::balancing::strata::WorldSeed(prepared.seed),balancing:&prepared.values,volume:Some(&prepared.volume.profile),campaign:prepared.campaign.as_ref(),
+                                },crate::test_world::for_world(world))?;
+                            }
+                            _=>return Err("rejoin may not add or remove explicit world mode metadata".into()),
+                        }
+                    }
+                    self.verified_mode=Some(prepared.mode.clone());
                     let install_start = Instant::now();
                     install_volume_snapshot(world, prepared);
                     let install_ms = install_start.elapsed().as_secs_f64() * 1000.;
@@ -1002,11 +1020,12 @@ impl GuestDepth {
             return Ok(None);
         }
         let registry = world.resource::<Replication>().clone();
+        let context=crate::test_world::for_world(world).clone();
         let pending = self.staging.take().unwrap();
         self.stage_lease = Some(
             world
                 .resource_mut::<SnapshotWorkers>()
-                .start(pending, registry)?,
+                .start(pending, registry, context)?,
         );
         Ok(None)
     }
@@ -1182,6 +1201,7 @@ impl GuestDepth {
 /// volume on the active guest. Host state is installed as-is; unlike loading a
 /// disk save, no player positions or current motion are normalized locally.
 struct PreparedVolumeSnapshot {
+    mode:Option<session::mode::ModeRecord>,
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
@@ -1210,6 +1230,7 @@ fn prepare_volume_snapshot(
     };
     values.validate()?;
     let campaign = session::take_campaign_snapshot(&mut blobs)?;
+    let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
         campaign.as_ref().map(|p| p.settings()),
@@ -1222,6 +1243,9 @@ fn prepare_volume_snapshot(
         .transpose()?);
     let states = Replication::prepare_all(world, &blobs)?;
     let seed = states.resource::<RoundInfo>().seed;
+    let mode=session::mode::validate_mode_blob(mode_bytes.as_deref(),session::mode::Rules{
+        seed:crate::balancing::strata::WorldSeed(seed),balancing:&values,volume:Some(&saved.profile),campaign:campaign.as_ref(),
+    },crate::test_world::for_world(world))?;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     if saved.profile.seed.0 != seed || saved.profile.radius_m != grid.radius() {
         return Err("Volumenprofil passt nicht zur Runde.".into());
@@ -1260,6 +1284,7 @@ fn prepare_volume_snapshot(
         ensure_not_canceled(cancel)?;
     }
     Ok(PreparedVolumeSnapshot {
+        mode,
         campaign,
         research,
         values,
@@ -1274,6 +1299,7 @@ fn prepare_volume_snapshot(
 /// regeneration remains on this path.
 fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) {
     let PreparedVolumeSnapshot {
+        mode,
         campaign,
         research,
         values,
@@ -1286,6 +1312,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
         && *world.resource::<Role>() == Role::Guest
         && world.resource::<LocalPlayer>().0 == PlayerId::GUEST
         && world.get_resource::<FrozenCampaignProfile>() == campaign.as_ref()
+        && world.get_resource::<session::mode::ModeRecord>() == mode.as_ref()
         && world.resource::<RoundInfo>().seed == seed
         && postcard::to_stdvec(world.resource::<Balancing>()).ok()
             == postcard::to_stdvec(&values).ok()
@@ -1317,6 +1344,8 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     ice.install_volume(volume);
     world.insert_resource(ice);
     Replication::install_prepared(world, &mut states);
+    world.remove_resource::<session::mode::ModeRecord>();
+    if let Some(mode)=mode{world.insert_resource(mode);}
     let mut tick = world.resource_mut::<TickVolume>();
     tick.deltas.clear();
     tick.contacts.clear();
@@ -1672,6 +1701,41 @@ mod tests {
         })
         .unwrap();
         (bytes, saved, ledger)
+    }
+    #[test]
+    fn e156_e158_actual_host_snapshot_keeps_mode_and_rejects_bad_identity(){
+        use crate::{balancing::{freeplay::{FreeplayDraft,Edit},strata::WorldSeed},session::mode::{ModeRecord,WorldMode,ModePreview,Rules}};
+        let mut host=stage_app();let mut draft=FreeplayDraft::standard(WorldSeed(199)).unwrap();
+        draft.edit_batch(draft.revision(),&[Edit::number("welt.radius_m",100.),Edit::number("welt.hex_ziel_m2",500.)]).unwrap();
+        let frozen=draft.freeze();
+        session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Freeplay,crate::test_world::for_world(host.world())).unwrap()
+            .install(host.world_mut(),Role::Host).unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        host.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        for id in [PlayerId::HOST,PlayerId::GUEST]{
+            let spawn=crate::game::home_base::spawn_for(host.world(),id);
+            host.world_mut().resource_mut::<Players>().join(id,spawn);
+        }
+        let mode=host.world().resource::<ModeRecord>().clone();
+        assert!(!mode.prospectively_eligible());
+        let states=Replication::encode_all(host.world());
+        let mut outgoing=HostDepth::default();outgoing.start_snapshot(host.world_mut(),states,1).unwrap();
+        let Outgoing::Snapshot{bytes:Some(raw),..}=&outgoing.pending.as_ref().unwrap().body else{panic!("actual snapshot missing")};
+        let snapshot=format_v4::decode_payload(raw).unwrap();
+        assert!(session::mode::mode_blob(&snapshot.states).unwrap().is_some());
+        let mut guest=stage_app();
+        let prepared=prepare_volume_snapshot(guest.world(),snapshot.clone(),None).unwrap();
+        assert_eq!(prepared.mode.as_ref(),Some(&mode));
+        install_volume_snapshot(guest.world_mut(),prepared);
+        assert_eq!(guest.world().resource::<ModeRecord>(),&mode);
+        let mut bad=snapshot.clone();
+        let tag=bad.states.iter().find(|b|b.key=="__world_mode_v1").unwrap().clone();bad.states.push(tag);
+        assert!(prepare_volume_snapshot(guest.world(),bad,None).is_err());
+        let rules=Rules{seed:frozen.seed(),balancing:frozen.balancing(),volume:Some(frozen.volume()),campaign:frozen.campaign()};
+        let preview=ModePreview::inspect(WorldMode::Freeplay,rules,crate::test_world::for_world(guest.world())).unwrap();
+        let foreign=ModeRecord::create(&preview,rules,crate::test_world::for_world(guest.world())).unwrap();
+        assert!(mode.restore_rejoin(&foreign.encode_snapshot().unwrap(),rules,crate::test_world::for_world(guest.world())).is_err());
+        assert_eq!(guest.world().resource::<ModeRecord>(),&mode);
     }
     #[test]
     fn e114_optional_volume_snapshot_profile_validated_without_legacy_registration_change() {
