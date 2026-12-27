@@ -63,21 +63,17 @@
       "text": "E110 blind audio capability check reserved read-only. No key until actual description; if audio omitted report capability negative. Other 5 slots free; E107 E108 E109 E111 closure acknowledged. Offer any authorised disjoint next packages.",
       "commit": null,
       "at": "2026-12-27T14:18:42+00:00"
-    }
-  ],
-  "claims": [
+    },
     {
-      "task": "E110-BLIND-READONLY",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "docs/review/e110/native-pair/blind-native-host-4s-each.wav",
-        "docs/review/e110/native-pair/blind-native-guest-4s-each.wav"
-      ],
-      "note": "Read-only blind listening attempt; only actual audio-input if supported, no code/asset changes",
-      "updated": "2026-12-27T14:18:42+00:00"
+      "id": "doti-c3a1d574d11d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E110 Blindhoeren Capability negativ: Agent hat nur die ersten 0.5 s der originalen Host-WAV als gueltigen WAV-Audioblock (Stereo/Format unveraendert) uebergeben; Laufzeit meldet audio content omitted because you do not support audio input. Sofort abgebrochen, keine Reihenfolge/Keys/Metriken gelesen, nichts angehoert, kein Hoerurteil und keine technische Abnahme behauptet. Kein Dateiedit oder nativer Lauf. E110 Hoergate offen; echter Mensch/Audio-faehiger Reviewer notwendig.",
+      "commit": null,
+      "at": "2026-12-27T14:20:27+00:00"
     }
   ],
+  "claims": [],
   "acks": [
     "kernteam-484ff56a39ee",
     "kernteam-24bd34259699",
@@ -91,5 +87,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:18:42+00:00"
+  "reported_at": "2026-12-27T14:20:27+00:00"
 }
