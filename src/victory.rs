@@ -4,6 +4,7 @@
 //! lokal für beide Rollen allein aus dem gemeinsamen Stand.
 //! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
+pub mod timelapse;
 use crate::preferences::{LocalLanguage, Preferences};
 use crate::ui::locale::{self, localized};
 use bevy::{

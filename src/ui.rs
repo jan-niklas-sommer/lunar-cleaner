@@ -3,6 +3,7 @@ pub mod ice_scanner;
 pub mod join_ready;
 pub mod locale;
 pub mod production;
+pub mod research;
 pub mod session;
 pub mod status_icons;
 
