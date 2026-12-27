@@ -186,8 +186,8 @@
     },
     {
       "task": "E227-DOT-SHELL",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/strata.rs",
         "src/planet/relief.rs",
@@ -196,8 +196,8 @@
         "assets/balancing.toml",
         "docs/abnahme/E227-shell-doti.md"
       ],
-      "note": "R6 only failure actual old E107 pine witness; fix real candidate selection without weakening true coverage",
-      "updated": "2026-12-27T17:58:49+00:00"
+      "note": "V3 source 2304841 plus real separate witness fix 0385834 ready; strict actual tree envelope remains to rerun",
+      "updated": "2026-12-27T18:02:47+00:00"
     },
     {
       "task": "E227-DOT-FX",
@@ -287,17 +287,6 @@
       "updated": "2026-12-27T17:48:12+00:00"
     },
     {
-      "task": "E127-DOT-WEATHER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/weather.rs",
-        "docs/abnahme/E127-doti.md"
-      ],
-      "note": "Source fca83a9 ready, actual seed tests queued; real sky/audio adapter pending",
-      "updated": "2026-12-27T17:57:33+00:00"
-    },
-    {
       "task": "E125-DOT-TIMELAPSE",
       "slot": null,
       "state": "ready",
@@ -307,19 +296,6 @@
       ],
       "note": "Source b6f32dc, true confirmed history; central tests and archive/menu adapter queued",
       "updated": "2026-12-27T17:56:41+00:00"
-    },
-    {
-      "task": "E126-DOT-DAYLIGHT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/daylight.rs",
-        "src/e226_sky_preview.rs",
-        "src/palette.rs",
-        "docs/abnahme/E126-doti.md"
-      ],
-      "note": "Live adapter 86cc141 ready with 6aeda71; actual build and native proof pending",
-      "updated": "2026-12-27T17:58:49+00:00"
     },
     {
       "task": "E117-DOT-INSTANCING",
@@ -365,6 +341,21 @@
       "updated": "2026-12-27T17:58:49+00:00"
     },
     {
+      "task": "E127-DOT-WEATHER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/planet/weather.rs",
+        "src/e226_sky_preview.rs",
+        "src/palette.rs",
+        "src/studio_weather_adapter.rs",
+        "src/audio/studio_ambience.rs",
+        "docs/abnahme/E127-doti.md"
+      ],
+      "note": "Bind genuine campaign tick weather to existing one sky/FX/Ambience system with local reduced flash/quality; no second clock",
+      "updated": "2026-12-27T18:02:48+00:00"
+    },
+    {
       "task": "E121-DOT-CONTROLLER",
       "slot": 6,
       "state": "working",
@@ -376,6 +367,7 @@
         "src/planet_map.rs",
         "src/ui/hud.rs",
         "src/menu/widgets.rs",
+        "src/menu/options.rs",
         "src/game/pings.rs",
         "src/victory.rs",
         "src/game/home_intro.rs",
@@ -383,8 +375,8 @@
         "src/supply/placement.rs",
         "docs/abnahme/E121-doti.md"
       ],
-      "note": "Remaining actual controller shop/map/prefs/HUD plus single existing ping/remaining field/workbench/helper/build action producers; no duplicate input",
-      "updated": "2026-12-27T18:01:39+00:00"
+      "note": "Remaining controller UI actions plus actual Settings deadzone/sensitivity draft apply, coordinate true capture with E128 menu",
+      "updated": "2026-12-27T18:02:48+00:00"
     }
   ],
   "acks": [
@@ -412,5 +404,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:01:39+00:00"
+  "reported_at": "2026-12-27T18:02:48+00:00"
 }
