@@ -248,7 +248,7 @@ impl Plugin for GasPlugin {
 }
 
 /// Startquelle nahe dem Startplatz, dazu ausgewürfelte Felder unter dem Eis.
-fn place_fields(
+pub(crate) fn place_fields(
     grid: Res<PlanetGrid>,
     values: Res<Balancing>,
     round: Res<RoundInfo>,
