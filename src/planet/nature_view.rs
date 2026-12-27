@@ -921,3 +921,7 @@ mod tests {
         assert!(near.len() < g.len() / 8);
     }
 }
+
+#[cfg(test)]
+#[path = "e107_nature_regression.rs"]
+mod e107_nature_regression;
