@@ -54,9 +54,17 @@ fn versions(kind: SaveKind) -> &'static [u32] {
     }
 }
 
+fn default_slot_filename(campaign: bool) -> &'static str {
+    if campaign {
+        "spielstand.campaign.eis"
+    } else {
+        "spielstand.eis"
+    }
+}
 pub fn default_path() -> Result<PathBuf, String> {
+    let filename = default_slot_filename(session::campaign_requested());
     if let Some(slot) = crate::test_world::active().default_slot() {
-        return Ok(slot);
+        return Ok(slot.with_file_name(filename));
     }
     let dir = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
@@ -67,7 +75,7 @@ pub fn default_path() -> Result<PathBuf, String> {
                 std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
             })
     };
-    dir.map(|dir| dir.join("Eisplanet").join("spielstand.eis"))
+    dir.map(|dir| dir.join("Eisplanet").join(filename))
         .ok_or("Das persönliche Speicherverzeichnis ist nicht verfügbar.".into())
 }
 
@@ -383,6 +391,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub(crate) struct SaveWork {
     captured: CapturedRound,
     campaign: Option<campaign::ActivePlanet>,
+    frozen_profile: Option<session::FrozenCampaignProfile>,
     registry: Replication,
     path: PathBuf,
     ctx: crate::test_world::Context,
@@ -409,10 +418,17 @@ impl SaveWork {
                 .join(path)
         };
         ctx.check_save_path(&path, true)?;
+        let frozen_profile = world
+            .get_resource::<session::FrozenCampaignProfile>()
+            .cloned();
+        if frozen_profile.is_some() && !campaign::requested(&path) {
+            return Err("Eingefrorene Kampagnen nur in explizite .campaign.eis-Datei speichern; kein Profilverlust im V4-Einzelstand.".into());
+        }
         let captured = CapturedRound::capture(world)?;
         Ok(Self {
             captured,
             campaign: campaign::linked(world),
+            frozen_profile,
             registry: world.resource::<Replication>().clone(),
             path,
             ctx,
@@ -422,6 +438,7 @@ impl SaveWork {
         let Self {
             captured,
             campaign: link,
+            frozen_profile,
             registry,
             path,
             ctx,
@@ -433,8 +450,16 @@ impl SaveWork {
         let mut registry_only = World::new();
         registry_only.insert_resource(registry);
         if campaign::requested(&path) {
-            let (file, pending) =
-                campaign::stage_round(&path, &ctx, &registry_only, snapshot, body, link, cancel)?;
+            let (file, pending) = campaign::stage_round(
+                &path,
+                &ctx,
+                &registry_only,
+                snapshot,
+                body,
+                link,
+                frozen_profile,
+                cancel,
+            )?;
             return Ok(StagedSave {
                 file,
                 ctx,
@@ -493,6 +518,7 @@ pub struct Prepared {
     states: World,
     seed: u64,
     campaign: Option<campaign::ActivePlanet>,
+    frozen_profile: Option<session::FrozenCampaignProfile>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -623,6 +649,7 @@ fn prepare_cancellable(
         states,
         seed,
         campaign: None,
+        frozen_profile:None,
     })
 }
 
@@ -773,13 +800,14 @@ pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
 /// Der neue Session-/Netzstart ist von den gespeicherten Zuständen getrennt.
 impl Prepared {
     pub fn install(mut self, world: &mut World, role: Role) {
-        session::begin_session_with_geometry(
+        session::begin_session_with_campaign_geometry(
             world,
             role,
             PlayerId::HOST,
             self.values,
             self.seed,
             self.grid,
+            self.frozen_profile.take(),
         );
         // RoundSetup nutzt frisch angelegte Ressourcen; danach den Save-Stand übernehmen.
         world.insert_resource(self.ice);
@@ -921,6 +949,217 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
         }
+    }
+
+    #[test]
+    fn e114_default_slots_are_distinct_and_normal_filename_unchanged() {
+        assert_eq!(default_slot_filename(false), "spielstand.eis");
+        assert_eq!(default_slot_filename(true), "spielstand.campaign.eis");
+        assert!(!campaign::requested(std::path::Path::new(
+            default_slot_filename(false)
+        )));
+        assert!(campaign::requested(std::path::Path::new(
+            default_slot_filename(true)
+        )));
+    }
+
+    #[test]
+    fn e114_frozen_campaign_real_volume_two_saves_no_v4_profile_loss() {
+        use crate::balancing::{
+            campaign::CampaignSettings,
+            strata::{ToolFamily, WorldSeed},
+        };
+        use crate::planet::excavation::VolumeHit;
+        use crate::session::{
+            FrozenCampaignProfile,
+            types::{Cause, HitShape, PlayerId, SurfaceHit},
+        };
+        use crate::tools::thermal::ThermalHit;
+        let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let path = f.root.join("frozen.campaign.eis");
+        let backup = f.root.join("frozen.campaign.eis.previous.eis");
+        let plain = f.root.join("must-not-lose-profile.eis");
+        let mut a = test_app();
+        a.insert_resource(f.context());
+        a.insert_resource(crate::preferences::Preferences {
+            master: 0.31,
+            ..default()
+        });
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        let compact = CampaignSettings::parse_fragment(include_str!(
+            "../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let expected = FrozenCampaignProfile::freeze(compact.clone()).unwrap();
+        session::begin_campaign_volume_session(
+            a.world_mut(),
+            Role::Solo,
+            PlayerId::HOST,
+            values.clone(),
+            profile.clone(),
+            compact,
+        )
+        .unwrap();
+        a.world_mut().run_schedule(StateTransition);
+        a.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        let spawn = crate::game::home_base::spawn_for(a.world(), PlayerId::HOST);
+        a.world_mut()
+            .resource_mut::<session::Players>()
+            .join(PlayerId::HOST, spawn);
+        let dir = {
+            let base = a.world().resource::<crate::game::home_base::HomeBase>();
+            crate::tools::use_tool::travel(base.anchor, base.forward, 24., 100.)
+        };
+        let thermal = ThermalHit {
+            family: ToolFamily::Flame,
+            energy_uj: 317,
+        };
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m: 0.07,
+                },
+                thermal: Some(thermal),
+                max_area_m2: None,
+            },
+            thermal,
+        };
+        a.world_mut().resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                ice.volume_mut()
+                    .unwrap()
+                    .process(
+                        w.resource::<PlanetGrid>(),
+                        w.resource::<Balancing>(),
+                        &mut ledger,
+                        &[hit],
+                    )
+                    .unwrap();
+            })
+        });
+        let record = |w: &World| {
+            let v = w.resource::<IceWorld>().volume().unwrap();
+            (
+                VolumeSave::from_excavation(
+                    &v.profile,
+                    &v.excavation,
+                    &v.accounting,
+                    v.simulation_tick,
+                )
+                .unwrap(),
+                postcard::to_stdvec(w.resource::<Ledger>()).unwrap(),
+            )
+        };
+        let truth = record(a.world());
+        assert!(a.world().resource::<Ledger>().earned > 0.);
+        assert_eq!(a.world().resource::<FrozenCampaignProfile>(), &expected);
+        assert!(
+            !Replication::encode_persistent(a.world())
+                .iter()
+                .any(|b| b.key.starts_with("__campaign_profile_"))
+        );
+        assert!(save(a.world(), &plain).is_err());
+        assert!(!plain.exists());
+        save(a.world(), &path).unwrap();
+        let first = fs::read(&path).unwrap();
+        assert_eq!(
+            &first[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4],
+            b"CP02"
+        );
+        // Loading never consults the current local campaign profile.
+        let different = CampaignSettings::parse_fragment(include_str!(
+            "../assets/campaign-profiles/standard.toml"
+        ))
+        .unwrap();
+        let other = FrozenCampaignProfile::freeze(different).unwrap();
+        assert_ne!(other, expected);
+        a.world_mut().insert_resource(other.clone());
+        assert!(save(a.world(), &path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), first);
+        for _ in 0..2 {
+            let p = load(a.world(), &path).unwrap();
+            p.install(a.world_mut(), Role::Solo);
+            a.world_mut().run_schedule(StateTransition);
+            assert_eq!(a.world().resource::<FrozenCampaignProfile>(), &expected);
+            assert_eq!(record(a.world()), truth);
+            assert_eq!(
+                a.world()
+                    .resource::<crate::preferences::Preferences>()
+                    .master,
+                0.31
+            );
+            save(a.world(), &path).unwrap();
+        }
+        let healthy = fs::read(&path).unwrap();
+        let old_backup = fs::read(&backup).unwrap();
+        let canceled = SaveWork::capture(a.world(), &path)
+            .unwrap()
+            .stage(None)
+            .unwrap();
+        drop(canceled);
+        assert_eq!(fs::read(&path).unwrap(), healthy);
+        assert_eq!(fs::read(&backup).unwrap(), old_backup);
+        let recovered = campaign::recover_previous(a.world(), &path).unwrap();
+        recovered.install(a.world_mut(), Role::Solo);
+        assert_eq!(a.world().resource::<FrozenCampaignProfile>(), &expected);
+        assert_eq!(record(a.world()), truth);
+        // A test-only copy of the exact same historical volume without
+        // campaign metadata is byte-identical in the normal V4 codec.
+        let ordinary = f.root.join("ordinary-v4.eis");
+        let body = |w: &World| {
+            format_v4::encode_payload(
+                &CapturedRound::capture(w)
+                    .unwrap()
+                    .materialize(None)
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let same_typed_body = body(a.world());
+        let detached = a
+            .world_mut()
+            .remove_resource::<FrozenCampaignProfile>()
+            .unwrap();
+        assert_eq!(body(a.world()), same_typed_body);
+        save(a.world(), &ordinary).unwrap();
+        let ordinary_bytes = fs::read(&ordinary).unwrap();
+        a.world_mut().insert_resource(detached);
+        load(a.world(), &ordinary)
+            .unwrap()
+            .install(a.world_mut(), Role::Solo);
+        a.world_mut().run_schedule(StateTransition);
+        assert!(a.world().get_resource::<FrozenCampaignProfile>().is_none());
+        assert_eq!(record(a.world()), truth);
+        // Existing explicit V4->CP01 import remains available; it cannot
+        // silently assign a new typed profile to historical content.
+        let historical = f.root.join("historical.campaign.eis");
+        campaign::import_planet(a.world(), &ordinary, &historical, None).unwrap();
+        assert_eq!(fs::read(&ordinary).unwrap(), ordinary_bytes);
+        assert_eq!(
+            &fs::read(&historical).unwrap()[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4],
+            b"CP01"
+        );
+        load(a.world(), &historical)
+            .unwrap()
+            .install(a.world_mut(), Role::Solo);
+        assert!(a.world().get_resource::<FrozenCampaignProfile>().is_none());
+
+        // The ordinary historic constructor actively clears the resource.
+        session::begin_volume_session(a.world_mut(), Role::Solo, PlayerId::HOST, values, profile)
+            .unwrap();
+        assert!(a.world().get_resource::<FrozenCampaignProfile>().is_none());
+        println!(
+            "E114 CP02 real volume two marked roundtrips and recovery: same exact frozen profile, terrain and ledger"
+        );
     }
 
     #[test]

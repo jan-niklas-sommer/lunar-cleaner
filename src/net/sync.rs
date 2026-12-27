@@ -357,19 +357,11 @@ fn handle_requests(world: &mut World) {
                     // A host port already owned by this connection is released
                     // before bind, exactly as with the old area mode.
                     let seed = RandomState::new().build_hasher().finish();
-                    let prepared = Balancing::load_bundle(balancing::PATH).and_then(|(values, strata)| {
-                        let profile = if volume_requested() {
-                            Some(strata.ok_or("Volumenmodus benötigt [eisschichten] in balancing.toml")?
-                                .freeze(crate::balancing::strata::WorldSeed(seed), &values.welt)?)
-                        } else { None };
-                        Ok((values,profile))
-                    });
-                    let result = prepared.and_then(|(values,profile)| {
+                    let prepared = LocalRoundPlan::prepare(seed);
+                    let result = prepared.and_then(|plan| {
                         link.replace(None);
-                        let transport=Transport::host(port)?;
-                        if let Some(profile)=profile {
-                            begin_volume_session(world,Role::Host,PlayerId::HOST,values,profile)?;
-                        } else { begin_session(world,Role::Host,PlayerId::HOST,values,seed); }
+                        let transport = Transport::host(port)?;
+                        plan.install(world, Role::Host)?;
                         link.replace(Some(transport));
                         Ok(())
                     });
@@ -1068,6 +1060,7 @@ fn same_round(world: &World, snapshot: &GameSnapshot, info: &RoundInfo) -> bool 
         && world.resource::<LocalPlayer>().0 == snapshot.you
         && world.resource::<RoundInfo>().seed == info.seed
         && world.resource::<IceWorld>().volume().is_none()
+        && world.get_resource::<FrozenCampaignProfile>().is_none()
         && postcard::to_stdvec(world.resource::<Balancing>()).ok()
             == postcard::to_stdvec(&snapshot.balancing).ok()
 }
@@ -1312,6 +1305,124 @@ mod tests {
             h.resource::<PlanetGrid>().radius()
         );
         assert_eq!(*g.resource::<Role>(), Role::Guest);
+    }
+
+    #[test]
+    fn e114_localhost_frozen_campaign_overrides_divergent_guest_and_rejoin() {
+        use crate::balancing::{campaign::CampaignSettings, strata::WorldSeed};
+        let mut host = volume_net_app();
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        let compact = CampaignSettings::parse_fragment(include_str!(
+            "../../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let local = FrozenCampaignProfile::freeze(
+            CampaignSettings::parse_fragment(include_str!(
+                "../../assets/campaign-profiles/standard.toml"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let remote = FrozenCampaignProfile::freeze(compact.clone()).unwrap();
+        assert_ne!(local, remote);
+        // Observe what real RoundSetup receives, not a local fallback read.
+        #[derive(Resource, Default)]
+        struct SetupSeen(Option<FrozenCampaignProfile>);
+        fn seen(mut seen: ResMut<SetupSeen>, p: Option<Res<FrozenCampaignProfile>>) {
+            seen.0 = p.as_deref().cloned();
+        }
+        host.init_resource::<SetupSeen>()
+            .add_systems(RoundSetup, seen);
+        begin_campaign_volume_session(
+            host.world_mut(),
+            Role::Host,
+            PlayerId::HOST,
+            values,
+            profile,
+            compact,
+        )
+        .unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        assert_eq!(
+            host.world().resource::<SetupSeen>().0.as_ref(),
+            Some(&remote)
+        );
+        host.world_mut()
+            .resource_mut::<crate::shop::Inventory>()
+            .tools
+            .insert("atem".into());
+        let spawn = home_base::spawn_for(host.world(), PlayerId::HOST);
+        host.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::HOST, spawn);
+        let dir = {
+            let base = host.world().resource::<crate::game::home_base::HomeBase>();
+            crate::tools::use_tool::travel(base.anchor, base.forward, 24., 100.)
+        };
+        volume_heat(&mut host, dir, 317);
+        let transport = Transport::host(0).unwrap();
+        let address = format!("127.0.0.1:{}", transport.local_port().unwrap());
+        let code = transport.invite_code().unwrap();
+        host.world_mut()
+            .resource_mut::<NetLink>()
+            .replace(Some(transport));
+        let connect = |radius| {
+            let mut guest = guest_app(address.clone(), code.clone(), radius);
+            guest.insert_resource(local.clone());
+            guest
+                .init_resource::<SetupSeen>()
+                .add_systems(RoundSetup, seen);
+            guest
+        };
+        let mut guest = connect(74.);
+        await_network(&mut host, &mut guest, |_, g| {
+            g.world().resource::<NetLink>().guest.ready
+        });
+        same_volume(&host, &guest, dir);
+        assert_eq!(guest.world().resource::<FrozenCampaignProfile>(), &remote);
+        assert_eq!(
+            guest.world().resource::<SetupSeen>().0.as_ref(),
+            Some(&remote)
+        );
+        let epoch = guest.world().resource::<SnapshotEpoch>().0;
+        let prior = volume_fingerprint(host.world());
+        volume_heat(&mut host, dir, 317);
+        let truth = volume_fingerprint(host.world());
+        assert_ne!(
+            truth, prior,
+            "real delta required for frozen profile regression"
+        );
+        await_network(&mut host, &mut guest, |_, g| {
+            volume_fingerprint(g.world()) == truth
+        });
+        assert_eq!(guest.world().resource::<SnapshotEpoch>().0, epoch);
+        assert_eq!(guest.world().resource::<FrozenCampaignProfile>(), &remote);
+        guest.world_mut().resource_mut::<NetLink>().replace(None);
+        let started = std::time::Instant::now();
+        while host.world().resource::<NetLink>().host.guest_present {
+            host_receive(host.world_mut());
+            host_send(host.world_mut());
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        drop(guest);
+        let mut again = connect(99.);
+        await_network(&mut host, &mut again, |_, g| {
+            g.world().resource::<NetLink>().guest.ready
+        });
+        same_volume(&host, &again, dir);
+        assert_eq!(again.world().resource::<FrozenCampaignProfile>(), &remote);
+        assert_eq!(
+            again.world().resource::<SetupSeen>().0.as_ref(),
+            Some(&remote)
+        );
+        println!(
+            "E114 real localhost: selected host profile installed before RoundSetup, exact delta and fresh divergent local guest rejoin"
+        );
     }
 
     #[test]

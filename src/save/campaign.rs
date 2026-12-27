@@ -7,7 +7,7 @@ use super::{
     format_v4, kind, prepare_cancellable, stage_sections, versions,
 };
 use crate::{
-    session::{Role, RoundInfo, SnapshotEpoch},
+    session::{FrozenCampaignProfile, Role, RoundInfo, SnapshotEpoch},
     test_world::{self, Context},
 };
 use bevy::prelude::*;
@@ -20,6 +20,8 @@ use std::{
 
 pub(super) const VERSION: u32 = 5;
 const MAGIC: &[u8; 4] = b"CP01";
+const MAGIC_PROFILE: &[u8; 4] = b"CP02";
+const META_HEADER: usize = 12;
 const HEADER: usize = 40;
 const ENTRY: usize = 20;
 const MAX_PLANETS: usize = 256;
@@ -50,6 +52,7 @@ struct Archive {
     active: PlanetId,
     next: u64,
     planets: Vec<Planet>,
+    frozen_profile: Option<FrozenCampaignProfile>,
 }
 impl Archive {
     fn new(body: Vec<u8>) -> Result<Self, String> {
@@ -62,6 +65,7 @@ impl Archive {
             id: CampaignId(id),
             active: PlanetId(1),
             next: 2,
+            frozen_profile: None,
             planets: vec![Planet {
                 id: PlanetId(1),
                 body,
@@ -74,6 +78,15 @@ impl Archive {
             .find(|p| p.id == id)
             .map(|p| p.body.as_slice())
             .ok_or("Planet gehört nicht zu dieser Kampagne.".into())
+    }
+    fn checked_snapshot(&self, id: PlanetId) -> Result<SaveSnapshot, String> {
+        let snapshot = format_v4::decode_payload(self.body(id)?)?;
+        if self.frozen_profile.is_some()
+            && !matches!(&snapshot.world, format_v4::SavedWorld::Volume(_))
+        {
+            return Err("Eingefrorene Kampagnenprofile benoetigen einen Volumenplaneten.".into());
+        }
+        Ok(snapshot)
     }
     fn summary(&self) -> CampaignSummary {
         CampaignSummary {
@@ -93,10 +106,16 @@ impl Archive {
     }
     fn encode(&self) -> Result<Vec<u8>, String> {
         self.body(self.active)?;
+        let meta = self
+            .frozen_profile
+            .as_ref()
+            .map(FrozenCampaignProfile::encode)
+            .transpose()?;
+        let initial = HEADER + meta.as_ref().map_or(0, |p| META_HEADER + p.len());
         let len = self
             .planets
             .iter()
-            .try_fold(HEADER, |n, p| {
+            .try_fold(initial, |n, p| {
                 n.checked_add(ENTRY)?.checked_add(p.body.len())
             })
             .filter(|&n| n <= depth::MAX_SAVE_PAYLOAD)
@@ -104,11 +123,16 @@ impl Archive {
         let mut b = Vec::new();
         b.try_reserve_exact(len)
             .map_err(|_| "Zu wenig Speicher für Kampagne.")?;
-        b.extend_from_slice(MAGIC);
+        b.extend_from_slice(if meta.is_some() { MAGIC_PROFILE } else { MAGIC });
         b.extend_from_slice(&self.id.0);
         b.extend_from_slice(&self.active.0.to_le_bytes());
         b.extend_from_slice(&self.next.to_le_bytes());
         b.extend_from_slice(&(self.planets.len() as u32).to_le_bytes());
+        if let Some(meta) = meta {
+            b.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+            b.extend_from_slice(&depth::checksum(&meta).to_le_bytes());
+            b.extend_from_slice(&meta);
+        }
         for p in &self.planets {
             b.extend_from_slice(&p.id.0.to_le_bytes());
             b.extend_from_slice(&(p.body.len() as u32).to_le_bytes());
@@ -122,7 +146,7 @@ impl Archive {
             return Err("Kampagne zu groß.".into());
         }
         let h = take(&mut b, HEADER)?;
-        if &h[..4] != MAGIC {
+        if &h[..4] != MAGIC && &h[..4] != MAGIC_PROFILE {
             return Err("Unbekanntes Kampagnenformat.".into());
         }
         let id = CampaignId(h[4..20].try_into().unwrap());
@@ -132,6 +156,20 @@ impl Archive {
         if id.0 == [0; 16] || count == 0 || count > MAX_PLANETS || count > b.len() / ENTRY {
             return Err("Ungültiger Kampagnenkopf.".into());
         }
+        let frozen_profile = if &h[..4] == MAGIC_PROFILE {
+            let mh = take(&mut b, META_HEADER)?;
+            let n = u32::from_le_bytes(mh[..4].try_into().unwrap()) as usize;
+            if n > FrozenCampaignProfile::MAX_BYTES {
+                return Err("Kampagnenprofil-Metadaten zu gross.".into());
+            }
+            let raw = take(&mut b, n)?;
+            if depth::checksum(raw) != u64::from_le_bytes(mh[4..].try_into().unwrap()) {
+                return Err("Beschaedigtes Kampagnenprofil.".into());
+            }
+            Some(FrozenCampaignProfile::decode(raw)?)
+        } else {
+            None
+        };
         let mut planets = Vec::with_capacity(count);
         let mut last = 0;
         for _ in 0..count {
@@ -164,6 +202,7 @@ impl Archive {
             active,
             next,
             planets,
+            frozen_profile,
         };
         a.body(active)?;
         Ok(a)
@@ -305,7 +344,9 @@ fn stage(
             f.read_exact(&mut prefix).map_err(|e| e.to_string())?;
             if head.version != VERSION
                 || prefix[..depth::SAVE_HEADER_BYTES] != head.header_kind(kind(ctx))
-                || &prefix[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4] != MAGIC
+                || (&prefix[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4] != MAGIC
+                    && &prefix[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4]
+                        != MAGIC_PROFILE)
                 || prefix[depth::SAVE_HEADER_BYTES + 4..] != a.id.0
             {
                 return Err(
@@ -343,8 +384,12 @@ pub(super) fn stage_round(
     snapshot: SaveSnapshot,
     body: Vec<u8>,
     active: Option<ActivePlanet>,
+    frozen_profile: Option<FrozenCampaignProfile>,
     cancel: Option<&AtomicBool>,
 ) -> Result<(PendingFile, PendingCampaign), String> {
+    if frozen_profile.is_some() && !matches!(&snapshot.world, format_v4::SavedWorld::Volume(_)) {
+        return Err("Eingefrorene Kampagne braucht eine Volumenrunde.".into());
+    }
     let identity = frozen_identity(&snapshot)?;
     prepare_cancellable(registry, snapshot, cancel)?;
     let old = existing_head(path, ctx)?
@@ -357,6 +402,9 @@ pub(super) fn stage_round(
             );
         }
         let mut a = Archive::decode(bytes)?;
+        if a.frozen_profile != frozen_profile {
+            return Err("Kampagnenprofil passt nicht zur gespeicherten eingefrorenen Kampagne; keine automatische Migration.".into());
+        }
         let planet = if let Some(link) = active {
             if link.id != a.id {
                 return Err("Geladene Runde gehört zu einer anderen Kampagne.".into());
@@ -368,7 +416,7 @@ pub(super) fn stage_round(
             }
             a.active
         };
-        let prior = format_v4::decode_payload(a.body(planet)?)?;
+        let prior = a.checked_snapshot(planet)?;
         if frozen_identity(&prior)? != identity {
             return Err("Seed, Raster oder Weltprofil des Planeten stimmen nicht überein.".into());
         }
@@ -377,14 +425,16 @@ pub(super) fn stage_round(
         let prev_active = if planet == a.active {
             prior
         } else {
-            format_v4::decode_payload(a.body(a.active)?)?
+            a.checked_snapshot(a.active)?
         };
         prepare_cancellable(registry, prev_active, cancel)?;
         a.planets.iter_mut().find(|p| p.id == planet).unwrap().body = body;
         a.active = planet;
         a
     } else {
-        Archive::new(body)?
+        let mut a = Archive::new(body)?;
+        a.frozen_profile = frozen_profile;
+        a
     };
     stage(path, ctx, &a, old, cancel)
 }
@@ -396,7 +446,8 @@ pub(super) fn prepare_loaded(
 ) -> Result<Prepared, String> {
     let a = Archive::decode(bytes)?;
     let planet = selected.unwrap_or(a.active);
-    let mut p = prepare_cancellable(world, format_v4::decode_payload(a.body(planet)?)?, None)?;
+    let mut p = prepare_cancellable(world, a.checked_snapshot(planet)?, None)?;
+    p.frozen_profile = a.frozen_profile.clone();
     p.campaign = Some(ActivePlanet {
         id: a.id,
         planet,
@@ -459,10 +510,13 @@ pub fn import_planet(
             return Err("Ziel ist kein Kampagnen-Spielstand.".into());
         }
         let mut a = Archive::decode(b)?;
+        if a.frozen_profile.is_some() {
+            return Err("Historischen Einzelplaneten nicht automatisch einem eingefrorenen Kampagnenprofil zuweisen.".into());
+        }
         if expected != Some(a.id) {
             return Err("Kampagnen-ID nicht bestätigt.".into());
         }
-        prepare_cancellable(world, format_v4::decode_payload(a.body(a.active)?)?, None)?;
+        prepare_cancellable(world, a.checked_snapshot(a.active)?, None)?;
         let id = a.push(body)?;
         (a, id)
     } else {
@@ -516,7 +570,7 @@ pub fn restore_previous_as(
     }
     let a = Archive::decode(&b)?;
     for planet in &a.planets {
-        prepare_cancellable(world, format_v4::decode_payload(&planet.body)?, None)?;
+        prepare_cancellable(world, a.checked_snapshot(planet.id)?, None)?;
     }
     let (file, pending) = stage(destination, ctx, &a, None, None)?;
     pending.publish(file, ctx)?;
@@ -537,6 +591,7 @@ mod tests {
             id: CampaignId([7; 16]),
             active: PlanetId(1),
             next: 2,
+            frozen_profile: None,
             planets: vec![Planet {
                 id: PlanetId(1),
                 body: bytes(5),
@@ -577,5 +632,40 @@ mod tests {
         corrupt = b.clone();
         corrupt.push(0);
         assert!(Archive::decode(&corrupt).is_err(), "trailing data");
+    }
+    #[test]
+    fn e114_cp02_profile_section_exact_and_invalid_metadata_rejected() {
+        let settings = crate::balancing::campaign::CampaignSettings::parse_fragment(include_str!(
+            "../../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let frozen = FrozenCampaignProfile::freeze(settings).unwrap();
+        let mut a = Archive::new(bytes(3)).unwrap();
+        let old = a.encode().unwrap();
+        assert_eq!(&old[..4], b"CP01");
+        assert_eq!(Archive::decode(&old).unwrap().encode().unwrap(), old);
+        a.frozen_profile = Some(frozen.clone());
+        let b = a.encode().unwrap();
+        assert_eq!(&b[..4], b"CP02");
+        let decoded = Archive::decode(&b).unwrap();
+        assert_eq!(decoded.frozen_profile, Some(frozen));
+        assert_eq!(decoded.encode().unwrap(), b);
+        assert_eq!(decoded.body(PlanetId(1)).unwrap(), bytes(3));
+        for n in 0..b.len() {
+            assert!(Archive::decode(&b[..n]).is_err());
+        }
+        let mut big = b.clone();
+        big[HEADER..HEADER + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Archive::decode(&big).is_err());
+        let mut corrupt = b.clone();
+        corrupt[HEADER + META_HEADER] ^= 1;
+        assert!(Archive::decode(&corrupt).is_err());
+        // Correct outer checksum but unsupported typed profile version.
+        let mut unknown = b.clone();
+        let len = u32::from_le_bytes(unknown[HEADER..HEADER + 4].try_into().unwrap()) as usize;
+        unknown[HEADER + META_HEADER..HEADER + META_HEADER + 4].copy_from_slice(b"FCP9");
+        let hash = depth::checksum(&unknown[HEADER + META_HEADER..HEADER + META_HEADER + len]);
+        unknown[HEADER + 4..HEADER + 12].copy_from_slice(&hash.to_le_bytes());
+        assert!(Archive::decode(&unknown).is_err());
     }
 }
