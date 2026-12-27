@@ -230,23 +230,29 @@ mod tests {
                     .is_ok_and(|at| at.remaining_m > 0.)
             })
             .expect("actual covered column");
-        let ToolEmission::Continuous(rate) =
+        // Atem is the actual stock pulse emitter (not a continuous rate).
+        // Use the same bounded represented pulse budget as the E137 route.
+        let ToolEmission::Pulse { hit: pulse, interval_s } =
             thermal::tool_emission(&values, &ice.volume().unwrap().profile, "atem").unwrap()
         else {
-            panic!("actual starter heat type")
+            panic!("actual stock starter pulse")
         };
-        let heat = rate
-            .over_ticks(0, (crate::session::TICK_HZ * 20.) as u64)
-            .unwrap();
+        let seconds = 20.;
+        let pulses = (seconds / interval_s).floor() as u64;
+        assert!(pulses > 0);
+        let heat = thermal::ThermalHit {
+            family: pulse.family,
+            energy_uj: pulse.energy_uj.checked_mul(pulses).unwrap(),
+        };
         let hit = VolumeHit {
             surface: SurfaceHit {
                 cause: Cause::Player(PlayerId::HOST),
                 shape: HitShape::Disc {
                     center: dir,
-                    radius_m: 0.6,
+                    radius_m: 0.07,
                 },
                 thermal: Some(heat),
-                max_area_m2: None,
+                max_area_m2: Some(values.werkzeuge["atem"].m2_pro_s.unwrap()*seconds),
             },
             thermal: heat,
         };
