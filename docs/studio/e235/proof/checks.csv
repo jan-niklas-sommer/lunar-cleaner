@@ -1,0 +1,12 @@
+shot,ready_glbs,e169_passes,pass_visibility,original_cubemap
+day,17,1,Visible,same
+dusk,17,1,Visible,same
+snow,17,1,Visible,same
+night,17,1,Visible,same
+weather-mid,17,1,Visible,same
+ascent-25,17,1,Visible,same
+ascent-75,17,1,Visible,same
+orbit,17,1,Hidden,same
+orbit-control,17,1,Hidden,same
+reduced-a,17,1,Visible,same
+reduced-b,17,1,Visible,same

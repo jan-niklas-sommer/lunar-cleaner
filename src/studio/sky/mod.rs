@@ -1,5 +1,6 @@
 //! E169: presentation-only, projection-space sky. No clock or lighting ownership.
 //! The adapter supplies a validated radial frame, solar parameters and phase.
+mod painted;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::{NoFrustumCulling, RenderLayers},
@@ -10,6 +11,8 @@ use bevy::{
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
 };
+pub use painted::{CLOUD_RELIEF, PAINTED_SHADER, PaintedRig, PaintedSky, SkyMood};
+use painted::{MotionLatch, PaintedMaterial, load_relief};
 
 /// Default opt-in background layer. Caller must add it to the desired perspective
 /// camera's own RenderLayers; other cameras, minimaps etc. need not opt in.
@@ -26,19 +29,28 @@ impl RadialFrame {
     /// East must be a nonparallel meridian tangent supplied by the world adapter.
     /// No longitude extraction or cross(global pole, up) singularity at poles.
     pub fn from_up_east(up: Vec3, east_hint: Vec3) -> Result<Self, &'static str> {
-        if !up.is_finite() || !east_hint.is_finite() || up.length_squared() < 1e-10 {
-            return Err("invalid radial up/east");
-        }
-        let up = up.normalize();
+        // A finite vector can still overflow length_squared/dot. Fail closed,
+        // not to a frame with NaNs. Normalize hints before angular tests.
+        let checked_unit = |v: Vec3| {
+            let square = v.length_squared();
+            if !square.is_finite() || square < 1e-10 {
+                None
+            } else {
+                v.try_normalize()
+            }
+        };
+        let up = checked_unit(up).ok_or("invalid radial up")?;
+        let east_hint = checked_unit(east_hint).ok_or("invalid east hint")?;
         let tangent = east_hint - up * up.dot(east_hint);
-        if tangent.length_squared() < 1e-10 {
-            return Err("east parallel to radial up (supply a meridian tangent)");
-        }
-        let east = tangent.normalize();
+        let east = checked_unit(tangent)
+            .ok_or("east parallel to radial up (supply a meridian tangent)")?;
+        let north = checked_unit(up.cross(east)).ok_or("invalid north tangent")?;
+        // Cross back once: projected near-parallel inputs can have a small
+        // radial residue after subtraction in f32. Rebuild a truly tangent east.
         Ok(Self {
             up,
-            east,
-            north: up.cross(east).normalize(),
+            east: north.cross(up),
+            north,
         })
     }
 }
@@ -221,14 +233,27 @@ impl Material for SkyMaterial {
         false
     }
 }
+/// Exactly one projection-space mesh for both the legacy and approved painted sky.
 #[derive(Component)]
-struct StudioSkyBackground;
+pub struct StudioSkyBackground;
+
+#[derive(Default)]
+struct SkyCache {
+    previous_variant: Option<bool>,
+    original: Option<Handle<SkyMaterial>>,
+    painted: Option<Handle<PaintedMaterial>>,
+    relief: Option<Handle<Image>>,
+    motion: MotionLatch,
+}
 
 pub struct StudioSkyPlugin;
 impl Plugin for StudioSkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SkyPresentation>()
-            .add_plugins(MaterialPlugin::<SkyMaterial>::default())
+            .add_plugins((
+                MaterialPlugin::<SkyMaterial>::default(),
+                MaterialPlugin::<PaintedMaterial>::default(),
+            ))
             .add_systems(Startup, spawn_background)
             .add_systems(PostUpdate, update_background);
     }
@@ -236,7 +261,6 @@ impl Plugin for StudioSkyPlugin {
 fn spawn_background(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<SkyMaterial>>,
     s: Res<SkyPresentation>,
 ) {
     let mut mesh = Mesh::new(
@@ -249,13 +273,11 @@ fn spawn_background(
         Mesh::ATTRIBUTE_POSITION,
         vec![[-1., -1., 0.], [3., -1., 0.], [-1., 3., 0.]],
     );
-    let mat = SkyMaterial::from_state(&s)
-        .unwrap_or_else(|_| SkyMaterial::from_state(&SkyPresentation::default()).unwrap());
+
     commands.spawn((
         Name::new("Studio E169 atmosphere background"),
         StudioSkyBackground,
         Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(materials.add(mat)),
         Transform::IDENTITY,
         Visibility::Hidden,
         RenderLayers::layer(s.layer),
@@ -264,32 +286,88 @@ fn spawn_background(
         NotShadowReceiver,
     ));
 }
+#[allow(clippy::too_many_arguments)]
 fn update_background(
+    mut commands: Commands,
     s: Res<SkyPresentation>,
-    mut materials: ResMut<Assets<SkyMaterial>>,
-    mut sky: Query<(&MeshMaterial3d<SkyMaterial>, &mut Visibility), With<StudioSkyBackground>>,
+    art: Option<Res<PaintedSky>>,
+    server: Res<AssetServer>,
+    mut originals: ResMut<Assets<SkyMaterial>>,
+    mut paintings: ResMut<Assets<PaintedMaterial>>,
+    mut cache: Local<SkyCache>,
+    mut sky: Query<(Entity, &mut Visibility), With<StudioSkyBackground>>,
 ) {
-    if !s.is_changed() {
+    let painted = art.is_some();
+    let changed = cache.previous_variant != Some(painted);
+    if !changed && !s.is_changed() && !art.as_ref().is_some_and(|p| p.is_changed()) {
         return;
     }
-    for (mat, mut visibility) in &mut sky {
-        if !s.enabled {
-            *visibility = Visibility::Hidden;
-            continue;
+    let Ok((entity, mut visibility)) = sky.single_mut() else {
+        return;
+    };
+    cache.previous_variant = Some(painted);
+    if !s.enabled || art.as_ref().is_some_and(|p| p.orbit == 1.) {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    }
+    if let Some(art) = art {
+        if let Err(detail) = art.validate().and_then(|_| s.input.frame().map(|_| ())) {
+            warn!("E235 sky off: {detail}");
+            visibility.set_if_neq(Visibility::Hidden);
+            return;
         }
-        match SkyMaterial::from_state(&s) {
-            Ok(valid) => {
-                if let Some(mut current) = materials.get_mut(&mat.0) {
-                    *current = valid;
-                    *visibility = Visibility::Visible;
-                }
+        let relief = cache
+            .relief
+            .get_or_insert_with(|| load_relief(&server))
+            .clone();
+        let phase = cache.motion.sample(s.input.motion_phase, s.reduced_motion);
+        let Ok(material) = PaintedMaterial::from_state(&s, *art, phase, relief) else {
+            return;
+        };
+        let handle = if let Some(handle) = cache.painted.as_ref() {
+            if let Some(mut old) = paintings.get_mut(handle) {
+                *old = material;
             }
+            handle.clone()
+        } else {
+            let handle = paintings.add(material);
+            cache.painted = Some(handle.clone());
+            handle
+        };
+        // At end of this schedule, this is the only material on the one E169 mesh.
+        if changed || *visibility != Visibility::Visible {
+            commands
+                .entity(entity)
+                .remove::<MeshMaterial3d<SkyMaterial>>()
+                .insert(MeshMaterial3d(handle));
+        }
+    } else {
+        let mat = match SkyMaterial::from_state(&s) {
+            Ok(m) => m,
             Err(detail) => {
                 warn!("E169 sky off: {detail}");
-                *visibility = Visibility::Hidden;
+                visibility.set_if_neq(Visibility::Hidden);
+                return;
             }
+        };
+        let handle = if let Some(handle) = cache.original.as_ref() {
+            if let Some(mut old) = originals.get_mut(handle) {
+                *old = mat;
+            }
+            handle.clone()
+        } else {
+            let h = originals.add(mat);
+            cache.original = Some(h.clone());
+            h
+        };
+        if changed || *visibility != Visibility::Visible {
+            commands
+                .entity(entity)
+                .remove::<MeshMaterial3d<PaintedMaterial>>()
+                .insert(MeshMaterial3d(handle));
         }
     }
+    visibility.set_if_neq(Visibility::Visible);
 }
 #[cfg(test)]
 mod tests {
