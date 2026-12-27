@@ -202,7 +202,7 @@ impl StationSave {
 /// moving-collider/route acceptance are still absent. A future real release
 /// must register the exact measured approved content, not merely a filename.
 fn approved_path(path:&str)->bool{APPROVED_PAID_CONTENT.iter().any(|(approved,_,_)|*approved==path)}
-fn verify_approved_path(path:&str)->Result<(),String>{
+pub(crate) fn verify_approved_path(path:&str)->Result<(),String>{
     use std::io::Read;
     let local=std::path::Path::new("assets").join(path);
     let actual=std::fs::symlink_metadata(&local).map_err(|_|format!("E129/E130 bezahltes Originalmodell fehlt: {path}"))?;

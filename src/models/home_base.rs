@@ -1104,7 +1104,12 @@ mod expansion_import {
         },
         session::{FrozenCampaignProfile, SnapshotEpoch},
     };
-    use bevy::{math::Affine3A, mesh::VertexAttributeValues, world_serialization::WorldAssetRoot};
+    use bevy::{
+        gltf::GltfAssetLabel,
+        math::Affine3A,
+        mesh::VertexAttributeValues,
+        world_serialization::{WorldAsset, WorldAssetRoot},
+    };
     use std::collections::{BTreeMap, BTreeSet};
     const TOL: f64 = 0.02;
     #[derive(Component, Clone, Copy)]
@@ -1113,9 +1118,23 @@ mod expansion_import {
         path: &'static str,
         epoch: u64,
         checked: Option<Entity>,
+        stamp: FileStamp,
+        invalidated: bool,
     }
-    pub(crate) fn asset_exists(path: &str) -> bool {
-        std::path::Path::new("assets").join(path).is_file()
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct FileStamp {
+        len: u64,
+        modified: std::time::SystemTime,
+    }
+    fn file_stamp(path: &str) -> Option<FileStamp> {
+        let m = std::fs::symlink_metadata(std::path::Path::new("assets").join(path)).ok()?;
+        if !m.is_file() {
+            return None;
+        }
+        Some(FileStamp {
+            len: m.len(),
+            modified: m.modified().ok()?,
+        })
     }
     fn nodes(world: &World, root: Entity) -> Vec<Entity> {
         let mut todo = vec![root];
@@ -1130,6 +1149,21 @@ mod expansion_import {
             }
         }
         out
+    }
+    /// Refuse a bounded traversal rather than silently truncating duplicate
+    /// nodes/geometry beyond the existing scene budget.
+    fn validate_tree(world: &World, root: Entity) -> Result<(), String> {
+        let mut todo = vec![root];
+        let mut seen = BTreeSet::new();
+        while let Some(e) = todo.pop() {
+            if seen.len() >= 10_000 || !seen.insert(e) || world.get_entity(e).is_err() {
+                return Err("E129/E130 invalid or oversized imported hierarchy".into());
+            }
+            if let Some(children) = world.get::<Children>(e) {
+                todo.extend(children.into_iter().copied());
+            }
+        }
+        Ok(())
     }
     fn named(world: &World, import: Entity, name: &str) -> Result<Entity, String> {
         let all: Vec<_> = nodes(world, import)
@@ -1146,9 +1180,13 @@ mod expansion_import {
         let mut a = Affine3A::IDENTITY;
         for _ in 0..24 {
             if node == root {
-                return Some(a);
+                return a.to_cols_array().iter().all(|v| v.is_finite()).then_some(a);
             }
-            a = world.get::<Transform>(node)?.compute_affine() * a;
+            let t = world.get::<Transform>(node)?;
+            if !t.translation.is_finite() || !t.rotation.is_finite() || !t.scale.is_finite() {
+                return None;
+            }
+            a = t.compute_affine() * a;
             node = world.get::<ChildOf>(node)?.parent();
         }
         None
@@ -1184,7 +1222,14 @@ mod expansion_import {
     ) -> Result<(), String> {
         let a = anchor(world, root, import, &format!("{name}_Min"))?;
         let b = anchor(world, root, import, &format!("{name}_Max"))?;
-        if a.distance(want.min) > TOL || b.distance(want.max) > TOL {
+        if !a.is_finite()
+            || !b.is_finite()
+            || !want.min.is_finite()
+            || !want.max.is_finite()
+            || a.cmpgt(b).any()
+            || a.distance(want.min) > TOL
+            || b.distance(want.max) > TOL
+        {
             return Err(format!("{name} tatsächliche Grenzen weichen ab"));
         }
         Ok(())
@@ -1193,25 +1238,83 @@ mod expansion_import {
         let handle = world.get::<Mesh3d>(e)?;
         let meshes = world.get_resource::<Assets<Mesh>>()?;
         let mesh = meshes.get(&handle.0)?;
+        if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
+            return None;
+        }
         let VertexAttributeValues::Float32x3(p) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)? else {
             return None;
         };
         let a = relative(world, root, e)?;
-        let vertices = p
+        if p.is_empty() {
+            return None;
+        }
+        let vertices: Vec<_> = p
             .iter()
             .map(|p| a.transform_point3(Vec3::from_array(*p)).as_dvec3())
             .collect();
         let idx = mesh
             .indices()
-            .map_or_else(|| (0..p.len()).collect(), |i| i.iter().collect());
+            .map_or_else(|| (0..p.len()).collect::<Vec<_>>(), |i| i.iter().collect());
+        if vertices.iter().any(|v| !v.is_finite())
+            || idx.len() < 3
+            || idx.len() % 3 != 0
+            || idx.iter().any(|i| *i >= vertices.len())
+        {
+            return None;
+        }
+        if !idx.chunks_exact(3).any(|i| {
+            (vertices[i[1]] - vertices[i[0]])
+                .cross(vertices[i[2]] - vertices[i[0]])
+                .length_squared()
+                > 1e-14
+        }) {
+            return None;
+        }
         Some((vertices, idx))
     }
-    fn subtree_bounds(world: &World, root: Entity, node: Entity) -> Option<LocalBounds> {
+    /// Candidate root stays intentionally hidden prior to paid approval; an
+    /// authored hidden ancestor INSIDE it must not count as real visible art.
+    fn visible_inside(world: &World, import: Entity, mut e: Entity) -> bool {
+        for _ in 0..24 {
+            if e == import {
+                return true;
+            }
+            if world.get::<Visibility>(e) == Some(&Visibility::Hidden) {
+                return false;
+            }
+            let Some(p) = world.get::<ChildOf>(e) else {
+                return false;
+            };
+            e = p.parent();
+        }
+        false
+    }
+    fn loaded_material(world: &World, e: Entity) -> bool {
+        world
+            .get::<MeshMaterial3d<StandardMaterial>>(e)
+            .is_some_and(|m| {
+                world
+                    .get_resource::<Assets<StandardMaterial>>()
+                    .is_some_and(|a| a.get(&m.0).is_some())
+            })
+    }
+    fn subtree_bounds(
+        world: &World,
+        root: Entity,
+        import: Entity,
+        node: Entity,
+    ) -> Option<LocalBounds> {
         let mut min = DVec3::splat(f64::INFINITY);
         let mut max = DVec3::splat(f64::NEG_INFINITY);
         let mut present = false;
         for e in nodes(world, node) {
-            if let Some((v, _)) = mesh_vertices(world, root, e) {
+            if world.get::<Mesh3d>(e).is_some() && visible_inside(world, import, e) {
+                // Hidden authoring helpers cannot count as visible moving
+                // geometry. Every visible part must actually be loaded.
+                let (v, _) = mesh_vertices(world, root, e)?;
+                if !loaded_material(world, e) {
+                    return None;
+                }
                 for p in v {
                     if !p.is_finite() {
                         return None;
@@ -1330,15 +1433,17 @@ mod expansion_import {
         let mut y = f64::NEG_INFINITY;
         for e in nodes(world, import) {
             if !hidden.contains(&e)
-                && world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some()
-                && world.get::<Visibility>(e) != Some(&Visibility::Hidden)
+                && visible_inside(world, import, e)
+                && world.get::<Mesh3d>(e).is_some()
             {
-                if let Some((p, _)) = mesh_vertices(world, root, e) {
-                    if !p.is_empty() {
-                        count += 1;
-                        y = y.max(p.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max));
-                    }
+                if !loaded_material(world, e) {
+                    return false;
                 }
+                let Some((p, _)) = mesh_vertices(world, root, e) else {
+                    return false;
+                };
+                count += 1;
+                y = y.max(p.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max));
             }
         }
         count >= 3 && y >= top - TOL
@@ -1369,8 +1474,10 @@ mod expansion_import {
         // clear, flush/open state. No synthetic pose or guessed door opening.
         let lift = named(world, import, "Joint_Lift")?;
         let door = named(world, import, "Joint_GarageDoor")?;
-        let lift = subtree_bounds(world, root, lift).ok_or("Joint_Lift ohne reale Meshes")?;
-        let door = subtree_bounds(world, root, door).ok_or("Joint_GarageDoor ohne reale Meshes")?;
+        let lift = subtree_bounds(world, root, import, lift)
+            .ok_or("Joint_Lift ohne vollständige sichtbare reale Meshes")?;
+        let door = subtree_bounds(world, root, import, door)
+            .ok_or("Joint_GarageDoor ohne vollständige sichtbare reale Meshes")?;
         let zone = p
             .zones
             .iter()
@@ -1415,7 +1522,8 @@ mod expansion_import {
             if let Some(sweep) = b.door_sweep {
                 verify_bounds(world, root, import, &format!("{k}_DoorSweep"), sweep)?;
                 let node = named(world, import, &format!("Joint_Door_{id:?}"))?;
-                let leaf = subtree_bounds(world, root, node).ok_or("physischer Türflügel fehlt")?;
+                let leaf = subtree_bounds(world, root, import, node)
+                    .ok_or("physischer sichtbarer Türflügel fehlt")?;
                 if overlaps(leaf, sweep) {
                     return Err(format!(
                         "echter Türflügel {id:?} ist nicht aus dem Fahrweg geöffnet"
@@ -1443,18 +1551,57 @@ mod expansion_import {
             open,
         ))
     }
-    fn active_import(world: &World, root: Entity) -> Option<Entity> {
-        world.get::<ModelReady>(root)?;
+    fn active_import(world: &World, root: Entity, path: &str) -> Result<Option<Entity>, String> {
+        if !world.get::<ModelSlot>(root).is_some_and(|s| s.path == path) {
+            return Err("E129/E130 unexpected station ModelSlot".into());
+        }
+        if world.get::<ModelReady>(root).is_none() {
+            return Ok(None);
+        }
         let mut matches = world
-            .get::<Children>(root)?
+            .get::<Children>(root)
             .into_iter()
-            .copied()
-            .filter(|n| {
-                world.get::<WorldAssetRoot>(*n).is_some()
-                    && world.get::<Visibility>(*n) != Some(&Visibility::Hidden)
+            .flat_map(|c| c.into_iter().copied())
+            .filter(|e| {
+                world.get::<WorldAssetRoot>(*e).is_some()
+                    && world.get::<Visibility>(*e) != Some(&Visibility::Hidden)
             });
-        let first = matches.next()?;
-        matches.next().is_none().then_some(first)
+        let Some(first) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err("E129/E130 ambiguous active station import".into());
+        }
+        let handle = &world.get::<WorldAssetRoot>(first).unwrap().0;
+        let server = world
+            .get_resource::<AssetServer>()
+            .ok_or("E129/E130 missing actual AssetServer")?;
+        if server.get_path(handle.id()).as_ref()
+            != Some(&GltfAssetLabel::Scene(0).from_asset(path.to_owned()))
+        {
+            return Err("E129/E130 station is not exact authored GLB Scene(0)".into());
+        }
+        if !server.is_loaded_with_dependencies(handle.id())
+            || !world
+                .get_resource::<Assets<WorldAsset>>()
+                .is_some_and(|w| w.get(handle).is_some())
+        {
+            return Ok(None);
+        }
+        Ok(Some(first))
+    }
+    fn hide_and_clear(world: &mut World, entity: Option<Entity>, workshop: bool, gate: AssetGate) {
+        if let Some(e) = entity {
+            if let Some(mut visibility) = world.get_mut::<Visibility>(e) {
+                visibility.set_if_neq(Visibility::Hidden);
+            }
+        }
+        let mut art = world.resource_mut::<StationAssets>();
+        if workshop {
+            art.clear_workshop(gate);
+        } else {
+            art.clear_hangar(gate);
+        }
     }
     pub(super) fn sync_modules(world: &mut World) {
         if !world.contains_resource::<StationAssets>() {
@@ -1498,7 +1645,6 @@ mod expansion_import {
             if !desired
                 .iter()
                 .any(|(is_w, path, _)| *is_w == m.workshop && *path == m.path && m.epoch == epoch)
-                || !asset_exists(m.path)
             {
                 let _ = world.despawn(e);
             }
@@ -1513,60 +1659,80 @@ mod expansion_import {
                 };
                 continue;
             };
-            if !asset_exists(path) {
-                let mut a = world.resource_mut::<StationAssets>();
-                if is_w {
-                    a.clear_workshop(AssetGate::Missing)
-                } else {
-                    a.clear_hangar(AssetGate::Missing)
-                };
-                continue;
-            }
-            let base = base.as_ref().unwrap();
-            let origin = world.resource::<WorldOrigin>().0;
-            let entity = existing
+            let existing_entity = existing
                 .iter()
                 .find(|(e, m)| m.path == path && m.epoch == epoch && world.get_entity(*e).is_ok())
-                .map(|(e, _)| *e)
-                .unwrap_or_else(|| {
-                    world
-                        .spawn((
-                            ModuleVisual {
-                                workshop: is_w,
-                                path,
-                                epoch,
-                                checked: None,
-                            },
-                            ModelSlot::new(
-                                if is_w {
-                                    "station_workshop"
-                                } else {
-                                    "station_hangar"
-                                },
-                                path,
-                            ),
-                            AbsolutePosition(base.origin()),
-                            Transform::from_translation(render_translation(base.origin(), origin))
-                                .with_rotation(base.rotation()),
-                            Visibility::Hidden,
-                            DespawnOnExit(GameState::Playing),
-                        ))
-                        .id()
-                });
-            let Some(import) = active_import(world, entity) else {
-                let mut a = world.resource_mut::<StationAssets>();
-                if is_w {
-                    a.clear_workshop(AssetGate::Loading)
-                } else {
-                    a.clear_hangar(AssetGate::Loading)
-                };
+                .map(|(e, _)| *e);
+            let Some(stamp) = file_stamp(path) else {
+                if let Some(e) = existing_entity {
+                    world.get_mut::<ModuleVisual>(e).unwrap().invalidated = true;
+                }
+                hide_and_clear(world, existing_entity, is_w, AssetGate::Missing);
                 continue;
+            };
+            let base = base.as_ref().unwrap();
+            let origin = world.resource::<WorldOrigin>().0;
+            let entity = existing_entity.unwrap_or_else(|| {
+                world
+                    .spawn((
+                        ModuleVisual {
+                            workshop: is_w,
+                            path,
+                            epoch,
+                            checked: None,
+                            stamp,
+                            invalidated: false,
+                        },
+                        ModelSlot::new(
+                            if is_w {
+                                "station_workshop"
+                            } else {
+                                "station_hangar"
+                            },
+                            path,
+                        ),
+                        AbsolutePosition(base.origin()),
+                        Transform::from_translation(render_translation(base.origin(), origin))
+                            .with_rotation(base.rotation()),
+                        Visibility::Hidden,
+                        DespawnOnExit(GameState::Playing),
+                    ))
+                    .id()
+            });
+            // Never confer paid visibility on a cached scene after the local
+            // model changed during/after its import. A fresh world/asset
+            // binding + exact approved original must be verified again.
+            let module = world.get::<ModuleVisual>(entity).unwrap();
+            if module.invalidated || module.stamp != stamp {
+                if !module.invalidated {
+                    warn!("Station {path}: original changed after binding; restart asset review");
+                }
+                world.get_mut::<ModuleVisual>(entity).unwrap().invalidated = true;
+                hide_and_clear(world, Some(entity), is_w, AssetGate::Invalid);
+                continue;
+            }
+            let import = match active_import(world, entity, path) {
+                Ok(Some(import)) => import,
+                Ok(None) => {
+                    world.get_mut::<ModuleVisual>(entity).unwrap().checked = None;
+                    hide_and_clear(world, Some(entity), is_w, AssetGate::Loading);
+                    continue;
+                }
+                Err(error) => {
+                    if !world.get::<ModuleVisual>(entity).unwrap().invalidated {
+                        warn!("Station {path}: {error}");
+                    }
+                    world.get_mut::<ModuleVisual>(entity).unwrap().invalidated = true;
+                    hide_and_clear(world, Some(entity), is_w, AssetGate::Invalid);
+                    continue;
+                }
             };
             let already = world.get::<ModuleVisual>(entity).and_then(|m| m.checked) == Some(import);
             if !already {
-                let result = if is_w {
+                let result = validate_tree(world,import).and_then(|_|if is_w {
                     workshop(world, entity, import, w.as_ref().unwrap().plan()).and_then(
                         |(measurement, colliders)| {
+                            runtime::verify_approved_path(path).map_err(|e|format!("structural workshop checks pass; native identity not approved: {e}"))?;
                             world
                                 .resource_mut::<StationAssets>()
                                 .set_workshop(w.as_ref().unwrap().plan(), measurement)?;
@@ -1576,6 +1742,7 @@ mod expansion_import {
                 } else {
                     hangar(world, entity, import, h.as_ref().unwrap().plan()).and_then(
                         |(measurement, colliders, doors)| {
+                            runtime::verify_approved_path(path).map_err(|e|format!("structural hangar checks pass; native identity not approved: {e}"))?;
                             world.resource_mut::<StationAssets>().set_hangar(
                                 h.as_ref().unwrap().plan(),
                                 measurement,
@@ -1584,7 +1751,7 @@ mod expansion_import {
                             Ok(colliders)
                         },
                     )
-                };
+                });
                 match result {
                     Ok(colliders) => {
                         for id in colliders {
@@ -1648,6 +1815,127 @@ mod expansion_import {
             }
         } else {
             world.remove_resource::<crate::vehicles::upgrade_runtime::GarageProof>();
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn e129_e130_import_measures_finite_actual_meshes_and_rejects_hidden_or_unloaded_art() {
+            let mut world = World::new();
+            world.insert_resource(Assets::<Mesh>::default());
+            world.insert_resource(Assets::<StandardMaterial>::default());
+            let mesh = world
+                .resource_mut::<Assets<Mesh>>()
+                .add(Cuboid::new(1., 1., 1.));
+            let mat = world
+                .resource_mut::<Assets<StandardMaterial>>()
+                .add(StandardMaterial::default());
+            let root = world.spawn((Transform::IDENTITY, Visibility::Hidden)).id();
+            let import = world
+                .spawn((Transform::IDENTITY, Visibility::Inherited, ChildOf(root)))
+                .id();
+            let door = world
+                .spawn((
+                    Name::new("Joint_GarageDoor"),
+                    Transform::IDENTITY,
+                    Visibility::Inherited,
+                    ChildOf(import),
+                ))
+                .id();
+            for x in [-1., 0., 1.] {
+                world.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::from_xyz(x, 1., 0.),
+                    Visibility::Inherited,
+                    ChildOf(door),
+                ));
+            }
+            assert!(validate_tree(&world, import).is_ok());
+            let b = subtree_bounds(&world, root, import, door).unwrap();
+            assert_eq!(b.min, DVec3::new(-1.5, 0.5, -0.5));
+            assert_eq!(b.max, DVec3::new(1.5, 1.5, 0.5));
+            assert!(real_visible_art(&world, root, import, &[], 1.5));
+            world.entity_mut(door).insert(Visibility::Hidden);
+            assert!(subtree_bounds(&world, root, import, door).is_none());
+            assert!(!real_visible_art(&world, root, import, &[], 1.5));
+            world.entity_mut(door).insert(Visibility::Inherited);
+            let broken = world
+                .spawn((
+                    Mesh3d(Handle::default()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::IDENTITY,
+                    Visibility::Inherited,
+                    ChildOf(door),
+                ))
+                .id();
+            assert!(subtree_bounds(&world, root, import, door).is_none());
+            assert!(!real_visible_art(&world, root, import, &[], 1.5));
+            // An explicitly hidden authoring helper is never counted but
+            // does not prevent real visible geometry from being measured.
+            world.entity_mut(broken).insert(Visibility::Hidden);
+            assert!(subtree_bounds(&world, root, import, door).is_some());
+            assert!(real_visible_art(&world, root, import, &[], 1.5));
+            world
+                .resource_mut::<Assets<StandardMaterial>>()
+                .remove(mat.id());
+            assert!(subtree_bounds(&world, root, import, door).is_none());
+            assert!(!real_visible_art(&world, root, import, &[], 1.5));
+        }
+        #[test]
+        fn e129_e130_import_rejects_nan_bounds_duplicate_anchor_and_unbound_scene() {
+            let mut world = World::new();
+            let path = runtime::WORKSHOP_RIGHT;
+            let root = world
+                .spawn((
+                    ModelSlot::new("station_workshop", path),
+                    Transform::IDENTITY,
+                    Visibility::Hidden,
+                ))
+                .id();
+            let import = world
+                .spawn((
+                    WorldAssetRoot(Handle::default()),
+                    Transform::IDENTITY,
+                    Visibility::Inherited,
+                    ChildOf(root),
+                ))
+                .id();
+            let lo = world
+                .spawn((
+                    Name::new("Zone_Min"),
+                    Transform::from_xyz(-1., 0., -1.),
+                    ChildOf(import),
+                ))
+                .id();
+            world.spawn((
+                Name::new("Zone_Max"),
+                Transform::from_xyz(1., 1., 1.),
+                ChildOf(import),
+            ));
+            let want = LocalBounds {
+                min: DVec3::new(-1., 0., -1.),
+                max: DVec3::ONE,
+            };
+            assert!(verify_bounds(&world, root, import, "Zone", want).is_ok());
+            world.get_mut::<Transform>(lo).unwrap().translation.x = f32::NAN;
+            assert!(verify_bounds(&world, root, import, "Zone", want).is_err());
+            world.get_mut::<Transform>(lo).unwrap().translation.x = -1.;
+            world.spawn((
+                Name::new("Zone_Min"),
+                Transform::from_xyz(-1., 0., -1.),
+                ChildOf(import),
+            ));
+            assert!(verify_bounds(&world, root, import, "Zone", want).is_err());
+            assert_eq!(active_import(&world, root, path).unwrap(), None);
+            world.entity_mut(root).insert(ModelReady);
+            assert!(
+                active_import(&world, root, path).is_err(),
+                "an imported-looking child is not an AssetServer-verified scene"
+            );
+            assert!(runtime::verify_approved_path(path).is_err());
+            assert!(runtime::verify_approved_path("models/home_base/home-sign.png").is_err());
         }
     }
 }
