@@ -463,14 +463,14 @@
     },
     {
       "task": "E202-DOT-REACTIONS",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/reactions.rs",
         "docs/abnahme/E202-doti.md"
       ],
-      "note": "Bounded deterministic fictional planet environmental thermal reactions, no real-world weapon or combustion detail, existing volume accounting",
-      "updated": "2026-12-27T18:48:03+00:00"
+      "note": "Source 02fd6c4 bounded environmental game queue; real natural-source identity/runtime/asset gates pending",
+      "updated": "2026-12-27T18:57:16+00:00"
     },
     {
       "task": "E208-DOT-GESTURES",
@@ -505,6 +505,17 @@
       ],
       "note": "Actual typed E157 profile editor and generator preview, Cozy controls, no campaign TOML changes",
       "updated": "2026-12-27T18:56:06+00:00"
+    },
+    {
+      "task": "E210-DOT-STRATEGY-CAMERA",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/strategy_camera.rs",
+        "docs/abnahme/E210-doti.md"
+      ],
+      "note": "Continuous local camera travel from actual ego/cockpit to globe, stable body-frame focus and streaming; no simulation/input duplication",
+      "updated": "2026-12-27T18:57:17+00:00"
     }
   ],
   "acks": [
@@ -532,5 +543,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:56:06+00:00"
+  "reported_at": "2026-12-27T18:57:17+00:00"
 }
