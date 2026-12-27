@@ -2144,7 +2144,7 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
             .with_children(|grid| {
                 for (setting, _) in settings {
                     grid.spawn(cozy::settings_card()).with_children(|item| {
-                        theme::label(item, setting.title(&view.prefs), TypeRole::Body);
+                        cozy::settings_title(item, setting.title(&view.prefs));
                         if let Some(volume) = setting.volume(&view.prefs) {
                             cozy::volume_bar(item, *setting, volume);
                         }
@@ -2544,6 +2544,8 @@ mod cozy {
     struct SettingsHeader;
     #[derive(Component)]
     struct SettingsFooter;
+    #[derive(Component)]
+    struct SettingTitle;
     #[derive(Component, Clone, Copy)]
     struct VolumeFill(Setting);
     #[derive(Component, Clone, Copy)]
@@ -2730,6 +2732,16 @@ mod cozy {
             },
         ));
     }
+    pub(super) fn settings_title(parent: &mut ChildSpawnerCommands, title: &str) {
+        parent.spawn((
+            Text::new(title),
+            TextFont::from_font_size(18.),
+            TextColor(theme::INK),
+            TypeRole::Heading,
+            SettingTitle,
+            Pickable::IGNORE,
+        ));
+    }
     pub(super) fn settings_card() -> (Node, BorderColor) {
         // Paper stays visible between/beneath controls. The fine chapter
         // rules are ink, not broad dark console rectangles.
@@ -2820,8 +2832,10 @@ mod cozy {
                 INK
             };
         }
+        let setting_title = world.get::<SettingTitle>(entity).is_some();
         let size = match (role, caption) {
             (Some(TypeRole::Display), _) => 42.,
+            (Some(TypeRole::Heading), _) if setting_title => 18.,
             (Some(TypeRole::Heading), _) => 24.,
             (Some(TypeRole::Body), _) => 18.,
             (Some(TypeRole::Caption), _) => 16.,
@@ -3546,6 +3560,12 @@ mod cozy {
             assert_eq!(preview_count, 6);
             assert_eq!(count::<MenuAction>(&mut app), expected);
             assert_eq!(count::<VolumeFill>(&mut app), 6);
+            {
+                let w = app.world_mut();
+                let mut titles = w.query_filtered::<(&TypeRole, &TextFont), With<SettingTitle>>();
+                assert_eq!(titles.iter(w).count(), options::SETTINGS.len());
+                assert!(titles.iter(w).all(|(role,font)| *role == TypeRole::Heading && font.font_size == TextFont::from_font_size(18.).font_size));
+            }
             {
                 let w = app.world_mut();
                 let mut groups = w.query::<&ResponsiveGroup>();
