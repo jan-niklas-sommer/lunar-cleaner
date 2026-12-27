@@ -19,7 +19,9 @@ use crate::{
     shop::PurchaseFeedback,
     supply::{
         gas::GasNetwork,
-        placement::{Buildings, great_circle, surface_distance, survey_connection},
+        placement::{
+            Buildings, connection_ground_path, great_circle, surface_distance, survey_connection,
+        },
         solar::PowerNetwork,
     },
     tools::{thermal, use_tool::travel},
@@ -52,9 +54,35 @@ struct Site {
     heading: DVec3,
     low: f64,
 }
+#[derive(Clone, Copy, Default, Debug)]
+struct MotionEvidence {
+    travel_m: f64,
+    move_ticks: u64,
+    work_move_ticks: u64,
+    last_move_tick: Option<u64>,
+    last_paid_tick: Option<u64>,
+    closest_trench_m: Option<f64>,
+}
+impl MotionEvidence {
+    fn current(self, tick: u64) -> bool {
+        self.travel_m > 0.15
+            && self.work_move_ticks > 0
+            && self
+                .last_move_tick
+                .is_some_and(|t| tick.saturating_sub(t) <= 2)
+            && self
+                .last_paid_tick
+                .is_some_and(|t| tick.saturating_sub(t) <= 6)
+    }
+    fn paid_age(self, tick: u64) -> u64 {
+        self.last_paid_tick
+            .map_or(u64::MAX, |last| tick.saturating_sub(last))
+    }
+}
 #[derive(Resource, Default)]
 struct Observed {
     direct: BTreeMap<Cause, [f64; 8]>,
+    motion: BTreeMap<VehicleId, MotionEvidence>,
     ticks: u64,
 }
 #[derive(Resource)]
@@ -72,6 +100,7 @@ struct Review {
     machine: Option<VehicleId>,
     helper: Option<VehicleId>,
     machine_start: DVec3,
+    machine_forward: DVec3,
     trench: DVec3,
     fuel: f64,
 }
@@ -134,6 +163,7 @@ pub(crate) fn install(app: &mut App) {
         machine: None,
         helper: None,
         machine_start: DVec3::ZERO,
+        machine_forward: DVec3::ZERO,
         trench: DVec3::ZERO,
         fuel: 0.,
     };
@@ -164,15 +194,58 @@ fn seed(role: Res<Role>, mut review: ResMut<Review>, mut hits: ResMut<TickHits>)
         hits.0.append(&mut review.hits);
     }
 }
-fn observe(tick: Res<TickVolume>, mut ev: ResMut<Observed>) {
+fn observe(
+    tick: Res<TickVolume>,
+    fleet: Res<Fleet>,
+    grid: Res<PlanetGrid>,
+    review: Res<Review>,
+    mut ev: ResMut<Observed>,
+) {
     ev.ticks += 1;
+    let now = ev.ticks;
+    let radius = grid.radius();
+    for (&id, v) in &fleet.all {
+        let entry = ev.motion.entry(id).or_default();
+        let actual = surface_distance(v.last_pos, v.pos, radius);
+        if actual.is_finite() && actual > 1e-4 {
+            entry.travel_m += actual;
+            entry.move_ticks += 1;
+            entry.last_move_tick = Some(now);
+            if v.working {
+                entry.work_move_ticks += 1;
+            }
+        }
+        if Some(id) == review.machine
+            && review.trench != DVec3::ZERO
+            && review.machine_start != DVec3::ZERO
+        {
+            let distance = surface_distance(v.pos, review.trench, radius);
+            if distance.is_finite() {
+                entry.closest_trench_m =
+                    Some(entry.closest_trench_m.map_or(distance, |d| d.min(distance)));
+            }
+        }
+    }
     for d in &tick.deltas {
         let entry = ev.direct.entry(d.cause).or_default();
+        let mut direct = 0.;
         for (i, mat) in MaterialId::ALL.into_iter().enumerate() {
-            entry[i] += d.direct_m3(mat);
+            let amount = d.direct_m3(mat);
+            entry[i] += amount;
+            direct += amount;
+        }
+        if direct > 0.0
+            && let Cause::Vehicle(id) = d.cause
+        {
+            ev.motion.entry(id).or_default().last_paid_tick = Some(now);
         }
     }
 }
+fn motion(world: &World, id: VehicleId) -> (u64, MotionEvidence) {
+    let e = world.resource::<Observed>();
+    (e.ticks, e.motion.get(&id).copied().unwrap_or_default())
+}
+
 fn positive(world: &World, cause: Cause) -> f64 {
     world
         .resource::<Observed>()
@@ -541,6 +614,52 @@ fn utility(world: &mut World, s: &mut Review) {
             {
                 return;
             }
+            let proof = {
+                let ice = world.resource::<IceWorld>();
+                let grid = world.resource::<PlanetGrid>();
+                let contact = VolumeContact::new(grid, Some(ice)).unwrap();
+                let buildings = world.resource::<Buildings>();
+                let tap = buildings.all.values().find(|b| b.kind == source).unwrap();
+                let pipe = buildings
+                    .all
+                    .values()
+                    .find(|b| b.kind == BuildKind::Pipeline { from: tap.id })
+                    .unwrap();
+                connection_ground_path(&contact, tap.pos, pipe.pos, false)
+                    .ok()
+                    .and_then(|path| {
+                        let high = path[0].length().min(path.last()?.length());
+                        let low = path
+                            .iter()
+                            .map(|p| p.length())
+                            .fold(f64::INFINITY, f64::min);
+                        let mut gap = 0.0f64;
+                        for p in &path {
+                            let bed = contact.volume.sample(grid, p.normalize()).ok()?;
+                            if bed.remaining_m > 0.0 {
+                                return None;
+                            }
+                            gap = gap.max((p.length() - bed.ground_radius_m).abs());
+                        }
+                        Some((path.len(), high - low, gap))
+                    })
+            };
+            let Some((supports, depression, max_gap)) = proof else {
+                fail(
+                    world,
+                    s,
+                    "built pipe no longer has the authoritative exposed support path",
+                );
+                return;
+            };
+            if supports < 3 || depression <= 0.025 || max_gap > 0.12 {
+                fail(
+                    world,
+                    s,
+                    "actual pipe did not retain the verified depression/support plane",
+                );
+                return;
+            }
             let heights = world
                 .resource::<Buildings>()
                 .all
@@ -550,7 +669,7 @@ fn utility(world: &mut World, s: &mut Review) {
             let dep = sample(world, great_circle(site.from, site.to, 0.5))
                 .map_or(0., |a| a.ground_radius_m);
             info!(
-                "REVIEW E109 UTILITY real buildings={building_count} storage_kWh={stores:.6} heights={heights:?} midpoint={dep:.4}m ledger={:.2}",
+                "REVIEW E109 UTILITY real buildings={building_count} storage_kWh={stores:.6} supports={supports} depression={depression:.5}m max_bed_gap={max_gap:.5}m heights={heights:?} midpoint={dep:.4}m ledger={:.2}",
                 world.resource::<Ledger>().money
             );
             shot(world, s.path.clone());
@@ -690,6 +809,7 @@ fn machines(world: &mut World, s: &mut Review) {
                 return;
             }
             s.machine_start = v.pos;
+            s.machine_forward = v.forward;
             s.fuel = v.energy;
             queue(world, ActionKind::EnterVehicle(id));
             s.next(6);
@@ -726,12 +846,25 @@ fn machines(world: &mut World, s: &mut Review) {
             );
             machine_camera(world, &v);
             let moved = surface_distance(s.machine_start, v.pos, r);
+            let signed = v
+                .pos
+                .normalize()
+                .dot(s.machine_forward)
+                .atan2(v.pos.normalize().dot(s.machine_start.normalize()))
+                * r;
+            let (tick, m) = motion(world, id);
+            let closest = m.closest_trench_m.unwrap_or(f64::INFINITY);
             let ground = VolumeContact::new(
                 world.resource::<PlanetGrid>(),
                 Some(world.resource::<IceWorld>()),
             )
             .is_some_and(|t| work_ready(&t, &v));
             if moved > 12.0
+                && signed > 12.0
+                && closest < 1.0
+                && v.speed > 0.3
+                && v.intent.throttle > 0.99
+                && m.current(tick)
                 && ground
                 && v.working
                 && ready(world, id)
@@ -741,8 +874,11 @@ fn machines(world: &mut World, s: &mut Review) {
             {
                 let e = world.resource::<Observed>();
                 info!(
-                    "REVIEW E109 HOST full-load speed={:.3}m/s moved={moved:.3}m fuel={:.5}L ground={} materials={:?} ticks={} partner_direct={:.4}m3",
+                    "REVIEW E109 HOST full-load speed={:.3}m/s moved={moved:.3}m signed={signed:.3}m closest_trench={closest:.3}m travel={:.3}m work_move_ticks={} paid_age_ticks={} fuel={:.5}L ground={} materials={:?} ticks={} partner_direct={:.4}m3",
                     v.speed,
+                    m.travel_m,
+                    m.work_move_ticks,
+                    m.paid_age(tick),
                     s.fuel - v.energy,
                     ground,
                     e.direct.get(&Cause::Vehicle(id)),
@@ -768,7 +904,10 @@ fn machines(world: &mut World, s: &mut Review) {
                 Some(world.resource::<IceWorld>()),
             )
             .is_some_and(|t| work_ready(&t, &v));
+            let (tick, m) = motion(world, id);
             if s.age() > 2.5
+                && v.speed.abs() > 0.3
+                && m.current(tick)
                 && ground
                 && v.driver == Some(Driver::Helper)
                 && v.working
@@ -777,8 +916,11 @@ fn machines(world: &mut World, s: &mut Review) {
                 && positive(world, Cause::Vehicle(id)) > 0.0
             {
                 info!(
-                    "REVIEW E109 HELPER actual working speed={:.3}m/s paid_direct={:.4}m3 energy={:.4}L grounded={ground}",
+                    "REVIEW E109 HELPER actual working speed={:.3}m/s travel={:.3}m work_move_ticks={} paid_age_ticks={} paid_direct={:.4}m3 energy={:.4}L grounded={ground}",
                     v.speed,
+                    m.travel_m,
+                    m.work_move_ticks,
+                    m.paid_age(tick),
                     positive(world, Cause::Vehicle(id)),
                     v.energy
                 );
