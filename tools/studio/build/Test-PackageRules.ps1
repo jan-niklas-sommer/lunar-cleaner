@@ -56,6 +56,47 @@ foreach($bad in @('../outside','assets/../outside','C:\escape','\escape','foo:ba
     $rejected=$false;try{Get-SafePath $repo $bad|Out-Null}catch{$rejected=$true}
     if(!$rejected){throw "Pfad nicht abgelehnt: $bad"}
 }
+# Source-side negatives live in a tiny disposable Git repository. This tests
+# actual Git trees, independent of the offline fixture and without any renderer.
+$modelRepo=Join-Path $proof 'Synthetic E236 source'
+[IO.Directory]::CreateDirectory((Join-Path $modelRepo 'src/models'))|Out-Null
+[IO.Directory]::CreateDirectory((Join-Path $modelRepo 'assets/models/e226'))|Out-Null
+Get-Git $modelRepo @('init','-q')|Out-Null
+function Save-ModelFixture([string]$Label){
+    Get-Git $modelRepo @('add','--','src','assets')|Out-Null
+    Get-Git $modelRepo @('-c','user.name=E236 fixture','-c','user.email=e236@invalid.invalid','commit','--no-verify','-qm',$Label)|Out-Null
+    Get-Git $modelRepo @('rev-parse','HEAD')
+}
+function Expect-ModelPlanFailure([string]$Revision,[string]$Reason){
+    $rejected=$false;try{Get-RegisteredModelExports $modelRepo $Revision|Out-Null}
+    catch{$rejected=$_.Exception.Message.Contains($Reason,[StringComparison]::Ordinal)}
+    if(!$rejected){throw "E236-Quellmutation nicht korrekt abgelehnt: $Reason"}
+}
+foreach($unit in 'early','heavy','transport','work'){Write-Utf8 (Join-Path $modelRepo "src/models/$unit.rs") '// empty fixture family'}
+$sourceFile=Join-Path $modelRepo 'src/models/early.rs'
+$slots=@(foreach($i in 0..2){'"models/e226/probe_lod'+$i+'.glb"'})
+$testOnly='#['+'cfg(test)]'+"`n"+'mod tests { const IGNORE: &str = "models/e226/test_only_lod2.glb"; }'
+Write-Utf8 $sourceFile (($slots -join "`n")+"`n"+$testOnly)
+$mkRel='assets/models/e226/'
+foreach($i in 0..2){Write-Utf8 (Join-Path $modelRepo ($mkRel+"probe_lod$i.glb")) "identity-fixture-$i"}
+$readme=Join-Path $modelRepo ($mkRel+'README.md');Write-Utf8 $readme 'identification, not a game asset'
+$good=Save-ModelFixture 'complete model fixture'
+if(@(Get-RegisteredModelExports $modelRepo $good).Count -ne 4){throw 'E236: Vollstaendiger Testslot oder isolierter Testcode falsch behandelt.'}
+$l1=Join-Path $modelRepo ($mkRel+'probe_lod1.glb')
+Write-Utf8 $l1 'dirty-fixture'
+Expect-ModelPlanFailure $good 'stimmt nicht mit angefordertem Commit'
+Write-Utf8 $l1 'identity-fixture-1'
+Write-Utf8 $sourceFile (($slots[0],$slots[2] -join "`n")+"`n"+$testOnly)
+Expect-ModelPlanFailure (Save-ModelFixture 'partial slot activation') 'Unvollstaendiger produktiver Slot'
+Write-Utf8 $sourceFile (($slots -join "`n")+"`n"+$testOnly)
+[IO.File]::Delete($l1)
+Expect-ModelPlanFailure (Save-ModelFixture 'missing actual export') 'fehlt im Git-Baum'
+Write-Utf8 $l1 'identity-fixture-1'
+[IO.File]::Delete($readme)
+Expect-ModelPlanFailure (Save-ModelFixture 'missing family provenance') 'fehlt im Git-Baum'
+Write-Utf8 $readme 'identification, not a game asset'
+foreach($i in 0..2){Write-Utf8 (Join-Path $modelRepo ($mkRel+"unregistered_lod$i.glb")) "unregistered-$i"}
+Expect-ModelPlanFailure (Save-ModelFixture 'unregistered complete model') 'Nicht registrierter Export'
 # Content blobs for the game are synthetic; runtime Studio payloads, fonts and
 # legal texts are genuine, copied byte-for-byte. The fixture is NOT a game build.
 $fixture=Join-Path $proof 'Verifier Byte Fixture'
@@ -73,6 +114,10 @@ $originalDocuments=@('assets/fonts/QUELLE.md','assets/fonts/FiraSans-License.txt
     'assets/licenses/fastnoise-lite-1.1.1.txt','assets/licenses/bevy-planet-engine-0.1.1.txt',
     'tools/firing_order/upstream/LICENSE','assets/audio/CREDITS.md','assets/audio/engines/CREDITS.md',
     'assets/audio/world/CREDITS.md','assets/audio/ice_layers/README.md')
+$e236Expected=@($plan.ActiveModelExports)
+$e236Planned=@($plan.Files|Where-Object {$_ -cmatch '^assets/models/e226/'})
+if(!$e236Expected.Count -or (Compare-Object $e236Expected $e236Planned -CaseSensitive)){throw 'E236-Plan ist nicht exakt der produktive Modellpfad-Satz.'}
+foreach($rel in $e236Expected){Copy-Safe (Get-SafePath $repo $rel) (Get-SafePath $fixture $rel)}
 foreach($rel in $originalDocuments) {
     if($rel -cnotin $plan.Files){throw "Pflichtoriginal fehlt im Plan: $rel"}
     $src=Get-SafePath $repo $rel;$dst=Get-SafePath $fixture $rel
@@ -114,6 +159,51 @@ $extra=Join-Path $fixture 'extra.txt';Write-Utf8 $extra 'not in manifest'
 $rejected=$false;try{& $verify -Directory $fixture}catch{$rejected=$_.Exception.Message -match 'Nicht inventarisierte Datei'}
 if(!$rejected){throw 'Unexpected entry went undetected.'}
 [IO.File]::Delete($extra)
+# E236: alter the payload AND inventory together. Baseline positive cases above
+# use real, Git-checked model bytes; these negatives do not touch the checkout.
+$e236Glbs=@($e236Expected|Where-Object {$_ -cmatch '\.glb$'})
+$triplet=@($e236Glbs|Select-Object -First 3)
+if($triplet.Count -ne 3 -or $triplet[0] -cnotmatch '_lod0\.glb$'){throw 'E236-Test benoetigt mindestens ein freigegebenes Tripel.'}
+function Test-ModelOmission([string[]]$Paths,[string]$Reason){
+    $moved=@()
+    try {
+        foreach($path in $Paths){
+            $from=Get-SafePath $fixture $path;$to=Join-Path $proof ('hold-'+[IO.Path]::GetFileName($path))
+            [IO.File]::Move($from,$to);$moved+=,@($from,$to)
+        }
+        $manifest.files=@($files|Where-Object {$_.path -cnotin $Paths})
+        Write-Utf8 $mf ($manifest|ConvertTo-Json -Depth 6)
+        $rejected=$false;try{& $verify -Directory $fixture}catch{$rejected=$_.Exception.Message.Contains($Reason,[StringComparison]::Ordinal)}
+        if(!$rejected){throw "E236: Mutation nicht abgelehnt: $($Paths -join ', ')"}
+    } finally {
+        foreach($pair in $moved){[IO.File]::Move($pair[1],$pair[0])}
+        $manifest.files=$files;Write-Utf8 $mf ($manifest|ConvertTo-Json -Depth 6)
+    }
+}
+Test-ModelOmission @($triplet[1]) 'Unvollstaendiges Modell-Tripel'
+Test-ModelOmission $triplet 'freigegebenen Produktionssatz'
+Test-ModelOmission @('assets/models/e226/README.md') 'Familienprovenienz'
+foreach($case in @(
+    @{path=$triplet[0];source=$triplet[2];reason='freigegebenen Produktionssatz'},
+    @{path='assets/models/e226/README.md';source=$null;reason='Familienprovenienz'},
+    @{path='assets/models/e226/not-shipped.preview';source=$null;reason='Unerwarteter Familienpfad'},
+    @{path='art/muster/source.glb';source=$triplet[0];reason='Raw-Art'}
+)){
+    $path=$case.path;$dest=Get-SafePath $fixture $path;$exists=[IO.File]::Exists($dest)
+    if($exists){$prev=[IO.File]::ReadAllBytes($dest)}
+    try {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))|Out-Null
+        if($case.source){[IO.File]::Copy((Get-SafePath $fixture $case.source),$dest,$true)}
+        else{Write-Utf8 $dest 'E236 synthetic substitute'}
+        $manifest.files=@($files|Where-Object {$_.path -cne $path})+@([ordered]@{path=$path;bytes=([IO.FileInfo]::new($dest)).Length;sha256=(Get-Sha $dest)})
+        Write-Utf8 $mf ($manifest|ConvertTo-Json -Depth 6)
+        $rejected=$false;try{& $verify -Directory $fixture}catch{$rejected=$_.Exception.Message.Contains($case.reason,[StringComparison]::Ordinal)}
+        if(!$rejected){throw "E236: Mutation nicht korrekt abgelehnt: $path"}
+    } finally {
+        if($exists){[IO.File]::WriteAllBytes($dest,$prev)}else{[IO.File]::Delete($dest)}
+        $manifest.files=$files;Write-Utf8 $mf ($manifest|ConvertTo-Json -Depth 6)
+    }
+}
 # Removing the document AND its matching manifest entry must not make a bundle
 # valid. Ordinary size/hash validation by itself cannot catch this omission.
 $missing='assets/fonts/FiraMono-License.txt';$saved=Join-Path $proof 'temporarily-held-font-notice.txt'
@@ -192,7 +282,7 @@ try{
 }
 & $verify -Directory $fixture
 $summary=[ordered]@{asset_count=$plan.Files.Count;glb_resource_links=$plan.Refs.Count;source_exclusion=$true;path_traversals_rejected=5;
-    original_files_verified=$originalDocuments.Count;runtime_original_files_verified=$expectedStudio.Count+1;runtime_studio_files=$expectedStudio.Count;
+    e236_active_glbs=$e236Glbs.Count;e236_negative_package_cases=7;e236_negative_source_cases=5;original_files_verified=$originalDocuments.Count;runtime_original_files_verified=$expectedStudio.Count+1;runtime_studio_files=$expectedStudio.Count;
     cozy_runtime_counts=$cozyGroups;cozy_omission_examples=$cozyExamples;legacy_runtime_files=$legacyStudio.Count;
     missing_runtime_and_manifest_row_cases=$missingRuntimeCases;unapproved_studio_with_manifest_row_rejected=$true;
     duplicate_studio_manifest_row_rejected=$true;shortened_contract_and_manifest_rejected=$true;

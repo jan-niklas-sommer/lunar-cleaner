@@ -68,6 +68,31 @@ function Require-Original([string]$Path,[string]$Expected,[string]$Kind='Origina
     finally {$sha.Dispose()}
     if ($actual -ne $Expected) {throw "${Kind} abweichend: $Path"}
 }
+# E236: independent offline closure of the actual activated triplets. The manifest
+# has proven the file bytes above, but is not a trusted statement of what belongs.
+# Pin ordinal path + lowercase SHA256 + LF per GLB. The README has a separate
+# full-text Git-LF pin. Update only after checking the production slot candidate.
+$e236Prefix='assets/models/e226/'
+$e236Readme=$e236Prefix+'README.md'
+if(!$canonical.Contains($e236Readme)){throw "E236: Familienprovenienz fehlt: $e236Readme"}
+Require-Original $e236Readme 'FB2E9FFFD269B9A4C809054E05BBE6670E481ECCB173287DF71D89A4DE81D83F' 'E236 Familienprovenienz'
+$e236Rows=[Collections.Generic.List[string]]::new()
+foreach($item in $manifest.files){
+    $path=[string]$item.path
+    if($path.StartsWith('art/',[StringComparison]::OrdinalIgnoreCase)){throw "E236: Raw-Art ist kein Runtime-Export: $path"}
+    if(!$path.StartsWith($e236Prefix,[StringComparison]::OrdinalIgnoreCase) -or $path -ceq $e236Readme){continue}
+    if($path -cnotmatch '^assets/models/e226/[a-z0-9_]+_lod[012]\.glb$'){throw "E236: Unerwarteter Familienpfad: $path"}
+    foreach($level in 0..2){
+        $needed=$path -creplace '_lod[012]\.glb$',"_lod$level.glb"
+        if(!$canonical.Contains($needed)){throw "E236: Unvollstaendiges Modell-Tripel: $needed"}
+    }
+    $e236Rows.Add($path+':'+([string]$item.sha256).ToLowerInvariant()+"`n")
+}
+$e236Rows.Sort([StringComparer]::Ordinal)
+$modelDigest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]::Concat($e236Rows.ToArray()))))
+if($modelDigest -cne 'E1E9B05F69443CCADFCA44194F7FE0A3EE8DBC26F722EF2CE5CB668A843DBCE6'){
+    throw 'E236: Aktive Modellnamen/GLB-Bytes entsprechen nicht dem freigegebenen Produktionssatz.'
+}
 Require-File 'assets/fonts/FiraSans-Bold.ttf'
 Require-File 'assets/fonts/FiraMono-Medium.ttf'
 $fonts='assets/fonts/QUELLE.md'
