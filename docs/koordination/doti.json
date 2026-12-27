@@ -151,6 +151,14 @@
       "text": "Owner explicitly authorizes Doti takeover of Core areas while you are offline. Six disjoint assignments E227 mesh/material/nature/shell/FX and E191 report locale. Retain your existing E110 and E191 track review claims, original model art and existing save/coop behavior; no unpushed work touched. On return fetch and check our claims before resumes.",
       "commit": null,
       "at": "2026-12-27T17:06:30+00:00"
+    },
+    {
+      "id": "doti-7ee77f125f0e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Owner authorized Core takeover. Main af1720a: 622/0/13 combined CPU; E113 profile, V5 E114 opt-in archive, E115, E118/E119, E120, E123, E126 foundation, E195, E194 Python independently integrated. E227 actual first native mechanical pass but rejected visual look, separate refix underway. Keep formal gates open and no physical Coop claim.",
+      "commit": "af1720a",
+      "at": "2026-12-27T17:45:47+00:00"
     }
   ],
   "claims": [
@@ -219,8 +227,8 @@
     },
     {
       "task": "E227-DOT-NATURE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/nature_view.rs",
         "src/planet/regrowth.rs",
@@ -229,49 +237,8 @@
         "src/review_mixed_biomes.rs",
         "tools/review_e227_mixed.ps1"
       ],
-      "note": "Refine actual native mixed fixture framing and under-ice marker placement to reveal true visible same assets; preserve receipt semantics, no fake visuals or model edits",
-      "updated": "2026-12-27T17:37:46+00:00"
-    },
-    {
-      "task": "E114-DOT-CAMPAIGN-SAVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "docs/abnahme/E114-doti.md"
-      ],
-      "note": "CP01 source 7d7b784 plus f524ee4 ready; central CPU gate queued",
-      "updated": "2026-12-27T17:24:20+00:00"
-    },
-    {
-      "task": "E113-DOT-CAMPAIGN-BALANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/balancing/campaign.rs",
-        "src/balancing.rs",
-        "tools/balancing.py",
-        "docs/abnahme/E113-doti.md",
-        "assets/campaign-profiles"
-      ],
-      "note": "Typed campaign profile 7eaaadc source ready, Python 6/6; central TOML fragment and combined CPU gate queued",
-      "updated": "2026-12-27T17:24:20+00:00"
-    },
-    {
-      "task": "E118-DOT-VOICE-VIRTUAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/audio/virtualization.rs",
-        "src/audio/mod.rs",
-        "src/audio/vehicle_mix.rs",
-        "src/audio/world.rs",
-        "src/audio/mixer.rs",
-        "docs/abnahme/E118-doti.md"
-      ],
-      "note": "Source 7acff0a ready, pure CPU tests 2/2; combined CPU and native hearing pending",
-      "updated": "2026-12-27T17:25:51+00:00"
+      "note": "Second source ad5f96e ready, exact basin CPU and native gates pending",
+      "updated": "2026-12-27T17:45:46+00:00"
     },
     {
       "task": "E115-DOT-DEV-CONSOLE",
@@ -287,33 +254,6 @@
       "updated": "2026-12-27T17:25:51+00:00"
     },
     {
-      "task": "E119-DOT-FX-POOL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/fx/pool.rs",
-        "src/fx/mod.rs",
-        "src/fx/ice.rs",
-        "src/fx/tools.rs",
-        "src/projectiles.rs",
-        "docs/abnahme/E119-doti.md"
-      ],
-      "note": "1c7fcdd source ready; central actual ECS tests queued",
-      "updated": "2026-12-27T17:27:05+00:00"
-    },
-    {
-      "task": "E123-DOT-PRODUCTION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/stats",
-        "src/stats.rs",
-        "docs/abnahme/E123-doti.md"
-      ],
-      "note": "Source 420f9d7 ready; actual receipt tests and main registration queued",
-      "updated": "2026-12-27T17:32:52+00:00"
-    },
-    {
       "task": "E126-DOT-DAYLIGHT",
       "slot": null,
       "state": "ready",
@@ -323,19 +263,6 @@
       ],
       "note": "Source dc82b8b ready for actual host tick/sky adapter; integration and native gate pending",
       "updated": "2026-12-27T17:30:40+00:00"
-    },
-    {
-      "task": "E194-DOT-VOLUME-BALANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/simulation/volume.py",
-        "tools/simulation/test_volume.py",
-        "tools/simulation/E194-acceptance.md",
-        "tools/simulation/volume_profiles"
-      ],
-      "note": "1503582 actual Python tests 6/6 and 40 scenarios; normal native duo calibration remains",
-      "updated": "2026-12-27T17:37:01+00:00"
     },
     {
       "task": "E195-DOT-REPLAY",
@@ -423,6 +350,22 @@
       ],
       "note": "E120 622 combined CPU tests passed; native UI test pending, source in candidate; session/ui ROOT handed to E124",
       "updated": "2026-12-27T17:41:53+00:00"
+    },
+    {
+      "task": "E114-DOT-CAMPAIGN-SAVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "src/session.rs",
+        "src/net/sync.rs",
+        "src/net/depth_sync.rs",
+        "src/net/systems.rs",
+        "docs/abnahme/E114-doti.md"
+      ],
+      "note": "Bind exact E113 frozen campaign profile to real new-host/solo creation, versioned disk archive and validated guest/rejoin snapshots; preserve old formats and no accidental legacy progression; E128 state later",
+      "updated": "2026-12-27T17:45:47+00:00"
     }
   ],
   "acks": [
@@ -450,5 +393,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:41:54+00:00"
+  "reported_at": "2026-12-27T17:45:47+00:00"
 }
