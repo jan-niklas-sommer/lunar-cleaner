@@ -7,7 +7,10 @@
 
 use crate::{
     economy::ledger::Ledger,
-    input::{HudLines, InputMode, Toasts},
+    input::{
+        HudLines, InputMode, Toasts,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame},
+    },
     models::{
         registry::{ModelFallback, ModelTint},
         supply::{BuildingVisualId, building_slot, pipe_slot, pipe_support_slot},
@@ -21,7 +24,8 @@ use crate::{
         },
     },
     session::{
-        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, SimSet, TickActions, types::*,
+        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, SimSet, SnapshotEpoch,
+        TickActions, types::*,
     },
     vehicles::terrain_contact::{
         ContactFrame, ContactSpec, ContactSurface, GroundSample, VolumeContact, support_frame,
@@ -730,9 +734,19 @@ fn preview(
     mut ghosts: Query<(Entity, &Ghost, &mut AbsolutePosition, &mut Transform)>,
     mut gizmos: Gizmos,
     ice: Option<Res<IceWorld>>,
+    frame: Option<Res<ControllerFrame>>,
+    epoch: Option<Res<SnapshotEpoch>>,
 ) {
     let playing = *input == InputMode::Play;
-    if playing && *mode != BuildMode::Off && keys.just_pressed(KeyCode::KeyX) {
+    let pad = frame.as_ref().filter(|f| {
+        f.context == ControllerContext::Build
+            && epoch.as_ref().is_some_and(|e| f.current_for(local.0, e.0))
+    });
+    if playing
+        && *mode != BuildMode::Off
+        && (keys.just_pressed(KeyCode::KeyX)
+            || pad.is_some_and(|f| f.pressed(ControlAction::BuildCancel)))
+    {
         *mode = BuildMode::Off;
     }
     let player = players.get(local.0).map(|p| p.pose.pos);
@@ -904,7 +918,9 @@ fn preview(
     };
     show_lines(&mut hud, [title, hint.into(), "X · Abbrechen".into()]);
 
-    if keys.just_pressed(KeyCode::KeyG) {
+    if keys.just_pressed(KeyCode::KeyG)
+        || pad.is_some_and(|f| f.pressed(ControlAction::BuildConfirm))
+    {
         match (verdict, target) {
             (Ok((_, at, _, _)), Ok((kind, _))) => {
                 let heading = tangent(at, facing);

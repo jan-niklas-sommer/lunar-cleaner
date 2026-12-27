@@ -7,11 +7,14 @@ use super::{
 use crate::{
     balancing::{Balancing, strata::ToolFamily},
     economy::ledger::Ledger,
-    input::{InputMode, Toasts},
+    input::{
+        InputMode, Toasts,
+        gamepad::{ControlAction, ControllerFrame},
+    },
     planet::{grid::PlanetGrid, ice::IceWorld},
     session::{
-        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
-        types::*,
+        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet,
+        SnapshotEpoch, TickActions, types::*,
     },
     shop::PurchaseFeedback,
     vehicles::{
@@ -330,8 +333,15 @@ fn shortcut(
     fleet: Res<Fleet>,
     mut out: ResMut<Outbox>,
     mut notes: ResMut<Toasts>,
+    frame: Option<Res<ControllerFrame>>,
+    epoch: Option<Res<SnapshotEpoch>>,
 ) {
-    if *mode != InputMode::Play || !keys.just_pressed(KeyCode::KeyH) {
+    let pad = frame.as_ref().is_some_and(|f| {
+        f.play_context()
+            && epoch.as_ref().is_some_and(|e| f.current_for(local.0, e.0))
+            && f.pressed(ControlAction::AssignHelper)
+    });
+    if *mode != InputMode::Play || !(keys.just_pressed(KeyCode::KeyH) || pad) {
         return;
     }
     let Some(p) = players.get(local.0) else {

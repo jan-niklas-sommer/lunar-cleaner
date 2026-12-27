@@ -59,3 +59,70 @@ Reproduktion im zentral angebundenen Spiel: \`cargo test --locked --offline --bi
 Alle nutzen echte RawGamepadEvent-/ConnectionEvent-Eingabe und InputPlugin; die fachlichen Producer und \`begin_tick\` nummerieren die echten Actions in der vorhandenen Guest-ToHost-Queue. Die Tests verändern nur Fixture-Spielzustand. Zentral ausführen: \`cargo test --locked --offline --bin eisplanet e121_\`. Adapter-Beweis aus erster Welle 4/4 tatsächlich gelaufen; neue Produzententests müssen im zusammengeführten Build noch tatsächlich laufen.
 
 **Noch offene Abnahme:** vollständige produktive Anbindung der übrigen, separat reservierten Menü/Shop/Map/Build/Paste/Prefs-/Symbolaufrufstellen; 1280×800 Runde ohne Maus inkl. Einladung/Paste, Bauen, Shop, Kamera und allen realen Fahrzeugmodi, Trennen/Reconnect und Einstellungen nach Neustart nativ prüfen. Physischer Controller und Steam Deck Hardwaretest sind nicht vorhanden; separat offen lassen. Kein Ticketabschluss allein aufgrund der CPU-/Typprüfungen.
+
+
+## Dritte Lieferwelle (0154d3d + Adapter und reale Producer)
+
+Preferences.gamepad bleibt die kompatible bestehende Ein-/Aus-Option; das neue
+Feld Preferences.controller: GamepadConfig wird in derselben vorhandenen
+einstellungen.toml mitgeschrieben. Das bestätigte Laden und Speichern normalisiert
+endliche Totzone/Blickempfindlichkeit und validiert die gesamte kontextabhängige
+Tastenbelegung. Ungültig gespeicherte Mappings werden mit Warnung durch gültige
+Defaults ersetzt, gültige Empfindlichkeitswerte bleiben erhalten. Die UI-Einstellungen
+(Controller-Totzone, Controller-Blickempfindlichkeit, deutsch/englisch) ändern
+nur die vorhandene Settings-Draft. Das Sampling übernimmt einen bestätigten
+Preferences-Stand vor der nächsten echten Eingabe; jeder Mappingwechsel durchläuft
+erneut dieselbe Neutralbarriere. Kein zweiter Speicherpfad. Die typisierte atomare
+rebind-/E181-Proposal-Schnittstelle ist an diese Konfiguration angeschlossen;
+eine eigene produktive Capture-/Konfliktansicht für beliebige Umbelegungen ist
+in diesem Paket nicht implementiert (vorhandene E181-Studioansicht allein ist
+kein Nachweis der nativen Menünutzung).
+
+- **Shop:** B/Pad OpenShop, Back nur im Shop-Kontext, native Bevy-Fokus-/Activate-Route
+  auf exakt denselben ShopButton und vorhandenen Kaufobserver. D-Pad links/rechts
+  wechselt Reiter über den bestehenden nativen Activate-Observer; LB/RB blättert,
+  D-Pad hoch/runter navigiert. Bei gleichzeitigem Tab-/Wert-/Seitenwechsel keine
+  Aktivierung eines möglicherweise alten Kaufbuttons. Keine alternative Transaktion,
+  kein geänderter Kaufpreis, keine zweite Outbox. Native Schließen- und blättern-
+  Hinweise passen sich dem Gerät und den gespeicherten Tasten an. Zu Fuß LB/RB
+  an die vorhandene SelectTool-Reihenfolge (Mausrad/Tasten priorisiert).
+- **Karte:** OpenMap/Back, LS-Drehung und analoge Zoomtrigger, Perspektiv-Mittelpunkts-
+  Auswahl mit derselben Einheitssphären-Schnittfunktion, nur bei Controller ein
+  sichtbares nicht klickfangendes Zielmark. Homebase-Sprung auf deren vorhandenen
+  Anker, Materialmodus mit derselben Scanner-Stufenprüfung, Restfelder-Gate
+  aus E18, gewählte Karte-Markierung über den vorhandenen Ping-Producer nach
+  Kartenschwenk/-Auswahl. Keine neue Ping-Authority oder Netzlogik.
+- **Weitere bestehende Producer:** Werkbank nur am ursprünglichen Nähe-/Boden-/
+  Sitz-Gate; Helferzuweisung an den bestehenden H-Shortcut (Umschalt-
+  Rückruf per Tastatur oder Shop weiterhin wie vorher); Bau-Bestätigung/-Abbruch
+  über die reale Vorschau, Preis-/Positions-/Hostprüfung und ActionKind::Place.
+  Controller-Gesten werden an den aktuellen lokalen Spieler/snapshot epoch
+  gebunden. Der bestätigte Zustand des jeweiligen Spielmodus entscheidet.
+- **HUD:** Kontextbezogene sichtbare Tastenhinweise und Hersteller-/Belegungszeichen
+  passen sich dem zuletzt aktiven Eingabegerät an, inklusive vorhandener
+  Werkbank-, Einstieg-, Fahrzeug-, Bau- und Jetpack-Hinweise. Bestehende
+  dynamische Werte, Status und Kaufidentitäten bleiben unverändert.
+
+### CPU-Regressionsnachweise
+
+Der vollständige tatsächliche Spielcode einschließlich aller Tests wurde direkt
+per Rust-Metadaten gegen die vorhandenen Bevy-Bibliotheken erfolgreich geprüft;
+kein konkurrierender Cargo-/GPU-Build. Neu typgeprüft:
+
+- e121_controller_prefs_legacy_default_draft_cancel_commit_and_restart_roundtrip
+- e121_controller_settings_modify_only_the_draft_and_saturate_at_valid_limits
+- e121_confirmed_preference_update_respects_held_neutral_barrier_and_glyphs
+- e121_shop_real_native_controller_activation_preserves_purchase_identity
+  (echte Bevy-Controllerflanke, echte Katalogzeile, ShopButton-Observer,
+  nummerierte Guest-Kaufanfrage und ausstehende Bestätigung)
+- e121_map_real_controller_opens_pans_zooms_selects_and_closes
+- e121_map_ping_uses_the_existing_same_selected_field_producer_once
+- e121_hud_actual_active_device_hints_follow_rebound_buttons_and_disconnect
+
+Diese Regressionen sind im zusammengeführten Spielbuild tatsächlich auszuführen;
+die ursprünglichen vier isolierten CPU-Adaptertests waren bereits gelaufen (4/4).
+Kein neuer vollständiger Testlauf in diesem Worktree. Die native 1280x800-Runde mit
+Menu/Paste, Bauen, Shop, Map, allen Fahrzeugen, Trennen/Reconnect und Neustart ist
+weiterhin echter Nachweis der Gesamtfunktion; Steam Deck physisch separat. E128-
+UI-Agent integriert die Menu/Pause-/Paste-/Wertpfade in src/ui/session.rs, nicht
+in diesem Dateipaket. Kein Ticketabschluss auf Basis bloßer Typprüfung.

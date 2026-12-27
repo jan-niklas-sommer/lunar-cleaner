@@ -1,11 +1,14 @@
 //! Kurzlebige gemeinsame Markierungen. Ausschließlich der Host nimmt Wünsche an.
 use crate::{
-    input::{HudLines, InputMode},
+    input::{
+        HudLines, InputMode,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame},
+    },
     planet::grid::PlanetGrid,
-    planet_map::PlanetMap,
+    planet_map::{MapSteerSet, PlanetMap},
     session::{
-        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
-        types::*,
+        GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, RoundSetup, SimSet,
+        SnapshotEpoch, TickActions, types::*,
     },
     world_origin::{MainCamera, WorldOrigin},
 };
@@ -30,7 +33,7 @@ impl Plugin for PingPlugin {
             .add_systems(FixedUpdate, accept.in_set(SimSet::Systems))
             .add_systems(
                 Update,
-                (input, show_hint).run_if(in_state(GameState::Playing)),
+                (input.after(MapSteerSet), show_hint).run_if(in_state(GameState::Playing)),
             );
     }
 }
@@ -90,12 +93,31 @@ fn input(
     origin: Res<WorldOrigin>,
     camera: Query<&Transform, With<MainCamera>>,
     mut outbox: ResMut<Outbox>,
+    frame: Option<Res<ControllerFrame>>,
+    local: Option<Res<LocalPlayer>>,
+    epoch: Option<Res<SnapshotEpoch>>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyP) {
+    let pad = frame.as_ref().is_some_and(|f| {
+        local
+            .as_ref()
+            .zip(epoch.as_ref())
+            .is_some_and(|(p, e)| f.current_for(p.0, e.0))
+            && match *mode {
+                InputMode::Map => {
+                    f.context == ControllerContext::Map && f.pressed(ControlAction::MapPing)
+                }
+                InputMode::Play => f.play_context() && f.pressed(ControlAction::Ping),
+                _ => false,
+            }
+    });
+    if !keys.just_pressed(KeyCode::KeyP) && !pad {
         return;
     }
     let direction = match *mode {
-        InputMode::Map => map.selected.map(|hex| grid.center(hex)),
+        InputMode::Map => map
+            .selected
+            .filter(|hex| (hex.0 as usize) < grid.len())
+            .map(|hex| grid.center(hex)),
         InputMode::Play => camera.single().ok().and_then(|cam| {
             ray_target(
                 origin.absolute(cam.translation),
@@ -143,6 +165,28 @@ fn show_hint(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn e121_map_ping_uses_the_existing_same_selected_field_producer_once() {
+        use crate::input::gamepad::{PadControl, producer_fixture as f};
+        let mut a = f::app(crate::session::Role::Guest);
+        let grid = PlanetGrid::new(300., 2000.);
+        let selected = grid.hex_at(DVec3::Z);
+        let expected = grid.center(selected);
+        a.insert_resource(grid).insert_resource(PlanetMap {
+            selected: Some(selected),
+            ..default()
+        });
+        a.insert_resource(InputMode::Map).add_systems(Update, input);
+        let pad = f::connect(&mut a);
+        f::button(&mut a, pad, PadControl::West, 1.);
+        let actions = f::actions(&mut a);
+        assert!(matches!(actions.as_slice(),[ActionKind::Ping{direction}] if *direction==expected));
+        a.update();
+        assert!(f::actions(&mut a).is_empty());
+        f::button(&mut a, pad, PadControl::West, 0.);
+        f::disconnect(&mut a, pad);
+        assert!(f::actions(&mut a).is_empty());
+    }
     #[test]
     fn ersetzen_timeout_und_getrennter_spieler() {
         let mut p = Pings::default();
