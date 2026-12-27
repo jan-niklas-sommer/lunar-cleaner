@@ -273,15 +273,15 @@
     },
     {
       "task": "E231-CORE-ROBOT-PLACEMENT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/shop.rs",
         "src/automation/robots.rs",
         "docs/abnahme/E231-robot-placement.md"
       ],
-      "note": "automation_game: freie tragfaehige Stellplaetze vor Abbuchung fuer echte Roboterkaeufe, Host/Gast/Save Vertrag, keine Preis/Economy-Aenderung",
-      "updated": "2026-12-27T14:39:13+00:00"
+      "note": "automation_game ef6643e: actual authority parking search before debit/ID, grounded/occupied/Fleet/Pipe/players, 3 real CPU tests prepared, central pending",
+      "updated": "2026-12-27T14:55:07+00:00"
     },
     {
       "task": "E231-CORE-SUPPLY",
@@ -309,26 +309,26 @@
     },
     {
       "task": "E230-CORE-STATS",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/excavation.rs",
         "src/planet/volume_round.rs",
         "docs/abnahme/E230-stats.md"
       ],
-      "note": "ice_sim: gemeinsamer abgeleiteter genauer Volumen-Kennwert aus bestaetigten Feldveraenderungen, Rollback/Load/Delta wiederherstellbar, keine Save/schema/Economy-Aenderung, CPU correctness; Performancevergleich nach Nutzerwunsch spaeter",
-      "updated": "2026-12-27T14:42:27+00:00"
+      "note": "ice_sim 10bd69a: confirmed-ledger deterministic sparse aggregation, 4 new +5 extended E97/rollback/V4/delta tests pending, no schema/perf claim",
+      "updated": "2026-12-27T14:55:07+00:00"
     },
     {
       "task": "E230-CORE-NATURE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/nature_view.rs",
         "docs/abnahme/E230-nature.md"
       ],
-      "note": "coop_session: echte Nature Auswahl/Cache Stats ereignis/revisionsgebunden, stillstehende Kamera kein unnnoetiger Fullsort, stabile bestehende IDs/Hysterese/LOD, CPU correctness (kein Perf-/GPU-Vergleich)",
-      "updated": "2026-12-27T14:44:58+00:00"
+      "note": "coop_session cf6069a: exact eye/revisions ID cache/settled no fullsort/counters, 3 actual CPU tests including E97/rejoin, central pending",
+      "updated": "2026-12-27T14:55:08+00:00"
     }
   ],
   "acks": [
@@ -348,5 +348,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:51:25+00:00"
+  "reported_at": "2026-12-27T14:55:08+00:00"
 }
