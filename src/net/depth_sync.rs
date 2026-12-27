@@ -1,8 +1,9 @@
-//! Protocol 5 volume transfer. Full baselines and absolute sparse updates are
+//! Volume transfer (including independent volatile pose credits in protocol 6). Full baselines and absolute sparse updates are
 //! distinct generations. At most one immutable logical transfer is in flight;
 //! newer host changes coalesce in VolumeRound's independent network dirty sets.
 //! The guest requests bounded pages/precise missing tile keys and never
 //! evaluates heat or books income locally.
+use super::sync::pose::{GuestPose, HostPose, PoseFrame, PoseId};
 use crate::{
     balancing::Balancing,
     economy::{ledger::Ledger, volume::VolumeAccountingUpdate},
@@ -137,6 +138,10 @@ pub(crate) struct DeltaOffer {
 }
 #[cfg(test)]
 impl DeltaOffer {
+    /// Test-only inspect immutable real atomic payload without changing it.
+    pub(super) fn has_pose_states(&self) -> bool {
+        ["spieler", "flotte"].into_iter().all(|key| self.meta.states.iter().any(|blob| blob.key == key))
+    }
     /// Deliberately omit the inline credit on the real transport path. Test
     /// code keeps the immutable host transfer alive for precise repair.
     pub(super) fn omit_inline_tiles(&mut self) -> usize {
@@ -251,6 +256,7 @@ pub(crate) struct HostDepth {
     pub ready: bool,
     pub bytes: usize,
     started: Option<Instant>,
+    pose: HostPose,
 }
 impl HostDepth {
     pub fn reset(&mut self) {
@@ -259,7 +265,16 @@ impl HostDepth {
         self.ready = false;
         self.bytes = 0;
         self.started = None;
+        self.pose = HostPose::default();
     }
+    pub(super) fn next_pose(&mut self, world: &World) -> Option<PoseFrame> {
+        if !self.ready || !self.pending() { return None; }
+        let tick = world.resource::<IceWorld>().volume()?.simulation_tick;
+        self.pose.next(world, self.epoch, tick)
+    }
+    pub(super) fn pose_ack(&mut self, id: PoseId) { self.pose.ack(id); }
+    pub(super) fn pose_refresh_needed(&self) -> bool { self.pose.refresh_needed() }
+    pub(super) fn pose_atomic_captured(&mut self) { self.pose.atomic_captured(); }
     pub fn pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -865,6 +880,7 @@ pub(crate) struct GuestDepth {
     pub ready: bool,
     started: Option<Instant>,
     received: usize,
+    pose: GuestPose,
 }
 #[derive(Default)]
 pub(crate) struct Reception {
@@ -881,6 +897,11 @@ impl GuestDepth {
         self.retries = 0;
         self.bad_chunks = 0;
         self.ready = false;
+        self.pose = GuestPose::default();
+    }
+    pub(super) fn receive_pose(&mut self, world: &mut World, frame: PoseFrame, wire_bytes: usize) -> Result<Option<PoseId>, String> {
+        let Some(epoch) = self.epoch.filter(|_| self.ready && self.last.is_some()) else { return Ok(None); };
+        self.pose.receive(world, epoch, frame, wire_bytes)
     }
     pub fn active(&self) -> bool {
         self.epoch.is_some()
@@ -1067,6 +1088,7 @@ impl GuestDepth {
             }
             HostFrame::Ready(id) => {
                 if self.last == Some(id) && self.incoming.is_none() {
+                    if !self.ready { self.pose.activate(world); }
                     self.ready = true;
                     out.resumed = true;
                     info!(
@@ -1110,7 +1132,9 @@ impl GuestDepth {
                 }
                 Incoming::Delta(d) => {
                     let id = d.meta.id;
+                    let tick = d.meta.simulation_tick;
                     apply_delta(world, d, self.ready)?;
+                    self.pose.after_atomic(world, tick);
                     id
                 }
             };
