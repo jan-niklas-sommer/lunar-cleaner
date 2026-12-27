@@ -220,6 +220,13 @@ scanner_ader_radius_m = 6.0
 # V2 fuellt Mulden bis zur Kuestenhoehe + maximaler Normaleisdicke; auf
 # Kuppen bleibt mindestens die mittlere Normaleisdicke als Gesamtmantel
 # (ausserhalb des Startuebergangs, bei unveraenderten Standardlimits).
+# Noch voller V3-Test: generator_version = 3,
+# [eisschichten.materialien.eis] dicke_max_m = 34.0
+# [eisschichten.verteilung] max_saeule_m = 34.0
+# [eisschichten.relief] start_uebergang_m = 240.0.
+# V3 gleicht den gefrorenen Aussenradius auf R+26m bei -8..14m Relief
+# an (echter Mindestmantel 12m ausserhalb Startuebergang), keine Migration.
+# Akzeptanz/Volumenwirtschaft des schweren Testprofils noch pruefen.
 # Bereits gespeicherte/gastseitige Profile werden niemals migriert.
 generator_version = 1
 rest_bezahlen = true            # Volumenmodus, unabhängig von altem Flächenmodus

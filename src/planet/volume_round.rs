@@ -154,24 +154,35 @@ mod tests {
 
     #[test]
     fn e230_generated_volume_statistics_v4_payload_rebuild_and_delta() {
-        generated_volume_v4_case(false);
+        generated_volume_v4_case(1);
     }
 
     #[test]
     fn e227_shell_real_v4_save_replay_and_absolute_replication() {
-        generated_volume_v4_case(true);
+        generated_volume_v4_case(2);
     }
 
-    fn generated_volume_v4_case(shell: bool) {
+    #[test]
+    fn e227_v3_real_v4_save_replay_and_absolute_replication() {
+        generated_volume_v4_case(3);
+    }
+
+    fn generated_volume_v4_case(version: u32) {
+        let shell = version != 1;
         // The same bounded real world shape/seed and thermal cuts as the
         // existing v4_echter_volumengraben_restwaerme_bonus_und_ladezyklus.
         let (mut values, strata) = Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
         values.welt.radius_m = 100.0;
         values.welt.hex_ziel_m2 = 25.0;
         let mut settings = strata.unwrap();
-        if shell {
+        if version == 2 {
             settings.generator_version = crate::balancing::strata::GeneratorVersion::RADIAL_SHELL;
             settings.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 6.0;
+        } else if version == 3 {
+            settings.generator_version = crate::balancing::strata::GeneratorVersion::FULL_RADIAL_SHELL;
+            settings.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 34.0;
+            settings.verteilung.max_saeule_m = 34.0;
+            settings.relief.start_uebergang_m = 240.0;
         }
         let profile = settings.freeze(WorldSeed(77), &values.welt).unwrap();
         let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);

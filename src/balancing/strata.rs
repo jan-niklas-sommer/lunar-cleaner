@@ -183,6 +183,10 @@ impl GeneratorVersion {
     /// E227: common ice fills relief basins, with the old stratigraphy, bed
     /// and exact starter retained. This value is already frozen in V4.
     pub const RADIAL_SHELL: Self = Self(2);
+    /// E227 V3 is a true volume-filled radial envelope. The V1 and V2
+    /// recipes remain separate immutable save/replication contracts.
+    pub const FULL_RADIAL_SHELL: Self = Self(3);
+
 }
 
 /// The round seed is stored exactly once. Stable domains keep vegetation
@@ -499,22 +503,22 @@ impl StrataSettings {
         if self.scanner_preise.iter().any(|p| !p.is_finite() || *p <= 0.) || !self.scanner_preise.is_sorted() {check.fail("eisschichten.scanner_preise", "vier positive aufsteigende Preise");}
         check.positive("eisschichten.scanner_reichweite_m", self.scanner_reichweite_m);
         check.positive("eisschichten.scanner_ader_radius_m", self.scanner_ader_radius_m);
-        if !matches!(self.generator_version, GeneratorVersion::DEPOSITION | GeneratorVersion::RADIAL_SHELL) {
+        if !matches!(self.generator_version, GeneratorVersion::DEPOSITION | GeneratorVersion::RADIAL_SHELL | GeneratorVersion::FULL_RADIAL_SHELL) {
             check.fail(
                 "eisschichten.generator_version",
                 format!(
-                    "Version {} wird nicht unterstützt; erwartet {} oder {}",
+                    "Version {} wird nicht unterstützt; erwartet {}, {} oder {}",
                     self.generator_version.0,
-                    GeneratorVersion::DEPOSITION.0, GeneratorVersion::RADIAL_SHELL.0
+                    GeneratorVersion::DEPOSITION.0, GeneratorVersion::RADIAL_SHELL.0, GeneratorVersion::FULL_RADIAL_SHELL.0
                 ),
             );
         }
 
-        if self.generator_version == GeneratorVersion::RADIAL_SHELL
+        if matches!(self.generator_version, GeneratorVersion::RADIAL_SHELL | GeneratorVersion::FULL_RADIAL_SHELL)
             && self.materialien.get(&MaterialId::Ice).is_some_and(|ice| ice.verteilungsgewicht <= 0.0)
         {
             check.fail("eisschichten.materialien.eis.verteilungsgewicht",
-                "Version 2 benoetigt gewoehnliches Eis fuer die geschlossene Schale");
+                "Radialschalen benoetigen gewoehnliches Eis");
         }
 
         check.not_negative(
@@ -705,6 +709,24 @@ impl StrataSettings {
                 "eisschichten.tiefgletscher",
                 "muss Gletschereis enthalten und tiefer als der Start sein",
             );
+        }
+
+        if self.generator_version == GeneratorVersion::FULL_RADIAL_SHELL {
+            // Frozen V3 has to be capable of reaching its radial target at
+            // ANY allowed natural bed, even without any optional rare band.
+            // These are derived feasibility conditions, not new game costs.
+            if let (Some(ice), Some(snow)) = (self.materialien.get(&MaterialId::Ice), self.materialien.get(&MaterialId::Snow)) {
+                let min_cover = ice.dicke_max_m - (self.relief.hoehe_max_m - self.relief.hoehe_min_m);
+                let starter: f64 = self.start.iter().map(|l| l.dicke_m).sum();
+                // Reserve the ordinary layer after surface snow including
+                // two mm of integer-layer quantisation safety.
+                if !min_cover.is_finite() || min_cover < snow.dicke_max_m + ice.dicke_min_m + 0.002
+                    || ice.dicke_max_m < starter + 0.002
+                {
+                    check.fail("eisschichten.materialien.eis.dicke_max_m",
+                        "Version 3: noetige volle Schale ueber dem gesamten Relief plus Schnee/Normaleis nicht darstellbar");
+                }
+            }
         }
 
         self.check_thermal(check);
