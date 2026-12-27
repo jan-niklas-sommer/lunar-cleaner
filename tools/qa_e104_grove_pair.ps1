@@ -237,7 +237,7 @@ function Save-Proof([string]$path){
  if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Actual V4 save missing.'}
  $f=[IO.File]::OpenRead($path)
  try{$h=[byte[]]::new(28);if($f.Read($h,0,28)-ne28 -or [Text.Encoding]::ASCII.GetString($h,0,8)-ne'EISTEST1' -or [BitConverter]::ToUInt32($h,8)-ne4 -or [BitConverter]::ToUInt64($h,12)-ne($f.Length-28)){throw 'Isolated V4 envelope mismatch.'};$bytes=$f.Length}finally{$f.Dispose()}
- return [ordered]@{name=[IO.Path]::GetFileName($path);version=4;test_envelope=true;bytes=$bytes;sha256=(Get-FileHash -LiteralPath $path).Hash}
+ return [ordered]@{name=[IO.Path]::GetFileName($path);version=4;test_envelope=$true;bytes=$bytes;sha256=(Get-FileHash -LiteralPath $path).Hash}
 }
 function Wait-Invite([object]$r,[string]$path){
  $script:secret=$null;$script:address=$null;$clock=[Diagnostics.Stopwatch]::StartNew()
