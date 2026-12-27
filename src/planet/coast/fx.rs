@@ -25,13 +25,14 @@ const MAX_FX: usize = 28;
 const MAX_PER_BURST: usize = 2;
 const COAST_FX_RANGE_M: f64 = 120.0;
 const BURST_GAP_S: f64 = 0.12;
+const FADE_STEPS: usize = 6;
 
 #[derive(Resource)]
 pub(super) struct CoastFxArt {
     steam: Handle<Mesh>,
-    steam_material: [Handle<StandardMaterial>; 4],
+    steam_material: [Handle<StandardMaterial>; FADE_STEPS],
     runoff: Handle<Mesh>,
-    runoff_material: [Handle<StandardMaterial>; 4],
+    runoff_material: [Handle<StandardMaterial>; FADE_STEPS],
 }
 #[derive(Clone, Copy)]
 enum Kind {
@@ -88,25 +89,64 @@ fn steam_card() -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
     .with_inserted_indices(Indices::U32(idx))
 }
+/// A short wet trace, tapering at the exact checked endpoints and side
+/// rails. The rectangle from the previous native pass was barely legible;
+/// no extra width beyond the existing ±35 mm clearance probes is used.
+fn runoff_card() -> Mesh {
+    let mut pos = Vec::new();
+    let mut nor = Vec::new();
+    let mut col = Vec::new();
+    let mut idx = Vec::new();
+    for (row, (y, width, end_alpha)) in [
+        (-0.5_f32, 0.22_f32, 0.22_f32),
+        (0.0, 0.5, 1.0),
+        (0.5, 0.28, 0.14),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (x, alpha) in [(-width, 0.), (0., 1.), (width, 0.)] {
+            pos.push([x, y, 0.]);
+            nor.push([0., 0., 1.]);
+            col.push([1., 1., 1., alpha * end_alpha]);
+        }
+        if row > 0 {
+            let b = ((row - 1) * 3) as u32;
+            for k in 0..2 {
+                let j = b + k;
+                idx.extend([j, j + 1, j + 3, j + 1, j + 4, j + 3]);
+            }
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+    .with_inserted_indices(Indices::U32(idx))
+}
 pub(super) fn assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
 ) {
-    let steam_material = [0.25, 0.17, 0.10, 0.04].map(|a| {
+    let steam_material = [0.48, 0.39, 0.30, 0.19, 0.09, 0.025].map(|a| {
         mats.add(StandardMaterial {
-            base_color: Color::srgba(0.82, 0.90, 0.92, a),
+            base_color: Color::srgba(0.87, 0.94, 0.96, a),
             alpha_mode: AlphaMode::Blend,
             cull_mode: None,
             unlit: true,
             ..default()
         })
     });
-    let runoff_material = [0.26, 0.18, 0.10, 0.035].map(|a| {
+    let runoff_material = [0.68, 0.55, 0.43, 0.29, 0.15, 0.04].map(|a| {
         mats.add(StandardMaterial {
-            base_color: Color::srgba(0.20, 0.53, 0.63, a),
+            base_color: Color::srgba(0.12, 0.58, 0.68, a),
             alpha_mode: AlphaMode::Blend,
-            perceptual_roughness: 0.18,
+            perceptual_roughness: 0.14,
+            reflectance: 0.65,
             cull_mode: None,
             ..default()
         })
@@ -114,7 +154,7 @@ pub(super) fn assets(
     commands.insert_resource(CoastFxArt {
         steam: meshes.add(steam_card()),
         steam_material,
-        runoff: meshes.add(Rectangle::new(1.0, 1.0)),
+        runoff: meshes.add(runoff_card()),
         runoff_material,
     });
 }
@@ -254,13 +294,16 @@ pub(super) fn spawn(
             continue;
         }
         emitted.insert(contact.cause);
-        let scale = Vec3::splat(0.12);
+        // Pure cosmetic size from the confirmed amount; still one
+        // soft card per emitted cause and the same burst/entity caps.
+        let puff_radius = (0.17 + contact.patch_m3.sqrt() * 0.35).clamp(0.17, 0.28) as f32;
+        let scale = Vec3::new(puff_radius, puff_radius * 1.25, 1.0);
         commands.spawn((
             Name::new("Bestätigter Küstendampf"),
             CoastEffect {
                 kind: Kind::Steam,
                 age: 0.0,
-                life: 0.70,
+                life: 0.96,
                 initial_scale: scale,
                 outward: dir,
             },
@@ -284,7 +327,7 @@ pub(super) fn spawn(
                 along.as_vec3(),
                 normal.as_vec3(),
             ));
-            let scale = Vec3::new(0.035, (b - a).length() as f32, 1.0);
+            let scale = Vec3::new(0.07, (b - a).length() as f32, 1.0);
             commands.spawn((
                 Name::new("Kurze Schmelzwasserspur"),
                 CoastEffect {
@@ -335,14 +378,23 @@ pub(super) fn animate(
             continue;
         }
         let fraction = (fx.age / fx.life).clamp(0.0, 1.0);
-        let bin = ((fraction * 4.0) as usize).min(3);
+        let bin = ((fraction * FADE_STEPS as f32) as usize).min(FADE_STEPS - 1);
         match fx.kind {
             Kind::Steam => {
-                pos.0 += fx.outward * 0.52 * f64::from(time.delta_secs().min(0.1));
-                tr.scale = fx.initial_scale * (1.0 + 1.6 * fraction);
+                pos.0 += fx.outward * 0.65 * f64::from(time.delta_secs().min(0.1));
+                tr.scale = fx.initial_scale * Vec3::new(1.0 + fraction, 1.0 + 1.45 * fraction, 1.0);
                 if let Some(eye) = eye {
                     let n = (eye - pos.0).normalize_or(fx.outward);
-                    tr.rotation = Quat::from_rotation_arc(Vec3::Z, n.as_vec3());
+                    let vertical = fx
+                        .outward
+                        .reject_from_normalized(n)
+                        .normalize_or(n.any_orthonormal_vector());
+                    let right = vertical.cross(n).normalize_or(n.any_orthonormal_vector());
+                    tr.rotation = Quat::from_mat3(&Mat3::from_cols(
+                        right.as_vec3(),
+                        vertical.as_vec3(),
+                        n.as_vec3(),
+                    ));
                 }
                 material.0 = art.steam_material[bin].clone();
             }
@@ -356,6 +408,29 @@ pub(super) fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tapered_runoff_card_stays_inside_checked_wet_trace_rails() {
+        use bevy::mesh::VertexAttributeValues;
+        let mesh = runoff_card();
+        let VertexAttributeValues::Float32x3(positions) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+        else {
+            panic!("positions")
+        };
+        let VertexAttributeValues::Float32x4(colors) =
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap()
+        else {
+            panic!("colors")
+        };
+        for (p, color) in positions.iter().zip(colors) {
+            assert!(p[0].abs() * 0.07 <= 0.035 + 1e-7 && p[1].abs() <= 0.5);
+            if p[0] != 0. {
+                assert_eq!(color[3], 0.);
+            }
+        }
+        assert!(colors.iter().any(|c| c[3] == 1.));
+    }
+
     #[test]
     fn only_a_zero_remaining_uncovered_column_may_receive_runoff() {
         let mut sample = VolumeSurfaceSample {
