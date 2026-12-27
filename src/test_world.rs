@@ -685,7 +685,7 @@ fn preflight(s: &Startup) -> Result<Option<Permit>, String> {
         .ok_or_else(|| fail("explizites isoliertes Datenprofil fehlt"))?;
     let ctx = Context {
         mode: marker.mode,
-        root: Some(root),
+        root: Some(root.clone()),
         profile: Some(profile.clone()),
         canonical_root: Some(canonical_root),
     };

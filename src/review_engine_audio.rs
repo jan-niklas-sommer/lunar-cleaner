@@ -1,5 +1,6 @@
 //! E63/E86 game-only listening route. It reuses the E134 actual native buy,
 //! support/seat and camera setup; no audio/vehicle/physics production edits.
+use crate::vehicles::gearbox::RoadGearboxes;
 use super::*;
 use crate::{audio::engines::EngineConfig, automation::drivers::Helpers};
 use std::time::{SystemTime, UNIX_EPOCH};
