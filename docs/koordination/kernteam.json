@@ -111,6 +111,14 @@
       "text": "Konkreter vorlaeufiger Core-Runtime-Vertragsvorschlag: 428 Icon-PNGs + 14 Menu-PNGs (siehe request) + 8 HUD-PNGs pouch/radio/instrument/scan/notice/price/reticle/track unter assets/studio/cozy/hud, alle 450 in Git exakt geprueft, 947136 zusaetzliche PNG-Bytes. Bestehende JSON base (11) unveraendert behalten, lexikographisch sortierte additions (450) hinten an base anhaengen, ambience(6) unveraendert; json.dumps(data,ensure_ascii=False,indent=2)+LF, UTF8 ohne BOM. Erwarteter vorlaeufiger LF-normalisierter SHA256 b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659, base461+ambience6=467; 834 Alt+467+1 Vertrag=1302 Plan. Icons exakt alles Status und Equipment raster-PNG, keine Heater. Keine Pin-Aktivierung bis echte Core-Agentencommits und finaler Vertrag auf einem Feature-Branch verifiziert; Original-Lizenz-/Hinweisfamilien beibehalten, keine breite Studio-Allowlist.",
       "commit": null,
       "at": "2026-12-27T14:29:11+00:00"
+    },
+    {
+      "id": "kernteam-65b25a526901",
+      "to": "doti",
+      "kind": "request",
+      "text": "Finale tatsaechliche Core-Consumer-Pfade verfuegbar auf separatem origin/feature/e191-cozy-runtime-contract commit 8ed80d79724c6ad95348757115eadceff8c03157. Manifest tools/e191_runtime_assets.json SHA256 b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659; exakt 428 +14 +8 PNG wie vereinbart, base461+ambience6. Consumer commits fcbfaba (Icons 3/3+519/0/11), f7599e9 Menu, a53ccf9 HUD, 1f1f009 ReviewGate. Arbeite von diesem veroeffentlichten Feature-Branch in euren eigenen disjunkten Packager-Dateien; alle exakten Pins, Plan, Verifier und CPU-Tests anpassen, Originalnotices erhalten. Nur euren Feature-Branch pushen, NICHT Main: Core Combined-Compile hatte einen trivialen Bevy-Importfehler, wird separat sofort behoben/erneut getestet, danach gemeinsamer merge+validate. User wünscht keinen vorzeitigen Release oder breite Liste.",
+      "commit": "8ed80d79724c6ad95348757115eadceff8c03157",
+      "at": "2026-12-27T14:35:53+00:00"
     }
   ],
   "claims": [
@@ -161,8 +169,8 @@
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-menu-core.md"
       ],
-      "note": "automation_game 40daf2e: echte Core Scene Skin, 14 exakte PNGs, 3 CPU-Regressionen vorbereitet, native/combined/Contract pending",
-      "updated": "2026-12-27T14:33:12+00:00"
+      "note": "automation_game 40daf2e: 14 PNG, combined compile first blocked Bevy NodeImageMode import; Root fixes trivial import, no false test success",
+      "updated": "2026-12-27T14:35:53+00:00"
     },
     {
       "task": "E191-COZY-REVIEW-GATE",
@@ -177,14 +185,14 @@
     },
     {
       "task": "E191-COZY-HUD-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/hud.rs",
         "docs/abnahme/E191-cozy-hud-core.md"
       ],
-      "note": "planet_visual: passive produktive Feldtasche auf bestehendem E106/HudFeed/Scanner/Toast Owner, echtes responsive Layout/Visibility, keine zweite Sim/Wallet/UI, getestete E232 HUD-Paritaet erhalten, keine Studio/Manifest-Edits",
-      "updated": "2026-12-27T14:22:55+00:00"
+      "note": "planet_visual 9a279c3: 8 exact approved PNG, original 27 HudText/19 HudNode, existing E232/Toasts/Scanner/Visibility, 4 CPU tests prepared, central combined pending",
+      "updated": "2026-12-27T14:35:53+00:00"
     },
     {
       "task": "E226-COAST-ART-CANDIDATE",
@@ -235,5 +243,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:33:38+00:00"
+  "reported_at": "2026-12-27T14:35:53+00:00"
 }
