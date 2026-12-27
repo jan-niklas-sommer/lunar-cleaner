@@ -4,6 +4,8 @@
 //! Roboter, Helfer und Bauten bucht der jeweilige Fachbereich; das Fenster
 //! schickt dafür nur die Action.
 
+use crate::preferences::{LocalLanguage, Preferences};
+use crate::ui::locale::{self, localized};
 use bevy::{
     input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
     input_focus::{
@@ -517,6 +519,7 @@ impl Row {
 /// Alles, was die Liste anzeigt.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Stock<'w> {
+    prefs: Option<Res<'w, Preferences>>,
     values: Res<'w, Balancing>,
     ledger: Res<'w, Ledger>,
     inventory: Res<'w, Inventory>,
@@ -560,12 +563,18 @@ fn heat_number(rate: f64) -> String {
 }
 
 impl Stock<'_> {
+    fn language(&self) -> LocalLanguage {
+        locale::active(self.prefs.as_deref())
+    }
+
     /// Gleiche Geldprüfung wie die tatsächliche Host-Buchung.
     fn unaffordable(&self, price: f64) -> Option<&'static str> {
+        let lang = self.language();
+
         match self.ledger.affordability(price) {
             Ok(()) => None,
-            Err(BuyError::InvalidPrice) => Some("Ungültiger Preis."),
-            Err(_) => Some("Dafür reicht das Geld nicht."),
+            Err(BuyError::InvalidPrice) => Some(lang.text("Ungültiger Preis.", "Invalid price.")),
+            Err(_) => Some(lang.text("Dafür reicht das Geld nicht.", "Not enough funds.")),
         }
     }
 
@@ -699,13 +708,18 @@ impl Stock<'_> {
     }
 
     fn tools(&self) -> Vec<Row> {
+        let lang = self.language();
+        let money = |v| locale::numeric_de(lang, money(v));
+        let number = |v| locale::numeric_de(lang, number(v));
+        let heat_number = |v| locale::numeric_de(lang, heat_number(v));
         let equipped = self
             .players
             .get(self.local.0)
             .map_or("", |p| p.tool.as_str());
-        let mut rows = vec![Row::heading(
+        let mut rows = vec![Row::heading(lang.text(
             "Einmal kaufen, beide dürfen es benutzen. Wechseln mit Mausrad oder 1–9.",
-        )];
+            "Buy once, both players can use it. Switch with mouse wheel or 1–9.",
+        ))];
         for item in catalog::items(&self.values, Category::Werkzeug) {
             let Some(settings) = self.values.werkzeuge.get(&item.key) else {
                 continue;
@@ -714,8 +728,14 @@ impl Stock<'_> {
             let entry = if owned {
                 let active = item.key == equipped;
                 Entry {
-                    label: if active { "Ausgerüstet" } else { "Ausrüsten" }.into(),
-                    blocked: active.then_some("Das hältst du schon in der Hand."),
+                    label: if active {
+                        lang.text("Ausgerüstet", "Equipped")
+                    } else {
+                        lang.text("Ausrüsten", "Equip")
+                    }
+                    .into(),
+                    blocked: active
+                        .then_some(lang.text("Das hältst du schon in der Hand.", "Already held.")),
                     click: Click::Equip(item.key.clone()),
                 }
             } else {
@@ -723,7 +743,7 @@ impl Stock<'_> {
                     continue;
                 };
                 Entry {
-                    label: format!("Kaufen · {}", money(price)),
+                    label: localized!(lang, "Kaufen · {}", "Buy · {}", money(price)),
                     blocked: self.unaffordable(price),
                     click: Click::Buy(item.clone()),
                 }
@@ -732,14 +752,23 @@ impl Stock<'_> {
                 let offer = volume_tool_rate(&self.values, &volume.profile, &item.key);
                 let current = volume_tool_rate(&self.values, &volume.profile, equipped);
                 match (offer, current) {
-                    (Some(rate), Some(old)) if old > 0.0 => format!(
+                    (Some(rate), Some(old)) if old > 0.0 => localized!(
+                        lang,
                         "{} → {} SWE/s Wärmeangebot ({}×)",
+                        "{} → {} SWE/s heat supply ({}×)",
                         heat_number(old),
                         heat_number(rate),
-                        format!("{:.1}", rate / old).replace('.', ",")
+                        locale::decimal(lang, rate / old, 1)
                     ),
-                    (Some(rate), _) => format!("{} SWE/s Wärmeangebot", heat_number(rate)),
-                    _ => "Wärmeangebot nicht verfügbar".into(),
+                    (Some(rate), _) => localized!(
+                        lang,
+                        "{} SWE/s Wärmeangebot",
+                        "{} SWE/s heat supply",
+                        heat_number(rate)
+                    ),
+                    _ => lang
+                        .text("Wärmeangebot nicht verfügbar", "Heat supply unavailable")
+                        .into(),
                 }
             } else {
                 let current_rate = self
@@ -749,25 +778,34 @@ impl Stock<'_> {
                     .map_or(0.0, |tool| tool_rate(&self.values, tool));
                 let rate = tool_rate(&self.values, settings);
                 if current_rate > 0.0 {
-                    format!(
+                    localized!(
+                        lang,
                         "{} → {} m²/s Nennleistung ({}×)",
+                        "{} → {} m²/s rated output ({}×)",
                         number(current_rate),
                         number(rate),
-                        format!("{:.1}", rate / current_rate).replace('.', ",")
+                        locale::decimal(lang, rate / current_rate, 1)
                     )
                 } else {
-                    format!("{} m²/s Nennleistung", number(rate))
+                    localized!(
+                        lang,
+                        "{} m²/s Nennleistung",
+                        "{} m²/s rated output",
+                        number(rate)
+                    )
                 }
             };
             rows.push(Row {
-                title: catalog::display_name(&item.key),
-                detail: format!(
+                title: locale::equipment(lang, &item.key),
+                detail: localized!(
+                    lang,
                     "{comparison} · Reichweite {} m · {}",
+                    "{comparison} · Reach {} m · {}",
                     number(settings.reichweite_m),
                     if owned {
-                        "freigeschaltet"
+                        lang.text("freigeschaltet", "unlocked")
                     } else {
-                        "einmalige Freischaltung"
+                        lang.text("einmalige Freischaltung", "one-time unlock")
                     }
                 ),
                 entries: vec![entry],
@@ -777,20 +815,24 @@ impl Stock<'_> {
     }
 
     fn equipment(&self) -> Vec<Row> {
-        let mut rows = vec![Row::heading(
+        let lang = self.language();
+        let money = |v| locale::numeric_de(lang, money(v));
+        let number = |v| locale::numeric_de(lang, number(v));
+
+        let mut rows = vec![Row::heading(lang.text(
             "Einmalige Teamausrüstung · kein auswählbares Handwerkzeug",
-        )];
+            "One-time team equipment · not a selectable hand tool",
+        ))];
         let jetpack = &self.values.jetpack;
         rows.push(Row {
-            title: "Jetpack · Teamausrüstung".into(),
-            detail: format!(
-                "{} → {} s Schubreserve je Spieler · Lufttempo bis {} m/s · keine Auftauwirkung · am Boden aufladen",
+            title: lang.text("Jetpack · Teamausrüstung","Jetpack · Team equipment").into(),
+            detail: localized!(lang,"{} → {} s Schubreserve je Spieler · Lufttempo bis {} m/s · keine Auftauwirkung · am Boden aufladen","{} → {} s thrust reserve per player · airspeed up to {} m/s · no thawing · recharge on ground",
                 if self.jetpacks.unlocked {number(jetpack.reserve_s)} else {"0".into()}, number(jetpack.reserve_s),number(jetpack.lufttempo_m_pro_s),
             ),
             entries: vec![Entry {
-                label: if self.jetpacks.unlocked { "Team freigeschaltet".into() } else { format!("Kaufen · {}", money(jetpack.preis)) },
-                blocked: if self.jetpacks.unlocked { Some("Bereits für beide freigeschaltet.") }
-                    else if !jetpack::can_unlock(&self.inventory) { Some("Erst ein anderes Werkzeug als Atem freischalten.") }
+                label: if self.jetpacks.unlocked { lang.text("Team freigeschaltet","Unlocked for team").into() } else { localized!(lang,"Kaufen · {}","Buy · {}", money(jetpack.preis)) },
+                blocked: if self.jetpacks.unlocked { Some(lang.text("Bereits für beide freigeschaltet.","Already unlocked for both players.")) }
+                    else if !jetpack::can_unlock(&self.inventory) { Some(lang.text("Erst ein anderes Werkzeug als Atem freischalten.","Unlock a tool other than Breath first.")) }
                     else { self.unaffordable(jetpack.preis) },
                 click: Click::Buy(ItemKey {category:Category::Ausruestung,key:jetpack::KEY.into()}),
             }],
@@ -802,24 +844,29 @@ impl Stock<'_> {
                 let n = i + 2;
                 let price = scan::price(volume, key).unwrap();
                 rows.push(Row {
-                    title: scan::LABELS[i].into(),
+                    title: locale::equipment(lang, key),
                     detail: match n {
-                        2 => "Resttiefe am Ziel",
-                        3 => "Verbleibendes Schichtprofil",
-                        4 => "Adern im lokalen Scan",
-                        _ => "Globale Vorkommenskarte",
+                        2 => lang.text("Resttiefe am Ziel", "Remaining depth at target"),
+                        3 => lang.text("Verbleibendes Schichtprofil", "Remaining layer profile"),
+                        4 => lang.text("Adern im lokalen Scan", "Veins in local scan"),
+                        _ => lang.text("Globale Vorkommenskarte", "Global deposit map"),
                     }
                     .into(),
                     entries: vec![Entry {
                         label: if n <= current {
-                            "Team freigeschaltet".into()
+                            lang.text("Team freigeschaltet", "Unlocked for team").into()
                         } else {
-                            format!("Kaufen - {}", money(price))
+                            localized!(lang, "Kaufen - {}", "Buy - {}", money(price))
                         },
                         blocked: if n <= current {
-                            Some("Bereits freigeschaltet.")
+                            Some(lang.text("Bereits freigeschaltet.", "Already unlocked."))
                         } else if n != current + 1 {
-                            Some("Vorherige Stufe erforderlich.")
+                            Some(
+                                lang.text(
+                                    "Vorherige Stufe erforderlich.",
+                                    "Previous level required.",
+                                ),
+                            )
                         } else {
                             self.unaffordable(price)
                         },
@@ -836,12 +883,19 @@ impl Stock<'_> {
 
     /// Mehrfach kaufbarer Artikel.
     fn repeatable(&self, item: ItemKey, stats: String, owned: usize) -> Option<Row> {
+        let lang = self.language();
+        let money = |v| locale::numeric_de(lang, money(v));
+
         let price = catalog::price(&self.values, &item)?;
         Some(Row {
-            title: catalog::display_name(&item.key),
-            detail: format!("{stats} · mehrfach kaufbar · vorhanden: {owned}"),
+            title: locale::equipment(lang, &item.key),
+            detail: localized!(
+                lang,
+                "{stats} · mehrfach kaufbar · vorhanden: {owned}",
+                "{stats} · repeatable purchase · owned: {owned}"
+            ),
             entries: vec![Entry {
-                label: format!("Kaufen · {}", money(price)),
+                label: localized!(lang, "Kaufen · {}", "Buy · {}", money(price)),
                 blocked: self.unaffordable(price),
                 click: Click::Buy(item),
             }],
@@ -849,32 +903,43 @@ impl Stock<'_> {
     }
 
     fn vehicles(&self) -> Vec<Row> {
-        let mut rows = vec![Row::heading("Neue Fahrzeuge stehen gleich vor dir.")];
+        let lang = self.language();
+
+        let number = |v| locale::numeric_de(lang, number(v));
+
+        let mut rows = vec![Row::heading(lang.text(
+            "Neue Fahrzeuge stehen gleich vor dir.",
+            "New vehicles appear in front of you.",
+        ))];
         for item in catalog::items(&self.values, Category::Fahrzeug) {
             let Some(s) = self.values.fahrzeuge.get(&item.key) else {
                 continue;
             };
-            let mut stats = drive_stats(s.breite_m[0], s.tempo_m_pro_s[0]);
+            let mut stats = drive_stats_localized(lang, s.breite_m[0], s.tempo_m_pro_s[0]);
             if s.breite_m[0] > 0. {
-                stats += &format!(
+                stats += &localized!(
+                    lang,
                     " · +{} m²/s pro eingesetztem Fahrzeug",
+                    " · +{} m²/s per active vehicle",
                     number(s.breite_m[0] * s.tempo_m_pro_s[0])
                 );
             } else {
-                stats += &format!(
+                stats += &localized!(
+                    lang,
                     " · zu Fuß {} → {} m/s",
+                    " · on foot {} → {} m/s",
                     number(self.values.bewegung.sprinttempo_m_pro_s),
                     number(s.tempo_m_pro_s[0])
                 );
             }
             if let Some(liters) = s.tank_l {
-                stats += &format!(" · Tank {} l", number(liters));
+                stats += &localized!(lang, " · Tank {} l", " · Fuel {} l", number(liters));
             }
             if let Some(kwh) = s.akku_kwh {
-                stats += &format!(" · Akku {} kWh", number(kwh));
+                stats += &localized!(lang, " · Akku {} kWh", " · Battery {} kWh", number(kwh));
             }
             if let Some(speed) = s.flugtempo_m_pro_s {
-                stats += &format!(" · Flug {} m/s", number(speed));
+                stats += &localized!(lang, " · Flug {} m/s", " · Flight {} m/s", number(speed));
             }
             let owned = self
                 .fleet
@@ -885,22 +950,36 @@ impl Stock<'_> {
             rows.extend(self.repeatable(item, stats, owned));
         }
         if !self.fleet.all.is_empty() {
-            rows.push(Row::heading("Eure Flotte · jede Ausbaustufe einmalig"));
+            rows.push(Row::heading(lang.text(
+                "Eure Flotte · jede Ausbaustufe einmalig",
+                "Your fleet · each upgrade level is unique",
+            )));
         }
         for vehicle in self.fleet.all.values() {
             rows.push(Row {
-                title: vehicle_name(vehicle),
+                title: vehicle_name_localized(lang, vehicle),
                 detail: format!(
                     "{} · {}",
-                    drive_stats(
+                    drive_stats_localized(
+                        lang,
                         vehicle.width_m(&self.values),
                         vehicle.max_speed(&self.values)
                     ),
-                    driver_text(vehicle)
+                    driver_text_localized(lang, vehicle)
                 ),
                 entries: vec![
-                    self.upgrade(vehicle, UpgradePath::Breite, "Breite", vehicle.breite_stufe),
-                    self.upgrade(vehicle, UpgradePath::Tempo, "Tempo", vehicle.tempo_stufe),
+                    self.upgrade(
+                        vehicle,
+                        UpgradePath::Breite,
+                        lang.text("Breite", "Width"),
+                        vehicle.breite_stufe,
+                    ),
+                    self.upgrade(
+                        vehicle,
+                        UpgradePath::Tempo,
+                        lang.text("Tempo", "Speed"),
+                        vehicle.tempo_stufe,
+                    ),
                 ],
             });
         }
@@ -908,11 +987,24 @@ impl Stock<'_> {
     }
 
     fn upgrade(&self, vehicle: &Vehicle, path: UpgradePath, name: &str, level: u8) -> Entry {
+        let lang = self.language();
+        let money = |v| locale::numeric_de(lang, money(v));
+        let number = |v| locale::numeric_de(lang, number(v));
+
         let price = catalog::upgrade_price(&self.values, vehicle.kind.key(), path, level);
         let (text, blocked) = match price {
             Some(price) => (money(price), self.unaffordable(price)),
-            None if level >= 3 => ("voll".into(), Some("Schon voll ausgebaut.")),
-            None => ("gesperrt".into(), Some("Bringt diesem Fahrzeug nichts.")),
+            None if level >= 3 => (
+                lang.text("voll", "max").into(),
+                Some(lang.text("Schon voll ausgebaut.", "Fully upgraded.")),
+            ),
+            None => (
+                lang.text("gesperrt", "locked").into(),
+                Some(lang.text(
+                    "Bringt diesem Fahrzeug nichts.",
+                    "Does not benefit this vehicle.",
+                )),
+            ),
         };
         let s = vehicle.settings(&self.values);
         let levels = match path {
@@ -950,6 +1042,10 @@ impl Stock<'_> {
     }
 
     fn supply(&self) -> Vec<Row> {
+        let lang = self.language();
+        let money = |v| locale::numeric_de(lang, money(v));
+        let number = |v| locale::numeric_de(lang, number(v));
+
         let s = &self.values.versorgung;
         let count = |matches: fn(&BuildKind) -> bool| {
             self.buildings
@@ -960,35 +1056,50 @@ impl Stock<'_> {
         };
         let row = |title: &str, stats: String, price: f64, unit: &str, mode, owned: usize| Row {
             title: title.into(),
-            detail: format!("{stats} · mehrfach kaufbar · vorhanden: {owned}"),
+            detail: localized!(
+                lang,
+                "{stats} · mehrfach kaufbar · vorhanden: {owned}",
+                "{stats} · repeatable purchase · owned: {owned}"
+            ),
             entries: vec![Entry {
-                label: format!("Bauen · {}{unit}", money(price)),
+                label: localized!(lang, "Bauen · {}{unit}", "Build · {}{unit}", money(price)),
                 blocked: self.unaffordable(price),
                 click: Click::Build(mode),
             }],
         };
         vec![
-            Row::heading("Bezahlt wird beim Bestätigen des Bauorts (G), Abbrechen mit X."),
+            Row::heading(lang.text(
+                "Bezahlt wird beim Bestätigen des Bauorts (G), Abbrechen mit X.",
+                "Pay when confirming placement (G), cancel with X.",
+            )),
             row(
-                "Gasanschluss",
-                format!("{} l/s · auf ein freies Gasfeld", number(s.gas_l_pro_s)),
+                lang.text("Gasanschluss", "Gas connection"),
+                localized!(
+                    lang,
+                    "{} l/s · auf ein freies Gasfeld",
+                    "{} l/s · place on free gas field",
+                    number(s.gas_l_pro_s)
+                ),
                 s.gasanschluss_preis,
                 "",
                 BuildMode::Gasanschluss,
                 count(|k| matches!(k, BuildKind::Gasanschluss { .. })),
             ),
             row(
-                "Pipeline",
-                "Verlängert einen Gasanschluss".into(),
+                lang.text("Pipeline", "Pipeline"),
+                lang.text("Verlängert einen Gasanschluss", "Extends a gas connection")
+                    .into(),
                 s.pipeline_preis_pro_m,
-                " pro m",
+                lang.text(" pro m", " per m"),
                 BuildMode::Pipeline,
                 count(|k| matches!(k, BuildKind::Pipeline { .. })),
             ),
             row(
-                "Speicher",
-                format!(
+                lang.text("Speicher", "Battery bank"),
+                localized!(
+                    lang,
                     "{} kWh · lädt mit {} kW",
+                    "{} kWh · charges at {} kW",
                     number(s.speicher_kwh),
                     number(s.ladeleistung_kw)
                 ),
@@ -998,9 +1109,11 @@ impl Stock<'_> {
                 count(|k| matches!(k, BuildKind::Speicher)),
             ),
             row(
-                "Solarzelle",
-                format!(
+                lang.text("Solarzelle", "Solar panel"),
+                localized!(
+                    lang,
                     "{} kW · höchstens {} m vom Speicher",
+                    "{} kW · max {} m from battery",
                     number(s.solarzelle_kw),
                     number(s.kabel_max_m)
                 ),
@@ -1013,9 +1126,11 @@ impl Stock<'_> {
     }
 
     fn automation(&self) -> Vec<Row> {
+        let lang = self.language();
+
         let auto = &self.values.automatisierung;
         let mut rows = vec![Row::heading(
-            "Roboter: Der Host sucht einen freien, tragfähigen Platz in Reichweite. Ohne Platz kein Kauf. Zuweisen gilt für das Feld unter deinen Füßen.",
+            lang.text("Roboter: Der Host sucht einen freien, tragfähigen Platz in Reichweite. Ohne Platz kein Kauf. Zuweisen gilt für das Feld unter deinen Füßen.","Robots: The host finds a clear, stable spot within reach. No spot, no purchase. Assignment applies to the field beneath you."),
         )];
         for item in catalog::items(&self.values, Category::Roboter) {
             let s = match item.key.as_str() {
@@ -1029,13 +1144,21 @@ impl Stock<'_> {
                 .values()
                 .filter(|r| r.key == item.key)
                 .count();
-            rows.extend(self.repeatable(item, drive_stats(s.breite_m, s.tempo_m_pro_s), owned));
+            rows.extend(self.repeatable(
+                item,
+                drive_stats_localized(lang, s.breite_m, s.tempo_m_pro_s),
+                owned,
+            ));
         }
         let free = (self.helpers.owned as usize).saturating_sub(self.helpers.assigned.len());
         for item in catalog::items(&self.values, Category::Helfer) {
             rows.extend(self.repeatable(
                 item,
-                format!("Fährt Arbeitsfahrzeuge ab Unimog · frei: {free}"),
+                localized!(
+                    lang,
+                    "Fährt Arbeitsfahrzeuge ab Unimog · frei: {free}",
+                    "Operates work vehicles from Unimog onward · free: {free}"
+                ),
                 self.helpers.owned as usize,
             ));
         }
@@ -1043,31 +1166,37 @@ impl Stock<'_> {
         let assignment = |hex: Option<HexId>, assign: Click, recall: Click, blocked| {
             vec![
                 Entry {
-                    label: "Auf dieses Feld".into(),
+                    label: lang.text("Auf dieses Feld", "Assign to this field").into(),
                     click: assign,
                     blocked,
                 },
                 Entry {
-                    label: "Abberufen".into(),
+                    label: lang.text("Abberufen", "Recall").into(),
                     click: recall,
-                    blocked: hex.is_none().then_some("Hat gerade keinen Auftrag."),
+                    blocked: hex.is_none().then_some(
+                        lang.text("Hat gerade keinen Auftrag.", "No current assignment."),
+                    ),
                 },
             ]
         };
         let field = |hex: Option<HexId>| match hex {
-            Some(hex) => format!("Feld {}", hex.0),
-            None => "ohne Auftrag".into(),
+            Some(hex) => localized!(lang, "Feld {}", "Field {}", hex.0),
+            None => lang.text("ohne Auftrag", "unassigned").into(),
         };
         if !self.robots.all.is_empty() {
-            rows.push(Row::heading("Eure Roboter"));
+            rows.push(Row::heading(lang.text("Eure Roboter", "Your robots")));
         }
         for robot in self.robots.all.values() {
             rows.push(Row {
-                title: format!("{} {}", catalog::display_name(&robot.key), robot.id.0),
+                title: format!("{} {}", locale::equipment(lang, &robot.key), robot.id.0),
                 detail: format!(
                     "{}{}",
                     field(robot.hex),
-                    if robot.working { " · arbeitet" } else { "" }
+                    if robot.working {
+                        lang.text(" · arbeitet", " · working")
+                    } else {
+                        ""
+                    }
                 ),
                 entries: assignment(
                     robot.hex,
@@ -1084,20 +1213,26 @@ impl Stock<'_> {
             .filter(|v| v.kind.is_worker())
             .peekable();
         if workers.peek().is_some() {
-            rows.push(Row::heading("Helfer auf euren Fahrzeugen"));
+            rows.push(Row::heading(lang.text(
+                "Helfer auf euren Fahrzeugen",
+                "Operators on your vehicles",
+            )));
         }
         for vehicle in workers {
             let hex = self.helpers.assigned.get(&vehicle.id).copied();
             let blocked = if matches!(vehicle.driver, Some(Driver::Player(_))) {
-                Some("Da sitzt schon jemand am Steuer.")
+                Some(lang.text(
+                    "Da sitzt schon jemand am Steuer.",
+                    "Someone is already driving.",
+                ))
             } else if hex.is_none() && free == 0 {
-                Some("Kein freier Helfer.")
+                Some(lang.text("Kein freier Helfer.", "No free operator."))
             } else {
                 None
             };
             rows.push(Row {
-                title: vehicle_name(vehicle),
-                detail: format!("{} · {}", field(hex), driver_text(vehicle)),
+                title: vehicle_name_localized(lang, vehicle),
+                detail: format!("{} · {}", field(hex), driver_text_localized(lang, vehicle)),
                 entries: assignment(
                     hex,
                     Click::Driver(vehicle.id, true),
@@ -1110,19 +1245,21 @@ impl Stock<'_> {
     }
 }
 
-fn vehicle_name(vehicle: &Vehicle) -> String {
+fn vehicle_name_localized(lang: LocalLanguage, vehicle: &Vehicle) -> String {
     format!(
         "{} {}",
-        catalog::display_name(vehicle.kind.key()),
+        locale::equipment(lang, vehicle.kind.key()),
         vehicle.id.0
     )
 }
 
-fn driver_text(vehicle: &Vehicle) -> String {
+fn driver_text_localized(lang: LocalLanguage, vehicle: &Vehicle) -> String {
     match vehicle.driver {
-        Some(Driver::Player(id)) => format!("Spieler {} fährt", id.0 + 1),
-        Some(Driver::Helper) => "Helfer fährt".into(),
-        None => "steht frei".into(),
+        Some(Driver::Player(id)) => {
+            localized!(lang, "Spieler {} fährt", "Player {} driving", id.0 + 1)
+        }
+        Some(Driver::Helper) => lang.text("Helfer fährt", "Operator driving").into(),
+        None => lang.text("steht frei", "available").into(),
     }
 }
 
@@ -1135,16 +1272,24 @@ fn tool_rate(values: &Balancing, tool: &ToolSettings) -> f64 {
     tool.m2_pro_s.or_else(shots).unwrap_or(0.0)
 }
 
-fn drive_stats(width_m: f64, speed: f64) -> String {
+fn drive_stats_localized(lang: LocalLanguage, width_m: f64, speed: f64) -> String {
+    let number = |v| locale::numeric_de(lang, number(v));
     if width_m > 0.0 {
-        format!(
+        localized!(
+            lang,
             "{} m²/s · {} m breit · {} m/s",
+            "{} m²/s · {} m wide · {} m/s",
             number(width_m * speed),
             number(width_m),
             number(speed)
         )
     } else {
-        format!("Transport, taut nicht auf · {} m/s", number(speed))
+        localized!(
+            lang,
+            "Transport, taut nicht auf · {} m/s",
+            "Transport, does not thaw · {} m/s",
+            number(speed)
+        )
     }
 }
 
@@ -1443,10 +1588,12 @@ fn entry_key(click: &Click) -> String {
         _ => format!("shop-entry:{click:?}"),
     }
 }
-fn action_caption(entry: &Entry) -> String {
+fn action_caption(lang: LocalLanguage, entry: &Entry) -> String {
     match &entry.click {
-        Click::Buy(_) if entry.label.starts_with("Kaufen") => "Kaufen  >".into(),
-        Click::Build(_) => "Bauort wählen  >".into(),
+        Click::Buy(_) if entry.label.starts_with(lang.text("Kaufen", "Buy")) => {
+            lang.text("Kaufen  >", "Buy  >").into()
+        }
+        Click::Build(_) => lang.text("Bauort wählen  >", "Select placement  >").into(),
         Click::Upgrade(..) => entry
             .label
             .rsplit_once('·')
@@ -1462,26 +1609,43 @@ fn exact_money(value: f64) -> String {
     }
 }
 fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
+    quote_text_localized(LocalLanguage::De, quote, entry, pending)
+}
+fn quote_text_localized(
+    lang: LocalLanguage,
+    quote: Option<Quote>,
+    entry: &Entry,
+    pending: bool,
+) -> String {
+    let exact_money = |v| locale::numeric_de(lang, exact_money(v));
+    let number = |v| locale::numeric_de(lang, number(v));
     let mut result = quote
         .map(|q| {
             let price = if q.per_meter {
-                format!("{} / m · Endpreis am Bauort", exact_money(q.price))
+                localized!(
+                    lang,
+                    "{} / m · Endpreis am Bauort",
+                    "{} / m · Final price at placement",
+                    exact_money(q.price)
+                )
             } else {
-                format!("Preis {}", exact_money(q.price))
+                localized!(lang, "Preis {}", "Price {}", exact_money(q.price))
             };
             if q.missing > 0.0 {
                 let missing = if q.missing < 0.0001 {
-                    "Fehlen < 0,0001".to_owned()
+                    lang.text("Fehlen < 0,0001", "Missing < 0.0001").to_owned()
                 } else {
-                    format!("Fehlen {}", exact_money(q.missing))
+                    localized!(lang, "Fehlen {}", "Missing {}", exact_money(q.missing))
                 };
                 let area = q
                     .area_m2
                     .map(|area| {
-                        format!(
+                        localized!(
+                            lang,
                             " · {} m² frisches Eis",
+                            " · {} m² fresh ice",
                             if area > 0. && area < 0.0001 {
-                                "< 0,0001".to_owned()
+                                lang.text("< 0,0001", "< 0.0001").to_owned()
                             } else if area > 0. && area < 0.01 {
                                 exact_money(area)
                             } else {
@@ -1492,7 +1656,7 @@ fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
                     .unwrap_or_default();
                 format!("{price}  |  {missing}{area}")
             } else {
-                format!("{price}  |  gedeckt")
+                localized!(lang, "{price}  |  gedeckt", "{price}  |  covered")
             }
         })
         .unwrap_or_default();
@@ -1510,7 +1674,10 @@ fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
         if !result.is_empty() {
             result.push_str("\n");
         }
-        result.push_str("Vorigen Hostauftrag zuerst klären.");
+        result.push_str(lang.text(
+            "Vorigen Hostauftrag zuerst klären.",
+            "Resolve previous host order first.",
+        ));
     }
     result
 }
@@ -1764,6 +1931,7 @@ impl PendingPurchase {
 }
 #[derive(Clone, Copy)]
 struct Panel {
+    language: LocalLanguage,
     root: Entity,
     money: Entity,
     list: Entity,
@@ -1774,6 +1942,7 @@ fn sync_panel(
     mut commands: Commands,
     mode: Res<InputMode>,
     origin: Res<ShopOrigin>,
+    prefs: Option<Res<Preferences>>,
     art: Res<ShopArt>,
     mut ui: ResMut<ShopUi>,
     focus: Res<InputFocus>,
@@ -1781,8 +1950,9 @@ fn sync_panel(
     scroll: Query<&ScrollPosition>,
 ) {
     let open = *mode == InputMode::Shop;
+    let lang = locale::active(prefs.as_deref());
     match ui.panel {
-        Some(panel) if !open => {
+        Some(panel) if !open || panel.language != lang => {
             let tab = ui.visible_tab.unwrap_or(ui.tab);
             if let Ok(position) = scroll.get(panel.list) {
                 ui.scroll_by_tab.insert(tab, position.0);
@@ -1800,7 +1970,7 @@ fn sync_panel(
             ui.rows.clear();
         }
         None if open => {
-            ui.panel = Some(spawn_panel(&mut commands, &art, *origin));
+            ui.panel = Some(spawn_panel(&mut commands, &art, *origin, lang));
             ui.rows.clear();
             ui.rebuild = true;
             ui.next_refresh = 0.;
@@ -1821,7 +1991,12 @@ fn sync_panel(
         _ => {}
     }
 }
-fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Panel {
+fn spawn_panel(
+    commands: &mut Commands,
+    art: &ShopArt,
+    origin: ShopOrigin,
+    lang: LocalLanguage,
+) -> Panel {
     let money = commands.spawn(text_bundle("", TypeRole::Metric)).id();
     let message = commands
         .spawn((
@@ -1854,14 +2029,17 @@ fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Pa
     let (retry, _) = spawn_button(
         commands,
         art,
-        "Gleiche Anfrage erneut senden",
+        lang.text("Gleiche Anfrage erneut senden", "Retry same request"),
         ShopButton::RetryPurchase,
         ButtonStyle::Secondary,
     );
     let (dismiss, _) = spawn_button(
         commands,
         art,
-        "Unklaren Auftrag nicht weiter verfolgen",
+        lang.text(
+            "Unklaren Auftrag nicht weiter verfolgen",
+            "Dismiss uncertain order",
+        ),
         ShopButton::DismissPurchase,
         ButtonStyle::Quiet,
     );
@@ -1886,17 +2064,17 @@ fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Pa
         .with_children(|h| {
             h.spawn(text_bundle(
                 if origin == ShopOrigin::Workbench {
-                    "STATION / WERKBANK"
+                    lang.text("STATION / WERKBANK", "STATION / WORKBENCH")
                 } else {
-                    "MISSION / MOBILER KATALOG"
+                    lang.text("MISSION / MOBILER KATALOG", "MISSION / MOBILE CATALOGUE")
                 },
                 TypeRole::Overline,
             ));
             h.spawn(text_bundle(
                 if origin == ShopOrigin::Workbench {
-                    "Werkbank"
+                    lang.text("Werkbank", "Workbench")
                 } else {
-                    "Ausrüstung"
+                    lang.text("Ausrüstung", "Equipment")
                 },
                 TypeRole::Display,
             ));
@@ -1908,7 +2086,10 @@ fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Pa
             row_gap: px(2.),
             ..default()
         })
-        .with_child(text_bundle("TEAMKONTO", TypeRole::Overline))
+        .with_child(text_bundle(
+            lang.text("TEAMKONTO", "TEAM ACCOUNT"),
+            TypeRole::Overline,
+        ))
         .add_child(money)
         .id();
     let money_mark = commands
@@ -1928,7 +2109,7 @@ fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Pa
     let (close, _) = spawn_button(
         commands,
         art,
-        "Schließen [B / Esc]",
+        lang.text("Schließen [B / Esc]", "Close [B / Esc]"),
         ShopButton::Close,
         ButtonStyle::Quiet,
     );
@@ -1940,7 +2121,16 @@ fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Pa
         let (button, _) = spawn_button(
             commands,
             art,
-            name,
+            lang.text(
+                name,
+                match tab {
+                    Tab::Werkzeuge => "Tools",
+                    Tab::Ausruestung => "Equipment",
+                    Tab::Fahrzeuge => "Vehicles",
+                    Tab::Versorgung => "Supply",
+                    Tab::Automatisierung => "Automation",
+                },
+            ),
             ShopButton::Tab(tab),
             ButtonStyle::Secondary,
         );
@@ -2010,6 +2200,7 @@ fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Pa
         .add_child(window)
         .id();
     Panel {
+        language: lang,
         root,
         money,
         list,
@@ -2212,7 +2403,10 @@ fn spawn_row(
     }
     if preview.is_none() {
         commands.entity(text_column).with_child(text_bundle(
-            "Modellvorschau noch nicht verfügbar",
+            stock.language().text(
+                "Modellvorschau noch nicht verfügbar",
+                "Model preview not available yet",
+            ),
             TypeRole::Caption,
         ));
     }
@@ -2237,7 +2431,7 @@ fn spawn_row(
         let (button, label) = spawn_button(
             commands,
             art,
-            &action_caption(entry),
+            &action_caption(stock.language(), entry),
             ShopButton::Entry(index, i),
             style,
         );
@@ -2247,7 +2441,7 @@ fn spawn_row(
             .insert(WidgetKey(entry_key(&entry.click)));
         let quote = commands
             .spawn(text_bundle(
-                quote_text(stock.quote(&entry.click), entry, pending),
+                quote_text_localized(stock.language(), stock.quote(&entry.click), entry, pending),
                 TypeRole::Caption,
             ))
             .insert(TextColor(quote_ink(entry, pending)))
@@ -2432,6 +2626,7 @@ fn refresh_panel(
     let Some(panel) = ui.panel else {
         return;
     };
+    let lang = stock.language();
     let now = time.elapsed_secs();
     if !ui.rebuild && now < ui.next_refresh {
         return;
@@ -2447,7 +2642,7 @@ fn refresh_panel(
     let live = stock.ledger.money;
     let precision = if live < 0.01 { 10000. } else { 100. };
     let balance = (live * precision + 1e-8).floor() / precision;
-    set(panel.money, &exact_money(balance));
+    set(panel.money, &locale::numeric_de(lang, exact_money(balance)));
     if let Ok(mut node) = nodes.get_mut(panel.recovery) {
         let display = if ui
             .pending
@@ -2470,11 +2665,15 @@ fn refresh_panel(
         ui.message_kind = ShopNotice::Confirmed;
     }
     let notice = if ui.message.is_empty() {
-        "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern"
+        lang.text(
+            "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern",
+            "Host confirms purchases · Mouse wheel or Page Up/Down to scroll",
+        )
+        .to_owned()
     } else {
-        ui.message.as_str()
+        locale::legacy_notice(lang, &ui.message)
     };
-    set(panel.message, notice);
+    set(panel.message, &notice);
     let (notice_ink, notice_fill) = notice_colors(ui.message_kind);
     if let Ok(mut color) = colors.get_mut(panel.message) {
         color.set_if_neq(TextColor(notice_ink));
@@ -2485,7 +2684,10 @@ fn refresh_panel(
     }
     let mut rows = stock.rows(ui.tab);
     if rows.iter().all(|row| row.is_heading()) {
-        rows.push(Row::heading("Hier gibt es noch nichts zu kaufen."));
+        rows.push(Row::heading(lang.text(
+            "Hier gibt es noch nichts zu kaufen.",
+            "Nothing to purchase here yet.",
+        )));
     }
     let same = !ui.rebuild
         && rows.len() == ui.rows.len()
@@ -2500,10 +2702,15 @@ fn refresh_panel(
                 set(detail, &new.detail);
             }
             for ((entry, label), quote) in new.entries.iter().zip(&view.labels).zip(&view.quotes) {
-                set(*label, &action_caption(entry));
+                set(*label, &action_caption(stock.language(), entry));
                 set(
                     *quote,
-                    &quote_text(stock.quote(&entry.click), entry, ui.pending.is_some()),
+                    &quote_text_localized(
+                        stock.language(),
+                        stock.quote(&entry.click),
+                        entry,
+                        ui.pending.is_some(),
+                    ),
                 );
                 if let Ok(mut color) = colors.get_mut(*quote) {
                     color.set_if_neq(TextColor(quote_ink(entry, ui.pending.is_some())));
@@ -2553,7 +2760,18 @@ fn refresh_panel(
     ui.rows = rows
         .into_iter()
         .enumerate()
-        .map(|(i, row)| spawn_row(&mut commands, &server, &art, &stock, panel.list, i, row, pending))
+        .map(|(i, row)| {
+            spawn_row(
+                &mut commands,
+                &server,
+                &art,
+                &stock,
+                panel.list,
+                i,
+                row,
+                pending,
+            )
+        })
         .collect();
     // Deferred lookup runs after the cards have been instantiated. If a once
     // bought item changes action from Buy to Equip, the exact WidgetKey stays.
@@ -2780,6 +2998,32 @@ fn on_activate(
         }
     }
     let clicked = entry.click.clone();
+    // Pending requests retain canonical German display copy and immutable
+    // Click identity rather than a title tied to the locale at click time.
+    // The local UI translates the notice at display time.
+    let title = match &clicked {
+        Click::Buy(item) => locale::equipment(LocalLanguage::De, &item.key),
+        Click::Equip(key) => locale::equipment(LocalLanguage::De, key),
+        Click::Upgrade(id, _) | Click::Driver(id, _) => stock
+            .fleet
+            .all
+            .get(id)
+            .map(|v| vehicle_name_localized(LocalLanguage::De, v))
+            .unwrap_or(title),
+        Click::Robot(id, _) => stock
+            .robots
+            .all
+            .get(id)
+            .map(|r| {
+                format!(
+                    "{} {}",
+                    locale::equipment(LocalLanguage::De, &r.key),
+                    r.id.0
+                )
+            })
+            .unwrap_or(title),
+        _ => title,
+    };
     let (kind, message) = match entry.click {
         Click::Build(kind) => {
             *build = kind;
@@ -3512,7 +3756,9 @@ mod purchase_identity_tests {
                     .entries
                     .iter()
                     .zip(&row.quotes)
-                    .find_map(|(entry, entity)| (entry_key(&entry.click) == wanted).then_some(*entity))
+                    .find_map(|(entry, entity)| {
+                        (entry_key(&entry.click) == wanted).then_some(*entity)
+                    })
             })
             .expect("actual catalogue quote text")
     }
@@ -3529,6 +3775,99 @@ mod purchase_identity_tests {
             .collect();
         assert_eq!(blobs.len(), keys.len());
         Replication::apply(target, &blobs).unwrap();
+    }
+
+    #[test]
+    fn e120_distinct_client_locales_share_one_authoritative_purchase() {
+        let mut guest = actual_shop_fixture();
+        let mut host = fixture(Role::Host, PlayerId::HOST, false);
+        host.replicate::<Inventory>("bestand");
+        host.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert(START_TOOL.into());
+        host.world_mut().insert_resource(Preferences::default());
+        let mut english = Preferences::default();
+        english.language = LocalLanguage::En;
+        guest.world_mut().insert_resource(english);
+        let budget = host.world().resource::<Ledger>().money;
+        let price = host.world().resource::<Balancing>().werkzeuge["feuerstock"].preis;
+        apply_shop_replica(host.world(), guest.world_mut(), &["konto", "bestand"]);
+        // Both views read exactly the same item key and authoritative affordability.
+        let de = host
+            .world_mut()
+            .run_system_once(|stock: Stock| stock.tools())
+            .unwrap();
+        let en = guest
+            .world_mut()
+            .run_system_once(|stock: Stock| stock.tools())
+            .unwrap();
+        let key = "shop:tool:feuerstock";
+        let de = de
+            .iter()
+            .find(|r| r.entries.iter().any(|e| entry_key(&e.click) == key))
+            .unwrap();
+        let en = en
+            .iter()
+            .find(|r| r.entries.iter().any(|e| entry_key(&e.click) == key))
+            .unwrap();
+        assert_eq!(de.title, "Feuerstein und Stahl");
+        assert_eq!(en.title, "Flint and steel");
+        assert_eq!(de.entries[0].click, en.entries[0].click);
+        assert!(de.entries[0].blocked.is_none() && en.entries[0].blocked.is_none());
+        let w = guest.world_mut();
+        render_actual_shop(w);
+        assert!(
+            w.query::<&Text>()
+                .iter(w)
+                .any(|t| t.0 == "MISSION / MOBILE CATALOGUE")
+        );
+        let quote = actual_quote(w, key);
+        assert!(w.get::<Text>(quote).unwrap().0.contains("covered"));
+        let button = real_widget(w, key);
+        w.trigger(Activate { entity: button });
+        let order = actual_purchase(&send(w));
+        let ActionKind::Buy { item, .. } = &order.kind else {
+            panic!("real buy")
+        };
+        assert_eq!(&item.key, "feuerstock");
+        // Even while in-flight, language is only presentation. After rebuilding
+        // controls, no new action is enqueued and the exact correlation survives.
+        let token = w.resource::<ShopUi>().pending.as_ref().unwrap().token;
+        w.resource_mut::<Preferences>().language = LocalLanguage::De;
+        render_actual_shop(w);
+        render_actual_shop(w);
+        assert!(
+            w.query::<&Text>()
+                .iter(w)
+                .any(|t| t.0 == "MISSION / MOBILER KATALOG")
+        );
+        assert_eq!(
+            w.resource::<ShopUi>().pending.as_ref().unwrap().token,
+            token
+        );
+        let h = host.world_mut();
+        h.resource_mut::<TickActions>().0 = vec![order.clone()];
+        h.run_system_once(apply_tool_actions).unwrap();
+        assert_eq!(h.resource::<Ledger>().money, budget - price);
+        // Replay same action: host sees one purchase only.
+        h.run_system_once(apply_tool_actions).unwrap();
+        assert_eq!(h.resource::<Ledger>().money, budget - price);
+        apply_shop_replica(
+            host.world(),
+            guest.world_mut(),
+            &["konto", "bestand", "kauf_resultat"],
+        );
+        let w = guest.world_mut();
+        render_actual_shop(w);
+        assert!(w.resource::<ShopUi>().pending.is_none());
+        assert_eq!(w.resource::<Ledger>().money, budget - price);
+        assert!(w.resource::<Inventory>().tools.contains("feuerstock"));
+        assert_eq!(w.resource::<Preferences>().language, LocalLanguage::De);
+        assert_eq!(
+            host.world().resource::<Preferences>().language,
+            LocalLanguage::De
+        );
     }
 
     #[test]
@@ -3588,8 +3927,8 @@ mod purchase_identity_tests {
         }
         let selected = real_widget(w, "shop:Tab(Werkzeuge)");
         assert_picture(w, selected, ShopPicture::Primary);
-        let mut square =
-            w.query_filtered::<(&Node, &Pickable), (With<IconMotionAnchor>, With<IndustrialIcon>)>();
+        let mut square = w
+            .query_filtered::<(&Node, &Pickable), (With<IconMotionAnchor>, With<IndustrialIcon>)>();
         let previews = square.iter(w).count();
         assert!(previews >= 14, "real 14 tool portraits");
         for (node, pick) in square.iter(w) {
