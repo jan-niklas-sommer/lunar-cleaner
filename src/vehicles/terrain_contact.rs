@@ -248,7 +248,9 @@ impl<'a> VolumeContact<'a> {
     }
     /// Explicit pure E227 test/adapter, same actual radius used by DepthSurface.
     pub(crate) fn sample_continuous(&self, dir: DVec3) -> Option<GroundSample> {
-        let dir = dir.try_normalize()?;
+        // The shared operator owns the one normalization used by DepthSurface.
+        // Do not pre-normalize here: on a steep fan, a few direction ulps
+        // otherwise become hundreds of radial ulps between the two adapters.
         // Same physical radius as the visible fan and DepthSurface. The
         // exact material identity, not a min-height ramp's geometric
         // zero, determines whether real bed/water has been uncovered.
@@ -256,6 +258,7 @@ impl<'a> VolumeContact<'a> {
         let cleared = shape.material.is_none();
         let sea = self.grid.radius() + self.volume.profile.strata.relief.kueste_hoehe_m;
         let water = if cleared && shape.outer_radius_m < sea {
+            let dir = dir.try_normalize()?;
             let surface = self.volume.sample(self.grid, dir).ok()?;
             crate::planet::coast::water_sample(
                 &self.volume.profile,
@@ -356,7 +359,6 @@ impl ContactSurface for VolumeContact<'_> {
         Some(bed + f64::from(self.volume.profile.starter_total_mm()) / 1000.0)
     }
     fn sample(&self, dir: DVec3) -> Option<GroundSample> {
-        let dir = dir.try_normalize()?;
         if crate::planet::smooth_surface::enabled() {
             return self.sample_continuous(dir);
         }
