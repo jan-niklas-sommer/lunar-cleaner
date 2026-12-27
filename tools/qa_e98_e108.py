@@ -207,6 +207,12 @@ def audit_coast(a: Audit, log: list[str], target_frames: int) -> None:
             a.require(a.number(sumline, "steam_peak") > 0, "steam itself not emitted")
         if a.case == "coast:runoff":
             a.require(a.number(sumline, "runoff_peak") > 0, "no actual runoff emitted")
+            hot_receipt = option_val(sumline, "actual_hot_receipt")
+            remaining = option_val(sumline, "island_remaining_m")
+            a.metrics.update(actual_hot_receipt=hot_receipt, island_remaining_m=remaining)
+            a.require(hot_receipt is not None and hot_receipt > 0, "no actual checked hot receipt")
+            a.require(a.number(sumline, "confirmed_contacts") > 0, "no actual confirmed E110 contact")
+            a.require(remaining is not None and remaining == 0.0, "actual retained island still iced")
         elif "runoff_peak=" in sumline:
             a.number(sumline, "runoff_peak")
         else:
@@ -407,4 +413,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
