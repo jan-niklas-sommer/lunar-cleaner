@@ -1,5 +1,7 @@
 pub mod coast;
 pub mod daylight;
+pub mod discoveries;
+pub mod streaming;
 pub mod nature_view;
 pub mod biomes;
 pub mod depth_store;
