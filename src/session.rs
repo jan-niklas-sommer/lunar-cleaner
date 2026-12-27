@@ -34,7 +34,7 @@ use crate::{
 };
 
 pub const TICK_HZ: f64 = 30.0;
-pub const PROTOCOL: u32 = 7; // E208/E199 confirmed presentation and optional expedition data; identical builds required.
+pub const PROTOCOL: u32 = 8; // E128/E129/E162 optional authenticated sidecars and discrete actions; older peers fail before snapshot.
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GameState {
