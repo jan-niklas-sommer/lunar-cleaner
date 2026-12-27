@@ -47,3 +47,10 @@ Native Belegplanung, ausschließlich eingefrorener Produktions-Build + E234-mark
 | `hud/rejoin.png` | vorhandene echte Host/Gast/Rejoin-Route, Konto/Scanner/Inventar/Notice aus neu bestätigtem Zustand |
 
 Die vorherigen Core-/Doti-Belege beweisen die Herkunft und Fachregeln, **nicht** das Rendering des neuen produktiven Skins. Vor Abschluss echte Bildsichtung (Papier/Tinte auch im hellen Eis, alle Labels, Icons, Balken/Marke und Pixelzentrierung) und CPU-Bericht nachtragen, keine GPU-Performance-Wiederholung nur für diese Darstellungsänderung. E191 als Gesamtticket bleibt beim zentralen Owner.
+
+### Reale Teilprobe a494da9
+Einzelner isolierter 720p-Run art:rim B, Exit 0, frame 900, 360.152527 m3
+echter Abtrag, Ziel 33/SCAN1, Wasser 0.809m, 17705.39 Teamkasse und aktives
+Cozy-HUD. Bild einzeln angesehen: klarer Aufbau/mobile Dock, kleine
+Sekundärlabels und enge Hint-Zeilen gezielt nacharbeiten. [Original und
+Szenenreceipt](../review/e226/a494da9/README.md). Kein Voll-HUD-Abschluss.

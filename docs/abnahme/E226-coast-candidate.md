@@ -137,3 +137,9 @@ Pigments unverändert bleibt, nicht eigenmächtig Deckkraft erhöhen oder
 Licht/Geometrie fälschen; beobachteten Engpass im zuständigen E108-/E226-
 Handoff dokumentieren. Alle native/visuelle Abnahme, E108 und E226 bleiben
 hier offen. Kein zusätzlicher A/B- oder Performance-Lauf in diesem Auftrag.
+
+### Tatsächlicher Kandidat nach zwei Farbendpunkten
+Ein B-only-Run a494da9/900 Frames, 1280x720, unveränderte Szene und echter
+Abtrag, Exit 0. [Bild und Receipt](../review/e226/a494da9/README.md).
+Wasser etwas kühler, weiter gedeckt; eckige Eiswände bleiben erkennbar.
+Kein neues A/B, kein Performanceurteil, kein E226-Gesamtabschluss.
