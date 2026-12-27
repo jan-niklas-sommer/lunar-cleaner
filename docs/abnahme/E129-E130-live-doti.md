@@ -24,3 +24,94 @@ Nur die ursprünglichen bearbeitbaren, vom Projekt autorisierten Modelle. Der ta
 ## Prüfung und offene Gates
 
 Alle Dateien `rustfmt --edition 2024`, `git diff --check`; keine eigene parallele Cargo-/GPU-Reihe. Zusätzliche CPU-Regressionsprüfungen: `e129_e130_live_missing_original_assets_do_not_charge_actual_host_ledger` (echte Seed42 Campaign/Research/Host+Guest Orders/Ledger, kein Debit, kein Ghost Collider, StationSave Readback und ungültige Transient-Dekodierung), `e129_live_canonical_collider_contract_matches_actual_seed_and_old_homebase_save_bytes` (deterministische bezahlte Geometrie-Vertragsprüfung am echten Seed, Fahrzeug-Boden/Rampe/Post, Legacy-Bytes exakt unverändert; **kein** vorgetäuschter nativer Bau), `e129_station_controls_fail_closed_on_missing_art_or_drive` (native Button-Aktionsberechtigung). Zentral kompilieren/testen `cargo test --locked e129_ -- --nocapture` + `cargo test --locked e130_ -- --nocapture`. Vorherige Kern-Tests E129/E130 R19 grün; neue Adaptertests noch nicht ausgeführt. Tatsächliche drei Native-Gates bleiben ausdrücklich offen: Claude-Originalausbau/Hangar-GLBs inkl. echter Kollisions- und beweglicher Baugruppen; echte integrierte E109 Fahrzeug-/Robotroute/Mechanik; Vorher/Nachher-Sichtbeleg, zwei Spieler parallel hinaus, echtes Cessna/Roboter getrennt ausfahren, Save/Rejoin. Keine falsche Abnahme, kein neues Art-Asset, kein Voll-GPU-Lauf.
+
+## Zentrale Integration (R25, echte vorhandene Pfade)
+
+Ausgang `4c59cee`: die drei isolierten Vorarbeiten `7e1debe`, `b535a13`,
+`04b27b7` enthalten echten StationOwner, Modellimport *und* den bereits
+geschützten E126-StationDaylightPlugin, realen E109-Support/Swept-Adapter aller
+fünf Fahrzeuge sowie E211-Helfer-/Roboterbewegung. Keine neue Modell-/Texturdatei.
+
+- `GamePlugins` und `UiPlugins` registrieren StationRuntime/WorkshopUi.
+  Bisherige ActionKind-Ordinalwerte bleiben, nach Dispatch zwei diskrete
+  WorkshopPurchase/Hangar-Varianten. Bestehende authenticated Guest-Orderlimit,
+  HOST/Solo/Actor-/Ledgerprüfung, dieselbe Produktionsseite, gleiche nativen
+  Bedienelemente. Confirmed guest_joined/guest_left rufen exakt einmal die
+  transienten Station-Orderbereinigungen auf (E211 unverändert).
+- Keine neue Pflicht-Registry-Spalte: StationView bleibt gewöhnliche lokale
+  Resource. Save `__station_save_v1` ist **nur bei tatsächlich bezahltem Ausbau**
+  vorhanden, sonst identische alte Speicherbytes. Der ungekaufte Layoutowner
+  entsteht erneut deterministisch aus bereits existierendem eingefrorenem
+  Profil, E80-Anker, realer Relief-/Gasplatzierung. Host Snapshot/Delta nutzt
+  separaten optionalen `__station_host_v1` nur bei aktiver produktiver
+  Kampagnenstation (Ownerzustand plus begrenzter transienter Quote/Receipt).
+  Unveränderte Stationsdaten nicht pro Tick kopieren; Host erkennt Änderungen
+  auch im Idle, Refresh vor tatsächlichem Output. Normale Alt-/Nichtkampagnen-
+  Runde ohne Station behält exakt vorherige Snapshot-/Delta-Tags. Unbekannte,
+  doppelte, zu große (128 KiB) oder überzählige Daten werden abgelehnt.
+- Detachtes Save-/CP02-/Net-Prepare prüft tatsächliche eingefrorene Station-
+  Regeln/ResearchState aus dem bereits validierten CP02-Außenprofil,
+  tatsächlichen VolumeRound, HomeBase, Fleet, Robots, Gas, Buildings und Power
+  gegen identische Workshop-/Hangar-Layouts, bezahlte Stufe und vorhandene
+  eindeutige IDs. `prepare_cancellable_profile` erhält nun die tatsächliche
+  optionale **bestätigte** Forschung vom bestehenden Archiv (kein lokal
+  nachgeladenes Profil, kein hypothetischer Rank). Keine bezahlte Stufe/Identität
+  bei Same-Planet-Save-/Rejoin- oder Delta-Nachfolger verlieren. Ungekaufte
+  Stufen lassen keine Ersatzgeometrie entstehen.
+- Gastdelta prüft den optionalen Stationowner innerhalb desselben E97/E199
+  Sparse-Checkpoints mit eingehenden tatsächlichen Registry-/E161-
+  Balancing-/Research-Kandidaten. Bei falschem Stationsstatus rollt unverändert
+  einmal derselbe Checkpoint zurück: weder Abtrag, Ledger, Expedition, Regeln
+  noch Station werden veröffentlicht. Erst nach allen echten Prüfungen
+  `install_prepared_station`; danach baut die vorhandene HomeBase die aus
+  tatsächlicher bezahlter Stufe abgeleitete, serde-skipped Kollision neu.
+  Kein konkurrierender Gelände-/Eiskollisionsowner.
+- **Paid content ist gegenwärtig bewusst nicht freigegeben.** Feste Liste
+  `APPROVED_PAID_CONTENT` bleibt leer, bis die echten Claude-Station-GLBs,
+  exakten importierten beweglichen Collider und native Route abgenommen sind.
+  Kauf prüft zusätzlich zur vorhandenen tatsächlichen StationAssets-Messung
+  und StationDriveIntegration den exakt freigegebenen Assetinhalt (festes
+  Repo-GLB, Länge und bestehende Build-/Save-Prüfsumme). Kein Modellpfad allein,
+  kein an den Gast gesendeter Bool erzeugt eine freigegebene Route. Bezahlte
+  Snapshots ohne freigegebenes Original bleiben bewusst nicht ladbar, statt
+  mit unsichtbarer Geometrie zu spielen. Fehlende/noch nicht geprüfte Claude-
+  Assets werden ausdrücklich mit tatsächlichem Pfad genannt. Das ist eine
+  verbleibende Kunst-/Native-Freigabe, nicht fertige zahlbare Spielstufe.
+
+### Regressionen
+
+`e129_e130_live_missing_original_assets_do_not_charge_actual_host_ledger`:
+zusätzlich typed StationSave/HostPurchase-Nichteinkauf, unveränderte optionale
+Savebytes ohne Ownerausbau, manipulierten bezahlten Stand vor Installation
+abweisen. `e129_e130_actual_depth_station_snapshot_and_atomic_bad_route_rejection`:
+realer Seed42-VolumeRound, tatsächlicher Ledger/E128-Research-Kauf,
+Host/Gast vollständiger echtes DepthSnapshot inkl. Stationowner, falschen
+doppelten Tag verwerfen, vorhandene echte Gastorder ohne Modell nicht abbuchen,
+realer E97-Wärmeabtrag im tatsächlichen Folgeangebot. Falsche behauptete
+Fahrbereitschaft innerhalb der vorhandenen Sparse-Transaktion muss Abtrag,
+Kontobytes und StationView unverändert lassen. Richtiger Original-Delta
+übernimmt echte Tiefe und exakt bestätigte StationView; keine bezahlte
+Station/Kollisionsform. Diese zentralen Regressionen sind vorbereitet für
+`cargo test --locked e129_` und `e130_`, plus E109/E161/E199/E211/Save.
+Branch nur Diff-/Parserprüfung, keine parallele Cargo oder GPU.
+
+### E132/E133 noch separate tatsächliche Consumer-Gates
+
+Der bestehende unveränderte E132/E133-`GarageProof` erhält nur dauerhaft
+bezahlte, tatsächlich gemessene Stationsmodelle plus echte E109-Route.
+Ohne Modell kein Ausbau/Lackkauf, kein Preis- oder Research-Umgehungspfad.
+Die schon bereitliegende `upgrade_runtime::encode_bundle/decode_bundle`
+ist ein optionaler VU01-Vertrag; Fahrzeugausbau-Owner `PowertrainState` und
+`AttachmentState` aus dem echten eingefrorenen CampaignSettings initialisieren,
+bei persistiertem Bundle gegen aktuellen Fleet/Balancing/Research-MachineFactors
+validieren, erst mit echter Save-/Net-Transaktion publizieren (keine neue
+Registry-Pflichtspalte für Altspielstände). Sie werden hier nicht fälschlich
+als bereits in normaler Bewegungs-/Kraftstoff-/Firing-Order-Kette verwendet
+behauptet: tatsächliche Consumer `PowertrainState::drive_factor/factors`,
+`factors().road_settings`/`firing_order_input`, tatsächliche Motor-/Tank-
+Kapa/Verbrauch aus denselben Faktoren und bestätigte AttachmentState-
+Materialvariante an bestehender GLB-Scene. Bei `None` oder Rang null die
+historischen Fahrwerte exakt erhalten; keine physische Wechselkopf-Geometrie,
+Hit-/Versorgungsart oder Garage-Messung simulieren. Separaten E132/E133-
+Integrationsauftrag nach dem echten Stationsnachweis beibehalten, inklusive
+reiner CPU-Tests und gezieltem Original-Look-/Fahr-/Hörvergleich.

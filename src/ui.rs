@@ -13,6 +13,7 @@ pub mod research;
 pub mod session;
 pub mod status_icons;
 pub mod strategy_dispatch;
+pub mod workshop;
 
 use bevy::prelude::*;
 
@@ -29,6 +30,7 @@ impl Plugin for UiPlugins {
             join_ready::GuestPresentationPlugin,
             achievement_runtime::AchievementRuntimePlugin,
             strategy_dispatch::StrategyDispatchUiPlugin,
+            workshop::WorkshopUiPlugin,
         ));
     }
 }

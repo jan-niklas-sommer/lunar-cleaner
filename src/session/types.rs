@@ -233,6 +233,9 @@ pub enum ActionKind {
     Dispatch {
         request: crate::automation::dispatch::DispatchRequest,
     },
+    /// Existing host-authenticated discrete paid station request.
+    WorkshopPurchase { target: crate::models::base_workshop::StationStage },
+    Hangar { command: crate::game::base_hangar::HangarCommand },
 }
 
 impl ActionKind {

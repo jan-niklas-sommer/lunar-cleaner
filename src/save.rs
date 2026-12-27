@@ -215,6 +215,7 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     let mut states = Replication::encode_persistent(world);
     session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
+        crate::game::station_runtime::append_saved_station(world,&mut states)?;
     if let Some(volume) = ice.volume() {
         let saved = VolumeSave::from_excavation(
             &volume.profile,
@@ -273,6 +274,7 @@ impl CapturedRound {
         let mut states = Replication::encode_persistent(world);
         session::mode::append_active(world,&mut states)?;
         session::append_expedition(world,&mut states)?;
+        crate::game::station_runtime::append_saved_station(world,&mut states)?;
         let stored = if let Some(volume) = ice.volume() {
             let depth = volume.excavation.depth();
             // DPT1 uses an 8-byte batch header plus a 28-byte record
@@ -581,6 +583,7 @@ impl SaveWork {
         // The sanitized Prepared value is discarded, never installed or encoded.
         let new_mode=session::mode::mode_blob(&snapshot.states)?.map(<[u8]>::to_vec);
         let new_expedition=session::expedition_identity(&snapshot.states)?;
+        let new_station=crate::game::station_runtime::saved_station_blob(&snapshot.states)?.map(<[u8]>::to_vec);
         let prepared=prepare_cancellable(&registry_only, snapshot, cancel)?;
         check_cancel(cancel)?;
         if path.exists(){
@@ -594,11 +597,12 @@ impl SaveWork {
             if session::expedition_identity(&prior.states)? != new_expedition {
                 return Err("expedition profile may not be changed or discarded in existing world slot".into());
             }
-            if session::mode::mode_blob(&prior.states)?!=new_mode.as_deref(){
-                // Permit a same-world *strengthening* of locks after a
-                // compatible unknown profile-version load, not a mode swap.
+            let mode_changed=session::mode::mode_blob(&prior.states)?!=new_mode.as_deref();
+            let station_changed=crate::game::station_runtime::saved_station_blob(&prior.states)?!=new_station.as_deref();
+            if mode_changed||station_changed{
                 let old=prepare_cancellable(&registry_only,prior,cancel)?;
-                validate_mode_successor(&old,&prepared,None,&ctx)?;
+                if mode_changed{validate_mode_successor(&old,&prepared,None,&ctx)?;}
+                validate_persisted_station_successor(&old,&prepared)?;
             }
         }
         let file = stage_sections(
@@ -650,6 +654,7 @@ pub struct Prepared {
     history: Option<HistoryRecorder>,
     mode: Option<session::mode::ModeRecord>,
     expedition: Option<session::PreparedExpedition>,
+    station:Option<crate::game::station_runtime::PreparedStation>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -660,11 +665,12 @@ fn prepare_cancellable(
     snapshot: SaveSnapshot,
     cancel: Option<&AtomicBool>,
 ) -> Result<Prepared, String> {
-    prepare_cancellable_profile(world,snapshot,cancel,None)
+    prepare_cancellable_profile(world,snapshot,cancel,None,None)
 }
 fn prepare_cancellable_profile(
     world:&World,snapshot:SaveSnapshot,cancel:Option<&AtomicBool>,
     frozen:Option<&session::FrozenCampaignProfile>,
+    confirmed_research:Option<&crate::economy::research::ResearchState>,
 )->Result<Prepared,String>{
     check_cancel(cancel)?;
     let SaveSnapshot {
@@ -674,6 +680,7 @@ fn prepare_cancellable_profile(
     } = snapshot;
     let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     let expedition_archive=session::take_expedition(&mut blobs)?;
+    let station_saved=crate::game::station_runtime::take_saved_station(&mut blobs)?;
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
@@ -749,6 +756,8 @@ fn prepare_cancellable_profile(
     check_cancel(cancel)?;
     let expedition=session::prepare_expedition(expedition_archive,mode.as_ref(),crate::test_world::for_world(world),
         volume.as_ref(),&grid,&states,&values)?;
+    let station=crate::game::station_runtime::prepare_saved_station(station_saved,frozen,confirmed_research,
+        volume.as_ref(),&grid,&values,&states,None)?;
     check_cancel(cancel)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
@@ -804,12 +813,17 @@ fn prepare_cancellable_profile(
         history: None,
         mode,
         expedition,
+        station,
     })
 }
 
 /// Replacing a mode-aware V4 or CP02 planet retains its exact lineage, frozen
 /// geometry/profile and proven previous balance. A new head is admitted only
 /// through the same safe forward E159 rules as the live authenticated guest.
+fn validate_persisted_station_successor(old:&Prepared,next:&Prepared)->Result<(),String>{
+    let old_state=old.station.as_ref().and_then(|s|s.snapshot());
+    crate::game::station_runtime::validate_station_successor(old_state.as_ref(),next.station.as_ref())
+}
 fn validate_mode_successor(old:&Prepared,next:&Prepared,frozen:Option<&session::FrozenCampaignProfile>,ctx:&crate::test_world::Context)->Result<(),String>{
     let (Some(before),Some(after))=(old.mode.as_ref(),next.mode.as_ref()) else{return Err("world mode/identity mismatch: save to its own world slot".into());};
     let rules=session::mode::Rules{seed:crate::balancing::strata::WorldSeed(next.seed),balancing:&next.values,volume:next.volume.as_ref().map(|v|&v.profile),campaign:frozen};
@@ -1023,6 +1037,7 @@ impl Prepared {
         }
         session::install_expedition(world,self.expedition.take())
             .expect("exact expedition prepared and validated before save publication");
+        crate::game::station_runtime::install_prepared_station(world,self.station.take(),true);
         let history_epoch = world.resource::<session::SnapshotEpoch>().0;
         if world.contains_resource::<HistoryRuntime>() || self.history.is_some() {
             world.insert_resource(HistoryRuntime::loaded(
@@ -1269,7 +1284,7 @@ mod tests {
         old.states.retain(|b|!b.key.starts_with("__expedition_"));
         let frozen=b.world().get_resource::<session::FrozenCampaignProfile>().cloned();
         let research=b.world().get_resource::<crate::economy::research::ResearchState>().cloned();
-        let mut historical=prepare_cancellable_profile(b.world(),old,None,frozen.as_ref()).unwrap();
+        let mut historical=prepare_cancellable_profile(b.world(),old,None,frozen.as_ref(),research.as_ref()).unwrap();
         historical.frozen_profile=frozen;
         historical.research=research;
         assert!(historical.expedition.is_none());

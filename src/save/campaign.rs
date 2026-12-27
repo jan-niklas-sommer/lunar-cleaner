@@ -547,7 +547,7 @@ pub(super) fn stage_round(
         return Err("Eingefrorene Kampagne braucht eine Volumenrunde.".into());
     }
     let identity = frozen_identity(&snapshot)?;
-    let prepared = prepare_cancellable_profile(registry, snapshot, cancel,frozen_profile.as_ref())?;
+    let prepared = prepare_cancellable_profile(registry, snapshot, cancel,frozen_profile.as_ref(),research.as_ref())?;
     let current_history = history.map(|h| prepared.validate_history(h)).transpose()?;
     let old = existing_head(path, ctx)?
         .map(|_| read(path, ctx))
@@ -581,12 +581,17 @@ pub(super) fn stage_round(
         let prior_identity=frozen_identity(&prior)?;
         let same_generation=prior_identity.0==identity.0&&prior_identity.1==identity.1&&prior_identity.2==identity.2&&prior_identity.3==identity.3;
         let mode_same=if prior_identity.4==identity.4{true}else{
-            let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref())?;
+            let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref(),a.research.as_ref())?;
             super::validate_mode_successor(&old,&prepared,frozen_profile.as_ref(),ctx)?;
             true
         };
         if !same_generation||!mode_same {
             return Err("Seed, Raster oder Weltprofil des Planeten stimmen nicht überein.".into());
+        }
+        // Pay-state never disappears or changes immutable layout on overwrite.
+        if crate::game::station_runtime::saved_station_blob(&prior.states)?.is_some()||prepared.station.is_some(){
+            let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref(),a.research.as_ref())?;
+            super::validate_persisted_station_successor(&old,&prepared)?;
         }
         // Backup is a complete validated previous generation, not corrupted
         // bytes copied solely because their header happens to parse.
@@ -595,7 +600,7 @@ pub(super) fn stage_round(
         } else {
             a.checked_snapshot(a.active)?
         };
-        let previous = prepare_cancellable_profile(registry, prev_active, cancel,a.frozen_profile.as_ref())?;
+        let previous = prepare_cancellable_profile(registry, prev_active, cancel,a.frozen_profile.as_ref(),a.research.as_ref())?;
         if let Some(raw) = a.histories.get(&a.active) {
             previous.validate_history(HistoryArchive::decode(raw)?)?;
         }
@@ -633,7 +638,7 @@ pub(super) fn prepare_loaded(
 ) -> Result<Prepared, String> {
     let a = Archive::decode(bytes)?;
     let planet = selected.unwrap_or(a.active);
-    let mut p = prepare_cancellable_profile(world,a.checked_snapshot(planet)?,None,a.frozen_profile.as_ref())?;
+    let mut p = prepare_cancellable_profile(world,a.checked_snapshot(planet)?,None,a.frozen_profile.as_ref(),a.research.as_ref())?;
     p.frozen_profile = a.frozen_profile.clone();
     p.research = a.research.clone().or(a
         .frozen_profile
@@ -765,7 +770,7 @@ pub fn restore_previous_as(
     }
     let a = Archive::decode(&b)?;
     for planet in &a.planets {
-        let p = prepare_cancellable_profile(world,a.checked_snapshot(planet.id)?,None,a.frozen_profile.as_ref())?;
+        let p = prepare_cancellable_profile(world,a.checked_snapshot(planet.id)?,None,a.frozen_profile.as_ref(),a.research.as_ref())?;
         if let Some(raw) = a.histories.get(&planet.id) {
             p.validate_history(HistoryArchive::decode(raw)?)?;
         }
