@@ -3,6 +3,7 @@
 use super::{
     events::{AudioEvent, AudioEvents, AudioSet},
     mixer::{AudioRequests, Bus},
+    virtualization::Importance,
 };
 use crate::{
     automation::robots::Robots,
@@ -85,6 +86,7 @@ fn collect(
     if state.epoch != Some(e) {
         state.epoch = Some(e);
         state.player.clear();
+        state.active.clear();
     }
     let mut connected = BTreeSet::new();
     for p in &players.0 {
@@ -132,13 +134,34 @@ fn collect(
         }
         false
     });
+    let own = players.get(local.0).and_then(|p| p.vehicle);
+    let partner: BTreeSet<_> = players
+        .0
+        .iter()
+        .filter(|p| p.id != local.0 && p.connected)
+        .filter_map(|p| p.vehicle)
+        .collect();
+    let importance = |id| {
+        if own == Some(id) {
+            Importance::Own
+        } else if partner.contains(&id) {
+            Importance::Partner
+        } else {
+            Importance::Ordinary
+        }
+    };
     let mut live = BTreeSet::new();
     {
-        let mut emit =
-            |key: String, file: &str, bus: Bus, pos: Option<DVec3>, gain: f32, rate: f32| {
-                live.insert(key.clone());
-                req.looping(key, path(file), bus, pos, gain, rate);
-            };
+        let mut emit = |key: String,
+                        file: &str,
+                        bus: Bus,
+                        pos: Option<DVec3>,
+                        gain: f32,
+                        rate: f32,
+                        imp: Importance| {
+            live.insert(key.clone());
+            req.virtual_loop(key, path(file), bus, pos, gain, rate, imp, false, None);
+        };
         // E87 MotionAudio owns speed-dependent airflow. No static loud wind.
         for r in robots.all.values().filter(|r| r.hex.is_some()) {
             emit(
@@ -152,6 +175,7 @@ fn collect(
                 Some(r.pos),
                 0.47,
                 1.,
+                Importance::Ordinary,
             );
             if r.working {
                 emit(
@@ -161,6 +185,7 @@ fn collect(
                     Some(r.pos),
                     0.45,
                     0.96,
+                    Importance::Ordinary,
                 );
             }
         }
@@ -177,6 +202,7 @@ fn collect(
                     Some(v.pos + v.forward * 2.),
                     0.69,
                     1.,
+                    importance(v.id),
                 );
             }
             if supply.as_ref().is_some_and(|s| s.is_transferring(v.id)) {
@@ -191,6 +217,7 @@ fn collect(
                     Some(v.pos),
                     0.58,
                     1.,
+                    importance(v.id),
                 );
             }
         }

@@ -4,6 +4,7 @@ use super::{
     engines::{EngineConfig, EngineState, drivetrain, file},
     events::AudioSet,
     mixer::{AudioRequests, Bus},
+    virtualization::Importance,
 };
 use crate::{
     balancing::Balancing,
@@ -59,21 +60,56 @@ fn collect(
     let dt = time.delta_secs().clamp(0.001, 0.10);
     // Entfernungsprüfung ausschließlich in absoluten Spielkoordinaten.
     // Verbindungswechsel/Fahrerwechsel ändert nicht die Objekt-ID.
-    let mut list: Vec<_> = fleet
+    let partner: BTreeSet<_> = players
+        .0
+        .iter()
+        .filter(|p| p.id != local.0 && p.connected)
+        .filter_map(|p| p.vehicle)
+        .collect();
+    let importance = |id| {
+        if own == Some(id) {
+            Importance::Own
+        } else if partner.contains(&id) {
+            Importance::Partner
+        } else {
+            Importance::Ordinary
+        }
+    };
+    // Only the configured nearby active engines are audible candidates.
+    // The logical RPM/gear/phase updates below cover the entire real fleet,
+    // including vehicles that missed this list. Parked cars don't displace
+    // running engines in the audible candidate set.
+    let mut selectable: Vec<_> = fleet
         .all
         .values()
         .filter_map(|v| {
-            let distance = v.pos.distance(eye);
-            let cabinet = own == Some(v.id);
-            let audible = cabinet || distance < config.far_m as f64;
-            audible.then_some((v, distance, cabinet))
+            let d = v.pos.distance(eye);
+            let imp = importance(v.id);
+            ((imp == Importance::Own || d < config.far_m as f64)
+                && (v.capacity(&bal) <= 0. || v.energy > 0.)
+                && (v.driver.is_some() || v.speed.abs() > 0.15)
+                && config.profile.contains_key(v.kind.key()))
+            .then_some((v.id, imp, d))
         })
         .collect();
-    list.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.total_cmp(&b.1)));
-    list.truncate(config.max_vehicles);
+    selectable.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)).then(a.0.cmp(&b.0)));
+    let protected = selectable
+        .iter()
+        .filter(|v| v.1 != Importance::Ordinary)
+        .count();
+    let audible: BTreeSet<_> = selectable
+        .iter()
+        .take(config.max_vehicles.max(protected))
+        .map(|v| v.0)
+        .collect();
     let mut active = BTreeSet::new();
     let mut alive = BTreeSet::new();
-    for (v, distance, cabin) in list {
+    for v in fleet.all.values() {
+        let distance = v.pos.distance(eye);
+        let imp = importance(v.id);
+        let cabin = own == Some(v.id);
+        let selected = audible.contains(&v.id);
+        let audible_now = cabin || distance < config.far_m as f64;
         alive.insert(v.id);
         let Some(profile) = config.profile.get(v.kind.key()) else {
             continue;
@@ -120,7 +156,11 @@ fn collect(
             dt,
             telemetry,
         );
-        if !reset && old.is_some_and(|was| was != running) {
+        if !reset
+            && audible_now
+            && (selected || old == Some(true) && !running)
+            && old.is_some_and(|was| was != running)
+        {
             requests.one_shot(
                 file(v.kind, if running { "start" } else { "stop" }, cabin),
                 Bus::Machines,
@@ -129,7 +169,7 @@ fn collect(
                 1.,
             );
         }
-        if shifted && !reset {
+        if shifted && !reset && selected && audible_now {
             // Exactly once per new confirmed E85 sequence, regardless of
             // packet count, frame rate, driver/helper or gear direction.
             requests.one_shot(
@@ -161,16 +201,19 @@ fn collect(
             continue;
         }
         let mut emit = |layer: &str, path: String, gain: f32, rate: f32, pos: Option<DVec3>| {
-            if gain <= 0.005 {
-                return;
-            }
             let key = format!("engine/{}/{layer}", v.id.0);
             active.insert(key.clone());
-            if road {
-                requests.drivetrain_loop(key, path, pos, gain, rate);
-            } else {
-                requests.looping(key, path, Bus::Machines, pos, gain, rate);
-            }
+            requests.virtual_loop(
+                key,
+                path,
+                Bus::Machines,
+                pos,
+                if selected { gain } else { 0. },
+                rate,
+                imp,
+                road,
+                Some(config.far_m as f64),
+            );
         };
         let close = distance < config.near_m as f64 || cabin || engine.cabin > 0.04;
         let cabin_gain = engine.cabin;
@@ -239,8 +282,13 @@ fn collect(
                     None,
                 );
             }
-        } else if close {
+        } else {
             let layers = engine.layers(profile);
+            let strongest = layers
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.0.total_cmp(&b.1.0))
+                .map_or(0, |(i, _)| i);
             // Außenpositionen für Zug/Ansaugung bzw. Leerlauf/Schub auf
             // unterschiedlichen Seiten des Fahrzeugs; Kabine ist mittig.
             let intake = Some(v.pos + v.forward * 1.6);
@@ -256,10 +304,17 @@ fn collect(
                 .enumerate()
             {
                 let outside = if i == 1 { intake } else { exhaust };
+                let audible_weight = if close {
+                    layer_gain * weight
+                } else if i == strongest {
+                    0.78
+                } else {
+                    0.
+                };
                 emit(
                     &format!("{layer}_outside"),
                     file(v.kind, layer, false),
-                    base * layer_gain * weight * out_gain,
+                    base * audible_weight * out_gain,
                     rate * doppler,
                     outside,
                 );
@@ -280,14 +335,14 @@ fn collect(
                 emit(
                     "prop_outside",
                     "audio/world/cessna_prop.wav".into(),
-                    power * out_gain,
+                    if close { power * out_gain } else { 0. },
                     rate * doppler,
                     Some(v.pos + v.forward * 2.7),
                 );
                 emit(
                     "prop_cabin",
                     "audio/world/cessna_prop.wav".into(),
-                    power * cabin_gain * 0.43,
+                    if close { power * cabin_gain * 0.43 } else { 0. },
                     rate,
                     None,
                 );
@@ -296,35 +351,26 @@ fn collect(
                 emit(
                     "lift_outside",
                     "audio/engines/air/hovercraft_lift_outside.wav".into(),
-                    engine.lift * base * out_gain,
+                    if close {
+                        engine.lift * base * out_gain
+                    } else {
+                        0.
+                    },
                     (engine.rpm / profile.lift_ref).clamp(0.65, 1.25) * doppler,
                     outside_pos,
                 );
                 emit(
                     "lift_cabin",
                     "audio/engines/air/hovercraft_lift_cabin.wav".into(),
-                    engine.lift * base * cabin_gain,
+                    if close {
+                        engine.lift * base * cabin_gain
+                    } else {
+                        0.
+                    },
                     (engine.rpm / profile.lift_ref).clamp(0.65, 1.25),
                     None,
                 );
             }
-        } else {
-            // Nur eine günstige Firing-Order-Schleife für entfernte Objekte,
-            // statt mehrerer lokaler Perspektiven.
-            let layers = engine.layers(profile);
-            let (idx, (_, rate)) = layers
-                .into_iter()
-                .enumerate()
-                .max_by(|a, b| a.1.0.total_cmp(&b.1.0))
-                .unwrap();
-            let layer = ["idle", "load", "coast"][idx];
-            emit(
-                "far",
-                file(v.kind, layer, false),
-                base * 0.78,
-                rate * doppler,
-                outside_pos,
-            );
         }
     }
     for k in audio.active.difference(&active) {
