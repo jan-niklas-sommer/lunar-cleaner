@@ -1424,6 +1424,8 @@ fn coarse_block_wall<S: MeshSource>(
         depth_m: f64::from(upper - mm) / 1000.,
     };
     for seg in wall_segments(high, low.total_mm) {
+        let na = snow_crust_normal(pa, na, seg, high, low);
+        let nb = snow_crust_normal(pb, nb, seg, high, low);
         let v = [
             vertex(pa, ea, na, seg.lower_mm, seg.layer_upper_mm),
             vertex(pb, eb, nb, seg.lower_mm, seg.layer_upper_mm),
@@ -1813,6 +1815,26 @@ fn wall_lighting_normal<S: MeshSource>(
 ) -> DVec3 {
     wall_shade_in_hemisphere(front, gradient.and_then(|g| wall_gradient_world(ctx, p, g)))
 }
+/// Thin unedited snow scatters light around the top lip. Approximate a
+/// soft crust across its actual thickness instead of bright mirror-like
+/// cardinal risers at every quantized 2.5cm stair. Real exposed ice and all
+/// excavated wall layers keep their physical contour lighting.
+fn snow_crust_normal(
+    p: SurfacePoint,
+    shade: DVec3,
+    seg: WallSegment,
+    high: &VisualColumn,
+    low: &VisualColumn,
+) -> DVec3 {
+    if seg.material != 0 || high.edited || low.edited {
+        return shade;
+    }
+    let optical_width = 2.0 * f64::from(WALL_NORMAL_HALO) * CELL_M;
+    let relative = (f64::from(seg.layer_thickness_mm) / 1000. / optical_width).clamp(0., 1.);
+    p.normal
+        .lerp(shade, relative * relative)
+        .normalize_or(shade)
+}
 fn wall<S: MeshSource>(
     ctx: &mut FieldContext<S>,
     mesh: &mut MeshBuilder,
@@ -1835,6 +1857,8 @@ fn wall<S: MeshSource>(
     let nb = wall_lighting_normal(ctx, pb, normal, gradients.map(|g| g[1]));
     let wet = if high.edited || low.edited { 1.0 } else { 0.0 };
     for seg in wall_segments(high, low.total_mm) {
+        let na = snow_crust_normal(pa, na, seg, high, low);
+        let nb = snow_crust_normal(pb, nb, seg, high, low);
         let v = [
             Vertex {
                 body: pa.at_mm(seg.lower_mm),
@@ -1975,12 +1999,28 @@ fn stitch_profiles(
                 let b = f64::from(seg.upper_mm - base) / span;
                 let low_d = f64::from(seg.layer_upper_mm - seg.lower_mm) / 1000.;
                 let high_d = f64::from(seg.layer_upper_mm - seg.upper_mm) / 1000.;
-                let v = [
+                let mut v = [
                     vertex(0, a, low_d),
                     vertex(1, a, low_d),
                     vertex(1, b, high_d),
                     vertex(0, b, high_d),
                 ];
+                if physical_step {
+                    let pa = SurfacePoint {
+                        normal: pa.normal.lerp(pb.normal, t0).normalize(),
+                        ..pa
+                    };
+                    let pb = SurfacePoint {
+                        normal: pa.normal.lerp(pb.normal, t1).normalize(),
+                        ..pb
+                    };
+                    for i in [0, 3] {
+                        v[i].normal = snow_crust_normal(pa, v[i].normal, seg, h, l);
+                    }
+                    for i in [1, 2] {
+                        v[i].normal = snow_crust_normal(pb, v[i].normal, seg, h, l);
+                    }
+                }
                 mesh.face_oriented(
                     hex,
                     anchor,
@@ -2517,7 +2557,7 @@ mod tests {
         // must retain actual changed geometry under its projected footprint.
         let eye = patch_centre(&grid, key).normalize() * (grid.radius() + 30.0);
         assert!(patch_centre(&grid, key).distance(eye) > FINE_PATCH_ENTER);
-        let wanted = target_patches(&grid, &excavation, eye, &BTreeMap::new());
+        let wanted = target_patches(&grid, &excavation, eye, &BTreeMap::new(), None);
         assert!(wanted.get(&hex).is_some_and(|keys| keys.contains(&key)));
         assert!(wanted.values().map(BTreeSet::len).sum::<usize>() <= MAX_FINE_PATCHES);
         // Beyond the exact set, a real cut must produce *both* retained ice
@@ -2774,6 +2814,28 @@ mod tests {
             PATCH_CELLS + 1,
             exact.stats.skirt_triangles
         );
+    }
+    #[test]
+    fn thin_natural_snow_crust_preserves_layer_but_softens_actual_riser_glare() {
+        let p = SurfacePoint {
+            dir: DVec3::Z,
+            ground: 2000.,
+            normal: DVec3::Z,
+            border: 1.,
+        };
+        let high = col(&[(2, 5257), (0, 155)], false);
+        let low = col(&[(2, 4829), (0, 155)], false);
+        let shade = DVec3::new(0.8, 0., 0.6);
+        let segments = wall_segments(&high, low.total_mm);
+        let snow = segments.iter().find(|s| s.material == 0).copied().unwrap();
+        let ice = segments.iter().find(|s| s.material == 2).copied().unwrap();
+        assert!(snow_crust_normal(p, shade, snow, &high, &low).dot(p.normal) > 0.98);
+        assert_eq!(snow_crust_normal(p, shade, ice, &high, &low), shade);
+        let edited = VisualColumn {
+            edited: true,
+            ..low.clone()
+        };
+        assert_eq!(snow_crust_normal(p, shade, snow, &high, &edited), shade);
     }
     #[test]
     fn physical_slope_normal_keeps_shallow_riser_soft_and_deep_wall_vertical() {
@@ -3267,18 +3329,24 @@ mod tests {
         let outer_eye = cam * (cam_r + values.bewegung.augenhoehe_m);
         let inner_eye =
             center * (volume.outer_radius(&grid, center).unwrap() + values.bewegung.augenhoehe_m);
-        let wanted = target_patches(&grid, &volume.excavation, outer_eye, &BTreeMap::new());
-        let all_owned = wanted
-            .values()
-            .flat_map(|keys| keys.iter().copied())
-            .collect::<BTreeSet<_>>();
-        assert!(all_owned.len() <= MAX_FINE_PATCHES && !all_owned.is_empty());
         let source = ExcavationSource {
             grid: &grid,
             relief: &volume.relief,
             strata: &volume.strata,
             excavation: &volume.excavation,
         };
+        let wanted = target_patches(
+            &grid,
+            &volume.excavation,
+            outer_eye,
+            &BTreeMap::new(),
+            Some(&source),
+        );
+        let all_owned = wanted
+            .values()
+            .flat_map(|keys| keys.iter().copied())
+            .collect::<BTreeSet<_>>();
+        assert!(all_owned.len() <= MAX_FINE_PATCHES && !all_owned.is_empty());
         let mut fields = changed.iter().map(|k| k.hex).collect::<BTreeSet<_>>();
         fields.extend(all_owned.iter().map(|k| k.hex));
         // A ray just outside a boundary-crossing excavation can meet an
@@ -3421,12 +3489,26 @@ mod tests {
         // Recreate the visible scanner-specific mixed ownership, not the rim
         // camera's different exact patch selection. Sample the actual pixels
         // along b5208d7 zipper and slit from a 60-degree 1280x720 perspective.
-        let scanner_wanted =
-            target_patches(&grid, &volume.excavation, scanner_eye, &BTreeMap::new());
+        let scanner_wanted = target_patches(
+            &grid,
+            &volume.excavation,
+            scanner_eye,
+            &BTreeMap::new(),
+            Some(&source),
+        );
         let scanner_owned = scanner_wanted
             .values()
             .flat_map(|k| k.iter().copied())
             .collect::<BTreeSet<_>>();
+        assert!(
+            scanner_owned.contains(&PatchKey {
+                hex: HexId(642),
+                x: 17,
+                y: -7
+            }),
+            "near varying actual scanner patch must be exact, not a 0.4m representative"
+        );
+        assert!(scanner_owned.len() <= MAX_FINE_PATCHES);
         eprintln!(
             "E99 scanner probe eye={scanner_eye:?} feet={scanner_feet:?} look={scanner_look:?} pitch={:.3} owned={} changed_owned={}",
             scanner_look.dot(scanner_dir).asin().to_degrees(),
@@ -3465,6 +3547,28 @@ mod tests {
                 ));
             }
         }
+        // Actual native 50b13d4 screen pixel869/593 hit a relocated
+        // representative wall at x27.2m. Use camera's measured ray, not
+        // the nominal lens estimate, to assert the real closest surface.
+        let ray = DVec3::new(
+            -0.39784881472587585,
+            -0.22086387872695923,
+            -0.8904691934585571,
+        )
+        .normalize();
+        let physical = physical_hit(scanner_eye, ray).unwrap();
+        let rendered = scanner_meshes
+            .iter()
+            .map(|(_, _, p)| p.first_hit(scanner_eye, ray, physical + 2.))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            rendered.is_finite() && (rendered - physical).abs() < 0.05,
+            "actual scanner near macro edge hit={rendered:.4}, physical={physical:.4}"
+        );
+        eprintln!(
+            "E99 scanner actual measured ray macro_edge_hit_delta_m={:.5}",
+            (rendered - physical).abs()
+        );
         let right = scanner_look.cross(scanner_dir).normalize();
         let up = right.cross(scanner_look).normalize();
         let scale = (30f64.to_radians()).tan();
@@ -4070,11 +4174,91 @@ fn is_cleared_interior(grid: &PlanetGrid, excavation: &ExcavationWorld, key: Pat
             .into_iter()
             .all(|k| patch_fully_cleared(excavation, k))
 }
+/// A bounded collision-readable near ring. Eight exact slots at most,
+/// with 3.2m enter/4.8m retain hysteresis. Sample real reference columns
+/// sparsely, selecting only meaningful physical depth/material changes;
+/// there is no invented surface or increase in MAX_FINE_PATCHES.
+fn near_physical_guards(
+    source: &dyn MeshSource,
+    eye: DVec3,
+    current: &BTreeMap<PatchKey, Entity>,
+) -> Vec<PatchKey> {
+    const MAX_GUARD: usize = 8;
+    let grid = source.grid();
+    let dir = eye.normalize_or(DVec3::Y);
+    let Ok(column) = source.at(dir) else {
+        return Vec::new();
+    };
+    let ground = source.bed_radius(dir).unwrap_or_else(|| source.bed(dir).0);
+    if (eye.length() - ground - f64::from(column.total_mm) / 1000.).abs() > 5.0 {
+        return Vec::new();
+    }
+    let h = grid.hex_at(dir);
+    let local = (grid.to_local(h, dir) / PATCH_M).floor();
+    let mut candidates = BTreeSet::new();
+    // Across chart boundaries, recover actual neighbor owner instead of
+    // assuming the current chart's planar lattice extends indefinitely.
+    for dy in -3..=3 {
+        for dx in -3..=3 {
+            let p = (local + DVec2::new(f64::from(dx) + 0.5, f64::from(dy) + 0.5)) * PATCH_M;
+            if let Some(k) = owner_patch(grid, grid.from_local(h, p)) {
+                candidates.insert(k);
+            }
+        }
+    }
+    let projected = dir * grid.radius();
+    let mut guards = Vec::new();
+    let n = PATCH_CELLS as i32;
+    for k in candidates {
+        let distance = projected.distance(patch_centre(grid, k));
+        let limit = if current.contains_key(&k) {
+            3.0 * PATCH_M
+        } else {
+            2.0 * PATCH_M
+        };
+        if distance > limit || !intersects_field(grid, k) {
+            continue;
+        }
+        let gx = i32::from(k.x) * n;
+        let gy = i32::from(k.y) * n;
+        let mut min = u32::MAX;
+        let mut max = 0;
+        let mut first = None;
+        let mut varies = false;
+        'samples: for dy in (0..n).step_by(8).chain(std::iter::once(n - 1)) {
+            for dx in (0..n).step_by(8).chain(std::iter::once(n - 1)) {
+                let d = grid.from_local(k.hex, cell_center(gx + dx, gy + dy));
+                if grid.hex_at_from(k.hex, d) != k.hex {
+                    continue;
+                }
+                let Ok(c) = source.cell_at(k.hex, gx + dx, gy + dy) else {
+                    continue;
+                };
+                min = min.min(c.total_mm);
+                max = max.max(c.total_mm);
+                let material = c.top().0;
+                if max.saturating_sub(min) >= (2. * CELL_M * 1000.) as u32
+                    || first.is_some_and(|p| p != material)
+                {
+                    varies = true;
+                    break 'samples;
+                }
+                first = Some(material);
+            }
+        }
+        if varies {
+            guards.push((distance, k));
+        }
+    }
+    guards.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    guards.into_iter().take(MAX_GUARD).map(|(_, k)| k).collect()
+}
 fn target_patches(
     grid: &PlanetGrid,
     excavation: &ExcavationWorld,
     eye: DVec3,
     current: &BTreeMap<PatchKey, Entity>,
+    source: Option<&dyn MeshSource>,
 ) -> BTreeMap<HexId, BTreeSet<PatchKey>> {
     let mut changed = Vec::new();
     for hex in grid.ids() {
@@ -4122,6 +4306,20 @@ fn target_patches(
             .then_with(|| a.2.cmp(&b.2))
     });
     let mut selected = BTreeSet::new();
+    // Reserve a small part of the existing exact cap for genuinely varying
+    // natural columns near the player's eyes/feet, only when we already
+    // render a nearby excavation. A 0.4m representative edge is not enough
+    // around a real 428mm near-camera stratum discontinuity. A flat patch
+    // has no need for this extra detail; remote/flight coverage is unchanged.
+    if !changed.is_empty()
+        && let Some(source) = source
+    {
+        selected.extend(
+            near_physical_guards(source, eye, current)
+                .into_iter()
+                .filter(|k| !excavation.is_complete(k.hex)),
+        );
+    }
     for (_, _, k) in changed {
         // Keep real changed patch + adjacent halo together in the desired
         // set. This leaves any exact/coarse stitching outside the changed
@@ -4394,7 +4592,13 @@ fn update_volume_view(
         }
     }
     if changed || state.focus.is_none_or(|p| p.distance(eye) > 1.0) {
-        state.wanted = target_patches(&grid, &volume.excavation, eye, &state.patches);
+        state.wanted = target_patches(
+            &grid,
+            &volume.excavation,
+            eye,
+            &state.patches,
+            Some(&source),
+        );
         state.focus = Some(eye);
     }
     if state.missing_focus.is_none_or(|p| p.distance(eye) > 25.0) {
