@@ -58,12 +58,37 @@ struct CandidateView {
 /// Released candidates retain their corresponding ground cover tint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NatureTint {
+    pub id: CandidateId,
+    pub ground_normal: DVec3,
+    pub yaw_rad: f64,
+    pub footprint_radius_m: f64,
+    pub model_height_m: f64,
     pub direction: DVec3,
     pub ground_pos: DVec3,
     pub clearance_radius_m: f64,
     pub biome: Biome,
     pub kind: super::regrowth::GrowthKind,
     pub stage: GrowthStage,
+}
+impl NatureTint {
+    fn from_record(r: &CandidateView, manifest: &NatureManifest) -> Self {
+        let g = &r.growth;
+        let m = manifest.variant(g.kind.index(), r.biome, g.candidate.selector);
+        debug_assert_eq!(m.key, r.key);
+        Self {
+            id: g.candidate.id,
+            ground_normal: g.normal,
+            yaw_rad: g.yaw_rad,
+            footprint_radius_m: m.footprint_radius_m * g.scale,
+            model_height_m: m.height_m * g.scale,
+            direction: g.candidate.direction,
+            ground_pos: g.ground_pos,
+            clearance_radius_m: g.clearance_radius_m,
+            biome: r.biome,
+            kind: g.kind,
+            stage: g.stage,
+        }
+    }
 }
 #[derive(Resource, Default)]
 pub struct NatureTints {
@@ -424,7 +449,6 @@ fn note_field(cache: &mut Cache, volume: &VolumeRound, grid: &PlanetGrid, h: Hex
 }
 fn view_candidate(
     volume: &VolumeRound,
-    grid: &PlanetGrid,
     biome: &BiomeSampler,
     manifest: &NatureManifest,
     evaluator: &mut RegrowthEvaluator<'_>,
@@ -445,13 +469,22 @@ fn view_candidate(
         clear_radius_m: std::array::from_fn(|i| model(i).footprint_radius_m),
         heights_m: std::array::from_fn(|i| model(i).height_m),
     };
-    let Some(growth) = evaluator.evaluate(c, info, zones)? else {
+    let Some(growth) = evaluator.evaluate_for_view(c, info, zones)? else {
         return Ok(None);
     };
-    if growth.stage == GrowthStage::Released {
-        // E108 is the only water eligibility authority. Terrestrial variants
-        // never appear submerged; shore models still occupy actual dry bed.
-        let surface = volume.sample(grid, c.direction)?;
+    if growth.stage == GrowthStage::Released || growth.kind.upright() {
+        // Ask E108 about the underlying exposed bed (not the ice top).
+        // Pure eligibility probe: no water surface or depth cell is created.
+        // Never suggest a terrestrial tree under ice that will become a lake.
+        let ground = sample.ground_radius_m;
+        let surface = super::volume_round::VolumeSurfaceSample {
+            ground_radius_m: ground,
+            outer_radius_m: ground,
+            remaining_m: 0.,
+            removed_m: 0.,
+            material: None,
+            normal: growth.normal,
+        };
         if super::coast::water_sample(
             &volume.profile,
             volume.relief.start_direction(),
@@ -677,7 +710,6 @@ fn refresh_fields(
     for &candidate in &job.candidates[job.cursor..end] {
         let next = match view_candidate(
             volume,
-            &grid,
             cache.biome.as_ref().unwrap(),
             &manifest,
             &mut evaluator,
@@ -706,14 +738,7 @@ fn refresh_fields(
         let tint_values: Vec<_> = field
             .records
             .values()
-            .map(|r| NatureTint {
-                direction: r.growth.candidate.direction,
-                ground_pos: r.growth.ground_pos,
-                clearance_radius_m: r.growth.clearance_radius_m,
-                biome: r.biome,
-                kind: r.growth.kind,
-                stage: r.growth.stage,
-            })
+            .map(|r| NatureTint::from_record(r, &manifest))
             .collect();
         if tint_values.is_empty() {
             if tints.fields.contains_key(&job.hex) {
