@@ -148,3 +148,7 @@ Kein neuer Performancevergleich oder finale E226-/E227-Abnahme. Ist im
 Originalbild die kleine Flächennatur oder die Schalenform weiterhin der
 entscheidende Qualitätsmangel, an die bestehenden Natur-/Geometry-/Asset-
 Aufgaben geben statt den Shader weiter blind zu sättigen.
+
+## Central native decision 2026-12-27
+
+Actual B-only rendering on ab41a87 completed reliably with the identical real scene, but the snow remains near-grey and saturation worsened. Candidate rejected; shader restored to the previously accepted water/UI baseline. [Original and quantified result](../review/e226/ab41a87/README.md). No complete E226 acceptance.

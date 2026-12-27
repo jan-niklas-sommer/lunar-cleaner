@@ -40,3 +40,7 @@ Die beiden dabei erhaltenen erwarteten SHA256-Werte und exakten Build-Commit im 
 Zentrale CPU-Regression: `cargo test --offline e191_pair_ -- --nocapture`: strikte Rendezvous-/Flag-Parserabweisungen, echter begrenzter reiner Loopback-Relay-Durchlauf über drei Sockets mit echten Bytes in beiden Richtungen und zwei gezielten tatsächlichen Socket-Schließungen, Negativtest des Pixel-Gates gegen Schwarz/Fläche/falsche Größe. Keine synthetischen Bild-Erfolge, keine App-/GPU-Ausführung in diesen Tests. Vorbereitet: Rustfmt-Parser und PowerShell `Language.Parser::ParseFile` ohne Fehler, `git diff --check`. Tatsächliche Cargo- und native Ausführung noch nicht erfolgt.
 
 **Rest:** zentraler Build/CPU-Test, danach ein wirklich durchgeführter und visuell geprüfter lokaler Zweiprozesslauf. Physischer zweiter Computer, tatsächlicher externer Tunnel, Wetter-/Latenz-/Langzeit-/Großwelt- sowie abschließende Performance-Abnahmen bleiben unabhängige Pflichtnachweise; nicht aus dieser vorbereiteten Probe ableiten. Kein Ticketstatuswechsel durch diese Vorbereitung.
+
+## Central actual execution 2026-12-27
+
+PASS for the scoped local native Host/Guest/Pause/Settings rejoin and real Retry lifecycle. Both exits 0, seven independently inspected originals, real epochs 2,3,4, three TCP relay connections. See [actual evidence and limits](../review/e191/ab41a87-pair/README.md). Physical two-PC and all remaining E191 gates stay open.
