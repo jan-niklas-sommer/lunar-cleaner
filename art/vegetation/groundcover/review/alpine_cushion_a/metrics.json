@@ -1,0 +1,65 @@
+[
+  {
+    "file": "models/alpine_cushion_a_lod0.glb",
+    "triangles": 1488,
+    "vertices": 2243,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -0.2731662094593048,
+      -0.0010000000474974513,
+      -0.2211378961801529
+    ],
+    "bounds_max_m": [
+      0.272068053483963,
+      0.20499999821186066,
+      0.23438076674938202
+    ],
+    "height_m": 0.2059999982593581,
+    "radius_m": 0.2800000015868061,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/alpine_cushion_a_lod1.glb",
+    "triangles": 736,
+    "vertices": 1103,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -0.264449805021286,
+      -0.0010000000474974513,
+      -0.23408134281635284
+    ],
+    "bounds_max_m": [
+      0.2576480209827423,
+      0.20499999821186066,
+      0.23967903852462769
+    ],
+    "height_m": 0.2059999982593581,
+    "radius_m": 0.2799999999047585,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "models/alpine_cushion_a_lod2.glb",
+    "triangles": 320,
+    "vertices": 447,
+    "mesh_nodes": 7,
+    "bounds_min_m": [
+      -0.2603798508644104,
+      -0.0010000000474974513,
+      -0.22864282131195068
+    ],
+    "bounds_max_m": [
+      0.2708129584789276,
+      0.20499999821186066,
+      0.25192585587501526
+    ],
+    "height_m": 0.2059999982593581,
+    "radius_m": 0.2799999979972367,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

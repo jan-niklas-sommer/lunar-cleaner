@@ -649,6 +649,97 @@
           "sha256": "6eb75c0864bdf29b23c185edd4b62fa3613a251da723d35dfea1acf81d8ed737"
         }
       ]
+    },
+    {
+      "key": "alpine_cushion_a",
+      "variant": "new_original_candidate",
+      "legacy_reference": null,
+      "ground_anchor": "Ground",
+      "units": "m",
+      "up_axis": "+Y",
+      "lods": [
+        {
+          "lod": 0,
+          "path": "models/alpine_cushion_a_lod0.glb",
+          "triangles": 1488,
+          "materials": [
+            "alpine_gold",
+            "alpine_ivory",
+            "alpine_leaf",
+            "alpine_light",
+            "alpine_pad",
+            "alpine_pad_tip",
+            "alpine_shadow"
+          ],
+          "bounds_min_m": [
+            -0.273166,
+            -0.001,
+            -0.221138
+          ],
+          "bounds_max_m": [
+            0.272068,
+            0.205,
+            0.234381
+          ],
+          "footprint_radius_m": 0.28,
+          "height_m": 0.205,
+          "sha256": "23f62f143523ea18d655d95dd4ba8f4d41266517dbdc5c3a6526712cd4016289"
+        },
+        {
+          "lod": 1,
+          "path": "models/alpine_cushion_a_lod1.glb",
+          "triangles": 736,
+          "materials": [
+            "alpine_gold",
+            "alpine_ivory",
+            "alpine_leaf",
+            "alpine_light",
+            "alpine_pad",
+            "alpine_pad_tip",
+            "alpine_shadow"
+          ],
+          "bounds_min_m": [
+            -0.26445,
+            -0.001,
+            -0.234081
+          ],
+          "bounds_max_m": [
+            0.257648,
+            0.205,
+            0.239679
+          ],
+          "footprint_radius_m": 0.28,
+          "height_m": 0.205,
+          "sha256": "2b41110fd469a242358f642aaff5697d9c1c212e2a7975108298a48b2980f885"
+        },
+        {
+          "lod": 2,
+          "path": "models/alpine_cushion_a_lod2.glb",
+          "triangles": 320,
+          "materials": [
+            "alpine_gold",
+            "alpine_ivory",
+            "alpine_leaf",
+            "alpine_light",
+            "alpine_pad",
+            "alpine_pad_tip",
+            "alpine_shadow"
+          ],
+          "bounds_min_m": [
+            -0.26038,
+            -0.001,
+            -0.228643
+          ],
+          "bounds_max_m": [
+            0.270813,
+            0.205,
+            0.251926
+          ],
+          "footprint_radius_m": 0.28,
+          "height_m": 0.205,
+          "sha256": "7e8109c827b1e780f889649465760fcb53f81fa3a7533ab0fd32b9d37d7e2c4f"
+        }
+      ]
     }
   ]
 }

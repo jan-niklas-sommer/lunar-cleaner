@@ -18,13 +18,14 @@ MATS={
  'dry_base':('926B54',0,.91),'dry_gold':('BA9A70',0,.9),'dry_pale':('DFCC91',0,.88),'dry_seed':('B28361',0,.9),
  'lichen_edge':('8E9D7E',0,.98),'lichen_gold':('A9B38B',0,.96),'lichen_center':('BAC6A2',0,.96),'lichen_mint':('9CAF91',0,.96),
  'succulent_base':('739A8F',0,.75),'succulent_leaf':('93B6A1',0,.76),'succulent_tip':('C9B294',0,.81),'succulent_core':('BCD1AB',0,.77),
+ 'alpine_shadow':('5B8068',0,.93),'alpine_leaf':('7A9B70',0,.91),'alpine_light':('9DB58A',0,.90),'alpine_pad':('A8BF91',0,.91),'alpine_pad_tip':('BACDA0',0,.89),'alpine_ivory':('E2D9AE',0,.89),'alpine_gold':('C9AE6C',0,.91),
  'marsh_base':('517F72',0,.86),'marsh_leaf':('78A69B',0,.82),'marsh_tip':('C1C9A0',0,.86),'marsh_seed':('D9C793',0,.9),
 }
 # y-top, radius in metres, lowest y. Existing references exactly assets/nature/manifest.toml.
 CONTRACT={
  'grass_a': (0.5057,0.4808,-0.0032), 'grass_sparse':(0.3886,0.2786,-0.0055),
  'moss_patch_a':(0.0661,0.3699,-0.0009), 'coastal_reed':(0.4902,0.1881,-0.005), 'dry_tuft':(0.3268,0.1254,-0.005),
- 'lichen_mat_a':(0.042,0.36,0.), 'succulent_rosette_a':(0.235,0.26,0.), 'marsh_plant_low_a':(0.30,0.23,0.)}
+ 'lichen_mat_a':(0.042,0.36,0.), 'succulent_rosette_a':(0.235,0.26,0.), 'marsh_plant_low_a':(0.30,0.23,0.), 'alpine_cushion_a':(0.205,0.28,-.001)}
 OLD={k for k in ('grass_a','grass_sparse','moss_patch_a','coastal_reed','dry_tuft')}
 
 def xy(r,a):return (r*math.cos(a),r*math.sin(a))
@@ -182,6 +183,63 @@ def succulent(key,lod):
  seedhead(m,(0,0,0),.3,.25,.14,('succulent_base','succulent_core'),lod)
  return m
 
+def alpine_cushion(key,lod):
+ """Dense rocky-alpine pillow of tiny evergreen leaves, with sparse low ivory blooms."""
+ m=root_model(key)
+ n=(24,16,12)[lod]; rings=[]
+ # The body is a high rounded organic pillow, not a combination of clipping spheres.
+ profile=([(1,0),(1,.19),(.95,.44),(.78,.70),(.55,.88),(.22,.96)],[(1,0),(.98,.27),(.80,.68),(.48,.90),(.18,.96)],[(1,0),(.81,.43),(.31,.96)])[lod]
+ for r,h in profile:
+  ring=[]
+  for i in range(n):
+   a=TAU*i/n; rr=r*(1+.13*math.sin(5*a+.6)+.045*math.sin(3*a-1.2)+.04*math.sin(9*a-.3))
+   y=h*.48*(1+.12*math.cos(3*a+.8)+.16*math.sin(7*a+.2)*r+.06*math.cos(11*a-3*r))
+   ring.append((rr*math.cos(a),y,rr*.84*math.sin(a)))
+  rings.append(ring)
+ m.loft(lambda k,i:'alpine_shadow' if k==0 else ('alpine_light' if (i+2*k)%5==0 else 'alpine_leaf'),rings,crease=88,caps=True)
+ surface=[tuple(v[i][0] for i in range(j,j+3)) for node in m.nodes.values() for v in node['prims'].values() for j in range(0,len(v),3)]
+ def top_at(x,z):
+  ys=[]
+  for a,b,c in surface:
+   ux,uz=b[0]-a[0],b[2]-a[2];vx,vz=c[0]-a[0],c[2]-a[2];det=ux*vz-uz*vx
+   if abs(det)<1e-12:continue
+   dx,dz=x-a[0],z-a[2];p=(dx*vz-dz*vx)/det;q=(ux*dz-uz*dx)/det
+   if min(p,q,1-p-q)>=-1e-7:ys.append(a[1]+p*(b[1]-a[1])+q*(c[1]-a[1]))
+  assert ys,'Alpine leaf or flower lacks crown contact';return max(ys)
+ # An actual leafy surface, not painted rock: small, solid oval leaf pads
+ # track the crown and each lower edge is socketed into its sampled surface.
+ rng=random.Random(1937)
+ for event in range((30,15,6)[lod]):
+  i=event*(1,2,5)[lod]
+  a=TAU*((i*.61803398875)%1);r=.67*math.sqrt((i+.6)/30);x,z=xy(r,a);z*=.84
+  orient=a+rng.uniform(-.45,.45);u=(math.cos(orient),math.sin(orient));v=(-u[1],u[0]);length=.108+rng.uniform(-.009,.010);width=.048+rng.uniform(-.006,.008)
+  nn=(6,5,4)[lod];pad=[]
+  for frac,dy in ((1,-.009),(.58,.033)):
+   ring=[]
+   for j in range(nn):
+    t=TAU*j/nn;xx=x+frac*(length*math.cos(t)*u[0]+width*math.sin(t)*v[0]);zz=z+frac*(length*math.cos(t)*u[1]+width*math.sin(t)*v[1])
+    ring.append((xx,top_at(xx,zz)+dy,zz))
+   pad.append(ring)
+  m.loft(lambda k,j:'alpine_pad_tip' if (i+j)%3==0 else 'alpine_pad',pad,crease=80,caps=True)
+ # A few crown-edge leaf tips curve outward beyond the cushion silhouette.
+ for i in range((4,2,0)[lod]):
+  a=TAU*((i*.61803398875)%1);x,z=xy(.76,a);z*=.84;y=top_at(x,z)
+  leaf(m,(x,y-.025,z),a,.16,.075,.062,.025,.24,('alpine_shadow','alpine_leaf','alpine_light'),2,low=True,lightweight=True)
+ # Tiny flower heads: integral five-lobed corolla over a short compact stem;
+ # ivory petals merge into the gold center, no floating petals or thin decals.
+ for i,(x,z) in enumerate(((.04,.02),(-.32,.22),(.40,-.18),(.16,.40))[:(4,3,2)[lod]]):
+  y=top_at(x,z);phase=i*.71; height=.096-.009*i; radius=.081-.004*i
+  tip=stem(m,(x,y-.028,z),phase,.006,height,.013,'alpine_leaf',2)
+  r0=radius; rr=[]; nn=(10,10,10)[lod]
+  for frac,dy in ((.22,-.017),(1,.017),(.34,.012),(.15,.021)) if lod==0 else ((.20,-.017),(1,.017),(.30,.021)):
+   ring=[]
+   for j in range(nn):
+    a=TAU*j/nn+phase; radial=r0*frac*(1+.19*math.cos(5*(a-phase))) if frac>=.75 else r0*frac
+    ring.append((tip[0]+radial*math.cos(a),tip[1]+dy+(radial/r0)*.007*math.cos(5*(a-phase)),tip[2]+radial*math.sin(a)))
+   rr.append(ring)
+  m.loft(lambda k,j:'alpine_gold' if k>=len(rr)-2 else 'alpine_ivory',rr,crease=100,caps=True)
+ return m
+
 def raw_bounds(m):
  verts=[p for n in m.nodes.values() for prim in n['prims'].values() for p,_ in prim]
  return [[min(p[k] for p in verts) for k in range(3)],[max(p[k] for p in verts) for k in range(3)]],max(math.hypot(p[0],p[2]) for p in verts)
@@ -192,7 +250,7 @@ def scale(m,key):
   for mat,v in node['prims'].items():
    node['prims'][mat]=[((p[0]*xz,p[1]*sy+dy,p[2]*xz),norm((n[0]/xz,n[1]/sy,n[2]/xz))) for p,n in v]
 
-BUILDERS={ 'grass_a':lambda k,l:grass(k,l), 'grass_sparse':lambda k,l:grass(k,l,sparse=True), 'dry_tuft':lambda k,l:grass(k,l,dry=True), 'moss_patch_a':mat_patch, 'lichen_mat_a':lambda k,l:mat_patch(k,l,lichen=True), 'coastal_reed':reeds, 'marsh_plant_low_a':lambda k,l:reeds(k,l,marsh=True), 'succulent_rosette_a':succulent}
+BUILDERS={ 'grass_a':lambda k,l:grass(k,l), 'grass_sparse':lambda k,l:grass(k,l,sparse=True), 'dry_tuft':lambda k,l:grass(k,l,dry=True), 'moss_patch_a':mat_patch, 'lichen_mat_a':lambda k,l:mat_patch(k,l,lichen=True), 'coastal_reed':reeds, 'marsh_plant_low_a':lambda k,l:reeds(k,l,marsh=True), 'succulent_rosette_a':succulent, 'alpine_cushion_a':alpine_cushion}
 
 def build():
  rows=[]
