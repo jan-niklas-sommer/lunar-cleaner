@@ -281,6 +281,27 @@ impl Intent {
         home: Option<HexId>,
         selected: Option<HexId>,
     ) -> Self {
+        Self::from_existing_controller_claimed(
+            frame,
+            owner,
+            dt,
+            zoom_height_r,
+            home,
+            selected,
+            false,
+        )
+    }
+    /// A valid dispatch controller mode owns only the MapSelect edge. All
+    /// ordinary Back/Home and continuous Pan/Zoom use exactly the same math.
+    pub(crate) fn from_existing_controller_claimed(
+        frame: &ControllerFrame,
+        owner: OwnerFrame,
+        dt: f64,
+        zoom_height_r: f64,
+        home: Option<HexId>,
+        selected: Option<HexId>,
+        claim_map_select: bool,
+    ) -> Self {
         if !frame.current_for(owner.binding.player, owner.binding.epoch)
             || frame.seat != owner.identity.seat
             || frame.context != ControllerContext::Map
@@ -301,7 +322,7 @@ impl Intent {
                 ..default()
             };
         }
-        if frame.pressed(ControlAction::MapSelect) {
+        if !claim_map_select && frame.pressed(ControlAction::MapSelect) {
             return Self {
                 focus: selected.map(FocusRequest::Hex),
                 ..default()
@@ -1408,6 +1429,77 @@ mod tests {
         assert_eq!(fleet.all, fleet_truth);
         assert_eq!(p.get(PlayerId::HOST).unwrap().vehicle, Some(vehicle));
     }
+    #[test]
+    fn e211_real_controller_map_select_claim_keeps_native_pan_zoom_back_and_home() {
+        use crate::input::gamepad::{PadControl, producer_fixture as pad};
+        use bevy::input::gamepad::GamepadAxis;
+        let mut app = pad::app(crate::session::Role::Host);
+        app.insert_resource(InputMode::Map);
+        let device = pad::connect(&mut app);
+        pad::axis(&mut app, device, GamepadAxis::LeftStickX, 0.8);
+        pad::button(&mut app, device, PadControl::Rt, 1.);
+        pad::button(&mut app, device, PadControl::South, 1.);
+        let frame = app.world().resource::<ControllerFrame>().clone();
+        assert!(frame.pressed(ControlAction::MapSelect));
+        assert!(frame.map_pan.x > 0. && frame.map_zoom > 0.);
+        let surface = SphereSurface::new(100.);
+        let owner = ordinary(
+            Binding {
+                player: PlayerId::HOST,
+                epoch: 7,
+                camera: device,
+            },
+            0,
+            pose_at(&surface, DVec3::Y, 1.8),
+        );
+        let h = HexId(2);
+        let standard =
+            Intent::from_existing_controller(&frame, owner, 1. / 60., 1., Some(h), Some(h));
+        assert_eq!(standard.focus, Some(FocusRequest::Hex(h)));
+        let claimed = Intent::from_existing_controller_claimed(
+            &frame,
+            owner,
+            1. / 60.,
+            1.,
+            Some(h),
+            Some(h),
+            true,
+        );
+        assert_eq!(claimed.focus, None);
+        assert!(claimed.pan_rad.x > 0. && claimed.zoom_log > 0.);
+        pad::button(&mut app, device, PadControl::Select, 1.);
+        let frame = app.world().resource::<ControllerFrame>();
+        assert!(frame.pressed(ControlAction::MapHome));
+        assert_eq!(
+            Intent::from_existing_controller_claimed(
+                frame,
+                owner,
+                1. / 60.,
+                1.,
+                Some(h),
+                Some(h),
+                true
+            )
+            .focus,
+            Some(FocusRequest::Hex(h))
+        );
+        pad::button(&mut app, device, PadControl::East, 1.);
+        let frame = app.world().resource::<ControllerFrame>();
+        assert!(frame.pressed(ControlAction::Back));
+        assert!(
+            Intent::from_existing_controller_claimed(
+                frame,
+                owner,
+                1. / 60.,
+                1.,
+                Some(h),
+                Some(h),
+                true
+            )
+            .back
+        );
+    }
+
     #[test]
     fn e210_stale_epoch_window_and_controller_context_do_not_take_other_camera_or_duplicate_input()
     {

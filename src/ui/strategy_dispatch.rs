@@ -384,6 +384,10 @@ fn update_input(world: &mut World) {
             .map(|w| (w.focused, w.cursor_position(), w.physical_cursor_position()))
     };
     let Some((focused, cursor, physical)) = window else {
+        world
+            .resource_mut::<DispatchInputClaim>()
+            .set_if_neq(DispatchInputClaim(false));
+        world.resource_mut::<DispatchLocal>().controller = false;
         return;
     };
     let over = over_ui(world, physical);
@@ -413,7 +417,9 @@ fn update_input(world: &mut World) {
                 p.pressed(ControlAction::MapPrevious),
                 p.pressed(ControlAction::MapNext),
                 p.pressed(ControlAction::MapMode),
-                p.pressed(ControlAction::MapSelect),
+                p.pressed(ControlAction::MapSelect)
+                    && !p.pressed(ControlAction::Back)
+                    && !p.pressed(ControlAction::MapHome),
             )
         });
     let selected_field = world.get_resource::<PlanetMap>().and_then(|m| m.selected);

@@ -219,9 +219,20 @@ pub enum ActionKind {
     ResearchPurchase {
         target: crate::economy::research::ResearchNode,
     },
-    ContextPing { direction: DVec3, intent: crate::player::coop_gestures::TaskIntent },
-    CoopGesture { command: crate::player::coop_gestures::CoopCommand },
-    VehicleCustomization { command: crate::vehicles::upgrade_runtime::VehicleCustomizationCommand },
+    ContextPing {
+        direction: DVec3,
+        intent: crate::player::coop_gestures::TaskIntent,
+    },
+    CoopGesture {
+        command: crate::player::coop_gestures::CoopCommand,
+    },
+    VehicleCustomization {
+        command: crate::vehicles::upgrade_runtime::VehicleCustomizationCommand,
+    },
+    /// Existing host-authenticated, discrete orbit strategy request.
+    Dispatch {
+        request: crate::automation::dispatch::DispatchRequest,
+    },
 }
 
 impl ActionKind {
