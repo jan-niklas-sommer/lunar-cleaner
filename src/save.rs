@@ -401,27 +401,39 @@ pub(crate) fn validate_states(
     Ok(())
 }
 
-/// Hauptmenü-Vorschau: dieselbe Validierung wie beim Laden, ohne Weltänderung.
-pub fn inspect(world: &World, path: &Path) -> Result<String, String> {
-    let p = load(world, path)?;
-    let ledger = p.states.resource::<Ledger>();
-    if let Some(volume) = &p.volume {
-        Ok(format!(
-            "Gespeicherte Volumenrunde · {}/{} Felder · {:.2} m³ abgetragen · {:.2} Teamgeld",
-            ledger.completed,
-            p.grid.len(),
-            volume.removed_m3(),
-            ledger.money
-        ))
-    } else {
-        Ok(format!(
-            "Gespeicherte Flächenrunde · {}/{} Felder · {:.2} % frei · {:.2} Teamgeld",
-            ledger.completed,
-            p.grid.len(),
-            p.ice.total_progress() * 100.,
-            ledger.money
-        ))
+const MENU_SAVE_PREVIEW: &str = "Spielstand vorhanden. Wird erst beim Laden geprüft.";
+
+/// A menu preview is merely evidence that a plausible save envelope exists.
+/// It has no World parameter and never reads or decodes the payload; even a
+/// near-complete E90 world can immediately display its Continue button.
+/// The explicit Load action independently reopens and fully validates the
+/// current file (including exact generated volume fields) before installation.
+pub fn preview_header(path: &Path) -> Result<Option<String>, String> {
+    // Avoid trying to open a directory, named pipe or another non-file path.
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Spielstanddatei: {error}")),
+    };
+    if !metadata.is_file() {
+        return Err("Spielstand ist keine reguläre Datei.".into());
     }
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Spielstand konnte nicht gelesen werden: {error}")),
+    };
+    // Check the opened file's length rather than trusting earlier path metadata.
+    // A replacement or mutation after this inexpensive preview does not grant
+    // permission to install anything; Load validates the file again from zero.
+    let metadata = file
+        .metadata()
+        .map_err(|e| format!("Spielstanddatei: {e}"))?;
+    if !metadata.is_file() {
+        return Err("Spielstand ist keine reguläre Datei.".into());
+    }
+    depth::preview_envelope(&mut file, metadata.len(), SUPPORTED)?;
+    Ok(Some(MENU_SAVE_PREVIEW.into()))
 }
 pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
     let mut file =
@@ -669,6 +681,95 @@ mod tests {
         assert_eq!(replicated.resource::<Ledger>().money, 123.45);
         assert_eq!(replicated.resource::<Fleet>().all[&VehicleId(0)].energy, 7.);
         request(&mut app, NetRequest::Leave);
+    }
+
+    #[test]
+    fn menu_preview_is_unvalidated_and_actual_load_remains_atomic() {
+        let file = TestFile::new();
+        assert_eq!(preview_header(&file.0).unwrap(), None);
+        assert!(preview_header(&std::env::temp_dir()).is_err());
+        let mut app = test_app();
+        make_round(&mut app);
+        let original = capture(app.world()).unwrap();
+        let valid = encode(&original).unwrap();
+        atomic_write(&file.0, &valid).unwrap();
+        for _ in 0..3 {
+            assert_eq!(
+                preview_header(&file.0).unwrap().as_deref(),
+                Some(MENU_SAVE_PREVIEW)
+            );
+        }
+        // Header-detectable errors are refused immediately by the menu, not
+        // merely offered as an unverified Continue button.
+        let mut incompatible = valid.clone();
+        incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        atomic_write(&file.0, &incompatible).unwrap();
+        assert!(preview_header(&file.0).is_err());
+        atomic_write(&file.0, &valid[..HEADER_BYTES - 1]).unwrap();
+        assert!(preview_header(&file.0).is_err());
+        // Plausible header but broken checksum: preview must never claim it
+        // is valid. Actual load still rejects it and preserves live state.
+        let mut corrupt = valid.clone();
+        corrupt[HEADER_BYTES] ^= 0x80;
+        atomic_write(&file.0, &corrupt).unwrap();
+        assert_eq!(
+            preview_header(&file.0).unwrap().as_deref(),
+            Some(MENU_SAVE_PREVIEW)
+        );
+        assert!(load(app.world(), &file.0).is_err());
+        let still = capture(app.world()).unwrap();
+        assert_eq!(still.states, original.states);
+        assert_eq!(still.surface_ice(), original.surface_ice());
+        request(&mut app, NetRequest::Leave);
+        // A plausible envelope with correct checksum but missing persistent
+        // state also previews only. The real Host Load request must perform
+        // semantic validation before binding or mutating the session.
+        let mut missing_state = original.clone();
+        missing_state.states.pop();
+        let semantically_bad = encode(&missing_state).unwrap();
+        assert!(decode(&semantically_bad).is_ok());
+        atomic_write(&file.0, &semantically_bad).unwrap();
+        assert_eq!(
+            preview_header(&file.0).unwrap().as_deref(),
+            Some(MENU_SAVE_PREVIEW)
+        );
+        request(
+            &mut app,
+            NetRequest::Load {
+                path: Some(file.0.clone()),
+                port: Some(0),
+            },
+        );
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Menu
+        );
+        assert_eq!(app.world().resource::<Ledger>().money, 123.45);
+        assert!(app.world().resource::<HostInfo>().port.is_none());
+        assert!(
+            app.world()
+                .resource::<SaveNotice>()
+                .0
+                .as_ref()
+                .is_some_and(|s| s.contains("Zustände"))
+        );
+        // Also verify that the same available action works for a real save.
+        // The file is opened anew; the earlier preview is not a trusted permit.
+        atomic_write(&file.0, &valid).unwrap();
+        request(
+            &mut app,
+            NetRequest::Load {
+                path: Some(file.0.clone()),
+                port: None,
+            },
+        );
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        let restored = capture(app.world()).unwrap();
+        assert_eq!(restored.surface_ice(), original.surface_ice());
+        assert_eq!(app.world().resource::<Ledger>().money, 123.45);
     }
 
     #[test]

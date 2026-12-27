@@ -268,14 +268,7 @@ fn field_key(field: Field) -> String {
 }
 
 fn refresh_save_header(world: &mut World) {
-    let path = crate::save::default_path();
-    let preview = path.and_then(|path| {
-        if path.exists() {
-            crate::save::inspect(world, &path).map(Some)
-        } else {
-            Ok(None)
-        }
-    });
+    let preview = crate::save::default_path().and_then(|path| crate::save::preview_header(&path));
     let mut state = world.resource_mut::<MenuState>();
     match preview {
         Ok(label) => {
@@ -1368,7 +1361,7 @@ fn home_screen(panel: &mut ChildSpawnerCommands, view: &View, animate: bool) {
         |mission| {
             theme::label(mission, "01 / MISSION", TypeRole::Overline);
             if let Some(summary) = &view.save_preview {
-                theme::label(mission, summary.clone(), TypeRole::Metric);
+                theme::label(mission, summary.clone(), TypeRole::Caption);
                 wide_button(
                     mission,
                     "Spielstand fortsetzen",
@@ -1467,7 +1460,8 @@ fn host_screen(
         MenuAction::Host,
         ButtonStyle::Primary,
     );
-    if view.save_preview.is_some() {
+    if let Some(summary) = &view.save_preview {
+        theme::label(panel, summary.clone(), TypeRole::Caption);
         wide_button(
             panel,
             "Spielstand hosten",
