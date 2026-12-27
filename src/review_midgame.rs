@@ -1225,6 +1225,29 @@ fn drive(world: &mut World, sign: f32, work: bool) {
         }),
     );
 }
+/// Releasing the pedal is coast/engine drag, not the service brake. Send
+/// the same ordinary opposite-pedal request as a driver, taper near rest,
+/// then require the actual authoritative neutral input before saving. No
+/// direct mutation of speed, gearbox, movement or `working`.
+fn brake_host(world: &mut World, host: VehicleId) -> Result<bool, String> {
+    let v = world
+        .resource::<Fleet>()
+        .all
+        .get(&host)
+        .ok_or("paid host machine missing while braking")?;
+    if !v.speed.is_finite() {
+        return Err("nonfinite actual host brake speed".into());
+    }
+    let stopped = v.speed.abs() < 0.05;
+    let accepted_neutral = stopped && !v.working && v.intent == DriveIntent::default();
+    let pedal = if stopped {
+        0.
+    } else {
+        (-v.speed / 0.8).clamp(-1., 1.) as f32
+    };
+    drive(world, pedal, false);
+    Ok(accepted_neutral)
+}
 fn step(world: &mut World, r: &mut Review, now: f64) -> Result<(), String> {
     if r.boot.elapsed().as_secs_f64() > 140. {
         return Err(format!("wall timeout {:?}/{}", r.phase, r.stage));
@@ -1463,12 +1486,20 @@ fn step(world: &mut World, r: &mut Review, now: f64) -> Result<(), String> {
             }
         }
         Phase::Brake => {
-            drive(world, 0., false);
-            if world.resource::<Fleet>().all[&r.host.unwrap()].speed.abs() < 0.05
-                && !world.resource::<Fleet>().all[&r.host.unwrap()].working
-                && age > 0.45
-            {
+            let host = r.host.unwrap();
+            if brake_host(world, host)? && age > 0.45 {
+                let v = &world.resource::<Fleet>().all[&host];
+                info!(
+                    "E112_MIDGAME_BRAKE actual_speed_m_s={:.7} actual_working={} actual_intent={:?} elapsed_s={age:.6}",
+                    v.speed, v.working, v.intent
+                );
                 r.next(Phase::Save, now);
+            } else if age > 8. {
+                let v = &world.resource::<Fleet>().all[&host];
+                return Err(format!(
+                    "actual ordinary service-brake timeout: speed={} working={} intent={:?}",
+                    v.speed, v.working, v.intent
+                ));
             }
         }
         Phase::Save => {
@@ -1790,17 +1821,28 @@ mod headless {
         );
         verify_wallet(w);
         w.resource_mut::<Review>().phase = Phase::Brake;
+        let before_brake = w.resource::<Fleet>().all[&host].speed;
+        let mut braked_ticks = 0;
+        let mut accepted_neutral = false;
         for _ in 0..90 {
-            drive(w, 0., false);
-            tick(w, &mut t);
-            let v = &w.resource::<Fleet>().all[&host];
-            if v.speed.abs() < 0.05 && !v.working {
+            if brake_host(w, host).unwrap() {
+                accepted_neutral = true;
                 break;
             }
+            tick(w, &mut t);
+            braked_ticks += 1;
         }
+        let v = &w.resource::<Fleet>().all[&host];
+        println!(
+            "E112 functional real service brake initial_speed={before_brake:.7} final_speed={:.7} ticks={braked_ticks}, working={} intent={:?}",
+            v.speed, v.working, v.intent
+        );
         assert!(
-            w.resource::<Fleet>().all[&host].speed.abs() < 0.05
-                && !w.resource::<Fleet>().all[&host].working
+            accepted_neutral
+                && v.speed.abs() < 0.05
+                && !v.working
+                && v.intent == DriveIntent::default(),
+            "actual service-brake/neutral confirmation failed: {v:?}"
         );
         verify_wallet(w);
         let old_mass = w.resource::<IceWorld>().volume().unwrap().removed_m3();
