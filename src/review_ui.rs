@@ -21,6 +21,8 @@ use bevy::{
 };
 use std::{path::PathBuf, time::Instant};
 
+#[path = "e198_review.rs"]
+mod e198_review;
 #[path = "review_shop.rs"]
 mod shop_review;
 #[path = "review_gate_route.rs"]
@@ -40,7 +42,7 @@ use crate::planet::scanner_review;
 pub(crate) mod wear_review;
 #[path = "review_wear_gpu.rs"]
 mod wear_gpu;
-pub(crate) fn wear_seed() -> Option<u64> { wear_review::enabled().then_some(20261226) }
+pub(crate) fn wear_seed() -> Option<u64> { wear_review::enabled().then_some(20261226).or_else(e198_review::seed) }
 
 #[derive(Resource)]
 struct Capture {
@@ -215,6 +217,7 @@ pub fn install(app: &mut App) {
             return;
         }
         let case = std::env::var("EISPLANET_REVIEW_CASE").unwrap_or_default();
+        if e198_review::install(app,&case,&path){return;}
         shop_review::install(app, &case);
         let gate = gate_route::make(&case, &path);
         let progression = progression::make(&case, &path);
