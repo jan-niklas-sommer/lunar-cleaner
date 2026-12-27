@@ -1,0 +1,52 @@
+E185 NATIVE stage=00-mixed lang=en physical=1280x720 state=true focus=None selected=Breath cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE TAB frame=150
+E185 NATIVE stage=01-focus-next lang=en physical=1280x720 state=true focus=Some(Crystal) selected=Breath cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE ACTIVATE frame=195 focused=Some(Crystal)
+E185 NATIVE stage=02-selected-crystal lang=en physical=1280x720 state=true focus=Some(Crystal) selected=Crystal cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE TAB frame=240
+E185 NATIVE TAB frame=250
+E185 NATIVE TAB frame=260
+E185 NATIVE TAB frame=270
+E185 NATIVE stage=03-focus-orbit lang=en physical=1280x720 state=true focus=Some(Orbit) selected=Crystal cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE ACTIVATE frame=310 focused=Some(Orbit)
+E185 NATIVE stage=04-selected-orbit lang=en physical=1280x720 state=true focus=Some(Orbit) selected=Orbit cards=7 small_sizes=3 loaded=true errors=0
+E185 native delivered fixture revision=2
+E185 NATIVE stage=05-locked-orbit lang=en physical=1280x720 state=true focus=Some(Orbit) selected=Orbit cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE ACTIVATE frame=400 focused=Some(Breath)
+E185 NATIVE stage=06-locked-breath lang=en physical=1280x720 state=true focus=Some(Breath) selected=Breath cards=7 small_sizes=3 loaded=true errors=0
+E185 native delivered fixture revision=3
+E185 NATIVE stage=07-started-breath lang=en physical=1280x720 state=true focus=Some(Breath) selected=Breath cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE ACTIVATE frame=490 focused=Some(Orbit)
+E185 NATIVE stage=08-started-orbit lang=en physical=1280x720 state=true focus=Some(Orbit) selected=Orbit cards=7 small_sizes=3 loaded=true errors=0
+E185 native delivered fixture revision=4
+E185 NATIVE stage=09-earned-orbit lang=en physical=1280x720 state=true focus=Some(Orbit) selected=Orbit cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE ACTIVATE frame=580 focused=Some(Breath)
+E185 NATIVE stage=10-earned-breath lang=en physical=1280x720 state=true focus=Some(Breath) selected=Breath cards=7 small_sizes=3 loaded=true errors=0
+E185 native delivered fixture revision=5
+E185 NATIVE ACTIVATE frame=645 focused=Some(Research)
+E185 NATIVE stage=11-disabled lang=en physical=1280x720 state=true focus=Some(Research) selected=Research cards=7 small_sizes=3 loaded=true errors=0
+E185 native delivered fixture revision=5
+E185 NATIVE stage=12-idempotent lang=en physical=1280x720 state=true focus=Some(Research) selected=Research cards=7 small_sizes=3 loaded=true errors=0
+E185 NATIVE COMPLETE lang=en screens=13 errors=0 no_awards=true
+
+2026-12-27T11:07:21.899688Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T11:07:21.997306Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T11:07:21.997333Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x1c993283000, name: ?)
+2026-12-27T11:07:22.358923Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T11:07:22.477015Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T11:07:22.477076Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T11:07:22.477549Z  INFO bevy_winit::system: Creating new window E185 / studio artwork fixture (69v0)
+2026-12-27T11:07:23.291083Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\00-mixed.png
+2026-12-27T11:07:23.478548Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\01-focus-next.png
+2026-12-27T11:07:23.666355Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\02-selected-crystal.png
+2026-12-27T11:07:23.958043Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\03-focus-orbit.png
+2026-12-27T11:07:24.124890Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\04-selected-orbit.png
+2026-12-27T11:07:24.332636Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\05-locked-orbit.png
+2026-12-27T11:07:24.520164Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\06-locked-breath.png
+2026-12-27T11:07:24.707876Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\07-started-breath.png
+2026-12-27T11:07:24.896304Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\08-started-orbit.png
+2026-12-27T11:07:25.083556Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\09-earned-orbit.png
+2026-12-27T11:07:25.270288Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\10-earned-breath.png
+2026-12-27T11:07:25.541325Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\11-disabled.png
+2026-12-27T11:07:25.708132Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e185-r2\720-en\12-idempotent.png
