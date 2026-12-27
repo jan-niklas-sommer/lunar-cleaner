@@ -65,6 +65,10 @@ const KEYS_HELP: &str = "WASD laufen und fahren · Shift sprinten · Maus umsehe
     H Roboter oder Helfer zuweisen\n\
     Im Fahrzeug: Leertaste Auftaugerät · R/F steigen/sinken · Q Flug- oder Schwebemodus";
 
+/// Order local presentation after the standard round-entry input/menu setup.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SessionEnterSet;
+
 pub struct SessionMenuPlugin;
 
 impl Plugin for SessionMenuPlugin {
@@ -81,7 +85,7 @@ impl Plugin for SessionMenuPlugin {
                 OnEnter(GameState::Menu),
                 (enter_menu, refresh_save_header).chain(),
             )
-            .add_systems(OnEnter(GameState::Playing), enter_round)
+            .add_systems(OnEnter(GameState::Playing), enter_round.in_set(SessionEnterSet))
             .add_systems(OnExit(GameState::Playing), leave_round)
             .add_systems(First, remember_mode)
             .add_systems(
@@ -296,7 +300,7 @@ fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
     state.modal = Modal::None;
     state.focus_target = None;
 }
-pub(crate) fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
+fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
     let invitation = std::mem::take(&mut state.invite_on_entry) && *role == Role::Host;
     *mode = if invitation {
         InputMode::Menu

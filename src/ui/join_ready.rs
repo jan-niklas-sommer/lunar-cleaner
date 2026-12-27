@@ -101,7 +101,7 @@ impl Plugin for GuestPresentationPlugin {
             .add_plugins(ExtractResourcePlugin::<RenderProbe>::default())
             .add_systems(
                 OnEnter(GameState::Playing),
-                presentation.after(super::session::enter_round),
+                presentation.after(super::session::SessionEnterSet),
             )
             .add_systems(PostUpdate, presentation.after(TransformSystems::Propagate));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
