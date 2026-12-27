@@ -495,13 +495,13 @@
     },
     {
       "task": "E238-DOT-ACCEPTANCE-AUDIT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E238-evidence-audit.md"
       ],
-      "note": "Read-only existing Main actual evidence audit, distinguish genuinely closed from feature-complete shared acceptance and incomplete; no status inflation",
-      "updated": "2026-12-27T19:47:18+00:00"
+      "note": "Evidence doc 44d7a70, 60 tickets reviewed, E40 A, E110 B, rest scoped gates",
+      "updated": "2026-12-27T19:54:56+00:00"
     },
     {
       "task": "E199-E163-DOT-LIVE-PERSISTENCE",
@@ -561,6 +561,18 @@
       ],
       "note": "Isolated existing test-world context, strict typed prospective development balance proposal now/apply/rollback; central host/net hooks explicit, no regular TOML changes",
       "updated": "2026-12-27T19:54:06+00:00"
+    },
+    {
+      "task": "E237-DOT-NATIVE-REVIEW",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/e191_pair_review.rs",
+        "src/models/home_base/review.rs",
+        "docs/abnahme/E237-native-review-doti.md"
+      ],
+      "note": "Adapt existing actual review routes to E237 hierarchy with real local input and prior E191 fixture; existing Doti-ready src/review_ui.rs claim coordinated centrally; no broad GPU runs",
+      "updated": "2026-12-27T19:55:05+00:00"
     }
   ],
   "acks": [
@@ -588,5 +600,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:54:06+00:00"
+  "reported_at": "2026-12-27T19:55:05+00:00"
 }
