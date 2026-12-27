@@ -385,6 +385,11 @@ impl CockpitView {
         self.active = false;
         self.confirmed_lens = None;
     }
+    /// Read-only current local camera witness for HUD; an old generation
+    /// (even with the same vehicle ID) is not a confirmed cockpit.
+    pub(crate) fn confirmed_for(&self, id: VehicleId, epoch: u64) -> bool {
+        self.epoch == Some(epoch) && self.lens_for(id).is_some()
+    }
     pub(crate) fn lens_for(&self, id: VehicleId) -> Option<CockpitLens> {
         if self.active && self.vehicle == Some(id) {
             self.confirmed_lens

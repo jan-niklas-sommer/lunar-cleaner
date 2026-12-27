@@ -5,7 +5,7 @@
 use super::{
     fleet::{Vehicle, VehicleKind},
     gearbox::RoadGearboxes,
-    terrain_contact::{VolumeContact, flight_floor},
+    terrain_contact::{VolumeContact,station_flight_floor},
 };
 use crate::{
     balancing::Balancing,
@@ -753,16 +753,19 @@ pub fn animate_joint(
 /// actual aircraft height gauges ask for it; a missing volume support sample
 /// stays missing. The legacy flat world retains its actual spherical floor.
 pub fn sample_ground_radius(v: &Vehicle, grid: &PlanetGrid, ice: Option<&IceWorld>) -> Option<f64> {
+    sample_ground_radius_with_station(v, grid, ice, None)
+}
+pub(crate) fn sample_ground_radius_with_station(
+    v: &Vehicle,
+    grid: &PlanetGrid,
+    ice: Option<&IceWorld>,
+    home: Option<&crate::game::home_base::HomeBase>,
+) -> Option<f64> {
     if !matches!(v.kind, VehicleKind::Cessna | VehicleKind::Raumschiff) {
         return None;
     }
     match VolumeContact::new(grid, ice) {
-        Some(contact) => flight_floor(
-            &contact,
-            contact.profile().strata.fahrwerk.vehicle(v.kind),
-            v.pos,
-            v.forward,
-        ),
+        Some(contact) => station_flight_floor(&contact, home, v),
         None => Some(grid.radius()),
     }
 }
