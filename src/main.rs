@@ -167,11 +167,5 @@ fn use_font_with_umlauts(app: &mut App) {
 
 fn setup(mut commands: Commands, values: Res<Balancing>) {
     let radius = values.welt.radius_m;
-    // Review pixel gates must use the requested physical resolution, not OS DPI.
-    // Normal, demo and sandbox windows retain the existing scale behavior.
-    let mut resolution: bevy::window::WindowResolution = review_ui::size().into();
-    if context.mode() == test_world::Mode::Review {
-        resolution = resolution.with_scale_factor_override(1.0);
-    }
     fly_camera::spawn_camera(&mut commands, Vec3::Z * (3.0 * radius), Vec3::ZERO);
 }
