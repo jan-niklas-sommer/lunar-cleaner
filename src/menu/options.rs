@@ -1,5 +1,8 @@
 //! Einheitliche lokale Einstellungsgruppen.
-use crate::preferences::Preferences;
+use crate::{
+    preferences::{LocalLanguage, Preferences, WalkLayout},
+    studio::display::{Graphics, Profile},
+};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Master,
@@ -15,8 +18,16 @@ pub enum Setting {
     Motion,
     Hints,
     Heater,
+    Language,
+    Graphics,
+    ReduceFlash,
+    VisorFrost,
+    VisorResidue,
+    VisorReaction,
+    WalkLayout,
+    Gamepad,
 }
-pub const SETTINGS: [(Setting, &str); 13] = [
+pub const SETTINGS: [(Setting, &str); 21] = [
     (Setting::Master, "Master"),
     (Setting::Ui, "Menü"),
     (Setting::World, "Welt"),
@@ -30,9 +41,64 @@ pub const SETTINGS: [(Setting, &str); 13] = [
     (Setting::Motion, "Reduzierte Bewegung"),
     (Setting::Hints, "Einstiegshinweise"),
     (Setting::Heater, "Heizroboter Glutchen"),
+    (Setting::Language, "Sprache"),
+    (Setting::Graphics, "Grafikprofil"),
+    (Setting::ReduceFlash, "Lichtblitze reduzieren"),
+    (Setting::VisorFrost, "Visierreif"),
+    (Setting::VisorResidue, "Visierspuren"),
+    (Setting::VisorReaction, "Visierbewegung"),
+    (Setting::WalkLayout, "Tastaturpreset"),
+    (Setting::Gamepad, "Controller-Bewegung"),
 ];
 impl Setting {
+    pub fn title(self, p: &Preferences) -> &'static str {
+        let (de, en) = match self {
+            Self::Master => ("Master", "Master"),
+            Self::Ui => ("Menü", "Menu"),
+            Self::World => ("Welt", "World"),
+            Self::Tools => ("Werkzeuge", "Tools"),
+            Self::Machines => ("Maschinen", "Machines"),
+            Self::Ambience => ("Umgebung", "Ambience"),
+            Self::Mouse => ("Mausempfindlichkeit", "Mouse sensitivity"),
+            Self::Fov => ("Sichtfeld", "Field of view"),
+            Self::SpeedEffects => ("Tempo-Effekte", "Speed effects"),
+            Self::Scale => ("UI-Größe", "UI scale"),
+            Self::Motion => ("Reduzierte Bewegung", "Reduced motion"),
+            Self::Hints => ("Einstiegshinweise", "Getting-started hints"),
+            Self::Heater => ("Heizroboter Glutchen", "Heater Glutchen"),
+            Self::Language => ("Sprache", "Language"),
+            Self::Graphics => ("Grafikprofil", "Graphics profile"),
+            Self::ReduceFlash => ("Lichtblitze reduzieren", "Reduce flashes"),
+            Self::VisorFrost => ("Visierreif", "Visor frost"),
+            Self::VisorResidue => ("Visierspuren", "Visor residue"),
+            Self::VisorReaction => ("Visierbewegung", "Visor camera motion"),
+            Self::WalkLayout => ("Tastaturpreset", "Keyboard preset"),
+            Self::Gamepad => ("Controller-Bewegung", "Controller movement"),
+        };
+        p.language.text(de, en)
+    }
+    pub fn enabled(self, p: &Preferences) -> Option<bool> {
+        Some(match self {
+            Self::Motion => p.reduced_motion,
+            Self::Hints => p.hints,
+            Self::Heater => p.heater_companion,
+            Self::ReduceFlash => p.reduce_flash,
+            Self::VisorFrost => p.visor_frost,
+            Self::VisorResidue => p.visor_residue,
+            Self::VisorReaction => p.visor_camera_reaction,
+            Self::Gamepad => p.gamepad,
+            _ => return None,
+        })
+    }
     pub fn value(self, p: &Preferences) -> String {
+        if let Some(on) = self.enabled(p) {
+            return if on {
+                p.language.text("Ein", "On")
+            } else {
+                p.language.text("Aus", "Off")
+            }
+            .into();
+        }
         match self {
             Self::Master => format!("{:.0} %", p.master * 100.),
             Self::Ui => format!("{:.0} %", p.ui * 100.),
@@ -44,9 +110,24 @@ impl Setting {
             Self::Fov => format!("{:.0}°", p.fov),
             Self::SpeedEffects => format!("{:.0} %", p.speed_effects * 100.),
             Self::Scale => format!("{:.0} %", p.ui_scale * 100.),
-            Self::Motion => if p.reduced_motion { "Ein" } else { "Aus" }.into(),
-            Self::Hints => if p.hints { "Ein" } else { "Aus" }.into(),
-            Self::Heater => if p.heater_companion { "Ein" } else { "Aus" }.into(),
+            Self::Language => match p.language {
+                LocalLanguage::De => "Deutsch",
+                LocalLanguage::En => "English",
+            }
+            .into(),
+            Self::Graphics => match p.graphics.profile {
+                Profile::Performance => p.language.text("Leistung", "Performance"),
+                Profile::Balanced => p.language.text("Ausgewogen", "Balanced"),
+                Profile::Quality => p.language.text("Qualität", "Quality"),
+                Profile::Custom => p.language.text("Individuell", "Custom"),
+            }
+            .into(),
+            Self::WalkLayout => match p.walk_layout {
+                WalkLayout::Wasd => "WASD",
+                WalkLayout::Arrows => p.language.text("Pfeiltasten", "Arrow keys"),
+            }
+            .into(),
+            _ => unreachable!("toggle already returned above"),
         }
     }
     pub fn adjust(self, p: &mut Preferences, d: i8) {
@@ -66,19 +147,53 @@ impl Setting {
             Self::Motion => p.reduced_motion = !p.reduced_motion,
             Self::Hints => p.hints = !p.hints,
             Self::Heater => p.heater_companion = !p.heater_companion,
+            Self::Language => {
+                p.language = match p.language {
+                    LocalLanguage::De => LocalLanguage::En,
+                    LocalLanguage::En => LocalLanguage::De,
+                }
+            }
+            Self::Graphics => {
+                let prev = match p.graphics.profile {
+                    Profile::Performance => 0i8,
+                    Profile::Balanced => 1,
+                    Profile::Quality | Profile::Custom => 2,
+                };
+                let profiles = [Profile::Performance, Profile::Balanced, Profile::Quality];
+                p.graphics =
+                    Graphics::profile(profiles[(prev + d.signum() as i8).clamp(0, 2) as usize])
+                        .expect("defined graphics profile");
+            }
+            Self::ReduceFlash => p.reduce_flash = !p.reduce_flash,
+            Self::VisorFrost => p.visor_frost = !p.visor_frost,
+            Self::VisorResidue => p.visor_residue = !p.visor_residue,
+            Self::VisorReaction => p.visor_camera_reaction = !p.visor_camera_reaction,
+            Self::WalkLayout => {
+                p.walk_layout = match p.walk_layout {
+                    WalkLayout::Wasd => WalkLayout::Arrows,
+                    WalkLayout::Arrows => WalkLayout::Wasd,
+                }
+            }
+            Self::Gamepad => p.gamepad = !p.gamepad,
         }
     }
     /// Reale vorhandene Samples durch den ganz normalen lokalen Audiobus.
     /// Kein alternativer Gainpfad: Master/World/Bus wirken auch hier.
-    pub fn preview(self) -> Option<(&'static str, crate::audio::mixer::Bus)> {
-        use crate::audio::mixer::Bus;
+    pub fn preview_target(self) -> Option<crate::audio::mixer::PreviewTarget> {
+        use crate::audio::mixer::PreviewTarget;
         Some(match self {
-            Self::Master | Self::Ui => ("audio/menu/activate.wav", Bus::Ui),
-            Self::World | Self::Ambience => ("audio/world/wind.wav", Bus::Ambience),
-            Self::Tools => ("audio/tools/feuerstock.wav", Bus::Tools),
-            Self::Machines => ("audio/world/robot_small.wav", Bus::Machines),
+            Self::Master => PreviewTarget::Master,
+            Self::Ui => PreviewTarget::Ui,
+            Self::World => PreviewTarget::World,
+            Self::Tools => PreviewTarget::Tools,
+            Self::Machines => PreviewTarget::Machines,
+            Self::Ambience => PreviewTarget::Ambience,
             _ => return None,
         })
+    }
+    pub fn preview(self) -> Option<(&'static str, crate::audio::mixer::Bus)> {
+        self.preview_target()
+            .map(crate::audio::mixer::PreviewTarget::sample)
     }
     pub fn volume(self, p: &Preferences) -> Option<f32> {
         Some(match self {
@@ -92,7 +207,17 @@ impl Setting {
         })
     }
     pub fn toggle(self) -> bool {
-        matches!(self, Self::Motion | Self::Hints | Self::Heater)
+        matches!(
+            self,
+            Self::Motion
+                | Self::Hints
+                | Self::Heater
+                | Self::ReduceFlash
+                | Self::VisorFrost
+                | Self::VisorResidue
+                | Self::VisorReaction
+                | Self::Gamepad
+        )
     }
 }
 
@@ -100,8 +225,35 @@ impl Setting {
 mod tests {
     use super::*;
     #[test]
+    fn e191_language_graphics_and_input_use_one_serialized_preferences() {
+        let mut p: Preferences = toml::from_str("master = 0.6").unwrap();
+        let before = p.clone();
+        assert_eq!(Setting::Graphics.value(&p), "Qualität");
+        Setting::Language.adjust(&mut p, 1);
+        assert_eq!(p.language, LocalLanguage::En);
+        assert_eq!(Setting::Graphics.title(&p), "Graphics profile");
+        Setting::Graphics.adjust(&mut p, -1);
+        assert_eq!(p.graphics, Graphics::profile(Profile::Balanced).unwrap());
+        Setting::WalkLayout.adjust(&mut p, 1);
+        assert_eq!(p.walk_layout, WalkLayout::Arrows);
+        Setting::ReduceFlash.adjust(&mut p, 1);
+        Setting::Gamepad.adjust(&mut p, 1);
+        assert_ne!(p.reduce_flash, before.reduce_flash);
+        assert_ne!(p.gamepad, before.gamepad);
+        let restored: Preferences = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
+        assert_eq!(p, restored);
+    }
+    #[test]
     fn vorschau_nimmt_den_tatsaechlichen_audiobus() {
         use crate::audio::mixer::Bus;
+        use crate::audio::mixer::PreviewTarget;
+        assert_eq!(
+            SETTINGS
+                .iter()
+                .filter_map(|(s, _)| s.preview_target())
+                .collect::<Vec<_>>(),
+            PreviewTarget::ALL
+        );
         assert_eq!(Setting::Tools.preview().unwrap().1, Bus::Tools);
         assert_eq!(Setting::Machines.preview().unwrap().1, Bus::Machines);
         assert_eq!(Setting::Ambience.preview().unwrap().1, Bus::Ambience);

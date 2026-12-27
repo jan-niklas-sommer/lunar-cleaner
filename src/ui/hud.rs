@@ -357,6 +357,14 @@ enum HudDock { UpperLeft, LowerRight }
 #[derive(Component)]
 struct ToastList;
 
+/// Review-only read: wait for actual notification queue and visible toast
+/// entities to expire, never hide/remove a player's UI for a screenshot.
+pub(crate) fn review_toasts_clear(world:&mut World)->bool {
+    if world.get_resource::<Toasts>().is_some_and(|t|!t.0.is_empty()){return false;}
+    let mut query=world.query_filtered::<Option<&Children>,With<ToastList>>();
+    query.iter(world).all(|c|c.is_none_or(|children|children.is_empty()))
+}
+
 /// Verblassender Text, wahlweise aufsteigend.
 #[derive(Component)]
 struct Note {

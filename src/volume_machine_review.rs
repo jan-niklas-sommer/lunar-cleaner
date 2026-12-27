@@ -47,15 +47,15 @@ enum Case {
     Utility,
 }
 #[derive(Clone, Copy, Debug)]
-struct Site {
-    field: GasFieldId,
-    from: DVec3,
-    to: DVec3,
-    store: DVec3,
-    solar: DVec3,
-    heading: DVec3,
-    power_heading: DVec3,
-    low: f64,
+pub(crate) struct Site {
+    pub(crate) field: GasFieldId,
+    pub(crate) from: DVec3,
+    pub(crate) to: DVec3,
+    pub(crate) store: DVec3,
+    pub(crate) solar: DVec3,
+    pub(crate) heading: DVec3,
+    pub(crate) power_heading: DVec3,
+    pub(crate) low: f64,
 }
 #[derive(Clone, Copy, Default, Debug)]
 struct MotionEvidence {
@@ -361,7 +361,7 @@ fn heat(world: &World, shape: HitShape, equivalent_area_m2: f64) -> SurfaceHit {
         thermal: Some(thermal),
     }
 }
-fn clear_disc(world: &World, dir: DVec3, r: f64, stress: f64) -> SurfaceHit {
+pub(crate) fn clear_disc(world: &World, dir: DVec3, r: f64, stress: f64) -> SurfaceHit {
     heat(
         world,
         HitShape::Disc {
@@ -778,7 +778,7 @@ fn power_site(world: &World, survey: &VolumeContact) -> Option<(DVec3, DVec3, DV
 /// model for every candidate instead of imposing one arbitrary 12m layout.
 /// Longitudinal prefilter is only to avoid expensive surveys where there is
 /// no basin; no slope/roughness/water/placement production rule is relaxed.
-fn utility_site(world: &World) -> Option<Site> {
+pub(crate) fn utility_site(world: &World) -> Option<Site> {
     let grid = world.resource::<PlanetGrid>();
     let r = grid.radius();
     let ice = world.resource::<IceWorld>();
@@ -906,7 +906,7 @@ fn utility_pipe_proof(world: &World, site: Site) -> Option<(usize, f64, f64)> {
     Some((path.len(), high - low, gap))
 }
 
-fn utility_setup_hits(world: &World, site: Site) -> Vec<SurfaceHit> {
+pub(crate) fn utility_setup_hits(world: &World, site: Site) -> Vec<SurfaceHit> {
     vec![
         clear_disc(world, site.from, 2.1, 4096.),
         clear_lane(world, site.from, site.to, 3., 4096.),

@@ -27,17 +27,19 @@ $price=Number $mat.Groups[1].Value
 if($price -le 0 -or ![double]::IsFinite($price)){throw 'Frozen Flame price invalid.'}
 if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh. No prior evidence or saves overwritten.'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot 'test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $profile=(New-Item -ItemType Directory -Path (Join-Path $root 'userdata')).FullName
 'E111 native isolated progression'|Set-Content -LiteralPath (Join-Path $profile 'E111-ISOLATED-REVIEW') -Encoding utf8
 $png=Join-Path $root 'view.png'
 $rawOut=Join-Path $root 'stdout.private.log';$rawErr=Join-Path $root 'stderr.private.log'
-$keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_E111_FLAME','EISPLANET_REVIEW_SEQUENCE','EISPLANET_VOLUME')
+$keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_E111_FLAME','EISPLANET_REVIEW_SEQUENCE','EISPLANET_VOLUME')
 $keys=@($keys+@(Get-ChildItem Env:|Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})|Sort-Object -Unique)
 $old=@{};foreach($k in $keys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
 $proc=$null;$errorText=$null;$timedOut=$false;$watch=[Diagnostics.Stopwatch]::StartNew()
 try{
  foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$null,'Process')}
- $env:LOCALAPPDATA=$profile;$env:APPDATA=$profile;$env:XDG_DATA_HOME=$profile;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info'
+ $env:EISPLANET_TEST_WORLD=$root;$env:LOCALAPPDATA=$profile;$env:APPDATA=$profile;$env:XDG_DATA_HOME=$profile;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info'
  $env:EISPLANET_VOLUME='1';$env:EISPLANET_REVIEW_E111_FLAME='1';$env:EISPLANET_REVIEW_CASE='first-minute'
  $env:EISPLANET_REVIEW_SIZE=$Size;$env:EISPLANET_REVIEW_PNG=$png;$env:EISPLANET_REVIEW_FRAMES='6000'
  if($Sequence){$env:EISPLANET_REVIEW_SEQUENCE=(New-Item -ItemType Directory -Path (Join-Path $root 'frames')).FullName}

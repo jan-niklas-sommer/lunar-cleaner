@@ -1,0 +1,22 @@
+{
+  "schema": "eisplanet.e191-runtime-assets/v1",
+  "base": [
+    "assets/studio/e169/sky.wesl",
+    "assets/studio/e169/README.md",
+    "assets/studio/e176/precip.wesl",
+    "assets/studio/e176/README.md",
+    "assets/studio/e177/steam.png",
+    "assets/studio/e177/frost_edge.png",
+    "assets/studio/e177/frost_corner_ne.png",
+    "assets/studio/e179/spark.wesl",
+    "assets/studio/e179/README.md"
+  ],
+  "ambience": [
+    "assets/studio/ambience/ice_wind.wav",
+    "assets/studio/ambience/hangar_air.wav",
+    "assets/studio/ambience/released_forest.wav",
+    "assets/studio/ambience/ice_storm.wav",
+    "assets/studio/ambience/CREDITS.md",
+    "assets/studio/ambience/manifest.json"
+  ]
+}

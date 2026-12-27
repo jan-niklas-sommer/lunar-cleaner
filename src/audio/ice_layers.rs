@@ -482,7 +482,19 @@ struct ForestAudio {
     live: bool,
     next_call: f64,
     serial: u64,
+    legacy_wind: bool,
 }
+/// E191 consumes exactly the existing E110 sampled released forest, not
+/// generated candidates or a second per-frame terrain scan.
+#[derive(Resource, Clone, Copy, Default)]
+pub(super) struct ForestPresence {
+    pub epoch: Option<u64>,
+    pub anchor: Option<DVec3>,
+    pub density: f32,
+    pub distance_m: f32,
+}
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ForestCollect;
 fn forest(
     time: Res<Time<Real>>,
     epoch: Res<SnapshotEpoch>,
@@ -494,6 +506,8 @@ fn forest(
     fleet: Res<Fleet>,
     local: Res<LocalPlayer>,
     mut state: ResMut<ForestAudio>,
+    mut presence: ResMut<ForestPresence>,
+    replacement: Option<Res<super::studio_ambience::StudioAmbienceOwnership>>,
     mut req: ResMut<AudioRequests>,
 ) {
     const WIND: &str = "ice_layer/forest_wind";
@@ -504,6 +518,10 @@ fn forest(
             ..default()
         };
     }
+    *presence = ForestPresence {
+        epoch: Some(epoch.0),
+        ..default()
+    };
     let now = time.elapsed_secs_f64();
     let eye = camera
         .iter()
@@ -530,9 +548,10 @@ fn forest(
     });
     trees.truncate(12);
     if trees.len() < 3 {
-        if state.live {
+        if state.legacy_wind {
             req.stop(WIND);
         }
+        state.legacy_wind = false;
         state.live = false;
         state.next_call = 0.;
         return;
@@ -544,15 +563,29 @@ fn forest(
         .is_some_and(|v| v.kind != VehicleKind::Hovercraft);
     let position = trees.iter().map(|t| t.ground_pos).sum::<DVec3>() / trees.len() as f64;
     let density = (trees.len() as f32 / 12.).clamp(0., 1.);
-    let gain = (0.14 + 0.34 * density) * if enclosed { 0.25 } else { 1. };
-    req.looping(
-        WIND,
-        "audio/ice_layers/forest_wind.wav",
-        Bus::Ambience,
-        Some(position),
-        gain,
-        1.,
-    );
+    *presence = ForestPresence {
+        epoch: Some(epoch.0),
+        anchor: Some(position),
+        density,
+        distance_m: position.distance(eye) as f32,
+    };
+    if replacement.is_none() {
+        let gain = (0.14 + 0.34 * density) * if enclosed { 0.25 } else { 1. };
+        req.looping(
+            WIND,
+            "audio/ice_layers/forest_wind.wav",
+            Bus::Ambience,
+            Some(position),
+            gain,
+            1.,
+        );
+        state.legacy_wind = true;
+    } else if state.legacy_wind {
+        // Exactly one forest bed owner; E110's individual real woodland
+        // calls below remain unchanged and retain their existing key/path.
+        req.stop(WIND);
+        state.legacy_wind = false;
+    }
     if !state.live {
         state.live = true;
         state.next_call = now + 4. + density as f64 * 2.;
@@ -615,6 +648,7 @@ impl Plugin for IceLayerAudioPlugin {
             .init_resource::<ConfirmedLayerEvents>()
             .init_resource::<IceAudio>()
             .init_resource::<ForestAudio>()
+            .init_resource::<ForestPresence>()
             .configure_sets(
                 FixedUpdate,
                 (LayerSet::Confirm, LayerSet::Feedback)
@@ -650,7 +684,7 @@ impl Plugin for IceLayerAudioPlugin {
             )
             .add_systems(
                 Update,
-                (contact_loops, forest)
+                (contact_loops, forest.in_set(ForestCollect))
                     .in_set(AudioSet::Collect)
                     .run_if(in_state(GameState::Playing)),
             );

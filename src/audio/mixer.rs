@@ -60,6 +60,42 @@ impl Bus {
         }
     }
 }
+/// Only the six actual local settings controls can request an audition.
+/// Master and World are parent sliders, not extra mixer buses: their
+/// representative UI/Ambience sample uses the same real gain hierarchy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewTarget {
+    Master,
+    Ui,
+    World,
+    Tools,
+    Machines,
+    Ambience,
+}
+impl PreviewTarget {
+    pub const ALL: [Self; 6] = [
+        Self::Master,
+        Self::Ui,
+        Self::World,
+        Self::Tools,
+        Self::Machines,
+        Self::Ambience,
+    ];
+    pub fn sample(self) -> (&'static str, Bus) {
+        match self {
+            Self::Master | Self::Ui => ("audio/menu/activate.wav", Bus::Ui),
+            Self::World | Self::Ambience => ("audio/world/wind.wav", Bus::Ambience),
+            Self::Tools => ("audio/tools/feuerstock.wav", Bus::Tools),
+            Self::Machines => ("audio/world/robot_small.wav", Bus::Machines),
+        }
+    }
+    fn spec(self) -> Spec {
+        let (path, bus) = self.sample();
+        let mut spec = Spec::new(path.into(), bus, None, 0.7, 1.);
+        spec.preview = Some(self);
+        spec
+    }
+}
 fn unit(v: f32) -> f32 {
     if v.is_finite() { v.clamp(0., 1.) } else { 0. }
 }
@@ -89,6 +125,11 @@ struct Spec {
     pitch: f32,
     drivetrain: bool,
     confirmed: bool,
+    // Optional phase used only when a planned E180 loop is allocated or
+    // returns after virtualization. Existing running voices never seek.
+    resume_frame: Option<u32>,
+    priority: u8,
+    preview: Option<PreviewTarget>,
 }
 impl Spec {
     fn new(path: String, bus: Bus, pos: Option<DVec3>, gain: f32, rate: f32) -> Self {
@@ -100,7 +141,15 @@ impl Spec {
             pitch: pitch(rate),
             drivetrain: false,
             confirmed: false,
+            resume_frame: None,
+            priority: 0,
+            preview: None,
         }
+    }
+    fn ranking(&self, eye: DVec3) -> f32 {
+        // Relative E180 ambience preference in the existing bus allocation;
+        // zero for every existing source, never changes volume or budget.
+        self.score(eye) * (1. + f32::from(self.priority) * 0.015)
     }
     fn score(&self, eye: DVec3) -> f32 {
         // Lokale, nicht räumliche Quellen sind vorrangig; entfernte Quellen
@@ -120,6 +169,9 @@ enum Request {
     Shot(Spec),
     Loop(String, Spec),
     Stop(String),
+    Preview(PreviewTarget),
+    CancelPreview,
+    SettingsPreviewActive(bool),
 }
 /// Lokale Mixerbefehle. Pfade relativ zu assets/, Schlüssel pro Objekt/Schicht.
 /// Loops in jedem Update auffrischen; fehlende Aktualisierung verblasst auch
@@ -130,6 +182,13 @@ impl AudioRequests {
     #[cfg(test)]
     pub(crate) fn queued(&self) -> usize {
         self.0.len()
+    }
+    #[cfg(test)]
+    pub(crate) fn queued_preview_gate(&self) -> Option<bool> {
+        self.0.iter().rev().find_map(|r| match r {
+            Request::SettingsPreviewActive(active) => Some(*active),
+            _ => None,
+        })
     }
     pub fn one_shot(
         &mut self,
@@ -199,8 +258,55 @@ impl AudioRequests {
         spec.drivetrain = true;
         self.0.push(Request::Loop(key.into(), spec));
     }
+    pub(super) fn studio_ambience(&mut self, cue: crate::studio::ambience::AmbienceCue) {
+        let canonical = cue.layer.def();
+        if cue.clip.asset != canonical.asset
+            || cue.clip.key != canonical.key
+            || cue.clip.frames != canonical.frames
+        {
+            return;
+        }
+        let mut spec = Spec::new(
+            canonical.asset.into(),
+            Bus::Ambience,
+            cue.absolute_position_m.map(DVec3::from_array),
+            cue.gain,
+            1.,
+        );
+        spec.resume_frame = Some(cue.resume_frame.min(canonical.frames - 1));
+        spec.priority = canonical.priority;
+        self.0.push(Request::Loop(canonical.key.into(), spec));
+    }
+    /// Only actual confirmed reserve-check requests trigger E180 ducking;
+    /// no low-tank guess, duplicated warning clip or other bus changes.
+    pub(super) fn reserve_warning_seconds(&self) -> f64 {
+        self.0
+            .iter()
+            .filter_map(|r| match r {
+                Request::Shot(s) if s.confirmed && s.bus == Bus::Ui => match s.path.as_str() {
+                    "audio/world/motion_reserve.wav" => Some(0.20_f64),
+                    "audio/world/motion_empty.wav" => Some(0.29_f64),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .fold(0., f64::max)
+    }
     pub fn stop(&mut self, key: impl Into<String>) {
         self.0.push(Request::Stop(key.into()));
+    }
+    /// Explicit audition, never a generic world-shot bypass. Latest click
+    /// replaces any prior audition even when its actual bus is muted.
+    pub fn preview(&mut self, target: PreviewTarget) {
+        self.0.push(Request::Preview(target));
+    }
+    pub fn cancel_preview(&mut self) {
+        self.0.push(Request::CancelPreview);
+    }
+    /// Published once per Update by the actual local Settings modal owner,
+    /// after all commands. Missing/closed heartbeat means fail closed.
+    pub fn settings_preview_active(&mut self, active: bool) {
+        self.0.push(Request::SettingsPreviewActive(active));
     }
 }
 #[derive(Resource, Default)]
@@ -211,13 +317,30 @@ impl ClipBank {
             return h.clone();
         }
         let h = (|| {
-            if !name.starts_with("audio/") || name.contains("..") || !name.ends_with(".wav") {
+            let studio_clip = crate::studio::ambience::LAYERS
+                .into_iter()
+                .map(|layer| layer.def())
+                .find(|def| def.asset == name);
+            if (!name.starts_with("audio/") && studio_clip.is_none())
+                || name.contains("..")
+                || !name.ends_with(".wav")
+            {
                 return None;
             }
             let b = std::fs::read(Path::new("assets").join(name)).ok()?;
             let clip = PcmClip::from_wav(&b)
                 .map_err(|e| warn!("Audio {name}: {e}"))
                 .ok()?;
+            if let Some(def) = studio_clip
+                && (clip.frames() != def.frames as usize
+                    || clip.sample_rate_hz() != crate::studio::ambience::RATE_HZ)
+            {
+                warn!(
+                    "Studio-Audio {}: PCM-Dauer/Samplerate stimmt nicht mit Manifest überein.",
+                    name
+                );
+                return None;
+            }
             Some(assets.add(clip))
         })();
         if h.is_none() {
@@ -252,7 +375,16 @@ fn listener(
         commands.entity(e).insert(SpatialListener::new(0.3));
     }
 }
-fn warm(mut bank: ResMut<ClipBank>, mut assets: ResMut<Assets<PcmClip>>) {
+fn warm(
+    mut bank: ResMut<ClipBank>,
+    mut assets: ResMut<Assets<PcmClip>>,
+    studio: Option<Res<super::studio_ambience::StudioAmbienceOwnership>>,
+) {
+    if studio.is_some() {
+        for layer in crate::studio::ambience::LAYERS {
+            bank.get(layer.def().asset, &mut assets);
+        }
+    }
     for dir in ["menu", "tools", "world", "rewards", "engines/road"] {
         let path = Path::new("assets/audio").join(dir);
         if let Ok(files) = std::fs::read_dir(path) {
@@ -299,6 +431,9 @@ fn mix(
     let mut desired = BTreeMap::<String, Spec>::new();
     let mut shots = Vec::new();
     let mut stops = Vec::new();
+    let mut preview_open = false;
+    let mut replace_preview = false;
+    let mut audition = None;
     for req in requests.0.drain(..) {
         match req {
             Request::Shot(s) => {
@@ -311,7 +446,11 @@ fn mix(
                 }
             }
             Request::Loop(k, s) => {
-                if (playing || s.bus == Bus::Ui) && s.gain > 0. && s.score(eye) > 0. {
+                if (playing || s.bus == Bus::Ui)
+                    && s.gain > 0.
+                    && s.score(eye) > 0.
+                    && (s.resume_frame.is_none() || level(s.bus, preferences) > 0.)
+                {
                     desired.insert(k, s);
                 }
             }
@@ -319,13 +458,28 @@ fn mix(
                 desired.remove(&k);
                 stops.push(k)
             }
+            Request::Preview(target) => {
+                audition = Some(target);
+                replace_preview = true;
+            }
+            Request::CancelPreview => {
+                audition = None;
+                replace_preview = true;
+            }
+            Request::SettingsPreviewActive(active) => {
+                preview_open = active;
+            }
         }
     }
+    let preview = audition
+        .filter(|_| preview_open)
+        .map(PreviewTarget::spec)
+        .filter(|s| level(s.bus, preferences) > 0.);
     // Nur die lautesten angeforderten Schleifen pro Gruppe. Die anderen
     // werden gezielt ausgemischt und landen nicht im Audiothread.
     let mut ranked: Vec<_> = desired
         .iter()
-        .map(|(k, s)| (s.score(eye), k.clone(), s.bus))
+        .map(|(k, s)| (s.ranking(eye), k.clone(), s.bus))
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut allowed = [0usize; 4];
@@ -357,8 +511,32 @@ fn mix(
     }
     let mut sum = [0.0f32; 4];
     let mut count = [0usize; 4];
-    for (entity, mut v, absolute, transform, _, _) in &mut voices {
-        if (!playing && v.spec.bus != Bus::Ui) || (!v.looped && now > v.expires) {
+    for (entity, mut v, absolute, transform, sink, spatial) in &mut voices {
+        let is_preview = v.spec.preview.is_some();
+        let cancel_audition = is_preview
+            && (!preview_open || replace_preview || level(v.spec.bus, preferences) <= 0.);
+        if cancel_audition
+            || (!playing && v.spec.bus != Bus::Ui && !is_preview)
+            || (!v.looped && now > v.expires)
+        {
+            if is_preview {
+                if std::env::var_os("EISPLANET_E233_PREVIEW_REVIEW").is_some() {
+                    info!(
+                        "E233 preview retired target={:?} bus={:?} active={preview_open} replaced={replace_preview} level={:.6}",
+                        v.spec.preview,
+                        v.spec.bus,
+                        level(v.spec.bus, preferences)
+                    );
+                }
+                // No tail/overlap if replaced, muted, or modal lost. The
+                // audio source is a regular nonspatial sink on that bus.
+                if let Some(s) = sink {
+                    s.stop();
+                }
+                if let Some(s) = spatial {
+                    s.stop();
+                }
+            }
             commands.entity(entity).try_despawn();
             v.retire = true;
             v.gain = 0.;
@@ -415,9 +593,52 @@ fn mix(
         sum[v.spec.bus.index()] += v.gain;
         count[v.spec.bus.index()] += 1;
     }
+    if let Some(s) = preview {
+        let i = s.bus.index();
+        // An explicitly requested preview may replace the quietest ordinary
+        // existing voice in its own saturated bus. Never evict a confirmed
+        // signal or exceed the established per-bus hard capacity.
+        if count[i] >= s.bus.capacity() {
+            let victim = voices
+                .iter()
+                .filter(|(_, v, _, _, _, _)| {
+                    v.spec.bus == s.bus
+                        && v.spec.preview.is_none()
+                        && !v.spec.confirmed
+                        && !v.retire
+                })
+                .min_by(|a, b| {
+                    a.1.gain
+                        .total_cmp(&b.1.gain)
+                        .then(a.1.spec.score(eye).total_cmp(&b.1.spec.score(eye)))
+                        .then(a.0.cmp(&b.0))
+                })
+                .map(|(e, _, _, _, _, _)| e);
+            if let Some(victim) = victim
+                && let Ok((_, mut v, _, _, sink, spatial)) = voices.get_mut(victim)
+            {
+                if let Some(sink) = sink {
+                    sink.stop();
+                }
+                if let Some(spatial) = spatial {
+                    spatial.stop();
+                }
+                count[i] = count[i].saturating_sub(1);
+                sum[i] = (sum[i] - v.gain).max(0.);
+                v.retire = true;
+                v.key = None;
+                v.gain = 0.;
+                commands.entity(victim).try_despawn();
+            }
+        }
+        // Confirmed cues still rank first. The local audition precedes
+        // ordinary new shots but receives no alternate gain/budget.
+        shots.push(s);
+    }
     shots.sort_by(|a, b| {
         b.confirmed
             .cmp(&a.confirmed)
+            .then(b.preview.is_some().cmp(&a.preview.is_some()))
             .then(b.score(eye).total_cmp(&a.score(eye)))
     });
     let mut new = Vec::new();
@@ -436,7 +657,7 @@ fn mix(
     fresh.sort_by(|a, b| {
         b.1.confirmed
             .cmp(&a.1.confirmed)
-            .then(b.1.score(eye).total_cmp(&a.1.score(eye)))
+            .then(b.1.ranking(eye).total_cmp(&a.1.ranking(eye)))
     });
     for (key, s) in fresh {
         let i = s.bus.index();
@@ -473,6 +694,14 @@ fn mix(
             continue;
         };
         let duration = assets.get(&handle).map_or(1., PcmClip::seconds).max(0.01);
+        let handle = if looped {
+            s.resume_frame
+                .filter(|frame| *frame > 0)
+                .and_then(|frame| assets.get(&handle).map(|clip| clip.at_phase(frame)))
+                .map_or(handle, |rotated| assets.add(rotated))
+        } else {
+            handle
+        };
         let initial = if looped {
             0.
         } else {
@@ -492,8 +721,22 @@ fn mix(
         .with_speed(s.pitch)
         .with_spatial(s.pos.is_some())
         .with_spatial_scale(SpatialScale::new(s.bus.spatial_scale()));
+        if let Some(target) = s.preview
+            && std::env::var_os("EISPLANET_E233_PREVIEW_REVIEW").is_some()
+        {
+            info!(
+                "E233 preview allocated target={target:?} bus={:?} path={} gain={:.6} duration_s={duration:.4} spatial=false playing={playing}",
+                s.bus,
+                s.path,
+                gain(s.bus, initial)
+            );
+        }
         let mut entity = commands.spawn((
-            Name::new(format!("Audio {}", s.path)),
+            Name::new(if let Some(target) = s.preview {
+                format!("Settings Preview {target:?}")
+            } else {
+                format!("Audio {}", s.path)
+            }),
             AudioPlayer(handle),
             settings,
             Voice {
@@ -524,7 +767,7 @@ fn clear_world(
     mut events: ResMut<AudioEvents>,
 ) {
     for (e, v) in &voices {
-        if v.spec.bus != Bus::Ui {
+        if v.spec.bus != Bus::Ui || v.spec.preview.is_some() {
             commands.entity(e).try_despawn();
         }
     }
@@ -551,6 +794,48 @@ impl Plugin for MixerPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn studio_ambience_uses_exact_four_allowlisted_full_phase_assets() {
+        let mut assets = Assets::<PcmClip>::default();
+        let mut bank = ClipBank::default();
+        for layer in crate::studio::ambience::LAYERS {
+            let def = layer.def();
+            let handle = bank
+                .get(def.asset, &mut assets)
+                .expect("bundled studio PCM");
+            let clip = assets.get(&handle).unwrap();
+            assert_eq!(clip.frames(), def.frames as usize);
+            assert_eq!(clip.at_phase(def.frames - 1).seconds(), clip.seconds());
+        }
+        assert!(
+            bank.get("studio/ambience/../ambience/ice_wind.wav", &mut assets)
+                .is_none()
+        );
+        assert!(
+            bank.get("studio/ambience/not_allowed.wav", &mut assets)
+                .is_none()
+        );
+        let mut req = AudioRequests::default();
+        let layer = crate::studio::ambience::Layer::Forest;
+        let def = layer.def();
+        req.studio_ambience(crate::studio::ambience::AmbienceCue {
+            layer,
+            clip: def,
+            gain: 0.6,
+            absolute_position_m: Some([1., 2., 3.]),
+            resume_frame: 900,
+        });
+        let Request::Loop(key, spec) = &req.0[0] else {
+            panic!("planned loop")
+        };
+        assert_eq!(key, def.key);
+        assert_eq!(spec.resume_frame, Some(900));
+        assert_eq!(spec.bus, Bus::Ambience);
+        assert_eq!(spec.priority, def.priority);
+        req.critical_shot("audio/world/motion_reserve.wav", Bus::Ui, None, 1., 1.);
+        assert_eq!(req.reserve_warning_seconds(), 0.20);
+    }
+
     #[test]
     fn getrennte_busse_und_harte_pegelreserve() {
         let peak: f32 = [Bus::Ui, Bus::Tools, Bus::Machines, Bus::Ambience]
@@ -599,6 +884,247 @@ mod planner_tests {
             .advance_by(Duration::from_secs_f64(1. / 30.));
         app.world_mut().run_schedule(Update);
     }
+    fn preview_fixture(game: GameState) -> App {
+        let mut app = App::new();
+        app.insert_resource(State::new(game))
+            .init_resource::<WorldOrigin>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Preferences>()
+            .init_resource::<Assets<PcmClip>>()
+            .init_resource::<ClipBank>()
+            .init_resource::<AudioRequests>()
+            .init_resource::<AudioMeters>()
+            .init_resource::<AudioEvents>()
+            .add_systems(Update, mix);
+        app
+    }
+    fn request_preview(app: &mut App, target: PreviewTarget) {
+        let mut r = app.world_mut().resource_mut::<AudioRequests>();
+        r.preview(target);
+        r.settings_preview_active(true);
+    }
+    fn previews(app: &mut App) -> Vec<(Entity, PreviewTarget, Bus)> {
+        let mut q = app.world_mut().query::<(Entity, &Voice)>();
+        q.iter(app.world())
+            .filter_map(|(e, v)| v.spec.preview.map(|t| (e, t, v.spec.bus)))
+            .collect()
+    }
+    fn voice_count(app: &mut App) -> usize {
+        let mut q = app.world_mut().query::<&Voice>();
+        q.iter(app.world()).count()
+    }
+    #[test]
+    fn e233_all_six_actual_previews_use_real_bus_pcm_gain_in_main_and_pause() {
+        for game in [GameState::Menu, GameState::Playing] {
+            let mut app = preview_fixture(game);
+            {
+                let mut p = app.world_mut().resource_mut::<Preferences>();
+                p.master = 0.65;
+                p.ui = 0.46;
+                p.world = 0.56;
+                p.tools = 0.37;
+                p.machines = 0.58;
+                p.ambience = 0.77;
+            }
+            for target in PreviewTarget::ALL {
+                request_preview(&mut app, target);
+                if game == GameState::Menu {
+                    let mut r = app.world_mut().resource_mut::<AudioRequests>();
+                    // Explicit preview does not legalize ordinary non-UI
+                    // one-shots OR loops in the main menu.
+                    r.one_shot("audio/tools/feuerstock.wav", Bus::Tools, None, 1., 1.);
+                    r.critical_shot("audio/world/robot_small.wav", Bus::Machines, None, 1., 1.);
+                    r.looping(
+                        "world-wind",
+                        "audio/world/wind.wav",
+                        Bus::Ambience,
+                        None,
+                        1.,
+                        1.,
+                    );
+                }
+                tick(&mut app);
+                let found = previews(&mut app);
+                let (path, bus) = target.sample();
+                assert_eq!(found.len(), 1);
+                assert_eq!((found[0].1, found[0].2), (target, bus));
+                assert_eq!(voice_count(&mut app), 1);
+                let e = found[0].0;
+                let world = app.world();
+                let voice = world.get::<Voice>(e).unwrap();
+                assert_eq!(voice.spec.path, path);
+                assert!(!voice.looped && !voice.spec.confirmed && voice.spec.pos.is_none());
+                let settings = world.get::<PlaybackSettings>(e).unwrap();
+                assert!(!settings.spatial);
+                assert!(matches!(settings.mode, bevy::audio::PlaybackMode::Despawn));
+                let expected =
+                    0.7 * bus.budget() * level(bus, Some(world.resource::<Preferences>()));
+                assert!(expected > 0.);
+                assert!((settings.volume.to_linear() - expected).abs() < 1e-6);
+                let player = world.get::<AudioPlayer<PcmClip>>(e).unwrap();
+                assert!(
+                    world
+                        .resource::<Assets<PcmClip>>()
+                        .get(&player.0)
+                        .unwrap()
+                        .seconds()
+                        > 0.
+                );
+            }
+            // Only the requested existing settings sample was allocated
+            // in each iteration, and normal UI clicks still work separately.
+            app.world_mut().resource_mut::<AudioRequests>().one_shot(
+                "audio/menu/activate.wav",
+                Bus::Ui,
+                None,
+                0.6,
+                1.,
+            );
+            tick(&mut app); // no Settings heartbeat: old audition retires
+            assert!(previews(&mut app).is_empty());
+            assert_eq!(voice_count(&mut app), 1);
+            assert_eq!(app.world().resource::<AudioMeters>().voices, [1, 0, 0, 0]);
+        }
+    }
+
+    fn mute_target(p: &mut Preferences, target: PreviewTarget) {
+        match target {
+            PreviewTarget::Master => p.master = 0.,
+            PreviewTarget::Ui => p.ui = 0.,
+            PreviewTarget::World => p.world = 0.,
+            PreviewTarget::Tools => p.tools = 0.,
+            PreviewTarget::Machines => p.machines = 0.,
+            PreviewTarget::Ambience => p.ambience = 0.,
+        }
+    }
+    #[test]
+    fn e233_every_selected_muted_slider_is_silent_and_does_not_replay() {
+        for game in [GameState::Menu, GameState::Playing] {
+            for target in PreviewTarget::ALL {
+                let mut app = preview_fixture(game);
+                mute_target(&mut app.world_mut().resource_mut::<Preferences>(), target);
+                request_preview(&mut app, target);
+                tick(&mut app);
+                assert_eq!(voice_count(&mut app), 0);
+                assert_eq!(app.world().resource::<AudioMeters>().voices, [0; 4]);
+                *app.world_mut().resource_mut::<Preferences>() = Preferences::default();
+                app.world_mut()
+                    .resource_mut::<AudioRequests>()
+                    .settings_preview_active(true);
+                tick(&mut app);
+                assert_eq!(voice_count(&mut app), 0); // no muted request replay
+            }
+        }
+        // Real parent bus mute also applies to the child's selected sample.
+        let mut app = preview_fixture(GameState::Menu);
+        app.world_mut().resource_mut::<Preferences>().world = 0.;
+        request_preview(&mut app, PreviewTarget::Tools);
+        tick(&mut app);
+        assert!(previews(&mut app).is_empty());
+    }
+    #[test]
+    fn e233_preview_replacement_modal_cancel_and_live_mute_are_exclusive() {
+        let mut app = preview_fixture(GameState::Menu);
+        app.world_mut()
+            .resource_mut::<AudioRequests>()
+            .preview(PreviewTarget::Tools);
+        tick(&mut app); // no real modal heartbeat
+        assert!(previews(&mut app).is_empty());
+        {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            r.preview(PreviewTarget::Tools);
+            r.preview(PreviewTarget::Machines); // latest only
+            r.settings_preview_active(true);
+        }
+        tick(&mut app);
+        let first = previews(&mut app);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].1, PreviewTarget::Machines);
+        app.world_mut()
+            .resource_mut::<AudioRequests>()
+            .settings_preview_active(true);
+        tick(&mut app);
+        assert_eq!(previews(&mut app), first); // no per-frame restart
+        request_preview(&mut app, PreviewTarget::Tools);
+        tick(&mut app);
+        let second = previews(&mut app);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].1, PreviewTarget::Tools);
+        assert_ne!(second[0].0, first[0].0);
+        assert!(app.world().get_entity(first[0].0).is_err());
+        app.world_mut().resource_mut::<Preferences>().tools = 0.;
+        app.world_mut()
+            .resource_mut::<AudioRequests>()
+            .settings_preview_active(true);
+        tick(&mut app); // live mute stops, not silent running/replayed
+        assert_eq!(voice_count(&mut app), 0);
+        app.world_mut().resource_mut::<Preferences>().tools = 1.;
+        app.world_mut()
+            .resource_mut::<AudioRequests>()
+            .settings_preview_active(true);
+        tick(&mut app);
+        assert_eq!(voice_count(&mut app), 0);
+        request_preview(&mut app, PreviewTarget::Ui);
+        tick(&mut app);
+        assert_eq!(previews(&mut app).len(), 1);
+        {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            r.preview(PreviewTarget::Machines);
+            r.cancel_preview(); // close/reopen before mixer saw click
+            r.settings_preview_active(true);
+        }
+        tick(&mut app);
+        assert_eq!(voice_count(&mut app), 0);
+        {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            r.preview(PreviewTarget::Machines);
+            r.settings_preview_active(false); // leave same frame
+        }
+        tick(&mut app);
+        assert_eq!(voice_count(&mut app), 0);
+        request_preview(&mut app, PreviewTarget::Machines);
+        tick(&mut app);
+        assert_eq!(previews(&mut app).len(), 1);
+        tick(&mut app); // gate publisher lost
+        assert_eq!(voice_count(&mut app), 0);
+    }
+    #[test]
+    fn e233_saturated_pause_preview_keeps_bus_capacity_and_confirmed_warning() {
+        let mut app = preview_fixture(GameState::Playing);
+        {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            for _ in 0..Bus::Tools.capacity() - 1 {
+                r.one_shot("audio/tools/feuerstock.wav", Bus::Tools, None, 0.6, 1.);
+            }
+            r.critical_shot("audio/tools/impact_lava.wav", Bus::Tools, None, 0.9, 1.);
+        }
+        tick(&mut app);
+        assert_eq!(
+            app.world().resource::<AudioMeters>().voices[Bus::Tools.index()],
+            Bus::Tools.capacity()
+        );
+        request_preview(&mut app, PreviewTarget::Tools);
+        tick(&mut app);
+        assert_eq!(previews(&mut app).len(), 1);
+        assert_eq!(
+            app.world().resource::<AudioMeters>().voices[Bus::Tools.index()],
+            Bus::Tools.capacity()
+        );
+        let mut q = app.world_mut().query::<&Voice>();
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.confirmed && v.spec.bus == Bus::Tools)
+        );
+        assert!(
+            app.world()
+                .resource::<AudioMeters>()
+                .peak_budget
+                .iter()
+                .sum::<f32>()
+                < 1.
+        );
+    }
+
     #[test]
     fn e87_bestaetigter_treffer_und_warnung_bleiben_im_vollen_mix() {
         let mut app = App::new();

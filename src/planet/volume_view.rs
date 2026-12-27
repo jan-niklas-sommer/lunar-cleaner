@@ -35,7 +35,8 @@ const SKIRT_M: f64 = 0.15;
 pub type VolumeMaterial = ExtendedMaterial<StandardMaterial, VolumeExtension>;
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct VolumeExtension {
-    /// rich shader [0/1], aimed HexId (-1 none), frozen tint limit metres, reserved.
+    /// rich shader [0/1], aimed HexId (-1 none), frozen tint limit metres,
+    /// E226 local art review weight [0/1] (not terrain or depth state).
     #[uniform(100)]
     pub params: Vec4,
     #[storage(101, read_only, visibility(fragment))]
@@ -73,7 +74,7 @@ pub fn volume_material(
                 if rich { 1.0 } else { 0.0 },
                 aimed.map_or(-1., |h| h.0 as f32),
                 tint_limit,
-                0.,
+                crate::palette::e226_weight(),
             ),
             tint_fields,
             tint_data,
@@ -117,6 +118,15 @@ pub trait MeshSource {
     fn cell_at(&self, hex: HexId, x: i32, y: i32) -> Result<VisualColumn, String>;
     fn changed_patches(&self, _hex: HexId) -> BTreeSet<PatchKey> {
         BTreeSet::new()
+    }
+    // E96 natural baseline uses global Cartesian macro columns. Generic
+    // fixtures, edited cells, and the smooth starter corridor have no such
+    // contour contract; their actual local rectangular geometry is unchanged.
+    fn natural_macro_key(&self, _hex: HexId, _p: DVec2) -> Option<[i64; 3]> {
+        None
+    }
+    fn natural_macro_column(&self, _key: [i64; 3]) -> Option<VisualColumn> {
+        None
     }
 }
 pub struct ExcavationSource<'a> {
@@ -166,6 +176,28 @@ impl MeshSource for ExcavationSource<'_> {
         };
         Ok(VisualColumn::from_state(&column, cell))
     }
+    fn natural_macro_key(&self, hex: HexId, p: DVec2) -> Option<[i64; 3]> {
+        let xy = (p / CELL_M).floor();
+        let d = self
+            .grid
+            .from_local(hex, cell_center(xy.x as i32, xy.y as i32));
+        let r = self.grid.radius();
+        if d.distance(self.relief.start_direction()) * r <= self.relief.start_radius_m() {
+            return None;
+        }
+        Some(
+            ((d * r + DVec3::splat(1e-9)) / super::strata::BASELINE_BLOCK_M)
+                .floor()
+                .to_array()
+                .map(|x| x as i64),
+        )
+    }
+    fn natural_macro_column(&self, key: [i64; 3]) -> Option<VisualColumn> {
+        Some(VisualColumn::from_state(
+            &self.strata.macro_column(self.relief, key),
+            DepthCell::UNCHANGED,
+        ))
+    }
     fn changed_patches(&self, hex: HexId) -> BTreeSet<PatchKey> {
         if self.excavation.is_complete(hex) {
             BTreeSet::new()
@@ -213,6 +245,14 @@ pub struct MeshStats {
     pub top_triangles: usize,
     pub wall_triangles: usize,
     pub skirt_triangles: usize,
+    /// Interior macro polygon edge without two published owners after
+    /// collinear T-junction matching. Never counted as legitimate fine/chart seam.
+    pub macro_open_edges: usize,
+    pub macro_open_length_m: f64,
+    pub macro_max_open_m: f64,
+    pub macro_unmatched_segments: usize,
+    pub macro_overlaps: usize,
+    pub macro_fallbacks: usize,
     pub vertices: usize,
 }
 pub struct RenderedMesh {
@@ -1079,6 +1119,9 @@ struct CoarsePlan {
     // exact patches. Arc allows a cheap active/staged plan reference; no
     // new persistent gameplay state and no duplicate render surfaces.
     interfaces: std::sync::Arc<BTreeMap<(PatchKey, usize), CoarseInterface>>,
+    // Real piecewise representative columns for the published background.
+    // Frozen once with interfaces, not recomputed across an upload swap.
+    tiles: std::sync::Arc<Vec<CoarseTile>>,
 }
 impl PartialEq for CoarsePlan {
     fn eq(&self, other: &Self) -> bool {
@@ -1091,6 +1134,7 @@ impl Default for CoarsePlan {
             keys: BTreeSet::new(),
             divisions: 8,
             interfaces: Default::default(),
+            tiles: Default::default(),
         }
     }
 }
@@ -1120,6 +1164,918 @@ fn block_at<S: MeshSource>(
         poly,
         column,
     }))
+}
+/// Bounded near background tiles. Integer reference-cell bounds make a
+/// large uniform group and its small physical neighbor share exact edges.
+#[derive(Clone, Debug)]
+struct CoarseTile {
+    gx: i32,
+    gy: i32,
+    size: i32,
+    block: CoarseBlock,
+}
+const MAX_NATURAL_COARSE_TILES: usize = 3072;
+const MIN_NATURAL_COARSE_CELLS: i32 = 16; // 0.4m technical visual discretization.
+struct TileLookup {
+    step: i32,
+    rows: BTreeMap<i32, Vec<(i32, i32, usize)>>,
+}
+impl TileLookup {
+    fn new(tiles: &[CoarseTile], step: i32) -> Self {
+        let mut rows = BTreeMap::<i32, Vec<(i32, i32, usize)>>::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let x = t.gx.div_euclid(step);
+            let y = t.gy.div_euclid(step);
+            let n = t.size / step;
+            for yy in y..y + n {
+                rows.entry(yy).or_default().push((x, x + n, i));
+            }
+        }
+        for row in rows.values_mut() {
+            row.sort_by_key(|r| r.0);
+        }
+        Self { step, rows }
+    }
+    fn at(&self, x: i32, y: i32) -> Option<usize> {
+        let row = self.rows.get(&y.div_euclid(self.step))?;
+        let xx = x.div_euclid(self.step);
+        let i = row.partition_point(|r| r.0 <= xx).checked_sub(1)?;
+        (xx < row[i].1).then_some(row[i].2)
+    }
+}
+fn tile_at<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    outline: &[DVec2],
+    gx: i32,
+    gy: i32,
+    size: i32,
+) -> Result<Option<CoarseTile>, String> {
+    Ok(block_at(
+        ctx,
+        outline,
+        lattice_corner(gx, gy),
+        lattice_corner(gx + size, gy + size),
+    )?
+    .map(|block| CoarseTile {
+        gx,
+        gy,
+        size,
+        block,
+    }))
+}
+/// A large natural tile is retained only when actual reference columns at
+/// its representative and sampled interior agree in depth/pigment. Split
+/// mixed 8m macro strata adaptively; do not generate a snow triangle from
+/// mismatched low/high sampled vertices (coast ray +1.45m false ramp).
+fn tile_varies<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    outline: &[DVec2],
+    t: &CoarseTile,
+) -> Result<bool, String> {
+    let c = &t.block.column;
+    for dy in [0, t.size / 2, t.size - 1] {
+        for dx in [0, t.size / 2, t.size - 1] {
+            let p = cell_center(t.gx + dx, t.gy + dy);
+            if !inside(outline, p) {
+                continue;
+            }
+            let v = ctx.source.cell_at(ctx.hex, t.gx + dx, t.gy + dy)?;
+            if v.total_mm.abs_diff(c.total_mm) >= (2. * CELL_M * 1000.) as u32
+                || v.top().0 != c.top().0
+                || v.edited != c.edited
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+fn background_tiles<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    outline: &[DVec2],
+    fine: &BTreeSet<PatchKey>,
+    plan: &CoarsePlan,
+) -> Result<Vec<CoarseTile>, String> {
+    let n = PATCH_CELLS as i32;
+    let group = n * GROUP_PATCHES;
+    let lo = outline
+        .iter()
+        .fold(DVec2::splat(f64::INFINITY), |s, &p| s.min(p));
+    let hi = outline
+        .iter()
+        .fold(DVec2::splat(f64::NEG_INFINITY), |s, &p| s.max(p));
+    let lower = (lo / (group as f64 * CELL_M)).floor();
+    let upper = (hi / (group as f64 * CELL_M)).ceil();
+    let mut mandatory = Vec::new();
+    let mut natural = Vec::new();
+    let cells = n / plan.divisions;
+    let hex = ctx.hex;
+    let key = |x: i32, y: i32| -> Option<PatchKey> {
+        Some(PatchKey {
+            hex,
+            x: i16::try_from(x).ok()?,
+            y: i16::try_from(y).ok()?,
+        })
+    };
+    for gy in lower.y as i32..upper.y as i32 {
+        for gx in lower.x as i32..upper.x as i32 {
+            if !group_split(hex, gx, gy, fine, plan) {
+                if let Some(t) = tile_at(ctx, outline, gx * group, gy * group, group)? {
+                    natural.push(t);
+                }
+                continue;
+            }
+            for py in gy * GROUP_PATCHES..(gy + 1) * GROUP_PATCHES {
+                for px in gx * GROUP_PATCHES..(gx + 1) * GROUP_PATCHES {
+                    let Some(k) = key(px, py) else {
+                        continue;
+                    };
+                    if fine.contains(&k) {
+                        continue;
+                    }
+                    if plan.keys.contains(&k) {
+                        for y in 0..plan.divisions {
+                            for x in 0..plan.divisions {
+                                if let Some(t) = tile_at(
+                                    ctx,
+                                    outline,
+                                    px * n + x * cells,
+                                    py * n + y * cells,
+                                    cells,
+                                )? {
+                                    mandatory.push(t);
+                                }
+                            }
+                        }
+                    } else if let Some(t) = tile_at(ctx, outline, px * n, py * n, n)? {
+                        natural.push(t);
+                    }
+                }
+            }
+        }
+    }
+    // First refine actual material discontinuities nearest the excavation.
+    // Budget counts leaves, never drops an initial tile or increases the
+    // exact-patch cap. A huge uniform field retains its inexpensive groups.
+    let distance = |t: &CoarseTile| {
+        let x = f64::from(t.gx + t.size / 2) * CELL_M;
+        let y = f64::from(t.gy + t.size / 2) * CELL_M;
+        let p = DVec2::new(x, y);
+        fine.iter()
+            .chain(plan.keys.iter())
+            .filter(|k| k.hex == hex)
+            .map(|k| {
+                p.distance_squared(
+                    (DVec2::new(f64::from(k.x), f64::from(k.y)) + DVec2::splat(0.5)) * PATCH_M,
+                )
+            })
+            .fold(p.length_squared() + 1_000_000., f64::min)
+    };
+    natural.sort_by(|a, b| {
+        distance(a)
+            .total_cmp(&distance(b))
+            .then_with(|| (a.gx, a.gy).cmp(&(b.gx, b.gy)))
+    });
+    let mut leaves = natural.len();
+    let cap = MAX_NATURAL_COARSE_TILES.max(leaves);
+    let mut pending = VecDeque::from(natural);
+    while let Some(t) = pending.pop_front() {
+        if t.size > MIN_NATURAL_COARSE_CELLS && leaves + 3 <= cap && tile_varies(ctx, outline, &t)?
+        {
+            let half = t.size / 2;
+            let mut children = Vec::new();
+            for dy in [0, half] {
+                for dx in [0, half] {
+                    if let Some(c) = tile_at(ctx, outline, t.gx + dx, t.gy + dy, half)? {
+                        children.push(c);
+                    }
+                }
+            }
+            if !children.is_empty() {
+                leaves = leaves - 1 + children.len();
+                for c in children.into_iter().rev() {
+                    pending.push_front(c);
+                }
+                continue;
+            }
+        }
+        mandatory.push(t);
+    }
+    Ok(mandatory)
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TileNeighbor {
+    Tile(usize),
+    Fine(PatchKey),
+    Boundary,
+}
+fn tile_neighbor(
+    lookup: &TileLookup,
+    hex: HexId,
+    fine: &BTreeSet<PatchKey>,
+    p: DVec2,
+    side: usize,
+) -> TileNeighbor {
+    let outward = [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side];
+    let xy = ((p + outward * (CELL_M * 0.25)) / CELL_M).floor();
+    let (x, y) = (xy.x as i32, xy.y as i32);
+    if let Some(i) = lookup.at(x, y) {
+        return TileNeighbor::Tile(i);
+    }
+    let n = PATCH_CELLS as i32;
+    let k = i16::try_from(x.div_euclid(n))
+        .ok()
+        .zip(i16::try_from(y.div_euclid(n)).ok())
+        .map(|(x, y)| PatchKey { hex, x, y });
+    if let Some(k) = k.filter(|k| fine.contains(k)) {
+        TileNeighbor::Fine(k)
+    } else {
+        TileNeighbor::Boundary
+    }
+}
+fn tile_edge_runs(
+    lookup: &TileLookup,
+    hex: HexId,
+    fine: &BTreeSet<PatchKey>,
+    a: DVec2,
+    b: DVec2,
+    side: usize,
+) -> Vec<(DVec2, DVec2, TileNeighbor)> {
+    let axis = side % 2;
+    let qa = a[axis];
+    let qb = b[axis];
+    let lo = qa.min(qb);
+    let hi = qa.max(qb);
+    let step = f64::from(lookup.step) * CELL_M;
+    let mut points = vec![a];
+    let mut inner = Vec::new();
+    for i in ((lo / step).floor() as i32 + 1)..((hi / step).ceil() as i32) {
+        let x = f64::from(i * lookup.step) * CELL_M;
+        if x > lo + 1e-9 && x < hi - 1e-9 {
+            let mut p = a;
+            p[axis] = x;
+            inner.push(p);
+        }
+    }
+    if qb < qa {
+        inner.reverse();
+    }
+    points.extend(inner);
+    points.push(b);
+    let mut runs = Vec::<(DVec2, DVec2, TileNeighbor)>::new();
+    for p in points.windows(2) {
+        let n = tile_neighbor(lookup, hex, fine, (p[0] + p[1]) * 0.5, side);
+        if let Some(last) = runs.last_mut()
+            && last.2 == n
+        {
+            last.1 = p[1];
+        } else {
+            runs.push((p[0], p[1], n));
+        }
+    }
+    let mut out = Vec::new();
+    for (a, b, n) in runs {
+        if matches!(n, TileNeighbor::Fine(_)) {
+            let p = fine_edge_points(a, b, side);
+            out.extend(p.windows(2).map(|p| (p[0], p[1], n)));
+        } else {
+            out.push((a, b, n));
+        }
+    }
+    out
+}
+/// Clip an actual immutable E96 natural column boundary inside coarse
+/// tiles rather than moving its entire wall to the nearest 0.4m grid edge.
+/// The 2.5cm reference-cell ownership determines each intersection;
+/// both sides use exactly the same polygon edge. No extra top shell.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct NaturalPlane {
+    axis: usize,
+    upper_key: i64,
+}
+#[derive(Clone, Debug)]
+struct MacroVertex {
+    p: DVec2,
+    on: BTreeSet<NaturalPlane>,
+}
+impl MacroVertex {
+    fn new(p: DVec2) -> Self {
+        Self {
+            p,
+            on: BTreeSet::new(),
+        }
+    }
+}
+fn local_node(p: DVec2) -> (i64, i64) {
+    ((p.x * 1e7).round() as i64, (p.y * 1e7).round() as i64)
+}
+fn macro_side<S: MeshSource>(ctx: &FieldContext<S>, v: &MacroVertex, plane: NaturalPlane) -> i8 {
+    if v.on.contains(&plane) {
+        0
+    } else if ctx
+        .source
+        .natural_macro_key(ctx.hex, v.p)
+        .is_some_and(|k| k[plane.axis] >= plane.upper_key)
+    {
+        1
+    } else {
+        -1
+    }
+}
+/// Symmetric root on a reference-cell ownership edge. Both charts inside
+/// one field and both tiles use the same local normalized segment.
+fn macro_cross<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    a: &MacroVertex,
+    b: &MacroVertex,
+    plane: NaturalPlane,
+) -> MacroVertex {
+    let (a, b) = if local_node(a.p) <= local_node(b.p) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    if a.on.contains(&plane) {
+        return a.clone();
+    }
+    if b.on.contains(&plane) {
+        return b.clone();
+    }
+    let sign = macro_side(ctx, a, plane);
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..28 {
+        let t = (lo + hi) * 0.5;
+        let p = a.p.lerp(b.p, t);
+        let same = ctx
+            .source
+            .natural_macro_key(ctx.hex, p)
+            .is_some_and(|k| k[plane.axis] >= plane.upper_key)
+            == (sign > 0);
+        if same {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    let mut on = a.on.intersection(&b.on).copied().collect::<BTreeSet<_>>();
+    on.insert(plane);
+    MacroVertex {
+        p: a.p.lerp(b.p, (lo + hi) * 0.5),
+        on,
+    }
+}
+fn push_macro_vertex(out: &mut Vec<MacroVertex>, v: MacroVertex) {
+    if let Some(last) = out
+        .last_mut()
+        .filter(|last| last.p.distance_squared(v.p) < 1e-14)
+    {
+        last.on.extend(v.on);
+    } else {
+        out.push(v);
+    }
+}
+fn clean_macro_poly(mut p: Vec<MacroVertex>) -> Vec<MacroVertex> {
+    if p.len() > 1 && p[0].p.distance_squared(p.last().unwrap().p) < 1e-14 {
+        let last = p.pop().unwrap();
+        p[0].on.extend(last.on);
+    }
+    p
+}
+fn macro_clip<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    poly: &[MacroVertex],
+    plane: NaturalPlane,
+    side: i8,
+) -> Vec<MacroVertex> {
+    let mut out = Vec::new();
+    if poly.len() < 3 {
+        return out;
+    }
+    let mut a = poly.last().unwrap();
+    let mut sa = macro_side(ctx, a, plane);
+    for b in poly {
+        let sb = macro_side(ctx, b, plane);
+        if sa * sb < 0 {
+            push_macro_vertex(&mut out, macro_cross(ctx, a, b, plane));
+        }
+        if sb * side >= 0 {
+            push_macro_vertex(&mut out, b.clone());
+        }
+        a = b;
+        sa = sb;
+    }
+    clean_macro_poly(out)
+}
+fn macro_poly_area(poly: &[MacroVertex]) -> f64 {
+    if poly.len() < 3 {
+        return 0.;
+    }
+    let anchor = poly[0].p;
+    poly.windows(2)
+        .map(|p| cross(p[0].p - anchor, p[1].p - anchor))
+        .sum::<f64>()
+        * 0.5
+}
+fn macro_convex(poly: &[MacroVertex]) -> bool {
+    poly.len() >= 3
+        && (0..poly.len()).all(|i| {
+            let a = poly[i].p;
+            let b = poly[(i + 1) % poly.len()].p;
+            let c = poly[(i + 2) % poly.len()].p;
+            cross(b - a, c - b) >= -1e-10
+        })
+}
+fn natural_tile_planes<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    tile: &CoarseTile,
+    changed: &BTreeSet<PatchKey>,
+    touches_fine: bool,
+) -> Option<BTreeSet<NaturalPlane>> {
+    if touches_fine || tile.block.column.edited {
+        return None;
+    }
+    let n = PATCH_CELLS as i32;
+    for y in tile.gy.div_euclid(n)..=(tile.gy + tile.size - 1).div_euclid(n) {
+        for x in tile.gx.div_euclid(n)..=(tile.gx + tile.size - 1).div_euclid(n) {
+            let k = PatchKey {
+                hex: ctx.hex,
+                x: i16::try_from(x).ok()?,
+                y: i16::try_from(y).ok()?,
+            };
+            if changed.contains(&k) {
+                return None;
+            }
+        }
+    }
+    let centre = tile.block.poly.iter().copied().sum::<DVec2>() / tile.block.poly.len() as f64;
+    let mut lo = [i64::MAX; 3];
+    let mut hi = [i64::MIN; 3];
+    for p in tile
+        .block
+        .poly
+        .iter()
+        .copied()
+        .chain(std::iter::once(centre))
+    {
+        let key = ctx.source.natural_macro_key(ctx.hex, p)?;
+        for axis in 0..3 {
+            lo[axis] = lo[axis].min(key[axis]);
+            hi[axis] = hi[axis].max(key[axis]);
+        }
+    }
+    let mut planes = BTreeSet::new();
+    for axis in 0..3 {
+        // A 6.4m tile cannot span more than a few global 8m cells.
+        if hi[axis] - lo[axis] > 3 {
+            return None;
+        }
+        for upper_key in lo[axis] + 1..=hi[axis] {
+            planes.insert(NaturalPlane { axis, upper_key });
+        }
+    }
+    Some(planes)
+}
+type TileEdge = (DVec2, DVec2, Option<usize>, TileNeighbor);
+#[derive(Clone)]
+struct NaturalPiece {
+    poly: Vec<MacroVertex>,
+    column: VisualColumn,
+}
+/// A triangle is split by a chord spanning its actual macro crossings.
+/// Its two children cover exactly the same area even when the true
+/// quantized contour is slightly stepped. Keep bounds per plane so a
+/// very small polygon's centroid cannot select the opposite material.
+fn natural_triangle<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    tri: Vec<MacroVertex>,
+    planes: &BTreeSet<NaturalPlane>,
+    columns: &mut BTreeMap<[i64; 3], VisualColumn>,
+) -> Vec<NaturalPiece> {
+    let mut pending = vec![(tri, [i64::MIN; 3], [i64::MAX; 3])];
+    for &plane in planes {
+        let mut next = Vec::new();
+        for (poly, lo, hi) in pending {
+            let signs = poly
+                .iter()
+                .map(|p| macro_side(ctx, p, plane))
+                .collect::<Vec<_>>();
+            // Each triangle and its split polygons keep one shared contour.
+            // An all-on-plane zero-area child cannot own a separate top.
+            let positive = signs.iter().any(|&s| s > 0);
+            let negative = signs.iter().any(|&s| s < 0);
+            if !positive && !negative {
+                // Preserve topology in the rare quantized corner case; the
+                // centre key still deterministically selects a real column.
+                next.push((poly, lo, hi));
+                continue;
+            }
+            if positive && negative {
+                for side in [-1, 1] {
+                    let clipped = macro_clip(ctx, &poly, plane, side);
+                    if macro_poly_area(&clipped) > 1e-12 {
+                        let (mut l, mut h) = (lo, hi);
+                        if side < 0 {
+                            h[plane.axis] = h[plane.axis].min(plane.upper_key - 1);
+                        } else {
+                            l[plane.axis] = l[plane.axis].max(plane.upper_key);
+                        }
+                        if l[plane.axis] <= h[plane.axis] {
+                            next.push((clipped, l, h));
+                        }
+                    }
+                }
+            } else {
+                let (mut l, mut h) = (lo, hi);
+                if positive {
+                    l[plane.axis] = l[plane.axis].max(plane.upper_key);
+                } else {
+                    h[plane.axis] = h[plane.axis].min(plane.upper_key - 1);
+                }
+                if l[plane.axis] <= h[plane.axis] {
+                    next.push((poly, l, h));
+                }
+            }
+        }
+        pending = next;
+    }
+    pending
+        .into_iter()
+        .filter_map(|(poly, lo, hi)| {
+            let centre = poly.iter().map(|v| v.p).sum::<DVec2>() / poly.len() as f64;
+            let mut key = ctx.source.natural_macro_key(ctx.hex, centre)?;
+            for axis in 0..3 {
+                key[axis] = key[axis].clamp(lo[axis], hi[axis]);
+            }
+            let column = if let Some(c) = columns.get(&key) {
+                c.clone()
+            } else {
+                let c = ctx.source.natural_macro_column(key)?;
+                columns.insert(key, c.clone());
+                c
+            };
+            Some(NaturalPiece { poly, column })
+        })
+        .collect()
+}
+/// Shared rectangle edges are first segmented at all real macro crossings
+/// relevant to either adjacent tile. This also splits the unedited/edited
+/// tile seam; the subsequent polygon graph has two owners per interior edge.
+fn macro_boundary_vertices<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    a: DVec2,
+    b: DVec2,
+    planes: &BTreeSet<NaturalPlane>,
+) -> Vec<MacroVertex> {
+    let mut pts = vec![MacroVertex::new(a), MacroVertex::new(b)];
+    for &plane in planes {
+        let mut next = Vec::new();
+        for v in pts.windows(2) {
+            push_macro_vertex(&mut next, v[0].clone());
+            if macro_side(ctx, &v[0], plane) * macro_side(ctx, &v[1], plane) < 0 {
+                push_macro_vertex(&mut next, macro_cross(ctx, &v[0], &v[1], plane));
+            }
+        }
+        push_macro_vertex(&mut next, pts.last().unwrap().clone());
+        pts = next;
+    }
+    pts
+}
+fn render_natural_pieces<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    tiles: &[CoarseTile],
+    fine: &BTreeSet<PatchKey>,
+    edges: &[Vec<TileEdge>],
+    planes: &[Option<BTreeSet<NaturalPlane>>],
+) -> Result<(), String> {
+    let mut columns = BTreeMap::new();
+    let mut pieces = Vec::new();
+    for (i, tile) in tiles.iter().enumerate() {
+        let b = &tile.block;
+        let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
+        for &(a, q, _, neighbour) in &edges[i] {
+            let mut segment_planes = planes[i].clone().unwrap_or_default();
+            if let TileNeighbor::Tile(j) = neighbour {
+                if let Some(p) = &planes[j] {
+                    segment_planes.extend(p);
+                }
+            }
+            let boundary = macro_boundary_vertices(ctx, a, q, &segment_planes);
+            for v in boundary.windows(2) {
+                let tri = vec![MacroVertex::new(centre), v[0].clone(), v[1].clone()];
+                if macro_poly_area(&tri) <= 1e-12 {
+                    continue;
+                }
+                if let Some(planes) = &planes[i] {
+                    let cut = natural_triangle(ctx, tri.clone(), planes, &mut columns);
+                    let area = macro_poly_area(&tri);
+                    let child_area = cut.iter().map(|p| macro_poly_area(&p.poly)).sum::<f64>();
+                    // Do not publish an open top if a numerical corner case
+                    // lost a split child. Preserve the measured representative
+                    // as the bounded LOD fallback and expose the defect count.
+                    if cut.is_empty()
+                        || cut.iter().any(|p| !macro_convex(&p.poly))
+                        || (area - child_area).abs() > 1e-7 * area.max(1.)
+                    {
+                        mesh.stats.macro_fallbacks += 1;
+                        pieces.push(NaturalPiece {
+                            poly: tri,
+                            column: b.column.clone(),
+                        });
+                    } else {
+                        pieces.extend(cut);
+                    }
+                } else {
+                    pieces.push(NaturalPiece {
+                        poly: tri,
+                        column: b.column.clone(),
+                    });
+                }
+            }
+        }
+    }
+    // Each triangle/polygon contributes an actual directed edge. Matching
+    // two pieces by canonical local endpoints yields an exactly shared
+    // profile and one high-column wall. No duplicate top triangles.
+    let mut graph = BTreeMap::<((i64, i64), (i64, i64)), Vec<(usize, DVec2, DVec2)>>::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        let col = &piece.column;
+        let (mat, thickness) = col.top();
+        let vertices = piece
+            .poly
+            .iter()
+            .map(|v| {
+                let mut p = top_vertex(ctx.local_point(v.p), col);
+                p.body = block_top(ctx, v.p, col);
+                p
+            })
+            .collect::<Vec<_>>();
+        mesh.face(
+            ctx.hex,
+            anchor,
+            &vertices,
+            mat,
+            if col.edited { 0.15 } else { 0. },
+            thickness,
+            col.total_mm,
+            Face::Top,
+        );
+        for (j, a) in piece.poly.iter().enumerate() {
+            let b = &piece.poly[(j + 1) % piece.poly.len()];
+            let (ka, kb) = (local_node(a.p), local_node(b.p));
+            if ka != kb {
+                graph
+                    .entry((ka.min(kb), ka.max(kb)))
+                    .or_default()
+                    .push((i, a.p, b.p));
+            }
+        }
+    }
+    type EdgeRef = (usize, DVec2, DVec2);
+    let mut unmatched = Vec::<EdgeRef>::new();
+    let pair = |ctx: &mut FieldContext<S>,
+                mesh: &mut MeshBuilder,
+                one: EdgeRef,
+                two: EdgeRef|
+     -> Result<(), String> {
+        let (i, a, b) = one;
+        let (j, c, d) = two;
+        if i == j || (b - a).dot(d - c) >= 0. {
+            mesh.stats.macro_overlaps += 1;
+            return Ok(());
+        }
+        let (high, low, a, b) = if pieces[i].column.total_mm >= pieces[j].column.total_mm {
+            (&pieces[i].column, &pieces[j].column, a, b)
+        } else {
+            (&pieces[j].column, &pieces[i].column, c, d)
+        };
+        if high.total_mm > low.total_mm {
+            let edge = b - a;
+            coarse_block_wall_outward(
+                ctx,
+                mesh,
+                anchor,
+                a,
+                b,
+                high,
+                low,
+                DVec2::new(edge.y, -edge.x).normalize(),
+            )?;
+        }
+        Ok(())
+    };
+    for refs in graph.into_values() {
+        match refs.as_slice() {
+            &[one, two] => pair(ctx, mesh, one, two)?,
+            &[(i, a, b)] => {
+                let c = &pieces[i].column;
+                let edge = b - a;
+                let outward = DVec2::new(edge.y, -edge.x).normalize_or_zero();
+                let midpoint = (a + b) * 0.5;
+                if ctx.boundary_body(midpoint).is_some() {
+                    boundary_skirt(ctx, mesh, anchor, a, b, c, c, true);
+                } else if owner_patch(
+                    ctx.source.grid(),
+                    ctx.source
+                        .grid()
+                        .from_local(ctx.hex, midpoint + outward * (CELL_M * 0.1)),
+                )
+                .is_some_and(|k| fine.contains(&k))
+                {
+                } else {
+                    unmatched.push((i, a, b));
+                }
+            }
+            _ => mesh.stats.macro_overlaps += 1,
+        }
+    }
+    // Exact endpoint equality handles almost every edge. For the residual
+    // T junctions, compare actual collinear intervals instead of rounding
+    // the direction/intercept into a single hash bucket. Two very small
+    // differences in independently clipped endpoints must not separate an
+    // otherwise identical physical edge merely at a bucket boundary.
+    mesh.stats.macro_unmatched_segments += unmatched.len();
+    const WELD_EPS: f64 = 2e-6; // < local render precision, < CELL_M/10,000.
+    // Sparse broad phase for the rare unmatched segments. A real overlap
+    // must share an AABB bin; no global quadratic comparison of all tiles.
+    let bins = |a: DVec2, b: DVec2| {
+        let lo = ((a.min(b) - DVec2::splat(WELD_EPS)) / PATCH_M).floor();
+        let hi = ((a.max(b) + DVec2::splat(WELD_EPS)) / PATCH_M).floor();
+        (lo.x as i32..=hi.x as i32)
+            .flat_map(move |x| (lo.y as i32..=hi.y as i32).map(move |y| (x, y)))
+    };
+    let mut spatial = BTreeMap::<(i32, i32), Vec<usize>>::new();
+    for (i, &(_, a, b)) in unmatched.iter().enumerate() {
+        for k in bins(a, b) {
+            spatial.entry(k).or_default().push(i);
+        }
+    }
+    for (index, &(i, a, b)) in unmatched.iter().enumerate() {
+        let len = a.distance(b);
+        if len <= 1e-10 {
+            continue;
+        }
+        let dir = (b - a) / len;
+        let mut cuts = vec![0., len];
+        let mut neighbours = Vec::new();
+        let candidates = bins(a, b)
+            .filter_map(|k| spatial.get(&k))
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        for other in candidates {
+            let (j, c, d) = unmatched[other];
+            if index == other || i == j {
+                continue;
+            }
+            let segment = d - c;
+            if segment.dot(dir) >= 0.
+                || cross(dir, c - a).abs() > WELD_EPS
+                || cross(dir, d - a).abs() > WELD_EPS
+            {
+                continue;
+            }
+            let (s, t) = ((c - a).dot(dir), (d - a).dot(dir));
+            // Every other edge is oppositely directed, so t <= s.
+            let lo = t.max(0.);
+            let hi = s.min(len);
+            if hi - lo > 1e-10 {
+                cuts.extend([lo, hi]);
+                neighbours.push((other, j, c, d, s, t, lo, hi));
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        for p in cuts.windows(2) {
+            let width = p[1] - p[0];
+            if width < 1e-9 {
+                continue;
+            }
+            let mid = (p[0] + p[1]) * 0.5;
+            let neighbours = neighbours
+                .iter()
+                .filter(|n| mid >= n.6 - 1e-9 && mid <= n.7 + 1e-9)
+                .collect::<Vec<_>>();
+            match neighbours.as_slice() {
+                [other] => {
+                    let &(other, j, c, d, s, t, _, _) = *other;
+                    if index < other {
+                        let point = |u: f64| a + dir * u;
+                        let opposite = |u: f64| c.lerp(d, ((u - s) / (t - s)).clamp(0., 1.));
+                        pair(
+                            ctx,
+                            mesh,
+                            (i, point(p[0]), point(p[1])),
+                            (j, opposite(p[1]), opposite(p[0])),
+                        )?;
+                    }
+                }
+                [] => {
+                    mesh.stats.macro_open_edges += 1;
+                    mesh.stats.macro_open_length_m += width;
+                    mesh.stats.macro_max_open_m = mesh.stats.macro_max_open_m.max(width);
+                    #[cfg(test)]
+                    if width > 1e-6 {
+                        eprintln!(
+                            "E99 macro unmatched field={:?} width={width:.9} endpoints={:?} {:?} depth_mm={}",
+                            ctx.hex,
+                            a + dir * p[0],
+                            a + dir * p[1],
+                            pieces[i].column.total_mm
+                        );
+                    }
+                }
+                _ => mesh.stats.macro_overlaps += 1,
+            }
+        }
+    }
+    Ok(())
+}
+/// Each real tile has a constant representative *physical* layer depth.
+/// Both adjacent tiles tessellate at the same ownership run endpoints;
+/// only the high column emits its actual layered vertical face. This is
+/// coherent across 6.4/1.6/0.4m and exact 2.5cm levels, with no sloped
+/// top triangle crossing different layer depths or full-parent curtain.
+fn render_background_tiles<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    tiles: &[CoarseTile],
+    fine: &BTreeSet<PatchKey>,
+    plan: &CoarsePlan,
+) -> Result<(), String> {
+    let step = (PATCH_CELLS as i32 / plan.divisions).min(MIN_NATURAL_COARSE_CELLS);
+    let lookup = TileLookup::new(tiles, step);
+    let all_edges = tiles
+        .iter()
+        .map(|tile| {
+            let b = &tile.block;
+            let mut edges = Vec::new();
+            for (j, &a) in b.poly.iter().enumerate() {
+                let q = b.poly[(j + 1) % b.poly.len()];
+                if let Some(side) = rect_edge_side(a, q, b.lo, b.hi) {
+                    edges.extend(
+                        tile_edge_runs(&lookup, ctx.hex, fine, a, q, side)
+                            .into_iter()
+                            .map(|(a, b, n)| (a, b, Some(side), n)),
+                    );
+                } else {
+                    edges.push((a, q, None, TileNeighbor::Boundary));
+                }
+            }
+            edges
+        })
+        .collect::<Vec<_>>();
+    let changed = ctx.source.changed_patches(ctx.hex);
+    let planes = tiles
+        .iter()
+        .zip(&all_edges)
+        .map(|(t, e)| {
+            natural_tile_planes(
+                ctx,
+                t,
+                &changed,
+                e.iter().any(|e| matches!(e.3, TileNeighbor::Fine(_))),
+            )
+        })
+        .collect::<Vec<_>>();
+    if planes.iter().any(Option::is_some) {
+        return render_natural_pieces(ctx, mesh, anchor, tiles, fine, &all_edges, &planes);
+    }
+    for (i, (tile, edges)) in tiles.iter().zip(all_edges).enumerate() {
+        let b = &tile.block;
+        let c = &b.column;
+        let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
+        let middle = top_vertex(ctx.local_point(centre), c);
+        let (m, thickness) = c.top();
+        let wet = if c.edited { 0.15 } else { 0. };
+        for (a, q, side, neighbor) in edges {
+            let mut va = top_vertex(ctx.local_point(a), c);
+            let mut vb = top_vertex(ctx.local_point(q), c);
+            va.body = block_top(ctx, a, c);
+            vb.body = block_top(ctx, q, c);
+            mesh.face(
+                ctx.hex,
+                anchor,
+                &[middle, va, vb],
+                m,
+                wet,
+                thickness,
+                c.total_mm,
+                Face::Top,
+            );
+            match (side, neighbor) {
+                (Some(side), TileNeighbor::Tile(j)) if j != i => {
+                    coarse_block_wall(ctx, mesh, anchor, a, q, c, &tiles[j].block.column, side)?
+                }
+                (_, TileNeighbor::Fine(_)) => {}
+                (_, TileNeighbor::Boundary) => boundary_skirt(ctx, mesh, anchor, a, q, c, c, true),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 /// A neighbor block is selected by its reference-cell indices, identical
 /// whether requested by an exact patch or the background builder. Cell
@@ -1403,6 +2359,27 @@ fn coarse_block_wall<S: MeshSource>(
     low: &VisualColumn,
     side: usize,
 ) -> Result<(), String> {
+    coarse_block_wall_outward(
+        ctx,
+        mesh,
+        anchor,
+        a,
+        b,
+        high,
+        low,
+        [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side],
+    )
+}
+fn coarse_block_wall_outward<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    a: DVec2,
+    b: DVec2,
+    high: &VisualColumn,
+    low: &VisualColumn,
+    outward: DVec2,
+) -> Result<(), String> {
     if high.total_mm <= low.total_mm || a.distance_squared(b) < 1e-18 {
         return Ok(());
     }
@@ -1413,7 +2390,6 @@ fn coarse_block_wall<S: MeshSource>(
     let mut n = (pb.dir - pa.dir)
         .cross((pa.dir + pb.dir).normalize())
         .normalize_or(pa.normal);
-    let outward = [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side];
     let mid = (a + b) * 0.5;
     let grid = ctx.source.grid();
     let toward_low =
@@ -1421,9 +2397,24 @@ fn coarse_block_wall<S: MeshSource>(
     if n.dot(toward_low) < 0.0 {
         n = -n;
     }
-    let shades = [ctx.wall_gradient(a)?, ctx.wall_gradient(b)?];
-    let na = wall_lighting_normal(ctx, pa, n, Some(shades[0]));
-    let nb = wall_lighting_normal(ctx, pb, n, Some(shades[1]));
+    let (na, nb) = if high.edited || low.edited {
+        let shades = [ctx.wall_gradient(a)?, ctx.wall_gradient(b)?];
+        (
+            wall_lighting_normal(ctx, pa, n, Some(shades[0])),
+            wall_lighting_normal(ctx, pb, n, Some(shades[1])),
+        )
+    } else {
+        // Coarse natural step geometry is a genuine representative column,
+        // not 2.5cm staircase. Approximate diffuse slope from its actual
+        // height difference, preserving a near-vertical multi-metre cliff.
+        let slope = f64::from(high.total_mm - low.total_mm)
+            / 1000.
+            / (2. * f64::from(WALL_NORMAL_HALO) * CELL_M);
+        (
+            (pa.normal + n * slope).normalize(),
+            (pb.normal + n * slope).normalize(),
+        )
+    };
     let vertex = |p: SurfacePoint, e: Option<DVec3>, normal: DVec3, mm: u32, upper: u32| Vertex {
         body: e.unwrap_or(p.at_mm(mm)),
         normal,
@@ -1564,6 +2555,7 @@ fn coarse_refinements(
         keys,
         divisions,
         interfaces: Default::default(),
+        tiles: Default::default(),
     }
 }
 /// Capture the *same* displayed neighboring profiles in the immutable
@@ -1576,18 +2568,17 @@ fn freeze_coarse_interfaces(
     fine: &BTreeSet<PatchKey>,
     mut plan: CoarsePlan,
 ) -> Result<CoarsePlan, String> {
-    let mut interfaces = BTreeMap::new();
-    if fine.iter().all(|k| k.hex != hex) {
-        return Ok(plan);
-    }
     let outline = field_outline(source.grid(), hex);
     let mut ctx = FieldContext::new(source, hex);
     ctx.prepare_boundary()?;
-    let cells = PATCH_CELLS as i32 / plan.divisions;
+    let tiles = background_tiles(&mut ctx, &outline, fine, &plan)?;
+    let step = (PATCH_CELLS as i32 / plan.divisions).min(MIN_NATURAL_COARSE_CELLS);
+    let lookup = TileLookup::new(&tiles, step);
+    let mut interfaces = BTreeMap::new();
+    let n = PATCH_CELLS as i32;
     for &k in fine.iter().filter(|k| k.hex == hex) {
-        let gx = i32::from(k.x) * PATCH_CELLS as i32;
-        let gy = i32::from(k.y) * PATCH_CELLS as i32;
-        let n = PATCH_CELLS as i32;
+        let gx = i32::from(k.x) * n;
+        let gy = i32::from(k.y) * n;
         for side in 0..4 {
             let Some(other) = patch_neighbor(k, side) else {
                 continue;
@@ -1595,32 +2586,29 @@ fn freeze_coarse_interfaces(
             if fine.contains(&other) {
                 continue;
             }
-            if plan.keys.contains(&other) {
-                let mut blocks = BTreeMap::new();
-                for i in 0..plan.divisions {
-                    let (x, y) = match side {
-                        0 => (gx + i * cells, gy - 1),
-                        1 => (gx + n, gy + i * cells),
-                        2 => (gx + i * cells, gy + n),
-                        _ => (gx - 1, gy + i * cells),
-                    };
-                    let coord = (x.div_euclid(cells) * cells, y.div_euclid(cells) * cells);
-                    if let Some(b) = block_containing(&mut ctx, &outline, x, y, plan.divisions)? {
-                        blocks.insert(coord, b);
-                    }
+            let mut blocks = BTreeMap::new();
+            // Every exact cell edge gets the actual displayed neighboring
+            // tile, even when that tile is adapted to a different size.
+            for i in 0..n {
+                let (x, y) = match side {
+                    0 => (gx + i, gy - 1),
+                    1 => (gx + n, gy + i),
+                    2 => (gx + i, gy + n),
+                    _ => (gx - 1, gy + i),
+                };
+                if let Some(j) = lookup.at(x, y) {
+                    blocks.insert((x, y), tiles[j].block.clone());
                 }
+            }
+            if !blocks.is_empty() {
                 interfaces.insert((k, side), CoarseInterface::Stepped(blocks));
-            } else if let Some(chord) =
-                unrefined_chord(&mut ctx, &outline, other, side, fine, &plan)?
-            {
-                interfaces.insert((k, side), CoarseInterface::Unrefined(chord));
             }
         }
     }
+    plan.tiles = std::sync::Arc::new(tiles);
     plan.interfaces = std::sync::Arc::new(interfaces);
     Ok(plan)
 }
-
 /// Coarse ownership mesh for a field with fine patches. Each 6.4m group is
 /// one coarse tile except those touching a fine-owned 1.6m patch. Those
 /// groups split into patch rectangles, omitting the owned rectangles exactly.
@@ -1642,74 +2630,17 @@ fn partitioned_field_mesh_with_plan(
     let g = source.grid();
     let anchor = g.center(hex) * g.radius();
     let outline = field_outline(g, hex);
-    let lo = outline
-        .iter()
-        .fold(DVec2::splat(f64::INFINITY), |s, &p| s.min(p));
-    let hi = outline
-        .iter()
-        .fold(DVec2::splat(f64::NEG_INFINITY), |s, &p| s.max(p));
-    let step = PATCH_M * f64::from(GROUP_PATCHES);
-    let lo = (lo / step).floor();
-    let hi = (hi / step).ceil();
     let mut ctx = FieldContext::new(source, hex);
     ctx.prepare_boundary()?;
     let mut mesh = MeshBuilder::default();
-    let refined = &plan.keys;
-    let key = |x: i32, y: i32| -> Option<PatchKey> {
-        Some(PatchKey {
-            hex,
-            x: i16::try_from(x).ok()?,
-            y: i16::try_from(y).ok()?,
-        })
+    let temporary;
+    let tiles = if plan.tiles.is_empty() {
+        temporary = background_tiles(&mut ctx, &outline, fine, plan)?;
+        &temporary[..]
+    } else {
+        &plan.tiles[..]
     };
-    let split = |gx, gy| group_split(hex, gx, gy, fine, plan);
-    for gy in lo.y as i32..hi.y as i32 {
-        for gx in lo.x as i32..hi.x as i32 {
-            let px = gx * GROUP_PATCHES;
-            let py = gy * GROUP_PATCHES;
-            if !split(gx, gy) {
-                let a = DVec2::new(gx as f64, gy as f64) * step;
-                coarse_rect(
-                    &mut ctx,
-                    &mut mesh,
-                    anchor,
-                    &outline,
-                    a,
-                    a + DVec2::splat(step),
-                )?;
-            } else {
-                // The neighboring group may remain one 6.4m rectangle.
-                // Constrain the split group's extra edge vertices to its
-                // exact same shared chord; no T-junction gap at a relief step.
-                let group_edge = group_constraint(&mut ctx, &outline, gx, gy, fine, plan)?;
-                for y in py..py + GROUP_PATCHES {
-                    for x in px..px + GROUP_PATCHES {
-                        if let Some(k) = key(x, y) {
-                            if fine.contains(&k) {
-                                continue;
-                            }
-                            if refined.contains(&k) {
-                                coarse_edited_patch(
-                                    &mut ctx, &mut mesh, anchor, &outline, k, plan, fine,
-                                )?;
-                                continue;
-                            }
-                        }
-                        let a = DVec2::new(x as f64, y as f64) * PATCH_M;
-                        coarse_rect_with_edge(
-                            &mut ctx,
-                            &mut mesh,
-                            anchor,
-                            &outline,
-                            a,
-                            a + DVec2::splat(PATCH_M),
-                            Some(&group_edge),
-                        )?;
-                    }
-                }
-            }
-        }
-    }
+    render_background_tiles(&mut ctx, &mut mesh, anchor, tiles, fine, plan)?;
     Ok(mesh.finish(anchor))
 }
 
@@ -2182,7 +3113,6 @@ fn exact_patch_mesh_with_plan(
     }
     let neighbors = std::array::from_fn::<_, 4, _>(|side| patch_neighbor(key, side));
     let adjacent_owned = neighbors.map(|k| k.is_some_and(|k| owned.contains(&k)));
-    let block_cells = PATCH_CELLS as i32 / plan.divisions;
     let halo = WALL_NORMAL_HALO;
     let n = PATCH_CELLS + 2 * halo as usize;
     let mut cols = Vec::with_capacity(n * n);
@@ -2252,11 +3182,7 @@ fn exact_patch_mesh_with_plan(
                                 let (dx, dy) = SIDES[side];
                                 let nx = gx + x + i32::from(dx);
                                 let ny = gy + y + i32::from(dy);
-                                let coord = (
-                                    nx.div_euclid(block_cells) * block_cells,
-                                    ny.div_euclid(block_cells) * block_cells,
-                                );
-                                if let Some(block) = blocks.get(&coord) {
+                                if let Some(block) = blocks.get(&(nx, ny)) {
                                     if let Some(profile) =
                                         block_profile(&mut ctx, block, side, a, b)
                                     {
@@ -2530,6 +3456,108 @@ mod tests {
         );
         state.fields.get_mut(&h).unwrap().detail = true;
         assert!(urgent_ground_field(&source, eye, &state).is_none());
+    }
+    #[test]
+    fn moving_ground_support_reserves_real_wheel_patches_under_hard_cap() {
+        use crate::balancing::{Balancing, strata::WorldSeed};
+        use crate::game::home_base::HomeBase;
+        use crate::session::types::{PlayerId, VehicleId};
+        use crate::vehicles::fleet::{Driver, Vehicle, VehicleKind};
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = super::super::volume_round::VolumeRound::new(profile, &grid, &home).unwrap();
+        // Actual rear E109 tire positions from the failing coarse unowned
+        // frame 184. Reconstruct the wheel rectangle without fake terrain.
+        let rear_r =
+            DVec3::new(0.02749499166999446, 0.5342557804974368, 0.8448756041205957) * grid.radius();
+        let rear_l = DVec3::new(0.026499681999542484, 0.5336082873421572, 0.8453164866094196)
+            * grid.radius();
+        let rear = (rear_r + rear_l) * 0.5;
+        let right = (rear_r - rear_l).normalize();
+        let up = rear.normalize();
+        let forward = up.cross(right).normalize();
+        let pos = (rear + forward * 1.55).normalize() * grid.radius();
+        let id = VehicleId(0);
+        let v = Vehicle {
+            id,
+            kind: VehicleKind::Unimog,
+            pos,
+            last_pos: pos - forward * 0.1,
+            forward,
+            speed: 5.,
+            breite_stufe: 0,
+            tempo_stufe: 0,
+            driver: Some(Driver::Player(PlayerId::HOST)),
+            intent: Default::default(),
+            energy: 20.,
+            working: true,
+            flying: false,
+        };
+        let eye = pos + up * 2.;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let wanted = ground_contact_targets(&grid, &volume, eye, Some(&fleet), None);
+        assert!(wanted.len() <= MAX_CONTACT_PATCHES);
+        for rear in [rear_r, rear_l] {
+            let k = owner_patch(&grid, rear.normalize()).unwrap();
+            assert!(
+                wanted.contains(&k),
+                "actual tire patch {k:?} must have exact support priority"
+            );
+        }
+        let selected = target_patches_guarded(
+            &grid,
+            &volume.excavation,
+            eye,
+            &BTreeMap::new(),
+            None,
+            &wanted,
+        );
+        assert!(
+            wanted
+                .iter()
+                .all(|k| selected.get(&k.hex).is_some_and(|set| set.contains(k)))
+        );
+        assert!(selected.values().map(BTreeSet::len).sum::<usize>() <= MAX_FINE_PATCHES);
+        fleet.all.get_mut(&id).unwrap().flying = true;
+        assert!(ground_contact_targets(&grid, &volume, eye, Some(&fleet), None).is_empty());
+        let mut state = VolumeViewState::default();
+        let keys = (0..MAX_FINE_PATCHES)
+            .map(|i| PatchKey {
+                hex: HexId(1),
+                x: i as i16,
+                y: 0,
+            })
+            .collect::<BTreeSet<_>>();
+        for k in &keys {
+            state.patches.insert(*k, Entity::PLACEHOLDER);
+        }
+        state.fields.insert(
+            HexId(1),
+            FieldVisual {
+                entity: Entity::PLACEHOLDER,
+                detail: true,
+                owned: keys,
+                coarse: CoarsePlan::default(),
+                complete: false,
+            },
+        );
+        assert!(!field_target_fits(
+            &state,
+            HexId(0),
+            &BTreeSet::from([PatchKey {
+                hex: HexId(0),
+                x: 34,
+                y: 12
+            }])
+        ));
+        assert!(field_target_fits(&state, HexId(1), &BTreeSet::new()));
     }
     #[test]
     fn wall_slices_follow_remaining_material_interfaces() {
@@ -3329,6 +4357,194 @@ mod tests {
         assert!(probes >= 10, "real clipped group evidence");
         eprintln!("E99 actual field7 clipped shared edge probes={probes}");
     }
+    /// Real logged flight rays reproduce the dominant coastal false top
+    /// ramp and the missing Nadelwald chart/LOD slit (bbfb512). Actual
+    /// seed42 thermal offers, reference columns and no drawn fixture mesh.
+    #[test]
+    fn real_coast_grove_background_rays_follow_physical_stratum_steps() {
+        use super::super::{
+            excavation::VolumeHit,
+            surface_query::{DepthSurface, raycast},
+            volume_round::VolumeRound,
+        };
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        for (case, center, clear_radius, energy, eye, ray, limit) in [
+            (
+                "coast1192",
+                DVec3::new(0.3704864391728973, -0.2539882619732203, 0.8934370493598359),
+                5.8,
+                171206746525u64,
+                DVec3::new(746.4050230010512, -496.0986805168359, 1797.6036005771005),
+                DVec3::new(
+                    -0.09193693846464157,
+                    -0.829304575920105,
+                    -0.5511818528175354,
+                ),
+                0.95,
+            ),
+            (
+                "grove852",
+                DVec3::new(0.0015689092890986518, 0.592613692335071, 0.805485288618381),
+                6.133404841525909,
+                191455633848u64,
+                DVec3::new(10.235908508300781, 1203.714370727539, 1614.5476036071777),
+                DVec3::new(-0.758583664894104, -0.6054664254188538, 0.24075143039226532),
+                2.0,
+            ),
+        ] {
+            let mut volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+            let mut ledger = Ledger::default();
+            let thermal = ThermalHit {
+                family: ToolFamily::Plasma,
+                energy_uj: energy,
+            };
+            let hit = VolumeHit {
+                surface: SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center,
+                        radius_m: clear_radius,
+                    },
+                    max_area_m2: None,
+                    thermal: Some(thermal),
+                },
+                thermal,
+            };
+            let (_, receipt) = volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+            assert!(receipt.is_some());
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            let ray = ray.normalize();
+            let physical = raycast(&DepthSurface::new(&grid, &volume), eye, ray, 110.)
+                .unwrap()
+                .unwrap();
+            let wanted = target_patches(
+                &grid,
+                &volume.excavation,
+                eye,
+                &BTreeMap::new(),
+                Some(&source),
+            );
+            let owned = wanted
+                .values()
+                .flat_map(|k| k.iter().copied())
+                .collect::<BTreeSet<_>>();
+            let mut fields = (0..=((physical.distance_m + 6.) / 2.).ceil() as i32)
+                .map(|i| grid.hex_at(eye + ray * (f64::from(i) * 2.)))
+                .collect::<BTreeSet<_>>();
+            // Include the authoritative hit chart and its actual neighbors
+            // even if the ray clips a very narrow corner between probes.
+            let hit_hex = grid.hex_at(physical.point);
+            fields.insert(hit_hex);
+            fields.extend(grid.neighbors(hit_hex).iter().copied());
+            let mut nearest = f64::INFINITY;
+            let mut tile_count = 0;
+            let mut coarse_triangles = 0;
+            let mut open = 0;
+            let mut open_length = 0.;
+            let mut max_open = 0.0f64;
+            let mut unmatched = 0;
+            let mut overlaps = 0;
+            let mut fallback = 0;
+            for h in fields {
+                let keys = wanted.get(&h).cloned().unwrap_or_default();
+                let plan = freeze_coarse_interfaces(
+                    &source,
+                    h,
+                    &keys,
+                    coarse_refinements(&source, h, &keys),
+                )
+                .unwrap();
+                tile_count += plan.tiles.len();
+                let background = if desired_detail(&grid, h, eye, false, !keys.is_empty()) {
+                    partitioned_field_mesh_with_plan(&source, h, &keys, &plan).unwrap()
+                } else {
+                    far_field_mesh(&source, h, 2).unwrap()
+                };
+                coarse_triangles +=
+                    background.stats.top_triangles + background.stats.wall_triangles;
+                open += background.stats.macro_open_edges;
+                open_length += background.stats.macro_open_length_m;
+                max_open = max_open.max(background.stats.macro_max_open_m);
+                unmatched += background.stats.macro_unmatched_segments;
+                overlaps += background.stats.macro_overlaps;
+                fallback += background.stats.macro_fallbacks;
+                if background.stats.macro_open_edges
+                    + background.stats.macro_overlaps
+                    + background.stats.macro_fallbacks
+                    > 0
+                {
+                    eprintln!(
+                        "E99 {case} graph field={h:?} open={} overlaps={} fallback={}",
+                        background.stats.macro_open_edges,
+                        background.stats.macro_overlaps,
+                        background.stats.macro_fallbacks
+                    );
+                }
+                let mut inspect = |mesh: ProbeMesh, key: Option<PatchKey>| {
+                    let (t, index) = mesh.hit_index(eye, ray, physical.distance_m + 6., true);
+                    if let Some(i) = index.filter(|_| t < nearest) {
+                        nearest = t;
+                        let point = eye + ray * t;
+                        let local = grid.to_local(h, point.normalize());
+                        let actual = source.at(point.normalize()).unwrap();
+                        let actual_radius = source.bed_radius(point.normalize()).unwrap()
+                            + f64::from(actual.total_mm) * 0.001;
+                        let tri = mesh.tris[i];
+                        eprintln!(
+                            "E99 {case} first field={h:?} exact={key:?} t={t:.6} uv={:?} point={point:?} local={local:?} actual_mm={} radial_error={} tri_local_radius={:?} physical={physical:?}",
+                            mesh.uv[i],
+                            actual.total_mm,
+                            point.length() - actual_radius,
+                            tri.map(|p| (grid.to_local(h, p.normalize()), p.length())),
+                        );
+                    }
+                };
+                inspect(ProbeMesh::new(background), None);
+                for k in keys {
+                    inspect(
+                        ProbeMesh::new(
+                            exact_patch_mesh_with_plan(&source, k, &owned, &plan, true).unwrap(),
+                        ),
+                        Some(k),
+                    );
+                }
+            }
+            let error = (nearest - physical.distance_m).abs();
+            eprintln!(
+                "E99 actual {case} physical={:.6} rendered={nearest:.6} ray_error_m={error:.6} bounded_tiles={tile_count} coarse_tris={coarse_triangles} macro_open_edges={open} macro_open_length={open_length:.9} macro_max_open={max_open:.9} macro_unmatched_input={unmatched} macro_overlaps={overlaps} macro_fallbacks={fallback} removed_m3={:.6}",
+                physical.distance_m,
+                volume.removed_m3()
+            );
+            assert!(nearest.is_finite(), "{case} real surface ray still missing");
+            assert!(
+                error < limit,
+                "{case} actual background first contact error {error:.4}m, physical {:.4} vs render {nearest:.4}",
+                physical.distance_m
+            );
+        }
+    }
     #[test]
     fn real_seed42_crater_rays_meet_opaque_mixed_lod_walls() {
         use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
@@ -3826,6 +5042,10 @@ mod tests {
 use super::{ice::IceWorld, overlay::AimedHex};
 use crate::{
     session::{GameState, SnapshotEpoch},
+    vehicles::{
+        drive::{DriveCameraSet, SmoothFleet},
+        fleet::Fleet,
+    },
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{light::NotShadowCaster, pbr::MaterialPlugin};
@@ -3839,6 +5059,9 @@ const NEAR_FIELD_EXIT: f64 = 215.0;
 const FINE_PATCH_ENTER: f64 = 24.0;
 const FINE_PATCH_EXIT: f64 = 32.0;
 const MAX_FINE_PATCHES: usize = 64;
+// Part of the existing exact cap, not an additional set. A working ground
+// vehicle's actually contacting wheels matter more than a distant cut rim.
+const MAX_CONTACT_PATCHES: usize = 20;
 const STAGE_FRAMES: u64 = 3;
 const MAX_FAR_FIELDS_PER_FRAME: usize = 32;
 const FRAME_MESH_BUDGET_MS: f64 = 5.0;
@@ -3851,6 +5074,7 @@ impl Plugin for VolumeViewPlugin {
             .add_systems(
                 Update,
                 update_volume_view
+                    .after(DriveCameraSet)
                     .after(super::overlay::aim)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -3907,6 +5131,7 @@ struct VolumeViewState {
     fields: BTreeMap<HexId, FieldVisual>,
     patches: BTreeMap<PatchKey, Entity>,
     wanted: BTreeMap<HexId, BTreeSet<PatchKey>>,
+    contact_targets: Vec<PatchKey>,
     missing: VecDeque<HexId>,
     dirty_fields: BTreeSet<HexId>,
     dirty_patches: BTreeSet<PatchKey>,
@@ -4529,12 +5754,150 @@ fn near_physical_guards(
     guards.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     guards.into_iter().take(MAX_GUARD).map(|(_, k)| k).collect()
 }
+/// Sample actual support points and a short swept support envelope, not
+/// synthetic heat or an adjusted vehicle height. Prewarming near/forward
+/// support avoids selecting only the edge of a long freshly cleared lane.
+/// Priority 0 is the support centre itself; priority 1 its small footprint;
+/// priority 2 is the approaching patch. Actual and shown pose both matter.
+fn contact_patch_samples(
+    grid: &PlanetGrid,
+    pos: DVec3,
+    forward: DVec3,
+    right: DVec3,
+    supports: &[[f64; 2]],
+    advance_m: f64,
+    out: &mut BTreeMap<PatchKey, u8>,
+) {
+    for &[x, z] in supports {
+        let origin = pos + right * x + forward * z;
+        let mut sample = |point: DVec3, rank: u8| {
+            if let Some(key) = owner_patch(grid, point.normalize()) {
+                out.entry(key)
+                    .and_modify(|r| *r = (*r).min(rank))
+                    .or_insert(rank);
+            }
+        };
+        sample(origin, 0);
+        // Probe a conservative 0.8m-wide contact area, matching the order
+        // of a tire footprint; this is only an LOD selection, not physics.
+        for dx in [-0.4, 0.4] {
+            for dz in [-0.4, 0.4] {
+                sample(origin + right * dx + forward * dz, 1);
+            }
+        }
+        if advance_m.abs() > 0.1 {
+            for t in [0.5, 1.0] {
+                sample(origin + forward * (advance_m * t), 2);
+                for dx in [-0.4, 0.4] {
+                    sample(origin + forward * (advance_m * t) + right * dx, 3);
+                }
+            }
+        }
+    }
+}
+fn ground_contact_targets(
+    grid: &PlanetGrid,
+    volume: &super::volume_round::VolumeRound,
+    eye: DVec3,
+    fleet: Option<&Fleet>,
+    smooth: Option<&SmoothFleet>,
+) -> Vec<PatchKey> {
+    let Some(fleet) = fleet else {
+        return Vec::new();
+    };
+    // Only nearby occupied/working real ground machines. A parked fleet or
+    // distant machine across the planet must not consume foreground detail.
+    let mut nearby = fleet
+        .all
+        .values()
+        .filter_map(|v| {
+            let spec = volume.profile.strata.fahrwerk.vehicle(v.kind);
+            let distance = v.pos.distance(eye);
+            (!v.flying
+                && !spec.schwebend
+                && (v.working || v.driver.is_some())
+                && distance <= FINE_PATCH_EXIT + v.kind.hull_radius_m())
+            .then_some((v, spec, distance))
+        })
+        .collect::<Vec<_>>();
+    nearby.sort_by(|(a, _, da), (b, _, db)| {
+        (!a.working)
+            .cmp(&(!b.working))
+            .then_with(|| da.total_cmp(db))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let mut targets = BTreeMap::<PatchKey, (u8, usize)>::new();
+    for (priority, (v, spec, _)) in nearby.into_iter().take(2).enumerate() {
+        let up = v.pos.normalize();
+        let forward = crate::vehicles::fleet::tangent(v.forward, up);
+        let right = forward.cross(up);
+        // At most a few metres/0.75 s beyond actual support, including reverse.
+        let advance = (v.speed * 0.75).clamp(-4.8, 4.8);
+        let mut candidates = BTreeMap::new();
+        contact_patch_samples(
+            grid,
+            v.pos,
+            forward,
+            right,
+            &spec.aufstand_m,
+            advance,
+            &mut candidates,
+        );
+        if let Some(shown) = smooth.and_then(|s| s.0.get(&v.id)) {
+            let rotation = shown.rotation();
+            contact_patch_samples(
+                grid,
+                shown.pos,
+                (rotation * Vec3::NEG_Z).as_dvec3(),
+                (rotation * Vec3::X).as_dvec3(),
+                &spec.aufstand_m,
+                advance,
+                &mut candidates,
+            );
+        }
+        for (k, rank) in candidates {
+            if !volume.excavation.is_complete(k.hex) && intersects_field(grid, k) {
+                let score = (rank, priority);
+                targets
+                    .entry(k)
+                    .and_modify(|r| *r = (*r).min(score))
+                    .or_insert(score);
+            }
+        }
+    }
+    let mut targets = targets.into_iter().collect::<Vec<_>>();
+    targets.sort_by(|(a, ra), (b, rb)| {
+        ra.cmp(rb)
+            .then_with(|| {
+                patch_centre(grid, *a)
+                    .distance_squared(eye)
+                    .total_cmp(&patch_centre(grid, *b).distance_squared(eye))
+            })
+            .then_with(|| a.cmp(b))
+    });
+    targets
+        .into_iter()
+        .take(MAX_CONTACT_PATCHES)
+        .map(|(k, _)| k)
+        .collect()
+}
+/// Separate CPU-tested selection input; production uses actual Fleet poses.
 fn target_patches(
     grid: &PlanetGrid,
     excavation: &ExcavationWorld,
     eye: DVec3,
     current: &BTreeMap<PatchKey, Entity>,
     source: Option<&dyn MeshSource>,
+) -> BTreeMap<HexId, BTreeSet<PatchKey>> {
+    target_patches_guarded(grid, excavation, eye, current, source, &[])
+}
+fn target_patches_guarded(
+    grid: &PlanetGrid,
+    excavation: &ExcavationWorld,
+    eye: DVec3,
+    current: &BTreeMap<PatchKey, Entity>,
+    source: Option<&dyn MeshSource>,
+    contact_targets: &[PatchKey],
 ) -> BTreeMap<HexId, BTreeSet<PatchKey>> {
     let mut changed = Vec::new();
     for hex in grid.ids() {
@@ -4581,7 +5944,12 @@ fn target_patches(
             .then_with(|| a.1.total_cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
     });
-    let mut selected = BTreeSet::new();
+    let mut selected = contact_targets
+        .iter()
+        .copied()
+        .filter(|&k| !excavation.is_complete(k.hex) && intersects_field(grid, k))
+        .take(MAX_CONTACT_PATCHES)
+        .collect::<BTreeSet<_>>();
     // Reserve a small part of the existing exact cap for genuinely varying
     // natural columns near the player's eyes/feet, only when we already
     // render a nearby excavation. A 0.4m representative edge is not enough
@@ -4624,6 +5992,40 @@ fn desired_detail(grid: &PlanetGrid, hex: HexId, eye: DVec3, old: bool, wanted: 
             } else {
                 NEAR_FIELD_ENTER
             }
+}
+/// A field exchange publishes all its exact owners together. Never add
+/// foreground support slots before excess old slots in other fields retire.
+fn field_target_fits(state: &VolumeViewState, hex: HexId, target: &BTreeSet<PatchKey>) -> bool {
+    let previous = state.fields.get(&hex).map_or(0, |f| f.owned.len());
+    let active = state.patches.len();
+    active.saturating_sub(previous) + target.len() <= MAX_FINE_PATCHES.max(active)
+}
+/// A newly relevant contacting field shouldn't wait behind a distant
+/// optional hidden swap. Do not interrupt publication-ready work, another
+/// real support field, or a retirement necessary for the hard active cap.
+fn unrelated_swap_blocks_contact(state: &VolumeViewState) -> bool {
+    let Some(swap) = state.field_swap.as_ref() else {
+        return false;
+    };
+    if swap.ready_at.is_some()
+        || swap
+            .target
+            .iter()
+            .any(|k| state.contact_targets.contains(k))
+    {
+        return false;
+    }
+    let previous = state.fields.get(&swap.hex).map_or(0, |f| f.owned.len());
+    if swap.target.len() < previous {
+        return false;
+    }
+    state.contact_targets.iter().any(|k| {
+        k.hex != swap.hex
+            && state
+                .fields
+                .get(&k.hex)
+                .is_some_and(|f| !f.owned.contains(k))
+    })
 }
 fn discard_field_swap(commands: &mut Commands, swap: FieldSwap) {
     remove_entity(commands, swap.background);
@@ -4685,6 +6087,18 @@ fn commit_field_swap(
 const MAX_TINTS_PER_FIELD: usize = 32;
 const MAX_TINTS_TOTAL: usize = 4096;
 fn nature_tint_rgb(index: usize) -> [f32; 3] {
+    if crate::palette::e226_preview_enabled() {
+        // Blended on only the same actual E104/E107 tint footprint.
+        // No wider radius, new candidates, or altered release/visibility.
+        return match index {
+            0 => [0.105, 0.295, 0.115], // warm pine meadow
+            1 => [0.135, 0.365, 0.19],  // sea-side sage
+            2 => [0.40, 0.265, 0.105],  // golden dry soil
+            3 => [0.22, 0.28, 0.34],    // cool heather
+            4 => [0.13, 0.085, 0.10],   // warm basalt
+            _ => [0.22, 0.17, 0.32],     // fungal lilac
+        };
+    }
     // E92 muted nature palette, linear RGB. Under thin ice this is a subtle
     // tint from an actual near-bare candidate, not an oversized foliage tile.
     match index {
@@ -4765,6 +6179,8 @@ fn update_volume_view(
     mut materials: ResMut<Assets<VolumeMaterial>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     nature_tints: Option<Res<super::nature_view::NatureTints>>,
+    fleet: Option<Res<Fleet>>,
+    smooth: Option<Res<SmoothFleet>>,
     mut state: ResMut<VolumeViewState>,
 ) {
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
@@ -4867,16 +6283,26 @@ fn update_volume_view(
             state.dirty_fields.insert(h);
         }
     }
-    if changed || state.focus.is_none_or(|p| p.distance(eye) > 1.0) {
-        state.wanted = target_patches(
+    let contact_targets =
+        ground_contact_targets(&grid, volume, eye, fleet.as_deref(), smooth.as_deref());
+    let contacts_changed = state.contact_targets.len() != contact_targets.len()
+        || contact_targets
+            .iter()
+            .any(|k| !state.contact_targets.contains(k));
+    if changed || contacts_changed || state.focus.is_none_or(|p| p.distance(eye) > 1.0) {
+        state.wanted = target_patches_guarded(
             &grid,
             &volume.excavation,
             eye,
             &state.patches,
             Some(&source),
+            &contact_targets,
         );
         state.focus = Some(eye);
     }
+    // Priority order can change without altering ownership; do not rebuild
+    // the whole selection just because two nearby tires swap distance order.
+    state.contact_targets = contact_targets;
     if state.missing_focus.is_none_or(|p| p.distance(eye) > 25.0) {
         let missing = std::mem::take(&mut state.missing);
         state.missing = sorted_fields(&grid, eye, missing).into();
@@ -5004,6 +6430,18 @@ fn update_volume_view(
         }
     }
 
+    if unrelated_swap_blocks_contact(&state) {
+        let swap = state.field_swap.take().unwrap();
+        let old_owned = state
+            .fields
+            .get(&swap.hex)
+            .map(|f| f.owned.clone())
+            .unwrap_or_default();
+        state.dirty_fields.insert(swap.hex);
+        state.dirty_patches.extend(old_owned);
+        discard_field_swap(&mut commands, swap);
+    }
+
     // First visible field immediately has a fine-enough body mesh beneath
     // the user; expand the far planet outward in a strict frame budget.
     // The full global batch is never allocated or built at once.
@@ -5101,9 +6539,18 @@ fn update_volume_view(
         })
         .collect::<Vec<_>>();
     exact_candidates.sort_by(|a, b| {
-        patch_centre(&grid, *a)
-            .distance_squared(eye)
-            .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+        let support_rank = |k| {
+            state
+                .contact_targets
+                .iter()
+                .position(|p| p == k)
+                .unwrap_or(usize::MAX)
+        };
+        support_rank(a).cmp(&support_rank(b)).then_with(|| {
+            patch_centre(&grid, *a)
+                .distance_squared(eye)
+                .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+        })
     });
     if let Some(k) = exact_candidates
         .first()
@@ -5212,14 +6659,26 @@ fn update_volume_view(
             || f.complete != complete
             || state.dirty_fields.contains(&h)
         {
-            let priority = if f.owned != target || f.complete != complete {
+            if !field_target_fits(&state, h, &target) {
+                continue;
+            }
+            let support_missing = state
+                .contact_targets
+                .iter()
+                .any(|k| k.hex == h && !f.owned.contains(k));
+            let releases_slots = target.len() < f.owned.len();
+            let priority = if releases_slots && state.patches.len() >= MAX_FINE_PATCHES {
                 0
-            } else if detail && state.dirty_fields.contains(&h) {
+            } else if support_missing || f.complete != complete {
                 1
-            } else if f.detail != detail {
+            } else if f.owned != target {
                 2
-            } else {
+            } else if detail && state.dirty_fields.contains(&h) {
                 3
+            } else if f.detail != detail {
+                4
+            } else {
+                5
             };
             decisions.push((
                 priority,
@@ -5254,19 +6713,11 @@ fn update_volume_view(
             CoarsePlan::default()
         };
         let mut rebuild: BTreeSet<_> = target.difference(&old.owned).copied().collect();
-        // If a coarse neighbor changes its resolution/ownership, its exact
-        // edge owner must be staged in the same atomic swap. The 6.4m
-        // group constraint also depends on the surrounding patch plan.
-        if coarse != old.coarse || target != old.owned {
-            for &k in &target {
-                if (0..4).any(|side| {
-                    patch_neighbor(k, side)
-                        .is_some_and(|n| !target.contains(&n) || !old.owned.contains(&n))
-                }) {
-                    rebuild.insert(k);
-                }
-            }
-        }
+        // Frozen actual coarse blocks already encode the full local
+        // interface positions and layer depths. Retain unaffected exact
+        // perimeter patches rather than restaging every distant boundary
+        // when a moving vehicle enters only one new support patch. Actual
+        // neighbor ownership and real interface differences still rebuild.
 
         for &k in &target {
             if (0..4).any(|side| {
@@ -5293,9 +6744,18 @@ fn update_volume_view(
         );
         let mut pending = rebuild.into_iter().collect::<Vec<_>>();
         pending.sort_by(|a, b| {
-            patch_centre(&grid, *a)
-                .distance_squared(eye)
-                .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+            let support_rank = |k| {
+                state
+                    .contact_targets
+                    .iter()
+                    .position(|p| p == k)
+                    .unwrap_or(usize::MAX)
+            };
+            support_rank(a).cmp(&support_rank(b)).then_with(|| {
+                patch_centre(&grid, *a)
+                    .distance_squared(eye)
+                    .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+            })
         });
         let result = if detail {
             partitioned_field_mesh_with_plan(&source, h, &target, &coarse)

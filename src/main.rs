@@ -6,12 +6,14 @@
 mod audio;
 mod automation;
 mod balancing;
+mod e226_sky_preview;
 mod economy;
 mod fly_camera;
 mod fx;
 mod game;
 mod heat_tools;
 mod input;
+mod local_presentation;
 mod menu;
 mod models;
 mod net;
@@ -20,29 +22,47 @@ mod palette;
 mod planet;
 mod planet_map;
 mod player;
+mod playtest_report;
 mod preferences;
 mod projectiles;
+mod review_midgame;
 mod review_ui;
-mod volume_machine_review;
 mod save;
 mod session;
 mod shop;
 mod starfield;
+mod studio;
+mod studio_core;
+mod studio_weather_adapter;
 mod supply;
+mod surface_tracks;
+mod test_world;
 mod tools;
 mod ui;
 mod vehicles;
 mod victory;
+mod volume_machine_review;
 mod world_origin;
 
 use balancing::Balancing;
 use bevy::{prelude::*, window::PresentMode};
 
 fn main() {
+    let context = match test_world::bootstrap() {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    let test_label = context
+        .label()
+        .map_or_else(String::new, |s| format!(" | {s}"));
     let values = Balancing::load();
     let radius = values.welt.radius_m;
     let mut app = App::new();
-    app.insert_resource(values)
+    app.insert_resource(context.clone())
+        .insert_resource(values)
         .insert_resource(ClearColor(palette::SPACE))
         .insert_resource(palette::ambient_light())
         .add_plugins(
@@ -59,7 +79,7 @@ fn main() {
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: format!("Eisplanet – Blockout · Radius {radius} m"),
+                        title: format!("Eisplanet ÔÇô Blockout ┬À Radius {radius} m{test_label}"),
                         resolution: review_ui::size().into(),
                         present_mode: PresentMode::AutoVsync,
                         ..default()
@@ -94,7 +114,21 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
-        .add_plugins((audio::GameAudioPlugin, audio::ice_layers::IceLayerAudioPlugin, fx::ice_layers::LayerFxPlugin))
+        .add_plugins(studio::StudioPlugin {
+            gpu_diagnostics: std::env::var_os("EISPLANET_STUDIO_GPU").is_some(),
+        })
+        .add_plugins(local_presentation::LocalPresentationPlugin)
+        .add_plugins(e226_sky_preview::ArtSkyPreviewPlugin)
+        .add_plugins(studio_core::StudioCorePlugin)
+        .add_plugins(playtest_report::PlaytestReportPlugin)
+        .add_plugins(fx::studio_bridge::StudioConfirmedFxPlugin)
+        .add_plugins(audio::studio_ambience::StudioAmbiencePlugin)
+        .add_plugins(surface_tracks::SurfaceTrackPlugin)
+        .add_plugins((
+            audio::GameAudioPlugin,
+            audio::ice_layers::IceLayerAudioPlugin,
+            fx::ice_layers::LayerFxPlugin,
+        ))
         .add_plugins((
             fx::ice::IceFxPlugin,
             fx::rewards::RewardFxPlugin,
@@ -106,10 +140,11 @@ fn main() {
     use_font_with_umlauts(&mut app);
     review_ui::install(&mut app);
     volume_machine_review::install(&mut app);
+    review_midgame::install(&mut app);
     app.run();
 }
 
-/// Bevys eingebaute Schrift enthält nur ASCII. Fira Sans kann auch ä, ², · und →.
+/// Bevys eingebaute Schrift enth├ñlt nur ASCII. Fira Sans kann auch ├ñ, ┬▓, ┬À und ÔåÆ.
 fn use_font_with_umlauts(app: &mut App) {
     let font = Font::from_bytes(include_bytes!("../assets/fonts/FiraSans-Regular.ttf").to_vec());
     app.world_mut()

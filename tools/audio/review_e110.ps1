@@ -8,12 +8,14 @@ param(
  [string]$Size='1280x720',
  [ValidateRange(700,3000)][int]$SoloFrames=950,
  [ValidateRange(25,160)][int]$TimeoutSeconds=105,
+ [switch]$FixedSeed,
  [switch]$WithoutCapture
 )
 # Isolated native acceptance. Only provided frozen EXE, no Cargo, no system
 # endpoint microphone, no global volume/mute changes, no existing saves.
 # Do not run while another Eisplanet process (especially a user's) is active.
 $ErrorActionPreference='Stop'
+if($FixedSeed -and $Mode -eq 'Solo'){throw '-FixedSeed requires Pair or Both.'}
 if(Get-Process -Name eisplanet -ErrorAction SilentlyContinue){throw 'Exclusive Eisplanet review slot not free.'}
 $exe=(Resolve-Path -LiteralPath $Exe).Path
 if([IO.Path]::GetFileName($exe)-ine'eisplanet.exe'){throw 'Expected frozen eisplanet.exe'}
@@ -25,20 +27,22 @@ $sha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 if($sha -ne $ExpectedSha){throw 'Frozen EXE hash mismatch'}
 if(Test-Path -LiteralPath $RunDir){throw 'RunDir must be fresh, no evidence or saves overwritten.'}
 $root=(New-Item -ItemType Directory -Path $RunDir).FullName
+. (Join-Path $PSScriptRoot '..\test_world.ps1')
+New-EisplanetTestWorld -Root $root -Kind review
 $recorder=Join-Path $PSScriptRoot 'capture_game_process.ps1'
 $audit=Join-Path $PSScriptRoot 'audit_game_capture.py'
 $forestAudit=Join-Path $PSScriptRoot 'audit_forest_capture.py'
 $pwsh=(Get-Process -Id $PID).Path
 if(!$pwsh -or !(Test-Path -LiteralPath $recorder)){throw 'Process-only capture helper unavailable'}
-$keys=@('LOCALAPPDATA','APPDATA','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
+$keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','EISPLANET_TEST_WORLD','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG','NO_COLOR')
 $keys=@($keys+@(Get-ChildItem Env: | Where-Object {$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object {$_.Name})+
- @('EISPLANET_VOLUME','EISPLANET_ICE_REVIEW','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_AUDIO_READY','EISPLANET_REVIEW_INVITE_FILE','EISPLANET_REVIEW_SEED')|Sort-Object -Unique)
+ @('EISPLANET_VOLUME','EISPLANET_ICE_REVIEW','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_FRAMES','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_AUDIO_READY','EISPLANET_REVIEW_INVITE_FILE','EISPLANET_REVIEW_SEED','EISPLANET_GROVE_PAIR_ROOT','EISPLANET_ICE_REVIEW_SEED_SAVE')|Sort-Object -Unique)
 $results=[ordered]@{
  commit=$Commit; exe_sha256=$sha; balance_sha256=(Get-FileHash -LiteralPath $balance).Hash; layer_manifest_sha256=(Get-FileHash -LiteralPath $sounds).Hash
  test_mode=$Mode; material_cases=if($Mode -eq 'Forest'){@()}else{$Materials}; size=$Size
  recording=(!$WithoutCapture);note='Actual process-only Windows native mixer capture, not source WAV. Isolated real actions, localhost pair is not two PCs. Technical mix measurements are not listening/visual acceptance.';runs=@();pairs=@()
 }
-$started=@();$processIdentity=[ordered]@{}
+$started=@();$processIdentity=[ordered]@{};$seedPath=$null
 $secret=$null;$address=$null;$invite=$null
 function Save-Results {
  $results|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8
@@ -128,16 +132,20 @@ function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[s
  $old=@{};foreach($k in $keys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
  try{
   foreach($k in $keys){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}
-  $env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info';$env:NO_COLOR='1'
+  $env:EISPLANET_TEST_WORLD=$root;$env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:XDG_DATA_HOME=$local;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info';$env:NO_COLOR='1'
   if('--volume' -in $arguments){$env:EISPLANET_VOLUME='1'}
   $env:EISPLANET_ICE_REVIEW='1';$env:EISPLANET_REVIEW_CASE=$case;$env:EISPLANET_REVIEW_PNG=$r.png;$env:EISPLANET_REVIEW_SIZE=$Size
   $env:EISPLANET_REVIEW_FRAMES=[string]$frames;$env:EISPLANET_REVIEW_SEED='42'
-  if(!$WithoutCapture){$env:EISPLANET_REVIEW_AUDIO_READY=$r.ready}
+  if($name-eq'fixed-seed'){$env:EISPLANET_GROVE_PAIR_ROOT=$root}
+  if($FixedSeed -and $case-like'ice-sound:mix-host:*'){
+   $env:EISPLANET_GROVE_PAIR_ROOT=$root;$env:EISPLANET_ICE_REVIEW_SEED_SAVE=$seedPath
+  }
+  if(!$WithoutCapture -and $name-ne'fixed-seed'){$env:EISPLANET_REVIEW_AUDIO_READY=$r.ready}
   if($inviteFile){$env:EISPLANET_REVIEW_INVITE_FILE=$inviteFile}
   $r.game=Start-Process -FilePath $exe -WorkingDirectory $gameDir -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $r.out -RedirectStandardError $r.err -PassThru
   $processIdentity[[string]$r.game.Id]=$r.game.StartTime.ToUniversalTime().Ticks
  }finally{foreach($k in $keys){if($null -eq $old[$k]){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}}}
- if(!$WithoutCapture){
+ if(!$WithoutCapture -and $name-ne'fixed-seed'){
    $cmd="& "+(Q $recorder)+" -TargetProcessId "+$r.game.Id+" -ExpectedExe "+(Q $exe)+" -OutputWav "+(Q $r.wav)+" -Seconds "+($TimeoutSeconds+10)
    $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
    $r.capture=Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $r.cout -RedirectStandardError $r.cerr -PassThru
@@ -232,6 +240,13 @@ function Proof([object]$r,[bool]$requireActive,[bool]$rejoin){
   $good=@($markers|Where-Object {$_ -match 'ICE_REVIEW_RESULT .*contacts=[1-9]\d* .*break_sink=true contact_sink=true'})
   $checks.native_confirmed_layer=($good.Count -gt 0)
   if($requireActive){$checks.real_overlap=@($good|Where-Object {$_ -match 'overlap_frames=[1-9]\d*.*duplicate_receipts=0 stopped=true'}).Count -gt 0}
+  if($r.case -like 'ice-sound:mix-guest:*'){
+   $warm=Png (Join-Path $r.dir 'view-warmup.png')
+   $checks.actual_stationary_render=($warm -and $warm.size-eq$Size -and @($markers|Where-Object {$_-match 'ICE_MIX_RENDERED_FRAME .*warmup=true moving=false .*accepted=true'}).Count -gt 0)
+   $checks.actual_moving_world=@($markers|Where-Object {$_-match 'ICE_MIX_RENDERED_FRAME .*warmup=false moving=true .*actual_overlap=true accepted=true'}).Count -gt 0
+   $checks.validated_actual_lane=@($markers|Where-Object {$_-match 'ICE_MIX_ACTUAL_LANE .*actual_purchase_pose=true'}).Count -gt 0
+  }
+  if($FixedSeed -and $r.case -like 'ice-sound:mix-host:*'){$checks.actual_seed42=@($markers|Where-Object {$_-match 'ICE_MIX_FIXED_SEED seed=42 loaded_actual_v4=true no_test_money=true'}).Count -eq 1}
  }
  $metrics=$null;$wav=$null
  if(!$WithoutCapture){
@@ -267,10 +282,22 @@ try{
   }
  }
  if($Mode -in @('Pair','Both')){
+  if($FixedSeed){
+   # Existing E104 review-only seed path actually creates a new ordinary
+   # volume world and writes it through the real V4 Save request.
+   $seedPath=Join-Path $root 'seed42-empty.eis'
+   $seedRun=Launch 'fixed-seed' 'volume:grove-pair:seed' @('--solo','--volume') 6000 (Join-Path $root 'fixed-seed')
+   Await $seedRun 30
+   if(!(Has $seedRun 'GROVE_PAIR_SEED seed=42 unmodified=true actual_save_request=true') -or !(Has $seedRun 'Spielstand gespeichert') -or !(Test-Path -LiteralPath $seedPath -PathType Leaf)){throw 'Actual fresh seed42 V4 save missing.'}
+   $f=[IO.File]::OpenRead($seedPath)
+   try{$header=[byte[]]::new(28);if($f.Read($header,0,28)-ne28 -or [Text.Encoding]::ASCII.GetString($header,0,8)-ne'EISTEST1' -or [BitConverter]::ToUInt32($header,8)-ne4 -or [BitConverter]::ToUInt64($header,12)-ne($f.Length-28)){throw 'Actual seed42 V4 envelope invalid.'};$bytes=$f.Length}finally{$f.Dispose()}
+   $results['fixed_seed']=[ordered]@{seed=42;version=4;bytes=$bytes;sha256=(Get-FileHash -LiteralPath $seedPath).Hash;seed_exit_code=$seedRun.game.ExitCode;actual_save=$true};Save-Results;Sanitize-Run $seedRun
+  }
   foreach($material in $Materials){
    $dir=(New-Item -ItemType Directory -Path (Join-Path $root "pair-$material")).FullName
    $script:invite=Join-Path $dir 'invite.private'
-   $hostRun=Launch "host-$material" "ice-sound:mix-host:$material" @('--host','0','--volume') 6000 (Join-Path $dir 'host') $invite
+   $hostArguments=if($FixedSeed){@('--load-save',('"'+$seedPath+'"'),'--host','0')}else{@('--host','0','--volume')}
+   $hostRun=Launch "host-$material" "ice-sound:mix-host:$material" $hostArguments 6000 (Join-Path $dir 'host') $invite
    $sw=[Diagnostics.Stopwatch]::StartNew()
    while($sw.Elapsed.TotalSeconds -lt 25){
     Assert-Exclusive
@@ -304,7 +331,7 @@ try{
 }finally{
  foreach($r in $started){Stop-Own $r;Sanitize-Run $r}
  if($invite -and (Test-Path -LiteralPath $invite -PathType Leaf)){Remove-Owned $invite}
- $results.frozen_unchanged=((Get-FileHash -LiteralPath $exe).Hash-eq$sha -and (Get-FileHash -LiteralPath $balance).Hash-eq$results.balance_sha256 -and (Get-FileHash -LiteralPath $sounds).Hash-eq$results.layer_manifest_sha256)
+ $results.frozen_unchanged=((!$FixedSeed -or ($seedPath -and (Test-Path -LiteralPath $seedPath) -and (Get-FileHash -LiteralPath $seedPath).Hash-eq$results.fixed_seed.sha256)) -and (Get-FileHash -LiteralPath $exe).Hash-eq$sha -and (Get-FileHash -LiteralPath $balance).Hash-eq$results.balance_sha256 -and (Get-FileHash -LiteralPath $sounds).Hash-eq$results.layer_manifest_sha256)
  Save-Results
 }
 if(@($results.runs|Where-Object {!$_.pass}).Count -or @($results.pairs|Where-Object {!$_.host -or !$_.guest -or !$_.rejoin -or !$_.host_scanner -or !$_.host_no_history}).Count -or !$results.frozen_unchanged){throw 'Technical E110 native acceptance did not fully pass; see results.json.'}

@@ -56,6 +56,11 @@ impl Tunnel {
 
     pub fn launch(&mut self, programs: &[PathBuf], port: u16) {
         self.stop();
+        if !crate::test_world::tunnel_allowed() {
+            *self.status.lock().unwrap() =
+                TunnelStatus::Failed("Testwelten erlauben keinen öffentlichen Tunnel.".into());
+            return;
+        }
         for program in programs {
             let mut command = Command::new(program);
             command

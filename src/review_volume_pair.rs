@@ -28,7 +28,7 @@ use crate::{
 use bevy::{
     math::DVec3,
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::{Screenshot, ScreenshotCaptured},
 };
 use std::{
     fs,
@@ -196,6 +196,9 @@ struct Pair {
     last_log: u32,
     stable: u8,
     stable_since: Option<Instant>,
+    pending_capture: bool,
+    capture_attempts: u8,
+    last_capture: Option<Instant>,
     fingerprint: Option<String>,
     failed: bool,
 }
@@ -204,12 +207,21 @@ impl Pair {
         self.phase = phase;
         self.stable = 0;
         self.stable_since = None;
+        self.capture_attempts = 0;
+        self.last_capture = None;
     }
     fn file(&self, name: &str) -> PathBuf {
         self.root.join(name)
     }
     fn ground_png(&self) -> PathBuf {
         self.png.with_file_name("view-ground.png")
+    }
+    fn host_view_marker(&self) -> &'static str {
+        if matches!(self.kind, Kind::ResumeHost | Kind::Rejoin) {
+            "resume-host-views.ready"
+        } else {
+            "host-views.ready"
+        }
     }
     fn done_marker(&self) -> &'static str {
         if self.kind == Kind::Rejoin {
@@ -317,6 +329,9 @@ pub(super) fn install(app: &mut App, case: &str) -> bool {
         last_log: 0,
         stable: 0,
         stable_since: None,
+        pending_capture: false,
+        capture_attempts: 0,
+        last_capture: None,
         fingerprint: None,
         failed: false,
     });
@@ -713,13 +728,84 @@ fn verified_model(
 fn picture_ready(path: &Path) -> bool {
     path.metadata().is_ok_and(|m| m.len() > 1024)
 }
-fn shot(world: &mut World, path: PathBuf) -> Result<(), String> {
-    if path.exists() {
-        return Err("review screenshot already exists".into());
+// Actual rendered lower-side strips: deliberately avoid the HUD, center tree
+// and top toast list. In the first genuine rejoin run CPU mesh/model readiness
+// was true but the ground PNG was starfield with floating tree/rock. Observed
+// ground coverage of valid real scenes 87.6–100%, invalid rejoin 1.7/8.9%.
+// This review-only conservative classifier never changes game lighting or mesh.
+fn rendered_ground(w: u32, h: u32, mut rgb: impl FnMut(u32, u32) -> [u8; 3]) -> (f64, f64) {
+    if w < 320 || h < 180 {
+        return (0., 0.);
     }
-    world
-        .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(path));
+    let mut total = [0u32; 2];
+    let mut soil = [0u32; 2];
+    for (i, (a, b)) in [(32, 45), (55, 68)].into_iter().enumerate() {
+        for y in (h * 62 / 100..h * 83 / 100).step_by(4) {
+            for x in (w * a / 100..w * b / 100).step_by(4) {
+                let [r, g, b] = rgb(x, y);
+                total[i] += 1;
+                if r >= 21 && g >= 31 && b.saturating_sub(r) <= 28 && b.saturating_sub(g) <= 21 {
+                    soil[i] += 1;
+                }
+            }
+        }
+    }
+    (
+        soil[0] as f64 / total[0].max(1) as f64,
+        soil[1] as f64 / total[1].max(1) as f64,
+    )
+}
+fn shot(
+    world: &mut World,
+    p: &mut Pair,
+    flight: bool,
+    record: String,
+    fingerprint: String,
+) -> Result<(), String> {
+    if p.pending_capture {
+        return Ok(());
+    }
+    if p.capture_attempts >= 6 {
+        return Err("six actual render attempts failed ground-pixel verification".into());
+    }
+    if p.last_capture
+        .is_some_and(|t| t.elapsed().as_secs_f64() < 0.45)
+    {
+        return Ok(());
+    }
+    p.capture_attempts += 1;
+    p.last_capture = Some(Instant::now());
+    p.pending_capture = true;
+    let attempt = p.capture_attempts;
+    let path = if flight {
+        p.png.clone()
+    } else {
+        p.ground_png()
+    };
+    let label = if flight { "flight" } else { "ground" };
+    let rejected = p
+        .png
+        .with_file_name(format!("view-{label}-rejected-{attempt}.png"));
+    if path.exists() || rejected.exists() {
+        return Err("review screenshot path already exists".into());
+    }
+    world.spawn(Screenshot::primary_window()).observe(move|shot:On<ScreenshotCaptured>,mut pair:ResMut<Pair>,mut exit:MessageWriter<AppExit>|{
+        pair.pending_capture=false;
+        let Ok(img)=shot.image.clone().try_into_dynamic() else {pair.failed=true;error!("GROVE_PAIR_FAILED cannot decode actual renderer screenshot");exit.write(AppExit::error());return;};
+        let rgb=img.to_rgb8();let (w,h)=rgb.dimensions();let (left,right)=rendered_ground(w,h,|x,y|rgb.get_pixel(x,y).0);
+        let pass=left>=0.60 && right>=0.60 && pair.phase==if flight{Phase::Flight}else{Phase::Ground};
+        let dest=if pass{&path}else{&rejected};
+        if dest.exists() || rgb.save(dest).is_err(){pair.failed=true;error!("GROVE_PAIR_FAILED cannot write actual renderer screenshot");exit.write(AppExit::error());return;}
+        info!("GROVE_PAIR_RENDER_FRAME kind={:?} view={label} attempt={attempt} left_ground={left:.4} right_ground={right:.4} accepted={pass}",pair.kind);
+        if pass {
+            // Exactly one observation per accepted actual rendered view. All
+            // failed original renderer captures remain separate diagnostics.
+            if pair.fingerprint.as_ref().is_some_and(|old|old!=&fingerprint){pair.failed=true;error!("GROVE_PAIR_FAILED fingerprint changed before renderer completed capture");exit.write(AppExit::error());return;}
+            pair.fingerprint=Some(fingerprint.clone());
+            info!("{record} rendered_ground=true left_ground={left:.4} right_ground={right:.4}");
+            pair.go(if flight{Phase::FlightPng}else{Phase::GroundPng});
+        }
+    });
     Ok(())
 }
 fn place_flight(world: &mut World, spec: Spec, kind: Kind, site: &Site) -> Result<(), String> {
@@ -752,13 +838,17 @@ fn observe(world: &mut World, p: &mut Pair, frame: u32, flight: bool) -> Result<
         scanner_buy(world, frame);
         return Ok(());
     }
-    if !purchased || v.accounting.last_seq().is_none() {
+    if !purchased || v.accounting.last_seq().is_none() || p.pending_capture {
         return Ok(());
     }
     let model = review_candidate(world, spec.id);
+    // Leave the actual HUD and 5s notifications untouched. Wait until
+    // their real entities expire: load path toasts must not enter proof PNGs
+    // and stacked Scanner notices should not obscure the tree crown.
     let ready = model.as_ref().is_some_and(|s| {
         s.growth.stage == GrowthStage::Released && s.mesh_parts > 0 && s.inherited_visible
-    }) && ready_camera(world, site);
+    }) && ready_camera(world, site)
+        && crate::ui::hud::review_toasts_clear(world);
     if !ready {
         p.stable = 0;
         p.stable_since = None;
@@ -790,12 +880,10 @@ fn observe(world: &mut World, p: &mut Pair, frame: u32, flight: bool) -> Result<
         if *old != fingerprint {
             return Err("receipt/wallet/model/anchor changed between views".into());
         }
-    } else {
-        p.fingerprint = Some(fingerprint.clone());
     }
     let ledger = world.resource::<Ledger>();
     let v = world.resource::<IceWorld>().volume().unwrap();
-    info!(
+    let record = format!(
         "GROVE_PAIR_OBSERVATION kind={:?} view={} fingerprint={} actual_id={:?} model={} stage={:?} ground={:?} scale={:.9} receipt={:?} money={:.9} earned={:.9} removed_m3={:.9} mesh_parts={} inherited_visible={} camera_detail=true frame={frame}",
         p.kind,
         if flight { "flight" } else { "ground" },
@@ -812,19 +900,7 @@ fn observe(world: &mut World, p: &mut Pair, frame: u32, flight: bool) -> Result<
         actual.mesh_parts,
         actual.inherited_visible
     );
-    shot(
-        world,
-        if flight {
-            p.png.clone()
-        } else {
-            p.ground_png()
-        },
-    )?;
-    p.go(if flight {
-        Phase::FlightPng
-    } else {
-        Phase::GroundPng
-    });
+    shot(world, p, flight, record, fingerprint)?;
     Ok(())
 }
 fn step(world: &mut World, p: &mut Pair, frame: u32) -> Result<(), String> {
@@ -858,6 +934,11 @@ fn step(world: &mut World, p: &mut Pair, frame: u32) -> Result<(), String> {
         Phase::FlightPng => {
             if picture_ready(&p.png) {
                 if p.kind.peer() {
+                    // Host may have taken more time to clear its real load or
+                    // scanner toasts. Do not disconnect while its PNGs are pending.
+                    if !marker_ready(&p.file(p.host_view_marker()), p.spec.unwrap()) {
+                        return Ok(());
+                    }
                     write_fresh(&p.file(p.done_marker()), &p.spec.unwrap().marker())?;
                     info!(
                         "GROVE_PAIR_COMPLETE kind={:?} real_ground_and_flight=true",
@@ -866,6 +947,7 @@ fn step(world: &mut World, p: &mut Pair, frame: u32) -> Result<(), String> {
                     p.go(Phase::Finished);
                     world.write_message(AppExit::Success);
                 } else {
+                    write_fresh(&p.file(p.host_view_marker()), &p.spec.unwrap().marker())?;
                     p.go(Phase::GuestGone);
                 }
             }
@@ -959,6 +1041,19 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grove_renderer_guard_distinguishes_starfield_from_actual_ground() {
+        assert_eq!(rendered_ground(1280, 720, |_, _| [25, 30, 55]), (0., 0.));
+        assert_eq!(rendered_ground(1280, 720, |_, _| [104, 105, 107]), (1., 1.));
+        assert_eq!(
+            rendered_ground(1280, 720, |x, _| if x < 640 {
+                [103, 105, 107]
+            } else {
+                [25, 30, 55]
+            }),
+            (1., 0.)
+        );
+    }
     #[test]
     fn input_roundtrips_exact_direction_and_contains_no_result() {
         let s = Spec {

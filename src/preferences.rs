@@ -1,7 +1,43 @@
 //! Lokale Einstellungen. Diese Werte verlassen den Rechner nicht.
+use crate::studio::{
+    display::{Graphics, Profile},
+    locale::Language,
+};
 use bevy::{prelude::*, ui::UiScale};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// The core owns the active local language; Studio reads this single choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LocalLanguage {
+    #[default]
+    De,
+    En,
+}
+impl LocalLanguage {
+    pub const fn studio(self) -> Language {
+        match self {
+            Self::De => Language::De,
+            Self::En => Language::En,
+        }
+    }
+    pub fn text<'a>(self, de: &'a str, en: &'a str) -> &'a str {
+        match self {
+            Self::De => de,
+            Self::En => en,
+        }
+    }
+}
+
+/// A confirmed, persisted local input preset. The ordinary keyboard and
+/// controller path in player::controller consumes it, never a second Outbox.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WalkLayout {
+    #[default]
+    Wasd,
+    Arrows,
+}
 
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -19,6 +55,14 @@ pub struct Preferences {
     pub speed_effects: f32, // 0..1: local speed FOV and secondary motion FX
     pub hints: bool,
     pub heater_companion: bool,
+    pub language: LocalLanguage,
+    pub graphics: Graphics,
+    pub reduce_flash: bool,
+    pub visor_frost: bool,
+    pub visor_residue: bool,
+    pub visor_camera_reaction: bool,
+    pub walk_layout: WalkLayout,
+    pub gamepad: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -36,15 +80,25 @@ impl Default for Preferences {
             speed_effects: 1.,
             hints: true,
             heater_companion: true,
+            language: LocalLanguage::De,
+            graphics: Graphics::profile(Profile::Quality).unwrap(),
+            reduce_flash: false,
+            visor_frost: true,
+            visor_residue: true,
+            visor_camera_reaction: false,
+            walk_layout: WalkLayout::Wasd,
+            gamepad: true,
         }
     }
 }
 impl Preferences {
     pub fn path() -> Result<PathBuf, String> {
-        crate::save::default_path()?
+        let path = crate::save::default_path()?
             .parent()
             .map(|p| p.join("einstellungen.toml"))
-            .ok_or("Kein Einstellungsverzeichnis.".into())
+            .ok_or_else(|| "Kein Einstellungsverzeichnis.".to_string())?;
+        crate::test_world::active().check_preferences_path(&path)?;
+        Ok(path)
     }
     fn normalize(&mut self) {
         let d = Self::default();
@@ -68,6 +122,13 @@ impl Preferences {
         self.mouse_sensitivity = bounded(self.mouse_sensitivity, d.mouse_sensitivity, 0.2, 3.);
         self.fov = bounded(self.fov, d.fov, 50., 105.);
         self.ui_scale = bounded(self.ui_scale, d.ui_scale, 0.75, 1.3);
+        // Named profiles always refer to the accepted Studio definitions, not
+        // arbitrary persisted combinations masquerading as a named profile.
+        if let Some(graphics) = Graphics::profile(self.graphics.profile) {
+            self.graphics = graphics;
+        } else if ![35, 70, 120].contains(&self.graphics.sight_m) {
+            self.graphics.sight_m = d.graphics.sight_m;
+        }
     }
     pub fn load() -> Self {
         let mut p: Self = Self::path()
@@ -116,6 +177,28 @@ fn apply_scale(prefs: Res<Preferences>, scale: Option<ResMut<UiScale>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_language_graphics_input_roundtrip_and_legacy_defaults() {
+        use crate::studio::display::Level;
+        let mut p: Preferences = toml::from_str("master=0.5\n").unwrap();
+        assert_eq!(p.language, LocalLanguage::De);
+        assert_eq!(p.graphics, Graphics::profile(Profile::Quality).unwrap());
+        assert_eq!(p.walk_layout, WalkLayout::Wasd);
+        p.language = LocalLanguage::En;
+        p.graphics = Graphics::profile(Profile::Performance).unwrap();
+        p.walk_layout = WalkLayout::Arrows;
+        p.gamepad = false;
+        p.reduce_flash = true;
+        p.visor_frost = false;
+        let mut restored: Preferences = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
+        restored.normalize();
+        assert_eq!(p, restored);
+        assert_eq!(restored.language.studio(), Language::En);
+        assert_eq!(restored.graphics.shadows, Level::Off);
+        restored.graphics.sight_m = 65535;
+        restored.normalize();
+        assert_eq!(restored.graphics.sight_m, 35);
+    }
     #[test]
     fn alte_werte_und_neue_lautstaerken() {
         let mut p: Preferences = toml::from_str("master = 12.0\nreduced_motion = true\n").unwrap();

@@ -129,6 +129,12 @@ impl Transport {
     /// Kehrt sofort zurück. `poll` liefert später `Connected` oder `Error`.
     pub fn join(address: &str, code: &str) -> Transport {
         let transport = Transport::empty();
+        if crate::test_world::is_isolated() && !crate::test_world::loopback_only_address(address) {
+            let _ = transport.events_tx.send(Internal::Error(
+                "Testwelten erlauben nur lokale Koop-Verbindungen.".into(),
+            ));
+            return transport;
+        }
         let (address, code) = (address.to_owned(), normalize_code(code));
         let events = transport.events_tx.clone();
         let stop = transport.stop.clone();

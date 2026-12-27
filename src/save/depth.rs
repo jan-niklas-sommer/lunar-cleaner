@@ -5,6 +5,21 @@
 use std::io::{Read, Seek, SeekFrom};
 
 pub const SAVE_MAGIC: &[u8; 8] = b"EISPLAN1";
+/// Same validated V4 payload, but a separate, deliberately incompatible origin.
+pub const TEST_SAVE_MAGIC: &[u8; 8] = b"EISTEST1";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveKind {
+    Official,
+    Isolated,
+}
+impl SaveKind {
+    pub fn magic(self) -> &'static [u8; 8] {
+        match self {
+            Self::Official => SAVE_MAGIC,
+            Self::Isolated => TEST_SAVE_MAGIC,
+        }
+    }
+}
 pub const SAVE_HEADER_BYTES: usize = 28;
 pub const MAX_SAVE_PAYLOAD: usize = 256 << 20;
 const FNV_OFFSET: u64 = 0xcbf29ce484222325;
@@ -35,7 +50,18 @@ impl Envelope {
         file_len: u64,
         versions: &[u32],
     ) -> Result<Self, String> {
-        if &header[..8] != SAVE_MAGIC {
+        Self::parse_kind(header, file_len, versions, SaveKind::Official)
+    }
+    pub fn parse_kind(
+        header: &[u8; SAVE_HEADER_BYTES],
+        file_len: u64,
+        versions: &[u32],
+        kind: SaveKind,
+    ) -> Result<Self, String> {
+        if &header[..8] == TEST_SAVE_MAGIC && kind == SaveKind::Official {
+            return Err("Testspielstand kann nicht regulär geladen werden.".into());
+        }
+        if &header[..8] != kind.magic() {
             return Err("Keine gültige Eisplanet-Spielstanddatei.".into());
         }
         let version = u32::from_le_bytes(header[8..12].try_into().unwrap());
@@ -68,8 +94,11 @@ impl Envelope {
     }
 
     pub fn header(self) -> [u8; SAVE_HEADER_BYTES] {
+        self.header_kind(SaveKind::Official)
+    }
+    pub fn header_kind(self, kind: SaveKind) -> [u8; SAVE_HEADER_BYTES] {
         let mut header = [0; SAVE_HEADER_BYTES];
-        header[..8].copy_from_slice(SAVE_MAGIC);
+        header[..8].copy_from_slice(kind.magic());
         header[8..12].copy_from_slice(&self.version.to_le_bytes());
         header[12..20].copy_from_slice(&(self.payload_len as u64).to_le_bytes());
         header[20..28].copy_from_slice(&self.digest.to_le_bytes());
@@ -86,11 +115,19 @@ pub fn preview_envelope(
     file_len: u64,
     versions: &[u32],
 ) -> Result<Envelope, String> {
+    preview_envelope_for(reader, file_len, versions, SaveKind::Official)
+}
+pub fn preview_envelope_for(
+    reader: &mut impl Read,
+    file_len: u64,
+    versions: &[u32],
+    kind: SaveKind,
+) -> Result<Envelope, String> {
     let mut header = [0; SAVE_HEADER_BYTES];
     reader
         .read_exact(&mut header)
         .map_err(|e| format!("Spielstandkopf konnte nicht gelesen werden: {e}"))?;
-    let spec = Envelope::parse(&header, file_len, versions)?;
+    let spec = Envelope::parse_kind(&header, file_len, versions, kind)?;
     if spec.payload_len == 0 {
         return Err("Spielstand enthält keine Rundendaten.".into());
     }
@@ -105,11 +142,19 @@ pub fn verify_envelope(
     file_len: u64,
     versions: &[u32],
 ) -> Result<Envelope, String> {
+    verify_envelope_for(reader, file_len, versions, SaveKind::Official)
+}
+pub fn verify_envelope_for(
+    reader: &mut (impl Read + Seek),
+    file_len: u64,
+    versions: &[u32],
+    kind: SaveKind,
+) -> Result<Envelope, String> {
     let io_err = |e: std::io::Error| format!("Spielstand konnte nicht gelesen werden: {e}");
     reader.seek(SeekFrom::Start(0)).map_err(io_err)?;
     let mut header = [0; SAVE_HEADER_BYTES];
     reader.read_exact(&mut header).map_err(io_err)?;
-    let spec = Envelope::parse(&header, file_len, versions)?;
+    let spec = Envelope::parse_kind(&header, file_len, versions, kind)?;
     let mut chunk = [0; 64 << 10];
     let mut remain = spec.payload_len;
     let mut digest = FNV_OFFSET;
@@ -134,12 +179,20 @@ pub fn read_envelope(
     file_len: u64,
     versions: &[u32],
 ) -> Result<(Envelope, Vec<u8>), String> {
-    let spec = verify_envelope(reader, file_len, versions)?;
+    read_envelope_for(reader, file_len, versions, SaveKind::Official)
+}
+pub fn read_envelope_for(
+    reader: &mut (impl Read + Seek),
+    file_len: u64,
+    versions: &[u32],
+    kind: SaveKind,
+) -> Result<(Envelope, Vec<u8>), String> {
+    let spec = verify_envelope_for(reader, file_len, versions, kind)?;
     let io_err = |e: std::io::Error| format!("Spielstand konnte nicht gelesen werden: {e}");
     reader.seek(SeekFrom::Start(0)).map_err(io_err)?;
     let mut header = [0; SAVE_HEADER_BYTES];
     reader.read_exact(&mut header).map_err(io_err)?;
-    if header != spec.header() {
+    if header != spec.header_kind(kind) {
         return Err("Spielstand wurde während des Lesens verändert.".into());
     }
     let mut bytes = Vec::new();
@@ -760,5 +813,43 @@ mod tests {
         assert!(TileBatch::decode(&trailing, 90, 16).is_err());
         assert!(TileBatch::decode(&bytes, bytes.len() - 1, 16).is_err());
         assert!(TileBatch::decode(&bytes, 90, 1).is_err());
+    }
+}
+
+#[cfg(test)]
+mod isolated_envelope_tests {
+    use super::*;
+    use std::io::Cursor;
+    #[test]
+    fn same_v4_payload_but_disjoint_envelope_and_corruption_checks() {
+        let body = b"identical validated V4 body example";
+        let spec = Envelope::for_payload(4, body).unwrap();
+        let official = [spec.header().as_slice(), body].concat();
+        let isolated = [spec.header_kind(SaveKind::Isolated).as_slice(), body].concat();
+        assert_eq!(&official[8..], &isolated[8..]);
+        let len = isolated.len() as u64;
+        assert!(preview_envelope(&mut Cursor::new(&isolated), len, &[4]).is_err());
+        assert!(read_envelope(&mut Cursor::new(&isolated), len, &[4]).is_err());
+        assert!(
+            read_envelope_for(&mut Cursor::new(&official), len, &[4], SaveKind::Isolated).is_err()
+        );
+        assert_eq!(
+            read_envelope_for(&mut Cursor::new(&isolated), len, &[4], SaveKind::Isolated).unwrap(),
+            (spec, body.to_vec())
+        );
+        let mut damaged = isolated;
+        *damaged.last_mut().unwrap() ^= 1;
+        assert!(
+            read_envelope_for(&mut Cursor::new(&damaged), len, &[4], SaveKind::Isolated).is_err()
+        );
+        assert!(
+            preview_envelope_for(
+                &mut Cursor::new(&damaged),
+                len + 1,
+                &[4],
+                SaveKind::Isolated
+            )
+            .is_err()
+        );
     }
 }

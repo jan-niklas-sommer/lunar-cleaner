@@ -51,7 +51,8 @@ const EPS: f64 = 1e-10;
 type CoastMaterial = ExtendedMaterial<StandardMaterial, CoastExtension>;
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 struct CoastExtension {
-    /// Time, motion preference, reserved, reserved. Geometry never oscillates.
+    /// Time, motion preference, E226 local art weight, reserved.
+    /// Geometry never oscillates.
     #[uniform(100)]
     params: Vec4,
 }
@@ -81,7 +82,9 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<CoastMaterial>>) {
             double_sided: true,
             ..default()
         },
-        extension: CoastExtension { params: Vec4::ZERO },
+        extension: CoastExtension {
+            params: Vec4::new(0., 0., crate::palette::e226_weight(), 0.),
+        },
     });
     commands.insert_resource(CoastArt { water });
 }
@@ -96,7 +99,7 @@ fn animate_material(
         material.extension.params = Vec4::new(
             time.elapsed_secs() % 1000.0,
             if motion { 1.0 } else { 0.0 },
-            0.0,
+            crate::palette::e226_weight(),
             0.0,
         );
     }
