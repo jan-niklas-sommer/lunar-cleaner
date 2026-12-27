@@ -325,8 +325,8 @@
     },
     {
       "task": "E227-DOT-R4-SURFACE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/smooth_surface.rs",
         "src/planet/surface_query.rs",
@@ -334,8 +334,8 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "User approves small class-bounded step-assist; shared explicit opt-in continuous contour queries incl exact vehicle and parked robot cache dependencies, existing exact starter and cliffs preserved",
-      "updated": "2026-12-27T18:24:57+00:00"
+      "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
+      "updated": "2026-12-27T18:33:15+00:00"
     },
     {
       "task": "E156-DOT-MODE",
@@ -380,6 +380,17 @@
       ],
       "note": "Typed frozen campaign powertrain parts, actual safe purchase and current vehicle parameters, no free refills or duplicate upgrade paths",
       "updated": "2026-12-27T18:32:18+00:00"
+    },
+    {
+      "task": "E135-DOT-RECOVERY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/recovery.rs",
+        "docs/abnahme/E135-doti.md"
+      ],
+      "note": "Fictional vehicle recovery/rope physics on actual curved terrain, mutual authority and safe disconnect/load; no teleport or real device guidance",
+      "updated": "2026-12-27T18:33:16+00:00"
     }
   ],
   "acks": [
@@ -407,5 +418,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:32:18+00:00"
+  "reported_at": "2026-12-27T18:33:16+00:00"
 }
