@@ -19,7 +19,7 @@ use crate::{
     shop::PurchaseFeedback,
     supply::{
         gas::GasNetwork,
-        placement::{Buildings, great_circle, surface_distance},
+        placement::{Buildings, great_circle, surface_distance, survey_connection},
         solar::PowerNetwork,
     },
     tools::{thermal, use_tool::travel},
@@ -323,7 +323,9 @@ fn buildings_ready(world: &mut World) -> bool {
 fn utility_site(world: &World) -> Option<Site> {
     let grid = world.resource::<PlanetGrid>();
     let r = grid.radius();
-    let v = world.resource::<IceWorld>().volume()?;
+    let ice = world.resource::<IceWorld>();
+    let v = ice.volume()?;
+    let survey = VolumeContact::new(grid, Some(ice))?;
     let sea = r + v.profile.strata.relief.kueste_hoehe_m;
     let bed = |d: DVec3| v.relief.ground_radius(d);
     let safe = |d: DVec3, slope: f64| {
@@ -369,6 +371,23 @@ fn utility_site(world: &World) -> Option<Site> {
             if low + 0.025 >= heights[0].min(heights[12]) {
                 continue;
             }
+            let Some(paths) = survey_connection(
+                &survey,
+                from,
+                to,
+                heading,
+                "gasanschluss",
+                "pipeline",
+                false,
+            ) else {
+                continue;
+            };
+            if !paths
+                .iter()
+                .any(|p| p.length() + 0.025 < paths[0].length().min(paths.last().unwrap().length()))
+            {
+                continue;
+            }
             let side = heading.cross(from);
             for sign in [1., -1.] {
                 let store = travel(from, side * sign, 6.0, r);
@@ -376,6 +395,16 @@ fn utility_site(world: &World) -> Option<Site> {
                 if safe(store, 4.)
                     && safe(solar, 7.)
                     && (0..=7).all(|m| safe(great_circle(store, solar, f64::from(m) / 7.), 12.))
+                    && survey_connection(
+                        &survey,
+                        store,
+                        solar,
+                        heading,
+                        "speicher",
+                        "solarzelle",
+                        true,
+                    )
+                    .is_some()
                 {
                     return Some(Site {
                         field: f.id,

@@ -16,13 +16,15 @@ use crate::{
     planet::{
         grid::PlanetGrid,
         ice::IceWorld,
-        surface_query::{ContactKind, DepthSurface, raycast, segment_cast},
+        surface_query::{
+            ContactKind, DepthSurface, RadialBounds, RadialSurface, raycast, segment_cast,
+        },
     },
     session::{
         GameState, LocalPlayer, Outbox, Players, ReplicateAppExt, SimSet, TickActions, types::*,
     },
     vehicles::terrain_contact::{
-        ContactFrame, ContactSpec, ContactSurface, VolumeContact, support_frame,
+        ContactFrame, ContactSpec, ContactSurface, GroundSample, VolumeContact, support_frame,
     },
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
@@ -307,8 +309,7 @@ fn supported_path(
 /// Tilt a physical cradle to the same plane its load-bearing base was
 /// validated on, and lift the pipe centerline along that normal. This also
 /// provides the exact lower-chord direction for host placement checks.
-fn pipe_normals(terrain: &VolumeContact, points: &[DVec3]) -> Vec<DVec3> {
-    let spec = &terrain.profile().strata.fahrwerk.fundamente["pipeline"];
+fn pipe_normals(terrain: &impl ContactSurface, spec: &ContactSpec, points: &[DVec3]) -> Vec<DVec3> {
     (0..points.len())
         .map(|i| {
             let at = points[i];
@@ -336,6 +337,23 @@ pub(crate) fn connection_ground_path(
     };
     let points = supported_path(terrain, &config.fundamente["pipeline"], spacing, from, to)?;
     let surface = DepthSurface::new(terrain.grid, terrain.volume);
+    check_lower_chords(
+        &surface,
+        terrain,
+        &config.fundamente["pipeline"],
+        &points,
+        cable,
+    )?;
+    Ok(points)
+}
+
+fn check_lower_chords(
+    surface: &impl RadialSurface,
+    terrain: &impl ContactSurface,
+    spec: &ContactSpec,
+    points: &[DVec3],
+    cable: bool,
+) -> Result<(), &'static str> {
     let clearance = if cable {
         0.045
     } else {
@@ -344,16 +362,90 @@ pub(crate) fn connection_ground_path(
     let normals = if cable {
         points.iter().map(|p| p.normalize()).collect()
     } else {
-        pipe_normals(terrain, &points)
+        pipe_normals(terrain, spec, points)
     };
     for (p, n) in points.windows(2).zip(normals.windows(2)) {
         let a = p[0] + n[0] * clearance;
         let b = p[1] + n[1] * clearance;
-        if !matches!(segment_cast(&surface, a, b), Ok(None)) {
+        if !matches!(segment_cast(surface, a, b), Ok(None)) {
             return Err("Leitung/Kabel kreuzt Eis oder eine Bodenstufe");
         }
     }
-    Ok(points)
+    Ok(())
+}
+
+/// Review-only prospective survey of the generated natural bed. Does NOT
+/// claim ice is cleared in the game and is NEVER used by host placement.
+/// Longitudinal height checks alone miss lateral slope at a support; survey
+/// uses the *same* foundation points, plane fit, slope and roughness limits
+/// before selecting a candidate for real excavation and purchase.
+struct SurveyBed<'a, 'v> {
+    contact: &'a VolumeContact<'v>,
+}
+impl ContactSurface for SurveyBed<'_, '_> {
+    fn reference_radius_m(&self) -> f64 {
+        self.contact.grid.radius()
+    }
+    fn sample_step_m(&self) -> f64 {
+        self.contact.sample_step_m()
+    }
+    fn sample(&self, dir: DVec3) -> Option<GroundSample> {
+        let bed = self.contact.volume.relief.ground_radius(dir)?;
+        let sea = self.contact.grid.radius() + self.contact.profile().strata.relief.kueste_hoehe_m;
+        // Investigate only genuinely dry candidate sites with a small margin.
+        if bed <= sea + 0.4 {
+            return None;
+        }
+        Some(GroundSample {
+            terrain_radius_m: bed,
+            water_radius_m: None,
+            cleared: true,
+        })
+    }
+}
+impl RadialSurface for SurveyBed<'_, '_> {
+    fn reference_radius_m(&self) -> f64 {
+        self.contact.grid.radius()
+    }
+    fn sample_step_m(&self) -> f64 {
+        self.contact.sample_step_m()
+    }
+    fn radial_bounds(&self) -> RadialBounds {
+        DepthSurface::new(self.contact.grid, self.contact.volume).radial_bounds()
+    }
+    fn outer_radius_m(&self, dir: DVec3) -> Option<f64> {
+        self.contact.volume.relief.ground_radius(dir)
+    }
+}
+pub(crate) fn survey_connection(
+    contact: &VolumeContact,
+    from: DVec3,
+    to: DVec3,
+    heading: DVec3,
+    from_key: &str,
+    to_key: &str,
+    cable: bool,
+) -> Option<Vec<DVec3>> {
+    let survey = SurveyBed { contact };
+    let config = &contact.profile().strata.fahrwerk;
+    let spec = &config.fundamente["pipeline"];
+    let a = foundation_frame(&survey, config.fundamente.get(from_key)?, from, heading).ok()?;
+    let b = foundation_frame(&survey, config.fundamente.get(to_key)?, to, heading).ok()?;
+    let spacing = if cable {
+        config.leitungsauflager_m.min(1.0)
+    } else {
+        config.leitungsauflager_m
+    };
+    let points = supported_path(
+        &survey,
+        spec,
+        spacing,
+        from.normalize() * a.radius_m,
+        to.normalize() * b.radius_m,
+    )
+    .ok()?;
+    check_lower_chords(&survey, &survey, spec, &points, cable).ok()?;
+    Some(points)
 }
 
 fn position_on_surface(
@@ -734,7 +826,9 @@ fn preview(
                     0.075
                 };
                 if matches!(kind, BuildKind::Pipeline { .. }) {
-                    let normals = pipe_normals(terrain.as_ref().expect("volume path"), path);
+                    let t = terrain.as_ref().expect("volume path");
+                    let normals =
+                        pipe_normals(t, &t.profile().strata.fahrwerk.fundamente["pipeline"], path);
                     path.iter()
                         .zip(normals)
                         .map(|(p, n)| *p + n * lift)
@@ -1228,7 +1322,11 @@ fn draw_buildings(
         if let (BuildMode::Pipeline, Some(from)) = (mode, anchor) {
             if let Some(t) = terrain.as_ref() {
                 if let Ok(path) = connection_ground_path(t, from, pos, false) {
-                    let normals = pipe_normals(t, &path);
+                    let normals = pipe_normals(
+                        t,
+                        &t.profile().strata.fahrwerk.fundamente["pipeline"],
+                        &path,
+                    );
                     entities.extend(spawn_pipe(
                         &mut commands,
                         &art,
@@ -1450,6 +1548,7 @@ mod volume_foundations {
         // Search the actual deterministic bed for a gentle local depression;
         // don't invent a convenient analytic valley for this second test.
         let v = ice.volume().unwrap();
+        let survey = VolumeContact::new(&grid, Some(&ice)).unwrap();
         let sea = r + v.profile.strata.relief.kueste_hoehe_m;
         let mut chosen = None;
         'site: for hex in grid.ids() {
@@ -1472,7 +1571,29 @@ mod volume_foundations {
                     continue;
                 }
                 if heights[6] + 0.035 < heights[0].min(heights[12]) {
-                    chosen = Some((point(-6.), point(6.), point(-7.5), point(7.5), heights[6]));
+                    // A dry longitudinal depression may still have an
+                    // unacceptable cross-slope on a saddle. Survey exactly
+                    // those model support planes, including every interior
+                    // node, before selecting a legitimate construction site.
+                    let (from, to) = (point(-6.), point(6.));
+                    let Some(path) = survey_connection(
+                        &survey,
+                        from,
+                        to,
+                        to - from,
+                        "pipeline",
+                        "pipeline",
+                        false,
+                    ) else {
+                        continue;
+                    };
+                    let high = path[0].length().min(path.last().unwrap().length());
+                    if !path.iter().any(|p| p.length() + 0.02 < high)
+                        || !path.iter().any(|p| p.length() < heights[6] + 0.025)
+                    {
+                        continue;
+                    }
+                    chosen = Some((from, to, point(-7.5), point(7.5), heights[6]));
                     break 'site;
                 }
             }
