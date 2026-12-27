@@ -120,8 +120,8 @@
         "tickets/E235.md",
         "docs/review/e226/326bfc4"
       ],
-      "note": "heat_tools: Preflight entdeckte Hero oberhalb Atmosphaere (ca91.9m, Orbit ab60m), deshalb einziges Rim A/B-Paar fuer sichtbaren integrierten Himmel; alter QA-Logmatcher nur Scratch angepasst, no production/Studio edit",
-      "updated": "2026-12-27T14:17:15+00:00"
+      "note": "heat_tools: erster Rim Start durch E234 Testwelt-Pfadguard vor Render Exit2 verworfen, Null GPU-Bilder, GPU frei; Ursache read-only pruefen, keine Produktivguard-Lockerung, kein Wiederholungslauf ohne Freigabe",
+      "updated": "2026-12-27T14:18:07+00:00"
     }
   ],
   "acks": [
@@ -134,5 +134,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:17:35+00:00"
+  "reported_at": "2026-12-27T14:18:07+00:00"
 }
