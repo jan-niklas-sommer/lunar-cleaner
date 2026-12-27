@@ -11,6 +11,7 @@ def main():
     q=argparse.ArgumentParser(description=__doc__);q.add_argument("--data",type=Path,required=True)
     q.add_argument("--native-proof",type=Path,required=True);q.add_argument("--asset-root",type=Path,required=True)
     q.add_argument("--out",type=Path,required=True);q.add_argument("--report",type=Path,required=True)
+    q.add_argument("--kind",action="append",choices=("vehicle","tree","machine"),help="Select reviewed subset; default all three")
     q.add_argument("--approve-reviewed-native",action="store_true",help="Explicit human/agent review of actual native proof required")
     a=q.parse_args()
     root=a.asset_root.resolve(strict=True);out=a.out.resolve()
@@ -19,7 +20,9 @@ def main():
     proof=json.loads(a.native_proof.read_text())
     out.mkdir(parents=True)
     catalog=[];reports=[]
-    for kind in ("vehicle","tree","machine"):
+    kinds=a.kind or ["vehicle","tree","machine"]
+    if len(set(kinds))!=len(kinds):q.error("Duplicate LOD kind")
+    for kind in kinds:
         stage_root=a.data/kind;summary=json.loads((stage_root/"lod.json").read_text())
         reviewed={n:h for n,h in proof[kind]["stages"]}
         source=(root/summary["source"]).resolve(strict=True)

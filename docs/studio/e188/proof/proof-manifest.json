@@ -1,0 +1,843 @@
+{
+  "schema_version": 1,
+  "complete_fresh_runs": [
+    "proof-e188-A",
+    "proof-e188-B"
+  ],
+  "prepare_equal": true,
+  "prepare_file_sha256": [
+    "d52f654b751aae8440edc49fa0d407c542c654bf36631d31a694ad0df1d7c618",
+    "d52f654b751aae8440edc49fa0d407c542c654bf36631d31a694ad0df1d7c618"
+  ],
+  "final_equal": true,
+  "final_file_sha256": [
+    "f9c1ca4bb9bc79880bbb5d7c913bc775e0ef3e6a03aff5435cb1ffa69ce53559",
+    "f9c1ca4bb9bc79880bbb5d7c913bc775e0ef3e6a03aff5435cb1ffa69ce53559"
+  ],
+  "native_png_count_each": 99,
+  "native_png_byte_identical_count": 99,
+  "native_png_sha256_A": {
+    "final-forest/00-forest-hero.png": "eed44070f2db38ab15cac9dbe495a5d5edefe8c1fbb21ab66c9873b1911bad91",
+    "lod-tree/compare-0.png": "6feba995be701462489402576e39cfbc545281b6d192e60a70c0538929b8070b",
+    "lod-tree/compare-1.png": "6f71a5e7a4dc43d70616d94b3aceb70adf9076402c463f8760b3d6dd4fc0a2df",
+    "lod-tree/sweep-000-lod0-px360.png": "5bc873fae6841da60029f95e39fe0930e68ea7925fd272f4469fa61612b9c0f1",
+    "lod-tree/sweep-003-lod0-px328.png": "89843c785a4c0244e43e0f60a98e528a628893e590716ab08c9c5ad6203018f0",
+    "lod-tree/sweep-006-lod0-px299.png": "f9ca5ef2385a169f3d615ae3d63846b81a642f8a7460cf00f0b7faedeff55a34",
+    "lod-tree/sweep-009-lod0-px272.png": "7761975140647aa570042838114d5769d9f825d17456d2112a72d0dfb9cb8019",
+    "lod-tree/sweep-012-lod0-px248.png": "801fd82be35b149219f70e33478884bfc2b64f2d96f3cecb099ccbf8d9562d22",
+    "lod-tree/sweep-015-lod0-px226.png": "2750b71de0f003f90d46c7019e721a157c2b979b1cacf82b34e7bab794305688",
+    "lod-tree/sweep-018-lod0-px206.png": "4cf0e4a7307d6369bb4a7b225634229b9062e959ff25476e70d1f6f7207ee68b",
+    "lod-tree/sweep-021-lod0-px188.png": "dc4c9d879595d23512c83857e2935add80f9e4f5b3f430276745b856e2da8696",
+    "lod-tree/sweep-024-lod0-px171.png": "4d0cb114c6d7047590555979e52ab09179139297822ee6cd76a9e5b3a7dde189",
+    "lod-tree/sweep-025-lod1-px166.png": "1519653c177da965ca3e5ab3c7e58dd75a62c764f9149246b4d6677cd8cf2db9",
+    "lod-tree/sweep-027-lod1-px156.png": "e94d867a9e331f50cf3b16515510b36290bf76ff250c19b18985f0c0ba035b52",
+    "lod-tree/sweep-030-lod1-px142.png": "16ee0ec7a4791a2ec3da2cefec65a509ce100932749381448c51fc8cee9695c5",
+    "lod-tree/sweep-033-lod1-px129.png": "dd849f32a903acbb171d4b1b669b6ac8a411a0e27d99d97ac8b9f4596a68ecb4",
+    "lod-tree/sweep-036-lod1-px118.png": "3906988e35e2cbc2f8eb17ff96e8b63dd2df9e12bcc99165498e964588b6adbe",
+    "lod-tree/sweep-039-lod1-px107.png": "4c3fa46946c260b37a476def7bafcf82f3c15a2dc45d017cd5e6b522581b67fd",
+    "lod-tree/sweep-042-lod1-px098.png": "1e2a87bacecc915109d3d21a17a245510e0f7c9139a6ebe448d31f52fe0ffb47",
+    "lod-tree/sweep-045-lod1-px095.png": "4a4c96b905a6eb86829de4590133d4a50f3744a441ab1b9fcae37378a10d3444",
+    "lod-tree/sweep-048-lod1-px104.png": "836d3662545db5159fa41d6b4ba54f77744605de800aee7cb37804a22bf85d1c",
+    "lod-tree/sweep-051-lod1-px114.png": "9f6b270a4609c5e55fffd219ce4ac3d15ca43acb9a1fe8b7c1fc18c1f7b0a59a",
+    "lod-tree/sweep-054-lod1-px125.png": "e3a3e6d871366a537ece912b44f06f081ef78ade3eaad1e78030b1b6df7f7392",
+    "lod-tree/sweep-057-lod1-px137.png": "e2065553aec2f1a6b177885e9f0627fe6780161b7d0609eaefe9d07c9f01a5a7",
+    "lod-tree/sweep-060-lod1-px151.png": "6cbb0041c23648d08f8bd3e41c0ed0bcb510098ed4cee61d8cb3e9f28af7a35d",
+    "lod-tree/sweep-063-lod1-px166.png": "1519653c177da965ca3e5ab3c7e58dd75a62c764f9149246b4d6677cd8cf2db9",
+    "lod-tree/sweep-066-lod1-px182.png": "006f631d2e9ddea20c461c88a35a49ba12159d683e6f58fb352ef963739e35bd",
+    "lod-tree/sweep-069-lod1-px200.png": "fcc70a79aa9b428d8929eddcbcc80c135d49874da217cba88f65fa6846bb4e3d",
+    "lod-tree/sweep-072-lod0-px219.png": "0ee48260824c39cf1dfa3816a505805c9aed638c535dc7caf5ddb6afe16092bb",
+    "lod-tree/sweep-075-lod0-px240.png": "ee58fe2f737ff2bf8153b42bfc2f1c9d07ed442d8634c61ce1e2778c85b97bcd",
+    "lod-tree/sweep-078-lod0-px264.png": "6e52e2b11105762447c4b11408261567722c3a54e05a4fbb406903a01860061d",
+    "lod-tree/sweep-081-lod0-px290.png": "50120ae3d8df9e5327f4f7c67cb648ed1dcc7754a9e9da31cfb73639cd32042d",
+    "lod-tree/sweep-084-lod0-px318.png": "ff48814c51242e9b80913c0967de7b70232e1d11616735800318b6783f5e5b04",
+    "lod-tree/sweep-087-lod0-px349.png": "2b712945c28e18e578d3e735e429c32f3ccafbf22f8a393cc3b4083a9ad6b7c5",
+    "lod-tree/sweep-088-lod0-px360.png": "5bc873fae6841da60029f95e39fe0930e68ea7925fd272f4469fa61612b9c0f1",
+    "lod-vehicle/compare-0.png": "d4b32033599a0154405d88caf60c6dec687dfc53fe5faced8c58df8643236ccd",
+    "lod-vehicle/compare-1.png": "d4b32033599a0154405d88caf60c6dec687dfc53fe5faced8c58df8643236ccd",
+    "lod-vehicle/compare-2.png": "dfde24756ebba76623f13721e4ee49c951ed84302fbc28d1cf3751cebe23b91e",
+    "lod-vehicle/sweep-000-lod0-px360.png": "792046c807673f1bd0450db46d0081966c0cfc305546dacfa709e3dc247846d8",
+    "lod-vehicle/sweep-003-lod0-px307.png": "b940efc1adcd45383b33954944d0cd72a42b84ecdb9a799a97ab068db2ff7866",
+    "lod-vehicle/sweep-006-lod0-px262.png": "ebaecb156ef3ad7179f58b0617932328dde7997502dfe6204bba006eed150a16",
+    "lod-vehicle/sweep-009-lod0-px224.png": "fadd209c0530bfed19c35f721eb79b14e03c15c559dd0fbcaa33e17e08547095",
+    "lod-vehicle/sweep-012-lod0-px191.png": "ca263aa98e7e4ea7c38ad1d8b913f26da3b89e2eb8bb854c9dbaf70584d64e35",
+    "lod-vehicle/sweep-014-lod1-px172.png": "cc7d14709b423b9d625a15fa2f6089e384a8f5095a2820ace77d7166c29f9f4a",
+    "lod-vehicle/sweep-015-lod1-px163.png": "d83618158616b5ad184a1b0aa8506f278f53c7232eb160bf69145f6d579acb14",
+    "lod-vehicle/sweep-018-lod1-px139.png": "942220ea548e2398db1e7e471c4f120c635eed87435b658221f9c6b7a352ff41",
+    "lod-vehicle/sweep-021-lod1-px119.png": "c4fea55a2cbe400f8f317e8a6e19f0039e9d6744fcfddb95b86eff54d78e6df9",
+    "lod-vehicle/sweep-024-lod1-px101.png": "c4af15b23580d3ef49009e2bf929b2e538815546940c0ce47a33d482dfefd6e2",
+    "lod-vehicle/sweep-027-lod1-px086.png": "19daabc42c8690d3fcb4df5c2c0592342f4e6f9eca4d0a29376d4956bddb0faa",
+    "lod-vehicle/sweep-030-lod1-px074.png": "7c44af36d72719741b79296024fedc6ccd870b1f602ebd84c14d8613eb7390bc",
+    "lod-vehicle/sweep-033-lod2-px063.png": "427e6c557004cec28a5bbd9e59d8e45261d4e29b98cecc76f1099a74e0bc2cf8",
+    "lod-vehicle/sweep-036-lod2-px054.png": "1fcc999b30ead6733fa3c71d316bedcc1a0951c92e5cde005c89bce607cf6d35",
+    "lod-vehicle/sweep-039-lod2-px046.png": "c5b252f34af1cfad0015e6ceb8984bf6d5a20fe1b43970f35fbd71bc5de6600a",
+    "lod-vehicle/sweep-042-lod2-px039.png": "ee4714d29beabff8b1c74942dbe15b81fad7a69311fb18992f33e6e8dfed543d",
+    "lod-vehicle/sweep-045-lod2-px037.png": "129406dfba5cf7d49f52d71d4ce91b9e4382b4211effe28683fddef0631f5653",
+    "lod-vehicle/sweep-048-lod2-px043.png": "3a6dcbbe0f973299d1aa8b904fe8b9e82647eab807f257842ecb4ffd6cdc2386",
+    "lod-vehicle/sweep-051-lod2-px051.png": "4a3657644dfa2bfa1d4c5d32ce028b8d9dd2a31e6a61d8dbe5ea4ef9d9279943",
+    "lod-vehicle/sweep-054-lod2-px060.png": "31b6af4c06d795e39f4f2db21d5cd3803aec37429e2501b67c06e9a48c831150",
+    "lod-vehicle/sweep-057-lod2-px070.png": "b184efdd23aaad445cbb61bfbe75e48100bbe022d2b35363ecc98a4df7ec1c97",
+    "lod-vehicle/sweep-060-lod1-px082.png": "872d45a1011271eed5ae6f8320006c887c57d90bec784ca15943ab899903aa2b",
+    "lod-vehicle/sweep-063-lod1-px096.png": "2dbb6069a067b7d0dcb301ee7d25afdbd76f658ef38ff3ed6a19ec0a668c0e76",
+    "lod-vehicle/sweep-066-lod1-px112.png": "152e5c7d9ef9f0eb62c7bb9026a9dd1dad5e21b01af884d278bdd4d00f084d31",
+    "lod-vehicle/sweep-069-lod1-px132.png": "10651288a2ee9cf38f0d8912a0aa2e7cb9608a2dee0ff502dbbaed1b4a0432f9",
+    "lod-vehicle/sweep-072-lod1-px154.png": "dc26d578b9dbda4aaae6b4356cc4a1be468e5569ee3dee9736f1827d39c9cb51",
+    "lod-vehicle/sweep-075-lod1-px181.png": "d879dab2791802291635e08e91b033e913184682504846f22e1c7894d71e7082",
+    "lod-vehicle/sweep-078-lod1-px212.png": "90a2fe555f349d9ff2154a40abb36c8aa1aef00d3bddfee4a1466098732c15e4",
+    "lod-vehicle/sweep-080-lod0-px236.png": "bfd4c407499d2b9e629e681a3199422d4e0c618aefa85126bc45afada95d609a",
+    "lod-vehicle/sweep-081-lod0-px249.png": "a8f1fd1cf9db1fc865bdb0750500716336db73e154ed07d31fda56981f6f24c2",
+    "lod-vehicle/sweep-084-lod0-px291.png": "893042b5996cfed575136d2bd40b1d04c3a060b365fe853a75c003add50f0f3b",
+    "lod-vehicle/sweep-087-lod0-px341.png": "d1a6728e934a8d3d33c315c80ed508748cd945d50b3315c131ebf4907b8e0d3c",
+    "lod-vehicle/sweep-088-lod0-px360.png": "792046c807673f1bd0450db46d0081966c0cfc305546dacfa709e3dc247846d8",
+    "runtime-forest/00-forest-hero.png": "fd24916cd9a4ee94d099ba1e4be2234dd7795168da773196d0ad7af22ab898a5",
+    "runtime-vehicle/00-vehicle-hero.png": "9accb696ea1844dbb4ce7fb037227eb5c94ab788f7032e52588f11c428e1964d",
+    "runtime-vehicle/01-vehicle-front.png": "874bf2248c56b639ee2c75dfd5cd6e6f136a9e4cc21120f911ef0c0646090dd4",
+    "runtime-vehicle/02-vehicle-rear.png": "6a6c33b513ed3b409b4417d234d354c8930a5eadb159b7ea565e40a95138b762",
+    "runtime-vehicle/03-vehicle-side.png": "66848941ec8008567ba0cc259bd6a390d9e328fcbe40f90a51a10753fb2e8783",
+    "runtime-vehicle/04-vehicle-underside.png": "720c28fe555cc53a5d82be943310575fc0325a21dc624c87c3df739fe4e2a4e7",
+    "runtime-vehicle/05-vehicle-hero-restored.png": "9accb696ea1844dbb4ce7fb037227eb5c94ab788f7032e52588f11c428e1964d",
+    "runtime-vehicle/06-vehicle-grazing.png": "346a6488e9295259283c60c9c2699b4f6977c9302b9618793d5cf576be2f8449",
+    "runtime-vehicle/07-vehicle-base.png": "ee59d4888061e205a8498d738a4688583aade8940c20b0b02b39463a02af58a2",
+    "runtime-vehicle/08-vehicle-normal.png": "af9888176ab389e3691c4d72294886e3bea0581327d9889478245837beb96fdb",
+    "runtime-vehicle/09-vehicle-ao.png": "3da8b97c1163c35397a40fd57157c9a25eddca8bb9d01e3252dec86470154ba1",
+    "runtime-vehicle/10-vehicle-roughness.png": "d6691a8dfa21e57669d333613a9d972be3f3714742203847e8d7b2a880a4ce9f",
+    "runtime-vehicle/11-vehicle-metallic.png": "8e5a617ff0e1d4c74a355e5eae844a1fdbcc8779b8c06e5cfc81e2650f60d1f6",
+    "runtime-vehicle/12-vehicle-emission.png": "47749e7f1223c26e832268648613d3b52e106ec8bce9ddeb6217034b41556a71",
+    "source-forest/00-forest-hero.png": "ab74c589255925c558bc63e7f9f6ce59160e61b5d886b6be25971eb2a61c28bb",
+    "source-vehicle/00-vehicle-hero.png": "5f552b04be4faa1f9ef9458e711a93419839a44b5cdf202fc97419906728dca0",
+    "source-vehicle/01-vehicle-front.png": "e3c121bfc6cbe31eefaac27ab874d62db85eed5ed9419d516543942bac0d91d8",
+    "source-vehicle/02-vehicle-rear.png": "2b7ea213916ccffb2a7df700d2796c2fae6962499acf9a1200284883c930e7e7",
+    "source-vehicle/03-vehicle-side.png": "4638fb2f2e60e2811e2c84c8648b6865201bf94d970870b36a9d0d610d376628",
+    "source-vehicle/04-vehicle-underside.png": "dc05835439a00f3c653d981ea016bce58b5e330fc14a8d44fc780beddddc5679",
+    "source-vehicle/05-vehicle-hero-restored.png": "5f552b04be4faa1f9ef9458e711a93419839a44b5cdf202fc97419906728dca0",
+    "source-vehicle/06-vehicle-grazing.png": "92eba169684a170f20969655ba952c09979ee2ef1dfda4a78873781587c2c4e9",
+    "source-vehicle/07-vehicle-base.png": "ee59d4888061e205a8498d738a4688583aade8940c20b0b02b39463a02af58a2",
+    "source-vehicle/08-vehicle-normal.png": "af9888176ab389e3691c4d72294886e3bea0581327d9889478245837beb96fdb",
+    "source-vehicle/09-vehicle-ao.png": "3da8b97c1163c35397a40fd57157c9a25eddca8bb9d01e3252dec86470154ba1",
+    "source-vehicle/10-vehicle-roughness.png": "d6691a8dfa21e57669d333613a9d972be3f3714742203847e8d7b2a880a4ce9f",
+    "source-vehicle/11-vehicle-metallic.png": "8e5a617ff0e1d4c74a355e5eae844a1fdbcc8779b8c06e5cfc81e2650f60d1f6",
+    "source-vehicle/12-vehicle-emission.png": "47749e7f1223c26e832268648613d3b52e106ec8bce9ddeb6217034b41556a71"
+  },
+  "native_png_sha256_B": {
+    "final-forest/00-forest-hero.png": "eed44070f2db38ab15cac9dbe495a5d5edefe8c1fbb21ab66c9873b1911bad91",
+    "lod-tree/compare-0.png": "6feba995be701462489402576e39cfbc545281b6d192e60a70c0538929b8070b",
+    "lod-tree/compare-1.png": "6f71a5e7a4dc43d70616d94b3aceb70adf9076402c463f8760b3d6dd4fc0a2df",
+    "lod-tree/sweep-000-lod0-px360.png": "5bc873fae6841da60029f95e39fe0930e68ea7925fd272f4469fa61612b9c0f1",
+    "lod-tree/sweep-003-lod0-px328.png": "89843c785a4c0244e43e0f60a98e528a628893e590716ab08c9c5ad6203018f0",
+    "lod-tree/sweep-006-lod0-px299.png": "f9ca5ef2385a169f3d615ae3d63846b81a642f8a7460cf00f0b7faedeff55a34",
+    "lod-tree/sweep-009-lod0-px272.png": "7761975140647aa570042838114d5769d9f825d17456d2112a72d0dfb9cb8019",
+    "lod-tree/sweep-012-lod0-px248.png": "801fd82be35b149219f70e33478884bfc2b64f2d96f3cecb099ccbf8d9562d22",
+    "lod-tree/sweep-015-lod0-px226.png": "2750b71de0f003f90d46c7019e721a157c2b979b1cacf82b34e7bab794305688",
+    "lod-tree/sweep-018-lod0-px206.png": "4cf0e4a7307d6369bb4a7b225634229b9062e959ff25476e70d1f6f7207ee68b",
+    "lod-tree/sweep-021-lod0-px188.png": "dc4c9d879595d23512c83857e2935add80f9e4f5b3f430276745b856e2da8696",
+    "lod-tree/sweep-024-lod0-px171.png": "4d0cb114c6d7047590555979e52ab09179139297822ee6cd76a9e5b3a7dde189",
+    "lod-tree/sweep-025-lod1-px166.png": "1519653c177da965ca3e5ab3c7e58dd75a62c764f9149246b4d6677cd8cf2db9",
+    "lod-tree/sweep-027-lod1-px156.png": "e94d867a9e331f50cf3b16515510b36290bf76ff250c19b18985f0c0ba035b52",
+    "lod-tree/sweep-030-lod1-px142.png": "16ee0ec7a4791a2ec3da2cefec65a509ce100932749381448c51fc8cee9695c5",
+    "lod-tree/sweep-033-lod1-px129.png": "dd849f32a903acbb171d4b1b669b6ac8a411a0e27d99d97ac8b9f4596a68ecb4",
+    "lod-tree/sweep-036-lod1-px118.png": "3906988e35e2cbc2f8eb17ff96e8b63dd2df9e12bcc99165498e964588b6adbe",
+    "lod-tree/sweep-039-lod1-px107.png": "4c3fa46946c260b37a476def7bafcf82f3c15a2dc45d017cd5e6b522581b67fd",
+    "lod-tree/sweep-042-lod1-px098.png": "1e2a87bacecc915109d3d21a17a245510e0f7c9139a6ebe448d31f52fe0ffb47",
+    "lod-tree/sweep-045-lod1-px095.png": "4a4c96b905a6eb86829de4590133d4a50f3744a441ab1b9fcae37378a10d3444",
+    "lod-tree/sweep-048-lod1-px104.png": "836d3662545db5159fa41d6b4ba54f77744605de800aee7cb37804a22bf85d1c",
+    "lod-tree/sweep-051-lod1-px114.png": "9f6b270a4609c5e55fffd219ce4ac3d15ca43acb9a1fe8b7c1fc18c1f7b0a59a",
+    "lod-tree/sweep-054-lod1-px125.png": "e3a3e6d871366a537ece912b44f06f081ef78ade3eaad1e78030b1b6df7f7392",
+    "lod-tree/sweep-057-lod1-px137.png": "e2065553aec2f1a6b177885e9f0627fe6780161b7d0609eaefe9d07c9f01a5a7",
+    "lod-tree/sweep-060-lod1-px151.png": "6cbb0041c23648d08f8bd3e41c0ed0bcb510098ed4cee61d8cb3e9f28af7a35d",
+    "lod-tree/sweep-063-lod1-px166.png": "1519653c177da965ca3e5ab3c7e58dd75a62c764f9149246b4d6677cd8cf2db9",
+    "lod-tree/sweep-066-lod1-px182.png": "006f631d2e9ddea20c461c88a35a49ba12159d683e6f58fb352ef963739e35bd",
+    "lod-tree/sweep-069-lod1-px200.png": "fcc70a79aa9b428d8929eddcbcc80c135d49874da217cba88f65fa6846bb4e3d",
+    "lod-tree/sweep-072-lod0-px219.png": "0ee48260824c39cf1dfa3816a505805c9aed638c535dc7caf5ddb6afe16092bb",
+    "lod-tree/sweep-075-lod0-px240.png": "ee58fe2f737ff2bf8153b42bfc2f1c9d07ed442d8634c61ce1e2778c85b97bcd",
+    "lod-tree/sweep-078-lod0-px264.png": "6e52e2b11105762447c4b11408261567722c3a54e05a4fbb406903a01860061d",
+    "lod-tree/sweep-081-lod0-px290.png": "50120ae3d8df9e5327f4f7c67cb648ed1dcc7754a9e9da31cfb73639cd32042d",
+    "lod-tree/sweep-084-lod0-px318.png": "ff48814c51242e9b80913c0967de7b70232e1d11616735800318b6783f5e5b04",
+    "lod-tree/sweep-087-lod0-px349.png": "2b712945c28e18e578d3e735e429c32f3ccafbf22f8a393cc3b4083a9ad6b7c5",
+    "lod-tree/sweep-088-lod0-px360.png": "5bc873fae6841da60029f95e39fe0930e68ea7925fd272f4469fa61612b9c0f1",
+    "lod-vehicle/compare-0.png": "d4b32033599a0154405d88caf60c6dec687dfc53fe5faced8c58df8643236ccd",
+    "lod-vehicle/compare-1.png": "d4b32033599a0154405d88caf60c6dec687dfc53fe5faced8c58df8643236ccd",
+    "lod-vehicle/compare-2.png": "dfde24756ebba76623f13721e4ee49c951ed84302fbc28d1cf3751cebe23b91e",
+    "lod-vehicle/sweep-000-lod0-px360.png": "792046c807673f1bd0450db46d0081966c0cfc305546dacfa709e3dc247846d8",
+    "lod-vehicle/sweep-003-lod0-px307.png": "b940efc1adcd45383b33954944d0cd72a42b84ecdb9a799a97ab068db2ff7866",
+    "lod-vehicle/sweep-006-lod0-px262.png": "ebaecb156ef3ad7179f58b0617932328dde7997502dfe6204bba006eed150a16",
+    "lod-vehicle/sweep-009-lod0-px224.png": "fadd209c0530bfed19c35f721eb79b14e03c15c559dd0fbcaa33e17e08547095",
+    "lod-vehicle/sweep-012-lod0-px191.png": "ca263aa98e7e4ea7c38ad1d8b913f26da3b89e2eb8bb854c9dbaf70584d64e35",
+    "lod-vehicle/sweep-014-lod1-px172.png": "cc7d14709b423b9d625a15fa2f6089e384a8f5095a2820ace77d7166c29f9f4a",
+    "lod-vehicle/sweep-015-lod1-px163.png": "d83618158616b5ad184a1b0aa8506f278f53c7232eb160bf69145f6d579acb14",
+    "lod-vehicle/sweep-018-lod1-px139.png": "942220ea548e2398db1e7e471c4f120c635eed87435b658221f9c6b7a352ff41",
+    "lod-vehicle/sweep-021-lod1-px119.png": "c4fea55a2cbe400f8f317e8a6e19f0039e9d6744fcfddb95b86eff54d78e6df9",
+    "lod-vehicle/sweep-024-lod1-px101.png": "c4af15b23580d3ef49009e2bf929b2e538815546940c0ce47a33d482dfefd6e2",
+    "lod-vehicle/sweep-027-lod1-px086.png": "19daabc42c8690d3fcb4df5c2c0592342f4e6f9eca4d0a29376d4956bddb0faa",
+    "lod-vehicle/sweep-030-lod1-px074.png": "7c44af36d72719741b79296024fedc6ccd870b1f602ebd84c14d8613eb7390bc",
+    "lod-vehicle/sweep-033-lod2-px063.png": "427e6c557004cec28a5bbd9e59d8e45261d4e29b98cecc76f1099a74e0bc2cf8",
+    "lod-vehicle/sweep-036-lod2-px054.png": "1fcc999b30ead6733fa3c71d316bedcc1a0951c92e5cde005c89bce607cf6d35",
+    "lod-vehicle/sweep-039-lod2-px046.png": "c5b252f34af1cfad0015e6ceb8984bf6d5a20fe1b43970f35fbd71bc5de6600a",
+    "lod-vehicle/sweep-042-lod2-px039.png": "ee4714d29beabff8b1c74942dbe15b81fad7a69311fb18992f33e6e8dfed543d",
+    "lod-vehicle/sweep-045-lod2-px037.png": "129406dfba5cf7d49f52d71d4ce91b9e4382b4211effe28683fddef0631f5653",
+    "lod-vehicle/sweep-048-lod2-px043.png": "3a6dcbbe0f973299d1aa8b904fe8b9e82647eab807f257842ecb4ffd6cdc2386",
+    "lod-vehicle/sweep-051-lod2-px051.png": "4a3657644dfa2bfa1d4c5d32ce028b8d9dd2a31e6a61d8dbe5ea4ef9d9279943",
+    "lod-vehicle/sweep-054-lod2-px060.png": "31b6af4c06d795e39f4f2db21d5cd3803aec37429e2501b67c06e9a48c831150",
+    "lod-vehicle/sweep-057-lod2-px070.png": "b184efdd23aaad445cbb61bfbe75e48100bbe022d2b35363ecc98a4df7ec1c97",
+    "lod-vehicle/sweep-060-lod1-px082.png": "872d45a1011271eed5ae6f8320006c887c57d90bec784ca15943ab899903aa2b",
+    "lod-vehicle/sweep-063-lod1-px096.png": "2dbb6069a067b7d0dcb301ee7d25afdbd76f658ef38ff3ed6a19ec0a668c0e76",
+    "lod-vehicle/sweep-066-lod1-px112.png": "152e5c7d9ef9f0eb62c7bb9026a9dd1dad5e21b01af884d278bdd4d00f084d31",
+    "lod-vehicle/sweep-069-lod1-px132.png": "10651288a2ee9cf38f0d8912a0aa2e7cb9608a2dee0ff502dbbaed1b4a0432f9",
+    "lod-vehicle/sweep-072-lod1-px154.png": "dc26d578b9dbda4aaae6b4356cc4a1be468e5569ee3dee9736f1827d39c9cb51",
+    "lod-vehicle/sweep-075-lod1-px181.png": "d879dab2791802291635e08e91b033e913184682504846f22e1c7894d71e7082",
+    "lod-vehicle/sweep-078-lod1-px212.png": "90a2fe555f349d9ff2154a40abb36c8aa1aef00d3bddfee4a1466098732c15e4",
+    "lod-vehicle/sweep-080-lod0-px236.png": "bfd4c407499d2b9e629e681a3199422d4e0c618aefa85126bc45afada95d609a",
+    "lod-vehicle/sweep-081-lod0-px249.png": "a8f1fd1cf9db1fc865bdb0750500716336db73e154ed07d31fda56981f6f24c2",
+    "lod-vehicle/sweep-084-lod0-px291.png": "893042b5996cfed575136d2bd40b1d04c3a060b365fe853a75c003add50f0f3b",
+    "lod-vehicle/sweep-087-lod0-px341.png": "d1a6728e934a8d3d33c315c80ed508748cd945d50b3315c131ebf4907b8e0d3c",
+    "lod-vehicle/sweep-088-lod0-px360.png": "792046c807673f1bd0450db46d0081966c0cfc305546dacfa709e3dc247846d8",
+    "runtime-forest/00-forest-hero.png": "fd24916cd9a4ee94d099ba1e4be2234dd7795168da773196d0ad7af22ab898a5",
+    "runtime-vehicle/00-vehicle-hero.png": "9accb696ea1844dbb4ce7fb037227eb5c94ab788f7032e52588f11c428e1964d",
+    "runtime-vehicle/01-vehicle-front.png": "874bf2248c56b639ee2c75dfd5cd6e6f136a9e4cc21120f911ef0c0646090dd4",
+    "runtime-vehicle/02-vehicle-rear.png": "6a6c33b513ed3b409b4417d234d354c8930a5eadb159b7ea565e40a95138b762",
+    "runtime-vehicle/03-vehicle-side.png": "66848941ec8008567ba0cc259bd6a390d9e328fcbe40f90a51a10753fb2e8783",
+    "runtime-vehicle/04-vehicle-underside.png": "720c28fe555cc53a5d82be943310575fc0325a21dc624c87c3df739fe4e2a4e7",
+    "runtime-vehicle/05-vehicle-hero-restored.png": "9accb696ea1844dbb4ce7fb037227eb5c94ab788f7032e52588f11c428e1964d",
+    "runtime-vehicle/06-vehicle-grazing.png": "346a6488e9295259283c60c9c2699b4f6977c9302b9618793d5cf576be2f8449",
+    "runtime-vehicle/07-vehicle-base.png": "ee59d4888061e205a8498d738a4688583aade8940c20b0b02b39463a02af58a2",
+    "runtime-vehicle/08-vehicle-normal.png": "af9888176ab389e3691c4d72294886e3bea0581327d9889478245837beb96fdb",
+    "runtime-vehicle/09-vehicle-ao.png": "3da8b97c1163c35397a40fd57157c9a25eddca8bb9d01e3252dec86470154ba1",
+    "runtime-vehicle/10-vehicle-roughness.png": "d6691a8dfa21e57669d333613a9d972be3f3714742203847e8d7b2a880a4ce9f",
+    "runtime-vehicle/11-vehicle-metallic.png": "8e5a617ff0e1d4c74a355e5eae844a1fdbcc8779b8c06e5cfc81e2650f60d1f6",
+    "runtime-vehicle/12-vehicle-emission.png": "47749e7f1223c26e832268648613d3b52e106ec8bce9ddeb6217034b41556a71",
+    "source-forest/00-forest-hero.png": "ab74c589255925c558bc63e7f9f6ce59160e61b5d886b6be25971eb2a61c28bb",
+    "source-vehicle/00-vehicle-hero.png": "5f552b04be4faa1f9ef9458e711a93419839a44b5cdf202fc97419906728dca0",
+    "source-vehicle/01-vehicle-front.png": "e3c121bfc6cbe31eefaac27ab874d62db85eed5ed9419d516543942bac0d91d8",
+    "source-vehicle/02-vehicle-rear.png": "2b7ea213916ccffb2a7df700d2796c2fae6962499acf9a1200284883c930e7e7",
+    "source-vehicle/03-vehicle-side.png": "4638fb2f2e60e2811e2c84c8648b6865201bf94d970870b36a9d0d610d376628",
+    "source-vehicle/04-vehicle-underside.png": "dc05835439a00f3c653d981ea016bce58b5e330fc14a8d44fc780beddddc5679",
+    "source-vehicle/05-vehicle-hero-restored.png": "5f552b04be4faa1f9ef9458e711a93419839a44b5cdf202fc97419906728dca0",
+    "source-vehicle/06-vehicle-grazing.png": "92eba169684a170f20969655ba952c09979ee2ef1dfda4a78873781587c2c4e9",
+    "source-vehicle/07-vehicle-base.png": "ee59d4888061e205a8498d738a4688583aade8940c20b0b02b39463a02af58a2",
+    "source-vehicle/08-vehicle-normal.png": "af9888176ab389e3691c4d72294886e3bea0581327d9889478245837beb96fdb",
+    "source-vehicle/09-vehicle-ao.png": "3da8b97c1163c35397a40fd57157c9a25eddca8bb9d01e3252dec86470154ba1",
+    "source-vehicle/10-vehicle-roughness.png": "d6691a8dfa21e57669d333613a9d972be3f3714742203847e8d7b2a880a4ce9f",
+    "source-vehicle/11-vehicle-metallic.png": "8e5a617ff0e1d4c74a355e5eae844a1fdbcc8779b8c06e5cfc81e2650f60d1f6",
+    "source-vehicle/12-vehicle-emission.png": "47749e7f1223c26e832268648613d3b52e106ec8bce9ddeb6217034b41556a71"
+  },
+  "native_exe_sha256": {
+    "e175": "136e05e8981eedb6e5ef7b7531e9aeb4d601396d680753230e552b3b7b36c413",
+    "e174": "ed912fca84a003e8d4466561aedfa9739a2169849c7fdfdc254a7bbe35bbac14"
+  },
+  "cameras": {
+    "proof-e188-A": {
+      "source-vehicle": [
+        "E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0"
+      ],
+      "runtime-vehicle": [
+        "E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0"
+      ],
+      "source-forest": [
+        "E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0"
+      ],
+      "runtime-forest": [
+        "E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0"
+      ],
+      "final-forest": [
+        "E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0"
+      ]
+    },
+    "proof-e188-B": {
+      "source-vehicle": [
+        "E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0"
+      ],
+      "runtime-vehicle": [
+        "E175 capture vehicle-hero | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-front | vehicle Beauty yaw=3.141593 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-rear | vehicle Beauty yaw=0.000000 pitch=0.120000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-side | vehicle Beauty yaw=1.570796 pitch=0.130000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-underside | vehicle Beauty yaw=0.620000 pitch=-1.050000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-hero-restored | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=0 tangents=0",
+        "E175 capture vehicle-grazing | vehicle Beauty yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-base | vehicle Base yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-normal | vehicle Normal yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-ao | vehicle Occlusion yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-roughness | vehicle Roughness yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-metallic | vehicle Metallic yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0",
+        "E175 capture vehicle-emission | vehicle Emission yaw=4.013186 pitch=0.400000 distance=8.034871 target=Vec3(0.0, 1.2372208, 0.0050001144) coarse=false lights=1 tangents=0"
+      ],
+      "source-forest": [
+        "E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0"
+      ],
+      "runtime-forest": [
+        "E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0"
+      ],
+      "final-forest": [
+        "E175 capture forest-hero | forest Beauty yaw=4.013186 pitch=0.400000 distance=59.056835 target=Vec3(-0.18248558, 3.2295854, -1.6957483) coarse=false lights=0 tangents=0"
+      ]
+    }
+  },
+  "native_group_counts": {
+    "proof-e188-A": {
+      "source-forest": "E175 E168 Frostbl\u00c3\u00bcten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m",
+      "runtime-forest": "E175 E168 Frostbl\u00c3\u00bcten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m",
+      "final-forest": "E175 E168 Frostbl\u00c3\u00bcten-Lichtung: 111 anchors, 87216 source triangles, max 6.58m"
+    },
+    "proof-e188-B": {
+      "source-forest": "E175 E168 Frostbl\u00c3\u00bcten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m",
+      "runtime-forest": "E175 E168 Frostbl\u00c3\u00bcten-Lichtung: 111 anchors, 87722 source triangles, max 6.58m",
+      "final-forest": "E175 E168 Frostbl\u00c3\u00bcten-Lichtung: 111 anchors, 87216 source triangles, max 6.58m"
+    }
+  },
+  "lod_sweeps": {
+    "proof-e188-A": {
+      "vehicle": [
+        "E174_SWITCH step=14 from=0 to=1 projected_px=171.641 seat_error=0e0",
+        "E174_SWITCH step=33 from=1 to=2 projected_px=62.814 seat_error=0e0",
+        "E174_SWITCH step=60 from=2 to=1 projected_px=81.836 seat_error=0e0",
+        "E174_SWITCH step=80 from=1 to=0 projected_px=235.768 seat_error=0e0",
+        "E174_NATIVE_PASS vehicle switches=4 images=36 seat_error=0e0"
+      ],
+      "tree": [
+        "E174_SWITCH step=25 from=0 to=1 projected_px=165.619 seat_error=0e0",
+        "E174_SWITCH step=72 from=1 to=0 projected_px=219.028 seat_error=0e0",
+        "E174_NATIVE_PASS tree switches=2 images=34 seat_error=0e0"
+      ]
+    },
+    "proof-e188-B": {
+      "vehicle": [
+        "E174_SWITCH step=14 from=0 to=1 projected_px=171.641 seat_error=0e0",
+        "E174_SWITCH step=33 from=1 to=2 projected_px=62.814 seat_error=0e0",
+        "E174_SWITCH step=60 from=2 to=1 projected_px=81.836 seat_error=0e0",
+        "E174_SWITCH step=80 from=1 to=0 projected_px=235.768 seat_error=0e0",
+        "E174_NATIVE_PASS vehicle switches=4 images=36 seat_error=0e0"
+      ],
+      "tree": [
+        "E174_SWITCH step=25 from=0 to=1 projected_px=165.619 seat_error=0e0",
+        "E174_SWITCH step=72 from=1 to=0 projected_px=219.028 seat_error=0e0",
+        "E174_NATIVE_PASS tree switches=2 images=34 seat_error=0e0"
+      ]
+    }
+  },
+  "pixel_measurements": {
+    "proof-e188-A": {
+      "source_vs_rejected_group": {
+        "size": [
+          1280,
+          720
+        ],
+        "changed_pixels": 8141,
+        "diff_bbox": [
+          401,
+          271,
+          893,
+          537
+        ],
+        "mean_absolute_rgb_8bit": [
+          0.46401258680555557,
+          0.5370703125,
+          0.4072504340277778
+        ]
+      },
+      "source_vs_curated_group": {
+        "size": [
+          1280,
+          720
+        ],
+        "changed_pixels": 145,
+        "diff_bbox": [
+          576,
+          394,
+          596,
+          501
+        ],
+        "mean_absolute_rgb_8bit": [
+          0.00047743055555555554,
+          0.0005826822916666667,
+          0.0004915364583333333
+        ]
+      },
+      "source_vs_runtime_vehicle": {
+        "00-vehicle-hero.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 16297,
+          "diff_bbox": [
+            391,
+            206,
+            861,
+            593
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.10063151041666667,
+            0.08473524305555556,
+            0.035208333333333335
+          ]
+        },
+        "01-vehicle-front.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 26151,
+          "diff_bbox": [
+            494,
+            249,
+            792,
+            541
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.2970138888888889,
+            0.24127387152777777,
+            0.08345594618055556
+          ]
+        },
+        "02-vehicle-rear.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 28045,
+          "diff_bbox": [
+            484,
+            242,
+            794,
+            543
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.15986979166666668,
+            0.3115744357638889,
+            0.3759884982638889
+          ]
+        },
+        "03-vehicle-side.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 33380,
+          "diff_bbox": [
+            391,
+            225,
+            884,
+            514
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.3045073784722222,
+            0.10756401909722223,
+            0.1553634982638889
+          ]
+        },
+        "04-vehicle-underside.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 2372,
+          "diff_bbox": [
+            387,
+            108,
+            851,
+            595
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.003742404513888889,
+            0.004951171875,
+            0.005345052083333334
+          ]
+        },
+        "05-vehicle-hero-restored.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 16297,
+          "diff_bbox": [
+            391,
+            206,
+            861,
+            593
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.10063151041666667,
+            0.08473524305555556,
+            0.035208333333333335
+          ]
+        },
+        "06-vehicle-grazing.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 15644,
+          "diff_bbox": [
+            391,
+            210,
+            855,
+            593
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.05765842013888889,
+            0.05706705729166667,
+            0.07954318576388889
+          ]
+        },
+        "07-vehicle-base.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "08-vehicle-normal.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "09-vehicle-ao.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "10-vehicle-roughness.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "11-vehicle-metallic.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "12-vehicle-emission.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "package_static_pass": 3
+    },
+    "proof-e188-B": {
+      "source_vs_rejected_group": {
+        "size": [
+          1280,
+          720
+        ],
+        "changed_pixels": 8141,
+        "diff_bbox": [
+          401,
+          271,
+          893,
+          537
+        ],
+        "mean_absolute_rgb_8bit": [
+          0.46401258680555557,
+          0.5370703125,
+          0.4072504340277778
+        ]
+      },
+      "source_vs_curated_group": {
+        "size": [
+          1280,
+          720
+        ],
+        "changed_pixels": 145,
+        "diff_bbox": [
+          576,
+          394,
+          596,
+          501
+        ],
+        "mean_absolute_rgb_8bit": [
+          0.00047743055555555554,
+          0.0005826822916666667,
+          0.0004915364583333333
+        ]
+      },
+      "source_vs_runtime_vehicle": {
+        "00-vehicle-hero.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 16297,
+          "diff_bbox": [
+            391,
+            206,
+            861,
+            593
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.10063151041666667,
+            0.08473524305555556,
+            0.035208333333333335
+          ]
+        },
+        "01-vehicle-front.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 26151,
+          "diff_bbox": [
+            494,
+            249,
+            792,
+            541
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.2970138888888889,
+            0.24127387152777777,
+            0.08345594618055556
+          ]
+        },
+        "02-vehicle-rear.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 28045,
+          "diff_bbox": [
+            484,
+            242,
+            794,
+            543
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.15986979166666668,
+            0.3115744357638889,
+            0.3759884982638889
+          ]
+        },
+        "03-vehicle-side.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 33380,
+          "diff_bbox": [
+            391,
+            225,
+            884,
+            514
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.3045073784722222,
+            0.10756401909722223,
+            0.1553634982638889
+          ]
+        },
+        "04-vehicle-underside.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 2372,
+          "diff_bbox": [
+            387,
+            108,
+            851,
+            595
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.003742404513888889,
+            0.004951171875,
+            0.005345052083333334
+          ]
+        },
+        "05-vehicle-hero-restored.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 16297,
+          "diff_bbox": [
+            391,
+            206,
+            861,
+            593
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.10063151041666667,
+            0.08473524305555556,
+            0.035208333333333335
+          ]
+        },
+        "06-vehicle-grazing.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 15644,
+          "diff_bbox": [
+            391,
+            210,
+            855,
+            593
+          ],
+          "mean_absolute_rgb_8bit": [
+            0.05765842013888889,
+            0.05706705729166667,
+            0.07954318576388889
+          ]
+        },
+        "07-vehicle-base.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "08-vehicle-normal.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "09-vehicle-ao.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "10-vehicle-roughness.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "11-vehicle-metallic.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "12-vehicle-emission.png": {
+          "size": [
+            1280,
+            720
+          ],
+          "changed_pixels": 0,
+          "diff_bbox": null,
+          "mean_absolute_rgb_8bit": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "package_static_pass": 3
+    }
+  }
+}

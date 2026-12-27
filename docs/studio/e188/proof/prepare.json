@@ -1,0 +1,1262 @@
+{
+  "schema_version": 1,
+  "repository_commit": "f7e59c85b72d53ee8f402759cc20d3bb56cd1c0c",
+  "group": "forest_clearing",
+  "seed": 168,
+  "instances": {
+    "birch_b": 10,
+    "bush_a": 7,
+    "bush_flowering": 9,
+    "grass_sparse": 49,
+    "moss_patch_a": 9,
+    "pine_a": 3,
+    "pine_b": 1,
+    "pine_sapling": 2,
+    "pine_sparse": 6,
+    "plant_flowering": 12,
+    "stone_a": 1,
+    "stone_b": 1,
+    "stone_cluster": 1
+  },
+  "placements_sha256": "5a3c4afc5e2139df66ff2dbbb1d2c5ae90fea19866a3cdad3ed5908e6433a923",
+  "original_group_triangles": 87722,
+  "group_candidate_models": [
+    "birch_a",
+    "birch_b",
+    "bush_a",
+    "bush_flowering",
+    "grass_sparse",
+    "moss_patch_a",
+    "pine_a",
+    "pine_b",
+    "pine_sapling",
+    "pine_sparse",
+    "plant_flowering",
+    "stone_a",
+    "stone_b",
+    "stone_cluster"
+  ],
+  "models": {
+    "vehicle": {
+      "source_url": "models/transport/g_klasse.glb",
+      "source_sha256": "bb3b7af5f1246c70092ad2841b486612ccbe133cfecbbcf10887f98d614af91d",
+      "source_dependencies": {
+        "../../materials/trims/vehicles/base_color.png": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97",
+        "../../materials/trims/vehicles/normal.png": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a",
+        "../../materials/trims/vehicles/orm.png": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740"
+      },
+      "source_triangles": 32504,
+      "source_mesh_bytes": 1783008,
+      "portable_mip0_mapping": [],
+      "export_sha256": "83c170029f7dc62d83fb2d97476315fbca0510453966a30b0b1bb71f66078498",
+      "export_manifest_source_sha256": "bb3b7af5f1246c70092ad2841b486612ccbe133cfecbbcf10887f98d614af91d",
+      "authoring_input_sha256": "bb3b7af5f1246c70092ad2841b486612ccbe133cfecbbcf10887f98d614af91d",
+      "runtime_sha256": "b3698a10deb489ffc15225cfa7116030c20081216c826caf3d63c4ac59ca78fd",
+      "runtime_triangle_count": 32504,
+      "runtime_mesh_bytes": 2541768,
+      "runtime_dependencies": {
+        "../../materials/trims/vehicles/base_color.png": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97",
+        "../../materials/trims/vehicles/normal.png": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a",
+        "../../materials/trims/vehicles/orm.png": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 1.1444091807533141e-07,
+        "geometry": {
+          "source_triangles": 32504,
+          "export_triangles": 32504,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 5.7220459037665705e-08,
+          "max_corner_normal_delta": 0.0004127919673919678,
+          "max_used_uv_delta": 2.9802322387695312e-08,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 28,
+        "texture_roles": 24
+      },
+      "runtime_manifest": "manifests/vehicle.json",
+      "license": "project authored / E152 vehicle trim library"
+    },
+    "birch_a": {
+      "source_url": "nature/models/birch_a.glb",
+      "source_sha256": "3a51d4985dbdbc1de17dee709b9edb6ac163659d07825e01079da68aa20204d0",
+      "source_dependencies": {
+        "textures/birchtree_bark.ktx2": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+        "textures/birchtree_bark_normal.ktx2": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+        "textures/birchtree_leaves.ktx2": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9"
+      },
+      "source_triangles": 3562,
+      "source_mesh_bytes": 185304,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/birchtree_bark.ktx2",
+          "canonical_sha256": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+          "portable_uri": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e.png",
+          "portable_sha256": "149ad447cc659f1449ac5c0abf4e4ca628ae5401d34c0496f340b98f1cad8280",
+          "mip0_rgba_sha256": "66c5490ab6f4f6b8b397c8679f407af84df019c0ec293d267878dccf4bb100f5"
+        },
+        {
+          "source_uri": "textures/birchtree_bark_normal.ktx2",
+          "canonical_sha256": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+          "portable_uri": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806.png",
+          "portable_sha256": "5e8527497746466fee78fde9e975fbaae33e82351d318e11ff2b9bf72746cd58",
+          "mip0_rgba_sha256": "4763d1566f576e750933eaf4e806eb0ba1fc3ceebca7268c037b33608d074746"
+        },
+        {
+          "source_uri": "textures/birchtree_leaves.ktx2",
+          "canonical_sha256": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9",
+          "portable_uri": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9.png",
+          "portable_sha256": "f945b8bdda332f63fd64d16b662710d18c378af7cc07dae964abd23ee951b1fe",
+          "mip0_rgba_sha256": "d0a0d79b57c20d1c2c49e91bbd0d58a8b107eba96c29c49343b3cf694c66b285"
+        }
+      ],
+      "export_sha256": "e9546458c58547560c6829bde83d2aaa1839764ddee457a69d6fc02f70af25d4",
+      "export_manifest_source_sha256": "4665e67ffe68f424c9281dc4f060ba02615bd1a6ccc5a11c708810bac2a9f9d6",
+      "authoring_input_sha256": "4665e67ffe68f424c9281dc4f060ba02615bd1a6ccc5a11c708810bac2a9f9d6",
+      "runtime_sha256": "a53a2696dec1e8adb17065cf1da1cb89724a5c456b08806e261e2f32df2f01b2",
+      "runtime_triangle_count": 3562,
+      "runtime_mesh_bytes": 199068,
+      "runtime_dependencies": {
+        "textures/birchtree_bark.ktx2": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+        "textures/birchtree_bark_normal.ktx2": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+        "textures/birchtree_leaves.ktx2": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 3562,
+          "export_triangles": 3562,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.000572326360270381,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 3
+      },
+      "runtime_manifest": "manifests/birch_a.json",
+      "license": "BirchTrees"
+    },
+    "birch_b": {
+      "source_url": "nature/models/birch_b.glb",
+      "source_sha256": "7837814d9d424574ce6d792fb675d0d3e5dd9905e489349283d145326683575d",
+      "source_dependencies": {
+        "textures/birchtree_bark.ktx2": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+        "textures/birchtree_bark_normal.ktx2": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+        "textures/birchtree_leaves.ktx2": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9"
+      },
+      "source_triangles": 4520,
+      "source_mesh_bytes": 237792,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/birchtree_bark.ktx2",
+          "canonical_sha256": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+          "portable_uri": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e.png",
+          "portable_sha256": "149ad447cc659f1449ac5c0abf4e4ca628ae5401d34c0496f340b98f1cad8280",
+          "mip0_rgba_sha256": "66c5490ab6f4f6b8b397c8679f407af84df019c0ec293d267878dccf4bb100f5"
+        },
+        {
+          "source_uri": "textures/birchtree_bark_normal.ktx2",
+          "canonical_sha256": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+          "portable_uri": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806.png",
+          "portable_sha256": "5e8527497746466fee78fde9e975fbaae33e82351d318e11ff2b9bf72746cd58",
+          "mip0_rgba_sha256": "4763d1566f576e750933eaf4e806eb0ba1fc3ceebca7268c037b33608d074746"
+        },
+        {
+          "source_uri": "textures/birchtree_leaves.ktx2",
+          "canonical_sha256": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9",
+          "portable_uri": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9.png",
+          "portable_sha256": "f945b8bdda332f63fd64d16b662710d18c378af7cc07dae964abd23ee951b1fe",
+          "mip0_rgba_sha256": "d0a0d79b57c20d1c2c49e91bbd0d58a8b107eba96c29c49343b3cf694c66b285"
+        }
+      ],
+      "export_sha256": "9d479c29fa11fb6b229f3cf20e758dfdcee3b37f814d49bde73ff5c0e65c691c",
+      "export_manifest_source_sha256": "4515e1edbcc30f7fb2f9d1d91bdab5e89e4815ae0f0037dc2ae1c2b2f990e53f",
+      "authoring_input_sha256": "4515e1edbcc30f7fb2f9d1d91bdab5e89e4815ae0f0037dc2ae1c2b2f990e53f",
+      "runtime_sha256": "411f70b16547fde2c83c76ff95db99f6d77007b86995f0e683f9c865343aa4e2",
+      "runtime_triangle_count": 4520,
+      "runtime_mesh_bytes": 257520,
+      "runtime_dependencies": {
+        "textures/birchtree_bark.ktx2": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+        "textures/birchtree_bark_normal.ktx2": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+        "textures/birchtree_leaves.ktx2": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 4520,
+          "export_triangles": 4520,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0005753414588980377,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 3
+      },
+      "runtime_manifest": "manifests/birch_b.json",
+      "license": "BirchTrees"
+    },
+    "bush_a": {
+      "source_url": "nature/models/bush_a.glb",
+      "source_sha256": "718247635ef032f6ee341b083159ed28bb79fd0d9382b03dd3142f3c2f757415",
+      "source_dependencies": {
+        "textures/bush_leaves.ktx2": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91"
+      },
+      "source_triangles": 400,
+      "source_mesh_bytes": 30400,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/bush_leaves.ktx2",
+          "canonical_sha256": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91",
+          "portable_uri": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91.png",
+          "portable_sha256": "8f7641628937c1b3b2f0156d62b11a4e649c4643b477928ab89d68daf0608244",
+          "mip0_rgba_sha256": "effb44f37a0451af25797294bfa7f470e4f9d4ae1b18c9f5d16825522b4a16a0"
+        }
+      ],
+      "export_sha256": "89aef5bc00aeee902f4f51f6bb6c8873b4a3f5ddd509d381e8f012dd7d574199",
+      "export_manifest_source_sha256": "bdb3d223b40ad50923aceac301ff4ae975898e63c738cd99fc5db210cf9a766d",
+      "authoring_input_sha256": "bdb3d223b40ad50923aceac301ff4ae975898e63c738cd99fc5db210cf9a766d",
+      "runtime_sha256": "5a5f44e5311c980e43bbb6476a2bdb08025e4ac883fee2a949f4401a8764812e",
+      "runtime_triangle_count": 400,
+      "runtime_mesh_bytes": 40800,
+      "runtime_dependencies": {
+        "textures/bush_leaves.ktx2": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 400,
+          "export_triangles": 400,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 9.632110595703125e-05,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/bush_a.json",
+      "license": "Bushes"
+    },
+    "bush_flowering": {
+      "source_url": "nature/models/bush_flowering.glb",
+      "source_sha256": "b8d104c1b17c20238cdf0f2d4625718215f2f905a2f981b589080ab0641ad2c8",
+      "source_dependencies": {
+        "textures/flowers.ktx2": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b",
+        "textures/bush_leaves.ktx2": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91"
+      },
+      "source_triangles": 478,
+      "source_mesh_bytes": 34248,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/flowers.ktx2",
+          "canonical_sha256": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b",
+          "portable_uri": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b.png",
+          "portable_sha256": "01164207c4455ba6bca6ce8a907961aecaa747e1c9bbbd47b28444c1e4d54675",
+          "mip0_rgba_sha256": "2b8684f15c7ba05951fd40969886dea5d9098d49b211e714b25abd82525b0c2c"
+        },
+        {
+          "source_uri": "textures/bush_leaves.ktx2",
+          "canonical_sha256": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91",
+          "portable_uri": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91.png",
+          "portable_sha256": "8f7641628937c1b3b2f0156d62b11a4e649c4643b477928ab89d68daf0608244",
+          "mip0_rgba_sha256": "effb44f37a0451af25797294bfa7f470e4f9d4ae1b18c9f5d16825522b4a16a0"
+        }
+      ],
+      "export_sha256": "6192f9e1e183e40b33adbdbeb265852299330bb1f8ca0202ff94dd28ae8d179b",
+      "export_manifest_source_sha256": "eea27125fcbc73c0895ef478b235d1eb8d54cc4328034cda3087b5a280a51564",
+      "authoring_input_sha256": "eea27125fcbc73c0895ef478b235d1eb8d54cc4328034cda3087b5a280a51564",
+      "runtime_sha256": "35dff970802566484953a89ff93c1092f838951693d2b5d8d0e3a98f20c37366",
+      "runtime_triangle_count": 478,
+      "runtime_mesh_bytes": 45636,
+      "runtime_dependencies": {
+        "textures/flowers.ktx2": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b",
+        "textures/bush_leaves.ktx2": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 478,
+          "export_triangles": 478,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 9.632110595703125e-05,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 2
+      },
+      "runtime_manifest": "manifests/bush_flowering.json",
+      "license": "Bushes"
+    },
+    "grass_sparse": {
+      "source_url": "nature/models/grass_sparse.glb",
+      "source_sha256": "83ffa0645e599ea624464424689e5a9034d2a66b1fc8b461cea2f75d3b66ede2",
+      "source_dependencies": {
+        "textures/grass.ktx2": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136"
+      },
+      "source_triangles": 58,
+      "source_mesh_bytes": 3256,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/grass.ktx2",
+          "canonical_sha256": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136",
+          "portable_uri": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136.png",
+          "portable_sha256": "12b162b988c3bda9fc9e3e4738d54c31fa9a8dcd29050c26e340fafac8755ec7",
+          "mip0_rgba_sha256": "77bc7d05b7379794e4ea0bfbf9717f4ded7407588ac139ce049b47e0c4d55632"
+        }
+      ],
+      "export_sha256": "6e2598ac58f2c97ec42066e442c68895af60c12533372a54a16adfeb0dd7adbb",
+      "export_manifest_source_sha256": "56c4dc0a17e129bf639062c1d0047044a5d89e481f6acf45b1e48d7462090e43",
+      "authoring_input_sha256": "56c4dc0a17e129bf639062c1d0047044a5d89e481f6acf45b1e48d7462090e43",
+      "runtime_sha256": "8d63ec9a80720761145fa6d651fdfbfd52a3075bebd3bdee288fd14664af5c80",
+      "runtime_triangle_count": 58,
+      "runtime_mesh_bytes": 4188,
+      "runtime_dependencies": {
+        "textures/grass.ktx2": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 58,
+          "export_triangles": 58,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.00024193525314331055,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/grass_sparse.json",
+      "license": "Grass"
+    },
+    "moss_patch_a": {
+      "source_url": "nature/models/moss_patch_a.glb",
+      "source_sha256": "541f7a7bc1296214d8d8f861ac5f45bee4955ff3813a749a61b1fad34cc5c857",
+      "source_dependencies": {
+        "textures/grass.ktx2": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136"
+      },
+      "source_triangles": 928,
+      "source_mesh_bytes": 52096,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/grass.ktx2",
+          "canonical_sha256": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136",
+          "portable_uri": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136.png",
+          "portable_sha256": "12b162b988c3bda9fc9e3e4738d54c31fa9a8dcd29050c26e340fafac8755ec7",
+          "mip0_rgba_sha256": "77bc7d05b7379794e4ea0bfbf9717f4ded7407588ac139ce049b47e0c4d55632"
+        }
+      ],
+      "export_sha256": "5ea29a33a47733dc19ed43f7f02a8678db936bac78d47126bbdd4b9d2812a8dd",
+      "export_manifest_source_sha256": "14773db7cee4caf2eea4c089e24cd5869edf066e8a5e3152f011ac34434ec0bc",
+      "authoring_input_sha256": "14773db7cee4caf2eea4c089e24cd5869edf066e8a5e3152f011ac34434ec0bc",
+      "runtime_sha256": "511b02d5210cb3b061363d45a644f5cb949c86775fe25e2aa09cfd21de1faa9f",
+      "runtime_triangle_count": 928,
+      "runtime_mesh_bytes": 67008,
+      "runtime_dependencies": {
+        "textures/grass.ktx2": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 928,
+          "export_triangles": 928,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0009263353422284126,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/moss_patch_a.json",
+      "license": "Grass"
+    },
+    "pine_a": {
+      "source_url": "nature/models/pine_a.glb",
+      "source_sha256": "bbe77872e49ebafb289d2e037159018afbd0065c5e4c2be9ee2ed7b03030e35d",
+      "source_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "source_triangles": 2128,
+      "source_mesh_bytes": 86720,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/pinetree_bark.ktx2",
+          "canonical_sha256": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+          "portable_uri": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae.png",
+          "portable_sha256": "4460bfcccc46fbb48bc66b8cbc3d45849e4b7aef7e8e8c3c08740cc7cbd6f3cb",
+          "mip0_rgba_sha256": "ab5cc4097018d0e5b3f0818d7158e19346c66eaeb1d8b0d37a69f496c793a6fb"
+        },
+        {
+          "source_uri": "textures/pinetree_bark_normal.ktx2",
+          "canonical_sha256": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+          "portable_uri": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9.png",
+          "portable_sha256": "403ac54951ddbbfbd019261b6f981bac854d5c3972094508fab8a565e2b3d13d",
+          "mip0_rgba_sha256": "545e5dafdfc27f5acb0f186b12f83ce9e31cb6484ecd8288deb7023e6a94d382"
+        },
+        {
+          "source_uri": "textures/pinetree_leaves.ktx2",
+          "canonical_sha256": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29",
+          "portable_uri": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29.png",
+          "portable_sha256": "65592fde64189ef5753f6b460c7369ebf18a8409ebd254e8ae795b9cde6439f6",
+          "mip0_rgba_sha256": "761c4a5c4316f2e8954a86a3be641ef54773d415a54ba75767b2b634129ce032"
+        }
+      ],
+      "export_sha256": "629ec8424fcc80ab17e522f2de55e42ddb9291c3d20119e062ea7f9f4d27b7b3",
+      "export_manifest_source_sha256": "105b08f12a92ef43676351caf58ca493f1ff3c323b7e9d91a1dfcb70d4fa16eb",
+      "authoring_input_sha256": "105b08f12a92ef43676351caf58ca493f1ff3c323b7e9d91a1dfcb70d4fa16eb",
+      "runtime_sha256": "15922f18474115c3913c1d7f18daaa98b93910278cc52e497da5d4f9de2a02c3",
+      "runtime_triangle_count": 2128,
+      "runtime_mesh_bytes": 82656,
+      "runtime_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 2128,
+          "export_triangles": 2128,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0007853507995605469,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 3
+      },
+      "runtime_manifest": "manifests/pine_a.json",
+      "license": "PineTrees"
+    },
+    "pine_b": {
+      "source_url": "nature/models/pine_b.glb",
+      "source_sha256": "366f6a564385355d5d2861738cd432c72a699a0a87e1cdc8b1a81b364efaa919",
+      "source_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "source_triangles": 2716,
+      "source_mesh_bytes": 110544,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/pinetree_bark.ktx2",
+          "canonical_sha256": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+          "portable_uri": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae.png",
+          "portable_sha256": "4460bfcccc46fbb48bc66b8cbc3d45849e4b7aef7e8e8c3c08740cc7cbd6f3cb",
+          "mip0_rgba_sha256": "ab5cc4097018d0e5b3f0818d7158e19346c66eaeb1d8b0d37a69f496c793a6fb"
+        },
+        {
+          "source_uri": "textures/pinetree_bark_normal.ktx2",
+          "canonical_sha256": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+          "portable_uri": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9.png",
+          "portable_sha256": "403ac54951ddbbfbd019261b6f981bac854d5c3972094508fab8a565e2b3d13d",
+          "mip0_rgba_sha256": "545e5dafdfc27f5acb0f186b12f83ce9e31cb6484ecd8288deb7023e6a94d382"
+        },
+        {
+          "source_uri": "textures/pinetree_leaves.ktx2",
+          "canonical_sha256": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29",
+          "portable_uri": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29.png",
+          "portable_sha256": "65592fde64189ef5753f6b460c7369ebf18a8409ebd254e8ae795b9cde6439f6",
+          "mip0_rgba_sha256": "761c4a5c4316f2e8954a86a3be641ef54773d415a54ba75767b2b634129ce032"
+        }
+      ],
+      "export_sha256": "82213db0e0e6da9e72df960135fa7cc50f678cd4173424cc365bce74a63dfe71",
+      "export_manifest_source_sha256": "82162386ea2ff5fbc4c8d206e8d54b847887f6b5168adbac853149ce15861c43",
+      "authoring_input_sha256": "82162386ea2ff5fbc4c8d206e8d54b847887f6b5168adbac853149ce15861c43",
+      "runtime_sha256": "848b26dd57d70eb5acb13fcebc8d6299b6f65bca5c8e86642be82914558c2005",
+      "runtime_triangle_count": 2716,
+      "runtime_mesh_bytes": 109800,
+      "runtime_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 2716,
+          "export_triangles": 2716,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0008671879768371582,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 3
+      },
+      "runtime_manifest": "manifests/pine_b.json",
+      "license": "PineTrees"
+    },
+    "pine_sapling": {
+      "source_url": "nature/models/pine_sapling.glb",
+      "source_sha256": "cf265deaaa667c961477b0a1ba1a1a61015aa672aef41bc1b3ec4bab38fdecd2",
+      "source_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "source_triangles": 1998,
+      "source_mesh_bytes": 81640,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/pinetree_bark.ktx2",
+          "canonical_sha256": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+          "portable_uri": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae.png",
+          "portable_sha256": "4460bfcccc46fbb48bc66b8cbc3d45849e4b7aef7e8e8c3c08740cc7cbd6f3cb",
+          "mip0_rgba_sha256": "ab5cc4097018d0e5b3f0818d7158e19346c66eaeb1d8b0d37a69f496c793a6fb"
+        },
+        {
+          "source_uri": "textures/pinetree_bark_normal.ktx2",
+          "canonical_sha256": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+          "portable_uri": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9.png",
+          "portable_sha256": "403ac54951ddbbfbd019261b6f981bac854d5c3972094508fab8a565e2b3d13d",
+          "mip0_rgba_sha256": "545e5dafdfc27f5acb0f186b12f83ce9e31cb6484ecd8288deb7023e6a94d382"
+        },
+        {
+          "source_uri": "textures/pinetree_leaves.ktx2",
+          "canonical_sha256": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29",
+          "portable_uri": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29.png",
+          "portable_sha256": "65592fde64189ef5753f6b460c7369ebf18a8409ebd254e8ae795b9cde6439f6",
+          "mip0_rgba_sha256": "761c4a5c4316f2e8954a86a3be641ef54773d415a54ba75767b2b634129ce032"
+        }
+      ],
+      "export_sha256": "3fbb93eabf9500eeba5cb96a3bdbc026a776173eb54e01925c2e6e03605d363d",
+      "export_manifest_source_sha256": "752877092ba31cf370d8160f6d5b3d6feab475964eeec9ee5a50f23060b03c47",
+      "authoring_input_sha256": "752877092ba31cf370d8160f6d5b3d6feab475964eeec9ee5a50f23060b03c47",
+      "runtime_sha256": "0fa945118171651419670e43974a6d90dfc48052283bbc33dc60b6c61748d08b",
+      "runtime_triangle_count": 1998,
+      "runtime_mesh_bytes": 76596,
+      "runtime_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 1998,
+          "export_triangles": 1998,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0007708147168159485,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 3
+      },
+      "runtime_manifest": "manifests/pine_sapling.json",
+      "license": "PineTrees"
+    },
+    "pine_sparse": {
+      "source_url": "nature/models/pine_sparse.glb",
+      "source_sha256": "5f3baa8a1b70332d8d2b06981bc8690705d8c471f37465ab0484262ec3de08bc",
+      "source_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "source_triangles": 838,
+      "source_mesh_bytes": 33912,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/pinetree_bark.ktx2",
+          "canonical_sha256": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+          "portable_uri": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae.png",
+          "portable_sha256": "4460bfcccc46fbb48bc66b8cbc3d45849e4b7aef7e8e8c3c08740cc7cbd6f3cb",
+          "mip0_rgba_sha256": "ab5cc4097018d0e5b3f0818d7158e19346c66eaeb1d8b0d37a69f496c793a6fb"
+        },
+        {
+          "source_uri": "textures/pinetree_bark_normal.ktx2",
+          "canonical_sha256": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+          "portable_uri": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9.png",
+          "portable_sha256": "403ac54951ddbbfbd019261b6f981bac854d5c3972094508fab8a565e2b3d13d",
+          "mip0_rgba_sha256": "545e5dafdfc27f5acb0f186b12f83ce9e31cb6484ecd8288deb7023e6a94d382"
+        },
+        {
+          "source_uri": "textures/pinetree_leaves.ktx2",
+          "canonical_sha256": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29",
+          "portable_uri": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29.png",
+          "portable_sha256": "65592fde64189ef5753f6b460c7369ebf18a8409ebd254e8ae795b9cde6439f6",
+          "mip0_rgba_sha256": "761c4a5c4316f2e8954a86a3be641ef54773d415a54ba75767b2b634129ce032"
+        }
+      ],
+      "export_sha256": "69dd57cca544bfd315fe73efb1ee693d5024b94ba4cf51d147af26ee3ce1cfcc",
+      "export_manifest_source_sha256": "efba795c8d218e619d939c82653d0a64c06d6831e4e5858447419bf6373afc6f",
+      "authoring_input_sha256": "efba795c8d218e619d939c82653d0a64c06d6831e4e5858447419bf6373afc6f",
+      "runtime_sha256": "af9a4e8619e6335158481ab50578a8a38ac504578edbd948a1ffc5b5c77a36b2",
+      "runtime_triangle_count": 838,
+      "runtime_mesh_bytes": 38628,
+      "runtime_dependencies": {
+        "textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+        "textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+        "textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 838,
+          "export_triangles": 838,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.00043435394763946533,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 2,
+        "texture_roles": 3
+      },
+      "runtime_manifest": "manifests/pine_sparse.json",
+      "license": "PineTrees"
+    },
+    "plant_flowering": {
+      "source_url": "nature/models/plant_flowering.glb",
+      "source_sha256": "a8ba681035e08788058339eb6cc3eb71cc14b3aaa08504a09a26e1fd6d0c39c5",
+      "source_dependencies": {
+        "textures/flowers.ktx2": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b"
+      },
+      "source_triangles": 420,
+      "source_mesh_bytes": 17136,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/flowers.ktx2",
+          "canonical_sha256": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b",
+          "portable_uri": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b.png",
+          "portable_sha256": "01164207c4455ba6bca6ce8a907961aecaa747e1c9bbbd47b28444c1e4d54675",
+          "mip0_rgba_sha256": "2b8684f15c7ba05951fd40969886dea5d9098d49b211e714b25abd82525b0c2c"
+        }
+      ],
+      "export_sha256": "43af883c03161375b0c3d60f3dde97e763a5f9936a601243a9a1deabbc042c74",
+      "export_manifest_source_sha256": "89a210988b52e16920536eedad441d9e8b2651dbaf0033c2a23c4a2755d8deb5",
+      "authoring_input_sha256": "89a210988b52e16920536eedad441d9e8b2651dbaf0033c2a23c4a2755d8deb5",
+      "runtime_sha256": "d706ad591d10f4ce3c326eefa275f2f380e2c55119818be6c20dbcbe49e3eddc",
+      "runtime_triangle_count": 420,
+      "runtime_mesh_bytes": 20664,
+      "runtime_dependencies": {
+        "textures/flowers.ktx2": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 420,
+          "export_triangles": 420,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0003079324960708618,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/plant_flowering.json",
+      "license": "Bushes"
+    },
+    "stone_a": {
+      "source_url": "nature/models/stone_a.glb",
+      "source_sha256": "3666bc7b1b265afdf6426c489a3d720dad2cef6d6f6641aee98835d6e4874a16",
+      "source_dependencies": {
+        "textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6"
+      },
+      "source_triangles": 228,
+      "source_mesh_bytes": 12432,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/rocks.ktx2",
+          "canonical_sha256": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6",
+          "portable_uri": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6.png",
+          "portable_sha256": "a6ad6157ac8d78a399f96ae303aaec09200fc6889f7be7899d8237c4876ca6f3",
+          "mip0_rgba_sha256": "5fc6a6269352583b67d6dda043f00fc0aa256b3c09777dab04d2466177f8734c"
+        }
+      ],
+      "export_sha256": "5d1a397c7a763884faafb7fa656fb175a9372883aaafb5116407660fde0d3027",
+      "export_manifest_source_sha256": "f93a0ae3cd0e5619189d954bbd98cf4707507e699be4329e5b1c93b5ed550440",
+      "authoring_input_sha256": "f93a0ae3cd0e5619189d954bbd98cf4707507e699be4329e5b1c93b5ed550440",
+      "runtime_sha256": "e19864592baecffe5042031f25b1cf27af3f8432674bfab8f81b08e12e3fd410",
+      "runtime_triangle_count": 228,
+      "runtime_mesh_bytes": 17352,
+      "runtime_dependencies": {
+        "textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 228,
+          "export_triangles": 228,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0003170967102050781,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/stone_a.json",
+      "license": "Rocks"
+    },
+    "stone_b": {
+      "source_url": "nature/models/stone_b.glb",
+      "source_sha256": "f9e1fa05a92edb17e22692bb2023e5fa4509144989b78313acc54bb1ec34078d",
+      "source_dependencies": {
+        "textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6"
+      },
+      "source_triangles": 202,
+      "source_mesh_bytes": 11256,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/rocks.ktx2",
+          "canonical_sha256": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6",
+          "portable_uri": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6.png",
+          "portable_sha256": "a6ad6157ac8d78a399f96ae303aaec09200fc6889f7be7899d8237c4876ca6f3",
+          "mip0_rgba_sha256": "5fc6a6269352583b67d6dda043f00fc0aa256b3c09777dab04d2466177f8734c"
+        }
+      ],
+      "export_sha256": "b4051db0c0757a9a0200030528ca4e1ae5652f970d13e9b2538b2ad09eb17938",
+      "export_manifest_source_sha256": "a4361f4d79cf4f97b60ba90fea78b3e29c8caea69c9cdf0441d7f7274767275e",
+      "authoring_input_sha256": "a4361f4d79cf4f97b60ba90fea78b3e29c8caea69c9cdf0441d7f7274767275e",
+      "runtime_sha256": "2f2bea9b956b738e04bbcb315cb7616e5aeff7df37b9d6ef3295ea71962c88b7",
+      "runtime_triangle_count": 202,
+      "runtime_mesh_bytes": 14844,
+      "runtime_dependencies": {
+        "textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 202,
+          "export_triangles": 202,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.0001825094223022461,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/stone_b.json",
+      "license": "Rocks"
+    },
+    "stone_cluster": {
+      "source_url": "nature/models/stone_cluster.glb",
+      "source_sha256": "0315711a147e7c7a5499cd1aa513837f4c57bb1da57d288925b7156f14380f47",
+      "source_dependencies": {
+        "textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6"
+      },
+      "source_triangles": 632,
+      "source_mesh_bytes": 34944,
+      "portable_mip0_mapping": [
+        {
+          "source_uri": "textures/rocks.ktx2",
+          "canonical_sha256": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6",
+          "portable_uri": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6.png",
+          "portable_sha256": "a6ad6157ac8d78a399f96ae303aaec09200fc6889f7be7899d8237c4876ca6f3",
+          "mip0_rgba_sha256": "5fc6a6269352583b67d6dda043f00fc0aa256b3c09777dab04d2466177f8734c"
+        }
+      ],
+      "export_sha256": "9ab6140a27a36d3d3e5d1856479d073233def854731869b342d928bf53c74606",
+      "export_manifest_source_sha256": "f08c765565e2ba01f02d35c86ec7d551abdf00d17671450ebd1bad37278ac9b4",
+      "authoring_input_sha256": "f08c765565e2ba01f02d35c86ec7d551abdf00d17671450ebd1bad37278ac9b4",
+      "runtime_sha256": "f80cc955095b17958763f592c0418983b0a80002cc878b0e91fc4dd1fe32b613",
+      "runtime_triangle_count": 632,
+      "runtime_mesh_bytes": 46656,
+      "runtime_dependencies": {
+        "textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6"
+      },
+      "contract": {
+        "passed": true,
+        "issues": [],
+        "anchor_delta_m": 0.0,
+        "geometry": {
+          "source_triangles": 632,
+          "export_triangles": 632,
+          "unmatched_export": 0,
+          "unmatched_source": 0,
+          "sample_unmatched": [],
+          "max_position_delta_m": 0.0,
+          "max_corner_normal_delta": 0.00032876874320209026,
+          "max_used_uv_delta": 0.0,
+          "tolerance_m": 5e-05
+        },
+        "material_count": 1,
+        "texture_roles": 1
+      },
+      "runtime_manifest": "manifests/stone_cluster.json",
+      "license": "Rocks"
+    }
+  },
+  "lod": {
+    "vehicle": {
+      "schema": "eisplanet.studio.lod",
+      "schema_version": 1,
+      "kind": "vehicle",
+      "source": "models/transport/g_klasse.glb",
+      "source_sha256": "b3698a10deb489ffc15225cfa7116030c20081216c826caf3d63c4ac59ca78fd",
+      "source_mesh_bytes": 2541768,
+      "source_glb_bytes": 2593084,
+      "source_bounds_m": [
+        [
+          -1.2000000029802322,
+          -0.011558622121810913,
+          -2.4149999618530273
+        ],
+        [
+          1.2000000029802322,
+          2.4860000610351562,
+          2.424999952316284
+        ]
+      ],
+      "span_m": 4.8399999141693115,
+      "blender": "5.2.0 LTS",
+      "shared_textures": {
+        "../../materials/trims/vehicles/base_color.png": {
+          "shared": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97.png",
+          "sha256": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97",
+          "bytes": 24585
+        },
+        "../../materials/trims/vehicles/normal.png": {
+          "shared": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a.png",
+          "sha256": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a",
+          "bytes": 13443
+        },
+        "../../materials/trims/vehicles/orm.png": {
+          "shared": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740.png",
+          "sha256": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740",
+          "bytes": 25675
+        }
+      },
+      "stages": [
+        {
+          "name": "full",
+          "triangles": 32504,
+          "mesh_bytes": 2541768,
+          "glb_bytes": 2593200,
+          "sha256": "5354d7f34443d525b73815de845149dc1b5259a47bdbc7126e121dc8824ac9bc",
+          "switch_px": null
+        },
+        {
+          "name": "lod1",
+          "triangles": 29825,
+          "mesh_bytes": 2533782,
+          "glb_bytes": 2585288,
+          "sha256": "abd9e7c1fc96a3a27f4309aa590a022fe85f3d5b730e572d8ee100bd1ba95bfa",
+          "min_silhouette_iou": 1.0,
+          "silhouette_ious": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "max_sampled_surface_m": 0.0050306241028010845,
+          "switch_px": 180,
+          "return_px": 225.0,
+          "protected_primitives": 55,
+          "changed_primitives": [
+            {
+              "node": 18,
+              "object": "Ground",
+              "primitive": 1,
+              "material": "steel",
+              "mode": "collapse",
+              "source_triangles": 8928,
+              "triangles": 6249
+            }
+          ],
+          "visual_status": "pending native review"
+        },
+        {
+          "name": "lod2",
+          "triangles": 27593,
+          "mesh_bytes": 2365254,
+          "glb_bytes": 2416760,
+          "sha256": "47995559dd65eaf0a390bee96541ca204b71e3905c03015d112056a9e23cccc1",
+          "min_silhouette_iou": 1.0,
+          "silhouette_ious": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "max_sampled_surface_m": 0.011056365445256233,
+          "switch_px": 65,
+          "return_px": 81.25,
+          "protected_primitives": 55,
+          "changed_primitives": [
+            {
+              "node": 18,
+              "object": "Ground",
+              "primitive": 1,
+              "material": "steel",
+              "mode": "collapse",
+              "source_triangles": 8928,
+              "triangles": 4017
+            }
+          ],
+          "visual_status": "pending native review"
+        }
+      ],
+      "decisions": [
+        {
+          "level": "lod1",
+          "object": "Ground",
+          "node": 18,
+          "primitive": 1,
+          "material": "steel",
+          "mode": "collapse",
+          "source_triangles": 8928,
+          "candidate_triangles": 6249,
+          "metrics": {
+            "max_surface_m": 0.0050306241028010845,
+            "p95_surface_m": 0.0005008356529287994,
+            "samples": 96341,
+            "uv_max": 0.0,
+            "uv_p95": 0.0,
+            "uv_seam_keys": 0,
+            "uv_seam_missing": 0,
+            "uv_seam_edges": 0,
+            "uv_seam_edges_changed": 0
+          },
+          "admitted": true,
+          "reason": null
+        },
+        {
+          "level": "lod2",
+          "object": "Ground",
+          "node": 18,
+          "primitive": 1,
+          "material": "steel",
+          "mode": "collapse",
+          "source_triangles": 8928,
+          "candidate_triangles": 4017,
+          "metrics": {
+            "max_surface_m": 0.011056365445256233,
+            "p95_surface_m": 0.00214448943734169,
+            "samples": 80949,
+            "uv_max": 0.0,
+            "uv_p95": 0.0,
+            "uv_seam_keys": 0,
+            "uv_seam_missing": 0,
+            "uv_seam_edges": 0,
+            "uv_seam_edges_changed": 0
+          },
+          "admitted": true,
+          "reason": null
+        }
+      ],
+      "source_unchanged": true
+    },
+    "tree": {
+      "schema": "eisplanet.studio.lod",
+      "schema_version": 1,
+      "kind": "tree",
+      "source": "nature/models/pine_b.glb",
+      "source_sha256": "848b26dd57d70eb5acb13fcebc8d6299b6f65bca5c8e86642be82914558c2005",
+      "source_mesh_bytes": 109800,
+      "source_glb_bytes": 112676,
+      "source_bounds_m": [
+        [
+          -1.5540348291397095,
+          0.004260551184415817,
+          -1.4178136587142944
+        ],
+        [
+          1.7228964567184448,
+          6.912871360778809,
+          1.5616786479949951
+        ]
+      ],
+      "span_m": 6.908610809594393,
+      "blender": "5.2.0 LTS",
+      "shared_textures": {
+        "textures/pinetree_bark.ktx2": {
+          "shared": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae.ktx2",
+          "sha256": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+          "bytes": 324062
+        },
+        "textures/pinetree_bark_normal.ktx2": {
+          "shared": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9.ktx2",
+          "sha256": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+          "bytes": 602300
+        },
+        "textures/pinetree_leaves.ktx2": {
+          "shared": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29.ktx2",
+          "sha256": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29",
+          "bytes": 588905
+        }
+      },
+      "stages": [
+        {
+          "name": "full",
+          "triangles": 2716,
+          "mesh_bytes": 109800,
+          "glb_bytes": 112828,
+          "sha256": "79b1e0bbdd960ea6e0361af750abe16f61acb0f041b91a90ed467f2ef150f9f7",
+          "switch_px": null
+        },
+        {
+          "name": "lod1",
+          "triangles": 2210,
+          "mesh_bytes": 94620,
+          "glb_bytes": 97764,
+          "sha256": "5e6c014a22acb22844104eca28faa57d301fbf5f5ac66631e6edec9d82011710",
+          "min_silhouette_iou": 0.9964332645015956,
+          "silhouette_ious": [
+            0.9983228176663206,
+            0.9973355663824605,
+            1.0,
+            0.9964332645015956,
+            0.9985918326292497,
+            0.9984956236323851,
+            0.9968877650262595
+          ],
+          "max_sampled_surface_m": 0.00855328980833292,
+          "switch_px": 170,
+          "return_px": 212.5,
+          "protected_primitives": 1,
+          "changed_primitives": [
+            {
+              "node": 0,
+              "object": "PineTree_2",
+              "primitive": 0,
+              "material": "PineTree_Bark / matte cool palette",
+              "mode": "planar",
+              "source_triangles": 1600,
+              "triangles": 1094
+            }
+          ],
+          "visual_status": "pending native review"
+        }
+      ],
+      "decisions": [
+        {
+          "level": "lod1",
+          "object": "PineTree_2",
+          "node": 0,
+          "primitive": 0,
+          "material": "PineTree_Bark / matte cool palette",
+          "mode": "planar",
+          "source_triangles": 1600,
+          "candidate_triangles": 1094,
+          "metrics": {
+            "max_surface_m": 0.00855328980833292,
+            "p95_surface_m": 0.0005210427334532142,
+            "samples": 12475,
+            "uv_max": 2.2179795072648805,
+            "uv_p95": 0.004082117344899326,
+            "uv_seam_keys": 326,
+            "uv_seam_missing": 0,
+            "uv_seam_edges": 326,
+            "uv_seam_edges_changed": 0
+          },
+          "admitted": true,
+          "reason": null
+        },
+        {
+          "level": "lod2",
+          "object": "PineTree_2",
+          "node": 0,
+          "primitive": 0,
+          "material": "PineTree_Bark / matte cool palette",
+          "mode": "planar",
+          "source_triangles": 1600,
+          "candidate_triangles": 862,
+          "metrics": {
+            "max_surface_m": 0.0630742534995079,
+            "p95_surface_m": 0.0069282385520637035,
+            "samples": 11431,
+            "uv_max": 2.9961085419478057,
+            "uv_p95": 0.035981794302866896,
+            "uv_seam_keys": 326,
+            "uv_seam_missing": 0,
+            "uv_seam_edges": 326,
+            "uv_seam_edges_changed": 0
+          },
+          "admitted": false,
+          "reason": "Surface error 0.063074 m exceeds 0.04"
+        },
+        {
+          "level": "lod2",
+          "admitted": false,
+          "reason": "No further safe reduction; level excluded"
+        }
+      ],
+      "source_unchanged": true
+    }
+  },
+  "licenses": {
+    "PineTrees": {
+      "creator": "Quaternius",
+      "license": "CC0-1.0",
+      "page": "https://poly.pizza/m/w8ZaiYjK8C",
+      "license_evidence": "https://quaternius.com/packs/ultimatestylizednature.html",
+      "sha256": "2864d5b2294d0ea2941a2206aa5f22d6aa013d16fa0c7459912a7abb3b5e5218"
+    },
+    "Bushes": {
+      "creator": "Quaternius",
+      "license": "CC0-1.0",
+      "page": "https://poly.pizza/m/J2h3HrO356",
+      "license_evidence": "https://quaternius.com/packs/ultimatestylizednature.html",
+      "sha256": "fa263900752fa9e011e349b35d9b5feaf8d8e1c5fb3520f80e1fd0bdb5a3bc3c"
+    },
+    "Grass": {
+      "creator": "Quaternius",
+      "license": "CC0-1.0",
+      "page": "https://poly.pizza/m/UGTOzcO3P2",
+      "license_evidence": "https://quaternius.com/packs/ultimatestylizednature.html",
+      "sha256": "f773f5f46c688673482c0a13db231b6fca5ab12279ab5d1def805ceccc1b5aef"
+    },
+    "Rocks": {
+      "creator": "Quaternius",
+      "license": "CC0-1.0",
+      "page": "https://poly.pizza/m/gYhoEOKItJ",
+      "license_evidence": "https://quaternius.com/packs/ultimatestylizednature.html",
+      "sha256": "122f937f06b8e1d05d750a38a478196533925be515eded7ca0396b759058973f"
+    },
+    "BirchTrees": {
+      "creator": "Quaternius",
+      "license": "CC0-1.0",
+      "page": "https://poly.pizza/m/R7qMWzb7nk",
+      "license_evidence": "https://quaternius.com/packs/ultimatestylizednature.html",
+      "sha256": "f2e47d42052327adb2c232087fdfad06acf091acabad01abf180d342a5de03a8"
+    }
+  },
+  "source_hashes_before_and_after": {
+    "fonts/FiraMono-License.txt": "99bfb7c1e845b79d1031fcf37e678178eb4a8c7cc74a3f218ddf7223083a6fcd",
+    "fonts/FiraMono-Medium.ttf": "5f9173ce3d05fadef74c7eed06570d54e4f75bd0cd9860726fb2987a7f848292",
+    "fonts/FiraSans-Bold.ttf": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f",
+    "fonts/FiraSans-License.txt": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300",
+    "fonts/FiraSans-Regular.ttf": "3dabf3d48bf4599f95cffd92f99ea426a014d5311f52a5eb5ec3af265e97cd97",
+    "fonts/QUELLE.md": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d",
+    "materials/trims/vehicles/atlas.py": "8b3e694940f0729cb03d4a5d03ff9313fcc5cdce0abf86e7430ab7e4f324da74",
+    "materials/trims/vehicles/base_color.png": "4bd70f9ab8e8253e6f1ea18e2393b9bb10f78bdd018e042ad711a48be114eb97",
+    "materials/trims/vehicles/lit_preview.py": "6c649765b523d1548536cdc952543540a22d5f3f6360e8506ad50a6cceb27e84",
+    "materials/trims/vehicles/metrics.json": "525ed0d4a00939ae92d9b135d0d1e1958532393808f018ae58eff0b788e9a24b",
+    "materials/trims/vehicles/normal.png": "a8fdae1d43c5bf02a187eff42931645840b3fdf07b001818a638708a2a4c355a",
+    "materials/trims/vehicles/orm.png": "186025349024eabfafa280eb2e8f2ef7b0305033a0dc5d52aa6148d838000740",
+    "materials/trims/vehicles/README.md": "cbbaf7e3e878befefaad2f536098d6ef95e98593f6ad0eef56071c0ce7adc48d",
+    "models/player/host_seated.glb": "decb33674d5a3e8c06c63980be8152fec3321489d639cd3ffa1142e2851a6013",
+    "models/transport/g_klasse.glb": "bb3b7af5f1246c70092ad2841b486612ccbe133cfecbbcf10887f98d614af91d",
+    "nature/manifest.toml": "0bd420bff1d96538e9ca1f754087c121a9b12a5137909b34c90fd316c02123c9",
+    "nature/models/basalt_cluster.glb": "8e8fcbd587fe9bc3f34744954d48ea28fe72b2340ffdaa9f7ce210414a7b6e45",
+    "nature/models/basalt_spire.glb": "6f5615681bd26a32928ed0f04d923882e338c637de8b8ce86308355b6e0f64cf",
+    "nature/models/birch_a.glb": "3a51d4985dbdbc1de17dee709b9edb6ac163659d07825e01079da68aa20204d0",
+    "nature/models/birch_b.glb": "7837814d9d424574ce6d792fb675d0d3e5dd9905e489349283d145326683575d",
+    "nature/models/bush_a.glb": "718247635ef032f6ee341b083159ed28bb79fd0d9382b03dd3142f3c2f757415",
+    "nature/models/bush_flowering.glb": "b8d104c1b17c20238cdf0f2d4625718215f2f905a2f981b589080ab0641ad2c8",
+    "nature/models/coastal_reed.glb": "012f0014a1efe5eaf5f2c725eec1168c97a1a826b6cac6c4a6b8a6af2ad6df2b",
+    "nature/models/dry_tuft.glb": "4a4db3ffb81d7fe857641f9a91bb52f1ef16bbf69fedeb298cd01193ef72fedc",
+    "nature/models/fungus_canopy.glb": "4eb8061fa6803d4c1cb7ba9973d8dc61211ce6c6d5b2dc31e1f139d7f187cac5",
+    "nature/models/fungus_cluster.glb": "72b3ecac08588b5cc6e7ab5bcb9cccfbc13c9ee471a8810af2e3cdff9daaf58c",
+    "nature/models/fungus_spire.glb": "3ee707b4a0dc20526fbf77c28cc8c55f2cbfd2b922774a2dcd0557d1bd8cb241",
+    "nature/models/grass_a.glb": "6d82a3ca6c151f9086e113b8f2853ec5b6b31e3a668c345e08571c4507697fc1",
+    "nature/models/grass_sparse.glb": "83ffa0645e599ea624464424689e5a9034d2a66b1fc8b461cea2f75d3b66ede2",
+    "nature/models/moss_patch_a.glb": "541f7a7bc1296214d8d8f861ac5f45bee4955ff3813a749a61b1fad34cc5c857",
+    "nature/models/pine_a.glb": "bbe77872e49ebafb289d2e037159018afbd0065c5e4c2be9ee2ed7b03030e35d",
+    "nature/models/pine_b.glb": "366f6a564385355d5d2861738cd432c72a699a0a87e1cdc8b1a81b364efaa919",
+    "nature/models/pine_sapling.glb": "cf265deaaa667c961477b0a1ba1a1a61015aa672aef41bc1b3ec4bab38fdecd2",
+    "nature/models/pine_sparse.glb": "5f3baa8a1b70332d8d2b06981bc8690705d8c471f37465ab0484262ec3de08bc",
+    "nature/models/plant_flowering.glb": "a8ba681035e08788058339eb6cc3eb71cc14b3aaa08504a09a26e1fd6d0c39c5",
+    "nature/models/stone_a.glb": "3666bc7b1b265afdf6426c489a3d720dad2cef6d6f6641aee98835d6e4874a16",
+    "nature/models/stone_b.glb": "f9e1fa05a92edb17e22692bb2023e5fa4509144989b78313acc54bb1ec34078d",
+    "nature/models/stone_cluster.glb": "0315711a147e7c7a5499cd1aa513837f4c57bb1da57d288925b7156f14380f47",
+    "nature/models/stone_tall.glb": "84c42a0e2190e7ebf866a4f28102db5369e2dc5028d499caf58ce20f03eb5aec",
+    "nature/models/textures/birchtree_bark.ktx2": "3c3cb21d447a32475a2ff9efe6bd07947b90db775a1960d745204dbf3355df7e",
+    "nature/models/textures/birchtree_bark_normal.ktx2": "800aa012b84ce421a31e4b9d3a6a6a5a26ff12ec8a707b74e7582d318a77a806",
+    "nature/models/textures/birchtree_leaves.ktx2": "003f952aa85a07e1af4a3c5a8c89b6d590d9b0137905dde80a3cf7e4a60e98b9",
+    "nature/models/textures/bush_leaves.ktx2": "4b613aad667c521b9f3ce2a2b3b076e06aa62599651d815135979ef7a98d2a91",
+    "nature/models/textures/flowers.ktx2": "7563a63eb062e785a0cd8be4a25a6a73428e3b975644e02bc9a4ade947c72a6b",
+    "nature/models/textures/grass.ktx2": "9dd9d03da2a7646f2db8881639ca1d78cad94ba405ff3db215f2f68f99417136",
+    "nature/models/textures/pinetree_bark.ktx2": "2db49608ea8ce3d15f23d7652f0958d1478dbabcda946075e8a8debc92bdb4ae",
+    "nature/models/textures/pinetree_bark_normal.ktx2": "2ad04deb5e9f267e7ca15d7e69a510e234f89f9a5fa9f78fd19fae6a237081c9",
+    "nature/models/textures/pinetree_leaves.ktx2": "05d40e962e1002434a99a9adfbe4179dc562c7ad9af64d62468326d197c83e29",
+    "nature/models/textures/rocks.ktx2": "f24ed568d4365735ee52aaeaf20e7e27b756939087be55336030713676022dd6",
+    "nature/README.md": "11db1132138d96d3d3754dc61694603f8cbc260def5899c096b07972b5ddbc61",
+    "nature/textures/ice_color.ktx2": "2bbc3ce7ecbdd3749f7635da92cd482cc97e9b925d24b4418fc722c5ac18a2e9",
+    "nature/textures/ice_metallic_roughness.ktx2": "c645aba345dc6a6110f3221381daad58a111c8cb0e7df023b0de189ef793fd84",
+    "nature/textures/ice_normal.ktx2": "ccf0fc2fda0a4966f980d96079e8c7cc984b0c4265627ca7076ad486f3caa497",
+    "studio/nature/groups.toml": "49a046e6623d62b1b80a258ca4ab0c3f6d08e28cee35f55e1a06edf564d992af",
+    "studio/nature/README.md": "764b0eb44e3d60d1eadd371fbbd3eab515808a931975ae56c53c93de457003a0"
+  },
+  "source_unchanged": true,
+  "blender_version": "5.2.0 LTS",
+  "python": "3.14.7",
+  "pillow": "12.3.0",
+  "bevy": "0.20.1"
+}
