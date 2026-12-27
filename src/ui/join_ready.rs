@@ -56,6 +56,7 @@ struct Request {
     target: Target,
 }
 #[derive(Resource, Clone, Default, ExtractResource)]
+#[extract_app(RenderApp)]
 struct RenderProbe {
     request: Option<Request>,
     // Shared only between main world and its RenderApp. Unique request tokens
