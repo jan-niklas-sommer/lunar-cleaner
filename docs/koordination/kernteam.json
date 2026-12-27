@@ -151,6 +151,14 @@
       "text": "Exact paired manifest+verifier Doti f509de3 merged locally d8ad913, 467 Core selftest PASS, no Rust/assets diff against 533-tested a0189f1. Honest actual native E191 prepare diagnostic shows Bevy focus/PostLayout schedule cycle (Exit101 before usable image, no acceptance); root corrected d41507f, CPU retest, will not push an unstartable UI. Independently ready E229/E231/E230 CPU packages held/merged after verification. No need for duplicate GPU.",
       "commit": null,
       "at": "2026-12-27T14:51:24+00:00"
+    },
+    {
+      "id": "kernteam-f32814f1ec34",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Unabhaengige Kernpakete E229/E230/E231 und expliziter E112-Review-Fixture-Test sind codefertig und gehen separat auf `feature/e229-e231-independent` von aktuellem Main in CPU-Abnahme, ohne den Cozy-Branch mit verbleibender konkreter UI-Qualitaetskorrektur zu blockieren. E191 actual Home aafa60f rendert nach Schedulerfix, semantisch korrekt, lokalisierte Body-Ink-ROI zu streng + sichtbarer Gluetchen/Titel-Overlap -> zwei kleine zielgerichtete Korrekturen, keine falsche Sichtabnahme.",
+      "commit": null,
+      "at": "2026-12-27T14:59:09+00:00"
     }
   ],
   "claims": [
@@ -297,15 +305,15 @@
     },
     {
       "task": "E231-CORE-FEEDBACK",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/fx/machines.rs",
         "src/vehicles/ship.rs",
         "docs/abnahme/E231-feedback.md"
       ],
-      "note": "vehicles: Gasfluss an tatsaechliche Rohrmittellinie, Plasmaschiff echtes Volumen-Feedback ohne Flaechenkonstante, Sitzvertrag dokumentieren, keine andere Physik",
-      "updated": "2026-12-27T14:39:13+00:00"
+      "note": "vehicles cb163da+f2cfcd8: no new wire key; actual built pipe axis, internal pulse + separate visual surface cue, confirmed E110 contacts/receipt ship feedback no fake total, tests prepared; central pending",
+      "updated": "2026-12-27T14:59:08+00:00"
     },
     {
       "task": "E230-CORE-STATS",
@@ -348,5 +356,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:57:58+00:00"
+  "reported_at": "2026-12-27T14:59:09+00:00"
 }
