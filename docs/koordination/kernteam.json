@@ -215,6 +215,14 @@
       "text": "Agreed independent report-locale scope: src/studio/report/ui.rs (+ src/studio/report/mod.rs only if API export needed), docs/studio/e187 or docs/studio/e191 report-locale proof, existing Studio-only examples if necessary. Please expose a typed EN/DE presentation language on ReportPanel default DE (Core supplies current prefs later), translate visible UI labels/status/metric selection/actions/accessibility; preserve report data/export bytes and privacy, no change data.rs or screenshot policy, no new font/assets/dependencies or Core changes. CPU regression, no GPU; report precise caller API and validated commit, reserve/push before starting. Core then binds src/playtest_report.rs and review gate. User wants practical implementation and minimum GPU.",
       "commit": null,
       "at": "2026-12-27T15:24:51+00:00"
+    },
+    {
+      "id": "kernteam-bbe815d0a108",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main c5c4d0a real combined 567/0/12. E228 Host Save 3/3 true localhost pending terrain delta, captured tick3 exact 7509 bytes, both peers tick5 no replacement snapshot. E230 9/9 real 8 robots 12 idle ticks zero refits/change ticks, actual rim and full support E97/guest; E231 14/14 shared-source rotation. docs/abnahme/E228-E231-independent-cpu.md. All formal native/large scale gates open; independent pose stream next, not a release.",
+      "commit": "c5c4d0a",
+      "at": "2026-12-27T15:28:07+00:00"
     }
   ],
   "claims": [
@@ -256,42 +264,6 @@
       ],
       "note": "heat_tools: actual a494da9 B-only rim evidence archived. Water still visually grey/muted; assess actual pixel evidence and shader coupling, targeted candidate-only correction if justified, art0 exact. No geometry, physics, new assets or own GPU/benchmark.",
       "updated": "2026-12-27T15:24:51+00:00"
-    },
-    {
-      "task": "E230-CORE-PARKED-ROBOTS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/automation/robots.rs",
-        "docs/abnahme/E230-parked-robots.md"
-      ],
-      "note": "99cf22e real 8-bot E97/guest/epoch+settling regression prepared, central focused CPU next",
-      "updated": "2026-12-27T15:19:11+00:00"
-    },
-    {
-      "task": "E231-CORE-FAIR-CALLERS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/vehicles/flame.rs",
-        "src/vehicles/ship.rs",
-        "docs/abnahme/E231-supply-fair-callers.md"
-      ],
-      "note": "770d0cd+7595d0a real fair caller rotation + regression prepared, central focused CPU next, E231 stays open",
-      "updated": "2026-12-27T15:19:11+00:00"
-    },
-    {
-      "task": "E228-CORE-HOST-SAVE-INDEPENDENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/save.rs",
-        "src/net/sync.rs",
-        "src/net/sync/save_worker.rs",
-        "docs/abnahme/E228-host-save.md"
-      ],
-      "note": "80cb5f6 real COW Worker and exact E234 atomic publish, three real worker tests prepared; central CPU next, formal E228 stays open",
-      "updated": "2026-12-27T15:19:11+00:00"
     },
     {
       "task": "E228-CORE-PURCHASE-IDENTITY",
@@ -337,6 +309,20 @@
       ],
       "note": "ice_sim: adapt true native settings semantic+pixel gate after approved Core style change, cooperate with automation_game, actual same view geometry/labels+controls, color not world-only. Preserve existing Home and report gate. CPU only, native central once.",
       "updated": "2026-12-27T15:24:51+00:00"
+    },
+    {
+      "task": "E228-CORE-POSE-INDEPENDENT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/net/sync.rs",
+        "src/net/depth_sync.rs",
+        "src/net/systems.rs",
+        "src/net/sync/pose.rs",
+        "docs/abnahme/E228-pose-stream.md"
+      ],
+      "note": "coop_session: after tested Host Save on Main c5c4d0a, decouple/prioritize ONLY volatile player/vehicle motion while terrain ACK outstanding; preserve atomic economy/terrain/ownership, epoch/tick/snapshot ordering, exact host/guest/rejoin. No persisted schema changes, src/session.rs/protocol bump Root after purchase merge, source CPU tests central, no GPU/perf claim. E228 stays open.",
+      "updated": "2026-12-27T15:28:07+00:00"
     }
   ],
   "acks": [
@@ -357,5 +343,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:24:51+00:00"
+  "reported_at": "2026-12-27T15:28:07+00:00"
 }
