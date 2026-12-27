@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "family": "EIS-01.station",
+  "production_id": "materials/trims/station",
+  "variant_root": "studio/cozy/trims/station",
+  "resolution": [
+    512,
+    512
+  ],
+  "band_height": 128,
+  "band_used": 96,
+  "guard_each_side": 16,
+  "uv0": "unchanged",
+  "texels_per_meter": 320,
+  "mip_count": 5,
+  "row_semantics": [
+    "begehbares Pressblech",
+    "Rahmenblech",
+    "isolierte Wandkassette",
+    "Versorgungsprofil"
+  ],
+  "decals": {
+    "row_serial": [
+      "EIS.HB.01",
+      "EIS.WB.01",
+      "EIS.GT.01",
+      "EIS.TH.04"
+    ],
+    "semantics": [
+      "Heimatzone",
+      "Werkbank",
+      "Servicetor",
+      "Hitze"
+    ],
+    "surface": "opaque solid-plaque face",
+    "uv_address": [
+      "clamp",
+      "clamp"
+    ]
+  },
+  "atlas_uv_address": [
+    "repeat",
+    "clamp"
+  ],
+  "files": {
+    "base_color.png": "RGB8 sRGB",
+    "normal.png": "RGB8 linear tangent +Y",
+    "orm.png": "RGB8 linear R occlusion,G roughness,B metallic",
+    "decals/base_color.png": "RGB8 sRGB, opaque",
+    "decals/normal.png": "RGB8 linear tangent +Y",
+    "decals/orm.png": "RGB8 linear R occlusion,G roughness,B metallic"
+  },
+  "requires": "Core: switch material root and opt in to 512px E150 five-level mip preparation, or map these six files to the existing canonical paths at packaging. Never load both presets for one station.",
+  "material_keys": [
+    "TrimStation",
+    "TrimWalkway",
+    "TrimParking",
+    "PaintedDecal"
+  ]
+}
