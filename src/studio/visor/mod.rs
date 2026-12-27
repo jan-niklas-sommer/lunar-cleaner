@@ -1,7 +1,8 @@
 //! E177 independent first-person cosmetic feedback. No raycasts, input, gameplay,
 //! heat, damage, movement, camera-controller or networking systems.
 use bevy::{
-    camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*, window::PrimaryWindow,
+    camera::visibility::NoFrustumCulling, light::NotShadowCaster, math::DVec3, prelude::*,
+    window::PrimaryWindow,
 };
 pub const MAX_RESIDUE: usize = 6;
 const MAX_PENDING: usize = 12;
@@ -29,7 +30,7 @@ pub struct ConfirmedPresentation {
     pub epoch: u64,
     pub sequence: u64,
     pub kind: ConfirmedKind,
-    /// Already-confirmed contact, in presentation/render origin coordinates.
+    /// Already-confirmed contact, relative to the render origin in effect at submit().
     pub contact: Vec3,
     /// Radial surface up from the authoritative contact, not camera aim.
     pub radial_up: Vec3,
@@ -44,15 +45,22 @@ pub struct VisorInput {
     last: Option<u64>,
     context: ViewContext,
     view: Option<Vec3>,
-    pending: Vec<ConfirmedPresentation>,
+    render_origin: DVec3,
+    pending: Vec<(ConfirmedPresentation, DVec3)>,
     reset_generation: u64,
 }
 impl VisorInput {
     /// On round join/reconnect, seed from current authoritative receipt;
     /// never replay previously observed visual feedback.
     pub fn reset_epoch(&mut self, epoch: u64, current_sequence: Option<u64>) {
+        // A feed can disappear and reattach without starting a new round. The
+        // locally consumed high-water mark must not roll back in that case.
+        self.last = if self.epoch == Some(epoch) {
+            self.last.max(current_sequence)
+        } else {
+            current_sequence
+        };
         self.epoch = Some(epoch);
-        self.last = current_sequence;
         self.pending.clear();
         self.reset_generation = self.reset_generation.wrapping_add(1);
     }
@@ -63,13 +71,22 @@ impl VisorInput {
             self.reset_generation = self.reset_generation.wrapping_add(1);
         }
     }
-    /// Supply the actual render-space viewer position; clear on camera detach.
+    /// Use for a fixed origin or to detach the camera. For a moving origin use viewer_in_frame.
     pub fn viewer(&mut self, pos: Option<Vec3>) {
         self.view = pos.filter(|p| p.is_finite());
     }
-    /// If the floating origin changes, translate queued contacts and active residues
-    /// via the caller's validated render delta. Simplest integration calls reset_epoch,
-    /// retaining receipt baseline, and viewer() once origin is available.
+    /// Atomically supply the local camera and the absolute f64 origin that owns
+    /// that pose. Call before submit() even on the first frame across a shift.
+    /// No new event, epoch transition, effect timer restart or aim modification.
+    pub fn viewer_in_frame(&mut self, local_eye: Vec3, render_origin: DVec3) {
+        if local_eye.is_finite() && render_origin.is_finite() {
+            self.render_origin = render_origin;
+            self.viewer(Some(local_eye));
+        } else {
+            self.viewer(None);
+        }
+    }
+    /// Offer a confirmed event once, in the same frame as the supplied viewer.
     pub fn submit(&mut self, e: ConfirmedPresentation) -> bool {
         if self.epoch != Some(e.epoch)
             || self.last.is_some_and(|s| e.sequence <= s)
@@ -87,7 +104,7 @@ impl VisorInput {
         if self.context != ViewContext::OnFoot || self.pending.len() >= MAX_PENDING {
             return false;
         }
-        self.pending.push(e);
+        self.pending.push((e, self.render_origin));
         true
     }
 }
@@ -117,6 +134,7 @@ struct Residue {
     age: f32,
     delay: f32,
     contact: Vec3,
+    origin: DVec3,
     up: Vec3,
     tangent: Vec3,
     strength: f32,
@@ -128,6 +146,7 @@ impl Default for Residue {
             age: 10.,
             delay: 0.,
             contact: Vec3::ZERO,
+            origin: DVec3::ZERO,
             up: Vec3::Y,
             tangent: Vec3::X,
             strength: 0.,
@@ -135,18 +154,24 @@ impl Default for Residue {
         }
     }
 }
+/// Subtract the f64 origins before adding the small local position: this also
+/// retains local detail when both origins are identical and very far from zero.
+fn in_frame(local: Vec3, sampled_origin: DVec3, current_origin: DVec3) -> Option<Vec3> {
+    let point = ((sampled_origin - current_origin) + local.as_dvec3()).as_vec3();
+    point.is_finite().then_some(point)
+}
 impl Residue {
     fn alive(self) -> bool {
         self.age < self.delay + RESIDUE_LIFE_S
     }
-    fn pose(self, reduced: bool) -> Option<(Vec3, f32, f32)> {
+    fn pose(self, reduced: bool, current_origin: DVec3) -> Option<(Vec3, f32, f32)> {
         if !self.alive() || self.age < self.delay {
             return None;
         }
         let t = ((self.age - self.delay) / RESIDUE_LIFE_S).clamp(0., 1.);
         let fade = (t * 8.).min(1.) * (1. - t).powf(1.7);
         let drift = if reduced { 0.12 } else { 1. };
-        let pos = self.contact
+        let pos = in_frame(self.contact, self.origin, current_origin)?
             + self.up * (0.035 + (0.075 + 0.07 * self.phase) * t * drift)
             + self.tangent * ((0.03 + 0.055 * t) * self.phase * drift);
         let size = (0.105 + 0.075 * t) * (0.8 + 0.3 * self.strength);
@@ -236,14 +261,19 @@ fn evolve(
         states.context = input.context;
         states.epoch_generation = input.reset_generation;
     }
-    for e in input.pending.drain(..) {
+    for (e, sampled_origin) in input.pending.drain(..) {
         let v = e.strength;
         match e.kind {
             ConfirmedKind::Breath => {
                 if s.frost {
                     states.target = (states.target + v * 0.46).min(1.);
                 }
-                if s.residue && input.view.is_some() {
+                if s.residue
+                    && let (Some(eye), Some(contact)) = (
+                        input.view,
+                        in_frame(e.contact, sampled_origin, input.render_origin),
+                    )
+                {
                     let count = if s.reduced_motion { 1 } else { 3 };
                     let up = e.radial_up.normalize();
                     let tangent = up
@@ -262,8 +292,8 @@ fn evolve(
                         states.residue[states.cursor] = Residue {
                             age: 0.,
                             delay: PRIMARY_BREATH_S + i as f32 * 0.035,
-                            contact: e.contact
-                                + (input.view.unwrap() - e.contact).normalize_or_zero() * 0.055,
+                            contact: contact + (eye - contact).normalize_or_zero() * 0.055,
+                            origin: input.render_origin,
                             up,
                             tangent,
                             strength: v,
@@ -324,7 +354,7 @@ fn evolve(
         p.age = (p.age + dt * if walking { 1. } else { 2.5 }).min(10.);
         if p.alive() {
             queued += 1;
-            if p.pose(s.reduced_motion).is_some() {
+            if p.pose(s.reduced_motion, input.render_origin).is_some() {
                 visible += 1;
             }
         }
@@ -345,6 +375,14 @@ fn advance(
 ) {
     evolve(time.delta_secs(), &s, &mut input, &mut state, &mut frame);
 }
+/// Absolute anchor of a Studio-owned, unparented terminal-residue render root.
+/// When production recenters in PostUpdate, the E191 adapter must mirror this
+/// to the existing WorldOriginPlugin's AbsolutePosition after VisorSystems::Draw
+/// in Update. This covers the *same* displayed frame as the recenter, before
+/// Transform propagation. Hidden / transparent warmup roots are not contacts.
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq)]
+pub struct VisorWorldAnchor(pub DVec3);
+
 #[derive(Component)]
 struct MistSlot(usize);
 #[derive(Component, Clone, Copy)]
@@ -373,6 +411,7 @@ fn setup(
         let mut entity = commands.spawn((
             Name::new("E177 terminal residue"),
             MistSlot(i),
+            VisorWorldAnchor::default(),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(mat),
             Transform::default(),
@@ -423,6 +462,7 @@ fn render_feedback(
     mut frost: Query<(&FrostPart, &mut Node, &mut ImageNode)>,
     mut mist: Query<(
         &MistSlot,
+        &mut VisorWorldAnchor,
         &mut Transform,
         &mut Visibility,
         &MeshMaterial3d<StandardMaterial>,
@@ -485,8 +525,8 @@ fn render_feedback(
             }
         }
     }
-    for (slot, mut tr, mut vis, mat) in &mut mist {
-        let pose = state.residue[slot.0].pose(s.reduced_motion);
+    for (slot, mut anchor, mut tr, mut vis, mat) in &mut mist {
+        let pose = state.residue[slot.0].pose(s.reduced_motion, input.render_origin);
         let Some((pos, size, alpha)) = pose.filter(|_| input.view.is_some()) else {
             // Keep a single tiny, alpha-zero out-of-view draw queued during initial
             // asset/pipeline warmup. No visible residue and no camera/aim dependence.
@@ -498,6 +538,9 @@ fn render_feedback(
                 *warm_frames += 1;
                 *vis = Visibility::Visible;
                 tr.translation = input.view.unwrap_or(Vec3::ZERO) + Vec3::new(0., -50., 0.);
+                anchor.set_if_neq(VisorWorldAnchor(
+                    input.render_origin + tr.translation.as_dvec3(),
+                ));
                 tr.scale = Vec3::splat(0.01);
                 if let Some(mut m) = mats.get_mut(&mat.0) {
                     if m.base_color != Color::NONE {
@@ -517,6 +560,7 @@ fn render_feedback(
         }
         *vis = Visibility::Visible;
         tr.translation = pos;
+        anchor.set_if_neq(VisorWorldAnchor(input.render_origin + pos.as_dvec3()));
         tr.rotation = Quat::from_rotation_arc(Vec3::Z, dir);
         tr.scale = Vec3::new(size * 1.4, size, 1.);
         if let Some(mut m) = mats.get_mut(&mat.0) {
@@ -560,6 +604,48 @@ mod tests {
         for _ in 0..n {
             evolve(1. / 60., s, i, f, v);
         }
+    }
+    #[test]
+    fn active_and_delayed_contacts_keep_absolute_anchor_and_age_across_rebases() {
+        let (mut i, mut f, mut v, s) = fixture();
+        let base = DVec3::new(1_850_000., -310_000., 4_125_000.);
+        let jump = DVec3::new(1008.5, 23.75, -114.25);
+        let eye = Vec3::new(1008.5, 24.75, -114.25);
+        let mut old = e(ConfirmedKind::Breath, 1);
+        old.contact = eye + Vec3::NEG_Z;
+        i.viewer_in_frame(eye, base);
+        assert!(i.submit(old));
+        // The event is queued in the OLD frame. Consume it only after the shift.
+        i.viewer_in_frame(eye - jump.as_vec3(), base + jump);
+        evolve(0., &s, &mut i, &mut f, &mut v);
+        let expected = old.contact + Vec3::Z * 0.055;
+        assert!(
+            ((f.residue[0].origin - base) + f.residue[0].contact.as_dvec3() - expected.as_dvec3())
+                .length()
+                < 0.0001
+        );
+        assert_eq!(v.queued_residue, 3);
+        assert_eq!(v.visible_residue, 0);
+        advance_n(49, &mut i, &mut f, &mut v, &s);
+        assert_eq!(v.visible_residue, 3);
+        let previous = f.residue[0].pose(false, base + jump).unwrap();
+        let age = f.residue[0].age;
+        let next = base + jump + DVec3::new(-590., 50., 935.);
+        i.viewer_in_frame((base - next + eye.as_dvec3()).as_vec3(), next);
+        assert!(!i.submit(old)); // same confirmation even if resampled after a shift
+        evolve(0., &s, &mut i, &mut f, &mut v);
+        let after = f.residue[0].pose(false, next).unwrap();
+        assert!(
+            ((next - (base + jump)) + after.0.as_dvec3() - previous.0.as_dvec3()).length() < 0.0001
+        );
+        assert_eq!(
+            (after.1, after.2, f.residue[0].age),
+            (previous.1, previous.2, age)
+        );
+        assert_eq!(v.visible_residue, 3);
+        assert!(i.submit(e(ConfirmedKind::Breath, 2)));
+        evolve(0., &s, &mut i, &mut f, &mut v);
+        assert_eq!((v.visible_residue, v.queued_residue), (3, 6));
     }
     #[test]
     fn no_second_ray_or_duplicate() {
