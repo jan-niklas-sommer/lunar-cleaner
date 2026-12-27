@@ -43,6 +43,7 @@ use std::{
     time::{Duration, Instant},
 };
 const FLAG: &str = "EISPLANET_E191_REVIEW_PAIR";
+const CONSENT_CANCEL_FLAG:&str="EISPLANET_E191_REVIEW_PAIR_CONSENT_CANCEL";
 const MARKER: &str = "EISPLANET-E191-PAIR-REVIEW-V1";
 const SIZE: (u32, u32) = (1280, 720); // existing production Cozy controls verified at this size
 const INVITE: &str = "invite.private";
@@ -219,6 +220,8 @@ struct Relay {
     cut: Arc<AtomicU32>,
     accepted: Arc<AtomicU32>,
     closed: Arc<AtomicU32>,
+    expected_cancel:Arc<AtomicU32>,
+    max_connections:u32,
     failed: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -260,7 +263,9 @@ impl Pipe {
     }
 }
 impl Relay {
-    fn start(host_port: u16) -> Result<Self, &'static str> {
+    fn start(host_port: u16) -> Result<Self, &'static str> { Self::start_for(host_port,false) }
+    fn start_for(host_port:u16,consent_cancel:bool)->Result<Self,&'static str>{
+        let max_connections=MAX_CONNECTIONS+u32::from(consent_cancel);
         if host_port == 0 {
             return Err("invalid local host port");
         }
@@ -277,19 +282,21 @@ impl Relay {
         let cut = Arc::new(AtomicU32::new(0));
         let accepted = Arc::new(AtomicU32::new(0));
         let closed = Arc::new(AtomicU32::new(0));
+        let expected_cancel=Arc::new(AtomicU32::new(0));
         let failed = Arc::new(AtomicBool::new(false));
-        let (s, c, a, d, f) = (
+        let (s, c, a, d, cancel, f) = (
             stop.clone(),
             cut.clone(),
             accepted.clone(),
             closed.clone(),
+            expected_cancel.clone(),
             failed.clone(),
         );
         let worker = thread::Builder::new()
             .name("e191-local-pair-fault".into())
             .spawn(move || {
                 let dest = SocketAddrV4::new(Ipv4Addr::LOCALHOST, host_port).into();
-                while !s.load(Ordering::Acquire) && a.load(Ordering::Acquire) < MAX_CONNECTIONS {
+                while !s.load(Ordering::Acquire) && a.load(Ordering::Acquire) < max_connections {
                     let (mut client, source) = match listener.accept() {
                         Ok(pair) => pair,
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -339,7 +346,8 @@ impl Relay {
                     // successful test event. The real status still reports it.
                     if !s.load(Ordering::Acquire)
                         && c.load(Ordering::Acquire) < generation
-                        && generation < MAX_CONNECTIONS
+                        && generation < max_connections
+                        && cancel.load(Ordering::Acquire)!=generation
                     {
                         f.store(true, Ordering::Release);
                         break;
@@ -353,6 +361,8 @@ impl Relay {
             cut,
             accepted,
             closed,
+            expected_cancel,
+            max_connections,
             failed,
             worker: Some(worker),
         })
@@ -360,11 +370,19 @@ impl Relay {
     fn address(&self) -> String {
         format!("127.0.0.1:{}", self.port)
     }
+    /// Permit exactly one intentional clean close, without manufacturing it.
+    /// A native Back/Escape still has to actually close both game endpoints.
+    fn expect_consent_cancel(&self)->Result<(),&'static str>{
+        if self.max_connections!=MAX_CONNECTIONS+1||self.accepted.load(Ordering::Acquire)!=1||self.closed.load(Ordering::Acquire)!=0||self.cut.load(Ordering::Acquire)!=0||self.expected_cancel.compare_exchange(0,1,Ordering::AcqRel,Ordering::Acquire).is_err(){return Err("unexpected clean consent cancellation generation");}
+        Ok(())
+    }
     fn cut(&self, n: u32) -> Result<(), &'static str> {
-        if n == 0
-            || n > 2
+        let cancelled=self.expected_cancel.load(Ordering::Acquire);
+        let previous=if n==2&&cancelled==1{0}else{n.saturating_sub(1)};
+        if n == 0 || n<=cancelled
+            || n >= self.max_connections
             || self.accepted.load(Ordering::Acquire) != n
-            || self.cut.load(Ordering::Acquire) != n - 1
+            || self.cut.load(Ordering::Acquire) != previous
         {
             return Err("incorrect local fault generation");
         }
@@ -766,6 +784,16 @@ struct Photo {
     attempt: u8,
     state: PhotoState,
 }
+#[derive(Clone)]
+struct PrejoinState{epoch:u64,ledger:Vec<u8>}
+impl PrejoinState{
+    fn capture(world:&World)->Option<Self>{Some(Self{epoch:world.resource::<SnapshotEpoch>().0,ledger:postcard::to_stdvec(world.resource::<Ledger>()).ok()?})}
+    fn unchanged(&self,world:&World)->bool{
+        *world.resource::<State<GameState>>().get()==GameState::Menu&&*world.resource::<Role>()==Role::Solo&&*world.resource::<InputMode>()==InputMode::Menu
+            && !world.contains_resource::<crate::session::mode::ModeRecord>()&&world.resource::<SnapshotEpoch>().0==self.epoch
+            && postcard::to_stdvec(world.resource::<Ledger>()).ok().as_ref()==Some(&self.ledger)
+    }
+}
 #[derive(Resource)]
 struct Review {
     peer: Peer,
@@ -789,6 +817,15 @@ struct Review {
     epochs: Vec<u64>,
     host_epoch: Option<u64>,
     host_tick: Option<u64>,
+    consent_cancel:bool,
+    prejoin:Option<PrejoinState>,
+    cancelled_token:Option<u64>,
+    current_offer:Option<(u64,crate::session::mode::RuleRevisionHead)>,
+    accepted_offer:Option<crate::session::mode::RuleRevisionHead>,
+    consent_verified:bool,
+    cancel_verified:bool,
+    stale_rejected:bool,
+    stale_frames:u8,
 }
 impl Review {
     fn next(&mut self, step: u8) {
@@ -813,6 +850,8 @@ impl Review {
             && absent(&self.profile.join("Eisplanet/spielstand.campaign.eis"))
             && crate::save::mode_slots(test_world::active()).is_ok_and(|slots|slots.is_empty())
     }
+    fn relay_generation(&self,loss:u32)->u32{loss+u32::from(self.cancel_verified)}
+    fn initial_world_uninstalled(&self,world:&World)->bool{self.prejoin.as_ref().is_some_and(|s|s.unchanged(world))&&world.resource::<Preferences>()==&self.baseline&&self.original_disk()}
     fn secret(&self) -> &str {
         self.invite.as_ref().map_or("", |i| i.code.as_str())
     }
@@ -824,7 +863,7 @@ fn allowed_env(key: &str) -> bool {
     (!key.starts_with("EISPLANET_") && !key.starts_with("LUNEX_"))
         || matches!(
             key,
-            FLAG | "EISPLANET_E191_REVIEW_PAIR_COMMIT"
+            FLAG | CONSENT_CANCEL_FLAG | "EISPLANET_E191_REVIEW_PAIR_COMMIT"
                 | "EISPLANET_TEST_WORLD"
                 | "EISPLANET_REVIEW_SIZE"
                 | "EISPLANET_VOLUME"
@@ -838,6 +877,7 @@ fn prepare(peer: Peer) -> Option<Review> {
     {
         return None;
     }
+    let consent_cancel=match std::env::var_os(CONSENT_CANCEL_FLAG){None=>false,Some(v)if v=="1"=>true,_=>return None};
     let id = build_id()?;
     let expected = std::env::var("EISPLANET_E191_REVIEW_PAIR_COMMIT").ok()?;
     if id.commit() != expected || id.version().contains("dirty") {
@@ -913,6 +953,7 @@ fn prepare(peer: Peer) -> Option<Review> {
         epochs: vec![],
         host_epoch: None,
         host_tick: None,
+        consent_cancel,prejoin:None,cancelled_token:None,current_offer:None,accepted_offer:None,consent_verified:false,cancel_verified:false,stale_rejected:false,stale_frames:0,
     })
 }
 
@@ -1233,7 +1274,8 @@ fn finish(world: &mut World, r: &mut Review, success: bool, reason: &'static str
         return;
     }
     r.done = true;
-    let pass = success && r.captures == r.peer.expected_captures() && r.no_save();
+    let pass = success && r.captures == r.peer.expected_captures() && r.no_save()
+        &&(r.peer==Peer::Host||(!r.consent_cancel||r.consent_verified&&r.cancel_verified&&r.stale_rejected));
     let reason = if success && !pass {
         "incomplete actual capture count or unexpected save"
     } else {
@@ -1254,8 +1296,8 @@ fn finish(world: &mut World, r: &mut Review, success: bool, reason: &'static str
             )
         } else {
             format!(
-                "{common}actual_join_ui=true\nactual_loss_twice=true\nconscious_modal_transport_rejoin=true\nactual_cancel=true\nactual_apply=true\nactual_retry_ui=true\nlocal_epochs={},{},{}\nrelay_connections=3\n",
-                r.epochs[0], r.epochs[1], r.epochs[2]
+                "{common}actual_join_ui=true\nactual_loss_twice=true\nconscious_modal_transport_rejoin=true\nactual_cancel=true\nactual_apply=true\nactual_retry_ui=true\nlocal_epochs={},{},{}\nrelay_connections={}\nverified_host_rules_accepted={}\nconsent_cancel_verified={}\nstale_offer_rejected={}\n",
+                r.epochs[0], r.epochs[1], r.epochs[2],r.relay_generation(3),r.consent_verified,r.cancel_verified,r.stale_rejected
             )
         }
     } else {
@@ -1400,7 +1442,29 @@ fn host_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'stat
     }
     Ok(())
 }
+fn complete_initial_guest(world:&mut World,r:&mut Review)->Result<(),&'static str>{
+    use crate::{net::mode_sync::{JoinOffer,JoinAccepted},session::mode::ModeRecord};
+    if !(connected(world,Peer::Guest)&&*world.resource::<InputMode>()==InputMode::Play){return Ok(());}
+    require_round(world,r)?;
+    if world.resource::<Preferences>()!=&r.baseline||!r.original_disk(){return Err("guest baseline prefs changed before first join");}
+    if world.contains_resource::<JoinOffer>()||world.contains_resource::<JoinAccepted>(){return Err("consumed explicit consent remained after world install");}
+    match (world.get_resource::<ModeRecord>(),r.accepted_offer){
+        (Some(record),Some(head)) if record.revision_head()==head&&!record.prospectively_eligible()=>{r.consent_verified=true;}
+        (None,None) if !r.consent_cancel=>{}, // historic untagged world, no consent fabricated
+        _=>return Err("explicit world installed without matching actual confirmed host offer"),
+    }
+    if r.prejoin.as_ref().is_none_or(|before|world.resource::<SnapshotEpoch>().0<=before.epoch){return Err("first real guest install did not advance epoch");}
+    if photo(world,r,"guest-play.png",HUD,true)?{
+        r.epochs.push(world.resource::<SnapshotEpoch>().0);
+        mark(r,"guest-joined-1")?;r.next(5);
+    }
+    Ok(())
+}
 fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'static str> {
+    use crate::{net::mode_sync::{JoinOffer,JoinAccepted},session::mode::WorldMode};
+    if r.consent_verified&&matches!(r.step,5..=19)&& (world.contains_resource::<JoinOffer>()||world.contains_resource::<JoinAccepted>()){
+        return Err("same-round rejoin unexpectedly requires a new rules approval or retained token");
+    }
     if let Some(relay) = &r.relay {
         if !relay.healthy() {
             return Err("unscheduled local TCP fault or failed relay");
@@ -1419,7 +1483,7 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                         .ok_or("private actual HostInfo missing")?,
                 )
                 .ok_or("invalid private rendezvous")?;
-                let relay = Relay::start(invite.port)?;
+                let relay = Relay::start_for(invite.port,r.consent_cancel)?;
                 r.invite = Some(invite);
                 r.relay = Some(relay);
             }
@@ -1434,20 +1498,60 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
             let code = r.invite.as_ref().unwrap().code.clone();
             edit_field(world, r, w, "field:Code", &code, 3);
         }
-        3 => action(world, r, w, "menu:Join", 4),
+        3 => {
+            if r.prejoin.is_none(){r.prejoin=Some(PrejoinState::capture(world).ok_or("cannot record initial guest ledger/epoch")?);}
+            if !r.initial_world_uninstalled(world){return Err("guest already installed before join request");}
+            action(world,r,w,"menu:Join",4);
+        }
         4 => {
-            if connected(world, Peer::Guest) && *world.resource::<InputMode>() == InputMode::Play {
-                require_round(world, r)?;
-                if world.resource::<Preferences>() != &r.baseline || !r.original_disk() {
-                    return Err("guest baseline prefs changed before first join");
+            if let Some(offer)=world.get_resource::<JoinOffer>().cloned(){
+                if !r.initial_world_uninstalled(world)||*world.resource::<NetStatus>()!=NetStatus::Connecting{return Err("world installed before explicit host-rule consent");}
+                let head=offer.review.head.ok_or("actual offer without verified rule identity")?;
+                if offer.token==0||offer.seed!=r.invite.as_ref().unwrap().seed||offer.review.mode!=Some(WorldMode::Sandbox)||offer.review.eligible||offer.review.profile_version.is_none(){return Err("actual offer does not describe the isolated host world");}
+                if r.current_offer.is_some_and(|previous|previous!=(offer.token,head)){return Err("offer changed while awaiting deliberate native action");}
+                r.current_offer=Some((offer.token,head));
+                let key=format!("menu:AcceptJoinRules({})",offer.token);
+                // The exact current button must exist, receive real focus,
+                // scroll into the viewport and lay out its own visible caption.
+                let visible=arm(world,r,&key).is_some()&&witness(world,&[Label{text:"Hostregeln akzeptieren und beitreten",key:None}],r.secret()).is_some();
+                if !visible{return Ok(());}
+                if r.consent_cancel&&!r.cancel_verified{
+                    if world.contains_resource::<JoinAccepted>(){return Err("unexpected acceptance before native cancellation");}
+                    r.relay.as_ref().unwrap().expect_consent_cancel()?;
+                    r.cancelled_token=Some(offer.token);
+                    press(world,r,w,KeyCode::Escape,Key::Escape,None);r.next(22);
+                }else if r.cancel_verified&&!r.stale_rejected{
+                    let stale=r.cancelled_token.ok_or("missing actual cancelled offer token")?;
+                    if stale==offer.token||widget(world,&format!("menu:AcceptJoinRules({stale})")).is_some(){return Err("cancelled consent token or native action was reused");}
+                    // Negative injection is scoped to this opt-in isolated
+                    // witness only. It must not be capable of installing.
+                    world.insert_resource(JoinAccepted(stale));
+                    r.stale_frames=0;r.next(23);
+                }else{
+                    r.accepted_offer=Some(head);
+                    press(world,r,w,KeyCode::Enter,Key::Enter,None);r.next(24);
                 }
-                if photo(world, r, "guest-play.png", HUD, true)? {
-                    r.epochs.push(world.resource::<SnapshotEpoch>().0);
-                    mark(r, "guest-joined-1")?;
-                    r.next(5);
-                }
+            }else if *world.resource::<State<GameState>>().get()==GameState::Playing{
+                // Legacy untagged path only; an explicit mode can never
+                // arrive here without a matching actual accept action.
+                complete_initial_guest(world,r)?;
+            }else if !r.initial_world_uninstalled(world){return Err("guest state changed before actual host-rule review");}
+        }
+        22=>{
+            if !r.initial_world_uninstalled(world){return Err("native Escape unexpectedly installed cancelled offer");}
+            if *world.resource::<NetStatus>()==NetStatus::Offline&&!world.contains_resource::<JoinOffer>()&&!world.contains_resource::<JoinAccepted>()
+                && r.relay.as_ref().unwrap().closed.load(Ordering::Acquire)==1 && menu_focus(world,"menu:OpenJoin"){
+                r.cancel_verified=true;r.current_offer=None;r.next(20);
             }
         }
+        23=>{
+            if !r.initial_world_uninstalled(world)||*world.resource::<NetStatus>()!=NetStatus::Connecting||world.get_resource::<JoinOffer>().is_none_or(|o|Some(o.token)!=r.current_offer.map(|v|v.0)){
+                return Err("stale cancelled token consumed or replaced real current offer");
+            }
+            r.stale_frames=r.stale_frames.saturating_add(1);
+            if r.stale_frames>=3&&r.age()>=Duration::from_millis(650){r.stale_rejected=true;r.next(4);}
+        }
+        24=>complete_initial_guest(world,r)?,
         5 => {
             press(world, r, w, KeyCode::Escape, Key::Escape, None);
             r.next(6);
@@ -1475,14 +1579,14 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                 }
                 r.draft = Some(expected);
                 mark(r, "guest-cut-1")?;
-                r.relay.as_ref().unwrap().cut(1)?;
+                r.relay.as_ref().unwrap().cut(r.relay_generation(1))?;
                 r.next(10);
             }
         }
         10 => {
             if local_playing(world, Peer::Guest, Link::Lost)
                 && saw(r, "host-lost-1")
-                && r.relay.as_ref().unwrap().closed.load(Ordering::Acquire) >= 1
+                && r.relay.as_ref().unwrap().closed.load(Ordering::Acquire) >= r.relay_generation(1)
             {
                 if !draft_equal(world, r) || *world.resource::<InputMode>() != InputMode::Menu {
                     return Err(
@@ -1551,14 +1655,14 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                 && photo(world, r, "guest-pause-applied.png", APPLIED_EN, false)?
             {
                 mark(r, "guest-cut-2")?;
-                r.relay.as_ref().unwrap().cut(2)?;
+                r.relay.as_ref().unwrap().cut(r.relay_generation(2))?;
                 r.next(17);
             }
         }
         17 => {
             if local_playing(world, Peer::Guest, Link::Lost)
                 && saw(r, "host-lost-2")
-                && r.relay.as_ref().unwrap().closed.load(Ordering::Acquire) >= 2
+                && r.relay.as_ref().unwrap().closed.load(Ordering::Acquire) >= r.relay_generation(2)
             {
                 if *world.resource::<InputMode>() != InputMode::Menu || !persisted(world, r) {
                     return Err("conscious pause/apply state changed at second real loss");
@@ -1576,7 +1680,7 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                         "real UI Retry incorrectly auto-resumed conscious pause or changed applied prefs",
                     );
                 }
-                if r.relay.as_ref().unwrap().accepted.load(Ordering::Acquire) != 3 {
+                if r.relay.as_ref().unwrap().accepted.load(Ordering::Acquire) != r.relay_generation(3) {
                     return Err("actual bounded TCP rejoin count mismatch");
                 }
                 if photo(world, r, "guest-pause-rejoined.png", PAUSE_EN, false)? {
@@ -1608,7 +1712,8 @@ fn frame(world: &mut World) {
         if r.done {
             return;
         }
-        if r.from.elapsed() > TIME_LIMIT || r.age() > STEP_LIMIT {
+        let (time_limit,step_limit)=if r.consent_cancel{(Duration::from_secs(220),Duration::from_secs(80))}else{(TIME_LIMIT,STEP_LIMIT)};
+        if r.from.elapsed() > time_limit || r.age() > step_limit {
             finish(world, &mut r, false, "bounded condition timeout");
             return;
         }
@@ -1880,6 +1985,7 @@ mod tests {
         }
         assert!(
             allowed_env(FLAG)
+                && allowed_env(CONSENT_CANCEL_FLAG)
                 && allowed_env("EISPLANET_TEST_WORLD")
                 && allowed_env("EISPLANET_VOLUME")
         );
@@ -1948,6 +2054,32 @@ mod tests {
         }
         assert_eq!(relay.accepted.load(Ordering::Acquire), 3);
         assert!(relay.cut(3).is_err());
+    }
+
+    #[test]
+    fn e161_review_relay_allows_only_one_explicit_clean_consent_cancel() {
+        let listener=TcpListener::bind((Ipv4Addr::LOCALHOST,0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let relay=Relay::start_for(listener.local_addr().unwrap().port(),true).unwrap();
+        fn wait(mut ready:impl FnMut()->bool){let until=Instant::now()+Duration::from_secs(3);while !ready(){assert!(Instant::now()<until);thread::sleep(Duration::from_millis(1));}}
+        assert!(relay.expect_consent_cancel().is_err());
+        for n in 1..=4{
+            let mut client=TcpStream::connect((Ipv4Addr::LOCALHOST,relay.port)).unwrap();
+            client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut accepted=None;
+            wait(||{if let Ok((sock,addr))=listener.accept(){assert!(addr.ip().is_loopback());accepted=Some(sock);}accepted.is_some()});
+            let mut host=accepted.unwrap();host.set_nonblocking(false).unwrap();host.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            client.write_all(b"fixture").unwrap();let mut b=[0;7];host.read_exact(&mut b).unwrap();assert_eq!(&b,b"fixture");
+            assert_eq!(relay.accepted.load(Ordering::Acquire),n);
+            if n==1{
+                assert!(relay.cut(2).is_err());relay.expect_consent_cancel().unwrap();
+                assert!(relay.expect_consent_cancel().is_err());assert!(relay.cut(1).is_err());
+                // An actual EOF from a participant; never fake NetStatus.
+                client.shutdown(Shutdown::Both).unwrap();
+            }else if n<4{relay.cut(n).unwrap();}
+            if n<4{wait(||relay.closed.load(Ordering::Acquire)==n);assert!(relay.healthy());}
+        }
+        assert_eq!(relay.accepted.load(Ordering::Acquire),4);assert!(relay.cut(4).is_err());assert!(relay.healthy());
     }
 
     #[test]
