@@ -197,6 +197,17 @@ fn end(world: &mut World, photo: &mut LocalPhoto) {
 }
 
 fn toggle_photo(world: &mut World) {
+    // Normal gameplay does not query/replace photo state, terrain or camera
+    // repeatedly. Only a fresh request or an active transaction needs work.
+    if world
+        .get_resource::<LocalPhoto>()
+        .is_none_or(|r| r.active.is_none())
+        && !world
+            .resource::<ButtonInput<KeyCode>>()
+            .just_pressed(KeyCode::F10)
+    {
+        return;
+    }
     let Some(mut run) = world.remove_resource::<LocalPhoto>() else {
         return;
     };
@@ -347,6 +358,12 @@ fn translation_clear(world: &World, from: DVec3, to: DVec3) -> bool {
 }
 
 fn update_photo(world: &mut World) {
+    if world
+        .get_resource::<LocalPhoto>()
+        .is_none_or(|r| r.active.is_none())
+    {
+        return;
+    }
     let Some(mut run) = world.remove_resource::<LocalPhoto>() else {
         return;
     };
