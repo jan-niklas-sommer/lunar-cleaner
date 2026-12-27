@@ -426,6 +426,46 @@ impl ReactionLayout {
             .collect()
     }
 
+    pub(crate) fn unchanged_cover_matches(
+        &self,
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+        rows: &[SourceState],
+        fields: &[HexId],
+        tick: u64,
+        max_active_ticks: u64,
+    ) -> Result<(), String> {
+        let touched = fields
+            .iter()
+            .flat_map(|h| self.by_hex.get(h).into_iter().flatten().copied())
+            .collect::<BTreeSet<_>>();
+        for id in touched {
+            let row = rows
+                .binary_search_by_key(&id, |r| r.source)
+                .ok()
+                .map(|i| rows[i])
+                .ok_or("E202 missing guest source")?;
+            let src = self.source(id).ok_or("E202 missing frozen guest source")?;
+            if cover(self, round, grid, src)? != row.observed_cover_mm
+                || row.status == SourceStatus::Dormant
+                    && self
+                        .cover_hexes(grid, src)
+                        .iter()
+                        .any(|&h| round.excavation.is_complete(h))
+            {
+                return Err("E202 changed source cover without confirmed sidecar".into());
+            }
+        }
+        if rows.iter().any(|r| {
+            r.status == SourceStatus::Active
+                && r.trigger
+                    .is_some_and(|t| tick.saturating_sub(t.tick) >= max_active_ticks)
+        }) {
+            return Err("E202 expired source missing confirmed sidecar".into());
+        }
+        Ok(())
+    }
+
     fn same_world(&self, round: &VolumeRound, grid: &PlanetGrid) -> bool {
         self.seed == round.profile.seed.0
             && self.radius_bits == round.profile.radius_m.to_bits()
@@ -610,6 +650,11 @@ impl BoundBatch {
     pub(crate) fn prepared(&self) -> &PreparedBatch {
         &self.plan
     }
+    pub(crate) fn matches_before(&self, round: &VolumeRound) -> bool {
+        self.plan.before_tick == round.simulation_tick
+            && self.plan.before_seq == round.accounting.last_seq()
+    }
+
     pub fn volume_hits(&self) -> Vec<VolumeHit> {
         self.plan
             .offers
@@ -1058,11 +1103,30 @@ impl ReactionQueue {
         grid: &PlanetGrid,
         snapshot: ReactionSnapshot,
     ) -> Result<Self, String> {
+        Self::restore_staged(
+            layout,
+            round,
+            grid,
+            snapshot,
+            round.simulation_tick,
+            round.accounting.last_seq(),
+        )
+    }
+    /// Existing E103 reversible depth checkpoint already contains all
+    /// candidate physical cells; its accounting/clock are not published yet.
+    fn restore_staged(
+        layout: &ReactionLayout,
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+        snapshot: ReactionSnapshot,
+        candidate_tick: u64,
+        candidate_seq: Option<u64>,
+    ) -> Result<Self, String> {
         if snapshot.version != LAYOUT_VERSION
             || snapshot.layout != layout.identity
             || !layout.verified_world(round, grid)
-            || snapshot.last_tick != round.simulation_tick
-            || snapshot.last_seq != round.accounting.last_seq()
+            || snapshot.last_tick != candidate_tick
+            || snapshot.last_seq != candidate_seq
             || snapshot.rows.len() != layout.sources.len()
         {
             return Err("E202 snapshot does not match exact confirmed world".into());
@@ -1133,6 +1197,23 @@ impl ReactionQueue {
         grid: &PlanetGrid,
         bytes: &[u8],
     ) -> Result<Self, String> {
+        Self::decode_staged_snapshot(
+            layout,
+            round,
+            grid,
+            bytes,
+            round.simulation_tick,
+            round.accounting.last_seq(),
+        )
+    }
+    pub(crate) fn decode_staged_snapshot(
+        layout: &ReactionLayout,
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+        bytes: &[u8],
+        candidate_tick: u64,
+        candidate_seq: Option<u64>,
+    ) -> Result<Self, String> {
         if bytes.len() > MAX_SNAPSHOT_BYTES || !bytes.starts_with(MAGIC) {
             return Err("E202 snapshot header/length".into());
         }
@@ -1141,7 +1222,7 @@ impl ReactionQueue {
         if !rest.is_empty() {
             return Err("E202 trailing bytes".into());
         }
-        Self::restore(layout, round, grid, snapshot)
+        Self::restore_staged(layout, round, grid, snapshot, candidate_tick, candidate_seq)
     }
 }
 fn suppress(s: &mut SourceState, status: SourceStatus) {
