@@ -8,7 +8,7 @@ use super::{
     grid::PlanetGrid,
     reactions::{
         BoundBatch, ReactionConfig, ReactionLayout, ReactionQueue, RegionSite, Source, SourceId,
-        SourceKind, SourceState,
+        SourceKind, SourceState, authored_support_directions,
     },
     volume_round::VolumeRound,
 };
@@ -27,7 +27,7 @@ use std::{
     fmt,
 };
 
-const CATALOG_VERSION: u16 = 1;
+const CATALOG_VERSION: u16 = 2;
 const MAGIC: &[u8; 4] = b"ER02";
 const MAX_CATALOG_BYTES: usize = 512 << 10;
 const MAX_NET_SAVE_BYTES: usize = 3 << 20;
@@ -81,9 +81,62 @@ pub struct SourceModelContract {
     pub max_height_mm: u32,
 }
 
+/// Canonical authored geometry measured by tools/nature/reaction_models.py
+/// from the actual original GLBs (rounded outwards). Registry/import and
+/// visual approval are separate gates, never inferred from constants.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NaturalSourceArtSpec {
+    pub family_key: &'static str,
+    pub path: &'static str,
+    pub asset_sha256: [u8; 32],
+    pub footprint_mm: u32,
+    pub height_mm: u32,
+    pub visible_source_height_m: f32,
+}
+const NATURAL_SOURCE_ART: [NaturalSourceArtSpec; 2] = [
+    NaturalSourceArtSpec {
+        family_key: "natural_geothermal_vent",
+        path: "nature/reactions/natural_geothermal_vent.glb",
+        asset_sha256: [
+            0xf9, 0xe3, 0xc5, 0x06, 0xcd, 0xf7, 0xae, 0xb1, 0x58, 0x41, 0x58, 0x56, 0xd9, 0x09,
+            0xc8, 0x0c, 0x8e, 0x8d, 0x00, 0x0e, 0x6d, 0x9c, 0x16, 0x32, 0x3f, 0xd7, 0xf5, 0x3b,
+            0x13, 0x2e, 0x1d, 0x4e,
+        ],
+        footprint_mm: 285,
+        height_mm: 113,
+        visible_source_height_m: 0.045,
+    },
+    NaturalSourceArtSpec {
+        family_key: "natural_exposed_lava_pool",
+        path: "nature/reactions/natural_exposed_lava_pool.glb",
+        asset_sha256: [
+            0xaa, 0x47, 0x9d, 0x52, 0xde, 0xd0, 0xec, 0x0a, 0x38, 0x90, 0x6c, 0xdd, 0xea, 0xd6,
+            0x41, 0x32, 0x0f, 0x7b, 0xf5, 0x64, 0xb5, 0x29, 0xc3, 0x58, 0xee, 0xea, 0xe8, 0x08,
+            0xac, 0x6c, 0x7d, 0xe6,
+        ],
+        footprint_mm: 274,
+        height_mm: 22,
+        visible_source_height_m: 0.012,
+    },
+];
+pub fn source_art_spec(kind: SourceKind) -> &'static NaturalSourceArtSpec {
+    &NATURAL_SOURCE_ART[match kind {
+        SourceKind::Geothermal => 0,
+        SourceKind::BuriedLava => 1,
+    }]
+}
+impl NaturalSourceArtSpec {
+    /// Existing ModelRegistry caches the genuine GLB. No stand-in, no
+    /// simulation or dynamic geometry. The caller must validate Scene 0,
+    /// actual GroundAnchor and EnvironmentSource before claiming approval.
+    pub fn model_slot(self) -> crate::models::registry::ModelSlot {
+        crate::models::registry::ModelSlot::new(self.family_key, self.path)
+    }
+}
+
 /// A new logically existing geological feature, independent of render
 /// visibility. Art contract is an explicit requirement, NOT an assertion
-/// the model currently exists. Actual world direction/ground/cover are
+/// native presentation has been approved. Actual direction/ground/cover are
 /// derived from frozen terrain; stable ID and envelope are persisted.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -100,10 +153,7 @@ pub struct SourceRecord {
 impl SourceRecord {
     pub fn model_contract(&self) -> SourceModelContract {
         SourceModelContract {
-            family_key: match self.kind {
-                SourceKind::Geothermal => "natural_geothermal_vent",
-                SourceKind::BuriedLava => "natural_exposed_lava_pool",
-            },
+            family_key: source_art_spec(self.kind).family_key,
             ground_anchor: "GroundAnchor",
             visible_source_anchor: "EnvironmentSource",
             max_footprint_mm: self.max_footprint_mm,
@@ -143,14 +193,17 @@ fn record_for(
     if footprint > config.pulse_radius_m {
         return None;
     }
-    // Geometry envelope for the future artist, not imported GLB bounds.
+    // Immutable upper envelope relative to the authored exact model size.
     let height = match s.kind {
         SourceKind::Geothermal => footprint * 0.45,
         SourceKind::BuriedLava => footprint * 0.10,
     };
     let width_mm = u32::try_from(rounded_mm(footprint)?).ok()?;
     let height_mm = u32::try_from(rounded_mm(height)?).ok()?;
-    if width_mm == 0 || height_mm == 0 {
+    let art = source_art_spec(s.kind);
+    if width_mm < art.footprint_mm || height_mm < art.height_mm {
+        // Cannot resize a previously authored family or silently protrude
+        // beyond the selected frozen source profile.
         return None;
     }
     let footprint = f64::from(width_mm) / 1000.;
@@ -162,6 +215,23 @@ fn record_for(
     for tangent in [x, -x, z, -z] {
         directions.push((s.center * angle.cos() + tangent * angle.sin()).normalize());
     }
+    // Ground contact is the actual body-space oriented tangent plane of
+    // the imported rigid sculpture; raw radial height differences would
+    // wrongly reject clean sloped ground and accept deep clipping on bumps.
+    let ground_point = s.center * bed.ground_radius_m;
+    // Actual model extends below y=0 by 24mm/17.65mm. A stricter support
+    // tolerance retains a buried base and visible shallow molten centre.
+    // Same exact 33 points later checked against confirmed ice remaining;
+    // only one generation-time ground-fit check, not a per-frame scan.
+    let support = authored_support_directions(s.center, bed.ground_radius_m, art.footprint_mm);
+    for &d in &support {
+        let h = world.relief.ground_radius(d)?;
+        let signed_plane_error = (d * h - ground_point).dot(bed.normal);
+        if !signed_plane_error.is_finite() || signed_plane_error.abs() > 0.008 {
+            return None;
+        }
+    }
+    directions.extend(support.into_iter().skip(1));
     for d in directions {
         let local = world.relief.sample(d)?;
         if local.below_coast_level
@@ -262,10 +332,11 @@ impl FrozenReactionCatalog {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let layout = layout.bind_reveal_footprints(
+            world,
             grid,
             records
                 .iter()
-                .map(|r| (r.source, r.max_footprint_mm))
+                .map(|r| (r.source, source_art_spec(r.kind).footprint_mm))
                 .collect(),
         )?;
         Ok(Self {
@@ -309,10 +380,11 @@ impl FrozenReactionCatalog {
         }
         ReactionLayout::from_sites(world, grid, self.config.clone(), self.sites.clone())?
             .bind_reveal_footprints(
+                world,
                 grid,
                 self.records
                     .iter()
-                    .map(|r| (r.source, r.max_footprint_mm))
+                    .map(|r| (r.source, source_art_spec(r.kind).footprint_mm))
                     .collect(),
             )
     }
@@ -335,10 +407,10 @@ impl FrozenReactionCatalog {
     }
 }
 
-/// Verified by the future actual asset importer from the real original GLB
-/// registration/anchors/bounds. This runtime does not make the art or mark
-/// an unapproved basalt prop as hot. The central asset owner supplies these
-/// exact facts only after opening and checking its actual authored asset.
+/// Verified by the actual asset importer from original authored GLB
+/// registration/anchors/bounds. The canonical art is present; manifest
+/// alone is not import or visual approval. Never use a basalt prop.
+/// The central importer supplies these facts only after actual checks.
 #[derive(Clone, Debug)]
 pub struct ApprovedSourceAsset {
     pub family_key: String,
@@ -374,8 +446,12 @@ fn verify_asset(records: &[SourceRecord], assets: &[ApprovedSourceAsset]) -> Res
             .iter()
             .find(|a| a.family_key == m.family_key)
             .ok_or_else(|| format!("E202 missing approved actual {} asset", m.family_key))?;
+        let art = source_art_spec(row.kind);
         if a.ground_anchor != m.ground_anchor
             || a.visible_source_anchor != m.visible_source_anchor
+            || a.asset_sha256 != art.asset_sha256
+            || a.footprint_mm != art.footprint_mm
+            || a.height_mm != art.height_mm
             || a.footprint_mm > m.max_footprint_mm
             || a.height_mm > m.max_height_mm
         {
@@ -818,6 +894,21 @@ mod tests {
             );
             assert!(r.model_contract().family_key.starts_with("natural_"));
             assert!(r.model_contract().max_footprint_mm <= 600);
+            let art = source_art_spec(r.kind);
+            assert!(art.footprint_mm <= r.max_footprint_mm && art.height_mm <= r.max_height_mm);
+            // Source database did not merely assume a flat radial tile.
+            let bed = world.relief.sample(r.direction).unwrap();
+            let point = r.direction * bed.ground_radius_m;
+            let x = r.direction.any_orthonormal_vector();
+            let z = r.direction.cross(x).normalize();
+            for i in 0..16 {
+                let a = std::f64::consts::TAU * f64::from(i) / 16.;
+                let angle = f64::from(art.footprint_mm) / (1000. * bed.ground_radius_m);
+                let d = (r.direction * angle.cos() + (x * a.cos() + z * a.sin()) * angle.sin())
+                    .normalize();
+                let actual = world.relief.ground_radius(d).unwrap();
+                assert!(((d * actual - point).dot(r.normal)).abs() <= 0.008);
+            }
         }
         let mut damaged = stored.clone();
         damaged.records[0].ground_mm += 100;
@@ -825,8 +916,8 @@ mod tests {
         assert!(
             FrozenReactionCatalog::generate_new(Role::Guest, &world, &grid, config(), 180).is_err()
         );
-        // Actual registry has no authored source family proof; nothing
-        // runs under that condition. Existing old Cause identities never
+        // Original authored GLBs exist; a manifest/hash alone is not a
+        // native registry and visual proof. Existing actor identities never
         // pass the independent gate, regardless of any future art proof.
         assert!(
             ReactionRuntime::install_new(Role::Host, 1, stored.clone(), &world, &grid, &[], |_| {
@@ -834,6 +925,24 @@ mod tests {
             })
             .is_err()
         );
+        let mut unapproved = Vec::new();
+        for r in stored.records() {
+            let spec = source_art_spec(r.kind);
+            if !unapproved
+                .iter()
+                .any(|a: &ApprovedSourceAsset| a.family_key == spec.family_key)
+            {
+                unapproved.push(ApprovedSourceAsset {
+                    family_key: spec.family_key.into(),
+                    asset_sha256: [0xAA; 32],
+                    ground_anchor: "GroundAnchor".into(),
+                    visible_source_anchor: "EnvironmentSource".into(),
+                    footprint_mm: spec.footprint_mm,
+                    height_mm: spec.height_mm,
+                });
+            }
+        }
+        assert!(verify_asset(stored.records(), &unapproved).is_err());
         assert!(natural_bindings(&stored, |_| Some(Cause::Dev)).is_err());
         assert!(!ReactionRuntime::default().active(1));
         assert!(
