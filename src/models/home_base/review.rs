@@ -68,6 +68,8 @@ use bevy::{
 pub(super) struct Approach {
     frames: u32,
     phase: u8,
+    menu_pressed: bool,
+    menu_last: Option<&'static str>,
 }
 /// Native Solo action, A/S walking and mouse turning only. No teleported
 /// player or fabricated door state. This runs only for the explicit native QA.
@@ -102,22 +104,18 @@ pub(super) fn native_approach(
             window,
         });
     };
-    if route.phase == 1 {
-        key(KeyCode::Enter, Key::Enter, ButtonState::Released);
-        route.phase = 2;
-    }
-    if *state.get() == GameState::Menu {
-        if route.frames >= 30
-            && route.phase == 0
-            && let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:Solo")
-        {
-            focus.set(entity, FocusCause::Navigated);
-            key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
-            route.phase = 1;
-            info!("REVIEW E153: native Solo button");
+    if route.menu_pressed {
+        key(KeyCode::Enter,Key::Enter,ButtonState::Released);
+        route.menu_pressed=false;
+    } else if *state.get()==GameState::Menu&&route.frames>=30&&route.frames%8==0 {
+        if let Some((entity,next,terminal))=crate::review_ui::next_solo_route(widgets.iter())&&route.menu_last!=Some(next){
+            focus.set(entity,FocusCause::Navigated); key(KeyCode::Enter,Key::Enter,ButtonState::Pressed);
+            route.menu_pressed=true;route.menu_last=Some(next);
+            if terminal{route.phase=2;} // walking starts only in actual Playing below
+            info!("REVIEW E153: native menu route {next}");
         }
-        return;
     }
+    if *state.get()==GameState::Menu{return;}
     if *state.get() != GameState::Playing {
         return;
     }

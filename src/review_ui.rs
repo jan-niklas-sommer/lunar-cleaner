@@ -46,6 +46,34 @@ pub(crate) mod wear_review;
 mod wear_gpu;
 pub(crate) fn wear_seed() -> Option<u64> { wear_review::enabled().then_some(20261226).or_else(e198_review::seed).or_else(review_cockpit::seed) }
 
+/// Review drivers select only actual currently present native route controls.
+/// No synthetic compatibility Button or direct session start is installed.
+pub(crate) fn next_solo_route<'a>(widgets:impl IntoIterator<Item=(Entity,&'a WidgetKey)>)->Option<(Entity,&'static str,bool)>{
+    let rows:Vec<_>=widgets.into_iter().collect();
+    ["menu:OpenSolo","menu:OpenCreate","menu:CampaignSolo","menu:Solo"].into_iter().find_map(|key|{
+        rows.iter().find(|(_,k)|k.0==key).map(|(e,_)|(*e,key,matches!(key,"menu:CampaignSolo"|"menu:Solo")))
+    })
+}
+#[cfg(test)]
+mod e237_review_route_tests {
+    use super::*;
+
+    #[test]
+    fn e237_review_only_picks_existing_real_native_route_control() {
+        let mut world = World::new();
+        let open = world.spawn(WidgetKey("menu:OpenSolo".into())).id();
+        let create = world.spawn(WidgetKey("menu:OpenCreate".into())).id();
+        let campaign = world.spawn(WidgetKey("menu:CampaignSolo".into())).id();
+        let legacy = world.spawn(WidgetKey("menu:Solo".into())).id();
+        let wrong = world.spawn(WidgetKey("menu:OpenHost".into())).id();
+        let pick = |ids: &[Entity]| next_solo_route(ids.iter().map(|&e| (e, world.get::<WidgetKey>(e).unwrap())));
+        assert_eq!(pick(&[wrong]), None);
+        assert_eq!(pick(&[wrong, open]), Some((open, "menu:OpenSolo", false)));
+        assert_eq!(pick(&[create]), Some((create, "menu:OpenCreate", false)));
+        assert_eq!(pick(&[campaign, legacy]), Some((campaign, "menu:CampaignSolo", true)));
+        assert_eq!(pick(&[legacy]), Some((legacy, "menu:Solo", true)));
+    }
+}
 #[derive(Resource)]
 struct Capture {
     path: PathBuf,
@@ -92,6 +120,8 @@ struct ToolReview {
 #[derive(Resource, Default)]
 struct FirstMinuteReview {
     started: Option<Instant>,
+    menu_pressed: bool,
+    menu_last: Option<&'static str>,
     walking: bool,
     on_ice: bool,
     aimed: bool,
@@ -305,15 +335,16 @@ fn scripted_input(
             let duo = c.case == "first-minute-guest";
             if duo && !scene.normal_pair.as_ref().is_some_and(|pair|pair.guest_ready()) { return; }
             let solo_frame = if first.gate.is_some() { 520 } else { 30 };
-            if !duo && c.frames == solo_frame {
-                if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:Solo") {
-                    focus.set(entity, FocusCause::Navigated);
-                    key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
-                    info!("REVIEW: normal fresh round via native Solo action");
-                }
-            }
-            if !duo && c.frames == solo_frame + 1 {
+            if !duo && first.menu_pressed {
                 key(KeyCode::Enter, Key::Enter, ButtonState::Released);
+                first.menu_pressed=false;
+            } else if !duo && *game.get()==GameState::Menu && c.frames>=solo_frame && c.frames%8==0 {
+                if let Some((entity,route,terminal))=next_solo_route(widgets.iter()) && first.menu_last!=Some(route) {
+                    focus.set(entity,FocusCause::Navigated);
+                    key(KeyCode::Enter,Key::Enter,ButtonState::Pressed);
+                    first.menu_pressed=true;first.menu_last=Some(route);
+                    info!("REVIEW: native menu route {route} terminal={terminal}");
+                }
             }
             if *game.get() == GameState::Playing {
                 let elapsed = first
@@ -646,31 +677,15 @@ fn scripted_input(
             }
         }
         "join-invalid" => {
-            if c.frames == 30 {
-                if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "field:Address") {
-                    focus.set(entity, FocusCause::Navigated);
-                    info!("REVIEW: focus on join address");
-                } else {
-                    // New split navigation uses a named join action.
-                    if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "menu:OpenJoin")
-                    {
-                        focus.set(entity, FocusCause::Navigated);
-                        key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
-                    }
+            if first.menu_pressed {
+                key(KeyCode::Enter,Key::Enter,ButtonState::Released);first.menu_pressed=false;
+            }else if c.frames>=30&&c.frames%8==0{
+                let next=["menu:OpenCoop","menu:OpenJoin","field:Address"].into_iter().find_map(|route|widgets.iter().find(|(_,k)|k.0==route).map(|(e,_)|(e,route)));
+                if let Some((entity,route))=next&&first.menu_last!=Some(route){
+                    focus.set(entity,FocusCause::Navigated); key(KeyCode::Enter,Key::Enter,ButtonState::Pressed);
+                    first.menu_pressed=true;first.menu_last=Some(route);
+                    if route=="field:Address"{info!("REVIEW: invalid join submitted through native Enter");}
                 }
-            }
-            if c.frames == 31 {
-                key(KeyCode::Enter, Key::Enter, ButtonState::Released);
-            }
-            if c.frames == 50 {
-                if let Some((entity, _)) = widgets.iter().find(|(_, k)| k.0 == "field:Address") {
-                    focus.set(entity, FocusCause::Navigated);
-                    key(KeyCode::Enter, Key::Enter, ButtonState::Pressed);
-                    info!("REVIEW: invalid join submitted through native Enter");
-                }
-            }
-            if c.frames == 51 {
-                key(KeyCode::Enter, Key::Enter, ButtonState::Released);
             }
         }
         "focus-tab" => {
