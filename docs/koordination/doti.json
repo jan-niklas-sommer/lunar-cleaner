@@ -234,20 +234,20 @@
     },
     {
       "task": "E114-DOT-CAMPAIGN-SAVE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/save/campaign.rs",
         "src/save.rs",
         "docs/abnahme/E114-doti.md"
       ],
-      "note": "Explicit owner Core takeover. Prepare actual versioned campaign/planet persistence independently of formal physical E112 gate; preserve V1-V4 and isolated test-world guards. No overwrite normal saves, no other files.",
-      "updated": "2026-12-27T17:13:53+00:00"
+      "note": "CP01 source 7d7b784 plus f524ee4 ready; central CPU gate queued",
+      "updated": "2026-12-27T17:24:20+00:00"
     },
     {
       "task": "E113-DOT-CAMPAIGN-BALANCE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/balancing/campaign.rs",
         "src/balancing.rs",
@@ -255,13 +255,13 @@
         "docs/abnahme/E113-doti.md",
         "assets/campaign-profiles"
       ],
-      "note": "Owner Core takeover; production typed campaign balancing and reusable profiles, preserve legacy serialized Balancing bytes; central TOML proposal coordinated separately with E227-SHELL.",
-      "updated": "2026-12-27T17:16:06+00:00"
+      "note": "Typed campaign profile 7eaaadc source ready, Python 6/6; central TOML fragment and combined CPU gate queued",
+      "updated": "2026-12-27T17:24:20+00:00"
     },
     {
       "task": "E118-DOT-VOICE-VIRTUAL",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/audio/virtualization.rs",
         "src/audio/mod.rs",
@@ -270,21 +270,94 @@
         "src/audio/mixer.rs",
         "docs/abnahme/E118-doti.md"
       ],
-      "note": "Owner Core takeover; bounded logical motor/machine voices, preserve phases and priority, no ice audio edit, no unsupported listening verdict.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Source 7acff0a ready, pure CPU tests 2/2; combined CPU and native hearing pending",
+      "updated": "2026-12-27T17:25:51+00:00"
     },
     {
       "task": "E115-DOT-DEV-CONSOLE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/dev.rs",
         "src/dev/console.rs",
         "src/main.rs",
         "docs/abnahme/E115-doti.md"
       ],
-      "note": "Owner Core takeover; dev-only isolated test-world commands, preserve normal saves and actual host authority, no networking/production cheating.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Source 1c9be74 ready, central CPU and isolated dev-only native gate queued",
+      "updated": "2026-12-27T17:25:51+00:00"
+    },
+    {
+      "task": "E119-DOT-FX-POOL",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/fx/pool.rs",
+        "src/fx/mod.rs",
+        "src/fx/ice.rs",
+        "src/fx/tools.rs",
+        "src/projectiles.rs",
+        "docs/abnahme/E119-doti.md"
+      ],
+      "note": "1c7fcdd source ready; central actual ECS tests queued",
+      "updated": "2026-12-27T17:27:05+00:00"
+    },
+    {
+      "task": "E123-DOT-PRODUCTION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/stats",
+        "src/stats.rs",
+        "docs/abnahme/E123-doti.md"
+      ],
+      "note": "Production telemetry, rolling statistics, exact confirmed host accounting, stage integration contract; main.rs centrally coordinated with E115",
+      "updated": "2026-12-27T17:24:20+00:00"
+    },
+    {
+      "task": "E126-DOT-DAYLIGHT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/daylight.rs",
+        "docs/abnahme/E126-doti.md"
+      ],
+      "note": "Authoritative tick-derived day phase, existing sky pass integration contract, no second sky/clock; module registration centrally coordinated",
+      "updated": "2026-12-27T17:24:20+00:00"
+    },
+    {
+      "task": "E194-DOT-VOLUME-BALANCE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/simulation/volume.py",
+        "tools/simulation/test_volume.py",
+        "tools/simulation/E194-acceptance.md",
+        "tools/simulation/volume_profiles"
+      ],
+      "note": "Actual volumetric model calibrated with existing E111 receipts; no synthetic native claim, no game balance change",
+      "updated": "2026-12-27T17:25:51+00:00"
+    },
+    {
+      "task": "E195-DOT-REPLAY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/dev/replay.rs",
+        "docs/abnahme/E195-doti.md"
+      ],
+      "note": "Explicit isolated local diagnostic replay, real validated commands and checkpoint comparison; registration centrally after E115, no personal saves/network",
+      "updated": "2026-12-27T17:25:52+00:00"
+    },
+    {
+      "task": "E199-DOT-DISCOVERIES",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/discoveries.rs",
+        "docs/abnahme/E199-doti.md"
+      ],
+      "note": "Deterministic discovery placement, frozen existing assets and stable IDs, confirmed reveal semantics; no Claude art asset changes; runtime integration centrally",
+      "updated": "2026-12-27T17:27:05+00:00"
     },
     {
       "task": "E120-DOT-LOCALE",
@@ -301,25 +374,11 @@
         "src/preferences.rs",
         "src/planet_map.rs",
         "src/menu",
+        "src/victory.rs",
         "docs/abnahme/E120-doti.md"
       ],
-      "note": "Owner Core takeover; continue production EN/DE runtime locale; retain exact shop/host semantics, report gate and raw codes; no unrelated UI redesign.",
-      "updated": "2026-12-27T17:16:07+00:00"
-    },
-    {
-      "task": "E119-DOT-FX-POOL",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/fx/pool.rs",
-        "src/fx/mod.rs",
-        "src/fx/ice.rs",
-        "src/fx/tools.rs",
-        "src/projectiles.rs",
-        "docs/abnahme/E119-doti.md"
-      ],
-      "note": "Explicit owner Core takeover. Fictional in-game visual pooling only, preserve all game simulation state and effects behavior. No audio or actual device/weapon function changes.",
-      "updated": "2026-12-27T17:19:13+00:00"
+      "note": "Runtime EN/DE actual UI across game including victory presentation only; existing purchase keys/raw input preserved",
+      "updated": "2026-12-27T17:29:01+00:00"
     }
   ],
   "acks": [
@@ -347,5 +406,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:19:13+00:00"
+  "reported_at": "2026-12-27T17:29:01+00:00"
 }
