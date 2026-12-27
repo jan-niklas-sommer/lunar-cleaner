@@ -101,14 +101,22 @@ pub(crate) struct InstrumentSamples {
     values: BTreeMap<VehicleId, Option<CockpitSample>>,
     floor_queries: usize,
 }
+impl InstrumentSamples {
+    /// Same actual per-frame sample as the physical instrument joints.
+    /// No second ground ray, cap calculation or fabricated zero.
+    pub(crate) fn get(&self, id: VehicleId) -> Option<CockpitSample> {
+        self.values.get(&id).copied().flatten()
+    }
+}
 fn animate_instruments(
     time: Res<Time>,
     fleet: Res<Fleet>,
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     ice: Option<Res<IceWorld>>,
+    home: Option<Res<crate::game::home_base::HomeBase>>,
     research: Option<Res<ResearchState>>,
-    powertrain:Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,
+    powertrain: Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,
     road: Res<RoadGearboxes>,
     (parents, models, ready): (
         Query<&ChildOf>,
@@ -139,11 +147,23 @@ fn animate_instruments(
         let sample = samples.values.entry(id).or_insert_with(|| {
             let floor = if matches!(v.kind, VehicleKind::Cessna | VehicleKind::Raumschiff) {
                 samples.floor_queries += 1;
-                cockpit::sample_ground_radius(v, &grid, ice.as_deref())
+                cockpit::sample_ground_radius_with_station(
+                    v,
+                    &grid,
+                    ice.as_deref(),
+                    home.as_deref(),
+                )
             } else {
                 None
             };
-            CockpitSample::from_vehicle_upgraded(v,&values,&road,research.as_deref(),floor,powertrain.as_deref())
+            CockpitSample::from_vehicle_upgraded(
+                v,
+                &values,
+                &road,
+                research.as_deref(),
+                floor,
+                powertrain.as_deref(),
+            )
         });
         if let Some(sample) = sample.as_ref() {
             cockpit::animate_joint(name, &mut transform, sample, time.delta_secs());

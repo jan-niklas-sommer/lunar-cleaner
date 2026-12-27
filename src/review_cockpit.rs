@@ -3,13 +3,13 @@
 //! purchases, seating, camera, drive, gear/flight and exit use production paths.
 use crate::{
     balancing::{Balancing, catalog},
-    economy::{ledger::Ledger, research::ResearchState},
+    economy::ledger::Ledger,
     game::home_base::HomeBase,
     input::{CameraMode, InputMode},
     menu::widgets::WidgetKey,
     models::{
         registry::{ModelReady, ModelSlot, anchor},
-        transport::VehicleModel,
+        transport::{VehicleModel,InstrumentSamples},
     },
     net::sync::NetStatus,
     planet::{
@@ -26,7 +26,6 @@ use crate::{
         cockpit::{self, CockpitSample},
         drive::CockpitView,
         fleet::{Driver, Fleet, Vehicle, VehicleKind, tangent},
-        gearbox::RoadGearboxes,
         terrain_contact::{VolumeContact, vehicle_parking_pose},
     },
     world_origin::{MainCamera, WorldOrigin},
@@ -88,6 +87,8 @@ struct Cabin {
     sample: CockpitSample,
     model: &'static str,
     visible_gauges: usize,
+    covered_gauges:usize,
+    hud_panels:usize,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -458,17 +459,7 @@ fn outside(world: &mut World, r: &Review, v: &Vehicle) -> bool {
         && floor.is_some_and(|f| eye.length() >= f + 0.4)
 }
 fn sample(world: &World, v: &Vehicle) -> Option<CockpitSample> {
-    let values = world.resource::<Balancing>();
-    let grid = world.resource::<PlanetGrid>();
-    let ice = world.resource::<IceWorld>();
-    let floor = cockpit::sample_ground_radius(v, grid, Some(ice));
-    CockpitSample::from_vehicle(
-        v,
-        values,
-        world.resource::<RoadGearboxes>(),
-        world.get_resource::<ResearchState>(),
-        floor,
-    )
+    world.get_resource::<InstrumentSamples>()?.get(v.id)
 }
 fn cabin(world: &mut World, r: &Review, v: &Vehicle) -> Option<Cabin> {
     if !seated(world, r, v) || !world.resource::<CockpitView>().active {
@@ -511,7 +502,14 @@ fn cabin(world: &mut World, r: &Review, v: &Vehicle) -> Option<Cabin> {
     let sample = sample(world, v)?;
     let mut gauges = BTreeMap::new();
     let mut visible_gauges = 0;
+    let mut covered_gauges = 0;
+    let panels = crate::ui::hud::review_cockpit_panels(world, v.id)?;
     let cam = world.get::<Camera>(entity)?;
+    let logical = cam.logical_viewport_rect()?;
+    let physical = cam.physical_viewport_rect()?;
+    if logical.size().min_element() <= 0. || physical.size().min_element() == 0 {
+        return None;
+    }
     let mut required: Vec<_> = spec.gauges.iter().map(|g| g.gauge.node()).collect();
     required.push("Joint_Control");
     for name in required {
@@ -531,14 +529,23 @@ fn cabin(world: &mut World, r: &Review, v: &Vehicle) -> Option<Cabin> {
         if !t.rotation.is_finite() || (t.rotation.length_squared() - 1.).abs() > 0.02 {
             return None;
         }
-        if name != "Joint_Control"
-            && cam
-                .world_to_viewport(&tr, gt.translation())
-                .ok()
-                .zip(cam.logical_viewport_size())
-                .is_some_and(|(p, s)| p.x >= 0. && p.y >= 0. && p.x < s.x && p.y < s.y)
-        {
-            visible_gauges += 1;
+        if name != "Joint_Control" {
+            if let Ok(p) = cam.world_to_viewport(&tr, gt.translation()) {
+                if logical.contains(p) {
+                    let pixel = physical.min.as_vec2()
+                        + (p - logical.min) / logical.size() * physical.size().as_vec2();
+                    visible_gauges += 1;
+                    if panels.iter().any(|r| {
+                        Rect {
+                            min: r.min - Vec2::splat(4.),
+                            max: r.max + Vec2::splat(4.),
+                        }
+                        .contains(pixel)
+                    }) {
+                        covered_gauges += 1;
+                    }
+                }
+            }
         }
         gauges.insert(
             name.into(),
@@ -561,6 +568,8 @@ fn cabin(world: &mut World, r: &Review, v: &Vehicle) -> Option<Cabin> {
         sample,
         model: path,
         visible_gauges,
+        covered_gauges,
+        hud_panels: panels.len(),
     })
 }
 fn angle(a: Quat, b: Quat) -> f32 {
@@ -664,7 +673,7 @@ fn receipt(c: &Cabin, r: &Review, v: &Vehicle, tag: &str) -> String {
         .collect::<Vec<_>>()
         .join(";");
     format!(
-        "{} {tag} purchase_seq={:?} vehicle={:?} speed_m_s={:.4} road={:?} flight={:?} work={:?} altitude_m={:?} anchor_error_m={:.5} near_m={:.5} fov_deg={:.2} corner_radius_m={:.5} camera_distance_m={:.4} projected_gauges={} model={} gauges=[{g}]",
+        "{} {tag} purchase_seq={:?} vehicle={:?} speed_m_s={:.4} road={:?} flight={:?} work={:?} altitude_m={:?} anchor_error_m={:.5} near_m={:.5} fov_deg={:.2} corner_radius_m={:.5} camera_distance_m={:.4} projected_gauges={} covered_by_hud={} actual_hud_panels={} model={} gauges=[{g}]",
         v.kind.key(),
         r.seq,
         v.id,
@@ -679,6 +688,8 @@ fn receipt(c: &Cabin, r: &Review, v: &Vehicle, tag: &str) -> String {
         c.corner,
         c.distance,
         c.visible_gauges,
+        c.covered_gauges,
+        c.hud_panels,
         c.model
     )
 }
@@ -1009,7 +1020,7 @@ fn step(world: &mut World, r: &mut Review) {
             if matches!(v.kind, VehicleKind::Hovercraft | VehicleKind::Raumschiff) && !r.work {
                 return;
             }
-            if !r.moved || !r.changed_gauge || !r.steering || c.visible_gauges == 0 {
+            if !r.moved || !r.changed_gauge || !r.steering || c.visible_gauges == 0 || c.covered_gauges != 0 {
                 return;
             }
             r.forward = Some(c.clone());
@@ -1024,7 +1035,7 @@ fn step(world: &mut World, r: &mut Review) {
         Phase::ForwardShot => {
             let Some(v) = current(world, r) else { return };
             let Some(c) = cabin(world, r, &v) else { return };
-            if c.visible_gauges == 0 {
+            if c.visible_gauges == 0 || c.covered_gauges != 0 {
                 return;
             }
             let name = format!("{}-cockpit.png", v.kind.key());
@@ -1055,7 +1066,7 @@ fn step(world: &mut World, r: &mut Review) {
         Phase::Reverse => {
             let Some(v) = current(world, r) else { return };
             let Some(c) = cabin(world, r, &v) else { return };
-            if v.speed < -0.5 && c.sample.road.is_some_and(|g| g.gear < 0) && c.visible_gauges > 0 {
+            if v.speed < -0.5 && c.sample.road.is_some_and(|g| g.gear < 0) && c.visible_gauges > 0 && c.covered_gauges == 0 {
                 let name = format!("{}-reverse.png", v.kind.key());
                 if !shot(world, r, &name, false) {
                     return;
@@ -1101,7 +1112,7 @@ fn step(world: &mut World, r: &mut Review) {
         Phase::LandShot => {
             let Some(v) = current(world, r) else { return };
             let Some(c) = cabin(world, r, &v) else { return };
-            if c.visible_gauges == 0 {
+            if c.visible_gauges == 0 || c.covered_gauges != 0 {
                 return;
             }
             let name = if v.kind == VehicleKind::Cessna {

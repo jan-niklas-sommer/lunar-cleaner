@@ -8,7 +8,7 @@ use crate::{
     balancing::{Balancing, catalog},
     economy::ledger::{BuyError, Ledger},
     input::{
-        HudLines, InputMode, Toasts,
+        CameraMode, HudLines, InputMode, Toasts,
         gamepad::{ControlAction, ControllerContext, ControllerFrame, GamepadConfig, InputGlyphs},
     },
     menu::{
@@ -20,10 +20,14 @@ use crate::{
     planet::{grid::PlanetGrid, ice::IceWorld},
     player::jetpack::Jetpacks,
     preferences::Preferences,
-    session::{GameState, LocalPlayer, Players, RoundSetup, SimSet, TickThaw, types::*},
+    session::{
+        GameState, LocalPlayer, Players, RoundSetup, SimSet, SnapshotEpoch, TickThaw, types::*,
+    },
     shop::Inventory,
     vehicles::{
-        fleet::Fleet,
+        cockpit::{CockpitSample, EnergyUnit, FlightMode, RoadReadout, WorkMode},
+        drive::CockpitView,
+        fleet::{Driver, Fleet, Vehicle, VehicleKind},
         gearbox::{RoadGearboxes, RoadTelemetry},
     },
     world_origin::{MainCamera, WorldOrigin},
@@ -210,6 +214,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HudFeed>()
             .init_resource::<ScannerFrame>()
+            .init_resource::<CockpitPresentation>()
             .add_systems(RoundSetup, reset)
             .add_systems(OnEnter(GameState::Playing), spawn_hud)
             .add_systems(FixedUpdate, collect.in_set(SimSet::Output))
@@ -223,6 +228,9 @@ impl Plugin for HudPlugin {
                 Update,
                 (
                     (advance_banner, refresh_target, refresh_texts, refresh_nodes).chain(),
+                    capture_cockpit_presentation
+                        .after(crate::player::camera_motion::CameraLensSet)
+                        .before(refresh_texts),
                     show_toasts,
                     sync_toast_visibility,
                     show_popups,
@@ -267,7 +275,13 @@ struct Banner {
     content: Finished,
 }
 
-fn reset(mut feed: ResMut<HudFeed>, mut toasts: ResMut<Toasts>, mut scan: ResMut<ScannerFrame>) {
+fn reset(
+    mut feed: ResMut<HudFeed>,
+    mut toasts: ResMut<Toasts>,
+    mut scan: ResMut<ScannerFrame>,
+    mut cockpit: ResMut<CockpitPresentation>,
+) {
+    *cockpit = CockpitPresentation::default();
     *feed = HudFeed::default();
     toasts.0.clear();
     *scan = ScannerFrame::default();
@@ -516,6 +530,56 @@ struct WorldHudRoot;
 enum HudDock {
     UpperLeft,
     LowerRight,
+}
+#[derive(Component, Clone, Copy)]
+enum CockpitCard {
+    Title,
+    Details,
+}
+/// Local visible cockpit state, copied from the exact per-frame joint owner.
+/// No host mutation, no new camera or duplicated target/fleet calculations.
+#[derive(Resource, Default, Clone, Copy)]
+struct CockpitPresentation {
+    vehicle: Option<VehicleId>,
+    sample: Option<CockpitSample>,
+}
+impl CockpitPresentation {
+    fn active(&self, id: VehicleId) -> bool {
+        self.vehicle == Some(id)
+    }
+}
+fn capture_cockpit_presentation(
+    mode: Res<InputMode>,
+    camera: Res<CameraMode>,
+    local: Res<LocalPlayer>,
+    players: Res<Players>,
+    fleet: Res<Fleet>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    view: Option<Res<CockpitView>>,
+    instruments: Option<Res<crate::models::transport::InstrumentSamples>>,
+    mut out: ResMut<CockpitPresentation>,
+) {
+    *out = CockpitPresentation::default();
+    let CameraMode::Vehicle(id) = *camera else {
+        return;
+    };
+    if *mode != InputMode::Play
+        || !epoch
+            .as_ref()
+            .zip(view.as_ref())
+            .is_some_and(|(e, v)| v.confirmed_for(id, e.0))
+        || !players
+            .get(local.0)
+            .is_some_and(|p| p.connected && p.vehicle == Some(id))
+        || !fleet
+            .all
+            .get(&id)
+            .is_some_and(|v| v.id == id && v.driver == Some(Driver::Player(local.0)))
+    {
+        return;
+    }
+    out.vehicle = Some(id);
+    out.sample = instruments.as_deref().and_then(|i| i.get(id));
 }
 #[derive(Component)]
 struct ToastList;
@@ -962,6 +1026,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                                 ..panel_node(UiRect::new(px(82), px(18), px(10), px(15)))
                             },
                             skin(server, HudArt::Instrument),
+                            CockpitCard::Title,
                             Pickable::IGNORE,
                         ))
                         .with_children(|p| {
@@ -970,7 +1035,7 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                             p.spawn(label(HudText::VehicleName));
                             p.spawn(label(HudText::Speed));
                         });
-                    vehicle.spawn(paper_panel(server)).with_children(|p| {
+                    vehicle.spawn((paper_panel(server),CockpitCard::Details)).with_children(|p| {
                         p.spawn((
                             HudNode::RoadPanel,
                             Node {
@@ -1424,7 +1489,7 @@ fn refresh_texts(
     jetpacks: Option<Res<Jetpacks>>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
     scanner: Res<ScannerFrame>,
-    (prefs,research,powertrain):(Option<Res<Preferences>>,Option<Res<crate::economy::research::ResearchState>>,Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>),
+    (prefs,research,powertrain,cockpit):(Option<Res<Preferences>>,Option<Res<crate::economy::research::ResearchState>>,Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,Option<Res<CockpitPresentation>>),
     (controller, controller_config): (Option<Res<ControllerFrame>>, Option<Res<GamepadConfig>>),
     mut texts: Query<(&HudText, &mut Text), Without<HudCaption>>,
     mut captions: Query<(&HudCaption, &mut Text), Without<HudText>>,
@@ -1446,6 +1511,10 @@ fn refresh_texts(
     let me = players.get(local.0);
     let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
     let road = vehicle.and_then(|v| gears.as_ref().and_then(|g| g.get(v.id)));
+    let in_cockpit=vehicle.is_some_and(|v|cockpit.as_ref().is_some_and(|c|c.active(v.id)));
+    let actual=cockpit.as_ref().filter(|_|in_cockpit).and_then(|c|c.sample.as_ref());
+    let compact_lines=if let (true,Some(sample))=(in_cockpit,actual){Some(cockpit_radio(&lines,sample))}else{None};
+    let display_lines=compact_lines.as_ref().unwrap_or(&lines);
     let pack = me
         .filter(|p| p.vehicle.is_none())
         .and_then(|p| jetpacks.as_ref().and_then(|j| j.state(p.id)));
@@ -1455,7 +1524,7 @@ fn refresh_texts(
             HudCaption::Team => lang.text("TEAMKASSE", "TEAM ACCOUNT"),
             HudCaption::Planet => lang.text("PLANET / FREIGELEGT", "PLANET / THAWED"),
             HudCaption::Tool => lang.text("WERKZEUG", "TOOL"),
-            HudCaption::Road => lang.text("FAHRT / TELEMETRIE", "DRIVE / TELEMETRY"),
+            HudCaption::Road => if in_cockpit{"COCKPIT"}else{lang.text("FAHRT / TELEMETRIE","DRIVE / TELEMETRY")},
             HudCaption::Jet => lang.text("JETPACK / FLUG", "JETPACK / FLIGHT"),
         };
         text.set_if_neq(Text::new(new));
@@ -1582,7 +1651,7 @@ fn refresh_texts(
             }),
             HudText::Lines => visible_lines_device(
                 lang,
-                &lines,
+                display_lines,
                 vehicle.is_some(),
                 pack.is_some(),
                 prefs
@@ -1597,10 +1666,16 @@ fn refresh_texts(
                 locale::equipment(lang, v.kind.key()).into()
             }),
             HudText::Speed => vehicle.map_or_else(String::new, |v| {
-                format!("{:03.0} km/h", v.speed.abs() * 3.6)
+                if in_cockpit{actual.map_or_else(||"— km/h".into(),|s|format!("{:03.0} km/h",s.speed_km_h))}
+                else{format!("{:03.0} km/h",v.speed.abs()*3.6)}
             }),
-            HudText::Road => road.map_or_else(String::new, |r| road_text(lang, r)),
-            HudText::Load => road.map_or_else(String::new, |r| {
+            HudText::Road => if in_cockpit{actual.and_then(|s|s.road).map_or_else(
+                ||lang.text("GANG — · — rpm","GEAR — · — rpm").into(),|r|cockpit_road_text(lang,r))}
+                else{road.map_or_else(String::new,|r|road_text(lang,r))},
+            HudText::Load => if in_cockpit{
+                actual.and_then(|s|s.road).map_or_else(||lang.text("LAST —","LOAD —").into(),|r|
+                    localized!(lang,"LAST {:02.0}%","LOAD {:02.0}%",r.load*100.))
+            }else{road.map_or_else(String::new, |r| {
                 localized!(
                     lang,
                     "LAST {:02.0}% · {:03.0} km/h",
@@ -1608,8 +1683,15 @@ fn refresh_texts(
                     r.load * 100.,
                     r.speed_m_s.abs() * 3.6
                 )
-            }),
+            })},
             HudText::VehicleEnergy => vehicle.map_or_else(String::new, |v| {
+                if in_cockpit{
+                    return actual.and_then(|s|s.energy).map_or_else(
+                        ||lang.text("Speicherwert nicht verfügbar","Storage reading unavailable").into(),|e|{
+                            let (caption,unit)=match e.unit{EnergyUnit::Litres=>(lang.text("TANK","FUEL"),"l"),EnergyUnit::KWh=>(lang.text("AKKU","BATTERY"),"kWh")};
+                            format!("{caption} {:3.0}% · {} / {} {unit}",e.fraction()*100.,locale::decimal(lang,e.amount,1),locale::decimal(lang,e.capacity,1))
+                        });
+                }
                 let Ok(cap)=v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()) else{return lang.text("Kapazität nicht verfügbar","Capacity unavailable").into();};
                 format!(
                     "{} {:3.0}% · {} / {}",
@@ -1624,6 +1706,7 @@ fn refresh_texts(
                 )
             }),
             HudText::VehicleMode => vehicle.map_or_else(String::new, |v| {
+                if in_cockpit{return actual.map_or_else(||lang.text("Telemetrie nicht verfügbar","Telemetry unavailable").into(),|s|cockpit_mode_text(lang,v,s,&values));}
                 format!(
                     "{} · {}",
                     if v.flying {
@@ -1752,7 +1835,7 @@ fn refresh_nodes(
     jetpacks: Option<Res<Jetpacks>>,
     scanner: Res<ScannerFrame>,
     controller: Option<Res<ControllerFrame>>,
-    (research,powertrain):(Option<Res<crate::economy::research::ResearchState>>,Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>),
+    (research,powertrain,cockpit):(Option<Res<crate::economy::research::ResearchState>>,Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,Option<Res<CockpitPresentation>>),
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
     let target = scanner.target;
@@ -1760,6 +1843,10 @@ fn refresh_nodes(
     let me = players.get(local.0);
     let vehicle = me.and_then(|p| p.vehicle).and_then(|id| fleet.all.get(&id));
     let road = vehicle.and_then(|v| gears.as_ref().and_then(|g| g.get(v.id)));
+    let in_cockpit=vehicle.is_some_and(|v|cockpit.as_ref().is_some_and(|c|c.active(v.id)));
+    let actual=cockpit.as_ref().filter(|_|in_cockpit).and_then(|c|c.sample.as_ref());
+    let compact_lines=if let (true,Some(sample))=(in_cockpit,actual){Some(cockpit_radio(&lines,sample))}else{None};
+    let display_lines=compact_lines.as_ref().unwrap_or(&lines);
     let pack = me
         .filter(|p| p.vehicle.is_none())
         .and_then(|p| jetpacks.as_ref().and_then(|j| j.state(p.id)));
@@ -1775,9 +1862,10 @@ fn refresh_nodes(
             HudNode::PlanetFill => width = filled(ice.total_progress()),
             HudNode::TargetPanel => visible = vehicle.is_none_or(|v| !v.flying),
             HudNode::VehiclePanel => visible = vehicle.is_some() && *mode == InputMode::Play,
-            HudNode::RoadPanel => visible = road.is_some(),
+            HudNode::RoadPanel => visible=if in_cockpit{vehicle.is_some_and(|v|matches!(v.kind,VehicleKind::GKlasse|VehicleKind::Unimog))}else{road.is_some()},
             HudNode::RoadFill => {
-                width = filled(
+                width=if in_cockpit{filled(actual.and_then(|s|s.road).map_or(0.,|r|f64::from(r.rpm/r.max_rpm)))}
+                else{filled(
                     road.and_then(|r| {
                         vehicle.and_then(|v| {
                             values
@@ -1787,11 +1875,12 @@ fn refresh_nodes(
                         })
                     })
                     .unwrap_or(0.),
-                )
+                )}
             }
-            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).is_ok_and(|c|c>0.)),
+            HudNode::EnergyPanel => visible=if in_cockpit{vehicle.is_some_and(|v|values.fahrzeuge.get(v.kind.key()).is_some_and(|s|s.tank_l.is_some()||s.akku_kwh.is_some()))}else{vehicle.is_some_and(|v|v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).is_ok_and(|c|c>0.))},
             HudNode::EnergyFill => {
-                width = filled(vehicle.map_or(0., |v| v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).map_or(0.,|c|v.energy/c.max(0.001))))
+                width=if in_cockpit{filled(actual.and_then(|s|s.energy).map_or(0.,|e|f64::from(e.fraction())))}
+                else{filled(vehicle.map_or(0.,|v|v.capacity_upgraded(&values,research.as_deref(),powertrain.as_deref()).map_or(0.,|c|v.energy/c.max(0.001))))}
             }
             HudNode::JetPanel => visible = pack.is_some() && *mode == InputMode::Play,
             HudNode::JetFill => {
@@ -1822,7 +1911,7 @@ fn refresh_nodes(
                 );
             }
             HudNode::Lines => {
-                visible = !visible_lines_context(&lines, vehicle.is_some(), pack.is_some())
+                visible = !visible_lines_context(display_lines, vehicle.is_some(), pack.is_some())
                     .is_empty()
                     || (*mode == InputMode::Play
                         && controller.as_ref().is_some_and(|f| {
@@ -1858,31 +1947,89 @@ fn adapt_compact_hud(
     mut commands: Commands,
     window: Single<&Window, With<PrimaryWindow>>,
     prefs: Res<Preferences>,
-    docks: Query<(Entity, &HudDock)>,
+    cockpit: Option<Res<CockpitPresentation>>,
+    mut docks: Query<
+        (Entity, &HudDock, &mut Node),
+        (
+            Without<HudNode>,
+            Without<HudArt>,
+            Without<HudText>,
+            Without<ToastList>,
+        ),
+    >,
     mut nodes: Query<(Entity, &HudNode, &mut Node, Option<&ChildOf>)>,
-    mut art_cards: Query<(&HudArt, &mut Node), (Without<HudNode>, Without<ToastList>)>,
-    mut toast: Single<&mut Node, (With<ToastList>, Without<HudNode>)>,
+    mut art_cards: Query<
+        (&HudArt, &mut Node, Option<&CockpitCard>),
+        (Without<HudNode>, Without<HudDock>, Without<ToastList>),
+    >,
+    mut detail_labels: Query<
+        (&HudText, &mut Node),
+        (
+            Without<HudArt>,
+            Without<HudDock>,
+            Without<HudNode>,
+            Without<ToastList>,
+        ),
+    >,
+    mut toast: Single<&mut Node, (With<ToastList>, Without<HudNode>, Without<HudDock>)>,
 ) {
     let (width, height) = (
         window.width() / prefs.ui_scale,
         window.height() / prefs.ui_scale,
     );
     let compact = height < 620.;
+    let in_cockpit = cockpit.as_ref().is_some_and(|c| c.vehicle.is_some());
+    // At very small logical heights only the non-driving planet breakdown
+    // folds. Money, planet progress, goal/scanner and all real instruments
+    // remain present; normal/exterior layout always restores all details.
+    let tight_cockpit = in_cockpit && height < 455.;
+    let mut left_dock = None;
+    let mut right_dock = None;
+    for (id, kind, mut node) in &mut docks {
+        match kind {
+            HudDock::UpperLeft => left_dock = Some(id),
+            HudDock::LowerRight => {
+                right_dock = Some(id);
+                let (top, bottom) = if in_cockpit {
+                    (px(14), auto())
+                } else {
+                    (auto(), px(14))
+                };
+                if node.top != top {
+                    node.top = top;
+                }
+                if node.bottom != bottom {
+                    node.bottom = bottom;
+                }
+            }
+        }
+    }
     let wanted = if compact {
         HudDock::LowerRight
     } else {
         HudDock::UpperLeft
     };
-    if let Some(dock) = docks
-        .iter()
-        .find_map(|(id, kind)| (*kind == wanted).then_some(id))
-    {
+    if let Some(dock) = match wanted {
+        HudDock::UpperLeft => left_dock,
+        HudDock::LowerRight => right_dock,
+    } {
         for (entity, kind, mut node, parent) in &mut nodes {
             match kind {
                 HudNode::ToolPanel if parent.is_some_and(|p| p.parent() != dock) => {
                     commands.entity(entity).insert(ChildOf(dock));
                 }
                 HudNode::TargetPanel | HudNode::JetPanel => {
+                    if matches!(kind, HudNode::TargetPanel) {
+                        if let Some(target_dock) = if in_cockpit { left_dock } else { right_dock } {
+                            if parent.is_some_and(|p| p.parent() != target_dock) {
+                                if in_cockpit {
+                                    commands.entity(target_dock).add_child(entity);
+                                } else {
+                                    commands.entity(target_dock).insert_children(0, &[entity]);
+                                }
+                            }
+                        }
+                    }
                     let padding = UiRect::new(
                         px(21),
                         px(21),
@@ -1895,7 +2042,7 @@ fn adapt_compact_hud(
                 }
                 HudNode::Lines => {
                     let w = px(hint_width(width));
-                    let y = px(if compact { 9. } else { 12. });
+                    let y = px(if compact || in_cockpit { 9. } else { 12. });
                     let padding = UiRect::new(px(64), px(18), y, y);
                     if node.width != w {
                         node.width = w;
@@ -1903,6 +2050,9 @@ fn adapt_compact_hud(
                     if node.padding != padding {
                         node.padding = padding;
                     }
+                }
+                HudNode::VolumeIncome if tight_cockpit => {
+                    node.display = Display::None;
                 }
                 HudNode::Selected => {
                     let min = px(if compact { 72. } else { 81. });
@@ -1916,7 +2066,35 @@ fn adapt_compact_hud(
     }
     // Reduce empty artwork margins rather than shrinking the requested
     // type at a compact logical height (UiScale remains user-controlled).
-    for (art, mut card) in &mut art_cards {
+    for (kind, mut label) in &mut detail_labels {
+        if matches!(kind, HudText::Area | HudText::Fields | HudText::Bonus) {
+            let want = if tight_cockpit {
+                Display::None
+            } else {
+                Display::Flex
+            };
+            if label.display != want {
+                label.display = want;
+            }
+        }
+    }
+    for (art, mut card, cockpit_card) in &mut art_cards {
+        if let Some(CockpitCard::Title) = cockpit_card {
+            let height = px(if in_cockpit { 72. } else { 81. });
+            if card.min_height != height {
+                card.min_height = height;
+            }
+            let padding = UiRect::new(
+                px(82),
+                px(18),
+                px(if in_cockpit { 7. } else { 10. }),
+                px(if in_cockpit { 9. } else { 15. }),
+            );
+            if card.padding != padding {
+                card.padding = padding;
+            }
+            continue;
+        }
         let want = match art {
             HudArt::Pouch => UiRect::new(
                 px(76),
@@ -1927,8 +2105,24 @@ fn adapt_compact_hud(
             HudArt::Scan => UiRect::new(
                 px(21),
                 px(21),
-                px(if compact { 11. } else { 15. }),
-                px(if compact { 9. } else { 10. }),
+                px(
+                    if in_cockpit && matches!(cockpit_card, Some(CockpitCard::Details)) {
+                        7.
+                    } else if compact {
+                        11.
+                    } else {
+                        15.
+                    },
+                ),
+                px(
+                    if in_cockpit && matches!(cockpit_card, Some(CockpitCard::Details)) {
+                        7.
+                    } else if compact {
+                        9.
+                    } else {
+                        10.
+                    },
+                ),
             ),
             _ => continue,
         };
@@ -1977,6 +2171,269 @@ fn hide_world_hud(mode: Res<InputMode>, mut roots: Query<&mut Visibility, With<W
     for mut visibility in &mut roots {
         visibility.set_if_neq(want);
     }
+}
+fn cockpit_road_text(lang: LocalLanguage, r: RoadReadout) -> String {
+    let gear = |g: i8| match g {
+        -1 => "R".into(),
+        0 => "N".into(),
+        n => n.to_string(),
+    };
+    if r.shifting {
+        localized!(
+            lang,
+            "GANG {} > {} · {:04.0} rpm",
+            "GEAR {} > {} · {:04.0} rpm",
+            gear(r.gear),
+            gear(r.target_gear),
+            r.rpm
+        )
+    } else {
+        localized!(
+            lang,
+            "GANG {} · {:04.0} rpm",
+            "GEAR {} · {:04.0} rpm",
+            gear(r.gear),
+            r.rpm
+        )
+    }
+}
+fn cockpit_mode_text(
+    lang: LocalLanguage,
+    v: &Vehicle,
+    s: &CockpitSample,
+    values: &Balancing,
+) -> String {
+    let flight = match s.flight {
+        FlightMode::Ground if s.kind == VehicleKind::Hovercraft => {
+            lang.text("BODENNAH", "GROUND HOVER")
+        }
+        FlightMode::Ground => lang.text("BODEN", "GROUND"),
+        FlightMode::Taxi => lang.text("ROLLEN", "TAXI"),
+        FlightMode::Airborne | FlightMode::Flight => lang.text("FLUG", "FLIGHT"),
+        FlightMode::Hover => lang.text("SCHWEBEN", "HOVER"),
+        FlightMode::FlightRequested => lang.text("FLUG ANGEFORDERT", "FLIGHT REQUESTED"),
+        FlightMode::ReturningToHover => lang.text("LANDEANFLUG", "LANDING"),
+    };
+    let work = match s.work {
+        WorkMode::NotFitted if s.energy.is_none() => {
+            lang.text("Transport ohne Verbrauch", "Transport without fuel use")
+        }
+        WorkMode::NotFitted => lang.text("Transport", "Transport"),
+        WorkMode::Off => lang.text("Gerät aus", "Tool off"),
+        WorkMode::Ready => lang.text("Bereit", "Ready"),
+        WorkMode::WaitingForEnergy => lang.text("Energie leer", "No energy"),
+        WorkMode::FlightInhibited => lang.text("Auftauen gesperrt", "Thaw inhibited"),
+        WorkMode::Working => lang.text("Auftauen", "Thawing"),
+    };
+    let mut text = format!("{flight} · {work}");
+    if !matches!(s.work, WorkMode::NotFitted) {
+        text += &localized!(
+            lang,
+            " · Spur {} m",
+            " · Swath {} m",
+            locale::decimal(lang, v.width_m(values), 1)
+        );
+    }
+    if matches!(s.kind, VehicleKind::Cessna | VehicleKind::Raumschiff) {
+        text.push('\n');
+        text += &format!(
+            "{} {}",
+            lang.text("HÖHE ÜBER GRUND", "HEIGHT AGL"),
+            s.altitude_m.map_or_else(
+                || "—".into(),
+                |h| format!("{} m", locale::decimal(lang, h, 1))
+            )
+        );
+    }
+    text
+}
+/// Only trim exactly known duplicated producer phrases, and only when their
+/// real equivalent was confirmed by the physical cockpit instrumentation.
+fn cockpit_radio(lines: &HudLines, s: &CockpitSample) -> HudLines {
+    let mut next = HudLines::default();
+    for (&key, value) in &lines.0 {
+        let text = match key {
+            "transport"
+                if s.kind == VehicleKind::GKlasse
+                    && value == "G-Klasse: vorläufiger Transportbetrieb ohne Verbrauch" =>
+            {
+                continue;
+            }
+            "transport" if s.kind == VehicleKind::Cessna => {
+                if let Some(rest) =
+                    value.strip_prefix("Cessna: vorläufiger Transportbetrieb ohne Verbrauch\n")
+                {
+                    if rest.starts_with("Höhe ") {
+                        rest.split_once(", ").map_or(rest, |(_, hint)| hint)
+                    } else {
+                        rest
+                    }
+                } else {
+                    value
+                }
+            }
+            "fahrzeug_tank" if s.energy.is_some() && value.starts_with("Tank ") => {
+                if let Some((_, hint)) = value.split_once(" - ") {
+                    hint
+                } else if value == "Tank leer" {
+                    value
+                } else if value.contains(" / ") && value.ends_with(" l") {
+                    continue;
+                } else {
+                    value
+                }
+            }
+            "raumschiff" if s.energy.is_some() && value.starts_with("Raumschiff: ") => {
+                if let Some((_, after)) = value.split_once(" · Akku ") {
+                    if let Some((_, hint)) = after.split_once(" · ") {
+                        hint
+                    } else if after.ends_with(" %") {
+                        continue;
+                    } else {
+                        value
+                    }
+                } else {
+                    value
+                }
+            }
+            _ => value,
+        };
+        if !text.is_empty() {
+            next.set(key, text);
+        }
+    }
+    next
+}
+/// Actual computed physical-pixel UI panels during the targeted native
+/// E134 proof. No guessed layout, visibility spoofing or screenshot masking.
+pub(crate) fn review_cockpit_panels(world: &World, id: VehicleId) -> Option<Vec<Rect>> {
+    use bevy::text::TextLayoutInfo;
+    use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
+    let current = world.get_resource::<CockpitPresentation>()?;
+    let sample = current.active(id).then_some(current.sample).flatten()?;
+    if world
+        .get_resource::<crate::models::transport::InstrumentSamples>()?
+        .get(id)
+        != Some(sample)
+    {
+        return None;
+    }
+    let actual_box = |node: &ComputedNode, tr: &UiGlobalTransform| -> Option<Rect> {
+        let size = node.size();
+        if !size.is_finite() || size.min_element() <= 0. {
+            return None;
+        }
+        let m = tr.affine();
+        let mut lo = Vec2::splat(f32::INFINITY);
+        let mut hi = Vec2::splat(f32::NEG_INFINITY);
+        for p in [
+            Vec2::new(-size.x, -size.y),
+            Vec2::new(-size.x, size.y),
+            Vec2::new(size.x, -size.y),
+            size,
+        ] {
+            let p = m.transform_point2(p * 0.5);
+            if !p.is_finite() {
+                return None;
+            }
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        Some(Rect { min: lo, max: hi })
+    };
+    let mut panels = Vec::new();
+    let mut instrument = None;
+    let mut query = world.try_query::<(
+        &HudNode,
+        &Node,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+    )>()?;
+    for (kind, node, geometry, tr, visible) in query.iter(world) {
+        if !matches!(
+            kind,
+            HudNode::StatsPanel | HudNode::TargetPanel | HudNode::VehiclePanel | HudNode::Lines
+        ) || node.display == Display::None
+            || !visible.get()
+        {
+            continue;
+        }
+        let rect = actual_box(geometry, tr)?;
+        if matches!(kind, HudNode::VehiclePanel) {
+            instrument = Some(rect);
+        }
+        panels.push(rect);
+    }
+    let instrument = instrument?;
+    let mut windows = world.try_query_filtered::<&Window, With<PrimaryWindow>>()?;
+    let window = windows.single(world).ok()?;
+    if instrument.min.cmplt(Vec2::ZERO).any()
+        || instrument
+            .max
+            .cmpgt(Vec2::new(
+                window.physical_width() as f32,
+                window.physical_height() as f32,
+            ))
+            .any()
+    {
+        return None;
+    }
+    // Check actual rendered glyph extents, not Text string lengths. Hidden
+    // controls/energy panels are not required for incompatible classes.
+    let mut texts = world.try_query::<(
+        &HudText,
+        &Text,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+        &TextLayoutInfo,
+        Option<&CalculatedClip>,
+    )>()?;
+    let mut required = 0;
+    for (kind, text, node, tr, visible, layout, clip) in texts.iter(world) {
+        let want = match kind {
+            HudText::VehicleName | HudText::Speed | HudText::VehicleMode => true,
+            HudText::Road | HudText::Load => sample.road.is_some(),
+            HudText::VehicleEnergy => sample.energy.is_some(),
+            _ => false,
+        };
+        if !want {
+            continue;
+        }
+        if !visible.get() || text.0.is_empty() || layout.glyphs.is_empty() {
+            return None;
+        }
+        let affine = tr.affine();
+        let own = actual_box(node, tr)?;
+        for glyph in &layout.glyphs {
+            let half = glyph.atlas_info.rect.size() * 0.5;
+            if !half.is_finite() || half.min_element() < 0. {
+                return None;
+            }
+            let position = node.content_box().min + glyph.position;
+            for off in [
+                Vec2::new(-half.x, -half.y),
+                Vec2::new(-half.x, half.y),
+                Vec2::new(half.x, -half.y),
+                half,
+            ] {
+                let p = affine.transform_point2(position + off);
+                if !p.is_finite()
+                    || p.cmplt(instrument.min - Vec2::splat(2.)).any()
+                    || p.cmpgt(instrument.max + Vec2::splat(2.)).any()
+                    || p.cmplt(own.min - Vec2::splat(2.)).any()
+                    || p.cmpgt(own.max + Vec2::splat(2.)).any()
+                    || clip.is_some_and(|c| !c.contains_point(p))
+                {
+                    return None;
+                }
+            }
+        }
+        required += 1;
+    }
+    (required == 3 + usize::from(sample.road.is_some()) * 2 + usize::from(sample.energy.is_some()))
+        .then_some(panels)
 }
 fn road_text(lang: LocalLanguage, r: &RoadTelemetry) -> String {
     let gear = |g: i8| match g {
@@ -3196,6 +3653,167 @@ mod cozy_hud_tests {
             assert_eq!(toast.right, inset);
             assert_eq!(toast.top, top);
         }
+    }
+
+    #[test]
+    fn e134_cockpit_cozy_actual_docks_move_restore_and_keep_one_hud() {
+        use bevy::window::WindowResolution;
+        let mut world = spawned();
+        world.init_resource::<Preferences>();
+        let win = world.spawn((Window::default(), PrimaryWindow)).id();
+        let left = world
+            .query::<(Entity, &HudDock)>()
+            .iter(&world)
+            .find_map(|(e, d)| (*d == HudDock::UpperLeft).then_some(e))
+            .unwrap();
+        let right = world
+            .query::<(Entity, &HudDock)>()
+            .iter(&world)
+            .find_map(|(e, d)| (*d == HudDock::LowerRight).then_some(e))
+            .unwrap();
+        let target = world
+            .query::<(Entity, &HudNode)>()
+            .iter(&world)
+            .find_map(|(e, n)| matches!(n, HudNode::TargetPanel).then_some(e))
+            .unwrap();
+        let vehicle = world
+            .query::<(Entity, &HudNode)>()
+            .iter(&world)
+            .find_map(|(e, n)| matches!(n, HudNode::VehiclePanel).then_some(e))
+            .unwrap();
+        for (w, h, dpi, scale) in [
+            (1280, 720, 1., 1.),
+            (1280, 720, 1., 1.3),
+            (1280, 720, 1.5, 1.3),
+            (2560, 720, 1., 1.),
+            (2560, 1080, 1., 1.3),
+        ] {
+            world.resource_mut::<Preferences>().ui_scale = scale;
+            world.get_mut::<Window>(win).unwrap().resolution =
+                WindowResolution::new(w, h).with_scale_factor_override(dpi);
+            let tight = h as f32 / dpi / scale < 455.;
+            // Layout-only witness: no invented confirmed sample or vehicle simulation.
+            world.insert_resource(CockpitPresentation {
+                vehicle: Some(VehicleId(7)),
+                sample: None,
+            });
+            world.run_system_once(adapt_compact_hud).unwrap();
+            let dock = world.get::<Node>(right).unwrap();
+            assert_eq!((dock.top, dock.bottom), (px(14), auto()));
+            assert_eq!(world.get::<ChildOf>(target).unwrap().parent(), left);
+            assert_eq!(world.get::<ChildOf>(vehicle).unwrap().parent(), right);
+            let mut labels = world.query::<(&HudText, &Node)>();
+            for (kind, node) in labels.iter(&world) {
+                if matches!(kind, HudText::Area | HudText::Fields | HudText::Bonus) {
+                    assert_eq!(
+                        node.display,
+                        if tight { Display::None } else { Display::Flex }
+                    );
+                }
+            }
+            world.insert_resource(CockpitPresentation::default());
+            world.run_system_once(adapt_compact_hud).unwrap();
+            let dock = world.get::<Node>(right).unwrap();
+            assert_eq!((dock.top, dock.bottom), (auto(), px(14)));
+            assert_eq!(world.get::<ChildOf>(target).unwrap().parent(), right);
+            assert_eq!(world.get::<Children>(right).unwrap()[0], target);
+            assert!(
+                labels
+                    .iter(&world)
+                    .filter(|(k, _)| matches!(k, HudText::Area | HudText::Fields | HudText::Bonus))
+                    .all(|(_, n)| n.display == Display::Flex)
+            );
+            assert_eq!(world.query::<&HudText>().iter(&world).count(), 27);
+            assert_eq!(world.query::<&HudNode>().iter(&world).count(), 19);
+        }
+    }
+
+    #[test]
+    fn e134_cockpit_real_sample_labels_and_radio_keep_actual_controls_and_supply() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut vehicle = Vehicle {
+            id: VehicleId(7),
+            kind: VehicleKind::Cessna,
+            pos: DVec3::Y * 2010.,
+            last_pos: DVec3::Y * 2010.,
+            forward: DVec3::NEG_Z,
+            speed: 18.,
+            breite_stufe: 0,
+            tempo_stufe: 0,
+            driver: Some(Driver::Player(PlayerId::HOST)),
+            intent: DriveIntent::default(),
+            energy: 0.,
+            working: false,
+            flying: true,
+        };
+        // Genuine production telemetry calculation with an explicit 2000m test floor.
+        let plane = CockpitSample::from_vehicle(
+            &vehicle,
+            &values,
+            &RoadGearboxes::default(),
+            None,
+            Some(2000.),
+        )
+        .unwrap();
+        assert!((plane.speed_km_h - 64.8).abs() < 1e-8);
+        assert_eq!(plane.altitude_m, Some(10.));
+        assert!(
+            cockpit_mode_text(LocalLanguage::De, &vehicle, &plane, &values)
+                .contains("HÖHE ÜBER GRUND 10,0 m")
+        );
+        assert!(
+            cockpit_mode_text(LocalLanguage::En, &vehicle, &plane, &values)
+                .contains("HEIGHT AGL 10.0 m")
+        );
+        let mut radio = HudLines::default();
+        radio.set("transport","Cessna: vorläufiger Transportbetrieb ohne Verbrauch\nHöhe 10 m, R steigen, F sinken und landen");
+        radio.set("other", "unbekannter Hinweis");
+        let compact = cockpit_radio(&radio, &plane);
+        assert_eq!(compact.0["transport"], "R steigen, F sinken und landen");
+        assert_eq!(compact.0["other"], "unbekannter Hinweis");
+        assert!(
+            visible_lines_context_localized(LocalLanguage::En, &compact, true, false, false)
+                .contains("R ascend, F descend and land")
+        );
+        let no_floor =
+            CockpitSample::from_vehicle(&vehicle, &values, &RoadGearboxes::default(), None, None)
+                .unwrap();
+        assert_eq!(
+            cockpit_radio(&radio, &no_floor).0["transport"],
+            "R steigen, F sinken und landen"
+        );
+        assert!(cockpit_mode_text(LocalLanguage::En, &vehicle, &no_floor, &values).contains("HEIGHT AGL —"));
+        vehicle.kind = VehicleKind::Raumschiff;
+        vehicle.intent.fly = true;
+        vehicle.intent.work = true;
+        vehicle.flying = false;
+        vehicle.energy = vehicle.capacity(&values).max(0.001) * 0.1;
+        let ship = CockpitSample::from_vehicle(
+            &vehicle,
+            &values,
+            &RoadGearboxes::default(),
+            None,
+            Some(2000.),
+        )
+        .unwrap();
+        assert_eq!(ship.flight, FlightMode::FlightRequested);
+        assert_eq!(ship.work, WorkMode::FlightInhibited);
+        assert!(
+            cockpit_mode_text(LocalLanguage::En, &vehicle, &ship, &values)
+                .contains("FLIGHT REQUESTED · Thaw inhibited")
+        );
+        assert_eq!(ship.energy.unwrap().fraction(), 0.1);
+        radio = HudLines::default();
+        radio.set(
+            "raumschiff",
+            "Raumschiff: Flugmodus · Akku 10 % · nächster Speicher 34 m",
+        );
+        assert_eq!(
+            cockpit_radio(&radio, &ship).0["raumschiff"],
+            "nächster Speicher 34 m"
+        );
+        radio.set("raumschiff", "Raumschiff: Flugmodus · Akku 10 %");
+        assert!(cockpit_radio(&radio, &ship).0.is_empty());
     }
 
     #[test]
