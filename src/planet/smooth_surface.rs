@@ -90,17 +90,44 @@ fn macro_envelope(
     }
     depth
 }
-/// Exact retained fraction from the real initial/remaining integers, not a
-/// second deposit or inaccessible visual-only cap. Any positive remaining
-/// column stays proportional to its real material; an actually bare column
-/// is still exactly bare. Only the derived geometric height changes, never
-/// source Layer, DepthCell, accounting, or material identity.
+/// Retain the same *absolute* paid removal on a rounded natural baseline.
+/// Across an untouched E96 macro face the old ratio varies with the two
+/// original integer columns even when both were excavated by the same amount;
+/// that produces an artificial second step on the already smoothed surface.
+/// Preserve a positive, conservative residual when real removal exceeds the
+/// new baseline: its lower limit is the old proportional shape divided by
+/// (2 - natural/own). Thus it is never below half of that prior physical
+/// residual; no 1mm clamp, no new mass, and monotone in actual remaining depth.
+fn retained_after_absolute_removal(raw: f64, own: f64, natural: f64) -> f64 {
+    let removed = own - raw;
+    let positive_floor = raw * natural / (2. * own - natural);
+    (natural - removed).max(positive_floor).clamp(0., raw)
+}
+/// Exact real initial and remaining integers, never a second deposit or
+/// paid-volume adjustment. Only geometry within the natural collar changes.
 pub fn macro_rounding_depth(
     strata: &StrataWorld,
     relief: &ReliefWorld,
     dir: DVec3,
     initial_mm: u32,
     remaining_mm: u32,
+) -> f64 {
+    macro_rounding_depth_with(
+        strata,
+        relief,
+        dir,
+        initial_mm,
+        remaining_mm,
+        retained_after_absolute_removal,
+    )
+}
+fn macro_rounding_depth_with(
+    strata: &StrataWorld,
+    relief: &ReliefWorld,
+    dir: DVec3,
+    initial_mm: u32,
+    remaining_mm: u32,
+    retain: impl FnOnce(f64, f64, f64) -> f64,
 ) -> f64 {
     let raw = f64::from(remaining_mm) * 0.001;
     if remaining_mm == 0 || initial_mm == 0 || remaining_mm > initial_mm {
@@ -119,9 +146,8 @@ pub fn macro_rounding_depth(
     let natural = macro_envelope(dir * r, r, own, max, |k| {
         Some(f64::from(strata.macro_column(relief, k).total_depth_mm()) * 0.001)
     });
-    let shape = raw * natural / own;
-    // Do not change the protected starter platform or abruptly introduce a
-    // natural shoulder just outside it.
+    let shape = retain(raw, own, natural);
+    // Exact unchanged raw outside the actual shoulder and protected start.
     raw - (raw - shape) * smoothstep(start_distance / MACRO_COLLAR_M)
 }
 fn may_have_macro_collar(relief: &ReliefWorld, dir: DVec3) -> bool {
@@ -484,13 +510,28 @@ pub(crate) fn fan_dependency_directions(grid: &PlanetGrid, dir: DVec3) -> Option
 }
 
 fn actual_point(grid: &PlanetGrid, volume: &VolumeRound, dir: DVec3) -> Option<ColumnPoint> {
+    actual_point_with(grid, volume, dir, retained_after_absolute_removal)
+}
+fn actual_point_with(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    dir: DVec3,
+    retain: impl FnOnce(f64, f64, f64) -> f64,
+) -> Option<ColumnPoint> {
     let bed = volume.relief.ground_radius(dir)?;
     let base = volume.strata.baseline(grid, &volume.relief);
     let c = volume.excavation.sample_at(grid, &base, dir).ok()?;
     let remaining = c.baseline.remaining_mm(c.cell);
     let initial = c.baseline.total_depth_mm();
     let raw = f64::from(remaining) / 1000.;
-    let depth = macro_rounding_depth(&volume.strata, &volume.relief, dir, initial, remaining);
+    let depth = macro_rounding_depth_with(
+        &volume.strata,
+        &volume.relief,
+        dir,
+        initial,
+        remaining,
+        retain,
+    );
     Some(ColumnPoint {
         ground_radius_m: bed,
         outer_radius_m: bed + depth,
@@ -498,6 +539,18 @@ fn actual_point(grid: &PlanetGrid, volume: &VolumeRound, dir: DVec3) -> Option<C
         material: c.exposed(),
         edited: c.cell.removed_mm != 0,
         macro_rounded: (raw - depth).abs() > 1e-8,
+    })
+}
+/// Test-only exact old R7 shape on the same true material and fan, for the
+/// newly observed R28 native-ray comparison. Never another production mode.
+#[cfg(test)]
+pub(crate) fn reconstruct_r7_for_comparison(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    dir: DVec3,
+) -> Option<SmoothColumn> {
+    reconstruct_with(grid, dir, |d| {
+        actual_point_with(grid, volume, d, |raw, own, natural| raw * natural / own)
     })
 }
 /// Pure real E97 source, independent of review environment. Callers select
@@ -582,6 +635,39 @@ pub fn normal_with(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn e227_r8_equal_absolute_removal_has_no_second_macro_wall_and_retains_real_residue() {
+        // Old proportional mapping creates a second artificial wall even
+        // when equal absolute removal and shared natural height agree.
+        let natural = 8.4;
+        let removed = 3.024;
+        let low = 8.4;
+        let high = 8.8;
+        let old_jump = ((high - removed) * natural / high - (low - removed) * natural / low).abs();
+        let a = retained_after_absolute_removal(low - removed, low, natural);
+        let b = retained_after_absolute_removal(high - removed, high, natural);
+        assert!(old_jump > 0.1 && (a - b).abs() < 1e-10);
+        for (own, natural) in [(24., 2.), (8.8, 8.4), (8.4, 8.4)] {
+            let mut last = 0.;
+            for i in 0..=1000 {
+                let raw = own * i as f64 / 1000.;
+                let shaped = retained_after_absolute_removal(raw, own, natural);
+                assert!(shaped >= last - 1e-10 && shaped <= raw + 1e-10);
+                assert!(shaped + 1e-10 >= 0.5 * raw * natural / own);
+                if raw > 0. {
+                    assert!(shaped > 0.);
+                } else {
+                    assert_eq!(shaped, 0.);
+                }
+                if own == natural {
+                    assert!((shaped - raw).abs() < 1e-10);
+                }
+                last = shaped;
+            }
+            assert!((last - natural).abs() < 1e-10);
+        }
+    }
+
     use super::*;
     use crate::{
         balancing::{

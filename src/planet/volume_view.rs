@@ -2196,6 +2196,10 @@ fn refine_actual_rim_leaves<S: MeshSource>(
         MIN_RIM_CELLS
     };
     let n = PATCH_CELLS as i32;
+    // Existing cap is unchanged. At most one eighth of the same extra
+    // budget can be consumed by the newly eligible fine chart shoulder;
+    // all earlier genuine edited-rim tests and priorities remain in force.
+    let mut seam_extra = 0usize;
     let mut out = Vec::new();
     let mut pending = VecDeque::from(tiles);
     while let Some(t) = pending.pop_front() {
@@ -2208,6 +2212,9 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             || ctx.source.continuous_fan()
                 && (0..4)
                     .any(|side| patch_neighbor(key, side).is_some_and(|n| changed.contains(&n)));
+        let centre = t.block.poly.iter().copied().sum::<DVec2>() / t.block.poly.len() as f64;
+        let near_chart = ctx.source.continuous_fan()
+            && ctx.local_point(centre).border <= 0.5 + f64::from(t.size) * CELL_M * 0.71;
         if t.size <= min_size || leaves + 3 > cap || !near_changed || !plan.keys.contains(&key) {
             out.push(t);
             continue;
@@ -2240,7 +2247,7 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             min = min.min(c.total_mm);
             max = max.max(c.total_mm);
             edited |= c.edited;
-            if ctx.source.continuous_fan() && t.size > 4 {
+            if ctx.source.continuous_fan() && (t.size > 4 || near_chart) {
                 let m = ctx
                     .source
                     .shape_depth_m(ctx.source.grid().from_local(ctx.hex, at), &c);
@@ -2252,9 +2259,16 @@ fn refine_actual_rim_leaves<S: MeshSource>(
         // Existing fine budget and real edited-rim precedence stay intact;
         // a genuinely curved macro shoulder gets <=10cm coarse sampling
         // only when its measured span merits it, no global full raster.
-        if (edited && max - min >= DEEP_RIM_MM)
-            || (natural && t.size > 4 && shape_max - shape_min > 0.08)
-        {
+        let ordinary = (edited && max - min >= DEEP_RIM_MM)
+            || (natural && t.size > 4 && shape_max - shape_min > 0.08);
+        // Actual chart-collar residual variation on real selected near
+        // leaves only. Refining smaller 2.5/5cm shapes avoids a false
+        // representative block wall across gentle rounded slopes.
+        let seam = near_chart
+            && natural
+            && seam_extra + 3 <= MAX_EXTRA_R4_FAN_LEAVES / 8
+            && (shape_max - shape_min > 0.025 || (edited && max - min >= 50));
+        if ordinary || seam {
             let half = t.size / 2;
             let mut children = Vec::new();
             for dy in [0, half] {
@@ -2266,6 +2280,9 @@ fn refine_actual_rim_leaves<S: MeshSource>(
             }
             if !children.is_empty() {
                 leaves = leaves - 1 + children.len();
+                if !ordinary {
+                    seam_extra += children.len().saturating_sub(1);
+                }
                 // Breadth first so a single front cannot consume the entire
                 // allowance before the remaining actual ring is represented.
                 pending.extend(children);

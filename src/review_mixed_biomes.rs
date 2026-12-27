@@ -1180,6 +1180,54 @@ mod tests {
             }
             if receipt_dir.is_none()&&v.sample(grid,d).unwrap().remaining_m>0.1 {receipt_dir=Some(d);}
         }
+        // R28 observed the old large wall improved, but two new coarse
+        // H881[-32,16] terrace rays remained steep, near the same true Z=936
+        // macro plane. Use their exact new native directions and reference
+        // intersections, not a second hand-built terrain or screen-space fix.
+        use crate::planet::smooth_surface::reconstruct_r7_for_comparison;
+        let r28 = [
+            ((473,254),DVec3::new(-0.20360872149467468,-0.5693018436431885,-0.7965167760848999),DVec3::new(402.4221323784862,1721.0767884286256,935.9226013427389)),
+            ((481,254),DVec3::new(-0.1941245049238205,-0.5796416997909546,-0.7914108633995056),DVec3::new(402.5401185296043,1721.0259178429974,935.9654069926099)),
+            ((489,254),DVec3::new(-0.18450213968753815,-0.5899531841278076,-0.786075234413147),DVec3::new(402.66189496801184,1720.908559710766,936.1287985394886)),
+        ];
+        let mut compared = 0;
+        let mut best_improvement = 0_f64;
+        for (pixel,axis,point) in r28 {
+            let hit=raycast(&smooth,eye,axis,48.).unwrap().expect("R28 actual new local ray");
+            let raw_hit=raycast(&exact,eye,axis,48.).unwrap().expect("R28 actual raw ray");
+            assert!(hit.distance_m+0.002>=raw_hit.distance_m);
+            let d=point.normalize();
+            let tangent=DVec3::Z.reject_from_normalized(d).normalize();
+            let mut last=None::<(f64,f64,f64,f64)>;
+            let (mut old_jump,mut new_jump)=(0_f64,0_f64);
+            for k in -32..=32 {
+                let q=travel(d,tangent,k as f64*0.01,grid.radius());
+                let raw=v.sample(grid,q).unwrap();
+                let previous=reconstruct_r7_for_comparison(grid,v,q).unwrap().outer_radius_m-raw.ground_radius_m;
+                let current=reconstruct(grid,v,q).unwrap().outer_radius_m-raw.ground_radius_m;
+                assert!(current>=-1e-8 && current<=raw.remaining_m+1e-8);
+                if raw.remaining_m>0.01 { assert!(current>0.); }
+                max_displacement=max_displacement.max(raw.remaining_m-current);
+                let initial=raw.remaining_m+raw.removed_m;
+                if let Some((old_a,new_a,initial_a,removed_a))=last {
+                    let old_d=(previous-old_a).abs();let new_d=(current-new_a).abs();
+                    old_jump=old_jump.max(old_d);new_jump=new_jump.max(new_d);
+                    // Specifically actual shared-border samples with the
+                    // SAME real absolute removal, not a genuine excavation
+                    // jump or arbitrary different-material hit.
+                    if (raw.removed_m-removed_a).abs()<0.001 && (initial-initial_a).abs()>0.01 && old_d>0.001 {
+                        compared+=1;
+                        best_improvement=best_improvement.max(old_d-new_d);
+                    }
+                }
+                last=Some((previous,current,initial,raw.removed_m));
+            }
+            println!("E227-R8 real R28 pixel={pixel:?} new hit {:?}/{:.6} raw {:.6}, 1cm retained depth jump previous={old_jump:.6} new={new_jump:.6}",hit.kind,hit.distance_m,raw_hit.distance_m);
+        }
+        // Both admitted raw-depth states and artificial jump measurements
+        // remain printed for native follow-up; require at least one actual
+        // same-removal macro sample to demonstrate a real improvement.
+        assert!(compared>0 && best_improvement>0.0001,"R8 real witness needs improved same-removal macro transition: {compared} pairs, best {best_improvement}m");
         assert!(reduced>=2,"R7 must substantially round at least two of three actual native macro wedges");
         // Fixed real large slope remains a physically constrained traverse.
         // Check a short path crossing the recorded macro plane if the
