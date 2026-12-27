@@ -87,6 +87,14 @@
       "text": "E191 Core-Cozy-Anschlussplan und E232 HUD-Preisparitaet auf Main 64a4c96. 516/0/11 CPU Suite, zwei reale HUD-ECS-Tests 30 Grenzfaelle 2/2; kein Preis/Shop/Ledger-Edit. Plan docs/abnahme/E191-cozy-integration-plan.md. Icons/Menu/Review-Gate an disjunkte Core-Agenten, exakte neue Assetliste erst nach konkretem Verbraucher, dann E234 Vertrag gemeinsam aktualisieren.",
       "commit": "64a4c96",
       "at": "2026-12-27T14:22:54+00:00"
+    },
+    {
+      "id": "kernteam-9d123c52de7f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E235/E226 native Rim A/B Teilnachweis auf Main 7d94db7, docs/review/e226/326bfc4. 2/2 echte native Prozesse, Kamera/Seed/Material-/Geld/Wasserwerte exakt gleich, gemalter klarer Himmel tatsaechlich sichtbar, kein Perf-/Hero/Orbit/Wetter/Koop-Gesamtclaim. Sichtbare Eis-Makrostufen/Kraterrandbaender getrennt E227; Wasserfarbe noch zu muted, Code-only Kandidatenkorrektur Core; Claude/Studio Assets unveraendert.",
+      "commit": "7d94db7",
+      "at": "2026-12-27T14:26:27+00:00"
     }
   ],
   "claims": [
@@ -105,7 +113,7 @@
     {
       "task": "E235-CORE",
       "slot": null,
-      "state": "ready",
+      "state": "blocked",
       "scopes": [
         "src/e226_sky_preview.rs",
         "src/starfield.rs",
@@ -115,8 +123,8 @@
         "tickets/E235.md",
         "docs/review/e226/326bfc4"
       ],
-      "note": "heat_tools d4e5b25: echte Rim 2/2 A/B, identische Kamera/Welt, Doti Himmel sichtbar, kein perf/orbit/wetter claim. Agent fertig; Nachweis bei Root, E226/e235 Gesamtgates offen.",
-      "updated": "2026-12-27T14:25:00+00:00"
+      "note": "Teilnachweis ist Main 7d94db7; Bodenhimmel real sichtbar, weitere reale Orbit/Fahrt/Station/Wetter/Perf erst integrierte spaetere Nachweise, keine parallele Studio-Art",
+      "updated": "2026-12-27T14:26:27+00:00"
     },
     {
       "task": "E191-COZY-ICONS-CORE",
@@ -161,6 +169,17 @@
       ],
       "note": "planet_visual: passive produktive Feldtasche auf bestehendem E106/HudFeed/Scanner/Toast Owner, echtes responsive Layout/Visibility, keine zweite Sim/Wallet/UI, getestete E232 HUD-Paritaet erhalten, keine Studio/Manifest-Edits",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E226-COAST-ART-CANDIDATE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "assets/shaders/coast_water.wesl",
+        "docs/abnahme/E226-coast-candidate.md"
+      ],
+      "note": "heat_tools: nach konkretem Rim B muted graugruenem Wasser lokale art-only optische Farbkorrektur, Baseline art0 exakt, alpha/depth/physics/clipping unveraendert; CPU/Qa only, kein Assetmodell/GPU",
+      "updated": "2026-12-27T14:26:27+00:00"
     }
   ],
   "acks": [
@@ -176,5 +195,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:25:25+00:00"
+  "reported_at": "2026-12-27T14:26:27+00:00"
 }
