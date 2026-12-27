@@ -461,13 +461,25 @@ fn update_photo(world: &mut World) {
                       net: Option<Res<NetStatus>>,
                       role: Res<Role>,
                       targets: Query<&UiTargetCamera>,
-                      computed: Query<&ComputedUiTargetCamera>| {
+                      computed: Query<&ComputedUiTargetCamera>,
+                      cameras: Query<(Entity,&Camera,&RenderTarget,Option<&RenderLayers>,Has<IsDefaultUiCamera>)>,
+                      window: Query<(Entity,&Window),With<PrimaryWindow>>| {
                     let Some(job) = run.job.as_ref() else { return };
                     if job.camera != camera || job.ticket != t {
                         return;
                     }
                     let size = event.image.texture_descriptor.size;
-                    let allowed = *state.get() == GameState::Playing
+                    // The callback rechecks actual render-target ownership,
+                    // not merely the state from when the asynchronous request
+                    // was queued. Never accept a changed/default UI camera.
+                    let window_ok = window.single().is_ok_and(|(_,w)| w.focused && (w.physical_width(),w.physical_height())==job.dimensions);
+                    let main_ok = cameras.get(job.owner).is_ok_and(|(_,c,rt,l,default_ui)| c.is_active && default_ui
+                        && l.cloned().unwrap_or_default()==job.layer
+                        && (matches!(rt,RenderTarget::Window(WindowRef::Primary)) || matches!(rt,RenderTarget::Window(WindowRef::Entity(e)) if window.single().is_ok_and(|(w,_)|w==*e))));
+                    let isolated_ok = cameras.get(camera).is_ok_and(|(_,c,rt,l,default_ui)| c.is_active&&!default_ui
+                        && rt.as_image()==Some(&job.image) && l.is_some_and(|l| *l==job.layer) && allowed_layers(&job.layer));
+                    let unique_ui = cameras.iter().filter(|(_,_,_,_,d)|*d).map(|(e,_,_,_,_)|e).eq([job.owner]);
+                    let allowed = window_ok && main_ok && isolated_ok && unique_ui && *state.get() == GameState::Playing
                         && *mode == InputMode::Photo
                         && epoch.0 == job.epoch
                         && origin.0 == job.origin
@@ -660,5 +672,78 @@ mod tests {
         assert!(allowed_layers(&RenderLayers::from_layers(&[0, 28, 29])));
         assert!(!allowed_layers(&RenderLayers::from_layers(&[0, 7])));
         assert!(!allowed_layers(&RenderLayers::layer(29)));
+    }
+    #[test]
+    fn actual_core_photo_enter_exit_restores_camera_without_player_changes() {
+        use crate::session::types::{PlayerId, PlayerPose};
+        let mut world = World::new();
+        world.insert_resource(LocalPhoto::default());
+        world.insert_resource(State::new(GameState::Playing));
+        world.insert_resource(InputMode::Play);
+        world.insert_resource(CameraMode::Walk);
+        world.insert_resource(Role::Solo);
+        world.insert_resource(LocalPlayer(PlayerId::HOST));
+        world.insert_resource(SnapshotEpoch(4));
+        world.insert_resource(WorldOrigin(DVec3::Y * 2000.));
+        world.insert_resource(ButtonInput::<KeyCode>::default());
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: DVec3::Y * 2000.,
+                look: DVec3::NEG_Z,
+            },
+        );
+        let before = players.0.clone();
+        world.insert_resource(players);
+        let _window = world
+            .spawn((
+                PrimaryWindow,
+                Window {
+                    focused: true,
+                    ..default()
+                },
+            ))
+            .id();
+        let pose = Transform::from_xyz(0., 1.7, 0.);
+        let camera = world
+            .spawn((
+                MainCamera,
+                Camera3d::default(),
+                pose,
+                Exposure { ev100: 10. },
+                Projection::Perspective(PerspectiveProjection {
+                    fov: 66f32.to_radians(),
+                    ..default()
+                }),
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::F10);
+        toggle_photo(&mut world);
+        assert_eq!(*world.resource::<InputMode>(), InputMode::Photo);
+        assert!(world.resource::<LocalPhoto>().active.is_some());
+        assert!(world.get::<IsDefaultUiCamera>(camera).is_some());
+        assert_eq!(world.resource::<Players>().0, before);
+        world
+            .entity_mut(camera)
+            .insert((Transform::from_xyz(3., 4., 5.), Exposure { ev100: 12. }));
+        world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        toggle_photo(&mut world);
+        assert_eq!(*world.resource::<InputMode>(), InputMode::Play);
+        assert!(world.resource::<LocalPhoto>().active.is_none());
+        assert_eq!(world.get::<Transform>(camera), Some(&pose));
+        assert_eq!(world.get::<Exposure>(camera).unwrap().ev100, 10.);
+        assert!(world.get::<IsDefaultUiCamera>(camera).is_none());
+        assert!(
+            !world
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::Escape)
+        );
+        assert_eq!(world.resource::<Players>().0, before);
     }
 }
