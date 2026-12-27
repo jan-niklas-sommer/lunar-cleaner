@@ -73,6 +73,9 @@ pub fn e226_preview_enabled() -> bool {
             && std::env::var("EISPLANET_E226_ART").is_ok_and(|s| s == "1")
     })
 }
+/// Installed only when the optional E169 static E226 adapter is active.
+#[derive(Resource)]
+pub struct ArtSkyOwner;
 pub fn e226_weight() -> f32 {
     if e226_preview_enabled() { 1. } else { 0. }
 }
