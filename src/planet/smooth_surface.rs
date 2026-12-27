@@ -1,12 +1,15 @@
 //! E227-R4 shared, conservative reconstruction of actual quantized radial ice.
 //! No field/store/mass/melt/payment mutation. A local 8-triangle fan rounds
 //! the old cardinal step *inside* the occupied high column. An empty column
-//! remains bed, a center keeps its exact stored depth, shared edited nodes
-//! are identical for the adjacent cells, and no new ice appears in a hole.
+//! remains bed; outside R7's finite natural-cube shoulder a center keeps
+//! its exact stored depth. Within it a shared continuous geometric fraction
+//! retains real mass/material and no new ice appears in a hole.
 //! The operator is bounded and deterministic; no screen LOD or camera enters.
 use super::{
     grid::PlanetGrid,
     patch::{CELL_M, PATCH_CELLS, PatchKey, cell_center},
+    relief::ReliefWorld,
+    strata::{BASELINE_BLOCK_M, StrataWorld},
     volume_round::VolumeRound,
 };
 use crate::{balancing::strata::MaterialId, session::types::HexId};
@@ -19,12 +22,128 @@ pub fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("EISPLANET_E227_SMOOTH").is_ok_and(|v| v == "1"))
 }
+/// The R7 collar is restricted to less than half an immutable E96 cube;
+/// for the old 8m deposition lattice no second neighbor per axis is needed.
+/// A 2.9m step against the frozen 24m bound gets ~0.7m of actual rounded
+/// shoulder; even a maximum-depth transition ends within 3.2m.
+pub const MACRO_COLLAR_M: f64 = PATCH_CELLS as f64 * CELL_M * 2.;
+fn smoothstep(t: f64) -> f64 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn macro_keys(p: DVec3) -> ([i64; 3], [i64; 3]) {
+    let grid = (p + DVec3::splat(1e-9)) / BASELINE_BLOCK_M;
+    let current = grid.floor().to_array().map(|n| n as i64);
+    let q = grid - grid.floor();
+    let toward = std::array::from_fn(|i| if q[i] < 0.5 { -1 } else { 1 });
+    (current, toward)
+}
+/// Exact sphere-box existence test for a real neighboring E96 macro region;
+/// never synthesize a low column from an unreachable cube outside the planet.
+fn cube_distance(p: DVec3, radius: f64, key: [i64; 3]) -> Option<f64> {
+    let lo = DVec3::from_array(key.map(|x| x as f64 * BASELINE_BLOCK_M));
+    let hi = lo + DVec3::splat(BASELINE_BLOCK_M);
+    let closest_zero = DVec3::ZERO.clamp(lo, hi);
+    let far = lo.abs().max(hi.abs());
+    let squared = radius * radius;
+    if closest_zero.length_squared() > squared + 1e-6 || far.length_squared() < squared - 1e-6 {
+        return None;
+    }
+    Some(p.distance(p.clamp(lo, hi)))
+}
+/// Shared immutable natural envelope. At a cube boundary every incident
+/// valid cube contributes using the same globally defined metric and penalty.
+/// The result is conservative, continuous in body-space, and cannot exceed
+/// the supplied real initial column. The common profile bound makes a
+/// candidate's influence exactly zero at the finite outer collar boundary.
+fn macro_envelope(
+    p: DVec3,
+    radius: f64,
+    own: f64,
+    max: f64,
+    mut initial: impl FnMut([i64; 3]) -> Option<f64>,
+) -> f64 {
+    let (own_key, toward) = macro_keys(p);
+    let mut depth = own;
+    for mask in 0..8u8 {
+        let key = std::array::from_fn(|axis| {
+            own_key[axis]
+                + if mask & (1 << axis) != 0 {
+                    toward[axis]
+                } else {
+                    0
+                }
+        });
+        let Some(d) = cube_distance(p, radius, key) else {
+            continue;
+        };
+        if d >= MACRO_COLLAR_M {
+            continue;
+        }
+        let cost = max * smoothstep(d / MACRO_COLLAR_M);
+        if cost >= depth {
+            continue;
+        }
+        if let Some(low) = initial(key).filter(|v| v.is_finite() && *v > 0. && *v <= max + 0.001) {
+            depth = depth.min(low + cost);
+        }
+    }
+    depth
+}
+/// Exact retained fraction from the real initial/remaining integers, not a
+/// second deposit or inaccessible visual-only cap. Any positive remaining
+/// column stays proportional to its real material; an actually bare column
+/// is still exactly bare. Only the derived geometric height changes, never
+/// source Layer, DepthCell, accounting, or material identity.
+pub fn macro_rounding_depth(
+    strata: &StrataWorld,
+    relief: &ReliefWorld,
+    dir: DVec3,
+    initial_mm: u32,
+    remaining_mm: u32,
+) -> f64 {
+    let raw = f64::from(remaining_mm) * 0.001;
+    if remaining_mm == 0 || initial_mm == 0 || remaining_mm > initial_mm {
+        return raw;
+    }
+    let Some(dir) = dir.try_normalize() else {
+        return raw;
+    };
+    let r = relief.radius_m();
+    let start_distance = dir.distance(relief.start_direction()) * r - relief.start_radius_m();
+    if start_distance <= 0. {
+        return raw;
+    }
+    let own = f64::from(initial_mm) * 0.001;
+    let max = strata.max_column_depth_m().max(own);
+    let natural = macro_envelope(dir * r, r, own, max, |k| {
+        Some(f64::from(strata.macro_column(relief, k).total_depth_mm()) * 0.001)
+    });
+    let shape = raw * natural / own;
+    // Do not change the protected starter platform or abruptly introduce a
+    // natural shoulder just outside it.
+    raw - (raw - shape) * smoothstep(start_distance / MACRO_COLLAR_M)
+}
+fn may_have_macro_collar(relief: &ReliefWorld, dir: DVec3) -> bool {
+    let r = relief.radius_m();
+    if dir.distance(relief.start_direction()) * r <= relief.start_radius_m() + CELL_M {
+        return false;
+    }
+    let g = dir * r / BASELINE_BLOCK_M;
+    let q = g - g.floor();
+    q.min(DVec3::ONE - q).min_element() * BASELINE_BLOCK_M < MACRO_COLLAR_M + 2. * CELL_M
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColumnPoint {
     pub ground_radius_m: f64,
     pub outer_radius_m: f64,
+    /// Exact pre-reconstruction E97 top; every fan node stays below this
+    /// conservative raw limit and no positive mass is silently removed.
+    pub raw_outer_radius_m: f64,
     pub material: Option<MaterialId>,
     pub edited: bool,
+    pub macro_rounded: bool,
 }
 impl ColumnPoint {
     fn depth_m(self) -> Option<f64> {
@@ -38,8 +157,24 @@ impl ColumnPoint {
         // Both MeshSource and exact volume sample obtain an integer depth
         // above the actual bed. Canonicalize the floating subtraction so
         // physically identical adjoining node radii cannot differ in ulps.
-        let mm = ((self.outer_radius_m - self.ground_radius_m) * 1000.).round();
+        let depth = (self.outer_radius_m - self.ground_radius_m).max(0.);
+        if self.macro_rounded {
+            return Some(depth);
+        }
+        let mm = (depth * 1000.).round();
         (mm.is_finite() && mm >= 0. && mm <= f64::from(u32::MAX)).then_some(mm / 1000.)
+    }
+    fn raw_depth_m(self) -> Option<f64> {
+        let mm = ((self.raw_outer_radius_m - self.ground_radius_m) * 1000.).round();
+        (mm.is_finite() && mm >= 0. && mm <= f64::from(u32::MAX)).then_some(mm / 1000.)
+    }
+    fn node(self) -> Option<NodeDepth> {
+        Some(NodeDepth {
+            depth: self.depth_m()?,
+            raw: self.raw_depth_m()?,
+            edited: self.edited,
+            rounded: self.macro_rounded,
+        })
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +191,7 @@ impl SmoothColumn {
             ground_radius_m: p.ground_radius_m,
             outer_radius_m: p.outer_radius_m,
             material: p.material,
-            smoothed: false,
+            smoothed: p.macro_rounded,
         })
     }
 }
@@ -67,6 +202,8 @@ impl SmoothColumn {
 pub struct FanCell {
     pub depths_m: [f64; 9],
     pub smoothed: bool,
+    /// Source material bands are not shifted by a natural-only shoulder.
+    pub macro_rounded: bool,
     /// SW, SE, NE, NW. True switches the two triangles' diagonal from
     /// center-corner to edge-midpoint/edge-midpoint: the outer wedge is
     /// exactly bed on a genuine convex zero-depth outline.
@@ -144,16 +281,35 @@ fn fan_weights(uv: DVec2) -> Option<(usize, usize, f64, f64)> {
 fn blend(c: f64, e: f64, h: f64, a: f64, b: f64) -> f64 {
     // Difference form preserves a flat center exactly and never goes below
     // the lowest real contributor or above the actual occupied center.
-    (c + (e - c) * (a - b) + (h - c) * b).clamp(c.min(e).min(h), c)
+    (c + (e - c) * (a - b) + (h - c) * b).clamp(c.min(e).min(h), c.max(e).max(h))
 }
 fn cut_blend(c: f64, a: f64, b: f64) -> f64 {
     (c * (1. - a - b).max(0.)).clamp(0., c)
 }
-fn min_edited(own: f64, others: &[(f64, bool)], own_edited: bool) -> f64 {
-    if own_edited || others.iter().any(|a| a.1) {
-        others.iter().fold(own, |depth, p| depth.min(p.0))
+#[derive(Clone, Copy)]
+struct NodeDepth {
+    depth: f64,
+    raw: f64,
+    edited: bool,
+    rounded: bool,
+}
+fn incident_depth(own: NodeDepth, other: &[NodeDepth]) -> f64 {
+    if own.rounded || other.iter().any(|a| a.rounded) {
+        // Smooth a natural *derived* slope by one shared incident average,
+        // then cap against the lowest real raw column. All values sorted by
+        // numeric depth ensure a shared bit-identical result from each owner.
+        let mut v = [own.depth; 4];
+        for (i, p) in other.iter().enumerate() {
+            v[i + 1] = p.depth;
+        }
+        v[..other.len() + 1].sort_by(f64::total_cmp);
+        let average = v[..other.len() + 1].iter().sum::<f64>() / (other.len() + 1) as f64;
+        let valid = other.iter().fold(own.raw, |m, v| m.min(v.raw));
+        average.min(valid)
+    } else if own.edited || other.iter().any(|a| a.edited) {
+        other.iter().fold(own.depth, |m, v| m.min(v.depth))
     } else {
-        own
+        own.depth
     }
 }
 /// Cached mesh path: the sampler owns exact (hex,x,y) columns. Only a fixed
@@ -166,30 +322,33 @@ pub fn fan_cell_with(
     mut sample: impl FnMut(i32, i32) -> Option<ColumnPoint>,
 ) -> Option<FanCell> {
     let p = sample(x, y)?;
-    let c = p.depth_m()?;
+    let own = p.node()?;
+    let c = own.depth;
     if c == 0. || !is_fan_cell(grid, hex, x, y) {
         return Some(FanCell {
             depths_m: [c; 9],
             smoothed: false,
+            macro_rounded: p.macro_rounded,
             cut_corners: [false; 4],
         });
     }
-    let mut q = [(c, p.edited); 9];
+    let mut q = [own; 9];
     for (i, (dx, dy)) in OFFSETS.into_iter().enumerate().skip(1) {
         let v = sample(x.checked_add(dx)?, y.checked_add(dy)?)?;
-        q[i] = (v.depth_m()?, v.edited);
+        q[i] = v.node()?;
     }
     let mut nodes = [c; 9];
     for i in [2, 4, 6, 8] {
-        nodes[i] = min_edited(c, &[q[i]], p.edited);
+        nodes[i] = incident_depth(own, &[q[i]]);
     }
     for (i, a, b) in [(1, 8, 2), (3, 2, 4), (5, 4, 6), (7, 6, 8)] {
-        nodes[i] = min_edited(c, &[q[i], q[a], q[b]], p.edited);
+        nodes[i] = incident_depth(own, &[q[i], q[a], q[b]]);
     }
     let cut_corners = [(1, 8, 2), (3, 2, 4), (5, 4, 6), (7, 6, 8)]
         .map(|(i, a, b)| c > 0. && nodes[i] == 0. && nodes[a] == 0. && nodes[b] == 0.);
     Some(FanCell {
-        smoothed: nodes.iter().any(|&v| v != c),
+        smoothed: own.rounded || nodes.iter().any(|&v| v != c),
+        macro_rounded: q.iter().any(|v| v.rounded),
         depths_m: nodes,
         cut_corners,
     })
@@ -234,15 +393,16 @@ fn eligible_with(
     let mut point = |i: usize| {
         let (dx, dy) = OFFSETS[i];
         let p = sample(grid.from_local(hex, cell_center(x.checked_add(dx)?, y.checked_add(dy)?)))?;
-        Some((p.depth_m()?, p.edited, p.material))
+        Some((p.node()?, p.material))
     };
-    let (c, changed, material) = point(0)?;
+    let (own, material) = point(0)?;
+    let c = own.depth;
     if c == 0. || a == 0. {
         return Some(SmoothColumn {
             ground_radius_m: actual.ground_radius_m,
             outer_radius_m: actual.ground_radius_m + c,
             material,
-            smoothed: false,
+            smoothed: own.rounded,
         });
     }
     let (ex, ey) = OFFSETS[edge];
@@ -253,9 +413,9 @@ fn eligible_with(
     let e = point(edge)?;
     let o = point(opposite)?;
     let h = point(corner)?;
-    let edge_depth = min_edited(c, &[(e.0, e.1)], changed);
-    let opposite_depth = min_edited(c, &[(o.0, o.1)], changed);
-    let corner_depth = min_edited(c, &[(e.0, e.1), (o.0, o.1), (h.0, h.1)], changed);
+    let edge_depth = incident_depth(own, &[e.0]);
+    let opposite_depth = incident_depth(own, &[o.0]);
+    let corner_depth = incident_depth(own, &[e.0, o.0, h.0]);
     let depth = if edge_depth == 0. && opposite_depth == 0. && corner_depth == 0. {
         cut_blend(c, a, b)
     } else {
@@ -265,7 +425,7 @@ fn eligible_with(
         ground_radius_m: actual.ground_radius_m,
         outer_radius_m: actual.ground_radius_m + depth,
         material,
-        smoothed: depth != c,
+        smoothed: own.rounded || depth != c,
     })
 }
 /// Direction owner is selected by the actual world grid, not the visible
@@ -327,11 +487,17 @@ fn actual_point(grid: &PlanetGrid, volume: &VolumeRound, dir: DVec3) -> Option<C
     let bed = volume.relief.ground_radius(dir)?;
     let base = volume.strata.baseline(grid, &volume.relief);
     let c = volume.excavation.sample_at(grid, &base, dir).ok()?;
+    let remaining = c.baseline.remaining_mm(c.cell);
+    let initial = c.baseline.total_depth_mm();
+    let raw = f64::from(remaining) / 1000.;
+    let depth = macro_rounding_depth(&volume.strata, &volume.relief, dir, initial, remaining);
     Some(ColumnPoint {
         ground_radius_m: bed,
-        outer_radius_m: bed + c.remaining_m(),
+        outer_radius_m: bed + depth,
+        raw_outer_radius_m: bed + raw,
         material: c.exposed(),
         edited: c.cell.removed_mm != 0,
+        macro_rounded: (raw - depth).abs() > 1e-8,
     })
 }
 /// Pure real E97 source, independent of review environment. Callers select
@@ -371,7 +537,7 @@ pub fn reconstruct(grid: &PlanetGrid, volume: &VolumeRound, dir: DVec3) -> Optio
                         .patch_has_changes(PatchKey { hex, x, y })
                 })
         });
-        if !changed {
+        if !changed && !actual.macro_rounded && !may_have_macro_collar(&volume.relief, dir) {
             return SmoothColumn::exact(actual);
         }
     }
@@ -438,8 +604,10 @@ mod tests {
         ColumnPoint {
             ground_radius_m: ground,
             outer_radius_m: ground + depth,
+            raw_outer_radius_m: ground + depth,
             material: (depth > 0.).then_some(MaterialId::Ice),
             edited,
+            macro_rounded: false,
         }
     }
     #[test]
@@ -608,7 +776,19 @@ mod tests {
                             (q.outer_radius_m - q.ground_radius_m - f).abs() < 2e-9,
                             "renderer/query fan drift"
                         );
-                        assert!(f <= fan.depths_m[0] + 1e-12, "cannot invent ice");
+                        // R7 permits the analytical natural ramp to rise
+                        // between its conservative derived center and edge;
+                        // the unchanged raw center is still a hard upper
+                        // bound. R4 outside the natural collar retains its
+                        // stricter center bound exactly.
+                        let raw_bound = sample(grid.from_local(h, cell_center(cx, cy)))
+                            .unwrap()
+                            .raw_depth_m()
+                            .unwrap();
+                        assert!(f <= raw_bound + 1e-12, "cannot invent raw ice");
+                        if !fan.macro_rounded {
+                            assert!(f <= fan.depths_m[0] + 1e-12, "R4 center bound");
+                        }
                         if ix > 0 && ix < 4 && iy > 0 && iy < 4 {
                             let dir = grid.from_local(
                                 h,
@@ -657,12 +837,20 @@ mod tests {
         let lo = exact.outer_radius_m(low).unwrap();
         let hi = exact.outer_radius_m(high).unwrap();
         let middle = (lo + hi) * 0.5;
-        let start = low * middle;
-        let end = high * middle;
-        let old = segment_cast(&exact, start, end)
+        let old = segment_cast(&exact, low * middle, high * middle)
             .unwrap()
             .expect("legacy cardinal wall");
         assert_eq!(old.kind, ContactKind::Wall);
+        let shaped_lo = smooth.outer_radius_m(low).unwrap();
+        let shaped_hi = smooth.outer_radius_m(high).unwrap();
+        assert!(
+            shaped_hi - shaped_lo > 0.25,
+            "actual cleared-to-solid wall must remain too high to step"
+        );
+        assert!(shaped_hi <= hi + 1e-8 && shaped_lo <= lo + 1e-8);
+        let shaped_middle = (shaped_lo + shaped_hi) * 0.5;
+        let start = low * shaped_middle;
+        let end = high * shaped_middle;
         let hit = segment_cast(&smooth, start, end)
             .unwrap()
             .expect("true shared smooth wall");
@@ -671,15 +859,18 @@ mod tests {
             "finite physical ray must meet shared fan not fake plane"
         );
         assert!(hit.distance_m > 0. && hit.distance_m < start.distance(end));
-        let upper = raycast(&smooth, high * (hi + 1.), -high, 2.)
+        let upper = raycast(&smooth, high * (shaped_hi + 1.), -high, 2.)
             .unwrap()
             .unwrap();
         assert_eq!(upper.kind, ContactKind::Surface);
-        assert!((upper.point.length() - hi).abs() < 1e-6);
+        assert!((upper.point.length() - shaped_hi).abs() < 1e-6);
+        if !actual_point(&grid, &volume, high).unwrap().macro_rounded {
+            assert!((shaped_hi - hi).abs() < 2e-9);
+        }
         let normal = normal_with(&grid, hit.direction, |d| reconstruct(&grid, &volume, d)).unwrap();
         assert!((normal.length() - 1.).abs() < 1e-8 && normal.dot(hit.direction) >= 0.);
         assert!(
-            walk_support(&smooth, low * lo, high, true, 0.25, 0., 0.05)
+            walk_support(&smooth, low * shaped_lo, high, true, 0.25, 0., 0.05)
                 .unwrap()
                 .blocked,
             "actual deep wall must remain impassable"
@@ -695,10 +886,20 @@ mod tests {
             let owner = grid.hex_at(dir);
             let xy = (grid.to_local(owner, dir) / CELL_M).floor();
             assert!(!is_fan_cell(&grid, owner, xy.x as i32, xy.y as i32));
+            let point = actual_point(&grid, &volume, dir).unwrap();
+            // Same actual chart owner and pure macro operator, no foreign
+            // lattice. Legacy exact comparison still binds outside collar.
+            assert!((smooth.outer_radius_m(dir).unwrap() - point.outer_radius_m).abs() < 2e-9);
             assert!(
-                (smooth.outer_radius_m(dir).unwrap() - exact.outer_radius_m(dir).unwrap()).abs()
-                    < 2e-9
+                smooth.outer_radius_m(dir).unwrap() <= exact.outer_radius_m(dir).unwrap() + 2e-9
             );
+            if !point.macro_rounded {
+                assert!(
+                    (smooth.outer_radius_m(dir).unwrap() - exact.outer_radius_m(dir).unwrap())
+                        .abs()
+                        < 2e-9
+                );
+            }
         }
         let after = VolumeSave::from_excavation(
             &volume.profile,
