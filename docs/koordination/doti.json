@@ -286,17 +286,6 @@
       "updated": "2026-12-27T18:29:51+00:00"
     },
     {
-      "task": "E227-DOT-R4-MESH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/volume_view.rs",
-        "docs/abnahme/E227-mesh-doti.md"
-      ],
-      "note": "Source 2f397f7 includes shared zero contour and canonical edge; combined CPU/native gates pending",
-      "updated": "2026-12-27T18:32:17+00:00"
-    },
-    {
       "task": "E125-DOT-TIMELAPSE",
       "slot": null,
       "state": "ready",
@@ -439,16 +428,16 @@
     },
     {
       "task": "E200-DOT-DISCOVERIES",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/discoveries.rs",
         "assets/studio/discoveries",
         "assets/models/discoveries",
         "docs/abnahme/E200-doti.md"
       ],
-      "note": "Original find silhouettes and real E199 recovery presentation, canonical discovery family runtime assets only, no Claude vehicle/tool/building models",
-      "updated": "2026-12-27T18:44:02+00:00"
+      "note": "Source 62f825d seven original GLB/masks + render proof; actual active integration gates pending",
+      "updated": "2026-12-27T18:58:29+00:00"
     },
     {
       "task": "E205-DOT-PASSENGERS",
@@ -529,6 +518,17 @@
       ],
       "note": "Actual productive cockpit and real original gauge adapters of verified E134 kernel; one camera owner, no invented mirrors, no model mutations",
       "updated": "2026-12-27T18:58:04+00:00"
+    },
+    {
+      "task": "E227-DOT-R5-RIM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/volume_view.rs",
+        "docs/abnahme/E227-r5-mesh.md"
+      ],
+      "note": "R4 renderer source integrated 2f397f7, 759 green; now target actual native large triangular ice mesh discontinuities and cell-rim faceting; preserve shared physical support and actual mass, no collider hacks",
+      "updated": "2026-12-27T18:58:43+00:00"
     }
   ],
   "acks": [
@@ -556,5 +556,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:58:04+00:00"
+  "reported_at": "2026-12-27T18:58:43+00:00"
 }
