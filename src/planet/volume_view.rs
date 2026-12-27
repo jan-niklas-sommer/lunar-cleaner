@@ -2006,19 +2006,19 @@ fn stitch_profiles(
                     vertex(0, b, high_d),
                 ];
                 if physical_step {
-                    let pa = SurfacePoint {
+                    let crust_a = SurfacePoint {
                         normal: pa.normal.lerp(pb.normal, t0).normalize(),
                         ..pa
                     };
-                    let pb = SurfacePoint {
+                    let crust_b = SurfacePoint {
                         normal: pa.normal.lerp(pb.normal, t1).normalize(),
                         ..pb
                     };
                     for i in [0, 3] {
-                        v[i].normal = snow_crust_normal(pa, v[i].normal, seg, h, l);
+                        v[i].normal = snow_crust_normal(crust_a, v[i].normal, seg, h, l);
                     }
                     for i in [1, 2] {
-                        v[i].normal = snow_crust_normal(pb, v[i].normal, seg, h, l);
+                        v[i].normal = snow_crust_normal(crust_b, v[i].normal, seg, h, l);
                     }
                 }
                 mesh.face_oriented(
