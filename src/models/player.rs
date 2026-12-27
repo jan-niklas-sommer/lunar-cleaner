@@ -3,16 +3,33 @@ use super::{
     animation::ToolMotion,
     early::{ToolModelSet, ToolMount, model_spec},
     grip::{arm_pose, ego_origin, hand_grip},
-    registry::{ModelFallback, ModelSlot},
+    registry::{ModelFallback, ModelReady, ModelSlot},
 };
 use crate::{
     input::{CameraMode, InputMode},
-    player::{avatar::Avatar, jetpack::Jetpacks},
+    planet::grid::PlanetGrid,
+    player::{
+        avatar::Avatar,
+        controller::{LocalBody, View},
+        coop_gestures::{
+            self as gestures, CoopSnapshot, GesturePose, HandRigMeasurement, RenderBody,
+            VerifiedHandRig,
+        },
+        jetpack::Jetpacks,
+    },
     preferences::Preferences,
-    session::{GameState, LocalPlayer, Players, types::PlayerId},
-    world_origin::{AbsolutePosition, MainCamera},
+    session::{GameState, LocalPlayer, Players, SnapshotEpoch, types::PlayerId},
+    ui::coop_gestures::GesturePresentation,
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
-use bevy::{prelude::*, transform::TransformSystems};
+use bevy::{
+    math::{Affine3A, DVec3, Vec3A},
+    mesh::VertexAttributeValues,
+    prelude::*,
+    transform::TransformSystems,
+    world_serialization::WorldAssetRoot,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn world_slot(id: PlayerId) -> ModelSlot {
     if id == PlayerId::HOST {
@@ -233,6 +250,377 @@ fn pose_partner_grips(
     }
 }
 
+// A ModelReady slot may contain a hidden pending import. Inspect only the
+// actually installed visible WorldAssetRoot. Cache is keyed by its Entity,
+// so fallback or a replacement never receives a stale rig verification.
+#[derive(Clone, Copy)]
+struct GestureRig {
+    permit: VerifiedHandRig,
+    shoulder: Entity,
+    elbow: Entity,
+    wrist: Entity,
+}
+#[derive(Default)]
+struct RigCache {
+    world: BTreeMap<Entity, Option<GestureRig>>,
+    ego: BTreeMap<Entity, Option<Entity>>,
+}
+type NodeRead<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static Name>,
+        &'static Transform,
+        Option<&'static ChildOf>,
+        Option<&'static Mesh3d>,
+    ),
+    (
+        Without<Avatar>,
+        Without<EgoHand>,
+        Without<MainCamera>,
+        Without<ToolMount>,
+    ),
+>;
+type JointWrite<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Name, &'static mut Transform),
+    (
+        Without<Avatar>,
+        Without<EgoHand>,
+        Without<MainCamera>,
+        Without<ToolMount>,
+    ),
+>;
+fn named(
+    root: Entity,
+    wanted: &str,
+    children: &Query<&Children>,
+    nodes: &NodeRead,
+) -> Option<Entity> {
+    let mut found = children.iter_descendants(root).filter(|e| {
+        nodes
+            .get(*e)
+            .ok()
+            .and_then(|(name, ..)| name)
+            .is_some_and(|n| n.as_str() == wanted)
+    });
+    let node = found.next()?;
+    found.next().is_none().then_some(node)
+}
+fn import_child(
+    root: Entity,
+    children: &Query<&Children>,
+    imports: &Query<&Visibility, With<WorldAssetRoot>>,
+) -> Option<Entity> {
+    let mut active = children
+        .get(root)
+        .ok()?
+        .into_iter()
+        .copied()
+        .filter(|e| imports.get(*e).is_ok_and(|v| *v != Visibility::Hidden));
+    let id = active.next()?;
+    active.next().is_none().then_some(id)
+}
+/// Local transform chain relative to the actual hand root (excluded). The
+/// established opened finger pose is identity; all other GLB mesh/object
+/// transforms and the untouched thumb are read exactly as loaded.
+fn local_affine(
+    root: Entity,
+    mut node: Entity,
+    nodes: &NodeRead,
+    open: bool,
+) -> Option<(Affine3A, bool)> {
+    let mut transform = Affine3A::IDENTITY;
+    let mut palm = false;
+    for _ in 0..24 {
+        if node == root {
+            return Some((transform, palm));
+        }
+        let (name, tr, parent, _) = nodes.get(node).ok()?;
+        let mut tr = *tr;
+        if let Some(name) = name {
+            palm |= name.as_str() == "Palm";
+            if open && name.as_str().starts_with("Joint_Finger_") {
+                tr.rotation = Quat::IDENTITY;
+            }
+        }
+        transform = tr.compute_affine() * transform;
+        node = parent?.parent();
+    }
+    None
+}
+fn measure_palm(
+    root: Entity,
+    children: &Query<&Children>,
+    nodes: &NodeRead,
+    meshes: &Assets<Mesh>,
+) -> Option<(DVec3, f64)> {
+    let (_, normal) = gestures::measured_palm();
+    let mut best = None::<(f64, DVec3)>;
+    let mut others = f64::NEG_INFINITY;
+    let mut present = 0;
+    for node in children.iter_descendants(root) {
+        let Ok((_, _, _, Some(handle))) = nodes.get(node) else {
+            continue;
+        };
+        let mesh = meshes.get(&handle.0)?;
+        let VertexAttributeValues::Float32x3(vertices) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)?
+        else {
+            return None;
+        };
+        let (local, is_palm) = local_affine(root, node, nodes, true)?;
+        for p in vertices {
+            let p = local.transform_point3(Vec3::from_array(*p)).as_dvec3();
+            if !p.is_finite() {
+                return None;
+            }
+            let d = p.dot(normal);
+            if is_palm {
+                if best.is_none_or(|(old, _)| d > old) {
+                    best = Some((d, p));
+                }
+            } else {
+                others = others.max(d);
+            }
+        }
+        present += 1;
+    }
+    let (d, p) = best?;
+    // Native glove is not just a single isolated palm triangle. Actual
+    // cuff/finger/thumb meshes must also be loaded and strictly behind it.
+    (present >= 5 && others.is_finite()).then_some((p, d - others))
+}
+fn near_identity(a: Affine3A) -> bool {
+    a.translation.length() < 1e-4
+        && (a.matrix3.x_axis - Vec3A::X).length() < 1e-4
+        && (a.matrix3.y_axis - Vec3A::Y).length() < 1e-4
+        && (a.matrix3.z_axis - Vec3A::Z).length() < 1e-4
+}
+fn measure_world(
+    slot: Entity,
+    active: Entity,
+    children: &Query<&Children>,
+    nodes: &NodeRead,
+    meshes: &Assets<Mesh>,
+) -> Option<GestureRig> {
+    let shoulder = named(active, "Joint_Shoulder_R", children, nodes)?;
+    let elbow = named(active, "Joint_Elbow_R", children, nodes)?;
+    let wrist = named(active, "Joint_Hand_R", children, nodes)?;
+    let (_, st, sp, _) = nodes.get(shoulder).ok()?;
+    let (_, et, ep, _) = nodes.get(elbow).ok()?;
+    let (_, wt, wp, _) = nodes.get(wrist).ok()?;
+    // Check true actual hierarchy (including imported scene wrappers), not
+    // merely coincident world transforms on mismatched rig nodes.
+    let (parent, _) = local_affine(slot, sp?.parent(), nodes, false)?;
+    if !near_identity(parent)
+        || ep?.parent() != shoulder
+        || wp?.parent() != elbow
+        || [st, et, wt]
+            .iter()
+            .any(|tr| tr.scale.distance(Vec3::ONE) > 1e-4)
+    {
+        return None;
+    }
+    let (support, clearance) = measure_palm(wrist, children, nodes, meshes)?;
+    let (_, normal) = gestures::measured_palm();
+    let permit = VerifiedHandRig::from_loaded(HandRigMeasurement {
+        shoulder: st.translation,
+        elbow_child: et.translation,
+        wrist_child: wt.translation,
+        palm_support: support,
+        support_normal: normal,
+        other_mesh_clearance_m: clearance,
+    })?;
+    Some(GestureRig {
+        permit,
+        shoulder,
+        elbow,
+        wrist,
+    })
+}
+fn measure_ego(
+    slot: Entity,
+    active: Entity,
+    children: &Query<&Children>,
+    nodes: &NodeRead,
+    meshes: &Assets<Mesh>,
+) -> Option<Entity> {
+    let grip = named(active, "Grip_R", children, nodes)?;
+    let (basis, _) = local_affine(slot, grip, nodes, false)?;
+    let (support, clearance) = measure_palm(grip, children, nodes, meshes)?;
+    let (want, _) = gestures::measured_palm();
+    (near_identity(basis) && support.distance(want) < 0.001 && clearance > 0.004).then_some(grip)
+}
+fn blend_arm(r: GestureRig, p: GesturePose, joints: &mut JointWrite, children: &Query<&Children>) {
+    for (id, target) in [
+        (r.shoulder, p.arm.shoulder),
+        (r.elbow, p.arm.elbow),
+        (r.wrist, p.arm.hand),
+    ] {
+        if let Ok((_, mut tr)) = joints.get_mut(id) {
+            tr.rotation = tr.rotation.slerp(target, p.blend);
+        }
+    }
+    open_fingers(r.wrist, p, children, joints);
+}
+fn open_fingers(
+    root: Entity,
+    p: GesturePose,
+    children: &Query<&Children>,
+    joints: &mut JointWrite,
+) {
+    if !p.open_fingers {
+        return;
+    }
+    for node in children.iter_descendants(root) {
+        if let Ok((name, mut tr)) = joints.get_mut(node)
+            && name.as_str().starts_with("Joint_Finger_")
+        {
+            tr.rotation = tr.rotation.slerp(Quat::IDENTITY, p.blend);
+        }
+    }
+}
+fn pose_coop_gestures(
+    view: Option<Res<GesturePresentation>>,
+    snapshot: Option<Res<CoopSnapshot>>,
+    epoch: Res<SnapshotEpoch>,
+    players: Res<Players>,
+    local: Res<LocalPlayer>,
+    body: Res<LocalBody>,
+    grid: Res<PlanetGrid>,
+    origin: Res<WorldOrigin>,
+    avatars: Query<(Entity, &Avatar, &AbsolutePosition, &Transform, &Visibility), With<ModelReady>>,
+    mut hands: Query<
+        (Entity, &EgoHand, &mut Transform, &Visibility),
+        (
+            With<ModelReady>,
+            Without<Avatar>,
+            Without<MainCamera>,
+            Without<ToolMount>,
+        ),
+    >,
+    camera: Query<
+        &Transform,
+        (
+            With<MainCamera>,
+            Without<Avatar>,
+            Without<EgoHand>,
+            Without<ToolMount>,
+        ),
+    >,
+    children: Query<&Children>,
+    imports: Query<&Visibility, With<WorldAssetRoot>>,
+    meshes: Res<Assets<Mesh>>,
+    mut nodes: ParamSet<(NodeRead, JointWrite)>,
+    mut cache: Local<RigCache>,
+) {
+    let (Some(view), Some(snapshot)) = (view, snapshot) else {
+        return;
+    };
+    let active = snapshot.high_five.is_some() || !snapshot.waves.is_empty();
+    if !active {
+        return;
+    } // normal pose systems already restored baseline this frame
+    let mut used_world = BTreeSet::new();
+    let mut used_ego = BTreeSet::new();
+    let mut local_rig = None;
+    let mut world_plans = Vec::new();
+    {
+        let read = nodes.p0();
+        for (root, avatar, pos, transform, visible) in &avatars {
+            let Some(import) = import_child(root, &children, &imports) else {
+                continue;
+            };
+            used_world.insert(import);
+            let rig = *cache
+                .world
+                .entry(import)
+                .or_insert_with(|| measure_world(root, import, &children, &read, &meshes));
+            let Some(rig) = rig else {
+                continue;
+            };
+            if avatar.player == local.0 {
+                local_rig = Some(rig.permit);
+            }
+            if *visible == Visibility::Hidden {
+                continue;
+            }
+            let Some(player) = players.get(avatar.player) else {
+                continue;
+            };
+            let render = RenderBody {
+                absolute_position: pos.0,
+                rotation: transform.rotation,
+            };
+            if let Some(pose) = view.pose(epoch.0, &snapshot, player, render, rig.permit) {
+                world_plans.push((rig, pose));
+            }
+        }
+    }
+    cache.world.retain(|id, _| used_world.contains(id));
+    for (rig, pose) in world_plans {
+        blend_arm(rig, pose, &mut nodes.p1(), &children);
+    }
+    // The local first-person hand is a genuine existing camera-child GLB.
+    // Hidden body slot supplies its independently verified actual world rig.
+    let (Some(rig), Some(player), Some(own_pose), Ok(camera)) = (
+        local_rig,
+        players.get(local.0),
+        body.pose(grid.radius()),
+        camera.single(),
+    ) else {
+        return;
+    };
+    let upright = View::new(own_pose.pos, own_pose.look, DVec3::ZERO);
+    let render = RenderBody {
+        absolute_position: own_pose.pos,
+        rotation: View {
+            pitch: 0.,
+            ..upright
+        }
+        .rotation(),
+    };
+    let Some(pose) = view.pose(epoch.0, &snapshot, player, render, rig) else {
+        return;
+    };
+    let Some(target) = gestures::ego_hand_transform(
+        render,
+        pose,
+        origin.absolute(camera.translation),
+        camera.rotation,
+        rig,
+    ) else {
+        return;
+    };
+    let mut finger_plans = Vec::new();
+    {
+        let read = nodes.p0();
+        for (root, side, mut tr, visible) in &mut hands {
+            if !side.0 || *visible == Visibility::Hidden {
+                continue;
+            }
+            let Some(import) = import_child(root, &children, &imports) else {
+                continue;
+            };
+            used_ego.insert(import);
+            let hand = *cache
+                .ego
+                .entry(import)
+                .or_insert_with(|| measure_ego(root, import, &children, &read, &meshes));
+            if let Some(hand) = hand {
+                tr.translation = tr.translation.lerp(target.translation, pose.blend);
+                tr.rotation = tr.rotation.slerp(target.rotation, pose.blend);
+                finger_plans.push(hand);
+            }
+        }
+    }
+    cache.ego.retain(|id, _| used_ego.contains(id));
+    for hand in finger_plans {
+        open_fingers(hand, pose, &children, &mut nodes.p1());
+    }
+}
 pub struct PlayerModelsPlugin;
 impl Plugin for PlayerModelsPlugin {
     fn build(&self, app: &mut App) {
@@ -240,7 +628,12 @@ impl Plugin for PlayerModelsPlugin {
             .add_systems(Update, spawn_hands.run_if(in_state(GameState::Playing)))
             .add_systems(
                 PostUpdate,
-                (pose_hands, pose_fingers, pose_partner_grips)
+                (
+                    pose_hands,
+                    pose_fingers,
+                    pose_partner_grips,
+                    pose_coop_gestures,
+                )
                     .chain()
                     .after(ToolModelSet)
                     .before(TransformSystems::Propagate)
