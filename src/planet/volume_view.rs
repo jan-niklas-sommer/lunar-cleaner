@@ -5124,6 +5124,7 @@ mod tests {
             yaw_rad: std::f64::consts::FRAC_PI_2,
             biome: Biome::Conifer,
             kind: GrowthKind::Tree,
+            mask_slot: Some(2), // actual birch_a atlas slot
             stage,
         };
         let mut t = NatureTints::default();
@@ -5139,7 +5140,7 @@ mod tests {
         let (fields, data, max_height) = tint_buffers(&grid, Some(&t));
         assert_eq!(&fields[0..4], &[0, 2, 2, 1]);
         assert_eq!(data.len(), 3 * TINT_STRIDE);
-        assert_eq!(data[2][0..3], [3., 0.4, 1.]);
+        assert_eq!(data[2][0..3], [27., 0.4, 1.]);
         assert!(data[2][3].abs() < 1e-6);
         assert_eq!(data[3], [0., 0., 1., 1.]);
         assert_eq!(max_height, 2.);
@@ -10746,7 +10747,7 @@ fn tint_buffers(
                 let (sin, cos) = e.yaw_rad.sin_cos();
                 let n = e.ground_normal.normalize().as_vec3();
                 data.push([
-                    e.kind.index() as f32,
+                    super::nature_view::nature_masks::packed_kind(e.kind.index(), e.mask_slot),
                     e.footprint_radius_m as f32,
                     e.model_height_m as f32,
                     cos as f32,
@@ -10787,6 +10788,7 @@ struct DiscoveryMaskAtlas {
     ready_bits: u32,
     tile_bits: [[u32; DISC_COVER_WORDS]; DISC_MASK_COUNT],
     revision: u64,
+    nature_ready: bool,
 }
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiscoveryMaskRenderStatus {
@@ -10874,13 +10876,14 @@ fn prepare_discovery_atlas(
     mut atlas: ResMut<DiscoveryMaskAtlas>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     runtime: Option<Res<super::discovery_runtime::DiscoveryRuntime>>,
+    nature: Option<Res<super::nature_view::NatureTints>>,
     server: Option<Res<AssetServer>>,
     images: Option<Res<Assets<Image>>>,
     events: Option<Res<bevy::ecs::message::Messages<AssetEvent<Image>>>>,
     mut cursor: Local<bevy::ecs::message::MessageCursor<AssetEvent<Image>>>,
 ) {
-    // Normal/no-discovery volumes bind only a four-byte sentinel; the full
-    // immutable 7*256*256 alpha byte atlas is allocated only on activation.
+    // Before any actual covered NatureTint or discovery, bind only a
+    // four-byte sentinel. Seven original discovery masks keep fixed offsets.
     if atlas.buffer.is_none() {
         atlas.buffer =
             Some(buffers.add(ShaderBuffer::new(vec![0u32], RenderAssetUsages::default())));
@@ -10906,13 +10909,31 @@ fn prepare_discovery_atlas(
             atlas.ready_bits &= !(1u32 << i);
         }
     }
-    if runtime.is_none_or(|r| !r.active()) {
+    let mut changed = false;
+    // One static per-model tail, only after the actual covered, authored
+    // marker producer has something to show. Preserve all seven original
+    // discovery offsets and readiness bits. No second storage bind/pass.
+    if !atlas.nature_ready
+        && e227_enabled()
+        && nature.as_ref().is_some_and(|t| {
+            t.fields.values().flatten().any(|e| {
+                e.stage == super::regrowth::GrowthStage::Tint && e.mask_slot.is_some()
+            })
+        })
+    {
+        if atlas.words.is_empty() {
+            atlas.words.resize(DISC_MASK_COUNT * DISC_MASK_WORDS, 0);
+        }
+        super::nature_view::nature_masks::append_words(&mut atlas.words);
+        atlas.nature_ready = true;
+        changed = true;
+        info!("E227_NATURE_ORIGINAL_MASKS_LOADED immutable_words={} exact_sources=23", super::nature_view::nature_masks::WORDS);
+    }
+    if runtime.is_none_or(|r| !r.active()) || server.is_none() || images.is_none() {
+        if changed { publish_mask_atlas(&mut atlas, &mut buffers); }
         return;
     }
-    let (Some(server), Some(images)) = (server, images) else {
-        return;
-    };
-    let mut changed = false;
+    let (Some(server), Some(images)) = (server, images) else { unreachable!() };
     if atlas.words.is_empty() {
         atlas.words.resize(DISC_MASK_COUNT * DISC_MASK_WORDS, 0);
         changed = true;
@@ -10958,11 +10979,12 @@ fn prepare_discovery_atlas(
             words.len()
         );
     }
-    if changed {
-        atlas.revision = atlas.revision.wrapping_add(1);
-        if let Some(mut buf) = atlas.buffer.as_ref().and_then(|h| buffers.get_mut(h)) {
-            *buf = ShaderBuffer::new(atlas.words.clone(), RenderAssetUsages::default());
-        }
+    if changed { publish_mask_atlas(&mut atlas, &mut buffers); }
+}
+fn publish_mask_atlas(atlas: &mut DiscoveryMaskAtlas, buffers: &mut Assets<ShaderBuffer>) {
+    atlas.revision = atlas.revision.wrapping_add(1);
+    if let Some(mut buf) = atlas.buffer.as_ref().and_then(|h| buffers.get_mut(h)) {
+        *buf = ShaderBuffer::new(atlas.words.clone(), RenderAssetUsages::default());
     }
 }
 /// Exact wetness on E99 top geometry is a boundary/material tag, NOT an
