@@ -186,10 +186,42 @@ impl ReactionLayout {
         grid: &PlanetGrid,
         config: ReactionConfig,
     ) -> Result<Self, String> {
+        Self::generate_filtered(round, grid, config, |_| true)
+    }
+    /// No all-planet candidate allocation/sort. Small fixtures retain the
+    /// prior stable order; large worlds take a seed-permuted bounded sample.
+    /// An actual rejected art site does not consume an otherwise free region.
+    pub(crate) fn generate_filtered(
+        round: &VolumeRound,
+        grid: &PlanetGrid,
+        config: ReactionConfig,
+        mut eligible: impl FnMut(&Source) -> bool,
+    ) -> Result<Self, String> {
         config.validate(grid.radius())?;
         let radius = grid.radius();
         let seed = round.profile.seed.0;
-        let mut candidates: Vec<_> = grid.ids().collect();
+        let count = grid.len() as u64;
+        if count == 0 || count > u64::from(u32::MAX) {
+            return Err("E202 invalid candidate grid size".into());
+        }
+        let mut candidates: Vec<HexId> = if grid.len() <= MAX_CANDIDATES {
+            grid.ids().collect()
+        } else {
+            fn gcd(mut a: u64, mut b: u64) -> u64 {
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                a
+            }
+            let start = mix(seed ^ 0x202c_01d) % count;
+            let mut stride = mix(seed ^ 0xb782_3519) % (count - 1) + 1;
+            while gcd(stride, count) != 1 {
+                stride = if stride + 1 < count { stride + 1 } else { 1 };
+            }
+            (0..MAX_CANDIDATES)
+                .map(|i| HexId(((start + (i as u64) * stride) % count) as u32))
+                .collect()
+        };
         candidates.sort_unstable_by_key(|h| {
             (
                 mix(seed ^ u64::from(h.0).wrapping_mul(0x9e3779b97f4a7c15) ^ 0x202c_01d),
@@ -217,6 +249,19 @@ impl ReactionLayout {
             {
                 continue;
             }
+            let region_id = RegionId(h.0);
+            let geothermal = Source {
+                id: SourceId {
+                    region: region_id,
+                    slot: 0,
+                },
+                kind: SourceKind::Geothermal,
+                center,
+                hex: h,
+            };
+            if !eligible(&geothermal) {
+                continue;
+            }
             let mut sources = vec![SourceSite {
                 slot: 0,
                 kind: SourceKind::Geothermal,
@@ -236,6 +281,15 @@ impl ReactionLayout {
                         .relief
                         .sample(direction)
                         .is_some_and(|s| !s.below_coast_level && s.start_weight <= 0.01)
+                        && eligible(&Source {
+                            id: SourceId {
+                                region: region_id,
+                                slot,
+                            },
+                            kind: SourceKind::BuriedLava,
+                            center: direction,
+                            hex: grid.hex_at(direction),
+                        })
                     {
                         sources.push(SourceSite {
                             slot,

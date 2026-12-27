@@ -609,3 +609,21 @@ scanner_min_level = 3
 [expedition.achievements]
 mundgeruch_direct_m3 = 1000.0  # eigener bestätigter direkter Atemabtrag
 final_max_covered_m2 = 1.0     # tatsächliche Referenzeisfläche; nicht aus Restvolumen schätzen
+
+# E202 - rein fiktive lokale Naturreaktion, nur neu konfigurierte Kampagne.
+# Keine bezahlte Arbeit; bestehende Werkzeuge/Weltwerte unveraendert.
+[natural_reactions]
+active_ticks = 150
+
+[natural_reactions.config]
+max_regions = 12
+sources_per_region = 3
+region_radius_m = 2.4
+pulse_radius_m = 0.6
+reveal_cover_mm = 0
+source_budget_uj = 240000000000
+pulse_uj = 30000000000
+interval_ticks = 12
+max_offers_per_tick = 4
+max_budget_per_tick_uj = 120000000000
+min_volcanic_weight = 0.20

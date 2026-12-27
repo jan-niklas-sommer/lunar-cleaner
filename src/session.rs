@@ -935,6 +935,9 @@ pub(crate) fn begin_session_with_research_geometry(
 ) {
     crate::game::sandbox::clear_round(world);
     rules::clear_pending(world);
+    // Natural sources belong only to the exact new/restored volume epoch.
+    world.remove_resource::<crate::planet::reaction_runtime::ReactionRuntime>();
+    world.remove_resource::<crate::planet::reaction_runtime::GuestReactionView>();
     remove_expedition(world);
     world.remove_resource::<mode::ModeRecord>();
     world.remove_resource::<FrozenCampaignProfile>();
@@ -1147,8 +1150,12 @@ impl LocalRoundPlan {
         let record=mode::ModeRecord::create(&preview,rules,ctx)?;
         crate::game::sandbox::validate_context(Some(&record),ctx)?;
         let seed=candidate.seed().0;
+        // Only a new explicit genuine campaign expedition can own natural
+        // sources/zero-credit accounting. Do not silently add to legacy or
+        // sandbox/freeplay, old saves or guest-local creation.
+        let reactions=if record.mode()==mode::WorldMode::Campaign && candidate.campaign().is_some() && candidate.expedition().is_some(){candidate.natural_reactions().cloned()}else{None};
         let (values,volume,campaign,expedition)=candidate.into_parts_with_expedition();
-        let expedition=expedition.map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx)).transpose()?;
+        let expedition=expedition.map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx,reactions)).transpose()?;
         Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record),expedition})
     }
     /// Recreate the same genuinely isolated solo world under a new ID and
@@ -1171,7 +1178,7 @@ impl LocalRoundPlan {
         let record=old.reset(rules,ctx)?;
         crate::game::sandbox::validate_context(Some(&record),ctx)?;
         let expedition=world.get_resource::<ExpeditionSettings>().cloned()
-            .map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx)).transpose()?;
+            .map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx,None)).transpose()?;
         // The non-expedition path uses the same canonical generator as
         // normal LocalRoundPlan::install, without writing any live resource.
         if expedition.is_none(){
@@ -1228,15 +1235,20 @@ struct PreparedFreshExpedition {
     discovery:PreparedDiscovery,
     settings:ExpeditionSettings,
     eligible:bool,
+    reactions:Option<crate::planet::reaction_runtime::ReactionRuntime>,
 }
 fn prepare_fresh_expedition(values:&Balancing,profile:&crate::balancing::strata::WorldProfile,
-    settings:ExpeditionSettings,mode:&mode::ModeRecord,ctx:&crate::test_world::Context
+    settings:ExpeditionSettings,mode:&mode::ModeRecord,ctx:&crate::test_world::Context,
+    reactions:Option<crate::planet::reaction_runtime::NaturalReactionSettings>
 )->Result<PreparedFreshExpedition,String>{
     use bevy::ecs::system::RunSystemOnce;
     use crate::{game::home_base::HomeBase,supply::gas::GasNetwork};
     let grid=PlanetGrid::new(profile.radius_m,profile.hex_ziel_m2);
     let settings=settings.validated_canonical(grid.radius())?;
     let eligible=expedition_eligible(&settings,grid.radius(),mode,ctx)?;
+    if let Some(policy)=reactions.as_ref(){
+        if eligible && !policy.is_official_stock()? {return Err("E202 modified natural profile cannot be official achievement campaign".into());}
+    }
     let seed=profile.seed.0;
     let mut detached = World::new();
     detached.insert_resource(grid.clone());
@@ -1254,18 +1266,19 @@ fn prepare_fresh_expedition(values:&Balancing,profile:&crate::balancing::strata:
     let prepared = discovery_runtime::prepare_new(settings.discovery.clone(),
         detached.resource::<IceWorld>().volume().unwrap(),&grid,detached.resource::<HomeBase>(),
         detached.resource::<GasNetwork>(), values)?;
+    let reactions=reactions.as_ref().map(|settings|crate::planet::reaction_runtime::ReactionRuntime::prepare_fresh(settings,detached.resource::<IceWorld>().volume().unwrap(),&grid)).transpose()?.flatten();
     Ok(PreparedFreshExpedition{
         grid, home:detached.remove_resource::<HomeBase>().unwrap(),
         gas:detached.remove_resource::<GasNetwork>().unwrap(),
         ice:detached.remove_resource::<IceWorld>().unwrap(),
-        discovery:prepared, settings, eligible,
+        discovery:prepared, settings, eligible,reactions,
     })
 }
 fn begin_expedition_session(
     world:&mut World,role:Role,values:Balancing,profile:crate::balancing::strata::WorldProfile,
     campaign:Option<FrozenCampaignProfile>,mode:mode::ModeRecord,prepared:PreparedFreshExpedition,
 )->Result<(),String>{
-    let PreparedFreshExpedition{grid,home,gas,ice,discovery,settings,eligible}=prepared;
+    let PreparedFreshExpedition{grid,home,gas,ice,discovery,settings,eligible,reactions}=prepared;
     let ctx=crate::test_world::for_world(world).clone();
     if eligible!=expedition_eligible(&settings,grid.radius(),&mode,&ctx)?
         || ice.volume().is_none_or(|v|v.profile!=profile)
@@ -1293,6 +1306,10 @@ fn begin_expedition_session(
         world.insert_resource(achievement);
     }
     world.insert_resource(settings);
+    if let Some(mut reactions)=reactions{
+        reactions.rebind_epoch(world.resource::<SnapshotEpoch>().0);
+        world.insert_resource(reactions);
+    }
     crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Fresh)?;
     Ok(())
 }

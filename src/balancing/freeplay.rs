@@ -616,6 +616,18 @@ fn spec(path: &[Part]) -> Option<Spec> {
             }
             _ => return None,
         },
+        "natural_reactions"=>{
+            let unit=match (subgroup,keys.len(),field){
+                (_,2,"active_ticks")|("config",3,"interval_ticks")=>"ticks",
+                ("config",3,"region_radius_m"|"pulse_radius_m")=>"m",
+                ("config",3,"reveal_cover_mm")=>"mm",
+                ("config",3,"min_volcanic_weight")=>"fraction",
+                ("config",3,"max_regions"|"sources_per_region"|"max_offers_per_tick")=>"count",
+                ("config",3,"source_budget_uj"|"pulse_uj"|"max_budget_per_tick_uj")=>"game budget",
+                _=>return None,
+            };
+            locked("expedition",unit,EXPEDITION,EXPEDITION_LOCK)
+        }
         "expedition" => {
             // Every actual scalar is shown as intentionally locked. No broad
             // catch-all for unknown future keys: the full catalog still audits
@@ -729,6 +741,9 @@ fn table_from(bundle: &CampaignBundle) -> Result<Table, String> {
             "expedition".into(),
             Value::Table(Table::try_from(expedition).map_err(|e| e.to_string())?),
         );
+    }
+    if let Some(reactions)=bundle.natural_reactions.as_ref(){
+        table.insert("natural_reactions".into(),Value::Table(Table::try_from(reactions).map_err(|e|e.to_string())?));
     }
     Ok(table)
 }
@@ -1014,6 +1029,7 @@ pub struct FrozenFreeplayProfile {
     volume: WorldProfile,
     campaign: Option<FrozenCampaignProfile>,
     expedition: Option<ExpeditionSettings>,
+    natural_reactions:Option<crate::planet::reaction_runtime::NaturalReactionSettings>,
     derived: Derived,
 }
 impl FrozenFreeplayProfile {
@@ -1029,6 +1045,7 @@ impl FrozenFreeplayProfile {
     pub fn expedition(&self) -> Option<&ExpeditionSettings> {
         self.expedition.as_ref()
     }
+    pub fn natural_reactions(&self)->Option<&crate::planet::reaction_runtime::NaturalReactionSettings>{self.natural_reactions.as_ref()}
     /// Conservative new-world UI preflight for E199's actual protected
     /// starter/base disk. The real layout generator still validates all
     /// region, cover and placement constraints before installation.
@@ -1092,6 +1109,7 @@ fn frozen(bundle: &CampaignBundle, seed: WorldSeed) -> Result<FrozenFreeplayProf
         volume,
         campaign,
         expedition,
+        natural_reactions:bundle.natural_reactions.clone(),
         derived,
     })
 }
@@ -1126,6 +1144,7 @@ impl FreeplayDraft {
         let mut bundle = Balancing::parse_campaign_bundle(STANDARD)?;
         if !expedition {
             bundle.expedition = None;
+            bundle.natural_reactions=None;
         }
         Self::new(bundle, seed)
     }
@@ -1173,6 +1192,7 @@ impl FreeplayDraft {
             strata: Some(volume.strata.clone()),
             campaign: campaign.map(|c| c.settings().clone()),
             expedition: expedition.cloned(),
+            natural_reactions:None,
         };
         let candidate = Self::new(bundle, volume.seed)?;
         if candidate.candidate.volume() != volume {

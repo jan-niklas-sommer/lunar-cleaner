@@ -98,6 +98,27 @@ impl VolumeRound {
     pub fn process_with_research(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,hits:&[VolumeHit],
         frozen:Option<&crate::balancing::campaign::CampaignSettings>,research:Option<&crate::economy::research::ResearchState>)
         ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
+        if hits.iter().any(|h|matches!(h.surface.cause,crate::session::types::Cause::Natural(_))){
+            return Err("E202 ordinary volume offer cannot impersonate natural geology".into());
+        }
+        self.process_authoritative(grid,values,ledger,hits,frozen,research)
+    }
+    pub(crate) fn process_with_environment(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,ordinary:&[VolumeHit],
+        frozen:&crate::balancing::campaign::CampaignSettings,research:&crate::economy::research::ResearchState,
+        runtime:&super::reaction_runtime::ReactionRuntime,role:crate::session::Role,epoch:u64)
+        ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
+        if ordinary.iter().any(|h|matches!(h.surface.cause,crate::session::types::Cause::Natural(_))){
+            return Err("E202 raw input cannot offer a natural source".into());
+        }
+        let natural=runtime.authorized_pending_offers(role,epoch,self)?;
+        if natural.is_empty(){return self.process_authoritative(grid,values,ledger,ordinary,Some(frozen),Some(research));}
+        let mut offers=ordinary.to_vec();
+        offers.extend(natural);
+        self.process_authoritative(grid,values,ledger,&offers,Some(frozen),Some(research))
+    }
+    fn process_authoritative(&mut self,grid:&PlanetGrid,values:&Balancing,ledger:&mut Ledger,hits:&[VolumeHit],
+        frozen:Option<&crate::balancing::campaign::CampaignSettings>,research:Option<&crate::economy::research::ResearchState>)
+        ->Result<(ExcavationReport,Option<VolumeReceipt>),String>{
         match (frozen,research) {
             (None,None) if self.geology_income.is_none()=>{},
             (Some(f),Some(r))=>{r.confirmed_geology_rank(f)?;},
