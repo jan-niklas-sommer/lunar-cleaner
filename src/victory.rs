@@ -704,7 +704,7 @@ fn show_victory(
     mut dismissed: ResMut<Dismissed>,
     panel: Query<(Entity,Has<playback_ui::ReplayWindow>,Option<&ReplayAvailability>), With<VictoryPanel>>,
     map_camera: Query<Entity, With<crate::planet_map::MapCamera>>,
-    (grid,epoch,role,history,guest_history,frame):(Res<PlanetGrid>,Res<SnapshotEpoch>,Res<Role>,Res<timelapse::HistoryRuntime>,Res<guest_timelapse::GuestHistoryView>,Option<Res<ControllerFrame>>),
+    (grid,epoch,role,history,guest_history,frame):(Res<PlanetGrid>,Res<SnapshotEpoch>,Res<Role>,Res<timelapse::HistoryRuntime>,Option<Res<guest_timelapse::GuestHistoryView>>,Option<Res<ControllerFrame>>),
     mut playback:ResMut<playback_ui::PlaybackUi>,
     mut images:Option<ResMut<Assets<Image>>>,
 ) {
@@ -721,8 +721,8 @@ fn show_victory(
     );
     let back=keys.just_pressed(KeyCode::Escape)||keys.just_pressed(KeyCode::KeyV)
         ||frame.as_ref().is_some_and(|f|f.context==ControllerContext::Map&&f.pressed(ControlAction::Back));
-    let archive=if *role==Role::Guest {guest_history.archive(epoch.0)} else {history.archive(epoch.0)};
-    let guest_status=if *role==Role::Guest {guest_history.status(epoch.0)} else {guest_timelapse::GuestHistoryStatus::Waiting};
+    let archive=if *role==Role::Guest {guest_history.as_deref().and_then(|view|view.archive(epoch.0))} else {history.archive(epoch.0)};
+    let guest_status=if *role==Role::Guest {guest_history.as_deref().map_or(guest_timelapse::GuestHistoryStatus::Waiting,|view|view.status(epoch.0))} else {guest_timelapse::GuestHistoryStatus::Waiting};
     let can_replay=archive.is_some()&&images.is_some();
     let availability=ReplayAvailability(can_replay,guest_status);
     if archive.is_none() && playback.requested { playback.close(); }
@@ -733,10 +733,10 @@ fn show_victory(
             // Return to the results panel with native Back/Escape, not to
             // gameplay or a new simulation. No duplicate panel owner.
             playback.close();commands.entity(entity).despawn();
-        } else if replay_panel != playback.requested || (!replay_panel && previous_availability!=Some(&availability)) {
-            commands.entity(entity).despawn();
         } else if back {
             dismissed.0=true;playback.close();commands.entity(entity).despawn();
+        } else if replay_panel != playback.requested || (!replay_panel && previous_availability!=Some(&availability)) {
+            commands.entity(entity).despawn();
         }
         return;
     }
