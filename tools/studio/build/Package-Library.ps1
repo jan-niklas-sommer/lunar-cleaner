@@ -110,8 +110,57 @@ function Test-AssetNoticeName([string]$Path) {
     # suffix forms and bare OFL/COPYING/COPYRIGHT notices.
     $name -match '^(?:CREDITS\.(?:md|txt)|QUELLE\.(?:md|txt)|LICEN[CS]E.*|NOTICE.*|(?:[^/]+[-_.])?(?:LICEN[CS]E|NOTICE|OFL|COPYING|COPYRIGHT)(?:[-_.].*)?)$'
 }
+# The model adapter is independent of the exact 467-entry E191 Studio allowlist.
+# Compare the production slot literals in the requested Git revision (not tests)
+# with the regular Git blobs we ship. Do not copy drafts/unused models.
+function Get-RegisteredModelExports([string]$Repo,[string]$Commit) {
+    $owners=@('src/models/early.rs','src/models/heavy.rs','src/models/transport.rs','src/models/work.rs')
+    $sources=@(Get-Git $Repo (@('ls-tree','-r','--name-only',$Commit,'--')+$owners))
+    $rows=@(Get-Git $Repo @('ls-tree','-r',$Commit,'--','assets/models/e226'))
+    # E234 also exercises the planner against a synthetic, asset-only repository.
+    if(!$rows.Count -and !$sources.Count -and !(Get-Git $Repo @('ls-tree',$Commit,'--','Cargo.toml'))){return}
+    if($sources.Count -ne $owners.Count){throw 'E236: Produktionsquellen der Modell-Slots fehlen.'}
+    $expected=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($src in $sources){
+        $rust=(Get-Git $Repo @('show',("${Commit}:$src"))) -join "`n"
+        $rust=[regex]::Replace($rust,'(?s)/\*.*?\*/|(?m)//[^\n]*','')
+        $rust=($rust -csplit '(?m)^\s*#\[cfg\(test\)\]',2)[0]
+        foreach($m in [regex]::Matches($rust,'"models/e226/([^"]+)"')){
+            if($m.Groups[1].Value -cnotmatch '^[a-z0-9_]+_lod[012]\.glb$'){throw "E236: unerwartete Modellreferenz in ${src}: $m"}
+            [void]$expected.Add('assets/models/e226/'+$m.Groups[1].Value)
+        }
+    }
+    if(!$expected.Count){throw 'E236: Kein aktives Produktionsmodell gefunden.'}
+    foreach($path in $expected){
+        foreach($level in 0..2){
+            $needed=$path -creplace '_lod[012]\.glb$',"_lod$level.glb"
+            if(!$expected.Contains($needed)){throw "E236: Unvollstaendiger produktiver Slot: $needed"}
+        }
+    }
+    [void]$expected.Add('assets/models/e226/README.md')
+    $gitBlobs=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($row in $rows){
+        if($row -cnotmatch '^100(?:644|755) blob ([a-f0-9]{40,64})\t(.+)$'){throw "E236: Kein regulaerer Git-Blob: $row"}
+        $rel=$Matches[2];$blob=$Matches[1]
+        if(!$expected.Contains($rel)){throw "E236: Nicht registrierter Export oder fremde Familienbeilage: $rel"}
+        $gitBlobs.Add($rel,$blob)
+    }
+    $ordered=[string[]]@($expected);[Array]::Sort($ordered,[StringComparer]::Ordinal)
+    foreach($rel in $ordered){
+        if(!$gitBlobs.ContainsKey($rel)){throw "E236: Aktiver Export/Familienprovenienz fehlt im Git-Baum: $rel"}
+        $full=Get-SafePath $Repo $rel;Assert-NoReparse $full
+        if(!(Test-Path -LiteralPath $full -PathType Leaf)){throw "E236: Export nicht lokal vorhanden: $rel"}
+    }
+    $actual=@($ordered | & git -C $Repo hash-object --stdin-paths)
+    if($LASTEXITCODE -ne 0 -or $actual.Count -ne $ordered.Count){throw 'E236: Git-Blobpruefung unvollstaendig.'}
+    for($i=0;$i -lt $ordered.Count;$i++){
+        if($actual[$i] -cne $gitBlobs[$ordered[$i]]){throw "E236: Export stimmt nicht mit angefordertem Commit ueberein: $($ordered[$i])"}
+    }
+    $ordered
+}
 function Get-AssetPlan([string]$Repo,[string]$Commit) {
     $runtime=Get-RuntimeAssetPlan $Repo $Commit
+    $activeModels=@(Get-RegisteredModelExports $Repo $Commit)
     $tracked=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $keep=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($p in (Get-Git $Repo @('-c','core.quotepath=false','ls-tree','-r','--name-only',$Commit,'--','assets'))) {
@@ -147,6 +196,7 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
         }
         if ($p -match '^assets/ui/svg/equipment/raster/.+\.png$') { [void]$sourceDocs.Add('assets/ui/svg/equipment/README.md') }
     }
+    foreach($p in $activeModels){[void]$keep.Add($p)}
     foreach($doc in $sourceDocs) {
         if (!$tracked.Contains($doc)) {throw "Asset-Quellnachweis fehlt in Git: $doc"}
         [void]$keep.Add($doc)
@@ -197,7 +247,7 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
         'assets/licenses/bevy-planet-engine-0.1.1.txt','assets/audio/world/CREDITS.md','assets/audio/ice_layers/README.md')
     foreach($p in $required){if(!$keep.Contains($p)){throw "Pflichtasset fehlt: $p"}}
     [ordered]@{Files=@($keep|Sort-Object -CaseSensitive);Refs=$refs;Tracked=$tracked.Count;
-        RuntimeStudioFiles=$runtime.Studio;RuntimeContractPath=$runtime.Contract;RuntimeHashes=$runtime.Hashes}
+        ActiveModelExports=$activeModels;RuntimeStudioFiles=$runtime.Studio;RuntimeContractPath=$runtime.Contract;RuntimeHashes=$runtime.Hashes}
 }
 function Get-LicenseFiles([string]$Root) {
     @(Get-ChildItem -LiteralPath $Root -File -Force|Where-Object { $_.Name -match '^(licen[cs]e|copying|notice|copyright|unlicense|licensing)([._-].*)?$' }|Sort-Object Name)
