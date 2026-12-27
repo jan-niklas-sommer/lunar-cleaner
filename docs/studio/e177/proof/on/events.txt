@@ -1,0 +1,23 @@
+2026-12-27T10:38:15.751846Z  INFO studio_e177: E177_NATIVE mode=On loaded=10
+2026-12-27T10:38:16.703681Z  INFO studio_e177: E177_CAPTURE idle at 0.6021 frost=0.0000 roll=0.000000 residue=0
+2026-12-27T10:38:16.953565Z  INFO studio_e177: E177_CONFIRMED Breath seq=1 actual_t=0.852
+2026-12-27T10:38:17.242927Z  INFO studio_e177: E177_CAPTURE primary at 1.1414 frost=0.3285 roll=0.000000 residue=0
+2026-12-27T10:38:17.823808Z  INFO studio_e177: E177_CAPTURE terminal at 1.7222 frost=0.3088 roll=0.000000 residue=3
+2026-12-27T10:38:17.953813Z  INFO studio_e177: E177_CONFIRMED Breath seq=2 actual_t=1.852
+2026-12-27T10:38:18.791601Z  INFO studio_e177: E177_CAPTURE frost at 2.6900 frost=0.5832 roll=0.000000 residue=3
+2026-12-27T10:38:19.123365Z  INFO studio_e177: E177_CONFIRMED Burner seq=3 actual_t=3.022
+2026-12-27T10:38:19.381751Z  INFO studio_e177: E177_CAPTURE burner at 3.2803 frost=0.0986 roll=0.000000 residue=1
+2026-12-27T10:38:20.221726Z  INFO studio_e177: E177_CONFIRMED NearbyExplosion seq=4 actual_t=4.120
+2026-12-27T10:38:20.282590Z  INFO studio_e177: E177_CAPTURE explosion at 4.1811 frost=0.0000 roll=0.006832 residue=0
+2026-12-27T10:38:21.002537Z  INFO studio_e177: E177_CONFIRMED Breath seq=5 actual_t=4.901
+2026-12-27T10:38:21.213647Z  INFO studio_e177: E177_CAPTURE before_vehicle at 5.1120 frost=0.2966 roll=0.000000 residue=0
+2026-12-27T10:38:21.772914Z  INFO studio_e177: E177_CAPTURE vehicle_settled at 5.6714 frost=0.0000 roll=0.000000 residue=0
+2026-12-27T10:38:22.101988Z  INFO studio_e177: E177_CONFIRMED Breath seq=8 actual_t=6.000
+2026-12-27T10:38:22.891821Z  INFO studio_e177: E177_CAPTURE menu_settled at 6.7903 frost=0.0000 roll=0.000000 residue=0
+2026-12-27T10:38:23.302491Z  INFO studio_e177: E177_CONFIRMED Breath seq=11 actual_t=7.201
+2026-12-27T10:38:23.752492Z  INFO studio_e177: E177_CONFIRMED NearbyExplosion seq=13 actual_t=7.651
+2026-12-27T10:38:23.822182Z  INFO studio_e177: E177_CAPTURE camera_disabled at 7.7205 frost=0.3462 roll=0.000000 residue=0
+2026-12-27T10:38:24.453629Z  INFO studio_e177: E177_CONFIRMED NearbyExplosion seq=15 actual_t=8.352
+2026-12-27T10:38:24.522210Z  INFO studio_e177: E177_CAPTURE frost_disabled at 8.4207 frost=0.0000 roll=-0.005928 residue=3
+2026-12-27T10:38:25.063264Z  INFO studio_e177: E177_CAPTURE final_clear at 8.9618 frost=0.0000 roll=0.000000 residue=0
+2026-12-27T10:38:25.653102Z  INFO studio_e177: E177_DONE mode=On native_frames=3876 film=0 imported=10
