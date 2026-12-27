@@ -24,8 +24,8 @@ Beschädigte Primärdateien werden nicht automatisch durch ältere Daten übersc
 ## Prüfplan und tatsächlicher Status
 
 - `cargo test --locked e114_container_roundtrips_ids_and_rejects_bad_nested_sections` – Version-/Abschnittsgrenzen, IDs, alle Bytepräfixe, Prüfsummen, Überlänge und Nachlaufdaten.
-- `cargo test --locked e114_marked_campaign_two_planets_backup_cancel_and_recover` – markierter isolierter E234-Fixture-Root, zwei Planeten mit identischem Seed, gezielter Wechsel, unabhängige Kontostände, zwei lokale Settings, Backup, Abbruch, korrupter Primary und vollständige Wiederherstellung.
+- `cargo test --locked e114_marked_campaign_two_planets_backup_cancel_and_recover` – markierter isolierter E234-Fixture-Root, zwei Planeten mit identischem Seed, gezielter Wechsel, unabhängige Kontostände, unveränderte lokale Lautstärkeeinstellung, Backup, Abbruch, korrupter Primary und vollständige Wiederherstellung.
 - `cargo test --locked echte_v1_v2_v3_fixtures_bleiben_flaechenwelten_nach_v4_resave` – alle vier eingefrorenen historischen Binärdateien, jeweils zwei V5-Lade-/Speicherzyklen, echte Raster-/Seed-/Masken-/Kontogleichheit.
 - `cargo test --locked e228_golden_v4_frozen_fixture_loads_without_rebooking` – unveränderte golden E228-Bytes, V5-Migration, zwei echte V5-Lade-/Speicherzyklen und unveränderter Abtrag/Bilanz/Tilebytes.
 
-Der kombinierte Cargo-/Spieltest gehört zum zentralen Buildslot; dieser Teilstand meldet keine unbewiesene Gesamtfreigabe. Technische Pfade und Versionsvertrag sind hier dokumentiert. E114 bleibt bis zum integrierten Nachweis und seinen bestehenden Ticketabhängigkeiten offen.
+Tatsächlich zusätzlich ausgeführt: der aus derselben Rust-Quelle isoliert mit rustc --test übersetzte CP01-Codec samt originalem depth.rs und Negativtest (ohne Bevy-Link/RNG-Konstruktor), 1/1 grün; 10 weitere Tests gefiltert, 0,00 s Testlauf. Der kombinierte Cargo-/Spieltest gehört zum zentralen Buildslot; dieser Teilstand meldet keine unbewiesene Gesamtfreigabe. Technische Pfade und Versionsvertrag sind hier dokumentiert. E114 bleibt bis zum integrierten Nachweis und seinen bestehenden Ticketabhängigkeiten offen.
