@@ -21,3 +21,7 @@ Gilt für eigene und importierte Modelle, prozedurale Geometrie und spätere Än
 - Bewegliche Baugruppen einmal durchfahren und an der engsten Stelle anhalten. Relevante Ego-, Partner- und Fahrzeugansichten prüfen. Kontaktflächen dürfen weder sichtbar schweben noch durch andere Oberflächen schlagen.
 - Pro Modell eine Übersichts- und eine Detailansicht des kritischsten Anschlusses in der Übergabe zeigen oder verlinken. Für Bewegung genügt eine kurze Aufnahme oder Bildfolge der kritischen Stellungen. Varianten dürfen auf einen Kontaktbogen. Keine großen Rohvideos ins Repository legen.
 - Sichtbare Fehler beheben und die betroffene Stelle erneut ansehen. Bei fehlender Darstellungs- oder Prüfoption die offene Ansicht konkret nennen und das Ticket offen lassen. Ein erfolgreicher Import allein belegt keine optische Qualität.
+
+### LOD-/Impostor-Wechsel
+
+Harte sichtbare Detailstufenwechsel sind keine Qualitätsfreigabe. Bestehende Dither-/Crossfade-Übergänge (oder bei zusammenhängenden Oberflächen echte nahtlose Geomorphs) wiederverwenden; stabile Weltanker, Kontaktflächen, Schatten und Materialidentität dabei erhalten. Unsichtbare Ladefenster, Doppelsilhouetten, sichtbare Pops und unnötige dauerhafte Doppelrenderkosten vermeiden. Systemübergreifende Nachprüfung und Restumsetzung: [E239](../tickets/E239.md).

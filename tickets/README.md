@@ -35,6 +35,7 @@ Neue Aufträge erst nach ausdrücklicher Zuteilung beginnen; laufende Teamziele 
 | [E235 · Abgenommene Himmelgestaltung im Spiel integrieren](E235.md) | E169 |
 | [E236 · Geländewagen, Feuerstock, Feuerzeug und gemeinsame Modellstufen](E236.md) | - |
 | [E237 · Menüstruktur nach dem bewährten Minecraft-Prinzip (Doti)](E237.md) | E33 E191 E158 |
+| [E239 · Nahtlose LOD- und Impostor-Übergänge ohne Blopping](E239.md) | E40 E116 E117 E226 E227 E236 |
 
 ## Klanggestaltung
 
