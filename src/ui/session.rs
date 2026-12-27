@@ -1353,9 +1353,9 @@ fn rebuild(
             }),
         ))
         .with_children(|root| {
-            // The one existing MenuRoot/TabGroup owns both render paths.
-            // Cozy pages are a local skin; settings and confirmations keep
-            // their existing larger responsive layout until their own review.
+            // The one existing MenuRoot/TabGroup owns every presentation.
+            // Settings needs its wider book to preserve the entire catalog
+            // of native controls. Confirmations remain their old layout.
             if dock {
                 cozy::book_shell(root, scroll, |panel| {
                     if view.main {
@@ -1364,6 +1364,10 @@ fn rebuild(
                         pause_menu(panel, &view);
                     }
                 });
+                return;
+            }
+            if view.modal == Modal::Settings {
+                cozy::settings_book(root, scroll, &view);
                 return;
             }
             let (shell, fill, border) = theme::surface_node();
@@ -1384,7 +1388,7 @@ fn rebuild(
                 ),
             ))
             .with_children(|panel| match view.modal {
-                Modal::Settings => settings_menu(panel, &view),
+                Modal::Settings => unreachable!("settings has one expanded book shell"),
                 Modal::Report => {}, // handled by E187, never an ordinary menu
 
                 Modal::ConfirmSave => confirm_menu(
@@ -2063,12 +2067,27 @@ fn confirm_menu(
         );
     });
 }
-fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
-    theme::label(
-        panel,
-        tr(view, "STATION / LOKALE OPTIONEN", "STATION / LOCAL OPTIONS"),
-        TypeRole::Overline,
-    );
+fn settings_header(panel: &mut ChildSpawnerCommands, view: &View) {
+    panel
+        .spawn(Node {
+            width: percent(100.),
+            align_items: AlignItems::Center,
+            column_gap: px(8.),
+            flex_wrap: FlexWrap::Wrap,
+            ..default()
+        })
+        .with_children(|line| {
+            cozy::settings_icon(line);
+            theme::label(
+                line,
+                tr(
+                    view,
+                    "03 / FELDBUCH · LOKALE OPTIONEN",
+                    "03 / FIELDBOOK · LOCAL OPTIONS",
+                ),
+                TypeRole::Overline,
+            );
+        });
     theme::label(
         panel,
         tr(view, "Einstellungen", "Settings"),
@@ -2078,12 +2097,15 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         panel,
         tr(
             view,
-            "Nur auf diesem Rechner. Lautstärke-Vorschau sofort. Abbrechen stellt die alten Werte wieder her.",
-            "This computer only. Volume preview is immediate. Cancel restores the previous settings.",
+            "Nur auf diesem Rechner. Lautstärke-Vorschau sofort; Abbrechen stellt die alten Werte wieder her. Mausrad / Tab: weitere Optionen.",
+            "This computer only. Volume preview is immediate; Cancel restores previous settings. Wheel / Tab: more options.",
         ),
         14.,
         DIM,
     );
+}
+
+fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
     for (heading, settings) in [
         (tr(view, "01 / TON", "01 / AUDIO"), &options::SETTINGS[..6]),
         (
@@ -2111,32 +2133,20 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
             &options::SETTINGS[19..],
         ),
     ] {
-        theme::label(panel, heading, TypeRole::Overline);
+        theme::label_color(panel, heading, TypeRole::Overline, theme::WARM);
         panel
-            .spawn((ResponsiveGroup::default(), ResponsiveGroup::node()))
+            .spawn((
+                ResponsiveGroup {
+                    min_column_width: cozy::SETTINGS_GRID_MIN,
+                },
+                ResponsiveGroup::node(),
+            ))
             .with_children(|grid| {
                 for (setting, _) in settings {
-                    grid.spawn(theme::section_node()).with_children(|item| {
-                        theme::label(item, setting.title(&view.prefs), TypeRole::Body);
+                    grid.spawn(cozy::settings_card()).with_children(|item| {
+                        cozy::settings_title(item, setting.title(&view.prefs));
                         if let Some(volume) = setting.volume(&view.prefs) {
-                            item.spawn((
-                                Node {
-                                    width: percent(100.),
-                                    height: px(5.),
-                                    ..default()
-                                },
-                                BackgroundColor(theme::LINE),
-                                Pickable::IGNORE,
-                            ))
-                            .with_child((
-                                Node {
-                                    width: percent(volume * 100.),
-                                    height: percent(100.),
-                                    ..default()
-                                },
-                                BackgroundColor(theme::ICE),
-                                Pickable::IGNORE,
-                            ));
+                            cozy::volume_bar(item, *setting, volume);
                         }
                         row(item, |row| {
                             theme::label(row, setting.value(&view.prefs), TypeRole::Metric);
@@ -2181,6 +2191,11 @@ fn settings_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         ),
         TypeRole::Caption,
     );
+}
+
+fn settings_footer(panel: &mut ChildSpawnerCommands, view: &View) {
+    // A real save error stays close to the actual Apply/Cancel buttons,
+    // irrespective of the current ScrollArea position.
     notice(panel, view);
     row(panel, |row| {
         button(row, tr(view, "Abbrechen", "Cancel"), MenuAction::Back);
@@ -2523,6 +2538,16 @@ mod cozy {
 
     #[derive(Component)]
     pub(super) struct Book;
+    #[derive(Component)]
+    pub(super) struct SettingsBook;
+    #[derive(Component)]
+    struct SettingsHeader;
+    #[derive(Component)]
+    struct SettingsFooter;
+    #[derive(Component)]
+    struct SettingTitle;
+    #[derive(Component, Clone, Copy)]
+    struct VolumeFill(Setting);
     #[derive(Component, Clone, Copy)]
     pub(super) struct ButtonSkin(ButtonStyle);
     #[derive(Component, Clone, Copy)]
@@ -2599,6 +2624,172 @@ mod cozy {
         });
     }
 
+    // WidgetsPlugin computes ResponsiveGroup columns from the Lunex *inner*
+    // bounds (50px inside ShellPanel). The book removes 128px of binding
+    // and paper inset plus 8px of scroll padding. A 410px group threshold
+    // therefore allows two actual cards >=360px wide and one on narrow or
+    // enlarged-UI viewports. No viewport-dependent game state.
+    pub(super) const SETTINGS_GRID_MIN: f32 = 410.;
+
+    pub(super) fn settings_book(root: &mut ChildSpawnerCommands, scroll: ScrollPosition, view: &View) {
+        root.spawn((
+            Name::new("Feldbuch · lokale Einstellungen"),
+            Book,
+            SettingsBook,
+            ShellPanel,
+            Node {
+                width: px(1080.),
+                max_width: px(1080.),
+                height: px(680.),
+                max_height: percent(100.),
+                min_width: px(0.),
+                min_height: px(0.),
+                padding: UiRect {
+                    left: px(70.),
+                    right: px(58.),
+                    top: px(35.),
+                    bottom: px(35.),
+                },
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 1.,
+                row_gap: px(8.),
+                ..default()
+            },
+            BackgroundColor(PAPER),
+        ))
+        .with_children(|book| {
+            book.spawn((
+                Name::new("Feldbuch · fester Einstellungskopf"),
+                SettingsHeader,
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    row_gap: px(3.),
+                    padding: UiRect::axes(px(4.), px(0.)),
+                    ..default()
+                },
+            ))
+            .with_children(|header| settings_header(header, view));
+            // One real scrolling content section. Only the settings entries
+            // scroll. The native keyboard focus follows their existing
+            // WidgetKeys, and fixed title/footer are never clipped by it.
+            book.spawn((
+                Name::new("Feldbuch · Einstellungsliste"),
+                MenuScroll,
+                ScrollArea,
+                scroll,
+                Node {
+                    width: percent(100.),
+                    min_width: px(0.),
+                    min_height: px(0.),
+                    flex_basis: px(0.),
+                    flex_grow: 1.,
+                    flex_shrink: 1.,
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    row_gap: px(10.),
+                    padding: px(4.).all(),
+                    ..default()
+                },
+            ))
+            .with_children(|body| settings_sections(body, view));
+            book.spawn((
+                Name::new("Feldbuch · feste Übernahme/Abbrechen"),
+                SettingsFooter,
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    row_gap: px(6.),
+                    border: UiRect {
+                        top: px(1.),
+                        ..default()
+                    },
+                    padding: UiRect {
+                        left: px(4.),
+                        right: px(4.),
+                        top: px(6.),
+                        ..default()
+                    },
+                    ..default()
+                },
+                BorderColor::all(theme::MUTED),
+            ))
+            .with_children(|footer| settings_footer(footer, view));
+        });
+    }
+
+    pub(super) fn settings_icon(parent: &mut ChildSpawnerCommands) {
+        parent.spawn((
+            Illustration(Picture::Settings),
+            Pickable::IGNORE,
+            Node {
+                width: px(28.),
+                height: px(28.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ));
+    }
+    pub(super) fn settings_title(parent: &mut ChildSpawnerCommands, title: &str) {
+        parent.spawn((
+            Text::new(title),
+            TextFont::from_font_size(18.),
+            TextColor(theme::INK),
+            TypeRole::Heading,
+            SettingTitle,
+            Pickable::IGNORE,
+        ));
+    }
+    pub(super) fn settings_card() -> (Node, BorderColor) {
+        // Paper stays visible between/beneath controls. The fine chapter
+        // rules are ink, not broad dark console rectangles.
+        (
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6.),
+                padding: UiRect::axes(px(10.), px(8.)),
+                border: UiRect {
+                    bottom: px(1.),
+                    ..default()
+                },
+                ..default()
+            },
+            BorderColor::all(theme::MUTED),
+        )
+    }
+    pub(super) fn volume_bar(parent: &mut ChildSpawnerCommands, setting: Setting, volume: f32) {
+        // The meter reads the same live Preferences as the actual +/- and
+        // preview. No second slider/transaction or independent gain state.
+        parent
+            .spawn((
+                Node {
+                    width: percent(100.),
+                    height: px(8.),
+                    border: UiRect::all(px(1.)),
+                    border_radius: BorderRadius::px(3., 3., 3., 3.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(238, 221, 185)),
+                BorderColor::all(theme::MUTED),
+                Pickable::IGNORE,
+            ))
+            .with_child((
+                VolumeFill(setting),
+                Node {
+                    width: percent(volume.clamp(0., 1.) * 100.),
+                    height: percent(100.),
+                    ..default()
+                },
+                BackgroundColor(SECONDARY),
+                Pickable::IGNORE,
+            ));
+    }
+
     pub(super) fn postcard(parent: &mut ChildSpawnerCommands, picture: Picture) {
         parent.spawn((
             Name::new("Feldbuch · Vignette"),
@@ -2641,8 +2832,10 @@ mod cozy {
                 INK
             };
         }
+        let setting_title = world.get::<SettingTitle>(entity).is_some();
         let size = match (role, caption) {
             (Some(TypeRole::Display), _) => 42.,
+            (Some(TypeRole::Heading), _) if setting_title => 18.,
             (Some(TypeRole::Heading), _) => 24.,
             (Some(TypeRole::Body), _) => 18.,
             (Some(TypeRole::Caption), _) => 16.,
@@ -2715,7 +2908,22 @@ mod cozy {
         }
         let art = world.resource::<Art>().clone();
         for book in books {
-            world.entity_mut(book).insert(art.image(Picture::Book));
+            let frame = art.image(Picture::Book);
+            let frame = if world.get::<SettingsBook>(book).is_some() {
+                // Expand only the plain paper; keep cloth spine/rings,
+                // cover corners, edge tabs and the illustrated bottom
+                // corner from the exact 600x704 original master.
+                frame.with_mode(NodeImageMode::Sliced(TextureSlicer {
+                    border: BorderRect {
+                        min_inset: Vec2::new(95., 82.),
+                        max_inset: Vec2::new(170., 100.),
+                    },
+                    ..default()
+                }))
+            } else {
+                frame
+            };
+            world.entity_mut(book).insert(frame);
             let mut queue: Vec<_> = world
                 .get::<Children>(book)
                 .into_iter()
@@ -3253,6 +3461,230 @@ mod cozy {
         }
 
         #[test]
+        fn e191_cozy_settings_preserve_full_native_controls_fixed_footer_preview_and_draft() {
+            use crate::audio::mixer::AudioRequests;
+            let mut app = production_book_fixture();
+            app.init_resource::<AudioRequests>()
+                .add_systems(Update, publish_settings_preview.after(run_commands));
+            let original = app.world().resource::<Preferences>().clone();
+            activate(&mut app, MenuAction::Options);
+            assert_eq!(count::<MenuRoot>(&mut app), 1);
+            assert_eq!(count::<Book>(&mut app), 1);
+            assert_eq!(count::<SettingsBook>(&mut app), 1);
+            assert_eq!(count::<SettingsHeader>(&mut app), 1);
+            assert_eq!(count::<SettingsFooter>(&mut app), 1);
+            assert_eq!(count::<MenuScroll>(&mut app), 1);
+            assert_eq!(app.world().resource::<MenuState>().modal, Modal::Settings);
+            assert_eq!(
+                app.world().resource::<MenuState>().options_before.as_ref(),
+                Some(&original)
+            );
+            let (book, body, header, footer) = {
+                let w = app.world_mut();
+                let book = w
+                    .query_filtered::<Entity, With<SettingsBook>>()
+                    .single(w)
+                    .unwrap();
+                let body = w
+                    .query_filtered::<Entity, With<MenuScroll>>()
+                    .single(w)
+                    .unwrap();
+                let header = w
+                    .query_filtered::<Entity, With<SettingsHeader>>()
+                    .single(w)
+                    .unwrap();
+                let footer = w
+                    .query_filtered::<Entity, With<SettingsFooter>>()
+                    .single(w)
+                    .unwrap();
+                (book, body, header, footer)
+            };
+            let w = app.world();
+            for entity in [body, header, footer] {
+                assert_eq!(w.get::<ChildOf>(entity).unwrap().parent(), book);
+            }
+            assert!(w.get::<ShellPanel>(book).is_some());
+            assert!(matches!(
+                &w.get::<ImageNode>(book).unwrap().image_mode,
+                NodeImageMode::Sliced(_)
+            ));
+            let node = w.get::<Node>(book).unwrap();
+            assert_eq!(node.max_width, px(1080.));
+            assert_eq!(node.height, px(680.));
+            assert_eq!(node.padding.left, px(70.));
+            assert_eq!(node.padding.right, px(58.));
+            assert!(w.get::<ScrollArea>(body).is_some());
+            assert!(w.get::<ScrollArea>(header).is_none());
+            assert!(w.get::<ScrollArea>(footer).is_none());
+            assert_eq!(w.get::<Node>(header).unwrap().flex_shrink, 0.);
+            assert_eq!(w.get::<Node>(footer).unwrap().flex_shrink, 0.);
+            let back = action(&mut app, MenuAction::Back);
+            let apply = action(&mut app, MenuAction::ApplyOptions);
+            let w = app.world();
+            for entity in [back, apply] {
+                let row = w.get::<ChildOf>(entity).unwrap().parent();
+                assert_eq!(w.get::<ChildOf>(row).unwrap().parent(), footer);
+                assert!(w.get::<ButtonSkin>(entity).is_some());
+            }
+            assert_eq!(w.resource::<InputFocus>().get(), Some(back));
+            assert_eq!(
+                w.resource::<AudioRequests>().queued_preview_gate(),
+                Some(true)
+            );
+            // All 21 authentic settings have the exact existing action IDs,
+            // including six preview buses. No Studio demo subset/second UI.
+            let mut expected = 2;
+            let mut preview_count = 0;
+            for (setting, _) in options::SETTINGS {
+                let plus = action(&mut app, MenuAction::Change(setting, 1));
+                let w = app.world();
+                assert!(w.get::<Button>(plus).is_some());
+                assert!(w.get::<ButtonSkin>(plus).is_some());
+                assert!(w.get::<TabIndex>(plus).is_some());
+                assert!(!w.get::<InteractionDisabled>(plus).is_some());
+                expected += 1;
+                if setting.enabled(&original).is_none() {
+                    let minus = action(&mut app, MenuAction::Change(setting, -1));
+                    assert!(app.world().get::<ButtonSkin>(minus).is_some());
+                    expected += 1;
+                } else {
+                    assert!(!has_action(&mut app, MenuAction::Change(setting, -1)));
+                }
+                if setting.preview_target().is_some() {
+                    let preview = action(&mut app, MenuAction::Preview(setting));
+                    assert!(app.world().get::<ButtonSkin>(preview).is_some());
+                    expected += 1;
+                    preview_count += 1;
+                }
+            }
+            assert_eq!(preview_count, 6);
+            assert_eq!(count::<MenuAction>(&mut app), expected);
+            assert_eq!(count::<VolumeFill>(&mut app), 6);
+            {
+                let w = app.world_mut();
+                let mut titles = w.query_filtered::<(&TypeRole, &TextFont), With<SettingTitle>>();
+                assert_eq!(titles.iter(w).count(), options::SETTINGS.len());
+                assert!(titles.iter(w).all(|(role,font)| *role == TypeRole::Heading && font.font_size == TextFont::from_font_size(18.).font_size));
+            }
+            {
+                let w = app.world_mut();
+                let mut groups = w.query::<&ResponsiveGroup>();
+                assert_eq!(groups.iter(w).count(), 6);
+                assert!(
+                    groups
+                        .iter(w)
+                        .all(|g| g.min_column_width == SETTINGS_GRID_MIN)
+                );
+            }
+            let prior = app.world().resource::<AudioRequests>().queued();
+            for (setting, _) in options::SETTINGS
+                .into_iter()
+                .filter(|(s, _)| s.preview_target().is_some())
+            {
+                activate(&mut app, MenuAction::Preview(setting));
+                assert_eq!(app.world().resource::<Preferences>(), &original);
+                assert_eq!(
+                    app.world()
+                        .resource::<AudioRequests>()
+                        .queued_preview_gate(),
+                    Some(true)
+                );
+            }
+            // Each actual Preview action queues one audition and the real
+            // modal owner's per-frame heartbeat; nothing plays in CPU tests.
+            assert_eq!(
+                app.world().resource::<AudioRequests>().queued(),
+                prior + 2 * preview_count
+            );
+
+            let master = action(&mut app, MenuAction::Change(Setting::Master, -1));
+            app.world_mut()
+                .resource_mut::<InputFocus>()
+                .set(master, FocusCause::Navigated);
+            activate(&mut app, MenuAction::Change(Setting::Master, -1));
+            let actual = app.world().resource::<Preferences>().master;
+            assert!(actual < original.master);
+            {
+                let w = app.world_mut();
+                let mut q = w.query::<(&VolumeFill, &Node)>();
+                let (_, meter) = q
+                    .iter(w)
+                    .find(|(fill, _)| fill.0 == Setting::Master)
+                    .unwrap();
+                assert_eq!(meter.width, percent(actual * 100.));
+            }
+
+            // A live language change reconstructs the existing book without
+            // losing the scroll position, native focused key or draft owner.
+            let body = {
+                let w = app.world_mut();
+                w.query_filtered::<Entity, With<MenuScroll>>()
+                    .single(w)
+                    .unwrap()
+            };
+            app.world_mut().get_mut::<ScrollPosition>(body).unwrap().0.y = 137.;
+            let language = action(&mut app, MenuAction::Change(Setting::Language, 1));
+            app.world_mut()
+                .resource_mut::<InputFocus>()
+                .set(language, FocusCause::Navigated);
+            activate(&mut app, MenuAction::Change(Setting::Language, 1));
+            let current = action(&mut app, MenuAction::Change(Setting::Language, 1));
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(current));
+            assert_eq!(
+                app.world().resource::<Preferences>().language,
+                crate::preferences::LocalLanguage::En
+            );
+            assert_eq!(
+                app.world().resource::<MenuState>().options_before.as_ref(),
+                Some(&original)
+            );
+            let w = app.world_mut();
+            assert_eq!(
+                w.query_filtered::<&ScrollPosition, With<MenuScroll>>()
+                    .single(w)
+                    .unwrap()
+                    .0
+                    .y,
+                137.
+            );
+            for label in [
+                "Settings",
+                "Language",
+                "Graphics profile",
+                "Cancel",
+                "Apply",
+            ] {
+                assert!(
+                    w.query::<&Text>().iter(w).any(|text| text.0 == label),
+                    "missing live label {label}"
+                );
+            }
+            // Verify Apply is still the authentic authorized native command,
+            // without writing a personal preferences file in a CPU fixture.
+            let apply = action(&mut app, MenuAction::ApplyOptions);
+            app.world_mut().trigger(Activate { entity: apply });
+            assert!(
+                app.world()
+                    .resource::<MenuState>()
+                    .commands
+                    .contains(&MenuAction::ApplyOptions)
+            );
+            app.world_mut().resource_mut::<MenuState>().commands.clear();
+            activate(&mut app, MenuAction::Back);
+            assert_eq!(app.world().resource::<Preferences>(), &original);
+            assert_eq!(
+                app.world()
+                    .resource::<AudioRequests>()
+                    .queued_preview_gate(),
+                Some(false)
+            );
+            assert_eq!(count::<SettingsBook>(&mut app), 0);
+            assert_eq!(count::<Book>(&mut app), 1);
+            let options = action(&mut app, MenuAction::Options);
+            assert_eq!(app.world().resource::<InputFocus>().get(), Some(options));
+        }
+
+        #[test]
         fn e191_cozy_real_pause_scroll_rebuild_and_modal_ownership() {
             let mut app = production_book_fixture();
             app.world_mut()
@@ -3307,12 +3739,13 @@ mod cozy {
             );
             let original = app.world().resource::<Preferences>().clone();
             activate(&mut app, MenuAction::Options);
-            assert_eq!(count::<Book>(&mut app), 0);
+            assert_eq!(count::<Book>(&mut app), 1);
+            assert_eq!(count::<SettingsBook>(&mut app), 1);
             assert_eq!(count::<MenuRoot>(&mut app), 1);
             assert_eq!(app.world().resource::<MenuState>().modal, Modal::Settings);
             let back = action(&mut app, MenuAction::Back);
-            assert!(app.world().get::<theme::StyledButton>(back).is_some());
-            assert!(app.world().get::<ButtonSkin>(back).is_none());
+            assert!(app.world().get::<theme::StyledButton>(back).is_none());
+            assert!(app.world().get::<ButtonSkin>(back).is_some());
             activate(&mut app, MenuAction::Change(Setting::Master, -1));
             assert_ne!(app.world().resource::<Preferences>(), &original);
             activate(&mut app, MenuAction::Back);
