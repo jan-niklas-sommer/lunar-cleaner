@@ -4,6 +4,7 @@ use super::{CoastSpec, coastal_steam_eligible, water_sample};
 use crate::{
     audio::ice_layers::ConfirmedLayerEvents,
     balancing::strata::ToolFamily,
+    fx::ice_layers::{FADE_STEPS, fx_limits, mist_card, pulse_bin},
     planet::{
         grid::PlanetGrid,
         ice::IceWorld,
@@ -25,7 +26,6 @@ const MAX_FX: usize = 28;
 const MAX_PER_BURST: usize = 2;
 const COAST_FX_RANGE_M: f64 = 120.0;
 const BURST_GAP_S: f64 = 0.12;
-const FADE_STEPS: usize = 6;
 
 #[derive(Resource)]
 pub(super) struct CoastFxArt {
@@ -37,7 +37,7 @@ pub(super) struct CoastFxArt {
 #[derive(Clone, Copy)]
 enum Kind {
     Steam,
-    Runoff,
+    Runoff { from: DVec3, span: DVec3 },
 }
 #[derive(Component)]
 pub(super) struct CoastEffect {
@@ -59,36 +59,6 @@ pub(super) struct Seen {
     next_s: f64,
 }
 
-/// Soft radial alpha card, not an opaque particle ball.
-fn steam_card() -> Mesh {
-    const N: usize = 16;
-    let rings = [(0.0, 0.82), (0.3, 0.75), (0.65, 0.30), (1.0, 0.0)];
-    let mut pos = Vec::new();
-    let mut nor = Vec::new();
-    let mut col = Vec::new();
-    let mut idx = Vec::new();
-    for (r, (radius, alpha)) in rings.into_iter().enumerate() {
-        for i in 0..N {
-            let (s, c) = (std::f32::consts::TAU * i as f32 / N as f32).sin_cos();
-            pos.push([c * radius, s * radius, 0.0]);
-            nor.push([0.0, 0.0, 1.0]);
-            col.push([1.0, 1.0, 1.0, alpha]);
-            if r > 0 {
-                let b = ((r - 1) * N + i) as u32;
-                let next = ((r - 1) * N + (i + 1) % N) as u32;
-                idx.extend([b, b + N as u32, next, b + N as u32, next + N as u32, next]);
-            }
-        }
-    }
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
-    .with_inserted_indices(Indices::U32(idx))
-}
 /// A short wet trace, tapering at the exact checked endpoints and side
 /// rails. The rectangle from the previous native pass was barely legible;
 /// no extra width beyond the existing ±35 mm clearance probes is used.
@@ -132,18 +102,20 @@ pub(super) fn assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
 ) {
-    let steam_material = [0.64, 0.54, 0.42, 0.28, 0.14, 0.035].map(|a| {
+    let steam_material = std::array::from_fn(|i| {
+        let a = 0.59 * i as f32 / (FADE_STEPS - 1) as f32;
         mats.add(StandardMaterial {
-            base_color: Color::srgba(0.91, 0.96, 0.98, a),
+            base_color: Color::srgba(0.965, 0.944, 0.865, a),
             alpha_mode: AlphaMode::Blend,
             cull_mode: None,
             unlit: true,
             ..default()
         })
     });
-    let runoff_material = [0.68, 0.55, 0.43, 0.29, 0.15, 0.04].map(|a| {
+    let runoff_material = std::array::from_fn(|i| {
+        let a = 0.65 * i as f32 / (FADE_STEPS - 1) as f32;
         mats.add(StandardMaterial {
-            base_color: Color::srgba(0.12, 0.58, 0.68, a),
+            base_color: Color::srgba(0.17, 0.57, 0.61, a),
             alpha_mode: AlphaMode::Blend,
             perceptual_roughness: 0.14,
             reflectance: 0.65,
@@ -152,7 +124,7 @@ pub(super) fn assets(
         })
     });
     commands.insert_resource(CoastFxArt {
-        steam: meshes.add(steam_card()),
+        steam: meshes.add(mist_card()),
         steam_material,
         runoff: meshes.add(runoff_card()),
         runoff_material,
@@ -262,7 +234,10 @@ pub(super) fn spawn(
     }
     let Ok(cam) = camera.single() else { return };
     let eye = origin.absolute(cam.translation);
+    let (cap, distance) = fx_limits(prefs.as_deref());
+    // Coast gets a bounded slice of the existing local particle allowance.
     let mut remaining = MAX_FX
+        .min(cap / 3)
         .saturating_sub(existing.iter().count())
         .min(MAX_PER_BURST);
     let mut emitted = std::collections::BTreeSet::new();
@@ -304,7 +279,7 @@ pub(super) fn spawn(
         // cosmetic plume center. Its soft card now sits above the real
         // contact instead of intersecting it during the early pulse.
         let contact_surface = dir * radius;
-        if contact_surface.distance(eye) > COAST_FX_RANGE_M {
+        if contact_surface.distance(eye) > COAST_FX_RANGE_M.min(distance) {
             continue;
         }
         emitted.insert(contact.cause);
@@ -343,7 +318,10 @@ pub(super) fn spawn(
             commands.spawn((
                 Name::new("Kurze Schmelzwasserspur"),
                 CoastEffect {
-                    kind: Kind::Runoff,
+                    kind: Kind::Runoff {
+                        from: a,
+                        span: b - a,
+                    },
                     age: 0.0,
                     life: 1.10,
                     initial_scale: scale,
@@ -351,8 +329,8 @@ pub(super) fn spawn(
                 },
                 Mesh3d(art.runoff.clone()),
                 MeshMaterial3d(art.runoff_material[0].clone()),
-                AbsolutePosition((a + b) * 0.5),
-                Transform::from_translation(render_translation((a + b) * 0.5, origin.0))
+                AbsolutePosition(a),
+                Transform::from_translation(render_translation(a, origin.0))
                     .with_rotation(rotation)
                     .with_scale(scale),
                 NotShadowCaster,
@@ -365,6 +343,10 @@ pub(super) fn spawn(
     if !emitted.is_empty() {
         seen.next_s = time.elapsed_secs_f64() + BURST_GAP_S;
     }
+}
+fn runoff_front(fraction: f32) -> f32 {
+    let t = (fraction / 0.44).clamp(0., 1.);
+    0.06 + 0.94 * t * t * (3. - 2. * t)
 }
 pub(super) fn animate(
     mut commands: Commands,
@@ -384,16 +366,16 @@ pub(super) fn animate(
     let eye = camera.single().ok().map(|t| origin.absolute(t.translation));
     let reduced = prefs.as_ref().is_some_and(|p| p.reduced_motion);
     for (entity, mut fx, mut pos, mut tr, mut material) in &mut effects {
-        fx.age += time.delta_secs().min(0.1);
+        fx.age += time.delta_secs();
         if reduced || fx.age >= fx.life {
             commands.entity(entity).try_despawn();
             continue;
         }
         let fraction = (fx.age / fx.life).clamp(0.0, 1.0);
-        let bin = ((fraction * FADE_STEPS as f32) as usize).min(FADE_STEPS - 1);
+        let bin = pulse_bin(fraction);
         match fx.kind {
             Kind::Steam => {
-                pos.0 += fx.outward * 0.65 * f64::from(time.delta_secs().min(0.1));
+                pos.0 += fx.outward * 0.65 * f64::from(time.delta_secs());
                 tr.scale = fx.initial_scale * Vec3::new(1.0 + fraction, 1.0 + 1.45 * fraction, 1.0);
                 if let Some(eye) = eye {
                     let n = (eye - pos.0).normalize_or(fx.outward);
@@ -408,10 +390,19 @@ pub(super) fn animate(
                         n.as_vec3(),
                     ));
                 }
-                material.0 = art.steam_material[bin].clone();
+                if material.0 != art.steam_material[bin] {
+                    material.0 = art.steam_material[bin].clone();
+                }
             }
-            Kind::Runoff => {
-                material.0 = art.runoff_material[bin].clone();
+            Kind::Runoff { from, span } => {
+                // Grow only downhill from the checked upstream rail before fading.
+                // Neither the taper nor its downstream tip ever crosses the sampled segment.
+                let front = runoff_front(fraction);
+                pos.0 = from + span * (0.5 * f64::from(front));
+                tr.scale = fx.initial_scale * Vec3::new(1., front, 1.);
+                if material.0 != art.runoff_material[bin] {
+                    material.0 = art.runoff_material[bin].clone();
+                }
             }
         }
     }
@@ -475,5 +466,20 @@ mod tests {
         sample.remaining_m = 0.001;
         sample.material = Some(crate::balancing::strata::MaterialId::Ice);
         assert!(!clear(&sample));
+    }
+    #[test]
+    fn wet_front_remains_inside_the_verified_downhill_span_even_while_growing() {
+        let span = 0.32;
+        let mut previous_tip = 0.;
+        for i in 0..=100 {
+            let frac = runoff_front(i as f32 / 100.);
+            let center = 0.5 * span * frac;
+            let half_length = 0.5 * span * frac;
+            assert_eq!(center - half_length, 0., "upstream edge must not slide");
+            let tip = center + half_length;
+            assert!((previous_tip..=span + f32::EPSILON).contains(&tip));
+            previous_tip = tip;
+        }
+        assert!((span - previous_tip).abs() <= f32::EPSILON);
     }
 }
