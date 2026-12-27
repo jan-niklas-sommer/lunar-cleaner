@@ -233,6 +233,8 @@ pub enum ActionKind {
     Dispatch {
         request: crate::automation::dispatch::DispatchRequest,
     },
+    /// E162 append only. Authenticated actor comes from Action, not payload.
+    Sandbox { command: crate::game::sandbox::Command },
 }
 
 impl ActionKind {

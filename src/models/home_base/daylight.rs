@@ -53,6 +53,7 @@ fn apply_station_lighting(
     role: Option<Res<Role>>,
     ice: Option<Res<IceWorld>>,
     published: Option<Res<CampaignDaylight>>,
+    sandbox:crate::game::sandbox::Gate,
     roots: Query<(&StationVisual, &AbsolutePosition, &Visibility)>,
     mut fixtures: Query<(&StationLamp, &ChildOf, &mut SpotLight)>,
 ) {
@@ -81,8 +82,11 @@ fn apply_station_lighting(
         {
             return None;
         }
+        let effective=if let Some(r)=sandbox.day(volume){
+            crate::planet::daylight::sandbox_day_settings(settings,base.anchor,r.tick,r.phase.phase()).ok()?
+        }else{settings.clone()};
         let factor = station_factor_at_tick(
-            settings,
+            &effective,
             base.anchor,
             volume.simulation_tick,
             published.as_deref(),
