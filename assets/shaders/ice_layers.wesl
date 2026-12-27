@@ -7,7 +7,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, lights},
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<storage, read> tint_fields: array<u32>;
@@ -81,6 +81,36 @@ fn pigment(id:u32)->vec3<f32> {
     }
     return mix(old_pigment(id),c,clamp(params.w,0.0,1.0));
 }
+// Production E227 palette: physical IDs stay distinct. Pearly turquoise
+// snow, aquamarine milk, saturated glacial blue, deep lapis, slate-black,
+// sea-glass and warm revealed loam. Linear pigments, not a screen grade.
+fn sculpted_pigment(id:u32)->vec3<f32>{
+    switch id {
+        case 0u: { return vec3<f32>(0.36,0.65,0.89); }
+        case 1u: { return vec3<f32>(0.20,0.48,0.65); }
+        case 2u: { return vec3<f32>(0.095,0.33,0.59); }
+        case 3u: { return vec3<f32>(0.072,0.16,0.45); }
+        case 4u: { return vec3<f32>(0.055,0.086,0.143); }
+        case 5u: { return vec3<f32>(0.135,0.54,0.42); }
+        case 6u: { return vec3<f32>(0.28,0.14,0.39); }
+        case 7u: { return vec3<f32>(0.075,0.39,0.22); }
+        default: { return vec3<f32>(0.275,0.17,0.087); }
+    }
+}
+// Approximate diffuse subsurface bounce, modulated by the ACTUAL scene
+// irradiance (Bevy directional color already includes illuminance). No
+// second light, screen transfer, or constant glow on the unlit hemisphere.
+fn optical_irradiance(radial:vec3<f32>)->f32{
+    let ambient=max(lights.ambient_color.r,max(lights.ambient_color.g,lights.ambient_color.b));
+    var strength=clamp(ambient/145.0,0.0,0.38)*0.20;
+    // The game has one directional sun. Bound to that active light.
+    if lights.n_directional_lights>0u {
+        let sun=lights.directional_lights[0u];
+        let sun_lux=max(sun.color.r,max(sun.color.g,sun.color.b));
+        strength+=clamp(sun_lux/7500.0,0.0,1.15)*smoothstep(-0.02,0.35,dot(radial,sun.direction_to_light));
+    }
+    return clamp(strength,0.0,1.0);
+}
 // Screenshot-comparable legacy under-bed tone. In the new path this is
 // used for released ground cover only; no copy of an exposed model.
 fn nature_tint(p:vec3<f32>,hex:u32,total_m:f32,wall:f32,released_only:bool)->vec4<f32> {
@@ -141,7 +171,7 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
     let range=ice_optics.x;
     // Opaque distant hemisphere: skip even the field lookup. Never show a
     // remotely discovered object or a hint from a different field/column.
-    if total_m<0.0005 || total_m>max(limit,ice_optics.w) || range<=0.0 || distance_m>=range {
+    if total_m<0.0005 || total_m>max(limit,ice_optics.w+min(ice_optics.w*0.30,0.8)) || range<=0.0 || distance_m>=range {
         return vec4<f32>(0.0);
     }
     let field_offset=hex*2u;
@@ -152,7 +182,7 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
     let count=min(32u,min(tint_fields[field_offset+1u],avail-start));
     let near=1.0-smoothstep(range*0.62,range,distance_m);
     // Bend inward, avoiding an unbounded line of sight along a grazing face.
-    let ray=normalize(-v*0.66-n*0.54);
+    let ray=normalize(-v*0.55-n*0.72);
     var result=vec4<f32>(0.0);
     for (var j=0u;j<count;j=j+1u) {
         let i=(start+j)*4u;
@@ -162,7 +192,8 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
         let kind=u32(round(sh.x));
         let hgt=sh.z;
         let radius=sh.y;
-        let cover_limit=select(limit,max(hgt,limit),kind>=2u);
+        let cap_margin=min(hgt*0.30,0.8);
+        let cover_limit=select(limit,max(hgt+cap_margin,limit),kind>=2u);
         if radius<=0.0 || hgt<=0.0 || total_m>=cover_limit {continue;}
         let marker=tint_data[i];
         let offset=p-marker.xyz;
@@ -172,29 +203,49 @@ fn buried_hint(p:vec3<f32>,v:vec3<f32>,n:vec3<f32>,hex:u32,total_m:f32,distance_
         let axis=tint_data[i+3u];
         let ro=lens_local(offset,axis.xyz,sh.w,axis.w);
         let rd=lens_local(ray,axis.xyz,sh.w,axis.w);
-        let cover=clamp(total_m/max(cover_limit,0.001),0.0,1.0);
-        let blur=clamp(0.19+0.38*cover+footprint/max(radius,0.01),0.19,0.92);
-        var center=vec3<f32>(0.0,hgt*0.48,0.0);
-        var axes=vec3<f32>(radius*0.88,hgt*0.47,radius*0.70);
-        if kind==3u { // crown sits above the root; it is not a radius-sized dot
-            center.y=hgt*0.56;
-            axes=vec3<f32>(radius*0.83,hgt*0.31,radius*0.75);
-        } else if kind==2u { // asymmetrical low rock shifted within its actual bounds
-            center.x=radius*0.10;
-            axes=vec3<f32>(radius*0.88,hgt*0.45,radius*0.64);
+        let above=max(0.0,total_m-hgt);
+        let cover=clamp(select(total_m/max(limit,0.001),above/max(cap_margin,0.001),kind>=2u),0.0,1.0);
+        let blur=clamp(0.105+0.29*cover+footprint/max(radius,0.01),0.105,0.77);
+        // A retained model may be taller than the last ice remnants. The
+        // earlier full-height crown sat ABOVE the residual surface, never
+        // intersecting the inward sight ray. Project its authored footprint
+        // into the *remaining* local layer; every proxy lobe stays below it.
+        // This is a soft subsurface shape cue, NOT a physically exposed GLB.
+        let proxy_h=min(hgt,total_m*0.96);
+        var center=vec3<f32>(0.0,proxy_h*0.48,0.0);
+        var axes=vec3<f32>(radius*0.78,proxy_h*0.39,radius*0.65);
+        if kind==3u {
+            // Broad irregular canopy silhouette, stable in the actual yaw.
+            center.x=-radius*0.12;
+            center.y=proxy_h*0.61;
+            axes=vec3<f32>(radius*0.65,proxy_h*0.31,radius*0.58);
+        } else if kind==2u {
+            center.x=radius*0.12;
+            axes=vec3<f32>(radius*0.73,proxy_h*0.39,radius*0.53);
         }
         var shape=lens_lobe(ro,rd,reach,center,axes,blur);
         if kind==3u && ice_optics.y>=1.0 {
-            shape=max(shape,lens_lobe(ro,rd,reach,vec3<f32>(0.0,hgt*0.79,0.0),vec3<f32>(radius*0.43,hgt*0.21,radius*0.40),blur));
+            shape=max(shape,lens_lobe(ro,rd,reach,
+                vec3<f32>(radius*0.33,proxy_h*0.69,radius*0.15),
+                vec3<f32>(radius*0.47,proxy_h*0.25,radius*0.40),blur));
         }
         if kind==3u && ice_optics.y>=2.0 {
-            shape=max(shape,lens_lobe(ro,rd,reach,vec3<f32>(0.0,hgt*0.19,0.0),vec3<f32>(radius*0.15,hgt*0.19,radius*0.13),blur));
+            shape=max(shape,lens_lobe(ro,rd,reach,
+                vec3<f32>(-radius*0.25,proxy_h*0.72,-radius*0.39),
+                vec3<f32>(radius*0.39,proxy_h*0.22,radius*0.37),blur));
         }
-        let strength=near*shape*(1.0-smoothstep(0.20,1.0,cover))*select(0.77,0.59,snow);
+        if kind==2u && ice_optics.y>=1.0 {
+            shape=max(shape,lens_lobe(ro,rd,reach,
+                vec3<f32>(-radius*0.37,proxy_h*0.39,-radius*0.15),
+                vec3<f32>(radius*0.36,proxy_h*0.29,radius*0.38),blur));
+        }
+        let strength=near*shape*(1.0-smoothstep(0.20,1.0,cover))*select(0.90,0.70,snow);
         if strength>result.a {
-            // Light scattered between the observer and the marker. Only its
-            // actual biome pigment is used; not a model render or refraction.
-            let ink=mix(tint.rgb*0.80,vec3<f32>(0.22,0.44,0.55),cover*0.48);
+            // Different real biome data gives different dark material
+            // pigment. A shallow lens resolves against the lighter ice;
+            // it does not draw a picture on the unedited thick shell.
+            let ink=mix(tint.rgb*vec3<f32>(0.47,0.68,0.73),
+                         vec3<f32>(0.11,0.23,0.32),cover*0.62);
             result=vec4<f32>(ink,strength);
         }
     }
@@ -237,31 +288,43 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mineral = id == 5u || id == 6u || id == 7u;
     let solid_ice = !snow && !bed;
     let grazing = pow(1.0-clamp(dot(n,pbr_input.V),0.0,1.0),3.0);
-    let wall = 1.0-smoothstep(0.35,0.85,abs(dot(n,radial)));
-    let base = pigment(id);
     let optics = ice_optics.z > 0.5;
     let art = clamp(params.w,0.0,1.0);
+    let legacy_wall = 1.0-smoothstep(0.35,0.85,abs(dot(n,radial)));
+    let cross_face = cross(dx,dy);
+    let geom_radial = abs(dot(cross_face,radial))/max(length(cross_face),0.00000001);
+    let geom_wall = 1.0-smoothstep(0.32,0.83,geom_radial);
+    let wall=select(legacy_wall,max(geom_wall,legacy_wall),optics);
+    let base = select(pigment(id),sculpted_pigment(id),optics);
     // Opaque optical approximation: thin real ice can hint at the dark bed,
     // but no geometry can be seen through opaque thick deposits.
     let thin = select(0.0,1.0-smoothstep(0.015,0.18,select(thickness,total_m,optics)),solid_ice);
     var color = mix(base,pigment(8u)*vec3<f32>(0.65,0.9,1.0),thin*0.30);
     let absorption = 1.0-exp(-max(depth,0.0)*0.45);
     color *= 1.0-0.42*absorption;
-    if optics && solid_ice {
-        // Optical path into this exposed material only. Thin clear ice above
-        // a thick column no longer acquires a false basalt-colored underside.
-        let path=min(5.5,(thickness*0.46+depth*0.72)*(1.0+0.30*grazing));
-        let optical=path/(1.0+path);
-        color*=mix(vec3<f32>(1.0),vec3<f32>(0.53,0.80,0.97),optical);
-        color+=vec3<f32>(0.013,0.027,0.064)*optical*(0.6+0.4*wall);
-    }
-    if optics && snow && art>0.0 {
-        // Gray native snow remained after a small albedo offset in ab41a87.
-        // Separate large pearl-lit planes from deliberately cool blue fill;
-        // the warm key, soil, sky, HUD and all other pigments stay untouched.
-        color=mix(color,vec3<f32>(0.34,0.66,0.93),art*0.83);
+    let thin_floor=select(0.0,1.0-smoothstep(0.075,0.92,total_m),solid_ice);
+    if optics {
+        // Retain distinct actual material hues through a long wall without
+        // multiplying two independent extinction terms into nearly black.
+        if solid_ice {
+            let path=min(5.5,(thickness*0.34+depth*0.60)*(1.0+0.16*grazing));
+            let optical=1.0-exp(-path*0.46);
+            let transmitted=base*vec3<f32>(0.64,0.84,1.05)+vec3<f32>(0.012,0.032,0.062);
+            color=mix(base,transmitted,optical*0.68);
+            // Real thin ice admits stronger light scatter before a marker
+            // is sampled, not a blanket transparency effect on distant ice.
+            let milky=base*0.68+vec3<f32>(0.035,0.10,0.15);
+            color=mix(color,milky,thin_floor*(1.0-wall)*0.28);
+        } else {
+            color=base*mix(1.0,0.86,wall*absorption);
+        }
     }
     var roughness = select(select(0.24,0.88,snow),0.89,bed);
+    if optics {
+        roughness=select(select(0.54,0.86,snow),0.91,bed);
+        if mineral {roughness=0.46;}
+        if id==4u {roughness=0.50;}
+    }
     var relief = 0.0;
     var rim = 0.0;
     // Rich path is bounded triplanar body-space noise (no scene-color
@@ -282,14 +345,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let density = smoothstep(-0.15,0.25,cloud+frost+0.35*medium);
         // Candidate keeps broad dune shading with less high-frequency
         // dirty speckle. Fine detail disappears naturally with distance.
-        if optics && snow && art>0.0 {
-            let drift=smoothstep(-0.25,0.28,distant*0.92+cloud*0.37);
-            color=mix(color,color*vec3<f32>(0.74,0.84,0.98)+vec3<f32>(0.005,0.012,0.022),art*(1.0-drift)*0.82);
-            color=mix(color,vec3<f32>(0.68,0.85,0.97),art*drift*0.53);
-        }
         let broad=0.94+0.16*distant+0.18*cloud;
         let grain_detail=0.14*medium+select(0.13,0.22,snow)*frost;
-        color *= broad+grain_detail*mix(1.0,0.67,art);
+        if optics {
+            // Large painterly chromatic masses, small grain only resolved
+            // in the foreground. Broad color changes stay continuous
+            // through hex/LOD boundaries because samples are body-space.
+            let drift=smoothstep(-0.30,0.30,distant*0.92+cloud*0.54);
+            if snow {
+                let blue=vec3<f32>(0.24,0.49,0.78);
+                let pearl=vec3<f32>(0.54,0.78,0.94);
+                color=mix(blue,pearl,drift)*(0.98+0.045*medium+0.028*frost);
+                color=mix(color,color*vec3<f32>(0.9,0.94,1.0),wall*0.25);
+            } else if bed {
+                // Warm sandstone/loam tonal variation, not fictitious
+                // grass. Actual released candidates add their own tint below.
+                color=mix(color*vec3<f32>(0.71,0.85,1.03),
+                          vec3<f32>(0.34,0.24,0.125),drift*0.62);
+                color*=1.0+0.12*medium+0.065*frost;
+            } else {
+                color *= 0.96+0.13*distant+0.17*cloud+0.065*medium+0.042*frost;
+            }
+        } else {
+            color *= broad+grain_detail*mix(1.0,0.67,art);
+        }
         // Air bubbles are relatively pale rounded inclusions in clear layers;
         // faded with footprint to avoid moire during flight.
         var bubble = 0.0;
@@ -312,12 +391,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 * smoothstep(0.38,0.77,cluster)*bubble_fade;
         }
         let stratum = sin(length(p)*2.1+cloud*2.7+medium*0.35);
-        color = mix(color,color*vec3<f32>(0.62,0.87,1.06),0.10*wall*(stratum*0.5+0.5));
+        color = mix(color,color*vec3<f32>(0.62,0.87,1.06),select(0.10,0.055,optics)*wall*(stratum*0.5+0.5));
         if solid_ice {
             // Entrained air is a subtle interior optical feature, not a
             // bright polka-dot coating on every newly exposed wall strip.
-            color = mix(color,vec3<f32>(0.71,0.85,0.91),mix(0.18,0.10,wall)*bubble+0.08*density);
-            roughness += 0.14*density;
+            color = mix(color,select(vec3<f32>(0.71,0.85,0.91),vec3<f32>(0.62,0.82,0.91),optics),mix(0.18,0.10,wall)*bubble+select(0.08,0.04,optics)*density);
+            roughness += select(0.14,0.095,optics)*density;
             if optics && ice_optics.y>=1.0 {
                 // A few asymmetric stress planes in cold solid ice. Reuse
                 // two body-space noise octaves; never outline every cell.
@@ -333,43 +412,51 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Crystal facets reflect warm and cool highlights differently.
         if mineral {
             let facet = max(abs(medium+0.11),0.015);
-            rim = (1.0-smoothstep(0.025,0.09,facet))*wall*(0.1+0.4*grazing);
+            rim = (1.0-smoothstep(0.025,0.09,facet))*wall*(0.1+0.4*grazing)*select(1.0,0.32,optics);
         }
         relief = select(medium*0.0014+frost*0.0018+fine*0.0004,
                         medium*0.004+frost*0.0025+fine*0.0010,bed || snow);
         relief *= (1.0-0.7*wet)*mix(1.0,0.72,art);
     }
-    color = mix(color,color*vec3<f32>(0.62,0.78,0.9),wet*0.30);
-    if solid_ice {
+    color = mix(color,color*vec3<f32>(0.62,0.78,0.9),wet*select(0.30,0.13,optics));
+    if solid_ice && !optics {
         color = mix(color,base*1.22,grazing*0.20);
     }
     color += base*rim*0.18;
     var meniscus=0.0;
+    var wet_sheen=wet;
     if optics && !bed {
         // Wetness is from real edited faces. On a vertical cut the thin top
         // meniscus fades down the layer instead of varnishing whole cliffs.
         // A damp top still responds away from the cuts, but more softly.
         let edge_depth=1.0-smoothstep(0.012,0.10+min(thickness,1.2)*0.050,depth);
-        meniscus=wet*mix(0.48,1.0,wall)*edge_depth;
-        color=mix(color,color*vec3<f32>(0.65,0.88,0.96)+vec3<f32>(0.012,0.029,0.040),meniscus*0.83);
-        color+=vec3<f32>(0.032,0.061,0.066)*meniscus*(0.25+0.75*grazing);
+        meniscus=wet*mix(0.48,0.78,wall)*edge_depth;
+        wet_sheen=wet*mix(0.15,0.78,edge_depth)*(1.0-0.54*wall);
+        color=mix(color,color*vec3<f32>(0.72,0.89,0.97)+vec3<f32>(0.005,0.018,0.027),meniscus*0.52);
+        color+=vec3<f32>(0.018,0.036,0.043)*meniscus*(0.35+0.65*grazing);
     }
     var tint=vec4<f32>(0.0);
     if !optics || bed {
         tint=nature_tint(p,hex,total_m,wall,optics);
-    } else {
-        tint=buried_hint(p,pbr_input.V,n,hex,total_m,camera_distance,footprint,snow);
+    } else if wall<0.44 {
+        tint=buried_hint(p,pbr_input.V,radial,hex,total_m,camera_distance,footprint,snow);
+        tint.a*=1.0-smoothstep(0.26,0.44,wall);
     }
-    color=mix(color,tint.rgb,tint.a);
+    color=mix(color,tint.rgb,tint.a*select(1.0,0.82,bed && optics));
     roughness=mix(roughness,max(roughness,0.78),tint.a);
     // Wet material remains visibly slick, but an entire deep cut must not
     // become a mirror of every 2.5cm stair face. The actual wet mask remains.
     // Slightly softer broad readable glints; snow, bed and wet-mask
     // ownership stay the same, and solid ice still reads distinctly.
-    roughness += select(0.0,0.065,solid_ice)*clamp(params.w,0.0,1.0);
-    roughness = mix(clamp(roughness,0.17,0.96),0.19,wet*0.62);
-    if optics && !bed {
-        roughness=mix(roughness,max(0.21,roughness*0.81),meniscus);
+    if optics {
+        let wet_target=select(select(0.39,0.73,snow),0.76,bed);
+        roughness=mix(clamp(roughness,0.39,0.96),wet_target,wet_sheen*0.52);
+        // The entire edited wall carries wet=1 from the simulation. It
+        // must never become a mirror along every radial strip.
+        roughness=max(roughness,select(0.47,0.74,snow || bed)*wall);
+    } else {
+        roughness += select(0.0,0.065,solid_ice)*clamp(params.w,0.0,1.0);
+        roughness = mix(clamp(roughness,0.17,0.96),0.19,wet*0.62);
     }
     // Microrelief changes the surface normal only on resolved foreground
     // pixels. Blending with the geometric normal is more stable than letting
@@ -379,7 +466,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         *(1.0-smoothstep(5.0,25.0,camera_distance))
         *smoothstep(0.035,0.32,abs(dot(n,pbr_input.V)))
         *mix(1.0,0.35,wall);
-    pbr_input.N = normalize(mix(n,micro_normal,micro_fade));
+    if optics {
+        let wrap_normal=normalize(mix(n,radial,0.23*wall));
+        pbr_input.N=normalize(mix(wrap_normal,micro_normal,micro_fade*(1.0-wall*0.78)));
+    } else {
+        pbr_input.N=normalize(mix(n,micro_normal,micro_fade));
+    }
     pbr_input.clearcoat_N = pbr_input.N;
     // Same visible field language as the legacy surface, actual material
     // geometry underneath. Selected hex is set by the render adapter.
@@ -388,20 +480,37 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let width = max(select(0.047,0.105,selected),w*select(0.5,1.0,selected));
     let border = (1.0-smoothstep(width,width+w,border_dist))
         *(1.0-0.85*smoothstep(8.0,30.0,footprint));
-    let teal = vec3<f32>(0.114,0.768,0.578);
-    color = mix(color,select(vec3<f32>(0.05,0.16,0.28),teal,selected),border*0.68);
+    let teal = select(vec3<f32>(0.114,0.768,0.578),vec3<f32>(0.14,0.54,0.45),optics);
+    let indicator=border*select(1.0,1.0-smoothstep(0.12,0.56,wall),optics);
+    color = mix(color,select(vec3<f32>(0.05,0.16,0.28),teal,selected),indicator*select(0.68,0.36,optics));
     pbr_input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)),1.0);
     pbr_input.material.perceptual_roughness = roughness;
     pbr_input.material.reflectance = vec3<f32>(select(select(0.49,0.29,snow),0.24,bed));
     pbr_input.material.clearcoat = clamp(select(0.19,0.0,snow || bed)+0.25*wet,0.0,0.45);
     pbr_input.material.clearcoat_perceptual_roughness = mix(0.25,0.19,wet);
-    // Bounded indirect cold bounce for readability at the bed of a deep,
-    // icy cavity on the dark hemisphere (not another light or fake surface).
-    // Keep exposed soil charcoal/earth-colored rather than jet black; this
-    // tiny linear HDR reserve is negligible in direct sunlight.
     let bounced = select(vec3<f32>(0.001,0.002,0.003)+base*0.006,
                          base*0.045+vec3<f32>(0.002,0.003,0.004),bed);
-    pbr_input.material.emissive = vec4<f32>(select(bounced,base*0.021,mineral)+teal*border*select(0.0,0.09,selected),0.0);
+    var extra = select(bounced,base*0.021,mineral)+teal*border*select(0.0,0.09,selected);
+    if optics {
+        // Frosted material rather than long plastic reflections. Preserve a
+        // gentle tight wet lip without polishing the entire cut surface.
+        pbr_input.material.reflectance=vec3<f32>(select(select(select(0.34,0.40,mineral),0.22,snow),0.19,bed));
+        pbr_input.material.clearcoat=select(0.025,0.0,snow || bed)+0.09*wet_sheen*(1.0-wall*0.70);
+        pbr_input.material.clearcoat_perceptual_roughness=mix(0.48,0.36,wet_sheen);
+        let light=optical_irradiance(radial);
+        // Low HDR diffuse reserve from available light, colored by the
+        // actual layer, not bright emissive stripes. Twilight/dark-side
+        // response reduces with the scene irradiance. No second shell.
+        let wall_tint=vec3<f32>(0.033,0.063,0.099);
+        let wall_scatter=(wall_tint+base*0.100)*select(1.0,0.58,id==4u)*wall;
+        let shallow_scatter=(vec3<f32>(0.024,0.061,0.088)+color*0.09)
+            *thin_floor*(1.0-wall)*(1.0-0.73*tint.a);
+        let snow_scatter=select(vec3<f32>(0.0),vec3<f32>(0.005,0.013,0.022),snow);
+        let ground_scatter=select(vec3<f32>(0.0),color*0.026,bed);
+        extra=(select(wall_scatter+shallow_scatter+snow_scatter,ground_scatter,bed))*light
+            +teal*indicator*select(0.0,0.012,selected);
+    }
+    pbr_input.material.emissive = vec4<f32>(extra,0.0);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
     out.color = main_pass_post_lighting_processing(pbr_input,out.color);
