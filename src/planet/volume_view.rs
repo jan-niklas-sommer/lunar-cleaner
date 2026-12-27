@@ -1079,6 +1079,9 @@ struct CoarsePlan {
     // exact patches. Arc allows a cheap active/staged plan reference; no
     // new persistent gameplay state and no duplicate render surfaces.
     interfaces: std::sync::Arc<BTreeMap<(PatchKey, usize), CoarseInterface>>,
+    // Real piecewise representative columns for the published background.
+    // Frozen once with interfaces, not recomputed across an upload swap.
+    tiles: std::sync::Arc<Vec<CoarseTile>>,
 }
 impl PartialEq for CoarsePlan {
     fn eq(&self, other: &Self) -> bool {
@@ -1091,6 +1094,7 @@ impl Default for CoarsePlan {
             keys: BTreeSet::new(),
             divisions: 8,
             interfaces: Default::default(),
+            tiles: Default::default(),
         }
     }
 }
@@ -1120,6 +1124,347 @@ fn block_at<S: MeshSource>(
         poly,
         column,
     }))
+}
+/// Bounded near background tiles. Integer reference-cell bounds make a
+/// large uniform group and its small physical neighbor share exact edges.
+#[derive(Clone, Debug)]
+struct CoarseTile {
+    gx: i32,
+    gy: i32,
+    size: i32,
+    block: CoarseBlock,
+}
+const MAX_NATURAL_COARSE_TILES: usize = 3072;
+const MIN_NATURAL_COARSE_CELLS: i32 = 16; // 0.4m technical visual discretization.
+struct TileLookup {
+    step: i32,
+    rows: BTreeMap<i32, Vec<(i32, i32, usize)>>,
+}
+impl TileLookup {
+    fn new(tiles: &[CoarseTile], step: i32) -> Self {
+        let mut rows = BTreeMap::<i32, Vec<(i32, i32, usize)>>::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let x = t.gx.div_euclid(step);
+            let y = t.gy.div_euclid(step);
+            let n = t.size / step;
+            for yy in y..y + n {
+                rows.entry(yy).or_default().push((x, x + n, i));
+            }
+        }
+        for row in rows.values_mut() {
+            row.sort_by_key(|r| r.0);
+        }
+        Self { step, rows }
+    }
+    fn at(&self, x: i32, y: i32) -> Option<usize> {
+        let row = self.rows.get(&y.div_euclid(self.step))?;
+        let xx = x.div_euclid(self.step);
+        let i = row.partition_point(|r| r.0 <= xx).checked_sub(1)?;
+        (xx < row[i].1).then_some(row[i].2)
+    }
+}
+fn tile_at<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    outline: &[DVec2],
+    gx: i32,
+    gy: i32,
+    size: i32,
+) -> Result<Option<CoarseTile>, String> {
+    Ok(block_at(
+        ctx,
+        outline,
+        lattice_corner(gx, gy),
+        lattice_corner(gx + size, gy + size),
+    )?
+    .map(|block| CoarseTile {
+        gx,
+        gy,
+        size,
+        block,
+    }))
+}
+/// A large natural tile is retained only when actual reference columns at
+/// its representative and sampled interior agree in depth/pigment. Split
+/// mixed 8m macro strata adaptively; do not generate a snow triangle from
+/// mismatched low/high sampled vertices (coast ray +1.45m false ramp).
+fn tile_varies<S: MeshSource>(
+    ctx: &FieldContext<S>,
+    outline: &[DVec2],
+    t: &CoarseTile,
+) -> Result<bool, String> {
+    let c = &t.block.column;
+    for dy in [0, t.size / 2, t.size - 1] {
+        for dx in [0, t.size / 2, t.size - 1] {
+            let p = cell_center(t.gx + dx, t.gy + dy);
+            if !inside(outline, p) {
+                continue;
+            }
+            let v = ctx.source.cell_at(ctx.hex, t.gx + dx, t.gy + dy)?;
+            if v.total_mm.abs_diff(c.total_mm) >= (2. * CELL_M * 1000.) as u32
+                || v.top().0 != c.top().0
+                || v.edited != c.edited
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+fn background_tiles<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    outline: &[DVec2],
+    fine: &BTreeSet<PatchKey>,
+    plan: &CoarsePlan,
+) -> Result<Vec<CoarseTile>, String> {
+    let n = PATCH_CELLS as i32;
+    let group = n * GROUP_PATCHES;
+    let lo = outline
+        .iter()
+        .fold(DVec2::splat(f64::INFINITY), |s, &p| s.min(p));
+    let hi = outline
+        .iter()
+        .fold(DVec2::splat(f64::NEG_INFINITY), |s, &p| s.max(p));
+    let lower = (lo / (group as f64 * CELL_M)).floor();
+    let upper = (hi / (group as f64 * CELL_M)).ceil();
+    let mut mandatory = Vec::new();
+    let mut natural = Vec::new();
+    let cells = n / plan.divisions;
+    let hex = ctx.hex;
+    let key = |x: i32, y: i32| -> Option<PatchKey> {
+        Some(PatchKey {
+            hex,
+            x: i16::try_from(x).ok()?,
+            y: i16::try_from(y).ok()?,
+        })
+    };
+    for gy in lower.y as i32..upper.y as i32 {
+        for gx in lower.x as i32..upper.x as i32 {
+            if !group_split(hex, gx, gy, fine, plan) {
+                if let Some(t) = tile_at(ctx, outline, gx * group, gy * group, group)? {
+                    natural.push(t);
+                }
+                continue;
+            }
+            for py in gy * GROUP_PATCHES..(gy + 1) * GROUP_PATCHES {
+                for px in gx * GROUP_PATCHES..(gx + 1) * GROUP_PATCHES {
+                    let Some(k) = key(px, py) else {
+                        continue;
+                    };
+                    if fine.contains(&k) {
+                        continue;
+                    }
+                    if plan.keys.contains(&k) {
+                        for y in 0..plan.divisions {
+                            for x in 0..plan.divisions {
+                                if let Some(t) = tile_at(
+                                    ctx,
+                                    outline,
+                                    px * n + x * cells,
+                                    py * n + y * cells,
+                                    cells,
+                                )? {
+                                    mandatory.push(t);
+                                }
+                            }
+                        }
+                    } else if let Some(t) = tile_at(ctx, outline, px * n, py * n, n)? {
+                        natural.push(t);
+                    }
+                }
+            }
+        }
+    }
+    // First refine actual material discontinuities nearest the excavation.
+    // Budget counts leaves, never drops an initial tile or increases the
+    // exact-patch cap. A huge uniform field retains its inexpensive groups.
+    let distance = |t: &CoarseTile| {
+        let x = f64::from(t.gx + t.size / 2) * CELL_M;
+        let y = f64::from(t.gy + t.size / 2) * CELL_M;
+        let p = DVec2::new(x, y);
+        fine.iter()
+            .chain(plan.keys.iter())
+            .filter(|k| k.hex == hex)
+            .map(|k| {
+                p.distance_squared(
+                    (DVec2::new(f64::from(k.x), f64::from(k.y)) + DVec2::splat(0.5)) * PATCH_M,
+                )
+            })
+            .fold(p.length_squared() + 1_000_000., f64::min)
+    };
+    natural.sort_by(|a, b| {
+        distance(a)
+            .total_cmp(&distance(b))
+            .then_with(|| (a.gx, a.gy).cmp(&(b.gx, b.gy)))
+    });
+    let mut leaves = natural.len();
+    let cap = MAX_NATURAL_COARSE_TILES.max(leaves);
+    let mut pending = VecDeque::from(natural);
+    while let Some(t) = pending.pop_front() {
+        if t.size > MIN_NATURAL_COARSE_CELLS && leaves + 3 <= cap && tile_varies(ctx, outline, &t)?
+        {
+            let half = t.size / 2;
+            let mut children = Vec::new();
+            for dy in [0, half] {
+                for dx in [0, half] {
+                    if let Some(c) = tile_at(ctx, outline, t.gx + dx, t.gy + dy, half)? {
+                        children.push(c);
+                    }
+                }
+            }
+            if !children.is_empty() {
+                leaves = leaves - 1 + children.len();
+                for c in children.into_iter().rev() {
+                    pending.push_front(c);
+                }
+                continue;
+            }
+        }
+        mandatory.push(t);
+    }
+    Ok(mandatory)
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TileNeighbor {
+    Tile(usize),
+    Fine(PatchKey),
+    Boundary,
+}
+fn tile_neighbor(
+    lookup: &TileLookup,
+    hex: HexId,
+    fine: &BTreeSet<PatchKey>,
+    p: DVec2,
+    side: usize,
+) -> TileNeighbor {
+    let outward = [DVec2::NEG_Y, DVec2::X, DVec2::Y, DVec2::NEG_X][side];
+    let xy = ((p + outward * (CELL_M * 0.25)) / CELL_M).floor();
+    let (x, y) = (xy.x as i32, xy.y as i32);
+    if let Some(i) = lookup.at(x, y) {
+        return TileNeighbor::Tile(i);
+    }
+    let n = PATCH_CELLS as i32;
+    let k = i16::try_from(x.div_euclid(n))
+        .ok()
+        .zip(i16::try_from(y.div_euclid(n)).ok())
+        .map(|(x, y)| PatchKey { hex, x, y });
+    if let Some(k) = k.filter(|k| fine.contains(k)) {
+        TileNeighbor::Fine(k)
+    } else {
+        TileNeighbor::Boundary
+    }
+}
+fn tile_edge_runs(
+    lookup: &TileLookup,
+    hex: HexId,
+    fine: &BTreeSet<PatchKey>,
+    a: DVec2,
+    b: DVec2,
+    side: usize,
+) -> Vec<(DVec2, DVec2, TileNeighbor)> {
+    let axis = side % 2;
+    let qa = a[axis];
+    let qb = b[axis];
+    let lo = qa.min(qb);
+    let hi = qa.max(qb);
+    let step = f64::from(lookup.step) * CELL_M;
+    let mut points = vec![a];
+    let mut inner = Vec::new();
+    for i in ((lo / step).floor() as i32 + 1)..((hi / step).ceil() as i32) {
+        let x = f64::from(i * lookup.step) * CELL_M;
+        if x > lo + 1e-9 && x < hi - 1e-9 {
+            let mut p = a;
+            p[axis] = x;
+            inner.push(p);
+        }
+    }
+    if qb < qa {
+        inner.reverse();
+    }
+    points.extend(inner);
+    points.push(b);
+    let mut runs = Vec::<(DVec2, DVec2, TileNeighbor)>::new();
+    for p in points.windows(2) {
+        let n = tile_neighbor(lookup, hex, fine, (p[0] + p[1]) * 0.5, side);
+        if let Some(last) = runs.last_mut()
+            && last.2 == n
+        {
+            last.1 = p[1];
+        } else {
+            runs.push((p[0], p[1], n));
+        }
+    }
+    let mut out = Vec::new();
+    for (a, b, n) in runs {
+        if matches!(n, TileNeighbor::Fine(_)) {
+            let p = fine_edge_points(a, b, side);
+            out.extend(p.windows(2).map(|p| (p[0], p[1], n)));
+        } else {
+            out.push((a, b, n));
+        }
+    }
+    out
+}
+/// Each real tile has a constant representative *physical* layer depth.
+/// Both adjacent tiles tessellate at the same ownership run endpoints;
+/// only the high column emits its actual layered vertical face. This is
+/// coherent across 6.4/1.6/0.4m and exact 2.5cm levels, with no sloped
+/// top triangle crossing different layer depths or full-parent curtain.
+fn render_background_tiles<S: MeshSource>(
+    ctx: &mut FieldContext<S>,
+    mesh: &mut MeshBuilder,
+    anchor: DVec3,
+    tiles: &[CoarseTile],
+    fine: &BTreeSet<PatchKey>,
+    plan: &CoarsePlan,
+) -> Result<(), String> {
+    let step = (PATCH_CELLS as i32 / plan.divisions).min(MIN_NATURAL_COARSE_CELLS);
+    let lookup = TileLookup::new(tiles, step);
+    for (i, tile) in tiles.iter().enumerate() {
+        let b = &tile.block;
+        let c = &b.column;
+        let mut edges = Vec::new();
+        for (j, &a) in b.poly.iter().enumerate() {
+            let q = b.poly[(j + 1) % b.poly.len()];
+            if let Some(side) = rect_edge_side(a, q, b.lo, b.hi) {
+                edges.extend(
+                    tile_edge_runs(&lookup, ctx.hex, fine, a, q, side)
+                        .into_iter()
+                        .map(|(a, b, n)| (a, b, Some(side), n)),
+                );
+            } else {
+                edges.push((a, q, None, TileNeighbor::Boundary));
+            }
+        }
+        let centre = b.poly.iter().copied().sum::<DVec2>() / b.poly.len() as f64;
+        let middle = top_vertex(ctx.local_point(centre), c);
+        let (m, thickness) = c.top();
+        let wet = if c.edited { 0.15 } else { 0. };
+        for (a, q, side, neighbor) in edges {
+            let mut va = top_vertex(ctx.local_point(a), c);
+            let mut vb = top_vertex(ctx.local_point(q), c);
+            va.body = block_top(ctx, a, c);
+            vb.body = block_top(ctx, q, c);
+            mesh.face(
+                ctx.hex,
+                anchor,
+                &[middle, va, vb],
+                m,
+                wet,
+                thickness,
+                c.total_mm,
+                Face::Top,
+            );
+            match (side, neighbor) {
+                (Some(side), TileNeighbor::Tile(j)) if j != i => {
+                    coarse_block_wall(ctx, mesh, anchor, a, q, c, &tiles[j].block.column, side)?
+                }
+                (_, TileNeighbor::Fine(_)) => {}
+                (_, TileNeighbor::Boundary) => boundary_skirt(ctx, mesh, anchor, a, q, c, c, true),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 /// A neighbor block is selected by its reference-cell indices, identical
 /// whether requested by an exact patch or the background builder. Cell
@@ -1421,9 +1766,24 @@ fn coarse_block_wall<S: MeshSource>(
     if n.dot(toward_low) < 0.0 {
         n = -n;
     }
-    let shades = [ctx.wall_gradient(a)?, ctx.wall_gradient(b)?];
-    let na = wall_lighting_normal(ctx, pa, n, Some(shades[0]));
-    let nb = wall_lighting_normal(ctx, pb, n, Some(shades[1]));
+    let (na, nb) = if high.edited || low.edited {
+        let shades = [ctx.wall_gradient(a)?, ctx.wall_gradient(b)?];
+        (
+            wall_lighting_normal(ctx, pa, n, Some(shades[0])),
+            wall_lighting_normal(ctx, pb, n, Some(shades[1])),
+        )
+    } else {
+        // Coarse natural step geometry is a genuine representative column,
+        // not 2.5cm staircase. Approximate diffuse slope from its actual
+        // height difference, preserving a near-vertical multi-metre cliff.
+        let slope = f64::from(high.total_mm - low.total_mm)
+            / 1000.
+            / (2. * f64::from(WALL_NORMAL_HALO) * CELL_M);
+        (
+            (pa.normal + n * slope).normalize(),
+            (pb.normal + n * slope).normalize(),
+        )
+    };
     let vertex = |p: SurfacePoint, e: Option<DVec3>, normal: DVec3, mm: u32, upper: u32| Vertex {
         body: e.unwrap_or(p.at_mm(mm)),
         normal,
@@ -1564,6 +1924,7 @@ fn coarse_refinements(
         keys,
         divisions,
         interfaces: Default::default(),
+        tiles: Default::default(),
     }
 }
 /// Capture the *same* displayed neighboring profiles in the immutable
@@ -1576,18 +1937,17 @@ fn freeze_coarse_interfaces(
     fine: &BTreeSet<PatchKey>,
     mut plan: CoarsePlan,
 ) -> Result<CoarsePlan, String> {
-    let mut interfaces = BTreeMap::new();
-    if fine.iter().all(|k| k.hex != hex) {
-        return Ok(plan);
-    }
     let outline = field_outline(source.grid(), hex);
     let mut ctx = FieldContext::new(source, hex);
     ctx.prepare_boundary()?;
-    let cells = PATCH_CELLS as i32 / plan.divisions;
+    let tiles = background_tiles(&mut ctx, &outline, fine, &plan)?;
+    let step = (PATCH_CELLS as i32 / plan.divisions).min(MIN_NATURAL_COARSE_CELLS);
+    let lookup = TileLookup::new(&tiles, step);
+    let mut interfaces = BTreeMap::new();
+    let n = PATCH_CELLS as i32;
     for &k in fine.iter().filter(|k| k.hex == hex) {
-        let gx = i32::from(k.x) * PATCH_CELLS as i32;
-        let gy = i32::from(k.y) * PATCH_CELLS as i32;
-        let n = PATCH_CELLS as i32;
+        let gx = i32::from(k.x) * n;
+        let gy = i32::from(k.y) * n;
         for side in 0..4 {
             let Some(other) = patch_neighbor(k, side) else {
                 continue;
@@ -1595,32 +1955,29 @@ fn freeze_coarse_interfaces(
             if fine.contains(&other) {
                 continue;
             }
-            if plan.keys.contains(&other) {
-                let mut blocks = BTreeMap::new();
-                for i in 0..plan.divisions {
-                    let (x, y) = match side {
-                        0 => (gx + i * cells, gy - 1),
-                        1 => (gx + n, gy + i * cells),
-                        2 => (gx + i * cells, gy + n),
-                        _ => (gx - 1, gy + i * cells),
-                    };
-                    let coord = (x.div_euclid(cells) * cells, y.div_euclid(cells) * cells);
-                    if let Some(b) = block_containing(&mut ctx, &outline, x, y, plan.divisions)? {
-                        blocks.insert(coord, b);
-                    }
+            let mut blocks = BTreeMap::new();
+            // Every exact cell edge gets the actual displayed neighboring
+            // tile, even when that tile is adapted to a different size.
+            for i in 0..n {
+                let (x, y) = match side {
+                    0 => (gx + i, gy - 1),
+                    1 => (gx + n, gy + i),
+                    2 => (gx + i, gy + n),
+                    _ => (gx - 1, gy + i),
+                };
+                if let Some(j) = lookup.at(x, y) {
+                    blocks.insert((x, y), tiles[j].block.clone());
                 }
+            }
+            if !blocks.is_empty() {
                 interfaces.insert((k, side), CoarseInterface::Stepped(blocks));
-            } else if let Some(chord) =
-                unrefined_chord(&mut ctx, &outline, other, side, fine, &plan)?
-            {
-                interfaces.insert((k, side), CoarseInterface::Unrefined(chord));
             }
         }
     }
+    plan.tiles = std::sync::Arc::new(tiles);
     plan.interfaces = std::sync::Arc::new(interfaces);
     Ok(plan)
 }
-
 /// Coarse ownership mesh for a field with fine patches. Each 6.4m group is
 /// one coarse tile except those touching a fine-owned 1.6m patch. Those
 /// groups split into patch rectangles, omitting the owned rectangles exactly.
@@ -1642,74 +1999,17 @@ fn partitioned_field_mesh_with_plan(
     let g = source.grid();
     let anchor = g.center(hex) * g.radius();
     let outline = field_outline(g, hex);
-    let lo = outline
-        .iter()
-        .fold(DVec2::splat(f64::INFINITY), |s, &p| s.min(p));
-    let hi = outline
-        .iter()
-        .fold(DVec2::splat(f64::NEG_INFINITY), |s, &p| s.max(p));
-    let step = PATCH_M * f64::from(GROUP_PATCHES);
-    let lo = (lo / step).floor();
-    let hi = (hi / step).ceil();
     let mut ctx = FieldContext::new(source, hex);
     ctx.prepare_boundary()?;
     let mut mesh = MeshBuilder::default();
-    let refined = &plan.keys;
-    let key = |x: i32, y: i32| -> Option<PatchKey> {
-        Some(PatchKey {
-            hex,
-            x: i16::try_from(x).ok()?,
-            y: i16::try_from(y).ok()?,
-        })
+    let temporary;
+    let tiles = if plan.tiles.is_empty() {
+        temporary = background_tiles(&mut ctx, &outline, fine, plan)?;
+        &temporary[..]
+    } else {
+        &plan.tiles[..]
     };
-    let split = |gx, gy| group_split(hex, gx, gy, fine, plan);
-    for gy in lo.y as i32..hi.y as i32 {
-        for gx in lo.x as i32..hi.x as i32 {
-            let px = gx * GROUP_PATCHES;
-            let py = gy * GROUP_PATCHES;
-            if !split(gx, gy) {
-                let a = DVec2::new(gx as f64, gy as f64) * step;
-                coarse_rect(
-                    &mut ctx,
-                    &mut mesh,
-                    anchor,
-                    &outline,
-                    a,
-                    a + DVec2::splat(step),
-                )?;
-            } else {
-                // The neighboring group may remain one 6.4m rectangle.
-                // Constrain the split group's extra edge vertices to its
-                // exact same shared chord; no T-junction gap at a relief step.
-                let group_edge = group_constraint(&mut ctx, &outline, gx, gy, fine, plan)?;
-                for y in py..py + GROUP_PATCHES {
-                    for x in px..px + GROUP_PATCHES {
-                        if let Some(k) = key(x, y) {
-                            if fine.contains(&k) {
-                                continue;
-                            }
-                            if refined.contains(&k) {
-                                coarse_edited_patch(
-                                    &mut ctx, &mut mesh, anchor, &outline, k, plan, fine,
-                                )?;
-                                continue;
-                            }
-                        }
-                        let a = DVec2::new(x as f64, y as f64) * PATCH_M;
-                        coarse_rect_with_edge(
-                            &mut ctx,
-                            &mut mesh,
-                            anchor,
-                            &outline,
-                            a,
-                            a + DVec2::splat(PATCH_M),
-                            Some(&group_edge),
-                        )?;
-                    }
-                }
-            }
-        }
-    }
+    render_background_tiles(&mut ctx, &mut mesh, anchor, tiles, fine, plan)?;
     Ok(mesh.finish(anchor))
 }
 
@@ -2182,7 +2482,6 @@ fn exact_patch_mesh_with_plan(
     }
     let neighbors = std::array::from_fn::<_, 4, _>(|side| patch_neighbor(key, side));
     let adjacent_owned = neighbors.map(|k| k.is_some_and(|k| owned.contains(&k)));
-    let block_cells = PATCH_CELLS as i32 / plan.divisions;
     let halo = WALL_NORMAL_HALO;
     let n = PATCH_CELLS + 2 * halo as usize;
     let mut cols = Vec::with_capacity(n * n);
@@ -2252,11 +2551,7 @@ fn exact_patch_mesh_with_plan(
                                 let (dx, dy) = SIDES[side];
                                 let nx = gx + x + i32::from(dx);
                                 let ny = gy + y + i32::from(dy);
-                                let coord = (
-                                    nx.div_euclid(block_cells) * block_cells,
-                                    ny.div_euclid(block_cells) * block_cells,
-                                );
-                                if let Some(block) = blocks.get(&coord) {
+                                if let Some(block) = blocks.get(&(nx, ny)) {
                                     if let Some(profile) =
                                         block_profile(&mut ctx, block, side, a, b)
                                     {
@@ -3328,6 +3623,150 @@ mod tests {
         }
         assert!(probes >= 10, "real clipped group evidence");
         eprintln!("E99 actual field7 clipped shared edge probes={probes}");
+    }
+    /// Real logged flight rays reproduce the dominant coastal false top
+    /// ramp and the missing Nadelwald chart/LOD slit (bbfb512). Actual
+    /// seed42 thermal offers, reference columns and no drawn fixture mesh.
+    #[test]
+    fn real_coast_grove_background_rays_follow_physical_stratum_steps() {
+        use super::super::{
+            excavation::VolumeHit,
+            surface_query::{DepthSurface, raycast},
+            volume_round::VolumeRound,
+        };
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        for (case, center, clear_radius, energy, eye, ray, limit) in [
+            (
+                "coast1192",
+                DVec3::new(0.3704864391728973, -0.2539882619732203, 0.8934370493598359),
+                5.8,
+                171206746525u64,
+                DVec3::new(746.4050230010512, -496.0986805168359, 1797.6036005771005),
+                DVec3::new(
+                    -0.09193693846464157,
+                    -0.829304575920105,
+                    -0.5511818528175354,
+                ),
+                0.95,
+            ),
+            (
+                "grove852",
+                DVec3::new(0.0015689092890986518, 0.592613692335071, 0.805485288618381),
+                6.133404841525909,
+                191455633848u64,
+                DVec3::new(10.235908508300781, 1203.714370727539, 1614.5476036071777),
+                DVec3::new(-0.758583664894104, -0.6054664254188538, 0.24075143039226532),
+                2.0,
+            ),
+        ] {
+            let mut volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+            let mut ledger = Ledger::default();
+            let thermal = ThermalHit {
+                family: ToolFamily::Plasma,
+                energy_uj: energy,
+            };
+            let hit = VolumeHit {
+                surface: SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center,
+                        radius_m: clear_radius,
+                    },
+                    max_area_m2: None,
+                    thermal: Some(thermal),
+                },
+                thermal,
+            };
+            let (_, receipt) = volume.process(&grid, &values, &mut ledger, &[hit]).unwrap();
+            assert!(receipt.is_some());
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            let ray = ray.normalize();
+            let physical = raycast(&DepthSurface::new(&grid, &volume), eye, ray, 110.)
+                .unwrap()
+                .unwrap();
+            let wanted = target_patches(
+                &grid,
+                &volume.excavation,
+                eye,
+                &BTreeMap::new(),
+                Some(&source),
+            );
+            let owned = wanted
+                .values()
+                .flat_map(|k| k.iter().copied())
+                .collect::<BTreeSet<_>>();
+            let fields = (0..=((physical.distance_m + 6.) / 2.).ceil() as i32)
+                .map(|i| grid.hex_at(eye + ray * (f64::from(i) * 2.)))
+                .collect::<BTreeSet<_>>();
+            let mut nearest = f64::INFINITY;
+            let mut tile_count = 0;
+            let mut coarse_triangles = 0;
+            for h in fields {
+                let keys = wanted.get(&h).cloned().unwrap_or_default();
+                let plan = freeze_coarse_interfaces(
+                    &source,
+                    h,
+                    &keys,
+                    coarse_refinements(&source, h, &keys),
+                )
+                .unwrap();
+                tile_count += plan.tiles.len();
+                let background = if desired_detail(&grid, h, eye, false, !keys.is_empty()) {
+                    partitioned_field_mesh_with_plan(&source, h, &keys, &plan).unwrap()
+                } else {
+                    far_field_mesh(&source, h, 2).unwrap()
+                };
+                coarse_triangles +=
+                    background.stats.top_triangles + background.stats.wall_triangles;
+                nearest = nearest.min(ProbeMesh::new(background).first_hit(
+                    eye,
+                    ray,
+                    physical.distance_m + 6.,
+                ));
+                for k in keys {
+                    nearest = nearest.min(
+                        ProbeMesh::new(
+                            exact_patch_mesh_with_plan(&source, k, &owned, &plan, true).unwrap(),
+                        )
+                        .first_hit(eye, ray, physical.distance_m + 6.),
+                    );
+                }
+            }
+            let error = (nearest - physical.distance_m).abs();
+            eprintln!(
+                "E99 actual {case} physical={:.6} rendered={nearest:.6} ray_error_m={error:.6} bounded_tiles={tile_count} coarse_tris={coarse_triangles} removed_m3={:.6}",
+                physical.distance_m,
+                volume.removed_m3()
+            );
+            assert!(nearest.is_finite(), "{case} real surface ray still missing");
+            assert!(
+                error < limit,
+                "{case} actual background first contact error {error:.4}m, physical {:.4} vs render {nearest:.4}",
+                physical.distance_m
+            );
+        }
     }
     #[test]
     fn real_seed42_crater_rays_meet_opaque_mixed_lod_walls() {
