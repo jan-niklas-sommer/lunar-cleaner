@@ -163,17 +163,6 @@
   ],
   "claims": [
     {
-      "task": "E227-DOT-MESH",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/planet/volume_view.rs",
-        "docs/abnahme/E227-mesh-doti.md"
-      ],
-      "note": "R2 native raw images show residual coarse sawtooth and ribbed crater walls; pursue actual refined cut-edge ownership and geometry, preserve exact support/contact and budgets",
-      "updated": "2026-12-27T17:56:41+00:00"
-    },
-    {
       "task": "E227-DOT-MATERIAL",
       "slot": null,
       "state": "ready",
@@ -226,21 +215,6 @@
       "updated": "2026-12-27T17:16:07+00:00"
     },
     {
-      "task": "E227-DOT-NATURE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/nature_view.rs",
-        "src/planet/regrowth.rs",
-        "src/planet/e107_nature_regression.rs",
-        "docs/abnahme/E227-nature-doti.md",
-        "src/review_mixed_biomes.rs",
-        "tools/review_e227_mixed.ps1"
-      ],
-      "note": "Second source ad5f96e ready, exact basin CPU and native gates pending",
-      "updated": "2026-12-27T17:45:46+00:00"
-    },
-    {
       "task": "E115-DOT-DEV-CONSOLE",
       "slot": null,
       "state": "ready",
@@ -274,17 +248,6 @@
       ],
       "note": "Source 46bdd4b ready, stable frozen placement and confirmed reveal, central CPU and real asset gates pending",
       "updated": "2026-12-27T17:37:46+00:00"
-    },
-    {
-      "task": "E116-DOT-STREAM",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/streaming.rs",
-        "docs/abnahme/E116-doti.md"
-      ],
-      "note": "Source 170c32b queued for actual renderer integration after E227",
-      "updated": "2026-12-27T17:48:12+00:00"
     },
     {
       "task": "E125-DOT-TIMELAPSE",
@@ -377,6 +340,20 @@
       ],
       "note": "Remaining controller UI actions plus actual Settings deadzone/sensitivity draft apply, coordinate true capture with E128 menu",
       "updated": "2026-12-27T18:02:48+00:00"
+    },
+    {
+      "task": "E116-DOT-STREAM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/streaming.rs",
+        "src/planet/volume_view.rs",
+        "src/planet/nature_view.rs",
+        "docs/abnahme/E116-doti.md",
+        "docs/abnahme/E227-mesh-doti.md"
+      ],
+      "note": "Integrate real existing renderer background priorities/budget, exact R3 geometry candidate base, preserve authority/collision and E227 review. R3 validation root.",
+      "updated": "2026-12-27T18:05:28+00:00"
     }
   ],
   "acks": [
@@ -404,5 +381,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:02:48+00:00"
+  "reported_at": "2026-12-27T18:05:28+00:00"
 }
