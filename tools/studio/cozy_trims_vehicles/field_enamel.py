@@ -134,7 +134,12 @@ def product(check):
     if not check:OUT.mkdir(parents=True,exist_ok=True)
     for k,data in result.items():
         path=OUT/k
-        if check:assert path.read_bytes()==data, str(path)
+        if check:
+            # Git may normalize JSON line endings on Windows; PNG bytes remain strict.
+            actual = path.read_bytes()
+            if k.endswith(".json"):
+                actual = actual.replace(b"\r\n", b"\n")
+            assert actual == data, str(path)
         else:path.write_bytes(data)
     for a in atlas:
         assert a.shape==(512,512,3)
