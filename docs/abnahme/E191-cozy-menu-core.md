@@ -80,3 +80,16 @@ Ursache der Titelüberdeckung: die prozentualen horizontalen Book-Paddings werde
 Schriftkorrektur auf den tatsächlich vorhandenen nativen Texten: Aktionsbeschriftung 18 px mit dem bereits im Core eingebetteten Fira Sans Bold (echte vorhandene ThemePlugin-Fontzuordnung); Fließtext 18, Caption 16, Seitenlabels Mono Medium 15 logische px, Titel wie zuvor 42. Normale Textglyphen in der originalen dunklen Stationstinte #173D42; Rust für Fehler und dunkles Teal für echten Verbindungsstatus bleiben semantisch unterscheidbar. Keine eingefrorenen Texte, zusätzlichen Fontdateien, ungerechtfertigten Raster-/Farbflächen oder Gate-Tricks. Alle Aktions-IDs, Fokus, Controls und Modaltransaktionen bleiben unverändert. Root-Schedulerkorrektur d41507f unberührt.
 
 Gezielte zusätzliche ECS-Regression e191_cozy_real_book_local_padding_and_readable_type_roles prüft die tatsächliche Home-Hierarchie, begrenzte Buch-Innenmaße statt Viewport-Prozente, unveränderte Titelgröße, wrapfähigen Header, eigenständigen 96px-Mascot-Container und tatsächliche 18px-Bold-Fontrolle der nativen Aktionsbeschriftungen. Rustfmt-Syntaxparse / diff-check erneut durchgeführt; kein Cargo-/GPU-Lauf durch diesen Slot, daher diese Regression und die visuelle Wirkung noch nicht als bestanden behauptet. Der separate Gate-Slot ist über geänderten Inhaltsbereich und Satzspiegel informiert. Die nächste integrierte 720p-/Ultrawide-Prüfung mit tatsächlichem Fokus und DE/EN (insbesondere lange Texte und 1,3 UiScale) muss echte Freistellung und Lesbarkeit bestätigen. E191 bleibt offen.
+
+### Reale korrigierte native Abnahme a494da9
+
+560 CPU-Tests bestanden, 0 fehlgeschlagen, 12 ignoriert. Prepare und Restart auf
+exakt eingefrorenem Build a494da9e99acd4522feb6b28fa683bd23e816427, 1280x720:
+beide Exit 0, 4+2 akzeptierte und visuell einzeln geprüfte Originalbilder.
+Titel vollständig sichtbar, Glütchen separat, DE/EN-Aktionsglyphen klar.
+Frühe ungepaintete Frames zweimal korrekt verworfen. EN/Balanced/Arrows
+über Neustart erhalten; nur expliziter lokaler Bericht (zwei Dateien), kein
+Screenshot, schmutziger Entwurf verworfen. Belege: [Originalbilder und
+Receipts](../review/e191/a494da9/README.md). Settings/Report weiterhin technische
+Oberfläche; Report bleibt DE unter EN, daher weitere Styling-/Sprachprüfung.
+Host/Gast/Pause/HUD, Ultrawide und tatsächliches Release-Paket weiter offen.

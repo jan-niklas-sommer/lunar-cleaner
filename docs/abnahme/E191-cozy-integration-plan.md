@@ -91,3 +91,10 @@ Die freiwilligen Studio-Kontrakte dokumentieren vorhandene UV-/Materialkompatibi
 ### Aktuelle echte Core-Integration
 
 Icons fcbfaba, Menues f7599e9, HUD a53ccf9, Gate 1f1f009, Bevy-Importfix 4baa7bf: kombinierte CPU-Suite 529/0/11 (540 insgesamt). Mit normalem/Sandbox-Volume-Standardhimmel 056db97: erneute vollstaendige Suite 533/0/11 (544 insgesamt, 10,82 s Testlauf). Tatsaechlicher exakter Vertragskandidat 8ed80d79724c6ad95348757115eadceff8c03157 mit 428+14+8 PNGs, SHA256 b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659; lokaler Core-Python-Manifesttest 467 tatsaechliche Dateien mit SHA-/Byte-Positiv/Negativ-Pruefungen PASS. Doti erstellt isoliert korrespondierende Paketer-/Verifier-Pins; vor gemeinsamem Vertrag und tatsaechlichen nativen UI-Proben keine Release-/E191-Gesamtfreigabe.
+
+### Native Teilabnahme a494da9
+560/0/12 in der kombinierten Suite; korrespondierender Paketvertrag von Doti
+integriert, Python 467 sowie beide PowerShell-Vertragsprüfer erfolgreich.
+Tatsächlicher Prepare/Restart 720p PASS, sechs geprüfte Bilder und zwei
+korrekt verworfene Frames: [Nachweis](../review/e191/a494da9/README.md).
+Weitere produktive HUD-/Koop-/Pause-/Ultrawide-/Paketgates offen.

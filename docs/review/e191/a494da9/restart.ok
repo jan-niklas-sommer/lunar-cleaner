@@ -1,0 +1,14 @@
+phase=Restart
+status=pass
+build_version=0.1.0
+build_commit=a494da9e99acd4522feb6b28fa683bd23e816427
+profile=Balanced
+language=EN
+keyboard=Arrows
+reports=1
+report_files=2
+report_screenshot=blocked
+dirty_draft_discarded=true
+pixel_gate=passed
+accepted_screenshots=2
+cozy_home_capture=passed
