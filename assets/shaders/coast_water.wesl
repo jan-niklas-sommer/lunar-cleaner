@@ -33,19 +33,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let deep = 1.0-exp(-depth*0.52);
     let grazing = pow(1.0-clamp(abs(dot(n,input.V)),0.0,1.0),3.0);
-    let shallow_tint = vec3<f32>(0.075,0.32,0.37);
-    let deep_tint = vec3<f32>(0.018,0.14,0.22);
+    let art=clamp(params.z,0.0,1.0);
+    // Warm-shore contrast with clearer turquoise water; the actual depth,
+    // small normal waves, clipping, alpha and underwater fog are untouched.
+    let shallow_tint = mix(vec3<f32>(0.075,0.32,0.37),vec3<f32>(0.055,0.48,0.49),art);
+    let deep_tint = mix(vec3<f32>(0.018,0.14,0.22),vec3<f32>(0.016,0.25,0.40),art);
     var color = mix(shallow_tint,deep_tint,deep);
     // Wet shoreline and broken small foam crests; strictly optical,
     // restrained away from the shallows and reduced at grazing distance.
     let edge = (1.0-smoothstep(0.012,0.17,depth));
     let ripple = 0.5+0.5*sin(phase_a+0.4*sin(phase_b))*fade_a;
     let foam = edge*smoothstep(0.58,0.9,ripple)*0.34;
-    color = mix(color,vec3<f32>(0.58,0.79,0.78),foam);
+    color = mix(color,mix(vec3<f32>(0.58,0.79,0.78),vec3<f32>(0.73,0.88,0.85),art),foam);
     // Subtle coherent absorption variation complements normal-only glints;
     // a deeper cleared basin retains a more clearly blue-green water color.
     color *= 0.94+0.12*ripple;
-    color = mix(color,vec3<f32>(0.12,0.22,0.31),grazing*0.46);
+    color = mix(color,mix(vec3<f32>(0.12,0.22,0.31),vec3<f32>(0.21,0.45,0.57),art),grazing*0.46);
     let alpha = mix(0.35,0.69,deep)+grazing*0.13+foam*0.08;
     input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)), clamp(alpha*select(0.75,1.0,is_front),0.20,0.83));
     input.material.perceptual_roughness = clamp(0.16+0.24*edge+0.10*(1.0-fade_b),0.13,0.60);
@@ -60,7 +63,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The scene has a dark blue skybox rather than an environment probe;
     // Fresnel near-grazing reflection keeps water readable there.
     let fresnel = pow(1.0-clamp(abs(dot(input.N,input.V)),0.0,1.0),5.0);
-    let reflected_sky = vec3<f32>(0.026,0.058,0.103);
+    let reflected_sky = mix(vec3<f32>(0.026,0.058,0.103),vec3<f32>(0.12,0.25,0.39),art);
     let reflection = (0.055+fresnel*0.45)*select(0.35,1.0,is_front);
     out.color = vec4<f32>(mix(out.color.rgb,reflected_sky,reflection),out.color.a);
     out.color = main_pass_post_lighting_processing(input,out.color);

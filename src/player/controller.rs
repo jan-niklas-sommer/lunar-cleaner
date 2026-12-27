@@ -163,6 +163,7 @@ pub struct LocalBody {
     vehicle: Option<VehicleId>,
     epoch: u64,
     space_held: bool,
+    pad_device: Option<Entity>,
     jetpack_armed: bool,
 }
 
@@ -175,6 +176,7 @@ impl LocalBody {
         self.epoch = epoch;
         self.vehicle = None;
         self.space_held = false;
+        self.pad_device = None;
         self.jetpack_armed = false;
     }
     pub fn pose(&self, _radius_m: f64) -> Option<PlayerPose> {
@@ -295,12 +297,22 @@ fn walk(
     mode: Res<InputMode>,
     camera: Res<CameraMode>,
     prefs: Option<Res<crate::preferences::Preferences>>,
+    pads: Query<(Entity, &Gamepad)>,
+    time: Res<Time<Real>>,
     mut body: ResMut<LocalBody>,
     mut outbox: ResMut<Outbox>,
 ) {
-    let held = keys.pressed(KeyCode::Space);
-    let pressed = held && !body.space_held;
+    use crate::input::{movement_axes, pad_axes, primary_pad, select_axes};
+    let pad = primary_pad(&pads, prefs.as_ref().is_none_or(|p| p.gamepad));
+    let device = pad.map(|(id, _)| id);
+    let pad_held = pad.is_some_and(|(_, p)| p.pressed(GamepadButton::South));
+    let key_held = keys.pressed(KeyCode::Space);
+    let held = key_held || pad_held;
+    // Hot connect or device switch must not synthesize a fresh jump from a
+    // button already down. Existing held semantics remain unchanged.
+    let pressed = held && !body.space_held && (key_held || device == body.pad_device);
     body.space_held = held;
+    body.pad_device = device;
     let active = body.vehicle.is_none()
         && *mode == InputMode::Play
         && *camera == CameraMode::Walk
@@ -312,20 +324,36 @@ fn walk(
     }
     let jetpack_held = active && held && body.jetpack_armed;
     let Some(view) = &mut body.view else { return };
-    if active && motion.delta != Vec2::ZERO {
-        view.turn(motion.delta * prefs.as_ref().map_or(1.0, |p| p.mouse_sensitivity) as f32);
-    }
-    let axis = |plus, minus| {
-        if active {
-            keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32
-        } else {
-            0.0
+    if active {
+        let sensitivity = prefs.as_ref().map_or(1.0, |p| p.mouse_sensitivity);
+        if motion.delta != Vec2::ZERO {
+            view.turn(motion.delta * sensitivity);
+        } else if let Some((_, p)) = pad {
+            // Right stick is an angular speed, not frame-rate-dependent
+            // synthetic mouse events. 2rad/s at full deflection.
+            let stick = pad_axes(p.right_stick());
+            let pseudo = Vec2::new(stick.x, -stick.y)
+                * (2.0 * time.delta_secs().min(0.05) / SENSITIVITY as f32);
+            view.turn(pseudo * sensitivity);
         }
+    }
+    let axes = if active {
+        let layout = prefs
+            .as_ref()
+            .map_or(crate::preferences::WalkLayout::Wasd, |p| p.walk_layout);
+        select_axes(
+            movement_axes(&keys, layout),
+            pad.map_or(Vec2::ZERO, |(_, p)| p.left_stick()),
+        )
+    } else {
+        Vec2::ZERO
     };
     outbox.push(ActionKind::Walk(WalkIntent {
-        forward: axis(KeyCode::KeyW, KeyCode::KeyS),
-        strafe: axis(KeyCode::KeyD, KeyCode::KeyA),
-        sprint: active && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+        forward: axes.y,
+        strafe: axes.x,
+        sprint: active
+            && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+                || pad.is_some_and(|(_, p)| p.pressed(GamepadButton::LeftThumb))),
         look: view.look(),
         enabled: active,
     }));
@@ -334,7 +362,6 @@ fn walk(
         outbox.push(ActionKind::Jump);
     }
 }
-
 fn place_camera(
     mode: Res<CameraMode>,
     body: Res<LocalBody>,

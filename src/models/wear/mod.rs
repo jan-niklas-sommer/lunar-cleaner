@@ -452,9 +452,18 @@ fn bind_candidates(
             ));
     }
 }
-fn publish_tags(state: Res<WearStates>, mut bind: Query<(&WearBinding, &mut MeshTag)>) {
+fn publish_tags(
+    state: Res<WearStates>,
+    studio_heat: Option<Res<crate::studio::heat_fx::HeatFxState>>,
+    mut bind: Query<(&WearBinding, &mut MeshTag)>,
+) {
     for (binding, mut tag) in &mut bind {
-        let packed = state.state(binding.owner).packed_for(binding.flags);
+        let baseline = state.state(binding.owner).packed_for(binding.flags);
+        let packed = crate::fx::studio_bridge::heat_owner(binding.owner)
+            .zip(studio_heat.as_deref())
+            .map_or(baseline, |(owner, heat)| {
+                heat.extend_e154_tag(owner, baseline, binding.flags)
+            });
         if tag.value != packed {
             tag.value = packed;
         }

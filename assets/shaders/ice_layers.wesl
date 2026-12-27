@@ -47,7 +47,7 @@ fn fine_normal(n: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, hx: f32, hy: f32) -> 
 }
 // Authored E69 cold art palette, different materials identifiable by tint,
 // reflectance and roughness, not rainbow emission. All constants linear RGB.
-fn pigment(id: u32) -> vec3<f32> {
+fn old_pigment(id: u32) -> vec3<f32> {
     switch id {
         case 0u: { return vec3<f32>(0.66,0.78,0.88); } // matte snow
         case 1u: { return vec3<f32>(0.29,0.53,0.70); } // clear milky ice
@@ -59,6 +59,24 @@ fn pigment(id: u32) -> vec3<f32> {
         case 7u: { return vec3<f32>(0.095,0.43,0.24); } // alien mineral
         default: { return vec3<f32>(0.145,0.105,0.085); } // basalt bed
     }
+}
+// E226 original chromatic palette. Preserve all eight exact material IDs,
+// distinct reflectance/roughness and physical wetness. These are linear PBR
+// pigments, not a screen grade or new emissive layer.
+fn pigment(id:u32)->vec3<f32> {
+    var c:vec3<f32>;
+    switch id {
+        case 0u: { c=vec3<f32>(0.67,0.82,0.91); } // powder blue-white
+        case 1u: { c=vec3<f32>(0.27,0.58,0.75); } // cool turquoise milk
+        case 2u: { c=vec3<f32>(0.12,0.40,0.62); } // glacier blue
+        case 3u: { c=vec3<f32>(0.11,0.22,0.59); } // lapis-violet
+        case 4u: { c=vec3<f32>(0.042,0.076,0.13); } // navy obsidian
+        case 5u: { c=vec3<f32>(0.18,0.72,0.63); } // sea-glass mineral
+        case 6u: { c=vec3<f32>(0.35,0.19,0.48); } // ancient heather
+        case 7u: { c=vec3<f32>(0.095,0.49,0.27); } // alien fern
+        default: { c=vec3<f32>(0.31,0.18,0.115); } // warm exposed loam
+    }
+    return mix(old_pigment(id),c,clamp(params.w,0.0,1.0));
 }
 fn nature_tint(p:vec3<f32>,hex:u32,total_m:f32,wall:f32)->vec4<f32> {
     let limit=max(params.z,0.0);
@@ -151,7 +169,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let fine = grain(p,0.023,53u,footprint)
             *(1.0-smoothstep(2.5,12.0,camera_distance));
         let density = smoothstep(-0.15,0.25,cloud+frost+0.35*medium);
-        color *= 0.94+0.16*distant+0.18*cloud+0.14*medium+select(0.13,0.22,snow)*frost;
+        // Candidate keeps broad dune shading with less high-frequency
+        // dirty speckle. Fine detail disappears naturally with distance.
+        let art=clamp(params.w,0.0,1.0);
+        let broad=0.94+0.16*distant+0.18*cloud;
+        let grain_detail=0.14*medium+select(0.13,0.22,snow)*frost;
+        color *= broad+grain_detail*mix(1.0,0.67,art);
         // Air bubbles are relatively pale rounded inclusions in clear layers;
         // faded with footprint to avoid moire during flight.
         var bubble = 0.0;
@@ -179,7 +202,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         relief = select(medium*0.0014+frost*0.0018+fine*0.0004,
                         medium*0.004+frost*0.0025+fine*0.0010,bed || snow);
-        relief *= 1.0-0.7*wet;
+        relief *= (1.0-0.7*wet)*mix(1.0,0.72,art);
     }
     color = mix(color,color*vec3<f32>(0.62,0.78,0.9),wet*0.30);
     if solid_ice {
@@ -191,6 +214,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     roughness=mix(roughness,max(roughness,0.78),tint.a);
     // Wet material remains visibly slick, but an entire deep cut must not
     // become a mirror of every 2.5cm stair face. The actual wet mask remains.
+    // Slightly softer broad readable glints; snow, bed and wet-mask
+    // ownership stay the same, and solid ice still reads distinctly.
+    roughness += select(0.0,0.065,solid_ice)*clamp(params.w,0.0,1.0);
     roughness = mix(clamp(roughness,0.17,0.96),0.19,wet*0.62);
     // Microrelief changes the surface normal only on resolved foreground
     // pixels. Blending with the geometric normal is more stable than letting

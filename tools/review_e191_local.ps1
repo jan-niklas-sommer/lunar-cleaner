@@ -1,0 +1,72 @@
+# Explicit local E191 native menu/report review, two separate real starts.
+# Parent coordinator owns exclusive GPU slot. No OS keyboard/mouse/focus,
+# unrelated processes, system volume, network, raw log dumps or real saves.
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)][string]$Executable,
+  [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha,
+  [Parameter(Mandatory)][string]$ReviewRoot,
+  [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Size='1280x720',
+  [ValidateRange(35,120)][int]$TimeoutSeconds=105
+)
+$ErrorActionPreference='Stop'
+if (!$IsWindows -or $PSVersionTable.PSVersion -lt [version]'7.4') { throw 'Windows / PowerShell 7.4+ required.' }
+$exe=[IO.Path]::GetFullPath($Executable)
+if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $ExpectedSha) { throw 'Frozen EXE SHA mismatch.' }
+$wd=[IO.Path]::GetDirectoryName($exe)
+if (!(Test-Path -LiteralPath (Join-Path $wd 'assets') -PathType Container)) {throw 'Frozen matching assets missing.'}
+$root=[IO.Path]::GetFullPath($ReviewRoot)
+if ([IO.Path]::GetFileName($root) -notmatch '^e191-native-[A-Za-z0-9._-]+$' -or (Test-Path -LiteralPath $root) -or !(Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($root)) -PathType Container)) {throw 'Use a fresh explicit e191-native-* review directory.'}
+if (Get-Process -Name 'eisplanet' -ErrorAction SilentlyContinue) {throw 'Another Eisplanet process exists; do not launch or disturb it.'}
+# Existing parents themselves must not redirect this fresh test directory.
+$parent=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($root))
+while($null-ne $parent){if($parent.Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Review root parent is a reparse point.'};$parent=$parent.Parent}
+[IO.Directory]::CreateDirectory($root)|Out-Null
+$profile=Join-Path $root 'profile'
+$proof=Join-Path $root 'proof'
+[IO.Directory]::CreateDirectory((Join-Path $profile 'Eisplanet'))|Out-Null
+[IO.Directory]::CreateDirectory($proof)|Out-Null
+[IO.File]::WriteAllText((Join-Path $profile 'e191-review.marker'),'EISPLANET-E191-LOCAL-REVIEW-V1',[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $profile 'Eisplanet/einstellungen.toml'),'master = 0.0',[Text.UTF8Encoding]::new($false))
+# Process-local mute only. Remove old native reviews/startup overrides from
+# CHILD environment, never change the user's own environment or volume.
+$child=@{'LOCALAPPDATA'=$profile;'EISPLANET_E191_REVIEW_PROFILE'=$profile;'EISPLANET_E191_REVIEW_PROOF'=$proof;'EISPLANET_REVIEW_SIZE'=$Size;'EISPLANET_DEMO'=$null;'EISPLANET_START'=$null;'EISPLANET_REVIEW_CASE'=$null;'EISPLANET_REVIEW_PNG'=$null;'BEVY_ASSET_ROOT'=$null;'CARGO_MANIFEST_DIR'=$null;'VK_LOADER_LAYERS_DISABLE'='~implicit~'}
+foreach($item in Get-ChildItem Env:) {if($item.Name.StartsWith('EISPLANET_REVIEW_') -and $item.Name -ne 'EISPLANET_REVIEW_SIZE'){$child[$item.Name]=$null}}
+function Run-Phase([string]$phase) {
+    if(Get-Process -Name 'eisplanet' -ErrorAction SilentlyContinue){throw 'Another Eisplanet process exists; defer review.'}
+    $child['EISPLANET_E191_REVIEW']=$phase
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    $p=Start-Process -FilePath $exe -WorkingDirectory $wd -Environment $child -WindowStyle Hidden -PassThru
+    if(!$p.WaitForExit($TimeoutSeconds*1000)){
+        # Only the PID this call launched. Never a user game or process group.
+        if(!$p.HasExited){$p.Kill();$p.WaitForExit()}
+        throw "E191 $phase did not complete in allotted time."
+    }
+    $timer.Stop()
+    $marker=Join-Path $proof "$phase.ok"
+    if($p.ExitCode-ne 0 -or !(Test-Path -LiteralPath $marker -PathType Leaf)){
+        $fail=Join-Path $proof "$phase.fail"
+        if(Test-Path -LiteralPath $fail -PathType Leaf){Get-Content -LiteralPath $fail}
+        throw "E191 $phase failed (exit $($p.ExitCode))."
+    }
+    Get-Content -LiteralPath $marker
+    "E191 $phase PASS real native process ($([Math]::Round($timer.Elapsed.TotalSeconds,2))s)."
+}
+function Report-Fingerprints {
+    $items=@(Get-ChildItem -LiteralPath $profile -Directory|Where-Object {$_.Name -like 'Eisplanet-Playtest-Bericht-*'})
+    if($items.Count-ne 1){throw 'Expected one report after actual export and original discarded draft.'}
+    $files=@(Get-ChildItem -LiteralPath $items[0].FullName -File|Sort-Object Name)
+    if(($files.Name -join ',') -ne 'report.html,report.txt' -or (Get-ChildItem -LiteralPath $items[0].FullName -Directory)){throw 'Unexpected report contents.'}
+    return ($files|ForEach-Object {$_.Name+':'+(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}) -join ';'
+}
+Run-Phase 'prepare'
+$prefPath=Join-Path $profile 'Eisplanet/einstellungen.toml'
+$prefHash=(Get-FileHash -LiteralPath $prefPath -Algorithm SHA256).Hash
+$reportHash=Report-Fingerprints
+Run-Phase 'restart'
+if((Get-FileHash -LiteralPath $prefPath -Algorithm SHA256).Hash -ne $prefHash -or (Report-Fingerprints) -ne $reportHash){throw 'Preferences/report changed during read-only restart check.'}
+foreach($name in 'main-de.png','draft-en.png','main-en.png','report-review.png','restart-main-en.png','restart-settings-en.png'){
+    $file=Get-Item -LiteralPath (Join-Path $proof $name)
+    if($file.Length-le 0){throw "Missing nonempty screenshot $name"}
+}
+"E191 native local menu/report/restart proof complete; actual report untouched across restart, no report screenshot."

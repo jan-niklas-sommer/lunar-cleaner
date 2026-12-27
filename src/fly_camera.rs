@@ -20,13 +20,20 @@ const START_SPEED: f32 = 60.0;
 const SPEED_STEP: f32 = 1.6;
 const PIXELS_PER_TICK: f32 = 40.0;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FlyCameraSet;
+
 pub struct FlyCameraPlugin;
 
 impl Plugin for FlyCameraPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (look, fly).chain().after(ControllerSet).run_if(active),
+            (look, fly)
+                .chain()
+                .after(ControllerSet)
+                .in_set(FlyCameraSet)
+                .run_if(active),
         );
     }
 }

@@ -6,12 +6,14 @@
 mod audio;
 mod automation;
 mod balancing;
+mod e226_sky_preview;
 mod economy;
 mod fly_camera;
 mod fx;
 mod game;
 mod heat_tools;
 mod input;
+mod local_presentation;
 mod menu;
 mod models;
 mod net;
@@ -20,6 +22,7 @@ mod palette;
 mod planet;
 mod planet_map;
 mod player;
+mod playtest_report;
 mod preferences;
 mod projectiles;
 mod review_midgame;
@@ -28,7 +31,11 @@ mod save;
 mod session;
 mod shop;
 mod starfield;
+mod studio;
+mod studio_core;
+mod studio_weather_adapter;
 mod supply;
+mod surface_tracks;
 mod tools;
 mod ui;
 mod vehicles;
@@ -60,7 +67,7 @@ fn main() {
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: format!("Eisplanet – Blockout · Radius {radius} m"),
+                        title: format!("Eisplanet ÔÇô Blockout ┬À Radius {radius} m"),
                         resolution: review_ui::size().into(),
                         present_mode: PresentMode::AutoVsync,
                         ..default()
@@ -95,6 +102,16 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
+        .add_plugins(studio::StudioPlugin {
+            gpu_diagnostics: std::env::var_os("EISPLANET_STUDIO_GPU").is_some(),
+        })
+        .add_plugins(local_presentation::LocalPresentationPlugin)
+        .add_plugins(e226_sky_preview::ArtSkyPreviewPlugin)
+        .add_plugins(studio_core::StudioCorePlugin)
+        .add_plugins(playtest_report::PlaytestReportPlugin)
+        .add_plugins(fx::studio_bridge::StudioConfirmedFxPlugin)
+        .add_plugins(audio::studio_ambience::StudioAmbiencePlugin)
+        .add_plugins(surface_tracks::SurfaceTrackPlugin)
         .add_plugins((
             audio::GameAudioPlugin,
             audio::ice_layers::IceLayerAudioPlugin,
@@ -115,7 +132,7 @@ fn main() {
     app.run();
 }
 
-/// Bevys eingebaute Schrift enthält nur ASCII. Fira Sans kann auch ä, ², · und →.
+/// Bevys eingebaute Schrift enth├ñlt nur ASCII. Fira Sans kann auch ├ñ, ┬▓, ┬À und ÔåÆ.
 fn use_font_with_umlauts(app: &mut App) {
     let font = Font::from_bytes(include_bytes!("../assets/fonts/FiraSans-Regular.ttf").to_vec());
     app.world_mut()

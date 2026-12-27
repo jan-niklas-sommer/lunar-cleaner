@@ -5,3 +5,4 @@ pub mod machines;
 pub mod rewards;
 pub mod speed;
 pub mod tools;
+pub mod studio_bridge;

@@ -31,6 +31,8 @@ mod progression;
 mod normal_pair;
 #[path = "review_volume.rs"]
 mod volume_review;
+#[path = "review_art.rs"]
+mod art_review;
 #[path="review_surface.rs"] mod surface_review;
 #[path="review_breath.rs"] mod breath_review;
 use crate::planet::scanner_review;
@@ -218,6 +220,7 @@ pub fn install(app: &mut App) {
         let progression = progression::make(&case, &path);
         normal_pair::install(app, &case);
         volume_review::install(app, &case);
+        art_review::install(app, &case);
         surface_review::install(app,&case);
         breath_review::install(app,&case);
         scanner_review::install(app,&case);
@@ -825,6 +828,7 @@ fn fixture_actions(world: &mut World) {
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
     if normal_pair::frame(world, frame, &case) {return;}
     if surface_review::pair(world, frame, &case) {return;}
+    if case.starts_with("art:") { art_review::frame(world, frame, end, &case); return; }
     if case.starts_with("ice-sound:"){crate::planet::ice_review::frame(world,frame,&case);return;}
     if case.starts_with("scanner:"){scanner_review::frame(world,frame,&case);return;}
     if case.starts_with("volume:surface") { surface_review::step(world,frame,&case);return;}
