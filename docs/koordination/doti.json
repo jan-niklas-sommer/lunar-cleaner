@@ -347,11 +347,14 @@
         "src/tools/thermal.rs",
         "src/economy/volume.rs",
         "src/vehicles/fleet.rs",
+        "src/vehicles/flame.rs",
+        "src/vehicles/ship.rs",
+        "src/vehicles/drive.rs",
         "src/automation/robots.rs",
         "docs/abnahme/E128-doti.md"
       ],
-      "note": "Runtime 4098d9b prepared. Apply actual frozen research effect consumers selectively, preserve normal worlds and exact ledger/receipt, no new opaque balance defaults",
-      "updated": "2026-12-27T18:06:47+00:00"
+      "note": "Runtime 4098d9b prepared. Actual campaign research effect consumers including real in-game machine fuel/storage paths with no free fuel; HUD coordinated with E121, legacy bytes unchanged",
+      "updated": "2026-12-27T18:08:30+00:00"
     }
   ],
   "acks": [
@@ -379,5 +382,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:06:47+00:00"
+  "reported_at": "2026-12-27T18:08:30+00:00"
 }
