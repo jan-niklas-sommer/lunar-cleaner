@@ -1,0 +1,620 @@
+{
+  "candidate_commit": "7f99403",
+  "frozen_exe_sha256": "c28abf2db3d51933b22e93ac083b691a49007e555e228b9b69c9071367fa5483",
+  "native_mode": "legacy Solo test world (no --volume); no real co-op",
+  "seed": 42,
+  "requested_logical_size": [
+    853,
+    480
+  ],
+  "actual_physical_size": [
+    1280,
+    720
+  ],
+  "first_dpi_calibration_raw": [
+    1920,
+    1080
+  ],
+  "cpu_checks": {
+    "models": 18,
+    "lod_triplets": 18,
+    "levels": 54,
+    "anchor_comparisons_local_world": 678
+  },
+  "baseline_all_15": [
+    {
+      "case": "vehicle:cessna",
+      "key": "cessna",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "8a96f3e8c9623f3b5224b19b7a00a0bdc62b06cb2634e770847cbfe4f9fda4bd",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "vehicle:unimog",
+      "key": "unimog",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "47364d11bace8da19cfb3fe0748d8dca8602c3078e46fe0de8a4d3bbe30571b1",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "vehicle:hovercraft",
+      "key": "hovercraft",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "2acb640f3788163a6051598baa9145e39698ae5ba1c001b972842e0d56881f43",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "vehicle:raumschiff",
+      "key": "raumschiff",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "2bea191c72aa61ef9c159d15145313b176eb49a39f98edc305b1d05e194ac3dd",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:sturmfeuerzeug",
+      "key": "sturmfeuerzeug",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "e3f26c1b59424515199eeaf03202ea9b82f96f11efd758c832a74d373ceb92fd",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:bunsenbrenner",
+      "key": "bunsenbrenner",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "a4bd3f81081775ddb9fcbfad5be73cce78a62ede8e1f2763ba6e44539a667870",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:unkrautbrenner",
+      "key": "unkrautbrenner",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "dfe93127bafb53bfd78434a53603957b962fa6aeab8137959599f8ed879a4127",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:doppel_unkrautbrenner",
+      "key": "doppel_unkrautbrenner",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "c2726a78dfab94e25747281112b6f27da46ed966a11a8446f15e8d46e7869730",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:flammenwerfer",
+      "key": "flammenwerfer",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "83d579931f5497e280ab69f54f4df315993b55bf4491c97cc26d480fd4d8def4",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:grosser_flammenwerfer",
+      "key": "grosser_flammenwerfer",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "8f06e625ca232a943704335031d77fc03b0fcb93ce787508bcac35bd5b6fa4f1",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:lava_gun",
+      "key": "lava_gun",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "b669843929271ae9db1987ee36eccc3cabd5862f379ecc268a0b04d474c7df9e",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:lavawerfer",
+      "key": "lavawerfer",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "a0dacec2c1aaea25732359b890448b80773c5eec7596bee5d3bdf4121ce0827c",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:plasmapistole",
+      "key": "plasmapistole",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "68553ef24ef682b8fbda19568e03846a62cc6936e554f9e26cd4cda53943e1d5",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:plasmagewehr",
+      "key": "plasmagewehr",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "4f66d334affb5b8fcdd199616d8c68de171c3a7060d3eed31e5bb075e438936a",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool:plasmawerfer",
+      "key": "plasmawerfer",
+      "frame": 240,
+      "view": "native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "3eea825a4705b00ae6547effb6fe9259589bec71a18bc7770b299064459f99a6",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    }
+  ],
+  "partner150_diagnostic_11": [
+    {
+      "case": "tool-partner:sturmfeuerzeug",
+      "key": "sturmfeuerzeug",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "a7d7f9ad06b974a1142893b7001daff0a2155dce65ddf03ff0cc23dad38eb500",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:bunsenbrenner",
+      "key": "bunsenbrenner",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "8df5cf87ccdf2874586bfd19a38d82d3688512cb2a1b615aa6eb75ad74c411c8",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:unkrautbrenner",
+      "key": "unkrautbrenner",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "a9e8c1956b9588e54798b9a55d241092c95e90c193a03bd3b90c036dee70aa7b",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:doppel_unkrautbrenner",
+      "key": "doppel_unkrautbrenner",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "5290ebb6148f85c84b85dc5bc5e0e7ad7ab65767e97150db05f871718ab60b1f",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:flammenwerfer",
+      "key": "flammenwerfer",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "b8f18c4aeb82d14143d4c5bb00b768a35433924ec08ddbf6072c26e0d06c4ac9",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:grosser_flammenwerfer",
+      "key": "grosser_flammenwerfer",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "17a715eaf2552cc646be9c84f903000dd5a90d500370be30345bfb78cc8a67f3",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:lava_gun",
+      "key": "lava_gun",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "4c9d20adf3c4169dbea64d9682b5c15c9a877ae7d35a00c03bda032abba985f7",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:lavawerfer",
+      "key": "lavawerfer",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "b7a051c4142669f13947232b5434174b571df4fa1258a40bc77b8edfa1535a80",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:plasmapistole",
+      "key": "plasmapistole",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "76049f07f9c162d14541d73799b6f45127de8edbaf7074d11daa0373b677eeb8",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:plasmagewehr",
+      "key": "plasmagewehr",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "a686fd90998f67447f5f7b4cbec22d692df7e159350916789beea5177c3d9824",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    },
+    {
+      "case": "tool-partner:plasmawerfer",
+      "key": "plasmawerfer",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "2f1abb00fd271380722caec991e1b77ae5cf4df45d14a6f8811a639191fd0b31",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved."
+    }
+  ],
+  "selected_native_static_15": [
+    {
+      "case": "vehicle:cessna",
+      "key": "cessna",
+      "frame": 240,
+      "view": "native solo chase",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "8a96f3e8c9623f3b5224b19b7a00a0bdc62b06cb2634e770847cbfe4f9fda4bd",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new exterior, terrain and shadows visible; no close/cockpit or continuous contact test"
+    },
+    {
+      "case": "vehicle:unimog",
+      "key": "unimog",
+      "frame": 900,
+      "view": "native solo chase",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "08e9be2513623b77f0e2c137efc707bdd12e4220567ad32bd4fe25513cd7aa2d",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new exterior, terrain and shadows visible; no close/cockpit or continuous contact test"
+    },
+    {
+      "case": "vehicle:hovercraft",
+      "key": "hovercraft",
+      "frame": 240,
+      "view": "native solo chase",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "2acb640f3788163a6051598baa9145e39698ae5ba1c001b972842e0d56881f43",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new exterior, terrain and shadows visible; no close/cockpit or continuous contact test"
+    },
+    {
+      "case": "vehicle:raumschiff",
+      "key": "raumschiff",
+      "frame": 240,
+      "view": "native solo chase",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "2bea191c72aa61ef9c159d15145313b176eb49a39f98edc305b1d05e194ac3dd",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new exterior, terrain and shadows visible; no close/cockpit or continuous contact test"
+    },
+    {
+      "case": "tool-partner:sturmfeuerzeug",
+      "key": "sturmfeuerzeug",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "33a27f1b1de183a8f838202dbd6e40499409b58b6fb9829d4f016447c05ba986",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:bunsenbrenner",
+      "key": "bunsenbrenner",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "721c03f615178c7e6544d096894ccb7e8fabac2fc1c38a44bfc92f6115d054e4",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:unkrautbrenner",
+      "key": "unkrautbrenner",
+      "frame": 150,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "a9e8c1956b9588e54798b9a55d241092c95e90c193a03bd3b90c036dee70aa7b",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:doppel_unkrautbrenner",
+      "key": "doppel_unkrautbrenner",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "f9cd716c17c03e6603da74ba0996d79a50def9afdff5b5f88c3ae2bce1895d58",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:flammenwerfer",
+      "key": "flammenwerfer",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "05e07b74ef2cd653621da2701b3e1c3d1e33f977786c2c0e35e70a2381078827",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:grosser_flammenwerfer",
+      "key": "grosser_flammenwerfer",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "6376d2cef4bf6d37d2a9a1ce4c51ff3df9cc26a72d414f8bd1e2e354f4d74668",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:lava_gun",
+      "key": "lava_gun",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "bb670eaa400583599b12a2880b959a13dfd94c8097760515a9ae76175994c461",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:lavawerfer",
+      "key": "lavawerfer",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "265557930e1310c322ddf4bebb0e762415a4d1857dd4292d6ea604e0ce19b77b",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:plasmapistole",
+      "key": "plasmapistole",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "64f154fcd0cbf97ae48b10d9991a1cd04c8df6d98c6f9262e7aab39208ed8dc9",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:plasmagewehr",
+      "key": "plasmagewehr",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "d067331b8f1b976d4a6fd709a269aeaf2e703818d5468185f55aebfeb5e85758",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    },
+    {
+      "case": "tool-partner:plasmawerfer",
+      "key": "plasmawerfer",
+      "frame": 900,
+      "view": "synthetic partner in native solo",
+      "size": [
+        1280,
+        720
+      ],
+      "exit_code": 0,
+      "selection_receipt": true,
+      "raw_png_sha256": "b5317fb1d50ecc71ffd73efd180951f73a42230f3f5757473a37232da478a15f",
+      "environmental_warning": "Known missing Epic EOS implicit-overlay Vulkan JSON; successful Vulkan adapter afterwards; raw log preserved.",
+      "static_visual_observation": "recognizable new prop in hands with terrain; small details and actual close/ego/motion view not proven"
+    }
+  ],
+  "full_visual_quality_gate": "open: closeups including actual local ego, both distance transitions in motion, terrain variants, cockpits, local/global animation sequences, volume-mode scene and real co-op are not claimed"
+}
