@@ -25,3 +25,5 @@ impl Plugin for GamePlugins {
 }
 
 #[cfg(test)] mod volume_balance_tests;
+
+#[cfg(test)] mod industry_playtest;
