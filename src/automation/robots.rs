@@ -1,7 +1,10 @@
 //! Kauf, Zuweisung und Darstellung der beiden Auftauroboter.
 use super::routes::{SweepRoute, ground_distance};
 use crate::{
-    balancing::{Balancing, RobotSettings, strata::ToolFamily},
+    balancing::{
+        Balancing, RobotSettings,
+        strata::{ToolFamily, WorldProfile},
+    },
     economy::ledger::{BuyError, Ledger},
     game::home_base::HomeBase,
     models::{
@@ -9,10 +12,10 @@ use crate::{
         registry::ModelFallback,
     },
     palette,
-    planet::{grid::PlanetGrid, ice::IceWorld},
+    planet::{depth_store::DepthCell, grid::PlanetGrid, ice::IceWorld, patch::PatchKey},
     session::{
-        GameState, PlayerState, Players, ReplicateAppExt, RoundSetup, SimSet, TickActions,
-        TickHits, types::*,
+        GameState, PlayerState, Players, ReplicateAppExt, RoundSetup, SimSet, SnapshotEpoch,
+        TickActions, TickHits, types::*,
     },
     shop::PurchaseFeedback,
     supply::placement::Buildings,
@@ -20,15 +23,18 @@ use crate::{
     vehicles::{
         fleet::{Fleet, tangent},
         terrain_contact::{
-            BlockReason, ContactSpec, VolumeContact, detour, parking_pose, support_frame,
-            traverse_ground,
+            BlockReason, ContactSpec, ContactSurface, GroundSample, VolumeContact, detour,
+            parking_pose, support_frame, traverse_ground,
         },
     },
     world_origin::AbsolutePosition,
 };
 use bevy::{math::DVec3, prelude::*};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Robot {
@@ -48,6 +54,206 @@ pub struct Robots {
 /// Nur der Host plant Bahnen; Gäste übernehmen Position und Arbeitszustand.
 #[derive(Resource, Default)]
 struct Routes(BTreeMap<RobotId, SweepRoute>);
+
+/// E230: exact local input of a real terrain-contact query. Retain the
+/// authoritative *sampled* clipped E97 cell, not a guessed patch centre or
+/// whole-world dirty epoch. A heat-only residual is not a geometry change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct SupportCell {
+    key: PatchKey,
+    x: u8,
+    y: u8,
+}
+type SupportReads = BTreeMap<SupportCell, u32>;
+
+fn reads_current(terrain: &VolumeContact<'_>, reads: &SupportReads) -> bool {
+    let excavation = &terrain.volume.excavation;
+    !reads.is_empty()
+        && reads.iter().all(|(cell, stamp)| {
+            let removed = if excavation.is_complete(cell.key.hex) {
+                Some(DepthCell::FINISHED.removed_mm)
+            } else {
+                excavation
+                    .depth()
+                    .cell_at(cell.key, cell.x, cell.y)
+                    .ok()
+                    .map(|d| d.removed_mm)
+            };
+            removed == Some(*stamp)
+        })
+}
+
+/// Record the existing solver's real calls, including centre clearance and
+/// every configured perimeter load point. No copied support geometry or
+/// inferred radius/step/normal. Only on a cache miss: an unchanged parked bot
+/// needs sparse integer DepthStore reads, not a second fit of the plane.
+struct TracedSupport<'a, 'world> {
+    terrain: &'a VolumeContact<'world>,
+    reads: RefCell<Option<SupportReads>>,
+}
+impl<'a, 'world> TracedSupport<'a, 'world> {
+    fn new(terrain: &'a VolumeContact<'world>) -> Self {
+        Self {
+            terrain,
+            reads: RefCell::new(Some(BTreeMap::new())),
+        }
+    }
+    fn finish(self) -> Option<SupportReads> {
+        self.reads.into_inner().filter(|reads| !reads.is_empty())
+    }
+}
+impl ContactSurface for TracedSupport<'_, '_> {
+    fn reference_radius_m(&self) -> f64 {
+        self.terrain.reference_radius_m()
+    }
+    fn sample_step_m(&self) -> f64 {
+        self.terrain.sample_step_m()
+    }
+    fn sample(&self, dir: DVec3) -> Option<GroundSample> {
+        let sample = self.terrain.sample(dir);
+        let volume = self.terrain.volume;
+        let mut reads = self.reads.borrow_mut();
+        if let Some(trace) = reads.as_mut() {
+            let baseline = volume.strata.baseline(self.terrain.grid, &volume.relief);
+            if let Some(dir) = dir.try_normalize().filter(|_| sample.is_some()) {
+                // VolumeContact::sample normalizes once before the same
+                // authoritative query; mirror that input exactly.
+                if let Ok(actual) = volume
+                    .excavation
+                    .sample_at(self.terrain.grid, &baseline, dir)
+                {
+                    trace.insert(
+                        SupportCell {
+                            key: actual.key,
+                            x: actual.x,
+                            y: actual.y,
+                        },
+                        actual.cell.removed_mm,
+                    );
+                    return sample;
+                }
+            }
+            // Failed/invalid support is never certified by an incomplete
+            // dependency set. This leaves the original solver fail-safe.
+            *reads = None;
+        }
+        sample
+    }
+}
+
+#[derive(Clone)]
+struct SupportPose {
+    key: String,
+    width: f64,
+    pos: DVec3,
+    forward: DVec3,
+}
+impl SupportPose {
+    fn new(robot: &Robot, width: f64) -> Self {
+        Self {
+            key: robot.key.clone(),
+            width,
+            pos: robot.pos,
+            forward: robot.forward,
+        }
+    }
+    fn matches(&self, robot: &Robot, width: f64) -> bool {
+        self.key == robot.key
+            && self.width == width
+            && self.pos == robot.pos
+            && self.forward == robot.forward
+    }
+}
+struct ParkedSupport {
+    pose: SupportPose,
+    reads: SupportReads,
+}
+struct VisualSupport {
+    pose: SupportPose,
+    reads: SupportReads,
+    rotation: Quat,
+}
+struct SupportContext {
+    epoch: Option<u64>,
+    profile: WorldProfile,
+    start: DVec3,
+    radius: f64,
+    fields: usize,
+}
+/// Local derived cache only, never registered for replication/save. Motion
+/// belongs to the host; visual support belongs to each local view. Both use
+/// the same actual E97 samples and are invalidated across snapshot epochs.
+#[derive(Resource, Default)]
+struct RobotContacts {
+    context: Option<SupportContext>,
+    parked: BTreeMap<RobotId, ParkedSupport>,
+    visual: BTreeMap<RobotId, VisualSupport>,
+    #[cfg(test)]
+    parked_solves: BTreeMap<RobotId, usize>,
+    #[cfg(test)]
+    visual_solves: BTreeMap<RobotId, usize>,
+}
+impl RobotContacts {
+    fn sync_context(&mut self, terrain: Option<&VolumeContact<'_>>, epoch: Option<u64>) -> bool {
+        let same = match (&self.context, terrain) {
+            (None, None) => true,
+            (Some(old), Some(c)) => {
+                old.epoch == epoch
+                    && old.profile == *c.profile()
+                    && old.start == c.volume.relief.start_direction()
+                    && old.radius == c.grid.radius()
+                    && old.fields == c.grid.len()
+            }
+            _ => false,
+        };
+        if same {
+            return false;
+        }
+        self.parked.clear();
+        self.visual.clear();
+        self.context = terrain.map(|c| SupportContext {
+            epoch,
+            profile: c.profile().clone(),
+            start: c.volume.relief.start_direction(),
+            radius: c.grid.radius(),
+            fields: c.grid.len(),
+        });
+        true
+    }
+}
+
+/// Write the replicated resource only if a real state member changes. No
+/// new event or on-wire field; actual changing motion still has its original
+/// exact pose and will be streamed by StateSender at the existing rate.
+fn update_robot_pose(
+    robots: &mut ResMut<Robots>,
+    current: &Robot,
+    pos: DVec3,
+    forward: DVec3,
+    working: bool,
+) {
+    if current.pos != pos || current.forward != forward || current.working != working {
+        let robot = robots.all.get_mut(&current.id).unwrap();
+        robot.pos = pos;
+        robot.forward = forward;
+        robot.working = working;
+    }
+}
+
+/// Only suppress floating-point normalization noise for an in-place, fully
+/// determined resting result. 1 nm is a million times smaller than one E97
+/// depth millimetre. Actual resettle, motion or invalid support never takes
+/// this branch; an arbitrarily small legitimate change is still sampled.
+fn same_resting_pose(
+    current: &Robot,
+    accepted: &crate::vehicles::terrain_contact::Traversal,
+) -> bool {
+    !matches!(
+        accepted.blocked,
+        Some(BlockReason::Settling | BlockReason::Invalid)
+    ) && current.pos.distance(accepted.pos) <= 1e-9
+        && current.forward.distance(accepted.forward) <= 1e-12
+}
 
 fn settings<'a>(b: &'a Balancing, key: &str) -> Option<&'a RobotSettings> {
     match key {
@@ -429,9 +635,15 @@ fn move_robots(
     b: Res<Balancing>,
     mut robots: ResMut<Robots>,
     mut routes: ResMut<Routes>,
+    mut contacts: ResMut<RobotContacts>,
+    epoch: Option<Res<SnapshotEpoch>>,
     mut hits: ResMut<TickHits>,
 ) {
     let terrain = VolumeContact::new(&grid, Some(&ice));
+    contacts.sync_context(terrain.as_ref(), epoch.as_deref().map(|e| e.0));
+    contacts
+        .parked
+        .retain(|id, _| robots.all.get(id).is_some_and(|r| r.hex.is_none()));
     let dt = time.delta_secs_f64();
     if dt <= 0.0 {
         return;
@@ -443,33 +655,68 @@ fn move_robots(
         .map(|r| r.id)
         .collect();
     for id in ids {
-        let current = robots.all[&id].clone();
+        let current = &robots.all[&id];
         let Some(s) = settings(&b, &current.key) else {
             continue;
         };
+        if current.hex.is_none() {
+            if let Some(c) = &terrain {
+                // No clone, plane fit, Transform work or mutable Robots
+                // access while the *actual* resting footprint is unchanged.
+                if !current.working
+                    && contacts.parked.get(&id).is_some_and(|cached| {
+                        cached.pose.matches(current, s.breite_m) && reads_current(c, &cached.reads)
+                    })
+                {
+                    continue;
+                }
+                contacts.parked.remove(&id);
+                if let Some(spec) = c.profile().strata.fahrwerk.robot(&current.key, s.breite_m) {
+                    let current = current.clone();
+                    let traced = TracedSupport::new(c);
+                    #[cfg(test)]
+                    {
+                        *contacts.parked_solves.entry(id).or_default() += 1;
+                    }
+                    let a = traverse_ground(
+                        &traced,
+                        &spec,
+                        current.pos,
+                        current.forward,
+                        current.pos,
+                        current.forward,
+                        dt,
+                        c.profile().strata.fahrwerk.absinken_m_pro_s,
+                    );
+                    let stable = same_resting_pose(&current, &a);
+                    if stable {
+                        if let Some(reads) = traced.finish() {
+                            contacts.parked.insert(
+                                id,
+                                ParkedSupport {
+                                    pose: SupportPose::new(&current, s.breite_m),
+                                    reads,
+                                },
+                            );
+                        }
+                    }
+                    let (pos, forward) = if stable {
+                        (current.pos, current.forward)
+                    } else {
+                        (a.pos, a.forward)
+                    };
+                    update_robot_pose(&mut robots, &current, pos, forward, false);
+                }
+            }
+            continue;
+        }
+        // Assignment/movement immediately invalidates the resting cache.
+        contacts.parked.remove(&id);
+        let current = current.clone();
+        let hex = current.hex.unwrap();
         let spec = terrain
             .as_ref()
             .and_then(|c| c.profile().strata.fahrwerk.robot(&current.key, s.breite_m));
-        let Some(hex) = current.hex else {
-            // Parked bots also settle when another player melts their support.
-            if let (Some(c), Some(spec)) = (&terrain, &spec) {
-                let a = traverse_ground(
-                    c,
-                    spec,
-                    current.pos,
-                    current.forward,
-                    current.pos,
-                    current.forward,
-                    dt,
-                    c.profile().strata.fahrwerk.absinken_m_pro_s,
-                );
-                let robot = robots.all.get_mut(&id).unwrap();
-                robot.pos = a.pos;
-                robot.forward = a.forward;
-                robot.working = false;
-            }
-            continue;
-        };
         let route = routes
             .0
             .entry(id)
@@ -497,12 +744,9 @@ fn move_robots(
                     dt,
                     c.profile().strata.fahrwerk.absinken_m_pro_s,
                 );
-                let robot = robots.all.get_mut(&id).unwrap();
-                robot.pos = a.pos;
-                robot.forward = a.forward;
-                robot.working = false;
-            } else if current.working != work {
-                robots.all.get_mut(&id).unwrap().working = work;
+                update_robot_pose(&mut robots, &current, a.pos, a.forward, false);
+            } else {
+                update_robot_pose(&mut robots, &current, current.pos, current.forward, work);
             }
             continue;
         }
@@ -543,15 +787,12 @@ fn move_robots(
                 }
             }
         }
-        let robot = robots.all.get_mut(&id).unwrap();
-        robot.pos = final_pos;
-        robot.forward = final_forward;
-        robot.working = working;
+        update_robot_pose(&mut robots, &current, final_pos, final_forward, working);
         if working {
             let end = final_pos.normalize();
             match ice
                 .volume()
-                .map(|v| thermal::robot_hit(&v.profile, &robot.key, s.breite_m * worked_step))
+                .map(|v| thermal::robot_hit(&v.profile, &current.key, s.breite_m * worked_step))
                 .transpose()
             {
                 Ok(thermal) => hits.0.push(SurfaceHit {
@@ -602,9 +843,11 @@ fn stop_completed(ice: Res<IceWorld>, mut robots: ResMut<Robots>, mut routes: Re
 fn reset_round(
     mut commands: Commands,
     mut routes: ResMut<Routes>,
+    mut contacts: ResMut<RobotContacts>,
     roots: Query<Entity, With<Visual>>,
 ) {
     routes.0.clear();
+    *contacts = RobotContacts::default();
     for root in &roots {
         commands.entity(root).try_despawn();
     }
@@ -625,6 +868,55 @@ fn assets(
 fn t(x: f32, y: f32, z: f32, w: f32, h: f32, l: f32) -> Transform {
     Transform::from_xyz(x, y, z).with_scale(Vec3::new(w, h, l))
 }
+fn robot_rotation(
+    robot: &Robot,
+    b: &Balancing,
+    terrain: Option<&VolumeContact<'_>>,
+    contacts: &mut RobotContacts,
+) -> Quat {
+    let from_up = |up| {
+        Transform::default()
+            .looking_to(tangent(robot.forward, up).as_vec3(), up.as_vec3())
+            .rotation
+    };
+    if let Some(c) = terrain {
+        if let Some(config) = settings(b, &robot.key) {
+            if let Some(cached) = contacts.visual.get(&robot.id) {
+                if cached.pose.matches(robot, config.breite_m) && reads_current(c, &cached.reads) {
+                    return cached.rotation;
+                }
+            }
+            contacts.visual.remove(&robot.id);
+            if let Some(spec) = c
+                .profile()
+                .strata
+                .fahrwerk
+                .robot(&robot.key, config.breite_m)
+            {
+                let traced = TracedSupport::new(c);
+                #[cfg(test)]
+                {
+                    *contacts.visual_solves.entry(robot.id).or_default() += 1;
+                }
+                if let Some(frame) = support_frame(&traced, &spec, robot.pos, robot.forward) {
+                    let rotation = from_up(frame.normal);
+                    if let Some(reads) = traced.finish() {
+                        contacts.visual.insert(
+                            robot.id,
+                            VisualSupport {
+                                pose: SupportPose::new(robot, config.breite_m),
+                                reads,
+                                rotation,
+                            },
+                        );
+                    }
+                    return rotation;
+                }
+            }
+        }
+    }
+    from_up(robot.pos.normalize())
+}
 fn render(
     mut commands: Commands,
     robots: Res<Robots>,
@@ -632,48 +924,51 @@ fn render(
     grid: Option<Res<PlanetGrid>>,
     ice: Option<Res<IceWorld>>,
     assets: Res<VisualAssets>,
+    mut contacts: ResMut<RobotContacts>,
+    epoch: Option<Res<SnapshotEpoch>>,
     mut roots: Query<(Entity, &Visual, &mut AbsolutePosition, &mut Transform)>,
     mut bars: Query<(&HeatBar, &mut Visibility)>,
 ) {
-    if !robots.is_changed() {
-        return;
-    }
-    let mut existing = BTreeSet::new();
     let terrain = grid
         .as_deref()
         .and_then(|g| VolumeContact::new(g, ice.as_deref()));
-    let pose = |r: &Robot| {
-        let up = terrain
-            .as_ref()
-            .and_then(|c| {
-                let spec = c
-                    .profile()
-                    .strata
-                    .fahrwerk
-                    .robot(&r.key, settings(&b, &r.key)?.breite_m)?;
-                support_frame(c, &spec, r.pos, r.forward).map(|p| p.normal)
-            })
-            .unwrap_or_else(|| r.pos.normalize());
-        Transform::default().looking_to(
-            crate::vehicles::fleet::tangent(r.forward, up).as_vec3(),
-            up.as_vec3(),
-        )
-    };
+    let context_changed = contacts.sync_context(terrain.as_ref(), epoch.as_deref().map(|e| e.0));
+    let state_changed = robots.is_changed() || context_changed || b.is_changed();
+    if terrain.is_none() && !state_changed {
+        return;
+    }
+    let mut existing = BTreeSet::new();
+    if state_changed {
+        contacts.visual.retain(|id, _| robots.all.contains_key(id));
+    }
     for (entity, id, mut pos, mut transform) in &mut roots {
         if let Some(r) = robots.all.get(&id.0) {
-            existing.insert(id.0);
-            pos.0 = r.pos;
-            transform.rotation = pose(r).rotation;
+            if state_changed {
+                existing.insert(id.0);
+            }
+            // Another bot changing its replicated pose must not refit a
+            // stationary neighbour's support. Conversely real terrain-only
+            // changes can rotate the display without changing Robots bytes.
+            let rotation = robot_rotation(r, &b, terrain.as_ref(), &mut contacts);
+            if pos.0 != r.pos {
+                pos.0 = r.pos;
+            }
+            if transform.rotation != rotation {
+                transform.rotation = rotation;
+            }
         } else {
             commands.entity(entity).try_despawn();
         }
     }
+    if !state_changed {
+        return;
+    }
     for (id, mut visible) in &mut bars {
-        *visible = if robots.all.get(&id.0).is_some_and(|r| r.working) {
+        visible.set_if_neq(if robots.all.get(&id.0).is_some_and(|r| r.working) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        };
+        });
     }
     for r in robots.all.values().filter(|r| !existing.contains(&r.id)) {
         let Some(s) = settings(&b, &r.key) else {
@@ -692,7 +987,7 @@ fn render(
                 RobotModelId(r.id),
                 robot_slot(big, w),
                 AbsolutePosition(r.pos),
-                pose(r),
+                Transform::from_rotation(robot_rotation(r, &b, terrain.as_ref(), &mut contacts)),
                 Visibility::Inherited,
                 DespawnOnExit(GameState::Playing),
             ))
@@ -749,6 +1044,7 @@ impl Plugin for RobotsPlugin {
     fn build(&self, app: &mut App) {
         app.replicate::<Robots>("roboter")
             .init_resource::<Routes>()
+            .init_resource::<RobotContacts>()
             .add_systems(Startup, assets)
             .add_systems(RoundSetup, reset_round)
             // All Fleet/Buildings Systems purchases this tick are visible
@@ -872,6 +1168,625 @@ mod placement_tests {
                 );
             }
         }
+    }
+
+    fn setup_contact_test(a: &mut App) {
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f64(1. / 30.));
+        a.insert_resource(time)
+            .insert_resource(SnapshotEpoch(1))
+            .init_resource::<RobotContacts>()
+            .init_resource::<TickHits>()
+            .insert_resource(VisualAssets {
+                cube: Handle::default(),
+                dark: Handle::default(),
+                teal: Handle::default(),
+                light: Handle::default(),
+            });
+    }
+    fn contact_tick(a: &mut App) {
+        a.world_mut().resource_mut::<TickHits>().0.clear();
+        a.world_mut().run_system_once(move_robots).unwrap();
+        a.world_mut().run_system_once(render).unwrap();
+    }
+    fn e230_solver_counts(a: &App) -> (BTreeMap<RobotId, usize>, BTreeMap<RobotId, usize>) {
+        let c = a.world().resource::<RobotContacts>();
+        (c.parked_solves.clone(), c.visual_solves.clone())
+    }
+    fn replicated_robot_tick(a: &App) -> bevy::ecs::change_detection::Tick {
+        let w = a.world();
+        let state = w
+            .resource::<Replication>()
+            .0
+            .iter()
+            .find(|r| r.key == "roboter")
+            .unwrap();
+        (state.changed_at)(w)
+    }
+    fn actual_heat(a: &mut App, direction: DVec3, radius_m: f64, energy_uj: u64) {
+        use crate::planet::excavation::VolumeHit;
+        let thermal = thermal::ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj,
+        };
+        let h = VolumeHit {
+            thermal,
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: direction,
+                    radius_m,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+        };
+        a.world_mut().resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                let grid = w.resource::<PlanetGrid>();
+                let b = w.resource::<Balancing>();
+                ice.volume_mut()
+                    .unwrap()
+                    .process(grid, b, &mut ledger, &[h])
+                    .unwrap();
+            });
+        });
+    }
+    fn cell_direction(grid: &PlanetGrid, cell: SupportCell) -> DVec3 {
+        use crate::planet::patch::{CELL_M, PATCH_CELLS};
+        use bevy::math::DVec2;
+        let x = i32::from(cell.key.x) * PATCH_CELLS as i32 + i32::from(cell.x);
+        let y = i32::from(cell.key.y) * PATCH_CELLS as i32 + i32::from(cell.y);
+        grid.from_local(
+            cell.key.hex,
+            DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5) * CELL_M,
+        )
+    }
+    fn visual_poses(a: &mut App) -> BTreeMap<RobotId, (DVec3, Quat)> {
+        let w = a.world_mut();
+        let mut q = w.query::<(&Visual, &AbsolutePosition, &Transform)>();
+        q.iter(w)
+            .map(|(id, pos, tr)| (id.0, (pos.0, tr.rotation)))
+            .collect()
+    }
+    fn replicate_real_terrain(host: &App, guest: &mut App) {
+        let volume = host.world().resource::<IceWorld>().volume().unwrap();
+        let depth = volume.excavation.depth();
+        let tiles = depth
+            .changed_keys()
+            .map(|k| (k, depth.snapshot_patch(k)))
+            .collect::<Vec<_>>();
+        let fields = volume
+            .excavation
+            .field_ledgers()
+            .map(|(h, f)| (h, f.clone()))
+            .collect::<Vec<_>>();
+        guest
+            .world_mut()
+            .resource_scope(|w, mut ice: Mut<IceWorld>| {
+                let grid = w.resource::<PlanetGrid>();
+                let v = ice.volume_mut().unwrap();
+                let b = v.strata.baseline(grid, &v.relief);
+                v.excavation
+                    .install_replica_update(grid, &b, &v.rules, &tiles, &fields)
+                    .unwrap();
+                v.mark_received(
+                    tiles.iter().map(|(k, _)| *k),
+                    fields.iter().map(|(h, _)| *h),
+                );
+            });
+    }
+
+    #[test]
+    fn e230_parked_support_only_refits_actual_changed_footprint_and_replicates() {
+        use crate::net::systems::StateSender;
+        use crate::planet::patch::PATCH_CELLS;
+        let mut host = fixture(true);
+        setup_contact_test(&mut host);
+        // Eight genuinely paid/parked robots, separated around the actual
+        // seed42 flat starter corridor. Each test buyer position is within
+        // the original range and every purchase follows the real E231 path.
+        for i in 0..8u32 {
+            let pose = {
+                let w = host.world();
+                let g = w.resource::<PlanetGrid>();
+                let anchor = w
+                    .resource::<IceWorld>()
+                    .volume()
+                    .unwrap()
+                    .relief
+                    .start_direction();
+                let x = anchor.any_orthonormal_vector();
+                let y = anchor.cross(x);
+                let angle = std::f64::consts::TAU * f64::from(i) / 8.;
+                let heading = x * angle.cos() + y * angle.sin();
+                let (sin, cos) = (26. / g.radius()).sin_cos();
+                let up = (anchor * cos + heading * sin).normalize();
+                PlayerPose {
+                    pos: up * g.radius(),
+                    look: up.any_orthonormal_vector(),
+                }
+            };
+            host.world_mut()
+                .resource_mut::<Players>()
+                .get_mut(PlayerId::HOST)
+                .unwrap()
+                .pose = pose;
+            let request = desired(&host, PlayerId::HOST);
+            tick(
+                &mut host,
+                vec![buy(
+                    PlayerId::HOST,
+                    i + 1,
+                    if i % 2 == 0 {
+                        "kleiner_roboter"
+                    } else {
+                        "grosser_roboter"
+                    },
+                    request,
+                )],
+            );
+            assert_eq!(host.world().resource::<Robots>().all.len(), i as usize + 1);
+        }
+        check_all_pairwise(&host);
+        // All poses came from the actual support solver. Allow any first
+        // necessary physical resettle before measuring ordinary idle ticks.
+        for _ in 0..3 {
+            contact_tick(&mut host);
+        }
+        assert_eq!(host.world().resource::<RobotContacts>().parked.len(), 8);
+        assert_eq!(host.world().resource::<RobotContacts>().visual.len(), 8);
+        let idle_counts = e230_solver_counts(&host);
+        let idle_tick = replicated_robot_tick(&host);
+        let idle_poses = visual_poses(&mut host);
+        let mut sender = StateSender::default();
+        let snapshot = sender.snapshot(host.world());
+        for _ in 0..12 {
+            contact_tick(&mut host);
+            assert!(
+                sender
+                    .changes(host.world())
+                    .iter()
+                    .all(|b| b.key != "roboter")
+            );
+        }
+        assert_eq!(
+            e230_solver_counts(&host),
+            idle_counts,
+            "stationary bot/view must not refit any planes"
+        );
+        assert_eq!(
+            replicated_robot_tick(&host),
+            idle_tick,
+            "no serialization-triggering Robots change tick"
+        );
+        assert_eq!(Replication::encode_all(host.world()), snapshot);
+        assert_eq!(visual_poses(&mut host), idle_poses);
+
+        let mut guest = fixture(true);
+        setup_contact_test(&mut guest);
+        Replication::apply(guest.world_mut(), &snapshot).unwrap();
+        guest.world_mut().run_system_once(render).unwrap();
+        assert_eq!(visual_poses(&mut guest), idle_poses);
+        let guest_idle = e230_solver_counts(&guest).1;
+        let id = RobotId(0);
+        let (unrelated, rim, footprint_dir, footprint_radius) = {
+            let w = host.world();
+            let g = w.resource::<PlanetGrid>();
+            let ice = w.resource::<IceWorld>();
+            let volume = ice.volume().unwrap();
+            let bot = &w.resource::<Robots>().all[&id];
+            let c = w.resource::<RobotContacts>();
+            let all = c
+                .parked
+                .values()
+                .flat_map(|p| p.reads.keys().copied())
+                .collect::<BTreeSet<_>>();
+            let base = *c.parked[&id].reads.keys().next().unwrap();
+            let baseline = volume.strata.baseline(g, &volume.relief);
+            let other = (0..PATCH_CELLS as u8)
+                .flat_map(|y| {
+                    (0..PATCH_CELLS as u8).map(move |x| SupportCell {
+                        key: base.key,
+                        x,
+                        y,
+                    })
+                })
+                .find(|cell| {
+                    if all.contains(cell) {
+                        return false;
+                    }
+                    let d = cell_direction(g, *cell);
+                    volume.excavation.sample_at(g, &baseline, d).is_ok_and(|s| {
+                        s.key == cell.key
+                            && s.x == cell.x
+                            && s.y == cell.y
+                            && s.remaining_m() == 0.06
+                    })
+                })
+                .expect("same patch, different real support cell");
+            let up = bot.pos.normalize();
+            let forward = tangent(bot.forward, up);
+            let right = forward.cross(up);
+            let config = settings(w.resource::<Balancing>(), &bot.key).unwrap();
+            let spec = volume
+                .profile
+                .strata
+                .fahrwerk
+                .robot(&bot.key, config.breite_m)
+                .unwrap();
+            let p = spec.aufstand_m[0];
+            let d = (up * g.radius() + right * p[0] + forward * p[1]).normalize();
+            let s = volume.excavation.sample_at(g, &baseline, d).unwrap();
+            let rim = SupportCell {
+                key: s.key,
+                x: s.x,
+                y: s.y,
+            };
+            assert!(
+                c.parked[&id].reads.contains_key(&rim),
+                "actual support rim must be a tracked dependency"
+            );
+            assert_ne!(rim, other);
+            assert_eq!(s.remaining_m(), 0.06);
+            (
+                cell_direction(g, other),
+                cell_direction(g, rim),
+                up,
+                spec.half_extent() + 0.1,
+            )
+        };
+        let before_volume = host
+            .world()
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .removed_m3();
+        // An actual E97 edit in the same patch but beyond every sampled
+        // load/clearance footprint must not invalidate even the adjacent bot.
+        actual_heat(&mut host, unrelated, 0.010, 1_000_000_000_000);
+        assert!(
+            host.world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .removed_m3()
+                > before_volume
+        );
+        contact_tick(&mut host);
+        assert_eq!(e230_solver_counts(&host), idle_counts);
+        assert_eq!(replicated_robot_tick(&host), idle_tick);
+        replicate_real_terrain(&host, &mut guest);
+        guest.world_mut().run_system_once(render).unwrap();
+        assert_eq!(e230_solver_counts(&guest).1, guest_idle);
+
+        // A real sub-mm heat deposit on the tracked rim changes the E94
+        // residual but not the E97 solid. No false support invalidation or
+        // payout/pose change is allowed for this non-geometric edit.
+        let money_before_residual = host.world().resource::<Ledger>().earned;
+        actual_heat(&mut host, rim, 0.010, 1);
+        assert_eq!(
+            host.world().resource::<Ledger>().earned,
+            money_before_residual
+        );
+        {
+            let w = host.world();
+            let g = w.resource::<PlanetGrid>();
+            let v = w.resource::<IceWorld>().volume().unwrap();
+            let b = v.strata.baseline(g, &v.relief);
+            let sample = v.excavation.sample_at(g, &b, rim).unwrap();
+            assert_eq!(sample.cell.removed_mm, 0);
+            assert!(sample.cell.residual_heat_uj > 0);
+        }
+        contact_tick(&mut host);
+        assert_eq!(e230_solver_counts(&host), idle_counts);
+        assert_eq!(replicated_robot_tick(&host), idle_tick);
+        replicate_real_terrain(&host, &mut guest);
+        guest.world_mut().run_system_once(render).unwrap();
+        assert_eq!(e230_solver_counts(&guest).1, guest_idle);
+
+        // The genuinely sampled outer support point changes, not merely a
+        // field revision or center height. Guest sees local new tilt from
+        // verified terrain data even before any robot pose delta is applied.
+        actual_heat(&mut host, rim, 0.010, 1_000_000_000_000);
+        replicate_real_terrain(&host, &mut guest);
+        guest.world_mut().run_system_once(render).unwrap();
+        let guest_rim = e230_solver_counts(&guest).1;
+        for (&bot, &n) in &guest_idle {
+            assert_eq!(guest_rim[&bot], n + usize::from(bot == id));
+        }
+        assert_ne!(
+            visual_poses(&mut guest)[&id].1,
+            idle_poses[&id].1,
+            "actual support rim tilt must update despite unchanged Robots snapshot"
+        );
+        contact_tick(&mut host);
+        let after_rim = e230_solver_counts(&host);
+        for (&bot, &n) in &idle_counts.0 {
+            assert_eq!(after_rim.0[&bot], n + usize::from(bot == id));
+        }
+        for (&bot, &n) in &idle_counts.1 {
+            assert_eq!(after_rim.1[&bot], n + usize::from(bot == id));
+        }
+
+        // Clear all centre/rim supports using real E97, not a synthetic
+        // height. The authoritative body must descend to real E109 support.
+        let old_pos = host.world().resource::<Robots>().all[&id].pos;
+        actual_heat(
+            &mut host,
+            footprint_dir,
+            footprint_radius,
+            1_000_000_000_000,
+        );
+        for _ in 0..6 {
+            contact_tick(&mut host);
+        }
+        let new_pos = host.world().resource::<Robots>().all[&id].pos;
+        assert!(
+            old_pos.length() - new_pos.length() > 0.045,
+            "robot must physically settle after actual support melts"
+        );
+        let w = host.world();
+        let g = w.resource::<PlanetGrid>();
+        let c = VolumeContact::new(g, Some(w.resource::<IceWorld>())).unwrap();
+        let bot = &w.resource::<Robots>().all[&id];
+        let spec = c
+            .profile()
+            .strata
+            .fahrwerk
+            .robot(
+                &bot.key,
+                settings(w.resource::<Balancing>(), &bot.key)
+                    .unwrap()
+                    .breite_m,
+            )
+            .unwrap();
+        assert!(
+            bot.pos
+                .distance(parking_pose(&c, &spec, bot.pos.normalize(), bot.forward).unwrap())
+                < 1e-7
+        );
+        let warmed = e230_solver_counts(&host);
+        for (&bot, &n) in &idle_counts.0 {
+            if bot != id {
+                assert_eq!(warmed.0[&bot], n);
+            }
+        }
+        for (&bot, &n) in &idle_counts.1 {
+            if bot != id {
+                assert_eq!(warmed.1[&bot], n);
+            }
+        }
+        let confirmed = Replication::encode_all(host.world());
+        let pose_after = visual_poses(&mut host);
+        replicate_real_terrain(&host, &mut guest);
+        Replication::apply(guest.world_mut(), &confirmed).unwrap();
+        guest.world_mut().run_system_once(render).unwrap();
+        assert_eq!(Replication::encode_all(guest.world()), confirmed);
+        assert_eq!(visual_poses(&mut guest), pose_after);
+        let before_rejoin = e230_solver_counts(&guest).1;
+        guest.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;
+        guest.world_mut().run_system_once(render).unwrap();
+        assert_eq!(visual_poses(&mut guest), pose_after);
+        let after_rejoin = e230_solver_counts(&guest).1;
+        assert!(before_rejoin.iter().all(|(k, n)| after_rejoin[k] == n + 1));
+
+        // A live assignment must leave the parked cache immediately, then
+        // a real unassign re-enters it only after authoritative settlement.
+        let hex = host.world().resource::<PlanetGrid>().hex_at(new_pos);
+        host.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .pose
+            .pos = new_pos;
+        tick(
+            &mut host,
+            vec![Action {
+                player: PlayerId::HOST,
+                seq: 90,
+                kind: ActionKind::AssignRobot {
+                    robot: id,
+                    hex: Some(hex),
+                },
+            }],
+        );
+        assert_eq!(host.world().resource::<Robots>().all[&id].hex, Some(hex));
+        contact_tick(&mut host);
+        assert!(
+            !host
+                .world()
+                .resource::<RobotContacts>()
+                .parked
+                .contains_key(&id)
+        );
+        tick(
+            &mut host,
+            vec![Action {
+                player: PlayerId::HOST,
+                seq: 91,
+                kind: ActionKind::AssignRobot {
+                    robot: id,
+                    hex: None,
+                },
+            }],
+        );
+        for _ in 0..12 {
+            contact_tick(&mut host);
+        }
+        assert!(
+            host.world()
+                .resource::<RobotContacts>()
+                .parked
+                .contains_key(&id)
+        );
+        let rest = e230_solver_counts(&host);
+        contact_tick(&mut host);
+        assert_eq!(e230_solver_counts(&host), rest);
+        // Explicit new host snapshot epoch and support scale changes cannot
+        // reuse a cached footprint from the previous geometry/configuration.
+        host.world_mut().resource_mut::<SnapshotEpoch>().0 += 1;
+        contact_tick(&mut host);
+        let new_epoch = e230_solver_counts(&host);
+        assert!(rest.0.iter().all(|(k, n)| new_epoch.0[k] == n + 1));
+        host.world_mut()
+            .resource_mut::<Balancing>()
+            .automatisierung
+            .kleiner_roboter
+            .breite_m *= 1.01;
+        contact_tick(&mut host);
+        let scale = e230_solver_counts(&host);
+        for (&bot, &n) in &new_epoch.0 {
+            assert_eq!(scale.0[&bot], n + usize::from(bot.0 % 2 == 0));
+        }
+        eprintln!(
+            "E230 actual eight parked robots 12 idle ticks: zero refits/Robots change ticks; same-patch non-support heat zero refits; real rim only Robot0, full support settle_m={:.9}; Host/Gast real E97+Robots replica pose equal, epoch/assignment/config invalidation verified",
+            old_pos.length() - new_pos.length()
+        );
+    }
+
+    #[test]
+    fn e230_actual_deep_support_drop_keeps_settling_live_until_rest() {
+        let mut a = fixture(true);
+        setup_contact_test(&mut a);
+        // Find an actual natural thick-ice support, not a fabricated floor,
+        // using the same profile/parking solver. Test fixture only places
+        // the bot on an already-confirmed support (E231 buy tested above).
+        let (robot, extent, step, settle) = {
+            let w = a.world();
+            let g = w.resource::<PlanetGrid>();
+            let c = VolumeContact::new(g, Some(w.resource::<IceWorld>())).unwrap();
+            let key = "kleiner_roboter";
+            let spec = c
+                .profile()
+                .strata
+                .fahrwerk
+                .robot(
+                    key,
+                    settings(w.resource::<Balancing>(), key).unwrap().breite_m,
+                )
+                .unwrap();
+            let (pos, forward) = g
+                .ids()
+                .find_map(|h| {
+                    let d = g.center(h);
+                    let sample = c.volume.sample(g, d).ok()?;
+                    if !(0.5..=4.0).contains(&sample.remaining_m)
+                        || d.distance(c.volume.relief.start_direction()) * g.radius() < 120.
+                    {
+                        return None;
+                    }
+                    let f = d.any_orthonormal_vector();
+                    let pos = parking_pose(&c, &spec, d, f)?;
+                    let right = f.cross(d);
+                    if !spec.aufstand_m.iter().all(|p| {
+                        let q = (d * g.radius() + right * p[0] + f * p[1]).normalize();
+                        c.volume.sample(g, q).is_ok_and(|s| s.remaining_m > 0.4)
+                    }) {
+                        return None;
+                    }
+                    Some((pos, f))
+                })
+                .expect("real natural thick, traversable support plateau");
+            (
+                Robot {
+                    id: RobotId(0),
+                    key: key.into(),
+                    pos,
+                    forward,
+                    hex: None,
+                    working: false,
+                },
+                spec.half_extent() + 0.1,
+                spec.stufe_m,
+                c.profile().strata.fahrwerk.absinken_m_pro_s,
+            )
+        };
+        let original = robot.pos.length();
+        a.world_mut()
+            .resource_mut::<Robots>()
+            .all
+            .insert(robot.id, robot.clone());
+        a.world_mut().resource_mut::<Robots>().next = 1;
+        contact_tick(&mut a);
+        assert!(
+            a.world()
+                .resource::<RobotContacts>()
+                .parked
+                .contains_key(&robot.id)
+        );
+        actual_heat(&mut a, robot.pos.normalize(), extent, 1_000_000_000_000);
+        let target = {
+            let w = a.world();
+            let g = w.resource::<PlanetGrid>();
+            let c = VolumeContact::new(g, Some(w.resource::<IceWorld>())).unwrap();
+            let spec = c
+                .profile()
+                .strata
+                .fahrwerk
+                .robot(
+                    &robot.key,
+                    settings(w.resource::<Balancing>(), &robot.key)
+                        .unwrap()
+                        .breite_m,
+                )
+                .unwrap();
+            support_frame(&c, &spec, robot.pos, robot.forward)
+                .unwrap()
+                .radius_m
+                + spec.abstand_m
+        };
+        assert!(
+            original - target > step + settle / 30.,
+            "actual thick layer must require multiple settling ticks"
+        );
+        contact_tick(&mut a);
+        let first = a.world().resource::<Robots>().all[&robot.id].pos.length();
+        assert!(
+            ((original - first) - settle / 30.).abs() < 1e-7,
+            "no hidden teleport through deep real support"
+        );
+        assert!(
+            !a.world()
+                .resource::<RobotContacts>()
+                .parked
+                .contains_key(&robot.id)
+        );
+        let mut last = first;
+        let max_ticks = ((original - target) / settle * 30.).ceil() as usize + 4;
+        for _ in 0..max_ticks {
+            contact_tick(&mut a);
+            let now = a.world().resource::<Robots>().all[&robot.id].pos.length();
+            assert!(now <= last + 1e-7 && now >= target - 1e-7);
+            if last - target > step + 1e-7 {
+                assert!((last - now - settle / 30.).abs() < 1e-7);
+            }
+            last = now;
+            if a.world()
+                .resource::<RobotContacts>()
+                .parked
+                .contains_key(&robot.id)
+            {
+                break;
+            }
+        }
+        assert!(
+            (last - target).abs() < 1e-7
+                && a.world()
+                    .resource::<RobotContacts>()
+                    .parked
+                    .contains_key(&robot.id)
+        );
+        let counts = e230_solver_counts(&a);
+        let tick = replicated_robot_tick(&a);
+        contact_tick(&mut a);
+        assert_eq!(e230_solver_counts(&a), counts);
+        assert_eq!(replicated_robot_tick(&a), tick);
+        eprintln!(
+            "E230 actual natural deep support drop_m={:.9} first_step_m={:.9} no cache during settling",
+            original - target,
+            original - first
+        );
     }
 
     #[test]
@@ -1201,6 +2116,7 @@ mod volume_producer_tests {
         w.insert_resource(robots);
         w.insert_resource(time);
         w.init_resource::<Routes>();
+        w.init_resource::<RobotContacts>();
         w.init_resource::<TickHits>();
         let mut seen = BTreeSet::new();
         let mut approach_seen = false;

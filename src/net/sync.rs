@@ -27,6 +27,9 @@ use std::{
     path::PathBuf,
 };
 
+#[path = "sync/save_worker.rs"]
+mod save_worker;
+
 /// Ohne Änderungen kommt trotzdem jede Sekunde ein leeres Delta.
 const HEARTBEAT_TICKS: u32 = 30;
 /// Mindestabstand zweier Snapshots an denselben Gast.
@@ -333,6 +336,7 @@ fn handle_requests(world: &mut World) {
         for request in requests {
             match request {
                 NetRequest::Host { port } => {
+                    save_worker::cancel(world);
                     // Validate the frozen profile before replacing any round.
                     // A host port already owned by this connection is released
                     // before bind, exactly as with the old area mode.
@@ -359,6 +363,7 @@ fn handle_requests(world: &mut World) {
                     }
                 }
                 NetRequest::Join { address, code } => {
+                    save_worker::cancel(world);
                     if link.host.guest_present {
                         guest_left(world, &mut link.host, "Der Host tritt woanders bei");
                     }
@@ -367,17 +372,11 @@ fn handle_requests(world: &mut World) {
                     set_status(world, NetStatus::Connecting);
                 }
                 NetRequest::Save { path, exit_after } => {
-                    let result = save::path_or_default(path).and_then(|path| {
-                        save::save(world, &path)?;
-                        Ok(format!("Spielstand gespeichert: {}", path.display()))
-                    });
-                    let successful = result.is_ok();
+                    let result = save_worker::begin(world, path, exit_after);
                     save_result(world, result);
-                    if successful && exit_after {
-                        world.write_message(AppExit::Success);
-                    }
                 }
                 NetRequest::Load { path, port } => {
+                    save_worker::cancel(world);
                     let result = load_saved_round(world, &mut link, path, port);
                     save_result(world, result);
                 }
@@ -387,6 +386,7 @@ fn handle_requests(world: &mut World) {
                     }
                 }
                 NetRequest::Leave => {
+                    save_worker::cancel(world);
                     link.replace(None);
                     to_menu(world);
                     set_status(world, NetStatus::Offline);
@@ -1061,12 +1061,14 @@ impl Plugin for SyncPlugin {
             .init_resource::<NetLink>()
             .init_resource::<depth_sync::SnapshotWorkers>()
             .init_resource::<SaveNotice>()
+            .init_resource::<save_worker::SaveWorker>()
             .add_systems(
                 Update,
                 (
                     handle_requests,
                     guest_receive_in_menu,
                     depth_sync::reap_abandoned_snapshot_jobs,
+                    save_worker::poll,
                 )
                     .chain(),
             )
@@ -1503,6 +1505,357 @@ mod tests {
         println!(
             "E103 LOCALHOST initial {initial_ms}ms/{initial_bytes} bytes; repaired delayed delta {repaired_bytes} bytes; replacement {rejoin_ms}ms/{rejoin_bytes} bytes. Exact profile/patches/residual/ledger/radial height."
         );
+    }
+    // E228 independent CPU-save regression. Real existing host/guest transport
+    // and E97/E101 progression, with a test-only latch to hold the detached
+    // worker while the live host advances. No measured latency/FPS claim.
+    fn e228_host_round(app: &mut App, seed: u64) -> bevy::math::DVec3 {
+        use crate::{
+            balancing::strata::WorldSeed, game::home_base::HomeBase, shop::Inventory,
+            tools::use_tool::travel,
+        };
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata
+            .unwrap()
+            .freeze(WorldSeed(seed), &values.welt)
+            .unwrap();
+        begin_volume_session(app.world_mut(), Role::Host, PlayerId::HOST, values, profile).unwrap();
+        app.world_mut().run_schedule(StateTransition);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        let spawn = home_base::spawn_for(app.world(), PlayerId::HOST);
+        app.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::HOST, spawn);
+        let base = app.world().resource::<HomeBase>();
+        travel(base.anchor, base.forward, 24., 100.)
+    }
+    fn e228_save_request(app: &mut App, path: &std::path::Path, exit_after: bool) {
+        app.world_mut()
+            .resource_mut::<NetRequests>()
+            .0
+            .push(NetRequest::Save {
+                path: Some(path.to_owned()),
+                exit_after,
+            });
+        handle_requests(app.world_mut());
+    }
+    fn e228_wait(mut pred: impl FnMut() -> bool) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !pred() {
+            assert!(
+                std::time::Instant::now() < until,
+                "E228 bounded worker wait"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    fn e228_drain(app: &mut App) {
+        e228_wait(|| {
+            save_worker::poll(app.world_mut());
+            !app.world().resource::<save_worker::SaveWorker>().active()
+        });
+    }
+    fn e228_pending(app: &App) -> bool {
+        app.world().resource::<save_worker::SaveWorker>().active()
+    }
+    fn e228_notice(app: &App) -> &str {
+        app.world()
+            .resource::<SaveNotice>()
+            .0
+            .as_deref()
+            .unwrap_or("")
+    }
+    fn e228_temps(dir: &std::path::Path) -> usize {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|x| x == "tmp"))
+            .count()
+    }
+    #[test]
+    fn e228_worker_saves_exact_captured_tick_while_real_localhost_delta_and_heat_advance() {
+        use crate::{
+            economy::ledger::Ledger,
+            save::{
+                depth::{Envelope, SaveKind},
+                format_v4::{self, SaveSnapshot, SavedWorld},
+            },
+        };
+        let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        // Normal test save is in the unique fixture-owned outer directory,
+        // never the user's profile or the marked test root.
+        let path = f.dir.join("host-owned.eis");
+        let mut host = volume_net_app();
+        let dir = e228_host_round(&mut host, 77);
+        volume_heat(&mut host, dir, 317);
+        volume_heat(&mut host, dir, 1);
+        save::save(host.world(), &path).unwrap();
+        let old = std::fs::read(&path).unwrap();
+        let transport = Transport::host(0).unwrap();
+        let address = format!("127.0.0.1:{}", transport.local_port().unwrap());
+        let code = transport.invite_code().unwrap();
+        host.world_mut()
+            .resource_mut::<NetLink>()
+            .replace(Some(transport));
+        let mut guest = guest_app(address, code, 74.);
+        await_network(&mut host, &mut guest, |h, g| {
+            let h = h.world().resource::<NetLink>();
+            h.host.depth.ready
+                && !h.host.depth.pending()
+                && g.world().resource::<NetLink>().guest.ready
+        });
+        same_volume(&host, &guest, dir);
+        let epoch = guest.world().resource::<SnapshotEpoch>().0;
+        let old_seq = host.world().resource::<NetLink>().host.seq;
+        // Real next terrain delta is sent but guest hasn't acknowledged it.
+        volume_heat(&mut host, dir, 180);
+        host_receive(host.world_mut());
+        host_send(host.world_mut());
+        let link = host.world().resource::<NetLink>();
+        assert!(link.host.depth.ready && link.host.depth.pending() && link.host.seq > old_seq);
+        let captured = volume_fingerprint(host.world());
+        let captured_ledger = postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap();
+        let snapshot = SaveSnapshot {
+            balancing: host.world().resource::<Balancing>().clone(),
+            states: Replication::encode_persistent(host.world()),
+            world: SavedWorld::Volume(captured.clone()),
+        };
+        let body = format_v4::encode_payload(&snapshot).unwrap();
+        let mut exact = Envelope::for_payload(4, &body)
+            .unwrap()
+            .header_kind(SaveKind::Official)
+            .to_vec();
+        exact.extend_from_slice(&body);
+        let gate = host
+            .world_mut()
+            .resource_mut::<save_worker::SaveWorker>()
+            .gate(false, false);
+        e228_save_request(&mut host, &path, false);
+        assert!(e228_pending(&host));
+        assert!(e228_notice(&host).contains("Hintergrund"));
+        e228_wait(|| gate.reached());
+        assert!(
+            !host
+                .world()
+                .resource::<save_worker::SaveWorker>()
+                .finished()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        // Mutate the very same COW patch and wallet via genuine authoritative
+        // heat after capture, while the actual earlier delta is outstanding.
+        volume_heat(&mut host, dir, 321);
+        volume_heat(&mut host, dir, 1);
+        let later = volume_fingerprint(host.world());
+        assert!(later.simulation_tick > captured.simulation_tick);
+        assert_ne!(later.tiles, captured.tiles);
+        assert_ne!(
+            postcard::to_stdvec(host.world().resource::<Ledger>()).unwrap(),
+            captured_ledger
+        );
+        await_network(&mut host, &mut guest, |h, g| {
+            let link = h.world().resource::<NetLink>();
+            let tick = g
+                .world()
+                .resource::<IceWorld>()
+                .volume()
+                .unwrap()
+                .simulation_tick;
+            link.host.depth.ready && !link.host.depth.pending() && tick == later.simulation_tick
+        });
+        same_volume(&host, &guest, dir);
+        assert_eq!(
+            guest.world().resource::<SnapshotEpoch>().0,
+            epoch,
+            "no fallback snapshot"
+        );
+        save_worker::poll(host.world_mut());
+        assert!(e228_pending(&host) && host.should_exit().is_none());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            old,
+            "worker must not publish early"
+        );
+        gate.release();
+        e228_drain(&mut host);
+        assert!(e228_notice(&host).starts_with("Spielstand gespeichert:"));
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            exact,
+            "byte-for-byte existing V4 encoder at captured tick"
+        );
+        assert_eq!(e228_temps(&f.dir), 0);
+        assert_eq!(volume_fingerprint(host.world()), later);
+        assert_eq!(volume_fingerprint(guest.world()), later);
+        let mut restored = volume_net_app();
+        save::load(restored.world(), &path)
+            .unwrap()
+            .install(restored.world_mut(), Role::Solo);
+        restored.world_mut().run_schedule(StateTransition);
+        assert_eq!(volume_fingerprint(restored.world()), captured);
+        assert_eq!(
+            postcard::to_stdvec(restored.world().resource::<Ledger>()).unwrap(),
+            captured_ledger
+        );
+        println!(
+            "E228 CPU localhost: actual pending delta; captured tick {} exact {} bytes; host and guest continued to tick {} without replacement snapshot",
+            captured.simulation_tick,
+            exact.len(),
+            later.simulation_tick
+        );
+    }
+    #[test]
+    fn e228_worker_guards_invalid_and_cancelled_saves_retaining_one_slot_and_exit_intent() {
+        use crate::{
+            economy::ledger::Ledger,
+            save::depth::TEST_SAVE_MAGIC,
+            test_world::{Mode, fixture::Fixture},
+        };
+        let f = Fixture::new(Mode::Review);
+        let path = f.root.join("previous.eis");
+        let next = f.root.join("next.eis");
+        let abroad = f.dir.join("outside.eis");
+        let mut host = volume_net_app();
+        host.insert_resource(f.context());
+        let dir = e228_host_round(&mut host, 77);
+        volume_heat(&mut host, dir, 317);
+        save::save(host.world(), &path).unwrap();
+        let old = std::fs::read(&path).unwrap();
+        assert_eq!(&old[..8], TEST_SAVE_MAGIC);
+        host.insert_resource(Role::Guest);
+        e228_save_request(&mut host, &path, true);
+        assert!(!e228_pending(&host));
+        host.insert_resource(Role::Host);
+        e228_save_request(&mut host, &abroad, true);
+        assert!(!e228_pending(&host) && !abroad.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        let ledger = host.world().resource::<Ledger>().clone();
+        host.world_mut().resource_mut::<Ledger>().money = f64::NAN;
+        e228_save_request(&mut host, &path, true);
+        e228_drain(&mut host);
+        assert!(!e228_notice(&host).starts_with("Spielstand gespeichert:"));
+        assert!(host.should_exit().is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        assert_eq!(e228_temps(&f.root), 0);
+        host.insert_resource(ledger);
+        let gate = host
+            .world_mut()
+            .resource_mut::<save_worker::SaveWorker>()
+            .gate(true, true);
+        volume_heat(&mut host, dir, 321);
+        e228_save_request(&mut host, &path, true);
+        e228_wait(|| gate.reached());
+        let generation = host
+            .world()
+            .resource::<save_worker::SaveWorker>()
+            .generation();
+        assert_eq!(
+            e228_temps(&f.root),
+            1,
+            "actual flushed sibling, not published"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        // Explicit real menu Leave cancels, even when the worker is in an
+        // uninterruptible phase (represented only here by a bounded latch).
+        host.world_mut()
+            .resource_mut::<NetRequests>()
+            .0
+            .push(NetRequest::Leave);
+        handle_requests(host.world_mut());
+        host.world_mut().run_schedule(StateTransition);
+        assert_eq!(
+            *host.world().resource::<State<GameState>>().get(),
+            GameState::Menu
+        );
+        let _ = e228_host_round(&mut host, 88);
+        save_worker::poll(host.world_mut());
+        assert!(e228_pending(&host));
+        assert!(
+            !host
+                .world()
+                .resource::<save_worker::SaveWorker>()
+                .finished()
+        );
+        e228_save_request(&mut host, &next, false);
+        assert_eq!(
+            host.world()
+                .resource::<save_worker::SaveWorker>()
+                .generation(),
+            generation
+        );
+        assert!(e228_notice(&host).contains("läuft noch"));
+        assert!(!next.exists());
+        gate.release();
+        e228_drain(&mut host);
+        assert_eq!(e228_temps(&f.root), 0);
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        assert!(host.should_exit().is_none());
+        // New generation may write only after real reap. Valid current save
+        // with exit_after produces the original AppExit contract, not sooner.
+        e228_save_request(&mut host, &next, true);
+        e228_drain(&mut host);
+        assert!(e228_notice(&host).starts_with("Spielstand gespeichert:"));
+        assert_eq!(&std::fs::read(&next).unwrap()[..8], TEST_SAVE_MAGIC);
+        assert!(matches!(host.should_exit(), Some(AppExit::Success)));
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+    }
+    #[test]
+    fn e228_stale_finished_result_and_changed_e234_target_never_publish() {
+        use crate::test_world::{Mode, fixture::Fixture};
+        let f = Fixture::new(Mode::Review);
+        let official = f.dir.join("actual-official.eis");
+        let marked = f.root.join("explicit-test.eis");
+        let mut host = volume_net_app();
+        let dir = e228_host_round(&mut host, 77);
+        volume_heat(&mut host, dir, 317);
+        save::save(host.world(), &official).unwrap();
+        let official_bytes = std::fs::read(&official).unwrap();
+        host.insert_resource(f.context());
+        save::save(host.world(), &marked).unwrap();
+        let old = std::fs::read(&marked).unwrap();
+        let gate = host
+            .world_mut()
+            .resource_mut::<save_worker::SaveWorker>()
+            .gate(true, false);
+        volume_heat(&mut host, dir, 321);
+        e228_save_request(&mut host, &marked, true);
+        e228_wait(|| gate.reached());
+        gate.release();
+        e228_wait(|| {
+            host.world()
+                .resource::<save_worker::SaveWorker>()
+                .finished()
+        });
+        // No explicit Leave hook: direct session/snapshot epoch replacement
+        // before poll must discard an already finished successful result.
+        let new_epoch = host.world().resource::<SnapshotEpoch>().0.wrapping_add(1);
+        host.world_mut().resource_mut::<SnapshotEpoch>().0 = new_epoch;
+        e228_drain(&mut host);
+        assert_eq!(std::fs::read(&marked).unwrap(), old);
+        assert_eq!(e228_temps(&f.root), 0);
+        assert!(host.should_exit().is_none());
+        // A path that was valid at capture and at fsync can become forbidden
+        // before publication. Simulate an actual copied official V4, not a
+        // malicious path outside the fixture. The final E234 recheck rejects.
+        let gate = host
+            .world_mut()
+            .resource_mut::<save_worker::SaveWorker>()
+            .gate(true, false);
+        e228_save_request(&mut host, &marked, true);
+        e228_wait(|| gate.reached());
+        std::fs::copy(&official, &marked).unwrap();
+        gate.release();
+        e228_drain(&mut host);
+        assert_eq!(std::fs::read(&marked).unwrap(), official_bytes);
+        assert_eq!(std::fs::read(&official).unwrap(), official_bytes);
+        assert_eq!(e228_temps(&f.root), 0);
+        assert!(host.should_exit().is_none());
+        assert!(!e228_notice(&host).starts_with("Spielstand gespeichert:"));
     }
 }
 
