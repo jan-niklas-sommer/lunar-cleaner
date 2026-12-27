@@ -54,14 +54,9 @@ fn physical_hit(
     volume: &VolumeRound,
     eye: DVec3,
     look: DVec3,
+    range_m: f64,
 ) -> Option<SurfaceHit> {
-    let hit = raycast(
-        &DepthSurface::new(grid, volume),
-        eye,
-        look,
-        volume.profile.strata.scanner_reichweite_m,
-    )
-    .ok()??;
+    let hit = raycast(&DepthSurface::new(grid, volume), eye, look, range_m).ok()??;
     (hit.kind != ContactKind::StartsInside).then_some(hit)
 }
 
@@ -71,7 +66,14 @@ pub fn direction(
     eye: DVec3,
     look: DVec3,
 ) -> Option<DVec3> {
-    physical_hit(grid, volume, eye, look).map(|h| h.direction)
+    physical_hit(
+        grid,
+        volume,
+        eye,
+        look,
+        volume.profile.strata.scanner_reichweite_m,
+    )
+    .map(|h| h.direction)
 }
 fn column(
     volume: &VolumeRound,
@@ -182,6 +184,7 @@ struct Context {
     epoch: u64,
     seed: u64,
     level: usize,
+    range_bits: u64,
     tool: String,
 }
 #[derive(Clone, Debug)]
@@ -239,6 +242,27 @@ impl LocalScanCache {
         tool: &str,
         level: usize,
     ) -> ScanOutput {
+        self.update_researched(now, epoch, grid, volume, eye, look, tool, level, None)
+    }
+    /// Physical scan distance of the selected frozen Geology path. This does
+    /// not unlock deeper strata, nearby-vein fields or another scanner rank.
+    pub fn update_researched(
+        &mut self,
+        now: f64,
+        epoch: u64,
+        grid: &PlanetGrid,
+        volume: &VolumeRound,
+        eye: DVec3,
+        look: DVec3,
+        tool: &str,
+        level: usize,
+        research: Option<&crate::economy::research::ResearchState>,
+    ) -> ScanOutput {
+        let range_m = crate::economy::research::checked_scale(
+            volume.profile.strata.scanner_reichweite_m,
+            crate::economy::research::ResearchEffects::from_state(research).scanner_range,
+            "Scannerreichweite",
+        );
         let Some(look) = look.try_normalize() else {
             self.clear();
             return ScanOutput::default();
@@ -252,6 +276,7 @@ impl LocalScanCache {
             c.epoch == epoch
                 && c.seed == volume.profile.seed.0
                 && c.level == level
+                && c.range_bits == range_m.to_bits()
                 && c.tool == tool
         });
         let rewind = self.ray.as_ref().is_some_and(|r| now < r.at || seq < r.seq);
@@ -263,6 +288,7 @@ impl LocalScanCache {
                 epoch,
                 seed: volume.profile.seed.0,
                 level,
+                range_bits: range_m.to_bits(),
                 tool: tool.into(),
             });
         }
@@ -276,7 +302,7 @@ impl LocalScanCache {
             .as_ref()
             .is_none_or(|r| now - r.at >= AIM_REFRESH_S);
         if due && (moved || changed) {
-            let hit = physical_hit(grid, volume, eye, look);
+            let hit = physical_hit(grid, volume, eye, look, range_m);
             #[cfg(test)]
             {
                 self.rays += 1;
@@ -306,10 +332,7 @@ impl LocalScanCache {
         let to = hit.point - eye;
         let along = to.dot(look);
         let lateral = (to - look * along).length_squared();
-        if along < 0.0
-            || along > volume.profile.strata.scanner_reichweite_m
-            || lateral > HIT_APERTURE_M * HIT_APERTURE_M
-        {
+        if along < 0.0 || along > range_m || lateral > HIT_APERTURE_M * HIT_APERTURE_M {
             return ScanOutput {
                 pending: true,
                 ..Default::default()
@@ -458,6 +481,64 @@ mod tests {
         let home = HomeBase::preview(&grid, &values.homebase);
         let volume = VolumeRound::new(profile, &grid, &home).unwrap();
         (values, grid, volume)
+    }
+
+    #[test]
+    fn e128_geology_extends_real_scanner_ray_without_unlocking_levels_and_invalidates_cache() {
+        use crate::economy::research::{ResearchNode, ResearchTrack, fixture_research};
+        let (_, grid, volume) = fixture();
+        let geo = fixture_research(&[ResearchNode::new(ResearchTrack::Geology, 1)]);
+        let therm = fixture_research(&[ResearchNode::new(ResearchTrack::Thermodynamics, 1)]);
+        let zero = fixture_research(&[]);
+        let dir = volume.relief.start_direction();
+        let outer = volume.outer_radius(&grid, dir).unwrap();
+        let base = volume.profile.strata.scanner_reichweite_m;
+        let eye = dir * (outer + base * 1.04);
+        let mut cache = LocalScanCache::default();
+        assert!(
+            cache
+                .update(1., 1, &grid, &volume, eye, -dir, "atem", 1)
+                .reading
+                .is_none()
+        );
+        assert!(
+            cache
+                .update_researched(1.001, 1, &grid, &volume, eye, -dir, "atem", 1, Some(&zero))
+                .reading
+                .is_none()
+        );
+        assert!(
+            cache
+                .update_researched(1.002, 1, &grid, &volume, eye, -dir, "atem", 1, Some(&therm))
+                .reading
+                .is_none()
+        );
+        let result =
+            cache.update_researched(1.003, 1, &grid, &volume, eye, -dir, "atem", 1, Some(&geo));
+        let reading = result
+            .reading
+            .expect("actual physical ray into Geology extra range");
+        assert!(reading.material.is_some());
+        assert!(reading.remaining.is_none());
+        assert!(reading.layers.is_empty());
+        assert_eq!(reading.nearby_samples, 0);
+        // Same epoch, position, clock cadence and unlock. Losing the rank
+        // must immediately discard now out-of-range data, not wait 75 ms.
+        assert!(
+            cache
+                .update_researched(1.004, 1, &grid, &volume, eye, -dir, "atem", 1, Some(&zero))
+                .reading
+                .is_none()
+        );
+        let close = dir * (outer + base * 0.9);
+        let ordinary = cache.update(1.2, 2, &grid, &volume, close, -dir, "atem", 3);
+        let rank0 =
+            cache.update_researched(1.2, 3, &grid, &volume, close, -dir, "atem", 3, Some(&zero));
+        assert_eq!(ordinary.reading, rank0.reading);
+        println!(
+            "E128 true scanner ray: base {base:.1}m, geology rank1 {:.2}m, tested outside base with unchanged rank1 information",
+            base * geo.effects().scanner_range
+        );
     }
 
     #[test]

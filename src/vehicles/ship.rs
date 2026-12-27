@@ -232,6 +232,7 @@ fn charge_ships(
     mut transfers: Option<ResMut<crate::fx::machines::MachineSupplyTick>>,
     ice: Option<Res<IceWorld>>,
     epoch: Option<Res<SnapshotEpoch>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut turn: Local<SupplyTurn>,
 ) {
     let dt = time.delta_secs_f64();
@@ -244,8 +245,13 @@ fn charge_ships(
         if id != ship.id || !is_ship(ship) || ship.flying || ship.intent.fly {
             continue;
         }
-        let Some((direction, capacity, wanted)) = supply_need(ship, &values, CHARGE_SPEED, 0.0)
-        else {
+        let Some((direction, capacity, wanted)) = supply_need(
+            ship,
+            &values,
+            CHARGE_SPEED,
+            0.0,
+            research.as_deref().filter(|_| contact.is_some()),
+        ) else {
             continue;
         };
         // Reichweite gilt am Boden, nicht ab der Schwebehöhe.
@@ -308,6 +314,7 @@ fn thaw_with_ships(
     ice: Option<Res<IceWorld>>,
     mut tracks: ResMut<ShipTracks>,
     mut hits: ResMut<TickHits>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
 ) {
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
     let volume = ice.as_deref().and_then(IceWorld::volume);
@@ -338,6 +345,8 @@ fn thaw_with_ships(
             .expect("fahrzeuge.raumschiff.verbrauch_kw fehlt")
             * dt
             / 3600.0;
+        let need =
+            ship.work_demand_researched(need, research.as_deref().filter(|_| volume.is_some()));
         let share = if need > 0.0 {
             (ship.energy / need).min(1.0)
         } else {
@@ -568,8 +577,12 @@ fn grouped(number: u64) -> String {
     text
 }
 
-fn charge_level(ship: &Vehicle, values: &Balancing) -> f64 {
-    let capacity = ship.capacity(values);
+fn charge_level(
+    ship: &Vehicle,
+    values: &Balancing,
+    research: Option<&crate::economy::research::ResearchState>,
+) -> f64 {
+    let capacity = ship.capacity_researched(values, research);
     if capacity > 0.0 {
         (ship.energy / capacity).clamp(0.0, 1.0)
     } else {
@@ -583,6 +596,7 @@ fn show_hud(
     local: Res<LocalPlayer>,
     fleet: Res<Fleet>,
     buildings: Res<Buildings>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut lines: ResMut<HudLines>,
 ) {
     let Some(ship) = local_ship(&fleet, local.0) else {
@@ -598,7 +612,7 @@ fn show_hud(
         // direkt aus Fleet; eine doppelte HudLines-Anzeige kann veraltet sein.
         (false, false) => "Schwebemodus",
     };
-    let level = charge_level(ship, &values);
+    let level = charge_level(ship, &values, research.as_deref());
     let mut text = format!("Raumschiff: {mode} · Akku {:.0} %", (level * 100.0).ceil());
     if level <= LOW_ENERGY {
         let here = ship.pos.normalize();
@@ -826,6 +840,7 @@ fn update_ships(
     grid: Res<PlanetGrid>,
     ice: Option<Res<IceWorld>>,
     fleet: Res<Fleet>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut parts: Query<(
         &ShipPart,
         &mut Transform,
@@ -882,7 +897,7 @@ fn update_ships(
                 }
             }
             PartKind::Battery => {
-                let level = charge_level(ship, &values) as f32;
+                let level = charge_level(ship, &values, research.as_deref()) as f32;
                 visible = level > 0.0;
                 if visible {
                     place.scale.x = BATTERY_M * level;
@@ -999,6 +1014,50 @@ mod vehicle_supply_tests {
     }
 
     #[test]
+    fn e128_engineering_charge_only_from_real_storage() {
+        use crate::economy::research::{ResearchNode, ResearchTrack, fixture_research};
+        use crate::supply::solar::SolarPlugin;
+        use crate::vehicles::flame::supply_fair_tests::{FIRST, SECOND, energies, fixture};
+        let (mut app, points) = fixture([VehicleKind::Raumschiff; 2], [HOVER_M; 2], true);
+        app.add_plugins(SolarPlugin)
+            .add_systems(FixedUpdate, charge_ships.in_set(SimSet::Systems));
+        let mut buildings = Buildings::default();
+        let store = BuildingId(1);
+        insert_building(&mut buildings, 1, BuildKind::Speicher, points[0]);
+        let base = app.world().resource::<Fleet>().all[&FIRST]
+            .capacity(app.world().resource::<Balancing>());
+        {
+            let mut f = app.world_mut().resource_mut::<Fleet>();
+            f.all.get_mut(&FIRST).unwrap().energy = base;
+            f.all.get_mut(&SECOND).unwrap().speed = 3.;
+        }
+        let research = fixture_research(&[ResearchNode::new(ResearchTrack::Engineering, 1)]);
+        let cap = app.world().resource::<Fleet>().all[&FIRST]
+            .capacity_researched(app.world().resource::<Balancing>(), Some(&research));
+        assert!(cap > base);
+        let mut power = PowerNetwork::default();
+        power.stored_kwh.insert(store, 0.);
+        app.insert_resource(buildings)
+            .insert_resource(power)
+            .insert_resource(research);
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(energies(app.world())[&FIRST], base);
+        let stock = 100.;
+        app.world_mut()
+            .resource_mut::<PowerNetwork>()
+            .stored_kwh
+            .insert(store, stock);
+        app.world_mut().run_schedule(FixedUpdate);
+        let w = app.world();
+        let power = w.resource::<PowerNetwork>();
+        let received = power.delivered_kwh[&store];
+        assert!(received > 0. && received <= cap - base);
+        assert!((stock - power.stored_kwh[&store] - received).abs() < 1e-9);
+        assert!((energies(w)[&FIRST] - base - received).abs() < 1e-9);
+        println!("E128 real stored charge: base {base}, capacity {cap}, real transfer {received}");
+    }
+
+    #[test]
     fn ship_only_works_in_hover_and_recharges_from_storage() {
         let b = values();
         let r = b.welt.radius_m as f64;
@@ -1078,6 +1137,77 @@ mod volume_producer_tests {
     use super::*;
     use crate::vehicles::fleet::vehicle_supply_tests::{clock, values, vehicle};
     use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn e128_engineering_reduces_actual_ship_hover_work_energy() {
+        use crate::economy::research::{ResearchNode, ResearchTrack, fixture_research};
+        let run = |research: Option<crate::economy::research::ResearchState>| {
+            let b = values();
+            let r = f64::from(b.welt.radius_m);
+            let grid = PlanetGrid::new(r, b.welt.hex_ziel_m2);
+            let ice = thermal::fixture_volume_ice(&b, &grid);
+            let up = thermal::fixture_work_direction(&ice, &grid, 22.);
+            let heading = up.any_orthonormal_vector();
+            let hover = ice
+                .volume()
+                .unwrap()
+                .profile
+                .strata
+                .fahrwerk
+                .vehicle(VehicleKind::Raumschiff)
+                .abstand_m;
+            let mut v = vehicle(VehicleKind::Raumschiff, up * (r + hover));
+            v.forward = heading;
+            v.energy = 10.;
+            v.intent.work = true;
+            let id = v.id;
+            let mut f = Fleet::default();
+            f.all.insert(id, v);
+            let mut w = World::new();
+            w.insert_resource(b);
+            w.insert_resource(grid);
+            w.insert_resource(ice);
+            w.insert_resource(f);
+            w.insert_resource(clock());
+            w.init_resource::<ShipTracks>();
+            w.init_resource::<TickHits>();
+            if let Some(state) = research {
+                w.insert_resource(state);
+            }
+            w.run_system_once(thaw_with_ships).unwrap();
+            assert!(w.resource::<TickHits>().0.is_empty());
+            w.resource_mut::<Fleet>().all.get_mut(&id).unwrap().pos =
+                crate::tools::use_tool::travel(up, heading, 2., r) * (r + hover);
+            w.run_system_once(thaw_with_ships).unwrap();
+            assert_eq!(w.resource::<TickHits>().0.len(), 1);
+            let spent = 10. - w.resource::<Fleet>().all[&id].energy;
+            let hit = w.resource::<TickHits>().0[0];
+            {
+                let mut f = w.resource_mut::<Fleet>();
+                let ship = f.all.get_mut(&id).unwrap();
+                ship.intent.fly = true;
+                ship.flying = true;
+            }
+            w.resource_mut::<TickHits>().0.clear();
+            w.run_system_once(thaw_with_ships).unwrap();
+            assert!(w.resource::<TickHits>().0.is_empty());
+            assert_eq!(w.resource::<Fleet>().all[&id].energy, 10. - spent);
+            (spent, hit)
+        };
+        let old = run(None);
+        let zero = run(Some(fixture_research(&[])));
+        let state = fixture_research(&[ResearchNode::new(ResearchTrack::Engineering, 1)]);
+        let factor = state.effects().machine_drive_efficiency;
+        let upgraded = run(Some(state));
+        assert_eq!(old, zero);
+        assert_eq!(upgraded.1, old.1);
+        assert!((upgraded.0 - old.0 / factor).abs() < 1e-12);
+        assert!(upgraded.0 < old.0);
+        println!(
+            "E128 real supported ship work with same accepted game lane: baseline {:.9} kWh, engineering {:.9} kWh",
+            old.0, upgraded.0
+        );
+    }
+
     #[test]
     fn ship_only_offers_heat_for_actual_powered_hover_segment() {
         let b = values();

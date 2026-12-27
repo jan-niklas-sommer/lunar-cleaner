@@ -223,6 +223,50 @@ pub struct ResearchEffects {
     pub plasma_process: f64,
 }
 
+impl Default for ResearchEffects {
+    fn default() -> Self {
+        Self {
+            normal_heat: 1.,
+            scanner_range: 1.,
+            resource_yield: 1.,
+            machine_storage_capacity: 1.,
+            machine_drive_efficiency: 1.,
+            autonomous_route_efficiency: 1.,
+            plasma_process: 1.,
+        }
+    }
+}
+impl ResearchEffects {
+    pub fn from_state(state: Option<&ResearchState>) -> Self {
+        state.map(ResearchState::effects).unwrap_or_default()
+    }
+    /// Abstract game melt offer only: the fantasy Plasma family is deliberately
+    /// separate from ordinary heat; never compound two research factors.
+    pub fn melt_factor(self, family: crate::balancing::strata::ToolFamily) -> f64 {
+        if family == crate::balancing::strata::ToolFamily::Plasma {
+            self.plasma_process
+        } else {
+            self.normal_heat
+        }
+    }
+}
+/// Keep legacy/rank-zero arithmetic bit-identical. A custom pathological
+/// profile may never emit nonfinite capacities or movement demands.
+pub(crate) fn checked_scale(base: f64, factor: f64, consumer: &str) -> f64 {
+    if factor == 1. || base == 0. {
+        return base;
+    }
+    let scaled = base * factor;
+    if !scaled.is_finite() || scaled <= 0. {
+        error!(
+            "Forschungsfaktor fuer {consumer} nicht darstellbar; unveraenderter Basiswert {base}"
+        );
+        base
+    } else {
+        scaled
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResearchRequest {
     // Sender/sequence are the normal validated authority Action order;
@@ -753,6 +797,45 @@ pub(crate) fn local_ui(
     while outcomes.completed.len() > MAX_RECENT_PER_PLAYER {
         outcomes.completed.pop_first();
     }
+}
+
+/// Consumer fixtures buy every requested rank through the actual shared
+/// wallet and validated prerequisite logic, not fabricated rank bytes.
+#[cfg(test)]
+pub(crate) fn fixture_research(nodes: &[ResearchNode]) -> ResearchState {
+    use crate::session::types::PlayerPose;
+    use bevy::math::DVec3;
+    let profile = CampaignSettings::parse_fragment(include_str!(
+        "../../assets/campaign-profiles/playtest_kompakt.toml"
+    ))
+    .unwrap();
+    let mut ledger = Ledger::default();
+    ledger.money = 10_000.;
+    let mut players = Players::default();
+    players.join(
+        PlayerId::HOST,
+        PlayerPose {
+            pos: DVec3::Y,
+            look: DVec3::Z,
+        },
+    );
+    let mut state = ResearchState::from_frozen(&profile).unwrap();
+    for (i, &target) in nodes.iter().enumerate() {
+        let receipt = state.purchase(
+            &mut ledger,
+            Role::Host,
+            &players,
+            ResearchRequest {
+                order: OrderId {
+                    player: PlayerId::HOST,
+                    seq: i as u32 + 1,
+                },
+                target,
+            },
+        );
+        assert_eq!(receipt.status, PurchaseStatus::Purchased);
+    }
+    state
 }
 
 #[cfg(test)]
