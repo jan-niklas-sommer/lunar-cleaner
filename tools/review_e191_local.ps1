@@ -67,6 +67,7 @@ $child=@{'EISPLANET_TEST_WORLD'=$root;'LOCALAPPDATA'=$profile;'APPDATA'=$profile
 if($CozyHomeCapture){$child['EISPLANET_E191_COZY_HOME_CAPTURE']='1'}
 function Assert-PhaseReceipt([string[]]$receipt,[string]$phase,[bool]$cozy) {
     $expected=if($phase-eq'prepare'){4}else{2}
+    if($cozy){$expected++}
     if('pixel_gate=passed' -notin $receipt -or "accepted_screenshots=$expected" -notin $receipt){throw "E191 $phase capture gate receipt missing; functional-only/black PNG is not visual evidence."}
     if($cozy -ne ('cozy_home_capture=passed' -in $receipt)){throw "E191 $phase Cozy Home gate receipt does not match the explicitly requested mode."}
 }
@@ -105,7 +106,9 @@ $prefHash=(Get-FileHash -LiteralPath $prefPath -Algorithm SHA256).Hash
 $reportHash=Report-Fingerprints
 Run-Phase 'restart'
 if((Get-FileHash -LiteralPath $prefPath -Algorithm SHA256).Hash -ne $prefHash -or (Report-Fingerprints) -ne $reportHash){throw 'Preferences/report changed during read-only restart check.'}
-foreach($name in 'main-de.png','draft-en.png','main-en.png','report-review.png','restart-main-en.png','restart-settings-en.png'){
+$captures=@('main-de.png','draft-en.png','main-en.png','report-review.png','restart-main-en.png','restart-settings-en.png')
+if($CozyHomeCapture){$captures+=@('draft-graphics-en.png','restart-graphics-en.png')}
+foreach($name in $captures){
     $file=Get-Item -LiteralPath (Join-Path $proof $name)
     $f=[IO.File]::OpenRead($file.FullName)
     try {

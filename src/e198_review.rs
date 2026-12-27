@@ -644,7 +644,8 @@ fn frame(world: &mut World) {
         }
         match r.stage {
             0 if game == GameState::Menu && mode == InputMode::Menu && count == Some(0) => {
-                menu(world, &mut r, w, "menu:Solo", 1)
+                let next={let mut q=world.query::<(Entity,&WidgetKey)>();crate::review_ui::next_solo_route(q.iter(world))};
+                if let Some((_,key,terminal))=next{menu(world,&mut r,w,key,if terminal{1}else{0});}
             }
             1 if game == GameState::Playing
                 && mode == InputMode::Play

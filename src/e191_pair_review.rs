@@ -436,14 +436,8 @@ impl Rect {
             && p.y < self.bottom as f32
     }
 }
-fn screen() -> Rect {
-    Rect {
-        left: 0,
-        top: 0,
-        right: SIZE.0 as usize,
-        bottom: SIZE.1 as usize,
-    }
-}
+fn screen()->Rect{screen_at(SIZE)}
+fn screen_at(size:(u32,u32))->Rect{Rect{left:0,top:0,right:size.0 as usize,bottom:size.1 as usize}}
 #[derive(Clone)]
 struct Label {
     text: &'static str,
@@ -469,7 +463,7 @@ const PAUSE_DE: &[Label] = &[
         key: None,
     },
     Label {
-        text: "Weiter",
+        text: "Fortsetzen",
         key: Some("menu:Resume"),
     },
     Label {
@@ -557,6 +551,7 @@ struct Probe<'w, 's> {
             &'static ComputedUiRenderTargetInfo,
             &'static TextLayoutInfo,
             Option<&'static CalculatedClip>,
+            Option<&'static crate::menu::theme::TypeRole>,
         ),
     >,
     cameras: Query<'w, 's, (&'static Camera, &'static RenderTarget)>,
@@ -570,6 +565,7 @@ struct Probe<'w, 's> {
             &'static WidgetKey,
             &'static InheritedVisibility,
             &'static ComputedNode,
+            &'static EditableText,
         ),
         With<EditableText>,
     >,
@@ -603,27 +599,27 @@ impl Probe<'_, '_> {
         }
         false
     }
-    fn witness(&self, labels: &[Label], secret: &str) -> Option<Witness> {
-        let primary = self.primary.single().ok()?;
-        if self.fields.iter().any(|(key, visible, node)| {
+    fn witness(&self,labels:&[Label],secret:&str)->Option<Witness>{self.witness_at(labels,secret,SIZE,false)}
+    fn witness_at(&self,labels:&[Label],secret:&str,size:(u32,u32),empty_join:bool)->Option<Witness>{
+        let primary=self.primary.single().ok()?;
+        if self.fields.iter().any(|(key,visible,node,text)|{
             visible.get()
                 && !node.is_empty()
                 && matches!(
                     key.0.as_str(),
                     "field:Address" | "field:Code" | "field:Port"
-                )
+                ) && !(empty_join&&text.value().is_empty()&&matches!(key.0.as_str(),"field:Address"|"field:Code"))
         }) {
             return None;
         }
         let mut slots = vec![Vec::<(Entity, Entity, Rect)>::new(); labels.len()];
-        for (entity, text, color, node, transform, visible, target, info, layout, clip) in
-            &self.texts
+        for (entity,text,color,node,transform,visible,target,info,layout,clip,role) in &self.texts
         {
             if !visible.get()
                 || node.is_empty()
                 || color.0.alpha() <= 0.1
                 || layout.glyphs.is_empty()
-                || info.physical_size() != UVec2::new(SIZE.0, SIZE.1)
+                || info.physical_size()!=UVec2::new(size.0,size.1)
             {
                 continue;
             }
@@ -644,8 +640,9 @@ impl Probe<'_, '_> {
                 return None;
             }
             for (i, label) in labels.iter().enumerate() {
-                if text.0.trim() != label.text
-                    || label.key.is_some_and(|key| !self.owner(entity, key))
+                if text.0.trim()!=label.text
+                    || (matches!(label.text,"Language"|"Sprache")&&role!=Some(&crate::menu::theme::TypeRole::Heading))
+                    || label.key.is_some_and(|key|!self.owner(entity,key))
                 {
                     continue;
                 }
@@ -662,7 +659,7 @@ impl Probe<'_, '_> {
                         Vec2::new(half.x, half.y),
                     ] {
                         let p = transform.affine().transform_point2(origin + d);
-                        if !screen().contains(p) || clip.is_some_and(|c| !c.contains_point(p)) {
+                        if !screen_at(size).contains(p)||clip.is_some_and(|c|!c.contains_point(p)) {
                             valid = false;
                             break;
                         }
@@ -679,8 +676,8 @@ impl Probe<'_, '_> {
                 let rect = Rect {
                     left: (min.x.floor() - 4.).max(0.) as usize,
                     top: (min.y.floor() - 4.).max(0.) as usize,
-                    right: (max.x.ceil() + 4.).min(SIZE.0 as f32) as usize,
-                    bottom: (max.y.ceil() + 4.).min(SIZE.1 as f32) as usize,
+                    right:(max.x.ceil()+4.).min(size.0 as f32) as usize,
+                    bottom:(max.y.ceil()+4.).min(size.1 as f32) as usize,
                 };
                 if rect.left < rect.right && rect.top < rect.bottom {
                     slots[i].push((camera, entity, rect));
@@ -711,8 +708,9 @@ fn witness(world: &mut World, labels: &[Label], secret: &str) -> Option<Witness>
     let mut state = SystemState::<Probe>::new(world);
     state.get(world).ok()?.witness(labels, secret)
 }
-fn pixels(width: u32, height: u32, rgb: &[u8], w: &Witness, world_visible: bool) -> bool {
-    if (width, height) != SIZE || rgb.len() != width as usize * height as usize * 3 {
+fn pixels(width:u32,height:u32,rgb:&[u8],w:&Witness,world_visible:bool)->bool{pixels_at(width,height,rgb,w,world_visible,SIZE)}
+fn pixels_at(width:u32,height:u32,rgb:&[u8],w:&Witness,world_visible:bool,size:(u32,u32))->bool{
+    if (width,height)!=size || rgb.len() != width as usize * height as usize * 3 {
         return false;
     }
     for (_, r) in &w.anchors {
@@ -812,6 +810,8 @@ impl Review {
     }
     fn no_save(&self) -> bool {
         absent(&self.profile.join("Eisplanet/spielstand.eis"))
+            && absent(&self.profile.join("Eisplanet/spielstand.campaign.eis"))
+            && crate::save::mode_slots(test_world::active()).is_ok_and(|slots|slots.is_empty())
     }
     fn secret(&self) -> &str {
         self.invite.as_ref().map_or("", |i| i.code.as_str())
@@ -925,7 +925,8 @@ fn widget(world: &mut World, key: &str) -> Option<Entity> {
     let e = found.next()?;
     found.next().is_none().then_some(e)
 }
-fn control_visible(world: &World, e: Entity) -> bool {
+fn control_visible(world:&World,e:Entity)->bool{control_visible_at(world,e,SIZE)}
+fn control_visible_at(world:&World,e:Entity,size:(u32,u32))->bool{
     let (Some(node), Some(t), Some(v), Some(info), Some(target)) = (
         world.get::<ComputedNode>(e),
         world.get::<UiGlobalTransform>(e),
@@ -937,7 +938,7 @@ fn control_visible(world: &World, e: Entity) -> bool {
     };
     if !v.get()
         || node.is_empty()
-        || info.physical_size() != UVec2::new(SIZE.0, SIZE.1)
+        || info.physical_size()!=UVec2::new(size.0,size.1)
         || world.get::<InteractionDisabled>(e).is_some()
     {
         return false;
@@ -968,7 +969,7 @@ fn control_visible(world: &World, e: Entity) -> bool {
     .into_iter()
     .all(|p| {
         let x = t.affine().transform_point2(p);
-        screen().contains(x)
+        screen_at(size).contains(x)
             && world
                 .get::<CalculatedClip>(e)
                 .is_none_or(|c| c.contains_point(x))
@@ -1281,20 +1282,22 @@ fn finish(world: &mut World, r: &mut Review, success: bool, reason: &'static str
     });
 }
 fn host_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'static str> {
-    if r.step >= 4 && world.resource::<Preferences>() != &r.baseline {
+    if (4..=10).contains(&r.step) && world.resource::<Preferences>() != &r.baseline {
         return Err("host local preferences unexpectedly changed");
     }
-    if r.step >= 5 {
+    if (5..=10).contains(&r.step) {
         require_round(world, r)?;
         if Some(world.resource::<SnapshotEpoch>().0) != r.host_epoch || !r.original_disk() {
             return Err("host round or isolated prefs changed during reconnect");
         }
     }
     match r.step {
-        0 => action(world, r, w, "menu:OpenHost", 1),
-        1 => action(world, r, w, "menu:AdvancedHost", 2),
-        2 => edit_field(world, r, w, "field:Port", "0", 3),
-        3 => action(world, r, w, "menu:Host", 4),
+        0 => action(world,r,w,"menu:OpenCoop",11),
+        11 => action(world,r,w,"menu:OpenHost",1),
+        1 => action(world,r,w,"menu:AdvancedHost",2),
+        2 => edit_field(world,r,w,"field:Port","0",12),
+        12 => action(world,r,w,"menu:OpenCreate",3),
+        3 => action(world,r,w,"menu:CampaignHost",4),
         4 => {
             if local_playing(world, Peer::Host, Link::Waiting)
                 && *world.resource::<InputMode>() == InputMode::Menu
@@ -1420,8 +1423,9 @@ fn guest_frame(world: &mut World, r: &mut Review, w: Entity) -> Result<(), &'sta
                 r.invite = Some(invite);
                 r.relay = Some(relay);
             }
-            action(world, r, w, "menu:OpenJoin", 1);
+            action(world,r,w,"menu:OpenCoop",20);
         }
+        20=>action(world,r,w,"menu:OpenJoin",1),
         1 => {
             let address = r.relay.as_ref().unwrap().address();
             edit_field(world, r, w, "field:Address", &address, 2);
@@ -1647,7 +1651,193 @@ fn frame(world: &mut World) {
         }
     });
 }
+// E237: a separate opt-in real local menu/input/save/load proof. Reuse the
+// exact UI glyph/viewport readback gates above, not a second menu or world.
+const E237_FLAG:&str="EISPLANET_REVIEW_E237_NAVIGATION";
+const E237_SEED:u64=42;
+#[derive(Resource)]
+struct MenuReview{
+    profile:PathBuf,proof:PathBuf,baseline:Preferences,original:Vec<u8>,size:(u32,u32),
+    step:u8,from:Instant,since:Instant,armed:Option<(Entity,Instant)>,release:Option<(KeyCode,Key)>,
+    photo:Option<Photo>,captures:u8,slot:Option<crate::save::ModeSlot>,saved:Option<Vec<u8>>,
+    initial_epoch:Option<u64>,world_id:Option<crate::session::mode::WorldId>,done:bool,
+}
+impl MenuReview{
+    fn next(&mut self,step:u8){self.step=step;self.since=Instant::now();self.armed=None;self.photo=None;info!("E237 MENU stage={step}");}
+    fn lang(&self)->LocalLanguage{self.baseline.language}
+    fn prefs_ok(&self)->bool{read_small(&self.profile.join("Eisplanet/einstellungen.toml"),128).as_ref()==Some(&self.original)}
+}
+fn prepare_e237()->Option<MenuReview>{
+    if std::env::var(E237_FLAG).ok().as_deref()!=Some("1")||std::env::args_os().count()!=1{return None;}
+    if std::env::vars_os().any(|(key,_)|{let key=key.to_string_lossy();(key.starts_with("EISPLANET_")||key.starts_with("LUNEX_"))&&!matches!(key.as_ref(),E237_FLAG|"EISPLANET_REVIEW_E237_COMMIT"|"EISPLANET_TEST_WORLD"|"EISPLANET_REVIEW_SIZE"|"EISPLANET_VOLUME")} ){return None;}
+    if std::env::var("EISPLANET_VOLUME").ok().as_deref()!=Some("1"){return None;}
+    let id=build_id()?;
+    if id.version().contains("dirty")||id.commit()!=std::env::var("EISPLANET_REVIEW_E237_COMMIT").ok()?{return None;}
+    let size=crate::review_ui::size();if !matches!(size,(1280,720)|(2560,1080)){return None;}
+    let ctx=test_world::active();if ctx.mode()!=Mode::Review{return None;}
+    let root=ctx.root()?;let suffix=root.file_name()?.to_str()?.strip_prefix("e237-native-")?;
+    if suffix.is_empty()||!suffix.bytes().all(|c|c.is_ascii_alphanumeric()||b"._-".contains(&c)){return None;}
+    let profile=ctx.data_root()?.to_owned();let proof=root.join("proof");
+    if profile!=root.join("profile")||!local_folder(root)||!local_folder(&profile)||!local_folder(&proof)||!local_folder(&profile.join("Eisplanet"))||fs::read_dir(&proof).ok()?.next().is_some(){return None;}
+    for key in ["LOCALAPPDATA","APPDATA","XDG_DATA_HOME"]{if PathBuf::from(std::env::var_os(key)?)!=profile{return None;}}
+    let dir=profile.join("Eisplanet");
+    if !absent(&dir.join("spielstand.eis"))||!absent(&dir.join("spielstand.campaign.eis"))||!crate::save::mode_slots(ctx).ok()?.is_empty(){return None;}
+    let original=read_small(&dir.join("einstellungen.toml"),128)?;
+    if ![b"master = 0.0".as_slice(),b"master = 0.0\nlanguage = \"en\"".as_slice()].contains(&original.as_slice()){return None;}
+    let baseline=Preferences::load();let mut expected=Preferences::default();expected.master=0.;
+    if original==b"master = 0.0\nlanguage = \"en\""{expected.language=LocalLanguage::En;}
+    if baseline!=expected{return None;}
+    Some(MenuReview{profile,proof,baseline,original,size,step:0,from:Instant::now(),since:Instant::now(),armed:None,release:None,photo:None,captures:0,slot:None,saved:None,initial_epoch:None,world_id:None,done:false})
+}
+fn menu_focus(world:&World,key:&str)->bool{
+    world.resource::<InputFocus>().get().and_then(|e|world.get::<WidgetKey>(e)).is_some_and(|k|k.0==key)
+}
+fn menu_arm(world:&mut World,r:&mut MenuReview,name:&str)->Option<Entity>{
+    let e=widget(world,name)?;
+    if !menu_focus(world,name)||!r.armed.is_some_and(|(id,_)|id==e){world.resource_mut::<InputFocus>().set(e,FocusCause::Navigated);r.armed=Some((e,Instant::now()));return None;}
+    (r.armed.is_some_and(|(_,at)|at.elapsed()>=Duration::from_millis(180))&&control_visible_at(world,e,r.size)).then_some(e)
+}
+fn menu_press(world:&mut World,r:&mut MenuReview,w:Entity,code:KeyCode,logical:Key,text:Option<&str>){key(world,w,code,logical.clone(),ButtonState::Pressed,text);r.release=Some((code,logical));}
+fn menu_action(world:&mut World,r:&mut MenuReview,w:Entity,name:&str,next:u8){if menu_arm(world,r,name).is_some(){menu_press(world,r,w,KeyCode::Enter,Key::Enter,None);r.next(next);}}
+fn menu_escape(world:&mut World,r:&mut MenuReview,w:Entity,next:u8){menu_press(world,r,w,KeyCode::Escape,Key::Escape,None);r.next(next);}
+fn menu_label(lang:LocalLanguage,de:&'static str,en:&'static str,key:Option<&'static str>)->Label{Label{text:lang.text(de,en),key}}
+fn menu_photo(world:&mut World,r:&mut MenuReview,name:&str,labels:Vec<Label>,empty_join:bool)->Result<bool,&'static str>{
+    if r.since.elapsed()<Duration::from_millis(850){return Ok(false);}
+    let path=r.proof.join(name);
+    let attempt=match &r.photo{None=>1,Some(p)if p.path==path=>match p.state{PhotoState::Pending=>return Ok(false),PhotoState::Accepted=>return Ok(regular(&path)),PhotoState::Failed=>return Err("E237 screenshot write failed"),PhotoState::Retry(at)=>{if p.attempt>=MAX_ATTEMPTS{return Err("E237 actual visible pixel/semantic capture failed");}if at.elapsed()<Duration::from_millis(600){return Ok(false);}p.attempt+1}},_=>return Err("E237 screenshot step mismatch")};
+    let before={let mut state=SystemState::<Probe>::new(world);state.get(world).ok().and_then(|p|p.witness_at(&labels,"",r.size,empty_join))};
+    let Some(before)=before else{return Ok(false)};
+    if !absent(&path){return Err("E237 screenshot already exists");}
+    let size=r.size;let stage=r.step;r.photo=Some(Photo{path:path.clone(),attempt,state:PhotoState::Pending});
+    world.spawn(Screenshot::primary_window()).observe(move|event:On<ScreenshotCaptured>,mut review:ResMut<MenuReview>,probe:Probe|{
+        if review.step!=stage{return;}
+        let Some(p)=review.photo.as_mut().filter(|p|p.path==path&&p.attempt==attempt&&matches!(p.state,PhotoState::Pending))else{return;};
+        let Ok(img)=event.image.clone().try_into_dynamic()else{p.state=PhotoState::Failed;return;};let rgb=img.to_rgb8();
+        if probe.witness_at(&labels,"",size,empty_join).as_ref()!=Some(&before)||!pixels_at(rgb.width(),rgb.height(),rgb.as_raw(),&before,false,size){p.state=PhotoState::Retry(Instant::now());return;}
+        let tmp=path.with_extension("pending.png");if create_file(&tmp,b"").is_err(){p.state=PhotoState::Failed;return;}
+        let mut owned=false;
+        let ok=(||->Option<()>{rgb.save(&tmp).ok()?;if !regular(&tmp)||!path.parent().is_some_and(local_folder){return None;}let mut src=fs::File::open(&tmp).ok()?;let mut target=fs::OpenOptions::new().create_new(true).write(true).open(&path).ok()?;owned=true;io::copy(&mut src,&mut target).ok()?;target.sync_all().ok()?;Some(())})().is_some();let _=fs::remove_file(&tmp);
+        if !ok{if owned{let _=fs::remove_file(&path);}p.state=PhotoState::Failed;return;}
+        p.state=PhotoState::Accepted;review.captures+=1;info!("E237 MENU capture stage={stage} size={:?} accepted=true",size);
+    });Ok(false)
+}
+fn menu_slots(world:&World)->Result<Vec<crate::save::ModeSlot>,&'static str>{crate::save::mode_slots(test_world::for_world(world)).map_err(|_|"E237 isolated slot scan failed")}
+fn menu_read_slot(world:&World,slot:crate::save::ModeSlot)->Option<Vec<u8>>{
+    let path=slot.path(test_world::for_world(world)).ok()?;
+    if !crate::save::preview_header(&path).is_ok_and(|v|v.is_some()){return None;}
+    read_small(&path,64*1024*1024)
+}
+fn menu_selected_key(slot:crate::save::ModeSlot)->String{format!("menu:SelectWorld(Explicit({slot:?}))")}
+fn menu_disabled(world:&mut World,name:&str)->bool{
+    let mut q=world.query::<(&WidgetKey,Has<InteractionDisabled>,Has<bevy::input_focus::tab_navigation::TabIndex>)>();q.iter(world).any(|(k,disabled,tab)|k.0==name&&disabled&&!tab)
+}
+fn menu_state(world:&mut World,r:&mut MenuReview,w:Entity)->Result<bool,&'static str>{
+    use crate::{menu::freeplay_world::FreeplayEditor,session::mode::{ModeRecord,WorldMode}};
+    let lang=r.lang();let label=|de,en,key|menu_label(lang,de,en,key);
+    let game=*world.resource::<State<GameState>>().get();let mode=*world.resource::<InputMode>();
+    match r.step{
+        0 if game==GameState::Menu&&mode==InputMode::Menu=>{
+            if !menu_slots(world)?.is_empty(){return Err("E237 fresh profile not empty");}
+            if menu_focus(world,"menu:OpenSolo")&&menu_photo(world,r,"01-home.png",vec![label("EISPLANET","EISPLANET",None),label("Einzelspieler","Singleplayer",Some("menu:OpenSolo")),label("Koop","Multiplayer",Some("menu:OpenCoop"))],false)?{menu_press(world,r,w,KeyCode::Tab,Key::Tab,None);r.next(1);}
+        }
+        1 if menu_focus(world,"menu:OpenCoop")=>{menu_press(world,r,w,KeyCode::Enter,Key::Enter,None);r.next(2);}
+        2 if widget(world,"menu:OpenHost").is_some()=>{
+            if menu_photo(world,r,"02-coop.png",vec![label("Koop","Multiplayer",None),label("Eigene Welt hosten","Host your world",Some("menu:OpenHost")),label("Einladung einlösen","Join a friend",Some("menu:OpenJoin"))],false)?{menu_escape(world,r,w,3);}
+        }
+        3 if menu_focus(world,"menu:OpenCoop")||r.armed.is_some()=>menu_action(world,r,w,"menu:OpenSolo",4),
+        4 if widget(world,"menu:OpenCreate").is_some()=>{
+            if widget(world,"menu:LoadSolo").is_some(){return Err("E237 false resume in empty world list");}
+            if menu_photo(world,r,"03-empty-worlds.png",vec![label("Einzelspieler","Singleplayer",None),label("Noch keine gespeicherte Welt.","No saved worlds yet.",None),label("Neue Welt erstellen","Create new world",Some("menu:OpenCreate"))],false)?{menu_action(world,r,w,"menu:OpenCreate",5);}
+        }
+        5=>{if let Some(e)=menu_arm(world,r,"field:Seed"){let text=world.get::<EditableText>(e).ok_or("E237 seed is not actual native input")?;if text.value().is_empty(){menu_press(world,r,w,KeyCode::Digit4,Key::Character("4".into()),Some("42"));r.next(6);}}}
+        6=>{
+            let seed=widget(world,"field:Seed").and_then(|e|world.get::<EditableText>(e)).is_some_and(|t|t.value()=="42");
+            if seed&&menu_photo(world,r,"04-create.png",vec![label("Neue Welt","New world",None),label("Kampagne starten","Start campaign",Some("menu:CampaignSolo"))],false)?{menu_action(world,r,w,"menu:FreeplaySolo",7);}
+        }
+        7 if world.get_resource::<FreeplayEditor>().is_some_and(FreeplayEditor::is_open)&&widget(world,"freeplay:cancel").is_some()=>{
+            if widget(world,"menu:CampaignSolo").is_some(){return Err("E237 hidden base button remains active under editor");}
+            if menu_photo(world,r,"05-freeplay-editor.png",vec![label("Dein Eisplanet","Your ice planet",None),label("Abbrechen","Cancel",Some("freeplay:cancel"))],false)?{menu_escape(world,r,w,8);}
+        }
+        8 if menu_focus(world,"menu:FreeplaySolo")||r.armed.is_some()=>{
+            if !widget(world,"field:Seed").and_then(|e|world.get::<EditableText>(e)).is_some_and(|t|t.value()=="42"){return Err("E237 cancel lost typed creation seed");}
+            menu_action(world,r,w,"menu:CampaignSolo",9);
+        }
+        9 if game==GameState::Playing&&mode==InputMode::Play=>{
+            let record=world.get_resource::<ModeRecord>().ok_or("E237 missing genuine mode record")?;
+            if record.prospectively_eligible()||record.mode()!=WorldMode::Sandbox||world.resource::<RoundInfo>().seed!=E237_SEED{return Err("E237 isolated mode/seed mismatch");}
+            r.world_id=Some(record.id());r.initial_epoch=Some(world.resource::<SnapshotEpoch>().0);menu_escape(world,r,w,10);
+        }
+        10 if game==GameState::Playing&&mode==InputMode::Menu=>{
+            if menu_photo(world,r,"06-pause.png",vec![label("Pause","Pause",None),label("Fortsetzen","Resume",Some("menu:Resume")),label("Spielstand speichern","Save game",Some("menu:Save"))],false)?{menu_action(world,r,w,"menu:Save",11);}
+        }
+        11=>{
+            let slots=menu_slots(world)?;
+            if slots.len()>1{return Err("E237 unexpected extra isolated save");}
+            if slots.len()==1&&world.resource::<crate::save::SaveNotice>().0.as_ref().is_some_and(|n|n.starts_with("Spielstand gespeichert:")){
+                let slot=slots[0];if Some(slot.id)!=r.world_id||slot.mode!=WorldMode::Sandbox{return Err("E237 save did not use actual selected isolated mode slot");}
+                r.saved=Some(menu_read_slot(world,slot).ok_or("E237 cannot read validated fresh save")?);r.slot=Some(slot);r.next(12);
+            }
+        }
+        12=>menu_action(world,r,w,"menu:Leave",13),
+        13=>menu_action(world,r,w,"menu:LeaveNow",14),
+        14 if game==GameState::Menu=>menu_action(world,r,w,"menu:OpenSolo",15),
+        15=>{let slot=r.slot.ok_or("E237 no owned actual save slot")?;let key=menu_selected_key(slot);menu_action(world,r,w,&key,16);}
+        16=>{
+            let slot=r.slot.ok_or("E237 no selected save")?;let action=format!("menu:LoadModeSolo({slot:?})");
+            if menu_slots(world)?!=[slot]||menu_read_slot(world,slot)!=r.saved{return Err("E237 saved world changed while browsing");}
+            if widget(world,&action).is_some()&&(menu_focus(world,&menu_selected_key(slot))||r.armed.is_some())&&menu_photo(world,r,"07-selected-world.png",vec![label("Einzelspieler","Singleplayer",None),label("Ausgewählte Welt spielen","Play selected world",None)],false)?{menu_action(world,r,w,&action,17);}
+        }
+        17 if game==GameState::Playing&&mode==InputMode::Play=>{
+            let record=world.get_resource::<ModeRecord>().ok_or("E237 load lost mode record")?;
+            if Some(record.id())!=r.world_id||record.prospectively_eligible()||world.resource::<RoundInfo>().seed!=E237_SEED||r.initial_epoch.is_none_or(|old|world.resource::<SnapshotEpoch>().0<=old)||menu_read_slot(world,r.slot.unwrap())!=r.saved{return Err("E237 selected slot did not reload same verified world");}
+            menu_escape(world,r,w,18);
+        }
+        18 if mode==InputMode::Menu=>menu_action(world,r,w,"menu:Options",19),
+        19=>{
+            let categories_ok={let labels=crate::menu::options::Category::ALL.map(|c|c.title(lang));let mut q=world.query::<(&Text,&crate::menu::theme::TypeRole)>();
+            let actual:Vec<_>=q.iter(world).filter(|(_,r)|**r==crate::menu::theme::TypeRole::Overline).map(|(t,_)|t.0.as_str()).collect();labels.iter().all(|s|actual.contains(s))};
+            if categories_ok&&menu_arm(world,r,"menu:Change(Graphics, 1)").is_some()&&menu_photo(world,r,"08-settings-graphics.png",vec![label("Einstellungen","Settings",None),label("Grafikprofil","Graphics profile",None),label("Übernehmen","Apply",Some("menu:ApplyOptions"))],false)?{r.next(20);}
+        }
+        20=>{if menu_arm(world,r,"menu:Change(Language, 1)").is_some()&&menu_photo(world,r,"09-settings-language.png",vec![label("Einstellungen","Settings",None),label("Sprache","Language",None),label("Abbrechen","Cancel",Some("menu:Back"))],false)?{menu_escape(world,r,w,21);}}
+        21 if (menu_focus(world,"menu:Options")||r.armed.is_some())&&mode==InputMode::Menu=>menu_action(world,r,w,"menu:Leave",22),
+        22=>menu_action(world,r,w,"menu:LeaveNow",23),
+        23 if game==GameState::Menu=>menu_action(world,r,w,"menu:OpenCoop",24),
+        24=>menu_action(world,r,w,"menu:OpenHost",25),
+        25=>{let slot=r.slot.unwrap();let action=format!("menu:LoadModeHost({slot:?})");if widget(world,&action).is_some()&&menu_photo(world,r,"10-host-worlds.png",vec![label("Welt hosten","Host a world",None),label("Ausgewählte Welt hosten","Host selected world",None)],false)?{menu_escape(world,r,w,26);}}
+        26 if menu_focus(world,"menu:OpenHost")||r.armed.is_some()=>menu_action(world,r,w,"menu:OpenJoin",27),
+        27=>{if menu_disabled(world,"menu:Join")&&menu_photo(world,r,"11-empty-join.png",vec![label("Einladung","Invitation",None),label("Zurück","Back",Some("menu:Back"))],true)?&&menu_arm(world,r,"field:Address").is_some(){menu_press(world,r,w,KeyCode::KeyX,Key::Character("x".into()),Some("x"));r.next(28);}}
+        28=>{let actual=widget(world,"field:Address").and_then(|e|world.get::<EditableText>(e)).is_some_and(|t|t.value()=="x");if actual&&menu_disabled(world,"menu:Join")&&menu_arm(world,r,"field:Code").is_some(){menu_press(world,r,w,KeyCode::KeyX,Key::Character("x".into()),Some("x"));r.next(29);}}
+        29=>{let actual=widget(world,"field:Code").and_then(|e|world.get::<EditableText>(e)).is_some_and(|t|t.value()=="x");if actual&&menu_disabled(world,"menu:Join")&&menu_focus(world,"field:Code"){menu_press(world,r,w,KeyCode::Enter,Key::Enter,None);r.next(30);}}
+        30 if r.since.elapsed()>Duration::from_millis(800)&&menu_disabled(world,"menu:Join")=>{if menu_arm(world,r,"field:Code").is_some(){menu_press(world,r,w,KeyCode::Tab,Key::Tab,None);r.next(31);}}
+        31 if menu_focus(world,"menu:Back")&&menu_disabled(world,"menu:Join")=>menu_escape(world,r,w,32),
+        32 if menu_focus(world,"menu:OpenJoin")=>menu_escape(world,r,w,33),
+        33 if game==GameState::Menu&&(menu_focus(world,"menu:OpenCoop")||r.armed.is_some())=>menu_action(world,r,w,"menu:Options",34),
+        34 if widget(world,"menu:ApplyOptions").is_some()=>{
+            if widget(world,"menu:OpenSolo").is_some(){return Err("E237 settings leaves a background Home action live");}
+            if menu_arm(world,r,"menu:Change(Graphics, 1)").is_some(){menu_escape(world,r,w,35);}
+        }
+        35 if game==GameState::Menu&&menu_focus(world,"menu:Options")=>{if r.captures!=11||menu_slots(world)?!=[r.slot.unwrap()]||menu_read_slot(world,r.slot.unwrap())!=r.saved||widget(world,"menu:ApplyOptions").is_some(){return Err("E237 incomplete actual captures, changed save or unclosed settings");}return Ok(true);}
+        _=>{}
+    }
+    Ok(false)
+}
+fn menu_finish(world:&mut World,r:&mut MenuReview,result:Result<(),&'static str>){
+    let ok=result.is_ok();let receipt=if ok{format!("status=pass\nbuild_commit={}\nsize={}x{}\nlanguage={:?}\naccepted_screenshots={}\nactual_tab_back_focus=true\nactual_editor_cancel=true\nactual_named_slot_save_and_load=true\nmode_locked_isolated=true\nactual_settings_categories=true\nactual_host_and_join_routes=true\ninvalid_join_stays_disabled_and_skipped=true\nhome_settings_reopens_after_invalid_join=true\nno_external_connection=true\n",build_id().unwrap().commit(),r.size.0,r.size.1,r.lang(),r.captures)}else{format!("status=fail\nstage={}\nreason={}\n",r.step,result.unwrap_err())};
+    r.done=true;let wrote=create_file(&r.proof.join(if ok{"navigation.ok"}else{"navigation.fail"}),receipt.as_bytes()).is_ok();info!("E237 MENU {} stage={}",if ok&&wrote{"PASS"}else{"FAIL"},r.step);world.write_message(if ok&&wrote{AppExit::Success}else{AppExit::error()});
+}
+fn menu_frame(world:&mut World){world.resource_scope(|world,mut r:Mut<MenuReview>|{
+    if r.done{return;}if r.from.elapsed()>Duration::from_secs(360)||r.since.elapsed()>Duration::from_secs(90){menu_finish(world,&mut r,Err("bounded navigation timeout"));return;}
+    let mut q=world.query_filtered::<Entity,With<PrimaryWindow>>();let Ok(w)=q.single(world)else{return;};
+    if let Some((code,logical))=r.release.take(){key(world,w,code,logical,ButtonState::Released,None);return;}
+    let ctx=test_world::for_world(world);
+    if ctx.mode()!=Mode::Review||ctx.data_root()!=Some(r.profile.as_path())||*world.resource::<Role>()!=Role::Solo||*world.resource::<NetStatus>()!=NetStatus::Offline||world.resource::<Preferences>()!=&r.baseline||!r.prefs_ok(){menu_finish(world,&mut r,Err("left isolated local menu/prefs baseline"));return;}
+    if r.step>=27&&world.get_resource::<NetRequests>().is_some_and(|q|q.0.iter().any(|req|matches!(req,NetRequest::Join{..} | NetRequest::Host{..}))){menu_finish(world,&mut r,Err("unexpected actual network request"));return;}
+    if !absent(&r.profile.join("Eisplanet/spielstand.eis"))||!absent(&r.profile.join("Eisplanet/spielstand.campaign.eis")){menu_finish(world,&mut r,Err("unexpected ordinary default save"));return;}
+    match menu_state(world,&mut r,w){Ok(true)=>menu_finish(world,&mut r,Ok(())),Err(e)=>menu_finish(world,&mut r,Err(e)),Ok(false)=>{}}
+});}
+fn install_e237(app:&mut App){if let Some(r)=prepare_e237(){app.insert_resource(r).add_systems(PreUpdate,menu_frame.before(InputSystems));}else{app.add_systems(Startup,|mut exit:MessageWriter<AppExit>|{error!("E237 MENU refused: exact fresh marked build/profile/proof required");exit.write(AppExit::error());});}}
 pub(super) fn install(app: &mut App) {
+    if std::env::var_os(E237_FLAG).is_some(){install_e237(app);return;}
     let Ok(flag) = std::env::var(FLAG) else {
         return;
     };
