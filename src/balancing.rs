@@ -281,6 +281,8 @@ impl Balancing {
             strata: Option<strata::StrataSettings>,
             #[serde(rename = "kampagne", default)]
             campaign: Option<campaign::CampaignSettings>,
+            #[serde(default)]
+            expedition: Option<campaign::ExpeditionSettings>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -295,10 +297,14 @@ impl Balancing {
         if let Some(settings) = &bundle.campaign {
             settings.validate()?;
         }
+        if let Some(settings) = &bundle.expedition {
+            settings.validate(f64::from(values.welt.radius_m))?;
+        }
         Ok(campaign::CampaignBundle {
             values,
             strata: bundle.strata,
             campaign: bundle.campaign,
+            expedition: bundle.expedition,
         })
     }
 

@@ -495,3 +495,117 @@ hex_ziel_m2 = 11000.0
 schwerkraft_m_pro_s2 = 11.0
 mittlere_temperatur_k = 200.0
 eisdicke_faktor = 1.45
+
+
+# E199/E163: optional separate expedition profile, frozen only for genuinely
+# new worlds. 16 rare finds, explicitly tuned initial proposal from the E200
+# measured asset envelope. Old saves/guests retain their own actual DTO.
+# Biome order: Nadelwald, Küsteninseln, Trockenland, Hochgebirge,
+# Vulkanregion, Pilzwald. Count is not a guaranteed progression reward.
+[expedition]
+
+[expedition.discovery]
+min_gap_m = 4.0
+attempts_per_family = 1800
+
+[[expedition.discovery.family]]
+family = "Fossil"
+count = 4
+footprint_radius_m = 0.90
+model_height_m = 0.35
+burial_cover_m = 0.80
+outline_cover_m = 0.55
+biomes = [true, true, true, true, false, true]
+min_biome_weight = 0.15
+max_slope_deg = 26.0
+bed_tolerance_m = 0.060
+dry_bed = true
+scanner_min_level = 1
+
+[[expedition.discovery.family]]
+family = "Dinosaur"
+count = 2
+footprint_radius_m = 1.85
+model_height_m = 0.95
+burial_cover_m = 1.20
+outline_cover_m = 0.65
+biomes = [true, false, true, true, false, true]
+min_biome_weight = 0.15
+max_slope_deg = 20.0
+bed_tolerance_m = 0.080
+dry_bed = true
+scanner_min_level = 2
+
+[[expedition.discovery.family]]
+family = "GiantCreature"
+count = 1
+footprint_radius_m = 2.15
+model_height_m = 1.35
+burial_cover_m = 1.20
+outline_cover_m = 0.75
+biomes = [true, true, false, true, false, true]
+min_biome_weight = 0.15
+max_slope_deg = 18.0
+bed_tolerance_m = 0.090
+dry_bed = true
+scanner_min_level = 2
+
+[[expedition.discovery.family]]
+family = "Treasure"
+count = 4
+footprint_radius_m = 0.70
+model_height_m = 0.70
+burial_cover_m = 0.75
+outline_cover_m = 0.55
+biomes = [true, true, true, true, true, true]
+min_biome_weight = 0.15
+max_slope_deg = 25.0
+bed_tolerance_m = 0.055
+dry_bed = true
+scanner_min_level = 1
+
+[[expedition.discovery.family]]
+family = "Wreck"
+count = 2
+footprint_radius_m = 1.80
+model_height_m = 1.30
+burial_cover_m = 1.10
+outline_cover_m = 0.70
+biomes = [false, true, true, true, true, false]
+min_biome_weight = 0.15
+max_slope_deg = 20.0
+bed_tolerance_m = 0.080
+dry_bed = true
+scanner_min_level = 2
+
+[[expedition.discovery.family]]
+family = "ResearchStation"
+count = 2
+footprint_radius_m = 1.60
+model_height_m = 1.55
+burial_cover_m = 1.25
+outline_cover_m = 0.70
+biomes = [true, false, true, true, true, false]
+min_biome_weight = 0.15
+max_slope_deg = 18.0
+bed_tolerance_m = 0.075
+dry_bed = true
+scanner_min_level = 2
+
+[[expedition.discovery.family]]
+family = "AlienTechnology"
+count = 1
+footprint_radius_m = 0.90
+model_height_m = 1.30
+burial_cover_m = 1.45
+outline_cover_m = 0.75
+biomes = [false, false, true, true, true, true]
+min_biome_weight = 0.15
+max_slope_deg = 20.0
+bed_tolerance_m = 0.060
+dry_bed = true
+scanner_min_level = 3
+
+[expedition.achievements]
+mundgeruch_direct_m3 = 1000.0  # eigener bestätigter direkter Atemabtrag
+final_max_covered_m2 = 1.0     # tatsächliche Referenzeisfläche; nicht aus Restvolumen schätzen

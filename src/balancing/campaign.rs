@@ -4,7 +4,12 @@
 //! byte-identical. Freeze/persist this *separate* validated object with the
 //! future campaign DTO; a joining client must not reload local prices.
 use super::{Balancing, Check, catalog, strata::StrataSettings};
-use crate::{planet::grid::PlanetGrid, session::types::UpgradePath};
+use crate::{
+    models::discoveries::asset_spec,
+    planet::{discoveries::DiscoveryConfig, grid::PlanetGrid},
+    session::types::UpgradePath,
+    stats::achievements::AchievementThresholds,
+};
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -14,6 +19,8 @@ pub struct CampaignBundle {
     pub values: Balancing,
     pub strata: Option<StrataSettings>,
     pub campaign: Option<CampaignSettings>,
+    /// Independent expansion config. None is an actual old TOML, never a default.
+    pub expedition: Option<ExpeditionSettings>,
 }
 impl CampaignBundle {
     pub fn require_campaign(&self) -> Result<&CampaignSettings, String> {
@@ -22,6 +29,9 @@ impl CampaignBundle {
             .ok_or_else(|| "kampagne: fehlt; erst ein explizites Kampagnenprofil laden".into())
     }
 
+    pub fn require_expedition(&self) -> Result<&ExpeditionSettings, String> {
+        self.expedition.as_ref().ok_or_else(||"expedition: fehlt; nur ein explizit konfiguriertes neues Expeditionsprofil aktivieren".into())
+    }
     /// Explicit local playtest profile switch. It replaces only the optional
     /// new campaign settings, not established tool/vehicle/economy prices.
     /// This is used only before creation of a new campaign. Never re-read on
@@ -29,6 +39,79 @@ impl CampaignBundle {
     pub fn with_campaign_profile(mut self, path: impl AsRef<Path>) -> Result<Self, String> {
         self.campaign = Some(CampaignSettings::load_fragment(path)?);
         Ok(self)
+    }
+}
+
+/// E199/E163 optional separate design configuration. Do not insert this in
+/// the positional legacy Balancing/CampaignSettings/FrozenCampaignProfile.
+/// The central expansion state must carry the actual validated frozen copy.
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExpeditionSettings {
+    pub discovery: DiscoveryConfig,
+    pub achievements: AchievementThresholds,
+}
+impl ExpeditionSettings {
+    pub fn validate(&self, radius_m: f64) -> Result<(), String> {
+        self.discovery
+            .validate(radius_m)
+            .map_err(|e| format!("expedition.discovery: {e}"))?;
+        self.achievements
+            .validate()
+            .map_err(|e| format!("expedition.achievements: {e}"))?;
+        for (i, s) in self.discovery.family.iter().enumerate() {
+            let key = format!("expedition.discovery.family[{i}].{}", s.family.key());
+            let a = asset_spec(s.family);
+            if s.count == 0 {
+                return Err(format!(
+                    "{key}.count: alle sieben Fundfamilien muessen explizit vertreten sein"
+                ));
+            }
+            // Actual E200 imported authored envelope, not a rescale knob. The
+            // E199 fresh layout normalizer agrees exactly; never silently
+            // change a valid custom count or placement profile's geometry.
+            if s.footprint_radius_m.to_bits() != a.footprint_radius_m.to_bits() {
+                return Err(format!(
+                    "{key}.footprint_radius_m: muss der gemessenen E200-Huelle entsprechen ({})",
+                    a.footprint_radius_m
+                ));
+            }
+            if s.model_height_m.to_bits() != a.model_height_m.to_bits() {
+                return Err(format!(
+                    "{key}.model_height_m: muss der gemessenen E200-Huelle entsprechen ({})",
+                    a.model_height_m
+                ));
+            }
+            if !(1..=5).contains(&s.scanner_min_level) {
+                return Err(format!(
+                    "{key}.scanner_min_level: vorhandene Scannerstufen 1..=5"
+                ));
+            }
+        }
+        Ok(())
+    }
+    /// Canonical family order for a NEW authority DTO, not for transforming an
+    /// older installed layout or changing its original frozen signature.
+    pub fn validated_canonical(&self, radius_m: f64) -> Result<Self, String> {
+        self.validate(radius_m)?;
+        let mut s = self.clone();
+        s.discovery.family.sort_by_key(|f| f.family);
+        Ok(s)
+    }
+    /// Existing E156 positional rule identity intentionally excludes this
+    /// optional extension. The central achievement admission must ALSO compare
+    /// the actual frozen expedition profile with this compiled stock source.
+    /// Never reload the guest's or saved world's local TOML for eligibility.
+    pub fn is_official_stock(&self, radius_m: f64) -> Result<bool, String> {
+        let t: toml::Table = toml::from_str(include_str!("../../assets/balancing.toml"))
+            .map_err(|e| e.to_string())?;
+        let stock: Self = t
+            .get("expedition")
+            .cloned()
+            .ok_or("expedition: compiled stock section missing")?
+            .try_into()
+            .map_err(|e: toml::de::Error| e.to_string())?;
+        Ok(self.validated_canonical(radius_m)? == stock.validated_canonical(radius_m)?)
     }
 }
 
@@ -394,6 +477,199 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn e199_e163_expedition_optional_keeps_legacy_rules_and_stock_admission() {
+        use crate::{
+            balancing::strata::WorldSeed, planet::discoveries::DiscoveryFamily,
+            session::FrozenCampaignProfile,
+        };
+        let source = include_str!("../../assets/balancing.toml");
+        let bundle = Balancing::parse_campaign_bundle(source).unwrap();
+        let exp = bundle.require_expedition().unwrap();
+        let radius = f64::from(bundle.values.welt.radius_m);
+        assert!(exp.is_official_stock(radius).unwrap());
+        assert_eq!(
+            exp.discovery
+                .family
+                .iter()
+                .map(|f| f.family)
+                .collect::<Vec<_>>(),
+            DiscoveryFamily::ALL
+        );
+        assert_eq!(
+            exp.discovery
+                .family
+                .iter()
+                .map(|f| f.count)
+                .collect::<Vec<_>>(),
+            [4, 2, 1, 4, 2, 2, 1]
+        );
+        assert_eq!(
+            exp.discovery
+                .family
+                .iter()
+                .map(|f| usize::from(f.count))
+                .sum::<usize>(),
+            16
+        );
+        assert_eq!(
+            (
+                exp.achievements.mundgeruch_direct_m3,
+                exp.achievements.final_max_covered_m2
+            ),
+            (1000., 1.)
+        );
+        let mut old: toml::Table = toml::from_str(source).unwrap();
+        old.remove("expedition");
+        let legacy = Balancing::parse_campaign_bundle(&toml::to_string(&old).unwrap()).unwrap();
+        assert!(legacy.expedition.is_none() && legacy.require_expedition().is_err());
+        assert_eq!(
+            postcard::to_stdvec(&bundle.values).unwrap(),
+            postcard::to_stdvec(&legacy.values).unwrap()
+        );
+        let volume = |b: &CampaignBundle| {
+            b.strata
+                .as_ref()
+                .unwrap()
+                .freeze(WorldSeed(42), &b.values.welt)
+                .unwrap()
+        };
+        assert_eq!(
+            postcard::to_stdvec(&volume(&bundle)).unwrap(),
+            postcard::to_stdvec(&volume(&legacy)).unwrap()
+        );
+        let frozen = |b: &CampaignBundle| {
+            FrozenCampaignProfile::freeze(b.require_campaign().unwrap().clone())
+                .unwrap()
+                .encode()
+                .unwrap()
+        };
+        assert_eq!(frozen(&bundle), frozen(&legacy));
+        let canonical = exp.validated_canonical(radius).unwrap();
+        let detached: ExpeditionSettings =
+            postcard::from_bytes(&postcard::to_stdvec(&canonical).unwrap()).unwrap();
+        assert_eq!(canonical, detached);
+        let mut reversed = detached.clone();
+        reversed.discovery.family.reverse();
+        assert!(reversed.is_official_stock(radius).unwrap());
+        assert_eq!(reversed.validated_canonical(radius).unwrap(), canonical);
+        let mut custom = detached.clone();
+        custom.achievements.mundgeruch_direct_m3 = 999.;
+        custom.validate(radius).unwrap();
+        assert!(!custom.is_official_stock(radius).unwrap());
+        let mut another = detached.clone();
+        another.discovery.family[0].count += 1;
+        another.validate(radius).unwrap();
+        assert!(!another.is_official_stock(radius).unwrap());
+    }
+    #[test]
+    fn e199_e163_expedition_rejects_bad_schema_keys_geometry_and_thresholds() {
+        let source = include_str!("../../assets/balancing.toml");
+        for (old, new, key) in [
+            (
+                "mundgeruch_direct_m3 = 1000.0",
+                "mundgeruch_direct_m3 = 0.0",
+                "expedition.achievements",
+            ),
+            (
+                "final_max_covered_m2 = 1.0",
+                "final_max_covered_m2 = nan",
+                "expedition.achievements",
+            ),
+            (
+                "scanner_min_level = 1",
+                "scanner_min_level = 6",
+                "scanner_min_level",
+            ),
+            (
+                "model_height_m = 0.35",
+                "model_height_m = 0.10",
+                "model_height_m",
+            ),
+            (
+                "family = \"Fossil\"",
+                "family = \"Dinosaur\"",
+                "expedition.discovery",
+            ),
+            (
+                "attempts_per_family = 1800",
+                "attempts_per_family = 0",
+                "expedition.discovery",
+            ),
+            (
+                "min_gap_m = 4.0",
+                "min_gap_m = -4.0",
+                "expedition.discovery",
+            ),
+            (
+                "scanner_min_level = 1",
+                "scanner_min_level = 1\nunknown_field = true",
+                "unknown_field",
+            ),
+            (
+                "mundgeruch_direct_m3 = 1000.0",
+                "some_unknown_achievement = 1000.0",
+                "some_unknown_achievement",
+            ),
+        ] {
+            assert!(source.contains(old), "fixture missing {old}");
+            let text = source.replacen(old, new, 1);
+            let error = Balancing::parse_campaign_bundle(&text).unwrap_err();
+            assert!(error.contains(key), "{key}: {error}");
+        }
+    }
+    #[test]
+    fn e199_proposed_expedition_actual_seed_layouts_are_complete() {
+        use crate::{
+            balancing::strata::WorldSeed,
+            game::home_base::HomeBase,
+            planet::{
+                discoveries::{DiscoveryLayout, RevealStage},
+                volume_round::VolumeRound,
+            },
+        };
+        let b =
+            Balancing::parse_campaign_bundle(include_str!("../../assets/balancing.toml")).unwrap();
+        for seed in [42, 1729, 991] {
+            let p = b
+                .strata
+                .as_ref()
+                .unwrap()
+                .freeze(WorldSeed(seed), &b.values.welt)
+                .unwrap();
+            let g = PlanetGrid::new(p.radius_m, p.hex_ziel_m2);
+            let h = HomeBase::preview(&g, &b.values.homebase);
+            let v = VolumeRound::new(p, &g, &h).unwrap();
+            let config = b
+                .require_expedition()
+                .unwrap()
+                .validated_canonical(g.radius())
+                .unwrap()
+                .discovery;
+            // Actual frozen terrain, biome and HomeBase placement. Productive
+            // gas exclusions are independently verified by E199 runtime QA.
+            let layout = DiscoveryLayout::generate(&v, &g, &h, config.clone(), &[])
+                .unwrap_or_else(|e| panic!("production proposed expedition seed {seed}: {e}"));
+            assert_eq!(layout.sites().count(), 16);
+            for family in &config.family {
+                assert_eq!(
+                    layout
+                        .sites()
+                        .filter(|s| s.id.family == family.family)
+                        .count(),
+                    usize::from(family.count)
+                );
+            }
+            assert!(
+                layout
+                    .sites()
+                    .all(|s| s.stage(&v, &g).unwrap() == RevealStage::Buried)
+            );
+            eprintln!(
+                "E199 proposed expedition actual terrain seed {seed}: 16/16 configured sites buried, 7 authored families"
+            );
+        }
+    }
     #[test]
     fn e113_profiles_same_shop_bytes_and_rust_python_price_parity() {
         let main_text = fs::read_to_string(base_path()).unwrap();

@@ -1,6 +1,7 @@
 """Rechenhilfe für Playtests. Python 3.11+, keine zusätzlichen Pakete."""
 
 import argparse
+import json
 import math
 import sys
 import struct
@@ -164,6 +165,93 @@ def validate_campaign(k):
         if not math.isfinite(wanted) or feldzahl(area, planet["hex_ziel_m2"]) > 100_000:
             fail(f"{key}.hex_ziel_m2", "mehr als 100000 geodaetische Felder")
 
+
+
+def validate_expedition(k, radius_m):
+    """Independent mirror of ExpeditionSettings/E199 geometry validation.
+
+    No actual world generation or reward simulation. Measured asset bounds
+    are read from the same tracked E200 manifest, not guessed mesh sizes.
+    """
+    def fail(key, why):
+        raise ValueError(f"{key}: {why}")
+
+    def fields(key, table, keys):
+        if not isinstance(table, dict):
+            fail(key, "Tabelle erwartet")
+        for missing in sorted(set(keys) - table.keys()):
+            fail(f"{key}.{missing}", "fehlt")
+        for unknown in sorted(table.keys() - set(keys)):
+            fail(f"{key}.{unknown}", "unbekannter Schluessel")
+
+    def num(key, val):
+        if isinstance(val, bool) or not isinstance(val, (float, int)) or not math.isfinite(val):
+            fail(key, "endliche Zahl erwartet")
+        return float(val)
+
+    def integer(key, val, lo, hi):
+        if isinstance(val, bool) or not isinstance(val, int) or not lo <= val <= hi:
+            fail(key, f"ganze Zahl in {lo}..{hi} erwartet")
+        return val
+
+    def positive(key, val):
+        val = num(key, val)
+        if val <= 0.0:
+            fail(key, "muss positiv und endlich sein")
+        return val
+
+    radius = positive("welt.radius_m", radius_m)
+    fields("expedition", k, ("discovery", "achievements"))
+    d = k["discovery"]
+    fields("expedition.discovery", d, ("family", "min_gap_m", "attempts_per_family"))
+    gap = num("expedition.discovery.min_gap_m", d["min_gap_m"])
+    if gap < 0.0:
+        fail("expedition.discovery.min_gap_m", "muss nichtnegativ sein")
+    integer("expedition.discovery.attempts_per_family", d["attempts_per_family"], 1, 65536)
+    names = {"Fossil": "fossil", "Dinosaur": "dinosaur", "GiantCreature": "giant_creature", "Treasure": "treasure", "Wreck": "wreck", "ResearchStation": "research_station", "AlienTechnology": "alien_technology"}
+    manifest_path = DATEI.parent / "studio/discoveries/manifest.json"
+    with manifest_path.open("r", encoding="utf-8") as source:
+        bounds = {r["family"]: r for r in json.load(source)["models"]}
+    if set(bounds) != set(names.values()):
+        fail("expedition.discovery.family", "E200 Modell-Manifest ist unvollstaendig")
+    if not isinstance(d["family"], list) or len(d["family"]) != len(names):
+        fail("expedition.discovery.family", "genau sieben Fundfamilien erwartet")
+    expected = ("family", "count", "footprint_radius_m", "model_height_m", "burial_cover_m", "outline_cover_m", "biomes", "min_biome_weight", "max_slope_deg", "bed_tolerance_m", "dry_bed", "scanner_min_level")
+    seen = set()
+    count = 0
+    for i, f in enumerate(d["family"]):
+        key = f"expedition.discovery.family[{i}]"
+        fields(key, f, expected)
+        family = f["family"]
+        if not isinstance(family, str) or family not in names or family in seen:
+            fail(f"{key}.family", "unbekannte oder doppelte stabile Fundfamilie")
+        seen.add(family)
+        count += integer(f"{key}.count", f["count"], 1, 65535)
+        for name in ("footprint_radius_m", "model_height_m", "burial_cover_m", "outline_cover_m", "bed_tolerance_m"):
+            v = positive(f"{key}.{name}", f[name])
+            if v >= radius * 0.25:
+                fail(f"{key}.{name}", "ausserhalb tatsaechlicher Radiusgrenze")
+        for name in ("footprint_radius_m", "model_height_m"):
+            if float(f[name]) != float(bounds[names[family]][name]):
+                fail(f"{key}.{name}", "muss der gemessenen E200-Huelle entsprechen")
+        if f["footprint_radius_m"] + f["model_height_m"] + gap >= radius * 0.25:
+            fail(f"{key}.footprint_radius_m", "Modellhuelle plus Mindestabstand ueberschreitet Radiusgrenze")
+        if not isinstance(f["biomes"], list) or len(f["biomes"]) != 6 or any(type(v) is not bool for v in f["biomes"]) or not any(f["biomes"]):
+            fail(f"{key}.biomes", "sechs Bool-Werte, mindestens ein erlaubtes Biom erwartet")
+        if not 0.0 <= num(f"{key}.min_biome_weight", f["min_biome_weight"]) <= 1.0:
+            fail(f"{key}.min_biome_weight", "muss in 0..1 liegen")
+        if not 0.0 <= num(f"{key}.max_slope_deg", f["max_slope_deg"]) <= 90.0:
+            fail(f"{key}.max_slope_deg", "muss in 0..90 liegen")
+        if type(f["dry_bed"]) is not bool:
+            fail(f"{key}.dry_bed", "Bool erwartet")
+        integer(f"{key}.scanner_min_level", f["scanner_min_level"], 1, 5)
+    if count > 2048:
+        fail("expedition.discovery.family", "zu viele Fundstellen (maximal 2048)")
+    a = k["achievements"]
+    fields("expedition.achievements", a, ("mundgeruch_direct_m3", "final_max_covered_m2"))
+    for key in ("mundgeruch_direct_m3", "final_max_covered_m2"):
+        positive(f"expedition.achievements.{key}", a[key])
+    return count
 
 def kampagnen_preise(daten):
     """Stable E113 quote keys; exact floats (no display rounding)."""
@@ -552,12 +640,16 @@ if __name__ == "__main__":
     parser.add_argument("--datei", type=Path, default=DATEI, help="Alternative TOML nur für Vorschau (Spielwerte unverändert)")
     parser.add_argument("--kampagne-profil", type=Path, help="Explizites alternatives Kampagnenfragment fuer neue Runden; keine Aenderung an Spielwerten")
     parser.add_argument("--kampagne-preise", action="store_true", help="Exakte Kampagnen- und Fahrzeug-Stufenpreise als TSV")
+    parser.add_argument("--expedition-check", action="store_true", help="Nur E199/E163-Fundprofil und Schwellen validieren; keine Welt erzeugen")
     args = parser.parse_args()
     try:
         with args.datei.open("rb") as quelle:
             daten = tomllib.load(quelle)
         if "kampagne" in daten:
             validate_campaign(daten["kampagne"])
+        expedition_count = None
+        if "expedition" in daten:
+            expedition_count = validate_expedition(daten["expedition"], daten["welt"]["radius_m"])
         if args.kampagne_profil is not None:
             with args.kampagne_profil.open("rb") as quelle:
                 profil = tomllib.load(quelle)
@@ -569,7 +661,12 @@ if __name__ == "__main__":
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        if args.kampagne_preise:
+        if args.expedition_check:
+            if expedition_count is None:
+                print("Kein explizites Expeditionsprofil (Legacy).")
+            else:
+                print(f"E199/E163: {expedition_count} Fundstellen, sieben Familien, gemessene E200-Modellhuellen und eigene Erfolgsschwellen validiert.")
+        elif args.kampagne_preise:
             for key, price in kampagnen_preise(daten).items():
                 print(f"{key}\t{price!r}")
         elif args.volumen_balance:
