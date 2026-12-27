@@ -639,7 +639,7 @@ mod tests {
     fn e227_r8_equal_absolute_removal_has_no_second_macro_wall_and_retains_real_residue() {
         // Old proportional mapping creates a second artificial wall even
         // when equal absolute removal and shared natural height agree.
-        let natural = 8.4;
+        let natural: f64 = 8.4;
         let removed = 3.024;
         let low = 8.4;
         let high = 8.8;
