@@ -310,6 +310,20 @@ fn prepare(world: &mut World, p: &Plan) -> Result<(), String> {
     );
     Ok(())
 }
+
+/// E100 headless emitter QA reuses the actual E110 generated material
+/// selection and checked accelerated upper-layer preparation. No new
+/// generator/thermal path and no additional production entry point.
+#[cfg(test)]
+pub(crate) fn e100_raster_qa_prepare(
+    world: &mut World,
+    material: MaterialId,
+) -> Result<(DVec3, DVec3), String> {
+    let p = choose(world, material).ok_or("no actual uniform generated material column")?;
+    prepare(world, &p)?;
+    Ok((p.center, p.feet))
+}
+
 fn place(world: &mut World, p: &Plan) -> Result<(), String> {
     let grid = world.resource::<PlanetGrid>();
     let v = world

@@ -443,8 +443,7 @@ fn one_tick(app: &mut App, p: Plan, active: bool) {
         .advance_by(Duration::from_secs_f64(1.0 / TICK_HZ));
     app.world_mut().run_schedule(FixedUpdate);
 }
-fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> Observed {
-    let start = Instant::now();
+fn qa_app(original: &Balancing, profile: &WorldProfile) -> (App, Balancing) {
     let mut values = original.clone();
     // Explicit isolated PURCHASE budget only, so actual shop and validated
     // wallet remain usable. All material/tool rates, intervals and prices
@@ -455,7 +454,7 @@ fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> O
         .map(|t| t.preis)
         .fold(0., f64::max)
         + 10.;
-    let price = values.werkzeuge[key].preis;
+
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -480,12 +479,11 @@ fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> O
     .unwrap();
     app.world_mut()
         .insert_resource(State::new(GameState::Playing));
-    let p = {
-        let w = app.world();
-        let g = w.resource::<PlanetGrid>();
-        let v = w.resource::<IceWorld>().volume().unwrap();
-        plan(g, v, w.resource::<HomeBase>(), site, key, &values)
-    };
+    (app, values)
+}
+
+fn equip(app: &mut App, p: Plan, values: &Balancing, key: &str) -> f64 {
+    let price = values.werkzeuge[key].preis;
     let feet = {
         let g = app.world().resource::<PlanetGrid>();
         let v = app.world().resource::<IceWorld>().volume().unwrap();
@@ -519,7 +517,7 @@ fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> O
                 at: feet,
             }
         });
-    one_tick(&mut app, p, false);
+    one_tick(app, p, false);
     let selected = app
         .world()
         .resource::<Players>()
@@ -532,26 +530,19 @@ fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> O
         (debit - if key == "atem" { 0. } else { price }).abs() < 1e-7,
         "real test purchase debit"
     );
+    debit
+}
+
+fn measure_interval(app: &mut App, p: Plan) -> Observed {
     let start_tick = app
         .world()
         .resource::<IceWorld>()
         .volume()
         .unwrap()
         .simulation_tick;
-    assert_eq!(
-        app.world()
-            .resource::<IceWorld>()
-            .volume()
-            .unwrap()
-            .removed_m3(),
-        0.
-    );
-    let mut o = Observed {
-        purchase_debit: debit,
-        ..default()
-    };
+    let mut o = Observed { ..default() };
     for _ in 0..HELD_TICKS {
-        one_tick(&mut app, p, true);
+        one_tick(app, p, true);
         assert!(
             app.world()
                 .resource::<Players>()
@@ -563,13 +554,13 @@ fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> O
     }
     // Real release and only already-launched flight completion. No extra
     // held time or new shot permitted; note tail ticks separately.
-    one_tick(&mut app, p, false);
+    one_tick(app, p, false);
     o.add_tick(app.world(), false);
     for _ in 0..180 {
         if app.world().resource::<Projectiles>().flying.is_empty() {
             break;
         }
-        one_tick(&mut app, p, false);
+        one_tick(app, p, false);
         o.add_tick(app.world(), false);
     }
     assert!(
@@ -592,6 +583,29 @@ fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> O
             - start_tick,
         u64::from(HELD_TICKS + o.settle_ticks)
     );
+    o
+}
+
+fn run(original: &Balancing, profile: &WorldProfile, key: &str, site: Site) -> Observed {
+    let start = Instant::now();
+    let (mut app, values) = qa_app(original, profile);
+    let p = {
+        let w = app.world();
+        let g = w.resource::<PlanetGrid>();
+        let v = w.resource::<IceWorld>().volume().unwrap();
+        plan(g, v, w.resource::<HomeBase>(), site, key, &values)
+    };
+    let debit = equip(&mut app, p, &values, key);
+    assert_eq!(
+        app.world()
+            .resource::<IceWorld>()
+            .volume()
+            .unwrap()
+            .removed_m3(),
+        0.
+    );
+    let mut o = measure_interval(&mut app, p);
+    o.purchase_debit = debit;
     observe_raster(app.world(), p, site, &mut o);
     o.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
     let materials = MaterialId::ALL
@@ -669,4 +683,136 @@ fn actual_30hz_representative_emitters_raster_in_same_natural_layered_seed() {
     // 14×8 exact homogeneous E97 kernel and actual material scanner/audio
     // fixtures; the natural untouched site reports exactly whatever sorts
     // its actual emissions reached in these two seconds, including zeros.
+}
+
+#[derive(Debug)]
+struct HardResult {
+    center: DVec3,
+    prep_m3: f64,
+    prep_mm: u32,
+    center_delta_mm: u32,
+    hits: u64,
+    offered_uj: u128,
+    receipts: u64,
+    crystal_m3: f64,
+    total_m3: f64,
+    earned_delta: f64,
+}
+fn crystal_case(original: &Balancing, profile: &WorldProfile, key: &str) -> HardResult {
+    let (mut app, values) = qa_app(original, profile);
+    let (center, prepared_side) =
+        crate::planet::ice_review::e100_raster_qa_prepare(app.world_mut(), MaterialId::Crystal)
+            .unwrap();
+    // E110 found and prepared a true uniform local material disc. Use the
+    // same physical short-tool stance for BOTH tools inside that disc,
+    // not the farther E110 audio-camera stance.
+    let p = {
+        let w = app.world();
+        let g = w.resource::<PlanetGrid>();
+        let v = w.resource::<IceWorld>().volume().unwrap();
+        let outward = (prepared_side - center * prepared_side.dot(center)).normalize();
+        let d = travel(center, outward, 0.30, g.radius());
+        let heading = (center - d * center.dot(d)).normalize();
+        let actual = v.sample(g, center).unwrap();
+        assert_eq!(actual.material, Some(MaterialId::Crystal));
+        assert_eq!(v.sample(g, d).unwrap().material, Some(MaterialId::Crystal));
+        Plan {
+            feet_dir: d,
+            heading,
+            side: heading.cross(d).normalize(),
+            target_dir: center,
+            initial_layers: v.strata.column_at(&v.relief, center).total_depth_mm(),
+        }
+    };
+    let debit = equip(&mut app, p, &values, key);
+    let (before_m3, before_earned, before_center) = {
+        let w = app.world();
+        let v = w.resource::<IceWorld>().volume().unwrap();
+        let sample = v.sample(w.resource::<PlanetGrid>(), center).unwrap();
+        assert_eq!(sample.material, Some(MaterialId::Crystal));
+        (
+            v.removed_m3(),
+            w.resource::<Ledger>().earned,
+            sample.removed_m,
+        )
+    };
+    let mut o = measure_interval(&mut app, p);
+    o.purchase_debit = debit;
+    let w = app.world();
+    let v = w.resource::<IceWorld>().volume().unwrap();
+    let after_center = v
+        .sample(w.resource::<PlanetGrid>(), center)
+        .unwrap()
+        .removed_m;
+    let total = v.removed_m3() - before_m3;
+    let earned = w.resource::<Ledger>().earned - before_earned;
+    let direct = o.direct.iter().sum::<f64>();
+    assert!(o.auto.iter().all(|n| *n == 0.));
+    assert!(
+        (total - direct).abs() < 1e-8 * (1. + direct.abs()),
+        "only true post-prep direct volume"
+    );
+    assert!(
+        (earned
+            - MaterialId::ALL
+                .into_iter()
+                .map(|m| o.direct[m.index()] * v.profile.material(m).erloes_pro_m3)
+                .sum::<f64>())
+        .abs()
+            < 1e-7 * (1. + earned.abs()),
+        "only true post-prep direct material income"
+    );
+    v.accounting
+        .validate_wallet(w.resource::<Ledger>(), w.resource::<Balancing>())
+        .unwrap();
+    assert!(
+        o.hits > 0 && o.offered_uj > 0,
+        "actual ordinary tool must hit crystal test site"
+    );
+    let r = HardResult {
+        center,
+        prep_m3: before_m3,
+        prep_mm: (before_center * 1000.).round() as u32,
+        center_delta_mm: ((after_center - before_center) * 1000.).round() as u32,
+        hits: o.hits,
+        offered_uj: o.offered_uj,
+        receipts: o.receipts,
+        crystal_m3: o.direct[MaterialId::Crystal.index()],
+        total_m3: total,
+        earned_delta: earned,
+    };
+    println!(
+        "E100_CRYSTAL tool={key} seed={} held_ticks={HELD_TICKS} hz={TICK_HZ} release_tail_ticks={} purchase_debit={debit:.2} prep_m3={:.9} prep_mm={} hits={} offered_uj={} postprep_receipts={} actual_center_delta_mm={} crystal_direct_m3={:.9} postprep_total_m3={:.9} postprep_earned={:.9}",
+        SEED.0,
+        o.settle_ticks,
+        r.prep_m3,
+        r.prep_mm,
+        r.hits,
+        r.offered_uj,
+        r.receipts,
+        r.center_delta_mm,
+        r.crystal_m3,
+        r.total_m3,
+        r.earned_delta
+    );
+    r
+}
+#[test]
+fn actual_30hz_exposed_generated_crystal_blocks_breath_but_accepts_plasma() {
+    let (b, p) = actual_profile();
+    let weak = crystal_case(&b, &p, "atem");
+    let strong = crystal_case(&b, &p, "plasmapistole");
+    assert_eq!(weak.center, strong.center);
+    assert_eq!(weak.prep_mm, strong.prep_mm);
+    assert!((weak.prep_m3 - strong.prep_m3).abs() < 1e-9);
+    assert!(weak.prep_mm > 0 && weak.prep_m3 > 0.);
+    // The Breath hit OFFER was real, but hard crystal consumes none and
+    // creates no actual removal or paid receipt. Never substitute hit
+    // count or a guessed potential for the true E97/E101 response.
+    assert_eq!(weak.center_delta_mm, 0);
+    assert_eq!(weak.receipts, 0);
+    assert_eq!(weak.crystal_m3, 0.);
+    assert!(weak.total_m3.abs() < 1e-10 && weak.earned_delta.abs() < 1e-10);
+    assert!(strong.center_delta_mm > 0 && strong.crystal_m3 > 0. && strong.receipts > 0);
+    assert!(strong.total_m3 > 0. && strong.earned_delta > 0.);
 }
