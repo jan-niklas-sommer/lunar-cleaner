@@ -786,16 +786,33 @@ mod tests {
     #[test]
     fn field_integration_equals_actual_clipped_cells_and_depth_store() {
         let (g, _, relief, w) = fixture(9, true);
-        let baseline = w.baseline(&g, &relief);
+        check_exact_field(&g, &relief, &w);
+    }
+
+    #[test]
+    fn e227_shell_exact_field_integral_matches_every_cell_and_store() {
+        let (g, _, relief, base) = fixture(9, true);
+        let mut p = base.profile.clone();
+        p.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
+        p.strata
+            .materialien
+            .get_mut(&MaterialId::Ice)
+            .unwrap()
+            .dicke_max_m = 6.0;
+        check_exact_field(&g, &relief, &StrataWorld::new(&p).unwrap());
+    }
+
+    fn check_exact_field(g: &PlanetGrid, relief: &ReliefWorld, w: &StrataWorld) {
+        let baseline = w.baseline(g, relief);
         let h = HexId(0);
-        let rows = Rows::of_hex(&g, h);
+        let rows = Rows::of_hex(g, h);
         let start = Instant::now();
         let field = baseline.initial_field(h);
         let elapsed = start.elapsed();
         let mut explicit = InitialField::default();
         for (y, &(a, b)) in (rows.y0..).zip(&rows.spans) {
             for x in a..b {
-                let col = w.column_at(&relief, g.from_local(h, cell_center(x, y)));
+                let col = w.column_at(relief, g.from_local(h, cell_center(x, y)));
                 explicit.cells += 1;
                 for (i, n) in col
                     .material_mm(DepthCell::UNCHANGED)
@@ -820,7 +837,8 @@ mod tests {
         });
         assert_eq!(field, measured);
         println!(
-            "E96 exact tiny field {} cells {:?}, integration {:.3}ms",
+            "E96/E227 v{} exact tiny field {} cells {:?}, integration {:.3}ms",
+            w.profile.strata.generator_version.0,
             field.cells,
             field.mm_cells,
             elapsed.as_secs_f64() * 1000.
