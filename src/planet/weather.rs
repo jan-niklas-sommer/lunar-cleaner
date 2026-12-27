@@ -224,6 +224,37 @@ struct Site {
     climate: BiomeWeights,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SandboxWeatherPreset {
+    Clear,
+    Snow,
+    Sleet,
+    Fog,
+    Storm,
+}
+impl SandboxWeatherPreset {
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "clear" => Some(Self::Clear),
+            "snow" => Some(Self::Snow),
+            "sleet" => Some(Self::Sleet),
+            "fog" => Some(Self::Fog),
+            "storm" => Some(Self::Storm),
+            _ => None,
+        }
+    }
+    fn kind(self) -> Option<FrontKind> {
+        match self {
+            Self::Clear => None,
+            Self::Snow => Some(FrontKind::Snow),
+            Self::Sleet => Some(FrontKind::Sleet),
+            Self::Fog => Some(FrontKind::Fog),
+            Self::Storm => Some(FrontKind::Storm),
+        }
+    }
+}
+
+
 impl WeatherField {
     pub fn from_profile(profile: &WorldProfile) -> Result<Self, &'static str> {
         Self::with_settings(profile, WeatherSettings::from_profile(profile)?)
@@ -290,6 +321,41 @@ impl WeatherField {
             prevailing_second: sphere(domain ^ 0x334b_ccd3),
             fronts,
         })
+    }
+
+    /// The exact E115 deterministic front selection reused by explicit shared
+    /// sandbox commands. The host chooses only a finite predefined mood
+    /// and actual radial anchor at a common start tick. Guest reconstructs
+    /// same seeded front, amplitude, periods and wind from validated record.
+    /// This pure method grants no authority, physics or save mutation.
+    pub fn sandbox_override(
+        profile:&WorldProfile, anchor:DVec3,start_tick:u64,preset:SandboxWeatherPreset
+    )->Result<Self,String>{
+        let radial=valid_unit(anchor).ok_or("Missing valid actual player anchor")?;
+        let mut field = WeatherField::from_profile(profile)?;
+        if let Some(kind) = preset.kind() {
+            // Preserve genuine front amplitude, speed/period, edge,
+            // lightning period/phase and seed-specific prevailing wind.
+            let mut front = field
+                .fronts
+                .iter()
+                .copied()
+                .find(|f| f.kind == kind)
+                .ok_or("Missing E127 seeded front kind")?;
+            let tangent = valid_unit(front.axis.cross(radial))
+                .unwrap_or_else(|| radial.any_orthonormal_vector());
+            let phase = TAU
+                * phase_tick(start_tick, front.period_ticks, front.phase_ticks) as f64
+                / front.period_ticks as f64;
+            let (sin, cos) = phase.sin_cos();
+            front.radial0 = radial * cos - tangent * sin;
+            front.tangent0 = radial * sin + tangent * cos;
+            front.axis = radial.cross(tangent);
+            field.fronts = vec![front];
+        } else {
+            field.fronts.clear();
+        }
+        Ok(field)
     }
 
     /// The caller stores this field for its round/epoch and passes the real
@@ -512,35 +578,7 @@ pub(crate) mod developer {
     pub const MAX_SECONDS: u16 = 60;
     pub const ENABLE: &str = "EISPLANET_DEV_CONSOLE";
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Preset {
-        Clear,
-        Snow,
-        Sleet,
-        Fog,
-        Storm,
-    }
-    impl Preset {
-        pub fn parse(token: &str) -> Option<Self> {
-            match token {
-                "clear" => Some(Self::Clear),
-                "snow" => Some(Self::Snow),
-                "sleet" => Some(Self::Sleet),
-                "fog" => Some(Self::Fog),
-                "storm" => Some(Self::Storm),
-                _ => None,
-            }
-        }
-        fn kind(self) -> Option<FrontKind> {
-            match self {
-                Self::Clear => None,
-                Self::Snow => Some(FrontKind::Snow),
-                Self::Sleet => Some(FrontKind::Sleet),
-                Self::Fog => Some(FrontKind::Fog),
-                Self::Storm => Some(FrontKind::Storm),
-            }
-        }
-    }
+    pub use super::SandboxWeatherPreset as Preset;
 
     /// Separate transient developer-only resource. Never registered for
     /// replication, never included in the world/profile or ordinary save.
@@ -566,34 +604,11 @@ pub(crate) mod developer {
                     "Weather duration must be 1..={MAX_SECONDS} seconds"
                 ));
             }
-            let radial = valid_unit(anchor).ok_or("Missing valid actual player anchor")?;
             let start_tick = volume.simulation_tick;
             let end_tick = start_tick
                 .checked_add((f64::from(seconds) * TICK_HZ).round() as u64)
                 .ok_or("Weather duration exceeds authoritative tick range")?;
-            let mut field = WeatherField::from_profile(&volume.profile)?;
-            if let Some(kind) = preset.kind() {
-                // Preserve genuine front amplitude, speed/period, edge,
-                // lightning period/phase and seed-specific prevailing wind.
-                let mut front = field
-                    .fronts
-                    .iter()
-                    .copied()
-                    .find(|f| f.kind == kind)
-                    .ok_or("Missing E127 seeded front kind")?;
-                let tangent = valid_unit(front.axis.cross(radial))
-                    .unwrap_or_else(|| radial.any_orthonormal_vector());
-                let phase = TAU
-                    * phase_tick(start_tick, front.period_ticks, front.phase_ticks) as f64
-                    / front.period_ticks as f64;
-                let (sin, cos) = phase.sin_cos();
-                front.radial0 = radial * cos - tangent * sin;
-                front.tangent0 = radial * sin + tangent * cos;
-                front.axis = radial.cross(tangent);
-                field.fronts = vec![front];
-            } else {
-                field.fronts.clear();
-            }
+            let field = WeatherField::sandbox_override(&volume.profile, anchor, start_tick, preset)?;
             Ok(Self {
                 profile: volume.profile.clone(),
                 epoch,

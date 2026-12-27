@@ -4,12 +4,12 @@
 //! clock, weather simulation, sky pass or light rig.
 use crate::{
     balancing::strata::WorldProfile,
-    game::home_base::HomeBase,
+    game::{home_base::HomeBase,sandbox::{Gate as SandboxGate,WeatherRecord,DayRecord}},
     input::{CameraMode, InputMode},
     local_presentation::LocalPresentationSet,
     palette::{self, SunKey, e226_preview_enabled},
     planet::{
-        daylight::{CampaignDaylight, DaylightCycle, ExposureAdaptation, terrain_forest_cover},
+        daylight::{CampaignDaylight, DaylightCycle, ExposureAdaptation, terrain_forest_cover,sandbox_day_settings},
         grid::PlanetGrid,
         ice::IceWorld,
         regrowth::GrowthKind,
@@ -166,6 +166,7 @@ struct CampaignContext<'w> {
     cockpit: Option<Res<'w, CockpitView>>,
     fleet: Option<Res<'w, Fleet>>,
     ambient: Option<ResMut<'w, GlobalAmbientLight>>,
+    sandbox:SandboxGate<'w>,
     #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
     developer_weather: crate::planet::weather::developer::Gate<'w>,
 }
@@ -176,6 +177,7 @@ fn campaign_frame(
     ice: &IceWorld,
     camera: DVec3,
     weather: WeatherSample,
+    day_override:Option<DayRecord>,
 ) -> Result<CampaignDaylight, String> {
     let volume = ice.volume().ok_or("E126 needs actual volume round")?;
     if !home.initialized
@@ -192,7 +194,11 @@ fn campaign_frame(
     let expected_canopy =
         (habitat.density * habitat.kinds[GrowthKind::Tree.index()]).clamp(0., 1.) as f32;
     let canopy = terrain_forest_cover(expected_canopy, full.surface.remaining_m)?;
-    let instant = DaylightCycle::from_settings(&frozen.settings().tag_nacht, home.anchor)?
+    let settings=&frozen.settings().tag_nacht;
+    let effective=if let Some(r)=day_override{
+        sandbox_day_settings(settings,home.anchor,r.tick,r.phase.phase())?
+    }else{settings.clone()};
+    let instant = DaylightCycle::from_settings(&effective, home.anchor)?
         .instant(volume.simulation_tick);
     if weather.tick != instant.tick {
         return Err("E127 mismatched confirmed tick".into());
@@ -216,27 +222,28 @@ fn campaign_frame(
 /// Cache only immutable field parameters; sample the real tick/surface every
 /// feed. A different frozen profile invalidates the cache immediately.
 fn campaign_weather(
-    cache: &mut Option<(WorldProfile, WeatherField)>,
+    cache: &mut Option<(WorldProfile, Option<WeatherRecord>, WeatherField)>,
     camera: CameraFeed,
     ctx: &CampaignContext,
     grid: &PlanetGrid,
     ice: &IceWorld,
 ) -> Result<(CampaignWeather, WeatherPresentation), String> {
     let volume = ice.volume().ok_or("E127 needs actual volume round")?;
+    let selected=ctx.sandbox.weather(volume);
     if cache
         .as_ref()
-        .is_none_or(|(profile, _)| profile != &volume.profile)
+        .is_none_or(|(profile, previous, _)| profile != &volume.profile || *previous!=selected)
     {
-        *cache = Some((
-            volume.profile.clone(),
-            WeatherField::from_profile(&volume.profile)?,
-        ));
+        let field=if let Some(r)=selected{
+            WeatherField::sandbox_override(&volume.profile,r.anchor,r.start_tick,r.preset)?
+        }else{WeatherField::from_profile(&volume.profile)?};
+        *cache=Some((volume.profile.clone(),selected,field));
     }
-    let Some((_, field)) = cache.as_ref() else {
+    let Some((_,_, field)) = cache.as_ref() else {
         return Err("E127 missing weather field".into());
     };
     #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
-    let field = ctx.developer_weather.field(volume).unwrap_or(field);
+    let field = if selected.is_none(){ctx.developer_weather.field(volume).unwrap_or(field)}else{field};
     let sample = field.sample_at(volume, grid, camera.absolute_position)?;
     let home = ctx.home.as_deref().ok_or("E127 missing actual home")?;
     // A chase camera is outdoors even when its driver is seated. Only the
@@ -431,7 +438,7 @@ fn feed(
     mut suns: Query<(&mut Transform, &mut DirectionalLight, Has<SunKey>)>,
     mut campaign: CampaignContext,
     mut was_campaign: Local<bool>,
-    mut weather_cache: Local<Option<(WorldProfile, WeatherField)>>,
+    mut weather_cache: Local<Option<(WorldProfile, Option<WeatherRecord>, WeatherField)>>,
     cameras: Query<
         (
             Entity,
@@ -495,6 +502,7 @@ fn feed(
                 ice,
                 c.absolute_position,
                 weather.sample,
+                campaign.sandbox.day(ice.volume()?),
             )
             .ok()?;
             Some((day, weather, view))

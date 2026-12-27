@@ -30,6 +30,11 @@ pub struct Ledger {
     /// Letzter ausgezahlter Abschluss: Feld, Bonus
     pub last_bonus: Option<(HexId, f64)>,
     orders: BookedOrders,
+    /// Re-established only by the actual isolated sandbox owner after a
+    /// confirmed world install. This never travels in old or new Ledger
+    /// save/wire DTOs (including a normal guest Ledger replacement).
+    #[serde(skip)]
+    sandbox_unlimited: bool,
 }
 
 /// Verbuchte Aufträge je Spieler. Host-intern: überträgt sich als leerer Wert,
@@ -87,6 +92,10 @@ fn paid_m2(delta: &ThawDelta, values: &EconomySettings) -> f64 {
 }
 
 impl Ledger {
+    pub(crate) fn set_sandbox_policy(&mut self, policy: crate::game::sandbox::BudgetPolicy) {
+        self.sandbox_unlimited = policy.unlimited();
+    }
+    pub fn sandbox_unlimited(&self) -> bool { self.sandbox_unlimited }
     pub fn next_bonus(&self, values: &Balancing) -> f64 {
         values.wirtschaft.bonus_grundwert + self.completed as f64 * values.wirtschaft.bonus_anstieg
     }
@@ -99,7 +108,8 @@ impl Ledger {
             return Err(BuyError::InvalidPrice);
         }
         let tolerance = (price * 1e-12).max(1e-9);
-        if !self.money.is_finite() || self.money < 0.0 || self.money + tolerance < price {
+        if !self.money.is_finite() || self.money < 0.0
+            || (!self.sandbox_unlimited && self.money + tolerance < price) {
             return Err(BuyError::NotEnoughMoney);
         }
         Ok(())
@@ -118,7 +128,11 @@ impl Ledger {
             return Err(BuyError::Duplicate);
         }
         affordability?;
-        self.money = (self.money - price).max(0.0);
+        if !self.sandbox_unlimited {
+            self.money = (self.money - price).max(0.0);
+        }
+        // Even explicitly free sandbox purchases use the same once-per-order
+        // book, never credit the wallet, and never bypass a nominal price check.
         self.orders.insert(order);
         Ok(())
     }
