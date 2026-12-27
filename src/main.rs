@@ -79,7 +79,7 @@ fn main() {
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: format!("Eisplanet ÔÇô Blockout ┬À Radius {radius} m"),
+                        title: format!("Eisplanet ÔÇô Blockout ┬À Radius {radius} m{test_label}"),
                         resolution: review_ui::size().into(),
                         present_mode: PresentMode::AutoVsync,
                         ..default()
