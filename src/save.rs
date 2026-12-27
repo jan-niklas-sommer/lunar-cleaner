@@ -2614,6 +2614,7 @@ mod tests {
                 assert_eq!(&v.tiles, &before.tiles);
             }
             assert_eq!(fs::read(&path).unwrap(), bytes);
+            let w = a.world();
             println!(
                 "E228_GOLDEN_V4_LOAD actual bytes={} FNV={} fields={} completed={} residual_regions={} money={:.9} earned={:.9}",
                 proof.bytes,

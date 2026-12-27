@@ -33,6 +33,7 @@ mod save;
 mod session;
 mod shop;
 mod starfield;
+mod stats;
 mod studio;
 mod studio_core;
 mod studio_weather_adapter;
@@ -114,6 +115,7 @@ fn main() {
             automation::AutomationPlugins,
             game::GamePlugins,
         ))
+        .add_plugins(stats::ProductionStatsPlugin)
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
         .add_plugins(studio::StudioPlugin {
