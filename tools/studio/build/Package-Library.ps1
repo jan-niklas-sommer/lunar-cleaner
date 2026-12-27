@@ -53,14 +53,14 @@ function Get-RuntimeAssetPlan([string]$Repo,[string]$Commit) {
     # line endings, not names/order/content; intentionally changing it needs verifier review too.
     $utf8=[Text.UTF8Encoding]::new($false,$true)
     $raw=$utf8.GetString([IO.File]::ReadAllBytes($path))
-    $expected='392b32f08d307c3ffc5f801ffba0624e51f04781087eedb99cd6745be3413395'
+    $expected='b4681618f3a5c3c4b2ecc63bc01c33974fd8052daaa726a59c93874b7a33c659'
     $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($raw.Replace("`r`n","`n")))).ToLowerInvariant()
     if($digest -cne $expected){throw "Geänderter E191-Laufzeitvertrag: $contract; Plan und Verifier gemeinsam aktualisieren."}
     $data=$raw|ConvertFrom-Json -AsHashtable
     if($data -isnot [System.Collections.IDictionary] -or $data.Count -ne 3 -or
        $data['schema'] -cne 'eisplanet.e191-runtime-assets/v1' -or
        $data['base'] -isnot [array] -or $data['ambience'] -isnot [array] -or
-       !$data['base'].Count -or !$data['ambience'].Count){throw "Ungültiger E191-Laufzeitvertrag: $contract"}
+       $data['base'].Count -ne 461 -or $data['ambience'].Count -ne 6){throw "Ungültiger E191-Laufzeitvertrag: $contract"}
     $unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $studio=@($data['base']+$data['ambience'])
     foreach($p in $studio){
@@ -69,11 +69,17 @@ function Get-RuntimeAssetPlan([string]$Repo,[string]$Commit) {
         }
     }
     # Exact case, regular Git blobs only; a dirty, missing, symlink or untracked file
-    # cannot be accepted by virtue of its name. hash-object uses the path's Git filters.
+    # cannot be accepted by virtue of its name. Query Git's exact identities rather
+    # than passing 468 individual paths on a Windows command line (32k limit).
+    # Enumerating tree entries here does NOT grant inclusion to any other Studio asset.
     $names=@($contract)+$studio
+    $requested=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($p in $names){[void]$requested.Add($p)}
     $gitBlobs=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-    foreach($row in (Get-Git $Repo (@('-c','core.quotepath=false','ls-tree','-r',$Commit,'--')+$names))){
-        if($row -cmatch '^100(?:644|755) blob ([a-f0-9]{40,64})\t(.+)$'){$gitBlobs.Add($Matches[2],$Matches[1])}
+    foreach($row in (Get-Git $Repo @('-c','core.quotepath=false','ls-tree','-r',$Commit,'--','assets/studio',$contract))){
+        if($row -cmatch '^100(?:644|755) blob ([a-f0-9]{40,64})\t(.+)$' -and $requested.Contains($Matches[2])){
+            $gitBlobs.Add($Matches[2],$Matches[1])
+        }
     }
     $hashes=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     foreach($p in $names){
@@ -81,8 +87,15 @@ function Get-RuntimeAssetPlan([string]$Repo,[string]$Commit) {
         $file=Get-SafePath $Repo $p
         Assert-NoReparse $file
         if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0){throw "E191-Pflichtdatei fehlt oder leer: $p"}
-        if((Get-Git $Repo @('hash-object',"--path=$p",'--',$p)) -cne $gitBlobs[$p]){throw "E191-Pflichtdatei weicht von Git ab: $p"}
         $hashes.Add($p,(Get-Sha $file))
+    }
+    # hash-object applies the repository filters for each relative stdin path,
+    # as for the former individual --path invocation. Bound process overhead;
+    # preserve path ordering and test every result against its exact committed blob.
+    $actual=@($names | & git -C $Repo hash-object --stdin-paths)
+    if($LASTEXITCODE -ne 0 -or $actual.Count -ne $names.Count){throw 'E191-Git-Blobprüfung unvollständig.'}
+    for($i=0;$i -lt $names.Count;$i++){
+        if($actual[$i] -cne $gitBlobs[$names[$i]]){throw "E191-Pflichtdatei weicht von Git ab: $($names[$i])"}
     }
     [ordered]@{Contract=$contract;Studio=@($studio|Sort-Object -CaseSensitive);Hashes=$hashes}
 }
@@ -139,7 +152,7 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
         [void]$keep.Add($doc)
     }
     # The production registry explicitly consumes these exact Studio paths. No general
-    # Studio directory rules, source files, Cozy alternatives or optional previews are shipped.
+    # Studio directory rules, source files, unregistered Cozy alternatives or previews are shipped.
     foreach($p in $runtime.Studio){[void]$keep.Add($p)}
     [void]$keep.Add($runtime.Contract)
     # The shipped engine credits literally name this original MIT notice. Keep

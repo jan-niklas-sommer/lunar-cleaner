@@ -17,6 +17,8 @@ use crate::{
     },
 };
 use bevy::{
+    camera::RenderTarget,
+    ecs::system::{SystemParam, SystemState},
     input::{
         ButtonState, InputSystems,
         keyboard::{Key, KeyboardInput},
@@ -24,10 +26,12 @@ use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
     render::view::screenshot::{Screenshot, ScreenshotCaptured},
-    ui::{ComputedNode, InteractionDisabled},
-    window::PrimaryWindow,
+    text::TextLayoutInfo,
+    ui::{CalculatedClip, ComputedNode, ComputedUiRenderTargetInfo, ComputedUiTargetCamera, InteractionDisabled, UiGlobalTransform},
+    window::{PrimaryWindow, WindowRef},
 };
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -123,6 +127,218 @@ impl CaptureCoverage {
     }
 }
 
+// These regions are calibrated ONLY to the supplied 1280x720 Cozy native
+// references. Do not silently apply them to another aspect, UI-scale, theme,
+// or a future layout. A current rendered readback is still mandatory.
+const COZY_SIZE: UVec2 = UVec2::new(1280, 720);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CozyCaptureView {
+    Home,
+    Settings,
+    Hud,
+    HudScan,
+}
+#[derive(Clone, Copy, Debug)]
+struct CozyRegion {
+    left: usize,
+    top: usize,
+    right: usize,
+    bottom: usize,
+}
+impl CozyRegion {
+    const fn new(left: usize, top: usize, right: usize, bottom: usize) -> Self {
+        Self { left, top, right, bottom }
+    }
+    fn contains(self, point: Vec2) -> bool {
+        point.is_finite()
+            && point.x >= self.left as f32 && point.x < self.right as f32
+            && point.y >= self.top as f32 && point.y < self.bottom as f32
+    }
+    fn measure(self, rgb: &[u8]) -> CozyInks {
+        let (mut samples, mut paper, mut ink) = (0u64, 0u64, 0u64);
+        for y in (self.top..self.bottom).step_by(2) {
+            for x in (self.left..self.right).step_by(2) {
+                let i = (y * COZY_SIZE.x as usize + x) * 3;
+                let (r, g, b) = (i16::from(rgb[i]), i16::from(rgb[i + 1]), i16::from(rgb[i + 2]));
+                // Color neighborhoods around actual cream #FFF1CF and teal
+                // ink #173D42; the broad legacy cyan/neutral tests are not
+                // reused to admit Cozy screenshots.
+                paper += u64::from(r >= 230 && g >= 205 && (150..=237).contains(&b)
+                    && r - g >= 5 && g - b >= 12);
+                ink += u64::from(r <= 58 && (32..=110).contains(&g) && (35..=115).contains(&b)
+                    && g - r >= 12 && (g - b).abs() <= 25);
+                samples += 1;
+            }
+        }
+        CozyInks { paper: paper as f64 / samples as f64, ink: ink as f64 / samples as f64 }
+    }
+}
+const COZY_HEADER: CozyRegion = CozyRegion::new(80, 55, 500, 255);
+const COZY_BODY: CozyRegion = CozyRegion::new(80, 255, 500, 610);
+const COZY_WALLET: CozyRegion = CozyRegion::new(82, 25, 219, 67);
+const COZY_DEVICE: CozyRegion = CozyRegion::new(92, 630, 236, 686);
+const COZY_RADIO: CozyRegion = CozyRegion::new(1101, 23, 1247, 58);
+const COZY_SAMPLE: CozyRegion = CozyRegion::new(1040, 615, 1248, 689);
+#[derive(Clone, Copy, Debug)]
+struct CozyInks { paper: f64, ink: f64 }
+impl CozyInks {
+    fn meets(self, paper: f64, ink: f64) -> bool {
+        self.paper >= paper && self.ink >= ink
+    }
+}
+#[derive(Clone, Copy, Debug)]
+struct CozyCoverage {
+    header: CozyInks,
+    body: CozyInks,
+    wallet: CozyInks,
+    device: CozyInks,
+    radio: CozyInks,
+    sample: CozyInks,
+}
+impl CozyCoverage {
+    fn measure(width: u32, height: u32, rgb: &[u8]) -> Option<Self> {
+        if (width, height) != (COZY_SIZE.x, COZY_SIZE.y)
+            || (width as usize).checked_mul(height as usize)?.checked_mul(3)? != rgb.len()
+        {
+            return None;
+        }
+        Some(Self {
+            header: COZY_HEADER.measure(rgb),
+            body: COZY_BODY.measure(rgb),
+            wallet: COZY_WALLET.measure(rgb),
+            device: COZY_DEVICE.measure(rgb),
+            radio: COZY_RADIO.measure(rgb),
+            sample: COZY_SAMPLE.measure(rgb),
+        })
+    }
+    fn ready(self, view: CozyCaptureView) -> bool {
+        match view {
+            CozyCaptureView::Home | CozyCaptureView::Settings => {
+                self.header.meets(0.50, 0.04) && self.body.meets(0.30, 0.015)
+            }
+            CozyCaptureView::Hud | CozyCaptureView::HudScan => {
+                self.wallet.meets(0.65, 0.015)
+                    && self.device.meets(0.012, 0.25)
+                    && self.radio.meets(0.02, 0.20)
+                    && (view != CozyCaptureView::HudScan || self.sample.meets(0.65, 0.01))
+            }
+        }
+    }
+}
+/// Exact strings are supplied by the actual local view owner (not guessed
+/// from the screenshot or from a filename). The region is fixed by the
+/// calibrated layout; a different page can have matching colors but not
+/// matching visible anchor text. This type carries no authority/game state.
+#[derive(Clone, Debug)]
+pub(crate) struct CozyCaptureSpec {
+    view: CozyCaptureView,
+    labels: Vec<(CozyRegion, String)>,
+}
+impl CozyCaptureSpec {
+    pub(crate) fn menu(view: CozyCaptureView, title: &str, action: &str) -> Option<Self> {
+        if !matches!(view, CozyCaptureView::Home | CozyCaptureView::Settings)
+            || title.trim().is_empty() || action.trim().is_empty() || title == action
+        {
+            return None;
+        }
+        Some(Self { view, labels: vec![(COZY_HEADER, title.into()), (COZY_BODY, action.into())] })
+    }
+    /// A representative populated HUD: use the actual wallet, device and
+    /// radio values supplied by the confirmed HUD adapter. Optional scan is
+    /// an additional required visible material, not invented from a planet.
+    pub(crate) fn hud(wallet: &str, device: &str, radio: &str, sample: Option<&str>) -> Option<Self> {
+        let mut labels = vec![(COZY_WALLET, wallet.into()), (COZY_DEVICE, device.into()), (COZY_RADIO, radio.into())];
+        if let Some(sample) = sample { labels.push((COZY_SAMPLE, sample.into())); }
+        if labels.iter().any(|(_, text): &(CozyRegion, String)| text.trim().is_empty()) {
+            return None;
+        }
+        Some(Self { view: if sample.is_some() { CozyCaptureView::HudScan } else { CozyCaptureView::Hud }, labels })
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CozySemanticWitness {
+    camera: Entity,
+    anchors: Vec<Entity>,
+}
+#[derive(SystemParam)]
+struct CozyUiProbe<'w, 's> {
+    labels: Query<'w, 's, (
+        Entity, &'static Text, &'static TextColor, &'static ComputedNode,
+        &'static UiGlobalTransform, &'static InheritedVisibility,
+        &'static ComputedUiTargetCamera, &'static ComputedUiRenderTargetInfo,
+        &'static TextLayoutInfo, Option<&'static CalculatedClip>,
+    )>,
+    cameras: Query<'w, 's, (&'static Camera, &'static RenderTarget)>,
+    primary: Query<'w, 's, Entity, With<PrimaryWindow>>,
+}
+impl CozyUiProbe<'_, '_> {
+    fn witness(&self, spec: &CozyCaptureSpec) -> Option<CozySemanticWitness> {
+        let primary = self.primary.single().ok()?;
+        let mut candidates = BTreeMap::<Entity, Vec<Vec<Entity>>>::new();
+        for (entity, text, color, node, transform, visibility, target, info, layout, clip) in &self.labels {
+            // Mirror the real UI draw extraction: invisible/empty/unlaid-out
+            // text, off-target cameras, or fully clipped nodes do not count.
+            if !visibility.get() || node.is_empty() || !node.size().is_finite()
+                || color.0.alpha() <= 0.1 || layout.glyphs.is_empty()
+                || info.physical_size() != COZY_SIZE
+            {
+                continue;
+            }
+            let Some(camera) = target.get() else { continue; };
+            let Ok((cam, rt)) = self.cameras.get(camera) else { continue; };
+            if !cam.is_active || cam.viewport.is_some()
+                || !(matches!(rt, RenderTarget::Window(WindowRef::Primary))
+                    || matches!(rt, RenderTarget::Window(WindowRef::Entity(e)) if *e == primary))
+            {
+                continue;
+            }
+            // The UI renderer transforms laid-out glyph positions by the
+            // node content-box origin. Count glyph centers in the expected
+            // physical region and actual clip, not just a nonempty Text.
+            for (index, (region, expected)) in spec.labels.iter().enumerate() {
+                if text.0.trim() != expected.trim() { continue; }
+                let visible = layout.glyphs.iter().filter(|glyph| {
+                    let point = transform.affine().transform_point2(node.content_box().min + glyph.position);
+                    region.contains(point) && clip.is_none_or(|clip| clip.contains_point(point))
+                }).count();
+                if visible == 0 || visible.saturating_mul(4) < layout.glyphs.len().saturating_mul(3) {
+                    continue;
+                }
+                candidates.entry(camera).or_insert_with(|| vec![vec![]; spec.labels.len()])[index].push(entity);
+            }
+        }
+        // All anchors must be distinct, on one real active primary UI
+        // camera, and unambiguous. A stale/duplicate view does not qualify.
+        let mut complete = candidates.into_iter().filter_map(|(camera, slots)| {
+            if slots.iter().any(|s| s.len() != 1) { return None; }
+            let anchors: Vec<_> = slots.into_iter().map(|s| s[0]).collect();
+            let unique = anchors.iter().copied().collect::<std::collections::BTreeSet<_>>();
+            (unique.len() == anchors.len()).then_some(CozySemanticWitness { camera, anchors })
+        });
+        let first = complete.next()?;
+        complete.next().is_none().then_some(first)
+    }
+}
+/// Public within the core, for a future production Cozy capture adapter.
+/// The snapshot is a live ECS witness, not proof pixels have been rendered.
+pub(crate) fn cozy_live_witness(world: &mut World, spec: &CozyCaptureSpec) -> Option<CozySemanticWitness> {
+    let mut system = SystemState::<CozyUiProbe>::new(world);
+    system.get(world).ok()?.witness(spec)
+}
+/// Accept only the same actual visible anchors immediately before request and
+/// at readback plus the independent calibrated localized pixels. This is a
+/// capture-readiness gate, not OCR, not preference/receipt/visual acceptance.
+pub(crate) fn cozy_capture_accepts(
+    spec: &CozyCaptureSpec,
+    before: &CozySemanticWitness,
+    current: Option<&CozySemanticWitness>,
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+) -> bool {
+    current == Some(before) && CozyCoverage::measure(width, height, rgb).is_some_and(|c| c.ready(spec.view))
+}
+
 #[derive(Resource)]
 struct Review {
     phase: Phase,
@@ -136,6 +352,7 @@ struct Review {
     armed: Option<(Entity, Instant)>,
     capture: Option<CaptureAttempt>,
     accepted_captures: u8,
+    cozy_home_capture: bool,
     baseline: Option<Preferences>,
     original: Option<Vec<u8>>,
     done: bool,
@@ -289,6 +506,15 @@ fn prepare_review(phase: Phase) -> Option<Review> {
     if pictures.iter().any(|name| !absent(&proof.join(name))) {
         return None;
     }
+    let cozy_home_capture = match std::env::var("EISPLANET_E191_COZY_HOME_CAPTURE") {
+        Ok(value) if value == "1" => true,
+        Ok(value) if value == "0" => false,
+        Err(std::env::VarError::NotPresent) => false,
+        _ => return None,
+    };
+    if cozy_home_capture && crate::review_ui::size() != (COZY_SIZE.x, COZY_SIZE.y) {
+        return None;
+    }
     Some(Review {
         phase,
         profile,
@@ -301,6 +527,7 @@ fn prepare_review(phase: Phase) -> Option<Review> {
         armed: None,
         capture: None,
         accepted_captures: 0,
+        cozy_home_capture,
         baseline: None,
         original,
         done: false,
@@ -523,6 +750,19 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
     let step = r.step;
     let main = name.contains("main-");
     let expected_size = crate::review_ui::size();
+    // Opt in only for the actual Cozy Home capture. Current Settings and
+    // Report remain the original layout/gate. Nothing changes for legacy.
+    let cozy = if r.cozy_home_capture && main {
+        let label = world.resource::<Preferences>().language.text("Solo spielen", "Play solo");
+        let spec = CozyCaptureSpec::menu(CozyCaptureView::Home, "EISPLANET", label).unwrap();
+        let Some(witness) = cozy_live_witness(world, &spec) else {
+            if r.age() > 15. {
+                finish(world, r, false, "Cozy Home requires actual uniquely visible localized title/action glyphs on the expected primary UI target");
+            }
+            return false;
+        };
+        Some((spec, witness))
+    } else { None };
     let rejected = r.proof.join(format!(
         "rejected-{}-{attempt:02}.png",
         name.trim_end_matches(".png")
@@ -532,19 +772,30 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
         attempt,
         status: CaptureStatus::Pending,
     });
-    world.spawn(Screenshot::primary_window()).observe(move |event:On<ScreenshotCaptured>,mut review:ResMut<Review>|{
+    world.spawn(Screenshot::primary_window()).observe(move |event:On<ScreenshotCaptured>,mut review:ResMut<Review>,probe:CozyUiProbe|{
         // Stay in the same actual UI state until a rendered readback passes.
         if review.step!=step{return;}
         let Some(c)=review.capture.as_mut().filter(|c|c.path==path&&c.attempt==attempt&&matches!(c.status,CaptureStatus::Pending))else{return;};
         let Ok(img)=event.image.clone().try_into_dynamic()else{c.status=CaptureStatus::Failed;return;};
         let rgb=img.to_rgb8();
-        let Some(coverage)=CaptureCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw(),main) else {c.status=CaptureStatus::Failed;return;};
-        let accepted=coverage.ready() && (rgb.width(),rgb.height())==expected_size;
+        let (accepted, gate_log)=if let Some((spec,before))=&cozy {
+            let current=probe.witness(spec);
+            let coverage=CozyCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw());
+            let accepted=cozy_capture_accepts(spec,before,current.as_ref(),rgb.width(),rgb.height(),rgb.as_raw())
+                && (rgb.width(),rgb.height())==expected_size;
+            let log=format!("gate=cozy-home stage={step} attempt={attempt} accepted={accepted} semantic_match={} coverage={coverage:?} size={}x{} expected={:?}",current.as_ref()==Some(before),rgb.width(),rgb.height(),expected_size);
+            (accepted,log)
+        }else{
+            let Some(coverage)=CaptureCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw(),main) else {c.status=CaptureStatus::Failed;return;};
+            let accepted=coverage.ready() && (rgb.width(),rgb.height())==expected_size;
+            let log=format!("stage={step} attempt={attempt} accepted={accepted} nonblack={:.5} bright={:.5} cyan={:.5} size={}x{} expected={:?}",coverage.nonblack,coverage.bright,coverage.cyan,rgb.width(),rgb.height(),expected_size);
+            (accepted,log)
+        };
         let target=if accepted{&path}else{&rejected};
         // Reject prior evidence rather than overwriting either an accepted or
         // rejected file. Saved RGB is the exact readback measured above.
         if !absent(target)||rgb.save(target).is_err(){c.status=CaptureStatus::Failed;return;}
-        info!("REVIEW E191 screenshot stage={step} attempt={attempt} accepted={accepted} nonblack={:.5} bright={:.5} cyan={:.5} size={}x{} expected={:?}",coverage.nonblack,coverage.bright,coverage.cyan,rgb.width(),rgb.height(),expected_size);
+        info!("REVIEW E191 screenshot {gate_log}");
         c.status=if accepted{CaptureStatus::Accepted}else{CaptureStatus::Retry(Instant::now())};
         if accepted {review.accepted_captures=review.accepted_captures.saturating_add(1); }
     });
@@ -616,13 +867,14 @@ fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
     );
     let outcome = if pass {
         let id = build_id().unwrap();
-        let text = format!(
+        let mut text = format!(
             "phase={:?}\nstatus=pass\nbuild_version={}\nbuild_commit={}\nprofile=Balanced\nlanguage=EN\nkeyboard=Arrows\nreports=1\nreport_files=2\nreport_screenshot=blocked\ndirty_draft_discarded=true\npixel_gate=passed\naccepted_screenshots={}\n",
             r.phase,
             id.version(),
             id.commit(),
             r.accepted_captures
         );
+        if r.cozy_home_capture {text.push_str("cozy_home_capture=passed\n");}
         fs::OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -945,6 +1197,94 @@ pub(super) fn install(app: &mut App) {
 #[cfg(test)]
 mod capture_tests {
     use super::*;
+    use bevy::{asset::RenderAssetUsages, image::{CompressedImageFormats, ImageSampler, ImageType}};
+
+    const WORLD: &[u8] = include_bytes!("../docs/studio/cozy/hud/captures/00-world-only.png");
+    const HOME: &[u8] = include_bytes!("../docs/studio/cozy/menus/captures/01-feldbuch.png");
+    const SETTINGS: &[u8] = include_bytes!("../docs/studio/cozy/menus/captures/03-einstellungen.png");
+    const WALK: &[u8] = include_bytes!("../docs/studio/cozy/hud/captures/01-unterwegs.png");
+    const SCAN: &[u8] = include_bytes!("../docs/studio/cozy/hud/captures/02-bodenprobe.png");
+    const VEHICLE: &[u8] = include_bytes!("../docs/studio/cozy/hud/captures/03-fahrzeug.png");
+    fn original_rgb(bytes: &[u8]) -> Vec<u8> {
+        let image = Image::from_buffer(
+            bytes,
+            ImageType::MimeType("image/png"),
+            CompressedImageFormats::NONE,
+            true,
+            ImageSampler::Default,
+            RenderAssetUsages::MAIN_WORLD,
+        ).expect("actual tracked Doti PNG is decodable");
+        let rgb = image.try_into_dynamic().unwrap().to_rgb8();
+        assert_eq!((rgb.width(), rgb.height()), (1280, 720));
+        rgb.into_raw()
+    }
+
+    #[test]
+    fn e191_cozy_actual_world_only_fails_where_legacy_cyan_neutral_passes() {
+        let world_only = original_rgb(WORLD);
+        for main in [true, false] {
+            let legacy = CaptureCoverage::measure(1280, 720, &world_only, main).unwrap();
+            assert!(legacy.ready(), "actual world-only false-positive regression: {legacy:?}");
+        }
+        let c = CozyCoverage::measure(1280, 720, &world_only).unwrap();
+        for expected in [CozyCaptureView::Home, CozyCaptureView::Settings, CozyCaptureView::Hud, CozyCaptureView::HudScan] {
+            assert!(!c.ready(expected), "actual world-only must never pass {expected:?}: {c:?}");
+        }
+        println!("E191 Cozy actual negative world-only coverage {c:?}");
+    }
+
+    #[test]
+    fn e191_cozy_actual_paper_ink_references_pass_only_matching_layout() {
+        for (name, bytes, expected, scanned) in [
+            ("home", HOME, CozyCaptureView::Home, false),
+            ("settings", SETTINGS, CozyCaptureView::Settings, false),
+            ("walk", WALK, CozyCaptureView::Hud, false),
+            ("scan", SCAN, CozyCaptureView::Hud, true),
+            ("vehicle", VEHICLE, CozyCaptureView::Hud, false),
+        ] {
+            let rgb = original_rgb(bytes);
+            let c = CozyCoverage::measure(1280, 720, &rgb).unwrap();
+            assert!(c.ready(expected), "actual {name}: {c:?}");
+            let menu = matches!(expected, CozyCaptureView::Home | CozyCaptureView::Settings);
+            // Home and Settings share a paper shell. Actual semantic witness
+            // (not a pixel classifier) distinguishes them. HUD is separate.
+            assert_eq!(c.ready(CozyCaptureView::Home), menu, "actual {name}");
+            assert_eq!(c.ready(CozyCaptureView::Settings), menu, "actual {name}");
+            assert_eq!(c.ready(CozyCaptureView::Hud), !menu, "actual {name}");
+            assert_eq!(c.ready(CozyCaptureView::HudScan), scanned, "actual {name}");
+            assert!(CozyCoverage::measure(1920, 1080, &rgb).is_none());
+            assert!(CozyCoverage::measure(1280, 720, &rgb[..42]).is_none());
+            println!("E191 Cozy actual positive {name}: {c:?}");
+        }
+    }
+
+    #[test]
+    fn e191_cozy_semantic_witness_is_required_and_cannot_survive_view_replacement() {
+        let mut world = World::new();
+        let home = CozyCaptureSpec::menu(CozyCaptureView::Home, "Eisplanet", "Solo spielen").unwrap();
+        let settings = CozyCaptureSpec::menu(CozyCaptureView::Settings, "Einstellungen", "Zurück").unwrap();
+        let hud = CozyCaptureSpec::hud("0,30", "Atem", "Solo unterwegs", None).unwrap();
+        assert!(CozyCaptureSpec::menu(CozyCaptureView::Hud, "Eisplanet", "Solo spielen").is_none());
+        assert!(CozyCaptureSpec::hud("", "Atem", "", None).is_none());
+        // Missing/hidden/unlaid-out semantic text is not a real visible UI
+        // merely because an old Text component exists.
+        world.spawn(PrimaryWindow);
+        world.spawn((Text::new("Eisplanet"), Visibility::Hidden));
+        world.spawn((Text::new("Solo spielen"), Node::default()));
+        for spec in [&home, &settings, &hud] {
+            assert!(cozy_live_witness(&mut world, spec).is_none());
+        }
+        let home_rgb = original_rgb(HOME);
+        let world_rgb = original_rgb(WORLD);
+        // Synthetic witness IDs test the *combination and stale-token rule*,
+        // NOT an assertion that the Doti example ECS ran in this test world.
+        let a = CozySemanticWitness { camera: world.spawn_empty().id(), anchors: vec![world.spawn_empty().id(), world.spawn_empty().id()] };
+        let stale = CozySemanticWitness { camera: a.camera, anchors: vec![a.anchors[0], world.spawn_empty().id()] };
+        assert!(!cozy_capture_accepts(&home, &a, None, 1280, 720, &home_rgb));
+        assert!(!cozy_capture_accepts(&home, &a, Some(&stale), 1280, 720, &home_rgb));
+        assert!(!cozy_capture_accepts(&home, &a, Some(&a), 1280, 720, &world_rgb));
+        assert!(cozy_capture_accepts(&home, &a, Some(&a), 1280, 720, &home_rgb));
+    }
     #[test]
     fn rendered_review_gate_rejects_black_flat_world_and_missing_panel_text() {
         let (w, h) = (960u32, 540u32);

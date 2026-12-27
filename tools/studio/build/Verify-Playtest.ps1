@@ -107,13 +107,16 @@ if ($seen.Contains('assets/nature/README.md')) {Require-Reference 'assets/nature
 # (CRLF tolerated for Windows checkout) independently of both packaged manifests.
 # Any deliberate contract change must update this pin in the same source commit
 # as tools/e191_runtime_assets.json and the corresponding packager/tests.
+# E234 Cozy candidate: 11 original base assets + exactly 450 PNGs;
+# ambience stays six. No wildcard/path-family can substitute for this pin.
+# Integrate ONLY with the confirmed Core source contract, not provisionally.
 $contractPath='tools/e191_runtime_assets.json'
 if (!$canonical.Contains($contractPath)) {throw "Runtime-Vertrag nicht exakt inventarisiert: $contractPath"}
-Require-Original $contractPath '392B32F08D307C3FFC5F801FFBA0624E51F04781087EEDB99CD6745BE3413395' 'Runtime-Vertrag'
+Require-Original $contractPath 'B4681618F3A5C3C4B2ECC63BC01C33974FD8052DAAA726A59C93874B7A33C659' 'Runtime-Vertrag'
 $contract=[IO.File]::ReadAllText((Join-Path $root $contractPath))|ConvertFrom-Json -AsHashtable
 if ($contract.Count -ne 3 -or $contract.schema -cne 'eisplanet.e191-runtime-assets/v1' -or
     $contract.base -isnot [array] -or $contract.ambience -isnot [array] -or
-    $contract.base.Count -ne 11 -or $contract.ambience.Count -ne 6) {
+    $contract.base.Count -ne 461 -or $contract.ambience.Count -ne 6) {
     throw 'Unerwartete Struktur des Runtime-Vertrags.'
 }
 $runtime=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

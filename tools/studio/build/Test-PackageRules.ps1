@@ -1,7 +1,10 @@
 #requires -Version 7.0
 param([Parameter(Mandatory)][string]$ProofDirectory,
       # For cross-worktree development tests only. Never used by Build-Playtest.
-      [string]$VerifierPath=(Join-Path $PSScriptRoot 'Verify-Playtest.ps1'))
+      [string]$VerifierPath=(Join-Path $PSScriptRoot 'Verify-Playtest.ps1'),
+      # Provisional contract tests can supply a disposable Git source snapshot;
+      # this does not change the pinned contract or Build-Playtest's source checkout.
+      [string]$SourceRepository)
 . (Join-Path $PSScriptRoot 'Package-Library.ps1')
 $verify=[IO.Path]::GetFullPath($VerifierPath)
 Assert-NoReparse $verify
@@ -9,7 +12,8 @@ $proof=[IO.Path]::GetFullPath($ProofDirectory)
 if(Test-Path -LiteralPath $proof){throw 'Neuer Prüfpfad erforderlich.'}
 Assert-NoReparse $proof
 [IO.Directory]::CreateDirectory($proof)|Out-Null
-$repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
+if(!$SourceRepository){$SourceRepository=$PSScriptRoot}
+$repo=[IO.Path]::GetFullPath((Get-Git $SourceRepository @('rev-parse','--show-toplevel')))
 $plan=Get-AssetPlan $repo (Get-Git $repo @('rev-parse','HEAD'))
 $contract=$plan.RuntimeContractPath
 $sourceContract=(Get-Content -LiteralPath (Get-SafePath $repo $contract) -Raw -Encoding utf8)|ConvertFrom-Json -AsHashtable
@@ -17,6 +21,22 @@ $expectedStudio=@($sourceContract.base+$sourceContract.ambience|Sort-Object -Cas
 $actualStudio=@($plan.Files|Where-Object {$_ -cmatch '^assets/studio/'})
 if(Compare-Object $actualStudio $expectedStudio -CaseSensitive){throw 'E191-Studio-Laufzeitpfade stimmen nicht exakt mit dem Produktionsvertrag überein.'}
 if($actualStudio.Count -ne $expectedStudio.Count -or $contract -cnotin $plan.Files){throw 'E191-Vertrag oder Pfade fehlen, oder doppelt.'}
+$cozyGroups=[ordered]@{
+    'assets/studio/cozy/icons/status/raster/'=352
+    'assets/studio/cozy/icons/equipment/raster/'=76
+    'assets/studio/cozy/menus/'=14
+    'assets/studio/cozy/hud/'=8
+}
+$cozyExamples=@()
+foreach($prefix in $cozyGroups.Keys){
+    $paths=@($expectedStudio | Where-Object {$_.StartsWith($prefix,[StringComparison]::Ordinal)})
+    if($paths.Count -ne $cozyGroups[$prefix] -or @($paths|Where-Object {$_ -cnotmatch '\.png$'}).Count){
+        throw "Unerwartete Cozy-Laufzeitfamilie: $prefix"
+    }
+    $cozyExamples+=@($paths[0])
+}
+$legacyStudio=@($expectedStudio|Where-Object {!$_.StartsWith('assets/studio/cozy/',[StringComparison]::Ordinal)})
+if($legacyStudio.Count -ne 17 -or $expectedStudio.Count -ne 467){throw 'Unerwartete Anzahl bestehender oder neuer E191-Laufzeitpfade.'}
 foreach($p in $plan.Files){
     if($p -cin $expectedStudio){continue}
     if($p -match '/(studio|probes|preview[s]?|vehicle_previews|raw|source[s]?|review|proof[s]?|saves|tests?)/|\.(blend|py|ps1|rs|svg|pdb|eis)$'){
@@ -110,12 +130,14 @@ try{
     $manifest.files=$files;Write-Utf8 $mf ($manifest|ConvertTo-Json -Depth 6)
 }
 
-# Every required Studio path and the contract are independently mandatory even
-# with a recomputed manifest. Exercise the exact same fixture, restoring bytes
-# after each omission. These are never mutations of the real source or a release.
+# Every path is enforced by one exact pinned contract and verifier membership
+# test. Exhaustively omit the 17 original paths and the contract as before;
+# representative omissions cover each new Cozy family without redundantly
+# rehashing the entire 490-file fixture 450 more times. These mutations never
+# touch the real source or a release.
 $missingRuntimeCases=0
 $held=Join-Path $proof 'temporarily-held-runtime-file'
-foreach($missing in @($expectedStudio)+@($contract)){
+foreach($missing in @($legacyStudio)+@($cozyExamples)+@($contract)){
     $originalPath=Get-SafePath $fixture $missing
     [IO.File]::Move($originalPath,$held)
     try{
@@ -171,6 +193,7 @@ try{
 & $verify -Directory $fixture
 $summary=[ordered]@{asset_count=$plan.Files.Count;glb_resource_links=$plan.Refs.Count;source_exclusion=$true;path_traversals_rejected=5;
     original_files_verified=$originalDocuments.Count;runtime_original_files_verified=$expectedStudio.Count+1;runtime_studio_files=$expectedStudio.Count;
+    cozy_runtime_counts=$cozyGroups;cozy_omission_examples=$cozyExamples;legacy_runtime_files=$legacyStudio.Count;
     missing_runtime_and_manifest_row_cases=$missingRuntimeCases;unapproved_studio_with_manifest_row_rejected=$true;
     duplicate_studio_manifest_row_rejected=$true;shortened_contract_and_manifest_rejected=$true;
     missing_notice_and_manifest_row_rejected=$true;fixture_validated=$true;zip_validated=$true;fresh_extraction_verified=$true;same_size_tampering_rejected=$true;untracked_file_rejected=$true}
