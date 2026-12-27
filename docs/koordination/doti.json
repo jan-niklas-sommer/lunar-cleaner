@@ -314,14 +314,14 @@
     },
     {
       "task": "E198-DOT-FEEDBACK",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/playtest_feedback.rs",
         "docs/abnahme/E198-doti.md"
       ],
-      "note": "Extend existing E187 local report with deliberate typed location/category/bounded annotation and no private data leakage; no automatic sending",
-      "updated": "2026-12-27T18:23:43+00:00"
+      "note": "Live adapter 8e89c1a + 7d0a95f, isolated 9+1 CPU tests green; central registration/full game tests pending",
+      "updated": "2026-12-27T18:47:30+00:00"
     },
     {
       "task": "E227-DOT-R4-SURFACE",
@@ -449,6 +449,17 @@
       ],
       "note": "Original find silhouettes and real E199 recovery presentation, canonical discovery family runtime assets only, no Claude vehicle/tool/building models",
       "updated": "2026-12-27T18:44:02+00:00"
+    },
+    {
+      "task": "E205-DOT-PASSENGERS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/passengers.rs",
+        "docs/abnahme/E205-doti.md"
+      ],
+      "note": "Game-only passenger occupancy and seat transition contract, real Claude seat anchors, host authority; no asset mutations",
+      "updated": "2026-12-27T18:47:34+00:00"
     }
   ],
   "acks": [
@@ -476,5 +487,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:44:02+00:00"
+  "reported_at": "2026-12-27T18:47:34+00:00"
 }
