@@ -10633,7 +10633,7 @@ fn prepare_discovery_atlas(
     }
     if changed {
         atlas.revision = atlas.revision.wrapping_add(1);
-        if let Some(buf) = atlas.buffer.as_ref().and_then(|h| buffers.get_mut(h)) {
+        if let Some(mut buf) = atlas.buffer.as_ref().and_then(|h| buffers.get_mut(h)) {
             *buf = ShaderBuffer::new(atlas.words.clone(), RenderAssetUsages::default());
         }
     }
@@ -11166,7 +11166,7 @@ fn update_volume_view(
             _ => (vec![0, 4, 0, 0], 0),
         };
         if state.discovery_words != words {
-            if let Some(buf) = state
+            if let Some(mut buf) = state
                 .discovery_data
                 .as_ref()
                 .and_then(|h| buffers.get_mut(h))

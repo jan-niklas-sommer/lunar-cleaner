@@ -115,13 +115,13 @@ fn main() {
             ui::UiPlugins,
             shop::ShopPlugin,
             planet_map::PlanetMapPlugin,
-            planet::strategy_camera_runtime::StrategyCameraPlugin,
             victory::VictoryPlugin,
             supply::SupplyPlugins,
             vehicles::VehiclePlugins,
             automation::AutomationPlugins,
             game::GamePlugins,
         ))
+        .add_plugins(planet::strategy_camera_runtime::StrategyCameraPlugin)
         .add_plugins(stats::ProductionStatsPlugin)
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)

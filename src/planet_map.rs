@@ -859,7 +859,7 @@ fn sync_strategy_view(
     if materials
         .get(&assets.strategy_globe)
         .is_some_and(|m| m.base_color != color)
-        && let Some(mat) = materials.get_mut(&assets.strategy_globe)
+        && let Some(mut mat) = materials.get_mut(&assets.strategy_globe)
     {
         mat.base_color = color;
     }

@@ -38,7 +38,7 @@ impl Plugin for ModelsPlugin {
             tech_finish::TechFinishPlugin,
             wear::WearPlugin,
             discoveries::DiscoveryModelsPlugin,
-            vehicle_customization::VehicleCustomizationPlugin,
         ));
+        app.add_plugins(vehicle_customization::VehicleCustomizationPlugin);
     }
 }
