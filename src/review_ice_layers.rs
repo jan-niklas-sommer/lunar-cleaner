@@ -32,6 +32,9 @@ use bevy::{
 };
 use std::collections::BTreeSet;
 
+#[path = "review_ice_mix.rs"]
+mod pair;
+
 const RADIUS: f64 = 1.15;
 #[derive(Clone, Debug)]
 struct Plan {
@@ -62,6 +65,10 @@ struct Review {
     last_log: u32,
 }
 pub(crate) fn install(app: &mut App, case: &str) {
+    if case.starts_with("ice-sound:mix-") {
+        pair::install(app, case);
+        return;
+    }
     if case.starts_with("ice-sound:") {
         app.init_resource::<Review>();
     }
@@ -439,6 +446,10 @@ fn observe(world: &mut World, r: &mut Review, p: &Plan, frame: u32) {
     }
 }
 pub(crate) fn frame(world: &mut World, frame: u32, case: &str) {
+    if case.starts_with("ice-sound:mix-") {
+        pair::frame(world, frame);
+        return;
+    }
     let Some(material) = requested(case) else {
         return;
     };
