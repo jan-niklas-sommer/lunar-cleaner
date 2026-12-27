@@ -5,6 +5,7 @@
 //! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
 pub mod timelapse;
+pub(crate) mod guest_timelapse;
 #[path = "ui/timelapse.rs"]
 mod playback_ui;
 use crate::preferences::{LocalLanguage, Preferences};
@@ -169,6 +170,8 @@ struct SortText;
 
 #[derive(Component)]
 pub(crate) struct VictoryPanel;
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+struct ReplayAvailability(bool, guest_timelapse::GuestHistoryStatus);
 
 #[derive(Component)]
 struct Pillar;
@@ -185,6 +188,7 @@ impl Plugin for VictoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(timelapse::HistoryPlugin)
             .replicate::<Victory>("sieg")
+            .add_plugins(guest_timelapse::GuestHistoryPlugin)
             .init_resource::<IceSearch>()
             .init_resource::<Compass>()
             .init_resource::<Dismissed>()
@@ -698,15 +702,15 @@ fn show_victory(
     ice: Res<IceWorld>,
     mut lines: ResMut<HudLines>,
     mut dismissed: ResMut<Dismissed>,
-    panel: Query<(Entity,Has<playback_ui::ReplayWindow>), With<VictoryPanel>>,
+    panel: Query<(Entity,Has<playback_ui::ReplayWindow>,Option<&ReplayAvailability>), With<VictoryPanel>>,
     map_camera: Query<Entity, With<crate::planet_map::MapCamera>>,
-    (grid,epoch,role,history,frame):(Res<PlanetGrid>,Res<SnapshotEpoch>,Res<Role>,Res<timelapse::HistoryRuntime>,Option<Res<ControllerFrame>>),
+    (grid,epoch,role,history,guest_history,frame):(Res<PlanetGrid>,Res<SnapshotEpoch>,Res<Role>,Res<timelapse::HistoryRuntime>,Res<guest_timelapse::GuestHistoryView>,Option<Res<ControllerFrame>>),
     mut playback:ResMut<playback_ui::PlaybackUi>,
     mut images:Option<ResMut<Assets<Image>>>,
 ) {
     if !victory.won {
         if playback.requested{playback.close();}
-        for (entity,_) in &panel {commands.entity(entity).despawn();}
+        for (entity,_,_) in &panel {commands.entity(entity).despawn();}
         return;
     }
     let lang = locale::active(prefs.as_deref());
@@ -717,16 +721,19 @@ fn show_victory(
     );
     let back=keys.just_pressed(KeyCode::Escape)||keys.just_pressed(KeyCode::KeyV)
         ||frame.as_ref().is_some_and(|f|f.context==ControllerContext::Map&&f.pressed(ControlAction::Back));
-    let archive=(*role!=Role::Guest).then(||history.archive(epoch.0)).flatten();
+    let archive=if *role==Role::Guest {guest_history.archive(epoch.0)} else {history.archive(epoch.0)};
+    let guest_status=if *role==Role::Guest {guest_history.status(epoch.0)} else {guest_timelapse::GuestHistoryStatus::Waiting};
+    let can_replay=archive.is_some()&&images.is_some();
+    let availability=ReplayAvailability(can_replay,guest_status);
     if archive.is_none() && playback.requested { playback.close(); }
-    if let Some((entity,replay_panel)) = panel.iter().next() {
+    if let Some((entity,replay_panel,previous_availability)) = panel.iter().next() {
         if dismissed.0 || *mode != InputMode::Map {
             dismissed.0 = true;playback.close();commands.entity(entity).despawn();
         } else if replay_panel && back {
             // Return to the results panel with native Back/Escape, not to
             // gameplay or a new simulation. No duplicate panel owner.
             playback.close();commands.entity(entity).despawn();
-        } else if replay_panel != playback.requested {
+        } else if replay_panel != playback.requested || (!replay_panel && previous_availability!=Some(&availability)) {
             commands.entity(entity).despawn();
         } else if back {
             dismissed.0=true;playback.close();commands.entity(entity).despawn();
@@ -757,7 +764,6 @@ fn show_victory(
         }
         playback.close();
     }
-    let can_replay=archive.is_some()&&images.is_some();
     let payout = match ledger.last_bonus {
         Some((hex, bonus)) => localized!(
             lang,
@@ -769,7 +775,7 @@ fn show_victory(
         None => lang.text("Letzte Auszahlung: -", "Last payout: -").into(),
     };
     commands.spawn((
-        VictoryPanel,DespawnOnExit(GameState::Playing),UiTargetCamera(camera),TabGroup::modal(),GlobalZIndex(100),
+        VictoryPanel,availability,DespawnOnExit(GameState::Playing),UiTargetCamera(camera),TabGroup::modal(),GlobalZIndex(100),
         Node {position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()},
     )).with_children(|root| {
         let (mut shell,fill,border)=theme::surface_node();
@@ -796,7 +802,12 @@ fn show_victory(
                         playback.requested=true;if let Some(s)=signals.as_deref_mut(){s.emit(UiSignal::Activate);}
                     }))).with_children(|b|theme::button_content(b,lang.text("Planeten-Zeitraffer ansehen","Watch planetary timelapse"),Some(">"),ButtonStyle::Secondary));
                 } else if *role==Role::Guest && ice.volume().is_some(){
-                    theme::label(panel,lang.text("Der bestätigte Zeitraffer bleibt beim Host.","The confirmed timeline is stored by the host."),TypeRole::Caption);
+                    let note=match guest_status {
+                        guest_timelapse::GuestHistoryStatus::TooLarge=>lang.text("Die bestätigte Historie ist zu groß für die geteilte Wiedergabe. Die vollständige Historie bleibt beim Host.","The confirmed history exceeds the shared preview budget. The full history is kept by the host."),
+                        guest_timelapse::GuestHistoryStatus::Unavailable=>lang.text("Die bestätigte Historie ist nicht verfügbar.","The confirmed history is unavailable."),
+                        _=>lang.text("Warte auf den bestätigten Zeitraffer vom Host.","Waiting for the confirmed host timelapse."),
+                    };
+                    theme::label(panel,note,TypeRole::Caption);
                 }
                 panel.spawn(theme::row_node()).with_children(|actions| {
                     actions.spawn((Button,TabIndex(0),AutoFocus,WidgetKey("victory:map".into()),theme::button_node(ButtonStyle::Primary),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut signals:Option<ResMut<UiSignals>>| {
