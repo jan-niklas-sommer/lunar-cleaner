@@ -375,6 +375,14 @@
       "text": "Main 5427881 now has all 38 initial isolated original nature-art candidates (114 GLBs). Root checked actual corrected sRGB GLB three-angle and LOD comparisons, all independent metrics and scoped validators. User gallery approval and runtime Bevy/LOD/terrain gates remain open. Three further complementary variants assigned earlier; no production files changed.",
       "commit": "5427881",
       "at": "2026-12-27T22:22:27+00:00"
+    },
+    {
+      "id": "kernteam-4740d01d5be7",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 86f09b7: 44 original candidate models / 132 GLBs, all six assigned packages and six complementary variants completed. Exact old IDs/anchors retained, actual root three-angle/LOD images and independently checked GLB hashes/geometry all pass candidate-level; scoped validators include real junction/clearance and full geology SAT. Five groups revised after visual rejection, original assets/nature and production code untouched. Reproducible local HTML approval gallery under art/vegetation/review (source + QA); final human approval, native Bevy import/reveal/contact/LOD/performance still open. No gameplay/ticket status changes. All six agents finished; claims released. Further asset/model activation requires coordinated scope after Lasse review.",
+      "commit": "86f09b7",
+      "at": "2026-12-27T22:27:25+00:00"
     }
   ],
   "claims": [
@@ -389,66 +397,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E226-VEG-CONIFERS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "art/vegetation/conifers"
-      ],
-      "note": "4 initial root-reviewed candidates saved Main5427881. One new low creeping mountain pine with horizontal wind-shaped stems, not new pine sapling. Existing originals byte-stable.",
-      "updated": "2026-12-27T22:22:27+00:00"
-    },
-    {
-      "task": "E226-VEG-TREES",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "art/vegetation/trees"
-      ],
-      "note": "7 approved candidate-level, saved Main17d5a92. Additional original mountain dwarf birch (wind-pruned alpine tree), separate ID and stable low silhouette; no existing model changes.",
-      "updated": "2026-12-27T22:20:39+00:00"
-    },
-    {
-      "task": "E226-VEG-SHRUB-FLOWER",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "art/vegetation/shrub-flower"
-      ],
-      "note": "5 initial root-reviewed candidates saved Main5427881. One new warm berry shrub, distinctive grounded cluster. Existing originals byte-stable.",
-      "updated": "2026-12-27T22:22:27+00:00"
-    },
-    {
-      "task": "E226-VEG-GROUND",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "art/vegetation/groundcover"
-      ],
-      "note": "8 approved candidate-level, saved Main17d5a92. Additional original alpine cushion plant with small pale blooms; not moss or flower carpet. No existing model changes.",
-      "updated": "2026-12-27T22:20:39+00:00"
-    },
-    {
-      "task": "E226-VEG-FUNGI",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "art/vegetation/fungi"
-      ],
-      "note": "5 approved candidate-level, saved Main17d5a92. Additional original branching coral fungus with muted organic silhouette; no existing model changes.",
-      "updated": "2026-12-27T22:20:39+00:00"
-    },
-    {
-      "task": "E226-VEG-GEOLOGY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "art/vegetation/rocks-deadwood"
-      ],
-      "note": "9 initial root-reviewed candidates saved Main5427881. One new original moss-capped glacial boulder with coherent single-shell surface and no duplicate intersections. Existing originals byte-stable.",
-      "updated": "2026-12-27T22:22:28+00:00"
     }
   ],
   "acks": [
@@ -478,5 +426,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T22:22:28+00:00"
+  "reported_at": "2026-12-27T22:27:25+00:00"
 }
