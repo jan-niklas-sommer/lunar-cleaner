@@ -840,6 +840,17 @@ impl GeologyIncome {
             if !new_split.grows_from(old_split) {
                 return Err("E202 natural partition was reversed or repriced".into());
             }
+            if old.last.seq.checked_add(1) == Some(self.last.seq) {
+                if let Some(a) = self.natural.as_ref() {
+                    let mut expected = old_split;
+                    expected.merge(a.last[i])?;
+                    if new_split != expected {
+                        return Err(
+                            "E202 source partition differs from exact consecutive receipt".into(),
+                        );
+                    }
+                }
+            }
             if !n.direct.grows_from(o.direct)
                 || !n.auto.grows_from(o.auto)
                 || !at_least(n.base_direct.value(), o.base_direct.value())
@@ -884,6 +895,22 @@ impl GeologyIncome {
         }) {
             return Err("E202 reversed natural completion history".into());
         }
+        if old.last.seq.checked_add(1) == Some(self.last.seq) {
+            if let Some(n) = self.natural.as_ref() {
+                let expected = old
+                    .natural
+                    .as_ref()
+                    .map_or(0, |o| o.completed)
+                    .checked_add(u64::from(n.last_completed))
+                    .ok_or("E202 natural completion overflow")?;
+                if n.completed != expected {
+                    return Err(
+                        "E202 natural completion history differs from exact consecutive receipt"
+                            .into(),
+                    );
+                }
+            }
+        }
         Ok(())
     }
     pub fn validate_snapshot(
@@ -904,6 +931,11 @@ impl GeologyIncome {
             a,
             account.last_receipt.as_ref(),
         )?;
+        if self.natural.as_ref().is_some_and(|n| {
+            n.completed > account.fields().values().filter(|f| f.completed).count() as u64
+        }) {
+            return Err("E202 natural completions exceed actual completed fields".into());
+        }
         for (i, m) in paid_totals(account)?.into_iter().enumerate() {
             if !m.same(self.observed_mass(i)?) {
                 return Err(
@@ -1006,6 +1038,24 @@ impl GeologyIncome {
             paid_totals(prior)?
         };
         let prior_mass = total;
+        if let Some(n) = self.natural.as_ref() {
+            let before = previous
+                .and_then(|p| p.natural.as_ref())
+                .map_or(0, |p| p.completed);
+            let completed = fields
+                .iter()
+                .filter(|(h, f)| {
+                    f.completed && !prior.fields().get(h).is_some_and(|old| old.completed)
+                })
+                .count() as u64;
+            if n.completed
+                > before
+                    .checked_add(completed)
+                    .ok_or("E202 natural completion overflow")?
+            {
+                return Err("E202 natural completion delta exceeds actual completed fields".into());
+            }
+        }
         let mut seen = BTreeSet::new();
         for (h, f) in fields {
             if !seen.insert(*h) {
