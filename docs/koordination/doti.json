@@ -127,115 +127,17 @@
       "text": "E236 integration candidate 7f99403: all remaining 15 model registrations and 45 new exact derived GLBs, total 54; 578/0/12 combined CPU, 678 composed anchor checks; package exact 467 Studio and full 54 digest independently passed. Fixes visual-only, original art and gameplay unchanged; actual native capture next. No E236 formal acceptance yet.",
       "commit": "7f99403",
       "at": "2026-12-27T16:06:32+00:00"
+    },
+    {
+      "id": "doti-ff407ffa4113",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Main 4a63e4a confirmed: all 18 authored models active, 54 GLBs and exact 467 Studio + full E236 package contract. 592/0/13 combined CPU on 49f4fc4 includes your latest UI/shop/sky/Coop. Native frozen C28A... model source 7f99403: all 15 actual selection receipts, all 15 recognizable native appearance via settled vehicle and synthetic partner captures. Full motion/LOD switching, actual two-PC and contact/closeup gates still open; E236 open. Claude original art byte-identical. Owner requested separate local Windows test package from 4a63e4a. New model source reservations released, final QA docs follow.",
+      "commit": "4a63e4a",
+      "at": "2026-12-27T16:21:30+00:00"
     }
   ],
   "claims": [
-    {
-      "task": "E236-DOT-TRANSPORT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/transport.rs",
-        "docs/abnahme/E236-transport-doti.md",
-        "assets/models/e226/buschflugzeug_lod0.glb",
-        "assets/models/e226/buschflugzeug_lod1.glb",
-        "assets/models/e226/buschflugzeug_lod2.glb"
-      ],
-      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
-      "updated": "2026-12-27T16:06:31+00:00"
-    },
-    {
-      "task": "E236-DOT-EARLY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/early.rs",
-        "docs/abnahme/E236-early-doti.md",
-        "assets/models/e226/sturmfeuerzeug_lod0.glb",
-        "assets/models/e226/sturmfeuerzeug_lod1.glb",
-        "assets/models/e226/sturmfeuerzeug_lod2.glb",
-        "assets/models/e226/bunsenbrenner_lod0.glb",
-        "assets/models/e226/bunsenbrenner_lod1.glb",
-        "assets/models/e226/bunsenbrenner_lod2.glb",
-        "assets/models/e226/unkrautbrenner_lod0.glb",
-        "assets/models/e226/unkrautbrenner_lod1.glb",
-        "assets/models/e226/unkrautbrenner_lod2.glb",
-        "assets/models/e226/doppel_unkrautbrenner_lod0.glb",
-        "assets/models/e226/doppel_unkrautbrenner_lod1.glb",
-        "assets/models/e226/doppel_unkrautbrenner_lod2.glb"
-      ],
-      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
-      "updated": "2026-12-27T16:06:32+00:00"
-    },
-    {
-      "task": "E236-DOT-PACKAGE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Package-Library.ps1",
-        "tools/studio/build/Verify-Playtest.ps1",
-        "tools/studio/build/Test-PackageRules.ps1",
-        "docs/abnahme/E236-package-doti.md"
-      ],
-      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
-      "updated": "2026-12-27T16:06:32+00:00"
-    },
-    {
-      "task": "E236-DOT-WORK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/work.rs",
-        "docs/abnahme/E236-work-doti.md",
-        "assets/models/e226/unimog_lod0.glb",
-        "assets/models/e226/unimog_lod1.glb",
-        "assets/models/e226/unimog_lod2.glb",
-        "assets/models/e226/hovercraft_lod0.glb",
-        "assets/models/e226/hovercraft_lod1.glb",
-        "assets/models/e226/hovercraft_lod2.glb",
-        "assets/models/e226/raumschiff_lod0.glb",
-        "assets/models/e226/raumschiff_lod1.glb",
-        "assets/models/e226/raumschiff_lod2.glb",
-        "src/fx/machines.rs",
-        "src/fx/speed.rs",
-        "tools/models/e236_work_finish.py"
-      ],
-      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
-      "updated": "2026-12-27T16:06:31+00:00"
-    },
-    {
-      "task": "E236-DOT-HEAVY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/heavy.rs",
-        "docs/abnahme/E236-heavy-doti.md",
-        "assets/models/e226/flammenwerfer_lod0.glb",
-        "assets/models/e226/flammenwerfer_lod1.glb",
-        "assets/models/e226/flammenwerfer_lod2.glb",
-        "assets/models/e226/grosser_flammenwerfer_lod0.glb",
-        "assets/models/e226/grosser_flammenwerfer_lod1.glb",
-        "assets/models/e226/grosser_flammenwerfer_lod2.glb",
-        "assets/models/e226/lava_gun_lod0.glb",
-        "assets/models/e226/lava_gun_lod1.glb",
-        "assets/models/e226/lava_gun_lod2.glb",
-        "assets/models/e226/lavawerfer_lod0.glb",
-        "assets/models/e226/lavawerfer_lod1.glb",
-        "assets/models/e226/lavawerfer_lod2.glb",
-        "assets/models/e226/plasmapistole_lod0.glb",
-        "assets/models/e226/plasmapistole_lod1.glb",
-        "assets/models/e226/plasmapistole_lod2.glb",
-        "assets/models/e226/plasmagewehr_lod0.glb",
-        "assets/models/e226/plasmagewehr_lod1.glb",
-        "assets/models/e226/plasmagewehr_lod2.glb",
-        "assets/models/e226/plasmawerfer_lod0.glb",
-        "assets/models/e226/plasmawerfer_lod1.glb",
-        "assets/models/e226/plasmawerfer_lod2.glb",
-        "tools/models/e236_heavy_finish.py"
-      ],
-      "note": "Scoped changes complete and merged into integration candidate, static and central CPU checks passed; native proof and main merge pending.",
-      "updated": "2026-12-27T16:06:32+00:00"
-    },
     {
       "task": "E236-DOT-QA",
       "slot": 6,
@@ -274,5 +176,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:15:20+00:00"
+  "reported_at": "2026-12-27T16:21:30+00:00"
 }
