@@ -14,7 +14,7 @@ use crate::{
         excavation::VolumeHit,
         grid::PlanetGrid,
         ice::IceWorld,
-        surface_query::{DepthSurface, support_radius},
+        surface_query::{DepthSurface, segment_cast, support_radius},
         volume_round::VolumeRound,
     },
     player::{controller::LocalBody, jetpack::Jetpacks},
@@ -26,6 +26,7 @@ use crate::{
         thermal::ThermalHit,
         use_tool::{ground_target_world, travel},
     },
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin},
 };
 use bevy::{
     math::{DVec2, DVec3},
@@ -151,6 +152,7 @@ struct CoastReview {
     start: Instant,
     launched: Option<Instant>,
     walk_ready: Option<Instant>,
+    steam_ready: Option<Instant>,
     equip_requested: bool,
     state: Option<WaterTraversal>,
     saw_submerged: bool,
@@ -383,6 +385,7 @@ fn boot(world: &mut World, id: PlayerId, case: &str) -> Result<CoastReview, Stri
         start: Instant::now(),
         launched: None,
         walk_ready: None,
+        steam_ready: None,
         equip_requested: false,
         state: None,
         saw_submerged: false,
@@ -399,6 +402,57 @@ fn boot(world: &mut World, id: PlayerId, case: &str) -> Result<CoastReview, Stri
         last_summary: 0,
     })
 }
+/// Diagnostic only: true live steam center relative to the actual camera,
+/// viewport, and finite authoritative depth ray. Never moves or generates FX.
+/// This distinguishes missing render, off-screen contact and ice occlusion.
+fn probe_steam_view(world: &mut World, frame: u32) {
+    let positions: Vec<_> = world
+        .query::<(&super::fx::CoastEffect, &AbsolutePosition)>()
+        .iter(world)
+        .filter(|(fx, _)| fx.is_steam())
+        .map(|(_, p)| p.0)
+        .collect();
+    let origin = world.resource::<WorldOrigin>().0;
+    let camera = world
+        .query_filtered::<(&Camera, &GlobalTransform), With<MainCamera>>()
+        .iter(world)
+        .next()
+        .map(|(camera, transform)| {
+            let eye = origin + transform.translation().as_dvec3();
+            let projected: Vec<_> = positions
+                .iter()
+                .map(|&p| {
+                    let viewport = camera
+                        .world_to_viewport(transform, (p - origin).as_vec3())
+                        .ok();
+                    let in_view = viewport.zip(camera.logical_viewport_size()).is_some_and(
+                        |(point, size)| {
+                            point.x >= 0. && point.y >= 0. && point.x < size.x && point.y < size.y
+                        },
+                    );
+                    (p, viewport, in_view)
+                })
+                .collect();
+            (eye, projected)
+        });
+    let Some((eye, projected)) = camera else {
+        return;
+    };
+    let grid = world.resource::<PlanetGrid>();
+    let v = world.resource::<IceWorld>().volume().unwrap();
+    let surface = DepthSurface::new(grid, v);
+    for (position, viewport, in_view) in projected {
+        let distance = eye.distance(position);
+        let solid_before = segment_cast(&surface, eye, position)
+            .ok()
+            .flatten()
+            .map(|hit| hit.distance_m);
+        info!(
+            "REVIEW E108 steam view frame={frame} viewport={viewport:?} in_view={in_view} distance_m={distance:.4} solid_before={solid_before:?}"
+        );
+    }
+}
+
 /// Called only from the opt-in review dispatcher. A failed scene is logged
 /// once, never "fixed" by painting water or bypassing the physics.
 pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
@@ -513,7 +567,7 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
         // Wait for some actual water publication and hold the true
         // submerged stance briefly; otherwise the prior native run moved
         // ashore before the asynchronous visual pipeline was ready.
-        if s.walk_ready.is_none() && water_now > 0 {
+        if s.walk_ready.is_none() && water_now > 0 && frame >= 140 {
             s.walk_ready = Some(Instant::now());
         }
         let walk_elapsed = s.walk_ready.map_or(0.0, |t| t.elapsed().as_secs_f64());
@@ -564,40 +618,42 @@ pub(crate) fn step(world: &mut World, frame: u32, case: &str) {
                     .push(ActionKind::JetpackHeld(held));
             }
         }
-    } else if case.ends_with(":steam") && elapsed > 0.65 && elapsed < 4.0 {
+    } else if case.ends_with(":steam") {
         let selected = world
             .resource::<Players>()
             .get(id)
             .is_some_and(|p| p.tool == "grosser_flammenwerfer");
-        if !selected {
-            if !s.equip_requested {
-                world
-                    .resource_mut::<Outbox>()
-                    .push(ActionKind::SelectTool("grosser_flammenwerfer".into()));
-                s.equip_requested = true;
-            }
-        } else {
-            let dir = pose.pos.normalize();
-            let from = pose.pos + dir * world.resource::<Balancing>().bewegung.augenhoehe_m;
-            let grid = world.resource::<PlanetGrid>();
-            let v = world.resource::<IceWorld>().volume().unwrap();
-            let target =
-                s.shore.rim * (v.relief.ground_radius(s.shore.rim).unwrap_or(grid.radius()) + 0.02);
-            let aim = (target - from).normalize_or(pose.look);
-            world.resource_mut::<Outbox>().push(ActionKind::UseTool {
-                active: true,
-                from,
-                aim,
-            });
+        if !selected && !s.equip_requested && elapsed > 0.3 {
+            world
+                .resource_mut::<Outbox>()
+                .push(ActionKind::SelectTool("grosser_flammenwerfer".into()));
+            s.equip_requested = true;
         }
-    } else if case.ends_with(":steam") && elapsed >= 4.0 {
-        let from =
-            pose.pos + pose.pos.normalize() * world.resource::<Balancing>().bewegung.augenhoehe_m;
+        // The first native attempts confirmed steam before the GLB and
+        // actual terrain had rendered. Keep true heat off until the real
+        // water exists and enough actual render updates have elapsed.
+        if selected && s.steam_ready.is_none() && water_now > 0 && frame >= 150 {
+            s.steam_ready = Some(Instant::now());
+            info!("REVIEW E108 prepared real steam view frame={frame} water_now={water_now}");
+        }
+        let held = selected
+            && s.steam_ready
+                .is_some_and(|t| t.elapsed().as_secs_f64() < 2.4);
+        let dir = pose.pos.normalize();
+        let from = pose.pos + dir * world.resource::<Balancing>().bewegung.augenhoehe_m;
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let target =
+            s.shore.rim * (v.relief.ground_radius(s.shore.rim).unwrap_or(grid.radius()) + 0.02);
+        let aim = (target - from).normalize_or(pose.look);
         world.resource_mut::<Outbox>().push(ActionKind::UseTool {
-            active: false,
+            active: held,
             from,
-            aim: pose.look,
+            aim,
         });
+        if steam_now > 0 && frame % 8 == 0 {
+            probe_steam_view(world, frame);
+        }
     }
     if frame.saturating_sub(s.last_summary) >= 20 {
         s.last_summary = frame;

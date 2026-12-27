@@ -48,18 +48,57 @@ function Safe([string]$line){
  $line=$line -replace '127\.0\.0\.1:\d{1,5}','[LOOPBACK]' -replace '(?<![A-Z0-9])[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}(?![A-Z0-9])','[REDACTED TOKEN]'
  return ($line -replace [regex]::Escape($gameDir),'<frozen-game>' -replace [regex]::Escape($root),'<review-root>' -replace '(?i)[a-z]:\\users\\[^\\\s]+','<user-home>')
 }
-function Log-Lines([object]$r){
- @(@($r.err,$r.out)|Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}|ForEach-Object {Get-Content -LiteralPath $_ -ErrorAction SilentlyContinue})
+function Assert-Exclusive {
+ $ids=@($started|Where-Object {$_.game -and !$_.game.HasExited}|ForEach-Object {$_.game.Id})
+ if(@(Get-Process -Name eisplanet -ErrorAction SilentlyContinue | Where-Object {$_.Id -notin $ids}).Count){throw 'Another Eisplanet process appeared; stopping our review only.'}
+}
+function Read-Shared([string]$path,[switch]$Partial){
+ if(!(Test-Path -LiteralPath $path -PathType Leaf)){return ''}
+ for($i=0;$i -lt 12;$i++){
+  try{
+   $fs=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+   try{$reader=[IO.StreamReader]::new($fs);try{return $reader.ReadToEnd()}finally{$reader.Dispose()}}finally{$fs.Dispose()}
+  }catch{if($Partial){return ''};if($i -eq 11){throw};Start-Sleep -Milliseconds 200}
+ }
+}
+function Own-Path([string]$path){
+ $full=[IO.Path]::GetFullPath($path)
+ $prefix=[IO.Path]::GetFullPath($root).TrimEnd('\')+'\'
+ if(!$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing cleanup outside fresh review directory'}
+ return $full
+}
+function Remove-Owned([string]$path){
+ $full=Own-Path $path
+ for($i=0;$i -lt 12;$i++){
+  if(!(Test-Path -LiteralPath $full -PathType Leaf)){return}
+  try{Remove-Item -LiteralPath $full -ErrorAction Stop;return}catch{if($i -eq 11){throw};Start-Sleep -Milliseconds 200}
+ }
+}
+function Log-Lines([object]$r,[switch]$Complete){
+ foreach($p in @($r.err,$r.out)){
+  if(!(Test-Path -LiteralPath $p -PathType Leaf)){
+   $name=if($p -eq $r.out){'game.stdout.log'}else{'game.stderr.log'}
+   $p=Join-Path $r.dir $name
+  }
+  $txt=if($Complete){Read-Shared $p}else{Read-Shared $p -Partial}
+  if($txt){$txt -split '\r?\n'}
+ }
 }
 function Has([object]$r,[string]$pattern){return @((Log-Lines $r)|Where-Object {$_ -match $pattern}).Count -gt 0}
 function Stop-Own([object]$r){
- # Handles are only those returned by THIS script, never Get-Process/Kill
- # by name and never stop someone else's game or Windows audio service.
- foreach($p in @($r.game,$r.capture)){if($p -and !$p.HasExited){try{$p.Kill();$null=$p.WaitForExit(4000)}catch{}}}
+ # Handles are only those returned by THIS script. Allow exact process
+ # recording to close its WAV header after own game stops, then bound it.
+ if($r.game -and !$r.game.HasExited){try{$r.game.Kill();$null=$r.game.WaitForExit(5000)}catch{}}
+ if($r.capture -and !$r.capture.HasExited){
+  try{if(!$r.capture.WaitForExit(6000)){$r.capture.Kill();$null=$r.capture.WaitForExit(4000)}}catch{}
+ }
+ foreach($p in @($r.game,$r.capture)){if($p -and $p.HasExited){try{$p.WaitForExit()}catch{}}}
+ Start-Sleep -Milliseconds 200
 }
 function Wait-Log([object]$r,[string]$pattern,[int]$seconds){
  $clock=[Diagnostics.Stopwatch]::StartNew()
  while($clock.Elapsed.TotalSeconds -lt $seconds){
+  Assert-Exclusive
   if(Has $r $pattern){return}
   if($r.game.HasExited){throw "Native $($r.name) exited before marker"}
   Start-Sleep -Milliseconds 120
@@ -68,6 +107,7 @@ function Wait-Log([object]$r,[string]$pattern,[int]$seconds){
 }
 function Q([string]$s){return "'"+$s.Replace("'","''")+"'"}
 function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[string]$dir,[string]$inviteFile=''){
+ Assert-Exclusive
  $dir=(New-Item -ItemType Directory -Path $dir).FullName
  $local=(New-Item -ItemType Directory -Path (Join-Path $dir 'localappdata')).FullName
  $roam=(New-Item -ItemType Directory -Path (Join-Path $dir 'appdata')).FullName
@@ -78,7 +118,7 @@ function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[s
  $script:started+=@($r)
  $old=@{};foreach($k in $keys){$old[$k]=[Environment]::GetEnvironmentVariable($k,'Process')}
  try{
-  foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$null,'Process')}
+  foreach($k in $keys){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}
   $env:LOCALAPPDATA=$local;$env:APPDATA=$roam;$env:BEVY_ASSET_ROOT=$gameDir;$env:RUST_LOG='info';$env:NO_COLOR='1'
   if('--volume' -in $arguments){$env:EISPLANET_VOLUME='1'}
   $env:EISPLANET_ICE_REVIEW='1';$env:EISPLANET_REVIEW_CASE=$case;$env:EISPLANET_REVIEW_PNG=$r.png;$env:EISPLANET_REVIEW_SIZE=$Size
@@ -86,35 +126,40 @@ function Launch([string]$name,[string]$case,[string[]]$arguments,[int]$frames,[s
   if(!$WithoutCapture){$env:EISPLANET_REVIEW_AUDIO_READY=$r.ready}
   if($inviteFile){$env:EISPLANET_REVIEW_INVITE_FILE=$inviteFile}
   $r.game=Start-Process -FilePath $exe -WorkingDirectory $gameDir -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $r.out -RedirectStandardError $r.err -PassThru
- }finally{foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}}
+ }finally{foreach($k in $keys){if($null -eq $old[$k]){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}}}
  if(!$WithoutCapture){
    $cmd="& "+(Q $recorder)+" -TargetProcessId "+$r.game.Id+" -ExpectedExe "+(Q $exe)+" -OutputWav "+(Q $r.wav)+" -Seconds "+($TimeoutSeconds+10)
    $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
    $r.capture=Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $r.cout -RedirectStandardError $r.cerr -PassThru
    $sw=[Diagnostics.Stopwatch]::StartNew()
    while($sw.Elapsed.TotalSeconds -lt 16){
+    Assert-Exclusive
     if(Test-Path -LiteralPath $r.cout -PathType Leaf){
-     if((Get-Content -LiteralPath $r.cout -Raw -ErrorAction SilentlyContinue) -match 'GAME_CAPTURE START pid='){break}
+     if((Read-Shared $r.cout -Partial) -match 'GAME_CAPTURE START pid='){break}
     }
     if($r.capture.HasExited){throw "Exact PID loopback failed for $name; see its capture.err.log. No system recording fallback."}
     if($r.game.HasExited){throw "Game exited before process-only recording started ($name)."}
     Start-Sleep -Milliseconds 80
    }
-   if(!(Test-Path -LiteralPath $r.cout) -or (Get-Content -LiteralPath $r.cout -Raw) -notmatch 'GAME_CAPTURE START pid='){throw 'Process-only capture start timeout'}
+   if(!(Test-Path -LiteralPath $r.cout) -or (Read-Shared $r.cout) -notmatch 'GAME_CAPTURE START pid='){throw 'Process-only capture start timeout'}
    # Actual native setup/action is permitted only after proven capture start.
    $f=[IO.File]::Open($r.ready,[IO.FileMode]::CreateNew);$f.Dispose()
  }
  return $r
 }
-function Await([object]$r,[int]$seconds=$TimeoutSeconds){
- if(!$r.game.WaitForExit($seconds*1000)){Stop-Own $r;throw "Game review timeout $($r.name)"}
- $r.game.Refresh()
- if($r.game.ExitCode -ne 0){throw "Game review failed $($r.name) exit=$($r.game.ExitCode)"}
- if($r.capture){
-  if(!$r.capture.WaitForExit(16000)){Stop-Own $r;throw "Process capture did not terminate for $($r.name)"}
-  $r.capture.Refresh()
-  if($r.capture.ExitCode -ne 0){throw "Process capture exit=$($r.capture.ExitCode) for $($r.name)"}
+function Await-Process([object]$process,[int]$seconds,[string]$label){
+ $sw=[Diagnostics.Stopwatch]::StartNew()
+ while(!$process.WaitForExit(250)){
+  Assert-Exclusive
+  if($sw.Elapsed.TotalSeconds -gt $seconds){throw "Timed out: $label"}
  }
+ # Windows may retain redirected handles momentarily after HasExited.
+ $process.WaitForExit();Start-Sleep -Milliseconds 250;$process.Refresh()
+ if($process.ExitCode -ne 0){throw "$label exited with $($process.ExitCode)"}
+}
+function Await([object]$r,[int]$seconds=$TimeoutSeconds){
+ Await-Process $r.game $seconds "Game review $($r.name)"
+ if($r.capture){Await-Process $r.capture 16 "Exact process capture $($r.name)"}
 }
 function Png([string]$file){
  if(!(Test-Path -LiteralPath $file -PathType Leaf)){return $null}
@@ -128,22 +173,44 @@ function Png([string]$file){
  [ordered]@{name=[IO.Path]::GetFileName($file);size="$($w)x$($h)";sha256=(Get-FileHash -LiteralPath $file).Hash}
 }
 function Sanitize-Run([object]$r){
+ # A failed pair capture might be the local code menu, not a played scene.
+ # Remove only its exact freshly created PNGs if native completion is absent.
+ if($r.case -like 'ice-sound:mix-*' -and @((Log-Lines $r -Complete)|Where-Object {$_ -match 'ICE_MIX_NATIVE_COMPLETE'}).Count -eq 0){
+  foreach($image in @($r.png,$r.active)){Remove-Owned $image}
+ }
  foreach($p in @($r.out,$r.err)){
   if(Test-Path -LiteralPath $p -PathType Leaf){
-   $safe=Safe ([IO.File]::ReadAllText($p))
+   $source=Own-Path $p
    $name=if($p -eq $r.out){'game.stdout.log'}else{'game.stderr.log'}
-   [IO.File]::WriteAllText((Join-Path $r.dir $name),$safe,[Text.UTF8Encoding]::new($false))
-   # Remove only exact log files this run created containing local invite.
-   Remove-Item -LiteralPath $p -ErrorAction Stop
+   $dest=Own-Path (Join-Path $r.dir $name)
+   for($attempt=0;$attempt -lt 12;$attempt++){
+    try{
+     $safe=Safe (Read-Shared $source)
+     [IO.File]::WriteAllText($dest,$safe,[Text.UTF8Encoding]::new($false))
+     Remove-Owned $source;break
+    }catch{if($attempt -eq 11){throw};Start-Sleep -Milliseconds 200}
+   }
+  }
+ }
+ # Recorder errors can include its private launch paths, never carry those
+ # paths into the evidence. Timing/PCM metrics remain byte-for-byte text.
+ foreach($p in @($r.cout,$r.cerr)){
+  if(Test-Path -LiteralPath $p -PathType Leaf){
+   $safe=Safe (Read-Shared (Own-Path $p))
+   for($attempt=0;$attempt -lt 12;$attempt++){
+    try{[IO.File]::WriteAllText((Own-Path $p),$safe,[Text.UTF8Encoding]::new($false));break}
+    catch{if($attempt -eq 11){throw};Start-Sleep -Milliseconds 200}
+   }
   }
  }
 }
 function Proof([object]$r,[bool]$requireActive,[bool]$rejoin){
- $lines=@(Log-Lines $r)
+ $lines=@(Log-Lines $r -Complete)
  $markers=@($lines|Where-Object {$_ -match 'ICE_(?:MIX|REVIEW|LAYER)_'})
  $errors=@($lines|Where-Object {$_ -match '\bERROR\b|panicked at|ICE_(MIX|REVIEW)_FAILED|DeviceLost|shader.*(failed|invalid)|validation error'}|Select-Object -First 20)
  $png=Png $r.png;$active=Png $r.active
  $checks=[ordered]@{native_final=($null -ne $png -and $png.size -eq $Size);native_active=(!$requireActive -or ($null -ne $active -and $active.size -eq $Size));exit0=($r.game.HasExited -and $r.game.ExitCode -eq 0);no_errors=($errors.Count-eq 0)}
+ if($r.case -like 'ice-sound:mix-*'){$checks.native_completed=(@($markers|Where-Object {$_ -match 'ICE_MIX_NATIVE_COMPLETE'}).Count -gt 0)}
  if($rejoin){
   $checks.no_stale_audio=@($markers|Where-Object {$_ -match 'ICE_MIX_REJOIN_GUEST_RESULT .*no_stale_layer_or_engine_sink=true.*no_history_receipt=true'}).Count -gt 0
  }else{
@@ -154,7 +221,7 @@ function Proof([object]$r,[bool]$requireActive,[bool]$rejoin){
  $metrics=$null;$wav=$null
  if(!$WithoutCapture){
   $wav=if(Test-Path -LiteralPath $r.wav){[ordered]@{name='game-live.wav';bytes=(Get-Item -LiteralPath $r.wav).Length;sha256=(Get-FileHash -LiteralPath $r.wav).Hash}}else{$null}
-  $checks.native_process_pcm=($wav -and $wav.bytes -gt 44 -and $r.capture.HasExited -and $r.capture.ExitCode -eq 0 -and (Get-Content -LiteralPath $r.cout -Raw) -match 'GAME_CAPTURE END .*frames=[1-9]\d*')
+  $checks.native_process_pcm=($wav -and $wav.bytes -gt 44 -and $r.capture.HasExited -and $r.capture.ExitCode -eq 0 -and (Read-Shared $r.cout) -match 'GAME_CAPTURE END .*frames=[1-9]\d*')
   if(!$rejoin){
    # Combine actual game logs only after the external recorder exits.
    # The analyzer accepts either true solo contact or true pair receipt.
@@ -185,8 +252,9 @@ try{
    $hostRun=Launch "host-$material" "ice-sound:mix-host:$material" @('--host','0','--volume') 6000 (Join-Path $dir 'host') $invite
    $sw=[Diagnostics.Stopwatch]::StartNew()
    while($sw.Elapsed.TotalSeconds -lt 25){
+    Assert-Exclusive
     if(Test-Path -LiteralPath $invite){
-     $v=[IO.File]::ReadAllLines($invite)
+     $v=@((Read-Shared $invite -Partial) -split '\r?\n'|Where-Object {$_})
      if($v.Length -eq 2 -and $v[0]-match '^127\.0\.0\.1:\d{1,5}$' -and $v[1]-match '^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$'){$script:address=$v[0];$script:secret=$v[1];break}
     }
     if($hostRun.game.HasExited){throw 'Host exited before local invite'}
@@ -206,16 +274,17 @@ try{
    $hostHistory=@($hostProof.fixture|Where-Object {$_ -match 'ICE_MIX_REJOIN_HOST_RESULT .*no_stale_audio=true'}).Count -gt 0
    $results.pairs+=@([ordered]@{material=$material;host=$hostProof.pass;guest=$guestProof.pass;rejoin=$rejoinProof.pass;host_scanner=$hostScan;host_no_history=$hostHistory})
    Save-Results
-   Remove-Item -LiteralPath $invite -ErrorAction Stop
+   Remove-Owned $invite
    $script:invite=$null;$script:secret=$null;$script:address=$null
   }
  }
+}catch{
+ $results['failure']=Safe $_.Exception.Message;Save-Results;throw
 }finally{
  foreach($r in $started){Stop-Own $r;Sanitize-Run $r}
- if($invite -and (Test-Path -LiteralPath $invite -PathType Leaf)){Remove-Item -LiteralPath $invite -ErrorAction Stop}
+ if($invite -and (Test-Path -LiteralPath $invite -PathType Leaf)){Remove-Owned $invite}
  $results.frozen_unchanged=((Get-FileHash -LiteralPath $exe).Hash-eq$sha -and (Get-FileHash -LiteralPath $balance).Hash-eq$results.balance_sha256 -and (Get-FileHash -LiteralPath $sounds).Hash-eq$results.layer_manifest_sha256)
  Save-Results
 }
 if(@($results.runs|Where-Object {!$_.pass}).Count -or @($results.pairs|Where-Object {!$_.host -or !$_.guest -or !$_.rejoin -or !$_.host_scanner -or !$_.host_no_history}).Count -or !$results.frozen_unchanged){throw 'Technical E110 native acceptance did not fully pass; see results.json.'}
-'Technical E110 native acceptance complete; subjective listening and visual inspection remain separate.'
-
+if($WithoutCapture){'Diagnostic E110 native state check only: actual PCM/hearing remain unverified.'}else{'Technical E110 native acceptance complete; subjective listening and visual inspection remain separate.'}

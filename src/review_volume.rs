@@ -733,6 +733,9 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
         world.resource_mut::<VolumeReview>().last_scanner = frame;
         scanner_buy(world, frame);
     }
+    if case == "volume:scanner" && frame == 720 {
+        crate::planet::volume_view::review_scanner_meshes(world, frame);
+    }
     if frame.saturating_sub(world.resource::<VolumeReview>().last_log) >= 60 {
         world.resource_mut::<VolumeReview>().last_log = frame;
         report(world, plan, frame);

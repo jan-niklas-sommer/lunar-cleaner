@@ -7,7 +7,8 @@ generierten Ausgabe bestehen. Quelle: `generate_ice_layers.py`,
 reproduzierbare deterministische Fourier-geformte Rauschbänder,
 kurze inharmonische Materialresonanzen und natürliche Abklinghüllen
 (Python-Standardbibliothek, kein externer Download). `manifest.json`
-belegt die SHA256 des Generators und jeder einzelnen WAV, Dauer, RMS
+belegt die SHA256 des Generators (kanonisches UTF-8 mit LF, unabhängig von
+Git autocrlf) und jeder einzelnen WAV (unveränderte Binärbytes), Dauer, RMS
 und Peak. Bestehende `audio/tools`-, `audio/world`- und Motor-WAVs
 bleiben unverändert.
 
