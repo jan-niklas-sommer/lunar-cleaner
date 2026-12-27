@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "ground": "Ground",
+  "up": "gltf +Y, forward -Z",
+  "models": [
+    {
+      "family": "fossil",
+      "footprint_radius_m": 0.9,
+      "model_height_m": 0.35,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 0.3166399598121643,
+      "actual_max_rad_m": 0.8566752395603294,
+      "triangles": 4192,
+      "asset": "models/discoveries/fossil.glb",
+      "mask": "models/discoveries/fossil_silhouette.png",
+      "sha256": "ba837f04f1bf6512297d3ac0d5baa9d9d3400ccb760730d94f91ad8afb860f1e",
+      "objects": 18
+    },
+    {
+      "family": "dinosaur",
+      "footprint_radius_m": 1.85,
+      "model_height_m": 0.95,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 0.8899999856948853,
+      "actual_max_rad_m": 1.8230478763580322,
+      "triangles": 6090,
+      "asset": "models/discoveries/dinosaur.glb",
+      "mask": "models/discoveries/dinosaur_silhouette.png",
+      "sha256": "8347e8c1a9120a9ec2a7f591cf3095666640489ff19c8c4708cb048a52aa2550",
+      "objects": 35
+    },
+    {
+      "family": "giant_creature",
+      "footprint_radius_m": 2.15,
+      "model_height_m": 1.35,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 1.328316569328308,
+      "actual_max_rad_m": 2.1052448426051464,
+      "triangles": 6112,
+      "asset": "models/discoveries/giant_creature.glb",
+      "mask": "models/discoveries/giant_creature_silhouette.png",
+      "sha256": "dde1869003f936c23526cbe8faf7b8b297b5388e9e2617ebb23f62e9e41ddb78",
+      "objects": 21
+    },
+    {
+      "family": "treasure",
+      "footprint_radius_m": 0.7,
+      "model_height_m": 0.7,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 0.6682547330856323,
+      "actual_max_rad_m": 0.6373256711579894,
+      "triangles": 3880,
+      "asset": "models/discoveries/treasure.glb",
+      "mask": "models/discoveries/treasure_silhouette.png",
+      "sha256": "11a14628bfc16697b07e6ec3777e036ce12d5033e8ae50545eb3a0410a164bb0",
+      "objects": 22
+    },
+    {
+      "family": "wreck",
+      "footprint_radius_m": 1.8,
+      "model_height_m": 1.3,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 1.25,
+      "actual_max_rad_m": 1.7314156248676937,
+      "triangles": 4534,
+      "asset": "models/discoveries/wreck.glb",
+      "mask": "models/discoveries/wreck_silhouette.png",
+      "sha256": "15cde536602e75162a625951c3c2ca57fa79eafadf1c16bc5c3d8a9fcc1ad110",
+      "objects": 14
+    },
+    {
+      "family": "research_station",
+      "footprint_radius_m": 1.6,
+      "model_height_m": 1.55,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 1.4890520572662354,
+      "actual_max_rad_m": 1.5653287386233516,
+      "triangles": 3004,
+      "asset": "models/discoveries/research_station.glb",
+      "mask": "models/discoveries/research_station_silhouette.png",
+      "sha256": "6a22aab3b1c780b49807254d036ab355896dc53373c2b142a54d8b9bfb0c854a",
+      "objects": 15
+    },
+    {
+      "family": "alien_technology",
+      "footprint_radius_m": 0.9,
+      "model_height_m": 1.3,
+      "actual_min_up_m": 0.0,
+      "actual_max_up_m": 1.2651088237762451,
+      "actual_max_rad_m": 0.8617336750030518,
+      "triangles": 3880,
+      "asset": "models/discoveries/alien_technology.glb",
+      "mask": "models/discoveries/alien_technology_silhouette.png",
+      "sha256": "4d04cda00e9e4a0bfa5fd1cab7fe828f9f53b7148a08458344868679a85e6d46",
+      "objects": 13
+    }
+  ]
+}
