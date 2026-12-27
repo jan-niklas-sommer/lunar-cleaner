@@ -54,15 +54,7 @@ def no_reparse_file(base, relative):
     return path
 
 
-def verify(directory, expected):
-    # The caller runs existing E171 complete package verifier first. This
-    # supplement checks exact E191 extension and content hashes only.
-    root = Path(directory).absolute()
-    root_path = no_reparse_file(root, "manifest.json")
-    manifest = json.loads(root_path.read_text(encoding="utf-8-sig"))
-    if manifest.get("schema") != "eisplanet.local-playtest/v1" or manifest.get("profile") != "release":
-        raise ValueError("expected a verified E171 release manifest")
-    rows = exact_records(manifest["files"], expected)
+def verify_contents(root, rows):
     for relative, row in rows.items():
         path = no_reparse_file(root, relative)
         size = path.stat().st_size
@@ -72,6 +64,18 @@ def verify(directory, expected):
             digest = hashlib.file_digest(f, "sha256").hexdigest()
         if digest.lower() != row["sha256"].lower():
             raise ValueError("hash changed: " + relative)
+
+
+def verify(directory, expected):
+    # The caller runs existing E171 complete package verifier first. This
+    # supplement checks exact E191 extension and content hashes only.
+    root = Path(directory).absolute()
+    root_path = no_reparse_file(root, "manifest.json")
+    manifest = json.loads(root_path.read_text(encoding="utf-8-sig"))
+    if manifest.get("schema") != "eisplanet.local-playtest/v1" or manifest.get("profile") != "release":
+        raise ValueError("expected a verified E171 release manifest")
+    rows = exact_records(manifest["files"], expected)
+    verify_contents(root, rows)
     print(f"E191 exact Studio extension PASS: {len(rows)} files, actual byte/SHA verification")
     print(f"Manifest version={manifest['version']} commit={manifest['commit']}")
 
@@ -87,9 +91,25 @@ def self_test():
             pass
         else:
             raise AssertionError("missing, extra or duplicate asset accepted")
-    for p in expected:
-        assert no_reparse_file(ROOT.resolve(), p).stat().st_size > 0
-    print(f"E191 source/manifest-plan regression PASS: {len(expected)} exact existing nonempty paths; missing, extra, duplicate rejected")
+    source_records = []
+    root = ROOT.resolve()
+    for p in sorted(expected):
+        file = no_reparse_file(root, p)
+        size = file.stat().st_size
+        assert size > 0
+        with file.open("rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        source_records.append({"path": p, "bytes": size, "sha256": digest})
+    verify_contents(root, exact_records(source_records, expected))
+    wrong = [dict(row) for row in source_records]
+    wrong[0]["sha256"] = "0" * 64
+    try:
+        verify_contents(root, exact_records(wrong, expected))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("tampered asset digest accepted")
+    print(f"E191 source/manifest-plan regression PASS: {len(expected)} actual nonempty files with byte/SHA check; missing, extra, duplicate, tampered digest rejected")
 
 
 def main():

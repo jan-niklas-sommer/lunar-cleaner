@@ -19,7 +19,7 @@ E171 `tools/studio/build/Package-Library.ps1::Get-AssetPlan` verwirft heute bewu
 |---|---|---|
 | E169 Sky | `sky.wesl`, README | Originalshader, [E169](../studio/e169/README.md). |
 | E176 Wetter | `precip.wesl`, README | Originalshader, [E176](../studio/e176/README.md). |
-| E177 Visier | `steam.png`, `frost_edge.png`, `frost_corner_ne.png` | Projekteneigener deterministischer Generator unter Projektlizenz; [Herkunft E177](../studio/e177/README.md#eigene-assets-und-lizenzen), kein `burner_reference.png` aus der Probe. |
+| E177 Visier | `steam.png`, `frost_edge.png`, `frost_corner_ne.png` | Projekteneigener deterministischer Generator unter Projektlizenz; [Herkunft E177](../studio/e177/README.md#originale-assets), kein `burner_reference.png` aus der Probe. |
 | E179 Metallfunken | `spark.wesl`, README | Originalshader, [E179](../studio/e179/README.md). |
 | E180 Ambiente, **nur wenn Mixeradapter live aktiv** | vier konkrete WAV, `CREDITS.md`, `manifest.json` | vollständig originale nichtmusikalische Spiel-SFX CC0, bestehende E110-Quellen mit Herkunft im Credits-Text; keine Demo-Loops oder zusätzliche Engine. |
 | E172/E187 Bericht | bereits vorhandene Fira-Schriften | Kein neuer Studio-Assetpfad, keine privaten Berichte im ZIP. |
