@@ -125,6 +125,7 @@ impl Plugin for SessionMenuPlugin {
                     (
                         log_invite,
                         refresh_research_view,
+                        refresh_live_balance_view,
                         rebuild,
                         research::refresh_wallet,
                     )
@@ -1800,6 +1801,7 @@ struct View {
     gallery_available:bool,
     research_shape:Option<ResearchPage>,
     join_offer:Option<crate::net::mode_sync::JoinOffer>,join_review_page:usize,
+    live_balance_available:bool,
 }
 
 #[derive(Component)]
@@ -1812,6 +1814,40 @@ struct MenuScroll;
 #[derive(Component)]
 struct WorldListFooter;
 
+#[derive(Resource,Default)]
+struct LiveBalanceAvailability{
+    visible:bool,
+    #[cfg(all(debug_assertions,feature="dev-tools"))]
+    stamp:Option<LiveBalanceStamp>,
+}
+#[cfg(all(debug_assertions,feature="dev-tools"))]
+#[derive(Clone,Debug,PartialEq)]
+struct LiveBalanceStamp{
+    epoch:u64,head:Option<crate::session::mode::RuleRevisionHead>,role:Option<Role>,status:Option<NetStatus>,pending:bool,
+}
+fn refresh_live_balance_view(world:&mut World){
+    #[cfg(not(all(debug_assertions,feature="dev-tools")))]
+    let _=world;
+    #[cfg(all(debug_assertions,feature="dev-tools"))]
+    {
+        let pause=world.get_resource::<MenuState>().is_some_and(|s|s.modal==Modal::None)
+            && world.get_resource::<State<GameState>>().is_some_and(|s|*s.get()==GameState::Playing)
+            && world.get_resource::<InputMode>()==Some(&InputMode::Menu);
+        if !pause {world.remove_resource::<LiveBalanceAvailability>();return;}
+        let stamp=LiveBalanceStamp{
+            epoch:world.get_resource::<crate::session::SnapshotEpoch>().map_or(0,|e|e.0),
+            head:crate::session::rules::revision_head(world),role:world.get_resource::<Role>().copied(),
+            status:world.get_resource::<NetStatus>().cloned(),pending:world.get_resource::<NetRequests>().is_some_and(|r|!r.0.is_empty()),
+        };
+        if world.get_resource::<LiveBalanceAvailability>().is_some_and(|a|a.stamp.as_ref()==Some(&stamp)){return;}
+        // E197 validates the actual leased dev context, role and confirmed
+        // rule head. This only mounts the existing panel; its own handlers
+        // recheck authorization on every action. Avoid rebuilding the
+        // complete Freeplay draft every rendered frame.
+        let visible=super::live_balance::available(world);
+        world.insert_resource(LiveBalanceAvailability{visible,stamp:Some(stamp)});
+    }
+}
 fn refresh_research_view(world:&mut World){
     let visible=world.get_resource::<MenuState>().is_some_and(|s|s.modal==Modal::Research);
     let campaign=world.contains_resource::<FrozenCampaignProfile>();
@@ -1840,13 +1876,13 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery,join_offer): (
+    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery,join_offer,live_balance): (
         Query<&ScrollPosition, With<MenuScroll>>,
         Option<Res<ResearchDisplay>>,
         Option<Res<ResearchArt>>,
         Option<Res<ControllerFrame>>,
         Option<Res<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,
-        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,Option<Res<crate::net::mode_sync::JoinOffer>>,
+        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,Option<Res<crate::net::mode_sync::JoinOffer>>,Option<Res<LiveBalanceAvailability>>,
     ),
 ) {
     let main = *game.get() == GameState::Menu;
@@ -1890,6 +1926,7 @@ fn rebuild(
         research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
         join_offer: if main&&state.page==HomePage::Join&&*status==NetStatus::Connecting{join_offer.as_deref().cloned()}else{None},
         join_review_page:state.join_review_page,
+        live_balance_available:live_balance.as_deref().is_some_and(|a|a.visible),
     });
     if *shown == view {
         return;
@@ -2538,6 +2575,8 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         if view.mode_available{button(panel,tr(view,"Weltprofil ansehen","View world profile"),MenuAction::WorldProfile);}
     }else if view.mode_available{theme::label(panel,tr(view,"Altspielstand / nicht bestätigter Modus · Erfolge gesperrt","Legacy / unverified mode · achievements locked"),TypeRole::Caption);}
 
+    #[cfg(all(debug_assertions,feature="dev-tools"))]
+    if view.live_balance_available{super::live_balance::mount(panel);}
     cozy::postcard(panel, if view.role == Role::Solo {
         cozy::Picture::Camp
     } else {
