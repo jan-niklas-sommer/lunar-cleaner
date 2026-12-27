@@ -156,14 +156,14 @@
   "claims": [
     {
       "task": "E227-DOT-MESH",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "Source ready, central validation underway; independent agent slot released.",
-      "updated": "2026-12-27T17:16:06+00:00"
+      "note": "First native image fails look; fix genuine visible field seams, faceted sawtooth/ribbed walls and smooth terrain while preserving exact authority and actual collision; separate E227 candidate",
+      "updated": "2026-12-27T17:30:40+00:00"
     },
     {
       "task": "E227-DOT-MATERIAL",
@@ -315,14 +315,14 @@
     },
     {
       "task": "E126-DOT-DAYLIGHT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/daylight.rs",
         "docs/abnahme/E126-doti.md"
       ],
-      "note": "Authoritative tick-derived day phase, existing sky pass integration contract, no second sky/clock; module registration centrally coordinated",
-      "updated": "2026-12-27T17:24:20+00:00"
+      "note": "Source dc82b8b ready for actual host tick/sky adapter; integration and native gate pending",
+      "updated": "2026-12-27T17:30:40+00:00"
     },
     {
       "task": "E194-DOT-VOLUME-BALANCE",
@@ -406,5 +406,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:29:01+00:00"
+  "reported_at": "2026-12-27T17:30:40+00:00"
 }
