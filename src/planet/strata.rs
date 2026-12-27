@@ -352,15 +352,19 @@ impl StrataWorld {
             // otherwise a vein discarded by max_schichten could leave a hole.
             let ice = &settings.materialien[&MaterialId::Ice];
             let mantle = f64::midpoint(ice.dicke_min_m, ice.dicke_max_m);
-            let basin = settings.relief.kueste_hoehe_m + ice.dicke_max_m
-                - (ground - relief.radius_m());
+            let basin =
+                settings.relief.kueste_hoehe_m + ice.dicke_max_m - (ground - relief.radius_m());
             let target_m = mantle.max(basin) * (1.0 - weight)
                 + f64::from(self.starter.total_depth_mm()) / 1000. * weight;
             let target = (target_m * 1000.).round() as u32;
             let total = layers.iter().map(|l| l.depth_mm).sum::<u32>();
-            if let Some(common) = layers.iter_mut().find(|l| l.material == MaterialId::Ice as u8) {
+            if let Some(common) = layers
+                .iter_mut()
+                .find(|l| l.material == MaterialId::Ice as u8)
+            {
                 let max = quantize_depth_mm(ice.dicke_max_m).expect("validated ice cap");
-                common.depth_mm += target.saturating_sub(total)
+                common.depth_mm += target
+                    .saturating_sub(total)
                     .min(available)
                     .min(max.saturating_sub(common.depth_mm));
             }
@@ -564,19 +568,85 @@ mod tests {
     }
 
     #[test]
+    fn e227_shell_cannot_count_discarded_veins_as_cover() {
+        let (_, _, relief, base) = fixture(43, false);
+        let mut p = base.profile.clone();
+        p.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
+        p.strata
+            .materialien
+            .get_mut(&MaterialId::Ice)
+            .unwrap()
+            .dicke_max_m = 6.0;
+        // Two accessible surface layers only. Put the custom profile's deep
+        // demonstration stack inside that budget too; no invalid fixture.
+        p.strata.verteilung.max_schichten = 2;
+        p.strata
+            .tiefgletscher
+            .retain(|l| matches!(l.material, MaterialId::Snow | MaterialId::Glacier));
+        let shell = StrataWorld::new(&p).unwrap();
+        for dir in [
+            DVec3::X,
+            DVec3::NEG_X,
+            DVec3::Y,
+            DVec3::NEG_Y,
+            DVec3::Z,
+            DVec3::NEG_Z,
+        ] {
+            if relief.start_weight(dir).unwrap() > 0.0 {
+                continue;
+            }
+            let c = shell.column_at(&relief, dir);
+            assert!(c.layers().len() <= 2 && c.total_depth_mm() >= 3020);
+            assert_eq!(c.layers().last().unwrap().material, MaterialId::Snow as u8);
+        }
+        let removed = p
+            .strata
+            .materialien
+            .get_mut(&MaterialId::Ice)
+            .unwrap()
+            .verteilungsgewicht;
+        p.strata
+            .materialien
+            .get_mut(&MaterialId::Ice)
+            .unwrap()
+            .verteilungsgewicht = 0.0;
+        p.strata
+            .materialien
+            .get_mut(&MaterialId::Snow)
+            .unwrap()
+            .verteilungsgewicht += removed;
+        assert!(
+            p.validate()
+                .unwrap_err()
+                .contains("eisschichten.materialien.eis.verteilungsgewicht")
+        );
+    }
+
+    #[test]
     fn e227_shell_seed_envelope_manifest_coverage_and_material_volume() {
         use crate::planet::biomes::NatureManifest;
-        let manifest = NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+        let manifest =
+            NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
         for seed in [42, 43, 44] {
             let (g, home, r1, current) = fixture(seed, false);
             let mut profile = current.profile.clone();
             // The comparison remains V1 even if a future new-game profile
             // selects V2 by default; neither test migrates the V4 fixture.
             profile.strata.generator_version = GeneratorVersion::DEPOSITION;
-            profile.strata.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 1.6;
+            profile
+                .strata
+                .materialien
+                .get_mut(&MaterialId::Ice)
+                .unwrap()
+                .dicke_max_m = 1.6;
             let base = StrataWorld::new(&profile).unwrap();
             profile.strata.generator_version = GeneratorVersion::RADIAL_SHELL;
-            profile.strata.materialien.get_mut(&MaterialId::Ice).unwrap().dicke_max_m = 6.0;
+            profile
+                .strata
+                .materialien
+                .get_mut(&MaterialId::Ice)
+                .unwrap()
+                .dicke_max_m = 6.0;
             let r2 = ReliefWorld::new(&profile, &g, &home).unwrap();
             let shell = StrataWorld::new(&profile).unwrap();
             // The profile alone defines the same mass for a second peer.
@@ -593,7 +663,7 @@ mod tests {
             for i in 0..4096 {
                 let y = 1.0 - 2. * (f64::from(i) + 0.5) / 4096.;
                 let a = f64::from(i) * 2.399963229728653;
-                let xz = (1. - y*y).sqrt();
+                let xz = (1. - y * y).sqrt();
                 let dir = DVec3::new(xz * a.cos(), y, xz * a.sin());
                 let bed = r1.ground_radius(dir).unwrap();
                 assert_eq!(bed.to_bits(), r2.ground_radius(dir).unwrap().to_bits());
@@ -601,7 +671,11 @@ mod tests {
                 assert_eq!(c, remote.column_at(&r2, dir));
                 // Test the *natural macro sampling point* outside the ramp
                 // transition. The V2 target is rounded after the material slot/depth budget.
-                if r2.start_weight(cube_direction(cube(dir * g.radius()))).unwrap() == 0.0 {
+                if r2
+                    .start_weight(cube_direction(cube(dir * g.radius())))
+                    .unwrap()
+                    == 0.0
+                {
                     assert!(c.total_depth_mm() >= 3020, "seed {seed}: {c:?}");
                 }
                 for (v, column) in [base.column_at(&r1, dir), c].iter().enumerate() {
@@ -610,8 +684,12 @@ mod tests {
                     let depth = f64::from(mm) / 1000.;
                     let layers = column.material_mm(DepthCell::UNCHANGED);
                     assert_eq!(layers.iter().sum::<u64>(), u64::from(mm));
-                    for (dst, m) in sums[v].iter_mut().zip(layers) { *dst += m; }
-                    for (n, h) in counts[v].iter_mut().zip(heights) { *n += usize::from(depth >= h); }
+                    for (dst, m) in sums[v].iter_mut().zip(layers) {
+                        *dst += m;
+                    }
+                    for (n, h) in counts[v].iter_mut().zip(heights) {
+                        *n += usize::from(depth >= h);
+                    }
                     thickness[v].push(mm);
                     envelopes[v].push(bed + depth - g.radius());
                 }
@@ -624,15 +702,24 @@ mod tests {
                 thickness[v].sort_unstable();
                 envelopes[v].sort_by(f64::total_cmp);
                 let m: u64 = sums[v].iter().sum();
-                println!("E227 seed={seed} v={} thickness_mm[min/p10/median/p90/max]={:?} top_offset_m[p05/p95]={:?} mean_m={:.4} coverage_of_4096[rock/sapling/pine]={:?} material_mm={:?}",
-                    v+1, [0,409,2048,3686,4095].map(|i| thickness[v][i]),
-                    [204,3891].map(|i| envelopes[v][i]), m as f64 / 4_096_000., counts[v], sums[v]);
+                println!(
+                    "E227 seed={seed} v={} thickness_mm[min/p10/median/p90/max]={:?} top_offset_m[p05/p95]={:?} mean_m={:.4} coverage_of_4096[rock/sapling/pine]={:?} material_mm={:?}",
+                    v + 1,
+                    [0, 409, 2048, 3686, 4095].map(|i| thickness[v][i]),
+                    [204, 3891].map(|i| envelopes[v][i]),
+                    m as f64 / 4_096_000.,
+                    counts[v],
+                    sums[v]
+                );
             }
             // Exact home geometry and identical snow/ordinary-ice tariff at
             // the start. No price, time or radius assumptions in this check.
-            for d in [home.anchor, home.point(DVec3::new(0.,0.,home.ramp_front_z()))] {
-                assert_eq!(base.column_at(&r1,d), shell.column_at(&r2,d));
-                assert_eq!(shell.column_at(&r2,d).total_depth_mm(), 60);
+            for d in [
+                home.anchor,
+                home.point(DVec3::new(0., 0., home.ramp_front_z())),
+            ] {
+                assert_eq!(base.column_at(&r1, d), shell.column_at(&r2, d));
+                assert_eq!(shell.column_at(&r2, d).total_depth_mm(), 60);
                 assert_eq!(r2.ground_radius(d).unwrap() + 0.06, g.radius());
             }
         }
