@@ -438,17 +438,6 @@
       "updated": "2026-12-27T18:57:16+00:00"
     },
     {
-      "task": "E208-DOT-GESTURES",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/player/coop_gestures.rs",
-        "docs/abnahme/E208-doti.md"
-      ],
-      "note": "Cozy player emotes and contextual tasks using actual game pings, stable mutual consent and host state; no fabricated animation assets",
-      "updated": "2026-12-27T18:54:55+00:00"
-    },
-    {
       "task": "E227-DOT-R4-MOTION",
       "slot": null,
       "state": "ready",
@@ -522,6 +511,20 @@
       ],
       "note": "Productive local camera integration and actual E116 streaming, preserve existing control/seat/partner and exclusive input owner; coordinate cockpit camera writer",
       "updated": "2026-12-27T19:07:54+00:00"
+    },
+    {
+      "task": "E208-DOT-LIVE-GESTURES",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/player/coop_gestures.rs",
+        "src/game/pings.rs",
+        "src/models/player.rs",
+        "src/ui/coop_gestures.rs",
+        "docs/abnahme/E208-live-doti.md"
+      ],
+      "note": "Productive existing E57 ping/gesture UI, actual suit pose and host consent adapter; central action dispatch and replication hooks remain root",
+      "updated": "2026-12-27T19:09:48+00:00"
     }
   ],
   "acks": [
@@ -549,5 +552,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:07:54+00:00"
+  "reported_at": "2026-12-27T19:09:48+00:00"
 }
