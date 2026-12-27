@@ -602,21 +602,47 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr_input.N=normalize(mix(n,micro_normal,micro_fade));
     }
     pbr_input.clearcoat_N = pbr_input.N;
-    // Same visible field language as the legacy surface, actual material
-    // geometry underneath. Selected hex is set by the render adapter.
+    // Existing actual AimedHex identity, not a geometry/material border.
+    // Legacy rendering remains exactly as before. In the sculpted ice path
+    // do not draw every chart edge: these used to look like deep cracks or
+    // a ruler-straight seam across the bowl in actual native R28.
     let selected = hex == u32(max(params.y,0.0)) && params.y >= 0.0;
-    let w = max(fwidth(border_dist),0.0001);
-    let width = max(select(0.047,0.105,selected),w*select(0.5,1.0,selected));
-    // E227 revealed earth should read as one natural ground, not a teal
-    // crack across the bare bed. The target HUD/crosshair remains intact;
-    // preserve every ice-face and legacy indicator. Use this same gate for
-    // pigment AND the selected-border emissive term below.
-    let border = (1.0-smoothstep(width,width+w,border_dist))
-        *(1.0-0.85*smoothstep(8.0,30.0,footprint))
-        *select(1.0,0.0,optics && bed);
-    let teal = select(vec3<f32>(0.114,0.768,0.578),vec3<f32>(0.14,0.54,0.45),optics);
-    let indicator=border*select(1.0,1.0-smoothstep(0.12,0.56,wall),optics);
-    color = mix(color,select(vec3<f32>(0.05,0.16,0.28),teal,selected),indicator*select(0.68,0.36,optics));
+    let border_dx=dpdx(border_dist);
+    let border_dy=dpdy(border_dist);
+    let w=max(fwidth(border_dist),0.0001);
+    let width=max(select(0.047,0.105,selected),w*select(0.5,1.0,selected));
+    let border=(1.0-smoothstep(width,width+w,border_dist))
+        *(1.0-0.85*smoothstep(8.0,30.0,footprint));
+    let teal=vec3<f32>(0.114,0.768,0.578);
+    if !optics {
+        color=mix(color,select(vec3<f32>(0.05,0.16,0.28),teal,selected),border*0.68);
+    } else {
+        // Body-anchored short pale ticks on the SELECTED field's actual ice
+        // top only. The derivative of the existing physical border distance
+        // determines its direction; softly blend Cartesian phase weights
+        // instead of snapping an arbitrary dominant axis. The result remains
+        // stable when camera/origin moves or its chart rotates. No extra
+        // vertex data, texture, pass, emission, or fake surface geometry.
+        let gradient=cross(dy,radial)*border_dx+cross(radial,dx)*border_dy;
+        let tangent=abs(cross(radial,gradient));
+        let largest=max(max(tangent.x,tangent.y),max(tangent.z,1e-10));
+        let weights=pow(tangent/largest,vec3<f32>(6.0));
+        let phase=fract(p*1.6);
+        let pulses=smoothstep(vec3<f32>(0.10),vec3<f32>(0.20),phase)
+            *(vec3<f32>(1.0)-smoothstep(vec3<f32>(0.40),vec3<f32>(0.52),phase));
+        let dash=dot(weights,pulses)/max(dot(weights,vec3<f32>(1.0)),1e-6);
+        let core=0.018+min(w*0.5,0.012);
+        let aa=clamp(w,0.008,0.035);
+        let stroke=1.0-smoothstep(core,core+aa,border_dist);
+        let top=(1.0-smoothstep(0.12,0.45,wall));
+        let resolved=(1.0-smoothstep(0.05,0.12,footprint))
+            *(1.0-smoothstep(12.0,28.0,camera_distance));
+        let marker=select(0.0,dash*stroke*top*resolved,selected && !bed);
+        // No artificial dark line or emissive stripe in the natural look.
+        // HUD and crosshair still carry the explicit target field at any
+        // distance, angle, and on bare ground.
+        color=mix(color,vec3<f32>(0.35,0.67,0.61),marker*0.18);
+    }
     pbr_input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)),1.0);
     pbr_input.material.perceptual_roughness = roughness;
     pbr_input.material.reflectance = vec3<f32>(select(select(0.49,0.29,snow),0.24,bed));
@@ -641,8 +667,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             *thin_floor*(1.0-wall)*(1.0-0.73*tint.a);
         let snow_scatter=select(vec3<f32>(0.0),vec3<f32>(0.005,0.013,0.022),snow);
         let ground_scatter=select(vec3<f32>(0.0),color*0.026,bed);
-        extra=(select(wall_scatter+shallow_scatter+snow_scatter,ground_scatter,bed))*light
-            +teal*indicator*select(0.0,0.012,selected);
+        extra=(select(wall_scatter+shallow_scatter+snow_scatter,ground_scatter,bed))*light;
     }
     pbr_input.material.emissive = vec4<f32>(extra,0.0);
     var out: FragmentOutput;
