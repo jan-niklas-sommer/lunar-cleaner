@@ -417,7 +417,7 @@ mod volume_helper_recovery {
             drive::drive_road,
             fleet::vehicle_supply_tests::vehicle,
             gearbox::RoadGearboxes,
-            terrain_contact::{constrain_ground, traverse_ground},
+            terrain_contact::{constrain_ground, traverse_vehicle_ground},
         },
     };
     use bevy::ecs::system::RunSystemOnce;
@@ -471,9 +471,11 @@ mod volume_helper_recovery {
             .strata
             .fahrwerk
             .vehicle(VehicleKind::Unimog);
-        let blocked = traverse_ground(
+        let blocked = traverse_vehicle_ground(
             &terrain,
             spec,
+            VehicleKind::Unimog,
+            0.0,
             start * radius,
             forward,
             goal * radius,

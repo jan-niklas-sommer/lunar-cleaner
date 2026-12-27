@@ -72,9 +72,7 @@ fn move_transports(
     mut fleet: ResMut<Fleet>,
     mut gearboxes: ResMut<RoadGearboxes>,
 ) {
-    use super::terrain_contact::{
-        VolumeContact, constrain_flight, constrain_ground, flight_floor, support_frame,
-    };
+    use super::terrain_contact::{VolumeContact, constrain_flight, constrain_ground, flight_floor};
     let dt = time.delta_secs_f64();
     let terrain = VolumeContact::new(&grid, ice.as_deref());
     let mut changed = Vec::new();
@@ -105,7 +103,15 @@ fn move_transports(
                     let floor = if old.flying {
                         flight_floor(contact, spec, old.pos, old.forward)
                     } else {
-                        support_frame(contact, spec, old.pos, old.forward).map(|p| p.radius_m)
+                        super::terrain_contact::vehicle_support_frame(
+                            contact,
+                            spec,
+                            old.kind,
+                            old.pos,
+                            old.forward,
+                            f64::from(old.intent.steer),
+                        )
+                        .map(|p| p.radius_m)
                     };
                     if let Some(floor) = floor {
                         drive_cessna(&mut new, floor, max_speed, ceiling, dt);

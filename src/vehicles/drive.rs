@@ -218,9 +218,15 @@ impl SmoothVehicle {
         if !vehicle.flying {
             let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
             let grounded = super::terrain_contact::work_ready(contact, vehicle);
-            if let Some(frame) =
-                super::terrain_contact::support_frame(contact, spec, self.pos, self.forward)
-                    .filter(|f| f.obstruction(spec).is_none())
+            if let Some(frame) = super::terrain_contact::vehicle_support_frame(
+                contact,
+                spec,
+                vehicle.kind,
+                self.pos,
+                self.forward,
+                f64::from(vehicle.intent.steer),
+            )
+            .filter(|f| f.obstruction(spec).is_none())
             {
                 self.contact_up = frame.normal;
                 if grounded {
@@ -229,11 +235,13 @@ impl SmoothVehicle {
             } else {
                 self.pos = vehicle.pos;
                 self.forward = vehicle.forward;
-                self.contact_up = super::terrain_contact::support_frame(
+                self.contact_up = super::terrain_contact::vehicle_support_frame(
                     contact,
                     spec,
+                    vehicle.kind,
                     vehicle.pos,
                     vehicle.forward,
+                    f64::from(vehicle.intent.steer),
                 )
                 .map_or_else(|| self.up(), |f| f.normal);
             }
