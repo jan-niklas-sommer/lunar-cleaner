@@ -3,6 +3,7 @@
 import argparse
 import math
 import sys
+import struct
 import tomllib
 from pathlib import Path
 from typing import NamedTuple
@@ -23,16 +24,169 @@ def feldzahl(flaeche, ziel):
     return 10 * n * n + 2
 
 
+def fahrzeug_stufenpreis(fahrzeug, daten, pfad, aktuelle_stufe):
+    """Gleicher Preis wie catalog::upgrade_price im echten Shop."""
+    werte, anteile = {
+        "breite": ("breite_m", "breite_preisanteil"),
+        "tempo": ("tempo_m_pro_s", "tempo_preisanteil"),
+    }[pfad]
+    if not 0 <= aktuelle_stufe < len(daten["upgrades"][anteile]):
+        return None
+    stufen = fahrzeug[werte]
+    if stufen[aktuelle_stufe + 1] == stufen[aktuelle_stufe]:
+        return None
+    return fahrzeug["preis"] * daten["upgrades"][anteile][aktuelle_stufe]
+
+
 def ausbau(fahrzeug, daten):
-    """Kosten beider Pfade. Wirkungslose Stufen sind nicht käuflich."""
+    """Kosten beider Pfade. Wirkungslose Stufen sind nicht kaeuflich."""
     summe = 0
-    for werte, anteile in (("breite_m", "breite_preisanteil"),
-                           ("tempo_m_pro_s", "tempo_preisanteil")):
-        stufen = fahrzeug[werte]
-        for i, anteil in enumerate(daten["upgrades"][anteile]):
-            if stufen[i + 1] != stufen[i]:
-                summe += anteil * fahrzeug["preis"]
+    for pfad in ("breite", "tempo"):
+        for i in range(3):
+            preis = fahrzeug_stufenpreis(fahrzeug, daten, pfad, i)
+            if preis is not None:
+                summe += preis
     return summe
+
+
+# E113 reuses this exact public calculation for campaign price previews.
+_CAMPAIGN_CURVES = {
+    "forschung": ("thermodynamik", "geologie", "maschinenbau", "robotik", "plasmatechnologie"),
+    "fahrzeuge": ("motor", "turbo", "tank", "anbau"),
+}
+_STATION_PRICE_KEYS = ("werkstatt_preis", "hangar_preis", "industrie_preis", "raumhafen_preis")
+
+
+def kampagnen_kurvenpreis(kurve, aktuelle_stufe):
+    if not 0 <= aktuelle_stufe < 3:
+        return None
+    preis = kurve["basis_preis"] * kurve["preisfaktoren"][aktuelle_stufe]
+    return preis if math.isfinite(preis) and preis > 0 else None
+
+
+def validate_campaign(k):
+    """Mirror CampaignSettings::validate with matching keyed diagnostics."""
+    def fail(key, why):
+        raise ValueError(f"{key}: {why}")
+
+    def fields(key, table, keys):
+        if not isinstance(table, dict):
+            fail(key, "Tabelle erwartet")
+        for missing in sorted(set(keys) - table.keys()):
+            fail(f"{key}.{missing}", "fehlt")
+        for unknown in sorted(table.keys() - set(keys)):
+            fail(f"{key}.{unknown}", "unbekannter Schluessel")
+
+    def num(key, val):
+        if isinstance(val, bool) or not isinstance(val, (float, int)) or not math.isfinite(val):
+            fail(key, "endliche Zahl erwartet")
+        return float(val)
+
+    def positive(key, val):
+        val = num(key, val)
+        if val <= 0.0:
+            fail(key, "muss positiv und endlich sein")
+        return val
+
+    def valid_id(key, val):
+        if not isinstance(val, str) or not val or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in val):
+            fail(key, "ungueltige stabile ID")
+
+    def increasing(key, items, count):
+        if not isinstance(items, list) or len(items) != count:
+            fail(key, f"genau {count} Stufen erwartet")
+        vals = [positive(f"{key}[{i}]", v) for i, v in enumerate(items)]
+        for i in range(1, count):
+            if vals[i] <= vals[i-1]:
+                fail(f"{key}[{i}]", "jede Stufe muss groesser als die vorherige sein")
+
+    fields("kampagne", k, ("profil_id", "forschung", "station", "fahrzeuge", "orbit", "folgeplaneten", "tag_nacht"))
+    valid_id("kampagne.profil_id", k["profil_id"])
+    for system, paths in _CAMPAIGN_CURVES.items():
+        fields(f"kampagne.{system}", k[system], paths)
+        for path in paths:
+            curve = k[system][path]
+            key = f"kampagne.{system}.{path}"
+            fields(key, curve, ("basis_preis", "preisfaktoren", "wirkungsfaktoren"))
+            positive(f"{key}.basis_preis", curve["basis_preis"])
+            increasing(f"{key}.preisfaktoren", curve["preisfaktoren"], 3)
+            increasing(f"{key}.wirkungsfaktoren", curve["wirkungsfaktoren"], 4)
+            if curve["wirkungsfaktoren"][0] != 1.0:
+                fail(f"{key}.wirkungsfaktoren[0]", "Basiswirkung muss 1 sein")
+            for i in range(3):
+                if kampagnen_kurvenpreis(curve, i) is None:
+                    fail(f"{key}.preisfaktoren[{i}]", "berechneter Stufenpreis nicht endlich und positiv")
+    station = k["station"]
+    fields("kampagne.station", station, _STATION_PRICE_KEYS)
+    previous = 0.0
+    for key in _STATION_PRICE_KEYS:
+        value = positive(f"kampagne.station.{key}", station[key])
+        if value <= previous:
+            fail(f"kampagne.station.{key}", "Ausbaustufen muessen teurer werden")
+        previous = value
+    orbit = k["orbit"]
+    orbit_keys = ("laser_preis", "laser_aufladung_s", "mini_sonne_preis", "mini_sonne_laufzeit_s")
+    fields("kampagne.orbit", orbit, orbit_keys)
+    for key in orbit_keys:
+        positive(f"kampagne.orbit.{key}", orbit[key])
+    if orbit["mini_sonne_preis"] <= orbit["laser_preis"]:
+        fail("kampagne.orbit.mini_sonne_preis", "muss den Laserpreis uebersteigen")
+    day = k["tag_nacht"]
+    fields("kampagne.tag_nacht", day, ("tageslaenge_s", "achsenneigung_grad", "startphase"))
+    positive("kampagne.tag_nacht.tageslaenge_s", day["tageslaenge_s"])
+    if not -90.0 <= num("kampagne.tag_nacht.achsenneigung_grad", day["achsenneigung_grad"]) <= 90.0:
+        fail("kampagne.tag_nacht.achsenneigung_grad", "muss in [-90,90] liegen")
+    if not 0.0 <= num("kampagne.tag_nacht.startphase", day["startphase"]) < 1.0:
+        fail("kampagne.tag_nacht.startphase", "muss in [0,1) liegen")
+    follow = k["folgeplaneten"]
+    fields("kampagne.folgeplaneten", follow, ("prestige_faktor", "planeten"))
+    if positive("kampagne.folgeplaneten.prestige_faktor", follow["prestige_faktor"]) < 1.0:
+        fail("kampagne.folgeplaneten.prestige_faktor", "darf den Spielerfortschritt nicht reduzieren")
+    worlds = follow["planeten"]
+    if not isinstance(worlds, dict) or not worlds:
+        fail("kampagne.folgeplaneten.planeten", "mindestens ein Folgeplanet notwendig")
+    planet_keys = ("radius_m", "hex_ziel_m2", "schwerkraft_m_pro_s2", "mittlere_temperatur_k", "eisdicke_faktor")
+    for id, planet in worlds.items():
+        key = f"kampagne.folgeplaneten.planeten.{id}"
+        valid_id(key, id)
+        fields(key, planet, planet_keys)
+        for field in planet_keys:
+            positive(f"{key}.{field}", planet[field])
+        try:
+            # Rust's world radius is f32. Preserve the actual grid rounding
+            # order from E232, not the higher-precision user input.
+            r = struct.unpack("f", struct.pack("f", float(planet["radius_m"])))[0]
+        except OverflowError:
+            fail(f"{key}.radius_m", "nicht darstellbar als f32")
+        positive(f"{key}.radius_m", r)
+        area = 4.0 * math.pi * r * r
+        wanted = area / float(planet["hex_ziel_m2"])
+        if not math.isfinite(wanted) or feldzahl(area, planet["hex_ziel_m2"]) > 100_000:
+            fail(f"{key}.hex_ziel_m2", "mehr als 100000 geodaetische Felder")
+
+
+def kampagnen_preise(daten):
+    """Stable E113 quote keys; exact floats (no display rounding)."""
+    if "kampagne" not in daten:
+        raise ValueError("kampagne: fehlt; Kampagnenprofil angeben")
+    k = daten["kampagne"]
+    validate_campaign(k)
+    out = {}
+    for system, paths in _CAMPAIGN_CURVES.items():
+        for path in paths:
+            for i in range(3):
+                out[f"kampagne.{system}.{path}[{i+1}]"] = kampagnen_kurvenpreis(k[system][path], i)
+    for i, key in enumerate(_STATION_PRICE_KEYS, 1):
+        out[f"kampagne.station[{i}]"] = float(k["station"][key])
+    for key in ("laser_preis", "mini_sonne_preis"):
+        out[f"kampagne.orbit.{key}"] = float(k["orbit"][key])
+    for key, vehicle in daten["fahrzeuge"].items():
+        for path in ("breite", "tempo"):
+            for i in range(3):
+                preis = fahrzeug_stufenpreis(vehicle, daten, path, i)
+                if preis is not None:
+                    out[f"upgrades.{key}.{path}[{i+1}]"] = preis
+    return dict(sorted(out.items()))
 
 
 def weltzahlen(daten, radius=None, ziel=None):
@@ -396,15 +550,29 @@ if __name__ == "__main__":
     parser.add_argument("--schichten", action="store_true", help="E93-Material- und Beispielsäulen-Rechnung statt Flächenreport")
     parser.add_argument("--volumen-balance", action="store_true", help="E111 ideale Wärme-, Material-, Kauf- und Bonusgrenzen")
     parser.add_argument("--datei", type=Path, default=DATEI, help="Alternative TOML nur für Vorschau (Spielwerte unverändert)")
+    parser.add_argument("--kampagne-profil", type=Path, help="Explizites alternatives Kampagnenfragment fuer neue Runden; keine Aenderung an Spielwerten")
+    parser.add_argument("--kampagne-preise", action="store_true", help="Exakte Kampagnen- und Fahrzeug-Stufenpreise als TSV")
     args = parser.parse_args()
     try:
         with args.datei.open("rb") as quelle:
             daten = tomllib.load(quelle)
+        if "kampagne" in daten:
+            validate_campaign(daten["kampagne"])
+        if args.kampagne_profil is not None:
+            with args.kampagne_profil.open("rb") as quelle:
+                profil = tomllib.load(quelle)
+            if set(profil) != {"kampagne"}:
+                raise ValueError("kampagne: Fragment muss ausschliesslich [kampagne] enthalten")
+            validate_campaign(profil["kampagne"])
+            daten["kampagne"] = profil["kampagne"]
         if args.radius_m is not None:
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        if args.volumen_balance:
+        if args.kampagne_preise:
+            for key, price in kampagnen_preise(daten).items():
+                print(f"{key}\t{price!r}")
+        elif args.volumen_balance:
             volumen_balance(daten)
         elif args.schichten:
             schichtbericht(daten)
