@@ -445,7 +445,11 @@ fn follow_status(
         }
         NetStatus::Connected if state.opened_by_loss => {
             state.opened_by_loss = false;
-            if *mode == InputMode::Menu {
+            // Resume only the menu that was opened automatically by loss.
+            // A consciously opened settings/report/confirmation modal owns
+            // local input; retain Menu until that owner closes. The report's
+            // separate privacy lifecycle can discard on snapshot/status change.
+            if *mode == InputMode::Menu && state.modal == Modal::None {
                 *mode = InputMode::Play;
             }
         }
@@ -2282,6 +2286,30 @@ fn update_availability(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnect_only_resumes_the_automatic_disconnect_menu() {
+        for modal in [Modal::None,Modal::Settings,Modal::Report,Modal::ConfirmLeave,Modal::ConfirmSave] {
+            let mut app=App::new();
+            app.insert_resource(State::new(GameState::Playing))
+                .insert_resource(Role::Guest)
+                .insert_resource(NetStatus::Lost("fixture".into()))
+                .insert_resource(InputMode::Play)
+                .init_resource::<MenuState>()
+                .init_resource::<UiSignals>()
+                .add_systems(Update,follow_status);
+            app.update();
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+            assert!(app.world().resource::<MenuState>().opened_by_loss);
+            app.world_mut().resource_mut::<MenuState>().modal=modal;
+            *app.world_mut().resource_mut::<NetStatus>()=NetStatus::Connected;
+            app.update();
+            let state=app.world().resource::<MenuState>();
+            assert_eq!(state.modal,modal);
+            assert!(!state.opened_by_loss);
+            assert_eq!(*app.world().resource::<InputMode>(),if modal==Modal::None{InputMode::Play}else{InputMode::Menu});
+        }
+    }
 
     #[test]
     fn report_only_from_home_or_pause_and_blocks_all_invites() {
