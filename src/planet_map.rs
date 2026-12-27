@@ -1,8 +1,8 @@
 //! Drehbare Planetenkarte (M).
 //!
-//! Der Globus ist ein eigenes Einheitskugel-Mesh auf eigener Ebene mit eigener
-//! Kamera. Er steht fest im Ursprung in Planetenkoordinaten, gedreht wird die
-//! Kamera. Kamera, Globus, Marken und Panel gibt es nur bei offener Karte.
+//! E210 uses the actual body-space MainCamera for the continuous volume map.
+//! The existing independent unit-globe remains only for legacy worlds and
+//! the separately owned victory/replay view. Panels and selection are shared.
 //! Alle Texte bleiben ASCII: Bevys eingebaute Schrift kennt keine Umlaute.
 
 use crate::preferences::{LocalLanguage, Preferences};
@@ -16,11 +16,17 @@ use crate::{
         gamepad::{ControlAction, ControllerContext, ControllerFrame, GamepadConfig, InputGlyphs},
     },
     palette,
-    planet::{grid::PlanetGrid, ice::IceWorld},
+    planet::{
+        grid::PlanetGrid,
+        ice::IceWorld,
+        strategy_camera::Stage,
+        strategy_camera_runtime::{StrategyCameraRuntime, StrategyCameraSet},
+        surface_query::{DepthSurface, RadialSurface},
+    },
     session::{GameState, LocalPlayer, Players, RoundSetup, types::*},
     supply::{gas::GasNetwork, placement::Buildings},
     vehicles::fleet::Fleet,
-    world_origin::MainCamera,
+    world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -28,7 +34,7 @@ use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
     input_focus::tab_navigation::TabIndex,
-    light::Skybox,
+    light::{NotShadowCaster, NotShadowReceiver, Skybox},
     math::DVec3,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
@@ -111,8 +117,9 @@ impl Plugin for PlanetMapPlugin {
                     sync_open,
                     (
                         adapt_map_layout,
-                        steer.in_set(MapSteerSet),
+                        steer.in_set(MapSteerSet).run_if(legacy_steer),
                         paint_globe,
+                        sync_strategy_view,
                         place_icons,
                         write_panel,
                         controller_map_hints,
@@ -121,6 +128,7 @@ impl Plugin for PlanetMapPlugin {
                         .run_if(resource_equals(InputMode::Map)),
                 )
                     .chain()
+                    .after(StrategyCameraSet)
                     .run_if(in_state(GameState::Playing)),
             )
             // Nach allen Update-Systemen: Dasselbe Escape, das die Karte
@@ -140,6 +148,10 @@ struct MapView {
     /// Einmal je Runde gebaut, danach ändern sich nur die Farben
     globe: Option<Globe>,
     refresh: Timer,
+    strategy: bool,
+    strategy_orbit: bool,
+    strategy_shell: f64,
+    strategy_alpha: f32,
 }
 
 struct Press {
@@ -175,6 +187,10 @@ impl Default for MapView {
             press: None,
             globe: None,
             refresh: Timer::from_seconds(REFRESH_S, TimerMode::Repeating),
+            strategy: false,
+            strategy_orbit: false,
+            strategy_shell: 0.,
+            strategy_alpha: 0.,
         }
     }
 }
@@ -210,6 +226,8 @@ struct MapEntity;
 
 #[derive(Component)]
 pub(crate) struct MapCamera;
+#[derive(Component)]
+struct OrbitThematic;
 
 #[derive(Component)]
 struct MapText;
@@ -339,6 +357,7 @@ impl IconKind {
 
 struct Icon {
     kind: IconKind,
+    body: DVec3,
     dir: Vec3,
     heading: Vec3,
 }
@@ -348,6 +367,7 @@ struct Icon {
 struct IconAssets {
     icons: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
     globe: Handle<StandardMaterial>,
+    strategy_globe: Handle<StandardMaterial>,
 }
 
 fn unlit(color: Color) -> StandardMaterial {
@@ -370,6 +390,12 @@ fn create_icon_assets(
             .collect(),
         // Die Feldfarben stecken in den Vertices.
         globe: materials.add(unlit(Color::WHITE)),
+        strategy_globe: materials.add(StandardMaterial {
+            base_color: Color::srgba(1., 1., 1., 0.),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
     });
 }
 
@@ -398,8 +424,13 @@ fn toggle(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     results: Query<(), With<crate::victory::VictoryPanel>>,
     frame: Option<Res<ControllerFrame>>,
+    strategy: Option<Res<StrategyCameraRuntime>>,
 ) {
-    if !results.is_empty() {
+    if strategy
+        .as_ref()
+        .is_some_and(|s| s.claims_map() || s.handled_open())
+        || !results.is_empty()
+    {
         return;
     }
     let open = frame
@@ -433,19 +464,31 @@ fn sync_open(
     players: Res<Players>,
     local: Res<LocalPlayer>,
     assets: Res<IconAssets>,
-    main_camera: Query<&Camera, With<MainCamera>>,
+    main_camera: Query<(Entity, &Camera), With<MainCamera>>,
+    strategy: Option<Res<StrategyCameraRuntime>>,
+    ice: Res<IceWorld>,
     existing: Query<Entity, With<MapEntity>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut view: ResMut<MapView>,
 ) {
-    let open = *mode == InputMode::Map;
-    if open != existing.is_empty() {
-        return;
-    }
-    if !open {
+    let claimed = strategy.as_ref().is_some_and(|s| s.claims_map());
+    let strategy_output = strategy.as_ref().and_then(|s| s.output());
+    // During neutral recovery there is no orbital view, and no replacement
+    // camera should flash into existence for a frame.
+    let open = *mode == InputMode::Map && (!claimed || strategy_output.is_some());
+    let strategy_open = open && strategy_output.is_some();
+    if !open || view.strategy != strategy_open {
         for entity in &existing {
             commands.entity(entity).despawn();
         }
+        view.strategy = strategy_open;
+        view.strategy_orbit = false;
+        view.strategy_alpha = 0.;
+        view.press = None;
+        if !open {
+            return;
+        }
+    } else if !existing.is_empty() {
         return;
     }
 
@@ -470,8 +513,39 @@ fn sync_open(
         });
     }
     let globe = view.globe.as_ref().unwrap().mesh.clone();
+    if let Some(out) = strategy_output {
+        let Some(volume) = ice.volume() else {
+            return;
+        };
+        let surface = DepthSurface::new(&grid, volume);
+        // A thematic grid is an explicitly coloured translucent overlay, not
+        // collision or replacement terrain. Use a conservative shell above
+        // every triangle's chord so it never cuts through the real planet.
+        view.strategy_shell = thematic_radius(&grid, surface.radial_bounds().max_m);
+        commands.spawn((
+            Name::new("Orbital thematic fields"),
+            MapEntity,
+            OrbitThematic,
+            NotShadowCaster,
+            NotShadowReceiver,
+            DespawnOnExit(GameState::Playing),
+            AbsolutePosition(DVec3::ZERO),
+            Transform::from_scale(Vec3::splat(view.strategy_shell as f32)),
+            Mesh3d(globe),
+            MeshMaterial3d(assets.strategy_globe.clone()),
+            RenderLayers::layer(0),
+            Visibility::Hidden,
+        ));
+        spawn_panel(
+            &mut commands,
+            out.binding.camera,
+            local.0,
+            locale::active(prefs.as_deref()),
+        );
+        return;
+    }
     let layer = RenderLayers::layer(MAP_LAYER);
-    let order = main_camera.iter().map(|c| c.order).max().unwrap_or(0) + CAMERA_ORDER;
+    let order = main_camera.iter().map(|(_, c)| c.order).max().unwrap_or(0) + CAMERA_ORDER;
     let camera = commands
         .spawn((
             Name::new("Kartenkamera"),
@@ -725,6 +799,80 @@ fn paint_globe(
     }
 }
 
+fn legacy_steer(runtime: Option<Res<StrategyCameraRuntime>>) -> bool {
+    runtime.as_ref().is_none_or(|r| !r.claims_map())
+}
+fn thematic_radius(grid: &PlanetGrid, bound: f64) -> f64 {
+    let half_chord = grid
+        .ids()
+        .flat_map(|h| grid.corners(h).iter().map(move |d| d.dot(grid.center(h))))
+        .fold(1., f64::min)
+        .clamp(0.5, 1.);
+    bound / half_chord + (grid.radius() * 0.002).max(0.1)
+}
+/// Existing thematic colours, legend and sample revision remain unchanged.
+/// Fade the field layer into the actual camera's far orbital view only; during
+/// zoom/flight and near terrain the real scene remains entirely unobstructed.
+fn sync_strategy_view(
+    time: Res<Time>,
+    runtime: Option<Res<StrategyCameraRuntime>>,
+    grid: Res<PlanetGrid>,
+    origin: Res<WorldOrigin>,
+    mut view: ResMut<MapView>,
+    assets: Res<IconAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut mesh: Query<(&mut Transform, &mut Visibility), With<OrbitThematic>>,
+) {
+    if !view.strategy {
+        return;
+    }
+    let output = runtime.as_ref().and_then(|s| s.output());
+    let mut target = 0.;
+    if let Some(out) = output {
+        let q = out.pose.rotation;
+        view.rotation = Quat::from_xyzw(q.x as f32, q.y as f32, q.z as f32, q.w as f32).normalize();
+        view.altitude = ((out.pose.eye.length() - grid.radius()) / grid.radius()).max(0.02) as f32;
+        view.strategy_orbit = out.stage == Stage::Orbit;
+        let clearance = (out.pose.eye.length() - view.strategy_shell) / grid.radius();
+        if view.strategy_orbit && clearance > 0.35 {
+            let fade = ((clearance - 0.35) / 0.3).clamp(0., 1.) as f32;
+            target = fade
+                * if view.globe.as_ref().is_some_and(|g| g.material_map) {
+                    0.52
+                } else {
+                    0.20
+                };
+        }
+        if clearance <= 0.12 {
+            view.strategy_alpha = 0.;
+        }
+    } else {
+        view.strategy_orbit = false;
+        view.strategy_alpha = 0.;
+    }
+    view.strategy_alpha +=
+        (target - view.strategy_alpha) * (1. - (-10. * time.delta_secs().min(0.1)).exp());
+    if view.strategy_alpha < 0.005 {
+        view.strategy_alpha = 0.;
+    }
+    let color = Color::srgba(1., 1., 1., view.strategy_alpha);
+    if materials
+        .get(&assets.strategy_globe)
+        .is_some_and(|m| m.base_color != color)
+        && let Some(mat) = materials.get_mut(&assets.strategy_globe)
+    {
+        mat.base_color = color;
+    }
+    for (mut transform, mut visibility) in &mut mesh {
+        transform.translation = render_translation(DVec3::ZERO, origin.0);
+        visibility.set_if_neq(if view.strategy_alpha > 0. {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+
 /// Ziehen dreht, das Rad zoomt, ein Klick wählt, `focus` dreht von selbst.
 fn steer(
     time: Res<Time>,
@@ -860,6 +1008,9 @@ fn place_icons(
     map: Res<PlanetMap>,
     assets: Res<IconAssets>,
     players: Res<Players>,
+    grid: Res<PlanetGrid>,
+    ice: Res<IceWorld>,
+    origin: Res<WorldOrigin>,
     fleet: Res<Fleet>,
     robots: Res<Robots>,
     buildings: Res<Buildings>,
@@ -872,10 +1023,13 @@ fn place_icons(
         &mut Transform,
         &mut Mesh3d,
         &mut MeshMaterial3d<StandardMaterial>,
+        Option<&mut AbsolutePosition>,
+        &mut Visibility,
     )>,
 ) {
     let icon = |kind, pos: DVec3, heading: DVec3| Icon {
         kind,
+        body: pos,
         dir: pos.normalize_or(DVec3::Z).as_vec3(),
         heading: heading.as_vec3(),
     };
@@ -945,11 +1099,11 @@ fn place_icons(
     if let Some(base) = base.filter(|b| b.enabled) {
         icons.push(icon(IconKind::Base, base.origin(), base.forward));
     }
+    let surface = ice.volume().map(|volume| DepthSurface::new(&grid, volume));
     let transform = |icon: &Icon| {
         let size = icon.kind.size() * view.altitude;
-        // Spieler schweben über ihrem Fahrzeug und bleiben so sichtbar.
         let lift = match icon.kind {
-            IconKind::Host | IconKind::Guest => 1.0,
+            IconKind::Host | IconKind::Guest => 1.,
             _ => 0.4,
         };
         let forward = icon
@@ -957,12 +1111,41 @@ fn place_icons(
             .reject_from_normalized(icon.dir)
             .try_normalize()
             .unwrap_or_else(|| icon.dir.any_orthonormal_vector());
-        Transform::from_translation(icon.dir * (1.0 + size * lift))
-            .looking_to(forward, icon.dir)
-            .with_scale(Vec3::splat(size))
+        let mut visible = Visibility::Visible;
+        let (position, scale, absolute) = if view.strategy {
+            let direction = icon.dir.as_dvec3().normalize();
+            let surface_radius = surface.as_ref().and_then(|s| s.outer_radius_m(direction));
+            if !view.strategy_orbit || surface_radius.is_none() {
+                visible = Visibility::Hidden;
+            }
+            let anchor = surface_radius.unwrap_or(0.).max(icon.body.length());
+            let anchor = if view.strategy_alpha > 0.005 {
+                anchor.max(view.strategy_shell)
+            } else {
+                anchor
+            };
+            let size = f64::from(size) * grid.radius();
+            let absolute = direction * (anchor + size * f64::from(lift));
+            (
+                render_translation(absolute, origin.0),
+                size as f32,
+                Some(absolute),
+            )
+        } else {
+            (icon.dir * (1. + size * lift), size, None)
+        };
+        (
+            Transform::from_translation(position)
+                .looking_to(forward, icon.dir)
+                .with_scale(Vec3::splat(scale)),
+            absolute,
+            visible,
+        )
     };
     let mut wanted = icons.iter();
-    for (entity, mut kind, mut place, mut mesh, mut material) in &mut existing {
+    for (entity, mut kind, mut place, mut mesh, mut material, absolute, mut visibility) in
+        &mut existing
+    {
         let Some(icon) = wanted.next() else {
             commands.entity(entity).despawn();
             continue;
@@ -973,19 +1156,31 @@ fn place_icons(
             mesh.0 = new_mesh.clone();
             material.0 = new_material.clone();
         }
-        place.set_if_neq(transform(icon));
+        let (t, p, v) = transform(icon);
+        place.set_if_neq(t);
+        visibility.set_if_neq(v);
+        if let (Some(mut a), Some(p)) = (absolute, p) {
+            a.0 = p;
+        }
     }
     for icon in wanted {
         let (mesh, material) = &assets.icons[icon.kind as usize];
-        commands.spawn((
+        let (t, p, v) = transform(icon);
+        let mut e = commands.spawn((
             MapEntity,
             DespawnOnExit(GameState::Playing),
             icon.kind,
-            transform(icon),
+            t,
+            NotShadowCaster,
+            NotShadowReceiver,
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
-            RenderLayers::layer(MAP_LAYER),
+            RenderLayers::layer(if view.strategy { 0 } else { MAP_LAYER }),
+            v,
         ));
+        if let Some(p) = p {
+            e.insert(AbsolutePosition(p));
+        }
     }
 }
 
@@ -1153,8 +1348,8 @@ fn spawn_panel(commands: &mut Commands, camera: Entity, local: PlayerId, lang: L
             status_icons::label_row(panel, StatusIcon::Map, 24., label(lang.text("Planetenkarte","Planet map"),24.));
             panel.spawn((WidgetButton,TabIndex(0),Node{padding:UiRect::all(px(5.)),..default()},BackgroundColor(crate::menu::widgets::BUTTON)))
                 .with_child((label(lang.text("Schließen · M / Esc","Close · M / Esc"),15.), MapCompactText { normal: 15., compact: 14. }, MapControlText::Close))
-                .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>|{
-                    mouse.reset(MouseButton::Left);*mode=InputMode::Play;
+                .observe(|_:On<Activate>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>,runtime:Option<ResMut<StrategyCameraRuntime>>|{
+                    if let Some(mut r)=runtime.filter(|r|r.claims_map()){r.request_close();}else{mouse.reset(MouseButton::Left);*mode=InputMode::Play;}
                 });
             panel.spawn((WidgetButton, TabIndex(0), Node { padding: UiRect::all(px(5.)), align_items: AlignItems::Center, column_gap: px(7.), ..default() }, BackgroundColor(crate::menu::widgets::BUTTON)))
                 .with_children(|row| {
@@ -1351,17 +1546,20 @@ fn controller_map_hints(
     prefs: Option<Res<Preferences>>,
     mut texts: Query<(&MapControlText, &mut Text)>,
     mut reticles: Query<&mut Visibility, With<MapPadReticle>>,
+    view: Res<MapView>,
 ) {
     let lang = locale::active(prefs.as_deref());
     let active = frame.as_deref().zip(cfg.as_deref()).filter(|(f, _)| {
         f.context == ControllerContext::Map && matches!(f.glyphs, InputGlyphs::Controller(_))
     });
     for mut visibility in &mut reticles {
-        visibility.set_if_neq(if active.is_some() {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(
+            if active.is_some() && (!view.strategy || view.strategy_orbit) {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            },
+        );
     }
     for (kind, mut text) in &mut texts {
         let next = if let Some((f, c)) = active {
@@ -1409,10 +1607,13 @@ fn write_panel(
     view: Res<MapView>,
     inventory: Option<Res<crate::shop::Inventory>>,
     prefs: Option<Res<Preferences>>,
-    text: Single<&mut Text, With<MapText>>,
+    mut texts: Query<&mut Text, With<MapText>>,
     frame: Option<Res<ControllerFrame>>,
     config: Option<Res<GamepadConfig>>,
 ) {
+    let Ok(mut text) = texts.single_mut() else {
+        return;
+    };
     let lang = locale::active(prefs.as_deref());
     let percent = |v, c| {
         if lang == LocalLanguage::En {
@@ -1538,7 +1739,6 @@ fn write_panel(
             &format!("{}:", f.ui_symbol(c, ControlAction::MapMode, "V")),
         );
     }
-    let mut text = text.into_inner();
     if text.0 != lines {
         text.0 = lines;
     }
@@ -1592,6 +1792,25 @@ mod map_legend_tests {
         f::button(&mut a, pad, PadControl::East, 1.);
         assert_eq!(*a.world().resource::<InputMode>(), InputMode::Play);
         assert!(f::actions(&mut a).is_empty()); // local map only
+    }
+
+    #[test]
+    fn e210_thematic_field_triangles_remain_outside_conservative_world_bound() {
+        let grid = PlanetGrid::new(300., 2000.);
+        let bound = 340.;
+        let radius = thematic_radius(&grid, bound);
+        for h in grid.ids() {
+            let c = grid.center(h);
+            let corners = grid.corners(h);
+            for i in 0..corners.len() {
+                // Every convex combination of the field fan lies above its
+                // minimum projection on the centre normal, hence outside max.
+                let a = corners[i];
+                let b = corners[(i + 1) % corners.len()];
+                assert!(radius * a.dot(c) >= bound && radius * b.dot(c) >= bound);
+                assert!(radius * (c + a + b).length() / 3. >= bound);
+            }
+        }
     }
 
     #[test]

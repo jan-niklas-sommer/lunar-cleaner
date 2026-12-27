@@ -80,6 +80,32 @@ pub fn live_view_demands(
     views
 }
 
+/// Production E210 callers supply the actual camera eye they already read.
+/// Only a matching active lease for that very epoch/local observer can replace
+/// its velocity. The separate physical partner demand is never modified.
+pub(crate) fn live_view_demands_with_strategy(
+    eye: DVec3,
+    local: PlayerId,
+    players: Option<&Players>,
+    fleet: Option<&Fleet>,
+    sight_m: f64,
+    epoch: u64,
+    strategy: Option<&super::strategy_camera_runtime::StrategyCameraRuntime>,
+) -> Vec<ViewDemand> {
+    let mut views = live_view_demands(eye, local, players, fleet, sight_m);
+    if let Some(out) = strategy.and_then(|r| r.output())
+        && out.binding.epoch == epoch
+        && out.binding.player == local
+        && out.pose.eye.distance(eye) <= 0.005_f64.max(eye.length() * 1e-7)
+        && out.velocity_mps.is_finite()
+        && let Some(view) = views.first_mut().filter(|v| v.player == local)
+    {
+        view.eye = out.pose.eye;
+        view.velocity_mps = out.velocity_mps;
+    }
+    views
+}
+
 /// Cache only a bounded demand plan, not world state; do not walk the grid
 /// each simulation tick. Heading reversal / takeoff / landing / rejoin and
 /// graphics-profile changes bypass spatial hysteresis.

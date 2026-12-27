@@ -116,7 +116,7 @@ impl BodyPose {
     }
     /// Only call on the leased existing MainCamera after its ordinary owner
     /// writes the latest pose. Same f64 body space through floating recenter.
-    fn write(
+    pub(crate) fn write(
         self,
         origin: WorldOrigin,
         transform: &mut Transform,
@@ -257,7 +257,7 @@ impl Intent {
                 FocusRequest::Direction(d) => d.is_finite() && d.length_squared() > 0.,
             })
     }
-    fn active(self) -> bool {
+    pub(crate) fn active(self) -> bool {
         self.pan_rad != DVec2::ZERO || self.zoom_log != 0. || self.focus.is_some() || self.back
     }
     /// Existing pointer/key producer supplies already resolved increments and
@@ -606,6 +606,16 @@ impl StrategyCamera {
     }
     pub fn output(&self) -> Option<Output> {
         self.active.as_ref().map(|a| a.output)
+    }
+    /// Picking a field does not force the camera to its centre. Existing E17
+    /// home/remaining-field actions use FocusRequest to explicitly travel.
+    pub(crate) fn select(&mut self, field: HexId, grid: &PlanetGrid) {
+        if (field.0 as usize) < grid.len()
+            && let Some(a) = self.active.as_mut()
+            && a.output.stage == Stage::Orbit
+        {
+            a.output.selected = Some(field);
+        }
     }
     /// Acquire exactly one local lease from Play. Existing Photo/Menu/Shop/Map
     /// owner, unconnected player, debug fly camera or missing real cockpit pose
