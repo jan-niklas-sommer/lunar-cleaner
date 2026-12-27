@@ -7,6 +7,7 @@ use super::{
     format_v4, kind, prepare_cancellable, stage_sections, versions,
 };
 use crate::{
+    economy::research::ResearchState,
     session::{FrozenCampaignProfile, Role, RoundInfo, SnapshotEpoch},
     test_world::{self, Context},
 };
@@ -22,6 +23,8 @@ pub(super) const VERSION: u32 = 5;
 const MAGIC: &[u8; 4] = b"CP01";
 const MAGIC_PROFILE: &[u8; 4] = b"CP02";
 const META_HEADER: usize = 12;
+const RESEARCH_META_MAGIC: &[u8; 4] = b"RCP1";
+const MAX_META_BYTES: usize = 2 * FrozenCampaignProfile::MAX_BYTES + 8;
 const HEADER: usize = 40;
 const ENTRY: usize = 20;
 const MAX_PLANETS: usize = 256;
@@ -53,6 +56,7 @@ struct Archive {
     next: u64,
     planets: Vec<Planet>,
     frozen_profile: Option<FrozenCampaignProfile>,
+    research: Option<ResearchState>,
 }
 impl Archive {
     fn new(body: Vec<u8>) -> Result<Self, String> {
@@ -66,6 +70,7 @@ impl Archive {
             active: PlanetId(1),
             next: 2,
             frozen_profile: None,
+            research: None,
             planets: vec![Planet {
                 id: PlanetId(1),
                 body,
@@ -106,11 +111,22 @@ impl Archive {
     }
     fn encode(&self) -> Result<Vec<u8>, String> {
         self.body(self.active)?;
-        let meta = self
-            .frozen_profile
-            .as_ref()
-            .map(FrozenCampaignProfile::encode)
-            .transpose()?;
+        let meta = match (&self.frozen_profile, &self.research) {
+            (None, None) => None,
+            (Some(p), None) => Some(p.encode()?), // exact historical CP02/FCP1
+            (Some(p), Some(r)) => {
+                ResearchState::restore(p.settings(), r.snapshot())?;
+                let profile = p.encode()?;
+                let research = r.encode_snapshot()?;
+                let mut bytes = Vec::with_capacity(8 + profile.len() + research.len());
+                bytes.extend_from_slice(RESEARCH_META_MAGIC);
+                bytes.extend_from_slice(&(profile.len() as u32).to_le_bytes());
+                bytes.extend(profile);
+                bytes.extend(research);
+                Some(bytes)
+            }
+            (None, Some(_)) => return Err("Forschungsstand ohne eingefrorenes Profil".into()),
+        };
         let initial = HEADER + meta.as_ref().map_or(0, |p| META_HEADER + p.len());
         let len = self
             .planets
@@ -156,19 +172,31 @@ impl Archive {
         if id.0 == [0; 16] || count == 0 || count > MAX_PLANETS || count > b.len() / ENTRY {
             return Err("Ungültiger Kampagnenkopf.".into());
         }
-        let frozen_profile = if &h[..4] == MAGIC_PROFILE {
+        let (frozen_profile, research) = if &h[..4] == MAGIC_PROFILE {
             let mh = take(&mut b, META_HEADER)?;
             let n = u32::from_le_bytes(mh[..4].try_into().unwrap()) as usize;
-            if n > FrozenCampaignProfile::MAX_BYTES {
+            if n > MAX_META_BYTES {
                 return Err("Kampagnenprofil-Metadaten zu gross.".into());
             }
             let raw = take(&mut b, n)?;
             if depth::checksum(raw) != u64::from_le_bytes(mh[4..].try_into().unwrap()) {
                 return Err("Beschaedigtes Kampagnenprofil.".into());
             }
-            Some(FrozenCampaignProfile::decode(raw)?)
+            if raw.starts_with(RESEARCH_META_MAGIC) {
+                let mut data = &raw[4..];
+                let n = u32::from_le_bytes(take(&mut data, 4)?.try_into().unwrap()) as usize;
+                if n > FrozenCampaignProfile::MAX_BYTES {
+                    return Err("Kampagnenprofil-Metadaten zu gross".into());
+                }
+                let profile = FrozenCampaignProfile::decode(take(&mut data, n)?)?;
+                let research = ResearchState::decode_snapshot(profile.settings(), data)?;
+                (Some(profile), Some(research))
+            } else {
+                // E114 profile-only CP02/FCP1 is supported exactly.
+                (Some(FrozenCampaignProfile::decode(raw)?), None)
+            }
         } else {
-            None
+            (None, None)
         };
         let mut planets = Vec::with_capacity(count);
         let mut last = 0;
@@ -203,6 +231,7 @@ impl Archive {
             next,
             planets,
             frozen_profile,
+            research,
         };
         a.body(active)?;
         Ok(a)
@@ -385,6 +414,7 @@ pub(super) fn stage_round(
     body: Vec<u8>,
     active: Option<ActivePlanet>,
     frozen_profile: Option<FrozenCampaignProfile>,
+    research: Option<ResearchState>,
     cancel: Option<&AtomicBool>,
 ) -> Result<(PendingFile, PendingCampaign), String> {
     if frozen_profile.is_some() && !matches!(&snapshot.world, format_v4::SavedWorld::Volume(_)) {
@@ -430,10 +460,12 @@ pub(super) fn stage_round(
         prepare_cancellable(registry, prev_active, cancel)?;
         a.planets.iter_mut().find(|p| p.id == planet).unwrap().body = body;
         a.active = planet;
+        a.research = research;
         a
     } else {
         let mut a = Archive::new(body)?;
         a.frozen_profile = frozen_profile;
+        a.research = research;
         a
     };
     stage(path, ctx, &a, old, cancel)
@@ -448,6 +480,11 @@ pub(super) fn prepare_loaded(
     let planet = selected.unwrap_or(a.active);
     let mut p = prepare_cancellable(world, a.checked_snapshot(planet)?, None)?;
     p.frozen_profile = a.frozen_profile.clone();
+    p.research = a.research.clone().or(a
+        .frozen_profile
+        .as_ref()
+        .map(|p| ResearchState::from_frozen(p.settings()))
+        .transpose()?);
     p.campaign = Some(ActivePlanet {
         id: a.id,
         planet,
@@ -592,6 +629,7 @@ mod tests {
             active: PlanetId(1),
             next: 2,
             frozen_profile: None,
+            research: None,
             planets: vec![Planet {
                 id: PlanetId(1),
                 body: bytes(5),

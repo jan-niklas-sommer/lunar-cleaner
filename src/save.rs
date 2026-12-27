@@ -392,6 +392,7 @@ pub(crate) struct SaveWork {
     captured: CapturedRound,
     campaign: Option<campaign::ActivePlanet>,
     frozen_profile: Option<session::FrozenCampaignProfile>,
+    research: Option<crate::economy::research::ResearchState>,
     registry: Replication,
     path: PathBuf,
     ctx: crate::test_world::Context,
@@ -424,11 +425,27 @@ impl SaveWork {
         if frozen_profile.is_some() && !campaign::requested(&path) {
             return Err("Eingefrorene Kampagnen nur in explizite .campaign.eis-Datei speichern; kein Profilverlust im V4-Einzelstand.".into());
         }
+        let research = match (
+            &frozen_profile,
+            world.get_resource::<crate::economy::research::ResearchState>(),
+        ) {
+            (None, None) => None,
+            (Some(p), Some(r)) => Some(crate::economy::research::ResearchState::restore(
+                p.settings(),
+                r.snapshot(),
+            )?),
+            _ => {
+                return Err(
+                    "Kampagnenprofil und Forschungsstand muessen gemeinsam vorliegen".into(),
+                );
+            }
+        };
         let captured = CapturedRound::capture(world)?;
         Ok(Self {
             captured,
             campaign: campaign::linked(world),
             frozen_profile,
+            research,
             registry: world.resource::<Replication>().clone(),
             path,
             ctx,
@@ -439,6 +456,7 @@ impl SaveWork {
             captured,
             campaign: link,
             frozen_profile,
+            research,
             registry,
             path,
             ctx,
@@ -458,6 +476,7 @@ impl SaveWork {
                 body,
                 link,
                 frozen_profile,
+                research,
                 cancel,
             )?;
             return Ok(StagedSave {
@@ -519,6 +538,7 @@ pub struct Prepared {
     seed: u64,
     campaign: Option<campaign::ActivePlanet>,
     frozen_profile: Option<session::FrozenCampaignProfile>,
+    research: Option<crate::economy::research::ResearchState>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -649,7 +669,8 @@ fn prepare_cancellable(
         states,
         seed,
         campaign: None,
-        frozen_profile:None,
+        frozen_profile: None,
+        research: None,
     })
 }
 
@@ -800,7 +821,7 @@ pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
 /// Der neue Session-/Netzstart ist von den gespeicherten Zuständen getrennt.
 impl Prepared {
     pub fn install(mut self, world: &mut World, role: Role) {
-        session::begin_session_with_campaign_geometry(
+        session::begin_session_with_research_geometry(
             world,
             role,
             PlayerId::HOST,
@@ -808,6 +829,7 @@ impl Prepared {
             self.seed,
             self.grid,
             self.frozen_profile.take(),
+            self.research.take(),
         );
         // RoundSetup nutzt frisch angelegte Ressourcen; danach den Save-Stand übernehmen.
         world.insert_resource(self.ice);
@@ -1129,6 +1151,9 @@ mod tests {
             .world_mut()
             .remove_resource::<FrozenCampaignProfile>()
             .unwrap();
+        a.world_mut()
+            .remove_resource::<crate::economy::research::ResearchState>()
+            .unwrap();
         assert_eq!(body(a.world()), same_typed_body);
         save(a.world(), &ordinary).unwrap();
         let ordinary_bytes = fs::read(&ordinary).unwrap();
@@ -1159,6 +1184,120 @@ mod tests {
         assert!(a.world().get_resource::<FrozenCampaignProfile>().is_none());
         println!(
             "E114 CP02 real volume two marked roundtrips and recovery: same exact frozen profile, terrain and ledger"
+        );
+    }
+
+    #[test]
+    fn e128_cp02_real_purchase_save_recovery_and_normal_reset() {
+        use crate::{
+            balancing::{campaign::CampaignSettings, strata::WorldSeed},
+            economy::research::*,
+            session::{FrozenCampaignProfile, SnapshotEpoch},
+        };
+        let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let path = f.root.join("research.campaign.eis");
+        let mut app = test_app();
+        app.insert_resource(f.context());
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        values.wirtschaft.startgeld = 1000.;
+        let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+        let config = CampaignSettings::parse_fragment(include_str!(
+            "../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        session::begin_campaign_volume_session(
+            app.world_mut(),
+            Role::Solo,
+            PlayerId::HOST,
+            values.clone(),
+            profile.clone(),
+            config,
+        )
+        .unwrap();
+        app.world_mut().run_schedule(StateTransition);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        app.world_mut().resource_mut::<Ledger>().money = 1000.;
+        let spawn = crate::game::home_base::spawn_for(app.world(), PlayerId::HOST);
+        app.world_mut()
+            .resource_mut::<Players>()
+            .join(PlayerId::HOST, spawn);
+        let node = ResearchNode::new(ResearchTrack::Geology, 1);
+        let buy = |a: &mut App, target, token| {
+            let epoch = a.world().resource::<SnapshotEpoch>().0;
+            a.world_mut().write_message(ResearchPurchaseIntent {
+                target,
+                epoch,
+                token,
+            });
+            a.world_mut().run_schedule(Update);
+            a.world_mut().run_schedule(FixedUpdate);
+            a.world_mut().run_schedule(Update);
+            *a.world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(token, epoch)
+                .unwrap()
+        };
+        let first = buy(&mut app, node, 7);
+        assert_eq!(first.status, PurchaseStatus::Purchased);
+        let s1 = app.world().resource::<ResearchState>().snapshot();
+        let money1 = app.world().resource::<Ledger>().money;
+        save(app.world(), &path).unwrap();
+        let raw = fs::read(&path).unwrap();
+        assert_eq!(
+            &raw[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4],
+            b"CP02"
+        );
+        assert_eq!(
+            &raw[depth::SAVE_HEADER_BYTES + 40 + 12..depth::SAVE_HEADER_BYTES + 40 + 16],
+            b"RCP1"
+        );
+        let node2 = ResearchNode::new(node.track, 2);
+        assert_eq!(buy(&mut app, node2, 8).status, PurchaseStatus::Purchased);
+        let s2 = app.world().resource::<ResearchState>().snapshot();
+        let money2 = app.world().resource::<Ledger>().money;
+        save(app.world(), &path).unwrap();
+        load(app.world(), &path)
+            .unwrap()
+            .install(app.world_mut(), Role::Solo);
+        app.world_mut().run_schedule(StateTransition);
+        assert_eq!(app.world().resource::<ResearchState>().snapshot(), s2);
+        assert_eq!(app.world().resource::<Ledger>().money, money2);
+        let epoch = app.world().resource::<SnapshotEpoch>().0;
+        assert!(
+            app.world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(8, epoch)
+                .is_none()
+        );
+        assert_eq!(buy(&mut app, node2, 9).status, PurchaseStatus::AlreadyOwned);
+        assert_eq!(app.world().resource::<Ledger>().money, money2);
+        campaign::recover_previous(app.world(), &path)
+            .unwrap()
+            .install(app.world_mut(), Role::Solo);
+        assert_eq!(app.world().resource::<ResearchState>().snapshot(), s1);
+        assert_eq!(app.world().resource::<Ledger>().money, money1);
+        session::begin_volume_session(app.world_mut(), Role::Solo, PlayerId::HOST, values, profile)
+            .unwrap();
+        assert!(
+            app.world()
+                .get_resource::<FrozenCampaignProfile>()
+                .is_none()
+        );
+        assert!(app.world().get_resource::<ResearchState>().is_none());
+        assert!(
+            app.world()
+                .resource::<ResearchPurchaseOutcomes>()
+                .get(7, app.world().resource::<SnapshotEpoch>().0)
+                .is_none()
+        );
+        println!(
+            "E128 actual CP02 staged save: Geology 1/2 exact paid levels, repeat no charge, previous generation and normal mode reset."
         );
     }
 

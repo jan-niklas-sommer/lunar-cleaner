@@ -141,7 +141,9 @@ impl DeltaOffer {
     /// Test-only inspect immutable real atomic payload without changing it.
     pub(super) fn has_pose_states_and_tiles(&self) -> bool {
         !self.meta.manifest.is_empty()
-            && ["spieler", "flotte"].into_iter().all(|key| self.meta.states.iter().any(|blob| blob.key == key))
+            && ["spieler", "flotte"]
+                .into_iter()
+                .all(|key| self.meta.states.iter().any(|blob| blob.key == key))
     }
     /// Deliberately omit the inline credit on the real transport path. Test
     /// code keeps the immutable host transfer alive for precise repair.
@@ -269,13 +271,21 @@ impl HostDepth {
         self.pose = HostPose::default();
     }
     pub(super) fn next_pose(&mut self, world: &World) -> Option<PoseFrame> {
-        if !self.ready || !self.pending() { return None; }
+        if !self.ready || !self.pending() {
+            return None;
+        }
         let tick = world.resource::<IceWorld>().volume()?.simulation_tick;
         self.pose.next(world, self.epoch, tick)
     }
-    pub(super) fn pose_ack(&mut self, id: PoseId) { self.pose.ack(id); }
-    pub(super) fn pose_refresh_needed(&self) -> bool { self.pose.refresh_needed() }
-    pub(super) fn pose_atomic_captured(&mut self) { self.pose.atomic_captured(); }
+    pub(super) fn pose_ack(&mut self, id: PoseId) {
+        self.pose.ack(id);
+    }
+    pub(super) fn pose_refresh_needed(&self) -> bool {
+        self.pose.refresh_needed()
+    }
+    pub(super) fn pose_atomic_captured(&mut self) {
+        self.pose.atomic_captured();
+    }
     pub fn pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -318,6 +328,11 @@ impl HostDepth {
             volume.simulation_tick,
         )?;
         session::append_campaign_snapshot(world, &mut states)?;
+        if let Some(research) = crate::economy::research::replica_blob(world) {
+            if !states.iter().any(|b| b.key == research.key) {
+                states.push(research);
+            }
+        }
         let bytes = format_v4::encode_payload(&SaveSnapshot {
             balancing: world.resource::<Balancing>().clone(),
             states,
@@ -901,8 +916,15 @@ impl GuestDepth {
         self.ready = false;
         self.pose = GuestPose::default();
     }
-    pub(super) fn receive_pose(&mut self, world: &mut World, frame: PoseFrame, wire_bytes: usize) -> Result<Option<PoseId>, String> {
-        let Some(epoch) = self.epoch.filter(|_| self.ready && self.last.is_some()) else { return Ok(None); };
+    pub(super) fn receive_pose(
+        &mut self,
+        world: &mut World,
+        frame: PoseFrame,
+        wire_bytes: usize,
+    ) -> Result<Option<PoseId>, String> {
+        let Some(epoch) = self.epoch.filter(|_| self.ready && self.last.is_some()) else {
+            return Ok(None);
+        };
         self.pose.receive(world, epoch, frame, wire_bytes)
     }
     pub fn active(&self) -> bool {
@@ -1090,7 +1112,9 @@ impl GuestDepth {
             }
             HostFrame::Ready(id) => {
                 if self.last == Some(id) && self.incoming.is_none() {
-                    if !self.ready { self.pose.activate(world); }
+                    if !self.ready {
+                        self.pose.activate(world);
+                    }
                     self.ready = true;
                     out.resumed = true;
                     info!(
@@ -1159,6 +1183,7 @@ impl GuestDepth {
 /// disk save, no player positions or current motion are normalized locally.
 struct PreparedVolumeSnapshot {
     campaign: Option<FrozenCampaignProfile>,
+    research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
     grid: PlanetGrid,
     volume: VolumeRound,
@@ -1185,6 +1210,16 @@ fn prepare_volume_snapshot(
     };
     values.validate()?;
     let campaign = session::take_campaign_snapshot(&mut blobs)?;
+    let research = crate::economy::research::take_replica(
+        &mut blobs,
+        campaign.as_ref().map(|p| p.settings()),
+        None,
+    )?
+    .map(|(state, _)| state)
+    .or(campaign
+        .as_ref()
+        .map(|p| crate::economy::research::ResearchState::from_frozen(p.settings()))
+        .transpose()?);
     let states = Replication::prepare_all(world, &blobs)?;
     let seed = states.resource::<RoundInfo>().seed;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
@@ -1226,6 +1261,7 @@ fn prepare_volume_snapshot(
     }
     Ok(PreparedVolumeSnapshot {
         campaign,
+        research,
         values,
         grid,
         volume,
@@ -1239,6 +1275,7 @@ fn prepare_volume_snapshot(
 fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) {
     let PreparedVolumeSnapshot {
         campaign,
+        research,
         values,
         grid,
         volume,
@@ -1257,7 +1294,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
             .volume()
             .is_some_and(|v| v.profile == volume.profile);
     if !same {
-        session::begin_session_with_campaign_geometry(
+        session::begin_session_with_research_geometry(
             world,
             Role::Guest,
             PlayerId::GUEST,
@@ -1265,7 +1302,15 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
             seed,
             grid,
             campaign,
+            research,
         );
+    } else {
+        world.remove_resource::<crate::economy::research::ResearchState>();
+        if let Some(state) = research {
+            world.insert_resource(state);
+        }
+        world.insert_resource(crate::economy::research::ResearchFeedback::default());
+        world.insert_resource(crate::economy::research::ResearchPurchaseOutcomes::default());
     }
     let grid = world.resource::<PlanetGrid>();
     let mut ice = IceWorld::new(grid, values.welt.abschluss_prozent);
@@ -1304,7 +1349,14 @@ pub(crate) fn validate_core_changes(
 }
 
 fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> Result<(), String> {
-    let IncomingDelta { meta, tiles } = delta;
+    let IncomingDelta { mut meta, tiles } = delta;
+    let research = crate::economy::research::take_replica(
+        &mut meta.states,
+        world
+            .get_resource::<FrozenCampaignProfile>()
+            .map(|p| p.settings()),
+        world.get_resource::<crate::economy::research::ResearchState>(),
+    )?;
     let prepared = Replication::prepare_changes(world, &meta.states)?;
     let ledger = prepared.get::<Ledger>(world);
     let values = world.resource::<Balancing>();
@@ -1387,6 +1439,10 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         Ok::<(), String>(())
     })?;
     Replication::install_changes(world, prepared);
+    if let Some((state, feedback)) = research {
+        world.insert_resource(state);
+        world.insert_resource(feedback);
+    }
     if let Some(receipt) = receipt {
         world.resource_mut::<TickVolume>().receipt = Some(receipt);
     }
