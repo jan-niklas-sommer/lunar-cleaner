@@ -49,8 +49,12 @@ fn fleck(d:vec3<f32>)->f32{
  let w=normalize((view.world_from_view*vec4<f32>(hp.xyz/hp.w,0.)).xyz);
  let d=vec3<f32>(dot(w,c.east.xyz),dot(w,c.up.xyz),dot(w,c.north.xyz));
  let az=atan2(d.x,select(d.z,1.,abs(d.x)+abs(d.z)<1e-5));let elevation=asin(clamp(d.y,-1.,1.))*57.29578;
- let h=max(d.y,0.);let azsun=atan2(dot(c.sun.xyz,c.east.xyz),dot(c.sun.xyz,c.north.xyz));
- let align=dot(w,c.sun.xyz);let facing=clamp(.5+.5*cos(az-azsun),0.,1.);
+ let h=max(d.y,0.);let sx=dot(c.sun.xyz,c.east.xyz);let sz=dot(c.sun.xyz,c.north.xyz);
+ // A vertical sun has no unique azimuth. Its projected norm also fades away
+ // at zenith/nadir; never evaluate atan2(0,0) on GPU.
+ let azsun=atan2(sx,select(sz,1.,abs(sx)+abs(sz)<1e-6));
+ let align=dot(w,c.sun.xyz);let bearing=smoothstep(0.,.015,length(vec2<f32>(sx,sz)));
+ let facing=clamp(.5+.5*cos(az-azsun)*bearing,0.,1.);let side=sin(azsun-az)*bearing;
  let warm=(1.-band(c.sun.w,6.,28.))*(1.-c.art.y);
  let over=band(c.art.x,0.06,1.);let night=c.art.y;
  let clear=1.-over*.80;
@@ -73,23 +77,27 @@ fn fleck(d:vec3<f32>)->f32{
    let dy=d.y-spine;
    let veil=band(dy,-.014,.016)*exp(-max(0.,dy)*12.)*(.54+.35*sin(19.*az+2.1*sin(3.*az)+spin)+.10*sin(49.*az));
    let petal=exp(-abs(dy+.027+.017*sin(6.*az))*71.);
-   let waveGate=smoothstep(-.16,.58,d.z)*(1.-smoothstep(.67,.89,d.y));
+   let poleward=select(-d.z,d.z,c.art.z>=0.);
+   let waveGate=smoothstep(-.16,.58,poleward)*(1.-smoothstep(.67,.89,d.y))*(1.-c.time.z);
    rgb+=waveGate*latitude*night*(vec3<f32>(.027,.63,.36)*veil+vec3<f32>(.10,.055,.26)*petal);
    rgb+=vec3<f32>(.83,.98,1.19)*fleck(d)*night*smoothstep(-.02,.16,h)*.82;
  }
  // Far bank, primary cloud, optional lowering weather bank. Same art world in 4 moods.
  let far=atlas(az+2.17+spin*.27,elevation*2.85+4.);
- let lz=cloud_tone(far,sin(azsun-az),facing,warm,over,night,.9);
+ let lz=cloud_tone(far,side,facing,warm,over,night,.9);
  rgb=mix(rgb,mix(rgb,lz,.62),far.r*(.47+.15*over)*(1.-.52*night));
  let mainCloud=atlas(az+spin+.14*over+.93*night,elevation*(1.+night*.3)+over*5.+night*5.);
- let col=cloud_tone(mainCloud,sin(azsun-az),facing,warm,over,night,0.);
+ let col=cloud_tone(mainCloud,side,facing,warm,over,night,0.);
  rgb=mix(rgb,col,mainCloud.r*(1.-.64*night)*(1.-.57*over));
  if over>.001{
   let canopy=.32+.10*sin(az*2.5+.7)*cos(.5*az+.1)+.045*sin(az*6.);let ceiling=band(d.y,canopy-.045,canopy+.115);rgb=mix(rgb,mix(vec3<f32>(.47,.69,.83),vec3<f32>(.19,.33,.51),band(d.y,canopy+.03,canopy+.38)),ceiling*over*.88);let snowbank=atlas(az-1.42+spin*.65,elevation*.88+2.);
-  let slate=cloud_tone(snowbank,sin(azsun-az),facing,0.,.99,0.,.53);
+  let slate=cloud_tone(snowbank,side,facing,0.,.99,0.,.53);
   rgb=mix(rgb,slate,snowbank.r*over*.57*(1.-ceiling*.48));
  }
  var out=vec4<f32>(max(rgb*c.art.w,vec3<f32>(0.)),1.);
  @if(TONEMAP_IN_SHADER){out=tone_mapping(out,view.color_grading);}
+ // E235 host fade over the EXISTING camera skybox. The approved R3 study
+ // passes zero, so its original full-coverage output alpha stays exactly one.
+ out.a=1.-smoothstep(0.,1.,c.time.w);
  return out;
 }
