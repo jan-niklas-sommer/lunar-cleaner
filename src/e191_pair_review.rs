@@ -1806,6 +1806,13 @@ fn menu_press(world:&mut World,r:&mut MenuReview,w:Entity,code:KeyCode,logical:K
 fn menu_action(world:&mut World,r:&mut MenuReview,w:Entity,name:&str,next:u8){if menu_arm(world,r,name).is_some(){menu_press(world,r,w,KeyCode::Enter,Key::Enter,None);r.next(next);}}
 fn menu_escape(world:&mut World,r:&mut MenuReview,w:Entity,next:u8){menu_press(world,r,w,KeyCode::Escape,Key::Escape,None);r.next(next);}
 fn menu_label(lang:LocalLanguage,de:&'static str,en:&'static str,key:Option<&'static str>)->Label{Label{text:lang.text(de,en),key}}
+fn e237_category_tabs_visible(world:&mut World,size:(u32,u32))->bool{
+    crate::menu::options::Category::ALL.into_iter().all(|category|{
+        let key=format!("menu:SettingsCategory({category:?})");
+        widget(world,&key).is_some_and(|entity|control_visible_at(world,entity,size))
+    })
+}
+
 fn menu_photo(world:&mut World,r:&mut MenuReview,name:&str,labels:Vec<Label>,empty_join:bool)->Result<bool,&'static str>{
     if r.since.elapsed()<Duration::from_millis(850){return Ok(false);}
     let path=r.proof.join(name);
@@ -1909,9 +1916,20 @@ fn menu_state(world:&mut World,r:&mut MenuReview,w:Entity)->Result<bool,&'static
         19=>{
             let categories_ok={let labels=crate::menu::options::Category::ALL.map(|c|c.title(lang));let mut q=world.query::<(&Text,&crate::menu::theme::TypeRole)>();
             let actual:Vec<_>=q.iter(world).filter(|(_,r)|**r==crate::menu::theme::TypeRole::Overline).map(|(t,_)|t.0.as_str()).collect();labels.iter().all(|s|actual.contains(s))};
-            if categories_ok&&menu_arm(world,r,"menu:Change(Graphics, 1)").is_some()&&menu_photo(world,r,"08-settings-graphics.png",vec![label("Einstellungen","Settings",None),label("Grafikprofil","Graphics profile",None),label("Übernehmen","Apply",Some("menu:ApplyOptions"))],false)?{r.next(20);}
+            if categories_ok&&e237_category_tabs_visible(world,r.size)
+                &&crate::ui::session::selected_settings_category(world)==Some(crate::menu::options::Category::Graphics)
+                &&menu_arm(world,r,"menu:Change(Graphics, 1)").is_some()&&menu_photo(world,r,"08-settings-graphics.png",vec![label("Einstellungen","Settings",None),label("Grafikprofil","Graphics profile",None),label("Übernehmen","Apply",Some("menu:ApplyOptions"))],false)?{r.next(20);}
         }
-        20=>{if menu_arm(world,r,"menu:Change(Language, 1)").is_some()&&menu_photo(world,r,"09-settings-language.png",vec![label("Einstellungen","Settings",None),label("Sprache","Language",None),label("Abbrechen","Cancel",Some("menu:Back"))],false)?{menu_escape(world,r,w,21);}}
+        // Real visible category button and native Enter (not a hidden focus
+        // shortcut to Language+). The actual scroll jump then owns focus.
+        20=>menu_action(world,r,w,"menu:SettingsCategory(Language)",201),
+        201=>{
+            if e237_category_tabs_visible(world,r.size)
+                &&crate::ui::session::selected_settings_category(world)==Some(crate::menu::options::Category::Language)
+                &&menu_focus(world,"menu:Change(Language, 1)")
+                &&menu_arm(world,r,"menu:Change(Language, 1)").is_some()
+                &&menu_photo(world,r,"09-settings-language.png",vec![label("Einstellungen","Settings",None),label("Sprache","Language",None),label("Abbrechen","Cancel",Some("menu:Back"))],false)?{menu_escape(world,r,w,21);}
+        }
         21 if (menu_focus(world,"menu:Options")||r.armed.is_some())&&mode==InputMode::Menu=>menu_action(world,r,w,"menu:Leave",22),
         22=>menu_action(world,r,w,"menu:LeaveNow",23),
         23 if game==GameState::Menu=>menu_action(world,r,w,"menu:OpenCoop",24),

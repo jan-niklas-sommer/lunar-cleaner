@@ -84,8 +84,9 @@ pub const SETTINGS: [(Setting, &str); 31] = [
 ];
 /// Every persisted option appears under exactly one familiar category.
 /// This is only the presentation grouping, never a second settings model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Category {
+    #[default]
     Graphics,
     Sound,
     Controls,
@@ -102,6 +103,14 @@ impl Category {
         Self::Comfort,
         Self::Cockpit,
     ];
+    /// Short fixed navigation tabs; the section headings retain full names.
+    pub fn tab(self,language:LocalLanguage)->&'static str{
+        match self{
+            Self::Comfort=>language.text("Komfort","Comfort"),
+            Self::Cockpit=>"Cockpit",
+            _=>self.title(language),
+        }
+    }
     pub fn title(self, language: LocalLanguage) -> &'static str {
         match self {
             Self::Graphics => language.text("Grafik", "Graphics"),

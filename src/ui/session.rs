@@ -20,7 +20,7 @@ use bevy::{
     },
     prelude::*,
     text::{EditableText, TextCursorStyle, TextEdit},
-    ui::{InteractionDisabled, ScrollPosition},
+    ui::{InteractionDisabled, ScrollPosition, UiGlobalTransform},
     ui_widgets::{Activate, Button, ScrollArea, TextInput},
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -138,7 +138,10 @@ impl Plugin for SessionMenuPlugin {
                 )
                     .chain(),
             )
-            .add_systems(PostUpdate, free_cursor)
+            .add_systems(PostUpdate,(
+                free_cursor,
+                navigate_settings_sections.after(bevy::ui::UiSystems::Layout).before(cozy::paint_buttons),
+            ))
             .add_systems(Last, stop_tunnel_on_exit);
         cozy::register_painters(app);
     }
@@ -245,6 +248,7 @@ enum MenuAction {
     LoadSolo,
     LoadHost,
     Options,
+    SettingsCategory(options::Category),
     Bindings,
     BindCapture(ControlAction, Alternative),
     BindClear(ControlAction, Alternative),
@@ -300,6 +304,8 @@ struct MenuState {
     editor_host_port:Option<u16>,
     join_review_token:Option<u64>,join_review_page:usize,
     options_before: Option<Preferences>,
+    settings_category:options::Category,
+    settings_jump:Option<(options::Category,bool)>,
     /// Mapping edits are isolated from the active input scheme until the
     /// existing settings Apply successfully writes the local profile.
     controller_draft: Option<GamepadConfig>,
@@ -794,6 +800,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
             action,
             MenuAction::Change(..)
                 | MenuAction::Preview(..)
+                | MenuAction::SettingsCategory(..)
                 | MenuAction::SaveNow
                 | MenuAction::LeaveNow
                 | MenuAction::ApplyOptions
@@ -808,6 +815,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
             action,
             MenuAction::Change(..)
                 | MenuAction::Preview(..)
+                | MenuAction::SettingsCategory(..)
                 | MenuAction::Back
                 | MenuAction::ApplyOptions
                 | MenuAction::Bindings
@@ -1144,8 +1152,17 @@ fn run_commands(
                 state.controller_draft = Some(prefs.controller.clone());
                 state.binding_page = None;
                 state.binding_message = None;
+                state.settings_category=options::Category::Graphics;
+                state.settings_jump=None;
+                state.notice=None;
                 state.modal = Modal::Settings;
                 state.focus_target = Some(action_key(MenuAction::Back));
+            }
+            MenuAction::SettingsCategory(category)=>{
+                // Native category activation moves the one existing ScrollArea,
+                // never changes preferences or opens another settings modal.
+                state.settings_category=category;
+                state.settings_jump=Some((category,true));
             }
             MenuAction::Change(setting, d) => {
                 setting.adjust(&mut prefs, d);
@@ -1326,6 +1343,7 @@ fn run_commands(
                     *prefs = previous;
                 }
                 if old == Modal::Settings {
+                    state.settings_jump=None;
                     state.controller_draft = None;
                     state.binding_message = None;
                 }
@@ -1497,7 +1515,10 @@ fn cancel_binding_stage(state: &mut MenuState) {
             state.binding_page = Some(BindingPage::List);
             MenuAction::BindCapture(offer.action, offer.alternative)
         }
-        _ => MenuAction::Bindings,
+        _ => {
+            state.settings_jump=Some((state.settings_category,false));
+            MenuAction::Bindings
+        },
     };
     state.binding_message = None;
     state.focus_target = Some(action_key(target));
@@ -1842,6 +1863,79 @@ struct MenuRoot;
 struct MenuScroll;
 #[derive(Component)]
 struct WorldListFooter;
+#[derive(Component,Clone,Copy)]
+struct SettingsJumpTab(options::Category);
+#[derive(Component,Clone,Copy)]
+struct SettingsSection(options::Category);
+#[derive(Component,Clone,Copy)]
+struct SettingsSelectedDot(options::Category);
+
+fn settings_vertical_extent(node:&ComputedNode,transform:&UiGlobalTransform)->Option<(f32,f32)>{
+    if node.is_empty(){return None}
+    let half=node.size().y*0.5;
+    let a=transform.affine().transform_point2(Vec2::new(0.,-half)).y;
+    let b=transform.affine().transform_point2(Vec2::new(0.,half)).y;
+    (a.is_finite()&&b.is_finite()&&a<b).then_some((a,b))
+}
+fn settings_jump_y(current:f32,viewport_top:f32,target_top:f32,scale:f32,max:f32)->Option<f32>{
+    if [current,viewport_top,target_top,scale,max].into_iter().any(|v|!v.is_finite())||scale<=0.||max<0.{return None}
+    Some((current+(target_top-viewport_top)*scale).clamp(0.,max))
+}
+/// Scroll directly to the real section's post-layout position, then give
+/// native focus to its first actual control on the next Update. Thus Tab
+/// and controller navigation enter the chosen group instead of the next
+/// category tab, with no synthetic key or competing UI state.
+fn navigate_settings_sections(
+    mut state:ResMut<MenuState>,
+    focus:Res<InputFocus>,
+    mut viewport:Query<(&ComputedNode,&UiGlobalTransform,&mut ScrollPosition),With<MenuScroll>>,
+    sections:Query<(&SettingsSection,&ComputedNode,&UiGlobalTransform)>,
+    controls:Query<(&MenuAction,&ComputedNode,&UiGlobalTransform)>,
+){
+    if state.modal!=Modal::Settings||state.binding_page.is_some(){if state.settings_jump.is_some(){state.settings_jump=None;}return;}
+    let Ok((node,transform,mut offset))=viewport.single_mut()else{return};
+    let Some((top,bottom))=settings_vertical_extent(node,transform)else{return};
+    // Respect logical UI scale, exact measured geometry and the native
+    // ScrollArea clamp instead of guessed row heights (e.g. cockpit text).
+    let scale=node.inverse_scale_factor();
+    let max=((node.content_size().y-node.size().y)*scale).max(0.);
+    let regions=sections.iter().filter_map(|(section,n,t)|settings_vertical_extent(n,t).map(|(a,b)|(section.0,a,b))).collect::<Vec<_>>();
+    if let Some((category,move_focus))=state.settings_jump{
+        if let Some((_,target,_))=regions.iter().find(|(c,_,_)|*c==category){
+            if let Some(y)=settings_jump_y(offset.0.y,top+4./scale,*target,scale,max){
+                offset.0.y=y;
+                state.settings_jump=None;
+                state.settings_category=category;
+                if move_focus&&let Some((first,_))=options::SETTINGS.iter().find(|(s,_)|s.category()==category){
+                    state.focus_target=Some(action_key(MenuAction::Change(*first,1)));
+                }
+            }
+        }
+        return;
+    }
+    // Normal wheel, Page Up/Down, Tab and controller focus can also change
+    // sections. Honor a visibly focused actual value; if obscured, derive
+    // active category from the scrolled section at the top of the viewport.
+    if let Some((action,n,t))=focus.get().and_then(|e|controls.get(e).ok())
+        && let (MenuAction::Change(setting,_)|MenuAction::Preview(setting))=*action
+        && let Some((a,b))=settings_vertical_extent(n,t)
+        && a>=top-1.&&b<=bottom+1.{
+        if state.settings_category!=setting.category(){state.settings_category=setting.category();}
+        return;
+    }
+    let reference=top+(bottom-top).min(48.)*0.5;
+    let visible=regions.iter().filter(|(_,a,b)|*a<bottom&&*b>top)
+        .min_by(|(_,a,b),(_,aa,bb)|{
+            let d=if reference<*a{*a-reference}else if reference>*b{reference-*b}else{0.};
+            let dd=if reference<*aa{*aa-reference}else if reference>*bb{reference-*bb}else{0.};
+            d.total_cmp(&dd)
+        });
+    if let Some((category,_,_))=visible&&state.settings_category!=*category{state.settings_category=*category;}
+}
+pub(crate) fn selected_settings_category(world:&World)->Option<options::Category>{
+    let state=world.get_resource::<MenuState>()?;
+    (state.modal==Modal::Settings&&state.binding_page.is_none()).then_some(state.settings_category)
+}
 
 #[derive(Resource,Default)]
 struct LiveBalanceAvailability{
@@ -1942,7 +2036,7 @@ fn rebuild(
         port: if production_open{None}else{host.port},
         code: if production_open{None}else{host.code.clone()},
         tunnel: if production_open{TunnelStatus::Off}else{tunnel.0.status()},
-        notice: if production_open{None}else{state.notice.clone().or_else(|| save_notice.0.clone())},
+        notice: if production_open{None}else if state.modal==Modal::Settings{state.notice.clone()}else{state.notice.clone().or_else(|| save_notice.0.clone())},
         can_retry: !production_open&&state.last_attempt.is_some(),
         page: state.page,
         advanced_host: state.advanced_host,
@@ -2777,16 +2871,33 @@ fn settings_header(panel: &mut ChildSpawnerCommands, view: &View) {
         panel,
         tr(
             view,
-            "Nur auf diesem Rechner. Lautstärke-Vorschau sofort; Abbrechen stellt die alten Werte wieder her. Mausrad / Tab: weitere Optionen.",
-            "This computer only. Volume preview is immediate; Cancel restores previous settings. Wheel / Tab: more options.",
+            "Nur lokal · Lautstärke-Vorschau sofort · Abbrechen stellt alte Werte wieder her.",
+            "Local only · volume preview is immediate · Cancel restores previous settings.",
         ),
         14.,
         DIM,
     );
+    // Actual native Activate/Tab route. There is still just one preferences
+    // transaction and one scrolling catalogue, with a fixed six-tab index.
+    panel.spawn(Node{width:percent(100.),flex_shrink:0.,flex_wrap:FlexWrap::Wrap,
+        align_items:AlignItems::Center,column_gap:px(5.),row_gap:px(4.),..default()}).with_children(|tabs|{
+        for category in options::Category::ALL{
+            let action=MenuAction::SettingsCategory(category);
+            tabs.spawn((Button,action,WidgetKey(action_key(action)),SettingsJumpTab(category),TabIndex(0),
+                theme::button_node(ButtonStyle::Quiet))).with_children(|tab|{
+                tab.spawn((SettingsSelectedDot(category),Name::new("Selected settings category"),
+                    Node{width:px(8.),height:px(8.),flex_shrink:0.,border_radius:BorderRadius::MAX,..default()},
+                    BackgroundColor(Color::srgb_u8(23,61,66)),Visibility::Hidden,Pickable::IGNORE));
+                theme::button_content(tab,category.tab(view.prefs.language),None,ButtonStyle::Quiet);
+            });
+        }
+    });
 }
 
 fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
     for category in options::Category::ALL {
+        panel.spawn((SettingsSection(category),Node{width:percent(100.),min_width:px(0.),
+            flex_direction:FlexDirection::Column,row_gap:px(6.),flex_shrink:0.,..default()})).with_children(|panel|{
         let heading=category.title(view.prefs.language);
         theme::label_color(panel, heading, TypeRole::Overline, theme::WARM);
         if category == options::Category::Cockpit {
@@ -2844,6 +2955,7 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
                     });
                 }
             });
+        });
     }
     theme::label(
         panel,
@@ -3942,6 +4054,13 @@ mod cozy {
                         node.column_gap = px(6.);
                         node.border_radius = BorderRadius::px(4., 4., 4., 4.);
                     }
+                    if world.get::<SettingsJumpTab>(entity).is_some(){
+                        if let Some(mut node)=world.get_mut::<Node>(entity){
+                            node.min_height=px(37.);
+                            node.padding=UiRect::axes(px(10.),px(5.));
+                            node.flex_shrink=0.;
+                        }
+                    }
                     if let Some(picture) = glyph {
                         let glyph = world
                             .spawn((
@@ -4082,8 +4201,15 @@ mod cozy {
         mut captions: Query<&mut TextColor, With<theme::ButtonCaption>>,
         production_selection:Option<Res<ProductionSelection>>,
         production_buttons:Query<&production::Select>,
+        menu_state:Option<Res<MenuState>>,
+        settings_tabs:Query<&SettingsJumpTab>,
+        mut settings_dots:Query<(&SettingsSelectedDot,&mut Visibility)>,
     ) {
         let selected=production_selection.as_deref().map_or(Scope::Team,|p|p.0);
+        let category=menu_state.as_deref().map_or(options::Category::Graphics,|s|s.settings_category);
+        for (dot,mut visibility) in &mut settings_dots{
+            visibility.set_if_neq(if dot.0==category{Visibility::Inherited}else{Visibility::Hidden});
+        }
         let ring_available = art.ready(server.as_deref(), Picture::Focus);
         for (
             entity,
@@ -4100,7 +4226,9 @@ mod cozy {
         {
             let scope_style=production_buttons.get(entity).ok().map_or(style.0,|pick|
                 if pick.0==selected{ButtonStyle::Selected}else{ButtonStyle::Quiet});
-            let picture = button_picture(scope_style, hover.get(), press, disabled);
+            let effective_style=settings_tabs.get(entity).ok().map_or(scope_style,|tab|
+                if tab.0==category{ButtonStyle::Selected}else{ButtonStyle::Quiet});
+            let picture = button_picture(effective_style, hover.get(), press, disabled);
             let image_ready = art.ready(server.as_deref(), picture);
             let handle = art.handle(picture);
             if image.image != handle {
@@ -5120,6 +5248,63 @@ mod cozy {
             assert_eq!(app.world().resource::<CockpitSettings>(), &original.cockpit);
         }
         #[test]
+        fn e237_settings_category_native_scroll_and_focus_preserve_draft(){
+            use crate::preferences::LocalLanguage;
+            use options::Category;
+            let mut app=production_book_fixture();
+            let original=app.world().resource::<Preferences>().clone();
+            assert!(!allowed_action(Modal::None,MenuAction::SettingsCategory(Category::Language)));
+            activate(&mut app,MenuAction::Options);
+            assert_eq!(selected_settings_category(app.world()),Some(Category::Graphics));
+            for c in Category::ALL{
+                let entity=action(&mut app,MenuAction::SettingsCategory(c));
+                assert!(app.world().get::<Button>(entity).is_some());
+                assert!(app.world().get::<TabIndex>(entity).is_some());
+                assert!(!app.world().get::<InteractionDisabled>(entity).is_some());
+            }
+            activate(&mut app,MenuAction::SettingsCategory(Category::Language));
+            let (body,section)={
+                let w=app.world_mut();
+                let body=w.query_filtered::<Entity,With<MenuScroll>>().single(w).unwrap();
+                let section=w.query::<(Entity,&SettingsSection)>().iter(w)
+                    .find(|(_,s)|s.0==Category::Language).unwrap().0;
+                let mut n=w.get_mut::<ComputedNode>(body).unwrap();
+                n.size=Vec2::new(900.,400.);n.content_size=Vec2::new(900.,1800.);n.inverse_scale_factor=1.;
+                w.entity_mut(body).insert((ScrollPosition::default(),UiGlobalTransform::from_xy(600.,400.)));
+                w.get_mut::<ComputedNode>(section).unwrap().size=Vec2::new(900.,120.);
+                w.entity_mut(section).insert(UiGlobalTransform::from_xy(600.,1000.));
+                (body,section)
+            };
+            let _=section;
+            // Synthetic layout geometry ONLY for numeric CPU regression;
+            // the actual native E237 capture exercises real UI coordinates.
+            app.world_mut().run_system_once(navigate_settings_sections).unwrap();
+            assert_eq!(app.world().get::<ScrollPosition>(body).unwrap().0.y,736.);
+            assert_eq!(selected_settings_category(app.world()),Some(Category::Language));
+            assert_eq!(app.world().resource::<MenuState>().settings_jump,None);
+            app.world_mut().run_system_once(restore_focus).unwrap();
+            let plus=action(&mut app,MenuAction::Change(Setting::Language,1));
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(plus));
+            assert_eq!(app.world().resource::<Preferences>(),&original);
+            assert_eq!(app.world().resource::<MenuState>().options_before.as_ref(),Some(&original));
+            app.world_mut().run_system_once(paint_buttons).unwrap();
+            let w=app.world_mut();
+            let dots=w.query::<(&SettingsSelectedDot,&Visibility)>().iter(w).filter(|(_,v)|**v==Visibility::Inherited)
+                .map(|(d,_)|d.0).collect::<Vec<_>>();
+            assert_eq!(dots,vec![Category::Language]);
+            assert_eq!(settings_jump_y(10.,200.,1200.,0.5,300.),Some(300.));
+            assert_eq!(settings_jump_y(10.,200.,1200.,0.,300.),None);
+            activate(&mut app,MenuAction::Change(Setting::Language,1));
+            assert_eq!(app.world().resource::<Preferences>().language,LocalLanguage::En);
+            assert!(has_action(&mut app,MenuAction::Change(Setting::Cockpit(crate::ui::cockpit_settings::Control::SeatHeight),1)));
+            assert_eq!(selected_settings_category(app.world()),Some(Category::Language));
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(app.world().resource::<Preferences>(),&original);
+            assert_eq!(selected_settings_category(app.world()),None);
+            assert_eq!(count::<SettingsJumpTab>(&mut app),0);
+        }
+
+        #[test]
         fn e191_cozy_settings_preserve_full_native_controls_fixed_footer_preview_and_draft() {
             use crate::audio::mixer::AudioRequests;
             let mut app = production_book_fixture();
@@ -5192,8 +5377,11 @@ mod cozy {
             );
             // All 21 authentic settings have the exact existing action IDs,
             // including six preview buses. No Studio demo subset/second UI.
-            let mut expected = 3;
+            let mut expected = 3+options::Category::ALL.len();
             assert!(has_action(&mut app, MenuAction::Bindings));
+            for category in options::Category::ALL{
+                assert!(has_action(&mut app,MenuAction::SettingsCategory(category)));
+            }
             let mut preview_count = 0;
             for (setting, _) in options::SETTINGS {
                 let plus = action(&mut app, MenuAction::Change(setting, 1));
