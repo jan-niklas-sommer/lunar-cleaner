@@ -14,27 +14,41 @@ use crate::{
 };
 use bevy::prelude::*;
 
+/// Radius of the *visual* E226 tire, not a change to the driving simulation.
+pub(crate) const UNIMOG_VISUAL_WHEEL_RADIUS_M: f32 = 0.70;
+
 pub fn slot(vehicle: &Vehicle) -> impl Bundle {
-    let (key, path, far) = match vehicle.kind {
+    let (key, path, mid, far, mid_distance, far_distance) = match vehicle.kind {
         VehicleKind::Unimog => (
             "unimog",
-            "models/work/unimog.glb",
-            "models/work/unimog_lod.glb",
+            "models/e226/unimog_lod0.glb",
+            "models/e226/unimog_lod1.glb",
+            "models/e226/unimog_lod2.glb",
+            42.0,
+            132.0,
         ),
         VehicleKind::Hovercraft => (
             "hovercraft",
-            "models/work/hovercraft.glb",
-            "models/work/hovercraft_lod.glb",
+            "models/e226/hovercraft_lod0.glb",
+            "models/e226/hovercraft_lod1.glb",
+            "models/e226/hovercraft_lod2.glb",
+            65.0,
+            195.0,
         ),
         VehicleKind::Raumschiff => (
             "raumschiff",
-            "models/work/raumschiff.glb",
-            "models/work/raumschiff_lod.glb",
+            "models/e226/raumschiff_lod0.glb",
+            "models/e226/raumschiff_lod1.glb",
+            "models/e226/raumschiff_lod2.glb",
+            135.0,
+            405.0,
         ),
         _ => unreachable!("work model must be a work vehicle"),
     };
     (
-        ModelSlot::new(key, path).with_lod(far, 140.0),
+        ModelSlot::new(key, path)
+            .with_lod(mid, mid_distance)
+            .with_lod(far, far_distance),
         VehicleModel(vehicle.id),
         Transform::default(),
         Visibility::default(),
@@ -45,7 +59,7 @@ pub fn slot(vehicle: &Vehicle) -> impl Bundle {
 pub fn seat_anchor(kind: VehicleKind) -> Vec3 {
     match kind {
         VehicleKind::GKlasse => Vec3::new(-0.34, 1.26, -0.25),
-        VehicleKind::Cessna => Vec3::new(-0.12, 1.55, -0.65),
+        VehicleKind::Cessna => Vec3::new(-0.32, 1.55, -0.65),
         VehicleKind::Unimog => Vec3::new(-0.52, 1.85, -1.50),
         VehicleKind::Hovercraft => Vec3::new(-0.60, 1.46, -1.80),
         VehicleKind::Raumschiff => Vec3::new(-0.65, 2.25, -5.20),
@@ -134,7 +148,8 @@ fn animate(
                 transform.rotation = Quat::from_rotation_x(retract * std::f32::consts::FRAC_PI_2);
             }
         } else if name.starts_with("Joint_Wheel_") && v.kind == VehicleKind::Unimog {
-            transform.rotate_local_x(-v.speed as f32 / 0.62 * time.delta_secs());
+            transform
+                .rotate_local_x(-v.speed as f32 / UNIMOG_VISUAL_WHEEL_RADIUS_M * time.delta_secs());
         } else if name.starts_with("Joint_Steer_") && v.kind == VehicleKind::Unimog {
             transform.rotation = Quat::from_rotation_y(-v.intent.steer * 0.42);
         } else if name == "Joint_Propeller"

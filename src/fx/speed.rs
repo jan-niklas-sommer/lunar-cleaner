@@ -110,7 +110,7 @@ impl SpeedSample {
 pub fn wheel_contacts(v: &Vehicle) -> Option<[DVec3; 4]> {
     let (half_track, half_base) = match v.kind {
         VehicleKind::GKlasse => (0.93, 1.42),
-        VehicleKind::Unimog => (1.29, 1.55),
+        VehicleKind::Unimog => (1.22, 1.55),
         _ => return None,
     };
     let up = v.pos.normalize_or(DVec3::Y);
@@ -438,7 +438,7 @@ fn chassis(
             t.translation.y = m.heave;
         } else {
             let axle = if v.kind == VehicleKind::Unimog {
-                0.62
+                crate::models::work::UNIMOG_VISUAL_WHEEL_RADIUS_M
             } else {
                 0.48
             };

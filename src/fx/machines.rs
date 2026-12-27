@@ -260,9 +260,9 @@ fn animate_vehicle_fx(
         let active = v.working && !v.flying && !v.intent.fly;
         let speed = v.speed.abs() as f32;
         let (height, where_z) = match v.kind {
-            VehicleKind::Unimog => (3.13, -1.45),
-            VehicleKind::Hovercraft => (2.13, -1.1),
-            VehicleKind::Raumschiff => (3.36, 4.0),
+            VehicleKind::Unimog => (2.987, -0.85),
+            VehicleKind::Hovercraft => (2.553, -2.16),
+            VehicleKind::Raumschiff => (3.625, 0.0),
             _ => (1.0, 0.0),
         };
         let visible;
@@ -274,7 +274,7 @@ fn animate_vehicle_fx(
                 visible = (v.driver.is_some() || speed > 0.3) && (near || i == 0);
                 let p = phase(i, 1.3);
                 let (x, y, z) = if v.kind == VehicleKind::Cessna {
-                    (-0.2, 0.93, -1.9)
+                    (-0.2, 0.69, -1.9)
                 } else {
                     (-0.52, 0.48, 2.35)
                 };
@@ -325,8 +325,8 @@ fn animate_vehicle_fx(
                 } else {
                     Vec3::new(w, 0.24, 0.13)
                 };
-                // Base is the actual GLB-mounted signal rail; no floating or
-                // detached lights at small pulse heights. Count stays readable.
+                // Bases intersect the continuous roof skin across all three LODs,
+                // clear of roof horns, radar mast and plasma tanks.
                 next.translation = Vec3::new(
                     (i as f32 - (status as f32 - 1.0) * 0.5) * w * 1.4,
                     height + next.scale.y * 0.5,
