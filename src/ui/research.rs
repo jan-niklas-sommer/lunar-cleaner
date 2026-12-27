@@ -1122,4 +1122,20 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn e128_ui_width_and_exact_decimal_display() {
+        assert_eq!(columns(None), 1);
+        assert_eq!(columns(Some(f32::NAN)), 1);
+        assert_eq!(columns(Some(170.)), 1);
+        assert_eq!(columns(Some(460.)), 2);
+        assert_eq!(columns(Some(960.)), 3);
+        assert_eq!(money(LocalLanguage::De, 1234.125), "1.234,125");
+        assert_eq!(money(LocalLanguage::En, 1234.125), "1,234.125");
+        assert_eq!(money(LocalLanguage::En, 100.), "100.00");
+        assert_eq!(money(LocalLanguage::De, 0.01), "0,01");
+        assert_eq!(money(LocalLanguage::En, f64::INFINITY), "–");
+        assert_eq!(factor(LocalLanguage::De, 1.17), "×1,17");
+        assert_eq!(factor(LocalLanguage::En, 1.17), "×1.17");
+    }
 }
