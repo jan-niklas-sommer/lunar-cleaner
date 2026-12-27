@@ -2,12 +2,14 @@
 <# Negative closure regressions on small synthetic payloads from Test-PackageRules.
    All mutations use new private temp extractions, never a game or an installation. #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$FixtureArchive)
+param([Parameter(Mandatory)][string]$FixtureArchive,
+      [string]$VerifierPath=(Join-Path $PSScriptRoot 'Verify-Playtest.ps1'))
 . (Join-Path $PSScriptRoot 'Package-Library.ps1')
-$verify=Join-Path $PSScriptRoot 'Verify-Playtest.ps1'
+$verify=[IO.Path]::GetFullPath($VerifierPath)
+Assert-NoReparse $verify
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ('Eisplanet-E234-Closure-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($tmp)|Out-Null
-$repo=Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')
+$repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $baseline=Join-Path $tmp 'good'
 [IO.Compression.ZipFile]::ExtractToDirectory($FixtureArchive,$baseline)
 $m=Get-Content -LiteralPath (Join-Path $baseline 'manifest.json') -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
@@ -54,7 +56,10 @@ Case 'disagreeing-notice' {
 Case 'dependency-count' {$meta.dependency_notices=2} 'Anzahl der Dependency-Notices'
 Case 'engine-upstream-missing' {
     foreach($p in 'assets/audio/CREDITS.md','assets/audio/engines/CREDITS.md','assets/audio/engines/mix.toml'){
-        Copy-Safe (Join-Path $repo $p) (Join-Path $dir $p)
+        # Current E191 fixture already contains both original credits due to E180.
+        $src=Get-SafePath $repo $p;$dst=Get-SafePath $dir $p
+        if(!(Test-Path -LiteralPath $dst)){Copy-Safe $src $dst}
+        if((Get-Sha $src) -cne (Get-Sha $dst)){throw "Fixture-Beilage weicht vom Original ab: $p"}
     }
     [IO.File]::Delete((Join-Path $dir 'tools/firing_order/upstream/LICENSE'))
 } 'Pflichtbeilage.*firing_order/upstream/LICENSE'
