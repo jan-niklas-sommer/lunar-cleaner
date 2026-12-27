@@ -39,10 +39,52 @@ function Get-Git([string]$Root,[string[]]$Arguments) {
 }
 function Assert-Source([string]$Root,[string]$Commit) {
     if ((Get-Git $Root @('rev-parse','HEAD')) -ne $Commit) {throw 'HEAD änderte sich während der Paketierung.'}
-    # Own uncommitted tooling/documentation may be developed; build inputs may not.
-    # Unknown, ignored compilation files are not allowed by the explicit entry-point structure.
-    $dirty=Get-Git $Root @('status','--porcelain','--untracked-files=all','--','src','assets','tools/firing_order/upstream/LICENSE','Cargo.toml','Cargo.lock','build.rs','.cargo','rust-toolchain','rust-toolchain.toml')
+    # build.rs stamps the cleanliness of the entire checkout, not just compiled inputs.
+    # The runtime allowlist and packaging/verification scripts are build inputs as well.
+    $dirty=Get-Git $Root @('status','--porcelain','--untracked-files=all')
     if ($dirty) {throw "Buildquellen müssen mit Commit übereinstimmen:`n$($dirty -join "`n")"}
+}
+function Get-RuntimeAssetPlan([string]$Repo,[string]$Commit) {
+    $contract='tools/e191_runtime_assets.json'
+    $path=Get-SafePath $Repo $contract
+    Assert-NoReparse $path
+    if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "E191-Laufzeitvertrag fehlt: $contract"}
+    # The current production contract is independently reviewed. Normalize only Git/Windows
+    # line endings, not names/order/content; intentionally changing it needs verifier review too.
+    $utf8=[Text.UTF8Encoding]::new($false,$true)
+    $raw=$utf8.GetString([IO.File]::ReadAllBytes($path))
+    $expected='392b32f08d307c3ffc5f801ffba0624e51f04781087eedb99cd6745be3413395'
+    $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($raw.Replace("`r`n","`n")))).ToLowerInvariant()
+    if($digest -cne $expected){throw "Geänderter E191-Laufzeitvertrag: $contract; Plan und Verifier gemeinsam aktualisieren."}
+    $data=$raw|ConvertFrom-Json -AsHashtable
+    if($data -isnot [System.Collections.IDictionary] -or $data.Count -ne 3 -or
+       $data['schema'] -cne 'eisplanet.e191-runtime-assets/v1' -or
+       $data['base'] -isnot [array] -or $data['ambience'] -isnot [array] -or
+       !$data['base'].Count -or !$data['ambience'].Count){throw "Ungültiger E191-Laufzeitvertrag: $contract"}
+    $unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $studio=@($data['base']+$data['ambience'])
+    foreach($p in $studio){
+        if($p -isnot [string] -or $p -cnotmatch '^assets/studio/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+\.(?:wesl|wgsl|png|wav|md|json)$' -or !$unique.Add($p)){
+            throw "Ungültiger oder doppelter E191-Laufzeitpfad: $p"
+        }
+    }
+    # Exact case, regular Git blobs only; a dirty, missing, symlink or untracked file
+    # cannot be accepted by virtue of its name. hash-object uses the path's Git filters.
+    $names=@($contract)+$studio
+    $gitBlobs=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($row in (Get-Git $Repo (@('-c','core.quotepath=false','ls-tree','-r',$Commit,'--')+$names))){
+        if($row -cmatch '^100(?:644|755) blob ([a-f0-9]{40,64})\t(.+)$'){$gitBlobs.Add($Matches[2],$Matches[1])}
+    }
+    $hashes=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($p in $names){
+        if(!$gitBlobs.ContainsKey($p)){throw "E191-Pflichtpfad nicht exakt in Git: $p"}
+        $file=Get-SafePath $Repo $p
+        Assert-NoReparse $file
+        if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0){throw "E191-Pflichtdatei fehlt oder leer: $p"}
+        if((Get-Git $Repo @('hash-object',"--path=$p",'--',$p)) -cne $gitBlobs[$p]){throw "E191-Pflichtdatei weicht von Git ab: $p"}
+        $hashes.Add($p,(Get-Sha $file))
+    }
+    [ordered]@{Contract=$contract;Studio=@($studio|Sort-Object -CaseSensitive);Hashes=$hashes}
 }
 # Original legal documents only: names vary (LICENSE-MIT, FiraSans-License.txt,
 # OFL.txt). Accept the legal basename in a runtime asset family, not a whole
@@ -56,6 +98,7 @@ function Test-AssetNoticeName([string]$Path) {
     $name -match '^(?:CREDITS\.(?:md|txt)|QUELLE\.(?:md|txt)|LICEN[CS]E.*|NOTICE.*|(?:[^/]+[-_.])?(?:LICEN[CS]E|NOTICE|OFL|COPYING|COPYRIGHT)(?:[-_.].*)?)$'
 }
 function Get-AssetPlan([string]$Repo,[string]$Commit) {
+    $runtime=Get-RuntimeAssetPlan $Repo $Commit
     $tracked=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $keep=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($p in (Get-Git $Repo @('-c','core.quotepath=false','ls-tree','-r','--name-only',$Commit,'--','assets'))) {
@@ -95,6 +138,10 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
         if (!$tracked.Contains($doc)) {throw "Asset-Quellnachweis fehlt in Git: $doc"}
         [void]$keep.Add($doc)
     }
+    # The production registry explicitly consumes these exact Studio paths. No general
+    # Studio directory rules, source files, Cozy alternatives or optional previews are shipped.
+    foreach($p in $runtime.Studio){[void]$keep.Add($p)}
+    [void]$keep.Add($runtime.Contract)
     # The shipped engine credits literally name this original MIT notice. Keep
     # its exact repo-relative path; do NOT open a general tools/ packaging rule.
     $engineNotice='tools/firing_order/upstream/LICENSE'
@@ -134,9 +181,10 @@ function Get-AssetPlan([string]$Repo,[string]$Commit) {
         'assets/fonts/FiraSans-Bold.ttf','assets/fonts/FiraMono-Medium.ttf','assets/fonts/QUELLE.md',
         'assets/fonts/FiraSans-License.txt','assets/fonts/FiraMono-License.txt','assets/audio/engines/CREDITS.md',
         'assets/audio/CREDITS.md','assets/nature/README.md','assets/licenses/fastnoise-lite-1.1.1.txt',
-        'assets/licenses/bevy-planet-engine-0.1.1.txt')
+        'assets/licenses/bevy-planet-engine-0.1.1.txt','assets/audio/world/CREDITS.md','assets/audio/ice_layers/README.md')
     foreach($p in $required){if(!$keep.Contains($p)){throw "Pflichtasset fehlt: $p"}}
-    [ordered]@{Files=@($keep|Sort-Object -CaseSensitive);Refs=$refs;Tracked=$tracked.Count}
+    [ordered]@{Files=@($keep|Sort-Object -CaseSensitive);Refs=$refs;Tracked=$tracked.Count;
+        RuntimeStudioFiles=$runtime.Studio;RuntimeContractPath=$runtime.Contract;RuntimeHashes=$runtime.Hashes}
 }
 function Get-LicenseFiles([string]$Root) {
     @(Get-ChildItem -LiteralPath $Root -File -Force|Where-Object { $_.Name -match '^(licen[cs]e|copying|notice|copyright|unlicense|licensing)([._-].*)?$' }|Sort-Object Name)
