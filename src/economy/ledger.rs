@@ -90,20 +90,34 @@ impl Ledger {
     pub fn next_bonus(&self, values: &Balancing) -> f64 {
         values.wirtschaft.bonus_grundwert + self.completed as f64 * values.wirtschaft.bonus_anstieg
     }
+    /// Ein gemeinsamer Preisvergleich für autoritative Buchung und Shop.
+    /// Die etablierte Host-Toleranz bleibt für gültige Werte exakt erhalten:
+    /// Summen aus vielen Kleinbeträgen können minimal unter dem Preis liegen.
+    /// Nichtfinite/negative Konten sind kein gültiges Zahlungsmittel.
+    pub fn affordability(&self, price: f64) -> Result<(), BuyError> {
+        if !price.is_finite() || price < 0.0 {
+            return Err(BuyError::InvalidPrice);
+        }
+        let tolerance = (price * 1e-12).max(1e-9);
+        if !self.money.is_finite() || self.money < 0.0 || self.money + tolerance < price {
+            return Err(BuyError::NotEnoughMoney);
+        }
+        Ok(())
+    }
+
     /// Bucht höchstens einmal je Auftrag. Bei Fehlern bleibt alles unverändert.
     /// Erst alle fachlichen Voraussetzungen prüfen, dann als letzten Schritt kaufen.
     pub fn buy(&mut self, order: OrderId, price: f64) -> Result<(), BuyError> {
-        if !price.is_finite() || price < 0.0 {
-            return Err(BuyError::InvalidPrice);
+        let affordability = self.affordability(price);
+        // Behalte die bisherige Fehlerpriorität: ungültiger Preis, dann
+        // Duplikat, erst danach Bezahlbarkeit. Die Anzeige bucht niemals.
+        if affordability == Err(BuyError::InvalidPrice) {
+            return affordability;
         }
         if self.orders.contains(order) {
             return Err(BuyError::Duplicate);
         }
-        // Summen aus vielen Kleinbeträgen liegen oft minimal unter dem Preis.
-        let tolerance = (price * 1e-12).max(1e-9);
-        if self.money + tolerance < price {
-            return Err(BuyError::NotEnoughMoney);
-        }
+        affordability?;
         self.money = (self.money - price).max(0.0);
         self.orders.insert(order);
         Ok(())
@@ -208,5 +222,41 @@ fn pay_thaw(mut ledger: ResMut<Ledger>, thaw: Res<TickThaw>, values: Res<Balanci
         .any(|d| d.completed || paid_m2(d, &values.wirtschaft) > 0.0)
     {
         ledger.pay(&thaw.0, &values);
+    }
+}
+
+#[cfg(test)]
+mod affordability_tests {
+    use super::*;
+    #[test]
+    fn comparison_never_books_invalid_or_unaffordable_orders_and_preserves_duplicate_priority() {
+        let order = OrderId {
+            player: PlayerId::HOST,
+            seq: 1,
+        };
+        let mut ledger = Ledger::default();
+        ledger.money = 149999.99995;
+        for price in [f64::NAN, f64::INFINITY, -1.] {
+            assert_eq!(ledger.affordability(price), Err(BuyError::InvalidPrice));
+            assert_eq!(ledger.buy(order, price), Err(BuyError::InvalidPrice));
+            assert_eq!(ledger.money, 149999.99995);
+        }
+        for balance in [f64::NAN, f64::INFINITY, -1.] {
+            ledger.money = balance;
+            assert_eq!(ledger.affordability(150000.), Err(BuyError::NotEnoughMoney));
+            assert_eq!(ledger.buy(order, 150000.), Err(BuyError::NotEnoughMoney));
+            assert_eq!(ledger.money.to_bits(), balance.to_bits());
+        }
+        ledger.money = 149999.99995;
+        assert_eq!(ledger.buy(order, 150000.), Err(BuyError::NotEnoughMoney));
+        assert_eq!(ledger.money, 149999.99995);
+        // Rejected order stays unbooked and later exact funds buy once.
+        ledger.money = 150000.;
+        assert_eq!(ledger.affordability(150000.), Ok(()));
+        assert_eq!(ledger.buy(order, 150000.), Ok(()));
+        assert_eq!(ledger.money, 0.);
+        assert_eq!(ledger.buy(order, 150000.), Err(BuyError::Duplicate));
+        assert_eq!(ledger.buy(order, f64::NAN), Err(BuyError::InvalidPrice));
+        assert_eq!(ledger.money, 0.);
     }
 }
