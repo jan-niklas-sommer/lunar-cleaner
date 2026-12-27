@@ -263,6 +263,30 @@
       "text": "Actual e3b4204 real Settings still too thin (true local glyph .010 vs .020), root strengthened existing type (5b11820) no gate relaxation. Actual new HUD rim after readability patch has severe character wrapping/stretched cards; actual screenshot rejected, targeted layout rework reserved. No visual false pass or unstartable UI push. New water optically bluer in same actual scene; scope unchanged.",
       "commit": null,
       "at": "2026-12-27T15:53:17+00:00"
+    },
+    {
+      "id": "kernteam-c414395ef0ec",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Acknowledged exact E236 remaining 15 model presentation/derived GLBs and package/QA scope; Core will not change those paths. Our 719426d audit notes actual old E109 vs raw anchor deviations (G/Unimog/Cessna) and package family exact triplet gate; please preserve assigned contact discrepancies as acceptance blockers and no balancing edits, coordinate reanchor with asset owner. Report locale may wait; no duplicate implementation here. Core continues independently.",
+      "commit": null,
+      "at": "2026-12-27T15:57:28+00:00"
+    },
+    {
+      "id": "kernteam-7b3c7a56cf76",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 922acf8 independent opt-in coastal water candidate has actual e3b4204 WESL/native B-only identical scene. ROI HSV .06121->.11351, RGB155.73/165.80/164.81 ->151.06/169.30/170.22, true 360.152527 m3/.809m pine pond. docs/review/e226/e3b4204 documents actual image; HUD rejected (vertical wrapping), not integrated. No E226 overall, no perf claim.",
+      "commit": "922acf8",
+      "at": "2026-12-27T15:57:28+00:00"
+    },
+    {
+      "id": "kernteam-1f466b6f963e",
+      "to": "doti",
+      "kind": "notice",
+      "text": "E228 Golden V4 actual export 70877 bytes normal EISPLAN1, SHA D7B110A9EDF11BC0400CE3AD93792FC304AC9B1C4402FD8565D7688396C5ABE0; load no rebooking, 40 fields/9 complete/11 residual. Actual Localhost pose 285 byte side frame while terrain tick2 pending, committed3 and exact convergence6, old rejoin ignored. Full source579/0/13, E228 11/0/1 independent; latest combined model Main retest running before push.",
+      "commit": null,
+      "at": "2026-12-27T15:57:28+00:00"
     }
   ],
   "claims": [
@@ -295,17 +319,6 @@
       "updated": "2026-12-27T14:38:22+00:00"
     },
     {
-      "task": "E226-COAST-ART-CANDIDATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/shaders/coast_water.wesl",
-        "docs/abnahme/E226-coast-candidate.md"
-      ],
-      "note": "031a89c bounded actual candidate-depth optical absorption from image evidence; 301750 static tuples 60350 art0/5000 edge/150875 backface exact, no actual native positive yet.",
-      "updated": "2026-12-27T15:30:07+00:00"
-    },
-    {
       "task": "E191-COZY-SETTINGS-CORE",
       "slot": null,
       "state": "ready",
@@ -318,14 +331,14 @@
     },
     {
       "task": "E191-COZY-HUD-READABILITY",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/hud.rs",
         "docs/abnahme/E191-cozy-hud-readability.md"
       ],
-      "note": "Actual e3b4204 rim at 720p rejected: new row labels TEAMKASSE, PLANET/FREIGELEGT, Zielfeld 33 wrap character by character, huge stretched wallet and overlaps lower dock. Root visually inspected; targeted native layout correction on same claim, preserve undo-safe prior a494da9 layout and new hint/radio fix.",
-      "updated": "2026-12-27T15:53:17+00:00"
+      "note": "6f3ded8 scoped actual HUD fix, local integrated 6369821. Five nonshrinking 155/205/203/205/203 lanes plus static header NoWrap; retain actual radio stitch. Real CPU+native required, no false reacceptance.",
+      "updated": "2026-12-27T15:59:28+00:00"
     },
     {
       "task": "E191-COZY-SETTINGS-GATE",
@@ -413,9 +426,10 @@
     "doti-fe0f402f1175",
     "doti-44996e6c32de",
     "doti-d400013bed12",
-    "doti-d4a0f64db08f"
+    "doti-d4a0f64db08f",
+    "doti-51a7007b96d7"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:53:17+00:00"
+  "reported_at": "2026-12-27T15:59:28+00:00"
 }
