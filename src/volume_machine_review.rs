@@ -1173,7 +1173,7 @@ mod tests {
         let ice = thermal::fixture_volume_ice(&values, &grid);
         let home = HomeBase::preview(&grid, &values.homebase);
         let mut ledger = Ledger::default();
-        ledger.money = values.welt.startgeld;
+        ledger.money = values.wirtschaft.startgeld;
         let mut w = World::new();
         w.insert_resource(values);
         w.insert_resource(grid);
