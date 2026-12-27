@@ -223,14 +223,14 @@
     },
     {
       "task": "E112-STAGING-FIXTURE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/net/sync/e112_test.rs",
         "docs/abnahme/E112-native-fullworld-fixture.md"
       ],
-      "note": "coop_session: ausschliesslich optionaler ignored Test-Export echte R2000 near-end Marked Review fixture fuer finale native Gast-UI/Cancel, sichere Produktionssave-E234-Gates, keine GPU/Perf/normal profile; genaue spaetere QA-Invocation",
-      "updated": "2026-12-27T14:33:12+00:00"
+      "note": "coop_session 1becc01: ignored fresh marked EISTEST1 V4 real-e112 fixture export prep + 2 guards, --load-save --host 0 actual loopback; long run/native Cancel still not executed, doc exact invocation",
+      "updated": "2026-12-27T14:44:58+00:00"
     },
     {
       "task": "E191-E226-QA-RUNNERS",
@@ -302,6 +302,17 @@
       ],
       "note": "ice_sim: gemeinsamer abgeleiteter genauer Volumen-Kennwert aus bestaetigten Feldveraenderungen, Rollback/Load/Delta wiederherstellbar, keine Save/schema/Economy-Aenderung, CPU correctness; Performancevergleich nach Nutzerwunsch spaeter",
       "updated": "2026-12-27T14:42:27+00:00"
+    },
+    {
+      "task": "E230-CORE-NATURE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/nature_view.rs",
+        "docs/abnahme/E230-nature.md"
+      ],
+      "note": "coop_session: echte Nature Auswahl/Cache Stats ereignis/revisionsgebunden, stillstehende Kamera kein unnnoetiger Fullsort, stabile bestehende IDs/Hysterese/LOD, CPU correctness (kein Perf-/GPU-Vergleich)",
+      "updated": "2026-12-27T14:44:58+00:00"
     }
   ],
   "acks": [
@@ -319,5 +330,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:42:27+00:00"
+  "reported_at": "2026-12-27T14:44:58+00:00"
 }
