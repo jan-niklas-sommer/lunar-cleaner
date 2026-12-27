@@ -493,6 +493,18 @@
       ],
       "note": "Real confirmed eligible campaign event achievements and Cozy gallery adapter, no fabricated unlock, no weapon-specific implementation",
       "updated": "2026-12-27T19:11:34+00:00"
+    },
+    {
+      "task": "E198-DOT-NATIVE-REVIEW",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/review_ui.rs",
+        "src/e198_review.rs",
+        "docs/abnahme/E198-native-doti.md"
+      ],
+      "note": "One focused marked native feedback roundtrip, actual visible UI/explicit export/jump and wrong profile rejection; no user data or broad GPU campaign",
+      "updated": "2026-12-27T19:12:21+00:00"
     }
   ],
   "acks": [
@@ -520,5 +532,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:11:34+00:00"
+  "reported_at": "2026-12-27T19:12:22+00:00"
 }
