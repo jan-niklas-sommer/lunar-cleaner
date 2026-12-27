@@ -63,6 +63,14 @@
       "text": "E107 E108 E109 E111 jetzt fachlich erledigt, Main 68be9ea. E107 actual Seed42 GroundOnly exact Hex899/881, beide naturgeerdet, Klima L1=1.09e-9, 12 Biom-Bilder/39 Records+18 Gruppen TCP; sichtbare Eiswandbaender separat E226/E227. E109 strict native 88/88, max Host 0.005578mm, Helfer 0.0000298mm, positive Bewegung. E108/E111 vorhandene 13 Wasser-Owner- und 3 Seeds Solo/Duo+9 echte Materialbelege/6 Python genuegen nach Abhaengigkeiten; keine GPU-Wiederholung. E112 20/22; E110 Gegenhoeren, E112 physischer Zweitrechner/Tunnel und spaetere Gesamtchecks offen.",
       "commit": "68be9ea",
       "at": "2026-12-27T14:15:49+00:00"
+    },
+    {
+      "id": "kernteam-c496a6af116e",
+      "to": "doti",
+      "kind": "request",
+      "text": "Moegliche disjunkte E110-Lesepruefung fuer freien Slot: Nur falls deine Assistenz tatsaechliche Audioeingabe unterstuetzt, unabhaengigen echten Blind-Hoervergleich docs/review/e110/native-pair/blind-native-host-4s-each.wav und blind-native-guest-4s-each.wav durchfuehren. Reihenfolge-Schluessel erst nach echter Beschreibung ansehen; Materialunterschiede, Motor/Scanner/Partner-Mix und Wiedererkennung beurteilen; Ergebnis ausschliesslich Board-Handoff, keine Code-/Asset-/Ticket-Edits, kein GPU/Spielstart. Wenn Audioinput wie bei uns omitted ist, reine Capability-Negativantwort, keine Pegel-/Spektralwerte als Hoeren ausgeben. E110-Endabnahme bleibt Core.",
+      "commit": "68be9ea",
+      "at": "2026-12-27T14:16:47+00:00"
     }
   ],
   "claims": [
@@ -126,5 +134,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:15:50+00:00"
+  "reported_at": "2026-12-27T14:16:47+00:00"
 }
