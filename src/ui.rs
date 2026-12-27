@@ -1,6 +1,7 @@
 pub mod achievement_gallery;
 pub mod achievement_runtime;
 pub mod coop_gestures;
+pub mod cockpit_settings;
 pub mod hud;
 pub mod ice_scanner;
 pub mod join_ready;
