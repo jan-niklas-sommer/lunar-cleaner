@@ -403,7 +403,26 @@
         "docs/abnahme/E124-doti.md"
       ],
       "note": "Integrate real production view into existing Pause/Cozy Lunex menu, exact tested E120 candidate base, only own modal and bind actual stats",
-      "updated": "2026-12-27T17:41:36+00:00"
+      "updated": "2026-12-27T17:41:54+00:00"
+    },
+    {
+      "task": "E120-DOT-LOCALE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/ui/locale.rs",
+        "src/ui/hud.rs",
+        "src/ui/ice_scanner.rs",
+        "src/ui/join_ready.rs",
+        "src/shop.rs",
+        "src/preferences.rs",
+        "src/planet_map.rs",
+        "src/menu",
+        "src/victory.rs",
+        "docs/abnahme/E120-doti.md"
+      ],
+      "note": "E120 622 combined CPU tests passed; native UI test pending, source in candidate; session/ui ROOT handed to E124",
+      "updated": "2026-12-27T17:41:53+00:00"
     }
   ],
   "acks": [
@@ -431,5 +450,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:41:36+00:00"
+  "reported_at": "2026-12-27T17:41:54+00:00"
 }
