@@ -1,6 +1,6 @@
 {
-  "model_count": 7,
-  "glb_count": 21,
+  "model_count": 8,
+  "glb_count": 24,
   "checks": "GLB header/accessors, finite, Ground identity, normals, winding, duplicate triangular faces, exact manifest bounds/SHA256, LOD reduction; deliberate branch/leaf joints can overlap; no blanket mesh-intersection clearance",
   "errors": [],
   "models": [
@@ -213,6 +213,36 @@
       "duplicate_faces": 0,
       "invalid_faces": 0,
       "sha256": "9f8819ea54f2d1fd131fb94a6d5bf077d5a1b6adac2018ce566859357276258d"
+    },
+    {
+      "file": "mountain_birch_lod0.glb",
+      "triangles": 7524,
+      "min_y_m": 0.0,
+      "height_m": 1.8799999952316284,
+      "footprint_radius_m": 1.4200000426734316,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "705ec6baaff41307144d5a57821327865ea80cc42a7797500421c098d87ea46d"
+    },
+    {
+      "file": "mountain_birch_lod1.glb",
+      "triangles": 3306,
+      "min_y_m": 0.0,
+      "height_m": 1.8799999952316284,
+      "footprint_radius_m": 1.4199999953886095,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "323ab778313b75dce0455cd6c2e6eb0bac9fd11f409586b645ae70821dd997db"
+    },
+    {
+      "file": "mountain_birch_lod2.glb",
+      "triangles": 2030,
+      "min_y_m": 0.0,
+      "height_m": 1.8799999952316284,
+      "footprint_radius_m": 1.4200000315586019,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "d2b9557a48e964c3b57e6cc8f985fd360d45a271c4cf7d2c7611adedf84d5a12"
     }
   ]
 }

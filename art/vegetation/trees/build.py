@@ -109,6 +109,7 @@ MODELS=[
  ('frost_willow_c',2.42,1.57,'willow',413,.73,[(-.38,.56,.25,.36,.19,.32),(.35,.66,-.16,.31,.22,.33),(.22,.80,.23,.31,.14,.28),(-.18,.85,-.20,.32,.13,.32),(.02,.71,-.05,.26,.18,.29)]),
  ('broadleaf_canopy',5.25,3.10,'oak',501,.76,[(-.44,.63,.03,.35,.19,.38),(.42,.62,.06,.36,.19,.37),(.10,.71,-.38,.37,.17,.33),(-.14,.73,.38,.35,.17,.32),(-.15,.88,-.08,.38,.14,.38),(.28,.83,.10,.34,.15,.36)]),
  ('dead_tree',3.95,1.65,'dead',601,.96,[]),
+ ('mountain_birch',1.88,1.42,'birch',713,.80,[(-.29,.55,.09,.26,.12,.25),(.30,.75,-.31,.29,.12,.25),(.58,.78,.08,.28,.12,.26),(.13,.90,.12,.27,.12,.25)]),
 ]
 
 def distributed(i,N):
@@ -122,9 +123,13 @@ def botanical(spec,lod):
     key,H,R,kind,seed,top,lobes=spec;tree=Tree(key);rng=random.Random(seed);trunk_r=H*({'birch':.038,'willow':.05,'oak':.061,'dead':.052}[kind]);branch_sides=(9,7,5)[lod]
     lean=((rng.random()-.5)*R*.28,(rng.random()-.5)*R*.20)
     N=(28,15,8)[lod] if kind=='birch' else (23,12,7)[lod];
+    mountain=key=='mountain_birch'
+    if mountain:trunk_r=H*.055
     controls=[]
     for i in range(N+1):
-        t=i/N;y=top*H*t;cx=lean[0]*(.4*t+.6*t*t)+.055*R*math.sin(t*math.pi*1.35);cz=lean[1]*t+.045*R*math.sin(t*math.pi*1.8);controls.append((cx,y,cz))
+        t=i/N;y=top*H*t;cx=lean[0]*(.4*t+.6*t*t)+.055*R*math.sin(t*math.pi*1.35);cz=lean[1]*t+.045*R*math.sin(t*math.pi*1.8);
+        if mountain:cx=R*(-.12*math.sin(math.pi*t)+.32*t*t+.06*math.sin(t*math.pi*2.7));cz=R*(.055*math.sin(math.pi*t*1.6)-.10*t*t)
+        controls.append((cx,y,cz))
     radii=[trunk_r*((1-t)**.70*.88+.12)*(1+.25*math.exp(-t*28)) for t in (i/N for i in range(N+1))]
     tree.tube(controls,radii,branch_sides+2,kind,seed,main=True,cut=kind=='dead')
     def trunk_at(t):
@@ -138,9 +143,22 @@ def botanical(spec,lod):
         for i,(f,end,fork) in enumerate(dead):
             a=trunk_at(f);b=(end[0]*R,end[1]*H,end[2]*R);mid=mix(a,b,.55);mid=add(mid,(0,H*.04,0));r=trunk_r*(.51-.065*i);tree.tube([a,mid,b],[r,r*.61,r*.22],branch_sides,kind,seed+i,cut=True);c=(fork[0]*R,fork[1]*H,fork[2]*R);tree.tube([mid,mix(mid,c,.55),c],[r*.54,r*.27,r*.12],branch_sides,kind,seed+i+40,cut=True)
         tree.scale_to(H,R);return tree
+    if mountain:
+        # Wind-sculpted secondary trunks emerge from the original root collar.
+        # Hand-authored S-curves distinguish the alpine silhouette from willow.
+        stems=[]
+        for si,knots in enumerate([[(-.06,.08,.01),(-.21,.20,.09),(-.37,.37,.12),(-.36,.48,.10),(-.29,.55,.09)],[(.015,.13,-.02),(.12,.27,-.16),(.14,.43,-.24),(.22,.62,-.30),(.30,.75,-.31)]]):
+            base=trunk_at(.035+si*.045);points=[base]+[(x*R,y*H,z*R) for x,y,z in knots];rs=[trunk_r*v*(.9 if si else 1) for v in (.73,.67,.52,.39,.27,.13)];tree.tube(points,rs,branch_sides+1,kind,seed+si*53);stems.append(points)
+        # A low leafless spur shows weather pruning, not disconnected debris.
+        a=stems[0][3];b=add(a,(-.13*R,.07*H,.05*R));c=add(b,(-.07*R,.1*H,-.035*R));tree.tube([a,b,c],[trunk_r*.27,trunk_r*.17,trunk_r*.045],branch_sides,kind,seed+101)
     # All lobe centers are linked to a real trunk or fork. No floating crowns.
     for li,(x,y,z,rx,ry,rz) in enumerate(lobes):
         ctr=(x*R,y*H,z*R);f=min(.93,max(.32,(y-.18)/top));start=trunk_at(f);m=mix(start,ctr,.57);m=add(m,(0,-.015*H,.012*R*math.sin(li)));rr=trunk_r*(.49 if kind!='willow' else .39)
+        if mountain:
+            if li<2:start=stems[li][-2]
+            else:start=trunk_at(.84 if li==2 else .94)
+            m=add(mix(start,ctr,.57),(-.04*R,-.018*H,.015*R))
+            rr=trunk_r*(.25 if li<2 else .36)
         tree.tube([start,m,ctr],[rr,rr*.61,rr*.32],branch_sides,kind,seed+li*13);tree.attachments.append(('lobe',start,ctr))
         # Structural branch endpoints are inside volumetric crown. Shell leaves
         # attach to radial twigs, with sparse interior foliage for silhouette depth.

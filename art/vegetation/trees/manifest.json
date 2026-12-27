@@ -682,6 +682,107 @@
           "attachment_count": 0
         }
       ]
+    },
+    {
+      "id": "mountain_birch",
+      "replaces": null,
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 1.88,
+      "target_footprint_radius_m": 1.42,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "mountain_birch_lod0.glb",
+          "sha256": "705ec6baaff41307144d5a57821327865ea80cc42a7797500421c098d87ea46d",
+          "triangles": 7524,
+          "bounds_min_m": [
+            -0.9511613264309393,
+            0.0,
+            -1.0266535269830448
+          ],
+          "bounds_max_m": [
+            1.413196401922696,
+            1.88,
+            0.7016120745683913
+          ],
+          "height_m": 1.88,
+          "footprint_radius_m": 1.4199999999999997,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 80
+        },
+        {
+          "lod": 1,
+          "file": "mountain_birch_lod1.glb",
+          "sha256": "323ab778313b75dce0455cd6c2e6eb0bac9fd11f409586b645ae70821dd997db",
+          "triangles": 3306,
+          "bounds_min_m": [
+            -0.9218058975872157,
+            0.0,
+            -0.9743970039118947
+          ],
+          "bounds_max_m": [
+            1.415084485795601,
+            1.88,
+            0.6871608306612818
+          ],
+          "height_m": 1.88,
+          "footprint_radius_m": 1.42,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 52
+        },
+        {
+          "lod": 2,
+          "file": "mountain_birch_lod2.glb",
+          "sha256": "d2b9557a48e964c3b57e6cc8f985fd360d45a271c4cf7d2c7611adedf84d5a12",
+          "triangles": 2030,
+          "bounds_min_m": [
+            -0.9487865708144821,
+            0.0,
+            -0.9114902122037902
+          ],
+          "bounds_max_m": [
+            1.4161173981544346,
+            1.88,
+            0.6865745406920835
+          ],
+          "height_m": 1.88,
+          "footprint_radius_m": 1.42,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 32
+        }
+      ]
     }
   ]
 }
