@@ -4,7 +4,7 @@
 use super::{
     PendingFile, Prepared, SaveSnapshot, VERSION as ROUND_VERSION, check_cancel, decode_payload,
     depth::{self, Envelope},
-    format_v4, kind, prepare_cancellable, stage_sections, versions,
+    format_v4, kind, prepare_cancellable, prepare_cancellable_profile, stage_sections, versions,
 };
 use crate::{
     economy::research::ResearchState,
@@ -423,7 +423,7 @@ fn read(path: &Path, ctx: &Context) -> Result<(Envelope, Vec<u8>), String> {
     }
     depth::read_envelope_for(&mut f, meta.len(), versions(kind(ctx)), kind(ctx))
 }
-fn frozen_identity(snapshot: &SaveSnapshot) -> Result<(u64, u64, u64, Vec<u8>), String> {
+fn frozen_identity(snapshot: &SaveSnapshot) -> Result<(u64, u64, u64, Vec<u8>,Option<Vec<u8>>), String> {
     let round = snapshot
         .states
         .iter()
@@ -441,6 +441,7 @@ fn frozen_identity(snapshot: &SaveSnapshot) -> Result<(u64, u64, u64, Vec<u8>), 
         f64::from(snapshot.balancing.welt.radius_m).to_bits(),
         snapshot.balancing.welt.hex_ziel_m2.to_bits(),
         profile,
+        crate::session::mode::mode_blob(&snapshot.states)?.map(<[u8]>::to_vec),
     ))
 }
 
@@ -546,7 +547,7 @@ pub(super) fn stage_round(
         return Err("Eingefrorene Kampagne braucht eine Volumenrunde.".into());
     }
     let identity = frozen_identity(&snapshot)?;
-    let prepared = prepare_cancellable(registry, snapshot, cancel)?;
+    let prepared = prepare_cancellable_profile(registry, snapshot, cancel,frozen_profile.as_ref())?;
     let current_history = history.map(|h| prepared.validate_history(h)).transpose()?;
     let old = existing_head(path, ctx)?
         .map(|_| read(path, ctx))
@@ -573,7 +574,22 @@ pub(super) fn stage_round(
             a.active
         };
         let prior = a.checked_snapshot(planet)?;
-        if frozen_identity(&prior)? != identity {
+        let prior_identity=frozen_identity(&prior)?;
+        let same_generation=prior_identity.0==identity.0&&prior_identity.1==identity.1&&prior_identity.2==identity.2&&prior_identity.3==identity.3;
+        let mode_same=if prior_identity.4==identity.4{true}else{
+            let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref())?;
+            match (old.mode.as_ref(),prepared.mode.as_ref()){
+                (Some(before),Some(after))=>{
+                    let rules=crate::session::mode::Rules{
+                        seed:crate::balancing::strata::WorldSeed(prepared.seed),balancing:&prepared.values,
+                        volume:prepared.volume.as_ref().map(|v|&v.profile),campaign:frozen_profile.as_ref(),
+                    };
+                    before.restore_rejoin(&after.encode_snapshot()?,rules,ctx).is_ok()
+                }
+                _=>false
+            }
+        };
+        if !same_generation||!mode_same {
             return Err("Seed, Raster oder Weltprofil des Planeten stimmen nicht überein.".into());
         }
         // Backup is a complete validated previous generation, not corrupted
@@ -583,7 +599,7 @@ pub(super) fn stage_round(
         } else {
             a.checked_snapshot(a.active)?
         };
-        let previous = prepare_cancellable(registry, prev_active, cancel)?;
+        let previous = prepare_cancellable_profile(registry, prev_active, cancel,a.frozen_profile.as_ref())?;
         if let Some(raw) = a.histories.get(&a.active) {
             previous.validate_history(HistoryArchive::decode(raw)?)?;
         }
@@ -621,7 +637,7 @@ pub(super) fn prepare_loaded(
 ) -> Result<Prepared, String> {
     let a = Archive::decode(bytes)?;
     let planet = selected.unwrap_or(a.active);
-    let mut p = prepare_cancellable(world, a.checked_snapshot(planet)?, None)?;
+    let mut p = prepare_cancellable_profile(world,a.checked_snapshot(planet)?,None,a.frozen_profile.as_ref())?;
     p.frozen_profile = a.frozen_profile.clone();
     p.research = a.research.clone().or(a
         .frozen_profile
@@ -753,7 +769,7 @@ pub fn restore_previous_as(
     }
     let a = Archive::decode(&b)?;
     for planet in &a.planets {
-        let p = prepare_cancellable(world, a.checked_snapshot(planet.id)?, None)?;
+        let p = prepare_cancellable_profile(world,a.checked_snapshot(planet.id)?,None,a.frozen_profile.as_ref())?;
         if let Some(raw) = a.histories.get(&planet.id) {
             p.validate_history(HistoryArchive::decode(raw)?)?;
         }

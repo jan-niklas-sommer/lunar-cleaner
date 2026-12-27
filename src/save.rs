@@ -63,8 +63,10 @@ fn default_slot_filename(campaign: bool) -> &'static str {
     }
 }
 pub fn default_path() -> Result<PathBuf, String> {
-    let filename = default_slot_filename(session::campaign_requested());
-    if let Some(slot) = crate::test_world::active().default_slot() {
+    path_for_context(crate::test_world::active(),default_slot_filename(session::campaign_requested()))
+}
+fn path_for_context(ctx:&crate::test_world::Context,filename:&str)->Result<PathBuf,String>{
+    if let Some(slot)=ctx.default_slot(){
         return Ok(slot.with_file_name(filename));
     }
     let dir = if cfg!(windows) {
@@ -78,6 +80,58 @@ pub fn default_path() -> Result<PathBuf, String> {
     };
     dir.map(|dir| dir.join("Eisplanet").join(filename))
         .ok_or("Das persönliche Speicherverzeichnis ist nicht verfügbar.".into())
+}
+
+/// New explicit worlds have their own stable mode-prefixed file, not the
+/// historical default slot. Only host/solo may capture it.
+pub fn default_path_for_world(world:&World)->Result<PathBuf,String>{
+    path_for_active_mode(crate::test_world::for_world(world),world.get_resource::<session::mode::ModeRecord>(),world.contains_resource::<session::FrozenCampaignProfile>())
+}
+pub(crate) fn path_for_active_mode(ctx:&crate::test_world::Context,record:Option<&session::mode::ModeRecord>,campaign:bool)->Result<PathBuf,String>{
+    if let Some(record)=record{
+        let suffix=if campaign{".campaign.eis"}else{".eis"};
+        return path_for_context(ctx,&format!("{}{suffix}",record.slot_stem()))
+    }
+    path_for_context(ctx,default_slot_filename(session::campaign_requested()))
+}
+pub(crate) fn path_for_world_or_default(world:&World,path:Option<PathBuf>)->Result<PathBuf,String>{
+    match path{None=>default_path_for_world(world),Some(p)=>path_or_default(Some(p))}
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ModeSlot{pub mode:session::mode::WorldMode,pub id:session::mode::WorldId,pub campaign_container:bool}
+impl ModeSlot{
+    pub fn path(self,ctx:&crate::test_world::Context)->Result<PathBuf,String>{
+        let suffix=if self.campaign_container{".campaign.eis"}else{".eis"};
+        path_for_context(ctx,&format!("{}-{}{suffix}",self.mode.key(),self.id.hex()))
+    }
+    fn parse(name:&str)->Option<Self>{
+        let (mode,rest)=name.split_once('-')?;
+        let mode=match mode{"campaign"=>session::mode::WorldMode::Campaign,"freeplay"=>session::mode::WorldMode::Freeplay,"sandbox"=>session::mode::WorldMode::Sandbox,_=>return None};
+        let (hex,campaign_container)=if let Some(h)=rest.strip_suffix(".campaign.eis"){(h,true)}else{(rest.strip_suffix(".eis")?,false)};
+        if hex.len()!=32||!hex.as_bytes().iter().all(|c|c.is_ascii_digit()||matches!(c,b'a'..=b'f')){return None}
+        let mut bytes=[0u8;16];for(i,pair)in hex.as_bytes().chunks_exact(2).enumerate(){bytes[i]=u8::from_str_radix(std::str::from_utf8(pair).ok()?,16).ok()?}
+        Some(Self{mode,id:session::mode::WorldId::checked(bytes).ok()?,campaign_container})
+    }
+}
+/// Bounded, metadata-only list of exact owned filenames. Loading always
+/// checks the complete envelope, rules, registry and actual mode identity.
+pub fn mode_slots(ctx:&crate::test_world::Context)->Result<Vec<ModeSlot>,String>{
+    let base=path_for_context(ctx,default_slot_filename(false))?;
+    let dir=base.parent().ok_or("save directory unavailable")?;
+    let items=match fs::read_dir(dir){Ok(items)=>items,Err(e)if e.kind()==std::io::ErrorKind::NotFound=>return Ok(Vec::new()),Err(e)=>return Err(e.to_string())};
+    let mut list=Vec::new();
+    for entry in items.take(4096){
+        let Ok(entry)=entry else{continue};
+        if !entry.file_type().is_ok_and(|t|t.is_file()){continue}
+        let Some(slot)=entry.file_name().to_str().and_then(ModeSlot::parse)else{continue};
+        if slot.mode==session::mode::WorldMode::Sandbox && !ctx.is_isolated(){continue}
+        if ctx.is_isolated() && slot.mode!=session::mode::WorldMode::Sandbox{continue}
+        if ctx.check_save_path(&entry.path(),false).is_err(){continue}
+        let changed=entry.metadata().ok().and_then(|m|m.modified().ok());
+        list.push((changed,slot));
+    }
+    list.sort_by(|(a,x),(b,y)|b.cmp(a).then_with(||x.id.hex().cmp(&y.id.hex())));
+    Ok(list.into_iter().take(64).map(|(_,slot)|slot).collect())
 }
 
 pub fn path_or_default(path: Option<PathBuf>) -> Result<PathBuf, String> {
@@ -157,7 +211,8 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
     }
     let ice = world.resource::<IceWorld>();
     let balancing = world.resource::<Balancing>().clone();
-    let states = Replication::encode_persistent(world);
+    let mut states = Replication::encode_persistent(world);
+    session::mode::append_active(world,&mut states)?;
     if let Some(volume) = ice.volume() {
         let saved = VolumeSave::from_excavation(
             &volume.profile,
@@ -213,7 +268,8 @@ impl CapturedRound {
         }
         let ice = world.resource::<IceWorld>();
         let balancing = world.resource::<Balancing>().clone();
-        let states = Replication::encode_persistent(world);
+        let mut states = Replication::encode_persistent(world);
+        session::mode::append_active(world,&mut states)?;
         let stored = if let Some(volume) = ice.volume() {
             let depth = volume.excavation.depth();
             // DPT1 uses an 8-byte batch header plus a 28-byte record
@@ -421,6 +477,12 @@ impl SaveWork {
                 .join(path)
         };
         ctx.check_save_path(&path, true)?;
+        if let Some(slot)=path.file_name().and_then(|n|n.to_str()).and_then(ModeSlot::parse){
+            let record=world.get_resource::<session::mode::ModeRecord>().ok_or("mode slot requires confirmed mode record")?;
+            if record.id()!=slot.id||record.mode()!=slot.mode||slot.campaign_container!=world.contains_resource::<session::FrozenCampaignProfile>(){
+                return Err("cannot write a different world into a named mode slot".into())
+            }
+        }
         let frozen_profile = world
             .get_resource::<session::FrozenCampaignProfile>()
             .cloned();
@@ -488,6 +550,7 @@ impl SaveWork {
         check_cancel(cancel)?;
         let mut registry_only = World::new();
         registry_only.insert_resource(registry);
+        registry_only.insert_resource(ctx.clone());
         if campaign::requested(&path) {
             let (file, pending) = campaign::stage_round(
                 &path,
@@ -513,8 +576,34 @@ impl SaveWork {
         // Exact same semantic validation as load; validates original encoded
         // state before any write, including independent generator field sums.
         // The sanitized Prepared value is discarded, never installed or encoded.
-        prepare_cancellable(&registry_only, snapshot, cancel)?;
+        let new_mode=session::mode::mode_blob(&snapshot.states)?.map(<[u8]>::to_vec);
+        let prepared=prepare_cancellable(&registry_only, snapshot, cancel)?;
         check_cancel(cancel)?;
+        if path.exists(){
+            // Mode-aware replacement: existing historical files without a
+            // mode tag remain as before; an explicit mode can only replace
+            // itself. Never downgrade a new mode to a legacy save.
+            let mut existing=File::open(&path).map_err(|e|e.to_string())?;
+            let len=existing.metadata().map_err(|e|e.to_string())?.len();
+            let (h,raw)=depth::read_envelope_for(&mut existing,len,versions(kind(&ctx)),kind(&ctx))?;
+            let prior=decode_payload(h.version,&raw)?;
+            if session::mode::mode_blob(&prior.states)?!=new_mode.as_deref(){
+                // Permit a same-world *strengthening* of locks after a
+                // compatible unknown profile-version load, not a mode swap.
+                let old=prepare_cancellable(&registry_only,prior,cancel)?;
+                let valid=match (old.mode.as_ref(),prepared.mode.as_ref()){
+                    (Some(before),Some(after))=>{
+                        let rules=session::mode::Rules{
+                            seed:crate::balancing::strata::WorldSeed(prepared.seed),
+                            balancing:&prepared.values,volume:prepared.volume.as_ref().map(|v|&v.profile),campaign:None,
+                        };
+                        before.restore_rejoin(&after.encode_snapshot()?,rules,&ctx).is_ok()
+                    }
+                    _=>false,
+                };
+                if !valid{return Err("world mode/identity mismatch: save to its own world slot".into())}
+            }
+        }
         let file = stage_sections(
             &path,
             &[&header, &body],
@@ -562,6 +651,7 @@ pub struct Prepared {
     frozen_profile: Option<session::FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     history: Option<HistoryRecorder>,
+    mode: Option<session::mode::ModeRecord>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -572,18 +662,29 @@ fn prepare_cancellable(
     snapshot: SaveSnapshot,
     cancel: Option<&AtomicBool>,
 ) -> Result<Prepared, String> {
+    prepare_cancellable_profile(world,snapshot,cancel,None)
+}
+fn prepare_cancellable_profile(
+    world:&World,snapshot:SaveSnapshot,cancel:Option<&AtomicBool>,
+    frozen:Option<&session::FrozenCampaignProfile>,
+)->Result<Prepared,String>{
     check_cancel(cancel)?;
     let SaveSnapshot {
         balancing: values,
-        states: blobs,
+        states: mut blobs,
         world: stored,
     } = snapshot;
+    let mode_bytes=session::mode::take_mode_blob(&mut blobs)?;
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
     let mut states = Replication::prepare_persistent(world, &blobs)?;
     check_cancel(cancel)?;
     let seed = states.resource::<RoundInfo>().seed;
+    let mode=session::mode::validate_mode_blob(mode_bytes.as_deref(),session::mode::Rules{
+        seed:crate::balancing::strata::WorldSeed(seed),balancing:&values,
+        volume:match &stored{SavedWorld::Volume(v)=>Some(&v.profile),_=>None},campaign:frozen,
+    },crate::test_world::for_world(world))?;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     // A real volume world's starter-zone generator is bound to the saved base
     // anchor. Unlike V1/V2 area worlds it may never repair a missing base with
@@ -695,6 +796,7 @@ fn prepare_cancellable(
         frozen_profile: None,
         research: None,
         history: None,
+        mode,
     })
 }
 
@@ -835,10 +937,16 @@ pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
         .map_err(|e| format!("Spielstanddatei: {e}"))?
         .len();
     let (header, payload) = depth::read_envelope_for(&mut file, len, versions(k), k)?;
-    if header.version == campaign::VERSION {
-        return campaign::prepare_loaded(world, &payload, None);
+    let prepared=if header.version==campaign::VERSION{
+        campaign::prepare_loaded(world,&payload,None)?
+    }else{prepare(world,decode_payload(header.version,&payload)?)?};
+    if let Some(slot)=path.file_name().and_then(|n|n.to_str()).and_then(ModeSlot::parse){
+        let mode=prepared.mode.as_ref().ok_or("named mode slot has no verified mode identity")?;
+        if mode.id()!=slot.id||mode.mode()!=slot.mode||slot.campaign_container!=(header.version==campaign::VERSION){
+            return Err("world slot filename and validated mode identity differ".into())
+        }
     }
-    prepare(world, decode_payload(header.version, &payload)?)
+    Ok(prepared)
 }
 
 /// Erst nach erfolgreichem Laden (und optional erfolgreichem Host-Port) aufrufen.
@@ -881,6 +989,7 @@ impl Prepared {
         if let Some(volume) = self.volume.take() {
             session::install_prepared_volume(world, volume);
         }
+        if let Some(mode)=self.mode.take(){world.insert_resource(mode);}
         if let Some(mut epoch) = world.get_resource_mut::<session::SnapshotEpoch>() {
             epoch.0 = epoch.0.wrapping_add(1);
         }
@@ -1028,6 +1137,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn e156_e158_actual_mode_save_reopen_stable_identity_and_no_overwrite(){
+        use crate::{balancing::{freeplay::{FreeplayDraft,Edit},strata::WorldSeed},session::mode::{ModeRecord,WorldMode}};
+        let fixture=crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Sandbox);
+        let mut a=test_app();a.insert_resource(fixture.context());
+        let mut draft=FreeplayDraft::standard(WorldSeed(0x9898)).unwrap();
+        draft.edit_batch(draft.revision(),&[Edit::number("welt.radius_m",100.),Edit::number("welt.hex_ziel_m2",500.)]).unwrap();
+        let frozen=draft.freeze();let plan=session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Sandbox,&fixture.context()).unwrap();
+        plan.install(a.world_mut(),Role::Solo).unwrap();a.world_mut().run_schedule(StateTransition);
+        a.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        let spawn=crate::game::home_base::spawn_for(a.world(),PlayerId::HOST);
+        a.world_mut().resource_mut::<Players>().join(PlayerId::HOST,spawn);
+        let record=a.world().resource::<ModeRecord>().clone();
+        assert_eq!(record.mode(),WorldMode::Sandbox);assert!(!record.prospectively_eligible());
+        assert_eq!(a.world().resource::<IceWorld>().volume().unwrap().profile,*frozen.volume());
+        let slot=default_path_for_world(a.world()).unwrap();
+        assert!(slot.file_name().unwrap().to_string_lossy().starts_with("sandbox-"));
+        assert_ne!(slot,fixture.context().default_slot().unwrap());
+        save(a.world(),&slot).unwrap();
+        assert!(mode_slots(&fixture.context()).unwrap().iter().any(|s|s.id==record.id()));
+        let mut b=test_app();b.insert_resource(fixture.context());
+        load(b.world(),&slot).unwrap().install(b.world_mut(),Role::Solo);
+        b.world_mut().run_schedule(StateTransition);
+        assert_eq!(b.world().resource::<ModeRecord>(),&record);
+        assert_eq!(b.world().resource::<IceWorld>().volume().unwrap().profile,*frozen.volume());
+        assert_eq!(default_path_for_world(b.world()).unwrap(),slot);
+        save(b.world(),&slot).unwrap();
+        let old=fs::read(&slot).unwrap();
+        let other=session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Sandbox,&fixture.context()).unwrap();
+        other.install(b.world_mut(),Role::Solo).unwrap();b.world_mut().run_schedule(StateTransition);
+        b.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
+        let spawn=crate::game::home_base::spawn_for(b.world(),PlayerId::HOST);
+        b.world_mut().resource_mut::<Players>().join(PlayerId::HOST,spawn);
+        assert_ne!(b.world().resource::<ModeRecord>().id(),record.id());
+        assert!(save(b.world(),&slot).is_err());assert_eq!(fs::read(&slot).unwrap(),old);
+    }
+    #[test]
+    fn e156_explicit_mode_slots_parse_exact_namespace_only(){
+        for name in ["campaign-00000000000000000000000000000000.campaign.eis","freeplay-../x.eis","freeplay-1234.eis","sandbox-0123456789abcdef0123456789abcdef.eis.previous.eis"]{
+            assert!(ModeSlot::parse(name).is_none());
+        }
+        let slot=ModeSlot::parse("freeplay-0123456789abcdef0123456789abcdef.campaign.eis").unwrap();
+        assert_eq!(slot.mode,session::mode::WorldMode::Freeplay);assert!(slot.campaign_container);
+    }
     #[test]
     fn e114_default_slots_are_distinct_and_normal_filename_unchanged() {
         assert_eq!(default_slot_filename(false), "spielstand.eis");

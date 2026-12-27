@@ -694,6 +694,44 @@ impl ModeRecord {
     }
 }
 
+/// Optional bounded metadata outside the frozen replicated registry. Existing
+/// V4/CP02/legacy files with no tag retain their exact historical byte layout.
+/// Modes are never added to tick deltas or the persistent state registry.
+const MODE_WIRE_PREFIX:&str="__world_mode_";
+const MODE_WIRE_KEY:&str="__world_mode_v1";
+pub(crate) fn append_active(world:&bevy::prelude::World,blobs:&mut Vec<crate::session::types::StateBlob>)->Result<(),String>{
+    if blobs.iter().any(|b|b.key.starts_with(MODE_WIRE_PREFIX)){return Err("duplicate world mode metadata".into())}
+    let Some(record)=world.get_resource::<ModeRecord>()else{return Ok(())};
+    let rules=active_rules(world).ok_or("world mode without actual frozen round")?;
+    let data=record.encode_for_snapshot(rules,crate::test_world::for_world(world))?;
+    blobs.push(crate::session::types::StateBlob{key:MODE_WIRE_KEY.into(),data});
+    Ok(())
+}
+pub(crate) fn active_rules(world:&bevy::prelude::World)->Option<Rules<'_>>{
+    let seed=WorldSeed(world.get_resource::<crate::session::RoundInfo>()?.seed);
+    let balancing=world.get_resource::<Balancing>()?;
+    let ice=world.get_resource::<crate::planet::ice::IceWorld>()?;
+    Some(Rules{seed,balancing,volume:ice.volume().map(|v|&v.profile),
+        campaign:world.get_resource::<FrozenCampaignProfile>()})
+}
+pub(crate) fn mode_blob(blobs:&[crate::session::types::StateBlob])->Result<Option<&[u8]>,String>{
+    let mut modes=blobs.iter().filter(|b|b.key.starts_with(MODE_WIRE_PREFIX));
+    let Some(blob)=modes.next()else{return Ok(None)};
+    if modes.next().is_some()||blob.key!=MODE_WIRE_KEY||blob.data.len()>MAX_MODE_BYTES{
+        return Err("unsupported or duplicate world mode metadata".into())
+    }
+    Ok(Some(&blob.data))
+}
+pub(crate) fn take_mode_blob(blobs:&mut Vec<crate::session::types::StateBlob>)->Result<Option<Vec<u8>>,String>{
+    let value=mode_blob(blobs)?.map(<[u8]>::to_vec);
+    if value.is_some(){blobs.retain(|b|b.key!=MODE_WIRE_KEY);}
+    Ok(value)
+}
+pub(crate) fn validate_mode_blob(raw:Option<&[u8]>,rules:Rules<'_>,ctx:&Context)->Result<Option<ModeRecord>,String>{
+    if raw.is_some()&&rules.volume.is_none(){return Err("explicit world mode requires actual volume profile".into())}
+    raw.map(|bytes|ModeRecord::restore_snapshot(bytes,rules,ctx)).transpose()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
