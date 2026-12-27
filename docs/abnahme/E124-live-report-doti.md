@@ -69,3 +69,42 @@ Rustfmt-Parser, `git diff --check` und Cargo-Metadaten erfolgreich.
 Der neue Rust-Pfad und die native Sichtprobe sind vor echter Abnahme zentral
 auszuführen. Kein eigener Cargo-/GPU-Lauf; keine Aussage über native FPS oder
 Dauer des vollständigen realen 2000m-Planetenindexes ohne Messung.
+
+## E124/E123 â€“ Lesbares echtes Produktionsjournal (2026-12-27)
+
+- Der reale bestÃ¤tigte Zeitverlauf steht unter dem Ãœberblick, noch vor
+  Maschinen-, Garage- und Stationsdetails. Zwei native Zeitbereichstasten
+  Ã¶ffnen jeweils das reale Sekundenfenster oder das vorhandene Minutenarchiv;
+  Team/Host/Gast bleiben mit demselben Datenbesitzer verbunden. Kein neuer
+  Simulations- oder Wire-State, nur der lesende `minute_history_for`-Zugang.
+- SÃ¤ulen zeigen tatsÃ¤chlich gemessenen Abtrag pro realer Zeitspanne getrennt
+  nach direkt und Restschmelzung. Variable Zeitspannen, echte MesslÃ¼cken
+  (schraffiert/unbekannt, nicht Null), Null-Linie, verstÃ¤ndliche Achse und
+  Vollzeitbreiten. Werkzeugwechsel und Ausbau erhalten unabhÃ¤ngige Marker,
+  deren Ãœberlagerung nicht einen davon verschluckt; nicht sichtbare frÃ¼here
+  Marker werden ausdrÃ¼cklich benannt. Minute und Sekunde verwenden die
+  tatsÃ¤chlichen Bins, keine interpolierten Forecast-Daten.
+- Restmenge und geschÃ¤tzte Zeit basieren weiterhin auf der vorhandenen exakten
+  bestÃ¤tigten globalen Restmasse und dem bisherigen stabilen Teamtempo;
+  Spieler- bzw. Archivwahl verÃ¤ndert diesen Nenner nicht. Unbekannte oder
+  unstabile Werte bleiben sichtbar unbekannt. Maschinen ohne SchmelzgerÃ¤t
+  (GelÃ¤ndewagen/Cessna) sind nicht als leere HeizgerÃ¤te gekennzeichnet.
+- Deutsche/englische Zahlendarstellung, echte responsive native Chart-Nodes
+  und unverÃ¤nderte TastenentitÃ¤ten bei regelmÃ¤ÃŸigen Werten/Sprachwechseln;
+  Tab-Fokus, native Tasten und bestehende Garage-/Stationsfunktion bleiben.
+
+Gezielte CPU-Regressionen: `e124_real_chart_gap_width_axis_markers_and_archive_minutes`,
+`e124_native_filter_focus_language_and_chart_nodes_at_narrow_and_ultrawide`,
+`e124_transport_vehicle_is_not_mislabeled_as_empty_melter`. Dazu die bisherigen
+E123-/E124-Report- und produktiven Pause-/FokusprÃ¼fungen. Parser und Diff-Check
+hier erfolgreich; zentrale Cargo-AusfÃ¼hrung und echte Native-Sichtabnahme
+noch erforderlich, keine behauptete native Pixel-/FPS-Abnahme.
+
+Sichtpfad: getrennte markierte Review-Welt gemÃ¤ÃŸ E112-Nativfixture, regulÃ¤res
+`--solo --volume --campaign` (kein Sandbox/Gratisbudget), zunÃ¤chst Produktion
+mit echtem Abtrag und Stillstandsphase. Pause â†’ Produktion; in 1280Ã—720 und
+3440Ã—1440, DE/EN, per Tab/Enter bzw. Controller beide Zeitbereiche und
+Teamansicht prÃ¼fen. FÃ¼r echten Minutenverlauf >120 Sekunden bestÃ¤tigte
+Simulation, sonst ehrlicher noch leerer Archivzustand. Sichtabnahme umfasst
+Chart/Legende/Achsen, Scrollen zu Maschinen und Werkstatt, tatsÃ¤chliche
+MesslÃ¼cke vs. gemessene Null, unverÃ¤nderte Team-Restmenge und Schaltfokus.
