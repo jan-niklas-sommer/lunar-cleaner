@@ -723,7 +723,16 @@ impl<'a> RegrowthEvaluator<'a> {
         let Some(site) = self.bed_site(candidate, kind, habitat, &sample, zones) else {
             return Ok(None);
         };
-        if !thin_bed && sample.remaining_m >= site.model_height_m {
+        // A physically buried crown can be visible through a thin cap of
+        // ice ABOVE its envelope. Do not wait until all but the trunk has
+        // been removed; only the view marker is advanced. Keep matching
+        // optics in the material's finite near-range lens.
+        let top_cap = if preview && kind.upright() {
+            (site.model_height_m * 0.30).min(0.8)
+        } else {
+            0.
+        };
+        if !thin_bed && sample.remaining_m >= site.model_height_m + top_cap {
             return Ok(None);
         }
         let needs_support = sample.remaining_m == 0. || (preview && kind.upright());

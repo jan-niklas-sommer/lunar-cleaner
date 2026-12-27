@@ -198,11 +198,16 @@ enum E227Phase {
 }
 fn e227_phase(case: &str) -> Option<E227Phase> {
     match case {
-        "volume:mixed:e227-before" => Some(E227Phase::Frozen),
-        "volume:mixed:e227-thin" => Some(E227Phase::Thin),
-        "volume:mixed:e227-released" => Some(E227Phase::Released),
+        "volume:mixed:e227-before" | "volume:mixed:e227-basin-before" => Some(E227Phase::Frozen),
+        "volume:mixed:e227-thin" | "volume:mixed:e227-basin-thin" => Some(E227Phase::Thin),
+        "volume:mixed:e227-released" | "volume:mixed:e227-basin-released" => {
+            Some(E227Phase::Released)
+        }
         _ => None,
     }
+}
+fn e227_basin(case: &str) -> bool {
+    case.starts_with("volume:mixed:e227-basin-")
 }
 /// Lock the independently native-reviewed E107 pair, not a new successful
 /// pair chosen after changes to shell generation or model availability.
@@ -409,6 +414,32 @@ fn choose(world: &World, case: &str) -> Result<MixedPlan, String> {
         review.before = phase == E227Phase::Frozen;
         review.flight_eye = cam_dir * (cam_outer + 2.6);
         review.flight_target = (a.geometry.ground_pos + b.geometry.ground_pos) * 0.5 + center * 0.9;
+        if e227_basin(case) {
+            // Fixed close overhead angle, not a rim-side camera pointed past
+            // the openings. The pair axis is horizontal on screen. Sample
+            // the actual virgin surface so the camera never starts inside it.
+            let mut max_outer = v
+                .sample(grid, center)?
+                .outer_radius_m
+                .max(v.sample(grid, a.candidate.direction)?.outer_radius_m)
+                .max(v.sample(grid, b.candidate.direction)?.outer_radius_m);
+            for i in 0..8 {
+                let t = i as f64 * std::f64::consts::TAU / 8.;
+                let d = travel(
+                    center,
+                    heading * t.cos() + side * t.sin(),
+                    clearing_radius + 0.5,
+                    r,
+                );
+                max_outer = max_outer.max(v.sample(grid, d)?.outer_radius_m);
+            }
+            review.flight_eye = center * (max_outer + 5.5) + approach * 1.1;
+            // Small perpendicular offset keeps radial 'up' well-defined;
+            // the view centers BOTH actual bed roots (not their pit rims).
+            review.flight_target =
+                (a.geometry.ground_pos + b.geometry.ground_pos) * 0.5 + center * 0.45;
+        }
+
         info!(
             "REVIEW E227 PAIR CAMERA eye={:?} target={:?}",
             review.flight_eye, review.flight_target
@@ -484,8 +515,121 @@ fn target_dose(
     Ok((estimate * 0.80).ceil() as u64)
 }
 
-fn thin_pair(world: &mut World, plan: MixedPlan) -> Result<(), String> {
-    const TARGET_MM: u32 = 300;
+/// Widen and shallow the mouth before near-cover capture. This is a
+/// sequence of broad, real confirmed excavation discs, not a forged mesh,
+/// edited depth cell, or magically transparent side wall. The intact route
+/// still shows the completely unaltered initial state.
+fn prepare_basin(world: &mut World, plan: MixedPlan) -> Result<(), String> {
+    let owner = world.resource::<LocalPlayer>().0;
+    world.resource_scope(|world,mut ice:Mut<IceWorld>|world.resource_scope(|world,mut ledger:Mut<Ledger>|{
+        let grid=world.resource::<PlanetGrid>();
+        let values=world.resource::<Balancing>();
+        let v=ice.volume_mut().ok_or("E227 broad cavity requires volume")?;
+        let tallest=plan.pair.iter().map(|s|s.geometry.model_height_m).fold(0.,f64::max);
+        // Progressively narrower passes. Root-specific dose estimates are
+        // evaluated against *both* actual column materials; the more
+        // conservative one protects the shallower canopy.
+        for (i,(wide,extra_cover)) in [(3.0,2.1),(1.6,1.3),(0.15,0.65)].into_iter().enumerate() {
+            let radius=plan.review.clearing_radius+wide;
+            let target_mm=((tallest+extra_cover)*1000.).ceil() as u32;
+            let mut energy=u64::MAX;
+            let mut before=[0.;2];
+            for (j,s) in plan.pair.into_iter().enumerate() {
+                let baseline=v.strata.baseline(grid,&v.relief);
+                let col=v.excavation.sample_at(grid,&baseline,s.candidate.direction)?;
+                before[j]=col.remaining_m();
+                if col.baseline.remaining_mm(col.cell)<=target_mm {energy=0;break;}
+                let area=v.excavation.field(col.key.hex).map_or(crate::planet::patch::CELL_M.powi(2),|f|f.reference_cell_area_m2);
+                energy=energy.min(target_dose(v,&col,radius,area,target_mm)?);
+            }
+            // If already shallow enough at either root, continue without
+            // overdosing that site. The camera trace still tests real floors.
+            if energy==0 {continue;}
+            let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:energy};
+            let (report,receipt)=v.process(grid,values,&mut ledger,&[VolumeHit{
+                surface:SurfaceHit{cause:Cause::Player(owner),shape:HitShape::Disc{center:plan.review.center,radius_m:radius},max_area_m2:None,thermal:Some(thermal)},thermal
+            }])?;
+            if receipt.is_none()||report.deltas.is_empty(){return Err("E227 broad disc did not commit actual depth".into())}
+            let after=[
+                v.sample(grid,plan.pair[0].candidate.direction)?.remaining_m,
+                v.sample(grid,plan.pair[1].candidate.direction)?.remaining_m,
+            ];
+            info!("REVIEW E227 BASIN pass={i} radius_m={radius:.3} before={before:?} remaining={after:?}");
+            for (s,m) in plan.pair.iter().zip(after) {
+                if m<s.geometry.model_height_m+0.50{return Err("E227 preparatory disc overran actual buried model cover".into());}
+            }
+        }
+        Ok(())
+    }))
+}
+
+/// CPU-only diagnostic along a segment from the identical developer camera
+/// to the current *actual* upper ice surface at this direction. It does not
+/// replace renderer visibility, only rejects a physically occluded witness.
+fn clear_segment(
+    v: &VolumeRound,
+    grid: &PlanetGrid,
+    eye: DVec3,
+    dir: DVec3,
+) -> Result<(bool, f64), String> {
+    let dest = dir
+        * (v.outer_radius(grid, dir)
+            .ok_or("E227 actual surface missing")?
+            + 0.065);
+    let steps = (eye.distance(dest) / 0.10).ceil().max(2.) as usize;
+    let mut min = f64::INFINITY;
+    for i in 0..=steps {
+        let p = eye.lerp(dest, i as f64 / steps as f64);
+        let outward = p.length()
+            - v.outer_radius(grid, p.normalize())
+                .ok_or("E227 camera ray missing actual column")?;
+        min = min.min(outward);
+    }
+    Ok((min >= 0.02, min))
+}
+fn site_sight(
+    v: &VolumeRound,
+    grid: &PlanetGrid,
+    eye: DVec3,
+    site: Site,
+) -> Result<(bool, usize, f64), String> {
+    let (clear, min) = clear_segment(v, grid, eye, site.candidate.direction)?;
+    let dir = site.candidate.direction;
+    let a = dir.any_orthonormal_vector();
+    let b = dir.cross(a).normalize();
+    let mut visible = 0;
+    for i in 0..8 {
+        let angle = i as f64 * std::f64::consts::TAU / 8.;
+        let d = travel(
+            dir,
+            a * angle.cos() + b * angle.sin(),
+            site.geometry.clearance_radius_m * 0.58,
+            grid.radius(),
+        );
+        visible += usize::from(clear_segment(v, grid, eye, d)?.0);
+    }
+    Ok((clear, visible, min))
+}
+fn sight_gate(v: &VolumeRound, grid: &PlanetGrid, plan: MixedPlan) -> Result<(), String> {
+    for site in plan.pair {
+        let (clear, ring, min) = site_sight(v, grid, plan.review.flight_eye, site)?;
+        let d = site.candidate.direction;
+        let surface = v
+            .outer_radius(grid, d)
+            .ok_or("E227 actual review surface missing")?;
+        let distance = plan.review.flight_eye.distance(d * surface);
+        info!(
+            "REVIEW E227 SIGHT id={:?} root_clear={clear} ring_visible={ring} minimum_clearance_m={min:.3} actual_surface_distance_m={distance:.3}",
+            site.candidate.id
+        );
+        if !clear || ring < 5 || distance >= 23.0 {
+            return Err("E227 actual camera path to one of the model-envelope surfaces is occluded/out of local range".into());
+        }
+    }
+    Ok(())
+}
+
+fn thin_pair(world: &mut World, plan: MixedPlan, top_cap: bool) -> Result<(), String> {
     const MAX_ROUNDS: usize = 7;
     let id = world.resource::<LocalPlayer>().0;
     world.resource_scope(|world,mut ice:Mut<IceWorld>|{
@@ -498,6 +642,9 @@ fn thin_pair(world: &mut World, plan: MixedPlan) -> Result<(), String> {
                // Meter-scale disc wide enough for the actual authored
                // silhouette. No overlap between the two independent sites.
                let radius=(s.geometry.clearance_radius_m*grid.radius()/s.geometry.ground_pos.length()+0.20).min(2.5);
+               let base_mm=if top_cap{(s.geometry.model_height_m*1000.).ceil() as u32}else{0};
+               let target_mm=base_mm+250;
+               let lo_mm=base_mm+180;let hi_mm=base_mm+500;
                let mut pulses=0;
                let mut final_mm=0;
                for _ in 0..=MAX_ROUNDS {
@@ -509,11 +656,11 @@ fn thin_pair(world: &mut World, plan: MixedPlan) -> Result<(), String> {
                        (column,area)
                    };
                    final_mm=column.baseline.remaining_mm(column.cell);
-                   if (180..=500).contains(&final_mm) && column.removed_m()>0. {break;}
-                   if final_mm<180 || pulses==MAX_ROUNDS {
+                   if (lo_mm..=hi_mm).contains(&final_mm) && column.removed_m()>0. {break;}
+                   if final_mm<lo_mm || pulses==MAX_ROUNDS {
                        return Err(format!("E227 root {:?} did not retain bounded ice: {final_mm}mm",s.candidate.id));
                    }
-                   let energy=target_dose(v,&column,radius,area,TARGET_MM)?;
+                   let energy=target_dose(v,&column,radius,area,if top_cap {target_mm}else{300})?;
                    let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:energy};
                    let (report,receipt)=v.process(grid,values,&mut ledger,&[VolumeHit{
                         surface:SurfaceHit{cause:Cause::Player(id),shape:HitShape::Disc{center:d,radius_m:radius},max_area_m2:None,thermal:Some(thermal)},thermal
@@ -536,8 +683,11 @@ fn thin_pair(world: &mut World, plan: MixedPlan) -> Result<(), String> {
                // Some neighbouring cells may already be bare or retain
                // thicker material: never call that uniform transplantation
                // or a shader proof. Report actual surviving cover samples.
-               let covered=ring.iter().filter(|&&(remaining,_)|remaining>0. && remaining<s.geometry.model_height_m).count();
-               info!("REVIEW E227 THIN id={:?} radius_m={radius:.3} root_mm={final_mm} pulses={pulses} ring_covered={covered} ring={ring:?}",s.candidate.id);
+               let margin=(s.geometry.model_height_m*0.30).min(0.8);
+               let covered=ring.iter().filter(|&&(remaining,_)|if top_cap {
+                   remaining>=s.geometry.model_height_m && remaining<=s.geometry.model_height_m+margin
+               }else{remaining>0. && remaining<s.geometry.model_height_m}).count();
+               info!("REVIEW E227 THIN id={:?} radius_m={radius:.3} root_mm={final_mm} top_cap={top_cap} height_m={:.6} pulses={pulses} ring_covered={covered} ring={ring:?}",s.candidate.id,s.geometry.model_height_m);
                if covered<4 {
                    return Err(format!("E227 {:?}: only {covered}/8 real footprint samples retain readable ice cover",s.candidate.id));
                }
@@ -586,13 +736,14 @@ fn e227_observed(world: &mut World, plan: MixedPlan, phase: E227Phase, frame: u3
                 }
         });
         info!(
-            "REVIEW E227 COVER frame={frame} i={i} id={:?} remaining_m={:.6} removed_m={:.6} marker_present={} marker_match={matching_marker} normal={:?} yaw_rad={:.12}",
+            "REVIEW E227 COVER frame={frame} i={i} id={:?} remaining_m={:.6} removed_m={:.6} marker_present={} marker_match={matching_marker} normal={:?} yaw_rad={:.12} height_m={:.6}",
             s.candidate.id,
             sample.remaining_m,
             sample.removed_m,
             marker.is_some(),
             s.geometry.normal,
-            s.geometry.yaw_rad
+            s.geometry.yaw_rad,
+            s.geometry.model_height_m
         );
     }
 }
@@ -676,8 +827,18 @@ pub(super) fn frame(world: &mut World, frame: u32, case: &str) {
     };
     place_view(world, plan.review);
     if !plan.review.before && frame >= 75 && !world.resource::<MixedReview>().cut {
-        let action = if e227_phase(case) == Some(E227Phase::Thin) {
-            thin_pair(world, plan)
+        let action = if e227_basin(case) {
+            prepare_basin(world, plan)
+                .and_then(|_| thin_pair(world, plan, true))
+                .and_then(|_| {
+                    if e227_phase(case) == Some(E227Phase::Released) {
+                        actually_heat(world, plan.review, false)?;
+                    }
+                    let v = world.resource::<IceWorld>().volume().unwrap();
+                    sight_gate(v, world.resource::<PlanetGrid>(), plan)
+                })
+        } else if e227_phase(case) == Some(E227Phase::Thin) {
+            thin_pair(world, plan, false)
         } else {
             actually_heat(world, plan.review, false)
         };
@@ -800,7 +961,7 @@ mod tests {
             assert_eq!(before.review.flight_eye, other.review.flight_eye);
             assert_eq!(before.review.flight_target, other.review.flight_target);
         }
-        thin_pair(&mut world, thin).unwrap();
+        thin_pair(&mut world, thin, false).unwrap();
         let grid = world.resource::<PlanetGrid>();
         let v = world.resource::<IceWorld>().volume().unwrap();
         let home = world.resource::<HomeBase>();
@@ -844,6 +1005,90 @@ mod tests {
             assert_eq!(full.ground_pos, s.geometry.ground_pos);
             assert_eq!(full.yaw_rad, s.geometry.yaw_rad);
             assert_eq!(full.scale, s.geometry.scale);
+        }
+    }
+    #[test]
+    fn e227_basin_thin_cap_looks_into_both_actual_footprints() {
+        let mut world = seed42_world();
+        let before = choose(&world, "volume:mixed:e227-basin-before").unwrap();
+        let thin = choose(&world, "volume:mixed:e227-basin-thin").unwrap();
+        let released = choose(&world, "volume:mixed:e227-basin-released").unwrap();
+        for other in [thin, released] {
+            assert_eq!(
+                before.pair.map(|s| s.candidate),
+                other.pair.map(|s| s.candidate)
+            );
+            assert_eq!(before.review.flight_eye, other.review.flight_eye);
+            assert_eq!(before.review.flight_target, other.review.flight_target);
+        }
+        prepare_basin(&mut world, thin).unwrap();
+        thin_pair(&mut world, thin, true).unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        let home = world.resource::<HomeBase>();
+        let sampler = RegrowthSampler::new(
+            v.profile.seed.decoration(),
+            grid.radius(),
+            v.profile.strata.bewuchs.clone(),
+        )
+        .unwrap();
+        let mut eval = RegrowthEvaluator::new(grid, v, Some(home), &sampler);
+        sight_gate(v, grid, thin).unwrap();
+        for s in before.pair {
+            let remaining = v.sample(grid, s.candidate.direction).unwrap().remaining_m;
+            let cap = remaining - s.geometry.model_height_m;
+            assert!((0.179..=0.501).contains(&cap));
+            assert!(cap < (s.geometry.model_height_m * 0.30).min(0.8));
+            // New real top cap is still OVER the selected authored model
+            // envelope. Without the new view-only threshold this failed
+            // even while the old low-ice proxy test passed.
+            assert!(
+                eval.evaluate(s.candidate, s.habitat, &ExclusionZones::default())
+                    .unwrap()
+                    .is_none()
+            );
+            let hint = eval
+                .evaluate_for_view(s.candidate, s.habitat, &ExclusionZones::default())
+                .unwrap()
+                .expect("same buried model marker");
+            assert_eq!(hint.stage, GrowthStage::Tint);
+            assert_eq!(
+                (hint.ground_pos, hint.normal, hint.scale, hint.yaw_rad),
+                (
+                    s.geometry.ground_pos,
+                    s.geometry.normal,
+                    s.geometry.scale,
+                    s.geometry.yaw_rad
+                )
+            );
+        }
+        drop(eval);
+        actually_heat(&mut world, released.review, false).unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let v = world.resource::<IceWorld>().volume().unwrap();
+        sight_gate(v, grid, released).unwrap();
+        let home = world.resource::<HomeBase>();
+        let mut eval = RegrowthEvaluator::new(grid, v, Some(home), &sampler);
+        for s in before.pair {
+            let actual = eval
+                .evaluate_for_view(s.candidate, s.habitat, &ExclusionZones::default())
+                .unwrap()
+                .expect("actual released native pair");
+            assert_eq!(actual.stage, GrowthStage::Released);
+            assert_eq!(
+                (
+                    actual.ground_pos,
+                    actual.normal,
+                    actual.scale,
+                    actual.yaw_rad
+                ),
+                (
+                    s.geometry.ground_pos,
+                    s.geometry.normal,
+                    s.geometry.scale,
+                    s.geometry.yaw_rad
+                )
+            );
         }
     }
 }
