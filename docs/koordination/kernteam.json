@@ -351,6 +351,14 @@
       "text": "Main 387f9bb exact E178 route fixture CPU repair verified: targeted test 1/1, actual Seed42 R2000 Starter genuine route48x12, real support/snow and funding distance79.995, station/melt rejection. No production change. New native proof deferred; previous failed native proof not relabeled. Lasse explicitly requested end-of-day pause, no further execution from Core until explicit resume. All six agents completed, zero active claims, E110 audio blocker remains. Current verified source main; no GPU or performance run tonight.",
       "commit": "387f9bb",
       "at": "2026-12-27T17:05:17+00:00"
+    },
+    {
+      "id": "kernteam-940be5b8353a",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly assigned six independent original nature-art packages tonight, Mac; only art/vegetation/{conifers,trees,shrub-flower,groundcover,fungi,rocks-deadwood}/. Existing assets/nature/, original Claude art outside these scopes, Doti/Studio/runtime files and E227/E239 unchanged. Visual and clipping/anchor review prior to handing off; do not activate any model in production until real integration. Other core development remains paused.",
+      "commit": null,
+      "at": "2026-12-27T22:04:37+00:00"
     }
   ],
   "claims": [
@@ -365,6 +373,66 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E226-VEG-CONIFERS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "art/vegetation/conifers"
+      ],
+      "note": "User assigned original Cozy vegetation redesign; pine_a, pine_b, pine_sapling, pine_sparse as original models, reference existing GLBs; LOD0/1/2, stable Ground, clipping checks; no runtime changes.",
+      "updated": "2026-12-27T22:04:36+00:00"
+    },
+    {
+      "task": "E226-VEG-TREES",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "art/vegetation/trees"
+      ],
+      "note": "Original birch_a/b and recommended frost willow, broad deciduous, dead tree. Existing geometry as reference, separate originals, IDs/anchors/clipping/Lods. No runtime.",
+      "updated": "2026-12-27T22:04:36+00:00"
+    },
+    {
+      "task": "E226-VEG-SHRUB-FLOWER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "art/vegetation/shrub-flower"
+      ],
+      "note": "Original bush_a, bush_flowering, plant_flowering, new fern and alpine flowers; Cozy reference, stable anchor and LOD. No runtime.",
+      "updated": "2026-12-27T22:04:36+00:00"
+    },
+    {
+      "task": "E226-VEG-GROUND",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "art/vegetation/groundcover"
+      ],
+      "note": "Original grass_a, grass_sparse, moss_patch_a, coastal_reed, dry_tuft; new lichen, succulent and marsh growth. Real volume clipping/anchor/LOD checks, no runtime.",
+      "updated": "2026-12-27T22:04:36+00:00"
+    },
+    {
+      "task": "E226-VEG-FUNGI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "art/vegetation/fungi"
+      ],
+      "note": "Original fungus_spire/canopy/cluster and recommended small luminous group and low fungal mat. Original Cozy shapes, stable anchor and LOD. No runtime.",
+      "updated": "2026-12-27T22:04:37+00:00"
+    },
+    {
+      "task": "E226-VEG-GEOLOGY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "art/vegetation/rocks-deadwood"
+      ],
+      "note": "Original stone_a/b/tall/cluster and basalt_spire/cluster; new fallen log, root stump and twig/pebble group. Existing GLBs reference. No runtime.",
+      "updated": "2026-12-27T22:04:37+00:00"
     }
   ],
   "acks": [
@@ -385,9 +453,14 @@
     "doti-51a7007b96d7",
     "doti-24feed7f2b71",
     "doti-ff407ffa4113",
-    "doti-3335d9d3f4a6"
+    "doti-3335d9d3f4a6",
+    "doti-306bac6e1824",
+    "doti-7ee77f125f0e",
+    "doti-002d99041844",
+    "doti-85831bfb3545",
+    "doti-11f87a9ce825"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:05:17+00:00"
+  "reported_at": "2026-12-27T22:04:37+00:00"
 }
