@@ -1160,6 +1160,7 @@ fn refresh_target(
     epoch: Option<Res<crate::session::SnapshotEpoch>>,
     mode: Res<InputMode>,
     camera: Query<&Transform, With<MainCamera>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut frame: ResMut<ScannerFrame>,
 ) {
     if *mode != InputMode::Play {
@@ -1191,7 +1192,7 @@ fn refresh_target(
             if frame.tool != source {
                 frame.tool = source.to_owned();
             }
-            let output = frame.cache.update(
+            let output = frame.cache.update_researched(
                 time.elapsed_secs_f64(),
                 epoch.as_ref().map_or(0, |e| e.0),
                 &grid,
@@ -1200,6 +1201,7 @@ fn refresh_target(
                 look,
                 source,
                 level,
+                research.as_deref(),
             );
             frame.target = Some(
                 output
@@ -1418,7 +1420,7 @@ fn refresh_texts(
     jetpacks: Option<Res<Jetpacks>>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
     scanner: Res<ScannerFrame>,
-    prefs: Option<Res<Preferences>>,
+    (prefs, research): (Option<Res<Preferences>>, Option<Res<crate::economy::research::ResearchState>>),
     (controller, controller_config): (Option<Res<ControllerFrame>>, Option<Res<GamepadConfig>>),
     mut texts: Query<(&HudText, &mut Text), Without<HudCaption>>,
     mut captions: Query<(&HudCaption, &mut Text), Without<HudText>>,
@@ -1585,7 +1587,7 @@ fn refresh_texts(
                 pad,
             ),
             HudText::Selected => {
-                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values)
+                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values, research.as_deref())
             }
             HudText::VehicleName => vehicle.map_or_else(String::new, |v| {
                 locale::equipment(lang, v.kind.key()).into()
@@ -1604,7 +1606,7 @@ fn refresh_texts(
                 )
             }),
             HudText::VehicleEnergy => vehicle.map_or_else(String::new, |v| {
-                let cap = v.capacity(&values);
+                let cap = v.capacity_researched(&values, research.as_deref());
                 format!(
                     "{} {:3.0}% · {} / {}",
                     if v.settings(&values).akku_kwh.is_some() {
@@ -1745,6 +1747,7 @@ fn refresh_nodes(
     jetpacks: Option<Res<Jetpacks>>,
     scanner: Res<ScannerFrame>,
     controller: Option<Res<ControllerFrame>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
     let target = scanner.target;
@@ -1781,9 +1784,9 @@ fn refresh_nodes(
                     .unwrap_or(0.),
                 )
             }
-            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity(&values) > 0.),
+            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity_researched(&values, research.as_deref()) > 0.),
             HudNode::EnergyFill => {
-                width = filled(vehicle.map_or(0., |v| v.energy / v.capacity(&values).max(0.001)))
+                width = filled(vehicle.map_or(0., |v| v.energy / v.capacity_researched(&values, research.as_deref()).max(0.001)))
             }
             HudNode::JetPanel => visible = pack.is_some() && *mode == InputMode::Play,
             HudNode::JetFill => {
@@ -2270,7 +2273,7 @@ fn selected_tool(
     fleet: &Fleet,
     values: &Balancing,
 ) -> String {
-    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values)
+    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values, None)
 }
 fn selected_tool_localized(
     lang: LocalLanguage,
@@ -2279,6 +2282,7 @@ fn selected_tool_localized(
     inventory: &Inventory,
     fleet: &Fleet,
     values: &Balancing,
+    research: Option<&crate::economy::research::ResearchState>,
 ) -> String {
     let number = |v, d| locale::numeric_de(lang, number(v, d));
     if let Some(vehicle) = players
@@ -2286,7 +2290,7 @@ fn selected_tool_localized(
         .and_then(|p| p.vehicle)
         .and_then(|id| fleet.all.get(&id))
     {
-        let cap = vehicle.capacity(values);
+        let cap = vehicle.capacity_researched(values, research);
         let energy = if cap > 0. {
             format!(
                 "{} / {} {} · {}",
