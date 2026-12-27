@@ -239,6 +239,9 @@ struct MenuState {
     last_attempt: Option<MenuAction>,
     /// Wegen eines Verbindungsabbruchs von selbst geöffnet
     opened_by_loss: bool,
+    // Cleared on actual Menu entry, not Playing's exit: Bevy 0.20 also
+    // executes OnExit/OnEnter on set(Playing) while already Playing.
+    round_ui_active: bool,
     paste: Option<(Field, Pasted)>,
     copy_pending: Option<Pasted>,
     /// Mit `--host` gestartet: Einladungscode ins Log schreiben
@@ -295,13 +298,26 @@ fn remember_mode(mode: Res<InputMode>, mut state: ResMut<MenuState>) {
 }
 
 fn enter_menu(mut mode: ResMut<InputMode>, mut state: ResMut<MenuState>) {
+    state.round_ui_active=false;
     *mode = InputMode::Menu;
     state.page = HomePage::Home;
     state.modal = Modal::None;
     state.focus_target = None;
 }
 fn enter_round(mut mode: ResMut<InputMode>, role: Res<Role>, mut state: ResMut<MenuState>) {
+    let guest_snapshot_reentry = state.round_ui_active && *role==Role::Guest;
+    state.round_ui_active=true;
     let invitation = std::mem::take(&mut state.invite_on_entry) && *role == Role::Host;
+    if guest_snapshot_reentry && state.modal!=Modal::None {
+        // A real guest replacement snapshot may re-enter Playing with a new
+        // geometry. Keep the conscious local dialog (including its original
+        // settings transaction and focus); report privacy has its own epoch
+        // lifecycle. An actual Menu visit clears round_ui_active, so entering
+        // a different intentionally started round never inherits this modal.
+        *mode=InputMode::Menu;
+        state.opened_by_loss=false;
+        return;
+    }
     *mode = if invitation {
         InputMode::Menu
     } else {
@@ -2318,7 +2334,8 @@ mod tests {
     // external test state. The settings values are edited by actual actions.
     fn reconnect_ui() -> App {
         let mut app=App::new();
-        app.insert_resource(State::new(GameState::Playing))
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<GameState>()
             .insert_resource(Role::Guest)
             .insert_resource(NetStatus::Connected)
             .insert_resource(InputMode::Play)
@@ -2334,9 +2351,17 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .add_message::<AppExit>()
             .add_observer(on_activate)
+            .add_systems(OnEnter(GameState::Menu),enter_menu)
+            .add_systems(OnEnter(GameState::Playing),enter_round)
+            .add_systems(OnExit(GameState::Playing),leave_round)
             .add_systems(First,remember_mode)
             .add_systems(Update,(toggle_pause,sync_report_modal,follow_status,run_commands).chain());
-        app.update();app
+        app.update();
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::Playing);
+        app.update();
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
+        assert!(app.world().resource::<MenuState>().round_ui_active);
+        app
     }
     fn reconnect_status(app:&mut App,status:NetStatus){
         *app.world_mut().resource_mut::<NetStatus>()=status;
@@ -2376,6 +2401,14 @@ mod tests {
         *app.world_mut().resource_mut::<InputMode>()=InputMode::Play;
         app.update();
         assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        // Exercise the actual Bevy 0.20 same-state lifecycle:
+        // begin_session_with_geometry sets Playing even when already Playing.
+        *app.world_mut().resource_mut::<InputMode>()=InputMode::Play;
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::Playing);
+        app.update();
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
+        assert_eq!(*app.world().resource::<Preferences>(),live);
         reconnect_status(&mut app,NetStatus::Connected);
         assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
         assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
@@ -2391,6 +2424,24 @@ mod tests {
         press_escape(&mut app);
         assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
         assert!(app.world().resource::<NetRequests>().0.is_empty());
+    }
+    #[test]
+    fn e233_intentional_menu_then_new_guest_round_does_not_inherit_prior_dialog(){
+        let mut app=reconnect_ui();
+        press_escape(&mut app);
+        activate_action(&mut app,MenuAction::Options);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
+        // Unlike a replacement snapshot's same-state Playing reentry, an
+        // actual menu visit starts a distinct local UI lifecycle.
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::Menu);
+        app.update();
+        assert!(!app.world().resource::<MenuState>().round_ui_active);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::Playing);
+        app.update();
+        assert!(app.world().resource::<MenuState>().round_ui_active);
+        assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+        assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
     }
     #[test]
     fn e233_same_frame_ready_and_conscious_activation_cannot_hide_new_settings(){
