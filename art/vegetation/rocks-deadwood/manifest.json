@@ -1,0 +1,913 @@
+{
+  "schema": 1,
+  "package": "rocks-deadwood",
+  "license": "CC0-1.0",
+  "generator": "build.py (original, no external inputs)",
+  "status": "candidate-not-runtime-registered",
+  "models": [
+    {
+      "key": "stone_a",
+      "existing_candidate": true,
+      "reference": "assets/nature/models/stone_a.glb",
+      "targets": {
+        "height_m": 0.9771,
+        "footprint_radius_m": 0.601,
+        "min_y_m": -0.1054
+      },
+      "lods": [
+        {
+          "file": "stone_a_lod0.glb",
+          "sha256": "f1ae2d8c9e33ce4a772dd53913cdb25d032ec4d197f0fce6478a719faecec56d",
+          "bytes": 30196,
+          "triangles": 216,
+          "vertices": 648,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss",
+            "granite_vein"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.4174987783736163,
+            -0.1054,
+            -0.47507266201646825
+          ],
+          "bounds_max_m": [
+            0.6009880129125734,
+            0.9771000000000001,
+            0.5009407557974859
+          ],
+          "height_m": 0.9771000000000001,
+          "footprint_radius_m": 0.6009999999999999,
+          "min_y_m": -0.1054,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_a_lod1.glb",
+          "sha256": "d74c9fe10e280a6809f962b34b0be6c295f956e6247b6074f8741dcb0f2b51c1",
+          "bytes": 16104,
+          "triangles": 96,
+          "vertices": 288,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.4362218386527078,
+            -0.1054,
+            -0.4949986180778603
+          ],
+          "bounds_max_m": [
+            0.5333378961018855,
+            0.9771000000000001,
+            0.5160505887900649
+          ],
+          "height_m": 0.9771000000000001,
+          "footprint_radius_m": 0.601,
+          "min_y_m": -0.1054,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_a_lod2.glb",
+          "sha256": "473b65997e217e9f2a12e7126c8b9fe7109877c560d24e9426fb79ca5e9a40e2",
+          "bytes": 9820,
+          "triangles": 48,
+          "vertices": 144,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_light",
+            "granite_moss"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.4143250438037236,
+            -0.1054,
+            -0.5041516674929775
+          ],
+          "bounds_max_m": [
+            0.5352412642391485,
+            0.9771000000000001,
+            0.531603136830762
+          ],
+          "height_m": 0.9771000000000001,
+          "footprint_radius_m": 0.601,
+          "min_y_m": -0.1054,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "stone_b",
+      "existing_candidate": true,
+      "reference": "assets/nature/models/stone_b.glb",
+      "targets": {
+        "height_m": 1.0034,
+        "footprint_radius_m": 0.79,
+        "min_y_m": -0.1214
+      },
+      "lods": [
+        {
+          "file": "stone_b_lod0.glb",
+          "sha256": "6db8f15604782857562c3f40dc117c3d1ba65d78fd62b533b6a2960dee0eeae5",
+          "bytes": 30164,
+          "triangles": 216,
+          "vertices": 648,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss",
+            "granite_vein"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.789163460796374,
+            -0.1214,
+            -0.5974827134027055
+          ],
+          "bounds_max_m": [
+            0.5638095191471887,
+            1.0034,
+            0.521448191543974
+          ],
+          "height_m": 1.0034,
+          "footprint_radius_m": 0.79,
+          "min_y_m": -0.1214,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_b_lod1.glb",
+          "sha256": "cc25e18b65fa418b7c02ea8033682a324aa0c0f5acd465f4948eb2bbf5f9b483",
+          "bytes": 16064,
+          "triangles": 96,
+          "vertices": 288,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.789163460796374,
+            -0.1214,
+            -0.591119371828573
+          ],
+          "bounds_max_m": [
+            0.4859000568185815,
+            1.0034,
+            0.4990491946384264
+          ],
+          "height_m": 1.0034,
+          "footprint_radius_m": 0.79,
+          "min_y_m": -0.1214,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_b_lod2.glb",
+          "sha256": "a72ed1e2944330a6bc65351c2ddc9ccb2ef3fdf22405b225b5c7fb399adef2a8",
+          "bytes": 9792,
+          "triangles": 48,
+          "vertices": 144,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_light",
+            "granite_moss"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.7375384683389754,
+            -0.1214,
+            -0.7502123355030165
+          ],
+          "bounds_max_m": [
+            0.7079315378504635,
+            1.0034,
+            0.6547417303408424
+          ],
+          "height_m": 1.0034,
+          "footprint_radius_m": 0.7899999999999999,
+          "min_y_m": -0.1214,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "stone_tall",
+      "existing_candidate": true,
+      "reference": "assets/nature/models/stone_tall.glb",
+      "targets": {
+        "height_m": 1.9434,
+        "footprint_radius_m": 0.5676,
+        "min_y_m": -0.2096
+      },
+      "lods": [
+        {
+          "file": "stone_tall_lod0.glb",
+          "sha256": "ebd2ae93cc6bec2ce60e0997ac94bff34929071e69d08223b89cd5a694f16f18",
+          "bytes": 27988,
+          "triangles": 216,
+          "vertices": 648,
+          "materials": [
+            "slate",
+            "slate_dark",
+            "slate_light",
+            "slate_vein"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.5581898124620936,
+            -0.2096,
+            -0.4438894732657191
+          ],
+          "bounds_max_m": [
+            0.42692357168320466,
+            1.9434,
+            0.4289437384897357
+          ],
+          "height_m": 1.9434,
+          "footprint_radius_m": 0.5676,
+          "min_y_m": -0.2096,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_tall_lod1.glb",
+          "sha256": "89db650e63bd8b95132b0a960cf7d887f23e30a5c59c710c52beeeeae687996f",
+          "bytes": 13924,
+          "triangles": 96,
+          "vertices": 288,
+          "materials": [
+            "slate",
+            "slate_dark",
+            "slate_light"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.5218870839270022,
+            -0.2096,
+            -0.46875771033107416
+          ],
+          "bounds_max_m": [
+            0.44328052576534804,
+            1.9434,
+            0.39449582541437567
+          ],
+          "height_m": 1.9434,
+          "footprint_radius_m": 0.5676,
+          "min_y_m": -0.2096,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_tall_lod2.glb",
+          "sha256": "78a0c1d17d03b28da77b4b0c4c63e6863a0d7b3fdc19761add00c6c8969c0d5a",
+          "bytes": 8712,
+          "triangles": 48,
+          "vertices": 144,
+          "materials": [
+            "slate",
+            "slate_dark",
+            "slate_light"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.5623449829412875,
+            -0.2096,
+            -0.43201065311212733
+          ],
+          "bounds_max_m": [
+            0.4121210844614816,
+            1.9434,
+            0.3673504347338091
+          ],
+          "height_m": 1.9434,
+          "footprint_radius_m": 0.5676,
+          "min_y_m": -0.2096,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "stone_cluster",
+      "existing_candidate": true,
+      "reference": "assets/nature/models/stone_cluster.glb",
+      "targets": {
+        "height_m": 1.5929,
+        "footprint_radius_m": 0.9675,
+        "min_y_m": -0.1017
+      },
+      "lods": [
+        {
+          "file": "stone_cluster_lod0.glb",
+          "sha256": "57abea0c39b6c91fe26e855424ad9d0c3a5889ab37c39fed1be90204b1a9ac0c",
+          "bytes": 87512,
+          "triangles": 648,
+          "vertices": 1944,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss",
+            "granite_vein"
+          ],
+          "mesh_parts": 3,
+          "bounds_min_m": [
+            -0.7229349508517605,
+            -0.1017,
+            -0.4969512396056756
+          ],
+          "bounds_max_m": [
+            0.8713428288524633,
+            1.5929,
+            0.9250104302227197
+          ],
+          "height_m": 1.5929,
+          "footprint_radius_m": 0.9675000000000001,
+          "min_y_m": -0.1017,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_cluster_lod1.glb",
+          "sha256": "eedee83815cf6647d9de6ed8b0419829721a07a6b3bbe54706e5762cef5806ec",
+          "bytes": 45684,
+          "triangles": 288,
+          "vertices": 864,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss"
+          ],
+          "mesh_parts": 3,
+          "bounds_min_m": [
+            -0.7354761683761469,
+            -0.1017,
+            -0.49850019740619356
+          ],
+          "bounds_max_m": [
+            0.8874660819059735,
+            1.5929,
+            0.9455216222640331
+          ],
+          "height_m": 1.5929,
+          "footprint_radius_m": 0.9674999999999999,
+          "min_y_m": -0.1017,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "stone_cluster_lod2.glb",
+          "sha256": "e7f6e3b02cee9ecabcdfb4829b1d97849d0139bbbebbad6f25eedbc442fedc81",
+          "bytes": 27276,
+          "triangles": 144,
+          "vertices": 432,
+          "materials": [
+            "granite",
+            "granite_dark",
+            "granite_light",
+            "granite_moss"
+          ],
+          "mesh_parts": 3,
+          "bounds_min_m": [
+            -0.6794178652430531,
+            -0.1017,
+            -0.44202554328171545
+          ],
+          "bounds_max_m": [
+            0.8274331641708442,
+            1.5929,
+            0.9333120186098964
+          ],
+          "height_m": 1.5929,
+          "footprint_radius_m": 0.9675000000000001,
+          "min_y_m": -0.1017,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "basalt_spire",
+      "existing_candidate": true,
+      "reference": "assets/nature/models/basalt_spire.glb",
+      "targets": {
+        "height_m": 2.1513,
+        "footprint_radius_m": 0.7943,
+        "min_y_m": -0.0293
+      },
+      "lods": [
+        {
+          "file": "basalt_spire_lod0.glb",
+          "sha256": "589d0ee407b70af85e4d31301a5afa31fd4ffc1530d7fb1b04ac477b14cd480b",
+          "bytes": 101224,
+          "triangles": 768,
+          "vertices": 2304,
+          "materials": [
+            "basalt",
+            "basalt_ash",
+            "basalt_dark",
+            "basalt_top",
+            "basalt_warm"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.5723539225641365,
+            -0.0293,
+            -0.3960818760682722
+          ],
+          "bounds_max_m": [
+            0.7338684646438924,
+            2.1513,
+            0.7215681291973867
+          ],
+          "height_m": 2.1513,
+          "footprint_radius_m": 0.7943,
+          "min_y_m": -0.0293,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "basalt_spire_lod1.glb",
+          "sha256": "9ed8dc9e872a6469d9bdd75b7a3c661d3ff2b2b18d0bf0d843c8c0d5a601f060",
+          "bytes": 42592,
+          "triangles": 288,
+          "vertices": 864,
+          "materials": [
+            "basalt",
+            "basalt_dark",
+            "basalt_top"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.5707909322446689,
+            -0.0293,
+            -0.39546061219502027
+          ],
+          "bounds_max_m": [
+            0.7358424426665926,
+            2.1513,
+            0.7257262135614859
+          ],
+          "height_m": 2.1513,
+          "footprint_radius_m": 0.7943,
+          "min_y_m": -0.0293,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "basalt_spire_lod2.glb",
+          "sha256": "90dc70e49288651a1f2cf3649f1a839400aef22626c59def38e3a565a51d765c",
+          "bytes": 32208,
+          "triangles": 192,
+          "vertices": 576,
+          "materials": [
+            "basalt",
+            "basalt_dark",
+            "basalt_top"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.5696332531542138,
+            -0.0293,
+            -0.40134933990340993
+          ],
+          "bounds_max_m": [
+            0.7369380293871697,
+            2.1513,
+            0.7364280973816233
+          ],
+          "height_m": 2.1513,
+          "footprint_radius_m": 0.7943000000000001,
+          "min_y_m": -0.0293,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "basalt_cluster",
+      "existing_candidate": true,
+      "reference": "assets/nature/models/basalt_cluster.glb",
+      "targets": {
+        "height_m": 1.1015,
+        "footprint_radius_m": 0.8008,
+        "min_y_m": -0.0292
+      },
+      "lods": [
+        {
+          "file": "basalt_cluster_lod0.glb",
+          "sha256": "c0a356f938dbfb7813276c9afea2d3378cd0e019421fd56d01c96eaedc8fb807",
+          "bytes": 100372,
+          "triangles": 768,
+          "vertices": 2304,
+          "materials": [
+            "basalt",
+            "basalt_ash",
+            "basalt_dark",
+            "basalt_top",
+            "basalt_warm"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.6736201157914092,
+            -0.0292,
+            -0.5046146796482819
+          ],
+          "bounds_max_m": [
+            0.7065848864810492,
+            1.1015,
+            0.678973651451241
+          ],
+          "height_m": 1.1015,
+          "footprint_radius_m": 0.8008000000000001,
+          "min_y_m": -0.0292,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "basalt_cluster_lod1.glb",
+          "sha256": "94b6e047ee6f0100b7b3089d5decb5aa1c711d091a9c7f38bb7b9621b5abc67d",
+          "bytes": 42624,
+          "triangles": 288,
+          "vertices": 864,
+          "materials": [
+            "basalt",
+            "basalt_dark",
+            "basalt_top"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.6726925619344079,
+            -0.0292,
+            -0.5034762588477615
+          ],
+          "bounds_max_m": [
+            0.7080521465643187,
+            1.1015,
+            0.680680749801048
+          ],
+          "height_m": 1.1015,
+          "footprint_radius_m": 0.8008,
+          "min_y_m": -0.0292,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "basalt_cluster_lod2.glb",
+          "sha256": "8e33965e147545ee26ccd9002ed13fe3fd11ece71958792e049ab0dbc079cee2",
+          "bytes": 32244,
+          "triangles": 192,
+          "vertices": 576,
+          "materials": [
+            "basalt",
+            "basalt_dark",
+            "basalt_top"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.6709085804528665,
+            -0.0292,
+            -0.5100387992018116
+          ],
+          "bounds_max_m": [
+            0.7086298493590741,
+            1.1015,
+            0.6935487786515848
+          ],
+          "height_m": 1.1015,
+          "footprint_radius_m": 0.8008,
+          "min_y_m": -0.0292,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "fallen_log",
+      "existing_candidate": false,
+      "reference": null,
+      "targets": {
+        "height_m": 0.64,
+        "footprint_radius_m": 1.42,
+        "min_y_m": -0.07
+      },
+      "lods": [
+        {
+          "file": "fallen_log_lod0.glb",
+          "sha256": "265b469561f9a7878093c441bc7ffd613b652db06f2b68481fca08e43f13ef4c",
+          "bytes": 97440,
+          "triangles": 828,
+          "vertices": 2484,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "wood",
+            "wood_core",
+            "wood_light",
+            "wood_ring"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -1.4067082386157315,
+            -0.07,
+            -0.3883660692359472
+          ],
+          "bounds_max_m": [
+            1.3988843930155863,
+            0.6399999999999999,
+            0.4337891268399026
+          ],
+          "height_m": 0.6399999999999999,
+          "footprint_radius_m": 1.4199999999999997,
+          "min_y_m": -0.07,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "fallen_log_lod1.glb",
+          "sha256": "73922a44599a8a3201e02ade8263deba5bfe71c91dd3619f7cc0170415f1a05d",
+          "bytes": 41696,
+          "triangles": 312,
+          "vertices": 936,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "wood",
+            "wood_core",
+            "wood_light",
+            "wood_ring"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -1.4051570683785881,
+            -0.07,
+            -0.37457822919489453
+          ],
+          "bounds_max_m": [
+            1.398404520731209,
+            0.6399999999999999,
+            0.43952124671745724
+          ],
+          "height_m": 0.6399999999999999,
+          "footprint_radius_m": 1.4200000000000002,
+          "min_y_m": -0.07,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "fallen_log_lod2.glb",
+          "sha256": "620d891209c8a1986a6b7b05e8c016a2e4994ae5d78d407352dbadb76dd5d631",
+          "bytes": 19584,
+          "triangles": 128,
+          "vertices": 384,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "wood",
+            "wood_core"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -1.4155316601552788,
+            -0.07,
+            -0.3773438248025207
+          ],
+          "bounds_max_m": [
+            1.389409149113029,
+            0.6399999999999999,
+            0.45460446515334496
+          ],
+          "height_m": 0.6399999999999999,
+          "footprint_radius_m": 1.4200000000000004,
+          "min_y_m": -0.07,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "root_stump",
+      "existing_candidate": false,
+      "reference": null,
+      "targets": {
+        "height_m": 0.82,
+        "footprint_radius_m": 0.74,
+        "min_y_m": -0.08
+      },
+      "lods": [
+        {
+          "file": "root_stump_lod0.glb",
+          "sha256": "d1f918982469aabd44f9f9f55a1742c9b4b627568ebffb4282f579d1acf29139",
+          "bytes": 68444,
+          "triangles": 560,
+          "vertices": 1680,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "wood",
+            "wood_core",
+            "wood_light",
+            "wood_ring"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.7152498078890789,
+            -0.08,
+            -0.6616308535427213
+          ],
+          "bounds_max_m": [
+            0.6041611942953773,
+            0.82,
+            0.6929264916819378
+          ],
+          "height_m": 0.82,
+          "footprint_radius_m": 0.74,
+          "min_y_m": -0.08,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "root_stump_lod1.glb",
+          "sha256": "1a08e9e57eb64d969ec736ab8d35a3e48cef4343e71eeb9d7499b08a6e420106",
+          "bytes": 28636,
+          "triangles": 192,
+          "vertices": 576,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "wood",
+            "wood_core",
+            "wood_light",
+            "wood_ring"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.7264050158815385,
+            -0.08,
+            -0.6157924198069817
+          ],
+          "bounds_max_m": [
+            0.6795712900470855,
+            0.82,
+            0.6331269835138217
+          ],
+          "height_m": 0.82,
+          "footprint_radius_m": 0.74,
+          "min_y_m": -0.08,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "root_stump_lod2.glb",
+          "sha256": "1a3b27656e0fe48d4223945eeb5c58e22488a12b7354f3345c6f02876f0e56a8",
+          "bytes": 16088,
+          "triangles": 96,
+          "vertices": 288,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "wood",
+            "wood_core"
+          ],
+          "mesh_parts": 1,
+          "bounds_min_m": [
+            -0.5886162265777021,
+            -0.08,
+            -0.6329499472400436
+          ],
+          "bounds_max_m": [
+            0.616654169209403,
+            0.82,
+            0.6589079357392497
+          ],
+          "height_m": 0.82,
+          "footprint_radius_m": 0.7400000000000001,
+          "min_y_m": -0.08,
+          "ground_anchor": "Ground"
+        }
+      ]
+    },
+    {
+      "key": "twig_pebble_group",
+      "existing_candidate": false,
+      "reference": null,
+      "targets": {
+        "height_m": 0.22,
+        "footprint_radius_m": 0.58,
+        "min_y_m": -0.025
+      },
+      "lods": [
+        {
+          "file": "twig_pebble_group_lod0.glb",
+          "sha256": "e9f823fa5a70760ef6779f150d51ddf7f04451944cf001911f40e47ab1a63b47",
+          "bytes": 135100,
+          "triangles": 1044,
+          "vertices": 3132,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss",
+            "wood",
+            "wood_core",
+            "wood_light",
+            "wood_ring"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.5165396042459115,
+            -0.025,
+            -0.25050281921362066
+          ],
+          "bounds_max_m": [
+            0.5488026976585488,
+            0.22,
+            0.48964080233569335
+          ],
+          "height_m": 0.22,
+          "footprint_radius_m": 0.5800000000000001,
+          "min_y_m": -0.025,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "twig_pebble_group_lod1.glb",
+          "sha256": "2ea7625a397c43b94443d49e7ad2391a4045d03816c5764532b9e6ecb97a8764",
+          "bytes": 84508,
+          "triangles": 576,
+          "vertices": 1728,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "granite",
+            "granite_dark",
+            "granite_lichen",
+            "granite_light",
+            "granite_moss",
+            "wood",
+            "wood_core",
+            "wood_light",
+            "wood_ring"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.5165396042459115,
+            -0.025,
+            -0.24850976385399054
+          ],
+          "bounds_max_m": [
+            0.5488026976585488,
+            0.22,
+            0.48964080233569335
+          ],
+          "height_m": 0.22,
+          "footprint_radius_m": 0.5800000000000001,
+          "min_y_m": -0.025,
+          "ground_anchor": "Ground"
+        },
+        {
+          "file": "twig_pebble_group_lod2.glb",
+          "sha256": "45c78db4dfce73120eb50de0424c8ced3a2da9195740589903f1544c249c3d1e",
+          "bytes": 44900,
+          "triangles": 256,
+          "vertices": 768,
+          "materials": [
+            "bark",
+            "bark_dark",
+            "bark_light",
+            "granite",
+            "granite_dark",
+            "granite_light",
+            "granite_moss",
+            "wood",
+            "wood_core"
+          ],
+          "mesh_parts": 4,
+          "bounds_min_m": [
+            -0.4995143726683136,
+            -0.025,
+            -0.24170368515590954
+          ],
+          "bounds_max_m": [
+            0.5242960753380361,
+            0.22000000000000003,
+            0.4828007098763767
+          ],
+          "height_m": 0.22000000000000003,
+          "footprint_radius_m": 0.5799999999999998,
+          "min_y_m": -0.025,
+          "ground_anchor": "Ground"
+        }
+      ]
+    }
+  ]
+}
