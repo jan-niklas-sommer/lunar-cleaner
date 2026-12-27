@@ -217,6 +217,7 @@ fn capture(world: &World) -> Result<SaveSnapshot, String> {
         session::append_expedition(world,&mut states)?;
         crate::game::station_runtime::append_saved_station(world,&mut states)?;
         crate::economy::geology_income::append_state_blob(world,&mut states)?;
+        crate::planet::reaction_runtime::append_confirmed_archive(world,&mut states,None,true)?;
     if let Some(volume) = ice.volume() {
         let saved = VolumeSave::from_excavation(
             &volume.profile,
@@ -277,6 +278,7 @@ impl CapturedRound {
         session::append_expedition(world,&mut states)?;
         crate::game::station_runtime::append_saved_station(world,&mut states)?;
         crate::economy::geology_income::append_state_blob(world,&mut states)?;
+        crate::planet::reaction_runtime::append_confirmed_archive(world,&mut states,None,true)?;
         let stored = if let Some(volume) = ice.volume() {
             let depth = volume.excavation.depth();
             // DPT1 uses an 8-byte batch header plus a 28-byte record
@@ -601,10 +603,12 @@ impl SaveWork {
             }
             let mode_changed=session::mode::mode_blob(&prior.states)?!=new_mode.as_deref();
             let station_changed=crate::game::station_runtime::saved_station_blob(&prior.states)?!=new_station.as_deref();
-            if mode_changed||station_changed{
+            let natural_active=prior.states.iter().any(|b|b.key==crate::planet::reaction_runtime::NATURAL_SOURCE_KEY)||prepared.natural.is_some();
+            if mode_changed||station_changed||natural_active{
                 let old=prepare_cancellable(&registry_only,prior,cancel)?;
                 if mode_changed{validate_mode_successor(&old,&prepared,None,&ctx)?;}
                 validate_persisted_station_successor(&old,&prepared)?;
+                if natural_active{validate_persisted_natural_successor(&old,&prepared)?;}
             }
         }
         let file = stage_sections(
@@ -657,6 +661,7 @@ pub struct Prepared {
     mode: Option<session::mode::ModeRecord>,
     expedition: Option<session::PreparedExpedition>,
     station:Option<crate::game::station_runtime::PreparedStation>,
+    natural:Option<crate::planet::reaction_runtime::ReactionRuntime>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -684,6 +689,7 @@ fn prepare_cancellable_profile(
     let expedition_archive=session::take_expedition(&mut blobs)?;
     let station_saved=crate::game::station_runtime::take_saved_station(&mut blobs)?;
     let geology=crate::economy::geology_income::take_state_blob(&mut blobs)?;
+    let natural=crate::planet::reaction_runtime::take_archive(&mut blobs)?;
     values
         .validate()
         .map_err(|e| format!("Ungültige Rundenwerte: {e}"))?;
@@ -764,6 +770,7 @@ fn prepare_cancellable_profile(
         volume.as_ref(),&grid,&states,&values)?;
     let station=crate::game::station_runtime::prepare_saved_station(station_saved,frozen,confirmed_research,
         volume.as_ref(),&grid,&values,&states,None)?;
+    let natural=crate::planet::reaction_runtime::prepare_saved_archive(natural,volume.as_ref(),&grid,mode.as_ref(),frozen,confirmed_research)?;
     check_cancel(cancel)?;
     // Einladungen gehören nicht ins Savegame. Beim Wiederaufnehmen ist der Gast
     // erst nach einem neuen Beitritt online. Alte Tastendrücke sind keine Aufträge.
@@ -820,12 +827,16 @@ fn prepare_cancellable_profile(
         mode,
         expedition,
         station,
+        natural,
     })
 }
 
 /// Replacing a mode-aware V4 or CP02 planet retains its exact lineage, frozen
 /// geometry/profile and proven previous balance. A new head is admitted only
 /// through the same safe forward E159 rules as the live authenticated guest.
+pub(super) fn validate_persisted_natural_successor(old:&Prepared,next:&Prepared)->Result<(),String>{
+    crate::planet::reaction_runtime::preserve_saved_archive(old.natural.as_ref(),next.natural.as_ref())
+}
 fn validate_persisted_station_successor(old:&Prepared,next:&Prepared)->Result<(),String>{
     let old_state=old.station.as_ref().and_then(|s|s.snapshot());
     crate::game::station_runtime::validate_station_successor(old_state.as_ref(),next.station.as_ref())
@@ -1044,6 +1055,7 @@ impl Prepared {
         session::install_expedition(world,self.expedition.take())
             .expect("exact expedition prepared and validated before save publication");
         crate::game::station_runtime::install_prepared_station(world,self.station.take(),true);
+        crate::planet::reaction_runtime::install_saved_archive(world,self.natural.take());
         crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Loaded)
             .expect("sandbox context validated before save publication");
         let history_epoch = world.resource::<session::SnapshotEpoch>().0;

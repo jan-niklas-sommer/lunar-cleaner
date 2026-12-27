@@ -263,6 +263,7 @@ pub(crate) struct HostDepth {
     last_rule_head: Option<session::mode::RuleRevisionHead>,
     last_station:Option<crate::game::station_runtime::StationWire>,
     last_geology_seq:Option<u64>,
+    last_natural_revision:Option<u64>,
     last_sandbox: Option<crate::game::sandbox::Snapshot>,
 }
 impl HostDepth {
@@ -276,7 +277,11 @@ impl HostDepth {
         self.last_rule_head = None;
         self.last_station=None;
         self.last_geology_seq=None;
+        self.last_natural_revision=None;
         self.last_sandbox = None;
+    }
+    pub(super) fn natural_changed(&self,world:&World)->bool{
+        crate::planet::reaction_runtime::host_source_changed(world,self.last_natural_revision)
     }
     pub(super) fn station_changed(&self,world:&World)->bool{
         crate::game::station_runtime::host_station_changed(world,self.last_station.as_ref())
@@ -350,6 +355,7 @@ impl HostDepth {
         let station=crate::game::station_runtime::append_host_station(world,&mut states,None,true)?;
         crate::economy::geology_income::append_state_blob(world,&mut states)?;
         let geology_seq=volume.geology_income.as_ref().map(|g|g.last_seq());
+        let natural_revision=crate::planet::reaction_runtime::append_confirmed_archive(world,&mut states,None,true)?;
         let sandbox=crate::game::sandbox::append_host(world,&mut states,volume.simulation_tick)?;
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
@@ -384,6 +390,7 @@ impl HostDepth {
         self.last_rule_head=session::rules::revision_head(world);
         self.last_station=station;
         self.last_geology_seq=geology_seq;
+        self.last_natural_revision=natural_revision;
         clear_dirty(world);
         Ok(HostFrame::Snapshot(offer))
     }
@@ -451,6 +458,7 @@ impl HostDepth {
             })
             .collect();
         let sandbox=crate::game::sandbox::append_host(world,&mut states,volume.simulation_tick)?;
+        let natural_revision=crate::planet::reaction_runtime::append_confirmed_archive(world,&mut states,self.last_natural_revision,false)?;
         let meta = DeltaMeta {
             id,
             simulation_tick: volume.simulation_tick,
@@ -477,6 +485,7 @@ impl HostDepth {
         self.last_rule_head=rule_head;
         self.last_station=station;
         self.last_geology_seq=geology_seq;
+        self.last_natural_revision=natural_revision;
         clear_dirty(world);
         Ok(HostFrame::Delta(DeltaOffer {
             meta,
@@ -998,6 +1007,7 @@ impl GuestDepth {
         if self.verified_mode.is_some(){
             let old=world.get_resource::<IceWorld>().and_then(|i|i.volume()).and_then(|v|v.geology_income.as_ref());
             crate::economy::geology_income::preserve_successor(old,prepared.volume.geology_income.as_ref())?;
+            crate::planet::reaction_runtime::preserve_guest_archive(world.get_resource::<crate::planet::reaction_runtime::GuestReactionView>(),prepared.natural.as_ref())?;
         }
         self.verified_mode=Some(prepared.mode.clone());
         self.verified_expedition=Some(prepared.expedition.as_ref().map(|p|p.settings.clone()));
@@ -1317,6 +1327,7 @@ struct PreparedVolumeSnapshot {
     expedition: Option<session::PreparedExpedition>,
     station:Option<crate::game::station_runtime::PreparedStation>,
     sandbox: crate::game::sandbox::SandboxReplica,
+    natural:Option<crate::planet::reaction_runtime::GuestReactionView>,
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
@@ -1349,6 +1360,7 @@ fn prepare_volume_snapshot(
     let expedition_archive=session::take_expedition(&mut blobs)?;
     let station_wire=crate::game::station_runtime::take_host_station(&mut blobs)?;
     let geology=crate::economy::geology_income::take_state_blob(&mut blobs)?;
+    let natural=crate::planet::reaction_runtime::take_archive(&mut blobs)?;
     let sandbox=crate::game::sandbox::take_wire(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
@@ -1408,12 +1420,14 @@ fn prepare_volume_snapshot(
     let expedition=session::prepare_expedition(expedition_archive,mode.as_ref(),crate::test_world::for_world(world),
         Some(&volume),&grid,&states,&values)?;
     let station=crate::game::station_runtime::prepare_host_station(station_wire,campaign.as_ref(),research.as_ref(),Some(&volume),&grid,&values,&states,None)?;
+    let natural=crate::planet::reaction_runtime::prepare_guest_archive(natural,&volume,&grid,mode.as_ref(),campaign.as_ref(),research.as_ref())?;
     if let Some(cancel)=cancel { ensure_not_canceled(cancel)?; }
     Ok(PreparedVolumeSnapshot {
         mode,
         expedition,
         station,
         sandbox,
+        natural,
         campaign,
         research,
         values,
@@ -1432,6 +1446,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
         expedition,
         station,
         sandbox,
+        natural,
         campaign,
         research,
         values,
@@ -1489,6 +1504,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     session::install_expedition(world,expedition)
         .expect("exact expedition prepared and validated before host snapshot publication");
     crate::game::station_runtime::install_prepared_station(world,station,true);
+    crate::planet::reaction_runtime::install_guest_archive(world,natural);
     crate::game::sandbox::install_guest_delta(world,sandbox);
     crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Guest)
         .expect("sandbox context and replica validated before host snapshot publication");
@@ -1526,6 +1542,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     let station_wire=crate::game::station_runtime::take_host_station(&mut meta.states)?;
     let station_before=crate::game::station_runtime::StationSave::capture(world);
     let geology_candidate=crate::economy::geology_income::take_state_blob(&mut meta.states)?;
+    let natural=crate::planet::reaction_runtime::take_archive(&mut meta.states)?;
     let sandbox=crate::game::sandbox::take_wire(&mut meta.states)?;
     crate::game::sandbox::validate_delta(world,&sandbox,meta.simulation_tick)?;
     let floor=meta.accounting.last_seq();
@@ -1624,7 +1641,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
         .collect();
     // E97's touched-field checkpoint is itself atomic: any bad mask,
     // residual, ledger sum or reopened completed field rolls back all tiles.
-    let (staged_expedition,staged_station)=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+    let (staged_expedition,staged_station,staged_natural)=world.resource_scope(|world, mut ice: Mut<IceWorld>| {
         let grid = world.resource::<PlanetGrid>();
         let v = ice.volume_mut().ok_or("Volumenrunde fehlt.")?;
         let baseline = v.strata.baseline(grid, &v.relief);
@@ -1650,6 +1667,9 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
             if station.is_some(){crate::game::station_runtime::validate_station_successor(station_before.as_ref(),station.as_ref())?;}
             Ok(station)
         })(){Ok(p)=>p,Err(e)=>{v.excavation.rollback_replica_update(checkpoint);return Err(e);}};
+        let natural=match crate::planet::reaction_runtime::prepare_guest_delta(world,natural,v,grid,meta.simulation_tick,floor,&fields,staged_geology.as_ref()){
+            Ok(p)=>p,Err(e)=>{v.excavation.rollback_replica_update(checkpoint);return Err(e);}
+        };
         v.excavation.commit_replica_update(checkpoint);
         v.accounting.install_update(account);
         v.geology_income=staged_geology;
@@ -1658,10 +1678,11 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
             tiles.iter().map(|(k, _)| *k),
             meta.fields.iter().map(|(h, _)| *h),
         );
-        Ok::<_, String>((extension,station))
+        Ok::<_, String>((extension,station,natural))
     })?;
     Replication::install_changes(world, prepared);
     session::install_expedition_delta(world,staged_expedition);
+    crate::planet::reaction_runtime::install_guest_archive(world,staged_natural);
     super::mode_sync::install_delta(world,rule_change);
     crate::game::sandbox::install_guest_delta(world,sandbox);
     if let Some((state, feedback)) = research {

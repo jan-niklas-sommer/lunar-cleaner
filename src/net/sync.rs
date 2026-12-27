@@ -357,6 +357,8 @@ fn to_menu(world: &mut World) {
         next.reset();
     }
     crate::game::sandbox::clear_round(world);
+    world.remove_resource::<crate::planet::reaction_runtime::ReactionRuntime>();
+    world.remove_resource::<crate::planet::reaction_runtime::GuestReactionView>();
     world.remove_resource::<crate::session::mode::ModeRecord>();
     super::mode_sync::clear_join_offer(world);
     crate::session::rules::clear_pending(world);
@@ -755,7 +757,7 @@ fn host_send_volume(world: &mut World, link: &mut NetLink) {
             .changes_with_pose_refresh(world, host.depth.pose_refresh_needed())
     };
     host.idle_ticks += 1;
-    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && !host.depth.station_changed(world) && !host.depth.sandbox_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
+    if !dirty && states.is_empty() && !catchup && !host.depth.rule_revision_changed(world) && !host.depth.station_changed(world) && !host.depth.sandbox_changed(world) && !host.depth.natural_changed(world) && host.idle_ticks < HEARTBEAT_TICKS {
         return;
     }
     host.idle_ticks = 0;

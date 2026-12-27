@@ -1134,6 +1134,9 @@ impl ReactionQueue {
         Ok(())
     }
 
+    pub(crate) fn confirmed_stamp(&self) -> (u64, Option<u64>) {
+        (self.last_tick, self.last_seq)
+    }
     pub fn snapshot(&self) -> ReactionSnapshot {
         ReactionSnapshot {
             version: LAYOUT_VERSION,

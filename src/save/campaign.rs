@@ -590,11 +590,13 @@ pub(super) fn stage_round(
         }
         // Pay-state never disappears or changes immutable layout on overwrite.
         let station_active=crate::game::station_runtime::saved_station_blob(&prior.states)?.is_some()||prepared.station.is_some();
-        let geology_active=prior.states.iter().any(|b|b.key==crate::economy::geology_income::KEY)
+        let geology_active=prior.states.iter().any(|b|b.key==crate::economy::geology_income::KEY||b.key==crate::economy::geology_income::NATURAL_KEY)
             ||prepared.volume.as_ref().and_then(|v|v.geology_income.as_ref()).is_some();
-        if station_active||geology_active{
+        let natural_active=prior.states.iter().any(|b|b.key==crate::planet::reaction_runtime::NATURAL_SOURCE_KEY)||prepared.natural.is_some();
+        if station_active||geology_active||natural_active{
             let old=prepare_cancellable_profile(registry,prior.clone(),cancel,a.frozen_profile.as_ref(),a.research.as_ref())?;
             if station_active{super::validate_persisted_station_successor(&old,&prepared)?;}
+            if natural_active{super::validate_persisted_natural_successor(&old,&prepared)?;}
             if geology_active{crate::economy::geology_income::preserve_successor(old.volume.as_ref().and_then(|v|v.geology_income.as_ref()),prepared.volume.as_ref().and_then(|v|v.geology_income.as_ref()))?;}
         }
         // Backup is a complete validated previous generation, not corrupted

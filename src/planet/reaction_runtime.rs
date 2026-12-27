@@ -1058,23 +1058,7 @@ impl GuestReactionView {
             )?;
             queue.validate_expiry(self.catalog.max_active_ticks)?;
             let rows = queue.states().copied().collect::<Vec<_>>();
-            use super::reactions::SourceStatus::*;
-            for (old, new) in self.rows.iter().zip(&rows) {
-                let transition = match old.status {
-                    Dormant => true,
-                    Active => matches!(new.status, Active | Expired | Exhausted),
-                    terminal => new.status == terminal,
-                };
-                if old.source != new.source
-                    || !transition
-                    || new.observed_cover_mm > old.observed_cover_mm
-                    || new.remaining_uj > old.remaining_uj
-                    || new.offered_uj < old.offered_uj
-                    || old.trigger.is_some() && new.trigger != old.trigger
-                {
-                    return Err("E202 changed prior confirmed source status or budget".into());
-                }
-            }
+            validate_rows_forward(&self.rows, &rows)?;
             next.rows = rows;
             next.mass = state.mass;
             next.digest = checksum(bytes);
@@ -1105,6 +1089,259 @@ impl GuestReactionView {
     pub fn witness_identity(&self) -> (u64, u64) {
         (self.layout.identity(), self.digest)
     }
+}
+
+/// Existing save and atomic E103 extensions use one bounded key. A missing
+/// sidecar is valid only for a world without actual natural removal/audit.
+pub(crate) fn take_archive(blobs: &mut Vec<StateBlob>) -> Result<Option<Vec<u8>>, String> {
+    let indices = blobs
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.key.starts_with(NATURAL_PREFIX))
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    match indices.as_slice() {
+        [] => Ok(None),
+        [i] if blobs[*i].key == NATURAL_SOURCE_KEY
+            && blobs[*i].data.len() <= MAX_NET_SAVE_BYTES =>
+        {
+            let data = blobs.remove(*i).data;
+            decode_payload(&data)?;
+            Ok(Some(data))
+        }
+        _ => Err("E202 incompatible, duplicate or oversized source state".into()),
+    }
+}
+fn require_campaign_source(
+    mode: Option<&crate::session::mode::ModeRecord>,
+    frozen: Option<&crate::session::FrozenCampaignProfile>,
+    research: Option<&crate::economy::research::ResearchState>,
+) -> Result<(), String> {
+    if mode.is_none_or(|m| m.mode() != crate::session::mode::WorldMode::Campaign)
+        || frozen.is_none()
+        || research.is_none()
+    {
+        return Err("E202 source archive requires exact campaign authority".into());
+    }
+    research
+        .unwrap()
+        .confirmed_geology_rank(frozen.unwrap().settings())?;
+    Ok(())
+}
+pub(crate) fn append_confirmed_archive(
+    world: &bevy::prelude::World,
+    blobs: &mut Vec<StateBlob>,
+    prior: Option<u64>,
+    force: bool,
+) -> Result<Option<u64>, String> {
+    if blobs.iter().any(|b| b.key.starts_with(NATURAL_PREFIX)) {
+        return Err("E202 duplicate source sidecar".into());
+    }
+    let volume = world
+        .get_resource::<super::ice::IceWorld>()
+        .and_then(|i| i.volume());
+    let Some(runtime) = world.get_resource::<ReactionRuntime>() else {
+        if prior.is_some() {
+            return Err("E202 lost active source in same transfer".into());
+        }
+        NaturalMass::default().verify(volume.and_then(|v| v.geology_income.as_ref()))?;
+        return Ok(None);
+    };
+    require_campaign_source(
+        world.get_resource::<crate::session::mode::ModeRecord>(),
+        world.get_resource::<crate::session::FrozenCampaignProfile>(),
+        world.get_resource::<crate::economy::research::ResearchState>(),
+    )?;
+    let volume = volume.ok_or("E202 source has no actual volume round")?;
+    let epoch = world.resource::<crate::session::SnapshotEpoch>().0;
+    let role = *world.resource::<Role>();
+    if role == Role::Guest {
+        return Err("E202 guest cannot emit source archive".into());
+    }
+    let revision = runtime
+        .revision(epoch)
+        .ok_or("E202 missing/faulted active source revision")?;
+    runtime
+        .natural_mass(epoch)
+        .ok_or("E202 source mass missing")?
+        .verify(volume.geology_income.as_ref())?;
+    if force || prior != Some(revision) {
+        let data = runtime
+            .capture(role, epoch, volume, world.resource::<PlanetGrid>())?
+            .ok_or("E202 active source archive missing")?;
+        blobs.push(StateBlob {
+            key: NATURAL_SOURCE_KEY.into(),
+            data,
+        });
+    }
+    Ok(Some(revision))
+}
+pub(crate) fn host_source_changed(world: &bevy::prelude::World, prior: Option<u64>) -> bool {
+    let revision = world.get_resource::<ReactionRuntime>().and_then(|r| {
+        world
+            .get_resource::<crate::session::SnapshotEpoch>()
+            .and_then(|e| r.revision(e.0))
+    });
+    revision != prior
+}
+pub(crate) fn prepare_saved_archive(
+    bytes: Option<Vec<u8>>,
+    volume: Option<&VolumeRound>,
+    grid: &PlanetGrid,
+    mode: Option<&crate::session::mode::ModeRecord>,
+    frozen: Option<&crate::session::FrozenCampaignProfile>,
+    research: Option<&crate::economy::research::ResearchState>,
+) -> Result<Option<ReactionRuntime>, String> {
+    let Some(bytes) = bytes else {
+        NaturalMass::default().verify(volume.and_then(|v| v.geology_income.as_ref()))?;
+        return Ok(None);
+    };
+    require_campaign_source(mode, frozen, research)?;
+    let volume = volume.ok_or("E202 source archive without physical volume")?;
+    let payload = decode_payload(&bytes)?;
+    let assets = verified_packaged_art(&payload.catalog)?;
+    ReactionRuntime::restore(Role::Host, 0, &bytes, volume, grid, &assets, |id| {
+        Some(Cause::Natural(id))
+    })
+    .map(Some)
+}
+pub(crate) fn prepare_guest_archive(
+    bytes: Option<Vec<u8>>,
+    volume: &VolumeRound,
+    grid: &PlanetGrid,
+    mode: Option<&crate::session::mode::ModeRecord>,
+    frozen: Option<&crate::session::FrozenCampaignProfile>,
+    research: Option<&crate::economy::research::ResearchState>,
+) -> Result<Option<GuestReactionView>, String> {
+    let Some(bytes) = bytes else {
+        NaturalMass::default().verify(volume.geology_income.as_ref())?;
+        return Ok(None);
+    };
+    require_campaign_source(mode, frozen, research)?;
+    let payload = decode_payload(&bytes)?;
+    verified_packaged_art(&payload.catalog)?;
+    GuestReactionView::from_confirmed(Role::Guest, 0, &bytes, volume, grid).map(Some)
+}
+pub(crate) fn preserve_saved_archive(
+    old: Option<&ReactionRuntime>,
+    next: Option<&ReactionRuntime>,
+) -> Result<(), String> {
+    match (
+        old.and_then(|r| r.installed.as_ref()),
+        next.and_then(|r| r.installed.as_ref()),
+    ) {
+        (None, None) => Ok(()),
+        (Some(old), Some(next)) => {
+            let before = old.queue.states().copied().collect::<Vec<_>>();
+            let after = next.queue.states().copied().collect::<Vec<_>>();
+            // Records and queue snapshots are immutable owner history, not
+            // new generated sites from the current save path.
+            if old.catalog != next.catalog
+                || !next.mass.extends(&old.mass)
+                || next.queue.confirmed_stamp().0 < old.queue.confirmed_stamp().0
+                || next.queue.confirmed_stamp().1 < old.queue.confirmed_stamp().1
+            {
+                return Err("E202 persisted source catalogue/mass changed".into());
+            }
+            validate_rows_forward(&before, &after)
+        }
+        _ => Err("E202 persisted planet added/removed frozen source catalogue".into()),
+    }
+}
+pub(crate) fn preserve_guest_archive(
+    old: Option<&GuestReactionView>,
+    next: Option<&GuestReactionView>,
+) -> Result<(), String> {
+    match (old, next) {
+        (None, None) => Ok(()),
+        (Some(old), Some(next)) => {
+            if old.catalog != next.catalog
+                || next.last_tick < old.last_tick
+                || next.last_seq < old.last_seq
+                || !next.mass.extends(&old.mass)
+            {
+                return Err("E202 same-world source snapshot rewrites frozen state".into());
+            }
+            validate_rows_forward(&old.rows, &next.rows)
+        }
+        // New source data is not introduced retrospectively by rejoin and
+        // prior installed data cannot disappear from the same world.
+        _ => Err("E202 same-world source snapshot added/removed a frozen catalogue".into()),
+    }
+}
+pub(crate) fn prepare_guest_delta(
+    world: &bevy::prelude::World,
+    bytes: Option<Vec<u8>>,
+    volume: &VolumeRound,
+    grid: &PlanetGrid,
+    tick: u64,
+    seq: Option<u64>,
+    changed_fields: &[HexId],
+    audit: Option<&crate::economy::geology_income::GeologyIncome>,
+) -> Result<Option<GuestReactionView>, String> {
+    match world.get_resource::<GuestReactionView>() {
+        None if bytes.is_none() => {
+            NaturalMass::default().verify(audit)?;
+            Ok(None)
+        }
+        None => Err("E202 live delta has a new source catalogue; require baseline snapshot".into()),
+        Some(old) => old
+            .stage_successor(
+                *world.resource::<Role>(),
+                world.resource::<crate::session::SnapshotEpoch>().0,
+                bytes.as_deref(),
+                volume,
+                grid,
+                tick,
+                seq,
+                changed_fields,
+                audit,
+            )
+            .map(Some),
+    }
+}
+pub(crate) fn install_guest_archive(
+    world: &mut bevy::prelude::World,
+    next: Option<GuestReactionView>,
+) {
+    world.remove_resource::<GuestReactionView>();
+    if let Some(mut view) = next {
+        view.rebind_epoch(world.resource::<crate::session::SnapshotEpoch>().0);
+        world.insert_resource(view);
+    }
+}
+pub(crate) fn install_saved_archive(
+    world: &mut bevy::prelude::World,
+    next: Option<ReactionRuntime>,
+) {
+    world.remove_resource::<ReactionRuntime>();
+    if let Some(mut runtime) = next {
+        runtime.rebind_epoch(world.resource::<crate::session::SnapshotEpoch>().0);
+        world.insert_resource(runtime);
+    }
+}
+fn validate_rows_forward(old: &[SourceState], new: &[SourceState]) -> Result<(), String> {
+    if old.len() != new.len() {
+        return Err("E202 source row count changed".into());
+    }
+    use super::reactions::SourceStatus::*;
+    for (old, new) in old.iter().zip(new) {
+        let transition = match old.status {
+            Dormant => true,
+            Active => matches!(new.status, Active | Expired | Exhausted),
+            terminal => new.status == terminal,
+        };
+        if old.source != new.source
+            || !transition
+            || new.observed_cover_mm > old.observed_cover_mm
+            || new.remaining_uj > old.remaining_uj
+            || new.offered_uj < old.offered_uj
+            || old.trigger.is_some() && new.trigger != old.trigger
+        {
+            return Err("E202 changed prior confirmed source status or budget".into());
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
