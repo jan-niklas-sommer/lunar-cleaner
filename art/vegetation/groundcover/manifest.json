@@ -661,7 +661,7 @@
         {
           "lod": 0,
           "path": "models/alpine_cushion_a_lod0.glb",
-          "triangles": 1488,
+          "triangles": 1704,
           "materials": [
             "alpine_gold",
             "alpine_ivory",
@@ -683,12 +683,12 @@
           ],
           "footprint_radius_m": 0.28,
           "height_m": 0.205,
-          "sha256": "23f62f143523ea18d655d95dd4ba8f4d41266517dbdc5c3a6526712cd4016289"
+          "sha256": "cc2da60120eb1bf839feee8667d34e0f2bb4259023904b865ea4a0b602660b9c"
         },
         {
           "lod": 1,
           "path": "models/alpine_cushion_a_lod1.glb",
-          "triangles": 736,
+          "triangles": 788,
           "materials": [
             "alpine_gold",
             "alpine_ivory",
@@ -710,12 +710,12 @@
           ],
           "footprint_radius_m": 0.28,
           "height_m": 0.205,
-          "sha256": "2b41110fd469a242358f642aaff5697d9c1c212e2a7975108298a48b2980f885"
+          "sha256": "50a9546fbff77831ada6a21b98920736447da001a3f6715914a2aba53d6cbf30"
         },
         {
           "lod": 2,
           "path": "models/alpine_cushion_a_lod2.glb",
-          "triangles": 320,
+          "triangles": 432,
           "materials": [
             "alpine_gold",
             "alpine_ivory",
@@ -737,7 +737,7 @@
           ],
           "footprint_radius_m": 0.28,
           "height_m": 0.205,
-          "sha256": "7e8109c827b1e780f889649465760fcb53f81fa3a7533ab0fd32b9d37d7e2c4f"
+          "sha256": "7ddec6cff369e5b25124d10752caef3eaa35dcf2eedcb80c733a9f244e84ad3b"
         }
       ]
     }

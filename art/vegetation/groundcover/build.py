@@ -18,7 +18,7 @@ MATS={
  'dry_base':('926B54',0,.91),'dry_gold':('BA9A70',0,.9),'dry_pale':('DFCC91',0,.88),'dry_seed':('B28361',0,.9),
  'lichen_edge':('8E9D7E',0,.98),'lichen_gold':('A9B38B',0,.96),'lichen_center':('BAC6A2',0,.96),'lichen_mint':('9CAF91',0,.96),
  'succulent_base':('739A8F',0,.75),'succulent_leaf':('93B6A1',0,.76),'succulent_tip':('C9B294',0,.81),'succulent_core':('BCD1AB',0,.77),
- 'alpine_shadow':('5B8068',0,.93),'alpine_leaf':('7A9B70',0,.91),'alpine_light':('9DB58A',0,.90),'alpine_pad':('A8BF91',0,.91),'alpine_pad_tip':('BACDA0',0,.89),'alpine_ivory':('E2D9AE',0,.89),'alpine_gold':('C9AE6C',0,.91),
+ 'alpine_shadow':('5B8068',0,.93),'alpine_leaf':('7A9B70',0,.91),'alpine_light':('9DB58A',0,.90),'alpine_pad':('91AC82',0,.91),'alpine_pad_tip':('AEC69B',0,.89),'alpine_ivory':('E2D9AE',0,.89),'alpine_gold':('C9AE6C',0,.91),
  'marsh_base':('517F72',0,.86),'marsh_leaf':('78A69B',0,.82),'marsh_tip':('C1C9A0',0,.86),'marsh_seed':('D9C793',0,.9),
 }
 # y-top, radius in metres, lowest y. Existing references exactly assets/nature/manifest.toml.
@@ -206,29 +206,37 @@ def alpine_cushion(key,lod):
    dx,dz=x-a[0],z-a[2];p=(dx*vz-dz*vx)/det;q=(ux*dz-uz*dx)/det
    if min(p,q,1-p-q)>=-1e-7:ys.append(a[1]+p*(b[1]-a[1])+q*(c[1]-a[1]))
   assert ys,'Alpine leaf or flower lacks crown contact';return max(ys)
- # An actual leafy surface, not painted rock: small, solid oval leaf pads
- # track the crown and each lower edge is socketed into its sampled surface.
- rng=random.Random(1937)
- for event in range((30,15,6)[lod]):
-  i=event*(1,2,5)[lod]
-  a=TAU*((i*.61803398875)%1);r=.67*math.sqrt((i+.6)/30);x,z=xy(r,a);z*=.84
-  orient=a+rng.uniform(-.45,.45);u=(math.cos(orient),math.sin(orient));v=(-u[1],u[0]);length=.108+rng.uniform(-.009,.010);width=.048+rng.uniform(-.006,.008)
-  nn=(6,5,4)[lod];pad=[]
-  for frac,dy in ((1,-.009),(.58,.033)):
-   ring=[]
-   for j in range(nn):
-    t=TAU*j/nn;xx=x+frac*(length*math.cos(t)*u[0]+width*math.sin(t)*v[0]);zz=z+frac*(length*math.cos(t)*u[1]+width*math.sin(t)*v[1])
-    ring.append((xx,top_at(xx,zz)+dy,zz))
-   pad.append(ring)
-  m.loft(lambda k,j:'alpine_pad_tip' if (i+j)%3==0 else 'alpine_pad',pad,crease=80,caps=True)
- # A few crown-edge leaf tips curve outward beyond the cushion silhouette.
- for i in range((4,2,0)[lod]):
-  a=TAU*((i*.61803398875)%1);x,z=xy(.76,a);z*=.84;y=top_at(x,z)
-  leaf(m,(x,y-.025,z),a,.16,.075,.062,.025,.24,('alpine_shadow','alpine_leaf','alpine_light'),2,low=True,lightweight=True)
+ # Radial tiers of overlapping rounded leaflet lobes. The dark continuous
+ # center is mostly obscured, so even side views read as foliage, not a boulder.
+ rng=random.Random(1937); serial=0
+ for tier,(radius,count) in enumerate(((.30,7),(.56,12),(.73,16))):
+  # Keep the whole rim and inner crown represented at every distance, even when
+  # micro leaf detail is reduced. Each leaf roots into the real core surface.
+  counts=((7,12,16),(4,7,9),(3,4,6))[lod]
+  for i in range(counts[tier]):
+   j=round(i*count/counts[tier]);a=TAU*j/count+tier*.27; x,z=xy(radius,a);z*=.84
+   orient=a+rng.uniform(-.24,.24);u=(math.cos(orient),math.sin(orient));v=(-u[1],u[0]);y=top_at(x,z)
+   length=(.17,.19,.265)[tier]*rng.uniform(.91,1.08);width=(.115,.11,.13)[tier]*rng.uniform(.90,1.08)
+   # Inner and middle cushion leaves stay entirely supported. Rim leaves arc
+   # outward, with a buried proximal base and rounded free organic tips.
+   nn=(6,5,4)[lod];pad=[];profile=((.64,-.035),(1,.042),(.58,.095)) if lod==0 and tier==2 else ((.94,-.028),(.40,.052)) if lod<=1 else ((.88,-.024),(.43,.066))
+   for frac,dy in profile:
+    ring=[]
+    for k in range(nn):
+     t=TAU*k/nn;xx=x+frac*(length*math.cos(t)*u[0]+width*math.sin(t)*v[0]);zz=z+frac*(length*math.cos(t)*u[1]+width*math.sin(t)*v[1])
+     # Stable concentric tilted cross-sections prevent nonplanar cap winding.
+     # Root is buried at its center, with actual sampled crown supporting it.
+     slope=-.10 if tier==0 else -.25 if tier==1 else -.45
+     yy=y+dy+slope*((xx-x)*u[0]+(zz-z)*u[1])
+     ring.append((xx,yy,zz))
+    pad.append(ring)
+   color=('alpine_light','alpine_pad','alpine_leaf','alpine_pad_tip')[(serial*7+tier)%4]
+   m.loft(lambda k,j:color if k==0 else ('alpine_pad_tip' if serial%4==0 else color),pad,crease=100,caps=True)
+   serial+=1
  # Tiny flower heads: integral five-lobed corolla over a short compact stem;
  # ivory petals merge into the gold center, no floating petals or thin decals.
  for i,(x,z) in enumerate(((.04,.02),(-.32,.22),(.40,-.18),(.16,.40))[:(4,3,2)[lod]]):
-  y=top_at(x,z);phase=i*.71; height=.096-.009*i; radius=.081-.004*i
+  y=top_at(x,z);phase=i*.71; height=.15-.008*i; radius=.081-.004*i
   tip=stem(m,(x,y-.028,z),phase,.006,height,.013,'alpine_leaf',2)
   r0=radius; rr=[]; nn=(10,10,10)[lod]
   for frac,dy in ((.22,-.017),(1,.017),(.34,.012),(.15,.021)) if lod==0 else ((.20,-.017),(1,.017),(.30,.021)):

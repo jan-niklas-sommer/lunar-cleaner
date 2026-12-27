@@ -1,8 +1,8 @@
 [
   {
     "file": "models/alpine_cushion_a_lod0.glb",
-    "triangles": 1488,
-    "vertices": 2243,
+    "triangles": 1704,
+    "vertices": 1875,
     "mesh_nodes": 7,
     "bounds_min_m": [
       -0.2731662094593048,
@@ -22,8 +22,8 @@
   },
   {
     "file": "models/alpine_cushion_a_lod1.glb",
-    "triangles": 736,
-    "vertices": 1103,
+    "triangles": 788,
+    "vertices": 877,
     "mesh_nodes": 7,
     "bounds_min_m": [
       -0.264449805021286,
@@ -43,8 +43,8 @@
   },
   {
     "file": "models/alpine_cushion_a_lod2.glb",
-    "triangles": 320,
-    "vertices": 447,
+    "triangles": 432,
+    "vertices": 519,
     "mesh_nodes": 7,
     "bounds_min_m": [
       -0.2603798508644104,
