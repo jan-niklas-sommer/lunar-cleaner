@@ -1141,10 +1141,11 @@ mod tests {
     fn e156_e158_actual_mode_save_reopen_stable_identity_and_no_overwrite(){
         use crate::{balancing::{freeplay::{FreeplayDraft,Edit},strata::WorldSeed},session::mode::{ModeRecord,WorldMode}};
         let fixture=crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Sandbox);
-        let mut a=test_app();a.insert_resource(fixture.context());
+        let ctx=fixture.context();
+        let mut a=test_app();a.insert_resource(ctx.clone());
         let mut draft=FreeplayDraft::standard(WorldSeed(0x9898)).unwrap();
         draft.edit_batch(draft.revision(),&[Edit::number("welt.radius_m",100.),Edit::number("welt.hex_ziel_m2",500.)]).unwrap();
-        let frozen=draft.freeze();let plan=session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Sandbox,&fixture.context()).unwrap();
+        let frozen=draft.freeze();let plan=session::LocalRoundPlan::prepare_mode(frozen.clone(),WorldMode::Sandbox,&ctx).unwrap();
         plan.install(a.world_mut(),Role::Solo).unwrap();a.world_mut().run_schedule(StateTransition);
         a.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
         let spawn=crate::game::home_base::spawn_for(a.world(),PlayerId::HOST);
@@ -1154,10 +1155,10 @@ mod tests {
         assert_eq!(a.world().resource::<IceWorld>().volume().unwrap().profile,*frozen.volume());
         let slot=default_path_for_world(a.world()).unwrap();
         assert!(slot.file_name().unwrap().to_string_lossy().starts_with("sandbox-"));
-        assert_ne!(slot,fixture.context().default_slot().unwrap());
+        assert_ne!(slot,ctx.default_slot().unwrap());
         save(a.world(),&slot).unwrap();
-        assert!(mode_slots(&fixture.context()).unwrap().iter().any(|s|s.id==record.id()));
-        let mut b=test_app();b.insert_resource(fixture.context());
+        assert!(mode_slots(&ctx).unwrap().iter().any(|s|s.id==record.id()));
+        let mut b=test_app();b.insert_resource(ctx.clone());
         load(b.world(),&slot).unwrap().install(b.world_mut(),Role::Solo);
         b.world_mut().run_schedule(StateTransition);
         assert_eq!(b.world().resource::<ModeRecord>(),&record);
@@ -1165,7 +1166,7 @@ mod tests {
         assert_eq!(default_path_for_world(b.world()).unwrap(),slot);
         save(b.world(),&slot).unwrap();
         let old=fs::read(&slot).unwrap();
-        let other=session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Sandbox,&fixture.context()).unwrap();
+        let other=session::LocalRoundPlan::prepare_mode(frozen,WorldMode::Sandbox,&ctx).unwrap();
         other.install(b.world_mut(),Role::Solo).unwrap();b.world_mut().run_schedule(StateTransition);
         b.world_mut().resource_mut::<Inventory>().tools.insert("atem".into());
         let spawn=crate::game::home_base::spawn_for(b.world(),PlayerId::HOST);
