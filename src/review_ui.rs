@@ -164,7 +164,7 @@ fn local_pair_review(
     players: Res<Players>,
     mut invite_written: Local<bool>,
 ) {
-    if (c.case == "koop-host" || c.case == "scanner:host") && *role == Role::Host && !*invite_written {
+    if (c.case == "koop-host" || c.case == "scanner:host" || c.case.starts_with("ice-sound:mix-host:")) && *role == Role::Host && !*invite_written {
         if let (Some(port), Some(code), Some(path)) = (
             host.port,
             host.code.as_ref(),
@@ -183,7 +183,7 @@ fn local_pair_review(
             }
         }
     }
-    if (c.case.starts_with("koop-")||c.case=="scanner:host"||c.case=="scanner:guest") && c.frames % 120 == 0 {
+    if (c.case.starts_with("koop-")||c.case=="scanner:host"||c.case=="scanner:guest"||c.case.starts_with("ice-sound:mix-")) && c.frames % 120 == 0 {
         info!(
             "REVIEW: local pair role={:?} state={:?} status={:?} connected_players={}",
             *role,
@@ -827,6 +827,7 @@ fn fixture_actions(world: &mut World) {
         return;
     }
     if case.starts_with("volume:coast") { crate::planet::coast::review_step(world, frame, &case); return; }
+    if matches!(case.as_str(), "volume:machines" | "volume:utility") { return; }
     if case.starts_with("volume:") {
         volume_review::frame(world, frame, &case);
         return;
