@@ -27,6 +27,11 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -685,12 +690,175 @@ impl Incoming {
         }
     }
 }
+/// The exact local generation captured when the authenticated transfer is
+/// checksum-complete. A newly selected world/role/session cannot acquire it.
+#[derive(Clone, Copy, Debug)]
+struct StageGuard {
+    epoch: u64,
+    state: GameState,
+    role: Role,
+    player: PlayerId,
+}
+impl StageGuard {
+    fn capture(world: &World) -> Self {
+        Self {
+            epoch: world.resource::<SnapshotEpoch>().0,
+            state: *world.resource::<State<GameState>>().get(),
+            role: *world.resource::<Role>(),
+            player: world.resource::<LocalPlayer>().0,
+        }
+    }
+    fn current(self, world: &World) -> bool {
+        self.epoch == world.resource::<SnapshotEpoch>().0
+            && self.state == *world.resource::<State<GameState>>().get()
+            && self.role == *world.resource::<Role>()
+            && self.player == world.resource::<LocalPlayer>().0
+            && matches!(
+                world.resource::<NextState<GameState>>(),
+                NextState::Unchanged
+            )
+    }
+}
+struct PendingStage {
+    incoming: IncomingSnapshot,
+    guard: StageGuard,
+    since: Instant,
+}
+/// A lease belongs to exactly one GuestDepth connection generation. Dropping
+/// it on reset/leave/new offer cancels computation but does not detach another
+/// worker to contend with it. The persistent per-App slot is reaped separately.
+struct StageLease {
+    serial: u64,
+    id: TransferId,
+    guard: StageGuard,
+    since: Instant,
+    cancel: Arc<AtomicBool>,
+    polls: u64,
+    max_poll_ms: f64,
+}
+impl Drop for StageLease {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+struct RunningStage {
+    serial: u64,
+    cancel: Arc<AtomicBool>,
+    handle: JoinHandle<Result<PreparedVolumeSnapshot, String>>,
+}
+#[derive(Resource, Default)]
+pub(crate) struct SnapshotWorkers {
+    serial: u64,
+    running: Option<RunningStage>,
+}
+impl Drop for SnapshotWorkers {
+    fn drop(&mut self) {
+        if let Some(job) = &self.running {
+            job.cancel.store(true, Ordering::Release);
+        }
+    }
+}
+impl SnapshotWorkers {
+    fn reap_abandoned(&mut self) {
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|job| job.cancel.load(Ordering::Acquire) && job.handle.is_finished())
+        {
+            let job = self.running.take().unwrap();
+            let _ = job.handle.join();
+        }
+    }
+    fn idle(&mut self) -> bool {
+        self.reap_abandoned();
+        self.running.is_none()
+    }
+    fn start(
+        &mut self,
+        pending: PendingStage,
+        registry: Replication,
+    ) -> Result<StageLease, String> {
+        if !self.idle() {
+            return Err("Vorherige Volumenpruefung wird noch abgebrochen.".into());
+        }
+        let serial = self
+            .serial
+            .checked_add(1)
+            .ok_or("Volumen-Staging-Generation uebergelaufen.")?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let token = cancel.clone();
+        let id = pending.incoming.id;
+        let guard = pending.guard;
+        let since = pending.since;
+        let bytes = pending.incoming.bytes;
+        let handle = thread::Builder::new()
+            .name("eisplanet-snapshot-staging".into())
+            .spawn(move || {
+                ensure_not_canceled(&token)?;
+                // No borrow of live ECS, no GPU/assets, scopes or connection.
+                // Registry functions decode only ordinary replicated resources.
+                let mut registry_only = World::new();
+                registry_only.insert_resource(registry);
+                let snapshot = format_v4::decode_payload(&bytes)?;
+                drop(bytes);
+                ensure_not_canceled(&token)?;
+                prepare_volume_snapshot(&registry_only, snapshot, Some(&token))
+            })
+            .map_err(|e| format!("Volumen-Staging-Worker konnte nicht starten: {e}"))?;
+        self.serial = serial;
+        self.running = Some(RunningStage {
+            serial,
+            cancel: cancel.clone(),
+            handle,
+        });
+        Ok(StageLease {
+            serial,
+            id,
+            guard,
+            since,
+            cancel,
+            polls: 0,
+            max_poll_ms: 0.,
+        })
+    }
+    fn poll(&mut self, serial: u64) -> Result<Option<PreparedVolumeSnapshot>, String> {
+        let Some(job) = self.running.as_ref().filter(|j| j.serial == serial) else {
+            return Err("Volumen-Staging-Worker gehoert nicht mehr zur Verbindung.".into());
+        };
+        if !job.handle.is_finished() {
+            return Ok(None);
+        }
+        let job = self.running.take().unwrap();
+        let canceled = job.cancel.load(Ordering::Acquire);
+        let result = job
+            .handle
+            .join()
+            .map_err(|_| "Volumen-Staging-Worker abgebrochen.")?;
+        if canceled {
+            return Err("Volumen-Staging abgebrochen.".into());
+        }
+        result.map(Some)
+    }
+}
+/// Release completed canceled work even if the player stays in the menu and
+/// never reconnects. Never join a running worker on the frame/tick thread.
+pub(crate) fn reap_abandoned_snapshot_jobs(mut workers: ResMut<SnapshotWorkers>) {
+    workers.reap_abandoned();
+}
+fn ensure_not_canceled(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Acquire) {
+        Err("Volumen-Staging abgebrochen.".into())
+    } else {
+        Ok(())
+    }
+}
 #[derive(Default)]
 pub(crate) struct GuestDepth {
     epoch: Option<u64>,
     last: Option<TransferId>,
     incoming: Option<Incoming>,
-    staging: Option<IncomingSnapshot>,
+    staging: Option<PendingStage>,
+    stage_lease: Option<StageLease>,
     requested: Option<Instant>,
     retries: u8,
     bad_chunks: u8,
@@ -708,6 +876,7 @@ impl GuestDepth {
         self.last = None;
         self.incoming = None;
         self.staging = None;
+        self.stage_lease = None;
         self.requested = None;
         self.retries = 0;
         self.bad_chunks = 0;
@@ -717,24 +886,84 @@ impl GuestDepth {
         self.epoch.is_some()
     }
     pub fn has_staging(&self) -> bool {
-        self.staging.is_some()
+        self.staging.is_some() || self.stage_lease.is_some()
     }
-    /// Run on the next receive invocation, after the Staging credit was
-    /// queued to the independent transport. No guest control or partial
-    /// gameplay until this semantic validation actually completes.
+    /// A complete checksum ACK was sent already. Start/poll the bounded
+    /// worker without waiting for it, and install only on the owning live
+    /// connection's current generation, immediately before Complete credit.
     pub fn stage_snapshot(&mut self, world: &mut World) -> Result<Option<TransferId>, String> {
-        let Some(s) = self.staging.take() else {
+        if let Some(lease) = self.stage_lease.as_mut() {
+            if !lease.guard.current(world)
+                || self.epoch != Some(lease.id.epoch)
+                || lease.since.elapsed() >= STAGING_HARD_TIMEOUT
+            {
+                self.stage_lease = None;
+                return Err("Volumen-Staging ist abgelaufen oder nicht mehr aktuell.".into());
+            }
+            let id = lease.id;
+            let since = lease.since;
+            let serial = lease.serial;
+            let poll_start = Instant::now();
+            let polled = world.resource_mut::<SnapshotWorkers>().poll(serial);
+            lease.polls = lease.polls.saturating_add(1);
+            lease.max_poll_ms = lease
+                .max_poll_ms
+                .max(poll_start.elapsed().as_secs_f64() * 1000.);
+            let (polls, max_poll_ms) = (lease.polls, lease.max_poll_ms);
+            match polled {
+                Ok(None) => return Ok(None),
+                Err(e) => {
+                    self.stage_lease = None;
+                    return Err(e);
+                }
+                Ok(Some(prepared)) => {
+                    // The coordinator returned exactly the finished matching
+                    // job. The live guard was rechecked this invocation;
+                    // no other thread can mutate this live ECS or transport.
+                    self.stage_lease = None;
+                    let install_start = Instant::now();
+                    install_volume_snapshot(world, prepared);
+                    let install_ms = install_start.elapsed().as_secs_f64() * 1000.;
+                    self.last = Some(id);
+                    info!(
+                        "Koop-Volumen-Snapshot vollständig und atomar übernommen ({:.3}s Validierung)",
+                        since.elapsed().as_secs_f64()
+                    );
+                    info!(
+                        "Koop-Volumen-Snapshot asynchron polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3}"
+                    );
+                    #[cfg(test)]
+                    println!(
+                        "E112 guest async exact staging polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3} total_s={:.3}",
+                        since.elapsed().as_secs_f64()
+                    );
+                    return Ok(Some(id));
+                }
+            }
+        }
+        let Some(pending) = self.staging.as_ref() else {
             return Ok(None);
         };
-        let id = s.id;
-        let started = Instant::now();
-        apply_snapshot(world, format_v4::decode_payload(&s.bytes)?)?;
-        self.last = Some(id);
-        info!(
-            "Koop-Volumen-Snapshot vollständig und atomar übernommen ({:.3}s Validierung)",
-            started.elapsed().as_secs_f64()
+        if !pending.guard.current(world)
+            || self.epoch != Some(pending.incoming.id.epoch)
+            || pending.since.elapsed() >= STAGING_HARD_TIMEOUT
+        {
+            self.staging = None;
+            return Err("Volumen-Staging ist abgelaufen oder nicht mehr aktuell.".into());
+        }
+        // If a canceled previous connection is still finishing its current
+        // exact field/chunk, do not launch a second job or extend deadlines.
+        if !world.resource_mut::<SnapshotWorkers>().idle() {
+            return Ok(None);
+        }
+        let registry = world.resource::<Replication>().clone();
+        let pending = self.staging.take().unwrap();
+        self.stage_lease = Some(
+            world
+                .resource_mut::<SnapshotWorkers>()
+                .start(pending, registry)?,
         );
-        Ok(Some(id))
+        Ok(None)
     }
     pub fn retry(&mut self) -> Result<Option<GuestFrame>, String> {
         if self.requested.is_none_or(|t| t.elapsed() < RETRY_AFTER) {
@@ -869,7 +1098,11 @@ impl GuestDepth {
                     // The initial/multi-page transfer is checksum-complete.
                     // Give the host the explicit staging ACK BEFORE blocking
                     // on potentially thousands of exact field validations.
-                    self.staging = Some(s);
+                    self.staging = Some(PendingStage {
+                        incoming: s,
+                        guard: StageGuard::capture(world),
+                        since: Instant::now(),
+                    });
                     self.requested = None;
                     self.retries = 0;
                     out.request = Some(GuestFrame::Staging(id));
@@ -898,7 +1131,23 @@ impl GuestDepth {
 /// Fully validate every frozen input and component before installing the
 /// volume on the active guest. Host state is installed as-is; unlike loading a
 /// disk save, no player positions or current motion are normalized locally.
-pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Result<(), String> {
+struct PreparedVolumeSnapshot {
+    values: Balancing,
+    grid: PlanetGrid,
+    volume: VolumeRound,
+    states: World,
+    seed: u64,
+}
+/// Fully validate the replicated typed state and exact frozen volume in a
+/// detached World. This function never has access to the active ECS or link.
+fn prepare_volume_snapshot(
+    world: &World,
+    snapshot: SaveSnapshot,
+    cancel: Option<&AtomicBool>,
+) -> Result<PreparedVolumeSnapshot, String> {
+    if let Some(cancel) = cancel {
+        ensure_not_canceled(cancel)?;
+    }
     let SaveSnapshot {
         balancing: values,
         states: blobs,
@@ -908,7 +1157,7 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
         return Err("Volumensnapshot ohne Volumenprofil.".into());
     };
     values.validate()?;
-    let mut states = Replication::prepare_all(world, &blobs)?;
+    let states = Replication::prepare_all(world, &blobs)?;
     let seed = states.resource::<RoundInfo>().seed;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     if saved.profile.seed.0 != seed || saved.profile.radius_m != grid.radius() {
@@ -925,7 +1174,7 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
         return Err("Volumensnapshot ohne verbundenen Gast.".into());
     }
     let mut volume = VolumeRound::new(saved.profile.clone(), &grid, base)?;
-    volume.excavation = saved.stage_generated_excavation(&grid, &volume)?;
+    volume.excavation = saved.stage_generated_excavation_cancellable(&grid, &volume, cancel)?;
     saved.validate_accounting(states.resource::<Ledger>(), &values, grid.len())?;
     save::validate_states(
         &states,
@@ -944,6 +1193,28 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
         .map(|(h, _)| h)
         .collect::<Vec<_>>();
     volume.mark_received(keys, fields);
+    if let Some(cancel) = cancel {
+        ensure_not_canceled(cancel)?;
+    }
+    Ok(PreparedVolumeSnapshot {
+        values,
+        grid,
+        volume,
+        states,
+        seed,
+    })
+}
+/// Only called on the owning UI/simulation thread after an exact matching
+/// job and its connection/epoch guard were verified. No fallible decode or
+/// regeneration remains on this path.
+fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) {
+    let PreparedVolumeSnapshot {
+        values,
+        grid,
+        volume,
+        mut states,
+        seed,
+    } = prepared;
     let same = *world.resource::<State<GameState>>().get() == GameState::Playing
         && *world.resource::<Role>() == Role::Guest
         && world.resource::<LocalPlayer>().0 == PlayerId::GUEST
@@ -975,7 +1246,6 @@ pub(crate) fn apply_snapshot(world: &mut World, snapshot: SaveSnapshot) -> Resul
     tick.receipt = None;
     let mut epoch = world.resource_mut::<SnapshotEpoch>();
     epoch.0 = epoch.0.wrapping_add(1);
-    Ok(())
 }
 
 pub(crate) fn validate_core_changes(
@@ -1214,5 +1484,259 @@ mod tests {
             .unwrap();
         assert!(incoming.complete());
         assert_eq!(incoming.tiles, tiles);
+    }
+
+    fn stage_app() -> App {
+        let mut a = App::new();
+        a.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            SessionPlugin,
+            crate::net::sync::SyncPlugin,
+        ))
+        .init_resource::<crate::input::Toasts>()
+        .replicate::<Ledger>("konto")
+        .replicate::<Inventory>("bestand")
+        .replicate::<Fleet>("flotte");
+        a
+    }
+    fn actual_snapshot(seed: u64) -> (Vec<u8>, VolumeSave, Vec<u8>) {
+        use crate::{
+            balancing::strata::{ToolFamily, WorldSeed},
+            planet::excavation::VolumeHit,
+            tools::thermal::ThermalHit,
+        };
+        let mut host = stage_app();
+        let (mut values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let profile = strata
+            .unwrap()
+            .freeze(WorldSeed(seed), &values.welt)
+            .unwrap();
+        begin_volume_session(
+            host.world_mut(),
+            Role::Host,
+            PlayerId::HOST,
+            values,
+            profile,
+        )
+        .unwrap();
+        host.world_mut().run_schedule(StateTransition);
+        host.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        for id in [PlayerId::HOST, PlayerId::GUEST] {
+            let spawn = crate::game::home_base::spawn_for(host.world(), id);
+            host.world_mut().resource_mut::<Players>().join(id, spawn);
+        }
+        let dir = {
+            let base = host.world().resource::<HomeBase>();
+            crate::tools::use_tool::travel(base.anchor, base.forward, 24., 100.)
+        };
+        let thermal = ThermalHit {
+            family: ToolFamily::Flame,
+            energy_uj: 317,
+        };
+        let hit = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: dir,
+                    radius_m: 0.07,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        host.world_mut()
+            .resource_scope(|w, mut ice: Mut<IceWorld>| {
+                w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                    ice.volume_mut()
+                        .unwrap()
+                        .process(
+                            w.resource::<PlanetGrid>(),
+                            w.resource::<Balancing>(),
+                            &mut ledger,
+                            &[hit],
+                        )
+                        .unwrap();
+                })
+            });
+        let w = host.world();
+        let v = w.resource::<IceWorld>().volume().unwrap();
+        assert!(v.removed_m3() > 0.);
+        let saved = VolumeSave::from_excavation(
+            &v.profile,
+            &v.excavation,
+            &v.accounting,
+            v.simulation_tick,
+        )
+        .unwrap();
+        let ledger = postcard::to_stdvec(w.resource::<Ledger>()).unwrap();
+        let bytes = format_v4::encode_payload(&SaveSnapshot {
+            balancing: w.resource::<Balancing>().clone(),
+            states: Replication::encode_all(w),
+            world: SavedWorld::Volume(saved.clone()),
+        })
+        .unwrap();
+        (bytes, saved, ledger)
+    }
+    fn offer(depth: &mut GuestDepth, w: &mut World, id: TransferId, bytes: &[u8]) {
+        assert!(bytes.len() <= PAGE_BYTES);
+        let frame = HostFrame::Snapshot(SnapshotOffer {
+            id,
+            total_len: bytes.len() as u32,
+            digest: checksum(bytes),
+            first: page(id, bytes, 0).unwrap(),
+        });
+        let rx = depth.receive(w, frame, bytes.len()).unwrap();
+        assert!(matches!(rx.request,Some(GuestFrame::Staging(got)) if got==id));
+        assert!(!rx.resumed && !depth.ready && depth.last.is_none());
+    }
+    fn await_stage(depth: &mut GuestDepth, w: &mut World) -> Result<TransferId, String> {
+        let start = Instant::now();
+        loop {
+            if let Some(id) = depth.stage_snapshot(w)? {
+                return Ok(id);
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "background validation test timed out"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+    #[test]
+    fn real_snapshot_worker_ack_install_only_after_exact_result_then_ready() {
+        let (bytes, saved, ledger) = actual_snapshot(77);
+        let mut a = stage_app();
+        let w = a.world_mut();
+        let epoch = w.resource::<SnapshotEpoch>().0;
+        let mut depth = GuestDepth::default();
+        let id = TransferId { epoch: 3, seq: 7 };
+        offer(&mut depth, w, id, &bytes);
+        // First call starts, never installs even if the worker has already
+        // completed. Subsequent polling is separate and preserves the old ECS.
+        assert_eq!(depth.stage_snapshot(w).unwrap(), None);
+        assert!(depth.has_staging() && depth.last.is_none());
+        assert_eq!(w.resource::<SnapshotEpoch>().0, epoch);
+        assert_eq!(*w.resource::<Role>(), Role::Solo);
+        assert_eq!(await_stage(&mut depth, w).unwrap(), id);
+        assert!(!depth.has_staging() && !depth.ready);
+        assert_eq!(depth.last, Some(id));
+        assert_eq!(*w.resource::<Role>(), Role::Guest);
+        let v = w.resource::<IceWorld>().volume().unwrap();
+        let installed = VolumeSave::from_excavation(
+            &v.profile,
+            &v.excavation,
+            &v.accounting,
+            v.simulation_tick,
+        )
+        .unwrap();
+        assert_eq!(installed, saved);
+        assert_eq!(postcard::to_stdvec(w.resource::<Ledger>()).unwrap(), ledger);
+        let tick = w.resource::<TickVolume>();
+        assert!(tick.deltas.is_empty() && tick.contacts.is_empty() && tick.receipt.is_none());
+        let rx = depth.receive(w, HostFrame::Ready(id), 16).unwrap();
+        assert!(rx.resumed && depth.ready);
+    }
+    #[test]
+    fn checksum_correct_but_semantically_invalid_async_snapshot_never_installs() {
+        let mut a = stage_app();
+        let w = a.world_mut();
+        let epoch = w.resource::<SnapshotEpoch>().0;
+        let mut depth = GuestDepth::default();
+        let id = TransferId { epoch: 2, seq: 1 };
+        let invalid = vec![0x55; 24];
+        offer(&mut depth, w, id, &invalid);
+        assert_eq!(depth.stage_snapshot(w).unwrap(), None);
+        assert!(await_stage(&mut depth, w).is_err());
+        assert!(depth.last.is_none() && !depth.ready && !depth.has_staging());
+        assert_eq!(w.resource::<SnapshotEpoch>().0, epoch);
+        assert_eq!(*w.resource::<Role>(), Role::Solo);
+        assert!(w.resource_mut::<SnapshotWorkers>().idle());
+    }
+    #[test]
+    fn stale_local_epoch_cancels_real_validation_and_a_new_offer_cannot_reuse_it() {
+        let (old, _, _) = actual_snapshot(77);
+        let (new, saved, ledger) = actual_snapshot(88);
+        let mut a = stage_app();
+        let w = a.world_mut();
+        let mut depth = GuestDepth::default();
+        let id = TransferId { epoch: 1, seq: 5 };
+        offer(&mut depth, w, id, &old);
+        assert_eq!(depth.stage_snapshot(w).unwrap(), None);
+        let old_token = depth.stage_lease.as_ref().unwrap().cancel.clone();
+        let epoch = w.resource::<SnapshotEpoch>().0.wrapping_add(1);
+        w.resource_mut::<SnapshotEpoch>().0 = epoch;
+        assert!(depth.stage_snapshot(w).is_err());
+        assert!(old_token.load(Ordering::Acquire));
+        assert!(depth.last.is_none());
+        assert_eq!(*w.resource::<Role>(), Role::Solo);
+        assert_eq!(w.resource::<SnapshotEpoch>().0, epoch);
+        let id2 = TransferId { epoch: 2, seq: 8 };
+        offer(&mut depth, w, id2, &new);
+        assert_eq!(depth.stage_snapshot(w).unwrap(), None); // old is drained or new starts, never installs old
+        assert_eq!(await_stage(&mut depth, w).unwrap(), id2);
+        let v = w.resource::<IceWorld>().volume().unwrap();
+        assert_eq!(v.profile.seed.0, 88);
+        assert_eq!(
+            VolumeSave::from_excavation(
+                &v.profile,
+                &v.excavation,
+                &v.accounting,
+                v.simulation_tick
+            )
+            .unwrap(),
+            saved
+        );
+        assert_eq!(postcard::to_stdvec(w.resource::<Ledger>()).unwrap(), ledger);
+    }
+    #[test]
+    fn cancellation_keeps_single_worker_slot_until_abandoned_job_really_exits() {
+        // Use an explicit bounded latch to distinguish is_finished from a
+        // blocking join without race-dependent wall-clock assumptions.
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let handle = thread::spawn(move || {
+            let _ = rx.recv_timeout(Duration::from_secs(3));
+            Err::<PreparedVolumeSnapshot, String>("canceled fixture".into())
+        });
+        let mut slot = SnapshotWorkers {
+            serial: 1,
+            running: Some(RunningStage {
+                serial: 1,
+                cancel: cancel.clone(),
+                handle,
+            }),
+        };
+        let lease = StageLease {
+            serial: 1,
+            id: TransferId { epoch: 1, seq: 1 },
+            guard: StageGuard {
+                epoch: 0,
+                state: GameState::Menu,
+                role: Role::Solo,
+                player: PlayerId::HOST,
+            },
+            since: Instant::now(),
+            cancel: cancel.clone(),
+            polls: 0,
+            max_poll_ms: 0.,
+        };
+        drop(lease);
+        assert!(cancel.load(Ordering::Acquire));
+        assert!(!slot.idle());
+        tx.send(()).unwrap();
+        let start = Instant::now();
+        while !slot.idle() {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(slot.running.is_none());
     }
 }

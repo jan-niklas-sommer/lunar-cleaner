@@ -42,13 +42,31 @@ const FIELD_WORK_CHUNK: usize = 4;
 /// denominator and integer material mass is independently regenerated.
 /// Dynamic small chunks avoid a slow polar or rare-material region holding
 /// up one fixed worker, while retaining some neighboring cache locality.
+fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), String> {
+    if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
+        return Err("Volumen-Staging abgebrochen.".into());
+    }
+    Ok(())
+}
+#[cfg(test)]
 fn generated_field_totals(
     grid: &PlanetGrid,
     profile: &WorldProfile,
     relief: &ReliefWorld,
     keys: &[HexId],
-    worker_limit: usize,
+    workers: usize,
 ) -> Result<BTreeMap<HexId, InitialField>, String> {
+    generated_field_totals_cancellable(grid, profile, relief, keys, workers, None)
+}
+fn generated_field_totals_cancellable(
+    grid: &PlanetGrid,
+    profile: &WorldProfile,
+    relief: &ReliefWorld,
+    keys: &[HexId],
+    worker_limit: usize,
+    external_cancel: Option<&AtomicBool>,
+) -> Result<BTreeMap<HexId, InitialField>, String> {
+    check_cancel(external_cancel)?;
     if keys.windows(2).any(|p| p[0] >= p[1]) || keys.iter().any(|h| h.0 as usize >= grid.len()) {
         return Err("Ungültige Feldschlüssel für exakte Generatorprüfung.".into());
     }
@@ -76,12 +94,17 @@ fn generated_field_totals(
                     let baseline = world.baseline(grid, relief);
                     let mut local = Vec::new();
                     while !canceled.load(Ordering::Relaxed) {
+                        check_cancel(external_cancel)?;
                         let start = next.fetch_add(FIELD_WORK_CHUNK, Ordering::Relaxed);
                         if start >= keys.len() {
                             break;
                         }
                         let end = (start + FIELD_WORK_CHUNK).min(keys.len());
                         for &hex in &keys[start..end] {
+                            check_cancel(external_cancel)?;
+                            if canceled.load(Ordering::Relaxed) {
+                                break;
+                            }
                             local.push((hex, baseline.initial_field(hex)));
                         }
                     }
@@ -128,6 +151,7 @@ fn generated_field_totals(
         if let Some(error) = first_error {
             return Err(error);
         }
+        check_cancel(external_cancel)?;
         if exact.len() != keys.len() {
             return Err("Unvollständige regenerierte Feldbilanz.".into());
         }
@@ -430,6 +454,15 @@ impl VolumeSave {
         grid: &PlanetGrid,
         volume: &VolumeRound,
     ) -> Result<ExcavationWorld, String> {
+        self.stage_generated_excavation_cancellable(grid, volume, None)
+    }
+    pub(crate) fn stage_generated_excavation_cancellable(
+        &self,
+        grid: &PlanetGrid,
+        volume: &VolumeRound,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ExcavationWorld, String> {
+        check_cancel(cancel)?;
         if self.profile != volume.profile
             || grid.len() != expected_hex_count(&self.profile)
             || grid.radius() != self.profile.radius_m
@@ -438,10 +471,19 @@ impl VolumeSave {
         }
         self.validate_structure()?;
         let baseline = volume.strata.baseline(grid, &volume.relief);
-        let workers = thread::available_parallelism()
-            .map_or(1, |n| n.get().min(MAX_FIELD_VALIDATION_WORKERS));
+        let workers = thread::available_parallelism().map_or(1, |n| {
+            {
+                let n = n.get();
+                if cancel.is_some() {
+                    n.saturating_sub(1).max(1)
+                } else {
+                    n
+                }
+            }
+            .min(MAX_FIELD_VALIDATION_WORKERS)
+        });
         if self.fields.len() < PARALLEL_FIELD_THRESHOLD || workers < 2 {
-            return self.stage_excavation(grid, &baseline, &volume.rules);
+            return self.stage_excavation_cancellable(grid, &baseline, &volume.rules, cancel);
         }
         let keys = self
             .fields
@@ -449,13 +491,20 @@ impl VolumeSave {
             .map(|field| field.hex)
             .collect::<Vec<_>>();
         let started = Instant::now();
-        let exact = generated_field_totals(grid, &self.profile, &volume.relief, &keys, workers)?;
+        let exact = generated_field_totals_cancellable(
+            grid,
+            &self.profile,
+            &volume.relief,
+            &keys,
+            workers,
+            cancel,
+        )?;
         let totals = GeneratedTotals {
             baseline: &baseline,
             exact,
         };
         let denominator_secs = started.elapsed().as_secs_f64();
-        let result = self.stage_excavation(grid, &totals, &volume.rules)?;
+        let result = self.stage_excavation_cancellable(grid, &totals, &volume.rules, cancel)?;
         bevy::log::info!(
             "Volumen exakte Staging-Prüfung {} Felder, {} Worker, Nenner {:.3}s, vollständig {:.3}s",
             keys.len(),
@@ -473,14 +522,30 @@ impl VolumeSave {
         baseline: &impl Baseline,
         rules: &ThermalRules,
     ) -> Result<ExcavationWorld, String> {
+        self.stage_excavation_cancellable(grid, baseline, rules, None)
+    }
+    fn stage_excavation_cancellable(
+        &self,
+        grid: &PlanetGrid,
+        baseline: &impl Baseline,
+        rules: &ThermalRules,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ExcavationWorld, String> {
+        check_cancel(cancel)?;
         if grid.len() != expected_hex_count(&self.profile) || grid.radius() != self.profile.radius_m
         {
             return Err("Volumenprofil passt nicht zum Raster.".into());
         }
         let mut excavation = ExcavationWorld::new(self.profile.abschluss_prozent)?;
-        *excavation.depth_mut() =
-            self.stage_tiles(|key| ExcavationWorld::valid_mask(grid, key), baseline)?;
+        *excavation.depth_mut() = self.stage_tiles(
+            |key| {
+                check_cancel(cancel)?;
+                ExcavationWorld::valid_mask(grid, key)
+            },
+            baseline,
+        )?;
         for field in &self.fields {
+            check_cancel(cancel)?;
             excavation.install_field_ledger(
                 grid,
                 baseline,
@@ -494,7 +559,9 @@ impl VolumeSave {
                 },
             )?;
         }
+        check_cancel(cancel)?;
         excavation.validate_restored(baseline, rules)?;
+        check_cancel(cancel)?;
         Ok(excavation)
     }
     /// E97/E98 provide the valid patch mask and generator baseline. Build a
@@ -865,6 +932,18 @@ mod tests {
         let volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
         let keys = grid.ids().step_by(97).take(48).collect::<Vec<_>>();
         assert_eq!(keys.len(), 48);
+        let canceled = AtomicBool::new(true);
+        assert!(
+            generated_field_totals_cancellable(
+                &grid,
+                &profile,
+                &volume.relief,
+                &keys,
+                4,
+                Some(&canceled)
+            )
+            .is_err()
+        );
         let parallel = generated_field_totals(&grid, &profile, &volume.relief, &keys, 4).unwrap();
         let serial = volume.strata.baseline(&grid, &volume.relief);
         for &hex in &keys {
