@@ -4280,6 +4280,68 @@ pub(crate) fn review_scanner_meshes(world: &mut World, frame: u32) {
         );
     }
 }
+/// Read-only snapshot of the exact location's active render ownership and
+/// upload queues. Used by the E109 real tire-shell ray diagnostics to tell
+/// coarse geometry from a freshly heated but not yet published exact patch.
+#[derive(Debug)]
+pub(crate) struct ReviewPatchPublication {
+    pub key: PatchKey,
+    pub frame: u64,
+    pub field: Option<Entity>,
+    pub field_detail: bool,
+    pub field_owned: bool,
+    pub active_patch: Option<Entity>,
+    pub patch_visible: bool,
+    pub wanted: bool,
+    pub dirty_patch: bool,
+    pub dirty_field: bool,
+    pub patch_stage_ready_at: Option<u64>,
+    pub field_stage: Option<(HexId, usize, Option<u64>, bool, bool)>,
+    pub actual_remaining_mm: Option<u32>,
+}
+pub(crate) fn review_patch_publication(
+    world: &World,
+    dir: DVec3,
+) -> Option<ReviewPatchPublication> {
+    let grid = world.get_resource::<PlanetGrid>()?;
+    let state = world.get_resource::<VolumeViewState>()?;
+    let key = owner_patch(grid, dir.try_normalize()?)?;
+    let field = state.fields.get(&key.hex);
+    let patch = state.patches.get(&key).copied();
+    let actual_remaining_mm = world
+        .get_resource::<IceWorld>()
+        .and_then(IceWorld::volume)
+        .and_then(|v| v.sample(grid, dir).ok())
+        .map(|s| (s.remaining_m * 1000.).round() as u32);
+    Some(ReviewPatchPublication {
+        key,
+        frame: state.frame,
+        field: field.map(|f| f.entity),
+        field_detail: field.is_some_and(|f| f.detail),
+        field_owned: field.is_some_and(|f| f.owned.contains(&key)),
+        active_patch: patch,
+        patch_visible: patch
+            .and_then(|e| world.get::<Visibility>(e))
+            .is_some_and(|v| *v != Visibility::Hidden),
+        wanted: state
+            .wanted
+            .get(&key.hex)
+            .is_some_and(|keys| keys.contains(&key)),
+        dirty_patch: state.dirty_patches.contains(&key),
+        dirty_field: state.dirty_fields.contains(&key.hex),
+        patch_stage_ready_at: state.patch_swaps.get(&key).map(|p| p.ready_at),
+        field_stage: state.field_swap.as_ref().map(|s| {
+            (
+                s.hex,
+                s.pending.len(),
+                s.ready_at,
+                s.target.contains(&key),
+                s.new_patches.contains_key(&key),
+            )
+        }),
+        actual_remaining_mm,
+    })
+}
 /// Rejoin/teleport can move a low camera into a field whose ordinary far
 /// mesh is still missing or even above the real ground. Prioritize a
 /// single actual detailed background here, rather than queueing it behind
