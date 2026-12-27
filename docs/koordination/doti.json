@@ -156,14 +156,14 @@
   "claims": [
     {
       "task": "E227-DOT-MESH",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "First native image fails look; fix genuine visible field seams, faceted sawtooth/ribbed walls and smooth terrain while preserving exact authority and actual collision; separate E227 candidate",
-      "updated": "2026-12-27T17:30:40+00:00"
+      "note": "Second source ba0df18 prepared after native visual rejection; combined true geometry QA and new screenshot pending",
+      "updated": "2026-12-27T17:40:00+00:00"
     },
     {
       "task": "E227-DOT-MATERIAL",
@@ -178,8 +178,8 @@
     },
     {
       "task": "E227-DOT-SHELL",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/planet/strata.rs",
         "src/planet/relief.rs",
@@ -188,8 +188,8 @@
         "assets/balancing.toml",
         "docs/abnahme/E227-shell-doti.md"
       ],
-      "note": "Source ready, central validation underway; independent agent slot released.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Strengthen opt-in V2 continuous round ice shell based on genuine high nature coverage; preserve V1 and save compatibility, independently test true frozen assets",
+      "updated": "2026-12-27T17:40:00+00:00"
     },
     {
       "task": "E227-DOT-FX",
@@ -404,14 +404,25 @@
     },
     {
       "task": "E128-DOT-RESEARCH",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/economy/research.rs",
         "docs/abnahme/E128-doti.md"
       ],
-      "note": "Shared typed research state and purchase transaction model from E113, actual ledger behavior; persistence UI net integration centrally",
-      "updated": "2026-12-27T17:33:51+00:00"
+      "note": "Source 3625bab ready; actual wallet verification and persistence/real HUD adapter pending",
+      "updated": "2026-12-27T17:40:00+00:00"
+    },
+    {
+      "task": "E116-DOT-STREAM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/streaming.rs",
+        "docs/abnahme/E116-doti.md"
+      ],
+      "note": "Real local terrain/nature streaming priority planner, authoritative collision untouched; root integrates shared view paths after E227",
+      "updated": "2026-12-27T17:40:00+00:00"
     }
   ],
   "acks": [
@@ -439,5 +450,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:37:46+00:00"
+  "reported_at": "2026-12-27T17:40:00+00:00"
 }
