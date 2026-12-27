@@ -1,0 +1,2906 @@
+{
+  "conifers/creeping_mountain_pine": {
+    "hash": "86192b267a1836a303042da3bd2216c54a1cf1354644eb311bda0e387ec704ed",
+    "metrics": [
+      {
+        "triangles": 3314,
+        "vertices": 4809,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.1890461444854736,
+          0.0,
+          -1.1771198511123657
+        ],
+        "bounds_max_m": [
+          1.2777934074401855,
+          0.7799999713897705,
+          1.3838300704956055
+        ],
+        "height_m": 0.7799999713897705,
+        "radius_m": 1.4799999639924484,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1354,
+        "vertices": 1973,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.1918439865112305,
+          0.0,
+          -1.177775263786316
+        ],
+        "bounds_max_m": [
+          1.2786070108413696,
+          0.7764096260070801,
+          1.3827121257781982
+        ],
+        "height_m": 0.7764096260070801,
+        "radius_m": 1.480486134374661,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 886,
+        "vertices": 1381,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -1.1890461444854736,
+          0.0,
+          -1.1773918867111206
+        ],
+        "bounds_max_m": [
+          1.2739992141723633,
+          0.7764096260070801,
+          1.3827121257781982
+        ],
+        "height_m": 0.7764096260070801,
+        "radius_m": 1.4805314228559008,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "conifers/pine_a": {
+    "hash": "e73e765cca4650167279a446505101cddcc14018a4659c9b7c45a4a6b33cf680",
+    "metrics": [
+      {
+        "triangles": 9932,
+        "vertices": 14255,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.6033693552017212,
+          0.0,
+          -1.4552030563354492
+        ],
+        "bounds_max_m": [
+          1.7251733541488647,
+          4.505099773406982,
+          1.7737847566604614
+        ],
+        "height_m": 4.505099773406982,
+        "radius_m": 1.8001000190731304,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 6126,
+        "vertices": 8738,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.6032594442367554,
+          0.0,
+          -1.4587628841400146
+        ],
+        "bounds_max_m": [
+          1.7117878198623657,
+          4.505099773406982,
+          1.7069032192230225
+        ],
+        "height_m": 4.505099773406982,
+        "radius_m": 1.8003976640288215,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2272,
+        "vertices": 3566,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.6025152206420898,
+          0.0,
+          -1.3700791597366333
+        ],
+        "bounds_max_m": [
+          1.7127143144607544,
+          4.505070209503174,
+          1.7069032192230225
+        ],
+        "height_m": 4.505070209503174,
+        "radius_m": 1.8005163991229791,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "conifers/pine_b": {
+    "hash": "dd170b40c190b4c463d1deec14bedd7eab88a9ffcaa60924c03ccd646227d4f2",
+    "metrics": [
+      {
+        "triangles": 10296,
+        "vertices": 14774,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.9208498001098633,
+          0.0,
+          -1.7368266582489014
+        ],
+        "bounds_max_m": [
+          1.9650428295135498,
+          6.912899971008301,
+          1.94792902469635
+        ],
+        "height_m": 6.912899971008301,
+        "radius_m": 1.9737000199785932,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 6280,
+        "vertices": 8936,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.9206092357635498,
+          0.0,
+          -1.608565330505371
+        ],
+        "bounds_max_m": [
+          1.9546774625778198,
+          6.912899971008301,
+          1.852332353591919
+        ],
+        "height_m": 6.912899971008301,
+        "radius_m": 1.9612930630989958,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2316,
+        "vertices": 3605,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.9195020198822021,
+          0.0,
+          -1.608565330505371
+        ],
+        "bounds_max_m": [
+          1.9533110857009888,
+          6.912890911102295,
+          1.849551796913147
+        ],
+        "height_m": 6.912890911102295,
+        "radius_m": 1.9610682047041765,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "conifers/pine_sapling": {
+    "hash": "22224859691b0e182f5c041a7b4c6eb8c95e618b982722c350be470fa5e7e9c8",
+    "metrics": [
+      {
+        "triangles": 8920,
+        "vertices": 12807,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -0.8813982605934143,
+          0.0,
+          -0.7626071572303772
+        ],
+        "bounds_max_m": [
+          0.806475043296814,
+          2.348599910736084,
+          0.9168605208396912
+        ],
+        "height_m": 2.348599910736084,
+        "radius_m": 0.9261999827197529,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 5664,
+        "vertices": 8103,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -0.8725705742835999,
+          0.0,
+          -0.7626023888587952
+        ],
+        "bounds_max_m": [
+          0.7766629457473755,
+          2.348599910736084,
+          0.9166290760040283
+        ],
+        "height_m": 2.348599910736084,
+        "radius_m": 0.917607302350076,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2140,
+        "vertices": 3344,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -0.8571755886077881,
+          0.0,
+          -0.7623388171195984
+        ],
+        "bounds_max_m": [
+          0.7629666924476624,
+          2.3485896587371826,
+          0.9165272116661072
+        ],
+        "height_m": 2.3485896587371826,
+        "radius_m": 0.917732805129097,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "conifers/pine_sparse": {
+    "hash": "7bf11169b0b4f3277e48c03eebb7fe14e45fd13c203ea6659091cff3f2f2c4cc",
+    "metrics": [
+      {
+        "triangles": 5576,
+        "vertices": 7953,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.4214731454849243,
+          0.0,
+          -1.1923034191131592
+        ],
+        "bounds_max_m": [
+          1.631040334701538,
+          4.30079984664917,
+          1.5216450691223145
+        ],
+        "height_m": 4.30079984664917,
+        "radius_m": 1.7275000556938662,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3492,
+        "vertices": 4963,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.4047940969467163,
+          0.0,
+          -1.120647668838501
+        ],
+        "bounds_max_m": [
+          1.6170774698257446,
+          4.30079984664917,
+          1.5214929580688477
+        ],
+        "height_m": 4.30079984664917,
+        "radius_m": 1.7277137508788647,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1342,
+        "vertices": 2076,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.3813155889511108,
+          0.0,
+          -1.1177781820297241
+        ],
+        "bounds_max_m": [
+          1.6135473251342773,
+          4.300748825073242,
+          1.5214929580688477
+        ],
+        "height_m": 4.300748825073242,
+        "radius_m": 1.7275753946483765,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/birch_a": {
+    "hash": "100cc7b2e7ce4b53b08216c8f41517e8aad396cdfbf33bd07f7194d951bebc45",
+    "metrics": [
+      {
+        "triangles": 5612,
+        "vertices": 16836,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.426992654800415,
+          0.0,
+          -0.9249976873397827
+        ],
+        "bounds_max_m": [
+          1.2082302570343018,
+          4.202400207519531,
+          0.8211857080459595
+        ],
+        "height_m": 4.202400207519531,
+        "radius_m": 1.4301999949943305,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2406,
+        "vertices": 7218,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.4166220426559448,
+          0.0,
+          -0.939071774482727
+        ],
+        "bounds_max_m": [
+          1.21511971950531,
+          4.202400207519531,
+          0.8487794995307922
+        ],
+        "height_m": 4.202400207519531,
+        "radius_m": 1.4301999428023258,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1446,
+        "vertices": 4338,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -1.4066874980926514,
+          0.0,
+          -0.9756092429161072
+        ],
+        "bounds_max_m": [
+          1.2295235395431519,
+          4.202400207519531,
+          0.8916361331939697
+        ],
+        "height_m": 4.202400207519531,
+        "radius_m": 1.430199980449054,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/birch_b": {
+    "hash": "b78803718c5a0f8a12c726a2daa2ec5d8a8c6cc864ea3ffd1f7fbd2e5e46a181",
+    "metrics": [
+      {
+        "triangles": 8848,
+        "vertices": 26544,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -2.0983076095581055,
+          0.0,
+          -1.9188483953475952
+        ],
+        "bounds_max_m": [
+          1.891832709312439,
+          5.508200168609619,
+          1.6640758514404297
+        ],
+        "height_m": 5.508200168609619,
+        "radius_m": 2.1416999405578845,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3738,
+        "vertices": 11214,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -2.066359281539917,
+          0.0,
+          -1.8072210550308228
+        ],
+        "bounds_max_m": [
+          1.8251938819885254,
+          5.508200168609619,
+          1.5698034763336182
+        ],
+        "height_m": 5.508200168609619,
+        "radius_m": 2.141699909686548,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2266,
+        "vertices": 6798,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -2.0464227199554443,
+          0.0,
+          -1.9150512218475342
+        ],
+        "bounds_max_m": [
+          1.9603445529937744,
+          5.508200168609619,
+          1.6966235637664795
+        ],
+        "height_m": 5.508200168609619,
+        "radius_m": 2.141699983975085,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/broadleaf_canopy": {
+    "hash": "392949d5765bf97bcdf0cf4e22bf98306f74217f417a780836d75d1662b9ded4",
+    "metrics": [
+      {
+        "triangles": 10356,
+        "vertices": 31068,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -2.9476535320281982,
+          -0.0012256854679435492,
+          -2.8738269805908203
+        ],
+        "bounds_max_m": [
+          3.0632033348083496,
+          5.25,
+          2.6622445583343506
+        ],
+        "height_m": 5.2512256854679435,
+        "radius_m": 3.0999999266882607,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 4350,
+        "vertices": 13050,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -3.087887763977051,
+          -0.0011965564917773008,
+          -2.965730905532837
+        ],
+        "bounds_max_m": [
+          3.0640814304351807,
+          5.25,
+          2.852820873260498
+        ],
+        "height_m": 5.251196556491777,
+        "radius_m": 3.0999999266882607,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2662,
+        "vertices": 7986,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -3.046978235244751,
+          -0.001146989525295794,
+          -2.989861488342285
+        ],
+        "bounds_max_m": [
+          3.049654006958008,
+          5.25,
+          2.8560361862182617
+        ],
+        "height_m": 5.251146989525296,
+        "radius_m": 3.0999999315627993,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/dead_tree": {
+    "hash": "f2a94e1d49471f3de4c083f85eab143ece2cdf8e30aa01558fba996dc83c351d",
+    "metrics": [
+      {
+        "triangles": 1080,
+        "vertices": 3240,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -1.622260332107544,
+          0.0,
+          -0.8573762774467468
+        ],
+        "bounds_max_m": [
+          1.4434365034103394,
+          3.950000047683716,
+          0.7996482253074646
+        ],
+        "height_m": 3.950000047683716,
+        "radius_m": 1.6500000261324217,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 690,
+        "vertices": 2070,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -1.6197130680084229,
+          0.0,
+          -0.8560998439788818
+        ],
+        "bounds_max_m": [
+          1.443824052810669,
+          3.950000047683716,
+          0.7984278798103333
+        ],
+        "height_m": 3.950000047683716,
+        "radius_m": 1.6499999482501588,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 442,
+        "vertices": 1326,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -1.6231342554092407,
+          0.0,
+          -0.8540183305740356
+        ],
+        "bounds_max_m": [
+          1.444595217704773,
+          3.950000047683716,
+          0.8001027703285217
+        ],
+        "height_m": 3.950000047683716,
+        "radius_m": 1.6500000107996524,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/frost_willow_a": {
+    "hash": "43d1b8082fbd51e83374268c892f0df0ef06d32080f612f10afb558afede0f1c",
+    "metrics": [
+      {
+        "triangles": 5730,
+        "vertices": 17190,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.0499552488327026,
+          0.0,
+          -0.8196693658828735
+        ],
+        "bounds_max_m": [
+          0.847828209400177,
+          1.2200000286102295,
+          0.7134841680526733
+        ],
+        "height_m": 1.2200000286102295,
+        "radius_m": 1.0500000304209212,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2484,
+        "vertices": 7452,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.0491712093353271,
+          0.0,
+          -0.8359121680259705
+        ],
+        "bounds_max_m": [
+          0.8570929169654846,
+          1.2200000286102295,
+          0.684894323348999
+        ],
+        "height_m": 1.2200000286102295,
+        "radius_m": 1.0499999443826427,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1432,
+        "vertices": 4296,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.0473898649215698,
+          0.0,
+          -0.8515228033065796
+        ],
+        "bounds_max_m": [
+          0.865638256072998,
+          1.2200000286102295,
+          0.6865099668502808
+        ],
+        "height_m": 1.2200000286102295,
+        "radius_m": 1.050000046183903,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/frost_willow_b": {
+    "hash": "9a4b72ea4b442fb7e3df80ad4d8d61e0c8597b952df17941441d1dcf1c8d0c31",
+    "metrics": [
+      {
+        "triangles": 7424,
+        "vertices": 22272,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.233896017074585,
+          0.0,
+          -0.9595823884010315
+        ],
+        "bounds_max_m": [
+          1.0866851806640625,
+          1.7599999904632568,
+          0.8681206107139587
+        ],
+        "height_m": 1.7599999904632568,
+        "radius_m": 1.2799999823938353,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3194,
+        "vertices": 9582,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.2280573844909668,
+          0.0,
+          -0.9289143085479736
+        ],
+        "bounds_max_m": [
+          1.096440076828003,
+          1.7599999904632568,
+          0.8866977095603943
+        ],
+        "height_m": 1.7599999904632568,
+        "radius_m": 1.2800000020695577,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1842,
+        "vertices": 5526,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.2217679023742676,
+          0.0,
+          -0.9308614134788513
+        ],
+        "bounds_max_m": [
+          1.0885562896728516,
+          1.7599999904632568,
+          0.905345618724823
+        ],
+        "height_m": 1.7599999904632568,
+        "radius_m": 1.280000012948262,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/frost_willow_c": {
+    "hash": "7e2b25f7262e75228ed40eedc086ab12f692a8585ad41a5ab8b41bdb77b36950",
+    "metrics": [
+      {
+        "triangles": 9118,
+        "vertices": 27354,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.4705733060836792,
+          0.0,
+          -1.105161428451538
+        ],
+        "bounds_max_m": [
+          1.344358205795288,
+          2.4200000762939453,
+          1.2087992429733276
+        ],
+        "height_m": 2.4200000762939453,
+        "radius_m": 1.5700000292912188,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3904,
+        "vertices": 11712,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.4638087749481201,
+          0.0,
+          -1.1235496997833252
+        ],
+        "bounds_max_m": [
+          1.4312641620635986,
+          2.4200000762939453,
+          1.1507933139801025
+        ],
+        "height_m": 2.4200000762939453,
+        "radius_m": 1.5700000101692344,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2252,
+        "vertices": 6756,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -1.5172532796859741,
+          0.0,
+          -1.2080409526824951
+        ],
+        "bounds_max_m": [
+          1.4805299043655396,
+          2.4200000762939453,
+          1.1933108568191528
+        ],
+        "height_m": 2.4200000762939453,
+        "radius_m": 1.569999964232835,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "trees/mountain_birch": {
+    "hash": "9386ebcf3ea0a1fbef109a6dc031b052a1a814066b51f64823f9f105aed0465c",
+    "metrics": [
+      {
+        "triangles": 7524,
+        "vertices": 22572,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -0.9511613249778748,
+          0.0,
+          -1.026653528213501
+        ],
+        "bounds_max_m": [
+          1.4131964445114136,
+          1.8799999952316284,
+          0.7016120553016663
+        ],
+        "height_m": 1.8799999952316284,
+        "radius_m": 1.4200000426734316,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3306,
+        "vertices": 9918,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -0.9218059182167053,
+          0.0,
+          -0.9743970036506653
+        ],
+        "bounds_max_m": [
+          1.4150844812393188,
+          1.8799999952316284,
+          0.687160849571228
+        ],
+        "height_m": 1.8799999952316284,
+        "radius_m": 1.4199999953886095,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2030,
+        "vertices": 6090,
+        "mesh_nodes": 9,
+        "bounds_min_m": [
+          -0.9487865567207336,
+          0.0,
+          -0.9114902019500732
+        ],
+        "bounds_max_m": [
+          1.4161174297332764,
+          1.8799999952316284,
+          0.6865745186805725
+        ],
+        "height_m": 1.8799999952316284,
+        "radius_m": 1.4200000315586017,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "shrub-flower/alpine_flower_carpet": {
+    "hash": "a5fdf59bda6fb9f9c45a33926476e2c0361c3316f01c3194b394a8e3caab1c88",
+    "metrics": [
+      {
+        "triangles": 3010,
+        "vertices": 8866,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.47820034623146057,
+          -0.03500000014901161,
+          -0.44107651710510254
+        ],
+        "bounds_max_m": [
+          0.4386708438396454,
+          0.23499999940395355,
+          0.6199926733970642
+        ],
+        "height_m": 0.26999999955296516,
+        "radius_m": 0.6199999776458917,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2254,
+        "vertices": 6642,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.47820034623146057,
+          -0.03500000014901161,
+          -0.44107651710510254
+        ],
+        "bounds_max_m": [
+          0.4386708438396454,
+          0.23499999940395355,
+          0.6199926733970642
+        ],
+        "height_m": 0.26999999955296516,
+        "radius_m": 0.6199999776458917,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1260,
+        "vertices": 3652,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.5383527278900146,
+          -0.03500000014901161,
+          -0.5091978907585144
+        ],
+        "bounds_max_m": [
+          0.5064206123352051,
+          0.23499999940395355,
+          0.6199908256530762
+        ],
+        "height_m": 0.26999999955296516,
+        "radius_m": 0.6200000003541832,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "shrub-flower/berry_bush": {
+    "hash": "edcc980cdfa32e1bb5c54f5b1c27f25f2fc158bfe3590dfa0de327041fcfc286",
+    "metrics": [
+      {
+        "triangles": 4650,
+        "vertices": 13824,
+        "mesh_nodes": 11,
+        "bounds_min_m": [
+          -0.4722096621990204,
+          -0.06499999761581421,
+          -0.42021507024765015
+        ],
+        "bounds_max_m": [
+          0.4502094089984894,
+          0.5299999713897705,
+          0.37558719515800476
+        ],
+        "height_m": 0.5949999690055847,
+        "radius_m": 0.4899999873359749,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3166,
+        "vertices": 9361,
+        "mesh_nodes": 10,
+        "bounds_min_m": [
+          -0.4722096621990204,
+          -0.06499999761581421,
+          -0.42021507024765015
+        ],
+        "bounds_max_m": [
+          0.4502094089984894,
+          0.5299999713897705,
+          0.3734440803527832
+        ],
+        "height_m": 0.5949999690055847,
+        "radius_m": 0.4899999873359749,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1944,
+        "vertices": 5699,
+        "mesh_nodes": 10,
+        "bounds_min_m": [
+          -0.4722096621990204,
+          -0.06499999761581421,
+          -0.42021507024765015
+        ],
+        "bounds_max_m": [
+          0.4502094089984894,
+          0.5299999713897705,
+          0.38078969717025757
+        ],
+        "height_m": 0.5949999690055847,
+        "radius_m": 0.4899999873359749,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "shrub-flower/bush_a": {
+    "hash": "122ec0f3444e56801b6ce2185f9931213add5de7e74f597b6de3016c07913cbf",
+    "metrics": [
+      {
+        "triangles": 3266,
+        "vertices": 9773,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.5452353358268738,
+          -0.07689999788999557,
+          -0.5043919682502747
+        ],
+        "bounds_max_m": [
+          0.5463206171989441,
+          0.6147000193595886,
+          0.5280838012695312
+        ],
+        "height_m": 0.6916000172495842,
+        "radius_m": 0.5759999991147942,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2526,
+        "vertices": 7518,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.5452353358268738,
+          -0.07689999788999557,
+          -0.5043919682502747
+        ],
+        "bounds_max_m": [
+          0.5463206171989441,
+          0.6147000193595886,
+          0.5280838012695312
+        ],
+        "height_m": 0.6916000172495842,
+        "radius_m": 0.5759999991147942,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1272,
+        "vertices": 3760,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.5452353358268738,
+          -0.07689999788999557,
+          -0.5043919682502747
+        ],
+        "bounds_max_m": [
+          0.5463206171989441,
+          0.6147000193595886,
+          0.5280838012695312
+        ],
+        "height_m": 0.6916000172495842,
+        "radius_m": 0.5759999991147942,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "shrub-flower/bush_flowering": {
+    "hash": "df662659fbf2b2d7fc48cf94af1f7e3a72b76281834bd6588835605cb14807ec",
+    "metrics": [
+      {
+        "triangles": 4988,
+        "vertices": 14930,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.560096800327301,
+          -0.07689999788999557,
+          -0.5181401371955872
+        ],
+        "bounds_max_m": [
+          0.5612116456031799,
+          0.6816999912261963,
+          0.5424777269363403
+        ],
+        "height_m": 0.7585999891161919,
+        "radius_m": 0.5917000067141653,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 3758,
+        "vertices": 11169,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.560096800327301,
+          -0.07689999788999557,
+          -0.5181401371955872
+        ],
+        "bounds_max_m": [
+          0.5612116456031799,
+          0.6816999912261963,
+          0.5424777269363403
+        ],
+        "height_m": 0.7585999891161919,
+        "radius_m": 0.5917000067141653,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2084,
+        "vertices": 6167,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.560096800327301,
+          -0.07689999788999557,
+          -0.5181401371955872
+        ],
+        "bounds_max_m": [
+          0.5612116456031799,
+          0.6816999912261963,
+          0.5424777269363403
+        ],
+        "height_m": 0.7585999891161919,
+        "radius_m": 0.5917000067141653,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "shrub-flower/fern": {
+    "hash": "884c80a503f2c6ac143e109ebecb7c1ce5ba38a7e3d189716ff34501b2a68253",
+    "metrics": [
+      {
+        "triangles": 4348,
+        "vertices": 12990,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.6138765215873718,
+          -0.04500000178813934,
+          -0.6004438996315002
+        ],
+        "bounds_max_m": [
+          0.6800000071525574,
+          0.6200000047683716,
+          0.5436503291130066
+        ],
+        "height_m": 0.6650000065565109,
+        "radius_m": 0.6800000071525574,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2500,
+        "vertices": 7478,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.6138765215873718,
+          -0.04500000178813934,
+          -0.6004438996315002
+        ],
+        "bounds_max_m": [
+          0.6800000071525574,
+          0.6200000047683716,
+          0.5436503291130066
+        ],
+        "height_m": 0.6650000065565109,
+        "radius_m": 0.6800000071525574,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1168,
+        "vertices": 3474,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.6138765215873718,
+          -0.04500000178813934,
+          -0.6004438996315002
+        ],
+        "bounds_max_m": [
+          0.6800000071525574,
+          0.6200000047683716,
+          0.5436503291130066
+        ],
+        "height_m": 0.6650000065565109,
+        "radius_m": 0.6800000071525574,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "shrub-flower/plant_flowering": {
+    "hash": "0b67ddfd0b9f000542c41bb4df6ac6193dd3c199da96fe6799f603ce91deb69e",
+    "metrics": [
+      {
+        "triangles": 1498,
+        "vertices": 4462,
+        "mesh_nodes": 10,
+        "bounds_min_m": [
+          -0.5731403827667236,
+          -0.11580000072717667,
+          -0.618297278881073
+        ],
+        "bounds_max_m": [
+          0.600064754486084,
+          0.5703999996185303,
+          0.5956161618232727
+        ],
+        "height_m": 0.6862000003457069,
+        "radius_m": 0.6592999789358438,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 974,
+        "vertices": 2905,
+        "mesh_nodes": 10,
+        "bounds_min_m": [
+          -0.5731403827667236,
+          -0.11580000072717667,
+          -0.618297278881073
+        ],
+        "bounds_max_m": [
+          0.600064754486084,
+          0.5703999996185303,
+          0.5956161618232727
+        ],
+        "height_m": 0.6862000003457069,
+        "radius_m": 0.6592999789358438,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 572,
+        "vertices": 1680,
+        "mesh_nodes": 10,
+        "bounds_min_m": [
+          -0.6123621463775635,
+          -0.11580000072717667,
+          -0.5825815200805664
+        ],
+        "bounds_max_m": [
+          0.6411290764808655,
+          0.5703999996185303,
+          0.6363760232925415
+        ],
+        "height_m": 0.6862000003457069,
+        "radius_m": 0.6592999921183252,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/alpine_cushion_a": {
+    "hash": "b46c50275895e0e11367d65c449603d20839de5d21f40ad39bd8d9d046f8409d",
+    "metrics": [
+      {
+        "triangles": 1704,
+        "vertices": 1875,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -0.2731662094593048,
+          -0.0010000000474974513,
+          -0.2211378961801529
+        ],
+        "bounds_max_m": [
+          0.272068053483963,
+          0.20499999821186066,
+          0.23438076674938202
+        ],
+        "height_m": 0.2059999982593581,
+        "radius_m": 0.2800000015868061,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 788,
+        "vertices": 877,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -0.264449805021286,
+          -0.0010000000474974513,
+          -0.23408134281635284
+        ],
+        "bounds_max_m": [
+          0.2576480209827423,
+          0.20499999821186066,
+          0.23967903852462769
+        ],
+        "height_m": 0.2059999982593581,
+        "radius_m": 0.2799999999047585,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 432,
+        "vertices": 519,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -0.2603798508644104,
+          -0.0010000000474974513,
+          -0.22864282131195068
+        ],
+        "bounds_max_m": [
+          0.2708129584789276,
+          0.20499999821186066,
+          0.25192585587501526
+        ],
+        "height_m": 0.2059999982593581,
+        "radius_m": 0.2799999979972367,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/coastal_reed": {
+    "hash": "677fc6847207034b06644f60835135213d920ee288f7b26600bde3d0c9513d3e",
+    "metrics": [
+      {
+        "triangles": 444,
+        "vertices": 558,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.16570989787578583,
+          -0.004999999888241291,
+          -0.18076972663402557
+        ],
+        "bounds_max_m": [
+          0.1286771297454834,
+          0.490200012922287,
+          0.13973459601402283
+        ],
+        "height_m": 0.4952000128105283,
+        "radius_m": 0.18810000543418853,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 216,
+        "vertices": 357,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.10847114771604538,
+          -0.004999999888241291,
+          -0.16732339560985565
+        ],
+        "bounds_max_m": [
+          0.14346298575401306,
+          0.490200012922287,
+          0.1557910144329071
+        ],
+        "height_m": 0.4952000128105283,
+        "radius_m": 0.188099998370931,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 128,
+        "vertices": 222,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.12194891273975372,
+          -0.004999999888241291,
+          -0.04011225700378418
+        ],
+        "bounds_max_m": [
+          0.16132012009620667,
+          0.490200012922287,
+          0.17518267035484314
+        ],
+        "height_m": 0.4952000128105283,
+        "radius_m": 0.18809999555725262,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/dry_tuft": {
+    "hash": "b5b39f0ef09da2fa56391f5a29cdd662a1df75e9584423dc623c1052fa139a8f",
+    "metrics": [
+      {
+        "triangles": 308,
+        "vertices": 461,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.09184359759092331,
+          -0.004999999888241291,
+          -0.08115547150373459
+        ],
+        "bounds_max_m": [
+          0.06544440239667892,
+          0.32679998874664307,
+          0.1251644790172577
+        ],
+        "height_m": 0.33179998863488436,
+        "radius_m": 0.1253999937616209,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 168,
+        "vertices": 291,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.09184359759092331,
+          -0.004999999888241291,
+          -0.08115547150373459
+        ],
+        "bounds_max_m": [
+          0.06544440239667892,
+          0.32679998874664307,
+          0.1251644790172577
+        ],
+        "height_m": 0.33179998863488436,
+        "radius_m": 0.1253999937616209,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 112,
+        "vertices": 197,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.08380097150802612,
+          -0.004999999888241291,
+          -0.07859383523464203
+        ],
+        "bounds_max_m": [
+          0.026449207216501236,
+          0.32679998874664307,
+          0.1251644790172577
+        ],
+        "height_m": 0.33179998863488436,
+        "radius_m": 0.1253999937616209,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/grass_a": {
+    "hash": "6d43db491d6816794e259c00b5009da5bda68fc6c5f32beeb790b0f5029aa3ec",
+    "metrics": [
+      {
+        "triangles": 816,
+        "vertices": 1207,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.3083430230617523,
+          -0.0031999999191612005,
+          -0.38493281602859497
+        ],
+        "bounds_max_m": [
+          0.34852516651153564,
+          0.5056999921798706,
+          0.47366294264793396
+        ],
+        "height_m": 0.5088999920990318,
+        "radius_m": 0.48079998835103094,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 384,
+        "vertices": 660,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.3083430230617523,
+          -0.0031999999191612005,
+          -0.38493281602859497
+        ],
+        "bounds_max_m": [
+          0.2944348454475403,
+          0.5056999921798706,
+          0.47366294264793396
+        ],
+        "height_m": 0.5088999920990318,
+        "radius_m": 0.48079998835103094,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 192,
+        "vertices": 344,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.3021506667137146,
+          -0.0031999999191612005,
+          -0.32064560055732727
+        ],
+        "bounds_max_m": [
+          0.25874531269073486,
+          0.5056999921798706,
+          0.47366294264793396
+        ],
+        "height_m": 0.5088999920990318,
+        "radius_m": 0.48079998835103094,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/grass_sparse": {
+    "hash": "a4ee212a2ac1fe3413e063e921dff51ded05594c92ba8d78057d7062f8128af8",
+    "metrics": [
+      {
+        "triangles": 224,
+        "vertices": 385,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.18011267483234406,
+          -0.005499999970197678,
+          -0.18598733842372894
+        ],
+        "bounds_max_m": [
+          0.1612759679555893,
+          0.3885999917984009,
+          0.27814626693725586
+        ],
+        "height_m": 0.39409999176859856,
+        "radius_m": 0.2786000144481977,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 120,
+        "vertices": 215,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.18011267483234406,
+          -0.005499999970197678,
+          -0.18589256703853607
+        ],
+        "bounds_max_m": [
+          0.13841073215007782,
+          0.3885999917984009,
+          0.27814626693725586
+        ],
+        "height_m": 0.39409999176859856,
+        "radius_m": 0.2786000144481977,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 96,
+        "vertices": 172,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.17772239446640015,
+          -0.005499999970197678,
+          -0.18589256703853607
+        ],
+        "bounds_max_m": [
+          0.13841073215007782,
+          0.3885999917984009,
+          0.27814626693725586
+        ],
+        "height_m": 0.39409999176859856,
+        "radius_m": 0.2786000144481977,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/lichen_mat_a": {
+    "hash": "a011023c3a215914a1c7128ceb075d5148aa9f0c7ed4e27ee0a183b828a12764",
+    "metrics": [
+      {
+        "triangles": 1120,
+        "vertices": 1493,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.3284742832183838,
+          0.0,
+          -0.2384651154279709
+        ],
+        "bounds_max_m": [
+          0.32746660709381104,
+          0.041999999433755875,
+          0.2572896182537079
+        ],
+        "height_m": 0.041999999433755875,
+        "radius_m": 0.36000001227087536,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 448,
+        "vertices": 592,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.3170366585254669,
+          0.0,
+          -0.23695392906665802
+        ],
+        "bounds_max_m": [
+          0.33272767066955566,
+          0.041999999433755875,
+          0.2608121633529663
+        ],
+        "height_m": 0.041999999433755875,
+        "radius_m": 0.36000000606685334,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 240,
+        "vertices": 248,
+        "mesh_nodes": 2,
+        "bounds_min_m": [
+          -0.2929403483867645,
+          0.0,
+          -0.22542887926101685
+        ],
+        "bounds_max_m": [
+          0.3459673523902893,
+          0.041999999433755875,
+          0.26349297165870667
+        ],
+        "height_m": 0.041999999433755875,
+        "radius_m": 0.3600000113042489,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/marsh_plant_low_a": {
+    "hash": "6b4a261449c78c453038bee53ab61afe26bf56c655185da7d0e00a56ba080873",
+    "metrics": [
+      {
+        "triangles": 684,
+        "vertices": 840,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.20247280597686768,
+          0.0,
+          -0.2211853265762329
+        ],
+        "bounds_max_m": [
+          0.15744952857494354,
+          0.30000001192092896,
+          0.17087708413600922
+        ],
+        "height_m": 0.30000001192092896,
+        "radius_m": 0.23000000013660427,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 240,
+        "vertices": 393,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.13515056669712067,
+          0.0,
+          -0.2069014608860016
+        ],
+        "bounds_max_m": [
+          0.17550085484981537,
+          0.30000001192092896,
+          0.19046784937381744
+        ],
+        "height_m": 0.30000001192092896,
+        "radius_m": 0.22999999940109828,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 128,
+        "vertices": 222,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.15199019014835358,
+          0.0,
+          -0.049674179404973984
+        ],
+        "bounds_max_m": [
+          0.1973680704832077,
+          0.30000001192092896,
+          0.2141999453306198
+        ],
+        "height_m": 0.30000001192092896,
+        "radius_m": 0.22999999713582236,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/moss_patch_a": {
+    "hash": "4ac997aa678ac1eba5a50b8c70c49bd491687989c4a4653fd37e34ce493077cc",
+    "metrics": [
+      {
+        "triangles": 1440,
+        "vertices": 1668,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.3358127474784851,
+          -0.0008999999845400453,
+          -0.3040139675140381
+        ],
+        "bounds_max_m": [
+          0.3698999881744385,
+          0.06610000133514404,
+          0.28703659772872925
+        ],
+        "height_m": 0.06700000131968409,
+        "radius_m": 0.3698999881744385,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 496,
+        "vertices": 524,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.3325383961200714,
+          -0.0008999999845400453,
+          -0.2914087772369385
+        ],
+        "bounds_max_m": [
+          0.3698999881744385,
+          0.06610000133514404,
+          0.2913852632045746
+        ],
+        "height_m": 0.06700000131968409,
+        "radius_m": 0.3698999881744385,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 192,
+        "vertices": 212,
+        "mesh_nodes": 2,
+        "bounds_min_m": [
+          -0.3209407329559326,
+          -0.0008999999845400453,
+          -0.2664892375469208
+        ],
+        "bounds_max_m": [
+          0.3698999881744385,
+          0.06610000133514404,
+          0.246761754155159
+        ],
+        "height_m": 0.06700000131968409,
+        "radius_m": 0.3698999881744385,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "groundcover/succulent_rosette_a": {
+    "hash": "540463c68ff66a0235a1be3b6ccc515f6804ee74012dfa62e3844e4ad29f98c1",
+    "metrics": [
+      {
+        "triangles": 576,
+        "vertices": 909,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.2561883330345154,
+          0.0,
+          -0.25361648201942444
+        ],
+        "bounds_max_m": [
+          0.2219976782798767,
+          0.23499999940395355,
+          0.2589305639266968
+        ],
+        "height_m": 0.23499999940395355,
+        "radius_m": 0.2600000047437521,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 216,
+        "vertices": 382,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.2561885714530945,
+          0.0,
+          -0.25361672043800354
+        ],
+        "bounds_max_m": [
+          0.22199788689613342,
+          0.23499999940395355,
+          0.2589308023452759
+        ],
+        "height_m": 0.23499999940395355,
+        "radius_m": 0.2600000048856077,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 168,
+        "vertices": 296,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.2561885714530945,
+          0.0,
+          -0.1880222111940384
+        ],
+        "bounds_max_m": [
+          0.22199788689613342,
+          0.23499999940395355,
+          0.2589308023452759
+        ],
+        "height_m": 0.23499999940395355,
+        "radius_m": 0.2600000025571487,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "fungi/fungus_canopy": {
+    "hash": "7cf6f6f685cc9abc79c99805b064ba3c2b147adaf59ec46285b60867eb58609b",
+    "metrics": [
+      {
+        "triangles": 2192,
+        "vertices": 15400,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -1.7766906023025513,
+          -0.03783753886818886,
+          -1.6850498914718628
+        ],
+        "bounds_max_m": [
+          1.5194017887115479,
+          3.1751999855041504,
+          1.7769414186477661
+        ],
+        "height_m": 3.2130375243723392,
+        "radius_m": 2.0282000044026907,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1368,
+        "vertices": 9632,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -1.8141223192214966,
+          -0.03783753886818886,
+          -1.7083414793014526
+        ],
+        "bounds_max_m": [
+          1.5404037237167358,
+          3.1751999855041504,
+          1.8121970891952515
+        ],
+        "height_m": 3.2130375243723392,
+        "radius_m": 2.0282000390963497,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 440,
+        "vertices": 2464,
+        "mesh_nodes": 11,
+        "bounds_min_m": [
+          -1.7926583290100098,
+          -0.03783753886818886,
+          -1.7570645809173584
+        ],
+        "bounds_max_m": [
+          1.5843371152877808,
+          3.1751999855041504,
+          1.7757302522659302
+        ],
+        "height_m": 3.2130375243723392,
+        "radius_m": 2.028200038034855,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "fungi/fungus_cluster": {
+    "hash": "0913358027a2d4c2eb5b9eb2ba3ddf5559222fba80f60c0c0be4e7c350980d11",
+    "metrics": [
+      {
+        "triangles": 4224,
+        "vertices": 38196,
+        "mesh_nodes": 18,
+        "bounds_min_m": [
+          -0.530964732170105,
+          -0.010810725390911102,
+          -0.3769838213920593
+        ],
+        "bounds_max_m": [
+          0.509700357913971,
+          0.9071999788284302,
+          0.4612428843975067
+        ],
+        "height_m": 0.9180107042193413,
+        "radius_m": 0.5674999985080303,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2732,
+        "vertices": 24768,
+        "mesh_nodes": 18,
+        "bounds_min_m": [
+          -0.5343758463859558,
+          -0.010810725390911102,
+          -0.3798009753227234
+        ],
+        "bounds_max_m": [
+          0.5096142888069153,
+          0.9071999788284302,
+          0.45525485277175903
+        ],
+        "height_m": 0.9180107042193413,
+        "radius_m": 0.5674999749965641,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 920,
+        "vertices": 6580,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -0.5270416736602783,
+          -0.010810725390911102,
+          -0.3455294966697693
+        ],
+        "bounds_max_m": [
+          0.5019027590751648,
+          0.9071999788284302,
+          0.4472067058086395
+        ],
+        "height_m": 0.9180107042193413,
+        "radius_m": 0.5674999950919459,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "fungi/fungus_coral_cluster": {
+    "hash": "6fb5b70e8b710f58e5e28549e3342ca4ebf97095ff846bb303b3032066648cb6",
+    "metrics": [
+      {
+        "triangles": 4516,
+        "vertices": 2260,
+        "mesh_nodes": 1,
+        "bounds_min_m": [
+          -0.3264800012111664,
+          -0.017940159887075424,
+          -0.4281317889690399
+        ],
+        "bounds_max_m": [
+          0.42120060324668884,
+          0.6200000047683716,
+          0.3787482976913452
+        ],
+        "height_m": 0.637940164655447,
+        "radius_m": 0.4399999922685128,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 2484,
+        "vertices": 1244,
+        "mesh_nodes": 1,
+        "bounds_min_m": [
+          -0.3305198848247528,
+          -0.01788269728422165,
+          -0.4303085207939148
+        ],
+        "bounds_max_m": [
+          0.4200047254562378,
+          0.6200000047683716,
+          0.3683233857154846
+        ],
+        "height_m": 0.6378827020525932,
+        "radius_m": 0.44000000341229667,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1904,
+        "vertices": 954,
+        "mesh_nodes": 1,
+        "bounds_min_m": [
+          -0.3342818319797516,
+          -0.017856910824775696,
+          -0.4295886158943176
+        ],
+        "bounds_max_m": [
+          0.42156273126602173,
+          0.6200000047683716,
+          0.38593587279319763
+        ],
+        "height_m": 0.6378569155931473,
+        "radius_m": 0.4399999978137423,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "fungi/fungus_low_mat": {
+    "hash": "83bfaec5ff0e24add2b930bacfc9bfa4809bafb75bbc39c3a6f2253ebf2e134b",
+    "metrics": [
+      {
+        "triangles": 2832,
+        "vertices": 35700,
+        "mesh_nodes": 25,
+        "bounds_min_m": [
+          -0.6823890805244446,
+          -0.012685680761933327,
+          -0.4747670590877533
+        ],
+        "bounds_max_m": [
+          0.7041212916374207,
+          0.3799999952316284,
+          0.5264971256256104
+        ],
+        "height_m": 0.39268567599356174,
+        "radius_m": 0.7099999958605139,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1740,
+        "vertices": 22050,
+        "mesh_nodes": 25,
+        "bounds_min_m": [
+          -0.6906117796897888,
+          -0.012514415197074413,
+          -0.4784855246543884
+        ],
+        "bounds_max_m": [
+          0.6837945580482483,
+          0.3799999952316284,
+          0.5272784233093262
+        ],
+        "height_m": 0.39251441042870283,
+        "radius_m": 0.710000005277178,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 696,
+        "vertices": 7200,
+        "mesh_nodes": 20,
+        "bounds_min_m": [
+          -0.6322439312934875,
+          -0.01208293717354536,
+          -0.4663046598434448
+        ],
+        "bounds_max_m": [
+          0.7099999785423279,
+          0.3799999952316284,
+          0.5474855899810791
+        ],
+        "height_m": 0.3920829324051738,
+        "radius_m": 0.7099999785423279,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "fungi/fungus_luminous_group": {
+    "hash": "a372d154767daaab1a316fc9839969bebea63369b18fab046de2b60826692a68",
+    "metrics": [
+      {
+        "triangles": 2400,
+        "vertices": 16912,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -0.44863587617874146,
+          -0.006891089025884867,
+          -0.29664376378059387
+        ],
+        "bounds_max_m": [
+          0.4459289014339447,
+          0.5799999833106995,
+          0.39639681577682495
+        ],
+        "height_m": 0.5868910723365843,
+        "radius_m": 0.4900000023936798,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1508,
+        "vertices": 10668,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -0.45550447702407837,
+          -0.006891089025884867,
+          -0.29247260093688965
+        ],
+        "bounds_max_m": [
+          0.4513950049877167,
+          0.5799999833106995,
+          0.39158883690834045
+        ],
+        "height_m": 0.5868910723365843,
+        "radius_m": 0.49000000916387954,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 560,
+        "vertices": 3168,
+        "mesh_nodes": 11,
+        "bounds_min_m": [
+          -0.46215230226516724,
+          -0.006891089025884867,
+          -0.28018829226493835
+        ],
+        "bounds_max_m": [
+          0.4579828381538391,
+          0.5799999833106995,
+          0.3841225504875183
+        ],
+        "height_m": 0.5868910723365843,
+        "radius_m": 0.4899999881097795,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "fungi/fungus_spire": {
+    "hash": "61562be459f270a9a03d8d68742fc7bc658f44c62db3f2a38d239a4fa0cfae8d",
+    "metrics": [
+      {
+        "triangles": 2192,
+        "vertices": 15400,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -1.0840301513671875,
+          -0.0455097034573555,
+          -1.566500186920166
+        ],
+        "bounds_max_m": [
+          1.516300082206726,
+          3.830399990081787,
+          1.1547423601150513
+        ],
+        "height_m": 3.8759096935391426,
+        "radius_m": 1.5962000590988707,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 1368,
+        "vertices": 9632,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -1.089731216430664,
+          -0.0455097034573555,
+          -1.5708708763122559
+        ],
+        "bounds_max_m": [
+          1.509131908416748,
+          3.830399990081787,
+          1.1652476787567139
+        ],
+        "height_m": 3.8759096935391426,
+        "radius_m": 1.5961999973044587,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 440,
+        "vertices": 2464,
+        "mesh_nodes": 11,
+        "bounds_min_m": [
+          -1.0280472040176392,
+          -0.0455097034573555,
+          -1.5608559846878052
+        ],
+        "bounds_max_m": [
+          1.4893336296081543,
+          3.830399990081787,
+          1.1186267137527466
+        ],
+        "height_m": 3.8759096935391426,
+        "radius_m": 1.5962000266890874,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/basalt_cluster": {
+    "hash": "9ac9beb99e5666bb0590ea5cba449ee2abd35c5e9c9555e5c7e4acb881ad83ba",
+    "metrics": [
+      {
+        "triangles": 768,
+        "vertices": 2304,
+        "mesh_nodes": 18,
+        "bounds_min_m": [
+          -0.6736201047897339,
+          -0.029200000688433647,
+          -0.5046146512031555
+        ],
+        "bounds_max_m": [
+          0.7065848708152771,
+          1.1015000343322754,
+          0.6789736747741699
+        ],
+        "height_m": 1.130700035020709,
+        "radius_m": 0.8007999978659266,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 288,
+        "vertices": 864,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.6726925373077393,
+          -0.029200000688433647,
+          -0.5034762620925903
+        ],
+        "bounds_max_m": [
+          0.7080521583557129,
+          1.1015000343322754,
+          0.6806807518005371
+        ],
+        "height_m": 1.130700035020709,
+        "radius_m": 0.8008000148600642,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 192,
+        "vertices": 576,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.6709085702896118,
+          -0.029200000688433647,
+          -0.5100387930870056
+        ],
+        "bounds_max_m": [
+          0.708629846572876,
+          1.1015000343322754,
+          0.6935487985610962
+        ],
+        "height_m": 1.130700035020709,
+        "radius_m": 0.8007999950686747,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/basalt_spire": {
+    "hash": "a46d8c9d3f084bff42ea19f078ca192b15a7d10c07c177ba882177321516aa95",
+    "metrics": [
+      {
+        "triangles": 768,
+        "vertices": 2304,
+        "mesh_nodes": 19,
+        "bounds_min_m": [
+          -0.5723538994789124,
+          -0.02930000051856041,
+          -0.3960818648338318
+        ],
+        "bounds_max_m": [
+          0.7338684797286987,
+          2.1512999534606934,
+          0.7215681076049805
+        ],
+        "height_m": 2.1805999539792538,
+        "radius_m": 0.7942999987463305,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 288,
+        "vertices": 864,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.5707909464836121,
+          -0.02930000051856041,
+          -0.3954606056213379
+        ],
+        "bounds_max_m": [
+          0.7358424663543701,
+          2.1512999534606934,
+          0.7257261872291565
+        ],
+        "height_m": 2.1805999539792538,
+        "radius_m": 0.7943000231094585,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 192,
+        "vertices": 576,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.5696332454681396,
+          -0.02930000051856041,
+          -0.40134933590888977
+        ],
+        "bounds_max_m": [
+          0.7369379997253418,
+          2.1512999534606934,
+          0.7364280819892883
+        ],
+        "height_m": 2.1805999539792538,
+        "radius_m": 0.7942999677891333,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/fallen_log": {
+    "hash": "0989528c8b649b5a789f0d41366a94964c03db2fab4343855f1804f4748f83f3",
+    "metrics": [
+      {
+        "triangles": 828,
+        "vertices": 2484,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -1.3936314582824707,
+          -0.07000000029802322,
+          -0.37004032731056213
+        ],
+        "bounds_max_m": [
+          1.3920753002166748,
+          0.6399999856948853,
+          0.4145454466342926
+        ],
+        "height_m": 0.7099999859929085,
+        "radius_m": 1.4199999432170278,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 312,
+        "vertices": 936,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -1.3866798877716064,
+          -0.07000000029802322,
+          -0.352499395608902
+        ],
+        "bounds_max_m": [
+          1.3925387859344482,
+          0.6399999856948853,
+          0.41990572214126587
+        ],
+        "height_m": 0.7099999859929085,
+        "radius_m": 1.4200000517187479,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 128,
+        "vertices": 384,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -1.3877687454223633,
+          -0.07000000029802322,
+          -0.35026031732559204
+        ],
+        "bounds_max_m": [
+          1.3673784732818604,
+          0.6399999856948853,
+          0.4283941090106964
+        ],
+        "height_m": 0.7099999859929085,
+        "radius_m": 1.4199999476194205,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/mossy_glacial_boulder": {
+    "hash": "6a6b06a320675275a21629dd56f8c90bfae93fbbd8859c8baa473930c955b4aa",
+    "metrics": [
+      {
+        "triangles": 168,
+        "vertices": 504,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.9603420495986938,
+          -0.07999999821186066,
+          -0.5601242780685425
+        ],
+        "bounds_max_m": [
+          0.8841779232025146,
+          0.6100000143051147,
+          0.6245941519737244
+        ],
+        "height_m": 0.6900000125169754,
+        "radius_m": 0.969999994892481,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 96,
+        "vertices": 288,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.9603420495986938,
+          -0.07999999821186066,
+          -0.5596547722816467
+        ],
+        "bounds_max_m": [
+          0.8841779232025146,
+          0.6100000143051147,
+          0.6245941519737244
+        ],
+        "height_m": 0.6900000125169754,
+        "radius_m": 0.969999994892481,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 72,
+        "vertices": 216,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.9603420495986938,
+          -0.07999999821186066,
+          -0.5596547722816467
+        ],
+        "bounds_max_m": [
+          0.8841779232025146,
+          0.6100000143051147,
+          0.6245941519737244
+        ],
+        "height_m": 0.6900000125169754,
+        "radius_m": 0.969999994892481,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/root_stump": {
+    "hash": "23d20b2e38f923d3fb1c52fb6adf9c129021d847d8e8acf64eb18d8b1a95d737",
+    "metrics": [
+      {
+        "triangles": 560,
+        "vertices": 1680,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -0.7137665152549744,
+          -0.07999999821186066,
+          -0.6607376337051392
+        ],
+        "bounds_max_m": [
+          0.6064155101776123,
+          0.8199999928474426,
+          0.6956892609596252
+        ],
+        "height_m": 0.8999999910593033,
+        "radius_m": 0.7400000234387474,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 192,
+        "vertices": 576,
+        "mesh_nodes": 7,
+        "bounds_min_m": [
+          -0.7215335369110107,
+          -0.07999999821186066,
+          -0.613335907459259
+        ],
+        "bounds_max_m": [
+          0.6817912459373474,
+          0.8199999928474426,
+          0.6333679556846619
+        ],
+        "height_m": 0.8999999910593033,
+        "radius_m": 0.7399999961298028,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 96,
+        "vertices": 288,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.5955107808113098,
+          -0.07999999821186066,
+          -0.6384129524230957
+        ],
+        "bounds_max_m": [
+          0.623775064945221,
+          0.8199999928474426,
+          0.6645804643630981
+        ],
+        "height_m": 0.8999999910593033,
+        "radius_m": 0.7399999897052314,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/stone_a": {
+    "hash": "3d25aca91fcc1770483cad70d90090c55ea2265bbaffc40fc32ebadba72dce00",
+    "metrics": [
+      {
+        "triangles": 112,
+        "vertices": 336,
+        "mesh_nodes": 5,
+        "bounds_min_m": [
+          -0.5692893862724304,
+          -0.10540000349283218,
+          -0.5285212397575378
+        ],
+        "bounds_max_m": [
+          0.5439838767051697,
+          0.9771000146865845,
+          0.45723801851272583
+        ],
+        "height_m": 1.0825000181794167,
+        "radius_m": 0.6009999989752899,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 80,
+        "vertices": 240,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.5693732500076294,
+          -0.10540000349283218,
+          -0.5285990834236145
+        ],
+        "bounds_max_m": [
+          0.5408471822738647,
+          0.9771000146865845,
+          0.457305371761322
+        ],
+        "height_m": 1.0825000181794167,
+        "radius_m": 0.6009999946494575,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 64,
+        "vertices": 192,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.5693732500076294,
+          -0.10540000349283218,
+          -0.5071133375167847
+        ],
+        "bounds_max_m": [
+          0.5408471822738647,
+          0.9771000146865845,
+          0.457305371761322
+        ],
+        "height_m": 1.0825000181794167,
+        "radius_m": 0.6009999946494575,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/stone_b": {
+    "hash": "5590df08888bd7c2599728e423f97196c37d5e871455be3c06b9f78acc23120b",
+    "metrics": [
+      {
+        "triangles": 112,
+        "vertices": 336,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.6280636787414551,
+          -0.12139999866485596,
+          -0.4899320900440216
+        ],
+        "bounds_max_m": [
+          0.7637197375297546,
+          1.0033999681472778,
+          0.5325810313224792
+        ],
+        "height_m": 1.1247999668121338,
+        "radius_m": 0.7899999701760599,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 80,
+        "vertices": 240,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.6280636787414551,
+          -0.12139999866485596,
+          -0.48837608098983765
+        ],
+        "bounds_max_m": [
+          0.7637197375297546,
+          1.0033999681472778,
+          0.5325810313224792
+        ],
+        "height_m": 1.1247999668121338,
+        "radius_m": 0.7899999701760599,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 64,
+        "vertices": 192,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.6878198981285095,
+          -0.12139999866485596,
+          -0.5243852138519287
+        ],
+        "bounds_max_m": [
+          0.7683753967285156,
+          1.0033999681472778,
+          0.5832526683807373
+        ],
+        "height_m": 1.1247999668121338,
+        "radius_m": 0.7900000011611868,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/stone_cluster": {
+    "hash": "0ae9c0b2bdca2cbe8a3604277f2d62ce242b75605388beed812d8aa1f0d848cb",
+    "metrics": [
+      {
+        "triangles": 648,
+        "vertices": 1944,
+        "mesh_nodes": 18,
+        "bounds_min_m": [
+          -0.7229349613189697,
+          -0.10170000046491623,
+          -0.49695125222206116
+        ],
+        "bounds_max_m": [
+          0.8713428378105164,
+          1.592900037765503,
+          0.9250104427337646
+        ],
+        "height_m": 1.6946000382304192,
+        "radius_m": 0.9675000202318399,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 288,
+        "vertices": 864,
+        "mesh_nodes": 15,
+        "bounds_min_m": [
+          -0.7354761958122253,
+          -0.10170000046491623,
+          -0.49850019812583923
+        ],
+        "bounds_max_m": [
+          0.8874660730361938,
+          1.592900037765503,
+          0.9455215930938721
+        ],
+        "height_m": 1.6946000382304192,
+        "radius_m": 0.9675000191918565,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 144,
+        "vertices": 432,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.6794178485870361,
+          -0.10170000046491623,
+          -0.4420255422592163
+        ],
+        "bounds_max_m": [
+          0.827433168888092,
+          1.592900037765503,
+          0.9333119988441467
+        ],
+        "height_m": 1.6946000382304192,
+        "radius_m": 0.9674999796807309,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/stone_tall": {
+    "hash": "6f061e46c1abf2bd7c685c89f332aac834f41c146beb0c64acf94a0f92a5d67d",
+    "metrics": [
+      {
+        "triangles": 216,
+        "vertices": 648,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.5581898093223572,
+          -0.20960000157356262,
+          -0.44388946890830994
+        ],
+        "bounds_max_m": [
+          0.42692357301712036,
+          1.9434000253677368,
+          0.4289437532424927
+        ],
+        "height_m": 2.1530000269412994,
+        "radius_m": 0.5675999971842103,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 96,
+        "vertices": 288,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.5218870639801025,
+          -0.20960000157356262,
+          -0.4687577188014984
+        ],
+        "bounds_max_m": [
+          0.44328051805496216,
+          1.9434000253677368,
+          0.39449581503868103
+        ],
+        "height_m": 2.1530000269412994,
+        "radius_m": 0.5675999807411639,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 48,
+        "vertices": 144,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -0.5623449683189392,
+          -0.20960000157356262,
+          -0.4320106506347656
+        ],
+        "bounds_max_m": [
+          0.41212108731269836,
+          1.9434000253677368,
+          0.36735042929649353
+        ],
+        "height_m": 2.1530000269412994,
+        "radius_m": 0.5675999859092399,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  },
+  "rocks-deadwood/twig_pebble_group": {
+    "hash": "b7c56a3d5b92bf9636450b13edbdc828d3c6080dcae0c55e9480c6a3dd32c065",
+    "metrics": [
+      {
+        "triangles": 1044,
+        "vertices": 3132,
+        "mesh_nodes": 22,
+        "bounds_min_m": [
+          -0.5165396332740784,
+          -0.02500000037252903,
+          -0.2505028247833252
+        ],
+        "bounds_max_m": [
+          0.5488026738166809,
+          0.2199999988079071,
+          0.4896408021450043
+        ],
+        "height_m": 0.24499999918043613,
+        "radius_m": 0.5799999752891004,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 576,
+        "vertices": 1728,
+        "mesh_nodes": 22,
+        "bounds_min_m": [
+          -0.5165396332740784,
+          -0.02500000037252903,
+          -0.24850976467132568
+        ],
+        "bounds_max_m": [
+          0.5488026738166809,
+          0.2199999988079071,
+          0.4896408021450043
+        ],
+        "height_m": 0.24499999918043613,
+        "radius_m": 0.5799999752891004,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      },
+      {
+        "triangles": 256,
+        "vertices": 768,
+        "mesh_nodes": 17,
+        "bounds_min_m": [
+          -0.4995143711566925,
+          -0.02500000037252903,
+          -0.24170368909835815
+        ],
+        "bounds_max_m": [
+          0.5242961049079895,
+          0.2199999988079071,
+          0.4828007221221924
+        ],
+        "height_m": 0.24499999918043613,
+        "radius_m": 0.5800000296808973,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0
+      }
+    ],
+    "problems": []
+  }
+}
