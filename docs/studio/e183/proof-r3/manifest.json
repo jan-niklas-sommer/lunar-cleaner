@@ -1,0 +1,919 @@
+{
+  "binary_sha256": "33bb7ea3e0236cb82cc2c110551458c900d59cce5f9107fc27b67a3f03f2d2a2",
+  "native_modes": {
+    "compact": {
+      "native_dimensions": [
+        1280,
+        720
+      ],
+      "frames": [
+        {
+          "file": "frame-000.png",
+          "sha256": "0bb969d4bd3320a9c8644104ddd390701e7b130db8e31201753014a45f0a8488",
+          "time_s": 0.0,
+          "state": "game"
+        },
+        {
+          "file": "frame-001.png",
+          "sha256": "b752d510145d1f25ddc2760675eb6232645dfa31633308543e18d3a796de3220",
+          "time_s": 0.0916,
+          "state": "game"
+        },
+        {
+          "file": "frame-002.png",
+          "sha256": "265886c8b5e5f128b261fa2210d323f4d6da6c7794ac607c91546f60a5d5eb62",
+          "time_s": 0.1832,
+          "state": "game"
+        },
+        {
+          "file": "frame-003.png",
+          "sha256": "d75cf2e4345543afddbb1222c7787463c37ff3f87c60bd40dc19b8f3661e083b",
+          "time_s": 0.2749,
+          "state": "game"
+        },
+        {
+          "file": "frame-004.png",
+          "sha256": "f87d937a0d1b0ccef56b6f39d9421a4ede0ff4b3704fc4bcc80d5efe29a04511",
+          "time_s": 0.3667,
+          "state": "game"
+        },
+        {
+          "file": "frame-005.png",
+          "sha256": "66359b43b9eefc80368c866815b7e02232681442f7f022e04f3b49bf6dd3afee",
+          "time_s": 0.4583,
+          "state": "game"
+        },
+        {
+          "file": "frame-006.png",
+          "sha256": "72890bd86497156fc2a9e2ab79f033c6fe5a39ea7274252ede95e271f44725d3",
+          "time_s": 0.5499,
+          "state": "game"
+        },
+        {
+          "file": "frame-007.png",
+          "sha256": "4391372ae119c7924acbf53ccd338b925e3fa778f0b61138bfc04a5c4386b0f9",
+          "time_s": 0.6421,
+          "state": "game"
+        },
+        {
+          "file": "frame-008.png",
+          "sha256": "12e5dcd95294e405ed3db43ccb313c5701a142de5706b50402a08c92b1f91af0",
+          "time_s": 0.7336,
+          "state": "game"
+        },
+        {
+          "file": "frame-009.png",
+          "sha256": "2464343fcaedf6378bb933dc3ea3a7e52a57fa9bb008ab68c7e8817205f0faf7",
+          "time_s": 0.8251,
+          "state": "game"
+        },
+        {
+          "file": "frame-010.png",
+          "sha256": "dc8c0fbe8193e0277e6c88b0ef814770b1e62600c9e880c53e076c534d08d009",
+          "time_s": 0.9165,
+          "state": "game"
+        },
+        {
+          "file": "frame-011.png",
+          "sha256": "80fe0df9a28a0e394011b2229b6d05a0557107f24be8102773f1fbb915aecd06",
+          "time_s": 1.009,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-012.png",
+          "sha256": "cc40ed963f2f0a3e500e02e0873bfee9863cedf613d9c29ae4380bf90bba945d",
+          "time_s": 1.1005,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-013.png",
+          "sha256": "4ffcd5103c673b17ca7c472ec6dc1ee0dbc7496ddc37a94c4d6e33e5dab82b78",
+          "time_s": 1.1924,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-014.png",
+          "sha256": "454a15e4bda92a1b87ba2eccae41ffccda247ba03d2fd40b71b3557dff0f3ce1",
+          "time_s": 1.2839,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-015.png",
+          "sha256": "719dc2bf2068d132fefc6ef2f792b7bce8af01d6c8686c8f002b1b38c60cd243",
+          "time_s": 1.3755,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-016.png",
+          "sha256": "da47a0edbe0c313b71d91ead30778c0ec075e5c4882f7aaa1b64a7cbb1c0c5df",
+          "time_s": 1.4673,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-017.png",
+          "sha256": "b83bda9e08b8a8ab22b1028173f98f44ef225d8acbf355989761a329c619d277",
+          "time_s": 1.5589,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-018.png",
+          "sha256": "b0bcebad12f0ba7385df4286ba689d6a455a9a58f6c52f888d23f3fe8f686a75",
+          "time_s": 1.6505,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-019.png",
+          "sha256": "d24b71d43bff5a9ec5202fce40c2ca5194ad5191b05f0af53bb10f3e606ced0e",
+          "time_s": 1.7422,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-020.png",
+          "sha256": "7c6005cc2448aabb612e12d3ecd8283ae389eaf390ed43bc630520fb7a712c37",
+          "time_s": 1.8339,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-021.png",
+          "sha256": "f5a72b43f65edb06da849282266c1fb329e840dbc26bce4ddc636f913ce3fb20",
+          "time_s": 1.9255,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-022.png",
+          "sha256": "7b097af552b25e8241eb22770906566e74f79686b0745ce8ae2524c6a9f7d9d9",
+          "time_s": 2.018,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-023.png",
+          "sha256": "c4b9e1414469a1d7e09c6abb235c14d20c5f76301e9d8181f71680dad8a18189",
+          "time_s": 2.1091,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-024.png",
+          "sha256": "0a8e09f75bdc3a504ec7f901105b948e7c857d8554d25ec3501a006682caf482",
+          "time_s": 2.2005,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-025.png",
+          "sha256": "ab350f649e5196028ede2a99df4765075ba20d56748f40be26f1b42743594aec",
+          "time_s": 2.2922,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-026.png",
+          "sha256": "1a423c560765291e65fa635d52ef560d6ecfcd05b26e64fafb26d35d9d0ef932",
+          "time_s": 2.3839,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-027.png",
+          "sha256": "23c60bb9ce36a8c425c98a6b0bd5d59aae05c38ff5e6a4a3157719cd8b6bfdec",
+          "time_s": 2.4756,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-028.png",
+          "sha256": "c761412d72f91b521b5d946381aab2985749bb25b3e451451aede5d5ca1189da",
+          "time_s": 2.5671,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-029.png",
+          "sha256": "2809f22efd6e15963defb29abe80fdd222748b73c88e46170d20994f0bbde39c",
+          "time_s": 2.6587,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-030.png",
+          "sha256": "8e150503cfcc72b1d3396e0cbe3e483a1e2d8825eebf722cd7488d698d288eaa",
+          "time_s": 2.7506,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-031.png",
+          "sha256": "18685247e4028217cf5304de294cc8842c365fc5cd7053a62fdb6fd97292fe7e",
+          "time_s": 2.8423,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-032.png",
+          "sha256": "5a5b650108054aa705222e4edd4c17214b261f0ca442f31a3073f32b4c21353f",
+          "time_s": 2.9341,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-033.png",
+          "sha256": "5fdeebcba581254b16bc4d7b1ec2fa47ca4f3e35e5be982af112b2438c4cfd33",
+          "time_s": 3.0254,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-034.png",
+          "sha256": "9a5eb0bdd59504fc208db4dbfc2c7c5ea37d8f8698a5e3e6e4ec279f8afcd3ae",
+          "time_s": 3.1171,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-035.png",
+          "sha256": "ac8f74136697c32874702b03b3f7e09fe1301ec595dc4c4c9bce9f8a97005d25",
+          "time_s": 3.2093,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-036.png",
+          "sha256": "89d7b11cd5574952233a290c339772a0d40e8275fda387c64a093f31e9043d9b",
+          "time_s": 3.3004,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-037.png",
+          "sha256": "7d0eebc3834fcc0919218f3a5260489d27b66d5ad4a0c8d4a62e19600893fcdd",
+          "time_s": 3.3922,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-038.png",
+          "sha256": "503e652a6e757cf318b2de78d6767d335933ac2b37c41ec2b6fbcd3d2a80d1e0",
+          "time_s": 3.4844,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-039.png",
+          "sha256": "13b916697db38455997536d7231259b988d8257512fa5e11c1430c3adfb11325",
+          "time_s": 3.5797,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-040.png",
+          "sha256": "45cfe012a37903a64c18f4eb1cde8f6e9e8719cd64f61860722c343f5fff8cea",
+          "time_s": 3.6808,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-041.png",
+          "sha256": "2f01bc2b01ad45458a2d603385d70edb1f0efe7a437ba3d283f200c05451617a",
+          "time_s": 3.7755,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-042.png",
+          "sha256": "aa0272e7a0a3496ec5efa913b133902b14190d82274270c2888b3349af68b54b",
+          "time_s": 3.8673,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-043.png",
+          "sha256": "1c64e6dde52f24c48693bbf3ca9371e59ffb00e48ea2acd8788b9d42c9dbd56e",
+          "time_s": 3.959,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-044.png",
+          "sha256": "a928004a1dcee62ecf958bb84b9355f06c350e9f75a6a7e8a57434bb765718d6",
+          "time_s": 4.0506,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-045.png",
+          "sha256": "0e04d8529563a6f7a9f21cee09342a7a7249656c657631050a73abb04a666ce2",
+          "time_s": 4.1421,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-046.png",
+          "sha256": "5940ab2a98ac3eaa7295d95e174990f60feb10e1f20ee9d4e2a1da95d3ed158e",
+          "time_s": 4.2341,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-047.png",
+          "sha256": "751e89d9a10cf5e9e0c726b338dc3e899cccaa8c67090a5bc08945ce544e0c3b",
+          "time_s": 4.3258,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-048.png",
+          "sha256": "f6b3af5056f337dd402608abb8964718d885cbd5c65f0ff172db3d43bfa423aa",
+          "time_s": 4.4171,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-049.png",
+          "sha256": "2ed772e890fe9b99ee1538e87fb05b51f08dd40c435173170f297773c88dd986",
+          "time_s": 4.509,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-050.png",
+          "sha256": "006b96dc5deb2e0e1b3dcbdc8362e8df2dca4b14b180ab7d2e9a7bc3450aec69",
+          "time_s": 4.6005,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-051.png",
+          "sha256": "3ba7dd37a6f393bf33781f81abc45fae5562ba3d12f0cb82132ebf22adcb3d9d",
+          "time_s": 4.692,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-052.png",
+          "sha256": "18dd687bac0f1dc6ea4697aeb29563cd977bb3c34045950f2adf140b8c65c4b9",
+          "time_s": 4.7838,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-053.png",
+          "sha256": "7bf0a94184a0cc910a7bd95030115e36d4963451257ddfa7c36df85a8f1bb996",
+          "time_s": 4.8754,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-054.png",
+          "sha256": "bce284452a85f629852a89f02e66df71c0ea4cff1818f52512a573a7823817b7",
+          "time_s": 4.9687,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-055.png",
+          "sha256": "fbf5b16d147fdd8c3dd972d7e5c90abb7f24ead45cc73606d6f5d3d6484281ff",
+          "time_s": 5.0629,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-056.png",
+          "sha256": "2f63a293b98f3d375502fe629a7e20906d7ca0c6f8da47384b389e966db6afe0",
+          "time_s": 5.1545,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-057.png",
+          "sha256": "5a8e9e76682ad6edc1a29625d3ebe8687f0ccf2460edf040c5a3fa07994779e9",
+          "time_s": 5.2463,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-058.png",
+          "sha256": "44f4e0074aa82758766a2a25658528a35db08e649c7754584295a7b3c3f33e93",
+          "time_s": 5.3378,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-059.png",
+          "sha256": "952689fd56c37483c02675981068eb78458b807fddf93227c15b5bc33bb4d3b0",
+          "time_s": 5.4289,
+          "state": "game"
+        },
+        {
+          "file": "frame-060.png",
+          "sha256": "4b7d62be14da2fe44ce3a8cc8108ab1e470e30d4cd7be9f42e301cdf65561736",
+          "time_s": 5.5211,
+          "state": "game"
+        },
+        {
+          "file": "frame-061.png",
+          "sha256": "ac572e0e529f1548f4ba8d0bc816d04514de32e7a72baba960b2dbeef84ddfe2",
+          "time_s": 5.6123,
+          "state": "game"
+        },
+        {
+          "file": "frame-062.png",
+          "sha256": "bb2286c93d6bd82428580cf270e75b47f36a5519029f233ae6a4ebf73de95386",
+          "time_s": 5.7039,
+          "state": "game"
+        },
+        {
+          "file": "frame-063.png",
+          "sha256": "f75cd7e2cd51bb26b4e7ec784489bc2fda97bd7c96fcc3bfd07372b5045d54b7",
+          "time_s": 5.7956,
+          "state": "game"
+        },
+        {
+          "file": "frame-064.png",
+          "sha256": "63af390599dde923767e847d0e3e68079c3320c227380a4cb935938c7f9f392a",
+          "time_s": 5.8873,
+          "state": "game"
+        },
+        {
+          "file": "frame-065.png",
+          "sha256": "b3c62398cbccae4878e523b600fbe93c16b6c366758704905b3720d981cfc459",
+          "time_s": 5.9788,
+          "state": "game"
+        },
+        {
+          "file": "frame-066.png",
+          "sha256": "58e0474de84c39904835f9ec11deaef22dd94cff3fb83ba714da2416d1aa4fa3",
+          "time_s": 6.0705,
+          "state": "game"
+        },
+        {
+          "file": "frame-067.png",
+          "sha256": "6795d8c6fc01f63f5f8a221eb6022e27e985ddac7f7116f46dfd4a9ec03c7b73",
+          "time_s": 6.1621,
+          "state": "game"
+        },
+        {
+          "file": "frame-068.png",
+          "sha256": "98fa8145e99e504fe6e1eff4bba7e094163be7c6ffb1f0f299b77bc1aeed7624",
+          "time_s": 6.2538,
+          "state": "game"
+        },
+        {
+          "file": "frame-069.png",
+          "sha256": "175efab6a2599fda405a1bf4a061a0a1b93a369dc1a50ed590fcd8cc9bf9f89a",
+          "time_s": 6.3456,
+          "state": "game"
+        },
+        {
+          "file": "frame-070.png",
+          "sha256": "a3dfcc67c0638cf427a3adc53a7a035be30d8dd5eca0ed7bd00def390e46e33d",
+          "time_s": 6.4373,
+          "state": "game"
+        }
+      ],
+      "raw_pngs": 71,
+      "photo_sha256": "862b5f24dfc56d19d0e1b100a20d232b6b28178d9691295a07fff74e62684e39",
+      "selection": {
+        "before": 1,
+        "entry": 13,
+        "framed": 28,
+        "clean": 41,
+        "saved": 50,
+        "after": 65
+      },
+      "before_after_rgb_mae_255": 0.03515407986111111,
+      "before_after_changed_fraction": 0.0009982638888888888,
+      "clean_vs_photo_rgb_mae_255": 0.014391637731481482,
+      "synthetic_magenta_signature_pixels_before_clean_photo": [
+        1062,
+        0,
+        0
+      ],
+      "world_ticks_before": 1171,
+      "world_ticks_after": 2227,
+      "route_sha256": "aded069931364f81ca9183116f7d99ad21cd111e6ba2ceb605a0d3f2f13d8605",
+      "route_bytes": 765696
+    },
+    "wide": {
+      "native_dimensions": [
+        2520,
+        1080
+      ],
+      "frames": [
+        {
+          "file": "frame-000.png",
+          "sha256": "fb17e2064e995e86c84294865319b2717cd84db40694fad98db1e293c4b20770",
+          "time_s": 0.0,
+          "state": "game"
+        },
+        {
+          "file": "frame-001.png",
+          "sha256": "26521abda67f79d276874914b4781ebbc1ec7e07aee3e5c79baa46dbe8c10abd",
+          "time_s": 0.0921,
+          "state": "game"
+        },
+        {
+          "file": "frame-002.png",
+          "sha256": "099691dc0a2b55562162494fcb37bf2a12a660b8c13b923569169294249b5970",
+          "time_s": 0.1838,
+          "state": "game"
+        },
+        {
+          "file": "frame-003.png",
+          "sha256": "d26a8e2f715d68bd5190e837042a5c4e45fbe0f3e071f433ab40fdf93c1f1e20",
+          "time_s": 0.2751,
+          "state": "game"
+        },
+        {
+          "file": "frame-004.png",
+          "sha256": "0f1ec2771341a6ffba84a79444e50bb936d2d8c2ecbd93b706c3ebb559cabbec",
+          "time_s": 0.3666,
+          "state": "game"
+        },
+        {
+          "file": "frame-005.png",
+          "sha256": "5731dba20fbc392d5d7a02920cf3fc885a486b08e5bf027caba2b1a60ba2b44e",
+          "time_s": 0.4583,
+          "state": "game"
+        },
+        {
+          "file": "frame-006.png",
+          "sha256": "ff6858a456cc3ab6d62c396b3674bb5ee253665dd54cb3dde656008efea87b48",
+          "time_s": 0.5502,
+          "state": "game"
+        },
+        {
+          "file": "frame-007.png",
+          "sha256": "00554b953390646f8ff93a4ced6add6af0baa15dbaa286784891ce1bf56d22ec",
+          "time_s": 0.6416,
+          "state": "game"
+        },
+        {
+          "file": "frame-008.png",
+          "sha256": "55894ca26d8ae06ca9ef0fcae0bd910d767895f8ad08f4b206c47638e2e62da3",
+          "time_s": 0.7333,
+          "state": "game"
+        },
+        {
+          "file": "frame-009.png",
+          "sha256": "1e50962cdc2c19daa06d10b2d50c42aa854fea5b359824da22cc03fbbe654620",
+          "time_s": 0.825,
+          "state": "game"
+        },
+        {
+          "file": "frame-010.png",
+          "sha256": "a082fb71e8ba25cf53a1d810a7e53e564b2b2d7198c005370552509534b2c55a",
+          "time_s": 0.9169,
+          "state": "game"
+        },
+        {
+          "file": "frame-011.png",
+          "sha256": "8d2d073a5370392db5364e5e834ece08af534e611d13ec83bbe85dda07d90e68",
+          "time_s": 1.0114,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-012.png",
+          "sha256": "3bf514f1994e9e7c2ad197b0ac0a1b1ad9d550defd1290f97ae4b960121d01f0",
+          "time_s": 1.1065,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-013.png",
+          "sha256": "03f5788f84f991c064b3745bc822d746a1b68d5c4b9679e7972a3ea8d008256f",
+          "time_s": 1.1979,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-014.png",
+          "sha256": "c446adffe58b8b917bf0092f4ec433e627ba8bd9eda19e5f99a30991159bac66",
+          "time_s": 1.289,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-015.png",
+          "sha256": "3197f913f2aecf14f50647f38e5d807bbaa0381328ade093c6eae0bbfc6dc22e",
+          "time_s": 1.3815,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-016.png",
+          "sha256": "5c5d848624604ba207f5b3866ff6c72064390aba4cd07edf6fabac443ebe7b43",
+          "time_s": 1.4733,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-017.png",
+          "sha256": "fa60d8e922c5462865ac4567d9afce93c5be39c68bb7ede54f49b2a873a8b09b",
+          "time_s": 1.5645,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-018.png",
+          "sha256": "b6c04f8c0bdf1c9ff4cbd00fe2952c8eb1247ba4bd511b9040cce3a24688c014",
+          "time_s": 1.6555,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-019.png",
+          "sha256": "8d8782cd0a6dd3a5170883025d59c5887adc5009b79928bb3d9dd598898848f8",
+          "time_s": 1.7479,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-020.png",
+          "sha256": "211c20234fb20616e8d36112d665c0cc785911ca141262052de8b2ca17ff3589",
+          "time_s": 1.8392,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-021.png",
+          "sha256": "ff5ab8b213ff356204e40fa9c6d53c2f0eca4a7e1ee6f66cb85b92bb2cc7d8c5",
+          "time_s": 1.9318,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-022.png",
+          "sha256": "b8c4efa943a2ae27cc52eb6448cf4a897de3034e46bd557a42c9f59639310744",
+          "time_s": 2.0236,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-023.png",
+          "sha256": "1331a2eb2d4c258149006e079fe2c06e459fb056d5ec3d05c0c06f7f06e9eb01",
+          "time_s": 2.1183,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-024.png",
+          "sha256": "9833a8e6176d7bff93a8a1166a834ad9d0865a23e59c0bf20df2d38dc9edf60d",
+          "time_s": 2.2106,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-025.png",
+          "sha256": "e7db453590fae0935ee08fec1fb67ba49cee9a0512bfb1eb805545f8093b08a4",
+          "time_s": 2.3028,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-026.png",
+          "sha256": "9959968af984b62befb6c07b312fc7815b3b5e2c625355be00f7053ab2f2657d",
+          "time_s": 2.3974,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-027.png",
+          "sha256": "5257959c612fc1c5461cdc1121f26e9a35a2be5fb66667a2e8f2d506c7ff627c",
+          "time_s": 2.4896,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-028.png",
+          "sha256": "e1441e00e9e3840461fc55ba7aeb9853a8c2c5f229797196972806d01ec9cdd0",
+          "time_s": 2.5807,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-029.png",
+          "sha256": "3f44af52bac891ae7970279f3ad0811ac922bceed730307e2363dff422f47fec",
+          "time_s": 2.6736,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-030.png",
+          "sha256": "95c9d88c5d5ee2d650fbf5e25874b37f290def498b9a66ee876fa4d716150834",
+          "time_s": 2.7651,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-031.png",
+          "sha256": "cb58e79e998a004da2ba046042536dab92f9e4fcc71c9d8febd1bd697dfb7a89",
+          "time_s": 2.8564,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-032.png",
+          "sha256": "8c1ce32161bec9a334d275ee5a82f937a38535dccd4364653b03307b593ef483",
+          "time_s": 2.9487,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-033.png",
+          "sha256": "387718e1132c82454ea149ba99e7bfe317911dd5a45d14434160c0e44952d9c7",
+          "time_s": 3.0399,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-034.png",
+          "sha256": "f2591007e087f0288b0a590043b600d265aca7d67d1559e771f19c3021b50977",
+          "time_s": 3.132,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-035.png",
+          "sha256": "5b9bb108d7612bdbb755976469daf64c69d60320f0ff808c18b2b9b16e18cf0f",
+          "time_s": 3.2264,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-036.png",
+          "sha256": "502639c2e726fa1d75516d99c7bb385e92ea4cf33148f06f8c5cb383137caf19",
+          "time_s": 3.3182,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-037.png",
+          "sha256": "83720c303c64f0cf36c8e4ed8ce61d7eb06821d4c36125419bcd2e2a8e771a61",
+          "time_s": 3.4107,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-038.png",
+          "sha256": "dc762825030d31ac5a884d79e618840da2c11d7eee3c50eac3c3c4bafe7c0e3d",
+          "time_s": 3.5056,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-039.png",
+          "sha256": "473916228c95e134ac3701bba1f71f956dbb7e2becba479689afb240a1b7d401",
+          "time_s": 3.5975,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-040.png",
+          "sha256": "05c20962d2870993bb08fa18b0692d4840a888af73c0bda04383b9f3c82522e8",
+          "time_s": 3.7097,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-041.png",
+          "sha256": "474f880ca03a3c7dfe1711def5a27dfa62081798db54b3441f84be6930709aef",
+          "time_s": 3.8022,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-042.png",
+          "sha256": "4a9d76642002ca05900a3371198387400de958b5ddc9ed3802895d9bd4a3b457",
+          "time_s": 3.8971,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-043.png",
+          "sha256": "4746125e53bc7471f34d066d4664bcc1c486b4e06c19dd96b624b4a3dab323de",
+          "time_s": 3.9902,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-044.png",
+          "sha256": "7d274d4163a4a16d26d218ef80663278092102812d32819c58839d9e54abe792",
+          "time_s": 4.0856,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-045.png",
+          "sha256": "dbe31da33e848ca8007131ff8beaaf2a301ed5e498ccdeec5fa825929732c163",
+          "time_s": 4.177,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-046.png",
+          "sha256": "166b32ac63f733259382fce5234d6b49b51cf94ef81f5097295eceb90b6a1ef7",
+          "time_s": 4.2688,
+          "state": "photo-clean"
+        },
+        {
+          "file": "frame-047.png",
+          "sha256": "023d0a1c884324231c2bc4e5dfbec01773afb3099e59045ada8743564a17f60e",
+          "time_s": 4.3643,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-048.png",
+          "sha256": "3e052239cc44e3db4f5d384048c1ee57874b72421ffdf5e1a35ebbde84403b73",
+          "time_s": 4.4557,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-049.png",
+          "sha256": "34bf22a6862ba4ff8aa529c6f0bb864b915410ef9857088bc1b022ec222c86e6",
+          "time_s": 4.5482,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-050.png",
+          "sha256": "8fca42370ba5a70e6965e436781a46feb07a4c66e756672ead74e5b510445c5a",
+          "time_s": 4.6393,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-051.png",
+          "sha256": "eddd880ee06b1ca3a97c345f51f7f49fcf28285af608e6eaa1a29de6589d15ea",
+          "time_s": 4.7316,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-052.png",
+          "sha256": "8c399a7f54dff6f862216cb8958e36b359aad157b7dafe34b4c585aa0cb1f08a",
+          "time_s": 4.8233,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-053.png",
+          "sha256": "3273b6db9c6c73802db5b77e251addc6ec750db71662ce2e7de02fe5094f3ce9",
+          "time_s": 4.9149,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-054.png",
+          "sha256": "c9fa9dda8fa709cb59ae03d2d7c3302d72528ee4498b0436057e41ad813dde40",
+          "time_s": 5.0061,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-055.png",
+          "sha256": "3ecfb620f57cb89e658ec62dfbebaee2f87fb76d2629b40d02a10024746beb27",
+          "time_s": 5.0983,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-056.png",
+          "sha256": "82324b8d47bbd76a2856b3d77a5c450471f72e91cca1cc31530fbda9fb4ef338",
+          "time_s": 5.1898,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-057.png",
+          "sha256": "9a2addef8edb5c94fae9c71d78b57149547658199fab4a833c157c38a00c9bd6",
+          "time_s": 5.2815,
+          "state": "photo-controls"
+        },
+        {
+          "file": "frame-058.png",
+          "sha256": "5099e99260ab80c35994f2cdb96ef0bd7efda652771f3084dceb23eb1c5bb1cb",
+          "time_s": 5.3748,
+          "state": "game"
+        },
+        {
+          "file": "frame-059.png",
+          "sha256": "7ba895e7458d85aa982240190163fcf87f86bddc0498b7b40bfbc543e4549aea",
+          "time_s": 5.4664,
+          "state": "game"
+        },
+        {
+          "file": "frame-060.png",
+          "sha256": "c3a902deb1e7db6df36f535b856fcc31177c8c0a5734dd096f3f4aeb75b4f832",
+          "time_s": 5.5581,
+          "state": "game"
+        },
+        {
+          "file": "frame-061.png",
+          "sha256": "f35b9f45dab2b9156a8dce5855ef05234aee3ab377e3ff7cd71b046ca221b4c6",
+          "time_s": 5.6498,
+          "state": "game"
+        },
+        {
+          "file": "frame-062.png",
+          "sha256": "27e2552dae04f5d271a1a94fd8df976012f26376b53b043cf1438ec9d85cab06",
+          "time_s": 5.7422,
+          "state": "game"
+        },
+        {
+          "file": "frame-063.png",
+          "sha256": "0aa44ffbb8b75efc151b7645d751cacba37f2fd6d9d8dd5dd88996162b6a3481",
+          "time_s": 5.8372,
+          "state": "game"
+        },
+        {
+          "file": "frame-064.png",
+          "sha256": "e354ab287c05b970eb6ddac26f70eca31906ea603b4df59e5b461df50c44be5b",
+          "time_s": 5.9297,
+          "state": "game"
+        },
+        {
+          "file": "frame-065.png",
+          "sha256": "02fb9887122193133ed021189edab7bae996fccb896901ca3c492d45888b507b",
+          "time_s": 6.021,
+          "state": "game"
+        },
+        {
+          "file": "frame-066.png",
+          "sha256": "eb6188839e0e09faa12ade9fa887f4be33071f46ca53f01ef5d3ede5ac980a03",
+          "time_s": 6.1124,
+          "state": "game"
+        },
+        {
+          "file": "frame-067.png",
+          "sha256": "ecf5306c2a63685453e4303f2b044f9be0ed982738370746297d319befe92937",
+          "time_s": 6.204,
+          "state": "game"
+        },
+        {
+          "file": "frame-068.png",
+          "sha256": "3c9893ee37afe107ff0edec2ac9118937704cde8e00922fc469dcc6ff900ed75",
+          "time_s": 6.2956,
+          "state": "game"
+        },
+        {
+          "file": "frame-069.png",
+          "sha256": "d5b529efe9359489d3f7444496862894ad297b4904451cbe2f1b073d0fcb7586",
+          "time_s": 6.3873,
+          "state": "game"
+        },
+        {
+          "file": "frame-070.png",
+          "sha256": "1e164721654a7722ec575e96daf7249390320b962813f556b13d69d46182dd07",
+          "time_s": 6.479,
+          "state": "game"
+        }
+      ],
+      "raw_pngs": 71,
+      "photo_sha256": "28b4ddab063a7e66857772211f86e97d2202a9698ce7010ab6915a76cb5cc073",
+      "selection": {
+        "before": 1,
+        "entry": 13,
+        "framed": 28,
+        "clean": 41,
+        "saved": 50,
+        "after": 65
+      },
+      "before_after_rgb_mae_255": 0.028097932588673328,
+      "before_after_changed_fraction": 0.0007730746619635508,
+      "clean_vs_photo_rgb_mae_255": 0.013931878306878307,
+      "synthetic_magenta_signature_pixels_before_clean_photo": [
+        1632,
+        0,
+        0
+      ],
+      "world_ticks_before": 1135,
+      "world_ticks_after": 1896,
+      "route_sha256": "d24c1d722eb6bbe05f27e5c344cccaf5c53c5f0414dacd4a8d278d63ebb71bdc",
+      "route_bytes": 1783468
+    }
+  },
+  "clip": "6.5s, 30 fps, H.264, no music/audio, actual native snapshots with measured durations, no interpolation",
+  "qa": "synthetic marker color gate + visual inspection; not generic secret detection"
+}
