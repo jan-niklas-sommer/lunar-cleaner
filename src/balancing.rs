@@ -1,5 +1,6 @@
 //! Alle Spielwerte aus `assets/balancing.toml`. Der Host gibt sie der Runde vor.
 
+pub mod freeplay;
 pub mod campaign;
 pub mod catalog;
 pub mod strata;

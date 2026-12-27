@@ -1,3 +1,4 @@
+pub mod passengers;
 pub mod powertrain_parts;
 pub mod attachments;
 pub mod cockpit;

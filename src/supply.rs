@@ -1,3 +1,4 @@
+pub mod trailer;
 pub mod gas;
 pub mod placement;
 pub mod solar;

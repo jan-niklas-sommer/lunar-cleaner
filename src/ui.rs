@@ -1,3 +1,4 @@
+pub mod achievement_gallery;
 pub mod playtest_feedback;
 pub mod hud;
 pub mod ice_scanner;

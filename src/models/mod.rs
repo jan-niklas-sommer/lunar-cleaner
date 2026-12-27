@@ -1,3 +1,4 @@
+pub mod discoveries;
 pub mod animation;
 pub mod base_workshop;
 pub mod bots;
