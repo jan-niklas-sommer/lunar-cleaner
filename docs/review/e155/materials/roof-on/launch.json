@@ -1,0 +1,25 @@
+{
+  "case": "station:wear-roof",
+  "name": "station-roof",
+  "wear": true,
+  "perf": false,
+  "physical_target": [
+    1920,
+    1080
+  ],
+  "logical": "1280x720",
+  "dpi": 1.5,
+  "binary_sha256": "baa40ae734ab8a6fddbe05e82c8eac444cae0ff1435578cf3cc0a6a35aefe568",
+  "cwd": "C:\\dev\\eisplanet-e155",
+  "review_settings": {
+    "EISPLANET_REVIEW_CASE": "station:wear-roof",
+    "EISPLANET_REVIEW_WEAR": "1",
+    "EISPLANET_REVIEW_PNG": "C:\\dev\\eisplanet-graphics-target\\proof-e155-station-roof-material-r2\\02-station-roof-on\\final.png",
+    "EISPLANET_REVIEW_SIZE": "1280x720",
+    "EISPLANET_REVIEW_FRAMES": "1800",
+    "EISPLANET_WEAR": "1",
+    "WGPU_BACKEND": "vulkan",
+    "EISPLANET_REVIEW_SEQUENCE": "C:\\dev\\eisplanet-graphics-target\\proof-e155-station-roof-material-r2\\02-station-roof-on\\sequence",
+    "EISPLANET_REVIEW_WEAR_STRIDE": "4"
+  }
+}

@@ -1,0 +1,18 @@
+
+2026-12-27T09:33:30.501100Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "Windows 11 Home", kernel: "26300", cpu: "AMD Ryzen 7 9800X3D 8-Core Processor", core_count: "8", memory: "61.6 GiB" }
+2026-12-27T09:33:30.605350Z ERROR wgpu_hal::vulkan::instance: GENERAL [Loader Message (0x0)]
+	loader_get_json: Failed to open JSON file C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json
+2026-12-27T09:33:30.605379Z ERROR wgpu_hal::vulkan::instance: 	objects: (type: INSTANCE, hndl: 0x1e0b38a9970, name: ?)
+2026-12-27T09:33:31.009132Z  INFO bevy_render::renderer: AdapterInfo { name: "NVIDIA GeForce RTX 5080", vendor: 4318, device: 11266, device_type: DiscreteGpu, device_pci_bus_id: "0000:01:00.0", driver: "NVIDIA", driver_info: "617.14", backend: Vulkan, subgroup_min_size: 32, subgroup_max_size: 32, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-27T09:33:31.205712Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-27T09:33:31.205799Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-27T09:33:31.206655Z  INFO bevy_winit::system: Creating new window Eisplanet – Blockout · Radius 2000 m (70v0)
+2026-12-27T09:33:31.563917Z  INFO eisplanet::menu::heater: E149_MOOD: Home Shiver reduced_motion=false
+2026-12-27T09:33:31.566151Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T09:33:31.570943Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T09:33:31.571852Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T09:33:31.572914Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/decals/orm.png: 5 mip levels (512..32), Orm
+2026-12-27T09:33:31.576445Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/base_color.png: 5 mip levels (512..32), Color
+2026-12-27T09:33:31.578473Z  INFO eisplanet::models::early::trim_mips: Trim materials/trims/station/normal.png: 5 mip levels (512..32), Normal
+2026-12-27T09:33:34.200104Z  INFO eisplanet::review_ui: REVIEW: case=menu-e145 frames=520 p50_ms=4.161 p95_ms=8.433 elapsed_s=2.995 focus=Some("menu:Solo")
+2026-12-27T09:33:34.252473Z  INFO bevy_render::view::window::screenshot: Screenshot saved to C:\dev\eisplanet-graphics-target\proof-e155-after-27a\after-menu-e145-2520x1080\capture.png

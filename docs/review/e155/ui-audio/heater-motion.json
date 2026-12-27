@@ -1,0 +1,35 @@
+{
+  "physical_size": [
+    1280,
+    720
+  ],
+  "native_sequence_frames": 60,
+  "source": "frame-00040.png .. frame-00512.png",
+  "roi": [
+    665,
+    64,
+    800,
+    195
+  ],
+  "adjacent_poses_with_over_25_changed_pixels": 24,
+  "unique_rgb_crops": 24,
+  "delta_threshold_per_rgb_channel": 16,
+  "max_adjacent_pixels_changed": 3669,
+  "median_adjacent_pixels_changed": 0.0,
+  "blank_control_roi": [
+    525,
+    64,
+    660,
+    195
+  ],
+  "max_adjacent_control_pixels_changed": 5,
+  "control_median": 0.0,
+  "shown": [
+    "frame-00040.png",
+    "frame-00056.png",
+    "frame-00112.png",
+    "frame-00168.png",
+    "frame-00232.png",
+    "frame-00288.png"
+  ]
+}
