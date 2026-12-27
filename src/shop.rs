@@ -11,8 +11,10 @@ use bevy::{
         tab_navigation::{TabGroup, TabIndex},
     },
     math::DVec3,
+    picking::hover::Hovered,
     prelude::*,
-    ui::InteractionDisabled,
+    sprite::{BorderRect, TextureSlicer},
+    ui::{InteractionDisabled, Pressed, VisualBox},
     ui_widgets::{Activate, Button as WidgetButton, ScrollArea},
 };
 use serde::{Deserialize, Serialize};
@@ -104,6 +106,8 @@ impl Plugin for ShopPlugin {
             .init_resource::<ShopUi>()
             .init_resource::<UiSignals>()
             .init_resource::<ShopOrigin>()
+            .init_resource::<ShopArt>()
+            .add_systems(Startup, load_shop_art)
             .add_systems(RoundSetup, setup_round)
             .add_systems(FixedUpdate, apply_tool_actions.in_set(SimSet::Systems))
             .add_systems(
@@ -124,6 +128,7 @@ impl Plugin for ShopPlugin {
             )
             .add_systems(OnExit(GameState::Playing), leave_round)
             .add_observer(on_activate);
+        register_shop_paint(app);
     }
 }
 
@@ -1171,17 +1176,262 @@ fn money(value: f64) -> String {
 // ---------------------------------------------------------------- Fenster
 
 const REFRESH_S: f32 = 0.1;
-const SHADE: Color = Color::srgba(0.013, 0.035, 0.055, 0.58);
+const SHADE: Color = Color::srgba(0.013, 0.035, 0.055, 0.36);
+
+// E191 local fieldbook presentation. These are the already activated
+// original Doti materials; no new asset family, theme or transaction.
+const PAPER: Color = Color::srgb_u8(255, 241, 207);
+const INK: Color = Color::srgb_u8(23, 61, 66);
+const SECONDARY_INK: Color = Color::srgb_u8(54, 85, 81);
+const RUST: Color = Color::srgb_u8(131, 57, 38);
+const OCHRE: Color = Color::srgb_u8(110, 69, 34);
+const MINT: Color = Color::srgb_u8(213, 232, 217);
+const APRICOT: Color = Color::srgb_u8(245, 178, 114);
+const DISABLED_PAPER: Color = Color::srgb_u8(224, 222, 203);
+const DISABLED_INK: Color = Color::srgb_u8(83, 91, 82);
+const EQUIPMENT_PX: f32 = 72.;
+const MODEL_WIDTH_PX: f32 = 156.;
+const MODEL_HEIGHT_PX: f32 = MODEL_WIDTH_PX * 188. / 260.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+enum ShopPicture {
+    Book,
+    Primary,
+    Rest,
+    Hot,
+    Down,
+    Disabled,
+    Focus,
+}
+const SHOP_ART_PATHS: [&str; 7] = [
+    "studio/cozy/menus/fieldbook.png",
+    "studio/cozy/menus/button-primary.png",
+    "studio/cozy/menus/button-rest.png",
+    "studio/cozy/menus/button-hot.png",
+    "studio/cozy/menus/button-down.png",
+    "studio/cozy/menus/button-disabled.png",
+    "studio/cozy/menus/focus-ring.png",
+];
+#[derive(Resource, Default)]
+struct ShopArt([Handle<Image>; SHOP_ART_PATHS.len()]);
+impl ShopArt {
+    fn handle(&self, picture: ShopPicture) -> Handle<Image> {
+        self.0[picture as usize].clone()
+    }
+    fn ready(&self, server: Option<&AssetServer>, picture: ShopPicture) -> bool {
+        server.is_some_and(|s| s.is_loaded_with_dependencies(self.0[picture as usize].id()))
+    }
+    fn image(&self, picture: ShopPicture) -> ImageNode {
+        let border = if picture == ShopPicture::Book {
+            // Same expanded paper approach as the real Core settings:
+            // protect the binding and edge illustrations in the corner
+            // slices, rather than stretching the whole portrait texture.
+            BorderRect {
+                min_inset: Vec2::new(95., 82.),
+                max_inset: Vec2::new(170., 100.),
+            }
+        } else {
+            BorderRect::axes(19., 12.)
+        };
+        ImageNode::new(self.handle(picture))
+            .with_mode(NodeImageMode::Sliced(TextureSlicer {
+                border,
+                ..default()
+            }))
+            .with_visual_box(VisualBox::BorderBox)
+    }
+}
+fn load_shop_art(server: Option<Res<AssetServer>>, mut art: ResMut<ShopArt>) {
+    if let Some(server) = server {
+        for (handle, path) in art.0.iter_mut().zip(SHOP_ART_PATHS) {
+            *handle = server.load(path);
+        }
+    }
+}
+#[derive(Component)]
+struct ShopBook;
+#[derive(Component)]
+struct ShopFocusRing(Entity);
+
+fn shop_picture(style: ButtonStyle, hover: bool, press: bool, disabled: bool) -> ShopPicture {
+    if disabled {
+        ShopPicture::Disabled
+    } else if press {
+        ShopPicture::Down
+    } else if hover {
+        ShopPicture::Hot
+    } else if matches!(style, ButtonStyle::Primary | ButtonStyle::Selected) {
+        ShopPicture::Primary
+    } else {
+        ShopPicture::Rest
+    }
+}
+fn fallback_button_fill(picture: ShopPicture) -> Color {
+    match picture {
+        ShopPicture::Primary => APRICOT,
+        ShopPicture::Hot => Color::srgb_u8(186, 223, 204),
+        ShopPicture::Down => Color::srgb_u8(234, 165, 106),
+        ShopPicture::Disabled => DISABLED_PAPER,
+        _ => MINT,
+    }
+}
+fn notice_colors(kind: ShopNotice) -> (Color, Color) {
+    // Unknown/pending are not a host rejection or success. Preserve
+    // their distinct actual receipt state and verbatim text.
+    match kind {
+        ShopNotice::Error => (RUST, Color::srgb_u8(254, 226, 203)),
+        ShopNotice::Pending | ShopNotice::Unknown => (OCHRE, Color::srgb_u8(249, 222, 170)),
+        ShopNotice::Confirmed => (SECONDARY_INK, MINT),
+        ShopNotice::Info => (INK, Color::srgb_u8(246, 232, 197)),
+    }
+}
+fn quote_ink(entry: &Entry, pending: bool) -> Color {
+    if entry.blocked.is_some() {
+        RUST
+    } else if pending && is_trade(&entry.click) {
+        OCHRE
+    } else {
+        INK
+    }
+}
 
 fn text_bundle(text: impl Into<String>, role: TypeRole) -> impl Bundle {
+    let size = match role {
+        TypeRole::Display => 36.,
+        TypeRole::Heading => 24.,
+        TypeRole::Body => 18.,
+        TypeRole::Caption => 16.,
+        TypeRole::Metric => 18.,
+        TypeRole::Overline => 15.,
+    };
     (
         Text::new(text),
-        TextFont::from_font_size(role.size()),
-        TextColor(role.color()),
+        TextFont::from_font_size(size),
+        TextColor(if role == TypeRole::Overline {
+            SECONDARY_INK
+        } else {
+            INK
+        }),
         role,
         Pickable::IGNORE,
     )
 }
+
+fn register_shop_paint(app: &mut App) {
+    // Keep StyledButton on the REAL native button: the existing theme
+    // handles press/reduced-motion, and E148 IconMotion uses it as anchor.
+    // The global painter runs before UiSystems::Prepare. Resolve only the
+    // shop's image/ink after actual focus updates, using the proven Core
+    // order (no inverse Prepare constraint -> no PostLayout schedule cycle).
+    app.add_systems(
+        PostUpdate,
+        (paint_shop_book, paint_shop_buttons, paint_shop_focus)
+            .chain()
+            .after(bevy::input_focus::InputFocusSystems::FocusChangeEvents)
+            .run_if(in_state(GameState::Playing)),
+    );
+}
+fn paint_shop_book(
+    art: Res<ShopArt>,
+    server: Option<Res<AssetServer>>,
+    mut books: Query<&mut BackgroundColor, With<ShopBook>>,
+) {
+    let fill = if art.ready(server.as_deref(), ShopPicture::Book) {
+        Color::NONE
+    } else {
+        PAPER
+    };
+    for mut background in &mut books {
+        background.set_if_neq(BackgroundColor(fill));
+    }
+}
+fn paint_shop_buttons(
+    art: Res<ShopArt>,
+    server: Option<Res<AssetServer>>,
+    focus: Option<Res<InputFocus>>,
+    mut buttons: Query<
+        (
+            Entity,
+            &StyledButton,
+            &Hovered,
+            Has<Pressed>,
+            Has<InteractionDisabled>,
+            &mut ImageNode,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &mut Outline,
+            &Children,
+        ),
+        With<ShopButton>,
+    >,
+    mut captions: Query<&mut TextColor, With<ButtonCaption>>,
+) {
+    let focus = focus.and_then(|f| f.get());
+    let ring_ready = art.ready(server.as_deref(), ShopPicture::Focus);
+    for (
+        entity,
+        style,
+        hover,
+        pressed,
+        disabled,
+        mut image,
+        mut fill,
+        mut border,
+        mut outline,
+        children,
+    ) in &mut buttons
+    {
+        let picture = shop_picture(style.0, hover.get(), pressed, disabled);
+        let ready = art.ready(server.as_deref(), picture);
+        let handle = art.handle(picture);
+        if image.image != handle {
+            image.image = handle;
+        }
+        fill.set_if_neq(BackgroundColor(if ready {
+            Color::NONE
+        } else {
+            fallback_button_fill(picture)
+        }));
+        border.set_if_neq(BorderColor::all(if ready {
+            Color::NONE
+        } else {
+            SECONDARY_INK
+        }));
+        outline.set_if_neq(Outline::new(
+            px(2.),
+            px(1.),
+            if focus == Some(entity) && !ring_ready {
+                INK
+            } else {
+                Color::NONE
+            },
+        ));
+        let ink = if disabled { DISABLED_INK } else { INK };
+        for child in children.iter() {
+            if let Ok(mut color) = captions.get_mut(child) {
+                color.set_if_neq(TextColor(ink));
+            }
+        }
+    }
+}
+fn paint_shop_focus(
+    art: Res<ShopArt>,
+    server: Option<Res<AssetServer>>,
+    focus: Option<Res<InputFocus>>,
+    mut rings: Query<(&ShopFocusRing, &mut Visibility)>,
+) {
+    let focus = focus.and_then(|f| f.get());
+    let ready = art.ready(server.as_deref(), ShopPicture::Focus);
+    for (ring, mut visibility) in &mut rings {
+        visibility.set_if_neq(if ready && focus == Some(ring.0) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+
 /// Stable identity survives a successful one-time tool purchase: the exact
 /// same card becomes Equip rather than using a new entity or losing focus.
 fn entry_key(click: &Click) -> String {
@@ -1524,6 +1774,7 @@ fn sync_panel(
     mut commands: Commands,
     mode: Res<InputMode>,
     origin: Res<ShopOrigin>,
+    art: Res<ShopArt>,
     mut ui: ResMut<ShopUi>,
     focus: Res<InputFocus>,
     keys: Query<&WidgetKey>,
@@ -1549,7 +1800,7 @@ fn sync_panel(
             ui.rows.clear();
         }
         None if open => {
-            ui.panel = Some(spawn_panel(&mut commands, *origin));
+            ui.panel = Some(spawn_panel(&mut commands, &art, *origin));
             ui.rows.clear();
             ui.rebuild = true;
             ui.next_refresh = 0.;
@@ -1570,7 +1821,7 @@ fn sync_panel(
         _ => {}
     }
 }
-fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
+fn spawn_panel(commands: &mut Commands, art: &ShopArt, origin: ShopOrigin) -> Panel {
     let money = commands.spawn(text_bundle("", TypeRole::Metric)).id();
     let message = commands
         .spawn((
@@ -1585,8 +1836,8 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
                 },
                 ..default()
             },
-            BackgroundColor(theme::CARD),
-            BorderColor::all(theme::ICE),
+            BackgroundColor(notice_colors(ShopNotice::Info).1),
+            BorderColor::all(notice_colors(ShopNotice::Info).0),
         ))
         .id();
     let recovery = commands
@@ -1602,12 +1853,14 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
         .id();
     let (retry, _) = spawn_button(
         commands,
+        art,
         "Gleiche Anfrage erneut senden",
         ShopButton::RetryPurchase,
         ButtonStyle::Secondary,
     );
     let (dismiss, _) = spawn_button(
         commands,
+        art,
         "Unklaren Auftrag nicht weiter verfolgen",
         ShopButton::DismissPurchase,
         ButtonStyle::Quiet,
@@ -1631,19 +1884,25 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
             ..default()
         })
         .with_children(|h| {
-            theme::label(
-                h,
+            h.spawn(text_bundle(
                 if origin == ShopOrigin::Workbench {
                     "STATION / WERKBANK"
                 } else {
                     "MISSION / MOBILER KATALOG"
                 },
                 TypeRole::Overline,
-            );
-            theme::label(h, "Ausrüstung", TypeRole::Heading);
+            ));
+            h.spawn(text_bundle(
+                if origin == ShopOrigin::Workbench {
+                    "Werkbank"
+                } else {
+                    "Ausrüstung"
+                },
+                TypeRole::Display,
+            ));
         })
         .id();
-    let account = commands
+    let account_text = commands
         .spawn(Node {
             flex_direction: FlexDirection::Column,
             row_gap: px(2.),
@@ -1652,8 +1911,23 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
         .with_child(text_bundle("TEAMKONTO", TypeRole::Overline))
         .add_child(money)
         .id();
+    let money_mark = commands
+        .spawn(
+            crate::ui::status_icons::StatusIcon::Money
+                .bundle(crate::ui::status_icons::Variant::Ink, 28.),
+        )
+        .id();
+    let account = commands
+        .spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: px(8.),
+            ..default()
+        })
+        .add_children(&[money_mark, account_text])
+        .id();
     let (close, _) = spawn_button(
         commands,
+        art,
         "Schließen [B / Esc]",
         ShopButton::Close,
         ButtonStyle::Quiet,
@@ -1663,42 +1937,57 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
         .add_children(&[title, account, close]);
     let tabs = commands.spawn(theme::row_node()).id();
     for (tab, name) in TABS {
-        let (button, _) =
-            spawn_button(commands, name, ShopButton::Tab(tab), ButtonStyle::Secondary);
+        let (button, _) = spawn_button(
+            commands,
+            art,
+            name,
+            ShopButton::Tab(tab),
+            ButtonStyle::Secondary,
+        );
         commands.entity(tabs).add_child(button);
     }
     let list = commands
         .spawn((
             Node {
+                width: percent(100.),
+                min_width: px(0.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(10.),
                 flex_grow: 1.,
                 flex_basis: px(0.),
                 min_height: px(0.),
+                padding: px(4.).all(),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
             ScrollArea,
         ))
         .id();
-    let (mut shell, fill, border) = theme::surface_node();
-    shell.height = percent(90.);
-    shell.overflow = Overflow::clip();
-    shell.padding = px(16.).all();
-    shell.row_gap = px(10.);
     let window = commands
         .spawn((
+            ShopBook,
             ShellPanel,
-            shell,
-            fill,
-            border,
-            BoxShadow::new(
-                Color::srgba(0., 0., 0., 0.4),
-                px(0.),
-                px(7.),
-                px(1.),
-                px(24.),
-            ),
+            Name::new("Feldbuch · Werkbank/Mobiler Katalog"),
+            Node {
+                width: px(1080.),
+                max_width: px(1080.),
+                height: px(680.),
+                max_height: percent(100.),
+                min_width: px(0.),
+                min_height: px(0.),
+                padding: UiRect {
+                    left: px(70.),
+                    right: px(58.),
+                    top: px(35.),
+                    bottom: px(35.),
+                },
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 1.,
+                row_gap: px(8.),
+                ..default()
+            },
+            BackgroundColor(PAPER),
+            art.image(ShopPicture::Book),
         ))
         .add_children(&[header, tabs, list, message, recovery])
         .id();
@@ -1730,28 +2019,61 @@ fn spawn_panel(commands: &mut Commands, origin: ShopOrigin) -> Panel {
 }
 fn spawn_button(
     commands: &mut Commands,
+    art: &ShopArt,
     text: &str,
     button: ShopButton,
     style: ButtonStyle,
 ) -> (Entity, Entity) {
     let label = commands
         .spawn((
-            text_bundle(text, TypeRole::Body),
+            // The existing font-role loader supplies Fira Sans Bold.
+            Text::new(text),
+            TextFont::from_font_size(18.),
+            TextColor(INK),
+            TypeRole::Heading,
+            Pickable::IGNORE,
             ButtonCaption,
             theme::button_caption_layout(text),
             theme::button_caption_node(),
         ))
         .id();
+    let (mut node, _, _, styled, hovered) = theme::button_node(style);
+    node.min_height = px(48.);
+    node.padding = UiRect::axes(px(16.), px(9.));
+    node.column_gap = px(6.);
+    node.border = UiRect::all(px(1.));
+    let picture = shop_picture(style, false, false, false);
     let entity = commands
         .spawn((
             button,
             WidgetButton,
             TabIndex(0),
             WidgetKey(format!("shop:{button:?}")),
-            theme::button_node(style),
+            node,
+            styled,
+            hovered,
+            art.image(picture),
+            BackgroundColor(fallback_button_fill(picture)),
+            BorderColor::all(SECONDARY_INK),
+            Outline::new(px(2.), px(1.), Color::NONE),
         ))
         .add_child(label)
         .id();
+    commands.spawn((
+        ShopFocusRing(entity),
+        ChildOf(entity),
+        art.image(ShopPicture::Focus),
+        Pickable::IGNORE,
+        Visibility::Hidden,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(0.),
+            left: px(0.),
+            width: percent(100.),
+            height: percent(100.),
+            ..default()
+        },
+    ));
     (entity, label)
 }
 fn is_trade(click: &Click) -> bool {
@@ -1763,6 +2085,7 @@ fn is_trade(click: &Click) -> bool {
 fn spawn_row(
     commands: &mut Commands,
     server: &AssetServer,
+    art: &ShopArt,
     stock: &Stock,
     list: Entity,
     index: usize,
@@ -1803,15 +2126,42 @@ fn spawn_row(
             preview,
         };
     }
-    let (mut node, fill, border) = theme::section_node();
-    node.flex_direction = FlexDirection::Row;
-    node.flex_wrap = FlexWrap::Wrap;
-    node.align_items = AlignItems::Center;
-    node.flex_shrink = 0.;
-    node.column_gap = px(16.);
-    node.row_gap = px(10.);
-    node.padding = px(11.).all();
-    let card = commands.spawn((node, fill, border)).id();
+    let card = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                column_gap: px(16.),
+                row_gap: px(10.),
+                padding: px(11.).all(),
+                border: UiRect::all(px(1.)),
+                border_radius: BorderRadius::px(5., 5., 5., 5.),
+                ..default()
+            },
+            BackgroundColor(MINT),
+            BorderColor::all(SECONDARY_INK),
+        ))
+        .id();
+    // Icon/model belongs to its real item description. At a narrow
+    // viewport the whole action column wraps below that group rather than
+    // squeezing a label or separating it from its equipment illustration.
+    let description = commands
+        .spawn(Node {
+            flex_basis: px(430.),
+            min_width: px(0.),
+            max_width: percent(100.),
+            flex_grow: 1.,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            column_gap: px(12.),
+            row_gap: px(8.),
+            ..default()
+        })
+        .id();
     if let Some(preview) = &preview {
         let anchor = IconMotionAnchor(
             row.entries
@@ -1823,14 +2173,16 @@ fn spawn_row(
             // Fixed square icon in normal layout; the foundation selects the raster tier
             // from actual device pixels. No 156:113 stretch or painted thumbnail backdrop.
             CatalogPreview::Illustration(key) => commands
-                .spawn((icon_node("equipment", key, 64.), anchor))
+                .spawn((icon_node("equipment", key, EQUIPMENT_PX), anchor))
                 .id(),
             CatalogPreview::Model(path) => commands
                 .spawn((
                     ImageNode::new(server.load(path.clone())),
                     Node {
-                        width: px(156.),
-                        height: px(113.),
+                        // All shipped catalogue model renders are 260x188.
+                        // Preserve the actual source aspect, no square crop.
+                        width: px(MODEL_WIDTH_PX),
+                        height: px(MODEL_HEIGHT_PX),
                         flex_shrink: 0.,
                         border_radius: BorderRadius::all(px(5.)),
                         ..default()
@@ -1841,13 +2193,14 @@ fn spawn_row(
                 ))
                 .id(),
         };
-        commands.entity(card).add_child(image);
+        commands.entity(description).add_child(image);
     }
     let text_column = commands
         .spawn(Node {
-            min_width: px(180.),
+            min_width: px(0.),
+            max_width: percent(100.),
             flex_grow: 1.,
-            flex_basis: px(280.),
+            flex_basis: px(210.),
             flex_direction: FlexDirection::Column,
             row_gap: px(5.),
             ..default()
@@ -1863,12 +2216,13 @@ fn spawn_row(
             TypeRole::Caption,
         ));
     }
+    commands.entity(description).add_child(text_column);
     let actions = commands
         .spawn(Node {
-            min_width: px(185.),
+            min_width: px(0.),
             max_width: percent(100.),
-            flex_basis: px(330.),
-            flex_grow: 0.65,
+            flex_basis: px(320.),
+            flex_grow: 1.,
             flex_direction: FlexDirection::Column,
             row_gap: px(7.),
             ..default()
@@ -1882,6 +2236,7 @@ fn spawn_row(
         };
         let (button, label) = spawn_button(
             commands,
+            art,
             &action_caption(entry),
             ShopButton::Entry(index, i),
             style,
@@ -1895,12 +2250,13 @@ fn spawn_row(
                 quote_text(stock.quote(&entry.click), entry, pending),
                 TypeRole::Caption,
             ))
+            .insert(TextColor(quote_ink(entry, pending)))
             .id();
         commands.entity(actions).add_children(&[button, quote]);
         labels.push(label);
         quotes.push(quote);
     }
-    commands.entity(card).add_children(&[text_column, actions]);
+    commands.entity(card).add_children(&[description, actions]);
     commands.entity(list).add_child(card);
     RowView {
         row,
@@ -2062,10 +2418,12 @@ fn refresh_panel(
     time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
     server: Res<AssetServer>,
+    art: Res<ShopArt>,
     stock: Stock,
     mut ui: ResMut<ShopUi>,
     mut texts: Query<&mut Text>,
     mut colors: Query<&mut TextColor>,
+    mut notice_backgrounds: Query<(&mut BackgroundColor, &mut BorderColor)>,
     mut scroll: Query<&mut ScrollPosition>,
     keys: Query<&WidgetKey>,
     focus: Res<InputFocus>,
@@ -2117,13 +2475,13 @@ fn refresh_panel(
         ui.message.as_str()
     };
     set(panel.message, notice);
+    let (notice_ink, notice_fill) = notice_colors(ui.message_kind);
     if let Ok(mut color) = colors.get_mut(panel.message) {
-        color.set_if_neq(TextColor(match ui.message_kind {
-            ShopNotice::Error => theme::DANGER,
-            ShopNotice::Pending | ShopNotice::Unknown => theme::WARM,
-            ShopNotice::Confirmed => theme::ICE,
-            ShopNotice::Info => theme::MUTED,
-        }));
+        color.set_if_neq(TextColor(notice_ink));
+    }
+    if let Ok((mut fill, mut border)) = notice_backgrounds.get_mut(panel.message) {
+        fill.set_if_neq(BackgroundColor(notice_fill));
+        border.set_if_neq(BorderColor::all(notice_ink));
     }
     let mut rows = stock.rows(ui.tab);
     if rows.iter().all(|row| row.is_heading()) {
@@ -2148,11 +2506,7 @@ fn refresh_panel(
                     &quote_text(stock.quote(&entry.click), entry, ui.pending.is_some()),
                 );
                 if let Ok(mut color) = colors.get_mut(*quote) {
-                    color.set_if_neq(TextColor(if entry.blocked.is_some() {
-                        theme::WARM
-                    } else {
-                        theme::MUTED
-                    }));
+                    color.set_if_neq(TextColor(quote_ink(entry, ui.pending.is_some())));
                 }
             }
             view.row = new;
@@ -2199,7 +2553,7 @@ fn refresh_panel(
     ui.rows = rows
         .into_iter()
         .enumerate()
-        .map(|(i, row)| spawn_row(&mut commands, &server, &stock, panel.list, i, row, pending))
+        .map(|(i, row)| spawn_row(&mut commands, &server, &art, &stock, panel.list, i, row, pending))
         .collect();
     // Deferred lookup runs after the cards have been instantiated. If a once
     // bought item changes action from Buy to Equip, the exact WidgetKey stays.
@@ -3096,6 +3450,284 @@ mod purchase_identity_tests {
             .find(|a| matches!(a.kind, ActionKind::Buy { .. }))
             .unwrap()
             .clone()
+    }
+
+    /// Build the actual production catalogue, not a handcrafted RowView.
+    /// AssetServer/ImageLoader is CPU-only here (no window/render device).
+    fn actual_shop_fixture() -> App {
+        use bevy::{
+            app::TaskPoolPlugin,
+            asset::{AssetMetaCheck, AssetPlugin},
+            image::{CompressedImageFormats, ImageLoader},
+        };
+        let mut a = fixture(Role::Guest, PlayerId::GUEST, false);
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        a.add_plugins((
+            TaskPoolPlugin::default(),
+            AssetPlugin {
+                file_path: assets.to_string_lossy().into_owned(),
+                watch_for_changes_override: Some(false),
+                use_asset_processor_override: Some(false),
+                meta_check: AssetMetaCheck::Never,
+                ..default()
+            },
+        ))
+        .init_asset::<Image>()
+        .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
+        .init_resource::<ShopArt>()
+        .init_resource::<ShopOrigin>()
+        .init_resource::<InputFocus>()
+        .replicate::<Inventory>("bestand");
+        a.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert(START_TOOL.into());
+        a.world_mut().run_system_once(load_shop_art).unwrap();
+        a
+    }
+    fn render_actual_shop(w: &mut World) {
+        // The production UI systems in their actual order. Explicit refresh
+        // avoids dependency on elapsed wall time in this CPU regression.
+        w.resource_mut::<ShopUi>().next_refresh = 0.;
+        w.run_system_once(sync_panel).unwrap();
+        w.run_system_once(purchase_status).unwrap();
+        w.run_system_once(refresh_panel).unwrap();
+        w.run_system_once(style_buttons).unwrap();
+        w.run_system_once(paint_shop_book).unwrap();
+        w.run_system_once(paint_shop_buttons).unwrap();
+        w.run_system_once(paint_shop_focus).unwrap();
+    }
+    fn real_widget(w: &mut World, wanted: &str) -> Entity {
+        w.query::<(Entity, &WidgetKey)>()
+            .iter(w)
+            .find_map(|(entity, key)| (key.0 == wanted).then_some(entity))
+            .expect("actual instantiated catalogue button")
+    }
+    fn actual_quote(w: &World, wanted: &str) -> Entity {
+        w.resource::<ShopUi>()
+            .rows
+            .iter()
+            .find_map(|row| {
+                row.row
+                    .entries
+                    .iter()
+                    .zip(&row.quotes)
+                    .find_map(|(entry, entity)| (entry_key(&entry.click) == wanted).then_some(*entity))
+            })
+            .expect("actual catalogue quote text")
+    }
+    fn assert_picture(w: &World, entity: Entity, picture: ShopPicture) {
+        assert_eq!(
+            w.get::<ImageNode>(entity).unwrap().image,
+            w.resource::<ShopArt>().handle(picture)
+        );
+    }
+    fn apply_shop_replica(source: &World, target: &mut World, keys: &[&str]) {
+        let blobs: Vec<_> = Replication::encode_all(source)
+            .into_iter()
+            .filter(|blob| keys.contains(&blob.key.as_str()))
+            .collect();
+        assert_eq!(blobs.len(), keys.len());
+        Replication::apply(target, &blobs).unwrap();
+    }
+
+    #[test]
+    fn e191_cozy_real_catalogue_buttons_money_receipt_recovery_and_both_origins() {
+        use crate::menu::illustration::IndustrialIcon;
+        let mut guest = actual_shop_fixture();
+        let mut host = fixture(Role::Host, PlayerId::HOST, false);
+        host.replicate::<Inventory>("bestand");
+        host.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert(START_TOOL.into());
+        // A genuine low-balance UI snapshot, then a confirmed host balance.
+        // Fixture balances only; no real user profile/infinite money mode.
+        guest.world_mut().resource_mut::<Ledger>().money = 0.;
+        render_actual_shop(guest.world_mut());
+        let w = guest.world_mut();
+        let panel = w.resource::<ShopUi>().panel.unwrap();
+        let book = w
+            .query_filtered::<Entity, With<ShopBook>>()
+            .single(w)
+            .unwrap();
+        assert_eq!(w.get::<ChildOf>(book).unwrap().parent(), panel.root);
+        assert!(w.get::<ShellPanel>(book).is_some());
+        assert_eq!(w.get::<Node>(book).unwrap().max_width, px(1080.));
+        assert_eq!(w.get::<Node>(book).unwrap().height, px(680.));
+        assert!(matches!(
+            &w.get::<ImageNode>(book).unwrap().image_mode,
+            NodeImageMode::Sliced(_)
+        ));
+        assert!(w.get::<ScrollArea>(panel.list).is_some());
+        assert_eq!(w.get::<ChildOf>(panel.list).unwrap().parent(), book);
+        assert_eq!(w.get::<ChildOf>(panel.message).unwrap().parent(), book);
+        assert_eq!(w.get::<ChildOf>(panel.recovery).unwrap().parent(), book);
+        assert_eq!(
+            w.get::<Node>(panel.recovery).unwrap().display,
+            Display::None
+        );
+        assert!(
+            w.query::<&Text>()
+                .iter(w)
+                .any(|text| text.0 == "MISSION / MOBILER KATALOG")
+        );
+        assert!(
+            w.query::<&Text>()
+                .iter(w)
+                .any(|text| text.0 == "Ausrüstung")
+        );
+        for (tab, _) in TABS {
+            let entity = real_widget(w, &format!("shop:{:?}", ShopButton::Tab(tab)));
+            assert!(w.get::<WidgetButton>(entity).is_some());
+            assert!(
+                w.get::<StyledButton>(entity).is_some(),
+                "keep real E148 motion anchor"
+            );
+            assert!(w.get::<TabIndex>(entity).is_some());
+        }
+        let selected = real_widget(w, "shop:Tab(Werkzeuge)");
+        assert_picture(w, selected, ShopPicture::Primary);
+        let mut square =
+            w.query_filtered::<(&Node, &Pickable), (With<IconMotionAnchor>, With<IndustrialIcon>)>();
+        let previews = square.iter(w).count();
+        assert!(previews >= 14, "real 14 tool portraits");
+        for (node, pick) in square.iter(w) {
+            assert_eq!(node.width, px(EQUIPMENT_PX));
+            assert_eq!(node.height, px(EQUIPMENT_PX));
+            assert_eq!(*pick, Pickable::IGNORE);
+        }
+        let key = "shop:tool:feuerstock";
+        let button = real_widget(w, key);
+        let quote = actual_quote(w, key);
+        assert!(w.get::<InteractionDisabled>(button).is_some());
+        assert!(w.get::<TabIndex>(button).is_none());
+        assert_picture(w, button, ShopPicture::Disabled);
+        assert_eq!(w.get::<TextColor>(quote).unwrap().0, RUST);
+        assert!(w.get::<Text>(quote).unwrap().0.contains("Fehlen"));
+        w.trigger(Activate { entity: button });
+        assert!(
+            w.resource::<ShopUi>().pending.is_none(),
+            "blocked native action must not purchase"
+        );
+
+        // Same widget AND real quote update after an authoritative balance
+        // blob, not a skin-generated purchase/optimistic amount.
+        let money = host.world().resource::<Ledger>().money;
+        let price = host.world().resource::<Balancing>().werkzeuge["feuerstock"].preis;
+        apply_shop_replica(host.world(), guest.world_mut(), &["konto"]);
+        let w = guest.world_mut();
+        render_actual_shop(w);
+        assert_eq!(real_widget(w, key), button);
+        assert_eq!(actual_quote(w, key), quote);
+        assert!(w.get::<InteractionDisabled>(button).is_none());
+        assert!(w.get::<TabIndex>(button).is_some());
+        assert_picture(w, button, ShopPicture::Primary);
+        assert!(w.get::<Text>(quote).unwrap().0.contains("gedeckt"));
+        w.resource_mut::<InputFocus>()
+            .set(button, FocusCause::Navigated);
+        w.trigger(Activate { entity: button });
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Pending);
+        let first = actual_purchase(&send(w));
+        render_actual_shop(w);
+        let ActionKind::Buy { item, .. } = &first.kind else {
+            panic!("real buy")
+        };
+        assert_eq!(item.key, "feuerstock");
+        assert_eq!(item.category, Category::Werkzeug);
+        let h = host.world_mut();
+        h.resource_mut::<TickActions>().0 = vec![first.clone()];
+        h.run_system_once(apply_tool_actions).unwrap();
+        assert_eq!(h.resource::<Ledger>().money, money - price);
+
+        // A lost/delayed receipt must show Unknown and the *same* retry,
+        // never imply rejection or create another debit through the skin.
+        let w = guest.world_mut();
+        next_time(w);
+        render_actual_shop(w);
+        let panel = w.resource::<ShopUi>().panel.unwrap();
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Unknown);
+        assert_eq!(
+            w.get::<Node>(panel.recovery).unwrap().display,
+            Display::Flex
+        );
+        assert_eq!(w.get::<TextColor>(panel.message).unwrap().0, OCHRE);
+        assert_ne!(
+            notice_colors(ShopNotice::Unknown),
+            notice_colors(ShopNotice::Error)
+        );
+        let retry = real_widget(w, "shop:RetryPurchase");
+        let dismiss = real_widget(w, "shop:DismissPurchase");
+        assert!(w.get::<InteractionDisabled>(retry).is_none());
+        assert!(w.get::<InteractionDisabled>(dismiss).is_none());
+        assert!(w.get::<InteractionDisabled>(button).is_some());
+        w.trigger(Activate { entity: retry });
+        let again = actual_purchase(&send(w));
+        assert_eq!(again, first);
+        let h = host.world_mut();
+        h.resource_mut::<TickActions>().0 = vec![again];
+        h.run_system_once(apply_tool_actions).unwrap();
+        assert_eq!(h.resource::<Ledger>().money, money - price);
+
+        apply_shop_replica(
+            host.world(),
+            guest.world_mut(),
+            &["konto", "bestand", "kauf_resultat"],
+        );
+        let w = guest.world_mut();
+        render_actual_shop(w);
+        assert_eq!(w.resource::<ShopUi>().message_kind, ShopNotice::Confirmed);
+        assert!(w.resource::<ShopUi>().pending.is_none());
+        assert_eq!(w.resource::<Ledger>().money, money - price);
+        let panel = w.resource::<ShopUi>().panel.unwrap();
+        assert_eq!(
+            w.get::<Node>(panel.recovery).unwrap().display,
+            Display::None
+        );
+        assert_eq!(w.get::<TextColor>(panel.message).unwrap().0, SECONDARY_INK);
+        assert_eq!(real_widget(w, key), button, "same Buy -> Equip widget");
+        assert_picture(w, button, ShopPicture::Rest);
+        assert!(w.get::<InteractionDisabled>(retry).is_some());
+
+        // Both actual opening origins use the same unaltered state and
+        // restore per-tab focus/scroll. Then inspect real model previews.
+        w.get_mut::<ScrollPosition>(panel.list).unwrap().0.y = 88.;
+        w.resource_mut::<InputFocus>()
+            .set(button, FocusCause::Navigated);
+        let close = real_widget(w, "shop:Close");
+        w.trigger(Activate { entity: close });
+        render_actual_shop(w);
+        assert!(w.resource::<ShopUi>().panel.is_none());
+        assert_eq!(*w.resource::<InputMode>(), InputMode::Play);
+        let mut mode = *w.resource::<InputMode>();
+        let mut origin = *w.resource::<ShopOrigin>();
+        assert!(open_workbench(&mut mode, &mut origin));
+        w.insert_resource(mode);
+        w.insert_resource(origin);
+        render_actual_shop(w);
+        assert!(w.query::<&Text>().iter(w).any(|text| text.0 == "Werkbank"));
+        assert!(
+            w.query::<&Text>()
+                .iter(w)
+                .any(|text| text.0 == "STATION / WERKBANK")
+        );
+        let panel = w.resource::<ShopUi>().panel.unwrap();
+        assert_eq!(w.get::<ScrollPosition>(panel.list).unwrap().0.y, 88.);
+        let equipped = real_widget(w, key);
+        assert_eq!(w.resource::<InputFocus>().get(), Some(equipped));
+
+        let robots = real_widget(w, "shop:Tab(Automatisierung)");
+        w.trigger(Activate { entity: robots });
+        render_actual_shop(w);
+        let mut models =
+            w.query_filtered::<(&Node, &Pickable), (With<IconMotionAnchor>, Without<IndustrialIcon>)>();
+        assert!(models.iter(w).count() >= 3);
+        for (node, pick) in models.iter(w) {
+            assert_eq!(node.width, px(MODEL_WIDTH_PX));
+            assert_eq!(node.height, px(MODEL_HEIGHT_PX));
+            assert!((MODEL_WIDTH_PX / MODEL_HEIGHT_PX - 260.0 / 188.0).abs() < 1e-6);
+            assert_eq!(*pick, Pickable::IGNORE);
+        }
     }
 
     #[test]

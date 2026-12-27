@@ -305,14 +305,14 @@
     },
     {
       "task": "E191-COZY-SETTINGS-GATE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e191_local_review.rs",
         "docs/abnahme/E191-cozy-settings-gate.md"
       ],
-      "note": "ice_sim: adapt true native settings semantic+pixel gate after approved Core style change, cooperate with automation_game, actual same view geometry/labels+controls, color not world-only. Preserve existing Home and report gate. CPU only, native central once.",
-      "updated": "2026-12-27T15:24:51+00:00"
+      "note": "44b874c true localized Settings actual semantic+glyph geometry/paper ink/footer/Language+ focus gate; three tests prepared. In central combined now.",
+      "updated": "2026-12-27T15:37:22+00:00"
     },
     {
       "task": "E228-CORE-POSE-INDEPENDENT",
@@ -360,6 +360,18 @@
       ],
       "note": "planet_visual: read-only audit newly landed external E236 model/LOD/material integration 60dbb1a vs core runtime/packaging, preserve Claude art, actual paths/anchors/fallback/LOD/ownership and tests; no source/model/manifest changes, no npm/network/GPU. Record exact handoff gaps only.",
       "updated": "2026-12-27T15:36:01+00:00"
+    },
+    {
+      "task": "E191-COZY-SHOP-REVIEW",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/review_shop.rs",
+        "tools/review_shop.ps1",
+        "docs/abnahme/E191-cozy-shop-review.md"
+      ],
+      "note": "ice_sim: prepare isolated frozen actual Shop native review using existing E77 driver and true semantic/glyph evidence, match Cozy Core agent. Child-only env/PID, no existing game, exact executable hash, fail closed capture. Minimum single native run centrally; preserve existing legacy routes and safety. CPU-only parser/negative tests, no own GPU.",
+      "updated": "2026-12-27T15:37:23+00:00"
     }
   ],
   "acks": [
@@ -380,5 +392,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:36:01+00:00"
+  "reported_at": "2026-12-27T15:37:23+00:00"
 }
