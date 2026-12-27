@@ -26,6 +26,7 @@ Neue Aufträge erst nach ausdrücklicher Zuteilung beginnen; laufende Teamziele 
 | [E227 · Geschlossene Eiskugel, rundes 3D-Schmelzen und lebendige Welt unter dem Eis](E227.md) | E104 |
 | [E235 · Abgenommene Himmelgestaltung im Spiel integrieren](E235.md) | E169 |
 | [E236 · Geländewagen, Feuerstock, Feuerzeug und gemeinsame Modellstufen](E236.md) | - |
+| [E237 · Menüstruktur nach dem bewährten Minecraft-Prinzip (Doti)](E237.md) | E33 E191 E158 |
 
 ## Klanggestaltung
 

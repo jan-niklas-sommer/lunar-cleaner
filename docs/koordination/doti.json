@@ -163,32 +163,6 @@
   ],
   "claims": [
     {
-      "task": "E227-DOT-MATERIAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/shaders/ice_layers.wesl",
-        "docs/abnahme/E227-material-doti.md"
-      ],
-      "note": "Second source c74e6c7 ready, WESL/Naga and 404 controls; actual GPU proof pending",
-      "updated": "2026-12-27T17:46:48+00:00"
-    },
-    {
-      "task": "E227-DOT-SHELL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/strata.rs",
-        "src/planet/relief.rs",
-        "src/planet/volume_round.rs",
-        "src/balancing/strata.rs",
-        "assets/balancing.toml",
-        "docs/abnahme/E227-shell-doti.md"
-      ],
-      "note": "V3 source 2304841 plus real separate witness fix 0385834 ready; strict actual tree envelope remains to rerun",
-      "updated": "2026-12-27T18:02:47+00:00"
-    },
-    {
       "task": "E227-DOT-FX",
       "slot": null,
       "state": "ready",
@@ -239,17 +213,6 @@
       "updated": "2026-12-27T17:33:51+00:00"
     },
     {
-      "task": "E199-DOT-DISCOVERIES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/discoveries.rs",
-        "docs/abnahme/E199-doti.md"
-      ],
-      "note": "Source 46bdd4b ready, stable frozen placement and confirmed reveal, central CPU and real asset gates pending",
-      "updated": "2026-12-27T17:37:46+00:00"
-    },
-    {
       "task": "E196-DOT-SOAK",
       "slot": null,
       "state": "ready",
@@ -259,47 +222,6 @@
       ],
       "note": "ea7a29c runner + 8/8 real Python safety tests; actual new short/long game runs pending",
       "updated": "2026-12-27T18:23:43+00:00"
-    },
-    {
-      "task": "E129-DOT-WORKSHOP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/base_workshop.rs",
-        "docs/abnahme/E129-doti.md"
-      ],
-      "note": "89ccd7f typed paid stage, actual occupancy/anchor tests pending, no actual Claude workshop/lift/garage GLB so visual/debit gate open",
-      "updated": "2026-12-27T18:30:40+00:00"
-    },
-    {
-      "task": "E121-DOT-CONTROLLER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/session.rs",
-        "src/menu/options.rs",
-        "src/input/gamepad.rs",
-        "src/preferences.rs",
-        "docs/abnahme/E121-doti.md"
-      ],
-      "note": "Native actual rebind delta e27f953 ready; central CPU and hardware gates pending",
-      "updated": "2026-12-27T18:29:51+00:00"
-    },
-    {
-      "task": "E125-DOT-TIMELAPSE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/timelapse.rs",
-        "src/victory.rs",
-        "src/victory/timelapse.rs",
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "docs/abnahme/E125-doti.md",
-        "docs/abnahme/E125-ui-doti.md"
-      ],
-      "note": "Runtime 602f025 and actual UI 2e32125 source ready; central CPU/native and guest transfer pending",
-      "updated": "2026-12-27T18:32:18+00:00"
     },
     {
       "task": "E198-DOT-FEEDBACK",
@@ -327,28 +249,6 @@
       "updated": "2026-12-27T18:33:15+00:00"
     },
     {
-      "task": "E156-DOT-MODE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/session/mode.rs",
-        "docs/abnahme/E156-doti.md"
-      ],
-      "note": "Source 97aeeed typed mode, CPU metadata green, live integration pending",
-      "updated": "2026-12-27T18:39:19+00:00"
-    },
-    {
-      "task": "E130-DOT-HANGAR",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/game/base_hangar.rs",
-        "docs/abnahme/E130-doti.md"
-      ],
-      "note": "Source 0099b88 actual Ledger and occupancy, native asset stage pending",
-      "updated": "2026-12-27T18:42:35+00:00"
-    },
-    {
       "task": "E134-DOT-COCKPIT",
       "slot": null,
       "state": "ready",
@@ -358,17 +258,6 @@
       ],
       "note": "Source f935903 actual 15 GLB anchors and pose, integration and native mirror gate pending",
       "updated": "2026-12-27T18:42:34+00:00"
-    },
-    {
-      "task": "E132-DOT-POWERTRAIN",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/vehicles/powertrain_parts.rs",
-        "docs/abnahme/E132-doti.md"
-      ],
-      "note": "Source a32a2b9 typed upgrades, actual Ledger, live integration and tests pending",
-      "updated": "2026-12-27T18:39:19+00:00"
     },
     {
       "task": "E135-DOT-RECOVERY",
@@ -382,40 +271,6 @@
       "updated": "2026-12-27T18:43:31+00:00"
     },
     {
-      "task": "E157-DOT-PROFILE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/balancing/freeplay.rs",
-        "docs/abnahme/E157-doti.md"
-      ],
-      "note": "Source 53974a5, real 752/752 catalog classifier audit and full game metadata; central compile and runtime integration pending",
-      "updated": "2026-12-27T18:56:06+00:00"
-    },
-    {
-      "task": "E133-DOT-ATTACHMENTS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/vehicles/attachments.rs",
-        "docs/abnahme/E133-doti.md"
-      ],
-      "note": "Source 7774292 existing original work profile and paint, physical art and runtime gates pending",
-      "updated": "2026-12-27T18:48:02+00:00"
-    },
-    {
-      "task": "E164-DOT-BADGES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/ui/svg/badges",
-        "src/ui/achievement_gallery.rs",
-        "docs/abnahme/E164-doti.md"
-      ],
-      "note": "Source 0a081a1 27 SVG +108 raster, visual proof; E163 native gallery gates pending",
-      "updated": "2026-12-27T18:54:55+00:00"
-    },
-    {
       "task": "E136-DOT-TRAILER",
       "slot": null,
       "state": "ready",
@@ -425,19 +280,6 @@
       ],
       "note": "Source d31a736 safe virtual trailer and actual accounting, model and productive host integration gates pending",
       "updated": "2026-12-27T18:55:42+00:00"
-    },
-    {
-      "task": "E200-DOT-DISCOVERIES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/discoveries.rs",
-        "assets/studio/discoveries",
-        "assets/models/discoveries",
-        "docs/abnahme/E200-doti.md"
-      ],
-      "note": "Source 62f825d seven original GLB/masks + render proof; actual active integration gates pending",
-      "updated": "2026-12-27T18:58:29+00:00"
     },
     {
       "task": "E205-DOT-PASSENGERS",
@@ -462,73 +304,183 @@
       "updated": "2026-12-27T18:57:16+00:00"
     },
     {
-      "task": "E208-DOT-GESTURES",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/player/coop_gestures.rs",
-        "docs/abnahme/E208-doti.md"
-      ],
-      "note": "Cozy player emotes and contextual tasks using actual game pings, stable mutual consent and host state; no fabricated animation assets",
-      "updated": "2026-12-27T18:54:55+00:00"
-    },
-    {
       "task": "E227-DOT-R4-MOTION",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/review_volume.rs",
         "src/review_r4_motion.rs",
         "docs/abnahme/E227-r4-motion.md"
       ],
-      "note": "One focused genuine small-lip / true barrier player and vehicle movement review; reuse already-green hard rim regression, no simulation tuning or extra GPU runs",
-      "updated": "2026-12-27T18:55:42+00:00"
-    },
-    {
-      "task": "E158-DOT-WORLD-EDITOR",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/menu/freeplay_world.rs",
-        "docs/abnahme/E158-doti.md"
-      ],
-      "note": "Actual typed E157 profile editor and generator preview, Cozy controls, no campaign TOML changes",
-      "updated": "2026-12-27T18:56:06+00:00"
-    },
-    {
-      "task": "E210-DOT-STRATEGY-CAMERA",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/planet/strategy_camera.rs",
-        "docs/abnahme/E210-doti.md"
-      ],
-      "note": "Continuous local camera travel from actual ego/cockpit to globe, stable body-frame focus and streaming; no simulation/input duplication",
-      "updated": "2026-12-27T18:57:17+00:00"
+      "note": "Source 015a405 focused marked 4-take native witness, compile/run pending",
+      "updated": "2026-12-27T19:04:43+00:00"
     },
     {
       "task": "E134-DOT-LIVE-COCKPIT",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/drive.rs",
         "src/player/camera_motion.rs",
         "src/models/transport.rs",
         "docs/abnahme/E134-live-doti.md"
       ],
-      "note": "Actual productive cockpit and real original gauge adapters of verified E134 kernel; one camera owner, no invented mirrors, no model mutations",
-      "updated": "2026-12-27T18:58:04+00:00"
+      "note": "Source 4d9bd5a actual original cockpit, isolated 5+5 checks, central/native gates pending",
+      "updated": "2026-12-27T19:11:33+00:00"
     },
     {
-      "task": "E227-DOT-R5-RIM",
-      "slot": 1,
+      "task": "E210-DOT-LIVE-CAMERA",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/planet/strategy_camera.rs",
+        "src/planet/strategy_camera_runtime.rs",
+        "src/planet_map.rs",
+        "src/planet/streaming.rs",
+        "docs/abnahme/E210-live-doti.md"
+      ],
+      "note": "Source a6d3596 existing real map/camera/streaming adapter; root camera stamp and native evidence pending",
+      "updated": "2026-12-27T19:19:46+00:00"
+    },
+    {
+      "task": "E208-DOT-LIVE-GESTURES",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/player/coop_gestures.rs",
+        "src/game/pings.rs",
+        "src/models/player.rs",
+        "src/ui/coop_gestures.rs",
+        "docs/abnahme/E208-live-doti.md"
+      ],
+      "note": "Source e3b955d actual UI/rig/host pings; central action and native gates pending",
+      "updated": "2026-12-27T19:25:21+00:00"
+    },
+    {
+      "task": "E163-E164-DOT-LIVE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/stats/achievements.rs",
+        "src/stats.rs",
+        "src/ui/achievement_gallery.rs",
+        "src/ui/achievement_runtime.rs",
+        "docs/abnahme/E163-E164-live-doti.md"
+      ],
+      "note": "Source 2ecfa00 verified event observer/galleries, actual central config/save/runtime gates remain",
+      "updated": "2026-12-27T19:24:27+00:00"
+    },
+    {
+      "task": "E132-E133-DOT-LIVE-UPGRADES",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/vehicles/powertrain_parts.rs",
+        "src/vehicles/attachments.rs",
+        "src/vehicles/fleet.rs",
+        "src/vehicles/upgrade_runtime.rs",
+        "src/ui/production.rs",
+        "src/models/vehicle_customization.rs",
+        "docs/abnahme/E132-E133-live-doti.md"
+      ],
+      "note": "Source 812b2f0 + 14f95fe actual garage UI/host order/paint variant; central dispatch and garage art gate pending",
+      "updated": "2026-12-27T19:35:11+00:00"
+    },
+    {
+      "task": "E200-E227-DOT-MASKS",
+      "slot": 3,
       "state": "working",
       "scopes": [
         "src/planet/volume_view.rs",
-        "docs/abnahme/E227-r5-mesh.md"
+        "src/models/discoveries.rs",
+        "src/planet/discovery_runtime.rs",
+        "assets/shaders/ice_layers.wesl",
+        "docs/abnahme/E200-E227-masks-doti.md"
       ],
-      "note": "R4 renderer source integrated 2f397f7, 759 green; now target actual native large triangular ice mesh discontinuities and cell-rim faceting; preserve shared physical support and actual mass, no collider hacks",
-      "updated": "2026-12-27T18:58:43+00:00"
+      "note": "Productive real authored discovery outline masks in existing near-ice material; depth-bounded, no false transparency or geometry edits, existing R5 and accounting unchanged",
+      "updated": "2026-12-27T19:22:01+00:00"
+    },
+    {
+      "task": "E134-DOT-NATIVE-REVIEW",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/review_ui.rs",
+        "src/review_cockpit.rs",
+        "docs/abnahme/E134-native-doti.md"
+      ],
+      "note": "One focused marked native cockpit review over five original vehicles, actual normal purchase/seat/camera and instruments, no broad GPU or model mutations",
+      "updated": "2026-12-27T19:22:53+00:00"
+    },
+    {
+      "task": "E199-E163-DOT-EXPEDITION-CONFIG",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/balancing/campaign.rs",
+        "src/balancing.rs",
+        "src/balancing/freeplay.rs",
+        "assets/balancing.toml",
+        "tools/balancing.py",
+        "docs/abnahme/E199-E163-expedition-config.md"
+      ],
+      "note": "Source 35830aa actual typed optional config and Python validators, central execution pending",
+      "updated": "2026-12-27T19:33:46+00:00"
+    },
+    {
+      "task": "E129-E130-DOT-LIVE-STATION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/game/base_hangar.rs",
+        "src/models/base_workshop.rs",
+        "src/game/station_runtime.rs",
+        "src/game/home_base.rs",
+        "src/models/home_base.rs",
+        "src/ui/workshop.rs",
+        "docs/abnahme/E129-E130-live-doti.md"
+      ],
+      "note": "Productive actual paid station/garage/hangar and original model readiness, real service proof for vehicle upgrades, no invented building art or free supplies",
+      "updated": "2026-12-27T19:25:22+00:00"
+    },
+    {
+      "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/menu/freeplay_rules.rs",
+        "src/menu/freeplay_world.rs",
+        "src/save/presets.rs",
+        "docs/abnahme/E159-E160-doti.md"
+      ],
+      "note": "Actual typed Freeplay rules editor and eight validated profiles import/export, safe future-only pending authority plan; no hidden personal info or campaign mutation",
+      "updated": "2026-12-27T19:30:05+00:00"
+    },
+    {
+      "task": "E237-DOT-MENU-HIERARCHY",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/menu.rs",
+        "src/menu/home.rs",
+        "src/menu/options.rs",
+        "src/menu/navigation.rs",
+        "src/ui/session.rs",
+        "docs/abnahme/E237-menu-navigation.md"
+      ],
+      "note": "Owner-requested mandatory Minecraft-inspired intuitive menu architecture with existing Cozy Lunex and actual world/coop/save paths; no duplicate menus or copied assets",
+      "updated": "2026-12-27T19:33:47+00:00"
+    },
+    {
+      "task": "E227-DOT-R6-DIAGNOSTIC",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/planet/rim_diagnostics.rs",
+        "docs/abnahme/E227-r6-diagnostic.md"
+      ],
+      "note": "Root-cause actual R5 native image unchanged: trace chart seam/near-far geometry and actual draw path, propose smallest true geometry correction; do not touch active volume material",
+      "updated": "2026-12-27T19:35:13+00:00"
     }
   ],
   "acks": [
@@ -556,5 +508,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:58:43+00:00"
+  "reported_at": "2026-12-27T19:35:13+00:00"
 }
