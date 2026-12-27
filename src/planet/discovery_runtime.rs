@@ -55,6 +55,14 @@ impl DiscoveryRuntime {
     pub fn active(&self) -> bool {
         self.fault.is_none()
     }
+    /// The actual configured cover threshold is frozen with the world and
+    /// cannot be taken from local guest settings or invented by the renderer.
+    pub(crate) fn outline_cover_for(&self, family: DiscoveryFamily) -> Option<f64> {
+        self.active()
+            .then(|| self.config.family.iter().find(|f| f.family == family))
+            .flatten()
+            .map(|f| f.outline_cover_m)
+    }
 }
 /// Host-only transient notifications. Rejoin/install writes no event. UI
 /// displays the ordinary stable journal for retained history; this vector
@@ -768,5 +776,236 @@ mod tests {
             0
         );
         assert!(capture(host.world()).is_err());
+    }
+
+    #[test]
+    fn e200_e227_real_thin_receipt_emits_only_matching_local_marker_and_full_release_removes_it() {
+        use crate::models::discoveries::{DiscoveryPlacement, DiscoveryProxy, asset_spec};
+        use crate::planet::{
+            excavation::melt_cell,
+            patch::CELL_M,
+            volume_view::{alpha_tile_bits, authored_alpha_words, pack_discovery_masks},
+        };
+        let (values, grid, home, round, gas) = fixture();
+        let mut host = app_with_world(values, grid, home, round, gas, Role::Host);
+        install_new(host.world_mut(), tuning()).unwrap();
+        let site = host
+            .world()
+            .resource::<DiscoveryLayout>()
+            .sites()
+            .find(|s| s.id.family == DiscoveryFamily::Fossil)
+            .unwrap()
+            .clone();
+        let place = DiscoveryPlacement::at(&site).unwrap();
+        let req = DiscoveryProxy {
+            placement: place,
+            mask: asset_spec(site.id.family).mask,
+        };
+        let near_eye = site.ground_pos + site.normal * (site.height_m + 5.);
+        let actual_mask = Image::from_buffer(
+            include_bytes!("../../assets/models/discoveries/fossil_silhouette.png"),
+            bevy::image::ImageType::Extension("png"),
+            bevy::image::CompressedImageFormats::NONE,
+            false,
+            bevy::image::ImageSampler::Default,
+            bevy::asset::RenderAssetUsages::MAIN_WORLD,
+        )
+        .unwrap();
+        let mut tiles = [[0u32; 8]; 7];
+        tiles[site.id.family as usize] =
+            alpha_tile_bits(&authored_alpha_words(&actual_mask).unwrap());
+        let pack = |w: &World, requests: &[DiscoveryProxy], bits: u32, eye: DVec3| {
+            pack_discovery_masks(
+                w.resource::<PlanetGrid>(),
+                w.resource::<IceWorld>().volume().unwrap(),
+                w.resource::<DiscoveryRuntime>(),
+                w.resource::<DiscoveryLayout>(),
+                w.resource::<DiscoveryJournal>(),
+                requests,
+                bits,
+                &tiles,
+                eye,
+                26.,
+            )
+        };
+        let bits = 1u32 << (site.id.family as u32);
+        assert_eq!(
+            pack(host.world(), &[req], bits, near_eye).1,
+            0,
+            "virgin thick cover must not render"
+        );
+        // Prepare real local thinning using E97, not inserted depth, fake
+        // geometry, an opacity override or direct journal writes. Repeated
+        // bounded doses converge based on the actual root remaining layer.
+        let radius = 0.36;
+        for _ in 0..9 {
+            let energy = {
+                let w = host.world();
+                let g = w.resource::<PlanetGrid>();
+                let v = w.resource::<IceWorld>().volume().unwrap();
+                if site.outline_at(v, g, near_eye, 26.).unwrap() {
+                    break;
+                }
+                let base = v.strata.baseline(g, &v.relief);
+                let col = v.excavation.sample_at(g, &base, site.direction).unwrap();
+                let area = v
+                    .excavation
+                    .field(col.key.hex)
+                    .map_or(CELL_M.powi(2), |f| f.reference_cell_area_m2);
+                let rules = v.rules.for_cell_area(area).unwrap();
+                let target_mm = 650;
+                let (mut l, mut h) = (0u64, 1_000_000_000u64);
+                while l < h {
+                    let mid = l + (h - l) / 2;
+                    let result =
+                        melt_cell(&col.baseline, col.cell, ToolFamily::Plasma, mid, &rules)
+                            .unwrap();
+                    if col.baseline.remaining_mm(result.next) <= target_mm {
+                        h = mid;
+                    } else {
+                        l = mid + 1;
+                    }
+                }
+                (l as f64 / area * std::f64::consts::PI * radius * radius * 0.8).ceil() as u64
+            };
+            let thermal = ThermalHit {
+                family: ToolFamily::Plasma,
+                energy_uj: energy,
+            };
+            let hit = VolumeHit {
+                thermal,
+                surface: SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center: site.direction,
+                        radius_m: radius,
+                    },
+                    max_area_m2: None,
+                    thermal: Some(thermal),
+                },
+            };
+            let (report, receipt) = host
+                .world_mut()
+                .resource_scope(|w, mut ice: Mut<IceWorld>| {
+                    w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                        ice.volume_mut().unwrap().process(
+                            w.resource::<PlanetGrid>(),
+                            w.resource::<Balancing>(),
+                            &mut ledger,
+                            &[hit],
+                        )
+                    })
+                })
+                .unwrap();
+            assert!(receipt.is_some());
+            host.world_mut().insert_resource(TickVolume {
+                deltas: report.deltas,
+                contacts: report.contacts,
+                receipt,
+            });
+            host.world_mut().run_schedule(FixedUpdate);
+        }
+        let (words, count) = pack(host.world(), &[req, req], bits, near_eye);
+        assert_eq!(
+            count, 1,
+            "only one real unique mask even for duplicated requests"
+        );
+        let g = host.world().resource::<PlanetGrid>();
+        let r = host.world().resource::<IceWorld>().volume().unwrap();
+        let root = r.sample(g, site.direction).unwrap();
+        assert!(
+            root.remaining_m > 0. && root.removed_m > 0. && root.remaining_m <= site.height_m + 0.6
+        );
+        assert!(words.len() > 4 && words[0] == g.len() as u32 && words[2] == bits);
+        for &hex in &site.fields {
+            let at = 4 + hex.0 as usize * 2;
+            assert_eq!(words[at + 1], 1);
+            let start = words[1] as usize + words[at] as usize * 24;
+            assert!(
+                words[start + 16..start + 24].iter().any(|&v| v != 0),
+                "real retained cover validity map"
+            );
+            let xyz = DVec3::new(
+                f64::from(f32::from_bits(words[start])),
+                f64::from(f32::from_bits(words[start + 1])),
+                f64::from(f32::from_bits(words[start + 2])),
+            );
+            assert!(xyz.distance(place.ground) < 0.001);
+            assert_eq!(words[start + 13], site.id.family as u32);
+            assert!((f32::from_bits(words[start + 3]) - place.radius_m as f32).abs() < 1e-6);
+            let inv = place.rotation.inverse().to_array();
+            assert_eq!(&words[start + 8..start + 12], &inv.map(f32::to_bits));
+        }
+        assert_eq!(
+            pack(host.world(), &[req], 0, near_eye).1,
+            0,
+            "missing actual PNG alpha rejected"
+        );
+        assert_eq!(
+            pack(host.world(), &[req], bits, near_eye + site.normal * 35.).1,
+            0,
+            "far camera rejected"
+        );
+        let wrong = DiscoveryProxy {
+            mask: "models/discoveries/wreck_silhouette.png",
+            ..req
+        };
+        assert_eq!(
+            pack(host.world(), &[wrong], bits, near_eye).1,
+            0,
+            "wrong authored family mask rejected"
+        );
+        let mut shifted = req;
+        shifted.placement.ground += site.normal;
+        assert_eq!(
+            pack(host.world(), &[shifted], bits, near_eye).1,
+            0,
+            "false location rejected"
+        );
+        // Actual full footprint thaw, real confirmed journal entry, then an
+        // intentionally stale mask request must never duplicate the solid GLB.
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 8_000_000_000,
+        };
+        let hit = VolumeHit {
+            thermal,
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: site.direction,
+                    radius_m: site.footprint_ref_m + 0.2,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+        };
+        let (report, receipt) = host
+            .world_mut()
+            .resource_scope(|w, mut ice: Mut<IceWorld>| {
+                w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                    ice.volume_mut().unwrap().process(
+                        w.resource::<PlanetGrid>(),
+                        w.resource::<Balancing>(),
+                        &mut ledger,
+                        &[hit],
+                    )
+                })
+            })
+            .unwrap();
+        assert!(receipt.is_some());
+        host.world_mut().insert_resource(TickVolume {
+            deltas: report.deltas,
+            contacts: report.contacts,
+            receipt,
+        });
+        host.world_mut().run_schedule(FixedUpdate);
+        assert!(
+            host.world()
+                .resource::<DiscoveryJournal>()
+                .entry(site.id)
+                .is_some()
+        );
+        assert_eq!(pack(host.world(), &[req], bits, near_eye).1, 0);
     }
 }

@@ -47,6 +47,12 @@ pub struct VolumeExtension {
     /// Near metres, detail tier, optics enable, maximum uploaded covered height.
     #[uniform(103)]
     pub ice_optics: Vec4,
+    // Optional real E200 near markers and static authored alpha atlas. A
+    // sentinel header leaves all historical material output unchanged.
+    #[storage(104, read_only, visibility(fragment))]
+    pub discovery_records: Handle<ShaderBuffer>,
+    #[storage(105, read_only, visibility(fragment))]
+    pub discovery_alpha: Handle<ShaderBuffer>,
 }
 impl MaterialExtension for VolumeExtension {
     fn fragment_shader() -> ShaderRef {
@@ -66,6 +72,8 @@ pub fn volume_material(
     ice_optics: Vec4,
     tint_fields: Handle<ShaderBuffer>,
     tint_data: Handle<ShaderBuffer>,
+    discovery_records: Handle<ShaderBuffer>,
+    discovery_alpha: Handle<ShaderBuffer>,
 ) -> VolumeMaterial {
     VolumeMaterial {
         base: StandardMaterial {
@@ -84,6 +92,8 @@ pub fn volume_material(
             tint_fields,
             tint_data,
             ice_optics,
+            discovery_records,
+            discovery_alpha,
         },
     }
 }
@@ -8875,6 +8885,14 @@ impl Plugin for VolumeViewPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<VolumeMaterial>::default())
             .init_resource::<VolumeViewState>()
+            .init_resource::<DiscoveryMaskAtlas>()
+            .init_resource::<DiscoveryMaskRenderStatus>()
+            .add_systems(
+                Update,
+                prepare_discovery_atlas
+                    .before(update_volume_view)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 Update,
                 update_volume_view
@@ -8933,6 +8951,10 @@ struct VolumeViewState {
     tint_data: Option<Handle<ShaderBuffer>>,
     tint_ready: bool,
     covered_tint_height: f32,
+    discovery_data: Option<Handle<ShaderBuffer>>,
+    discovery_key: Option<DiscoveryMaskKey>,
+    discovery_words: Vec<u32>,
+    discovery_count: usize,
     rich: bool,
     fields: BTreeMap<HexId, FieldVisual>,
     patches: BTreeMap<PatchKey, Entity>,
@@ -9418,8 +9440,12 @@ fn urgent_ground_field(
     let actual = bed + f64::from(c.total_mm) / 1000.;
     ((eye.length() - actual).abs() <= 10.0).then_some(h)
 }
-fn reset_volume_view_state(mut state: ResMut<VolumeViewState>) {
+fn reset_volume_view_state(
+    mut state: ResMut<VolumeViewState>,
+    mut masks: ResMut<DiscoveryMaskRenderStatus>,
+) {
     *state = VolumeViewState::default();
+    *masks = DiscoveryMaskRenderStatus::default();
 }
 fn spawn_mesh(
     commands: &mut Commands,
@@ -10412,6 +10438,432 @@ fn tint_buffers(
     (fields, data, max_height)
 }
 
+// E200 authored-mask rendering work limits; this is presentation storage,
+// not a new game rarity, terrain ownership, or hit/depth setting.
+const DISC_MASK_SIDE: usize = 256;
+const DISC_MASK_WORDS: usize = DISC_MASK_SIDE * DISC_MASK_SIDE / 4;
+const DISC_MASK_COUNT: usize = 7;
+const DISC_RECORD_WORDS: usize = 24;
+const DISC_COVER_SIDE: usize = 16;
+const DISC_COVER_WORDS: usize = 8;
+const DISC_HEADER_WORDS: usize = 4;
+const MAX_DISC_MASKS: usize = 8;
+const MAX_DISC_MASKS_PER_FIELD: usize = 4;
+const MAX_DISC_MASK_RECORDS: usize = 128;
+
+#[derive(Resource, Default)]
+struct DiscoveryMaskAtlas {
+    handles: [Option<Handle<Image>>; DISC_MASK_COUNT],
+    words: Vec<u32>,
+    buffer: Option<Handle<ShaderBuffer>>,
+    ready_bits: u32,
+    tile_bits: [[u32; DISC_COVER_WORDS]; DISC_MASK_COUNT],
+    revision: u64,
+}
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryMaskRenderStatus {
+    pub world: Option<u64>,
+    pub ready_bits: u32,
+    pub published_markers: usize,
+}
+#[derive(Clone, Debug, PartialEq)]
+struct DiscoveryMaskKey {
+    world: Option<u64>,
+    revisions: Vec<(HexId, Option<u128>, bool)>,
+    ready_bits: u32,
+    atlas_revision: u64,
+    near_bits: u32,
+    requests: Vec<crate::models::discoveries::DiscoveryProxy>,
+}
+pub(super) fn authored_alpha_words(image: &Image) -> Result<Vec<u32>, String> {
+    use bevy::render::render_resource::TextureFormat;
+    let size = image.texture_descriptor.size;
+    if size.width != DISC_MASK_SIDE as u32
+        || size.height != DISC_MASK_SIDE as u32
+        || size.depth_or_array_layers != 1
+        || !matches!(
+            image.texture_descriptor.format,
+            TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb
+        )
+    {
+        return Err("E200 mask must be the authored 256x256 RGBA image".into());
+    }
+    let bytes = image
+        .data
+        .as_ref()
+        .filter(|b| b.len() == DISC_MASK_SIDE * DISC_MASK_SIDE * 4)
+        .ok_or("E200 actual authored mask CPU pixels missing")?;
+    let mut nonzero = 0usize;
+    let mut transparent = 0usize;
+    for rgba in bytes.chunks_exact(4) {
+        if rgba[..3] != [255, 255, 255] {
+            return Err("E200 mask RGB not authored white alpha silhouette".into());
+        }
+        nonzero += usize::from(rgba[3] > 0);
+        transparent += usize::from(rgba[3] == 0);
+    }
+    if nonzero == 0 || transparent == 0 {
+        return Err("E200 empty/solid replacement mask rejected".into());
+    }
+    Ok(bytes
+        .chunks_exact(16)
+        .map(|p| u32::from_le_bytes([p[3], p[7], p[11], p[15]]))
+        .collect())
+}
+/// Static tile admission covers actual source alpha plus one tile of room
+/// for bounded frost blur. Unrelated transparent regions need no E97 query.
+pub(super) fn alpha_tile_bits(words: &[u32]) -> [u32; DISC_COVER_WORDS] {
+    let mut raw = [0u32; DISC_COVER_WORDS];
+    for pixel in 0..DISC_MASK_SIDE * DISC_MASK_SIDE {
+        if words
+            .get(pixel / 4)
+            .is_some_and(|&w| ((w >> ((pixel % 4) * 8)) & 255) > 0)
+        {
+            let x = (pixel % DISC_MASK_SIDE) * DISC_COVER_SIDE / DISC_MASK_SIDE;
+            let y = (pixel / DISC_MASK_SIDE) * DISC_COVER_SIDE / DISC_MASK_SIDE;
+            let bit = y * DISC_COVER_SIDE + x;
+            raw[bit / 32] |= 1u32 << (bit % 32);
+        }
+    }
+    let mut result = raw;
+    for y in 0..DISC_COVER_SIDE {
+        for x in 0..DISC_COVER_SIDE {
+            let bit = y * DISC_COVER_SIDE + x;
+            if raw[bit / 32] & (1u32 << (bit % 32)) == 0 {
+                continue;
+            }
+            for yy in y.saturating_sub(1)..=(y + 1).min(DISC_COVER_SIDE - 1) {
+                for xx in x.saturating_sub(1)..=(x + 1).min(DISC_COVER_SIDE - 1) {
+                    let b = yy * DISC_COVER_SIDE + xx;
+                    result[b / 32] |= 1u32 << (b % 32);
+                }
+            }
+        }
+    }
+    result
+}
+fn prepare_discovery_atlas(
+    mut atlas: ResMut<DiscoveryMaskAtlas>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    runtime: Option<Res<super::discovery_runtime::DiscoveryRuntime>>,
+    server: Option<Res<AssetServer>>,
+    images: Option<Res<Assets<Image>>>,
+    events: Option<Res<bevy::ecs::message::Messages<AssetEvent<Image>>>>,
+    mut cursor: Local<bevy::ecs::message::MessageCursor<AssetEvent<Image>>>,
+) {
+    // Normal/no-discovery volumes bind only a four-byte sentinel; the full
+    // immutable 7*256*256 alpha byte atlas is allocated only on activation.
+    if atlas.buffer.is_none() {
+        atlas.buffer =
+            Some(buffers.add(ShaderBuffer::new(vec![0u32], RenderAssetUsages::default())));
+    }
+    let altered = events.map_or_else(Vec::new, |ev| {
+        cursor
+            .read(&ev)
+            .filter_map(|e| match *e {
+                AssetEvent::Modified { id }
+                | AssetEvent::Removed { id }
+                | AssetEvent::LoadedWithDependencies { id } => Some(id),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    });
+    // Invalidate only actual mask handles, not the many unrelated local
+    // terrain/portrait UI assets which may stream during every melt frame.
+    for i in 0..DISC_MASK_COUNT {
+        if atlas.handles[i]
+            .as_ref()
+            .is_some_and(|h| altered.contains(&h.id()))
+        {
+            atlas.ready_bits &= !(1u32 << i);
+        }
+    }
+    if runtime.is_none_or(|r| !r.active()) {
+        return;
+    }
+    let (Some(server), Some(images)) = (server, images) else {
+        return;
+    };
+    let mut changed = false;
+    if atlas.words.is_empty() {
+        atlas.words.resize(DISC_MASK_COUNT * DISC_MASK_WORDS, 0);
+        changed = true;
+    }
+    for (i, spec) in crate::models::discoveries::DISCOVERY_ASSETS
+        .iter()
+        .enumerate()
+    {
+        let handle = atlas.handles[i]
+            .get_or_insert_with(|| {
+                server
+                    .load_builder()
+                    .with_settings(|s: &mut bevy::image::ImageLoaderSettings| {
+                        s.asset_usage = RenderAssetUsages::MAIN_WORLD;
+                        s.is_srgb = false;
+                    })
+                    .load(spec.mask)
+            })
+            .clone();
+        if !server.is_loaded_with_dependencies(handle.id()) {
+            atlas.ready_bits &= !(1u32 << i);
+            continue;
+        }
+        if atlas.ready_bits & (1u32 << i) != 0 {
+            continue;
+        }
+        let Some(image) = images.get(&handle) else {
+            continue;
+        };
+        let Ok(words) = authored_alpha_words(image) else {
+            continue;
+        };
+        atlas.tile_bits[i] = alpha_tile_bits(&words);
+        let range = i * DISC_MASK_WORDS..(i + 1) * DISC_MASK_WORDS;
+        if atlas.words[range.clone()] != words[..] {
+            atlas.words[range].copy_from_slice(&words);
+            changed = true;
+        }
+        atlas.ready_bits |= 1u32 << i;
+        info!(
+            "DISCOVERY_MASK_LOADED actual_authored_alpha={} words={} slot={i}",
+            spec.mask,
+            words.len()
+        );
+    }
+    if changed {
+        atlas.revision = atlas.revision.wrapping_add(1);
+        if let Some(buf) = atlas.buffer.as_ref().and_then(|h| buffers.get_mut(h)) {
+            *buf = ShaderBuffer::new(atlas.words.clone(), RenderAssetUsages::default());
+        }
+    }
+}
+/// Exact wetness on E99 top geometry is a boundary/material tag, NOT an
+/// "edited column" certificate: a uniformly thinned cap can have wet=0.
+/// Sample real quantized E97 columns across each projected tile's corners
+/// and centre at the same frozen, ground-relative optical plane used below
+/// by the shader. That plane must genuinely lie between real bed and ice
+/// top at every sampled ray. The actual rendered fragment also gates cover.
+/// No fake edited regions or stale receipt-only surface assumptions.
+fn actual_discovery_cover(
+    grid: &PlanetGrid,
+    round: &super::volume_round::VolumeRound,
+    place: &crate::models::discoveries::DiscoveryPlacement,
+    cap_m: f64,
+    plane_m: f64,
+    allow_tiles: &[u32; DISC_COVER_WORDS],
+) -> [u32; DISC_COVER_WORDS] {
+    let mut result = [0u32; DISC_COVER_WORDS];
+    let baseline = round.strata.baseline(grid, &round.relief);
+    let valid = |u: f64, v: f64| {
+        let p = place.ground
+            + (place.rotation
+                * Vec3::new(
+                    ((u - 0.5) * 2. * place.radius_m) as f32,
+                    plane_m as f32,
+                    ((v - 0.5) * 2. * place.radius_m) as f32,
+                ))
+            .as_dvec3();
+        let Some(dir) = p.try_normalize() else {
+            return false;
+        };
+        let Ok(col) = round.excavation.sample_at(grid, &baseline, dir) else {
+            return false;
+        };
+        let Some(bed) = round.relief.ground_radius(dir) else {
+            return false;
+        };
+        let remaining = f64::from(col.baseline.remaining_mm(col.cell)) * 0.001;
+        let radius = p.length();
+        col.removed_m() > 0.
+            && remaining > 0.010
+            && remaining < cap_m
+            && radius > bed + 0.003
+            && radius < bed + remaining - 0.003
+    };
+    for y in 0..DISC_COVER_SIDE {
+        for x in 0..DISC_COVER_SIDE {
+            let bit = y * DISC_COVER_SIDE + x;
+            if allow_tiles[bit / 32] & (1u32 << (bit % 32)) == 0 {
+                continue;
+            }
+            let lo_x = x as f64 / DISC_COVER_SIDE as f64;
+            let lo_y = y as f64 / DISC_COVER_SIDE as f64;
+            let hi_x = (x + 1) as f64 / DISC_COVER_SIDE as f64;
+            let hi_y = (y + 1) as f64 / DISC_COVER_SIDE as f64;
+            let points = [
+                (lo_x, lo_y),
+                (hi_x, lo_y),
+                (lo_x, hi_y),
+                (hi_x, hi_y),
+                ((lo_x + hi_x) * 0.5, (lo_y + hi_y) * 0.5),
+            ];
+            if points.into_iter().all(|(u, v)| valid(u, v)) {
+                let bit = y * DISC_COVER_SIDE + x;
+                result[bit / 32] |= 1u32 << (bit % 32);
+            }
+        }
+    }
+    result
+}
+/// Stable structural header: field count, absolute record base, ready bits,
+/// total packed record count. Grid pairs are start,count; each is 24 words:
+/// 16 actual anchor/radius/quaternion/family words, eight conservative
+/// authoritative local cover bitmap words. None of these are new mesh data.
+
+pub(super) fn pack_discovery_masks(
+    grid: &PlanetGrid,
+    round: &super::volume_round::VolumeRound,
+    runtime: &super::discovery_runtime::DiscoveryRuntime,
+    layout: &super::discoveries::DiscoveryLayout,
+    journal: &super::discoveries::DiscoveryJournal,
+    requests: &[crate::models::discoveries::DiscoveryProxy],
+    ready_bits: u32,
+    tile_bits: &[[u32; DISC_COVER_WORDS]; DISC_MASK_COUNT],
+    eye: DVec3,
+    near: f64,
+) -> (Vec<u32>, usize) {
+    use crate::models::discoveries::{DiscoveryPlacement, asset_spec};
+    if requests.is_empty()
+        || ready_bits == 0
+        || !runtime.active()
+        || !layout.same_world(round, grid)
+        || journal.last_seen_seq() != round.accounting.last_seq()
+        || !near.is_finite()
+        || near <= 0.
+        || !eye.is_finite()
+    {
+        return (vec![0, 4, 0, 0], 0);
+    }
+    let mut grouped: BTreeMap<HexId, Vec<[u32; DISC_RECORD_WORDS]>> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut unique = 0usize;
+    let mut total = 0usize;
+    for req in requests.iter().take(MAX_DISC_MASKS) {
+        let id = req.placement.id;
+        let spec = asset_spec(id.family);
+        let slot = id.family as u32;
+        if slot >= DISC_MASK_COUNT as u32
+            || ready_bits & (1 << slot) == 0
+            || req.mask != spec.mask
+            || !seen.insert(id)
+            || journal.entry(id).is_some()
+        {
+            continue;
+        }
+        let Some(site) = layout.site(id) else {
+            continue;
+        };
+        let Ok(place) = DiscoveryPlacement::at(site) else {
+            continue;
+        };
+        if place != req.placement || !site.outline_at(round, grid, eye, near).unwrap_or(false) {
+            continue;
+        }
+        // The shader may only see through the actual locally thin cap, not
+        // all of a larger discovery's world-defined detection allowance.
+        let Some(margin) = runtime
+            .outline_cover_for(id.family)
+            .filter(|m| m.is_finite() && *m > 0.)
+        else {
+            continue;
+        };
+        // A site starts with a measured minimum actual buried cover. Never
+        // approve even a naturally thin, untouched initial envelope.
+        let margin = margin
+            .min(0.8)
+            .min(site.initial_sample_min_m - place.height_m - 0.012);
+        if margin <= 0. {
+            continue;
+        }
+        // A single actual ground-relative plane per marker keeps the
+        // footprint coherent over all fragments. As real cover is removed,
+        // select a bounded inner slice; a ring can remain covered even when
+        // the root is bare, but its plane must still pass actual per-tile
+        // bed/ice bounds. This is an optical approximation, never geometry.
+        let Ok(root) = round.sample(grid, site.direction) else {
+            continue;
+        };
+        let root_up = site.direction.dot(place.normal).max(0.);
+        let plane =
+            (place.height_m * 0.56).min((root.remaining_m * root_up * 0.55).max(0.012)) as f32;
+        let coverage = actual_discovery_cover(
+            grid,
+            round,
+            &place,
+            place.height_m + margin,
+            f64::from(plane),
+            &tile_bits[slot as usize],
+        );
+        if coverage.iter().all(|&bits| bits == 0) {
+            continue;
+        }
+        let q = place.rotation.inverse().to_array();
+        let mut words = [0u32; DISC_RECORD_WORDS];
+        let f = [
+            place.ground.x as f32,
+            place.ground.y as f32,
+            place.ground.z as f32,
+            place.radius_m as f32,
+            place.normal.x as f32,
+            place.normal.y as f32,
+            place.normal.z as f32,
+            place.height_m as f32,
+            q[0],
+            q[1],
+            q[2],
+            q[3],
+            margin as f32,
+        ];
+        if f.iter().any(|v| !v.is_finite()) || place.radius_m <= 0. || place.height_m <= 0. {
+            continue;
+        }
+        for (i, v) in f.into_iter().enumerate() {
+            words[i] = v.to_bits();
+        }
+        words[13] = slot;
+        words[14] = plane.to_bits();
+        words[16..24].copy_from_slice(&coverage);
+        let mut emitted = false;
+        // E199's actual tilted reference footprint defines the overlapped
+        // fields. Chart ownership changes do not create a second object.
+        for &hex in &site.fields {
+            if hex.0 as usize >= grid.len() || total >= MAX_DISC_MASK_RECORDS {
+                continue;
+            }
+            let out = grouped.entry(hex).or_default();
+            if out.len() >= MAX_DISC_MASKS_PER_FIELD {
+                continue;
+            }
+            out.push(words);
+            total += 1;
+            emitted = true;
+        }
+        unique += usize::from(emitted);
+    }
+    if unique == 0 {
+        return (vec![0, 4, 0, 0], 0);
+    }
+    let base = DISC_HEADER_WORDS + grid.len() * 2;
+    let mut data = vec![0u32; base];
+    data[..DISC_HEADER_WORDS].copy_from_slice(&[
+        grid.len() as u32,
+        base as u32,
+        ready_bits,
+        total as u32,
+    ]);
+    let mut index = 0usize;
+    for (hex, records) in grouped {
+        let at = DISC_HEADER_WORDS + hex.0 as usize * 2;
+        data[at] = index as u32;
+        data[at + 1] = records.len() as u32;
+        for r in records {
+            data.extend(r);
+            index += 1;
+        }
+    }
+    (data, unique)
+}
+
 /// The renderer's own dirty stream, shared by actual host edits and guest
 /// updates. Keep the existing coarse/ownership invalidation unchanged; add
 /// the dependent normal halo only for exact owners which can be published.
@@ -10534,9 +10986,25 @@ fn update_volume_view(
         Option<Res<crate::preferences::Preferences>>,
         Option<Res<LocalPlayer>>,
         Option<Res<Players>>,
+        Option<Res<super::discovery_runtime::DiscoveryRuntime>>,
+        Option<Res<super::discoveries::DiscoveryLayout>>,
+        Option<Res<super::discoveries::DiscoveryJournal>>,
+        Option<Res<crate::models::discoveries::DiscoveryVisualState>>,
+        Res<DiscoveryMaskAtlas>,
+        ResMut<DiscoveryMaskRenderStatus>,
     ),
 ) {
-    let (prefs, local, players) = stream_inputs;
+    let (
+        prefs,
+        local,
+        players,
+        discovery_runtime,
+        discovery_layout,
+        discovery_journal,
+        discovery_visual,
+        atlas,
+        mut mask_status,
+    ) = stream_inputs;
     let sight = prefs.as_ref().map_or(35, |p| p.graphics.sight_m);
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
         return;
@@ -10565,6 +11033,16 @@ fn update_volume_view(
         let (field_data, tint_data, max_height) = tint_buffers(&grid, nature_tints.as_deref());
         let field_buffer = buffers.add(ShaderBuffer::new(field_data, RenderAssetUsages::default()));
         let data_buffer = buffers.add(ShaderBuffer::new(tint_data, RenderAssetUsages::default()));
+        let discovery_words = vec![0u32, 4, 0, 0];
+        let discovery_buffer = buffers.add(ShaderBuffer::new(
+            discovery_words.clone(),
+            RenderAssetUsages::default(),
+        ));
+        let Some(alpha_buffer) = atlas.buffer.clone() else {
+            return;
+        };
+        state.discovery_data = Some(discovery_buffer.clone());
+        state.discovery_words = discovery_words;
         state.material = Some(materials.add(volume_material(
             rich,
             aimed.0,
@@ -10572,6 +11050,8 @@ fn update_volume_view(
             ice_optics(sight, rich, e227_enabled(), max_height),
             field_buffer.clone(),
             data_buffer.clone(),
+            discovery_buffer,
+            alpha_buffer,
         )));
         state.covered_tint_height = max_height;
         state.rich = rich;
@@ -10612,6 +11092,107 @@ fn update_volume_view(
         }
     }
     let optics = ice_optics(sight, state.rich, e227_enabled(), state.covered_tint_height);
+    let discovery_world = discovery_layout
+        .as_ref()
+        .filter(|l| {
+            l.same_world(volume, &grid) && discovery_runtime.as_ref().is_some_and(|r| r.active())
+        })
+        .map(|l| l.world);
+    let confirmed = discovery_journal
+        .as_ref()
+        .is_some_and(|j| j.last_seen_seq() == volume.accounting.last_seq());
+    let requests =
+        if e227_enabled() && atlas.ready_bits != 0 && discovery_world.is_some() && confirmed {
+            discovery_visual.as_ref().map_or_else(Vec::new, |v| {
+                v.near_mask_requests
+                    .iter()
+                    .copied()
+                    .take(MAX_DISC_MASKS)
+                    .collect()
+            })
+        } else {
+            Vec::new()
+        };
+    // Actual monotonic per-field removed material totals are the local
+    // geometry revision; unrelated heat/receipts never re-sample masks.
+    let mut relevant = BTreeSet::new();
+    if let Some(layout) = discovery_layout.as_ref() {
+        for req in &requests {
+            if let Some(site) = layout.site(req.placement.id) {
+                relevant.extend(site.fields.iter().copied());
+            }
+        }
+    }
+    let revisions = relevant
+        .into_iter()
+        .map(|h| {
+            (
+                h,
+                volume
+                    .excavation
+                    .field(h)
+                    .map(|f| f.removed_mm_cells.iter().map(|&v| u128::from(v)).sum()),
+                volume.excavation.is_complete(h),
+            )
+        })
+        .collect();
+    let key = DiscoveryMaskKey {
+        world: discovery_world,
+        revisions,
+        ready_bits: if requests.is_empty() {
+            0
+        } else {
+            atlas.ready_bits
+        },
+        atlas_revision: if requests.is_empty() {
+            0
+        } else {
+            atlas.revision
+        },
+        near_bits: optics.x.to_bits(),
+        requests,
+    };
+    if state.discovery_key.as_ref() != Some(&key) {
+        let (words, count) = match (
+            discovery_runtime.as_deref(),
+            discovery_layout.as_deref(),
+            discovery_journal.as_deref(),
+        ) {
+            (Some(rt), Some(layout), Some(journal)) => pack_discovery_masks(
+                &grid,
+                volume,
+                rt,
+                layout,
+                journal,
+                &key.requests,
+                key.ready_bits,
+                &atlas.tile_bits,
+                eye,
+                f64::from(optics.x),
+            ),
+            _ => (vec![0, 4, 0, 0], 0),
+        };
+        if state.discovery_words != words {
+            if let Some(buf) = state
+                .discovery_data
+                .as_ref()
+                .and_then(|h| buffers.get_mut(h))
+            {
+                *buf = ShaderBuffer::new(words.clone(), RenderAssetUsages::default());
+                state.discovery_words = words;
+            }
+        }
+        state.discovery_count = count;
+        state.discovery_key = Some(key);
+    }
+    let status = DiscoveryMaskRenderStatus {
+        world: discovery_world,
+        ready_bits: atlas.ready_bits,
+        published_markers: state.discovery_count,
+    };
+    if *mask_status != status {
+        *mask_status = status;
+    }
     let aim = aimed.0.map_or(-1., |h| h.0 as f32);
     if materials
         .get(&material)
@@ -11370,5 +11951,69 @@ fn update_volume_view(
                 state.dirty_fields.remove(&h);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod discovery_mask_cpu_tests {
+    use super::*;
+    #[test]
+    fn e200_e227_seven_actual_png_alpha_masks_pack_without_replacement() {
+        use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+        let files: [&[u8]; 7] = [
+            include_bytes!("../../assets/models/discoveries/fossil_silhouette.png"),
+            include_bytes!("../../assets/models/discoveries/dinosaur_silhouette.png"),
+            include_bytes!("../../assets/models/discoveries/giant_creature_silhouette.png"),
+            include_bytes!("../../assets/models/discoveries/treasure_silhouette.png"),
+            include_bytes!("../../assets/models/discoveries/wreck_silhouette.png"),
+            include_bytes!("../../assets/models/discoveries/research_station_silhouette.png"),
+            include_bytes!("../../assets/models/discoveries/alien_technology_silhouette.png"),
+        ];
+        let mut hashes = BTreeSet::new();
+        let mut atlas = Vec::new();
+        for (i, png) in files.into_iter().enumerate() {
+            let image = Image::from_buffer(
+                png,
+                ImageType::Extension("png"),
+                CompressedImageFormats::NONE,
+                false,
+                ImageSampler::Default,
+                RenderAssetUsages::MAIN_WORLD,
+            )
+            .unwrap();
+            let words = authored_alpha_words(&image).unwrap();
+            let bytes = image.data.as_ref().unwrap();
+            assert_eq!(words.len(), DISC_MASK_WORDS);
+            // Shader byte extraction exactly matches all 65,536 real alpha
+            // values, including the authored antialiased boundary pixels.
+            for pixel in 0..DISC_MASK_SIDE * DISC_MASK_SIDE {
+                let decoded = (words[pixel / 4] >> ((pixel % 4) * 8)) & 255;
+                assert_eq!(decoded, u32::from(bytes[pixel * 4 + 3]));
+            }
+            assert!(bytes.chunks_exact(4).any(|p| p[3] > 0 && p[3] < 255));
+            let hash = words.iter().fold(0xcbf29ce484222325u64, |h, p| {
+                (h ^ u64::from(*p)).wrapping_mul(0x100000001b3)
+            });
+            assert!(
+                hashes.insert(hash),
+                "distinct authored model silhouette for slot {i}"
+            );
+            atlas.extend(words);
+        }
+        assert_eq!(atlas.len() * 4, 7 * 256 * 256);
+        // The rejected image is a test-only byte mutation, never an asset.
+        let mut invalid = Image::from_buffer(
+            files[0],
+            ImageType::Extension("png"),
+            CompressedImageFormats::NONE,
+            false,
+            ImageSampler::Default,
+            RenderAssetUsages::MAIN_WORLD,
+        )
+        .unwrap();
+        for p in invalid.data.as_mut().unwrap().chunks_exact_mut(4) {
+            p[3] = 255;
+        }
+        assert!(authored_alpha_words(&invalid).is_err());
     }
 }
