@@ -13,8 +13,8 @@ use crate::{
     planet::{grid::PlanetGrid, ice::IceWorld},
     player::controller::LocalBody,
     session::{
-        GameState, LocalPlayer, Outbox, Players, Role, SimSet, SnapshotEpoch, TickHits, TickVolume,
-        types::*,
+        GameState, LocalPlayer, Outbox, Players, Role, RoundInfo, SimSet, SnapshotEpoch, TickHits,
+        TickVolume, types::*,
     },
     shop::PurchaseFeedback,
     supply::{
@@ -92,6 +92,8 @@ struct Review {
     from: Instant,
     since: Instant,
     frame: u32,
+    seed: u64,
+    seed_ready: bool,
     path: PathBuf,
     hits: Vec<SurfaceHit>,
     site: Option<Site>,
@@ -155,6 +157,11 @@ pub(crate) fn install(app: &mut App) {
         from: Instant::now(),
         since: Instant::now(),
         frame: 0,
+        seed: std::env::var("EISPLANET_REVIEW_SEED")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(42),
+        seed_ready: false,
         path: path.unwrap(),
         hits: Vec::new(),
         site: None,
@@ -948,6 +955,19 @@ fn review_main(world: &mut World) {
         return;
     }
     world.resource_scope(|w,mut s:Mut<Review>|{
+        // This special machine fixture owns its seed, camera and heat. The
+        // generic volume-model review must NOT run for these two cases.
+        if !s.seed_ready {
+            if w.resource::<RoundInfo>().seed!=s.seed {
+                if let Err(e)=crate::session::begin_new_solo(w,s.seed) {
+                    fail(w,&s,&format!("fixed-seed isolated start failed: {e}"));return;
+                }
+            }
+            w.insert_resource(Observed::default());
+            s.seed_ready=true;s.frame=0;s.from=Instant::now();s.since=s.from;
+            info!("REVIEW E109 explicit isolated seed={}",s.seed);
+            return;
+        }
         s.frame+=1;
         if s.stage==99{return;}
         if s.from.elapsed().as_secs_f64()>95.0 || s.frame>5700 || s.age()>35.0{fail(w,&s,"condition timeout");return;}
