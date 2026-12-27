@@ -1,0 +1,20 @@
+{
+  "fault": "Cargo build command exit 73; real locked metadata delegated",
+  "message": "Release-Build fehlgeschlagen (Exit 73), bisheriges Paket unverändert.",
+  "previous": "Eisplanet-0.1.0-d9bbde3d4114-win-x64-20261227T100106Z-dbbd49a8",
+  "before": {
+    "pointer": "df9dd2eb6b8970e98f5954d48274b5b78dbe1d190f27ad6e4d8cea2fcd8b46f1",
+    "archive": "9e206732267ebd5df22888620b7bff9cf29c271d65559192fb4a72a20b35156b",
+    "manifest": "1e76901ad28bc9ef278b31dd25a82bb8613388820240d68bd6faeb53b031c461",
+    "exe": "42f0c1eb27c857cb5dafc03b5ff4de5a19e8770130342b6faafc8ad57418bd64"
+  },
+  "after": {
+    "pointer": "df9dd2eb6b8970e98f5954d48274b5b78dbe1d190f27ad6e4d8cea2fcd8b46f1",
+    "archive": "9e206732267ebd5df22888620b7bff9cf29c271d65559192fb4a72a20b35156b",
+    "manifest": "1e76901ad28bc9ef278b31dd25a82bb8613388820240d68bd6faeb53b031c461",
+    "exe": "42f0c1eb27c857cb5dafc03b5ff4de5a19e8770130342b6faafc8ad57418bd64"
+  },
+  "previous_manifest_verified": true,
+  "staging_clean": true,
+  "latest_unchanged": true
+}

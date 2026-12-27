@@ -1,0 +1,79 @@
+{
+  "commit": "d9bbde3d41142d617a99f5d9fe2642809d1f70bd",
+  "target": "x86_64-pc-windows-msvc",
+  "profile": "release",
+  "archive_sha256": "28cf84aae8de4369d1bcee9edf9e79a8bf403dd63275d1cb98fddcd5c9684a64",
+  "manifest_sha256": "592eff160be94cb98ca3540105dc8fab7cd277d41534e1c884d8e67354391ae8",
+  "exe_sha256": "42f0c1eb27c857cb5dafc03b5ff4de5a19e8770130342b6faafc8ad57418bd64",
+  "extracted_dir": "Fresh Extracted Eisplanet Release",
+  "caller_dir": "Different Starting Folder",
+  "bevy_asset_root_removed": true,
+  "cargo_manifest_dir_removed": true,
+  "exit_code": 0,
+  "elapsed_s": 58.617,
+  "screenshots": [
+    {
+      "file": "01-menu.png",
+      "pixels": [
+        1280,
+        720
+      ],
+      "sha256": "a340bd29a573fef48d3b8d489d085c08e273dd4a5a926fbf1026c21a5dade395"
+    },
+    {
+      "file": "02-tool-purchase.png",
+      "pixels": [
+        1280,
+        720
+      ],
+      "sha256": "8c3e61342727a92085084cd64386e23e8fcd6768fab96738572a21bba1950a81"
+    },
+    {
+      "file": "03-car-entered.png",
+      "pixels": [
+        1280,
+        720
+      ],
+      "sha256": "09111effcedf3b45db13d7998ca94d7bfe7a1e37ae24bd43158c953a3740afff"
+    },
+    {
+      "file": "capture.png",
+      "pixels": [
+        1280,
+        720
+      ],
+      "sha256": "f858eb04ade446238ed61177d94d6d0d03e7c8d2847630c63df31000e22075cb"
+    }
+  ],
+  "native_receipts": [
+    "2026-12-27T10:07:14.362789Z  INFO eisplanet::review_ui: REVIEW: normal fresh round via native Solo action",
+    "2026-12-27T10:07:49.726179Z  INFO eisplanet::review_ui: REVIEW: first tool purchase confirmed from normal income 35.298s ledger=0.00000",
+    "2026-12-27T10:07:55.867071Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 actual vehicle entry confirmed id=VehicleId(0) owner=PlayerId(0) real_model=true fine_terrain=true camera_dwell=true",
+    "2026-12-27T10:07:58.817239Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 gate drive confirmed local=DVec3(-0.039165052373161036, -0.22795523934619588, -30.195487409418032) distance=5.058 speed=1.869 gate_in_view=true native_chase=true",
+    "2026-12-27T10:07:58.827775Z  INFO eisplanet::review_ui::gate_route: REVIEW E155 route: tool_receipt=Some(2905) vehicle_receipt=Some(3212) vehicle=Some(VehicleId(0)) distance_m=5.058 speed_m_s=1.869 complete=true"
+  ],
+  "note": "All four native 1280x720 captures visually inspected. Menu icon and heater atlas present, Fira German glyphs readable, purchase icons and confirmation, station trim and ice surface, authentic imported G-Klasse exterior, frost roof, stable gate approach.",
+  "log_error_matches": 0,
+  "visual_evidence": [
+    {
+      "file": "native-menu.webp",
+      "raw_sha256": "a340bd29a573fef48d3b8d489d085c08e273dd4a5a926fbf1026c21a5dade395",
+      "webp_sha256": "f29464ae333d6a5478ad635581db1148908abe4fc8e885cb4d30a69424ba2d5c"
+    },
+    {
+      "file": "native-purchase.webp",
+      "raw_sha256": "8c3e61342727a92085084cd64386e23e8fcd6768fab96738572a21bba1950a81",
+      "webp_sha256": "137cfe85b93bc0aac083eeaf16ae01aa167a7ed231cb539d560a1fafc20e0ff5"
+    },
+    {
+      "file": "native-vehicle-entry.webp",
+      "raw_sha256": "09111effcedf3b45db13d7998ca94d7bfe7a1e37ae24bd43158c953a3740afff",
+      "webp_sha256": "e355e2587e182a01c915ffc292d970770e1585959d04ca9edd2f1494cd9c8cd1"
+    },
+    {
+      "file": "native-drive.webp",
+      "raw_sha256": "f858eb04ade446238ed61177d94d6d0d03e7c8d2847630c63df31000e22075cb",
+      "webp_sha256": "e1ebe1ad0e7f189cda7244bc5848cb47a20890a0a45ed7cf7c8e827cd6531c9a"
+    }
+  ]
+}
