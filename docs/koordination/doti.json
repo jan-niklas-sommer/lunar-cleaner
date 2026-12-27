@@ -532,13 +532,13 @@
     },
     {
       "task": "E238-DOT-EXPEDITION-AUDIT",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E238-expedition-evidence.md"
       ],
-      "note": "Evidence-only E156-E166 E192-E224 open ticket review, A complete B shared final-only C actual incomplete",
-      "updated": "2026-12-27T19:48:21+00:00"
+      "note": "Evidence b3b1978: 44 tickets, currently only E194 B besides E192/193 done",
+      "updated": "2026-12-27T19:54:06+00:00"
     },
     {
       "task": "E238-DOT-RECENT-AUDIT",
@@ -549,6 +549,18 @@
       ],
       "note": "Evidence-only E225-E237 open ticket review, A complete B shared final-only C actual incomplete",
       "updated": "2026-12-27T19:48:21+00:00"
+    },
+    {
+      "task": "E197-DOT-LIVE-BALANCE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/dev/live_balance.rs",
+        "src/ui/live_balance.rs",
+        "docs/abnahme/E197-live-doti.md"
+      ],
+      "note": "Isolated existing test-world context, strict typed prospective development balance proposal now/apply/rollback; central host/net hooks explicit, no regular TOML changes",
+      "updated": "2026-12-27T19:54:06+00:00"
     }
   ],
   "acks": [
@@ -576,5 +588,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:48:21+00:00"
+  "reported_at": "2026-12-27T19:54:06+00:00"
 }
