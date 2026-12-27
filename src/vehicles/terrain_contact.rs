@@ -418,6 +418,16 @@ impl<'a> StationContact<'a>{
         let extent=home.and_then(|h|h.station_collision_extent_m()).map(|r|r+hull.extent()+2.);
         Self{terrain,home,hull,extent,prior:std::cell::Cell::new(StationReference{pos,normal:pos.normalize_or_zero(),offset:spec.abstand_m,step:spec.stufe_m})}
     }
+    /// Travel support on a solid paid platform is not an exposed ice-work
+    /// surface. Query the actual E109 perimeter, not a zone label or altitude guess.
+    pub(crate) fn has_platform_support(&self,pos:DVec3,forward:DVec3,spec:&ContactSpec)->bool{
+        if !self.near(pos,spec.half_extent()){return false;}
+        let Some(up)=pos.try_normalize()else{return false;};
+        let Some(f)=tangent(up,forward)else{return false;};
+        let right=f.cross(up);let r=self.reference_radius_m();
+        let elevated=|d:DVec3|self.sample(d).zip(self.terrain.sample(d)).is_some_and(|(p,t)|p.terrain_radius_m>t.terrain_radius_m+1e-7);
+        elevated(up)||spec.aufstand_m.iter().any(|p|elevated((up*r+right*p[0]+f*p[1]).normalize()))
+    }
     pub(crate) fn near(&self,pos:DVec3,extra:f64)->bool{
         self.extent.zip(self.home).is_some_and(|(extent,base)|pos.try_normalize().is_some_and(|d|
             d.distance(base.anchor)*self.terrain.reference_radius_m()<=extent+extra))
@@ -462,6 +472,7 @@ impl ContactSurface for StationContact<'_>{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BlockReason {
     Invalid,
+    Station,
     Step,
     Slope,
     Rough,
@@ -934,7 +945,7 @@ fn traverse_ground_impl(
     };
     let target_radius = old.radius_m + spec.abstand_m;
     if !surface.pose_clear(a*target_radius,old_forward,old.normal){
-        return stopped(before,old_forward,BlockReason::Invalid);
+        return stopped(before,old_forward,BlockReason::Station);
     }
     // Partner's excavation under a parked vehicle is a genuine descent,
     // never a horizontal teleport. During settling it cannot emit work.
@@ -954,7 +965,7 @@ fn traverse_ground_impl(
             target_radius
         };
         if !surface.pose_clear(a*y,old_forward,old.normal){
-            return stopped(before,old_forward,BlockReason::Invalid);
+            return stopped(before,old_forward,BlockReason::Station);
         }
         return Traversal {
             pos: a * y,
@@ -1005,7 +1016,7 @@ fn traverse_ground_impl(
             break;
         }
         if !surface.pose_clear(dir*(frame.radius_m+spec.abstand_m),heading,frame.normal){
-            result.blocked=Some(BlockReason::Invalid);break;
+            result.blocked=Some(BlockReason::Station);break;
         }
         old = frame;
         result = Traversal {
@@ -1340,6 +1351,12 @@ pub(crate) fn road_command_blocked(contact: &VolumeContact<'_>, vehicle: &Vehicl
     )
 }
 
+pub(crate) fn road_command_blocked_station(contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,v:&Vehicle)->bool{
+    if !near_paid_station(contact,home,v){return road_command_blocked(contact,v);}
+    let mut candidate=crate::vehicles::drive::probe_road_motion(v,contact.reference_radius_m());
+    let result=constrain_ground_station(contact,home,v,&mut candidate,0.25);
+    matches!(result.blocked,Some(BlockReason::Step|BlockReason::Slope|BlockReason::Rough|BlockReason::Water|BlockReason::Station))
+}
 /// A road vehicle cannot instantaneously turn into a geometric bypass.
 /// Prove a straight backward segment with the *existing forward heading*,
 /// which is realizable by negative pedal and zero steer. Keep a little short
@@ -1350,6 +1367,14 @@ pub fn reverse_escape(
     pos: DVec3,
     forward: DVec3,
 ) -> Option<DVec3> {
+    reverse_escape_surface(contact,contact,spec,pos,forward)
+}
+pub(crate) fn reverse_escape_station(contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,v:&Vehicle)->Option<DVec3>{
+    let spec=contact.profile().strata.fahrwerk.vehicle(v.kind);
+    let surface=StationContact::new(contact,home,v.pos,spec,StationHull::vehicle(v.kind));
+    reverse_escape_surface(contact,&surface,spec,v.pos,v.forward)
+}
+fn reverse_escape_surface(contact:&VolumeContact<'_>,surface:&impl ContactSurface,spec:&ContactSpec,pos:DVec3,forward:DVec3)->Option<DVec3>{
     let up = pos.try_normalize()?;
     let heading = tangent(up, forward)?;
     let settings = &contact.profile().strata.fahrwerk;
@@ -1361,7 +1386,7 @@ pub fn reverse_escape(
     // the whole vehicle by 180 degrees just to ask whether it can reverse.
     let wanted_forward = (heading * cos + up * sin).normalize();
     let result = traverse_ground_impl(
-        contact,
+        surface,
         spec,
         pos,
         heading,
@@ -1394,6 +1419,14 @@ pub fn detour(
     forward: DVec3,
     goal: DVec3,
 ) -> Option<DVec3> {
+    detour_surface(contact,contact,spec,pos,forward,goal)
+}
+pub(crate) fn vehicle_detour_station(contact:&VolumeContact<'_>,home:Option<&crate::game::home_base::HomeBase>,v:&Vehicle,goal:DVec3)->Option<DVec3>{
+    let spec=contact.profile().strata.fahrwerk.vehicle(v.kind);
+    let surface=StationContact::new(contact,home,v.pos,spec,StationHull::vehicle(v.kind));
+    detour_surface(contact,&surface,spec,v.pos,v.forward,goal)
+}
+pub(crate) fn detour_surface(contact:&VolumeContact<'_>,surface:&impl ContactSurface,spec:&ContactSpec,pos:DVec3,forward:DVec3,goal:DVec3)->Option<DVec3>{
     let up = pos.try_normalize()?;
     let desired = tangent(up, goal).or_else(|| tangent(up, forward))?;
     let right = desired.cross(up);
@@ -1420,7 +1453,7 @@ pub fn detour(
         let heading = desired * turn.cos() + right * turn.sin();
         let wanted = (up * cos + heading * sin).normalize() * pos.length();
         let move_result =
-            traverse_ground(contact, spec, pos, forward, wanted, heading, 1.0, settle);
+            traverse_ground(surface, spec, pos, forward, wanted, heading, 1.0, settle);
         if move_result.blocked.is_some() || !move_result.supported || move_result.fraction < 1.0 {
             continue;
         }
