@@ -35,6 +35,95 @@ const CARD: Color = Color::srgb(0.065, 0.13, 0.17);
 const LINE: Color = Color::srgb(0.22, 0.37, 0.43);
 const ALERT: Color = Color::srgb(1.0, 0.73, 0.48);
 
+/// Presentation only. Standalone E187 users keep German until a host selects another language.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReportLanguage {
+    #[default]
+    De,
+    En,
+}
+
+impl ReportLanguage {
+    fn text<'a>(self, de: &'a str, en: &'a str) -> &'a str {
+        match self {
+            Self::De => de,
+            Self::En => en,
+        }
+    }
+    fn scene(self, scene: super::data::Scene) -> &'static str {
+        use super::data::Scene::*;
+        self.text(
+            scene.label(),
+            match scene {
+                Menu => "Main menu",
+                HomeBase => "Home base / hangar",
+                OpenIce => "Open ice",
+                Vehicle => "Vehicle",
+                Shop => "Mobile catalogue",
+                Nature => "Nature / coast",
+                Machines => "Machines",
+                Connection => "Connection dialog",
+            },
+        )
+    }
+    fn group(self, group: MetricGroup) -> &'static str {
+        self.text(
+            group.label(),
+            match group {
+                MetricGroup::Frame => "Frame",
+                MetricGroup::Gpu => "GPU",
+                MetricGroup::Cpu => "CPU",
+                MetricGroup::Ram => "RAM",
+                MetricGroup::Network => "Network",
+            },
+        )
+    }
+    /// The privacy layer is the sole formatter / numeric allowlist. Translate only
+    /// its existing field names and sentinel, never recalculate or add a metric.
+    fn metric_line(self, key: &str, value: &str) -> String {
+        let label = self.text(
+            key,
+            match key {
+                "Frames im Fenster" => "Frames in window",
+                "Frame-Durchschnitt" => "Mean frame time",
+                "Frame P95" => "Frame P95",
+                "FPS" => "FPS",
+                "GPU Rendergraph (nicht Auslastung)" => "GPU render graph (not utilization)",
+                "CPU Prozess" => "Process CPU",
+                "RAM Prozess" => "Process RAM",
+                "RTT (gemessen)" => "RTT (measured)",
+                "Netz Senden" => "Network sent",
+                "Netz Empfangen" => "Network received",
+                other => other,
+            },
+        );
+        let value = if value == "nicht verfügbar" {
+            self.text(value, "not available")
+        } else {
+            value
+        };
+        format!("{label}: {value}")
+    }
+    fn steps_for_display(self, steps: &SafeSteps) -> String {
+        let text = steps.text();
+        if self == Self::De || steps.redacted_count() == 0 {
+            return text;
+        }
+        // Match only the sanitizer's *whole-line* placeholder, not a substring
+        // inside user-authored text. Do not write display copy into the editor.
+        text.lines()
+            .map(|line| {
+                if line == "[Vertraulicher Inhalt entfernt]" {
+                    "[Sensitive content removed]"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReportAction {
     Edit,
@@ -83,7 +172,8 @@ pub struct ReportPanel {
     editing: bool,
     edit_buffer: String,
     dirty: bool,
-    status: &'static str,
+    language: ReportLanguage,
+    status: (&'static str, &'static str),
     pub capture_requests: u32,
     pub captures_accepted: u32,
     pub export_succeeded: bool,
@@ -107,7 +197,11 @@ impl ReportPanel {
             editing: false,
             edit_buffer: String::new(),
             dirty: true,
-            status: "Nur ausgewählte Daten bleiben im lokalen Bericht.",
+            language: ReportLanguage::default(),
+            status: (
+                "Nur ausgewählte Daten bleiben im lokalen Bericht.",
+                "Only the data you select is included in this local report.",
+            ),
             capture_requests: 0,
             captures_accepted: 0,
             export_succeeded: false,
@@ -128,15 +222,29 @@ impl ReportPanel {
     pub fn set_view(&mut self, stamp: ViewStamp) {
         self.session.set_view(stamp);
         if stamp.class != ViewClass::CertifiedIsolated {
-            self.status = "Bild gesperrt: sensible oder nicht geprüfte Ansicht.";
+            self.status = (
+                "Bild gesperrt: sensible oder nicht geprüfte Ansicht.",
+                "Screenshot blocked: sensitive or unverified view.",
+            );
         }
         self.dirty = true;
     }
     pub fn editing(&self) -> bool {
         self.editing
     }
+    pub fn language(&self) -> ReportLanguage {
+        self.language
+    }
+    /// Changing the presentation must not invalidate draft revision, consent,
+    /// review confirmation, capture identity or the destination.
+    pub fn set_language(&mut self, language: ReportLanguage) {
+        if self.language != language {
+            self.language = language;
+            self.dirty = true;
+        }
+    }
     pub fn panel_status(&self) -> &'static str {
-        self.status
+        self.language.text(self.status.0, self.status.1)
     }
     /// A host can detach this modal at any time. Explicitly discard any unconfirmed
     /// draft, cancel pending image tickets, and release the preview image before removal.
@@ -145,7 +253,10 @@ impl ReportPanel {
         if !self.session.is_closed() {
             self.session.discard();
             self.discarded = true;
-            self.status = "Entwurf verworfen. Kein Berichtspaket erstellt.";
+            self.status = (
+                "Entwurf verworfen. Kein Berichtspaket erstellt.",
+                "Draft discarded. No report was created.",
+            );
         }
         release_image(self, images);
         self.actions.clear();
@@ -298,30 +409,43 @@ fn process_actions(
                 panel.editing = true;
                 panel.session.cancel_review();
                 focus.clear();
-                panel.status = "Bearbeiten: tippen, Rücktaste, Enter; Esc beendet. Strg+A leert.";
+                panel.status = (
+                    "Bearbeiten: tippen, Rücktaste, Enter; Esc beendet. Strg+A leert.",
+                    "Type to edit. Enter starts a new line; Esc finishes. Ctrl+A clears the steps.",
+                );
             }
             ReportAction::FinishEdit => {
                 panel.editing = false;
                 focus.clear();
-                panel.status =
-                    "Vorschau aktualisiert. Potenziell vertrauliche Zeilen sind entfernt.";
+                panel.status = (
+                    "Vorschau aktualisiert. Potenziell vertrauliche Zeilen sind entfernt.",
+                    "Preview updated. Potentially sensitive lines have been removed.",
+                );
             }
             ReportAction::ClearSteps => {
                 panel.edit_buffer.clear();
                 panel.replace_steps("");
-                panel.status = "Schritte geleert.";
+                panel.status = ("Schritte geleert.", "Steps cleared.");
             }
             ReportAction::Toggle(group) => {
                 panel.session.toggle_metric(group);
-                panel.status = "Freigabe der Messwerte aktualisiert.";
+                panel.status = (
+                    "Freigabe der Messwerte aktualisiert.",
+                    "Metric selection updated.",
+                );
             }
             ReportAction::OfferImage => {
                 release_image(&mut panel, &mut images);
                 if panel.target.is_some() && panel.session.offer_image() {
-                    panel.status =
-                        "Bild ist optional. Erst separat bestätigen, dann wird aufgenommen.";
+                    panel.status = (
+                        "Bild ist optional. Erst separat bestätigen, dann wird aufgenommen.",
+                        "Screenshots are optional. Confirm separately before an image is captured.",
+                    );
                 } else {
-                    panel.status = "Bild gesperrt: keine geprüfte, sensible-freie Ansicht.";
+                    panel.status = (
+                        "Bild gesperrt: keine geprüfte, sensible-freie Ansicht.",
+                        "Screenshot blocked: no verified, privacy-safe view.",
+                    );
                     let _ = panel.session.offer_image();
                     if panel.target.is_none() {
                         panel.session.remove_image();
@@ -334,7 +458,10 @@ fn process_actions(
                 {
                     if panel.session.capture_still_authorized(ticket) {
                         panel.capture_requests += 1;
-                        panel.status = "Freigegebenes Bild wird lokal im Speicher erfasst.";
+                        panel.status = (
+                            "Freigegebenes Bild wird lokal im Speicher erfasst.",
+                            "Capturing the approved screenshot in memory on this device.",
+                        );
                         let instance = panel.instance;
                         commands.spawn(Screenshot::image(target)).observe(move |event:On<ScreenshotCaptured>,panel:Option<ResMut<ReportPanel>>,mut images:ResMut<Assets<Image>>|{
                             let Some(mut panel) = panel else { return };
@@ -345,15 +472,18 @@ fn process_actions(
                                 img.asset_usage=RenderAssetUsages::MAIN_WORLD|RenderAssetUsages::RENDER_WORLD;
                                 let preview=images.add(img.clone());
                                 panel.captured=Some(Captured{ticket,image:img,preview});
-                                panel.captures_accepted+=1;panel.status="Bild freigegeben. Vorschau prüfen oder Bild entfernen.";
+                                panel.captures_accepted+=1;panel.status=("Bild freigegeben. Vorschau prüfen oder Bild entfernen.", "Screenshot approved. Check the preview or remove the image.");
                             }else{
-                                panel.status="Bild verworfen: Ansicht oder Einwilligung nicht mehr gültig.";
+                                panel.status=("Bild verworfen: Ansicht oder Einwilligung nicht mehr gültig.", "Screenshot discarded: the view or consent is no longer valid.");
                             }
                             panel.dirty=true;
                         });
                     }
                 } else {
-                    panel.status = "Keine separate gültige Bildfreigabe.";
+                    panel.status = (
+                        "Keine separate gültige Bildfreigabe.",
+                        "Separate screenshot consent is missing or no longer valid.",
+                    );
                     if panel.session.view().class == ViewClass::CertifiedIsolated {
                         panel.session.remove_image();
                     } else {
@@ -364,19 +494,31 @@ fn process_actions(
             ReportAction::RemoveImage => {
                 panel.session.remove_image();
                 release_image(&mut panel, &mut images);
-                panel.status = "Bild entfernt. Bericht bleibt ohne Bild.";
+                panel.status = (
+                    "Bild entfernt. Bericht bleibt ohne Bild.",
+                    "Screenshot removed. The report has no image.",
+                );
             }
             ReportAction::Review => {
                 panel.editing = false;
                 panel.status = if panel.session.request_review() {
-                    "Berichtsvorschau prüfen. Erst Bestätigung schreibt lokale Dateien."
+                    (
+                        "Berichtsvorschau prüfen. Erst Bestätigung schreibt lokale Dateien.",
+                        "Check the preview. No files are written until you confirm.",
+                    )
                 } else {
-                    "Schritte eingeben und offene Bildentscheidung abschließen."
+                    (
+                        "Schritte eingeben und offene Bildentscheidung abschließen.",
+                        "Enter the steps and finish the screenshot decision first.",
+                    )
                 };
             }
             ReportAction::CancelReview => {
                 panel.session.cancel_review();
-                panel.status = "Speichern abgebrochen. Entwurf bleibt lokal im Speicher.";
+                panel.status = (
+                    "Speichern abgebrochen. Entwurf bleibt lokal im Speicher.",
+                    "Save cancelled. Your draft is still in memory on this device.",
+                );
             }
             ReportAction::ConfirmExport => {
                 if let Some(plan) = panel.session.confirm_export() {
@@ -406,12 +548,21 @@ fn process_actions(
                     if result.is_ok() {
                         release_image(&mut panel, &mut images);
                         panel.export_succeeded = true;
-                        panel.status = "Bericht gespeichert. Lokal, ohne Upload.";
+                        panel.status = (
+                            "Bericht gespeichert. Lokal, ohne Upload.",
+                            "Report saved on this device. Nothing was uploaded.",
+                        );
                     } else {
-                        panel.status = "Bericht nicht gespeichert. Ziel oder Freigabe prüfen.";
+                        panel.status = (
+                            "Bericht nicht gespeichert. Ziel oder Freigabe prüfen.",
+                            "Report not saved. Check the destination and your confirmation.",
+                        );
                     }
                 } else {
-                    panel.status = "Keine gültige Abschlussbestätigung.";
+                    panel.status = (
+                        "Keine gültige Abschlussbestätigung.",
+                        "No valid final confirmation.",
+                    );
                 }
             }
             ReportAction::Discard => {
@@ -420,7 +571,10 @@ fn process_actions(
                 panel.editing = false;
                 panel.edit_buffer.clear();
                 panel.discarded = true;
-                panel.status = "Entwurf verworfen. Kein Berichtspaket erstellt.";
+                panel.status = (
+                    "Entwurf verworfen. Kein Berichtspaket erstellt.",
+                    "Draft discarded. No report was created.",
+                );
             }
         }
     }
@@ -487,10 +641,22 @@ fn button(
     primary: bool,
     disabled: bool,
 ) {
+    button_named(p, f, label, label, action, primary, disabled);
+}
+fn button_named(
+    p: &mut ChildSpawnerCommands,
+    f: &Faces,
+    label: &str,
+    accessible: &str,
+    action: ReportAction,
+    primary: bool,
+    disabled: bool,
+) {
     let mut b = p.spawn((
         Button,
         TabIndex(0),
         ReportActionTag(action),
+        bevy::ui::prelude::AccessibleLabel::new(accessible),
         Node {
             padding: UiRect::axes(px(9.), px(6.)),
             min_height: px(31.),
@@ -576,92 +742,97 @@ fn redraw(
     }
     let p = &*panel;
     let s = &p.session;
+    let lang = p.language();
+    let tr = |de: &'static str, en: &'static str| lang.text(de, en);
     commands.spawn((PanelRoot,GlobalZIndex(100),UiTargetCamera(p.ui_camera),TabGroup::default(),Node{width:percent(100.),height:percent(100.),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()})).with_children(|root|{
         root.spawn((Shell,Node{width:px(825.),max_height:px(452.),height:auto(),padding:UiRect::all(px(12.)),row_gap:px(7.),flex_direction:FlexDirection::Column,
                 border:UiRect::all(px(1.)),border_radius:BorderRadius::all(px(10.)),..default()},BackgroundColor(SURFACE),BorderColor::all(LINE))).with_children(|shell|{
             shell.spawn(row()).with_children(|top|{
                 top.spawn(Node{flex_grow:1.,..col()}).with_children(|heading|{
-                    mono(heading,&f,"EISPLANET  /  LOKALER PLAYTEST",12.,ICE);
-                    text(heading,&f,if p.export_succeeded{"Bericht gespeichert"}else if p.discarded{"Entwurf verworfen"}else{"Fehlerbericht"},25.,INK,true);
+                    mono(heading,&f,tr("EISPLANET  /  LOKALER PLAYTEST", "EISPLANET  /  LOCAL PLAYTEST"),12.,ICE);
+                    text(heading,&f,if p.export_succeeded{tr("Bericht gespeichert", "Report saved")}else if p.discarded{tr("Entwurf verworfen", "Draft discarded")}else{tr("Fehlerbericht", "Bug report")},25.,INK,true);
                 });
-                top.spawn((Text::new("OFFLINE / PRIVAT"),TextLayout::no_wrap(),TextFont::from_font_size(11.).with_font(f.mono.clone()),TextColor(WARM),Node{flex_shrink:0.,..default()}));
+                top.spawn((Text::new(tr("OFFLINE / PRIVAT", "OFFLINE / PRIVATE")),TextLayout::no_wrap(),TextFont::from_font_size(11.).with_font(f.mono.clone()),TextColor(WARM),Node{flex_shrink:0.,..default()}));
             });
             if s.is_closed(){
                 shell.spawn((card_node(),BackgroundColor(CARD),BorderColor::all(LINE))).with_children(|c|{
-                    text(c,&f,p.status,19.,INK,true);
-                    text(c,&f,if p.export_succeeded{"Der freigegebene Bericht kann lokal geöffnet werden."}else{"Keine Daten wurden in einen Berichtsordner geschrieben."},15.,MUTED,false);
+                    text(c,&f,p.panel_status(),19.,INK,true);
+                    text(c,&f,if p.export_succeeded{tr("Der freigegebene Bericht kann lokal geöffnet werden.", "You can open the approved report on this device.")}else{tr("Keine Daten wurden in einen Berichtsordner geschrieben.", "No data was written to a report folder.")},15.,MUTED,false);
                 });
                 return;
             }
-            mono(shell,&f,format!("Build {}  /  {}  |  {}",s.build().version(),s.build().commit(),s.scene().label()),12.,MUTED);
+            mono(shell,&f,format!("Build {}  /  {}  |  {}",s.build().version(),s.build().commit(),lang.scene(s.scene())),12.,MUTED);
             shell.spawn(Node{width:percent(100.),column_gap:px(8.),flex_direction:FlexDirection::Row,min_height:px(0.),flex_shrink:1.,..default()}).with_children(|body|{
                 body.spawn((Node{flex_grow:1.55,flex_basis:px(0.),..card_node()},BackgroundColor(CARD),BorderColor::all(LINE))).with_children(|left|{
                     left.spawn(row()).with_children(|title|{
-                        title.spawn(Node{flex_grow:1.,..col()}).with_children(|a|text(a,&f,"Reproduzierbare Schritte",17.,INK,true));
-                        button(title,&f,if p.editing{"Fertig"}else{"Bearbeiten"},if p.editing{ReportAction::FinishEdit}else{ReportAction::Edit},false,false);
-                        if p.editing{button(title,&f,"Leeren",ReportAction::ClearSteps,false,false);}
+                        title.spawn(Node{flex_grow:1.,..col()}).with_children(|a|text(a,&f,tr("Reproduzierbare Schritte", "Steps to reproduce"),17.,INK,true));
+                        button(title,&f,if p.editing{tr("Fertig", "Done")}else{tr("Bearbeiten", "Edit")},if p.editing{ReportAction::FinishEdit}else{ReportAction::Edit},false,false);
+                        if p.editing{button(title,&f,tr("Leeren", "Clear"),ReportAction::ClearSteps,false,false);}
                     });
                     left.spawn((ScrollArea,Node{width:percent(100.),height:px(77.),min_height:px(70.),max_height:px(112.),overflow:Overflow::scroll_y(),padding:UiRect::all(px(8.)),flex_direction:FlexDirection::Column,align_items:AlignItems::Stretch,flex_shrink:0.,
                         border:UiRect::all(px(1.)),border_radius:BorderRadius::all(px(5.)),..default()},
                         BackgroundColor(SURFACE),BorderColor::all(if p.editing{ICE}else{LINE}))).with_children(|area|{
-                        let steps=s.steps().text();
-                        let show=if steps.is_empty(){"Schritte eingeben …".to_owned()}else if p.editing{format!("{steps} ▌")}else{steps};
+                        let steps=lang.steps_for_display(s.steps());
+                        let show=if steps.is_empty(){tr("Schritte eingeben …", "Enter steps …").to_owned()}else if p.editing{format!("{steps} ▌")}else{steps};
                         // A width-constrained column avoids Taffy's zero-width scroll child.
                         // Separate rows keep the manually entered safe lines visible and reviewable.
                         for line in show.lines() {
                             area.spawn((Text::new(line),TextFont::from_font_size(14.).with_font(f.body.clone()),TextColor(if s.steps().is_empty(){MUTED}else{INK}),Node{width:percent(100.),flex_shrink:0.,..default()}));
                         }
                     });
-                    if s.steps().redacted_count()>0 {text(left,&f,format!("{} vertrauliche Zeile(n) entfernt.",s.steps().redacted_count()),12.,ALERT,true);}
-                    text(left,&f,"Messwerte freiwillig auswählen",16.,INK,true);
+                    if s.steps().redacted_count()>0 {text(left,&f,format!("{} {}",s.steps().redacted_count(),if s.steps().redacted_count()==1 {
+                        tr("vertrauliche Zeile entfernt.", "sensitive line removed.")
+                    }else{tr("vertrauliche Zeilen entfernt.", "sensitive lines removed.")}),12.,ALERT,true);}
+                    text(left,&f,tr("Messwerte freiwillig auswählen", "Optional metrics"),16.,INK,true);
                     left.spawn(Node{flex_direction:FlexDirection::Row,flex_wrap:FlexWrap::Wrap,column_gap:px(4.),row_gap:px(4.),..default()}).with_children(|buttons|{
                         for group in MetricGroup::ALL{
                             let selected=s.selection().contains(group);
-                            let name=format!("{} {}",if selected{"[x]"}else{"[ ]"},group.label());
-                            button(buttons,&f,&name,ReportAction::Toggle(group),selected,false);
+                            let name=format!("{} {}",if selected{"[x]"}else{"[ ]"},lang.group(group));
+                            let spoken=format!("{}: {}",lang.group(group),if selected{tr("ausgewählt","selected")}else{tr("nicht ausgewählt","not selected")});
+                            button_named(buttons,&f,&name,&spoken,ReportAction::Toggle(group),selected,false);
                         }
                     });
                     left.spawn((ScrollArea,Node{height:px(89.),min_height:px(89.),overflow:Overflow::scroll_y(),flex_direction:FlexDirection::Column,row_gap:px(1.),flex_shrink:0.,..default()})).with_children(|stats|{
                         let rows=s.rows();
-                        if rows.is_empty(){text(stats,&f,"Keine Messwerte ausgewählt.",13.,MUTED,false);}
-                        for(k,v)in rows{mono(stats,&f,format!("{k}: {v}"),12.,ICE);}
+                        if rows.is_empty(){text(stats,&f,tr("Keine Messwerte ausgewählt.", "No metrics selected."),13.,MUTED,false);}
+                        for(k,v)in rows{mono(stats,&f,lang.metric_line(k,&v),12.,ICE);}
                     });
                 });
                 body.spawn((Node{flex_grow:1.,flex_basis:px(0.),..card_node()},BackgroundColor(CARD),BorderColor::all(LINE))).with_children(|right|{
-                    text(right,&f,"Freiwilliger Screenshot",17.,INK,true);
+                    text(right,&f,tr("Freiwilliger Screenshot", "Optional screenshot"),17.,INK,true);
                     let ready=p.captured.as_ref().filter(|c|s.ready_ticket()==Some(c.ticket));
                     if let Some(c)=ready {
                         right.spawn((ImageNode::new(c.preview.clone()),Node{width:percent(100.),height:px(120.),flex_shrink:0.,..default()}));
-                        text(right,&f,"Separat freigegeben · geprüft",13.,ICE,true);
-                        button(right,&f,"Bild entfernen",ReportAction::RemoveImage,false,false);
+                        text(right,&f,tr("Separat freigegeben · geprüft", "Approved separately · verified"),13.,ICE,true);
+                        button(right,&f,tr("Bild entfernen", "Remove screenshot"),ReportAction::RemoveImage,false,false);
                     }else{
                         right.spawn((Node{height:px(96.),width:percent(100.),padding:UiRect::all(px(10.)),flex_direction:FlexDirection::Column,align_items:AlignItems::Stretch,justify_content:JustifyContent::Center,flex_shrink:0.,border:UiRect::all(px(1.)),border_radius:BorderRadius::all(px(5.)),..default()},
                             BackgroundColor(SURFACE),BorderColor::all(LINE))).with_children(|photo|{
-                            let note=match s.image_state(){ImageState::Pending=>"Aufnahme im Speicher …",ImageState::AwaitingConsent=>"Erst nach separater Zustimmung wird ein Bild aufgenommen.",ImageState::Blocked=>"Gesperrt: vertrauliche oder unbekannte Ansicht.",_=>"Kein Bild aufgenommen."};
+                            let note=match s.image_state(){ImageState::Pending=>tr("Aufnahme im Speicher …", "Capturing in memory …"),ImageState::AwaitingConsent=>tr("Erst nach separater Zustimmung wird ein Bild aufgenommen.", "No image is captured until you consent separately."),ImageState::Blocked=>tr("Gesperrt: vertrauliche oder unbekannte Ansicht.", "Blocked: sensitive or unverified view."),_=>tr("Kein Bild aufgenommen.", "No screenshot taken.")};
                             photo.spawn((Text::new(note),TextLayout::justify(Justify::Center),TextFont::from_font_size(14.).with_font(f.body.clone()),TextColor(MUTED),Node{width:percent(100.),flex_shrink:0.,..default()}));
                         });
                         match s.image_state(){
-                            ImageState::AwaitingConsent=>{button(right,&f,"Bild separat bestätigen",ReportAction::ConsentImage,true,false);button(right,&f,"Ohne Bild",ReportAction::RemoveImage,false,false);}
-                            ImageState::Pending=>{button(right,&f,"Aufnahme abbrechen",ReportAction::RemoveImage,false,false);}
+                            ImageState::AwaitingConsent=>{button(right,&f,tr("Bild separat bestätigen", "Confirm screenshot separately"),ReportAction::ConsentImage,true,false);button(right,&f,tr("Ohne Bild", "Continue without image"),ReportAction::RemoveImage,false,false);}
+                            ImageState::Pending=>{button(right,&f,tr("Aufnahme abbrechen", "Cancel capture"),ReportAction::RemoveImage,false,false);}
                             _=>{
                                 let unsafe_view=s.view().class!=ViewClass::CertifiedIsolated||p.target.is_none();
-                                button(right,&f,if unsafe_view{"Bild gesperrt"}else{"Bild hinzufügen"},ReportAction::OfferImage,false,unsafe_view);
+                                button(right,&f,if unsafe_view{tr("Bild gesperrt", "Screenshot blocked")}else{tr("Bild hinzufügen", "Add screenshot")},ReportAction::OfferImage,false,unsafe_view);
                             }
                         }
                     }
-                    right.spawn((Text::new("Keine Codes, Adressen, vollständigen Saves oder Tokens. Keine automatische Übertragung."),TextFont::from_font_size(12.).with_font(f.body.clone()),TextColor(MUTED),Node{width:percent(100.),flex_shrink:0.,..default()}));
+                    right.spawn((Text::new(tr("Keine Codes, Adressen, vollständigen Saves oder Tokens. Keine automatische Übertragung.", "No codes, addresses, full saves or tokens. Nothing is sent automatically.")),TextFont::from_font_size(12.).with_font(f.body.clone()),TextColor(MUTED),Node{width:percent(100.),flex_shrink:0.,..default()}));
                 });
             });
-            text(shell,&f,p.status,13.,if s.reviewing(){WARM}else{ICE},false);
+            text(shell,&f,p.panel_status(),13.,if s.reviewing(){WARM}else{ICE},false);
             shell.spawn(Node{flex_wrap:FlexWrap::Wrap,..row()}).with_children(|foot|{
                 if s.reviewing(){
-                    button(foot,&f,"Lokal speichern bestätigen",ReportAction::ConfirmExport,true,false);
-                    button(foot,&f,"Zurück zur Vorschau",ReportAction::CancelReview,false,false);
+                    button(foot,&f,tr("Lokal speichern bestätigen", "Confirm local save"),ReportAction::ConfirmExport,true,false);
+                    button(foot,&f,tr("Zurück zur Vorschau", "Back to preview"),ReportAction::CancelReview,false,false);
                 }else{
-                    button(foot,&f,"Bericht prüfen",ReportAction::Review,true,p.editing);
+                    button(foot,&f,tr("Bericht prüfen", "Review report"),ReportAction::Review,true,p.editing);
                 }
-                button(foot,&f,"Entwurf verwerfen",ReportAction::Discard,false,false);
-                foot.spawn(Node{flex_grow:1.,..col()}).with_children(|c|mono(c,&f,"KEIN UPLOAD",11.,MUTED));
+                button(foot,&f,tr("Entwurf verwerfen", "Discard draft"),ReportAction::Discard,false,false);
+                foot.spawn(Node{flex_grow:1.,..col()}).with_children(|c|mono(c,&f,tr("KEIN UPLOAD", "NO UPLOAD"),11.,MUTED));
             });
         });
     });
@@ -682,6 +853,150 @@ mod lifecycle_tests {
             None,
             Entity::PLACEHOLDER,
         )
+    }
+
+    #[test]
+    fn report_controls_relabel_live_without_releasing_data_or_capture() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::ui::prelude::AccessibleLabel;
+        fn strings(world: &mut World) -> Vec<String> {
+            world
+                .query::<&Text>()
+                .iter(world)
+                .map(|t| t.0.clone())
+                .collect()
+        }
+        let mut world = World::new();
+        let camera = world.spawn_empty().id();
+        let mut panel = panel();
+        panel.ui_camera = camera;
+        assert_eq!(panel.language(), ReportLanguage::De);
+        panel.set_view(ViewStamp {
+            epoch: 1,
+            class: ViewClass::Sensitive,
+        });
+        panel.replace_steps("Open gate\ninvite: DO-NOT-SHOW");
+        // This fixture is actually written by ConfirmExport, *only* after Review.
+        // Never point a CPU test at a user's profile or preexisting report.
+        let destination = std::env::temp_dir().join(format!(
+            "eisplanet-locale-report-{}-{}",
+            std::process::id(),
+            panel.instance
+        ));
+        assert!(!destination.exists());
+        panel.destination = destination.clone();
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(InputFocus::default());
+        world.insert_resource(Faces {
+            body: default(),
+            bold: default(),
+            mono: default(),
+        });
+        world.insert_resource(panel);
+        world.run_system_once(redraw).unwrap();
+        assert!(strings(&mut world).iter().any(|s| s == "Fehlerbericht"));
+        let original_instance = world.resource::<ReportPanel>().instance;
+        let p = &mut *world.resource_mut::<ReportPanel>();
+        p.set_language(ReportLanguage::En);
+        assert!(p.panel_status().starts_with("Screenshot blocked"));
+        for g in MetricGroup::ALL {
+            p.queue(ReportAction::Toggle(g));
+        }
+        p.queue(ReportAction::Review);
+        world.run_system_once(process_actions).unwrap();
+        world.run_system_once(redraw).unwrap();
+        let labels = strings(&mut world);
+        for expected in [
+            "Bug report",
+            "Steps to reproduce",
+            "Open gate",
+            "[Sensitive content removed]",
+            "1 sensitive line removed.",
+            "Frames in window: not available",
+            "GPU render graph (not utilization): not available",
+            "Process CPU: not available",
+            "Process RAM: not available",
+            "RTT (measured): not available",
+            "Network received: not available",
+            "Confirm local save",
+            "NO UPLOAD",
+            "Screenshot blocked",
+        ] {
+            assert!(
+                labels.iter().any(|s| s == expected),
+                "{expected} not in {labels:?}"
+            );
+        }
+        assert!(!labels.iter().any(|s| s.contains("DO-NOT-SHOW")
+            || s.contains("Fehlerbericht")
+            || s.contains("Vertraulicher Inhalt entfernt")));
+        let mut q = world.query::<(
+            &ReportActionTag,
+            &AccessibleLabel,
+            Option<&InteractionDisabled>,
+        )>();
+        assert!(
+            q.iter(&world)
+                .any(|(tag, label, off)| tag.0 == ReportAction::OfferImage
+                    && label.0 == "Screenshot blocked"
+                    && off.is_some())
+        );
+        assert!(q.iter(&world).any(|(tag, label, _)| tag.0
+            == ReportAction::Toggle(MetricGroup::Network)
+            && label.0 == "Network: selected"));
+        let p = &mut *world.resource_mut::<ReportPanel>();
+        let rows_before = p.session.rows();
+        p.set_language(ReportLanguage::De);
+        assert_eq!(original_instance, p.instance);
+        assert!(!destination.exists() && p.session.reviewing());
+        assert_eq!(p.capture_requests, 0);
+        assert_eq!(p.session.view().class, ViewClass::Sensitive);
+        assert_eq!(p.session.rows(), rows_before);
+        assert_eq!(
+            p.session.steps().text(),
+            "Open gate\n[Vertraulicher Inhalt entfernt]"
+        );
+        world.run_system_once(redraw).unwrap();
+        assert!(
+            strings(&mut world)
+                .iter()
+                .any(|s| s == "Lokal speichern bestätigen")
+        );
+        // Export same consented selection with either presentation language. Neither
+        // text nor HTML is localized, and no new file type or private input leaks.
+        let second_destination = destination.with_extension("second");
+        assert!(!second_destination.exists());
+        let mut second = panel_for_export(&world, second_destination.clone(), ReportLanguage::De);
+        second.queue(ReportAction::ConfirmExport);
+        let first = &mut *world.resource_mut::<ReportPanel>();
+        first.set_language(ReportLanguage::En);
+        first.queue(ReportAction::ConfirmExport);
+        world.run_system_once(process_actions).unwrap();
+        assert!(world.resource::<ReportPanel>().export_succeeded);
+        world.insert_resource(second);
+        world.run_system_once(process_actions).unwrap();
+        assert!(world.resource::<ReportPanel>().export_succeeded);
+        for file in ["report.txt", "report.html"] {
+            let en = std::fs::read(destination.join(file)).unwrap();
+            let de = std::fs::read(second_destination.join(file)).unwrap();
+            assert_eq!(en, de);
+            let text = std::str::from_utf8(&de).unwrap();
+            assert!(
+                text.contains("Vertraulicher Inhalt entfernt") && !text.contains("DO-NOT-SHOW")
+            );
+            std::fs::remove_file(destination.join(file)).unwrap();
+            std::fs::remove_file(second_destination.join(file)).unwrap();
+        }
+        for directory in [destination, second_destination] {
+            std::fs::remove_dir(directory).unwrap(); // fails if any image or extra file exists
+        }
+    }
+
+    fn panel_for_export(world: &World, dest: PathBuf, language: ReportLanguage) -> ReportPanel {
+        let session = world.resource::<ReportPanel>().session.clone();
+        let mut panel = ReportPanel::new(session, dest, None, Entity::PLACEHOLDER);
+        panel.set_language(language);
+        panel
     }
 
     #[test]
