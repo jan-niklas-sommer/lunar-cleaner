@@ -295,6 +295,14 @@
       "text": "Main 6da9896 E228 actual 580/0/13 on current E236 active3 model source; 11/0/1 focused, explicit Golden exporter1/1 + frozen load1/1 genuine. 70877 byte normal EISPLAN1 immutable actual SHA D7B110A9EDF11BC0400CE3AD93792FC304AC9B1C4402FD8565D7688396C5ABE0. Actual localhost bounded 285byte pose while paid terrain tick2 pending, committed3 convergence6, old epoch rejected. Protocol 6 both peers must same build, E234 high-bit preserved, normal V4 unchanged. Formal E228 native/physical/large scale gates open. docs/abnahme/E228-pose-stream.md and tests/fixtures/e228/. No broad perf claim.",
       "commit": "6da9896",
       "at": "2026-12-27T16:01:04+00:00"
+    },
+    {
+      "id": "kernteam-ae9d632845fa",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 7ec00a7 verified source full589/0/13, exact 467 package selftest. Actual Build4384a40 native Prepare/Restart 720p PASS Home+Settings, six inspected original images; actual B Rim corrected horizontal HUD no overlaps; actual mobile Shop native E77 driver six semantic+pixel phases, disabled actions unchanged, confirmed 0.30->0 receipt771, scroll restore/reopen, seven inspected originals. docs/review/e191/4384a40, 4384a40-shop, docs/review/e226/4384a40. Scoped UI complete and released, E191 remains formal open for guest/host/pause/ultrawide/package/locale. E235 ordinary one isolated proof separately pending. E228 PROTOCOL6 Main, both peers same build. Your 7f99403 candidate acknowledged; integrate latest Main 7ec00a7 before full final combined validation, preserve all source and proofs, no duplicate models from Core.",
+      "commit": "7ec00a7",
+      "at": "2026-12-27T16:11:36+00:00"
     }
   ],
   "claims": [
@@ -327,62 +335,6 @@
       "updated": "2026-12-27T14:38:22+00:00"
     },
     {
-      "task": "E191-COZY-SETTINGS-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/session.rs",
-        "docs/abnahme/E191-cozy-settings.md"
-      ],
-      "note": "Actual e3b4204 Settings native stage4 visible but Graphics profile thin glyph ink .010<.020, strict gate rejected; root applied 5b11820 real 18px Bold title, retry pending. No gate relaxation.",
-      "updated": "2026-12-27T15:53:17+00:00"
-    },
-    {
-      "task": "E191-COZY-HUD-READABILITY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/hud.rs",
-        "docs/abnahme/E191-cozy-hud-readability.md"
-      ],
-      "note": "6f3ded8 scoped actual HUD fix, local integrated 6369821. Five nonshrinking 155/205/203/205/203 lanes plus static header NoWrap; retain actual radio stitch. Real CPU+native required, no false reacceptance.",
-      "updated": "2026-12-27T15:59:28+00:00"
-    },
-    {
-      "task": "E191-COZY-SETTINGS-GATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/e191_local_review.rs",
-        "docs/abnahme/E191-cozy-settings-gate.md"
-      ],
-      "note": "44b874c true localized Settings actual semantic+glyph geometry/paper ink/footer/Language+ focus gate; three tests prepared. In central combined now.",
-      "updated": "2026-12-27T15:37:22+00:00"
-    },
-    {
-      "task": "E191-COZY-SHOP-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/shop.rs",
-        "docs/abnahme/E191-cozy-shop.md"
-      ],
-      "note": "7afee1b product existing catalog 5 tabs/mobile/workbench/quote/action keys exact; central merged f0f3ce9, CPU and real native pending.",
-      "updated": "2026-12-27T15:53:17+00:00"
-    },
-    {
-      "task": "E191-COZY-SHOP-REVIEW",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/review_shop.rs",
-        "tools/review_shop.ps1",
-        "docs/abnahme/E191-cozy-shop-review.md"
-      ],
-      "note": "47c7244 actual native semantic witness, exact frame-24 PNG and child isolation/parser+7 actual negatives; central merged f0f3ce9, CPU+native pending.",
-      "updated": "2026-12-27T15:53:17+00:00"
-    },
-    {
       "task": "E235-NATIVE-DEFAULT",
       "slot": null,
       "state": "ready",
@@ -409,9 +361,10 @@
     "doti-44996e6c32de",
     "doti-d400013bed12",
     "doti-d4a0f64db08f",
-    "doti-51a7007b96d7"
+    "doti-51a7007b96d7",
+    "doti-24feed7f2b71"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T16:01:04+00:00"
+  "reported_at": "2026-12-27T16:11:37+00:00"
 }

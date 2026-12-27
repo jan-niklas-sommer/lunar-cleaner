@@ -1,0 +1,28 @@
+{
+  "status": "mechanical_native_pass_visual_review_pending",
+  "commit": "4384a409fd4050aa8c030224ee90e5061ddf1860",
+  "exe_sha256": "7897F116C492573A445613CBE038AD4A5AE999DA0A3307FB75AFEDE6DD5EC079",
+  "asset_count": 2120,
+  "checked_assets_sha256": {
+    "assets/balancing.toml": "016C21ED0E94F6816C476869F8DA782630886903F9E3B52A1C6AA721AC51D1E0",
+    "assets/studio/skybox-probe/painted.wesl": "8D36D9FEE7BEE79E3C1BC48C9072C04AA071C5C4D3F63109A36CA9AEE8416BEF",
+    "assets/studio/skybox-probe/cloud-relief.png": "54A41E905C6A526F8F16E57A8790391C73F521F51D628975A5EC649D25BF759A"
+  },
+  "mode": "Sandbox",
+  "args": "--solo --volume",
+  "ordinary_sky": {
+    "Elevation": 35.33,
+    "Azimuth": 40.04,
+    "Orbit": 0.0
+  },
+  "photo_epoch": 1,
+  "dimensions": "1600x900",
+  "pixel_samples": {
+    "Samples": 3360,
+    "Nonblack": 2794,
+    "LumaRange": "6..222"
+  },
+  "photo_sha256": "963668A85DC5A76EA3A0843CFFF195E83D097B5BFC782033C2C7658458085474",
+  "photo": "profile/Eisplanet/fotos/foto-0001/foto.png",
+  "exit_code": 0
+}

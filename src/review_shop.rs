@@ -12,12 +12,15 @@ use crate::{
     shop::{Inventory, PurchaseFeedback, ShopOrigin},
 };
 use bevy::{
+    camera::RenderTarget,
     input_focus::InputFocus,
     math::DVec3,
     picking::hover::Hovered,
     prelude::*,
-    ui::{CalculatedClip, InteractionDisabled, UiGlobalTransform, UiSystems},
+    text::TextLayoutInfo,
+    ui::{CalculatedClip, ComputedUiRenderTargetInfo, ComputedUiTargetCamera, InteractionDisabled, UiGlobalTransform, UiSystems},
     ui_widgets::ScrollArea,
+    window::{PrimaryWindow, WindowRef},
 };
 
 #[derive(Resource, Default)]
@@ -54,6 +57,10 @@ pub(super) fn install(app: &mut App, case: &str) {
                 FixedUpdate,
                 arrange_race.after(SimSet::Input).before(SimSet::Movement),
             );
+        if matches!(case,"shop-review:mobile"|"shop-review:bench"|"shop-review:race")
+            && std::env::var("EISPLANET_E191_COZY_SHOP_CAPTURE").as_deref()==Ok("1") {
+            app.add_systems(PostUpdate,cozy_shop_witness.after(UiSystems::PostLayout));
+        }
     }
 }
 
@@ -336,5 +343,153 @@ fn observe(
             "REVIEW SHOP hit frame={} key={} x={:.0} y={:.0} disabled={disabled}",
             c.frames, key.0, p.x, p.y
         );
+    }
+}
+
+// E191: match the real sequence screenshot request frame (every 24 frames
+// in review_ui::capture) to native, post-layout semantic glyph witnesses.
+// The external isolated HWND driver holds the same actual state until two
+// consecutive identical witnesses and validates the original PNG pixels.
+// This neither paints UI nor synthesizes a purchase or a screenshot.
+#[derive(Clone, Debug)]
+struct ShopAnchor {
+    entity: Entity,
+    camera: Entity,
+    parent: Option<Entity>,
+    rect: [u32;4],
+    disabled: bool,
+}
+#[derive(bevy::ecs::system::SystemParam)]
+struct CozyShopProbe<'w,'s> {
+    names: Query<'w,'s,(Entity,&'static Name)>,
+    parents: Query<'w,'s,&'static ChildOf>,
+    keys: Query<'w,'s,(&'static WidgetKey,Has<InteractionDisabled>)>,
+    labels: Query<'w,'s,(Entity,&'static Text,&'static TextColor,&'static ComputedNode,
+        &'static UiGlobalTransform,&'static InheritedVisibility,&'static ComputedUiTargetCamera,
+        &'static ComputedUiRenderTargetInfo,&'static TextLayoutInfo,Option<&'static CalculatedClip>)>,
+    cameras: Query<'w,'s,(&'static Camera,&'static RenderTarget)>,
+    primary: Query<'w,'s,Entity,With<PrimaryWindow>>,
+    scroll: Query<'w,'s,(Entity,&'static ScrollPosition),With<ScrollArea>>,
+}
+fn cozy_shop_bounds(size:UVec2)->Option<[f32;4]> {
+    if !matches!((size.x,size.y),(1280,720)|(2560,1080)) {return None;}
+    let left=size.x as f32*0.5-540.; let top=size.y as f32*0.5-340.;
+    Some([left+48.,top+24.,left+1036.,top+659.])
+}
+fn displayed_balance_matches(text:&str,balance:f64)->bool {
+    // Same floor precision as the actual current quote/account display;
+    // parse the visible German numeric caption, not an assumed fixture price.
+    let text=text.trim();
+    if text.is_empty() || !text.chars().all(|c|c.is_ascii_digit()||c==','||c=='.') || !text.contains(',') {return false;}
+    let Ok(shown)=text.replace('.',"").replace(',',".").parse::<f64>() else {return false;};
+    let precision=if balance<0.01{10000.}else{100.};
+    let expected=(balance*precision+1e-8).floor()/precision;
+    shown.is_finite() && balance.is_finite() && (shown-expected).abs()<0.0000001
+}
+impl CozyShopProbe<'_, '_> {
+    fn under(&self,mut entity:Entity,root:Entity)->bool {
+        for _ in 0..32 {if entity==root{return true;} let Ok(parent)=self.parents.get(entity)else{return false;};entity=parent.parent();}false
+    }
+    fn owner(&self,mut entity:Entity,root:Entity)->Option<(&str,bool)> {
+        for _ in 0..24 {if entity==root{return None;}if let Ok((k,disabled))=self.keys.get(entity){return Some((k.0.as_str(),disabled));}entity=self.parents.get(entity).ok()?.parent();}None
+    }
+    fn anchor(&self,root:Entity,size:UVec2,required_camera:Option<Entity>,
+        text_matches:impl Fn(&str)->bool,owner_matches:impl Fn(Option<&str>)->bool,
+        parent:Option<Entity>)->Option<ShopAnchor> {
+        let allowed=cozy_shop_bounds(size)?;let primary=self.primary.single().ok()?;
+        let mut found=None;
+        for (entity,text,color,node,transform,visible,target,info,layout,clip) in &self.labels {
+            if !text_matches(text.0.trim()) || !self.under(entity,root) || !visible.get() || node.is_empty()
+                || !node.size().is_finite() || color.0.alpha()<=0.1 || layout.glyphs.is_empty()
+                || info.physical_size()!=size {continue;}
+            let immediate=self.parents.get(entity).ok().map(|p|p.parent());
+            if parent.is_some() && immediate!=parent {continue;}
+            let owner=self.owner(entity,root);
+            if !owner_matches(owner.map(|o|o.0)){continue;}
+            let Some(camera)=target.get()else{continue;};
+            if required_camera.is_some_and(|c|c!=camera){continue;}
+            let Ok((cam,rt))=self.cameras.get(camera)else{continue;};
+            if !cam.is_active || cam.viewport.is_some() || !(matches!(rt,RenderTarget::Window(WindowRef::Primary))
+                || matches!(rt,RenderTarget::Window(WindowRef::Entity(e)) if *e==primary)){continue;}
+            let mut min=Vec2::splat(f32::INFINITY);let mut max=Vec2::splat(f32::NEG_INFINITY);let mut valid=true;
+            let affine=transform.affine();
+            for glyph in &layout.glyphs {
+                let half=glyph.atlas_info.rect.size()*0.5;let at=node.content_box().min+glyph.position;
+                for d in [Vec2::new(-half.x,-half.y),Vec2::new(half.x,-half.y),Vec2::new(-half.x,half.y),Vec2::new(half.x,half.y)] {
+                    let p=affine.transform_point2(at+d);
+                    if !p.is_finite()||p.x<allowed[0]||p.y<allowed[1]||p.x>=allowed[2]||p.y>=allowed[3]
+                        ||clip.is_some_and(|c|!c.contains_point(p)){valid=false;break;}
+                    min=min.min(p);max=max.max(p);
+                }
+                if !valid{break;}
+            }
+            if !valid || !min.is_finite() || !max.is_finite(){continue;}
+            let rect=[(min.x.floor()-3.) as u32,(min.y.floor()-3.) as u32,(max.x.ceil()+3.) as u32,(max.y.ceil()+3.) as u32];
+            if (rect[0] as f32)<allowed[0]||(rect[1] as f32)<allowed[1]||(rect[2] as f32)>allowed[2]||(rect[3] as f32)>allowed[3]||rect[2]<=rect[0]||rect[3]<=rect[1]{continue;}
+            if found.is_some(){return None;}
+            found=Some(ShopAnchor{entity,camera,parent:immediate,rect,disabled:owner.is_some_and(|o|o.1)});
+        }
+        found
+    }
+}
+fn cozy_shop_witness(c:Res<Capture>,fixture:Res<ShopReview>,mode:Res<InputMode>,origin:Res<ShopOrigin>,
+    ledger:Res<Ledger>,inventory:Res<Inventory>,feedback:Res<PurchaseFeedback>,local:Res<LocalPlayer>,
+    players:Res<Players>,probe:CozyShopProbe) {
+    if !fixture.ready || *mode!=InputMode::Shop || c.requested || c.sequence.is_none()||c.frames<40||c.frames%24!=0
+        || crate::test_world::active().mode()!=crate::test_world::Mode::Review{return;}
+    let (w,h)=super::size();let size=UVec2::new(w,h);if cozy_shop_bounds(size).is_none(){return;}
+    let mut roots=probe.names.iter().filter(|(_,name)|name.as_str()=="Shop").map(|(e,_)|e);
+    let Some(root)=roots.next()else{return;};if roots.next().is_some(){return;}
+    let mut areas=probe.scroll.iter().filter(|(e,_)|probe.under(*e,root));
+    let Some((_,scroll))=areas.next()else{return;};if areas.next().is_some(){return;}
+    let title=if *origin==ShopOrigin::Workbench{"Werkbank"}else{"Ausrüstung"};
+    let origin_text=if *origin==ShopOrigin::Workbench{"STATION / WERKBANK"}else{"MISSION / MOBILER KATALOG"};
+    let no_key=|k:Option<&str>|k.is_none();
+    let Some(title)=probe.anchor(root,size,None,|t|t==title,no_key,None)else{return;};
+    let cam=Some(title.camera);
+    let Some(overline)=probe.anchor(root,size,cam,|t|t==origin_text,no_key,None)else{return;};
+    let Some(account)=probe.anchor(root,size,cam,|t|t=="TEAMKONTO",no_key,None)else{return;};
+    let Some(account_parent)=account.parent else{return;};
+    let Some(money)=probe.anchor(root,size,cam,|t|displayed_balance_matches(t,ledger.money),no_key,Some(account_parent))else{return;};
+    let Some(close)=probe.anchor(root,size,cam,|t|t=="Schließen [B / Esc]",|k|k==Some("shop:Close"),None)else{return;};
+    let Some(tools)=probe.anchor(root,size,cam,|t|t=="Werkzeuge",|k|k==Some("shop:Tab(Werkzeuge)"),None)else{return;};
+    let Some(gear)=probe.anchor(root,size,cam,|t|t=="Ausrüstung",|k|k==Some("shop:Tab(Ausruestung)"),None)else{return;};
+    let mut anchors=vec![("title",title,"title"),("origin",overline,"paper"),("account",account,"paper"),("money",money,"paper"),
+        ("close",close,"action"),("tools",tools,"action"),("gear",gear,"action")];
+    for (alias,key,card) in [("stock","shop:tool:feuerstock",crate::balancing::catalog::display_name("feuerstock")),
+        ("lighter","shop:tool:feuerzeug",crate::balancing::catalog::display_name("feuerzeug")),
+        ("jet","jetpack","Jetpack · Teamausrüstung".to_owned())] {
+        let matches=|k:Option<&str>|k.is_some_and(|k|if alias=="jet"{k.starts_with("shop-entry:")&&k.contains(key)}else{k==key});
+        let Some(button)=probe.anchor(root,size,cam,|t|matches!(t,"Kaufen  >"|"Ausgerüstet"|"Ausrüsten"),matches,None)else{continue;};
+        let Some(label)=probe.anchor(root,size,cam,|t|t==card,no_key,None)else{continue;};
+        let style=if button.disabled{"disabled"}else{"action"};
+        anchors.push((alias,button,style));
+        anchors.push((match alias{"stock"=>"stock-card","lighter"=>"lighter-card",_=>"jet-card"},label,"card"));
+    }
+    if anchors.len()<9{return;}
+    let receipt=feedback.0.get(&local.0);let partner=feedback.0.get(&PlayerId::GUEST);
+    let tool=players.get(local.0).map_or("-",|p|p.tool.as_str());
+    // Semantic token includes actual authority data and scroll; stable IDs
+    // and exact physical rectangles are checked across consecutive request
+    // frames in the isolated external reviewer. No private text dumped.
+    let regions=anchors.iter().map(|(name,a,style)|format!("{name}@{},{},{},{},{},{}",a.entity.to_bits(),a.rect[0],a.rect[1],a.rect[2],a.rect[3],style)).collect::<Vec<_>>().join("|");
+    info!("REVIEW COZY SHOP witness frame={} size={}x{} state={:?},{:.5},{},{},{},{},{},{},{:.2} regions={regions}",
+        c.frames,w,h,*origin,ledger.money,inventory.tools.contains("feuerstock"),inventory.tools.contains("feuerzeug"),tool,
+        receipt.map_or(0,|r|r.seq),receipt.is_some_and(|r|r.reason.is_none()),partner.is_some_and(|r|r.reason.is_none()),scroll.0.y);
+}
+
+#[cfg(test)]
+mod cozy_review_tests {
+    use super::*;
+    #[test]
+    fn e191_cozy_shop_capture_size_and_live_balance_caption_are_bounded() {
+        assert_eq!(cozy_shop_bounds(UVec2::new(1280,720)),Some([148.,44.,1136.,679.]));
+        assert_eq!(cozy_shop_bounds(UVec2::new(2560,1080)),Some([788.,224.,1776.,859.]));
+        assert!(cozy_shop_bounds(UVec2::new(1920,1080)).is_none());
+        assert!(displayed_balance_matches("0,30",0.3));
+        assert!(displayed_balance_matches("0,00",0.));
+        assert!(displayed_balance_matches("0,0001",0.00019));
+        assert!(!displayed_balance_matches("0,31",0.3));
+        assert!(!displayed_balance_matches("TEAMKONTO",0.3));
     }
 }

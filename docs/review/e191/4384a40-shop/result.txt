@@ -1,0 +1,31 @@
+Build=7897F116C492573A445613CBE038AD4A5AE999DA0A3307FB75AFEDE6DD5EC079 case=mobile size=1280x720
+F outside reach left Play unchanged
+Actual shop opened origin=Mobile budget=0.3 focus=shop:Tab(Werkzeuge)
+Cozy PASS 01-open frame=120 stable_next=144 entry=stock SHA256=EF1CA91EC83333BB436333F188F40210BA65E58726C1520E3B48D8FC94B83D8F
+Cozy witness 1280x720 Mobile,0.30000,false,false,atem,0,false,false,0.00 title@4294960996,166,76,360,119,title|origin@4294960997,167,53,398,74,paper|account@4294960994,640,67,727,83,paper|money@4294961008,641,86,689,108,paper|close@4294960991,949,73,1108,98,action|tools@4294960987,214,138,311,163,action|gear@4294960984,347,138,448,163,action|stock@4294960950,724,353,805,373,action|stock-card@4294960957,268,339,499,364,card|lighter@4294960939,724,463,805,483,disabled|lighter-card@4294960946,268,462,386,489,card
+Keyboard Tab moved focus shop:Tab(Werkzeuge) -> shop:Tab(Ausruestung)
+Mouse key=shop:tool:atem xy=908,253 disabled=True frame=260
+Disabled equipped Atem click left the ledger and receipt unchanged
+Mouse key=shop:tool:feuerzeug xy=908,275 disabled=True frame=360
+Cozy PASS 02-blocked-scroll frame=408 stable_next=432 entry=lighter SHA256=E088D8A47A4FC779BF0F6A056341485D0A012A05BD076AD8DCCA70339B2733A2
+Cozy witness 1280x720 Mobile,0.30000,false,false,atem,0,false,false,200.00 title@4294960996,166,76,360,119,title|origin@4294960997,167,53,398,74,paper|account@4294960994,640,67,727,83,paper|money@4294961008,641,86,689,108,paper|close@4294960991,949,73,1108,98,action|tools@4294960987,214,138,311,163,action|gear@4294960984,347,138,448,163,action|lighter@4294960939,724,263,805,283,disabled|lighter-card@4294960946,268,262,386,289,card
+Mouse key=shop:Tab(Ausruestung) xy=398,151 disabled=False frame=500
+Cozy PASS 03-equipment frame=552 stable_next=576 entry=jet SHA256=B3025772FEB9E64672886A6EEEDD6185B3CD79F736B72EAD067BAF853DDF891A
+Cozy witness 1280x720 Mobile,0.30000,false,false,atem,0,false,false,0.00 title@4294960996,166,76,360,119,title|origin@4294960997,167,53,398,74,paper|account@4294960994,640,67,727,83,paper|money@4294961008,641,86,689,108,paper|close@4294960991,949,73,1108,98,action|tools@4294960987,214,138,311,163,action|gear@4294960984,347,138,448,163,action|jet@4294960765,724,248,805,268,disabled|jet-card@4294960772,350,234,639,264,card
+Mouse key=shop:Tab(Werkzeuge) xy=247,151 disabled=False frame=620
+Wheel and tab restore scroll=200->200
+Cozy PASS 04-restored frame=672 stable_next=696 entry=lighter SHA256=A0B3C5F2C11738D655C315822EB560011C26154DCBB038B5842193D310C0D4E4
+Cozy witness 1280x720 Mobile,0.30000,false,false,atem,0,false,false,200.00 title@4294960996,166,76,360,119,title|origin@4294960997,167,53,398,74,paper|account@4294960994,640,67,727,83,paper|money@4294961008,641,86,689,108,paper|close@4294960991,949,73,1108,98,action|tools@4294960987,214,138,311,163,action|gear@4294960984,347,138,448,163,action|lighter@8589928179,724,263,805,283,disabled|lighter-card@8589928171,268,262,386,289,card
+Mouse key=shop:Close xy=1028,87 disabled=False frame=740
+Close and reopen preserved scroll=200->200
+Cozy PASS 04b-reopened-scroll frame=816 stable_next=840 entry=lighter SHA256=A483C357C68E91C027FD02900B052C20C807161BB22D74BDFD76272FEF7021FF
+Cozy witness 1280x720 Mobile,0.30000,false,false,atem,0,false,false,200.00 title@12884895480,166,76,360,119,title|origin@12884895473,167,53,398,74,paper|account@12884895476,640,67,727,83,paper|money@12884895484,641,86,689,108,paper|close@12884895477,949,73,1108,98,action|tools@12884895461,214,138,311,163,action|gear@12884895463,347,138,448,163,action|lighter@8589928290,724,263,805,283,disabled|lighter-card@8589928295,268,262,386,289,card
+Mouse key=shop:tool:feuerstock xy=908,265 disabled=False frame=920
+Confirmed purchase from native click, budget=0 tool=feuerstock seq=771
+Cozy PASS 05-purchase frame=984 stable_next=1008 entry=stock SHA256=55167C3B27B8C91C702F45BA9F1848FEF7C538A3E80218A720A818A1D691041D
+Cozy witness 1280x720 Mobile,0.00000,true,false,feuerstock,771,true,false,100.00 title@12884895480,166,76,360,119,title|origin@12884895473,167,53,398,74,paper|account@12884895476,640,67,727,83,paper|money@12884895484,641,86,689,108,paper|close@12884895477,949,73,1108,98,action|tools@12884895461,214,138,311,163,action|gear@12884895463,347,138,448,163,action|stock@8589928282,722,252,829,277,disabled|stock-card@8589928274,268,239,499,264,card|lighter@8589928290,724,363,805,383,disabled|lighter-card@8589928295,268,362,386,389,card
+Mouse key=shop:Close xy=1028,87 disabled=False frame=1060
+Image 06-closed.png <= frame-01104.png
+Mouse Close and B reopened same stock / receipt=771
+Cozy phase pixel/semantic gates completed; original screenshots still require visual review.
+PASS: Actual game + targeted native HWND input; race is synthetic authority ordering, not physical Koop.
