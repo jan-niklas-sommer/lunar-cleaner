@@ -884,7 +884,9 @@ fn spawn_hud(mut commands: Commands, server: Option<Res<AssetServer>>) {
                     HudNode::Lines,
                     Node {
                         width: px(HINT_MAX_WIDTH),
-                        min_height: px(75.),
+                        // One contextual line fits the original sliced radio;
+                        // longer safety or navigation messages may still grow.
+                        min_height: px(64.),
                         ..panel_node(UiRect::new(px(64), px(18), px(12), px(12)))
                     },
                     skin(server, HudArt::Radio),
@@ -1353,8 +1355,8 @@ fn tool_price_localized(lang: LocalLanguage, ledger: &Ledger, price: f64) -> Str
     match ledger.affordability(price) {
         Ok(()) => localized!(
             lang,
-            "Preis {} · kaufbar im Shop (B)",
-            "Price {} · available in shop (B)",
+            "{} · kaufbar im Shop (B)",
+            "{} · available in shop (B)",
             money(price)
         ),
         Err(BuyError::InvalidPrice) => lang.text("Ungültiger Preis", "Invalid price").into(),
@@ -1453,6 +1455,7 @@ fn refresh_texts(
     for (kind, mut text) in &mut captions {
         let new = match kind {
             HudCaption::Team => lang.text("TEAMKASSE", "TEAM ACCOUNT"),
+            HudCaption::Planet if ice.volume().is_some() => lang.text("PLANET / FELDFORTSCHRITT", "PLANET / FIELD PROGRESS"),
             HudCaption::Planet => lang.text("PLANET / FREIGELEGT", "PLANET / THAWED"),
             HudCaption::Tool => lang.text("WERKZEUG", "TOOL"),
             HudCaption::Road => lang.text("FAHRT / TELEMETRIE", "DRIVE / TELEMETRY"),
@@ -1464,30 +1467,20 @@ fn refresh_texts(
         let new = match kind {
             HudText::Money => money(ledger.money),
             HudText::Recent => {
-                localized!(
-                    lang,
-                    "+{} in den letzten 10 s",
-                    "+{} in the last 10 s",
-                    money(feed.recent_sum)
-                )
+                localized!(lang, "+{} / 10 s", "+{} / 10 s", money(feed.recent_sum))
             }
             HudText::IncomeBreakdown => ice.volume().map_or_else(String::new, |v| {
                 let (direct, auto, bonus) = v.accounting.income_totals();
                 localized!(
                     lang,
-                    "Direkt {}\nAutomatikrest {} | Bonus {}",
-                    "Direct {}\nAutomation remainder {} | Bonus {}",
+                    "Direkt {}\nRest {} · Bonus {}",
+                    "Direct {}\nRemainder {} · Bonus {}",
                     money(direct),
                     money(auto),
                     money(bonus)
                 )
             }),
-            HudText::Planet if ice.volume().is_some() => localized!(
-                lang,
-                "Feldfortschritt {}",
-                "Field progress {}",
-                percent_text(ice.total_progress(), ice.all_complete(), 4)
-            ),
+
             HudText::Planet => format!(
                 "{}",
                 percent_text(ice.total_progress(), ice.all_complete(), 4)
@@ -1505,8 +1498,8 @@ fn refresh_texts(
             ),
             HudText::Fields => localized!(
                 lang,
-                "Felder fertig {} / {}",
-                "Fields done {} / {}",
+                "Felder {} / {} fertig",
+                "Fields {} / {} done",
                 number(ice.completed_count() as f64, 0),
                 number(grid.len() as f64, 0)
             ),
@@ -1572,15 +1565,20 @@ fn refresh_texts(
             HudText::ToolTitle => tool.as_ref().map_or_else(String::new, |(key, _)| {
                 localized!(
                     lang,
-                    "Als Nächstes: {}",
-                    "Up next: {}",
+                    "Nächstes: {}",
+                    "Next: {}",
                     locale::equipment(lang, key)
                 )
             }),
             HudText::ToolPrice => tool.as_ref().map_or_else(String::new, |(_, price)| {
-                tool_price_localized(lang, &ledger, *price)
+                let text = tool_price_localized(lang, &ledger, *price);
+                // The exact same authoritative quote, paired with the current
+                // local controller glyph instead of a misleading B key.
+                if let Some((f,c))=pad {
+                    text.replace("(B)", &format!("({})",f.ui_symbol(c,ControlAction::OpenShop,"B")))
+                } else { text }
             }),
-            HudText::Lines => visible_lines_device(
+            HudText::Lines => visible_lines_device_mode(
                 lang,
                 &lines,
                 vehicle.is_some(),
@@ -1589,9 +1587,28 @@ fn refresh_texts(
                     .as_ref()
                     .is_some_and(|p| p.walk_layout == crate::preferences::WalkLayout::Arrows),
                 pad,
+                prefs.as_ref().is_none_or(|p| p.hints),
             ),
             HudText::Selected => {
-                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values, research.as_deref())
+                let selected = selected_tool_localized(
+                    lang,
+                    &players,
+                    local.0,
+                    &inventory,
+                    &fleet,
+                    &values,
+                    research.as_deref(),
+                );
+                // The instrument's caption already says TOOL / WERKZEUG.
+                // Keep actual unavailable-equipment warnings intact.
+                if vehicle.is_none() {
+                    selected
+                        .strip_prefix(lang.text("Werkzeug: ", "Tool: "))
+                        .unwrap_or(&selected)
+                        .to_owned()
+                } else {
+                    selected
+                }
             }
             HudText::VehicleName => vehicle.map_or_else(String::new, |v| {
                 locale::equipment(lang, v.kind.key()).into()
@@ -1752,6 +1769,7 @@ fn refresh_nodes(
     jetpacks: Option<Res<Jetpacks>>,
     scanner: Res<ScannerFrame>,
     controller: Option<Res<ControllerFrame>>,
+    prefs: Option<Res<Preferences>>,
     research: Option<Res<crate::economy::research::ResearchState>>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
@@ -1812,8 +1830,9 @@ fn refresh_nodes(
                 left = px(mark.ceil() as f32);
             }
             HudNode::ToolPanel => {
-                visible =
-                    tool.is_some() && players.get(local.0).is_some_and(|p| p.vehicle.is_none())
+                visible = tool.is_some()
+                    && prefs.as_ref().is_none_or(|p| p.hints)
+                    && players.get(local.0).is_some_and(|p| p.vehicle.is_none())
             }
             HudNode::ToolFill => {
                 width = filled(
@@ -1826,7 +1845,10 @@ fn refresh_nodes(
                     .is_empty()
                     || (*mode == InputMode::Play
                         && controller.as_ref().is_some_and(|f| {
-                            f.play_context() && matches!(f.glyphs, InputGlyphs::Controller(_))
+                            f.play_context()
+                                && matches!(f.glyphs, InputGlyphs::Controller(_))
+                                && (f.context != ControllerContext::Walk
+                                    || prefs.as_ref().is_none_or(|p| p.hints))
                         }))
             }
             HudNode::Selected => {
@@ -2045,6 +2067,17 @@ fn visible_lines_device(
     arrows: bool,
     pad: Option<(&ControllerFrame, &GamepadConfig)>,
 ) -> String {
+    visible_lines_device_mode(lang, lines, in_vehicle, jetpack, arrows, pad, true)
+}
+fn visible_lines_device_mode(
+    lang: LocalLanguage,
+    lines: &HudLines,
+    in_vehicle: bool,
+    jetpack: bool,
+    arrows: bool,
+    pad: Option<(&ControllerFrame, &GamepadConfig)>,
+    walk_help: bool,
+) -> String {
     let Some((f, c)) = pad else {
         return visible_lines_context_localized(lang, lines, in_vehicle, jetpack, arrows);
     };
@@ -2212,7 +2245,12 @@ fn visible_lines_device(
             lang.text("Shop", "shop")
         ),
     };
-    hints.push(controls);
+    // Getting-started help is reversible via the existing preferences.
+    // Never hide actual contextual interaction, safety, supply or navigation
+    // lines, and never change the vehicle/flight control contract here.
+    if f.context != ControllerContext::Walk || walk_help {
+        hints.push(controls);
+    }
     hints.join("\n")
 }
 #[cfg(test)]
@@ -2255,6 +2293,10 @@ fn e121_hud_actual_active_device_hints_follow_rebound_buttons_and_disconnect() {
     );
     assert!(hint.contains("D→ Karte") && hint.contains("D↑ Shop") && hint.contains("RT"));
     assert!(!hint.contains("linke Maustaste"));
+    let compact = visible_lines_device_mode(LocalLanguage::De,&lines,false,false,false,Some((frame,config)),false);
+    assert!(compact.contains("Werkbank") && compact.contains("RT"));
+    assert!(!compact.contains("Sprung"),"optional generic help can be disabled; real contextual interaction remains");
+    assert!(!compact.contains("linke Maustaste"));
     f::disconnect(&mut a, pad);
     let fallback = visible_lines_device(LocalLanguage::De, &lines, false, false, false, None);
     assert!(fallback.contains("linke Maustaste") && fallback.contains("B mobiler Shop"));
@@ -2907,6 +2949,30 @@ mod cozy_hud_tests {
         world
     }
 
+    #[test]
+    fn cozy_walk_hud_optional_purchase_tip_can_be_restored_without_hiding_actual_instruments() {
+        let values = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(4.,12.);
+        let ice = IceWorld::new(&grid,values.welt.abschluss_prozent);
+        let mut players=Players::default();
+        players.join(PlayerId::HOST,PlayerPose{pos:DVec3::Y*4.,look:DVec3::Z});
+        let stock=Inventory{tools:["atem".into()].into_iter().collect()};
+        let mut world=spawned();
+        world.insert_resource(values);world.insert_resource(grid);world.insert_resource(ice);
+        world.insert_resource(stock);world.insert_resource(players);world.insert_resource(LocalPlayer(PlayerId::HOST));
+        world.insert_resource(InputMode::Play);world.init_resource::<Preferences>();
+        world.init_resource::<Ledger>();world.init_resource::<Fleet>();world.init_resource::<HudFeed>();
+        world.init_resource::<HudLines>();world.init_resource::<ScannerFrame>();
+        for hints in [true,false,true] {
+            world.resource_mut::<Preferences>().hints=hints;
+            world.run_system_once(refresh_nodes).unwrap();
+            let shown=world.query::<(&HudNode,&Node)>().iter(&world).map(|(k,n)|(*k,n.display)).collect::<Vec<_>>();
+            assert!(shown.iter().any(|(k,d)|matches!(k,HudNode::ToolPanel)&&*d==if hints {Display::Flex}else{Display::None}));
+            for k in [HudNode::StatsPanel,HudNode::TargetPanel,HudNode::Selected,HudNode::Crosshair] {
+                assert!(shown.iter().any(|(item,d)|std::mem::discriminant(item)==std::mem::discriminant(&k)&&*d==Display::Flex));
+            }
+        }
+    }
     #[test]
     fn cozy_hud_has_one_existing_semantic_display_and_exact_approved_skin_paths() {
         let mut world = spawned();

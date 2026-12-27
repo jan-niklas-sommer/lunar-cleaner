@@ -40,3 +40,61 @@ Karten; klare stärkere Schrift und vollständiger Funktext.
 [Originalbild und Szenenbeleg](../review/e226/4384a40/README.md).
 Vorher verworfenes e3b4204 nicht als positiv gewertet. Native Fahrzeug-
 HUD/Coop/Ultrawide weiterhin offen.
+
+
+## Allgemeines Lauf-HUD und echter Einstieg nach R30b
+
+**Vorher:** Original `e227-native-1c8cd139-r30b-thin/thin.png` (1280×720,
+R30b, unverändert angesehen): Teamkonto 20.762,52, tatsächlicher Abtrag
+714,47 m³, kein vollständig abgeschlossenes Feld. Trotzdem blieb der lange
+„Erster Einsatz“-Text zusammen mit derselben Rampeninformation dauerhaft im
+Funkgerät. Die Wallet-Zeile brach beim letzten `s` um. Kein Fehler der
+bestätigten Progression, aber ein überflüssiger Einstiegsoverlay nach bereits
+geleisteter Arbeit. Ziel ist weniger Blockade des Blicks auf Eis und Welt,
+nicht ein weiterer HUD-Skin.
+
+- E82: erster Rampen-/Schmelzhinweis nur solange tatsächlicher anfänglicher
+  Flächen- oder Volumenabtrag null ist und nur das Startwerkzeug erworben ist;
+  nicht erst beim ersten vollständigen Feld. Kein persistentes Tutorialflag,
+  kein Geld-/Zeitindikator als Ersatz für physisch bestätigte Arbeit. Echter
+  Werkbankkontakt bleibt auch bei abgeschalteter Einstiegshilfe bedienbar.
+  Nach der ersten Arbeit nur die knappe nützliche Stations-/Rampeninfo; beim
+  Gast fehlt bei ungültiger/fehlender lokaler Verbindung der alte verwaiste
+  Hinweis. Normale Homebase-Richtung, Entfernung und reale Koop-/Sicherheitssätze
+  bleiben im vorhandenen HUD.
+- E84: nur die aktuell erforderliche echte Aktion zeigen. Der exakt schon
+  kaufbare nächste Rang/Toolpreis steht im bestehenden Preisanhänger; kein
+  zweites „Erster Kauf bereit“-Tutorial im Funkgerät. Zum Ausrüsten nur bis
+  tatsächlich ausgewählt, Materialwirkung/echte bestätigte Abtragsrate bleiben
+  die Grundlage der knappen Hinweise; bei nutzlosem Treffer oder freiem Boden
+  explizite Hilfestellung. Keine falsche Kaufmöglichkeit durch eigenen
+  Kontovergleich: dieselbe Ledger-Affordability wie Shop/Host.
+- E191: kürzere unveränderte Wallet-Summe pro realem 10s-Fenster, klare
+  Feldfortschrittsrubrik in Volumenwelten, vollständige exakte getrennte
+  Direkt-/Automatikrest-/Bonusbeträge (auch wenn 0), Abtrag, Felder, nächster
+  Bonus und Ziel-/Scannerinformation bleiben. Kein doppeltes „Werkzeug:“ im
+  bereits beschrifteten Instrument. Nächster Werkzeugpreis/Shop-Glyph nutzt
+  tatsächlichen gewählten Eingabeadapter (inklusive Controller-Rebind).
+- Vorhandene Einstellung „Einstiegshinweise“ blendet nur die optionalen
+  Kauf-/allgemeinen Walk-Controller-Hilfen aus und wieder ein. Keine Änderung
+  an eigentlichem Konto, Werkbankaktion, echten Kontextwarnungen, Zielmarke,
+  ausgewähltem Werkzeug, Foto/Map/Shop-Hide, Fahrzeug-/Cockpitdarstellung oder
+  Original-Cozy-Art. Funkgerät kann bei kurzen Texten auf 64px Höhe schrumpfen,
+  bei benötigtem Volltext wächst es wie vorher.
+
+CPU-Quellen: `e82_station_hint_collapses_after_actual_partial_volume_before_field_completion`
+(erzeugtes Seed-42-Volumen, echtes vorhandenes Starter-Budget/E97/E101,
+positiver bestätigter Abtrag ohne ganzes Feld, tatsächlicher HomeIntro-
+Systemlauf, Werkbank bei Hilfen aus), `cozy_walk_hud_optional_purchase_tip_can_be_restored_without_hiding_actual_instruments`
+(tatsächliche HUD-ECS-Knoten und Präferenz aus/ein), erweiterte
+`e121_hud_actual_active_device_hints_follow_rebound_buttons_and_disconnect`
+(optional generische Controller-Anzeige aus, echter Kontext und korrektes
+Controller-Symbol bleiben). Alle bestehenden E106-/E121-/Cozy-HUD-Prüfungen
+bleiben bindend. Rustfmt-Parser und Diff geprüft, zentraler CPU-Lauf offen.
+
+Native Nachaufnahme bevorzugt in ohnehin geplanter E227-Weltprobe: exakt
+vergleichbarer Thin-/Rim-Shot (1280×720 und ein vorhandener Ultrawide-Pfad),
+kein manipulierter Screenshot. Zusätzlich frischer Start vor dem ersten
+Abtrag und nach realem ersten Einkauf; Hilfen aus/an und echte Werkbankaktion,
+langes DE/EN, Controller, tatsächliche Konto-/Zielfeldwerte. Nicht als neue
+visuelle Pixel-Abnahme ausgegeben, bevor diese echten Bilder vorliegen.
