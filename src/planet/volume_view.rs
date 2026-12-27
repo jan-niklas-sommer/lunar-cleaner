@@ -3457,6 +3457,108 @@ mod tests {
         assert!(urgent_ground_field(&source, eye, &state).is_none());
     }
     #[test]
+    fn moving_ground_support_reserves_real_wheel_patches_under_hard_cap() {
+        use crate::balancing::{Balancing, strata::WorldSeed};
+        use crate::game::home_base::HomeBase;
+        use crate::session::types::{PlayerId, VehicleId};
+        use crate::vehicles::fleet::{Driver, Vehicle, VehicleKind};
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let volume = super::super::volume_round::VolumeRound::new(profile, &grid, &home).unwrap();
+        // Actual rear E109 tire positions from the failing coarse unowned
+        // frame 184. Reconstruct the wheel rectangle without fake terrain.
+        let rear_r =
+            DVec3::new(0.02749499166999446, 0.5342557804974368, 0.8448756041205957) * grid.radius();
+        let rear_l = DVec3::new(0.026499681999542484, 0.5336082873421572, 0.8453164866094196)
+            * grid.radius();
+        let rear = (rear_r + rear_l) * 0.5;
+        let right = (rear_r - rear_l).normalize();
+        let up = rear.normalize();
+        let forward = up.cross(right).normalize();
+        let pos = (rear + forward * 1.55).normalize() * grid.radius();
+        let id = VehicleId(0);
+        let v = Vehicle {
+            id,
+            kind: VehicleKind::Unimog,
+            pos,
+            last_pos: pos - forward * 0.1,
+            forward,
+            speed: 5.,
+            breite_stufe: 0,
+            tempo_stufe: 0,
+            driver: Some(Driver::Player(PlayerId::HOST)),
+            intent: Default::default(),
+            energy: 20.,
+            working: true,
+            flying: false,
+        };
+        let eye = pos + up * 2.;
+        let mut fleet = Fleet::default();
+        fleet.all.insert(id, v);
+        let wanted = ground_contact_targets(&grid, &volume, eye, Some(&fleet), None);
+        assert!(wanted.len() <= MAX_CONTACT_PATCHES);
+        for rear in [rear_r, rear_l] {
+            let k = owner_patch(&grid, rear.normalize()).unwrap();
+            assert!(
+                wanted.contains(&k),
+                "actual tire patch {k:?} must have exact support priority"
+            );
+        }
+        let selected = target_patches_guarded(
+            &grid,
+            &volume.excavation,
+            eye,
+            &BTreeMap::new(),
+            None,
+            &wanted,
+        );
+        assert!(
+            wanted
+                .iter()
+                .all(|k| selected.get(&k.hex).is_some_and(|set| set.contains(k)))
+        );
+        assert!(selected.values().map(BTreeSet::len).sum::<usize>() <= MAX_FINE_PATCHES);
+        fleet.all.get_mut(&id).unwrap().flying = true;
+        assert!(ground_contact_targets(&grid, &volume, eye, Some(&fleet), None).is_empty());
+        let mut state = VolumeViewState::default();
+        let keys = (0..MAX_FINE_PATCHES)
+            .map(|i| PatchKey {
+                hex: HexId(1),
+                x: i as i16,
+                y: 0,
+            })
+            .collect::<BTreeSet<_>>();
+        for k in &keys {
+            state.patches.insert(*k, Entity::PLACEHOLDER);
+        }
+        state.fields.insert(
+            HexId(1),
+            FieldVisual {
+                entity: Entity::PLACEHOLDER,
+                detail: true,
+                owned: keys,
+                coarse: CoarsePlan::default(),
+                complete: false,
+            },
+        );
+        assert!(!field_target_fits(
+            &state,
+            HexId(0),
+            &BTreeSet::from([PatchKey {
+                hex: HexId(0),
+                x: 34,
+                y: 12
+            }])
+        ));
+        assert!(field_target_fits(&state, HexId(1), &BTreeSet::new()));
+    }
+    #[test]
     fn wall_slices_follow_remaining_material_interfaces() {
         let c = col(&[(2, 400), (5, 100), (1, 50), (0, 20)], true);
         let w = wall_segments(&c, 430);
@@ -4939,6 +5041,10 @@ mod tests {
 use super::{ice::IceWorld, overlay::AimedHex};
 use crate::{
     session::{GameState, SnapshotEpoch},
+    vehicles::{
+        drive::{DriveCameraSet, SmoothFleet},
+        fleet::Fleet,
+    },
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{light::NotShadowCaster, pbr::MaterialPlugin};
@@ -4952,6 +5058,9 @@ const NEAR_FIELD_EXIT: f64 = 215.0;
 const FINE_PATCH_ENTER: f64 = 24.0;
 const FINE_PATCH_EXIT: f64 = 32.0;
 const MAX_FINE_PATCHES: usize = 64;
+// Part of the existing exact cap, not an additional set. A working ground
+// vehicle's actually contacting wheels matter more than a distant cut rim.
+const MAX_CONTACT_PATCHES: usize = 20;
 const STAGE_FRAMES: u64 = 3;
 const MAX_FAR_FIELDS_PER_FRAME: usize = 32;
 const FRAME_MESH_BUDGET_MS: f64 = 5.0;
@@ -4964,6 +5073,7 @@ impl Plugin for VolumeViewPlugin {
             .add_systems(
                 Update,
                 update_volume_view
+                    .after(DriveCameraSet)
                     .after(super::overlay::aim)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -5020,6 +5130,7 @@ struct VolumeViewState {
     fields: BTreeMap<HexId, FieldVisual>,
     patches: BTreeMap<PatchKey, Entity>,
     wanted: BTreeMap<HexId, BTreeSet<PatchKey>>,
+    contact_targets: Vec<PatchKey>,
     missing: VecDeque<HexId>,
     dirty_fields: BTreeSet<HexId>,
     dirty_patches: BTreeSet<PatchKey>,
@@ -5642,12 +5753,150 @@ fn near_physical_guards(
     guards.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     guards.into_iter().take(MAX_GUARD).map(|(_, k)| k).collect()
 }
+/// Sample actual support points and a short swept support envelope, not
+/// synthetic heat or an adjusted vehicle height. Prewarming near/forward
+/// support avoids selecting only the edge of a long freshly cleared lane.
+/// Priority 0 is the support centre itself; priority 1 its small footprint;
+/// priority 2 is the approaching patch. Actual and shown pose both matter.
+fn contact_patch_samples(
+    grid: &PlanetGrid,
+    pos: DVec3,
+    forward: DVec3,
+    right: DVec3,
+    supports: &[[f64; 2]],
+    advance_m: f64,
+    out: &mut BTreeMap<PatchKey, u8>,
+) {
+    for &[x, z] in supports {
+        let origin = pos + right * x + forward * z;
+        let mut sample = |point: DVec3, rank: u8| {
+            if let Some(key) = owner_patch(grid, point.normalize()) {
+                out.entry(key)
+                    .and_modify(|r| *r = (*r).min(rank))
+                    .or_insert(rank);
+            }
+        };
+        sample(origin, 0);
+        // Probe a conservative 0.8m-wide contact area, matching the order
+        // of a tire footprint; this is only an LOD selection, not physics.
+        for dx in [-0.4, 0.4] {
+            for dz in [-0.4, 0.4] {
+                sample(origin + right * dx + forward * dz, 1);
+            }
+        }
+        if advance_m.abs() > 0.1 {
+            for t in [0.5, 1.0] {
+                sample(origin + forward * (advance_m * t), 2);
+                for dx in [-0.4, 0.4] {
+                    sample(origin + forward * (advance_m * t) + right * dx, 3);
+                }
+            }
+        }
+    }
+}
+fn ground_contact_targets(
+    grid: &PlanetGrid,
+    volume: &super::volume_round::VolumeRound,
+    eye: DVec3,
+    fleet: Option<&Fleet>,
+    smooth: Option<&SmoothFleet>,
+) -> Vec<PatchKey> {
+    let Some(fleet) = fleet else {
+        return Vec::new();
+    };
+    // Only nearby occupied/working real ground machines. A parked fleet or
+    // distant machine across the planet must not consume foreground detail.
+    let mut nearby = fleet
+        .all
+        .values()
+        .filter_map(|v| {
+            let spec = volume.profile.strata.fahrwerk.vehicle(v.kind);
+            let distance = v.pos.distance(eye);
+            (!v.flying
+                && !spec.schwebend
+                && (v.working || v.driver.is_some())
+                && distance <= FINE_PATCH_EXIT + v.kind.hull_radius_m())
+            .then_some((v, spec, distance))
+        })
+        .collect::<Vec<_>>();
+    nearby.sort_by(|(a, _, da), (b, _, db)| {
+        (!a.working)
+            .cmp(&(!b.working))
+            .then_with(|| da.total_cmp(db))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let mut targets = BTreeMap::<PatchKey, (u8, usize)>::new();
+    for (priority, (v, spec, _)) in nearby.into_iter().take(2).enumerate() {
+        let up = v.pos.normalize();
+        let forward = crate::vehicles::fleet::tangent(v.forward, up);
+        let right = forward.cross(up);
+        // At most a few metres/0.75 s beyond actual support, including reverse.
+        let advance = (v.speed * 0.75).clamp(-4.8, 4.8);
+        let mut candidates = BTreeMap::new();
+        contact_patch_samples(
+            grid,
+            v.pos,
+            forward,
+            right,
+            &spec.aufstand_m,
+            advance,
+            &mut candidates,
+        );
+        if let Some(shown) = smooth.and_then(|s| s.0.get(&v.id)) {
+            let rotation = shown.rotation();
+            contact_patch_samples(
+                grid,
+                shown.pos,
+                (rotation * Vec3::NEG_Z).as_dvec3(),
+                (rotation * Vec3::X).as_dvec3(),
+                &spec.aufstand_m,
+                advance,
+                &mut candidates,
+            );
+        }
+        for (k, rank) in candidates {
+            if !volume.excavation.is_complete(k.hex) && intersects_field(grid, k) {
+                let score = (rank, priority);
+                targets
+                    .entry(k)
+                    .and_modify(|r| *r = (*r).min(score))
+                    .or_insert(score);
+            }
+        }
+    }
+    let mut targets = targets.into_iter().collect::<Vec<_>>();
+    targets.sort_by(|(a, ra), (b, rb)| {
+        ra.cmp(rb)
+            .then_with(|| {
+                patch_centre(grid, *a)
+                    .distance_squared(eye)
+                    .total_cmp(&patch_centre(grid, *b).distance_squared(eye))
+            })
+            .then_with(|| a.cmp(b))
+    });
+    targets
+        .into_iter()
+        .take(MAX_CONTACT_PATCHES)
+        .map(|(k, _)| k)
+        .collect()
+}
+/// Separate CPU-tested selection input; production uses actual Fleet poses.
 fn target_patches(
     grid: &PlanetGrid,
     excavation: &ExcavationWorld,
     eye: DVec3,
     current: &BTreeMap<PatchKey, Entity>,
     source: Option<&dyn MeshSource>,
+) -> BTreeMap<HexId, BTreeSet<PatchKey>> {
+    target_patches_guarded(grid, excavation, eye, current, source, &[])
+}
+fn target_patches_guarded(
+    grid: &PlanetGrid,
+    excavation: &ExcavationWorld,
+    eye: DVec3,
+    current: &BTreeMap<PatchKey, Entity>,
+    source: Option<&dyn MeshSource>,
+    contact_targets: &[PatchKey],
 ) -> BTreeMap<HexId, BTreeSet<PatchKey>> {
     let mut changed = Vec::new();
     for hex in grid.ids() {
@@ -5694,7 +5943,12 @@ fn target_patches(
             .then_with(|| a.1.total_cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
     });
-    let mut selected = BTreeSet::new();
+    let mut selected = contact_targets
+        .iter()
+        .copied()
+        .filter(|&k| !excavation.is_complete(k.hex) && intersects_field(grid, k))
+        .take(MAX_CONTACT_PATCHES)
+        .collect::<BTreeSet<_>>();
     // Reserve a small part of the existing exact cap for genuinely varying
     // natural columns near the player's eyes/feet, only when we already
     // render a nearby excavation. A 0.4m representative edge is not enough
@@ -5737,6 +5991,40 @@ fn desired_detail(grid: &PlanetGrid, hex: HexId, eye: DVec3, old: bool, wanted: 
             } else {
                 NEAR_FIELD_ENTER
             }
+}
+/// A field exchange publishes all its exact owners together. Never add
+/// foreground support slots before excess old slots in other fields retire.
+fn field_target_fits(state: &VolumeViewState, hex: HexId, target: &BTreeSet<PatchKey>) -> bool {
+    let previous = state.fields.get(&hex).map_or(0, |f| f.owned.len());
+    let active = state.patches.len();
+    active.saturating_sub(previous) + target.len() <= MAX_FINE_PATCHES.max(active)
+}
+/// A newly relevant contacting field shouldn't wait behind a distant
+/// optional hidden swap. Do not interrupt publication-ready work, another
+/// real support field, or a retirement necessary for the hard active cap.
+fn unrelated_swap_blocks_contact(state: &VolumeViewState) -> bool {
+    let Some(swap) = state.field_swap.as_ref() else {
+        return false;
+    };
+    if swap.ready_at.is_some()
+        || swap
+            .target
+            .iter()
+            .any(|k| state.contact_targets.contains(k))
+    {
+        return false;
+    }
+    let previous = state.fields.get(&swap.hex).map_or(0, |f| f.owned.len());
+    if swap.target.len() < previous {
+        return false;
+    }
+    state.contact_targets.iter().any(|k| {
+        k.hex != swap.hex
+            && state
+                .fields
+                .get(&k.hex)
+                .is_some_and(|f| !f.owned.contains(k))
+    })
 }
 fn discard_field_swap(commands: &mut Commands, swap: FieldSwap) {
     remove_entity(commands, swap.background);
@@ -5878,6 +6166,8 @@ fn update_volume_view(
     mut materials: ResMut<Assets<VolumeMaterial>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     nature_tints: Option<Res<super::nature_view::NatureTints>>,
+    fleet: Option<Res<Fleet>>,
+    smooth: Option<Res<SmoothFleet>>,
     mut state: ResMut<VolumeViewState>,
 ) {
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
@@ -5980,16 +6270,26 @@ fn update_volume_view(
             state.dirty_fields.insert(h);
         }
     }
-    if changed || state.focus.is_none_or(|p| p.distance(eye) > 1.0) {
-        state.wanted = target_patches(
+    let contact_targets =
+        ground_contact_targets(&grid, volume, eye, fleet.as_deref(), smooth.as_deref());
+    let contacts_changed = state.contact_targets.len() != contact_targets.len()
+        || contact_targets
+            .iter()
+            .any(|k| !state.contact_targets.contains(k));
+    if changed || contacts_changed || state.focus.is_none_or(|p| p.distance(eye) > 1.0) {
+        state.wanted = target_patches_guarded(
             &grid,
             &volume.excavation,
             eye,
             &state.patches,
             Some(&source),
+            &contact_targets,
         );
         state.focus = Some(eye);
     }
+    // Priority order can change without altering ownership; do not rebuild
+    // the whole selection just because two nearby tires swap distance order.
+    state.contact_targets = contact_targets;
     if state.missing_focus.is_none_or(|p| p.distance(eye) > 25.0) {
         let missing = std::mem::take(&mut state.missing);
         state.missing = sorted_fields(&grid, eye, missing).into();
@@ -6117,6 +6417,18 @@ fn update_volume_view(
         }
     }
 
+    if unrelated_swap_blocks_contact(&state) {
+        let swap = state.field_swap.take().unwrap();
+        let old_owned = state
+            .fields
+            .get(&swap.hex)
+            .map(|f| f.owned.clone())
+            .unwrap_or_default();
+        state.dirty_fields.insert(swap.hex);
+        state.dirty_patches.extend(old_owned);
+        discard_field_swap(&mut commands, swap);
+    }
+
     // First visible field immediately has a fine-enough body mesh beneath
     // the user; expand the far planet outward in a strict frame budget.
     // The full global batch is never allocated or built at once.
@@ -6214,9 +6526,18 @@ fn update_volume_view(
         })
         .collect::<Vec<_>>();
     exact_candidates.sort_by(|a, b| {
-        patch_centre(&grid, *a)
-            .distance_squared(eye)
-            .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+        let support_rank = |k| {
+            state
+                .contact_targets
+                .iter()
+                .position(|p| p == k)
+                .unwrap_or(usize::MAX)
+        };
+        support_rank(a).cmp(&support_rank(b)).then_with(|| {
+            patch_centre(&grid, *a)
+                .distance_squared(eye)
+                .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+        })
     });
     if let Some(k) = exact_candidates
         .first()
@@ -6325,14 +6646,26 @@ fn update_volume_view(
             || f.complete != complete
             || state.dirty_fields.contains(&h)
         {
-            let priority = if f.owned != target || f.complete != complete {
+            if !field_target_fits(&state, h, &target) {
+                continue;
+            }
+            let support_missing = state
+                .contact_targets
+                .iter()
+                .any(|k| k.hex == h && !f.owned.contains(k));
+            let releases_slots = target.len() < f.owned.len();
+            let priority = if releases_slots && state.patches.len() >= MAX_FINE_PATCHES {
                 0
-            } else if detail && state.dirty_fields.contains(&h) {
+            } else if support_missing || f.complete != complete {
                 1
-            } else if f.detail != detail {
+            } else if f.owned != target {
                 2
-            } else {
+            } else if detail && state.dirty_fields.contains(&h) {
                 3
+            } else if f.detail != detail {
+                4
+            } else {
+                5
             };
             decisions.push((
                 priority,
@@ -6367,19 +6700,11 @@ fn update_volume_view(
             CoarsePlan::default()
         };
         let mut rebuild: BTreeSet<_> = target.difference(&old.owned).copied().collect();
-        // If a coarse neighbor changes its resolution/ownership, its exact
-        // edge owner must be staged in the same atomic swap. The 6.4m
-        // group constraint also depends on the surrounding patch plan.
-        if coarse != old.coarse || target != old.owned {
-            for &k in &target {
-                if (0..4).any(|side| {
-                    patch_neighbor(k, side)
-                        .is_some_and(|n| !target.contains(&n) || !old.owned.contains(&n))
-                }) {
-                    rebuild.insert(k);
-                }
-            }
-        }
+        // Frozen actual coarse blocks already encode the full local
+        // interface positions and layer depths. Retain unaffected exact
+        // perimeter patches rather than restaging every distant boundary
+        // when a moving vehicle enters only one new support patch. Actual
+        // neighbor ownership and real interface differences still rebuild.
 
         for &k in &target {
             if (0..4).any(|side| {
@@ -6406,9 +6731,18 @@ fn update_volume_view(
         );
         let mut pending = rebuild.into_iter().collect::<Vec<_>>();
         pending.sort_by(|a, b| {
-            patch_centre(&grid, *a)
-                .distance_squared(eye)
-                .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+            let support_rank = |k| {
+                state
+                    .contact_targets
+                    .iter()
+                    .position(|p| p == k)
+                    .unwrap_or(usize::MAX)
+            };
+            support_rank(a).cmp(&support_rank(b)).then_with(|| {
+                patch_centre(&grid, *a)
+                    .distance_squared(eye)
+                    .total_cmp(&patch_centre(&grid, *b).distance_squared(eye))
+            })
         });
         let result = if detail {
             partitioned_field_mesh_with_plan(&source, h, &target, &coarse)
