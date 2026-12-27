@@ -1,0 +1,56 @@
+{
+  "passed": true,
+  "failure": null,
+  "commit": "34df6690702c8671a39fa86744af763907b183eb",
+  "test_exe_sha256": "1AA9638C39C48903B4415D4F1CD85568E672E9C19795C1B7D4438E6E539F077B",
+  "frozen_unchanged": true,
+  "test": "net::sync::e112_test::e112_e90_full",
+  "full_roundtrip": true,
+  "fixture": {
+    "radius_m": 2000,
+    "target_field_area_m2": 10000,
+    "fields": 4842,
+    "seed": 42,
+    "near_completed": 4841
+  },
+  "process_exit": 0,
+  "elapsed_s": 243.870738,
+  "priority": "BelowNormal",
+  "cpu_s": 1698.484375,
+  "sampled_peak_working_set_bytes": 83746816,
+  "sampled_peak_private_bytes": 58085376,
+  "os_peak_working_set_bytes": 83763200,
+  "samples": 237,
+  "actual": {
+    "initial_exact_field_sums_s": 43.773,
+    "setup_s": 51.736,
+    "near_join_s": 48.506,
+    "near_join_bytes": 2022001,
+    "direct_money": 0.027436734,
+    "capped_auto_money": 4636.382158787,
+    "last_bonus": 121125.0,
+    "rare_auto_m3": 5.5623E-05,
+    "save_s": 45.564,
+    "save_bytes": 1768085,
+    "load_s": 47.965,
+    "won_rejoin_s": 49.082,
+    "won_rejoin_bytes": 1769200,
+    "guest_async": [
+      {
+        "phase": "near-end",
+        "polls": 18581,
+        "max_main_poll_ms": 0.843,
+        "atomic_install_ms": 0.546,
+        "total_s": 48.386
+      },
+      {
+        "phase": "won-rejoin",
+        "polls": 18756,
+        "max_main_poll_ms": 0.82,
+        "atomic_install_ms": 0.424,
+        "total_s": 48.978
+      }
+    ]
+  },
+  "scope": "Functional exact native headless unit-test; actual localhost WebSocket, real E97/E101 final heat/account, V4 save/load/rejoin. Guest async poll/install timings are actual internal samples, no uncontended comparative benchmark, no GPU, FPS or 2 physical PC proof."
+}
