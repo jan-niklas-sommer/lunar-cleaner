@@ -1279,6 +1279,41 @@ mod tests {
         );
     }
     #[test]
+    fn e132_actual_drive_storage_and_instrument_consumers_use_confirmed_ranks_once(){
+        use crate::vehicles::{drive::drive_road_upgraded,gearbox::RoadGearboxes,flame::supply_need,cockpit::CockpitSample};
+        let values=values();let config=settings(true);let fleet=fleet(&values);let players=players();
+        let mut state=PowertrainState::from_frozen(&config).unwrap();
+        let mut ledger=Ledger::default();ledger.money=100_000.;
+        let mut stock=fleet.all[&VehicleId(0)].clone();stock.driver=Some(crate::vehicles::fleet::Driver::Player(PlayerId::HOST));stock.intent.throttle=1.;
+        let mut a=stock.clone();let mut b=stock.clone();let mut ga=RoadGearboxes::default();let mut gb=RoadGearboxes::default();
+        for _ in 0..120{
+            drive_road_upgraded(&mut a,2000.,&values,&mut ga,None,1./crate::session::TICK_HZ).unwrap();
+            drive_road_upgraded(&mut b,2000.,&values,&mut gb,Some(&state),1./crate::session::TICK_HZ).unwrap();
+        }
+        assert_eq!(a,b);assert_eq!(ga,gb);
+        for (i,t) in [target(0,Part::Motor,1),target(0,Part::Turbo,1),target(2,Part::Tank,1),target(4,Part::Tank,1)].into_iter().enumerate(){
+            assert_eq!(state.purchase(order(PlayerId::HOST,10+i as u32,t),Role::Host,&players,ready(t),&fleet,&mut ledger,&values,MachineFactors::default()).status,Status::Purchased);
+        }
+        let mut base=stock.clone();let mut tuned=stock;let mut base_gears=RoadGearboxes::default();let mut tuned_gears=RoadGearboxes::default();
+        for _ in 0..1800{
+            drive_road_upgraded(&mut base,2000.,&values,&mut base_gears,None,1./crate::session::TICK_HZ).unwrap();
+            drive_road_upgraded(&mut tuned,2000.,&values,&mut tuned_gears,Some(&state),1./crate::session::TICK_HZ).unwrap();
+        }
+        assert!(tuned.speed>base.speed);assert_eq!(tuned_gears.get(tuned.id).unwrap().speed_m_s,tuned.speed as f32);
+        let sample=CockpitSample::from_vehicle_upgraded(&tuned,&values,&tuned_gears,None,None,Some(&state)).unwrap();
+        assert_eq!(sample.mode_speed_cap_m_s,tuned.max_speed_upgraded(&values,Some(&state)).unwrap());
+        for id in [VehicleId(2),VehicleId(4)]{
+            let v=&fleet.all[&id];let before=v.energy;
+            let (_,base,wanted)=supply_need(v,&values,1.,0.,None,None).unwrap();
+            let (_,after,new_wanted)=supply_need(v,&values,1.,0.,None,Some(&state)).unwrap();
+            let preview=state.preview(v,&values,MachineFactors::default()).unwrap().storage.unwrap();
+            assert!(after>base&&new_wanted>wanted);
+            assert_eq!(after,preview.capacity);assert_eq!(new_wanted,after-before);assert_eq!(v.energy,before);
+            let sample=CockpitSample::from_vehicle_upgraded(v,&values,&RoadGearboxes::default(),None,Some(2000.),Some(&state)).unwrap();
+            assert_eq!(sample.energy.unwrap().capacity,after);
+        }
+    }
+    #[test]
     fn e132_rejects_malformed_snapshot_frozen_rules_invalid_power_and_wrong_kind() {
         let values = values();
         let f = fleet(&values);

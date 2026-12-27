@@ -357,35 +357,42 @@ impl RoadGearboxes {
     /// The terrain accepted a shorter/stopped motion after the torque step.
     /// Keep confirmed road velocity and engaged wheel RPM coherent for UI/audio.
     pub(crate) fn contact_speed(&mut self, v: &Vehicle, values: &Balancing) -> bool {
+        self.contact_speed_upgraded(v,values,None).expect("validated legacy road settings")
+    }
+    pub(crate) fn contact_speed_upgraded(&mut self,v:&Vehicle,values:&Balancing,parts:Option<&super::powertrain_parts::PowertrainState>)->Result<bool,String>{
+        let cap=v.max_speed_upgraded(values,parts)?;
+        let p=v.road_settings_upgraded(values,parts)?.ok_or("E132 missing road settings")?;
         let Some(state) = self.0.get_mut(&v.id) else {
-            return false;
+            return Ok(false);
         };
         let speed = v.speed as f32;
         if state.speed_m_s == speed {
-            return false;
+            return Ok(false);
         }
         state.speed_m_s = speed;
-        let p = &values.strassenantrieb[v.kind.key()];
         if !state.shifting() && state.gear != 0 {
-            state.rpm = wheel_rpm(v.speed, state.gear, v.max_speed(values), p)
+            state.rpm = wheel_rpm(v.speed, state.gear, cap, &p)
                 .clamp(p.leerlauf_rpm, p.max_rpm) as f32;
         }
-        true
+        Ok(true)
     }
 
     pub(crate) fn step(&mut self, v: &Vehicle, values: &Balancing, dt: f64) -> (f64, f64, bool) {
-        let cap = v.max_speed(values);
-        let p = &values.strassenantrieb[v.kind.key()];
+        self.step_upgraded(v,values,None,dt).expect("validated legacy road settings")
+    }
+    pub(crate) fn step_upgraded(&mut self,v:&Vehicle,values:&Balancing,parts:Option<&super::powertrain_parts::PowertrainState>,dt:f64)->Result<(f64,f64,bool),String>{
+        let cap=v.max_speed_upgraded(values,parts)?;
+        let p=v.road_settings_upgraded(values,parts)?.ok_or("E132 missing road settings")?;
         let occupied = v.driver.is_some();
         let old = self.0.get(&v.id).copied();
-        let mut state = old.unwrap_or_else(|| RoadTelemetry::restore(v.speed, occupied, cap, p));
+        let mut state = old.unwrap_or_else(|| RoadTelemetry::restore(v.speed, occupied, cap, &p));
         let (speed, distance) = state.advance(
             v.speed,
             v.intent.throttle as f64,
             v.driver == Some(Driver::Helper),
             occupied,
             cap,
-            p,
+            &p,
             values.bewegung.schwerkraft_m_pro_s2,
             dt,
         );
@@ -393,7 +400,7 @@ impl RoadGearboxes {
         if changed {
             self.0.insert(v.id, state);
         }
-        (speed, distance, changed)
+        Ok((speed, distance, changed))
     }
 }
 pub struct GearboxPlugin;

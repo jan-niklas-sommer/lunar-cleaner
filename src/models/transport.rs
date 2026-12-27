@@ -108,6 +108,7 @@ fn animate_instruments(
     grid: Res<PlanetGrid>,
     ice: Option<Res<IceWorld>>,
     research: Option<Res<ResearchState>>,
+    powertrain:Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,
     road: Res<RoadGearboxes>,
     (parents, models, ready): (
         Query<&ChildOf>,
@@ -142,7 +143,7 @@ fn animate_instruments(
             } else {
                 None
             };
-            CockpitSample::from_vehicle(v, &values, &road, research.as_deref(), floor)
+            CockpitSample::from_vehicle_upgraded(v,&values,&road,research.as_deref(),floor,powertrain.as_deref())
         });
         if let Some(sample) = sample.as_ref() {
             cockpit::animate_joint(name, &mut transform, sample, time.delta_secs());

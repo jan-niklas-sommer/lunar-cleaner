@@ -563,6 +563,9 @@ impl CockpitSample {
         research: Option<&ResearchState>,
         floor_radius_m: Option<f64>,
     ) -> Option<Self> {
+        Self::from_vehicle_upgraded(v,values,road,research,floor_radius_m,None)
+    }
+    pub fn from_vehicle_upgraded(v:&Vehicle,values:&Balancing,road:&RoadGearboxes,research:Option<&ResearchState>,floor_radius_m:Option<f64>,parts:Option<&super::powertrain_parts::PowertrainState>)->Option<Self>{
         let s = values.fahrzeuge.get(v.kind.key())?;
         if !v.speed.is_finite()
             || !v.pos.is_finite()
@@ -574,16 +577,17 @@ impl CockpitSample {
         {
             return None;
         }
-        let flight_cap = s.flugtempo_m_pro_s.filter(|n| n.is_finite() && *n > 0.);
+        let factor=parts.map_or(Ok(1.),|p|p.drive_factor(v)).ok()?;
+        let flight_cap=v.flight_speed_upgraded(values,parts).ok()?.filter(|n|n.is_finite()&&*n>0.);
         let current_cap = if v.kind == VehicleKind::Raumschiff && v.intent.fly {
             flight_cap?
         } else {
-            v.max_speed(values)
+            v.max_speed_upgraded(values,parts).ok()?
         };
         let speed_scale = s
             .tempo_m_pro_s
             .iter()
-            .copied()
+            .map(|&base|base*factor)
             .chain(flight_cap)
             .fold(0., f64::max);
         if !(speed_scale.is_finite()
@@ -620,7 +624,7 @@ impl CockpitSample {
                 })
             });
         let energy = if s.tank_l.is_some() || s.akku_kwh.is_some() {
-            let capacity = v.capacity_researched(values, research);
+            let capacity=v.capacity_upgraded(values,research,parts).ok()?;
             (capacity.is_finite() && capacity > 0.).then_some(EnergyReadout {
                 amount: v.energy,
                 capacity,

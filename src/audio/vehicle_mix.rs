@@ -36,6 +36,7 @@ fn collect(
     bal: Res<Balancing>,
     fleet: Res<Fleet>,
     gearboxes: Option<Res<RoadGearboxes>>,
+    powertrain:Option<Res<crate::vehicles::powertrain_parts::PowertrainState>>,
     players: Res<Players>,
     local: Res<LocalPlayer>,
     origin: Res<WorldOrigin>,
@@ -143,13 +144,8 @@ fn collect(
         });
         let throttle = v.intent.throttle;
         let motion = SpeedSample::from_vehicle(v, &bal);
-        let max_speed = if v.flying {
-            v.settings(&bal)
-                .flugtempo_m_pro_s
-                .unwrap_or(v.max_speed(&bal))
-        } else {
-            v.max_speed(&bal)
-        };
+        let max_speed=v.max_speed_upgraded(&bal,powertrain.as_deref()).unwrap_or(0.);
+        let max_speed=if v.flying{v.flight_speed_upgraded(&bal,powertrain.as_deref()).unwrap_or(None).unwrap_or(max_speed)}else{max_speed};
         let road = drivetrain::bands(v.kind).is_some();
         let telemetry = gearboxes.as_ref().and_then(|g| g.get(v.id));
         let shifted = engine.update(

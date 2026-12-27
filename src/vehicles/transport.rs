@@ -72,6 +72,7 @@ fn move_transports(
     mut fleet: ResMut<Fleet>,
     mut gearboxes: ResMut<RoadGearboxes>,
     home:Option<Res<crate::game::home_base::HomeBase>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
 ) {
     use super::terrain_contact::{VolumeContact,constrain_flight_station,constrain_ground_station,station_flight_floor,station_vehicle_frame};
     let dt = time.delta_secs_f64();
@@ -80,21 +81,16 @@ fn move_transports(
     let mut gearbox_changed = false;
     for old in fleet.all.values() {
         let mut new = old.clone();
-        let max_speed = old.max_speed(&values);
+        let Ok(max_speed)=old.max_speed_upgraded(&values,powertrain.as_deref())else{continue;};
         match old.kind {
             VehicleKind::GKlasse => {
-                gearbox_changed |= drive::drive_road(
-                    &mut new,
-                    grid.radius(),
-                    &values,
-                    gearboxes.bypass_change_detection(),
-                    dt,
-                );
+                let Ok(change)=drive::drive_road_upgraded(&mut new,grid.radius(),&values,gearboxes.bypass_change_detection(),powertrain.as_deref(),dt)else{continue;};
+                gearbox_changed|=change;
                 if let Some(contact) = &terrain {
                     constrain_ground_station(contact,home.as_deref(),old,&mut new,dt);
                     gearbox_changed |= gearboxes
                         .bypass_change_detection()
-                        .contact_speed(&new, &values);
+                        .contact_speed_upgraded(&new,&values,powertrain.as_deref()).unwrap_or(false);
                 }
             }
             VehicleKind::Cessna => {
@@ -450,6 +446,7 @@ fn show_hint(
     values: Res<Balancing>,
     grid: Res<PlanetGrid>,
     ice: Option<Res<IceWorld>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut lines: ResMut<HudLines>,
 ) {
     let vehicle = players
@@ -477,7 +474,7 @@ fn show_hint(
                 };
                 format!("Höhe {height:.0} m, R steigen, F sinken und landen")
             } else {
-                let lift = v.max_speed(&values) * ABHEBE_ANTEIL;
+                let lift = v.max_speed_upgraded(&values,powertrain.as_deref()).unwrap_or(0.) * ABHEBE_ANTEIL;
                 format!("Abheben mit R ab {lift:.0} m/s")
             };
             Some(format!(

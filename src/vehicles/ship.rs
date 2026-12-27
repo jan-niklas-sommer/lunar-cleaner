@@ -145,6 +145,7 @@ fn move_ships(
     ice: Option<Res<IceWorld>>,
     mut fleet: ResMut<Fleet>,
     home:Option<Res<crate::game::home_base::HomeBase>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
 ) {
     use super::terrain_contact::{VolumeContact,constrain_flight_station,constrain_ground_station,station_flight_floor};
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
@@ -178,13 +179,8 @@ fn move_ships(
             ship.speed = 0.0;
             ship.flying = fly;
         } else {
-            let max_speed = if fly {
-                ship.settings(&values)
-                    .flugtempo_m_pro_s
-                    .expect("fahrzeuge.raumschiff.flugtempo_m_pro_s fehlt")
-            } else {
-                ship.max_speed(&values)
-            };
+            let cap=if fly{ship.flight_speed_upgraded(&values,powertrain.as_deref()).and_then(|n|n.ok_or("E132 missing flight cap".into()))}else{ship.max_speed_upgraded(&values,powertrain.as_deref())};
+            let Ok(max_speed)=cap else{continue;};
             let height = approach_altitude(current, target, dt);
             let proposed_altitude = if terrain.is_some() {
                 floor + height - radius
@@ -233,6 +229,7 @@ fn charge_ships(
     ice: Option<Res<IceWorld>>,
     epoch: Option<Res<SnapshotEpoch>>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut turn: Local<SupplyTurn>,
 ) {
     let dt = time.delta_secs_f64();
@@ -251,6 +248,7 @@ fn charge_ships(
             CHARGE_SPEED,
             0.0,
             research.as_deref().filter(|_| contact.is_some()),
+            powertrain.as_deref(),
         ) else {
             continue;
         };
@@ -315,6 +313,7 @@ fn thaw_with_ships(
     mut tracks: ResMut<ShipTracks>,
     mut hits: ResMut<TickHits>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
 ) {
     let (radius, dt) = (grid.radius(), time.delta_secs_f64());
     let volume = ice.as_deref().and_then(IceWorld::volume);
@@ -322,7 +321,7 @@ fn thaw_with_ships(
     tracks.0.retain(|id, _| fleet.all.contains_key(id));
     for id in ship_ids(&fleet) {
         let ship = &fleet.all[&id];
-        let max_speed = ship.max_speed(&values);
+        let max_speed=ship.max_speed_upgraded(&values,powertrain.as_deref()).unwrap_or(0.);
         let working = ship.intent.work
             && !ship.intent.fly
             && !ship.flying
@@ -581,8 +580,9 @@ fn charge_level(
     ship: &Vehicle,
     values: &Balancing,
     research: Option<&crate::economy::research::ResearchState>,
+    powertrain:Option<&super::powertrain_parts::PowertrainState>,
 ) -> f64 {
-    let capacity = ship.capacity_researched(values, research);
+    let capacity=ship.capacity_upgraded(values,research,powertrain).unwrap_or(0.);
     if capacity > 0.0 {
         (ship.energy / capacity).clamp(0.0, 1.0)
     } else {
@@ -597,6 +597,7 @@ fn show_hud(
     fleet: Res<Fleet>,
     buildings: Res<Buildings>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut lines: ResMut<HudLines>,
 ) {
     let Some(ship) = local_ship(&fleet, local.0) else {
@@ -612,7 +613,7 @@ fn show_hud(
         // direkt aus Fleet; eine doppelte HudLines-Anzeige kann veraltet sein.
         (false, false) => "Schwebemodus",
     };
-    let level = charge_level(ship, &values, research.as_deref());
+    let level = charge_level(ship, &values, research.as_deref(),powertrain.as_deref());
     let mut text = format!("Raumschiff: {mode} · Akku {:.0} %", (level * 100.0).ceil());
     if level <= LOW_ENERGY {
         let here = ship.pos.normalize();
@@ -841,6 +842,7 @@ fn update_ships(
     ice: Option<Res<IceWorld>>,
     fleet: Res<Fleet>,
     research: Option<Res<crate::economy::research::ResearchState>>,
+    powertrain:Option<Res<super::powertrain_parts::PowertrainState>>,
     mut parts: Query<(
         &ShipPart,
         &mut Transform,
@@ -897,7 +899,7 @@ fn update_ships(
                 }
             }
             PartKind::Battery => {
-                let level = charge_level(ship, &values, research.as_deref()) as f32;
+                let level = charge_level(ship, &values, research.as_deref(),powertrain.as_deref()) as f32;
                 visible = level > 0.0;
                 if visible {
                     place.scale.x = BATTERY_M * level;
