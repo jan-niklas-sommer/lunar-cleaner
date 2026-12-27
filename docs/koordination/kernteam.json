@@ -256,26 +256,26 @@
     },
     {
       "task": "E226-COAST-ART-CANDIDATE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/shaders/coast_water.wesl",
         "docs/abnahme/E226-coast-candidate.md"
       ],
-      "note": "heat_tools: actual a494da9 B-only rim evidence archived. Water still visually grey/muted; assess actual pixel evidence and shader coupling, targeted candidate-only correction if justified, art0 exact. No geometry, physics, new assets or own GPU/benchmark.",
-      "updated": "2026-12-27T15:24:51+00:00"
+      "note": "031a89c bounded actual candidate-depth optical absorption from image evidence; 301750 static tuples 60350 art0/5000 edge/150875 backface exact, no actual native positive yet.",
+      "updated": "2026-12-27T15:30:07+00:00"
     },
     {
       "task": "E228-CORE-PURCHASE-IDENTITY",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/shop.rs",
         "src/session.rs",
         "docs/abnahme/E228-purchase-identity.md"
       ],
-      "note": "vehicles: independent known seq/receipt identity bug; use existing Action.order/seq and local correlation, unknown timeout not rejection, no wire/save/prices; formal E228 stays open E112; NetSync worker separate scope",
-      "updated": "2026-12-27T15:08:32+00:00"
+      "note": "0350f90 scoped existing Action.seq, late/unknown/exact retry and stale epoch guard. Combined central build active, 3 actual regression tests prepared.",
+      "updated": "2026-12-27T15:30:07+00:00"
     },
     {
       "task": "E191-COZY-SETTINGS-CORE",
@@ -323,6 +323,18 @@
       ],
       "note": "coop_session: after tested Host Save on Main c5c4d0a, decouple/prioritize ONLY volatile player/vehicle motion while terrain ACK outstanding; preserve atomic economy/terrain/ownership, epoch/tick/snapshot ordering, exact host/guest/rejoin. No persisted schema changes, src/session.rs/protocol bump Root after purchase merge, source CPU tests central, no GPU/perf claim. E228 stays open.",
       "updated": "2026-12-27T15:28:07+00:00"
+    },
+    {
+      "task": "E228-CORE-GOLDEN-V4",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/save.rs",
+        "tests/fixtures/e228",
+        "docs/abnahme/E228-golden-v4.md"
+      ],
+      "note": "vehicles: independent synthetic normal V4 Golden fixture generator/load regression, no personal saves, no production format changes, no protocol/purchase changes; only explicit isolated marked export, central actual Cargo/fixture execution. Current tested host-save Main c5c4d0a; formal E228 stays open.",
+      "updated": "2026-12-27T15:30:07+00:00"
     }
   ],
   "acks": [
@@ -343,5 +355,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:28:07+00:00"
+  "reported_at": "2026-12-27T15:30:07+00:00"
 }
