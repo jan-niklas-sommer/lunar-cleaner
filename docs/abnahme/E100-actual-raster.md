@@ -116,3 +116,38 @@ unter unveränderten Produktionsraten Atem mit Plasma; ihr Ausführungs-
 ergebnis folgt getrennt. Keine GPU-, Ton-, Zwei-PC- oder subjektive
 Spielabnahme allein aus diesen zwei CPU-Prüfungen ableiten.
 
+## Harter Kristall: tatsächliche normale Atem-/Plasma-Gegenprobe
+
+Auf dem integrierten Stand `7fd1680` sind anschließend **3 von 3
+E100-Emitterprüfungen** bestanden (0 Fehler, 330 gefiltert, 2,27 s,
+`e112-crystal-emitter-tests.log`). Beide früheren Vergleiche wurden dabei
+erneut erfolgreich ausgeführt.
+
+Aus dem unveränderten Seed 42 wählt die E110-Vorbereitung ein tatsächlich
+generiertes, einheitliches lokales Kristallvorkommen. Der obere Aufbau
+wurde pro unabhängiger Welt über den geprüften E97/E101-Vorgang gezielt
+entfernt: gleicher Mittelpunkt, exakt 4.000 mm am Zentrum und
+16,620007714 m³ tatsächlicher Vorabtrag. **Diese beschleunigte
+Materialfreilegung ist nur Testaufbau; sie zählt nicht zum
+Werkzeugvergleich.** Anschließend identischer tatsächlicher
+Fußpunkt in 0,30 m Abstand und zwei Sekunden (60 Ticks bei 30 Hz)
+normale Host-Aktionen mit unveränderter Werkzeugwirkung. Ein echter
+Loslass-Tick, kein zusätzlicher beschleunigter Wärmeeintrag.
+
+| Werkzeug | normaler Kaufpreis | tatsächliche Wärmeangebote / Belege | angebotene µ-Wärmeeinheiten | zusätzlicher Abtrag Mitte (mm) | direkt Kristall (m³) | gesamt zusätzlich (m³) | tatsächlich zusätzlich verdient |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| atem | 0 | 2 / 0 | 400 | 0 | 0 | 0 | 0 |
+| plasmapistole | 12.000 | 4 / 4 | 100.000.000 | 82 | 0,340710158 | 23,343828960 | 842,882413096 |
+
+Der **Atem trifft tatsächlich**, bringt auf dem exponierten Kristall
+aber keinen Abtrag, keinen vergüteten Beleg und kein Geld. Die normale
+Plasmapistole löst Kristall direkt; ihr größerer Einschlagsbereich
+erfasst zusätzlich die umliegenden nicht vollständig freigelegten
+anderen Sorten. Deshalb ist nur 0,340710158 m³ der direkte
+Kristallanteil, nicht die gesamte 23,343828960 m³. Geprüft sind die
+Einzelbelege, exakte Differenz des Weltvolumens, direkte
+sortenspezifische Vergütung und tatsächlicher gültiger Kontostand;
+kein Automatikrest. Dieses Ergebnis ergänzt die tatsächliche
+Spezialisierungsprobe. Die normale Bezahlbarkeit und sichtbare
+Rückmeldung bleiben separat E111/E106, nicht durch Test-Startgeld
+oder diesen CPU-Test ersetzt.
