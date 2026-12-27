@@ -308,17 +308,6 @@
       "updated": "2026-12-27T18:42:34+00:00"
     },
     {
-      "task": "E132-DOT-POWERTRAIN",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/vehicles/powertrain_parts.rs",
-        "docs/abnahme/E132-doti.md"
-      ],
-      "note": "Source a32a2b9 typed upgrades, actual Ledger, live integration and tests pending",
-      "updated": "2026-12-27T18:39:19+00:00"
-    },
-    {
       "task": "E135-DOT-RECOVERY",
       "slot": null,
       "state": "ready",
@@ -339,17 +328,6 @@
       ],
       "note": "Source 53974a5, real 752/752 catalog classifier audit and full game metadata; central compile and runtime integration pending",
       "updated": "2026-12-27T18:56:06+00:00"
-    },
-    {
-      "task": "E133-DOT-ATTACHMENTS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/vehicles/attachments.rs",
-        "docs/abnahme/E133-doti.md"
-      ],
-      "note": "Source 7774292 existing original work profile and paint, physical art and runtime gates pending",
-      "updated": "2026-12-27T18:48:02+00:00"
     },
     {
       "task": "E136-DOT-TRAILER",
@@ -436,8 +414,8 @@
     },
     {
       "task": "E210-DOT-LIVE-CAMERA",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/strategy_camera.rs",
         "src/planet/strategy_camera_runtime.rs",
@@ -445,8 +423,8 @@
         "src/planet/streaming.rs",
         "docs/abnahme/E210-live-doti.md"
       ],
-      "note": "Productive local camera integration and actual E116 streaming, preserve existing control/seat/partner and exclusive input owner; coordinate cockpit camera writer",
-      "updated": "2026-12-27T19:07:54+00:00"
+      "note": "Source a6d3596 existing real map/camera/streaming adapter; root camera stamp and native evidence pending",
+      "updated": "2026-12-27T19:19:46+00:00"
     },
     {
       "task": "E208-DOT-LIVE-GESTURES",
@@ -507,6 +485,22 @@
       ],
       "note": "Actual Freeplay/Sandbox editor world creation and immutable mode persistence/rejoin; preserve normal game legacy/save and achievement lock and tested E121/E125 behavior; no campaign tuning edits",
       "updated": "2026-12-27T19:14:32+00:00"
+    },
+    {
+      "task": "E132-E133-DOT-LIVE-UPGRADES",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/powertrain_parts.rs",
+        "src/vehicles/attachments.rs",
+        "src/vehicles/fleet.rs",
+        "src/vehicles/upgrade_runtime.rs",
+        "src/ui/production.rs",
+        "src/models/vehicle_customization.rs",
+        "docs/abnahme/E132-E133-live-doti.md"
+      ],
+      "note": "Actual game vehicle part and paint purchase/menu/presentation using real frozen profile and garage authority; no replacement model or real weapon engineering",
+      "updated": "2026-12-27T19:19:48+00:00"
     }
   ],
   "acks": [
@@ -534,5 +528,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:14:32+00:00"
+  "reported_at": "2026-12-27T19:19:48+00:00"
 }
