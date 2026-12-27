@@ -232,10 +232,11 @@
         "assets/models/e226/raumschiff_lod1.glb",
         "assets/models/e226/raumschiff_lod2.glb",
         "src/fx/machines.rs",
-        "src/fx/speed.rs"
+        "src/fx/speed.rs",
+        "tools/models/e236_work_finish.py"
       ],
-      "note": "Owner assigned visual-only model integration plus presentation alignment in machines/speed FX; unchanged physics and source art. Coordinate Cessna visual attachment with transport agent.",
-      "updated": "2026-12-27T15:56:44+00:00"
+      "note": "Owner assigned visual-only model integration plus presentation alignment and reproducible derived-only LOD fixes; unchanged original art, existing common exporter, physics and gameplay.",
+      "updated": "2026-12-27T15:57:06+00:00"
     }
   ],
   "acks": [
@@ -263,5 +264,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:56:44+00:00"
+  "reported_at": "2026-12-27T15:57:06+00:00"
 }
