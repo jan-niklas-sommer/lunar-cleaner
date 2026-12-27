@@ -1102,6 +1102,81 @@ mod tests {
         }
     }
     #[test]
+    fn e227_r8_actual_equal_integer_removal_across_native_macro_face() {
+        use crate::planet::{excavation::melt_cell,patch::{CELL_M,fixture_cell_area,fixture_cell_center},
+            smooth_surface::{reconstruct,reconstruct_r7_for_comparison},surface_query::{DepthSurface,RadialSurface}};
+        use crate::save::format_v4::VolumeSave;
+        let mut world=seed42_world();
+        let (pair,hex,raw_before,shape_before)={
+            let grid=world.resource::<PlanetGrid>();let v=world.resource::<IceWorld>().volume().unwrap();
+            // Actual R25 native old macro-wall reference position z=936,
+            // away from the adjacent x=408 cube plane. Find two genuinely
+            // adjacent E97 cell centres across that same frozen 8m E96 face.
+            let focus=DVec3::new(407.56293243017603,1719.8254844006865,935.9982688631752).normalize();
+            let hex=grid.hex_at(focus);let xy=(grid.to_local(hex,focus)/CELL_M).floor();
+            let (cx,cy)=(xy.x as i32,xy.y as i32);let mut found=None;
+            'search: for radius in 1..=16_i32 {
+                for y in cy-radius..=cy+radius {for x in cx-radius..=cx+radius {
+                    if (x-cx).abs().max((y-cy).abs())!=radius {continue;}
+                    for (dx,dy) in [(1,0),(0,1)] {
+                        let d=[grid.from_local(hex,fixture_cell_center(x,y)),grid.from_local(hex,fixture_cell_center(x+dx,y+dy))];
+                        if d.iter().any(|&p|grid.hex_at_from(hex,p)!=hex){continue;}
+                        let p=d.map(|p|p*grid.radius());
+                        if (p[0].z<936.)==(p[1].z<936.)||(p[0].x/8.).floor()!=(p[1].x/8.).floor()||(p[0].y/8.).floor()!=(p[1].y/8.).floor(){continue;}
+                        let raw=d.map(|p|v.sample(grid,p).unwrap().remaining_m);
+                        if raw[0].min(raw[1])<3. || (raw[0]-raw[1]).abs()<0.5 {continue;}
+                        let shape=d.map(|q|{let v=reconstruct(grid,v,q).unwrap();v.outer_radius_m-v.ground_radius_m});
+                        // Both actual virgin rounded profiles already agree
+                        // within 2cm; a later unequal residual is not a true
+                        // initial topography difference used to fake success.
+                        if (shape[0]-shape[1]).abs()>0.02 || shape[0].min(shape[1])<2. {continue;}
+                        let predicted_old=(shape[0]*(raw[0]-1.)/raw[0]-shape[1]*(raw[1]-1.)/raw[1]).abs();
+                        if predicted_old<0.08 {continue;}
+                        found=Some((d,hex,raw,shape));break 'search;
+                    }
+                }}
+            }
+            found.expect("actual R25 natural macro face must contain adjacent real E97 cells with shared rounded baseline")
+        };
+        // Calibrate each exact real column using the existing game's virtual
+        // E97 melt_cell integer solver, then submit actual normal one-cell
+        // disc offers; no direct depth state edits, no synthetic receipt.
+        for (i,d) in pair.into_iter().enumerate(){
+            world.resource_scope(|world,mut ice:Mut<IceWorld>|world.resource_scope(|world,mut ledger:Mut<Ledger>|{
+                let grid=world.resource::<PlanetGrid>();let values=world.resource::<Balancing>();let v=ice.volume_mut().unwrap();
+                let area=fixture_cell_area(grid,hex);
+                let rules=v.rules.for_cell_area(area).unwrap();
+                let col=v.excavation.sample_at(grid,&v.strata.baseline(grid,&v.relief),d).unwrap();
+                let initial=col.baseline.total_depth_mm();let target=initial-1000;
+                let mut lo=0u64;let mut hi=1_000_000_000u64;
+                while lo<hi {let e=lo+(hi-lo)/2;let r=melt_cell(&col.baseline,col.cell,ToolFamily::Plasma,e,&rules).unwrap();if col.baseline.remaining_mm(r.next)<=target {hi=e;} else {lo=e+1;}}
+                assert_eq!(col.baseline.remaining_mm(melt_cell(&col.baseline,col.cell,ToolFamily::Plasma,lo,&rules).unwrap().next),target);
+                let thermal=ThermalHit{family:ToolFamily::Plasma,energy_uj:lo};
+                let (report,receipt)=v.process(grid,values,&mut ledger,&[VolumeHit{surface:SurfaceHit{cause:Cause::Player(PlayerId::HOST),shape:HitShape::Disc{center:d,radius_m:CELL_M*0.30},max_area_m2:None,thermal:Some(thermal)},thermal}]).unwrap();
+                let direct=report.deltas.iter().flat_map(|x|x.direct_mm_cells).sum::<u128>();
+                let auto=report.deltas.iter().flat_map(|x|x.auto_mm_cells).sum::<u128>();
+                assert_eq!(direct,1000,"actual one-cell E97 receipt {i} must remove exactly the requested equal integer depth");assert_eq!(auto,0);
+                assert!(receipt.is_some());assert_eq!(v.sample(grid,d).unwrap().removed_m,1.);
+                v.accounting.validate(&ledger,grid.len()).unwrap();
+            }));
+        }
+        let grid=world.resource::<PlanetGrid>();let v=world.resource::<IceWorld>().volume().unwrap();
+        let saved=VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap();let wallet=world.resource::<Ledger>().earned.to_bits();
+        let surface=DepthSurface::with_smoothing(grid,v,true);
+        let mut old=[0.;2];let mut new=[0.;2];
+        for (i,d) in pair.into_iter().enumerate(){
+            let a=v.sample(grid,d).unwrap();assert_eq!(a.removed_m,1.);assert!((a.remaining_m-(raw_before[i]-1.)).abs()<1e-10);
+            let r7=reconstruct_r7_for_comparison(grid,v,d).unwrap();let r8=reconstruct(grid,v,d).unwrap();
+            old[i]=r7.outer_radius_m-r7.ground_radius_m;new[i]=r8.outer_radius_m-r8.ground_radius_m;
+            assert!(new[i]>0. && new[i]<=a.remaining_m+1e-9);assert!((surface.outer_radius_m(d).unwrap()-r8.outer_radius_m).abs()<1e-9);
+        }
+        let old_jump=(old[0]-old[1]).abs();let new_jump=(new[0]-new[1]).abs();
+        assert!(old_jump>=0.05 && new_jump<0.03 && new_jump<old_jump*0.5,"actual equal-removal macro control raw {raw_before:?} rounded before {shape_before:?} after R7 {old:?} R8 {new:?}");
+        assert_eq!(VolumeSave::from_excavation(&v.profile,&v.excavation,&v.accounting,v.simulation_tick).unwrap(),saved);assert_eq!(world.resource::<Ledger>().earned.to_bits(),wallet);
+        println!("E227-R8 actual E97 same-removal control field={:?}, two confirmed 1000mm-cell receipts, virgin raw={raw_before:?} derived={shape_before:?}, R7={old:?} R8={new:?}, retained-step reduction {old_jump:.6}→{new_jump:.6}m; paid state exact",hex);
+    }
+
+    #[test]
     fn e227_r7_actual_native_macro_wall_rays_round_without_paid_volume_or_inaccessible_ice() {
         use crate::planet::surface_query::{ContactKind,DepthSurface,RadialSurface,raycast,walk_support};
         use crate::planet::smooth_surface::reconstruct;
@@ -1224,10 +1299,12 @@ mod tests {
             }
             println!("E227-R8 real R28 pixel={pixel:?} new hit {:?}/{:.6} raw {:.6}, 1cm retained depth jump previous={old_jump:.6} new={new_jump:.6}",hit.kind,hit.distance_m,raw_hit.distance_m);
         }
-        // Both admitted raw-depth states and artificial jump measurements
-        // remain printed for native follow-up; require at least one actual
-        // same-removal macro sample to demonstrate a real improvement.
-        assert!(compared>0 && best_improvement>0.0001,"R8 real witness needs improved same-removal macro transition: {compared} pairs, best {best_improvement}m");
+        // R30b independently confirmed these particular left-band rays do
+        // NOT sample equal absolute removal across the macro edge. Preserve
+        // this genuine negative evidence and all physical/raw gates above;
+        // the mechanism needs its own real equal-removal E97 control below.
+        println!("E227-R8 R28 left-band actual same-removal macro pairs={compared}, best improvement={best_improvement:.7}m (not a demonstrated equal-removal case)");
+        assert_eq!(compared,0,"R28 captured actual left-band witness changed; re-evaluate its mechanism");
         assert!(reduced>=2,"R7 must substantially round at least two of three actual native macro wedges");
         // Fixed real large slope remains a physically constrained traverse.
         // Check a short path crossing the recorded macro plane if the
