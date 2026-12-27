@@ -460,9 +460,9 @@ mod tests {
         victory::timelapse::{HistoryRecorder, MilestoneKind, Playback},
     };
     use bevy::math::DVec3;
-    fn heat(dir: DVec3, player: PlayerId) -> VolumeHit {
+    fn heat(dir: DVec3, player: PlayerId, radius_m: f64) -> VolumeHit {
         let thermal = ThermalHit {
-            family: ToolFamily::Flame,
+            family: ToolFamily::Plasma,
             energy_uj: 1_000_000_000_000,
         };
         VolumeHit {
@@ -471,7 +471,7 @@ mod tests {
                 cause: Cause::Player(player),
                 shape: HitShape::Disc {
                     center: dir,
-                    radius_m: 0.14,
+                    radius_m,
                 },
                 max_area_m2: None,
                 thermal: Some(thermal),
@@ -508,20 +508,28 @@ mod tests {
                 &grid,
                 &values,
                 &mut ledger,
-                &[heat(grid.center(a), PlayerId::HOST)],
+                &[heat(grid.center(a), PlayerId::HOST, 0.08)],
             )
             .unwrap();
         assert!(paid.is_some());
         assert!(history.record_confirmed(&host, &r, paid.as_ref()).unwrap());
         let first = host.simulation_tick;
+        // Exact already-proven E125 real seed77 receipt route: keep eight
+        // actual empty confirmed ticks, then expand the original footprint
+        // into new cells and work the independent opposite field.
+        for _ in 0..8 {
+            let (r, paid) = host.process(&grid, &values, &mut ledger, &[]).unwrap();
+            assert!(paid.is_none());
+            assert!(!history.record_confirmed(&host, &r, paid.as_ref()).unwrap());
+        }
         let (r, paid) = host
             .process(
                 &grid,
                 &values,
                 &mut ledger,
                 &[
-                    heat(grid.center(a), PlayerId::HOST),
-                    heat(grid.center(b), PlayerId::GUEST),
+                    heat(grid.center(a), PlayerId::HOST, 0.16),
+                    heat(grid.center(b), PlayerId::GUEST, 0.12),
                 ],
             )
             .unwrap();
@@ -629,7 +637,7 @@ mod tests {
                 &f.grid,
                 &f.values,
                 &mut ledger,
-                &[heat(f.grid.center(f.a), PlayerId::HOST)],
+                &[heat(f.grid.center(f.a), PlayerId::HOST, 0.30)],
             )
             .unwrap();
         assert!(paid.is_some());
