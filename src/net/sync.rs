@@ -2014,7 +2014,6 @@ mod tests {
                 .look;
             host.world_mut()
                 .resource_mut::<Outbox>()
-                .0
                 .push(ActionKind::Walk(WalkIntent {
                     look,
                     forward: 1.,
