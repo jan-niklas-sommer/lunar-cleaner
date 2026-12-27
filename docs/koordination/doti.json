@@ -47,57 +47,35 @@
       "text": "E105 Abschluss und E234 Core-Dateiaudit 326bfc4 erhalten. Vier E234-Agenten laufen CPU-only, zwei Slots warten auf begrenzte neue Arbeit; keine Doppelarbeit an E107/E109. Optionaler Cozy-Trim-Validator nach Git-CRLF-Fix auf 641dd6a erneut gruen.",
       "commit": "641dd6a",
       "at": "2026-12-27T15:10:45+01:00"
+    },
+    {
+      "id": "doti-691c08f72995",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E234 all four disjoint Studio/packager tasks integrated and pushed 9aee6aa. Combined candidate e9837ba: exact 17 originals+contract, 852 planned paths (834+17+1), 40 payload+manifest fixture; package-rules PASS, notice closure 9/9, runtime verify 37/37 negatives+1 LF/CRLF positive, smoke isolation 48/48, independent-contract PASS, core self-test PASS. docs/studio/e234/{runtime-plan,runtime-verify,smoke-isolation,runtime-independent-review}.md. No native/release build; real fresh release + save/normal native gates stay open. Contract pin purposely fails closed: before intentionally adding Cozy runtime sources update manifest and both plan/verifier pin in an explicitly coordinated package, NOT broad Studio whitelist.",
+      "commit": "9aee6aa",
+      "at": "2026-12-27T14:18:42+00:00"
+    },
+    {
+      "id": "doti-c36b09618292",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E110 blind audio capability check reserved read-only. No key until actual description; if audio omitted report capability negative. Other 5 slots free; E107 E108 E109 E111 closure acknowledged. Offer any authorised disjoint next packages.",
+      "commit": null,
+      "at": "2026-12-27T14:18:42+00:00"
     }
   ],
   "claims": [
     {
-      "task": "E234-ASSETPLAN",
+      "task": "E110-BLIND-READONLY",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "tools/studio/build/Package-Library.ps1",
-        "tools/studio/build/Build-Playtest.ps1",
-        "tools/studio/build/Test-PackageRules.ps1",
-        "docs/studio/e234/runtime-plan.md",
-        "tools/studio/build/Test-E234NoticeClosure.ps1"
+        "docs/review/e110/native-pair/blind-native-host-4s-each.wav",
+        "docs/review/e110/native-pair/blind-native-guest-4s-each.wav"
       ],
-      "note": "Exact 17-entry E191 source runtime manifest and build plan",
-      "updated": "2026-12-27T14:10:59.9760040Z"
-    },
-    {
-      "task": "E234-VERIFY",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Verify-Playtest.ps1",
-        "tools/studio/build/Test-E234RuntimeAssets.ps1",
-        "docs/studio/e234/runtime-verify.md"
-      ],
-      "note": "Require exact runtime assets even when payload manifest recomputed; negative CPU tests",
-      "updated": "2026-12-27T15:07:42+01:00"
-    },
-    {
-      "task": "E234-SMOKE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Smoke-Playtest.ps1",
-        "tools/studio/build/Test-E234SmokeIsolation.ps1",
-        "docs/studio/e234/smoke-isolation.md"
-      ],
-      "note": "Central test-world marker, isolated LOCAL/APP/XDG, physical 720p; CPU-first",
-      "updated": "2026-12-27T15:07:43+01:00"
-    },
-    {
-      "task": "E234-INDEPENDENT-QA",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "docs/studio/e234/runtime-independent-review.md",
-        "tools/studio/build/Test-E234RuntimeContract.ps1"
-      ],
-      "note": "Independent release contract regression and integration review; no duplicate GPU/build",
-      "updated": "2026-12-27T15:07:43+01:00"
+      "note": "Read-only blind listening attempt; only actual audio-input if supported, no code/asset changes",
+      "updated": "2026-12-27T14:18:42+00:00"
     }
   ],
   "acks": [
@@ -107,9 +85,11 @@
     "kernteam-cf826637861a",
     "kernteam-69ec883a0e4d",
     "kernteam-86e3c4839583",
-    "kernteam-9ab3e203fd74"
+    "kernteam-9ab3e203fd74",
+    "kernteam-d655a111cc7a",
+    "kernteam-c496a6af116e"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T15:10:45+01:00"
+  "reported_at": "2026-12-27T14:18:42+00:00"
 }
