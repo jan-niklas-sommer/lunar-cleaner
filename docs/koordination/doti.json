@@ -261,36 +261,6 @@
       "updated": "2026-12-27T18:30:40+00:00"
     },
     {
-      "task": "E121-DOT-CONTROLLER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/session.rs",
-        "src/menu/options.rs",
-        "src/input/gamepad.rs",
-        "src/preferences.rs",
-        "docs/abnahme/E121-doti.md"
-      ],
-      "note": "Native actual rebind delta e27f953 ready; central CPU and hardware gates pending",
-      "updated": "2026-12-27T18:29:51+00:00"
-    },
-    {
-      "task": "E125-DOT-TIMELAPSE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/timelapse.rs",
-        "src/victory.rs",
-        "src/victory/timelapse.rs",
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "docs/abnahme/E125-doti.md",
-        "docs/abnahme/E125-ui-doti.md"
-      ],
-      "note": "Runtime 602f025 and actual UI 2e32125 source ready; central CPU/native and guest transfer pending",
-      "updated": "2026-12-27T18:32:18+00:00"
-    },
-    {
       "task": "E198-DOT-FEEDBACK",
       "slot": null,
       "state": "ready",
@@ -314,17 +284,6 @@
       ],
       "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
       "updated": "2026-12-27T18:33:15+00:00"
-    },
-    {
-      "task": "E156-DOT-MODE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/session/mode.rs",
-        "docs/abnahme/E156-doti.md"
-      ],
-      "note": "Source 97aeeed typed mode, CPU metadata green, live integration pending",
-      "updated": "2026-12-27T18:39:19+00:00"
     },
     {
       "task": "E130-DOT-HANGAR",
@@ -393,18 +352,6 @@
       "updated": "2026-12-27T18:48:02+00:00"
     },
     {
-      "task": "E164-DOT-BADGES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/ui/svg/badges",
-        "src/ui/achievement_gallery.rs",
-        "docs/abnahme/E164-doti.md"
-      ],
-      "note": "Source 0a081a1 27 SVG +108 raster, visual proof; E163 native gallery gates pending",
-      "updated": "2026-12-27T18:54:55+00:00"
-    },
-    {
       "task": "E136-DOT-TRAILER",
       "slot": null,
       "state": "ready",
@@ -450,39 +397,28 @@
       "updated": "2026-12-27T19:04:43+00:00"
     },
     {
-      "task": "E158-DOT-WORLD-EDITOR",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/menu/freeplay_world.rs",
-        "docs/abnahme/E158-doti.md"
-      ],
-      "note": "Actual typed E157 profile editor and generator preview, Cozy controls, no campaign TOML changes",
-      "updated": "2026-12-27T18:56:06+00:00"
-    },
-    {
       "task": "E134-DOT-LIVE-COCKPIT",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/vehicles/drive.rs",
         "src/player/camera_motion.rs",
         "src/models/transport.rs",
         "docs/abnahme/E134-live-doti.md"
       ],
-      "note": "Actual productive cockpit and real original gauge adapters of verified E134 kernel; one camera owner, no invented mirrors, no model mutations",
-      "updated": "2026-12-27T18:58:04+00:00"
+      "note": "Source 4d9bd5a actual original cockpit, isolated 5+5 checks, central/native gates pending",
+      "updated": "2026-12-27T19:11:33+00:00"
     },
     {
       "task": "E227-DOT-R5-RIM",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-r5-mesh.md"
       ],
-      "note": "R4 renderer source integrated 2f397f7, 759 green; now target actual native large triangular ice mesh discontinuities and cell-rim faceting; preserve shared physical support and actual mass, no collider hacks",
-      "updated": "2026-12-27T18:58:43+00:00"
+      "note": "Source 3097034 half-cell seam collar, real CPU and native gates pending",
+      "updated": "2026-12-27T19:11:33+00:00"
     },
     {
       "task": "E199-E200-DOT-LIVE",
@@ -525,6 +461,38 @@
       ],
       "note": "Productive existing E57 ping/gesture UI, actual suit pose and host consent adapter; central action dispatch and replication hooks remain root",
       "updated": "2026-12-27T19:09:48+00:00"
+    },
+    {
+      "task": "E156-E158-DOT-LIVE-MODES",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/menu.rs",
+        "src/menu/freeplay_world.rs",
+        "src/ui/session.rs",
+        "src/session.rs",
+        "src/session/mode.rs",
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "src/net/sync.rs",
+        "docs/abnahme/E156-E158-live-doti.md"
+      ],
+      "note": "Actual Freeplay/Sandbox editor world creation and immutable mode persistence/rejoin; preserve normal game legacy/save and achievement lock and tested E121/E125 behavior; no campaign tuning edits",
+      "updated": "2026-12-27T19:11:32+00:00"
+    },
+    {
+      "task": "E163-E164-DOT-LIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/stats/achievements.rs",
+        "src/stats.rs",
+        "src/ui/achievement_gallery.rs",
+        "src/ui/achievement_runtime.rs",
+        "docs/abnahme/E163-E164-live-doti.md"
+      ],
+      "note": "Real confirmed eligible campaign event achievements and Cozy gallery adapter, no fabricated unlock, no weapon-specific implementation",
+      "updated": "2026-12-27T19:11:34+00:00"
     }
   ],
   "acks": [
@@ -552,5 +520,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:09:48+00:00"
+  "reported_at": "2026-12-27T19:11:34+00:00"
 }
