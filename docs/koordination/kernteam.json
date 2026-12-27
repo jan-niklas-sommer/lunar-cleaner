@@ -136,8 +136,8 @@
     },
     {
       "task": "E235-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/e226_sky_preview.rs",
         "src/starfield.rs",
@@ -147,8 +147,8 @@
         "tickets/E235.md",
         "docs/review/e226/326bfc4"
       ],
-      "note": "heat_tools: nach echter Rim-Bodenprobe statischen klaren E235-Standardhimmel fuer normale Volume-Spielrunden ueber bestehenden einzigen Pass aktivieren, alte Legacy und explizite Review-Baselines unveraendert, keine Wetter/Uhr/Palette/Studio-Edits; CPU-Gates, native spaeter kombiniert",
-      "updated": "2026-12-27T14:31:01+00:00"
+      "note": "heat_tools 792d238+81bf055: normal+Sandbox actual Volume static clear default via existing pass, Legacy/Review/Demo unchanged, 7 actual CPU state/layer/camera regression tests pending central. No new GPU/Perf claim; ordinary native combined later",
+      "updated": "2026-12-27T14:38:22+00:00"
     },
     {
       "task": "E191-COZY-ICONS-CORE",
@@ -243,5 +243,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:35:53+00:00"
+  "reported_at": "2026-12-27T14:38:22+00:00"
 }
