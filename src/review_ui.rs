@@ -29,6 +29,8 @@ mod gate_route;
 mod progression;
 #[path = "review_volume.rs"]
 mod volume_review;
+#[path = "review_art.rs"]
+mod art_review;
 #[path="review_surface.rs"] mod surface_review;
 #[path="review_breath.rs"] mod breath_review;
 use crate::planet::scanner_review;
@@ -214,6 +216,7 @@ pub fn install(app: &mut App) {
         let gate = gate_route::make(&case, &path);
         let progression = progression::make(&case, &path);
         volume_review::install(app, &case);
+        art_review::install(app, &case);
         surface_review::install(app,&case);
         breath_review::install(app,&case);
         scanner_review::install(app,&case);
@@ -818,6 +821,7 @@ fn fixture_actions(world: &mut World) {
     let c = world.resource::<Capture>();
     let (frame, end, case) = (c.frames, c.target_frames, c.case.clone());
     if surface_review::pair(world, frame, &case) {return;}
+    if case.starts_with("art:") { art_review::frame(world, frame, end, &case); return; }
     if case.starts_with("ice-sound:"){crate::planet::ice_review::frame(world,frame,&case);return;}
     if case.starts_with("scanner:"){scanner_review::frame(world,frame,&case);return;}
     if case.starts_with("volume:surface") { surface_review::step(world,frame,&case);return;}
