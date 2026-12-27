@@ -258,13 +258,16 @@ function Proof([object]$r,[string]$kind){
  if($kind-eq'Seed'){
   if(!(@($lines|Where-Object {$_-match 'GROVE_PAIR_SEED seed=42 unmodified=true actual_save_request=true'}).Count -eq1) -or !(@($lines|Where-Object {$_-match 'Spielstand gespeichert'}).Count)){throw 'Seed did not save actual unmodified world.'}
  }else{
-  $obs=@($lines|Where-Object {$_ -match "GROVE_PAIR_OBSERVATION kind=$kind view=(ground|flight) fingerprint=\S+.*mesh_parts=[1-9]\d* inherited_visible=true camera_detail=true"})
+  $obs=@($lines|Where-Object {$_ -match "GROVE_PAIR_OBSERVATION kind=$kind view=(ground|flight) fingerprint=\S+.*mesh_parts=[1-9]\d* inherited_visible=true camera_detail=true.*rendered_ground=true left_ground=[\d.]+ right_ground=[\d.]+"})
   foreach($phase in @('ground','flight')){
    $one=@($obs|Where-Object {$_ -match "view=$phase fingerprint=([^ ]+)"})
    if($one.Count-ne1){throw "Missing unique real $kind $phase observation."}
    $null=$one[0] -match 'fingerprint=([^ ]+)';$fingerprints+=@($Matches[1])
   }
   if($fingerprints[0]-ne$fingerprints[1]){throw 'Observed real tree/receipt changed between views.'}
+  foreach($phase in @('ground','flight')){
+   if(@($lines|Where-Object {$_-match "GROVE_PAIR_RENDER_FRAME kind=$kind view=$phase .*accepted=true"}).Count-ne1){throw "Missing unique actual rendered $kind $phase ground-pixel acceptance."}
+  }
   $png=Png $r.png;$ground=Png (Join-Path $r.dir 'view-ground.png')
   if(!$png -or !$ground -or $png.size-ne$Size -or $ground.size-ne$Size){throw "Missing actual native $kind ground or flight PNG."}
   $complete=@($lines|Where-Object {$_ -match "GROVE_PAIR_COMPLETE kind=$kind real_ground_and_flight=true"}).Count -eq1
