@@ -842,6 +842,12 @@ impl ReactionRuntime {
             .filter(|i| i.epoch == epoch && self.fault.is_none())
             .map(|i| &i.mass)
     }
+    pub fn frozen_records(&self, epoch: u64) -> Option<(u64, &[SourceRecord])> {
+        self.installed
+            .as_ref()
+            .filter(|i| i.epoch == epoch && self.fault.is_none())
+            .map(|i| (i.catalog.identity(), i.catalog.records()))
+    }
     pub fn confirmed_rows(&self, epoch: u64) -> Option<(&[SourceRecord], Vec<SourceState>)> {
         self.installed
             .as_ref()
@@ -1079,6 +1085,9 @@ impl GuestReactionView {
     }
     pub(crate) fn rebind_epoch(&mut self, epoch: u64) {
         self.epoch = epoch;
+    }
+    pub fn frozen_records(&self, epoch: u64) -> Option<(u64, &[SourceRecord])> {
+        (self.epoch == epoch).then_some((self.catalog.identity(), self.catalog.records()))
     }
     pub fn natural_mass(&self, epoch: u64) -> Option<&NaturalMass> {
         (self.epoch == epoch).then_some(&self.mass)
@@ -1383,6 +1392,208 @@ mod tests {
             max_budget_per_tick_uj: 100_000_000,
             min_volcanic_weight: 0.01,
         }
+    }
+
+    #[test]
+    fn e202_true_source_activation_actual_ordinary_and_zero_credit_natural_receipts() {
+        use super::super::reactions::SourceStatus;
+        use crate::{
+            balancing::strata::ToolFamily,
+            economy::{ledger::Ledger, research::ResearchState},
+            session::types::{HitShape, PlayerId, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let bundle =
+            Balancing::parse_campaign_bundle(include_str!("../../assets/balancing.toml")).unwrap();
+        let frozen = bundle.campaign.as_ref().unwrap();
+        let research = ResearchState::from_frozen(frozen).unwrap();
+        let mut values = bundle.values;
+        values.welt.radius_m = 100.;
+        values.welt.hex_ziel_m2 = 25.;
+        let mut cfg = config();
+        cfg.source_budget_uj = 90_000_000_000;
+        cfg.pulse_uj = 30_000_000_000;
+        cfg.max_budget_per_tick_uj = 30_000_000_000;
+        let (grid, mut world, catalog) = [42_u64, 77, 202]
+            .into_iter()
+            .find_map(|seed| {
+                let (g, w) = new_world(seed);
+                let c = FrozenReactionCatalog::generate_new(Role::Host, &w, &g, cfg.clone(), 180)
+                    .unwrap();
+                c.records()
+                    .iter()
+                    .any(|r| r.kind == SourceKind::Geothermal)
+                    .then_some((g, w, c))
+            })
+            .expect("actual generated volcanic anchored source");
+        let r = *catalog
+            .records()
+            .iter()
+            .find(|r| r.kind == SourceKind::Geothermal)
+            .map(|r| &r.source)
+            .unwrap();
+        let direction = catalog
+            .records()
+            .iter()
+            .find(|v| v.source == r)
+            .unwrap()
+            .direction;
+        let assets = verified_packaged_art(&catalog).unwrap();
+        let mut runtime =
+            ReactionRuntime::install_new(Role::Host, 7, catalog, &world, &grid, &assets, |id| {
+                Some(Cause::Natural(id))
+            })
+            .unwrap();
+        let mut wallet = Ledger::default();
+        wallet.money = values.wirtschaft.startgeld;
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 8_000_000_000_000,
+        };
+        let ordinary = VolumeHit {
+            surface: SurfaceHit {
+                cause: Cause::Player(PlayerId::HOST),
+                shape: HitShape::Disc {
+                    center: direction,
+                    radius_m: 0.43,
+                },
+                max_area_m2: None,
+                thermal: Some(thermal),
+            },
+            thermal,
+        };
+        // A normal call cannot impersonate the dedicated natural actor.
+        let mut injected = ordinary;
+        injected.surface.cause = Cause::Natural(r);
+        assert!(
+            world
+                .process_with_research(
+                    &grid,
+                    &values,
+                    &mut wallet,
+                    &[injected],
+                    Some(frozen),
+                    Some(&research)
+                )
+                .is_err()
+        );
+        assert_eq!(world.simulation_tick, 0);
+        // Real source activation requires genuine purchased-independent local
+        // confirmed environmental cover crossing caused by existing actor work.
+        for _ in 0..8 {
+            runtime.prepare_tick(Role::Host, 7, &world, &grid).unwrap();
+            let (report, receipt) = world
+                .process_with_environment(
+                    &grid,
+                    &values,
+                    &mut wallet,
+                    &[ordinary],
+                    frozen,
+                    &research,
+                    &runtime,
+                    Role::Host,
+                    7,
+                )
+                .unwrap();
+            runtime
+                .finish_confirmed(Role::Host, 7, &world, &grid, &report, receipt.as_ref())
+                .unwrap();
+            let state = runtime
+                .confirmed_rows(7)
+                .unwrap()
+                .1
+                .into_iter()
+                .find(|s| s.source == r)
+                .unwrap();
+            if state.status == SourceStatus::Active {
+                break;
+            }
+        }
+        assert!(
+            runtime
+                .confirmed_rows(7)
+                .unwrap()
+                .1
+                .iter()
+                .any(|s| s.source == r && s.status == SourceStatus::Active),
+            "real complete source footprint crossed via direct confirmed work"
+        );
+        let original_income = world.accounting.income_totals();
+        let prior_mass = world.removed_m3();
+        let mut confirmed = None;
+        // File-backed real source has no player credit. Pure actual natural
+        // pulses can remove ice, advance physical field accounting, no money.
+        for _ in 0..4 {
+            let offers = runtime.prepare_tick(Role::Host, 7, &world, &grid).unwrap();
+            assert!(
+                offers
+                    .iter()
+                    .all(|h| matches!(h.surface.cause, Cause::Natural(_)))
+            );
+            let (report, receipt) = world
+                .process_with_environment(
+                    &grid,
+                    &values,
+                    &mut wallet,
+                    &[],
+                    frozen,
+                    &research,
+                    &runtime,
+                    Role::Host,
+                    7,
+                )
+                .unwrap();
+            runtime
+                .finish_confirmed(Role::Host, 7, &world, &grid, &report, receipt.as_ref())
+                .unwrap();
+            if let Some(paid) = receipt {
+                assert!(
+                    report
+                        .deltas
+                        .iter()
+                        .all(|d| matches!(d.cause, Cause::Natural(_)))
+                );
+                assert_eq!(paid.total_money(), 0.);
+                confirmed = Some(paid);
+                break;
+            }
+        }
+        let confirmed = confirmed.expect("actual positive environmental melt, never a no-op");
+        assert!(world.removed_m3() > prior_mass);
+        assert_eq!(world.accounting.income_totals(), original_income);
+        let mass = runtime.natural_mass(7).unwrap().clone();
+        assert!(mass.direct.iter().any(|&v| v > 0));
+        mass.verify(world.geology_income.as_ref()).unwrap();
+        assert!(
+            NaturalMass::default()
+                .verify(world.geology_income.as_ref())
+                .is_err()
+        );
+        let bytes = runtime
+            .capture(Role::Host, 7, &world, &grid)
+            .unwrap()
+            .unwrap();
+        let restored =
+            ReactionRuntime::restore(Role::Host, 8, &bytes, &world, &grid, &assets, |id| {
+                Some(Cause::Natural(id))
+            })
+            .unwrap();
+        assert_eq!(restored.natural_mass(8), Some(&mass));
+        let guest =
+            GuestReactionView::from_confirmed(Role::Guest, 9, &bytes, &world, &grid).unwrap();
+        assert_eq!(guest.natural_mass(9), Some(&mass));
+        assert!(GuestReactionView::from_confirmed(Role::Host, 9, &bytes, &world, &grid).is_err());
+        assert_eq!(world.accounting.last_seq(), Some(confirmed.seq));
+        let mut bad = bytes.clone();
+        bad.truncate(bad.len() - 1);
+        assert!(GuestReactionView::from_confirmed(Role::Guest, 9, &bad, &world, &grid).is_err());
+        eprintln!(
+            "E202 real natural source {:?}, confirmed receipt {} physical m3 {:.6} -> {:.6}, exact zero credit and host/guest archived source mass",
+            r,
+            confirmed.seq,
+            prior_mass,
+            world.removed_m3()
+        );
     }
 
     #[test]

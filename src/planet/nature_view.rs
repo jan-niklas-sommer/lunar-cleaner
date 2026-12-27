@@ -165,6 +165,7 @@ struct Cache {
     zones: ExclusionZones,
     protected_gap: Option<f64>,
     discovery_world: Option<u64>,
+    natural_world: Option<u64>,
     warned: BTreeSet<HexId>,
     selection_eye: Option<DVec3>,
     selection_dirty: bool,
@@ -686,7 +687,7 @@ fn refresh_fields(
     players: Option<Res<Players>>,
     fleet: Option<Res<Fleet>>,
     buildings: Option<Res<Buildings>>,
-    (discoveries, strategy): (Option<Res<super::discoveries::DiscoveryLayout>>, Option<Res<super::strategy_camera_runtime::StrategyCameraRuntime>>),
+    (discoveries, strategy, natural, guest_natural): (Option<Res<super::discoveries::DiscoveryLayout>>, Option<Res<super::strategy_camera_runtime::StrategyCameraRuntime>>,Option<Res<super::reaction_runtime::ReactionRuntime>>,Option<Res<super::reaction_runtime::GuestReactionView>>),
     values: Res<Balancing>,
     epoch: Option<Res<SnapshotEpoch>>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -760,10 +761,13 @@ fn refresh_fields(
     // Replicated identical buildings must not restart the candidate jobs.
     let gap = values.versorgung.bauabstand_m;
     let discovery_world=discoveries.as_ref().filter(|l|l.same_world(volume,&grid)).map(|l|l.world);
+    let natural_records=epoch.and_then(|e|natural.as_deref().and_then(|r|r.frozen_records(e)).or_else(||guest_natural.as_deref().and_then(|r|r.frozen_records(e))));
+    let natural_world=natural_records.map(|(id,_)|id);
     if cache.protected_gap != Some(gap)
         || cache.discovery_world!=discovery_world
+        || cache.natural_world!=natural_world
         || buildings.as_ref().is_some_and(|b| b.is_changed())
-        || (buildings.is_none() && discovery_world.is_none() && !cache.zones.protected.is_empty())
+        || (buildings.is_none() && discovery_world.is_none() && natural_world.is_none() && !cache.zones.protected.is_empty())
     {
         let mut next = buildings
             .as_deref()
@@ -771,8 +775,16 @@ fn refresh_fields(
         if let Some(layout)=discoveries.as_ref().filter(|l|Some(l.world)==discovery_world){
             next.extend(layout.nature_exclusions());
         }
+        if let Some((_,records))=natural_records {
+            for r in records {
+                let a=super::reaction_runtime::source_art_spec(r.kind);
+                let forecast= f64::from(a.footprint_mm)/1000. * grid.radius()/(r.ground_mm as f64/1000.) / r.normal.dot(r.direction).max(0.8);
+                if forecast.is_finite()&&forecast>0.{next.push(super::regrowth::ExclusionZone{direction:r.direction,radius_m:forecast});}
+            }
+        }
         cache.protected_gap = Some(gap);
         cache.discovery_world=discovery_world;
+        cache.natural_world=natural_world;
         let old = &cache.zones.protected;
         if old.len() != next.len()
             || !old

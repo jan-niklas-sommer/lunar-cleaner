@@ -38,6 +38,6 @@ impl Plugin for ModelsPlugin {
             tech_finish::TechFinishPlugin,
             wear::WearPlugin,
         ));
-        app.add_plugins(vehicle_customization::VehicleCustomizationPlugin);
+        app.add_plugins((vehicle_customization::VehicleCustomizationPlugin,crate::planet::reaction_visual::ReactionVisualPlugin));
     }
 }

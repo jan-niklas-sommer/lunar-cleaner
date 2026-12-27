@@ -3,6 +3,7 @@ pub mod discovery_runtime;
 pub mod strategy_camera;
 pub mod reactions;
 pub mod reaction_runtime;
+pub mod reaction_visual;
 pub mod coast;
 pub mod daylight;
 pub mod discoveries;
