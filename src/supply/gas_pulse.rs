@@ -20,10 +20,7 @@ use serde::{
     Deserialize, Serialize,
     de::{self, SeqAccess, Visitor},
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt,
-};
+use std::{collections::BTreeSet, fmt};
 
 // Accounting precision in this fictional game's existing displayed litres.
 const UNITS_PER_L: u64 = 1_000_000;
@@ -302,10 +299,10 @@ impl FiniteGasReserve {
                     .checked_add(r.tank_spent)
                     .and_then(|v| v.checked_add(r.action_spent))
                     != Some(r.initial)
-                || (r.action_spent > 0) != r.last_action_tick.is_some()
-                || r.last_action_tick
-                    .is_some_and(|t| t > world.simulation_tick)
-                || r.action_spent % self.policy.cost() != 0
+                // There is no verified E202 GasField action adapter yet. An
+                // archive must not invent a successful environmental debit.
+                || r.action_spent != 0
+                || r.last_action_tick.is_some()
                 || (!f.revealed && (r.tank_spent > 0 || r.action_spent > 0))
             {
                 return Err("E204 invalid original field reserve/consumed stock".into());

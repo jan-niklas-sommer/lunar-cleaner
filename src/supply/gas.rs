@@ -49,17 +49,36 @@ pub struct GasNetwork {
     delivered: Delivered,
     // The positional legacy wire remains exactly fields + delivered. New
     // finite mode persists in a separately validated optional sidecar.
-    finite:Option<super::gas_pulse::FiniteGasReserve>,
+    finite: Option<super::gas_pulse::FiniteGasReserve>,
 }
 #[derive(Serialize)]
-struct LegacyGasRef<'a>{fields:&'a [GasField],delivered:&'a Delivered}
-#[derive(Deserialize)]
-struct LegacyGasOwned{fields:Vec<GasField>,delivered:Delivered}
-impl Serialize for GasNetwork{
-    fn serialize<S:Serializer>(&self,s:S)->Result<S::Ok,S::Error>{LegacyGasRef{fields:&self.fields,delivered:&self.delivered}.serialize(s)}
+struct LegacyGasRef<'a> {
+    fields: &'a [GasField],
+    delivered: &'a Delivered,
 }
-impl<'de> Deserialize<'de> for GasNetwork{
-    fn deserialize<D:Deserializer<'de>>(d:D)->Result<Self,D::Error>{let old=LegacyGasOwned::deserialize(d)?;Ok(Self{fields:old.fields,delivered:old.delivered,finite:None})}
+#[derive(Deserialize)]
+struct LegacyGasOwned {
+    fields: Vec<GasField>,
+    delivered: Delivered,
+}
+impl Serialize for GasNetwork {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        LegacyGasRef {
+            fields: &self.fields,
+            delivered: &self.delivered,
+        }
+        .serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for GasNetwork {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let old = LegacyGasOwned::deserialize(d)?;
+        Ok(Self {
+            fields: old.fields,
+            delivered: old.delivered,
+            finite: None,
+        })
+    }
 }
 
 /// Liter, die jeder Anschluss in diesem Tick schon geliefert hat. Nur für den
@@ -96,25 +115,80 @@ struct TapOffer {
 
 /// Exact actual delivery from the selected existing source/tap. E136
 /// presentation consumes this receipt only, not a second topology query.
-#[derive(Clone,Copy,Debug,PartialEq)]
-pub(crate) struct GasDeliveryReceipt{
-    pub source:BuildingId,pub tap:BuildingId,pub position:DVec3,pub delivered_l:f64,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GasDeliveryReceipt {
+    pub source: BuildingId,
+    pub tap: BuildingId,
+    pub position: DVec3,
+    pub delivered_l: f64,
 }
 
 impl GasNetwork {
-    pub fn finite_reserve(&self)->Option<&super::gas_pulse::FiniteGasReserve>{self.finite.as_ref()}
-    pub(crate) fn install_fresh_finite(&mut self,role:crate::session::Role,mode:&crate::session::mode::ModeRecord,world:&crate::planet::volume_round::VolumeRound,grid:&PlanetGrid,policy:super::gas_pulse::GasReservePolicy)->Result<(),String>{
-        if self.finite.is_some()||!self.delivered.0.is_empty(){return Err("E204 cannot refill existing finite/delivered source".into());}
-        let prepared=super::gas_pulse::FiniteGasReserve::fresh(role,mode,world,grid,&self.fields,policy)?;self.finite=Some(prepared);Ok(())
+    pub fn finite_reserve(&self) -> Option<&super::gas_pulse::FiniteGasReserve> {
+        self.finite.as_ref()
     }
-    pub(crate) fn restore_finite(&mut self,mode:&crate::session::mode::ModeRecord,world:&crate::planet::volume_round::VolumeRound,grid:&PlanetGrid,bytes:Option<&[u8]>)->Result<(),String>{
-        let next=bytes.map(|b|super::gas_pulse::FiniteGasReserve::decode(b,mode,world,grid,&self.fields)).transpose()?;
-        if let Some(old)=self.finite.as_ref(){next.as_ref().ok_or("E204 cannot discard active finite reserve")?.extends(old)?;}
-        self.finite=next;Ok(())
+    pub(crate) fn install_fresh_finite(
+        &mut self,
+        role: crate::session::Role,
+        mode: &crate::session::mode::ModeRecord,
+        world: &crate::planet::volume_round::VolumeRound,
+        grid: &PlanetGrid,
+        policy: super::gas_pulse::GasReservePolicy,
+    ) -> Result<(), String> {
+        if self.finite.is_some() || !self.delivered.0.is_empty() {
+            return Err("E204 cannot refill existing finite/delivered source".into());
+        }
+        let prepared = super::gas_pulse::FiniteGasReserve::fresh(
+            role,
+            mode,
+            world,
+            grid,
+            &self.fields,
+            policy,
+        )?;
+        self.finite = Some(prepared);
+        Ok(())
     }
-    fn source_field<'a>(&'a self,buildings:&Buildings,source:BuildingId)->Option<&'a GasField>{
-        let BuildKind::Gasanschluss{field}=buildings.all.get(&source)?.kind else{return None};
-        self.fields.get(field.0 as usize).filter(|f|f.id==field&&f.revealed)
+    pub(crate) fn restore_finite(
+        &mut self,
+        mode: &crate::session::mode::ModeRecord,
+        world: &crate::planet::volume_round::VolumeRound,
+        grid: &PlanetGrid,
+        expected: Option<&super::gas_pulse::GasReservePolicy>,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), String> {
+        // Supply the authoritative detached frozen profile, not a local TOML
+        // reread or the reserve's own claimed policy. Existing old worlds
+        // must never silently receive stock or lose a configured finite ledger.
+        if let Some(policy) = expected {
+            policy.validate()?;
+        }
+        let expected = expected.filter(|p| p.enabled);
+        let next = bytes
+            .map(|b| super::gas_pulse::FiniteGasReserve::decode(b, mode, world, grid, &self.fields))
+            .transpose()?;
+        if next.as_ref().map(|state| state.policy()) != expected {
+            return Err("E204 missing reserve or frozen policy mismatch".into());
+        }
+        if let Some(old) = self.finite.as_ref() {
+            next.as_ref()
+                .ok_or("E204 cannot discard active finite reserve")?
+                .extends(old)?;
+        }
+        self.finite = next;
+        Ok(())
+    }
+    fn source_field<'a>(
+        &'a self,
+        buildings: &Buildings,
+        source: BuildingId,
+    ) -> Option<&'a GasField> {
+        let BuildKind::Gasanschluss { field } = buildings.all.get(&source)?.kind else {
+            return None;
+        };
+        self.fields
+            .get(field.0 as usize)
+            .filter(|f| f.id == field && f.revealed)
     }
     /// Liefert tatsächlich getankte Liter für ein Fahrzeug bei `pos` in diesem
     /// Tick. Ein Anschluss je Anfrage: zuerst größte lieferfähige Menge, dann
@@ -143,10 +217,19 @@ impl GasNetwork {
         dt: f64,
         actual_ground: bool,
     ) -> f64 {
-        self.request_at_receipt(buildings,values,pos,wanted_l,dt,actual_ground).map_or(0.,|r|r.delivered_l)
+        self.request_at_receipt(buildings, values, pos, wanted_l, dt, actual_ground)
+            .map_or(0., |r| r.delivered_l)
     }
 
-    pub(crate) fn request_at_receipt(&mut self,buildings:&Buildings,values:&Balancing,pos:DVec3,wanted_l:f64,dt:f64,actual_ground:bool)->Option<GasDeliveryReceipt>{
+    pub(crate) fn request_at_receipt(
+        &mut self,
+        buildings: &Buildings,
+        values: &Balancing,
+        pos: DVec3,
+        wanted_l: f64,
+        dt: f64,
+        actual_ground: bool,
+    ) -> Option<GasDeliveryReceipt> {
         let rate = values.versorgung.gas_l_pro_s;
         let radius = values.versorgung.versorgungsradius_m;
         let budget = rate * dt;
@@ -171,27 +254,43 @@ impl GasNetwork {
                 return 0.0;
             }
             let amount = wanted_l.min((budget - used).max(0.0));
-            let amount=if let Some(reserve)=self.finite.as_ref(){
-                self.source_field(buildings,source).map_or(0.,|field|reserve.available_tank_l(field,amount))
-            }else{amount};
+            let amount = if let Some(reserve) = self.finite.as_ref() {
+                self.source_field(buildings, source)
+                    .map_or(0., |field| reserve.available_tank_l(field, amount))
+            } else {
+                amount
+            };
             // Do not credit a sub-representable transfer that cannot actually
             // advance the budget. A different valid source may still supply it.
             if used + amount > used { amount } else { 0.0 }
         }) else {
             return None;
         };
-        let amount=if self.finite.is_some(){
-            let field=self.source_field(buildings,offer.source).cloned()?;
-            let used=self.delivered.0.get(&offer.source).copied().unwrap_or(0.);
-            let available=wanted_l.min((budget-used).max(0.));
-            let units=self.finite.as_ref().unwrap().available_tank_units(&field,available);
-            let actual=super::gas_pulse::FiniteGasReserve::tank_l(units);
-            if actual<=0.||used+actual<=used{return None;}
+        let amount = if self.finite.is_some() {
+            let field = self.source_field(buildings, offer.source).cloned()?;
+            let used = self.delivered.0.get(&offer.source).copied().unwrap_or(0.);
+            let available = wanted_l.min((budget - used).max(0.));
+            let units = self
+                .finite
+                .as_ref()
+                .unwrap()
+                .available_tank_units(&field, available);
+            let actual = super::gas_pulse::FiniteGasReserve::tank_l(units);
+            if actual <= 0. || used + actual <= used {
+                return None;
+            }
             // Same exact representable amount used for the real shared
             // stock, throughput counter, receipt and receiving consumer.
-            self.finite.as_mut().unwrap().debit_tank_units(&field,units)?
-        }else{offer.amount};
-        if amount<=0.{return None;}
+            self.finite
+                .as_mut()
+                .unwrap()
+                .debit_tank_units(&field, units)?
+        } else {
+            offer.amount
+        };
+        if amount <= 0. {
+            return None;
+        }
         let used = self.delivered.0.entry(offer.source).or_default();
         *used = (*used + amount).min(budget);
         // Der Verbraucher bestimmt die tatsächlich benutzte Zapfstelle.
@@ -204,7 +303,12 @@ impl GasNetwork {
                 _ => break,
             }
         }
-        Some(GasDeliveryReceipt{source:offer.source,tap:offer.tap,position:offer.position,delivered_l:amount})
+        Some(GasDeliveryReceipt {
+            source: offer.source,
+            tap: offer.tap,
+            position: offer.position,
+            delivered_l: amount,
+        })
     }
 
     /// Ob bei `pos` innerhalb von `radius` Metern getankt werden kann.
@@ -243,8 +347,13 @@ impl GasNetwork {
     ) -> Option<(BuildingId, BuildingId, DVec3)> {
         // Geometric/topological inquiry stays independent of the momentary
         // budget; callers finding a tap are not claiming a transfer.
-        self.best_tap(buildings, pos, radius, actual_ground, |source|self.finite.as_ref().map_or(1.,|reserve|self.source_field(buildings,source).map_or(0.,|field|reserve.available_tank_l(field,1.))))
-            .map(|offer| (offer.source, offer.tap, offer.position))
+        self.best_tap(buildings, pos, radius, actual_ground, |source| {
+            self.finite.as_ref().map_or(1., |reserve| {
+                self.source_field(buildings, source)
+                    .map_or(0., |field| reserve.available_tank_l(field, 1.))
+            })
+        })
+        .map(|offer| (offer.source, offer.tap, offer.position))
     }
 
     fn best_tap(
@@ -411,7 +520,7 @@ pub(crate) fn place_fields(
         });
     }
     gas.fields = fields;
-    gas.finite=None;
+    gas.finite = None;
     gas.delivered.0.clear();
     gas.delivered.1.clear();
 }
@@ -1233,5 +1342,333 @@ mod vehicle_supply_tests {
         assert!(!world.resource::<IceWorld>().is_complete(after.hex));
         world.run_system_once(reveal_fields).unwrap();
         assert!(world.resource::<GasNetwork>().fields[0].revealed);
+    }
+    #[test]
+    fn e204_real_generated_reveal_shared_finite_tap_delivery_stale_quote_and_restore() {
+        use crate::{
+            economy::ledger::Ledger,
+            planet::excavation::VolumeHit,
+            session::{
+                Players, Role,
+                mode::{ModePreview, ModeRecord, Rules, WorldMode},
+            },
+            supply::gas_pulse::{self, GasReservePolicy, PulseUnavailable},
+            tools::thermal,
+        };
+        let values = values();
+        let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
+        let ice = thermal::fixture_volume_ice(&values, &grid);
+        let home = crate::game::home_base::HomeBase::preview(&grid, &values.homebase);
+        let actual = ice.volume().unwrap();
+        let rules = Rules {
+            seed: actual.profile.seed,
+            balancing: &values,
+            volume: Some(&actual.profile),
+            campaign: None,
+        };
+        let ctx = crate::test_world::Context::default();
+        let mode = ModeRecord::create(
+            &ModePreview::inspect(WorldMode::Freeplay, rules, &ctx).unwrap(),
+            rules,
+            &ctx,
+        )
+        .unwrap();
+        assert!(!mode.prospectively_eligible());
+        let mut policy =
+            GasReservePolicy::from_canonical_toml(include_str!("../../assets/balancing.toml"))
+                .unwrap()
+                .unwrap();
+        assert!(
+            !policy.enabled,
+            "ordinary stock source must remain unchanged"
+        );
+        policy.enabled = true;
+        policy.initial_game_l = 3;
+        policy.action_cost_game_l = 1;
+        let mut world = World::new();
+        world.insert_resource(grid);
+        world.insert_resource(values);
+        world.insert_resource(ice);
+        world.insert_resource(home);
+        world.insert_resource(RoundInfo { seed: 42 });
+        world.init_resource::<GasNetwork>();
+        world.init_resource::<TickThaw>();
+        world.init_resource::<Ledger>();
+        world.run_system_once(place_fields).unwrap();
+        prepare_new_volume_fields(&mut world);
+        let field = world.resource::<GasNetwork>().fields[0].clone();
+        assert!(!field.revealed);
+        let original = postcard::to_stdvec(world.resource::<GasNetwork>()).unwrap();
+        world.resource_scope(|w, mut gas: Mut<GasNetwork>| {
+            gas.install_fresh_finite(
+                Role::Host,
+                &mode,
+                w.resource::<IceWorld>().volume().unwrap(),
+                w.resource::<PlanetGrid>(),
+                policy.clone(),
+            )
+            .unwrap();
+            // Old wire bytes remain exactly unchanged despite true local stock.
+            assert_eq!(postcard::to_stdvec(&*gas).unwrap(), original);
+            let old_wire: GasNetwork = postcard::from_bytes(&original).unwrap();
+            assert!(old_wire.finite_reserve().is_none());
+            assert_eq!(
+                gas.finite_reserve().unwrap().remaining_game_l(field.id),
+                Some(3.)
+            );
+            assert!(
+                gas.install_fresh_finite(
+                    Role::Host,
+                    &mode,
+                    w.resource::<IceWorld>().volume().unwrap(),
+                    w.resource::<PlanetGrid>(),
+                    policy.clone()
+                )
+                .is_err()
+            );
+        });
+        // Same confirmed local E109 reveal path as existing regression: real
+        // generated column removal, not a synthetic revealed GasField flag.
+        let (report, receipt) = world.resource_scope(|w, mut ice: Mut<IceWorld>| {
+            w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                let volume = ice.volume_mut().unwrap();
+                let thermal =
+                    thermal::vehicle_hit(&volume.profile, "raumschiff", std::f64::consts::PI * 4.)
+                        .unwrap();
+                let h = VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Disc {
+                            center: field.pos.normalize(),
+                            radius_m: 2.,
+                        },
+                        max_area_m2: None,
+                        thermal: Some(thermal),
+                    },
+                    thermal,
+                };
+                volume
+                    .process(
+                        w.resource::<PlanetGrid>(),
+                        w.resource::<Balancing>(),
+                        &mut ledger,
+                        &[h],
+                    )
+                    .unwrap()
+            })
+        });
+        assert!(receipt.is_some() && !report.deltas.is_empty());
+        world.insert_resource(TickVolume {
+            deltas: report.deltas,
+            contacts: report.contacts,
+            receipt,
+        });
+        world.run_system_once(reveal_fields).unwrap();
+        let f = world.resource::<GasNetwork>().fields[0].clone();
+        assert!(f.revealed);
+        let mut buildings = Buildings::default();
+        insert_building(
+            &mut buildings,
+            1,
+            BuildKind::Gasanschluss { field: f.id },
+            f.pos,
+        );
+        let tap = f.pos + f.pos.normalize().any_orthonormal_vector() * 1.5;
+        insert_building(
+            &mut buildings,
+            2,
+            BuildKind::Pipeline {
+                from: BuildingId(1),
+            },
+            tap,
+        );
+        let mut players = Players::default();
+        let pose = PlayerPose {
+            pos: f.pos,
+            look: f.pos.normalize().any_orthonormal_vector(),
+        };
+        players.join(PlayerId::HOST, pose);
+        players.join(PlayerId::GUEST, pose);
+        let quote = |w: &World, actor| {
+            gas_pulse::preview(
+                Role::Host,
+                7,
+                &mode,
+                w.resource::<IceWorld>().volume().unwrap(),
+                w.resource::<PlanetGrid>(),
+                &players,
+                w.resource::<GasNetwork>(),
+                &buildings,
+                &GasFlow::default(),
+                w.resource::<Balancing>(),
+                actor,
+                f.id,
+            )
+            .unwrap()
+        };
+        let host_quote = quote(&world, PlayerId::HOST);
+        let guest_quote = quote(&world, PlayerId::GUEST);
+        assert_eq!(host_quote.reserve_game_l, Some(3.));
+        assert_eq!(host_quote.connected_taps, 2);
+        assert_eq!(
+            host_quote.blocked,
+            PulseUnavailable::NoEnvironmentalSourceAdapter
+        );
+        assert_eq!(
+            gas_pulse::confirm_preview(&host_quote, &host_quote, PlayerId::HOST),
+            Err(PulseUnavailable::NoEnvironmentalSourceAdapter)
+        );
+        assert_eq!(
+            gas_pulse::confirm_preview(&host_quote, &host_quote, PlayerId::GUEST),
+            Err(PulseUnavailable::StaleConfirmation)
+        );
+        let before = world
+            .resource::<GasNetwork>()
+            .finite_reserve()
+            .unwrap()
+            .encode()
+            .unwrap();
+        let legacy = postcard::to_stdvec(world.resource::<GasNetwork>()).unwrap();
+        let budget = world.resource::<Balancing>().versorgung.gas_l_pro_s;
+        world.resource_scope(|w, mut gas: Mut<GasNetwork>| {
+            let first = gas
+                .request_at_receipt(
+                    &buildings,
+                    w.resource::<Balancing>(),
+                    tap,
+                    budget.min(1.25),
+                    1.,
+                    true,
+                )
+                .expect("actual tap allocation");
+            assert_eq!(first.source, BuildingId(1));
+            assert_eq!(first.tap, BuildingId(2));
+            assert_eq!(first.position, tap);
+            let second = gas.request_at(
+                &buildings,
+                w.resource::<Balancing>(),
+                f.pos,
+                budget,
+                1.,
+                true,
+            );
+            assert!((first.delivered_l + second - budget.min(3.)).abs() < 2e-6);
+            assert_eq!(
+                postcard::to_stdvec(&*gas).unwrap(),
+                legacy,
+                "finite runtime quantities never changed legacy DTO"
+            );
+        });
+        // Both actual actors' explicit old quotes are stale after a real
+        // simultaneous tank draw: not one further stock debit from preview.
+        for (old, actor) in [(host_quote, PlayerId::HOST), (guest_quote, PlayerId::GUEST)] {
+            assert_eq!(
+                gas_pulse::confirm_preview(&old, &quote(&world, actor), actor),
+                Err(PulseUnavailable::StaleConfirmation)
+            );
+        }
+        world.run_system_once(reset_budget).unwrap();
+        world.resource_scope(|w, mut gas: Mut<GasNetwork>| {
+            let rest = gas
+                .finite_reserve()
+                .unwrap()
+                .remaining_game_l(f.id)
+                .unwrap();
+            let actual = gas.request_at(&buildings, w.resource::<Balancing>(), tap, 100., 1., true);
+            assert!((actual - rest).abs() < 2e-6);
+            assert_eq!(
+                gas.finite_reserve().unwrap().remaining_game_l(f.id),
+                Some(0.)
+            );
+            assert_eq!(
+                gas.request_at(&buildings, w.resource::<Balancing>(), f.pos, 100., 1., true),
+                0.
+            );
+            assert!(!gas.has_supply(&buildings, w.resource::<Balancing>(), f.pos, 5.));
+            assert!(
+                gas.restore_finite(
+                    &mode,
+                    w.resource::<IceWorld>().volume().unwrap(),
+                    w.resource::<PlanetGrid>(),
+                    Some(&policy),
+                    Some(&before)
+                )
+                .is_err(),
+                "no retroactive reserve refill"
+            );
+            assert!(
+                gas.restore_finite(
+                    &mode,
+                    w.resource::<IceWorld>().volume().unwrap(),
+                    w.resource::<PlanetGrid>(),
+                    Some(&policy),
+                    None
+                )
+                .is_err()
+            );
+            let mut blobs = Vec::new();
+            assert!(
+                gas_pulse::append_reserve_blob(&gas, &mut blobs)
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(gas_pulse::append_reserve_blob(&gas, &mut blobs).is_err());
+            let sidecar = gas_pulse::take_reserve_blob(&mut blobs).unwrap().unwrap();
+            let mut restored: GasNetwork = postcard::from_bytes(&legacy).unwrap();
+            assert!(restored.finite_reserve().is_none());
+            assert!(
+                restored
+                    .restore_finite(
+                        &mode,
+                        w.resource::<IceWorld>().volume().unwrap(),
+                        w.resource::<PlanetGrid>(),
+                        Some(&policy),
+                        None
+                    )
+                    .is_err()
+            );
+            assert!(
+                restored
+                    .restore_finite(
+                        &mode,
+                        w.resource::<IceWorld>().volume().unwrap(),
+                        w.resource::<PlanetGrid>(),
+                        None,
+                        Some(&sidecar)
+                    )
+                    .is_err()
+            );
+            let mut wrong_policy = policy.clone();
+            wrong_policy.initial_game_l += 1;
+            assert!(
+                restored
+                    .restore_finite(
+                        &mode,
+                        w.resource::<IceWorld>().volume().unwrap(),
+                        w.resource::<PlanetGrid>(),
+                        Some(&wrong_policy),
+                        Some(&sidecar)
+                    )
+                    .is_err()
+            );
+            restored
+                .restore_finite(
+                    &mode,
+                    w.resource::<IceWorld>().volume().unwrap(),
+                    w.resource::<PlanetGrid>(),
+                    Some(&policy),
+                    Some(&sidecar),
+                )
+                .unwrap();
+            assert_eq!(restored.finite_reserve(), gas.finite_reserve());
+            assert_eq!(
+                restored.request_at(&buildings, w.resource::<Balancing>(), tap, 100., 1., true),
+                0.
+            );
+        });
+        eprintln!(
+            "E204 actual generated field {} revealed by real confirmed local E97 removal; shared tap delivery consumed exactly 3 game litres, dual stale confirmation blocked, zero reserve restored without rebooking",
+            f.id.0
+        );
     }
 }
