@@ -979,28 +979,33 @@ enum EditorAction {
 }
 #[derive(Resource, Default)]
 struct EditorArt {
-    book: Handle<Image>,
+    book: Option<Handle<Image>>,
+    cover_ready:bool,
     rest: Handle<Image>,
     primary: Handle<Image>,
-    land: Handle<Image>,
-    ice: Handle<Image>,
+    // Handle::default is Bevy's shared white image, NOT a new texture.
+    // Allocate both layers independently, then reuse their owned handles.
+    land: Option<Handle<Image>>,
+    ice: Option<Handle<Image>>,
     version: Option<Version>,
+    rendered:Option<(Version,EditorPage,Option<&'static str>,usize)>,
 }
+#[derive(Component,Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct EditorAtlas{version:Version,layer:MapLayer}
 fn load_art(server: Option<Res<AssetServer>>, mut art: ResMut<EditorArt>) {
     if let Some(s) = server {
-        art.book = s.load(BOOK);
+        art.book = Some(s.load(BOOK));
         art.rest = s.load(BUTTON);
         art.primary = s.load(PRIMARY);
     }
 }
 fn update_image(e: &FreeplayEditor, art: &mut EditorArt, images: Option<&mut Assets<Image>>) {
-    if art.version == Some(e.version) {
-        return;
-    }
     let Some(p) = e.current_preview() else { return };
     let Some(images) = images else { return };
+    if art.version == Some(e.version)&&[art.land.as_ref(),art.ice.as_ref()].into_iter()
+        .all(|h|h.is_some_and(|h|images.get(h).is_some())) { return; }
     let make = |bytes: Vec<u8>| {
-        Image::new(
+        let mut image=Image::new(
             Extent3d {
                 width: p.width,
                 height: p.height,
@@ -1010,20 +1015,85 @@ fn update_image(e: &FreeplayEditor, art: &mut EditorArt, images: Option<&mut Ass
             bytes,
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::default(),
-        )
+        );
+        image.sampler=bevy::image::ImageSampler::nearest();
+        image
     };
-    // Reuse handles rather than leave a new image asset for every edit.
-    if let Some(mut old) = images.get_mut(&art.land) {
-        *old = make(p.land.clone())
-    } else {
-        art.land = images.add(make(p.land.clone()))
-    }
-    if let Some(mut old) = images.get_mut(&art.ice) {
-        *old = make(p.ice.clone())
-    } else {
-        art.ice = images.add(make(p.ice.clone()))
-    }
+    // Never update a default or another system's image asset.
+    if let Some(mut old)=art.land.as_ref().and_then(|h|images.get_mut(h)){
+        *old=make(p.land.clone());
+    }else{art.land=Some(images.add(make(p.land.clone())));}
+    if let Some(mut old)=art.ice.as_ref().and_then(|h|images.get_mut(h)){
+        *old=make(p.ice.clone());
+    }else{art.ice=Some(images.add(make(p.ice.clone())));}
     art.version = Some(e.version);
+}
+/// Native E237 proof describes sample pixels of the exact current generated
+/// image on the actual laid-out UI node. Merely having a completed CPU
+/// preview is not a GPU visibility proof (the old shared white placeholder
+/// satisfied that earlier gate).
+#[derive(Clone,Debug)]
+pub(crate) struct AtlasProof{
+    pub entity:Entity,
+    pub marker:EditorAtlas,
+    samples:Vec<([u32;2],[u8;3])>,
+}
+impl AtlasProof{
+    pub fn matches_pixels(&self,width:u32,height:u32,rgb:&[u8])->bool{
+        if rgb.len()!=width as usize*height as usize*3||self.samples.len()<48{return false}
+        let mut matched=0usize;
+        let mut colored=0usize;
+        for &([x,y],want) in &self.samples{
+            if x>=width||y>=height{return false}
+            // A 1px neighborhood tolerates real nearest-texel rounding and
+            // minor color-space conversion, not the white loading texture.
+            let good=(y.saturating_sub(1)..=(y+1).min(height-1)).any(|yy|
+                (x.saturating_sub(1)..=(x+1).min(width-1)).any(|xx|{
+                    let i=(yy as usize*width as usize+xx as usize)*3;
+                    (0..3).all(|c|rgb[i+c].abs_diff(want[c])<=34)
+                }));
+            if good{
+                matched+=1;
+                if want.iter().any(|&v|v<165){colored+=1;}
+            }
+        }
+        matched*5>=self.samples.len()*4&&colored>=12
+    }
+}
+pub(crate) fn atlas_review_witness(world:&mut World,size:(u32,u32))->Option<AtlasProof>{
+    use bevy::ui::{CalculatedClip,ComputedUiRenderTargetInfo,UiGlobalTransform};
+    let (marker,handle,source,w,h)={
+        let editor=world.get_resource::<FreeplayEditor>()?;
+        let p=editor.current_preview()?;
+        let art=world.get_resource::<EditorArt>()?;
+        if art.version!=Some(editor.version){return None}
+        let (handle,data)=if editor.layer==MapLayer::Land{(art.land.as_ref()?,&p.land)}else{(art.ice.as_ref()?,&p.ice)};
+        let assets=world.get_resource::<Assets<Image>>()?;
+        let image=assets.get(handle)?;
+        if image.texture_descriptor.size.width!=p.width||image.texture_descriptor.size.height!=p.height
+            ||image.data.as_deref()!=Some(data.as_slice()){return None}
+        (EditorAtlas{version:editor.version,layer:editor.layer},handle.clone(),data.clone(),p.width,p.height)
+    };
+    let mut q=world.query::<(Entity,&EditorAtlas,&ImageNode,&ComputedNode,&UiGlobalTransform,&InheritedVisibility,&ComputedUiRenderTargetInfo,Option<&CalculatedClip>)>();
+    let mut rows=q.iter(world).filter(|(_,m,image,node,_,visible,info,_)|**m==marker&&image.image==handle
+        &&!node.is_empty()&&visible.get()&&info.physical_size()==UVec2::new(size.0,size.1));
+    let (entity,_,_,node,transform,_,_,clip)=rows.next()?;
+    if rows.next().is_some(){return None}
+    let content=node.content_box();
+    if content.size().x<120.||content.size().y<60.{return None}
+    let mut samples=Vec::new();
+    for sy in (2..h.saturating_sub(2)).step_by(6){
+        for sx in (2..w.saturating_sub(2)).step_by(8){
+            let uv=Vec2::new((sx as f32+0.5)/w as f32,(sy as f32+0.5)/h as f32);
+            let xy=transform.affine().transform_point2(content.min+content.size()*uv);
+            if !xy.is_finite()||xy.x<1.||xy.y<1.||xy.x>=size.0 as f32-1.||xy.y>=size.1 as f32-1.
+                ||clip.is_some_and(|c|!c.contains_point(xy)){return None}
+            let i=(sy as usize*w as usize+sx as usize)*4;
+            if source[i+3]!=255{return None}
+            samples.push(([xy.x.floor() as u32,xy.y.floor() as u32],[source[i],source[i+1],source[i+2]]));
+        }
+    }
+    (samples.len()>=48).then_some(AtlasProof{entity,marker,samples})
 }
 fn label(p: &mut ChildSpawnerCommands, s: impl Into<String>, role: TypeRole) {
     theme::label_color(p, s, role, INK)
@@ -1050,7 +1120,7 @@ fn section() -> (Node, BackgroundColor, BorderColor) {
             border_radius: BorderRadius::all(px(7.)),
             ..default()
         },
-        BackgroundColor(Color::srgb_u8(237, 236, 202)),
+        BackgroundColor(Color::srgb_u8(223,235,216)),
         BorderColor::all(INK.with_alpha(0.35)),
     )
 }
@@ -1095,7 +1165,7 @@ fn button(
         .with_visual_box(VisualBox::BorderBox),
     ));
     if disabled {
-        b.insert(InteractionDisabled);
+        b.insert(InteractionDisabled).remove::<TabIndex>();
     }
     b.with_children(|b| label(b, text, TypeRole::Body));
 }
@@ -1116,9 +1186,10 @@ fn input(p: &mut ChildSpawnerCommands, value: &str, search: bool, key: &str) {
         Node {
             min_width: px(100.),
             min_height: px(36.),
+            max_height: if search{px(42.)}else{Val::Auto},
             flex_grow: 1.,
             border: UiRect::all(px(2.)),
-            padding: px(7.).all(),
+            padding: UiRect::axes(px(7.),px(4.)),
             overflow: Overflow::clip_x(),
             border_radius: BorderRadius::all(px(5.)),
             ..default()
@@ -1508,7 +1579,7 @@ fn preview_card(p: &mut ChildSpawnerCommands, e: &FreeplayEditor, art: &EditorAr
         c.spawn(row()).with_children(|r| {
             button(
                 r,
-                l.text("Biom & Wasser nach Tau", "Biome & water after thaw"),
+                l.text("Biome & Tauwasser", "Biomes & thaw water"),
                 EditorAction::Layer(MapLayer::Land),
                 "land",
                 e.layer == MapLayer::Land,
@@ -1517,7 +1588,7 @@ fn preview_card(p: &mut ChildSpawnerCommands, e: &FreeplayEditor, art: &EditorAr
             );
             button(
                 r,
-                l.text("Eisdicke beim Start", "Initial ice depth"),
+                l.text("Eisdicke", "Ice depth"),
                 EditorAction::Layer(MapLayer::Ice),
                 "ice",
                 e.layer == MapLayer::Ice,
@@ -1526,23 +1597,25 @@ fn preview_card(p: &mut ChildSpawnerCommands, e: &FreeplayEditor, art: &EditorAr
             );
         });
         if let Some(preview) = e.current_preview() {
-            if art.version == Some(e.version) {
+            let map=if e.layer==MapLayer::Land{art.land.as_ref()}else{art.ice.as_ref()};
+            if let Some(image)=map.filter(|_|art.version==Some(e.version)){
                 c.spawn((
-                    ImageNode::new(if e.layer == MapLayer::Land {
-                        art.land.clone()
-                    } else {
-                        art.ice.clone()
-                    }),
+                    Name::new("Actual generated planet atlas"),
+                    EditorAtlas{version:e.version,layer:e.layer},
+                    ImageNode::new(image.clone()).with_mode(NodeImageMode::Stretch).with_visual_box(VisualBox::ContentBox),
                     Node {
                         width: percent(100.),
-                        max_width: px(380.),
+                        max_width: px(400.),
                         aspect_ratio: Some(2.),
+                        align_self:AlignSelf::Center,
                         border: UiRect::all(px(2.)),
                         ..default()
                     },
                     BorderColor::all(INK),
                     Pickable::IGNORE,
                 ));
+            }else{
+                label(c,l.text("Kartentextur wird vorbereitet …","Preparing atlas texture…"),TypeRole::Caption);
             }
             label(
                 c,
@@ -1825,6 +1898,7 @@ fn render(
     mut art: ResMut<EditorArt>,
     mut images: Option<ResMut<Assets<Image>>>,
     roots: Query<Entity, With<EditorRoot>>,
+    scrolls:Query<&ScrollPosition,With<EditorScroll>>,
     focus: Option<Res<InputFocus>>,
     keys: Query<&WidgetKey>,
     fields: Query<&EditableText, With<ExactField>>,
@@ -1836,6 +1910,11 @@ fn render(
     if e.language != lang {
         e.language = lang;
         e.dirty = true;
+    }
+    let cover_ready=art.book.as_ref().is_some_and(|h|images.as_deref().is_some_and(|a|a.get(h).is_some()));
+    if art.cover_ready!=cover_ready{
+        art.cover_ready=cover_ready;
+        if e.is_open(){e.dirty=true;}
     }
     if !e.dirty {
         return;
@@ -1864,6 +1943,7 @@ fn render(
         commands.entity(id).despawn();
     }
     if !e.is_open() {
+        art.rendered=None;
         return;
     }
     update_image(&e, &mut art, images.as_deref_mut());
@@ -1882,6 +1962,9 @@ fn render(
         .collect::<Vec<_>>();
     let pages = visible.len().div_ceil(PAGE).max(1);
     e.page = e.page.min(pages - 1);
+    let stamp=(e.version,e.editor_page,e.category,e.page);
+    let content_scroll=if art.rendered==Some(stamp){scrolls.single().ok().cloned().unwrap_or_default()}else{ScrollPosition::default()};
+    art.rendered=Some(stamp);
     let list = visible
         .iter()
         .skip(e.page * PAGE)
@@ -1902,14 +1985,26 @@ fn render(
         Node{position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()},
         BackgroundColor(Color::srgba(0.06,0.12,0.14,0.68))))
     .with_children(|root|{
-        root.spawn((ShellPanel,Node{width:px(1080.),max_width:percent(97.),height:px(680.),max_height:percent(97.),min_height:px(0.),min_width:px(0.),
-            flex_direction:FlexDirection::Column,row_gap:px(7.),padding:UiRect{left:px(68.),right:px(54.),top:px(28.),bottom:px(28.)},..default()},
-            BackgroundColor(PAPER),ImageNode::new(art.book.clone())))
-        .with_children(|book|{
+        let mut book=root.spawn((Name::new("Cozy fieldbook · world rules"),ShellPanel,
+            Node{width:px(1080.),max_width:px(1080.),height:px(680.),max_height:percent(97.),min_height:px(0.),min_width:px(0.),
+                flex_direction:FlexDirection::Column,flex_shrink:1.,row_gap:px(5.),padding:UiRect{left:px(70.),right:px(58.),top:px(35.),bottom:px(35.)},
+                border:if art.cover_ready{UiRect::all(px(0.))}else{UiRect::all(px(2.))},border_radius:BorderRadius::all(px(22.)),..default()},
+            BackgroundColor(if art.cover_ready{Color::NONE}else{PAPER}),BorderColor::all(INK)));
+        if let Some(cover)=art.book.as_ref().filter(|_|art.cover_ready){
+            // Exact same hand-drawn cover and nine-slice insets as the
+            // existing wide Settings book. The paper is one whole surface;
+            // the binding/rings and edge tabs are not stretched as a photo.
+            book.insert(ImageNode::new(cover.clone())
+                .with_mode(NodeImageMode::Sliced(TextureSlicer{
+                    border:BorderRect{min_inset:Vec2::new(95.,82.),max_inset:Vec2::new(170.,100.)},
+                    ..default()
+                })).with_visual_box(VisualBox::BorderBox));
+        }
+        book.with_children(|book|{
             label(book,l.text("NEUE WELT · FELDBUCH","NEW WORLD · FIELD BOOK"),TypeRole::Overline);
             label(book,if e.readonly{l.text("Gespeichertes Weltprofil","Saved world profile")}else{l.text("Dein Eisplanet","Your ice planet")},TypeRole::Heading);
             if let Some(name)=&e.preset_name{label(book,format!("{}: {name}",l.text("Profilbasis","Profile baseline")),TypeRole::Caption);}
-            label(book,if e.readonly{l.text("Seed, Geometrie, Schichten und Profil bleiben unveränderlich.","Seed, geometry, layers and profile remain immutable.")}else{l.text("Freies Spiel · kein Kampagnenfortschritt oder Erfolge. Werte gelten nur für diese neue Welt.","Freeplay · no campaign progress or achievements. Rules apply only to this new world.")},TypeRole::Caption);
+            label(book,if e.readonly{l.text("Seed, Geometrie, Schichten und Profil bleiben unveränderlich.","Seed, geometry, layers and profile remain immutable.")}else if matches!(e.intent,EditorIntent::SoloSandbox|EditorIntent::HostSandbox){l.text("Sandbox · isolierte Testwelt, keine Erfolge. Regeln gelten nur für diese neue Welt.","Sandbox · isolated test world, no achievements. Rules apply only to this new world.")}else{l.text("Freies Spiel · kein Kampagnenfortschritt oder Erfolge. Werte gelten nur für diese neue Welt.","Freeplay · no campaign progress or achievements. Rules apply only to this new world.")},TypeRole::Caption);
             let expedition_profile=e.draft.as_ref().unwrap().freeze();
             if expedition_profile.expedition().is_none(){
                 theme::label_color(book,l.text("OHNE EXPEDITIONSFUNDE · ausgewählte Profilart, kein Ausfall der normalen Schmelzlogik.","NO EXPEDITION FINDS · explicit profile type, regular thaw gameplay unchanged."),TypeRole::Caption,RUST);
@@ -1930,7 +2025,7 @@ fn render(
                 button(r,l.text("Suchen","Search"),EditorAction::Search,"search-submit",false,false,&art);
                 button(r,l.text("Alle Kategorien","All categories"),EditorAction::Category(None),"all",false,false,&art);
             });}
-            book.spawn((EditorScroll,ScrollArea,ScrollPosition::default(),
+            book.spawn((EditorScroll,ScrollArea,content_scroll,
                 Node{width:percent(100.),min_height:px(0.),min_width:px(0.),flex_grow:1.,flex_basis:px(0.),flex_shrink:1.,flex_direction:FlexDirection::Column,
                     overflow:Overflow::scroll_y(),row_gap:px(8.),padding:px(2.).all(),..default()})).with_children(|body|{
                 if e.editor_page==EditorPage::Presets{preset_page(body,&e,&art,old_path.as_deref());return}
@@ -1978,7 +2073,11 @@ fn render(
             if !e.staged.is_empty(){
                 label(book,format!("{} {} · {}",e.staged.len(),l.text("vorgemerkte Werte","staged values"),l.text("Vorschau zeigt bis zur Übernahme den gültigen Stand","Preview still shows the last valid draft")),TypeRole::Caption);
             }
-            book.spawn(row()).with_children(|r|{
+            let mut footer=row();
+            footer.flex_shrink=0.;
+            footer.border=UiRect{top:px(1.),..default()};
+            footer.padding=UiRect{top:px(6.),..default()};
+            book.spawn((Name::new("Fixed world-editor actions"),footer,BorderColor::all(INK.with_alpha(0.35)))).with_children(|r|{
                 button(r,if e.editor_page!=EditorPage::World||e.future.is_some(){l.text("Zurück","Back")}else if e.readonly{l.text("Schließen","Close")}else{l.text("Abbrechen","Cancel")},EditorAction::Cancel,"cancel",false,false,&art);
                 if e.future.is_some(){button(r,l.text("Vorschlag verwerfen","Discard proposal"),EditorAction::Discard,"discard",false,e.staged.is_empty(),&art);button(r,l.text("Künftige Regeln bestätigen","Confirm future rules"),EditorAction::ConfirmFuture,"confirm-future",true,e.staged.is_empty(),&art);}
                 if !e.readonly&&e.editor_page!=EditorPage::Presets{
@@ -2078,6 +2177,44 @@ mod tests {
         )
         .unwrap();
         d
+    }
+    #[test]
+    fn e158_owned_atlas_layers_never_mutate_shared_default_white_image(){
+        let mut e=FreeplayEditor::default();
+        e.begin(small(),EditorIntent::SoloFreeplay,false);
+        let p=generate_preview(&e.draft.as_ref().unwrap().freeze(),12,8,||false).unwrap().unwrap();
+        e.preview=Some((e.version,p.clone()));
+        let mut images=Assets::<Image>::default();
+        let fallback=Handle::<Image>::default();
+        images.insert(fallback.id(),Image::default()).unwrap();
+        let original=images.get(&fallback).unwrap().data.clone();
+        let mut art=EditorArt::default();
+        update_image(&e,&mut art,Some(&mut images));
+        let land=art.land.as_ref().unwrap().clone();
+        let ice=art.ice.as_ref().unwrap().clone();
+        assert_ne!(land.id(),ice.id());
+        assert_ne!(land.id(),fallback.id());assert_ne!(ice.id(),fallback.id());
+        assert_eq!(images.get(&fallback).unwrap().data,original);
+        assert_eq!(images.get(&land).unwrap().data.as_deref(),Some(p.land.as_slice()));
+        assert_eq!(images.get(&ice).unwrap().data.as_deref(),Some(p.ice.as_slice()));
+        e.invalidate();e.preview=Some((e.version,p));
+        update_image(&e,&mut art,Some(&mut images));
+        assert_eq!(art.land.as_ref().unwrap().id(),land.id());
+        assert_eq!(art.ice.as_ref().unwrap().id(),ice.id());
+        assert_eq!(images.get(&fallback).unwrap().data,original);
+    }
+    #[test]
+    fn e237_rendered_atlas_gate_rejects_white_or_wrong_texture(){
+        // Deterministic unit test of the screenshot pixel gate, NOT a GPU
+        // witness: actual GPU proof is required by the E237 capture observer.
+        let mut rgb=vec![255u8;128*64*3];
+        let samples=(4u32..60).step_by(4).flat_map(|y|
+            (4u32..124).step_by(8).map(move|x|([x,y],if (x+y)%8==0{[86,139,92]}else{[154,149,162]}))
+        ).collect::<Vec<_>>();
+        let proof=AtlasProof{entity:Entity::PLACEHOLDER,marker:EditorAtlas{version:Version(1),layer:MapLayer::Land},samples};
+        assert!(!proof.matches_pixels(128,64,&rgb));
+        for &([x,y],c) in &proof.samples{let i=(y as usize*128+x as usize)*3;rgb[i..i+3].copy_from_slice(&c);}
+        assert!(proof.matches_pixels(128,64,&rgb));
     }
     #[test]
     fn e158_real_preview_matches_created_world_landmarks_and_samples() {

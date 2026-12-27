@@ -2051,6 +2051,10 @@ fn rebuild(
                     cozy::worlds_book(root,scroll,&view,|panel|worlds_screen(panel,&view,&inputs,focused,animate));
                     return;
                 }
+                if view.main&&matches!(view.page,HomePage::CreateSolo|HomePage::CreateHost){
+                    cozy::create_book(root,scroll,&view,|panel|create_screen(panel,&view,&inputs,focused,animate));
+                    return;
+                }
                 cozy::book_shell(root, scroll, |panel| {
                     if view.main {
                         main_menu(panel, &view, &inputs, focused, animate);
@@ -2363,7 +2367,7 @@ fn worlds_footer(panel:&mut ChildSpawnerCommands,view:&View){
 fn create_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focused:Option<Field>,animate:bool){
     let host=view.page.hosting();
     station_header(panel,animate,tr(view,"Neue Welt","New world"),tr(view,"Wähle die Spielregeln. Erst die bestätigte Aktion startet die neue Welt.","Choose the rules. Only a deliberate action starts the new world."),tr(view,"WELTERSTELLUNG","WORLD CREATION"),false);
-    if view.status==NetStatus::Connecting{theme::status(panel,tr(view,"HOST WIRD GESTARTET","STARTING HOST"),tr(view,"Bitte warten oder abbrechen.","Please wait or cancel."),false);button(panel,tr(view,"Abbrechen","Cancel"),MenuAction::Back);return;}
+    if view.status==NetStatus::Connecting{theme::status(panel,tr(view,"HOST WIRD GESTARTET","STARTING HOST"),tr(view,"Bitte warten oder abbrechen.","Please wait or cancel."),false);return;}
     if let NetStatus::Lost(cause)=&view.status{theme::status(panel,tr(view,"START FEHLGESCHLAGEN","START FAILED"),super::locale::legacy_notice(view.prefs.language,cause),true);}
     notice(panel,view);
     if view.mode_available||!host{
@@ -2372,6 +2376,9 @@ fn create_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focus
     }
     if host{field(panel,tr(view,"Lokaler Port","Local port"),Field::Port,inputs,focused);}
     if view.mode_available{
+        // Same native actions, responsive cards instead of three oversized
+        // full-width cards hiding the last action behind the bottom cover.
+        panel.spawn((ResponsiveGroup{min_column_width:380.},ResponsiveGroup::node())).with_children(|panel|{
         panel.spawn(theme::section_node()).with_children(|card|{
             theme::label(card,tr(view,"Kampagne","Campaign"),TypeRole::Heading);
             theme::label(card,tr(view,"Offizielle feste Regeln; Erfolge nur bei bestätigter Kampagnenberechtigung.","Fixed official rules; achievements only with confirmed campaign eligibility."),TypeRole::Caption);
@@ -2387,10 +2394,10 @@ fn create_screen(panel:&mut ChildSpawnerCommands,view:&View,inputs:&Inputs,focus
             theme::label(card,tr(view,"Isolierte Testwelt ohne Erfolge. Nur mit markiertem Testprofil.","Isolated test world without achievements. Requires a marked test profile."),TypeRole::Caption);
             if view.sandbox_available{wide_button(card,tr(view,"Sandbox einrichten","Configure sandbox"),if host{MenuAction::SandboxHost}else{MenuAction::SandboxSolo},ButtonStyle::Secondary);}else{disabled_button(card,tr(view,"Sandbox nicht verfügbar","Sandbox unavailable"));}
         });
+        });
     }else{
         wide_button(panel,tr(view,"Neue Runde starten","Start new game"),if host{MenuAction::Host}else{MenuAction::Solo},ButtonStyle::Primary);
     }
-    button_with_style(panel,tr(view,"Zurück","Back"),MenuAction::Back,ButtonStyle::Quiet);
 }
 const JOIN_DIFF_PAGE:usize=6;
 fn join_rules_card(panel:&mut ChildSpawnerCommands,view:&View,offer:&crate::net::mode_sync::JoinOffer){
@@ -3442,6 +3449,10 @@ mod cozy {
     #[derive(Component)]
     struct ResearchBook;
     #[derive(Component)]
+    struct CreateBook;
+    #[derive(Component)]
+    struct CreateFooter;
+    #[derive(Component)]
     struct SettingsHeader;
     #[derive(Component)]
     struct SettingsFooter;
@@ -3467,20 +3478,23 @@ mod cozy {
         root: &mut ChildSpawnerCommands,
         scroll: ScrollPosition,
         content: impl FnOnce(&mut ChildSpawnerCommands),
-    ) { book_shell_width(root,scroll,560.,false,None,content); }
+    ) { book_shell_width(root,scroll,560.,false,None,None,content); }
     pub(super) fn research_book(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,content:impl FnOnce(&mut ChildSpawnerCommands)){
-        book_shell_width(root,scroll,1080.,true,None,content);
+        book_shell_width(root,scroll,1080.,true,None,None,content);
     }
     pub(super) fn worlds_book(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,view:&View,content:impl FnOnce(&mut ChildSpawnerCommands)){
-        book_shell_width(root,scroll,560.,false,Some(view),content);
+        book_shell_width(root,scroll,560.,false,Some(view),None,content);
     }
-    fn book_shell_width(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,width:f32,research:bool,worlds:Option<&View>,content:impl FnOnce(&mut ChildSpawnerCommands)){
+    pub(super) fn create_book(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,view:&View,content:impl FnOnce(&mut ChildSpawnerCommands)){
+        book_shell_width(root,scroll,960.,false,None,Some(view),content);
+    }
+    fn book_shell_width(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,width:f32,research:bool,worlds:Option<&View>,create:Option<&View>,content:impl FnOnce(&mut ChildSpawnerCommands)){
         // The existing WidgetsPlugin computes the shell bounds from Lunex.
         // Art is fixed to this non-scrolling cover; only the real inner
         // content scrolls. A zoomed/small window or a long error cannot bury
         // the last action behind the bottom paper edge.
         let mut book=root.spawn((
-            Name::new(if research{"Feldbuch · Forschung"}else{"Feldbuch · Core-Sitzungsmenü"}),
+            Name::new(if research{"Feldbuch · Forschung"}else if create.is_some(){"Feldbuch · Welterstellung"}else{"Feldbuch · Core-Sitzungsmenü"}),
             Book,
             ShellPanel,
             Node {
@@ -3508,6 +3522,7 @@ mod cozy {
             BackgroundColor(PAPER),
         ));
         if research{book.insert(ResearchBook);}
+        if create.is_some(){book.insert(CreateBook);}
         book.with_children(|book| {
             book.spawn((
                 Name::new("Feldbuch · scrollbarer Inhalt"),
@@ -3534,6 +3549,14 @@ mod cozy {
                 book.spawn((Name::new("Feldbuch · feste Weltaktionen"),WorldListFooter,Node{
                     width:percent(100.),flex_shrink:0.,flex_direction:FlexDirection::Column,row_gap:px(5.),padding:px(4.).all(),..default()
                 })).with_children(|footer|worlds_footer(footer,view));
+            }
+            if let Some(view)=create{
+                book.spawn((Name::new("Feldbuch · feste Zurück-Aktion"),CreateFooter,Node{
+                    width:percent(100.),flex_shrink:0.,flex_direction:FlexDirection::Column,
+                    border:UiRect{top:px(1.),..default()},padding:px(4.).all(),..default()
+                },BorderColor::all(theme::MUTED))).with_children(|footer|{
+                    button_with_style(footer,if view.status==NetStatus::Connecting{tr(view,"Abbrechen","Cancel")}else{tr(view,"Zurück","Back")},MenuAction::Back,ButtonStyle::Quiet);
+                });
             }
         });
     }
@@ -3841,7 +3864,7 @@ mod cozy {
         let art = world.resource::<Art>().clone();
         for book in books {
             let frame = art.image(Picture::Book);
-            let frame = if world.get::<SettingsBook>(book).is_some() || world.get::<ResearchBook>(book).is_some() {
+            let frame = if world.get::<SettingsBook>(book).is_some() || world.get::<ResearchBook>(book).is_some() || world.get::<CreateBook>(book).is_some() {
                 // Expand only the plain paper; keep cloth spine/rings,
                 // cover corners, edge tabs and the illustrated bottom
                 // corner from the exact 600x704 original master.
