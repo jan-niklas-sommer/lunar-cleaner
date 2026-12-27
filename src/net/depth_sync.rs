@@ -733,6 +733,8 @@ struct StageLease {
     guard: StageGuard,
     since: Instant,
     cancel: Arc<AtomicBool>,
+    polls: u64,
+    max_poll_ms: f64,
 }
 impl Drop for StageLease {
     fn drop(&mut self) {
@@ -815,6 +817,8 @@ impl SnapshotWorkers {
             guard,
             since,
             cancel,
+            polls: 0,
+            max_poll_ms: 0.,
         })
     }
     fn poll(&mut self, serial: u64) -> Result<Option<PreparedVolumeSnapshot>, String> {
@@ -888,7 +892,7 @@ impl GuestDepth {
     /// worker without waiting for it, and install only on the owning live
     /// connection's current generation, immediately before Complete credit.
     pub fn stage_snapshot(&mut self, world: &mut World) -> Result<Option<TransferId>, String> {
-        if let Some(lease) = self.stage_lease.as_ref() {
+        if let Some(lease) = self.stage_lease.as_mut() {
             if !lease.guard.current(world)
                 || self.epoch != Some(lease.id.epoch)
                 || lease.since.elapsed() >= STAGING_HARD_TIMEOUT
@@ -899,7 +903,13 @@ impl GuestDepth {
             let id = lease.id;
             let since = lease.since;
             let serial = lease.serial;
+            let poll_start = Instant::now();
             let polled = world.resource_mut::<SnapshotWorkers>().poll(serial);
+            lease.polls = lease.polls.saturating_add(1);
+            lease.max_poll_ms = lease
+                .max_poll_ms
+                .max(poll_start.elapsed().as_secs_f64() * 1000.);
+            let (polls, max_poll_ms) = (lease.polls, lease.max_poll_ms);
             match polled {
                 Ok(None) => return Ok(None),
                 Err(e) => {
@@ -911,13 +921,22 @@ impl GuestDepth {
                     // job. The live guard was rechecked this invocation;
                     // no other thread can mutate this live ECS or transport.
                     self.stage_lease = None;
+                    let install_start = Instant::now();
                     install_volume_snapshot(world, prepared);
+                    let install_ms = install_start.elapsed().as_secs_f64() * 1000.;
                     self.last = Some(id);
                     info!(
                         "Koop-Volumen-Snapshot vollständig und atomar übernommen ({:.3}s Validierung)",
                         since.elapsed().as_secs_f64()
                     );
-                    info!("Koop-Volumen-Snapshot Staging auf begrenztem Hintergrundworker beendet");
+                    info!(
+                        "Koop-Volumen-Snapshot asynchron polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3}"
+                    );
+                    #[cfg(test)]
+                    println!(
+                        "E112 guest async exact staging polls={polls} max_main_poll_ms={max_poll_ms:.3} atomic_install_ms={install_ms:.3} total_s={:.3}",
+                        since.elapsed().as_secs_f64()
+                    );
                     return Ok(Some(id));
                 }
             }
@@ -1706,6 +1725,8 @@ mod tests {
             },
             since: Instant::now(),
             cancel: cancel.clone(),
+            polls: 0,
+            max_poll_ms: 0.,
         };
         drop(lease);
         assert!(cancel.load(Ordering::Acquire));
