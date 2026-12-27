@@ -91,8 +91,12 @@ class Form:
         """
         idx=self.part(name,parent,base); d=sub(tip,base); u,v=frame(d)
         u,v=add(mul(u,math.cos(roll)),mul(v,math.sin(roll))),add(mul(v,math.cos(roll)),mul(u,-math.sin(roll)))
-        compact=('pinna' in name or name=='basal blade' and self.key=='alpine_flower_carpet')
+        compact=('pinna' in name or 'cluster leaf' in name or name=='basal blade' and self.key=='alpine_flower_carpet')
         tt=([0,.18,.43,.70,.9,1],[0,.30,.68,.85,1],[0,.42,.77,1])[self.lod] if petal else (([0,.30,.63,.84,1],[0,.38,.72,1],[0,.5,1])[self.lod] if compact else ([0,.19,.41,.62,.82,1],[0,.30,.62,.84,1],[0,.46,.78,1])[self.lod])
+        if 'cluster leaf' in name or name=='basal blade' and self.key=='alpine_flower_carpet':
+            tt=([0,.30,.70,1],[0,.38,.72,1],[0,.5,1])[self.lod]
+        if petal and self.key in ('bush_flowering','alpine_flower_carpet'):
+            tt=([0,.30,.68,.85,1],[0,.42,.77,1],[0,.52,1])[self.lod]
         rings=[]; centers=[]
         for t in tt:
             c=add(lerp(base,tip,t),mul(v,bow*math.sin(math.pi*t)))
@@ -159,52 +163,60 @@ class Form:
         return {'key':self.key,'original_key':ORIGINAL.get(self.key),'lod':self.lod,'file':file.name,'sha256':hashlib.sha256(blob).hexdigest(),'triangles':len(duplicates),'materials':list(sorted(self.tris)),'bounds_min_m':[round(min(p[i] for p in pos),6) for i in range(3)],'bounds_max_m':[round(max(p[i] for p in pos),6) for i in range(3)],'footprint_radius_m':round(max(math.hypot(p[0],p[2]) for p in pos),6),'ground_anchor':'Ground','components':len(self.parts),'component_triangles':list(sorted(part_counts.items()))}
 
 def shrub(f,flowering):
-    # Staggered woody shoots and real leaf clusters follow outward radial fans.
-    rng=random.Random(310 if not flowering else 332)
-    root=f.tube('root',[(0,-.045,0),(0,.035,0),(.01,.13,.01)], [.027,.023,.018],'twig')
-    mult=(1,1.12,1.25)[f.lod]
-    for i in range(8):
-        theta=i*2.399963+rng.uniform(-.2,.2); d=polar(theta); outer=.24+.05*math.sin(i*1.52);h=.27+.22*(i%3)/2
-        a=lerp((0,.035,0),(.01,.13,.01),.31+.05*(i%3));b=add((.01,h*.38,.01),mul(d,outer*.44));c=add((0,h*.72,0),mul(d,outer*.84));end=add((0,h,0),mul(d,outer))
-        branch=f.tube('woody shoot',[a,b,c,end],[.015,.013,.008,.0045],'twig_light' if i%3==0 else 'twig',root)
-        # Shared extremal tips in all LODs. LOD1 omits secondary leaves;
-        # LOD2 retains the outward, upward terminal silhouette.
-        # Distinct low leaf skirts keep the ground contact broad and soft.
-        p=lerp(a,b,.30); lowtip=add(p,polar(theta,.27,-.015))
-        f.leaf('lower skirt leaf',p,lowtip,.075*mult,.025,'leaf_dark',branch,i*.1)
-        for j in range(3):
-            p=lerp((b,c,end)[j-1] if j else a,(b,c,end)[j],.82)
-            for side in (-1,1):
-                if f.lod==1 and j==0 and side==-1: continue
-                alpha=theta+side*(1.10-.13*j); length=(.18+.04*math.sin(i+j*3+side))
-                tip=add(p,polar(alpha,length,.025+.038*j))
-                f.leaf('leaf',p,tip,(.083+.008*j)*mult,.043,'leaf_dark' if j==0 else 'leaf_mid' if (i+j)%3 else 'leaf_sage',branch,side*.12)
-        apex=add(end,polar(theta,.12,.11))
-        f.leaf('terminal leaf',end,apex,.073*mult,.04,'leaf_tip' if i%4==0 else 'leaf_sage',branch)
-        if flowering and i in (0,2,4,5,7):
-            # flower is above outer leaf plane and offset from terminal leaf.
-            center=add(end,polar(theta+.64,.085,.11))
-            stalk=f.tube('flower stem',[end,lerp(end,center,.55),center],[.006,.005,.0035],'stem',branch)
-            f.flower(center,.074+.008*(i%3),('petal_rose','petal_coral','petal_cream')[i%3],stalk,theta)
+    # Broad compact mound: low spreading shoots, a smaller middle tier,
+    # and three raised inner shoots. Staggered branch lengths and curved
+    # leaves preserve a rounded silhouette without uniform spherical blobs.
+    root=f.tube('root',[(0,-.045,0),(0,.035,0),(.01,.13,.01)], [.031,.029,.024],'twig')
+    for i in range(13):
+        theta=i*2.399963; tier=0 if i<6 else 1 if i<10 else 2
+        r=(.35,.32,.20)[tier]*(.91+.09*math.sin(i*2.31))
+        h=(.20,.29,.38)[tier]*(.95+.10*math.cos(i*1.83))
+        a=lerp((0,-.045,0),(0,.035,0),.88) if tier==0 else lerp((0,.035,0),(.01,.13,.01),.24+.12*(i%4))
+        b=polar(theta,r*.46,h*(.22 if tier==0 else .54));c=polar(theta,r*.87,h*(.57 if tier==0 else .87));end=polar(theta,r,h)
+        branch=f.tube('woody shoot',[a,b,c,end],[.013,.011,.007,.004],'twig_light' if i%3==0 else 'twig',root,sides=(5,4,4)[f.lod])
+        # Alternate pairs rather than planar rings; small compact leaves
+        # thicken the canopy around the end of each actual branch segment.
+        for j,(t0,t1) in enumerate(((a,b),(b,c),(c,end))):
+            for k in range(4):
+                if f.lod==1 and k==1:continue
+                if f.lod==2 and (k==1 or (k==3 and j<2)):continue
+                u=.35+.16*k
+                p=lerp(t0,t1,u)
+                aa=theta+(-1 if k%2 else 1)*(.78+.36*(k//2))+.13*math.sin(i+j+k)
+                if k==2 and j>=1 and tier>=1:aa=theta+2.52
+                if tier==0 and j==0:aa=theta+(-1 if k%2 else 1)*.52
+                length=(.125+.024*math.sin(i*1.2+j*2.4+k*3.1))*(1+.06*f.lod)
+                y=(.025+.021*math.cos(i+k*1.7+j)) if tier<2 else (.038+.021*math.cos(i+k*1.7+j))
+                if tier==0 and j==0:y=-.018+.016*k
+                if tier==1 and j>0:y+=.045
+                tip=add(p,polar(aa,length,y))
+                color='leaf_dark' if j==0 else ('leaf_sage' if (i+j+k)%4==0 else 'leaf_mid')
+                f.leaf('cluster leaf',p,tip,(.058+.008*math.cos(i+k))* (1+.06*f.lod),.022,color,branch,(-1)**k*.32)
+        tip=add(end,polar(theta,.11,.08 if tier==2 else .025))
+        f.leaf('cluster leaf tip',end,tip,.06,.025,'leaf_tip' if i%4==0 else 'leaf_sage',branch)
+        if flowering and i in (0,2,4,6,9,10,12):
+            center=add(end,polar(theta+.56,.052,.065 if tier<2 else .055))
+            stalk=f.tube('flower stem',[end,lerp(end,center,.55),center],[.006,.005,.0035],'stem',branch,sides=(5,4,4)[f.lod])
+            f.flower(center,.052+.006*(i%3),('petal_rose','petal_coral','petal_cream')[i%3],stalk,theta)
 
 def plant(f,alpine=False):
     rng=random.Random(519 if alpine else 412)
-    sites=[(0,0,1.0)] if not alpine else [(0,0,1),(-.32,.08,.84),(.27,.18,.78),(.10,-.31,.91),(-.18,-.21,.70)]
+    sites=[(0,0,1.0)] if not alpine else [(0,0,1),(-.19,.07,.84),(.18,.16,.78),(.12,-.19,.91),(-.19,-.17,.70),(.00,.32,.71),(-.25,-.06,.76)]
     for n,(x,z,scale) in enumerate(sites):
-        base=(x,-.06*scale,z); hub=(x,.045*scale,z)
+        base=(x,-.06*scale,z); hub=(x,(.045 if not alpine else .022)*scale,z)
         root=f.tube('root rosette',[base,hub],[.021*scale,.016*scale],'stem')
         count=9 if not alpine else 6
         for j in range(count):
             if f.lod==2 and j%2 and j not in (1,):continue
-            theta=j*math.tau/count+n*.91+.18; L=(.44 if not alpine else .15)*scale*(.78+.22*math.sin(j*3.1+n))
-            tip=add(hub,polar(theta,L,(.15 if not alpine else .06)*scale*(.8+.35*(j%3))))
-            f.leaf('basal blade',hub,tip,(.12 if not alpine else .038)*scale*(1+.08*f.lod),.055*scale,'leaf_sage' if j%3==0 else 'leaf_mid' if j%3==1 else 'leaf_dark',root,(-1)**j*.18)
+            theta=j*math.tau/count+n*.91+.18; L=(.44 if not alpine else .172)*scale*(.78+.22*math.sin(j*3.1+n))
+            tip=add(hub,polar(theta,L,(.15 if not alpine else .031)*scale*(.8+.35*(j%3))))
+            f.leaf('basal blade',hub,tip,(.12 if not alpine else .062)*scale*(1+.08*f.lod),(.055 if not alpine else .022)*scale,'leaf_sage' if j%3==0 else 'leaf_mid' if j%3==1 else 'leaf_dark',root,(-1)**j*.18)
         for j in range(3 if not alpine else 1):
-            th=j*2.399963+n*.7; r=(.12+.05*j if not alpine else .015)*scale;H=(.43+.06*j if not alpine else .19)*scale
+            th=j*2.399963+n*.7; r=(.12+.05*j if not alpine else .015)*scale;H=(.43+.06*j if not alpine else .118)*scale
             c=add(hub,polar(th,r,H)); mid=lerp(hub,c,.52)
             stalk=f.tube('curved flower stalk',[hub,mid,c],[.014*scale,.008*scale,.0045*scale],'stem',root)
             if f.lod<2 or j==0:f.leaf('stem leaf',mid,add(mid,polar(th+.9,.15*scale,.05*scale)),.044*scale,.015*scale,'leaf_tip',stalk)
-            f.flower(c,(.088 if not alpine else .053)*scale,('petal_coral','petal_cream','petal_lilac','petal_ivory','petal_rose')[(j+n)%5],stalk,th)
+            f.flower(c,(.088 if not alpine else .060)*scale,('petal_coral','petal_cream','petal_lilac','petal_ivory','petal_rose')[(j+n)%5],stalk,th)
 
 def fern(f):
     root=f.tube('rhizome',[(0,-.04,0),(0,.035,0)], [.029,.024],'twig')

@@ -4,13 +4,13 @@ Five original low-poly vegetation forms, three authored geometric LODs each. Thi
 
 | Candidate | Existing replacement | Top Y / footprint radius (m) | LOD0 / LOD1 / LOD2 triangles |
 |---|---|---|---|
-| `bush_a` | bush_a | .6147 / .576 | 3562 / 1694 / 1304 |
-| `bush_flowering` | bush_flowering | .6817 / .5917 | 5052 / 2804 / 2044 |
+| `bush_a` | bush_a | .6147 / .576 | 3266 / 2526 / 1272 |
+| `bush_flowering` | bush_flowering | .6817 / .5917 | 4988 / 3758 / 2084 |
 | `plant_flowering` | plant_flowering | .5704 / .6593 | 1498 / 974 / 572 |
 | `fern` | new, pending registry decision | .62 / .68 | 4348 / 2500 / 1168 |
-| `alpine_flower_carpet` | new, pending registry decision | .235 / .62 | 2590 / 1810 / 1060 |
+| `alpine_flower_carpet` | new, pending registry decision | .235 / .62 | 3010 / 2254 / 1260 |
 
-All models are in meters, +Y up, with an identity `Ground` node and stems planted slightly below Y=0 for terrain contact. Existing top heights and radial footprints are preserved in all LODs; the rooted volume extends below the ground anchor. New alpine flower carpet intentionally comprises five separately rooted little flowers. Leaves are small closed lenticular meshes with modeled ridges; flowers have petal geometry, calyx, and pollen. Lower LODs remove finer leaf/pinna details, not the main growth axes. All materials are original opaque, matte colors with small warm accents among cool greens, no image textures or external art dependencies.
+All models are in meters, +Y up, with an identity `Ground` node and stems planted slightly below Y=0 for terrain contact. Existing top heights and radial footprints are preserved in all LODs; the rooted volume extends below the ground anchor. New alpine flower carpet intentionally comprises seven closely spaced, separately rooted little flowers. Leaves are small closed lenticular meshes with modeled ridges; flowers have petal geometry, calyx, and pollen. Lower LODs remove finer leaf/pinna details, not the main growth axes. All materials are original opaque, matte colors with small warm accents among cool greens, no image textures or external art dependencies.
 
 ## Rebuild and validation
 

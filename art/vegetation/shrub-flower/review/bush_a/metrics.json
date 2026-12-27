@@ -1,63 +1,63 @@
 [
   {
     "file": "art/vegetation/shrub-flower/bush_a_lod0.glb",
-    "triangles": 3562,
-    "vertices": 10672,
+    "triangles": 3266,
+    "vertices": 9773,
     "mesh_nodes": 6,
     "bounds_min_m": [
-      -0.5051462054252625,
+      -0.5452353358268738,
       -0.07689999788999557,
-      -0.49048739671707153
+      -0.5043919682502747
     ],
     "bounds_max_m": [
-      0.5033944249153137,
+      0.5463206171989441,
       0.6147000193595886,
-      0.4798316955566406
+      0.5280838012695312
     ],
     "height_m": 0.6916000172495842,
-    "radius_m": 0.5759999731389378,
+    "radius_m": 0.5759999991147942,
     "ground_named": true,
     "finite": true,
     "degenerate_faces": 0
   },
   {
     "file": "art/vegetation/shrub-flower/bush_a_lod1.glb",
-    "triangles": 1694,
-    "vertices": 5063,
+    "triangles": 2526,
+    "vertices": 7518,
     "mesh_nodes": 6,
     "bounds_min_m": [
-      -0.5051462054252625,
+      -0.5452353358268738,
       -0.07689999788999557,
-      -0.4973565936088562
+      -0.5043919682502747
     ],
     "bounds_max_m": [
-      0.5033944249153137,
+      0.5463206171989441,
       0.6147000193595886,
-      0.48245856165885925
+      0.5280838012695312
     ],
     "height_m": 0.6916000172495842,
-    "radius_m": 0.5759999731389378,
+    "radius_m": 0.5759999991147942,
     "ground_named": true,
     "finite": true,
     "degenerate_faces": 0
   },
   {
     "file": "art/vegetation/shrub-flower/bush_a_lod2.glb",
-    "triangles": 1304,
-    "vertices": 3892,
+    "triangles": 1272,
+    "vertices": 3760,
     "mesh_nodes": 6,
     "bounds_min_m": [
-      -0.5034549236297607,
+      -0.5452353358268738,
       -0.07689999788999557,
-      -0.506094217300415
+      -0.5043919682502747
     ],
     "bounds_max_m": [
-      0.501708984375,
+      0.5463206171989441,
       0.6147000193595886,
-      0.48785606026649475
+      0.5280838012695312
     ],
     "height_m": 0.6916000172495842,
-    "radius_m": 0.5759999999249725,
+    "radius_m": 0.5759999991147942,
     "ground_named": true,
     "finite": true,
     "degenerate_faces": 0
